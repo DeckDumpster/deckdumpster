@@ -794,7 +794,7 @@ Key files: `Containerfile` (multi-stage build), `deploy/seed.sh` (one-time seed 
   so a box needing a different one edits it there. It is derived from the instance name rather than recorded in the env
   file like `--http-port` / `--tls-certs`, so the regeneration `deploy.sh` performs cannot
   drop it. See `deploy/README.md` → "Memory ceiling on ephemeral instances".
-- **`deploy/diskcheck.sh` is both the disk alarm and the pre-flight floor** (de-yef). /
+- **`deploy/diskcheck.sh` is both the disk alarm and the CI/seed pre-flight floor** (de-yef). /
   is 98 G and prod serves from it; it hit 100% on 2026-08-08 and again on 2026-08-11, and
   on both nights the backup produced no object and nothing said so (de-o4e). `MTGC_STORE_ROOT`
   bounded the largest producer of those bytes, but prod's own volume, the price series and
@@ -802,10 +802,13 @@ Key files: `Containerfile` (multi-stage build), `deploy/seed.sh` (one-time seed 
   percent-used against `MTGC_DISK_THRESHOLD` (90), pushed through the same `alert.sh`
   channel as the backup and catalog checks, always exiting 0 on a healthy disk because it
   is a timer and not a gate. Run `--floor` it is the **gate**: exit 1 below
-  `MTGC_DISK_FLOOR_GB` (10) free, called by `setup.sh` and `deploy.sh` before `podman
-  build` and by `ci.yml` before the isolation gate, each against the store *it has already
-  resolved* so it measures the disk that run will really write to — which for a prod
-  redeploy is prod's own. The gate exists because running
+  `MTGC_DISK_FLOOR_GB` (10) free, called by `ci.sh` before the isolation gate and by
+  `seed.sh` before `podman build`, each against the store *it has already resolved* so it
+  measures the disk that run will really write to. **`deploy.sh` and `setup.sh` do not
+  call it**: a production deploy is never refused for want of disk. `reclaim.sh` frees
+  space at its consumer, and a build that runs out fails at `podman build`, which under
+  `set -e` stops the script before the running service is restarted. The gate exists
+  because running
   out mid-build does not fail as a disk error — at 697 MB free a cargo link reported
   `ld terminated with signal 7 [Bus error]`. **There is no bypass flag**;
   `MTGC_DISK_FLOOR_GB` is the only knob. Free space is read in 1 K blocks and **truncated**,
