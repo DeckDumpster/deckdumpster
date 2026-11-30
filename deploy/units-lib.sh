@@ -184,6 +184,7 @@ mtgc_scaffold_oidc_env() {
 # Native Pocket ID sign-in: written by deploy/oidc-env.sh. Set all or none.
 #MTGC_OIDC_ISSUER=https://id.gantt.pub
 #MTGC_OIDC_REQUIRED_GROUP=magic-users
+#MTGC_MCP_RESOURCE=https://magic.dumpster.cards/mcp
 EOF
     chmod 600 "$file"
 }

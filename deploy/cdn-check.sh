@@ -44,6 +44,9 @@
 #   7. An asset the document names is content-addressed, the edge serves it
 #      immutable, and its BYTES are identical to the origin (de-l23)
 #      <-- the one that would have caught the 2026-08-25 outage
+#   8. Asked twice with no credential, GET /mcp is a 401 marked no-store and is
+#      never a cache HIT: a cached challenge or a cached answer at the edge would
+#      be served to a different caller. Also run against a multi-tenant origin.
 #
 # Step 5 was a conditional re-request asserting 304. It required an ETag to send
 # as If-None-Match, so it went with them. Numbering is left alone: renumbering
@@ -103,6 +106,9 @@ if [ -n "${CF_ACCESS_CLIENT_ID:-}" ] && [ -n "${CF_ACCESS_CLIENT_SECRET:-}" ]; t
     ACCESS_ARGS=(-H "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}"
                  -H "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}")
 fi
+# What gets a request through the edge and is no credential to the app: step 8
+# sends these and never the bearer added below.
+EDGE_ARGS=("${ACCESS_ARGS[@]}")
 
 fail() {
     echo "cdn-check: FAILED — $*" >&2
@@ -188,6 +194,31 @@ assert_not_access_wall() {
     that includes a different token, produces exactly this."
 }
 
+# ── 8. A tokenless /mcp ─────────────────────────────────────────────────────
+#
+# Run last by both exits below. Twice, because the second ask is the one a cache
+# that stored the first would answer.
+check_mcp_challenge() {
+    local ask dump status cc
+    for ask in 1 2; do
+        dump="$(headers_of "${EDGE_ARGS[@]}" "${PUBLIC_URL}/mcp")"
+        assert_not_access_wall "$dump"
+        [ "$(header_value "$dump" cf-cache-status | tr '[:lower:]' '[:upper:]')" != "HIT" ] \
+            || fail "step 8: ${PUBLIC_URL}/mcp (ask ${ask}) was answered with cf-cache-status: HIT.
+    The edge is caching /mcp, so one caller's answer reaches another. Purge it and
+    check the cache rules."
+        status="$(status_of "$dump")"
+        [ "$status" = "401" ] \
+            || fail "step 8: ${PUBLIC_URL}/mcp (ask ${ask}) with no credential answered '${status:-nothing}', not 401.
+    $(transport_error "$dump")
+    A 303 means MTGC_MCP_RESOURCE is unset on the origin (deploy/oidc-env.sh writes it)."
+        cc="$(header_value "$dump" cache-control)"
+        printf '%s' "$cc" | grep -qi no-store \
+            || fail "step 8: ${PUBLIC_URL}/mcp (ask ${ask}) answered 401 without no-store
+    (Cache-Control: ${cc:-none})."
+    done
+}
+
 # ── 1. The origin ───────────────────────────────────────────────────────────
 #
 # `Accept-Encoding: identity` on BOTH sides. The asset bytes must be compared as
@@ -224,6 +255,7 @@ if [ "$ORIGIN_STATUS" = "401" ] || [ "$ORIGIN_STATUS" = "303" ]; then
     [ "$PUBLIC_BUILD" = "$ORIGIN_BUILD" ] \
         || fail "the edge is serving build '${PUBLIC_BUILD:-none}' on ${HEALTH_PATH}, the origin is
     running '${ORIGIN_BUILD}'. Cloudflare holds a different deploy than the one running."
+    check_mcp_challenge
     echo "cdn-check: OK — ${PUBLIC_URL}${HEALTH_PATH} answers 200 with build ${ORIGIN_BUILD:0:12},"
     echo "           the build the origin is running (multi-tenant: identity-gated routes not probed)."
     exit 0
@@ -327,6 +359,8 @@ if [ -z "$ORIGIN_SHA" ] || [ "$ORIGIN_SHA" != "$PUBLIC_SHA" ]; then
     public sha256 ${PUBLIC_SHA:-<none>}
     Purge this path."
 fi
+
+check_mcp_challenge
 
 echo "cdn-check: OK — ${PUBLIC_URL}${DOC_PATH} answers 200, is the app,"
 echo "           negotiates gzip, and is not held past ${MAX_AGE:-0}s."

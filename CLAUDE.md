@@ -378,6 +378,18 @@ everything else works. Single-tenant mode still reads the environment key. The O
 `tenancy/fairpool.py`: 4 workers, at most one in-flight job per tenant, round-robin across
 tenants, a job's exception stays that job's. There is no usage table or cap by design.
 
+### Bearer tokens on /api and /mcp
+With `MTGC_MCP_RESOURCE` set (unset or blank: off), the site is an OAuth resource server and
+Pocket ID is the authorization server. `mtg_collector/mcp_auth.py` serves the RFC 9728 metadata
+and validates access tokens, following `dumpster-kit-mcp-auth`; `OidcMiddleware` decides where
+a bearer counts. `/mcp` is judged by the token alone (never the cookie, never a redirect,
+always `no-store`), `/api/*` is when it presents a bearer, and pages stay cookie-only. The
+resource URL is the one accepted audience. The middleware alone writes
+`scope["mtgc.bearer_user"]`, and `MultiTenantResolver` binds its email through the registry
+like a session's. Pocket ID access tokens carry only `sub`, so email comes from userinfo.
+Where nothing states groups the registry decides; single-tenant mode refuses.
+`tests/test_mcp_auth.py` is the gate.
+
 ### Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
 `tenancy/upgrade.py` moves a pre-tenancy `collection.sqlite` onto a ULID tenant. The legacy
 file is **never written**: the catalogue is copied to `$MTGC_HOME/shared.sqlite` (kept if

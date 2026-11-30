@@ -1238,3 +1238,10 @@ bash deploy/deploy.sh prod                           # the Quadlet names oidc.en
 `oidc-env.sh` generates the cookie key and `MTGC_AUTOMATION_TOKEN` once and keeps them on
 re-runs. The deploy job's cdn-check must then send that token as its bearer. `oidc.env` is
 scaffolded fully commented out, so an instance that never ran the script is unchanged.
+
+The script also writes `MTGC_MCP_RESOURCE=https://<host>/mcp`, which turns on the OAuth
+resource server for `/mcp` and `/api` (see CLAUDE.md, "Bearer tokens on /api and /mcp").
+**An `oidc.env` written before that line existed does not gain it by redeploying**: re-run
+`oidc-env.sh`, then `deploy.sh`. Until then cdn-check's step 8 fails, because `GET /mcp`
+still redirects to sign-in. Pocket ID issues tokens for the resource only once it is
+registered there.

@@ -61,11 +61,17 @@ DOCUMENT_BODY = f'<!doctype html>{MARKER}<link rel="stylesheet" href="{ASSET_URL
 #: The asset bytes, which are what the two sides are compared on now.
 ASSET_BYTES = "body{color:#e0e0e0}\n"
 
+#: A tokenless /mcp as the resource server answers it, asked twice (step 8).
+MCP_CHALLENGE = _dump(status="401", etag=None, cache="no-store",
+                      extra=["cf-cache-status: BYPASS"])
+
+
 # The happy path. Request order, and it is load-bearing for every test below:
 #   1 origin headers        5 asset headers at the origin
 #   2 edge headers          6 asset headers at the edge
 #   3 document body         7 asset BODY at the origin
 #   4 gzip headers          8 asset BODY at the edge
+#   9, 10 /mcp headers at the edge, with no credential
 #
 # There is no conditional request any more: the 304 step needed an ETag to send
 # as If-None-Match, and the ETag assertions are gone (per Ryan, 2026-09-01).
@@ -78,6 +84,8 @@ GREEN = {
     6: _dump(etag=ASSET_ETAG, cache=ASSET_CACHE),
     7: ASSET_BYTES,
     8: ASSET_BYTES,
+    9: MCP_CHALLENGE,
+    10: MCP_CHALLENGE,
 }
 
 
@@ -258,6 +266,39 @@ def test_an_edge_holding_different_bytes_for_a_hashed_url_is_caught(tmp_path):
     assert "sha256" in proc.stderr
 
 
+# ── 8. A tokenless /mcp is challenged, and never from a cache ───────────────
+
+
+@pytest.mark.parametrize("call", [9, 10])
+@pytest.mark.parametrize("answer, message", [
+    (_dump(status="401", etag=None, cache="no-store", extra=["cf-cache-status: HIT"]),
+     "cf-cache-status: HIT"),
+    (_dump(status="200", etag=None, cache="no-store"), "answered '200', not 401"),
+    (_dump(status="401", etag=None, cache="private"), "without no-store"),
+])
+def test_a_wrong_mcp_answer_is_caught_on_either_ask(tmp_path, call, answer, message):
+    proc, _ = _run(tmp_path, {**GREEN, call: answer})
+    assert proc.returncode == 1
+    assert "step 8" in proc.stderr
+    assert message in proc.stderr
+    assert "OK" not in proc.stdout
+
+
+def test_mcp_is_asked_twice_with_no_bearer(tmp_path):
+    _write_env_file(tmp_path)
+    proc, calls = _run(tmp_path, SHIFTED)
+    assert proc.returncode == 0, proc.stderr
+    asks = [line for line in calls.splitlines() if "magic.dumpster.cards/mcp" in line]
+    assert len(asks) == 2
+    assert all("Authorization" not in line for line in asks)
+
+
+def test_a_multitenant_origin_is_also_held_to_step_8(tmp_path):
+    proc, _ = _run(tmp_path, {**MT_GREEN, 7: _dump(status="303", etag=None, cache=None)})
+    assert proc.returncode == 1
+    assert "step 8" in proc.stderr
+
+
 # ── The Access wall, diagnosed by name ──────────────────────────────────────
 
 
@@ -280,7 +321,7 @@ def test_service_token_is_sent_on_every_public_request(tmp_path):
     })
     assert proc.returncode == 0, proc.stderr
     public_calls = [line for line in calls.splitlines() if "magic.dumpster.cards" in line]
-    assert len(public_calls) == 5, f"expected five edge requests, got {public_calls}"
+    assert len(public_calls) == 7, f"expected seven edge requests, got {public_calls}"
     assert all("CF-Access-Client-Id: id.access" in line for line in public_calls)
     # And never at the origin, which is not behind Access.
     origin_calls = [line for line in calls.splitlines() if "localhost:8443" in line]
@@ -315,13 +356,15 @@ def _health(build):
 
 
 # Order: 1 origin root (401), 2 origin /health headers, 3 origin /health body,
-# 4 edge /health headers, 5 edge /health body.
+# 4 edge /health headers, 5 edge /health body, 6 and 7 /mcp at the edge.
 MT_GREEN = {
     1: _dump(status="401", etag=None, cache=None),
     2: _dump(),
     3: _health(BUILD),
     4: _dump(),
     5: _health(BUILD),
+    6: MCP_CHALLENGE,
+    7: MCP_CHALLENGE,
 }
 
 
@@ -379,7 +422,7 @@ def test_bearer_is_sent_when_client_credentials_are_set(tmp_path):
     assert proc.returncode == 0, proc.stderr
     lines = calls.splitlines()
     assert "client_credentials" in lines[0] and "/api/oidc/token" in lines[0]
-    edge = [l for l in lines[1:] if "magic.dumpster.cards" in l]
+    edge = [l for l in lines[1:] if "magic.dumpster.cards" in l and "/mcp" not in l]
     assert edge and all("Authorization: Bearer tok.en.value" in l for l in edge)
     origin = [l for l in lines[1:] if "localhost:8443" in l]
     assert origin and all("Authorization: Bearer tok.en.value" in l for l in origin), \
