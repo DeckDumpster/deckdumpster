@@ -416,10 +416,14 @@ def test_the_installed_unit_is_the_default_alert_mode_not_the_gate():
 def test_production_deploy_and_install_carry_no_floor_gate():
     """A deploy is never refused for want of disk (sp-oi4eu7): space is reclaimed
     at its consumer, and a build that does run out fails at `podman build`."""
-    for name in ("deploy.sh", "setup.sh"):
-        script = (REPO_ROOT / "deploy" / name).read_text()
+    def gates(name):
         # The call is quoted (`"$SCRIPT_DIR/diskcheck.sh" --floor`).
-        assert "diskcheck.sh --floor" not in script.replace('"', ""), name
+        script = (REPO_ROOT / "deploy" / name).read_text().replace('"', "")
+        return "diskcheck.sh --floor" in script
+
+    assert gates("seed.sh"), "the match no longer finds a real call"
+    assert not gates("deploy.sh")
+    assert not gates("setup.sh")
 
 
 def test_ci_gates_on_room_before_it_builds():

@@ -22,6 +22,7 @@ FREEZE = REPO_ROOT / "deploy" / "freeze.sh"
 # MTGC_STORE_ROOT is set, so they are dropped before the subcommand is read.
 PODMAN_STUB = """#!/usr/bin/env bash
 while [ "${1#--}" != "$1" ] && [ "$1" != "--version" ]; do shift 2; done
+printf '%s\\n' "$*" >> "$PODMAN_LOG"
 case "$1" in
     --version) echo "podman version 0.0.0-stub" ;;
     port) echo "0.0.0.0:8083" ;;
@@ -62,6 +63,7 @@ def host(tmp_path):
         XDG_RUNTIME_DIR=str(tmp_path / "run"),
         SYSTEMCTL_LOG=str(tmp_path / "systemctl.log"),
         CURL_LOG=str(tmp_path / "curl.log"),
+        PODMAN_LOG=str(tmp_path / "podman.log"),
         MTGC_STORE_ROOT=str(tmp_path / "store"),
         MTGC_FREEZE_DIR=str(tmp_path / "freeze"),
         PUSHOVER_TOKEN="t",
@@ -75,6 +77,7 @@ def host(tmp_path):
             self.env = env
             self.systemctl_log = tmp_path / "systemctl.log"
             self.curl_log = tmp_path / "curl.log"
+            self.podman_log = tmp_path / "podman.log"
             self.marker = tmp_path / "freeze" / "freeze-prod"
 
         def run(self, script, *args):
@@ -83,6 +86,10 @@ def host(tmp_path):
                 capture_output=True, text=True, env=env,
                 cwd=str(REPO_ROOT), timeout=DEFAULT_TIMEOUT,
             )
+
+        def image_builds(self):
+            calls = self.podman_log.read_text().splitlines()
+            return [c for c in calls if c.startswith("build -t mtgc:latest ")]
 
         def restarts(self):
             if not self.systemctl_log.exists():
@@ -104,7 +111,7 @@ def proceeds_past_freeze(host, r):
     freeze; the rest of the deploy path is not this helper's subject."""
     assert "DEPLOY FROZEN" not in r.stderr
     assert r.returncode != 0
-    assert "Building container image" in r.stdout
+    assert len(host.image_builds()) == 1
     assert host.restarts() == []
 
 
@@ -187,5 +194,5 @@ def test_a_failed_build_never_restarts_the_running_service(host):
     r = host.run(DEPLOY, "prod")
 
     assert r.returncode != 0, r.stdout + r.stderr
-    assert "Building container image" in r.stdout
+    assert len(host.image_builds()) == 1
     assert host.restarts() == []

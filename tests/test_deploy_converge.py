@@ -39,8 +39,16 @@ def host(tmp_path):
         (bin_dir / name).chmod(0o755)
     home = tmp_path / "home"
     home.mkdir()
+    # The deploy must see only this test's store and scratch: an inherited store
+    # root puts flags ahead of the stub's subcommand, and past the build
+    # reclaim.sh removes cache entries under TMPDIR.
+    (tmp_path / "tmp").mkdir()
     env = dict(os.environ)
+    for name in ("MTGC_STORE_GLOBAL_ARGS", "MTGC_STORE_PREV_TMPDIR"):
+        env.pop(name, None)
     env.update(
+        MTGC_STORE_ROOT="",
+        TMPDIR=str(tmp_path / "tmp"),
         HOME=str(home),
         PATH=f"{bin_dir}:{env['PATH']}",
         XDG_RUNTIME_DIR=str(tmp_path / "run"),
@@ -61,7 +69,9 @@ def host(tmp_path):
         def deploy(self):
             # Failing build: stops after the converge.
             env["PODMAN_BUILD_EXIT"] = "1"
-            return self.run(DEPLOY, "prod")
+            r = self.run(DEPLOY, "prod")
+            assert "Restarting" not in r.stdout, r.stdout + r.stderr
+            return r
 
         def baks(self):
             return list(self.unit.parent.glob("mtgc-prod.container.*.bak"))
