@@ -390,8 +390,11 @@ a bearer counts. `/mcp` is judged by the token alone (never the cookie, never a 
 always `no-store`), `/api/*` is when it presents a bearer, and pages stay cookie-only. The
 resource URL is the one accepted audience. The middleware alone writes
 `scope["mtgc.bearer_user"]`, and `MultiTenantResolver` binds its email through the registry
-like a session's. Pocket ID access tokens carry only `sub`, so email comes from userinfo.
-Where nothing states groups the registry decides; single-tenant mode refuses.
+like a session's. Pocket ID access tokens carry only `sub`, and userinfo refuses a
+resource-audienced token (never call it), so a website sign-in records `(issuer, sub) -> email`
+in the registry's `subject_binding` and a bearer is named from that. An unlearned subject is a
+403 `unknown_subject` telling the person to sign in once at `/auth/login`; renewing a session
+teaches nothing. Where nothing states groups the registry decides; single-tenant mode refuses.
 `tests/test_mcp_auth.py` is the gate.
 
 ### `/mcp` tools

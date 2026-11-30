@@ -8,17 +8,17 @@ with: RS256 from Pocket ID's JWKS (``Oidc``'s cache), ``iss``, ``aud`` = this si
 follows ``dumpster-kit-mcp-auth``.
 
 The group gate: a stated ``groups`` must contain the required group. Pocket ID APIs cannot
-restrict by group and their access tokens carry only ``sub``, so with no ``email`` claim
-userinfo is asked with the same token. Where nothing states groups, multi-tenant mode lets
-the registry decide (the tenant layer refuses an unbound email) and single-tenant mode,
-having no registry, refuses: a valid signature alone admits no one.
+restrict by group, their access tokens carry only ``sub``, and userinfo refuses a token
+audienced to a resource, so it is never asked. A token with no ``email`` claim is named by
+the ``(issuer, sub)`` the site learned when that person last signed in on the website; an
+unlearned subject is refused and told to sign in there. Where the token states no groups,
+multi-tenant mode lets the registry decide (the tenant layer refuses an unbound email) and
+single-tenant mode, having no registry, refuses: a valid signature alone admits no one.
 """
 
 from __future__ import annotations
 
-import hashlib
 import logging
-import threading
 import urllib.parse
 from dataclasses import dataclass
 
@@ -27,8 +27,6 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 METADATA_PATH = "/.well-known/oauth-protected-resource"
-USERINFO_CACHE_MAX = 256
-USERINFO_TIMEOUT_S = 5
 
 # Nothing configures logging, so only WARNING and above reaches stderr: the audit lines
 # are logged there. They never carry a token, an email or a subject.
@@ -51,6 +49,8 @@ class Refusal:
     reason: str
     # A token was presented, so the challenge says what was wrong with it.
     presented: bool = True
+    # What the caller can do about it, when there is something.
+    message: str | None = None
 
 
 def _unauthorized(reason: str) -> Refusal:
@@ -66,18 +66,16 @@ def _is_group_list(value) -> bool:
 
 
 class McpAuth:
-    def __init__(self, oidc, *, registry_decides: bool = False):
+    def __init__(self, oidc, *, registry_decides: bool = False, subject_email=None):
         self._oidc = oidc
         self._registry_decides = registry_decides
+        # (issuer, sub) -> learned email or None; absent in single-tenant mode.
+        self._subject_email = subject_email
         resource = urllib.parse.urlsplit(oidc.cfg.mcp_resource)
         self.resource_path = resource.path.rstrip("/")
         inserted = METADATA_PATH + self.resource_path
         self.metadata_url = f"{resource.scheme}://{resource.netloc}{inserted}"
         self.metadata_paths = (inserted, METADATA_PATH)
-        # token digest -> userinfo answer, oldest first. An expired token never gets
-        # as far as the lookup, so an entry is never used past its token's exp.
-        self._userinfo: dict[bytes, dict] = {}
-        self._userinfo_lock = threading.Lock()
 
     def on_resource(self, path: str) -> bool:
         return path == self.resource_path or path.startswith(self.resource_path + "/")
@@ -89,7 +87,7 @@ class McpAuth:
             headers={"Cache-Control": "no-store"})
 
     def check(self, authorization: str | None) -> BearerUser | Refusal:
-        """Judge an Authorization header. Blocks: it may ask the provider."""
+        """Judge an Authorization header. Blocks: it may fetch keys or read the registry."""
         from mtg_collector.oidc import ALGORITHMS, CLOCK_SKEW_S
 
         if authorization is None:
@@ -143,56 +141,37 @@ class McpAuth:
                 return _forbidden("not_in_group")
         email = claims.get("email")
         if not isinstance(email, str) or not email:
-            info = self._userinfo_for(token)
-            if info is None or info.get("sub") != sub:
-                return _forbidden("no_identity")
-            email = info.get("email")
-            if not isinstance(email, str) or not email:
-                return _forbidden("no_identity")
-            # As the kit reads it, an empty userinfo list states nothing.
-            stated = info.get("groups") or []
-            if stated:
-                if not _is_group_list(stated) or required not in stated:
-                    return _forbidden("not_in_group")
-                if groups is None:
-                    groups = stated
+            email = (self._subject_email(self._oidc.cfg.issuer, sub)
+                     if self._subject_email is not None else None)
+            if email is None:
+                return self._unknown_subject()
         if groups is None and not self._registry_decides:
             return _forbidden("no_group")
         client = claims.get("client_id") or claims.get("azp") or "unknown"
         return BearerUser(sub=sub, email=email.lower(), groups=tuple(groups or ()),
                           client=str(client))
 
-    def _userinfo_for(self, token: str) -> dict | None:
-        """Pocket ID's answer about this token, None when it will not give one."""
-        url = self._oidc._userinfo_endpoint
-        if url is None:
-            return None
-        digest = hashlib.sha256(token.encode()).digest()
-        with self._userinfo_lock:
-            if digest in self._userinfo:
-                return self._userinfo[digest]
-        resp = self._oidc._http.get(url, timeout=USERINFO_TIMEOUT_S, allow_redirects=False,
-                                    headers={"Authorization": f"Bearer {token}"})
-        if 400 <= resp.status_code < 500:
-            return None
-        resp.raise_for_status()
-        info = resp.json()
-        with self._userinfo_lock:
-            self._userinfo[digest] = info
-            while len(self._userinfo) > USERINFO_CACHE_MAX:
-                del self._userinfo[next(iter(self._userinfo))]
-        return info
+    def _unknown_subject(self) -> Refusal:
+        site = urllib.parse.urlsplit(self._oidc.cfg.redirect_url)
+        return Refusal(403, "unknown_subject",
+                       message=f"sign in once at {site.scheme}://{site.netloc}/auth/login, "
+                               "then reconnect")
 
     def refuse(self, refusal: Refusal) -> Response:
         self.refused(refusal.reason)
-        if refusal.status == 403:
+        body = {"error": refusal.reason}
+        if refusal.message is not None:
+            # No error= code: none fits, and insufficient_scope sends a client after scopes.
+            body["message"] = refusal.message
+            error = f'error_description="{refusal.message}", '
+        elif refusal.status == 403:
             error = 'error="insufficient_scope", '
         elif refusal.presented:
             error = 'error="invalid_token", '
         else:
             error = ""
         return JSONResponse(
-            {"error": refusal.reason}, status_code=refusal.status,
+            body, status_code=refusal.status,
             headers={"WWW-Authenticate": f'Bearer {error}resource_metadata="{self.metadata_url}"',
                      "Cache-Control": "no-store"})
 

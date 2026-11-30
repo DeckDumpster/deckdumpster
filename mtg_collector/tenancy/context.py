@@ -82,6 +82,25 @@ class MultiTenantResolver:
         self._registry_path = registry_path
         self._oidc = oidc
 
+    def learn_subject(self, issuer: str, sub: str, email: str) -> None:
+        """Remember who a website sign-in's subject is, for its later access tokens."""
+        from mtg_collector.db import registry
+
+        conn = registry.open_registry(self._registry_path, create=False)
+        try:
+            registry.learn_subject(conn, issuer, sub, email)
+        finally:
+            conn.close()
+
+    def subject_email(self, issuer: str, sub: str) -> str | None:
+        from mtg_collector.db import registry
+
+        conn = registry.open_registry(self._registry_path, create=False)
+        try:
+            return registry.resolve_subject(conn, issuer, sub)
+        finally:
+            conn.close()
+
     @staticmethod
     def _access_token(scope):
         from mtg_collector import access

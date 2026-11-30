@@ -49,13 +49,13 @@ def site(provider):
     return TestClient(app, base_url="https://magic.test", follow_redirects=False)
 
 
-def sign_in(client, provider, groups, code="c1"):
+def sign_in(client, provider, groups, code="c1", sub="u1", email="Me@Example.org"):
     login = client.get("/auth/login?return_to=/collection")
     assert login.status_code == 303
     query = urllib.parse.parse_qs(urllib.parse.urlparse(login.headers["location"]).query)
     assert query["code_challenge_method"] == ["S256"]
     assert query["scope"] == ["openid email profile groups"]
-    provider.grant(code, sub="u1", email="Me@Example.org", name="Me", groups=groups,
+    provider.grant(code, sub=sub, email=email, name="Me", groups=groups,
                    nonce=query["nonce"][0])
     return client.get("/auth/callback", params={"code": code, "state": query["state"][0]})
 

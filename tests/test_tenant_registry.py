@@ -4,6 +4,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 
 import pytest
 
@@ -169,6 +170,28 @@ def test_registry_refuses_newer_version(home):
     c.close()
     with pytest.raises(registry.RegistryTooNewError):
         registry.open_registry()
+
+
+def test_a_version_2_registry_gains_subject_bindings_and_keeps_its_tenants(reg):
+    i = registry.create_tenant(reg, "alice")
+    registry.add_identity(reg, "alice", "a@example.com")
+    reg.execute("DROP TABLE subject_binding")
+    reg.execute("PRAGMA user_version = 2")
+    tenants_before = [tuple(r) for r in reg.execute("SELECT * FROM user")]
+    identities_before = [tuple(r) for r in reg.execute("SELECT * FROM user_identity")]
+
+    with closing(registry.open_registry(create=False)) as c:
+        assert c.execute("PRAGMA user_version").fetchone()[0] == registry.REGISTRY_VERSION
+        assert [tuple(r) for r in c.execute("SELECT * FROM user")] == tenants_before
+        assert [tuple(r) for r in c.execute("SELECT * FROM user_identity")] == identities_before
+        assert registry.resolve_identity(c, "a@example.com") == i
+
+        assert registry.resolve_subject(c, "https://id.example", "u1") is None
+        registry.learn_subject(c, "https://id.example", "u1", " A@Example.com ")
+        assert registry.resolve_subject(c, "https://id.example", "u1") == "a@example.com"
+        assert registry.resolve_subject(c, "https://other.example", "u1") is None
+        with pytest.raises(registry.RegistryError, match="CHECK"):
+            registry.learn_subject(c, "https://id.example", "", "a@example.com")
 
 
 def test_tenant_refused_per_file_if_newer(reg):
