@@ -28,14 +28,22 @@ from starlette.responses import JSONResponse, StreamingResponse
 from mtg_collector.access import AccessDenied
 from mtg_collector.cli.crack_pack_server import CrackPackHandler
 from mtg_collector.http_cache import CACHE_HASHED_ASSET
+from mtg_collector.mcp_auth import McpAuth
 from mtg_collector.oidc import OidcMiddleware
 from mtg_collector.routes import collection as collection_routes
 from mtg_collector.tenancy import Forbidden, SingleTenantResolver, bind
 
 # The only routes served without an identity in multi-tenant mode: ops probes
-# (serving-check, backup-check, cdn-check). A ratchet test pins this tuple; a
-# route joins it by a reviewed edit here, never by a handler opting out.
-PUBLIC_ROUTES = ("/health", "/api/backup-status")
+# (serving-check, backup-check, cdn-check) and the RFC 9728 metadata a client
+# reads before it holds a token (answered by OidcMiddleware). A ratchet test pins
+# this tuple; a route joins it by a reviewed edit here, never by a handler opting out.
+_OPS_PROBES = ("/health", "/api/backup-status")
+# OidcMiddleware answers these before the tenant layer, and only with the resource
+# server on. The tenant layer never skips them: off, they demand an identity like
+# any other path.
+_METADATA_ROUTES = ("/.well-known/oauth-protected-resource/mcp",
+                    "/.well-known/oauth-protected-resource")
+PUBLIC_ROUTES = _OPS_PROBES + _METADATA_ROUTES
 
 # N4: a tenant response cached at the edge would be served to another tenant.
 CACHE_TENANT = "private, no-store"
@@ -52,7 +60,7 @@ class TenantMiddleware:
     """Resolve the tenant, bind it, run the request inside the binding.
 
     ``multi`` is multi-tenant mode: the resolver may refuse (401 bad or absent
-    identity, 403 unbound), ``PUBLIC_ROUTES`` skip resolution and bind no tenant,
+    identity, 403 unbound), the ops probes skip resolution and bind no tenant,
     and every response but a content-addressed asset is ``private, no-store``.
     """
 
@@ -65,13 +73,17 @@ class TenantMiddleware:
         if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
+        # An access token OidcMiddleware admitted: accepted once a tenant is bound.
+        bearer = scope.get("mtgc.bearer_user")
         if not self.multi:
+            if bearer is not None:
+                McpAuth.accepted(bearer)
             with bind(self.resolver.resolve(scope)):
                 await self.app(scope, receive, send)
             return
         if scope["type"] != "http":
             raise RuntimeError("multi-tenant mode serves http only")
-        if scope["path"] in PUBLIC_ROUTES:
+        if scope["path"] in _OPS_PROBES:
             await self.app(scope, receive, self._private(send))
             return
         try:
@@ -80,8 +92,12 @@ class TenantMiddleware:
             await self._refuse(send, 401, str(exc))
             return
         except Forbidden as exc:
+            if bearer is not None:
+                McpAuth.refused("no_tenant")
             await self._refuse(send, 403, str(exc))
             return
+        if bearer is not None:
+            McpAuth.accepted(bearer)
         with bind(tenant):
             await self.app(scope, receive, self._private(send))
 
@@ -248,7 +264,7 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     if oidc is not None:
         # Added last, so outermost: no human path reaches the tenant layer unsigned.
         also = getattr(resolver, "carries_valid_access", None) if multi else None
-        app.add_middleware(OidcMiddleware, oidc=oidc, also_accepts=also)
+        app.add_middleware(OidcMiddleware, oidc=oidc, also_accepts=also, multi=multi)
     app.add_route("/health", _health, methods=["GET"], include_in_schema=False)
     # Native families first; Starlette matches in registration order, so
     # anything they do not claim falls through to the adapter below.

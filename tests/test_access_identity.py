@@ -230,7 +230,9 @@ def test_get_conn_opens_the_tenants_file(multi, monkeypatch):
 
 
 def test_public_routes_are_a_pinned_list():
-    assert PUBLIC_ROUTES == ("/health", "/api/backup-status")
+    assert PUBLIC_ROUTES == ("/health", "/api/backup-status",
+                             "/.well-known/oauth-protected-resource/mcp",
+                             "/.well-known/oauth-protected-resource")
 
 
 def test_health_is_public_and_binds_no_tenant(multi):

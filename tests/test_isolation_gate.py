@@ -28,6 +28,7 @@ from mtg_collector.tenancy import MultiTenantResolver, images, paths
 from tests.jwks_server import JwksServer
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
+REPO_ROOT = Path(__file__).resolve().parent.parent
 A_EMAIL = "alice@x.org"
 B_EMAIL = "bobby@x.org"
 
@@ -233,7 +234,9 @@ def test_unknown_paths_and_static_demand_an_identity_too(world):
 
 
 def test_public_routes_are_exactly_the_ops_probes():
-    assert PUBLIC_ROUTES == ("/health", "/api/backup-status")
+    assert PUBLIC_ROUTES == ("/health", "/api/backup-status",
+                             "/.well-known/oauth-protected-resource/mcp",
+                             "/.well-known/oauth-protected-resource")
 
 
 # --- caches ---------------------------------------------------------------------
