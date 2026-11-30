@@ -16,6 +16,7 @@ from mtg_collector.db.models import (
     BatchRepository,
     Card,
     CardRepository,
+    CollectionEntry,
     CollectionRepository,
     Deck,
     DeckRepository,
@@ -116,6 +117,22 @@ class TestAcquireExpectedCards:
         db.commit()
         for entry in mat["matched"]:
             assert entry["found"] == entry["expected"]
+
+    def test_materialize_never_gives_one_copy_to_two_lines(self, seeded):
+        """Two lines wanting the same card share one copy: the second is short."""
+        db, deck_a_id, _ = seeded
+        repo = DeckRepository(db)
+        repo.set_expected_cards(deck_a_id, [
+            {"printing_id": "p_nf", "zone": "mainboard", "quantity": 1},
+            {"printing_id": "p_nf", "zone": "sideboard", "quantity": 1},
+        ])
+        CollectionRepository(db).add(CollectionEntry(
+            id=None, printing_id="p_nf", finish="nonfoil"))
+        mat = repo.materialize_deck(deck_a_id)
+        db.commit()
+        assert mat["total_matched"] == 1
+        assert [m["short"] for m in mat["missing"]] == [1]
+        assert db.execute("SELECT COUNT(*) FROM deck_cards").fetchone()[0] == 1
 
     def test_acquire_twice_doubles_rows(self, seeded):
         db, deck_a_id, _ = seeded

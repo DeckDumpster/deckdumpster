@@ -57,6 +57,10 @@ bash deploy/setup.sh <instance> --test
 systemctl --user start mtgc-<instance>
 uv run pytest tests/integration/ --instance <instance>
 
+# MCP conformance (in tier 3's directory, needs no container) — needs dumpster-kit's
+# mcp-conformance on PATH: flake.nix pins it, deploy/runner-deps.sh installs it
+uv run pytest tests/integration/test_mcp_conformance.py
+
 # 4. Scryfall comparison corpus — opt-in, cached in tests/.scryfall_cache.sqlite (~30s warm)
 uv run pytest tests/test_search_scryfall.py --scryfall
 
@@ -389,6 +393,15 @@ resource URL is the one accepted audience. The middleware alone writes
 like a session's. Pocket ID access tokens carry only `sub`, so email comes from userinfo.
 Where nothing states groups the registry decides; single-tenant mode refuses.
 `tests/test_mcp_auth.py` is the gate.
+
+### `/mcp` tools
+`mtg_collector/mcp_server.py` serves dumpster-kit's v1 tool contract with the SDK's low-level
+server (its high-level one answers an unknown tool with a result, which the contract refuses),
+stateless, one JSON reply per POST; GET is a 405. It holds no SQL: a tool calls what an `/api`
+route calls, or a repository method. `set_deck_lines` releases, rewrites and materializes the
+deck in one transaction and rolls it all back if any line is short. A session manager serves one
+event loop, so each uvicorn listener's lifespan makes its own — which is why `_new_listener`
+runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
 
 ### Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
 `tenancy/upgrade.py` moves a pre-tenancy `collection.sqlite` onto a ULID tenant. The legacy

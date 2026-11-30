@@ -11,6 +11,7 @@ nothing.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import email.message
 import io
@@ -29,6 +30,7 @@ from mtg_collector.access import AccessDenied
 from mtg_collector.cli.crack_pack_server import CrackPackHandler
 from mtg_collector.http_cache import CACHE_HASHED_ASSET
 from mtg_collector.mcp_auth import McpAuth
+from mtg_collector.mcp_server import McpEndpoint
 from mtg_collector.oidc import OidcMiddleware
 from mtg_collector.routes import collection as collection_routes
 from mtg_collector.tenancy import Forbidden, SingleTenantResolver, bind
@@ -256,9 +258,16 @@ async def _health(request: Request):
 def create_app(generator, static_dir: Path, db_path: str, resolver=None,
                multi: bool = False, oidc=None) -> FastAPI:
     """The app: tenant middleware in front, the legacy adapter behind every path."""
+    mcp = McpEndpoint(db_path)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        async with mcp.run():
+            yield
+
     # No /docs, /redoc or /openapi.json yet: the legacy server never served
     # them, and the adapter must see every path it served.
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(TenantMiddleware, resolver=resolver or SingleTenantResolver(),
                        multi=multi)
     if oidc is not None:
@@ -269,6 +278,7 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     # Native families first; Starlette matches in registration order, so
     # anything they do not claim falls through to the adapter below.
     app.include_router(collection_routes.create_router(db_path))
+    app.add_route("/mcp", mcp, methods=["GET", "POST", "DELETE"], include_in_schema=False)
     app.add_route(
         "/{path:path}",
         make_legacy_endpoint(generator, static_dir, db_path),

@@ -10,11 +10,12 @@ To run: uv run pytest tests/test_attach_shared.py -v
 import os
 import sqlite3
 import tempfile
+from contextlib import closing
 from unittest.mock import patch
 
 import pytest
 
-from mtg_collector.db.connection import attach_shared
+from mtg_collector.db.connection import attach_shared, open_connection
 from mtg_collector.db.schema import SHARED_TABLES, SHARED_VIEWS, init_db
 from tests.legacy_handler import bare_handler
 
@@ -338,22 +339,27 @@ def test_multiple_connections_independent(user_db_path, shared_db_path):
 # ── Price lookup with ATTACH ──
 
 
-def test_get_sqlite_price_with_shared(user_db_path, shared_db_path):
-    """_get_sqlite_price reads from shared DB when _shared_db_path is set."""
-    from mtg_collector.cli.crack_pack_server import _get_sqlite_price
-
-    with patch("mtg_collector.cli.crack_pack_server._shared_db_path", shared_db_path):
-        price = _get_sqlite_price(user_db_path, "tst", "1", "tcgplayer", "normal")
-        assert price == "5.99"
+def _offer_nonfoil(db_path):
+    """card_detail prices a printing by the finishes it offers."""
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.execute("UPDATE printings SET finishes = '[\"nonfoil\"]'")
+        conn.commit()
 
 
-def test_get_sqlite_price_default_mode(single_db_path):
-    """_get_sqlite_price reads from main DB when no shared DB is set."""
-    from mtg_collector.cli.crack_pack_server import _get_sqlite_price
+def test_card_detail_reads_prices_from_the_shared_db(user_db_path, shared_db_path):
+    from mtg_collector.cli.crack_pack_server import card_detail
 
-    with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
-        price = _get_sqlite_price(single_db_path, "tst", "1", "tcgplayer", "normal")
-        assert price == "3.5"
+    _offer_nonfoil(shared_db_path)
+    with closing(open_connection(user_db_path, shared_db_path, wal=False)) as conn:
+        assert card_detail(conn, "print-1")["tcg_price"] == "5.99"
+
+
+def test_card_detail_reads_prices_from_a_single_db(single_db_path):
+    from mtg_collector.cli.crack_pack_server import card_detail
+
+    _offer_nonfoil(single_db_path)
+    with closing(open_connection(single_db_path, None, wal=False)) as conn:
+        assert card_detail(conn, "print-1")["tcg_price"] == "3.5"
 
 
 # ── busy_timeout prevents instant lock failures ──
