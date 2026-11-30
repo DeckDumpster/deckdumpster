@@ -1,86 +1,26 @@
 """Keyword alias registry, color maps, rarity ordering for the search engine."""
 
+import json
+from importlib.resources import files
+
+
+def load_keywords(path=None) -> list[dict]:
+    """The search vocabulary's entries, in the file's (usefulness) order.
+
+    Reads the ``search_keywords.json`` shipped in this package unless ``path``
+    names another file.
+    """
+    source = path or files(__package__) / "search_keywords.json"
+    return json.loads(source.read_text(encoding="utf-8"))
+
+
+def alias_table(entries: list[dict]) -> dict[str, str]:
+    """Map every alias, lowercased, to its entry's canonical name."""
+    return {alias.lower(): e["canonical"] for e in entries for alias in e["aliases"]}
+
+
 # Maps all Scryfall keyword prefixes to canonical internal names
-KEYWORD_ALIASES = {
-    # Colors
-    "c": "color",
-    "color": "color",
-    "colours": "color",
-    "id": "color_identity",
-    "identity": "color_identity",
-    "ci": "color_identity",
-    # Types
-    "t": "type",
-    "type": "type",
-    # Text
-    "o": "oracle",
-    "oracle": "oracle",
-    "fo": "fulloracle",
-    "fulloracle": "fulloracle",
-    # Mana
-    "m": "mana",
-    "mana": "mana",
-    "mv": "mana_value",
-    "manavalue": "mana_value",
-    "cmc": "mana_value",
-    # Stats
-    "pow": "power",
-    "power": "power",
-    "tou": "toughness",
-    "tough": "toughness",
-    "toughness": "toughness",
-    "pt": "powtou",
-    "powtou": "powtou",
-    "loy": "loyalty",
-    "loyalty": "loyalty",
-    # Rarity
-    "r": "rarity",
-    "rarity": "rarity",
-    # Set/edition
-    "s": "set",
-    "set": "set",
-    "e": "set",
-    "edition": "set",
-    "b": "block",
-    "block": "block",
-    "st": "set_type",
-    "cn": "collector_number",
-    "number": "collector_number",
-    # People/text
-    "a": "artist",
-    "artist": "artist",
-    "ft": "flavor",
-    "flavor": "flavor",
-    "wm": "watermark",
-    "watermark": "watermark",
-    # Keywords/abilities
-    "kw": "keyword",
-    "keyword": "keyword",
-    # Format legality
-    "f": "format",
-    "format": "format",
-    "banned": "banned",
-    "restricted": "restricted",
-    # Flags
-    "is": "is_flag",
-    "not": "not_flag",
-    "has": "has_flag",
-    # Mana production
-    "produces": "produces",
-    # Dates
-    "year": "year",
-    "date": "date",
-    # Display modifiers (extracted, not compiled to SQL)
-    "order": "order",
-    "direction": "direction",
-    "unique": "unique",
-    # Collection-specific keywords
-    "status": "status",
-    "added": "added",
-    "price": "price",
-    "deck": "deck",
-    "binder": "binder",
-}
+KEYWORD_ALIASES = alias_table(load_keywords())
 
 # Color values: single chars, full names, guild/shard/wedge names -> color letter strings
 COLOR_MAP = {
