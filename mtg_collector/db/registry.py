@@ -1,11 +1,13 @@
 """The control plane: which tenants exist, who may reach them, and their secrets.
 
-`registry.sqlite` holds three tables and no tenant data. `user` maps a handle —
+`registry.sqlite` holds five tables and no tenant data. `user` maps a handle —
 a human label, reusable once retired — to an opaque `database_id`, and the
 database_id is the only thing any path is ever built from (see
 `mtg_collector.tenancy.paths`). `user_identity` binds a verified email to one
 database_id. `tenant_key` holds a tenant's encrypted secret. `lake_tenant_key`
-holds whether that tenant's lake key may still be derived.
+holds whether that tenant's lake key may still be derived. `subject_binding`
+remembers which email an OIDC `(issuer, sub)` signed in as, for access tokens
+that carry no email; it names no tenant, so `user_identity` still decides that.
 
 Rules live in the schema as CHECKs and partial unique indexes, not only in the
 functions below, so a hand-written INSERT cannot break them.
@@ -27,7 +29,7 @@ from mtg_collector.lake import keys as lake_keys
 from mtg_collector.tenancy import keycrypt, paths
 from mtg_collector.utils import now_iso
 
-REGISTRY_VERSION = 2
+REGISTRY_VERSION = 3
 
 REGISTRY_SQL = """
 CREATE TABLE IF NOT EXISTS user (
@@ -63,6 +65,18 @@ CREATE TABLE IF NOT EXISTS user_identity (
 CREATE UNIQUE INDEX IF NOT EXISTS user_identity_active_email
     ON user_identity(email) WHERE retired_at IS NULL;
 CREATE INDEX IF NOT EXISTS user_identity_database_id ON user_identity(database_id);
+
+-- Learned at website sign-in (oidc.Oidc.callback).  Maps to an email, not a
+-- database_id, so a later identity add/remove applies to bearers too.
+CREATE TABLE IF NOT EXISTS subject_binding (
+    issuer     TEXT NOT NULL,
+    sub        TEXT NOT NULL CHECK (length(sub) > 0),
+    email      TEXT NOT NULL
+        CHECK (email = lower(email) AND email = trim(email)
+               AND email LIKE '_%@_%.%' AND email NOT LIKE '% %'),
+    learned_at TEXT NOT NULL,
+    PRIMARY KEY (issuer, sub)
+);
 
 CREATE TABLE IF NOT EXISTS tenant_key (
     database_id TEXT PRIMARY KEY REFERENCES user(database_id),
@@ -366,6 +380,25 @@ def resolve_identity(conn, email: str) -> Optional[str]:
         "SELECT i.database_id FROM user_identity i JOIN user u USING (database_id) "
         "WHERE i.email = ? AND i.retired_at IS NULL AND u.retired_at IS NULL",
         (_normalise_email(email),),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def learn_subject(conn, issuer: str, sub: str, email: str) -> None:
+    """Record who an OIDC subject signed in as; a later sign-in replaces it."""
+    with _tx(conn):
+        conn.execute(
+            "INSERT INTO subject_binding (issuer, sub, email, learned_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(issuer, sub) DO UPDATE SET email = excluded.email, "
+            "learned_at = excluded.learned_at",
+            (issuer, sub, _normalise_email(email), now_iso()),
+        )
+
+
+def resolve_subject(conn, issuer: str, sub: str) -> Optional[str]:
+    """The email an OIDC subject last signed in as, or None."""
+    row = conn.execute(
+        "SELECT email FROM subject_binding WHERE issuer = ? AND sub = ?", (issuer, sub)
     ).fetchone()
     return row[0] if row else None
 

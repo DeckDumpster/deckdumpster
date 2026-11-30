@@ -40,6 +40,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import functools
 import hashlib
 import hmac
 import json
@@ -241,7 +242,6 @@ class Oidc:
         self._authorization_endpoint = disc["authorization_endpoint"]
         self._token_endpoint = disc["token_endpoint"]
         self._jwks_uri = disc["jwks_uri"]
-        self._userinfo_endpoint = disc.get("userinfo_endpoint")
         self._refresh_keys()
 
     # -- provider -----------------------------------------------------------------
@@ -380,7 +380,7 @@ class Oidc:
             FLOW_COOKIE, self._signer.seal(FLOW_COOKIE, flow), "/auth", FLOW_TTL_S))
         return resp
 
-    def callback(self, request: Request) -> Response:
+    def callback(self, request: Request, learn_subject=None) -> Response:
         raw = request.cookies.get(FLOW_COOKIE)
         flow = self._signer.open(FLOW_COOKIE, raw) if raw else None
         q = request.query_params
@@ -430,6 +430,8 @@ class Oidc:
             "groups": groups, "signed_in": int(self._clock()),
             "exp": int(self._clock()) + self.cfg.session_ttl_s,
         }
+        if learn_subject is not None and user["email"]:
+            learn_subject(self.cfg.issuer, claims["sub"], user["email"])
         out = RedirectResponse(safe_return_to(flow["return_to"]), status_code=303)
         out.headers.append("set-cookie", _cookie_header(
             SESSION_COOKIE, self._signer.seal(SESSION_COOKIE, user), "/",
@@ -463,11 +465,14 @@ class OidcMiddleware:
     layer is the only writer of ``scope["mtgc.bearer_user"]``.
     """
 
-    def __init__(self, app, oidc: Oidc, also_accepts=None, multi: bool = False):
+    def __init__(self, app, oidc: Oidc, also_accepts=None, multi: bool = False,
+                 learn_subject=None, subject_email=None):
         self.app = app
         self.oidc = oidc
-        self.mcp = (McpAuth(oidc, registry_decides=multi)
+        self.mcp = (McpAuth(oidc, registry_decides=multi, subject_email=subject_email)
                     if oidc.cfg.mcp_resource is not None else None)
+        # Multi-tenant mode: the tenant layer records each website sign-in's subject.
+        self.learn_subject = learn_subject
         # Multi-tenant mode: a request carrying a valid Access JWT passes to the
         # tenant layer, which verifies it again and resolves the tenant.
         self.also_accepts = also_accepts
@@ -478,7 +483,9 @@ class OidcMiddleware:
             return
         request = Request(scope, receive)
         path = scope["path"]
-        routes = {"/auth/login": self.oidc.login, "/auth/callback": self.oidc.callback,
+        routes = {"/auth/login": self.oidc.login,
+                  "/auth/callback": functools.partial(self.oidc.callback,
+                                                      learn_subject=self.learn_subject),
                   "/auth/logout": self.oidc.logout}
         if path in routes:
             response = await asyncio.to_thread(routes[path], request)
