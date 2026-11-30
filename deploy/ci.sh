@@ -57,6 +57,8 @@ esac
 export INSTANCE="${INSTANCE:-ci-test}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-.uv-cache}"
+# Where runner-deps.sh's `nix profile install` puts mcp-conformance.
+export PATH="$PATH:$HOME/.nix-profile/bin"
 
 # Nothing this job builds belongs on the disk prod runs from (de-3mo). Which
 # disk that is on the runner box is host config, not a repo constant, so it

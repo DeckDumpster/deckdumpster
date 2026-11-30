@@ -45,6 +45,16 @@ Start the server and open `http://localhost:8080`. The site is the primary inter
 - `/sheets`, `/set-value` — explore booster sheet layouts and per-set price totals.
 - `/search-help` — full search syntax reference.
 
+## Agent access
+
+`/mcp` serves your collection and decks to an MCP client: search, card data, and creating, editing, releasing, deleting and checking decks. It acts as you, on your own collection.
+
+```bash
+claude mcp add --transport http deckdumpster https://magic.dumpster.cards/mcp
+```
+
+Then run `/mcp` in Claude Code and choose Authenticate.
+
 ## Search syntax (quick reference)
 
 Standard Scryfall keywords: `c`/`color`, `id`/`identity`, `t`/`type`, `o`/`oracle`, `m`/`mana`, `mv`/`cmc`, `pow`, `tou`, `loy`, `r`/`rarity`, `s`/`set`, `b`/`block`, `cn`/`number`, `a`/`artist`, `ft`/`flavor`, `kw`/`keyword`, `f`/`format`, `banned`, `restricted`, `year`, `layout`, `produces`, `is:`, `has:`, `unique:`.

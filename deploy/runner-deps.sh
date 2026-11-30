@@ -238,11 +238,49 @@ check_cv_libs() {
     return 1
 }
 
+# dumpster-kit's mcp-conformance, which the integration tier runs against /mcp.
+# The pin is flake.nix's mcp-conformance package: Nix builds that and nothing else
+# installs it. The version is part of the store path, so a binary left behind by an
+# older pin on a long-lived runner reads as missing.
+REPO_DIR="$(dirname "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")"
+NIX_VERSION=2.35.2
+nix_path() { export PATH="$PATH:$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin"; }
+nix_flakes() { nix --extra-experimental-features 'nix-command flakes' "$@"; }
+
+mcp_conformance_pin() {
+    sed -n '/pname = "mcp-conformance";/,/version = /s/.*version = "\([^"]*\)";.*/\1/p' "$REPO_DIR/flake.nix"
+}
+
+check_mcp_conformance() {
+    local pin bin
+    pin="$(mcp_conformance_pin)"
+    bin="$(command -v mcp-conformance 2>/dev/null)"
+    case "$(readlink -f "${bin:-/nonexistent}")" in
+        *"-mcp-conformance-${pin}/bin/mcp-conformance") note "mcp-conformance $pin"; return 0 ;;
+    esac
+    lack "mcp-conformance ${pin}" "tests/integration/test_mcp_conformance.py runs the kit's conformance suite against /mcp"
+    return 1
+}
+
+install_mcp_conformance() {
+    if ! command -v nix >/dev/null 2>&1; then
+        note "installing nix $NIX_VERSION from its official release"
+        curl -fLsS "https://releases.nixos.org/nix/nix-${NIX_VERSION}/install" | sh -s -- --daemon --yes
+    fi
+    # `profile install` refuses a second package of the same name, so an older
+    # pin is removed first; removing one that is not there only says so.
+    nix_flakes profile remove mcp-conformance >/dev/null 2>&1
+    note "building mcp-conformance $(mcp_conformance_pin) from flake.nix"
+    nix_flakes profile install "${REPO_DIR}#mcp-conformance"
+}
+
+nix_path
 run_checks() {
     MISSING=()
     check_podman;        check_uv
     check_subid;         check_linger
     check_chromium_libs; check_cv_libs
+    check_mcp_conformance
 }
 
 if [ "$MODE" = check ]; then
@@ -280,6 +318,8 @@ if command -v loginctl >/dev/null 2>&1 \
     note "enabling linger for ${RUNUSER}"
     $SUDO loginctl enable-linger "$RUNUSER" || true
 fi
+
+check_mcp_conformance >/dev/null 2>&1 || install_mcp_conformance
 
 # Re-check and report. The installer exits non-zero when something it tried to
 # install is still absent, so a partial install is a failure here rather than a
