@@ -2779,6 +2779,9 @@ class DeckRepository:
         missing = []
         # Group collection_ids by zone for batch add_cards calls
         zone_ids: Dict[str, List[int]] = {}
+        # Nothing is written until every line has chosen, so the query cannot
+        # see what an earlier line took.
+        claimed: set = set()
 
         for exp in expected:
             # NULL finish means old/unresolved data — treat as nonfoil (the default).
@@ -2787,12 +2790,12 @@ class DeckRepository:
                 "SELECT col.id, col.printing_id FROM collection col "
                 "JOIN printings p ON col.printing_id = p.printing_id "
                 f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_COPY_SQL} "
-                "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id "
-                "LIMIT ?",
-                (exp["oracle_id"], exp_finish, DECK_STATE_CONSTRUCTED, exp["printing_id"], exp["quantity"]),
+                "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id",
+                (exp["oracle_id"], exp_finish, DECK_STATE_CONSTRUCTED, exp["printing_id"]),
             ).fetchall()
 
-            found_ids = [r["id"] for r in rows]
+            found_ids = [r["id"] for r in rows if r["id"] not in claimed][:exp["quantity"]]
+            claimed.update(found_ids)
             zone = exp["zone"]
             entry = {
                 "name": exp["name"],
