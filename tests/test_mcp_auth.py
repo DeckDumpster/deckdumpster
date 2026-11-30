@@ -88,10 +88,10 @@ def bearer(t):
 
 
 def assert_admitted_as(w, t, tenant):
-    """The token reaches /mcp (no tools yet: the adapter's 404) and /api, bound to ``tenant``."""
+    """The token reaches /mcp (a GET there is the endpoint's own 405) and /api, bound to ``tenant``."""
     w.bound.clear()
     mcp = w.client.get("/mcp", headers=bearer(t))
-    assert mcp.status_code == 404, mcp.text
+    assert mcp.status_code == 405, mcp.text
     assert mcp.headers["cache-control"] == "no-store"
     api = w.client.get("/api/decks", headers=bearer(t))
     assert api.status_code == 200, api.text
@@ -335,10 +335,10 @@ def test_single_tenant_mode_admits_nobody_without_a_stated_group(tmp_path, monke
     assert client.get("/mcp", headers=bearer(via_userinfo)).status_code == 403
     # control arms: a group stated by the token, or by userinfo
     ok = client.get("/mcp", headers=bearer(token(provider)))
-    assert ok.status_code == 404 and ok.headers["cache-control"] == "no-store"
+    assert ok.status_code == 405 and ok.headers["cache-control"] == "no-store"
     stated = token(provider, groups=None, email=None, jti="2")
     provider.userinfo[stated] = {"sub": "u1", "email": ALICE, "groups": [GROUP]}
-    assert client.get("/mcp", headers=bearer(stated)).status_code == 404
+    assert client.get("/mcp", headers=bearer(stated)).status_code == 405
 
 
 # --- the log -------------------------------------------------------------------
@@ -422,7 +422,7 @@ def test_a_machine_token_on_api_is_still_401(tmp_path, monkeypatch, provider):
     r = client.get("/api/decks", headers=bearer(t))
     assert r.status_code == 401
     assert r.json() == {"error": "a machine token reaches /health and nothing else"}
-    assert client.get("/mcp", headers=bearer(token(provider))).status_code == 404  # control
+    assert client.get("/mcp", headers=bearer(token(provider))).status_code == 405  # control
 
 
 # --- the ratchet, with the resource server on ------------------------------------

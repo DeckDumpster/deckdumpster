@@ -1,0 +1,478 @@
+"""``/mcp``: dumpster-kit's v1 tool contract over Streamable HTTP.
+
+``McpEndpoint`` is the ASGI app the route table mounts. Who is calling is settled
+before a request gets here (``mcp_auth`` admits the bearer, the tenant middleware
+binds the tenant), so a tool only ever opens the caller's own database. No SQL
+lives here: each tool calls a function an ``/api`` route also calls, or a
+repository method.
+
+The SDK's low-level server is used because the contract wants an unknown tool
+answered as a JSON-RPC error; its high-level server answers with a tool result.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import anyio
+from jsonschema import Draft202012Validator
+from mcp.server.lowlevel import Server
+from mcp.server.streamable_http_manager import (
+    StreamableHTTPASGIApp,
+    StreamableHTTPSessionManager,
+)
+from mcp.shared.exceptions import MCPError
+from mcp_types import (
+    INVALID_PARAMS,
+    CallToolResult,
+    ListToolsResult,
+    TextContent,
+)
+from mcp_types import Tool as McpTool
+from starlette.responses import Response
+
+from mtg_collector.db.models import DeckGroupRepository, DeckRepository, PrintingRepository
+from mtg_collector.search.keywords import load_keywords
+from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
+
+SERVER_NAME = "deckdumpster"
+ZONES = ["mainboard", "sideboard", "commander"]
+_SQLITE_INT_MAX = 2**63 - 1
+_SEARCH_EXAMPLES = (
+    "t:creature c:g mv<=3 (green creatures with mana value 3 or less)",
+    'o:"draw a card" r>=rare (rare or better cards that draw a card)',
+)
+
+
+class Refusal(Exception):
+    """The call was well formed and the answer is no: an ``isError`` result."""
+
+
+class _Tenant:
+    """The calling tenant's database. Everything here blocks."""
+
+    def __init__(self, db_path: str):
+        self.db_path = db_path
+
+    def database(self):
+        from mtg_collector.cli import crack_pack_server as cps
+
+        # Opening a missing file would create an empty database in its place.
+        if not os.path.exists(tenant_db_path(self.db_path)):
+            raise Refusal("no collection data for this account")
+        return tenant_connection(self.db_path, cps._shared_db_path)
+
+    @contextlib.contextmanager
+    def transaction(self):
+        """Commit when the block returns, roll back when it raises."""
+        conn = self.database()
+        try:
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    description: str
+    input_schema: dict
+    handler: Callable[[_Tenant, dict], dict]
+
+
+def _object(properties: dict | None = None, required: tuple = ()) -> dict:
+    schema = {"type": "object", "properties": properties or {}, "additionalProperties": False}
+    if required:
+        schema["required"] = list(required)
+    return schema
+
+
+_STRING = {"type": "string"}
+_ID = {"type": "integer", "minimum": 1, "maximum": _SQLITE_INT_MAX}
+_DECK_ID = _object({"id": _ID}, ("id",))
+
+
+def _search_description() -> str:
+    entries = load_keywords()
+    operators = dict.fromkeys(op for e in entries for op in e["operators"])
+    lines = [
+        "Search the caller's card collection with Scryfall-style query syntax. Bare words "
+        "search the card name. Without status:, only owned and ordered cards match; "
+        "is:unowned also searches cards not in the collection.",
+        "",
+        f"Operators: {' '.join(operators)}",
+        "",
+        "Terms:",
+    ]
+    for e in entries:
+        lines.append(
+            f"- {e['canonical']} ({', '.join(e['aliases'])}; {' '.join(e['operators'])}): "
+            f"{e['help']}"
+        )
+    lines += ["", "Examples:", *(f"- {example}" for example in _SEARCH_EXAMPLES)]
+    lines += ["", "Call query_help for the vocabulary as data."]
+    return "\n".join(lines)
+
+
+def _search_cards(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.routes.collection import collection_list
+
+    params = {key: [str(args[key])] for key in ("q", "cursor", "limit") if key in args}
+    opened = []
+
+    def get_conn():
+        opened.append(tenant.database())
+        return opened[-1]
+
+    try:
+        found = collection_list(get_conn, params)
+    finally:
+        for conn in opened:
+            conn.close()
+    if found.status == 400:
+        position = found.obj.get("position")
+        where = "" if position is None else f" (position {position})"
+        raise Refusal(f"{found.obj['error']}{where}")
+    if found.status != 200:
+        raise RuntimeError(f"collection search answered {found.status}: {found.obj}")
+    return {"results": found.obj["rows"], "next_cursor": found.obj["next_cursor"]}
+
+
+def _query_help(tenant: _Tenant, args: dict) -> dict:
+    return {"terms": load_keywords()}
+
+
+def _get_card(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import card_detail
+
+    with tenant.transaction() as conn:
+        printing_id = args.get("printing_id")
+        if printing_id is None:
+            printing = PrintingRepository(conn).get_by_set_cn(
+                args["set"].lower(), args["collector_number"])
+            printing_id = None if printing is None else printing.printing_id
+        card = None if printing_id is None else card_detail(conn, printing_id)
+    if card is None:
+        raise Refusal("card not found")
+    return card
+
+
+def _check_get_card(args: dict) -> str | None:
+    """One way of naming the card. Kept out of the schema: a tool schema cannot
+    carry a top-level oneOf."""
+    by_number = {"set", "collector_number"} & set(args)
+    if "printing_id" in args and not by_number:
+        return None
+    if "printing_id" not in args and len(by_number) == 2:
+        return None
+    return "give either printing_id, or set and collector_number"
+
+
+def _collection_summary(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        decks = DeckRepository(conn)
+        counts = decks.copy_counts()
+        return {
+            "owned_copies": counts["owned"],
+            "reserved_copies": counts["reserved"],
+            "available_copies": counts["available"],
+            "decks": len(decks.list_all()),
+            "deck_groups": len(DeckGroupRepository(conn).list_all()),
+        }
+
+
+def _list_decks(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        return {"decks": DeckRepository(conn).list_all()}
+
+
+def _require_deck(repo: DeckRepository, deck_id: int) -> dict:
+    deck = repo.get(deck_id)
+    if deck is None:
+        raise Refusal("deck not found")
+    return deck
+
+
+def _deck_view(repo: DeckRepository, deck_id: int) -> dict:
+    """The deck and its lines, each holding its share of the card's reserved copies.
+
+    A copy goes to the line it matches best (zone, finish and printing, then looser),
+    and no line takes more than its quantity.
+    """
+    deck = _require_deck(repo, deck_id)
+    expected = repo.get_expected_cards(deck_id)
+    unplaced = sorted(
+        (c for c in repo.get_cards(deck_id) if c["id"] is not None), key=lambda c: c["id"])
+    held: list[list[dict]] = [[] for _ in expected]
+    matches = (
+        lambda c, e: (c["deck_zone"], c["finish"], c["printing_id"])
+        == (e["zone"], e["finish"], e["printing_id"]),
+        lambda c, e: (c["deck_zone"], c["finish"]) == (e["zone"], e["finish"]),
+        lambda c, e: c["deck_zone"] == e["zone"],
+        lambda c, e: True,
+    )
+    for matching in matches:
+        for line, copies in zip(expected, held):
+            for copy in list(unplaced):
+                if len(copies) >= line["quantity"]:
+                    break
+                if copy["oracle_id"] == line["oracle_id"] and matching(copy, line):
+                    copies.append(copy)
+                    unplaced.remove(copy)
+    lines = [
+        {
+            "printing_id": line["printing_id"],
+            "name": line["name"],
+            "set_code": line["set_code"],
+            "collector_number": line["collector_number"],
+            "zone": line["zone"],
+            "qty": line["quantity"],
+            "finish": line["finish"],
+            "reserved": len(copies),
+            "copies": [
+                {
+                    "copy_id": c["id"],
+                    "printing_id": c["printing_id"],
+                    "set_code": c["set_code"],
+                    "collector_number": c["collector_number"],
+                    "finish": c["finish"],
+                }
+                for c in copies
+            ],
+        }
+        for line, copies in zip(expected, held)
+    ]
+    return {"deck": deck, "lines": lines}
+
+
+def _get_deck(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        return _deck_view(DeckRepository(conn), int(args["id"]))
+
+
+def _create_deck(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import DeckCreateRefused, create_deck
+
+    with tenant.transaction() as conn:
+        try:
+            deck = create_deck(conn, args)
+        except DeckCreateRefused as e:
+            raise Refusal(str(e)) from None
+        return _deck_view(DeckRepository(conn), deck["id"])
+
+
+def _set_deck_lines(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    cards = [
+        {
+            "printing_id": line["printing_id"],
+            "quantity": int(line["qty"]),
+            "zone": line.get("zone", "mainboard"),
+            "finish": line.get("finish"),
+        }
+        for line in args["lines"]
+    ]
+    with tenant.transaction() as conn:
+        repo = DeckRepository(conn)
+        _require_deck(repo, deck_id)
+        printings = PrintingRepository(conn)
+        seen = set()
+        for card in cards:
+            if printings.get(card["printing_id"]) is None:
+                raise Refusal(f"unknown printing_id {card['printing_id']!r}")
+            if (card["printing_id"], card["zone"]) in seen:
+                raise Refusal(
+                    f"more than one line for printing_id {card['printing_id']!r} "
+                    f"in zone {card['zone']}")
+            seen.add((card["printing_id"], card["zone"]))
+        # First, so the deck's own copies are free to be chosen again. It also
+        # takes the write lock, so the copies chosen below cannot be taken meanwhile.
+        repo.release(deck_id)
+        try:
+            repo.set_expected_cards(deck_id, cards)
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+        missing = repo.materialize_deck(deck_id)["missing"]
+        if missing:
+            short = "\n".join(
+                f"- {m['name']} (printing_id {m['printing_id']}, {m['zone']}): "
+                f"expected {m['expected']}, found {m['found']}, short {m['short']}"
+                for m in missing
+            )
+            raise Refusal(
+                f"nothing changed: not enough free owned copies for these lines\n{short}")
+        return _deck_view(repo, deck_id)
+
+
+def _release_deck(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with tenant.transaction() as conn:
+        repo = DeckRepository(conn)
+        _require_deck(repo, deck_id)
+        released = repo.release(deck_id)
+        return {"released": released, "deck": repo.get(deck_id)}
+
+
+def _delete_deck(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        if not DeckRepository(conn).delete(int(args["id"])):
+            raise Refusal("deck not found")
+    return {"ok": True}
+
+
+def _validate_deck(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        result = DeckRepository(conn).validate(int(args["id"]))
+    if result is None:
+        raise Refusal("deck not found")
+    return result
+
+
+_LINE = _object(
+    {
+        "printing_id": _STRING,
+        "qty": {"type": "integer", "minimum": 1, "maximum": 1000},
+        "zone": {"type": "string", "enum": ZONES, "default": "mainboard"},
+        "finish": _STRING,
+    },
+    ("printing_id", "qty"),
+)
+
+TOOLS = (
+    ToolSpec(
+        "search_cards", _search_description(),
+        _object(
+            {"q": _STRING, "cursor": _STRING, "limit": {"type": "integer"}}, ("q",)),
+        _search_cards),
+    ToolSpec(
+        "get_card",
+        "One printing's card data and prices, named either by printing_id or by set and "
+        "collector_number together.",
+        _object({"printing_id": _STRING, "set": _STRING, "collector_number": _STRING}),
+        _get_card),
+    ToolSpec(
+        "query_help", "Every search_cards term with its aliases, operators and help.",
+        _object(), _query_help),
+    ToolSpec(
+        "collection_summary",
+        "How many copies are owned, reserved by decks and free to reserve, and how many "
+        "decks and deck groups there are.",
+        _object(), _collection_summary),
+    ToolSpec("list_decks", "Every deck in the collection.", _object(), _list_decks),
+    ToolSpec(
+        "get_deck", "One deck: its lines and the copies each line has reserved.",
+        _DECK_ID, _get_deck),
+    ToolSpec(
+        "create_deck", "Create an empty deck. deck_group names an existing group.",
+        _object(
+            {"name": _STRING, "format": _STRING, "description": _STRING,
+             "deck_group": _STRING},
+            ("name",)),
+        _create_deck),
+    ToolSpec(
+        "set_deck_lines",
+        "Replace all of a deck's lines and reserve one owned, free copy per card. If any "
+        "line is short the whole call is refused, nothing changes, and the short lines "
+        "are named. Any printing of the card in the line's finish may fill it; the "
+        "line's own printing is preferred.",
+        _object({"id": _ID, "lines": {"type": "array", "items": _LINE}}, ("id", "lines")),
+        _set_deck_lines),
+    ToolSpec(
+        "release_deck",
+        "Return a deck's reserved copies to the collection; the deck and its lines stay.",
+        _DECK_ID, _release_deck),
+    ToolSpec(
+        "delete_deck", "Delete a deck. Its copies stay in the collection.",
+        _DECK_ID, _delete_deck),
+    ToolSpec(
+        "validate_deck",
+        "Check each line's card is legal in the deck's format, when the card data knows "
+        "that format. Deck size and copy limits are not checked.",
+        _DECK_ID, _validate_deck),
+)
+
+_BY_NAME = {tool.name: tool for tool in TOOLS}
+_VALIDATORS = {tool.name: Draft202012Validator(tool.input_schema) for tool in TOOLS}
+_EXTRA_CHECKS: dict[str, Callable[[dict], str | None]] = {"get_card": _check_get_card}
+
+
+def _check_arguments(name: str, arguments: dict) -> None:
+    error = next(_VALIDATORS[name].iter_errors(arguments), None)
+    if error is not None:
+        raise MCPError(INVALID_PARAMS, f"invalid arguments for {name}: {error.message}")
+    check = _EXTRA_CHECKS.get(name)
+    problem = None if check is None else check(arguments)
+    if problem is not None:
+        raise MCPError(INVALID_PARAMS, f"invalid arguments for {name}: {problem}")
+
+
+def _result(value: Any) -> CallToolResult:
+    return CallToolResult(
+        content=[TextContent(type="text", text=json.dumps(value))], structured_content=value)
+
+
+def build_server(db_path: str) -> Server:
+    tenant = _Tenant(db_path)
+
+    async def list_tools(ctx, params) -> ListToolsResult:
+        return ListToolsResult(tools=[
+            McpTool(name=t.name, description=t.description, input_schema=t.input_schema)
+            for t in TOOLS
+        ])
+
+    async def call_tool(ctx, params) -> CallToolResult:
+        tool = _BY_NAME.get(params.name)
+        if tool is None:
+            raise MCPError(INVALID_PARAMS, f"unknown tool {params.name!r}")
+        arguments = params.arguments or {}
+        _check_arguments(tool.name, arguments)
+        try:
+            # The worker thread gets a copy of the context, tenant binding included.
+            value = await anyio.to_thread.run_sync(tool.handler, tenant, arguments)
+        except Refusal as refusal:
+            return CallToolResult(
+                content=[TextContent(type="text", text=str(refusal))], is_error=True)
+        return _result(value)
+
+    return Server(SERVER_NAME, on_list_tools=list_tools, on_call_tool=call_tool)
+
+
+class McpEndpoint:
+    """The ASGI app mounted at ``/mcp``: stateless, one plain JSON reply per POST.
+
+    A session manager serves only the event loop it runs on and runs once, and
+    each listener has its own loop and lifespan, so ``run`` makes one per lifespan.
+    """
+
+    def __init__(self, db_path: str):
+        self._server = build_server(db_path)
+        self._apps: dict[asyncio.AbstractEventLoop, StreamableHTTPASGIApp] = {}
+
+    @contextlib.asynccontextmanager
+    async def run(self):
+        manager = StreamableHTTPSessionManager(self._server, json_response=True, stateless=True)
+        loop = asyncio.get_running_loop()
+        async with manager.run():
+            self._apps[loop] = StreamableHTTPASGIApp(manager)
+            try:
+                yield
+            finally:
+                del self._apps[loop]
+
+    async def __call__(self, scope, receive, send):
+        if scope["method"] == "GET":
+            # With no sessions there is nothing to push: the SDK would hold an
+            # event stream open that never carries anything.
+            await Response(status_code=405, headers={"Allow": "POST"})(scope, receive, send)
+            return
+        await self._apps[asyncio.get_running_loop()](scope, receive, send)
