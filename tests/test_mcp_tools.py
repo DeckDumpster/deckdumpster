@@ -536,7 +536,7 @@ def test_get_deck_carries_each_lines_card_and_a_digest_that_follows_the_lines(wo
     world.ok("set_deck_lines", id=deck,
              lines=[world.line(world.two, 2), world.line(world.one)])
     first = world.ok("get_deck", id=deck)
-    assert set(first) == {"deck", "lines", "cards", "lines_digest"}
+    assert set(first) == {"deck", "lines", "unplaced", "cards", "lines_digest"}
     assert first["cards"] == world.ok(
         "get_cards", ids=[line["printing_id"] for line in first["lines"]])["cards"]
     assert first["lines_digest"] == lines_digest(first["lines"], first["cards"])
