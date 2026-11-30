@@ -118,7 +118,9 @@ class MultiTenantResolver:
         from mtg_collector import access
         from mtg_collector.db import registry
 
-        email = self._oidc_email(scope)
+        # Written by OidcMiddleware alone, once the access token has passed.
+        bearer = scope.get("mtgc.bearer_user")
+        email = bearer.email if bearer is not None else self._oidc_email(scope)
         if email is None:
             token = self._access_token(scope)
             if token is None:

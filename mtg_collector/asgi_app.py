@@ -33,9 +33,12 @@ from mtg_collector.routes import collection as collection_routes
 from mtg_collector.tenancy import Forbidden, SingleTenantResolver, bind
 
 # The only routes served without an identity in multi-tenant mode: ops probes
-# (serving-check, backup-check, cdn-check). A ratchet test pins this tuple; a
-# route joins it by a reviewed edit here, never by a handler opting out.
-PUBLIC_ROUTES = ("/health", "/api/backup-status")
+# (serving-check, backup-check, cdn-check) and the RFC 9728 metadata a client
+# reads before it holds a token (answered by OidcMiddleware). A ratchet test pins
+# this tuple; a route joins it by a reviewed edit here, never by a handler opting out.
+PUBLIC_ROUTES = ("/health", "/api/backup-status",
+                 "/.well-known/oauth-protected-resource/mcp",
+                 "/.well-known/oauth-protected-resource")
 
 # N4: a tenant response cached at the edge would be served to another tenant.
 CACHE_TENANT = "private, no-store"
@@ -248,7 +251,7 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     if oidc is not None:
         # Added last, so outermost: no human path reaches the tenant layer unsigned.
         also = getattr(resolver, "carries_valid_access", None) if multi else None
-        app.add_middleware(OidcMiddleware, oidc=oidc, also_accepts=also)
+        app.add_middleware(OidcMiddleware, oidc=oidc, also_accepts=also, multi=multi)
     app.add_route("/health", _health, methods=["GET"], include_in_schema=False)
     # Native families first; Starlette matches in registration order, so
     # anything they do not claim falls through to the adapter below.

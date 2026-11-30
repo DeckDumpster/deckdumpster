@@ -1,7 +1,9 @@
-"""An in-process OIDC provider (discovery, JWKS, token endpoint) for sign-in tests.
+"""An in-process OIDC provider (discovery, JWKS, token, userinfo) for sign-in tests.
 
 Real HTTP on a loopback port, so the module's own discovery, JWKS and token-exchange
-code is what runs. ``grant(...)`` registers the claims a code will exchange for.
+code is what runs. ``grant(...)`` registers the claims a code will exchange for;
+``access_token(...)`` mints an API access token, ``userinfo[token]`` is what
+``/userinfo`` answers for it, and ``rotate()`` publishes a new signing key.
 """
 
 from __future__ import annotations
@@ -22,7 +24,11 @@ CLIENT_ID = "deckdumpster"
 class FakeProvider:
     def __init__(self):
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.kid = KID
         self.codes: dict[str, dict] = {}
+        self.userinfo: dict[str, dict] = {}
+        self.jwks_fetches = 0
+        self.userinfo_fetches = 0
         self.clock = time.time
         owner = self
 
@@ -40,10 +46,19 @@ class FakeProvider:
                     self._json({"issuer": owner.issuer,
                                 "authorization_endpoint": owner.issuer + "/authorize",
                                 "token_endpoint": owner.issuer + "/token",
-                                "jwks_uri": owner.issuer + "/jwks"})
+                                "jwks_uri": owner.issuer + "/jwks",
+                                "userinfo_endpoint": owner.issuer + "/userinfo"})
+                elif self.path == "/userinfo":
+                    owner.userinfo_fetches += 1
+                    token = self.headers.get("Authorization", "").removeprefix("Bearer ")
+                    if token in owner.userinfo:
+                        self._json(owner.userinfo[token])
+                    else:
+                        self.send_error(401)
                 elif self.path == "/jwks":
+                    owner.jwks_fetches += 1
                     jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.server_key()))
-                    jwk.update(kid=KID, alg="RS256", use="sig")
+                    jwk.update(kid=owner.kid, alg="RS256", use="sig")
                     self._json({"keys": [jwk]})
                 else:
                     self.send_error(404)
@@ -62,7 +77,7 @@ class FakeProvider:
                 now = int(owner.clock())
                 body = {"iss": owner.issuer, "aud": form["client_id"][0],
                         "iat": now, "exp": now + 300, **claims}
-                token = jwt.encode(body, owner.key, algorithm="RS256", headers={"kid": KID})
+                token = jwt.encode(body, owner.key, algorithm="RS256", headers={"kid": owner.kid})
                 self._json({"id_token": token, "access_token": "unused"})
 
             def log_message(self, *args):
@@ -77,6 +92,18 @@ class FakeProvider:
 
     def grant(self, code: str, **claims) -> None:
         self.codes[code] = claims
+
+    def access_token(self, **claims) -> str:
+        """An RS256 access token under the current key. A claim given as None is left out."""
+        now = int(self.clock())
+        body = {"iss": self.issuer, "sub": "u1", "iat": now, "exp": now + 300, **claims}
+        return jwt.encode({k: v for k, v in body.items() if v is not None}, self.key,
+                          algorithm="RS256", headers={"kid": self.kid})
+
+    def rotate(self) -> None:
+        """Replace the signing key and publish it under a new kid."""
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.kid = f"{self.kid}-next"
 
     def __enter__(self):
         self._thread.start()

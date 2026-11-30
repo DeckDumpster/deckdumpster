@@ -20,6 +20,8 @@ Configuration is the environment, all of it required (one half-set is a startup 
     MTGC_OIDC_REQUIRED_GROUP  magic-users
     MTGC_OIDC_COOKIE_KEY      >= 32 bytes, hex or base64
     MTGC_OIDC_SESSION_TTL_SECS  optional, default 30 days
+    MTGC_MCP_RESOURCE           optional: this site's /mcp URL. Set, the site is an OAuth
+                                resource server (``mcp_auth``); unset or blank, it is not.
 
 Automation (the deploy job's cdn-check, probes) does not sign in: it presents
 ``Authorization: Bearer $MTGC_AUTOMATION_TOKEN``. ``PUBLIC_PATHS`` are ops probes served
@@ -27,6 +29,10 @@ with no credential at all, except /health once ``MTGC_HEALTH_REQUIRE_AUTH=1`` (d
 then it needs a session, the automation token, or a Pocket ID
 client_credentials bearer JWT whose client id is in ``MTGC_MACHINE_CLIENTS`` (comma
 separated). A machine bearer is bound to no tenant and reaches /health and nothing else.
+
+With ``MTGC_MCP_RESOURCE`` set, a Pocket ID access token for that resource is a bearer
+on ``/mcp`` (which then takes nothing else of a person's) and on ``/api/*``. Pages stay
+cookie-only.
 """
 
 from __future__ import annotations
@@ -49,10 +55,13 @@ import requests
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
+from mtg_collector.mcp_auth import McpAuth, Refusal
+
 ENV_PREFIX = "MTGC_OIDC_"
 ENV_AUTOMATION_TOKEN = "MTGC_AUTOMATION_TOKEN"
 ENV_MACHINE_CLIENTS = "MTGC_MACHINE_CLIENTS"
 ENV_HEALTH_REQUIRE_AUTH = "MTGC_HEALTH_REQUIRE_AUTH"
+ENV_MCP_RESOURCE = "MTGC_MCP_RESOURCE"
 _REQUIRED = ("ISSUER", "CLIENT_ID", "CLIENT_SECRET", "REDIRECT_URL", "REQUIRED_GROUP",
              "COOKIE_KEY")
 
@@ -96,6 +105,7 @@ class OidcConfig:
     automation_token: str | None
     machine_clients: frozenset[str]
     health_require_auth: bool
+    mcp_resource: str | None
 
 
 def _decode_key(raw: str) -> bytes | None:
@@ -136,6 +146,12 @@ def load_config(environ=None) -> OidcConfig | None:
     flag = env.get(ENV_HEALTH_REQUIRE_AUTH, "0").strip() or "0"
     if flag not in ("0", "1"):
         raise OidcConfigError(f"{ENV_HEALTH_REQUIRE_AUTH} must be 0 or 1")
+    resource = env.get(ENV_MCP_RESOURCE, "").strip() or None
+    if resource is not None:
+        parts = urllib.parse.urlsplit(resource)
+        if parts.scheme not in ("http", "https") or not parts.netloc or not parts.path.strip("/"):
+            raise OidcConfigError(
+                f"{ENV_MCP_RESOURCE} must be this site's absolute http(s) /mcp URL")
     return OidcConfig(
         issuer=values["ISSUER"].rstrip("/"),
         client_id=values["CLIENT_ID"],
@@ -147,6 +163,7 @@ def load_config(environ=None) -> OidcConfig | None:
         automation_token=token,
         machine_clients=clients,
         health_require_auth=flag == "1",
+        mcp_resource=resource,
     )
 
 
@@ -224,6 +241,7 @@ class Oidc:
         self._authorization_endpoint = disc["authorization_endpoint"]
         self._token_endpoint = disc["token_endpoint"]
         self._jwks_uri = disc["jwks_uri"]
+        self._userinfo_endpoint = disc.get("userinfo_endpoint")
         self._refresh_keys()
 
     # -- provider -----------------------------------------------------------------
@@ -440,12 +458,16 @@ class OidcMiddleware:
 
     Browser navigations are sent to /auth/login; in-page requests (fetch/XHR) get a 401 the page turns into that redirect. A user
     signed in outside the group gets the 403 page. Public probes and automation
-    (bearer token) pass.
+    (bearer token) pass. With a resource server configured, ``/mcp`` is judged by the
+    access token alone, and so is an ``/api/*`` request that presents a bearer; this
+    layer is the only writer of ``scope["mtgc.bearer_user"]``.
     """
 
-    def __init__(self, app, oidc: Oidc, also_accepts=None):
+    def __init__(self, app, oidc: Oidc, also_accepts=None, multi: bool = False):
         self.app = app
         self.oidc = oidc
+        self.mcp = (McpAuth(oidc, registry_decides=multi)
+                    if oidc.cfg.mcp_resource is not None else None)
         # Multi-tenant mode: a request carrying a valid Access JWT passes to the
         # tenant layer, which verifies it again and resolves the tenant.
         self.also_accepts = also_accepts
@@ -462,6 +484,9 @@ class OidcMiddleware:
             response = await asyncio.to_thread(routes[path], request)
             await response(scope, receive, send)
             return
+        if self.mcp is not None and path in self.mcp.metadata_paths:
+            await self.mcp.metadata(request)(scope, receive, send)
+            return
         gated = path == HEALTH_PATH and self.oidc.cfg.health_require_auth
         if (path in PUBLIC_PATHS and not gated) or self.oidc.automation_ok(request):
             await self.app(scope, receive, send)
@@ -475,6 +500,15 @@ class OidcMiddleware:
                     {"error": "a machine token reaches /health and nothing else"},
                     status_code=401)(scope, receive, send)
             return
+        if self.mcp is not None:
+            authorization = request.headers.get("authorization")
+            if self.mcp.on_resource(path):
+                await self._bearer(authorization, scope, receive, self._no_store(send))
+                return
+            scheme = (authorization or "").partition(" ")[0].lower()
+            if path.startswith("/api/") and scheme == "bearer":
+                await self._bearer(authorization, scope, receive, send)
+                return
         if self.also_accepts is not None and await asyncio.to_thread(self.also_accepts, scope):
             await self.app(scope, receive, send)
             return
@@ -505,6 +539,27 @@ class OidcMiddleware:
             response = JSONResponse({"error": "sign-in required"}, status_code=401,
                                     headers={LOGIN_REQUIRED_HEADER: "1"})
         await response(scope, receive, send)
+
+    async def _bearer(self, authorization, scope, receive, send):
+        """Admit by access token or refuse: never a redirect, never the session."""
+        verdict = await asyncio.to_thread(self.mcp.check, authorization)
+        if isinstance(verdict, Refusal):
+            await self.mcp.refuse(verdict)(scope, receive, send)
+            return
+        self.mcp.accepted(verdict)
+        scope["mtgc.bearer_user"] = verdict
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    def _no_store(send):
+        async def wrapped(message):
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [
+                    *((k, v) for k, v in message.get("headers", [])
+                      if k.lower() != b"cache-control"),
+                    (b"cache-control", b"no-store")]}
+            await send(message)
+        return wrapped
 
     @staticmethod
     def _navigates(scope) -> bool:
