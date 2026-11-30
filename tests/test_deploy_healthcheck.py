@@ -57,9 +57,14 @@ def run_deploy(tmp_path):
     (home / ".config/containers/systemd").mkdir(parents=True)
     (home / ".config/containers/systemd/mtgc-prod.container").write_text("")
 
+    # deploy.sh ends in reclaim.sh, which removes stale entries from the build
+    # cache under TMPDIR: never let that be the host's (sp-nj3mgb).
+    (tmp_path / "tmp").mkdir()
+
     def run(serves, publish_8080):
         env = dict(os.environ)
         env.update(
+            TMPDIR=str(tmp_path / "tmp"),
             HOME=str(home),
             PATH=f"{bin_dir}:{env['PATH']}",
             XDG_RUNTIME_DIR=str(tmp_path / "run"),

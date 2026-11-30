@@ -99,13 +99,24 @@ fi
 
 # `podman images` prints short ids and `image inspect` full ones, so a listed id
 # is kept when a kept image's full id starts with it.
+# A stopped instance has no container to make Podman refuse, and removing the
+# image its unit names leaves that unit in a crash loop (de-z9xj).
+for unit in "$HOME/.config/containers/systemd/mtgc-"*.container; do
+    [ -f "$unit" ] || continue
+    name="$(basename "$unit" .container)"
+    ref="mtgc:${name#mtgc-}"
+    # Absent here when the instance lives in another store.
+    if podman image exists "$ref"; then
+        KEEP_REFS+=("$ref")
+    fi
+done
+
+# A ref that cannot be resolved stops the script (set -e) before any image goes:
+# removing without knowing what to keep is the one unsafe way to go on.
 KEEP_IDS=()
 for ref in "${KEEP_REFS[@]}"; do
-    if id="$(podman image inspect --format '{{.Id}}' "$ref")"; then
-        KEEP_IDS+=("${id#sha256:}")
-    else
-        echo "reclaim: --keep $ref names no image here"
-    fi
+    id="$(podman image inspect --format '{{.Id}}' "$ref")"
+    KEEP_IDS+=("${id#sha256:}")
 done
 
 is_kept() {

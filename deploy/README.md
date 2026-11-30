@@ -1022,7 +1022,9 @@ step (`reclaim.sh`): entries in `${TMPDIR:-/var/tmp}/buildah-cache-<uid>` with n
 file modified in 7 days, and images labelled `cards.dumpster.mtgc.build=1`
 created more than 7 days ago that nothing uses. The cache is shared with every
 project that builds on the host with `--mount=type=cache`; the image removal is
-limited to this repo's label. `bash deploy/reclaim.sh --dry-run` previews it. A
+limited to this repo's label, and it keeps `mtgc:<instance>` for every Quadlet
+unit on the host, running or not. The total on its last line counts cache bytes
+only. `bash deploy/reclaim.sh --dry-run` previews it. A
 redeploy refused by the disk floor never reaches that step, so run it by hand.
 
 ## Memory ceiling on ephemeral instances

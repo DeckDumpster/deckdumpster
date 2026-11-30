@@ -32,9 +32,11 @@ printf '%s\\n' "$*" >> "$PODMAN_LOG"
 case "$1 ${{2:-}}" in
     "--version "*) echo "podman version 0.0.0-stub" ;;
     "port "*) echo "0.0.0.0:8083" ;;
+    "image exists") [ "$3" = mtgc:stopped ]; exit ;;
     "images --filter") printf '%s\\n' {SERVING[:12]} {DEPS[:12]} {ORPHAN[:12]} ;;
     "image inspect")
         case "${{!#}}" in
+            mtgc:stopped) echo {ORPHAN} ;;
             mtgc:latest|mtgc:prod) echo {SERVING} ;;
             *deps*) echo {DEPS} ;;
             *) exit 125 ;;
@@ -63,6 +65,7 @@ def box(tmp_path):
     tmpdir.mkdir()
     env = dict(os.environ)
     env.update(
+        HOME=str(tmp_path / "home"),
         PATH=f"{bin_dir}:{env['PATH']}",
         TMPDIR=str(tmpdir),
         PODMAN_LOG=str(tmp_path / "podman.log"),
@@ -177,6 +180,21 @@ def test_a_refused_image_removal_counts_it_as_kept(box):
     assert "images 0)" in r.stdout
 
 
+def test_a_keep_ref_that_cannot_be_resolved_removes_no_image(box):
+    r = box.run("--keep", "mtgc:typo")
+    assert r.returncode != 0
+    assert box.rmi_calls() == []
+
+
+def test_the_image_of_a_stopped_instance_with_a_unit_is_kept(box):
+    units = Path(box.env["HOME"]) / ".config/containers/systemd"
+    units.mkdir(parents=True)
+    (units / "mtgc-stopped.container").write_text("")
+    r = box.run("--keep", "mtgc:latest", "--keep", "ghcr.io/x/deps:1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert box.rmi_calls() == []
+
+
 def test_a_missing_cache_directory_is_named_and_is_not_an_error(box):
     r = box.run()
     assert r.returncode == 0, r.stdout + r.stderr
@@ -198,8 +216,10 @@ def host(tmp_path):
     home = tmp_path / "home"
     (home / ".config/containers/systemd").mkdir(parents=True)
     (home / ".config/containers/systemd/mtgc-prod.container").write_text("")
+    (tmp_path / "tmp").mkdir()
     env = dict(os.environ)
     env.update(
+        TMPDIR=str(tmp_path / "tmp"),
         HOME=str(home),
         PATH=f"{bin_dir}:{env['PATH']}",
         XDG_RUNTIME_DIR=str(tmp_path / "run"),

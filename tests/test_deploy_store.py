@@ -119,7 +119,10 @@ class Host:
         # one derived from this fixture's own tmp_path-based store (de-af5w).
         self.env.pop("MTGC_STORE_ROOT", None)
         self.env.pop("MTGC_STORE_GLOBAL_ARGS", None)
-        self.env.pop("TMPDIR", None)
+        # deploy.sh ends in reclaim.sh, which removes stale entries from the
+        # build cache under TMPDIR: never let that be the host's (sp-nj3mgb).
+        (tmp_path / "tmp").mkdir()
+        self.env["TMPDIR"] = str(tmp_path / "tmp")
         self.env.pop("MTGC_STORE_PREV_TMPDIR", None)
 
     def run(self, script, *args, store=None, check=True, env_extra=None):
