@@ -38,6 +38,7 @@ mkdir -p "$dir"
 chmod 700 "$dir"
 umask 077
 tmp=$(mktemp "${dir}/oidc.env.XXXXXX")
+# A key added to this heredoc gets a row in deploy/oidc_env_keys.py.
 cat > "$tmp" <<ENV
 # Written by deploy/oidc-env.sh. Bare values only (EnvironmentFile= keeps inline comments).
 MTGC_OIDC_ISSUER=https://id.gantt.pub
