@@ -5,6 +5,7 @@ import json
 import pytest
 from starlette.testclient import TestClient
 
+from mtg_collector.mcp_digest import lines_digest
 from mtg_collector.search.keywords import load_keywords
 from mtg_collector.tenancy import paths
 from tests import mcp_world
@@ -12,7 +13,8 @@ from tests.fake_oidc import FakeProvider
 
 TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_decks",
          "get_deck", "create_deck", "set_deck_lines", "release_deck", "delete_deck",
-         "validate_deck"}
+         "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
+         "update_group", "delete_group"}
 INVALID_PARAMS = -32602
 
 
@@ -428,3 +430,158 @@ def test_validate_deck_says_when_it_cannot_check_a_format(world, label):
     assert result["checked"] is False and result["reason"]
     assert result["format"] == (label.lower() if label else None)
     assert "valid" not in result
+
+
+# --- card batches and the digest ---------------------------------------------------
+
+def test_tools_list_carries_the_group_and_batch_schemas(world):
+    schemas = {t["name"]: t["inputSchema"] for t in world.rpc("tools/list")["result"]["tools"]}
+    expected = {
+        "list_groups": (set(), set()),
+        "get_group": ({"id", "name"}, set()),
+        "create_group": ({"name", "description", "format"}, {"name"}),
+        "update_group": ({"id", "name", "description", "format"}, {"id"}),
+        "delete_group": ({"id", "decks"}, {"id", "decks"}),
+        "get_cards": ({"ids"}, {"ids"}),
+        "list_decks": ({"group"}, set()),
+    }
+    for name, (properties, required) in expected.items():
+        assert set(schemas[name]["properties"]) == properties, name
+        assert set(schemas[name].get("required", [])) == required, name
+    assert schemas["get_cards"]["properties"]["ids"]["maxItems"] == 500
+    assert schemas["delete_group"]["properties"]["decks"]["enum"] == ["ungroup", "delete"]
+
+
+def test_get_cards_serves_what_get_card_serves_once_per_id(world):
+    ids = [c["printing_id"] for c in (world.two, world.one)]
+    result = world.ok("get_cards", ids=[ids[0], "nope", ids[1], ids[0], "nope"])
+    assert result == {"cards": {i: world.ok("get_card", printing_id=i) for i in ids},
+                      "missing": ["nope"]}
+    assert list(result["cards"]) == ids
+
+
+def test_get_cards_takes_500_ids_after_removing_duplicates_and_no_more(world):
+    ids = [f"id-{n}" for n in range(500)]
+    assert world.ok("get_cards", ids=ids + ids[:5])["missing"] == ids
+    assert world.refused("get_cards", ids=[*ids, "id-500"]) == (
+        "get_cards takes at most 500 ids; got 501")
+
+
+def test_get_cards_refuses_an_entry_that_is_not_a_string(world):
+    body = world.rpc("tools/call", {"name": "get_cards", "arguments": {"ids": ["a", 1]}})
+    assert body["error"]["code"] == INVALID_PARAMS, body
+
+
+def test_get_deck_carries_each_lines_card_and_a_digest_that_follows_the_lines(world):
+    deck = world.deck()
+    world.ok("set_deck_lines", id=deck,
+             lines=[world.line(world.two, 2), world.line(world.one)])
+    first = world.ok("get_deck", id=deck)
+    assert set(first) == {"deck", "lines", "cards", "lines_digest"}
+    assert first["cards"] == world.ok(
+        "get_cards", ids=[line["printing_id"] for line in first["lines"]])["cards"]
+    assert first["lines_digest"] == lines_digest(first["lines"], first["cards"])
+    assert world.ok("get_deck", id=deck)["lines_digest"] == first["lines_digest"]
+    world.ok("set_deck_lines", id=deck,
+             lines=[world.line(world.two, 1), world.line(world.one)])
+    assert world.ok("get_deck", id=deck)["lines_digest"] != first["lines_digest"]
+
+
+# --- deck groups -------------------------------------------------------------------
+
+def _names(decks):
+    return sorted(d["name"] for d in decks)
+
+
+def _group_rows(world):
+    return [mcp_world.query(world.db, f"SELECT * FROM {t} ORDER BY id")
+            for t in ("deck_groups", "decks", "deck_cards")]
+
+
+def test_a_group_is_created_read_renamed_cleared_and_ungrouped(world):
+    made = world.ok("create_group", name="Cube", description="d", format="commander")
+    assert made["decks"] == []
+    group = made["group"]
+    assert (group["name"], group["description"], group["format"]) == ("Cube", "d", "commander")
+    world.deck("Pack 1", deck_group="Cube")
+    by_id = world.ok("get_group", id=group["id"])
+    assert world.ok("get_group", name="Cube") == by_id
+    assert _names(by_id["decks"]) == ["Pack 1"]
+    assert world.ok("list_groups") == {"groups": [by_id["group"]]}
+
+    renamed = world.ok("update_group", id=group["id"], name="Vintage Cube")
+    assert (renamed["group"]["description"], renamed["group"]["format"]) == ("d", "commander")
+    assert world.ok("get_group", name="Vintage Cube") == renamed
+    assert [(d["name"], d["deck_group"]) for d in renamed["decks"]] == [
+        ("Pack 1", "Vintage Cube")]
+
+    assert world.ok("update_group", id=group["id"],
+                    description=None)["group"]["description"] is None
+    cleared = world.ok("update_group", id=group["id"], format="")["group"]
+    assert (cleared["format"], cleared["name"]) == (None, "Vintage Cube")
+
+    assert world.ok("delete_group", id=group["id"], decks="ungroup") == {
+        "deleted": group["id"], "decks": 1, "decks_deleted": 0}
+    assert world.ok("list_groups") == {"groups": []}
+    assert [(d["name"], d["deck_group"]) for d in world.ok("list_decks")["decks"]] == [
+        ("Pack 1", None)]
+
+
+def test_deleting_a_group_with_its_decks_frees_their_cards(world):
+    group = world.ok("create_group", name="Cube")["group"]["id"]
+    deck = world.deck("Pack 1", deck_group="Cube")
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
+    world.deck("Loose")
+    assert world.ok("delete_group", id=group, decks="delete") == {
+        "deleted": group, "decks": 1, "decks_deleted": 1}
+    assert _names(world.ok("list_decks")["decks"]) == ["Loose"]
+    assert world.ok("collection_summary")["available_copies"] == 4
+
+
+@pytest.mark.parametrize("tool,arguments,message", [
+    ("create_group", {"name": "Cube"}, "deck group 'Cube' already exists"),
+    ("create_group", {"name": "  "}, "name is required"),
+    ("create_group", {"name": ""}, "name is required"),
+    ("update_group", {"id": 1, "name": "Other"}, "deck group 'Other' already exists"),
+    ("update_group", {"id": 1, "name": ""}, "name is required"),
+    ("update_group", {"id": 999, "name": "x"}, "not found: deck group 999"),
+    ("update_group", {"id": 1, "name": "x", "colour": "red"},
+     "unknown key 'colour'; update_group takes id, name, description, format"),
+    ("get_group", {"id": 999}, "not found: deck group 999"),
+    ("get_group", {"name": "cube"}, "not found: deck group cube"),
+    ("get_group", {}, "give the group's 'id' or 'name'"),
+    ("delete_group", {"id": 999, "decks": "ungroup"}, "not found: deck group 999"),
+    ("delete_group", {"id": 1}, "\"ungroup\" keeps the decks, \"delete\" deletes them"),
+    ("delete_group", {"id": 1, "decks": "delete_decks"},
+     "\"ungroup\" keeps the decks, \"delete\" deletes them"),
+])
+def test_a_refused_group_call_changes_no_row(world, tool, arguments, message):
+    assert world.ok("create_group", name="Cube")["group"]["id"] == 1
+    world.ok("create_group", name="Other")
+    world.deck("Pack 1", deck_group="Cube")
+    before = _group_rows(world)
+    assert message in world.refused(tool, **arguments)
+    assert _group_rows(world) == before
+
+
+def test_list_decks_filters_to_exactly_one_groups_decks(world):
+    for group in ("Cube", "Cube 2"):
+        world.ok("create_group", name=group)
+    world.deck("A", deck_group="Cube")
+    world.deck("B", deck_group="Cube 2")
+    world.deck("C")
+    assert _names(world.ok("list_decks", group="Cube")["decks"]) == ["A"]
+    assert world.ok("list_decks", group="cube") == {"decks": []}
+    assert _names(world.ok("list_decks")["decks"]) == ["A", "B", "C"]
+
+
+def test_one_tenants_groups_are_unknown_to_another(world):
+    # An id alice does not use, so a lookup that crossed tenants would find it.
+    for name in ("filler", "Bobbys"):
+        theirs = world.ok("create_group", who="bobby", name=name)["group"]["id"]
+    world.ok("create_deck", who="bobby", name="Bobby deck", deck_group="Bobbys")
+    assert world.ok("list_groups") == {"groups": []}
+    assert world.refused("get_group", id=theirs) == f"not found: deck group {theirs}"
+    assert "not found" in world.refused("get_group", name="Bobbys")
+    assert world.ok("list_decks", group="Bobbys") == {"decks": []}
+    assert _names(world.ok("get_group", who="bobby", id=theirs)["decks"]) == ["Bobby deck"]

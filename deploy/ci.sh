@@ -81,6 +81,7 @@ mtgc_store_activate
 GATE_PROBE_FILE=""
 UNIT_PID=""
 UNIT_LOG=""
+AUTH_DIR=""
 _ci_cleanup() {
     bash deploy/teardown.sh "$INSTANCE" --purge >/dev/null 2>&1 || true
     if [ -s "${GATE_PROBE_FILE:-}" ]; then
@@ -91,6 +92,7 @@ _ci_cleanup() {
         kill "$UNIT_PID" 2>/dev/null || true
     fi
     [ -z "${UNIT_LOG:-}" ] || rm -f "$UNIT_LOG"
+    [ -z "${AUTH_DIR:-}" ] || rm -rf "$AUTH_DIR"
 }
 trap _ci_cleanup EXIT
 
@@ -141,7 +143,13 @@ bash deploy/diskcheck.sh --floor "${MTGC_STORE_ROOT:-$HOME}"
 # The dependency base image is keyed on uv.lock + Containerfile.deps and pulled
 # from / pushed to ghcr by deploy/deps-image.sh (sp-83v558). Push only from CI,
 # which hands in a token; a hand run builds locally and publishes nothing.
+# The login goes to a file private to this run, never the default auth.json that
+# every job running as this user shares (sp-6il9j5). Exported, so deps-image.sh's
+# push authenticates with it.
 if [ -n "${GHCR_TOKEN:-}" ]; then
+    AUTH_DIR="$(mktemp -d)"
+    export REGISTRY_AUTH_FILE="$AUTH_DIR/auth.json"
+    echo '{}' > "$REGISTRY_AUTH_FILE"
     printf '%s' "$GHCR_TOKEN" | podman login ghcr.io -u "${GHCR_USER:?GHCR_USER required with GHCR_TOKEN}" --password-stdin
     export MTGC_DEPS_PUSH=1
 fi
