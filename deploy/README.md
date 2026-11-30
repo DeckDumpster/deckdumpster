@@ -939,7 +939,11 @@ full disk that reached nobody is the defect this exists to remove. So is a `df`
 that cannot answer: measuring no filesystem at all exits 1 rather than passing
 quietly, in both modes.
 
-**Gate mode** is what `setup.sh`, `deploy.sh` and CI run before writing gigabytes. It exits
+**Gate mode** is what CI and `seed.sh` run before writing gigabytes. `deploy.sh`
+and `setup.sh` do not: a deploy is never refused for want of disk. Space is
+reclaimed by what consumes it (`reclaim.sh`), and a build that does run out
+fails at `podman build`, which stops the script before the running service is
+restarted. The alert still pages. Gate mode exits
 non-zero when a filesystem has less than `MTGC_DISK_FLOOR_GB` free (default 10).
 The gate exists because running out mid-build does not fail as a disk error: at
 697 MB free a cargo link reported `ld terminated with signal 7 [Bus error]` and
@@ -962,10 +966,8 @@ as if this paragraph were not here.
 the store selection `setup.sh` scopes away from `prod` — nothing here moves a
 byte or picks a store, it only decides which `df` lines to look at.
 
-`setup.sh`, `deploy.sh` and CI all gate on the store they have already
-resolved, so the floor measures the disk that run will actually write to.
-`deploy.sh` adopts the store from the instance's own Quadlet unit, which is how
-a prod redeploy measures prod's disk and a non-prod one measures its own.
+CI and `seed.sh` gate on the store they have already resolved, so the floor
+measures the disk that run will actually write to.
 
 ### Arming an instance
 
@@ -1007,7 +1009,7 @@ Optional, in `~/.config/mtgc/alerts.env`:
 
 ```bash
 MTGC_DISK_THRESHOLD=90      # percent-used that alerts
-MTGC_DISK_FLOOR_GB=10       # gigabytes free below which --floor fails
+MTGC_DISK_FLOOR_GB=10       # gigabytes free below which --floor fails (CI and seed only)
 MTGC_DISK_PATH=/home/you    # the primary filesystem to watch (default $HOME)
 ```
 
@@ -1025,7 +1027,7 @@ project that builds on the host with `--mount=type=cache`; the image removal is
 limited to this repo's label, and it keeps `mtgc:<instance>` for every Quadlet
 unit on the host, running or not. The total on its last line counts cache bytes
 only. `bash deploy/reclaim.sh --dry-run` previews it. A
-redeploy refused by the disk floor never reaches that step, so run it by hand.
+redeploy whose build fails never reaches that step, so run it by hand.
 
 ## Memory ceiling on ephemeral instances
 
@@ -1166,7 +1168,7 @@ catch, with a `curl` PATH shim, so none of the above is only ever seen green.
 | `alert.sh "<title>" "<message>"` | Push to Pushover. Shared by `backup-check.sh` and `mtgc-alert-<name>@.service`. Exits 1 if the channel is unconfigured, so a dropped alert cannot pass as sent |
 | `mtg data check-catalog` (in-container) | Compare the local set list against Scryfall's and exit 1 if it has fallen behind. Read-only — see [Catalog freshness check](#catalog-freshness-check) |
 | `mtg data refresh-catalog` (in-container) | Refresh the whole catalogue — Scryfall cache then MTGJSON — in one process, so a half-refresh cannot exit 0. What clears the check above; see [Catalog refresh](#catalog-refresh) |
-| `diskcheck.sh [--floor [path...]]` | Alert when a watched filesystem is over `MTGC_DISK_THRESHOLD`% used; `--floor` instead exits 1 when one has less than `MTGC_DISK_FLOOR_GB` free. Called by `setup.sh`, `deploy.sh` and CI before they write gigabytes — see [Low-disk check](#low-disk-check) |
+| `diskcheck.sh [--floor [path...]]` | Alert when a watched filesystem is over `MTGC_DISK_THRESHOLD`% used; `--floor` instead exits 1 when one has less than `MTGC_DISK_FLOOR_GB` free. `--floor` is called by CI and `seed.sh` before they write gigabytes — see [Low-disk check](#low-disk-check) |
 | `reclaim.sh [--dry-run] [--keep <ref>]...` | Remove build-cache entries not written for 7 days, and this repo's unused images older than 7 days (never `-f`). Prints each removed entry with its size, a total, and free space before and after. The last step of a redeploy in `deploy.sh` — see [Low-disk check](#low-disk-check) |
 
 ## CI

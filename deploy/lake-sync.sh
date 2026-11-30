@@ -43,8 +43,8 @@ echo "lake-sync: $SRC -> $DEST"
 AWS_PROFILE="${MTGC_LAKE_AWS_PROFILE:-mtgc-lake}" aws s3 sync "${ARGS[@]}" "$SRC/" "$DEST" \
     || refuse "aws s3 sync $SRC -> $DEST failed"
 
-# The raw zone is a second copy once S3 holds it, and the root disk is the deploy floor's
-# subject (sp-ol9a3q). Prune against the bucket's own listing, so only a file S3 confirms
+# The raw zone is a second copy once S3 holds it, and it sits on the root disk prod serves
+# from (sp-ol9a3q). Prune against the bucket's own listing, so only a file S3 confirms
 # at the same size is ever removed; the newest runs stay for derive.
 if [ "$ZONE" = raw ]; then
     LISTING="$(mktemp)"; trap 'rm -f "$LISTING"' EXIT

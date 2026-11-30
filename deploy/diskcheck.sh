@@ -12,8 +12,10 @@
 #   diskcheck.sh --floor [path...]   GATE mode. Exits NON-ZERO when any named
 #                                    path's filesystem has less than
 #                                    MTGC_DISK_FLOOR_GB free. Run before work
-#                                    that needs room; deploy/setup.sh and CI
-#                                    both call it.
+#                                    that needs room; deploy/ci.sh and
+#                                    deploy/seed.sh call it. deploy.sh and
+#                                    setup.sh do not: a production deploy is
+#                                    never refused for want of disk.
 #
 # WHY THIS EXISTS
 #
