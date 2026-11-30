@@ -1011,10 +1011,21 @@ MTGC_DISK_FLOOR_GB=10       # gigabytes free below which --floor fails
 MTGC_DISK_PATH=/home/you    # the primary filesystem to watch (default $HOME)
 ```
 
-When it goes red, `deploy/prune-instances.sh` and `podman image prune` are the
-first things to reach for. Nothing prunes automatically and nothing should: an
-instance holding a volume may be someone's live rig, and deleting it is a
-judgement a timer cannot make. The alert exists so a person makes it.
+When it goes red, `deploy/reclaim.sh`, `deploy/prune-instances.sh` and
+`podman image prune` are the first things to reach for. The check itself removes
+nothing, and no timer removes an instance: one holding a volume may be someone's
+live rig, and deleting it is a judgement a timer cannot make. The alert exists so
+a person makes it.
+
+What a build recreates is different, and every redeploy reclaims it as its last
+step (`reclaim.sh`): entries in `${TMPDIR:-/var/tmp}/buildah-cache-<uid>` with no
+file modified in 7 days, and images labelled `cards.dumpster.mtgc.build=1`
+created more than 7 days ago that nothing uses. The cache is shared with every
+project that builds on the host with `--mount=type=cache`; the image removal is
+limited to this repo's label, and it keeps `mtgc:<instance>` for every Quadlet
+unit on the host, running or not. The total on its last line counts cache bytes
+only. `bash deploy/reclaim.sh --dry-run` previews it. A
+redeploy refused by the disk floor never reaches that step, so run it by hand.
 
 ## Memory ceiling on ephemeral instances
 
@@ -1156,6 +1167,7 @@ catch, with a `curl` PATH shim, so none of the above is only ever seen green.
 | `mtg data check-catalog` (in-container) | Compare the local set list against Scryfall's and exit 1 if it has fallen behind. Read-only — see [Catalog freshness check](#catalog-freshness-check) |
 | `mtg data refresh-catalog` (in-container) | Refresh the whole catalogue — Scryfall cache then MTGJSON — in one process, so a half-refresh cannot exit 0. What clears the check above; see [Catalog refresh](#catalog-refresh) |
 | `diskcheck.sh [--floor [path...]]` | Alert when a watched filesystem is over `MTGC_DISK_THRESHOLD`% used; `--floor` instead exits 1 when one has less than `MTGC_DISK_FLOOR_GB` free. Called by `setup.sh`, `deploy.sh` and CI before they write gigabytes — see [Low-disk check](#low-disk-check) |
+| `reclaim.sh [--dry-run] [--keep <ref>]...` | Remove build-cache entries not written for 7 days, and this repo's unused images older than 7 days (never `-f`). Prints each removed entry with its size, a total, and free space before and after. The last step of a redeploy in `deploy.sh` — see [Low-disk check](#low-disk-check) |
 
 ## CI
 
