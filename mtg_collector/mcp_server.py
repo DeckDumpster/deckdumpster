@@ -249,12 +249,23 @@ def _require_deck(repo: DeckRepository, deck_id: int) -> dict:
     return deck
 
 
+def _copy_view(card: dict) -> dict:
+    return {
+        "copy_id": card["id"],
+        "printing_id": card["printing_id"],
+        "set_code": card["set_code"],
+        "collector_number": card["collector_number"],
+        "finish": card["finish"],
+    }
+
+
 def _deck_view(repo: DeckRepository, deck_id: int) -> dict:
-    """The deck and its lines, each holding its share of the card's reserved copies.
+    """The deck, its lines with their share of the reserved copies, and the rest.
 
     Only a constructed deck reserves: copies listed on any other are still free for
-    another deck to take, as ``copy_counts`` counts them. A copy goes to the line it matches best (zone, finish and printing, then looser),
-    and no line takes more than its quantity.
+    another deck to take, as ``copy_counts`` counts them. A copy goes to the line it
+    matches best (zone, finish and printing, then looser), and no line takes more than
+    its quantity. A reserved copy no line takes is ``unplaced``.
     """
     deck = _require_deck(repo, deck_id)
     expected = repo.get_expected_cards(deck_id)
@@ -286,20 +297,17 @@ def _deck_view(repo: DeckRepository, deck_id: int) -> dict:
             "qty": line["quantity"],
             "finish": line["finish"],
             "reserved": len(copies),
-            "copies": [
-                {
-                    "copy_id": c["id"],
-                    "printing_id": c["printing_id"],
-                    "set_code": c["set_code"],
-                    "collector_number": c["collector_number"],
-                    "finish": c["finish"],
-                }
-                for c in copies
-            ],
+            "copies": [_copy_view(c) for c in copies],
         }
         for line, copies in zip(expected, held)
     ]
-    return {"deck": deck, "lines": lines}
+    return {
+        "deck": deck,
+        "lines": lines,
+        "unplaced": [
+            {**_copy_view(c), "name": c["name"], "zone": c["deck_zone"]} for c in unplaced
+        ],
+    }
 
 
 def _deck_document(conn, deck_id: int) -> dict:
@@ -519,7 +527,9 @@ TOOLS = (
         f"{', '.join(DIGEST_CARD_FIELDS)} as compact JSON, each value as the card "
         "object serves it (colors and color_identity are strings, digested as strings), "
         "absent as null, any array sorted, each row ending in LF (zone is not included, nor prices or images); a client recomputes "
-        "it and refuses a file whose lines or cards were altered in copying.",
+        "it and refuses a file whose lines or cards were altered in copying. unplaced "
+        "lists the deck's reserved copies that are on no line (neither cards nor "
+        "lines_digest covers them); release_deck releases them too.",
         _DECK_ID, _get_deck),
     ToolSpec(
         "create_deck", "Create an empty deck. deck_group names an existing group.",
