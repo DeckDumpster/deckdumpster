@@ -337,7 +337,66 @@ def test_copies_listed_on_a_deck_that_is_not_constructed_are_not_reserved(world)
     assert added.status_code == 200, added.text
     line = world.ok("get_deck", id=deck)["lines"][0]
     assert (line["reserved"], line["copies"]) == (0, [])
+    assert world.ok("get_deck", id=deck)["unplaced"] == []
     assert world.ok("collection_summary")["reserved_copies"] == 0
+
+
+def test_a_constructed_deck_with_no_lines_lists_its_copies_as_unplaced(world):
+    headers = {"Authorization": f"Bearer {world.tokens['alice']}"}
+    created = world.client.post(
+        "/api/decks", json={"name": "Loose", "state": "constructed"}, headers=headers)
+    assert created.status_code == 201, created.text
+    deck = created.json()["id"]
+    added = world.client.post(
+        f"/api/decks/{deck}/cards", json={"collection_ids": world.one["copy_ids"]},
+        headers=headers)
+    assert added.status_code == 200, added.text
+    result = world.ok("get_deck", id=deck)
+    unplaced = result["unplaced"]
+    assert result["lines"] == []
+    assert [c["copy_id"] for c in unplaced] == sorted(world.one["copy_ids"])
+    assert {(c["name"], c["zone"], c["printing_id"]) for c in unplaced} == {
+        (world.one["name"], "mainboard", world.one["printing_id"])}
+    assert set(unplaced[0]) == {"copy_id", "printing_id", "set_code", "collector_number",
+                                "finish", "name", "zone"}
+    assert world.ok("release_deck", id=deck)["released"] == len(unplaced)
+
+
+def test_a_copy_past_a_lines_quantity_is_unplaced(world):
+    deck = world.deck()
+    result = world.ok("set_deck_lines", id=deck, lines=[world.line(world.two, 1)])
+    (held,) = [c["copy_id"] for c in result["lines"][0]["copies"]]
+    (surplus,) = set(world.two["copy_ids"]) - {held}
+    added = world.client.post(
+        f"/api/decks/{deck}/cards", json={"collection_ids": [surplus]},
+        headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert added.status_code == 200, added.text
+    result = world.ok("get_deck", id=deck)
+    unplaced = [c["copy_id"] for c in result["unplaced"]]
+    placed = [c["copy_id"] for c in result["lines"][0]["copies"]]
+    assert (len(placed), len(unplaced)) == (1, 1)
+    assert sorted(placed + unplaced) == world.two["copy_ids"]
+
+
+def test_unplaced_copies_are_ordered_by_copy_id_and_keep_their_zone(world):
+    headers = {"Authorization": f"Bearer {world.tokens['alice']}"}
+    created = world.client.post(
+        "/api/decks", json={"name": "Loose", "state": "constructed"}, headers=headers)
+    deck = created.json()["id"]
+    cards = (world.two, world.one, world.other)
+    ids = sorted(i for card in cards for i in card["copy_ids"])
+    # The repository returns copies by name: make the lowest id sort last by name.
+    first = next(card for card in cards if ids[0] in card["copy_ids"])
+    mcp_world.execute(world.db, "UPDATE cards SET name = 'Zzz' WHERE oracle_id = ?",
+                      (first["oracle_id"],))
+    zones = {i: "sideboard" if n % 2 else "mainboard" for n, i in enumerate(ids)}
+    for zone in ("sideboard", "mainboard"):
+        added = world.client.post(
+            f"/api/decks/{deck}/cards", headers=headers,
+            json={"collection_ids": [i for i in ids if zones[i] == zone], "zone": zone})
+        assert added.status_code == 200, added.text
+    unplaced = world.ok("get_deck", id=deck)["unplaced"]
+    assert [(c["copy_id"], c["zone"]) for c in unplaced] == [(i, zones[i]) for i in ids]
 
 
 def test_a_short_line_refuses_the_whole_call_and_changes_nothing(world):
@@ -477,7 +536,7 @@ def test_get_deck_carries_each_lines_card_and_a_digest_that_follows_the_lines(wo
     world.ok("set_deck_lines", id=deck,
              lines=[world.line(world.two, 2), world.line(world.one)])
     first = world.ok("get_deck", id=deck)
-    assert set(first) == {"deck", "lines", "cards", "lines_digest"}
+    assert set(first) == {"deck", "lines", "unplaced", "cards", "lines_digest"}
     assert first["cards"] == world.ok(
         "get_cards", ids=[line["printing_id"] for line in first["lines"]])["cards"]
     assert first["lines_digest"] == lines_digest(first["lines"], first["cards"])
