@@ -77,6 +77,10 @@ def host(tmp_path):
     # exists to protect — so use the documented knob rather than letting a full
     # /tmp fail the suite for a reason the suite is not about.
     env["MTGC_DISK_FLOOR_GB"] = "0"
+    # deploy.sh ends in reclaim.sh, which removes stale entries from the build
+    # cache under TMPDIR: never let that be the host's (sp-nj3mgb).
+    (tmp_path / "tmp").mkdir()
+    env["TMPDIR"] = str(tmp_path / "tmp")
 
     class Host:
         def __init__(self):

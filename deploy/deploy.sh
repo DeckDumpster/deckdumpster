@@ -170,6 +170,13 @@ mtgc_scaffold_lake_env "$INSTANCE"
     # the SQLite snapshot).
     echo "==> Pruning dangling images..."
     podman image prune -f >/dev/null 2>&1 || true
+
+    # And what nothing else removes: stale build caches and this repo's own old
+    # unused images. A deploy was refused at the disk floor with 17G of cache on
+    # / that nothing owned (sp-nj3mgb). The kept refs are what is being served
+    # and built from.
+    echo "==> Reclaiming stale build caches and unused images..."
+    bash "$SCRIPT_DIR/reclaim.sh" --keep mtgc:latest --keep "mtgc:${INSTANCE}" --keep "$DEPS_IMAGE"
 fi
 
 # Everything that writes to the store is done; the health check below only reads
