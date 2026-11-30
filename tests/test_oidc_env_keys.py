@@ -102,6 +102,19 @@ def test_a_missing_secret_refuses_without_writing_and_names_the_command(tmp_path
         assert value not in message.replace("magic.example", "")
 
 
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_a_blank_secret_counts_as_missing(tmp_path, blank):
+    """The server strips these and reads a blank one as unset."""
+    text = fixture_text("MTGC_OIDC_CLIENT_SECRET") + f"MTGC_OIDC_CLIENT_SECRET={blank}\n"
+    path = write_env(tmp_path, text)
+    before = snapshot(path)
+
+    with pytest.raises(keys.Refusal, match="MTGC_OIDC_CLIENT_SECRET"):
+        keys.converge(path, "prod")
+
+    assert snapshot(path) == before
+
+
 @pytest.mark.parametrize("url", [None, "http://magic.example/other"])
 def test_without_a_usable_redirect_url_the_command_shows_a_host_placeholder(tmp_path, url):
     text = fixture_text("MTGC_OIDC_REDIRECT_URL")
@@ -142,9 +155,16 @@ def test_a_missing_file_stays_missing(tmp_path):
 def test_the_table_has_exactly_the_keys_oidc_env_sh_writes():
     script = (DEPLOY_DIR / "oidc-env.sh").read_text()
     heredoc = script.split('cat > "$tmp" <<ENV\n', 1)[1].split("\nENV\n", 1)[0]
-    written = set(re.findall(r"^([A-Za-z_]\w*)=", heredoc, re.MULTILINE))
+    written = dict(re.findall(r"^([A-Za-z_]\w*)=(.*)$", heredoc, re.MULTILINE))
 
-    assert written == set(keys.KEYS)
+    assert set(written) == set(keys.KEYS)
+    # A derived value is spelled in both places; they must not drift apart.
+    for key, derive in keys.KEYS.items():
+        if derive is not keys.NEEDS_SECRET:
+            # `health` is the script's kept-or-default-0 variable.
+            expected = written[key].replace("${host}", "magic.example").replace("${health}", "0")
+            assert derive("magic.example") == expected, key
+    assert "health=${health:-0}\n" in script
 
 
 def test_cli_resolves_the_instance_file_under_home(tmp_path, monkeypatch, capsys):

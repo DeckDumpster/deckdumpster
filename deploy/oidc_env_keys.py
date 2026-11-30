@@ -59,9 +59,13 @@ def converge(path, instance):
 
     redirect = re.fullmatch(r"https://([^/\s?#@]+)/auth/callback", settings.get(REDIRECT_KEY, ""))
     host = redirect.group(1) if redirect else None
-    missing = [k for k, derive in KEYS.items() if derive is NEEDS_SECRET and k not in settings]
+    # The server strips these and reads a blank one as unset (mtg_collector/oidc.py).
+    missing = [
+        k for k, derive in KEYS.items()
+        if derive is NEEDS_SECRET and not settings.get(k, "").strip()
+    ]
     problems = [f"is missing {', '.join(missing)}"] if missing else []
-    if REDIRECT_KEY in settings and not redirect:
+    if REDIRECT_KEY not in missing and not redirect:
         problems.append(f"has a {REDIRECT_KEY} that is not https://<host>/auth/callback")
     if problems:
         raise Refusal(

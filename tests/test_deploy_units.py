@@ -325,12 +325,15 @@ def _filled_oidc_env(host, *without):
 def test_a_redeploy_adds_a_derivable_key_to_a_filled_oidc_env(host):
     host.setup("prod", "8083")
     oidc_env = _filled_oidc_env(host, "MTGC_MCP_RESOURCE")
+    host.systemctl_log.unlink(missing_ok=True)
 
     result = host.deploy("prod")
 
     assert "MTGC_MCP_RESOURCE=https://magic.example/mcp\n" in oidc_env.read_text()
     assert oidc_env.stat().st_mode & 0o777 == 0o600
     assert "oidc.env: added MTGC_MCP_RESOURCE" in result.stdout
+    # The control for the refusal test below: a restart does show up here.
+    assert any("restart mtgc-prod" in call for call in host.systemctl_calls())
 
 
 def test_a_redeploy_refuses_before_the_restart_when_a_secret_key_is_missing(host):
