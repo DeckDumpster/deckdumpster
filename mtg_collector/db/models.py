@@ -2025,6 +2025,18 @@ def _log_movement(conn, collection_id, from_deck_id, to_deck_id,
     )
 
 
+#: A copy aliased ``col`` is reserved while a constructed deck holds it, and free
+#: while it is owned, in no binder and not reserved. Each fragment binds
+#: DECK_STATE_CONSTRUCTED once.
+_RESERVED_COPY_SQL = (
+    "EXISTS (SELECT 1 FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
+    "WHERE dc.collection_id = col.id AND d.state_id = ?)"
+)
+_FREE_COPY_SQL = (
+    f"col.status = 'owned' AND col.binder_id IS NULL AND NOT {_RESERVED_COPY_SQL}"
+)
+
+
 class DeckRepository:
     """CRUD operations for decks table."""
 
@@ -2336,12 +2348,7 @@ class DeckRepository:
                 candidate = self.conn.execute(
                     "SELECT col.id, col.printing_id FROM collection col "
                     "JOIN printings p ON col.printing_id = p.printing_id "
-                    "WHERE p.oracle_id = ? AND col.status = 'owned' "
-                    "AND col.binder_id IS NULL "
-                    "AND NOT EXISTS ("
-                    "  SELECT 1 FROM deck_cards dc "
-                    "  JOIN decks d ON dc.deck_id = d.id "
-                    "  WHERE dc.collection_id = col.id AND d.state_id = ?) "
+                    f"WHERE p.oracle_id = ? AND {_FREE_COPY_SQL} "
                     "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id "
                     "LIMIT 1",
                     (oracle_id, DECK_STATE_CONSTRUCTED, printing_id),
@@ -2598,6 +2605,59 @@ class DeckRepository:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def copy_counts(self) -> Dict[str, int]:
+        """Owned copies, those a constructed deck holds, and those free to reserve."""
+        row = self.conn.execute(
+            "SELECT COUNT(*) AS owned, "
+            f"COALESCE(SUM({_RESERVED_COPY_SQL}), 0) AS reserved, "
+            f"COALESCE(SUM({_FREE_COPY_SQL}), 0) AS available "
+            "FROM collection col WHERE col.status = 'owned'",
+            (DECK_STATE_CONSTRUCTED, DECK_STATE_CONSTRUCTED),
+        ).fetchone()
+        return dict(row)
+
+    def validate(self, deck_id: int) -> Optional[Dict[str, Any]]:
+        """Check a deck's lines against the legality of its format label.
+
+        The formats that can be checked are the ones the deck's own cards name in
+        ``cards.legalities``; any other label is reported as unchecked. A line's
+        card must be legal, or restricted with one copy in the whole deck. Deck
+        size and copy limits are not checked. None when there is no such deck.
+        """
+        deck = self.get(deck_id)
+        if deck is None:
+            return None
+        label = deck["format"].lower() if deck["format"] else None
+        lines = self.conn.execute(
+            "SELECT e.printing_id, e.quantity, p.oracle_id, c.name, c.legalities "
+            "FROM deck_expected_cards e "
+            "JOIN printings p ON e.printing_id = p.printing_id "
+            "JOIN cards c ON p.oracle_id = c.oracle_id "
+            "WHERE e.deck_id = ? ORDER BY c.name, e.printing_id, e.zone",
+            (deck_id,),
+        ).fetchall()
+        legalities = [json.loads(r["legalities"]) if r["legalities"] else {} for r in lines]
+        if not any(label in known for known in legalities):
+            if label is None:
+                reason = "the deck has no format"
+            elif not lines:
+                reason = "the deck has no lines"
+            else:
+                reason = f"no card in the deck states a legality for format {label!r}"
+            return {"checked": False, "format": label, "reason": reason}
+        totals: Dict[str, int] = {}
+        for r in lines:
+            totals[r["oracle_id"]] = totals.get(r["oracle_id"], 0) + r["quantity"]
+        problems = []
+        for r, known in zip(lines, legalities):
+            legality = known.get(label)
+            if legality == "legal" or (legality == "restricted" and totals[r["oracle_id"]] == 1):
+                continue
+            problems.append(
+                {"name": r["name"], "printing_id": r["printing_id"], "legality": legality}
+            )
+        return {"checked": True, "format": label, "valid": not problems, "problems": problems}
+
     def get_expected_cards_as_cards(self, deck_id: int) -> List[Dict]:
         """Return expected cards with full printing data, shaped like get_cards() output.
 
@@ -2726,14 +2786,7 @@ class DeckRepository:
             rows = self.conn.execute(
                 "SELECT col.id, col.printing_id FROM collection col "
                 "JOIN printings p ON col.printing_id = p.printing_id "
-                "WHERE p.oracle_id = ? AND col.status = 'owned' "
-                "AND col.finish = ? "
-                "AND col.binder_id IS NULL "
-                "AND NOT EXISTS ("
-                "  SELECT 1 FROM deck_cards dc "
-                "  JOIN decks d ON dc.deck_id = d.id "
-                "  WHERE dc.collection_id = col.id AND d.state_id = ?"
-                ") "
+                f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_COPY_SQL} "
                 "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id "
                 "LIMIT ?",
                 (exp["oracle_id"], exp_finish, DECK_STATE_CONSTRUCTED, exp["printing_id"], exp["quantity"]),
