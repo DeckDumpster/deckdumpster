@@ -13,6 +13,7 @@ made with an auth file holding a ghcr.io entry is refused.
 
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -142,3 +143,51 @@ def test_a_callers_auth_file_is_used_for_the_push(rig, tmp_path):
     calls = rig.calls()
     assert [calls[sub][0] for sub in ("pull", "build", "push")] == [str(mine)] * 3
     assert mine.read_text() == "{}"
+
+
+# Writes the login where podman would, so a login to the shared file changes it.
+LOGIN_STUB = r"""#!/usr/bin/env bash
+if [ "$1" = login ]; then
+    printf '%s\n' "$REGISTRY_AUTH_FILE" > "$LOGIN_LOG"
+    echo '{"auths":{"ghcr.io":{}}}' > "${REGISTRY_AUTH_FILE:-$XDG_RUNTIME_DIR/containers/auth.json}"
+fi
+"""
+
+
+def test_cis_login_is_private_to_the_run_and_removed_with_it(rig, tmp_path):
+    """The real ci.sh, in a tree where every script and tool around it is a stub:
+    its cleanup runs teardown.sh, which must not reach this machine."""
+    deploy = tmp_path / "repo" / "deploy"
+    deploy.mkdir(parents=True)
+    for name in ("ci.sh", "store-lib.sh"):
+        shutil.copy(REPO_ROOT / "deploy" / name, deploy / name)
+    for name in ("runner-deps.sh", "diskcheck.sh", "teardown.sh"):
+        (deploy / name).write_text("exit 0\n")
+    bin_dir = tmp_path / "bin"
+    (bin_dir / "podman").write_text(LOGIN_STUB)
+    # Everything after the login, deps-image.sh's push included, inherits its file.
+    uv = bin_dir / "uv"
+    uv.write_text('#!/usr/bin/env bash\ncat "${REGISTRY_AUTH_FILE:-/dev/null}" >> "$UV_LOG"\n')
+    uv.chmod(0o755)
+    login_log, uv_log = tmp_path / "login.log", tmp_path / "uv.log"
+
+    result = run(
+        ["bash", str(deploy / "ci.sh")],
+        env={
+            **rig.env,
+            "DECKDUMP_CI_TIERS": "lint",
+            "GHCR_TOKEN": "tok",
+            "GHCR_USER": "someone",
+            "LOGIN_LOG": str(login_log),
+            "UV_LOG": str(uv_log),
+        },
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert rig.shared_auth.read_text() == STALE_LOGIN
+    private = Path(login_log.read_text().strip())
+    assert private.is_absolute() and private != rig.shared_auth
+    assert '"ghcr.io"' in uv_log.read_text()
+    assert not private.parent.exists()
