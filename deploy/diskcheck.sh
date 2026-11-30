@@ -163,7 +163,7 @@ if [ "${1:-}" = "--floor" ]; then
             echo "  last time this happened a cargo link reported 'ld terminated with" >&2
             echo "  signal 7 [Bus error]'. Free space before re-running." >&2
             echo "  $(df -h "$p" | tail -n1)" >&2
-            echo "  Candidates: bash deploy/prune-instances.sh, podman image prune" >&2
+            echo "  Candidates: bash deploy/reclaim.sh, bash deploy/prune-instances.sh, podman image prune" >&2
             FAILED=1
         else
             echo "diskcheck: ${MOUNT} has ${FREE}G free (floor ${FLOOR_GB}G) — ok"
