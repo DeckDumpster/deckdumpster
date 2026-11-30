@@ -413,27 +413,13 @@ def test_the_installed_unit_is_the_default_alert_mode_not_the_gate():
     assert "diskcheck.sh --floor" not in unit
 
 
-def test_setup_gates_on_room_before_it_builds():
-    setup = (REPO_ROOT / "deploy" / "setup.sh").read_text()
-    gate = setup.index("diskcheck.sh")
-    build = setup.index("podman build")
-    assert gate < build, "the floor check must run before the image build"
-    line = setup[:gate].rsplit("\n", 1)[-1] + setup[gate:].splitlines()[0]
-    assert "--floor" in line
-    # Gated against the store this run resolved, not a hardcoded default --
-    # otherwise a non-prod bring-up measures prod's disk and vice versa.
-    assert '"${MTGC_STORE_ROOT:-$HOME}"' in line
-
-
-def test_deploy_gates_on_room_before_it_rebuilds():
-    """deploy.sh is prod's redeploy path — a build that runs out mid-way leaves
-    a partial image and then restarts the live service against it."""
-    deploy = (REPO_ROOT / "deploy" / "deploy.sh").read_text()
-    gate = deploy.index("diskcheck.sh")
-    assert gate < deploy.index("podman build")
-    # After the store is adopted from the instance's own unit, so it measures
-    # the disk this instance actually builds into.
-    assert deploy.index("mtgc_store_adopt_instance") < gate
+def test_production_deploy_and_install_carry_no_floor_gate():
+    """A deploy is never refused for want of disk (sp-oi4eu7): space is reclaimed
+    at its consumer, and a build that does run out fails at `podman build`."""
+    for name in ("deploy.sh", "setup.sh"):
+        script = (REPO_ROOT / "deploy" / name).read_text()
+        # The call is quoted (`"$SCRIPT_DIR/diskcheck.sh" --floor`).
+        assert "diskcheck.sh --floor" not in script.replace('"', ""), name
 
 
 def test_ci_gates_on_room_before_it_builds():

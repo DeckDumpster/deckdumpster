@@ -2,8 +2,8 @@
 
 prod's installed unit predated the oidc.env line in deploy/mtgc.container and
 every deploy reported success. These drive the real deploy.sh with podman and
-systemctl stubbed; the floor is unreachable so a run that gets past the converge
-stops at diskcheck, before any build.
+systemctl stubbed; the image build fails, so a run that gets past the converge
+stops there, before any restart.
 """
 
 import os
@@ -18,7 +18,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEPLOY = REPO_ROOT / "deploy" / "deploy.sh"
 SETUP = REPO_ROOT / "deploy" / "setup.sh"
 
-PODMAN_STUB = '#!/usr/bin/env bash\ncase "$1" in volume) exit 1 ;; esac\nexit 0\n'
+PODMAN_STUB = (
+    '#!/usr/bin/env bash\ncase "$1" in volume) exit 1 ;; '
+    'build) exit "${PODMAN_BUILD_EXIT:-0}" ;; esac\nexit 0\n'
+)
 NOOP_STUB = "#!/usr/bin/env bash\nexit 0\n"
 SYSTEMCTL_STUB = '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*" >> "$SYSTEMCTL_LOG"\nexit 0\n'
 
@@ -56,8 +59,8 @@ def host(tmp_path):
             )
 
         def deploy(self):
-            # Unreachable floor: stops at diskcheck, after the converge.
-            env["MTGC_DISK_FLOOR_GB"] = "999999999"
+            # Failing build: stops after the converge.
+            env["PODMAN_BUILD_EXIT"] = "1"
             return self.run(DEPLOY, "prod")
 
         def baks(self):
