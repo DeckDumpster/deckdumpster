@@ -121,6 +121,18 @@ def assert_refused(w, t, status, error):
     assert w.bound == []
 
 
+def assert_deck_is_private(w, owner, other):
+    """A deck ``owner``'s headers create is invisible to ``other``'s."""
+    made = w.client.post("/api/decks", json={"name": "owners-deck"}, headers=owner)
+    assert made.status_code == 201, made.text
+    deck = made.json()["id"]
+    theirs = w.client.get("/api/decks", headers=other)
+    assert theirs.status_code == 200 and "owners-deck" not in theirs.text
+    assert w.client.get(f"/api/decks/{deck}", headers=other).status_code == 404
+    mine = w.client.get(f"/api/decks/{deck}", headers=owner)  # control arm
+    assert mine.status_code == 200 and mine.json()["name"] == "owners-deck"
+
+
 # --- metadata and the challenge ------------------------------------------------
 
 @pytest.mark.parametrize("path", METADATA_PATHS)
@@ -292,16 +304,8 @@ def test_a_subject_learned_for_one_tenant_never_reads_another(world):
     p = world.provider
     website_sign_in(world.client, p)
     website_sign_in(world.client, p, code="c2", sub="u2", email=BOBBY)
-    alice = bearer(pocket_id_token(p, sub="u1"))
-    bobby = bearer(pocket_id_token(p, sub="u2"))
-    made = world.client.post("/api/decks", json={"name": "alices-deck"}, headers=alice)
-    assert made.status_code == 201, made.text
-    deck = made.json()["id"]
-    theirs = world.client.get("/api/decks", headers=bobby)
-    assert theirs.status_code == 200 and "alices-deck" not in theirs.text
-    assert world.client.get(f"/api/decks/{deck}", headers=bobby).status_code == 404
-    mine = world.client.get(f"/api/decks/{deck}", headers=alice)  # control arm
-    assert mine.status_code == 200 and mine.json()["name"] == "alices-deck"
+    assert_deck_is_private(world, bearer(pocket_id_token(p, sub="u1")),
+                           bearer(pocket_id_token(p, sub="u2")))
 
 
 def test_signing_in_again_moves_the_binding(world):
@@ -311,6 +315,13 @@ def test_signing_in_again_moves_the_binding(world):
     assert_admitted_as(world, t, "alice")
     website_sign_in(world.client, p, code="c2", email=BOBBY)
     assert_admitted_as(world, t, "bobby")
+
+
+def test_a_sign_in_without_an_email_succeeds_and_teaches_nothing(world):
+    website_sign_in(world.client, world.provider, email="")
+    r = world.client.get("/api/decks", headers=bearer(pocket_id_token(world.provider)))
+    assert r.status_code == 403 and r.json()["error"] == "unknown_subject"
+    assert world.bound == []
 
 
 def test_a_sign_in_outside_the_group_teaches_nothing(world):
@@ -367,15 +378,7 @@ def test_a_token_no_tenant_claims_is_logged_refused_never_accepted(world, caplog
 
 def test_a_bearer_is_bound_to_its_owners_tenant_exactly(world):
     p = world.provider
-    alice = bearer(token(p))
-    bobby = bearer(token(p, sub="u2", email=BOBBY))
-    made = world.client.post("/api/decks", json={"name": "alices-deck"}, headers=alice)
-    assert made.status_code == 201, made.text
-    deck = made.json()["id"]
-    assert "alices-deck" not in world.client.get("/api/decks", headers=bobby).text
-    assert world.client.get(f"/api/decks/{deck}", headers=bobby).status_code == 404
-    mine = world.client.get(f"/api/decks/{deck}", headers=alice)  # control arm
-    assert mine.status_code == 200 and mine.json()["name"] == "alices-deck"
+    assert_deck_is_private(world, bearer(token(p)), bearer(token(p, sub="u2", email=BOBBY)))
 
 
 # --- what a bearer does not reach ------------------------------------------------
