@@ -20,13 +20,13 @@ CARDS = {
     "p-fire": {
         "name": "Fire // Ice — Æ", "type_line": "Instant // Instant",
         "mana_cost": "{1}{R} // {1}{U}", "cmc": 4.0, "rarity": "uncommon",
-        "colors": ["U", "R"], "color_identity": None,
+        "colors": '["U", "R"]', "color_identity": None,
         "set_code": "apc", "collector_number": "128",
     },
 }
 #: sha256sum of the two rows written out by hand: card_id, qty, reserved, then the nine
 #: fields as compact JSON, arrays sorted, absent as null, rows sorted, each ending in LF.
-DIGEST = "7bcaa3c82dc88ce49af7bdc27ba250e0d1274ccbfaba287cbea571f2065cb43f"
+DIGEST = "8b843aa5f46ac9a096e424ca8d93abbc20955a0fdd6b69704c04e4383a9d88b0"
 
 
 def test_the_fixture_deck_digests_to_its_pinned_value():
@@ -54,11 +54,18 @@ def test_altering_a_line_or_a_card_field_changes_the_digest(edit):
     lambda lines, cards: lines[0].update(zone="commander"),
     lambda lines, cards: cards["p-bolt"].update(tcg_price="9.99"),
     lambda lines, cards: cards["p-bolt"].update(image_uri="https://img.test/other.jpg"),
-    lambda lines, cards: cards["p-fire"].update(colors=["R", "U"]),
     lambda lines, cards: lines[1].pop("reserved"),
-], ids=["line_order", "zone", "price", "image_uri", "array_order", "reserved_absent_is_0"])
+], ids=["line_order", "zone", "price", "image_uri", "reserved_absent_is_0"])
 def test_what_is_outside_the_canonical_form_leaves_the_digest_alone(edit):
     assert _changed(edit) == DIGEST
+
+
+def test_a_field_given_as_an_array_is_digested_in_one_order():
+    """The function alone: get_card serves no array among the digest's fields today."""
+    forward, backward = (
+        _changed(lambda lines, cards, colors=colors: cards["p-fire"].update(colors=colors))
+        for colors in (["R", "U"], ["U", "R"]))
+    assert forward == backward
 
 
 @pytest.mark.parametrize("lines", [

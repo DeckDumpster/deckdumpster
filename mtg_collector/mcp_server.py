@@ -516,8 +516,9 @@ TOOLS = (
         "the result is a self-contained pack document. lines_digest is the SHA-256 "
         "(lowercase hex) of the lines and their card objects in canonical form: one row "
         "per line, sorted, of printing_id<TAB>qty<TAB>reserved then the card's "
-        f"{', '.join(DIGEST_CARD_FIELDS)} as compact JSON (arrays sorted), each row "
-        "ending in LF (zone is not included, nor prices or images); a client recomputes "
+        f"{', '.join(DIGEST_CARD_FIELDS)} as compact JSON, each value as the card "
+        "object serves it (colors and color_identity are strings, digested as strings), "
+        "absent as null, any array sorted, each row ending in LF (zone is not included, nor prices or images); a client recomputes "
         "it and refuses a file whose lines or cards were altered in copying.",
         _DECK_ID, _get_deck),
     ToolSpec(

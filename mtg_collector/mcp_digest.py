@@ -1,9 +1,8 @@
 """The ``lines_digest`` of the ``/mcp`` ``get_deck`` result, part of that tool's contract.
 
 A client that copies a deck document recomputes it and refuses a copy whose lines or
-card fields were altered. The canonical form is dumpstar's (``digest.rs``): SHA-256,
-lowercase hex, over one LF-terminated row per line, rows sorted, of TAB-separated
-cells ``printing_id``, ``qty``, ``reserved`` (0 when absent), then each of
+card fields were altered. The canonical form: SHA-256, lowercase hex, over one
+LF-terminated row per line, rows sorted, of TAB-separated cells ``printing_id``, ``qty``, ``reserved`` (0 when absent), then each of
 ``DIGEST_CARD_FIELDS`` from that line's card object as compact JSON (``null`` when
 absent; arrays sorted by each element's compact JSON). A value is taken as the card
 object serves it: one served as a string of JSON is digested as a string. A line's
