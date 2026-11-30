@@ -38,6 +38,8 @@ dependencies = [
     "uvicorn>=0.30",
     "PyJWT[crypto]>=2.8",
     "pyarrow>=15,<21",
+    "mcp>=2.3,<3",
+    "jsonschema>=4",
 ]
 
 [project.optional-dependencies]

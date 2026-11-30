@@ -1,7 +1,7 @@
 """Every route gets its tenant connection from one factory (sp-81wvug).
 
-Static: nothing under mtg_collector/routes or asgi_app.py opens a database
-itself. Dynamic: every native router family is driven as two tenants and each
+Static: nothing under mtg_collector/routes, asgi_app.py or mcp_server.py opens
+a database itself. Dynamic: every native router family is driven as two tenants and each
 request must open that tenant's own file.
 """
 
@@ -39,7 +39,7 @@ def opener_calls(source):
 
 
 def _native_modules():
-    return sorted(PKG.glob("routes/*.py")) + [PKG / "asgi_app.py"]
+    return sorted(PKG.glob("routes/*.py")) + [PKG / "asgi_app.py", PKG / "mcp_server.py"]
 
 
 @pytest.mark.parametrize("path", _native_modules(), ids=lambda p: p.name)

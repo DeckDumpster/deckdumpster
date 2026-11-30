@@ -36,7 +36,7 @@ from mtg_collector.http_cache import (
     negotiate_gzip,
     parse_range,
 )
-from mtg_collector.services.pack_generator import PackGenerator
+from mtg_collector.services.pack_generator import PackGenerator, ck_url_for
 from mtg_collector.static_assets import hasher_for
 from mtg_collector.tenancy import current_tenant
 from mtg_collector.tenancy import paths as tenant_paths
@@ -44,15 +44,122 @@ from mtg_collector.tenancy.connection import tenant_connection
 from mtg_collector.tenancy.fairpool import FairPool
 
 
-def _get_sqlite_price(db_path: str, set_code: str, collector_number: str, source: str, price_type: str) -> str | None:
+def _latest_price(conn, set_code: str, collector_number: str, source: str, price_type: str) -> str | None:
     """Look up a single price from the latest_prices view."""
-    conn = open_connection(db_path, _shared_db_path, wal=False)
     row = conn.execute(
         "SELECT price FROM latest_prices WHERE set_code = ? AND collector_number = ? AND source = ? AND price_type = ?",
         (set_code.lower(), collector_number, source, price_type),
     ).fetchone()
-    conn.close()
     return str(row[0]) if row else None
+
+
+def card_detail(conn, printing_id: str) -> dict | None:
+    """Full card data for one printing: what /api/card and the MCP get_card serve."""
+    row = conn.execute(
+        """
+        SELECT
+            card.oracle_id, card.name, card.type_line, card.mana_cost, card.cmc,
+            card.colors, card.color_identity,
+            p.set_code, s.set_name, p.collector_number, p.rarity,
+            p.printing_id, p.image_uri, p.artist,
+            p.frame_effects, p.border_color, p.full_art, p.promo,
+            p.promo_types, p.finishes,
+            p.flavor_name,
+            p.layout,
+            p.face0_mana_cost as face0_mana,
+            p.face1_mana_cost as face1_mana
+        FROM printings p
+        JOIN cards card ON p.oracle_id = card.oracle_id
+        JOIN sets s ON p.set_code = s.set_code
+        WHERE p.printing_id = ?
+        """,
+        (printing_id,),
+    ).fetchone()
+
+    if not row:
+        return None
+
+    mana_cost = row["mana_cost"]
+    if not mana_cost:
+        face0 = row["face0_mana"] or ""
+        face1 = row["face1_mana"] or ""
+        if face0 or face1:
+            mana_cost = " // ".join(p for p in [face0, face1] if p)
+
+    result = {
+        "oracle_id": row["oracle_id"],
+        "name": row["flavor_name"] or row["name"],
+        "oracle_name": row["name"] if row["flavor_name"] and row["flavor_name"] != row["name"] else None,
+        "type_line": row["type_line"],
+        "mana_cost": mana_cost,
+        "cmc": row["cmc"],
+        "colors": row["colors"],
+        "color_identity": row["color_identity"],
+        "set_code": row["set_code"],
+        "set_name": row["set_name"],
+        "collector_number": row["collector_number"],
+        "rarity": row["rarity"],
+        "printing_id": row["printing_id"],
+        "image_uri": row["image_uri"],
+        "artist": row["artist"],
+        "frame_effects": row["frame_effects"],
+        "border_color": row["border_color"],
+        "full_art": bool(row["full_art"]),
+        "promo": bool(row["promo"]),
+        "promo_types": row["promo_types"],
+        "finishes": row["finishes"],
+        "layout": row["layout"] or "normal",
+    }
+
+    # Prices from SQLite
+    sc = row["set_code"].lower()
+    cn = row["collector_number"]
+    finishes = json.loads(row["finishes"]) if row["finishes"] else []
+    foil_only = "nonfoil" not in finishes
+    price_type = "foil" if foil_only else "normal"
+    result["ck_price"] = _latest_price(conn, sc, cn, "cardkingdom", f"buylist_{price_type}") or _latest_price(conn, sc, cn, "cardkingdom", price_type)
+    result["tcg_price"] = _latest_price(conn, sc, cn, "tcgplayer", price_type)
+    result["ck_url"] = ck_url_for(conn, printing_id, foil_only)
+    return result
+
+
+class DeckCreateRefused(ValueError):
+    """A deck the caller has to describe differently."""
+
+
+def _resolve_state_id(state_name: str) -> int:
+    from mtg_collector.db.models import DECK_STATE_IDEA, STATE_NAME_TO_ID
+    return STATE_NAME_TO_ID.get(state_name, DECK_STATE_IDEA)
+
+
+def create_deck(conn, data: dict) -> dict:
+    """Add the deck ``data`` describes; the caller commits."""
+    from mtg_collector.db.models import Deck, DeckGroupRepository, DeckRepository
+
+    name = data.get("name")
+    if not name:
+        raise DeckCreateRefused("name is required")
+    repo = DeckRepository(conn)
+    origin_var = data.get("origin_variation")
+    if origin_var is not None:
+        origin_var = int(origin_var)
+    deck = Deck(
+        id=None, name=name, description=data.get("description"),
+        format=data.get("format"), is_precon=bool(data.get("is_precon")),
+        sleeve_color=data.get("sleeve_color"), deck_box=data.get("deck_box"),
+        storage_location=data.get("storage_location"),
+        origin_set_code=data.get("origin_set_code"),
+        origin_theme=data.get("origin_theme"),
+        origin_variation=origin_var,
+        state_id=_resolve_state_id(data.get("state", "idea")),
+        deck_group=data.get("deck_group"),
+    )
+    if deck.deck_group is not None:
+        try:
+            DeckGroupRepository(conn).require(deck.deck_group)
+        except ValueError as e:
+            raise DeckCreateRefused(str(e)) from None
+    return repo.get(repo.add(deck))
 
 
 #: Distinct (set_code, collector_number) pairs looked up per price statement.
@@ -2403,76 +2510,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     def _api_card(self, printing_id: str):
         """Return full card data for a single printing by printing_id."""
         conn = self._get_conn()
-
-        row = conn.execute(
-            """
-            SELECT
-                card.oracle_id, card.name, card.type_line, card.mana_cost, card.cmc,
-                card.colors, card.color_identity,
-                p.set_code, s.set_name, p.collector_number, p.rarity,
-                p.printing_id, p.image_uri, p.artist,
-                p.frame_effects, p.border_color, p.full_art, p.promo,
-                p.promo_types, p.finishes,
-                p.flavor_name,
-                p.layout,
-                p.face0_mana_cost as face0_mana,
-                p.face1_mana_cost as face1_mana
-            FROM printings p
-            JOIN cards card ON p.oracle_id = card.oracle_id
-            JOIN sets s ON p.set_code = s.set_code
-            WHERE p.printing_id = ?
-            """,
-            (printing_id,),
-        ).fetchone()
-
-        if not row:
-            conn.close()
+        result = card_detail(conn, printing_id)
+        conn.close()
+        if result is None:
             self._send_json({"error": "Card not found"}, 404)
             return
-
-        mana_cost = row["mana_cost"]
-        if not mana_cost:
-            face0 = row["face0_mana"] or ""
-            face1 = row["face1_mana"] or ""
-            if face0 or face1:
-                mana_cost = " // ".join(p for p in [face0, face1] if p)
-
-        result = {
-            "oracle_id": row["oracle_id"],
-            "name": row["flavor_name"] or row["name"],
-            "oracle_name": row["name"] if row["flavor_name"] and row["flavor_name"] != row["name"] else None,
-            "type_line": row["type_line"],
-            "mana_cost": mana_cost,
-            "cmc": row["cmc"],
-            "colors": row["colors"],
-            "color_identity": row["color_identity"],
-            "set_code": row["set_code"],
-            "set_name": row["set_name"],
-            "collector_number": row["collector_number"],
-            "rarity": row["rarity"],
-            "printing_id": row["printing_id"],
-            "image_uri": row["image_uri"],
-            "artist": row["artist"],
-            "frame_effects": row["frame_effects"],
-            "border_color": row["border_color"],
-            "full_art": bool(row["full_art"]),
-            "promo": bool(row["promo"]),
-            "promo_types": row["promo_types"],
-            "finishes": row["finishes"],
-            "layout": row["layout"] or "normal",
-        }
-
-        # Prices from SQLite
-        sc = row["set_code"].lower()
-        cn = row["collector_number"]
-        finishes = json.loads(row["finishes"]) if row["finishes"] else []
-        foil_only = "nonfoil" not in finishes
-        price_type = "foil" if foil_only else "normal"
-        result["ck_price"] = _get_sqlite_price(self.db_path, sc, cn, "cardkingdom", f"buylist_{price_type}") or _get_sqlite_price(self.db_path, sc, cn, "cardkingdom", price_type)
-        result["tcg_price"] = _get_sqlite_price(self.db_path, sc, cn, "tcgplayer", price_type)
-        result["ck_url"] = self.generator.get_ck_url(printing_id, foil_only) if self.generator else ""
-
-        conn.close()
         self._send_json(result)
 
     def _api_card_by_set_cn(self, params):
@@ -2483,75 +2525,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Missing set or cn parameter"}, 400)
             return
 
+        from mtg_collector.db.models import PrintingRepository
+
         conn = self._get_conn()
-
-        row = conn.execute(
-            """
-            SELECT
-                card.oracle_id, card.name, card.type_line, card.mana_cost, card.cmc,
-                card.colors, card.color_identity,
-                p.set_code, s.set_name, p.collector_number, p.rarity,
-                p.printing_id, p.image_uri, p.artist,
-                p.frame_effects, p.border_color, p.full_art, p.promo,
-                p.promo_types, p.finishes,
-                p.flavor_name,
-                p.layout,
-                p.face0_mana_cost as face0_mana,
-                p.face1_mana_cost as face1_mana
-            FROM printings p
-            JOIN cards card ON p.oracle_id = card.oracle_id
-            JOIN sets s ON p.set_code = s.set_code
-            WHERE p.set_code = ? AND p.collector_number = ?
-            """,
-            (set_code, cn),
-        ).fetchone()
-
-        if not row:
-            conn.close()
+        printing = PrintingRepository(conn).get_by_set_cn(set_code, cn)
+        result = None if printing is None else card_detail(conn, printing.printing_id)
+        conn.close()
+        if result is None:
             self._send_json({"error": "Card not found"}, 404)
             return
-
-        mana_cost = row["mana_cost"]
-        if not mana_cost:
-            face0 = row["face0_mana"] or ""
-            face1 = row["face1_mana"] or ""
-            if face0 or face1:
-                mana_cost = " // ".join(p for p in [face0, face1] if p)
-
-        result = {
-            "oracle_id": row["oracle_id"],
-            "name": row["flavor_name"] or row["name"],
-            "oracle_name": row["name"] if row["flavor_name"] and row["flavor_name"] != row["name"] else None,
-            "type_line": row["type_line"],
-            "mana_cost": mana_cost,
-            "cmc": row["cmc"],
-            "colors": row["colors"],
-            "color_identity": row["color_identity"],
-            "set_code": row["set_code"],
-            "set_name": row["set_name"],
-            "collector_number": row["collector_number"],
-            "rarity": row["rarity"],
-            "printing_id": row["printing_id"],
-            "image_uri": row["image_uri"],
-            "artist": row["artist"],
-            "frame_effects": row["frame_effects"],
-            "border_color": row["border_color"],
-            "full_art": bool(row["full_art"]),
-            "promo": bool(row["promo"]),
-            "promo_types": row["promo_types"],
-            "finishes": row["finishes"],
-            "layout": row["layout"] or "normal",
-        }
-
-        printing_id = row["printing_id"]
-        finishes = json.loads(row["finishes"]) if row["finishes"] else []
-        foil_only = "nonfoil" not in finishes
-        price_type = "foil" if foil_only else "normal"
-        result["ck_price"] = _get_sqlite_price(self.db_path, set_code, cn, "cardkingdom", f"buylist_{price_type}") or _get_sqlite_price(self.db_path, set_code, cn, "cardkingdom", price_type)
-        result["tcg_price"] = _get_sqlite_price(self.db_path, set_code, cn, "tcgplayer", price_type)
-        result["ck_url"] = self.generator.get_ck_url(printing_id, foil_only) if self.generator else ""
-
-        conn.close()
         self._send_json(result)
 
     def _api_prices_status(self):
@@ -5456,7 +5438,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 origin_set_code=set_code,
                 origin_theme=base_name,
                 origin_variation=variation,
-                state_id=self._resolve_state_id(data.get("state", "idea")),
+                state_id=_resolve_state_id(data.get("state", "idea")),
             )
             deck_id = repo.add(deck)
             if expected:
@@ -5483,43 +5465,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             return
         self._send_json(deck)
 
-    @staticmethod
-    def _resolve_state_id(state_name: str) -> int:
-        from mtg_collector.db.models import DECK_STATE_IDEA, STATE_NAME_TO_ID
-        return STATE_NAME_TO_ID.get(state_name, DECK_STATE_IDEA)
-
     def _api_deck_create(self, data: dict):
-        name = data.get("name")
-        if not name:
-            self._send_json({"error": "name is required"}, 400)
-            return
         conn = self._get_conn()
         try:
-            from mtg_collector.db.models import Deck, DeckGroupRepository, DeckRepository
-            repo = DeckRepository(conn)
-            origin_var = data.get("origin_variation")
-            if origin_var is not None:
-                origin_var = int(origin_var)
-            deck = Deck(
-                id=None, name=name, description=data.get("description"),
-                format=data.get("format"), is_precon=bool(data.get("is_precon")),
-                sleeve_color=data.get("sleeve_color"), deck_box=data.get("deck_box"),
-                storage_location=data.get("storage_location"),
-                origin_set_code=data.get("origin_set_code"),
-                origin_theme=data.get("origin_theme"),
-                origin_variation=origin_var,
-                state_id=self._resolve_state_id(data.get("state", "idea")),
-                deck_group=data.get("deck_group"),
-            )
-            if deck.deck_group is not None:
-                try:
-                    DeckGroupRepository(conn).require(deck.deck_group)
-                except ValueError as e:
-                    self._send_json({"error": str(e)}, 400)
-                    return
-            deck_id = repo.add(deck)
+            try:
+                result = create_deck(conn, data)
+            except DeckCreateRefused as e:
+                self._send_json({"error": str(e)}, 400)
+                return
             conn.commit()
-            result = repo.get(deck_id)
         finally:
             conn.close()
         self._send_json(result, 201)
@@ -5533,7 +5487,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Deck not found"}, 404)
                 return
             if "state" in data:
-                data["state_id"] = self._resolve_state_id(data.pop("state"))
+                data["state_id"] = _resolve_state_id(data.pop("state"))
             try:
                 repo.update(deck_id, data)
             except ValueError as e:
@@ -6018,7 +5972,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Commander not found"}, 404)
                 return
             from mtg_collector.db.models import DECK_STATE_CONSTRUCTED
-            state_id = self._resolve_state_id(data.get("state", "idea"))
+            state_id = _resolve_state_id(data.get("state", "idea"))
             if state_id != DECK_STATE_CONSTRUCTED:
                 # Use DeckBuilderService for idea/ready decks to pre-populate
                 # template role categories (Lands, Ramp, etc.)
@@ -6153,7 +6107,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if row and row["color_identity"]:
                 cmd_colors = json.loads(row["color_identity"]) if isinstance(row["color_identity"], str) else row["color_identity"]
         # Get IDs already in this deck
-        from mtg_collector.db.models import DECK_STATE_CONSTRUCTED
+        from mtg_collector.db.models import DECK_STATE_CONSTRUCTED, FREE_COPY_SQL
         if deck["state_id"] != DECK_STATE_CONSTRUCTED:
             in_deck = {r["printing_id"] for r in conn.execute(
                 "SELECT printing_id FROM deck_expected_cards WHERE deck_id = ?", (deck_id,)
@@ -6183,20 +6137,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         else:
             # Physical: only cards not already in a constructed deck or binder
             rows = conn.execute(
-                """SELECT col.id, col.printing_id, col.finish, col.condition,
+                f"""SELECT col.id, col.printing_id, col.finish, col.condition,
                           p.set_code, p.collector_number, p.rarity, p.image_uri,
                           c.name, c.type_line, c.mana_cost, c.cmc,
                           c.color_identity, c.oracle_id
                    FROM collection col
                    JOIN printings p ON col.printing_id = p.printing_id
                    JOIN cards c ON p.oracle_id = c.oracle_id
-                   WHERE col.status = 'owned'
-                     AND NOT EXISTS (
-                       SELECT 1 FROM deck_cards dc
-                       JOIN decks d ON dc.deck_id = d.id
-                       WHERE dc.collection_id = col.id AND d.state_id = ?
-                     )
-                     AND col.binder_id IS NULL
+                   WHERE {FREE_COPY_SQL}
                      AND (c.name LIKE ? OR c.type_line LIKE ? OR c.oracle_text LIKE ?)
                    ORDER BY c.name
                    LIMIT 50""",
@@ -8398,7 +8346,8 @@ def _new_listener(app, port, tls_paths=None, host="0.0.0.0"):
         port=port,
         ssl_certfile=str(tls_paths[0]) if tls_paths else None,
         ssl_keyfile=str(tls_paths[1]) if tls_paths else None,
-        lifespan="off",
+        # The MCP session manager runs under it, once per listener's event loop.
+        lifespan="on",
         access_log=False,
         log_level="warning",
         timeout_keep_alive=30,
