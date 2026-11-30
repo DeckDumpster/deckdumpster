@@ -2032,7 +2032,7 @@ _RESERVED_COPY_SQL = (
     "EXISTS (SELECT 1 FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
     "WHERE dc.collection_id = col.id AND d.state_id = ?)"
 )
-_FREE_COPY_SQL = (
+FREE_COPY_SQL = (
     f"col.status = 'owned' AND col.binder_id IS NULL AND NOT {_RESERVED_COPY_SQL}"
 )
 
@@ -2348,7 +2348,7 @@ class DeckRepository:
                 candidate = self.conn.execute(
                     "SELECT col.id, col.printing_id FROM collection col "
                     "JOIN printings p ON col.printing_id = p.printing_id "
-                    f"WHERE p.oracle_id = ? AND {_FREE_COPY_SQL} "
+                    f"WHERE p.oracle_id = ? AND {FREE_COPY_SQL} "
                     "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id "
                     "LIMIT 1",
                     (oracle_id, DECK_STATE_CONSTRUCTED, printing_id),
@@ -2610,7 +2610,7 @@ class DeckRepository:
         row = self.conn.execute(
             "SELECT COUNT(*) AS owned, "
             f"COALESCE(SUM({_RESERVED_COPY_SQL}), 0) AS reserved, "
-            f"COALESCE(SUM({_FREE_COPY_SQL}), 0) AS available "
+            f"COALESCE(SUM({FREE_COPY_SQL}), 0) AS available "
             "FROM collection col WHERE col.status = 'owned'",
             (DECK_STATE_CONSTRUCTED, DECK_STATE_CONSTRUCTED),
         ).fetchone()
@@ -2789,7 +2789,7 @@ class DeckRepository:
             rows = self.conn.execute(
                 "SELECT col.id, col.printing_id FROM collection col "
                 "JOIN printings p ON col.printing_id = p.printing_id "
-                f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_COPY_SQL} "
+                f"WHERE p.oracle_id = ? AND col.finish = ? AND {FREE_COPY_SQL} "
                 "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id",
                 (exp["oracle_id"], exp_finish, DECK_STATE_CONSTRUCTED, exp["printing_id"]),
             ).fetchall()

@@ -244,8 +244,11 @@ check_cv_libs() {
 # older pin on a long-lived runner reads as missing.
 REPO_DIR="$(dirname "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")"
 NIX_VERSION=2.35.2
-nix_path() { export PATH="$PATH:$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin"; }
-nix_flakes() { nix --extra-experimental-features 'nix-command flakes' "$@"; }
+# ci.sh appends the same directory: what --check finds here, the tests can run.
+nix_path() { export PATH="$PATH:$HOME/.nix-profile/bin"; }
+# Where a multi-user install puts nix itself. Searched for nix only, never for the tools.
+NIX_BIN_DIR=/nix/var/nix/profiles/default/bin
+nix_flakes() { PATH="$PATH:$NIX_BIN_DIR" nix --extra-experimental-features 'nix-command flakes' "$@"; }
 
 mcp_conformance_pin() {
     sed -n '/pname = "mcp-conformance";/,/version = /s/.*version = "\([^"]*\)";.*/\1/p' "$REPO_DIR/flake.nix"
@@ -263,7 +266,12 @@ check_mcp_conformance() {
 }
 
 install_mcp_conformance() {
-    if ! command -v nix >/dev/null 2>&1; then
+    # The profile belongs to whoever runs CI; under sudo it would be root's.
+    if [ -n "${SUDO_USER:-}" ]; then
+        printf 'runner-deps: run as the CI user, not through sudo, to install mcp-conformance\n' >&2
+        return 1
+    fi
+    if ! PATH="$PATH:$NIX_BIN_DIR" command -v nix >/dev/null 2>&1; then
         note "installing nix $NIX_VERSION from its official release"
         curl -fLsS "https://releases.nixos.org/nix/nix-${NIX_VERSION}/install" | sh -s -- --daemon --yes
     fi
@@ -287,7 +295,7 @@ if [ "$MODE" = check ]; then
     run_checks
     if [ ${#MISSING[@]} -gt 0 ]; then
         printf '\nrunner-deps: %d dependency group(s) missing on %s.\n' "${#MISSING[@]}" "$(hostname)" >&2
-        printf 'runner-deps: install them with:  sudo bash deploy/runner-deps.sh\n' >&2
+        printf 'runner-deps: install them with:  bash deploy/runner-deps.sh  (as the CI user; it uses sudo -n itself)\n' >&2
         exit 1
     fi
     note "all dependencies present"

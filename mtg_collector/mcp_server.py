@@ -37,7 +37,12 @@ from mcp_types import (
 from mcp_types import Tool as McpTool
 from starlette.responses import Response
 
-from mtg_collector.db.models import DeckGroupRepository, DeckRepository, PrintingRepository
+from mtg_collector.db.models import (
+    DECK_STATE_CONSTRUCTED,
+    DeckGroupRepository,
+    DeckRepository,
+    PrintingRepository,
+)
 from mtg_collector.search.keywords import load_keywords
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
 
@@ -206,13 +211,14 @@ def _require_deck(repo: DeckRepository, deck_id: int) -> dict:
 def _deck_view(repo: DeckRepository, deck_id: int) -> dict:
     """The deck and its lines, each holding its share of the card's reserved copies.
 
-    A copy goes to the line it matches best (zone, finish and printing, then looser),
+    Only a constructed deck reserves: copies listed on any other are still free for
+    another deck to take, as ``copy_counts`` counts them. A copy goes to the line it matches best (zone, finish and printing, then looser),
     and no line takes more than its quantity.
     """
     deck = _require_deck(repo, deck_id)
     expected = repo.get_expected_cards(deck_id)
-    unplaced = sorted(
-        (c for c in repo.get_cards(deck_id) if c["id"] is not None), key=lambda c: c["id"])
+    reserved = repo.get_cards(deck_id) if deck["state_id"] == DECK_STATE_CONSTRUCTED else []
+    unplaced = sorted((c for c in reserved if c["id"] is not None), key=lambda c: c["id"])
     held: list[list[dict]] = [[] for _ in expected]
     matches = (
         lambda c, e: (c["deck_zone"], c["finish"], c["printing_id"])

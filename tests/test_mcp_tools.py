@@ -182,6 +182,38 @@ def test_get_card_by_printing_id_and_by_set_and_number_agree(world):
     assert rest.json() == by_id
 
 
+def test_the_card_routes_and_get_card_serve_prices_and_the_card_kingdom_link(world):
+    printing = world.one["printing_id"]
+    card = world.ok("get_card", printing_id=printing)
+    key = (card["set_code"], card["collector_number"])
+    mcp_world.execute(world.db, "DELETE FROM latest_prices WHERE set_code = ? "
+                                "AND collector_number = ?", key)
+    for source, price_type, price in (("tcgplayer", "normal", 1.25),
+                                      ("cardkingdom", "normal", 2.5),
+                                      ("cardkingdom", "buylist_normal", 0.75)):
+        mcp_world.execute(
+            world.db, "INSERT INTO latest_prices (set_code, collector_number, source, "
+                      "price_type, price, observed_at) VALUES (?, ?, ?, ?, ?, '2026-01-01')",
+            (*key, source, price_type, price))
+    mcp_world.execute(world.db, "DELETE FROM mtgjson_printings WHERE printing_id = ?",
+                      (printing,))
+    mcp_world.execute(
+        world.db, "INSERT INTO mtgjson_printings (uuid, printing_id, name, set_code, number, "
+                  "ck_url, imported_at) VALUES ('u', ?, 'n', ?, ?, 'https://ck.test/c', 'now')",
+        (printing, *key))
+    expected = {**card, "tcg_price": "1.25", "ck_price": "0.75",
+                "ck_url": "https://ck.test/c"}
+    assert world.ok("get_card", printing_id=printing) == expected
+    headers = {"Authorization": f"Bearer {world.tokens['alice']}"}
+    for url in (f"/api/card/{printing}",
+                f"/api/card/by-set-cn?set={key[0]}&cn={key[1]}"):
+        r = world.client.get(url, headers=headers)
+        assert r.status_code == 200 and r.json() == expected, url
+    for url in ("/api/card/nope", "/api/card/by-set-cn?set=zzz&cn=1"):
+        r = world.client.get(url, headers=headers)
+        assert (r.status_code, r.json()) == (404, {"error": "Card not found"}), url
+
+
 @pytest.mark.parametrize("arguments", [{"printing_id": "nope"},
                                        {"set": "zzz", "collector_number": "1"}])
 def test_get_card_refuses_an_unknown_card(world, arguments):
@@ -255,6 +287,55 @@ def test_set_deck_lines_reserves_one_copy_per_card(world):
     assert set(two["copies"][0]) == {"copy_id", "printing_id", "set_code",
                                      "collector_number", "finish"}
     assert lines[world.one["printing_id"]]["zone"] == "sideboard"
+
+
+def test_one_cards_copies_split_across_its_lines_by_quantity(world):
+    deck = world.deck()
+    result = world.ok("set_deck_lines", id=deck, lines=[
+        world.line(world.two), world.line(world.two, zone="sideboard")])
+    taken = {line["zone"]: [c["copy_id"] for c in line["copies"]] for line in result["lines"]}
+    assert sorted(taken["mainboard"] + taken["sideboard"]) == world.two["copy_ids"]
+    zones = dict(mcp_world.query(
+        world.db, "SELECT collection_id, zone FROM deck_cards WHERE deck_id = ?", (deck,)))
+    assert {zone: [zones[i] for i in ids] for zone, ids in taken.items()} == {
+        "mainboard": ["mainboard"], "sideboard": ["sideboard"]}
+
+
+def test_each_line_gets_its_own_printing_and_a_substitute_when_it_has_none(world):
+    (reprint,), = mcp_world.query(
+        world.db, "SELECT printing_id FROM printings WHERE oracle_id != ? "
+                  "AND finishes LIKE '%\"nonfoil\"%' LIMIT 1", (world.two["oracle_id"],))
+    # Make it a second printing of the card alice holds two copies of.
+    mcp_world.execute(world.db, "UPDATE printings SET oracle_id = ? WHERE printing_id = ?",
+                      (world.two["oracle_id"], reprint))
+    first, second = world.two["copy_ids"]
+    lines = [{"printing_id": reprint, "qty": 1}, world.line(world.two)]
+
+    # No copy of the reprint is held: its line is filled by the other printing.
+    result = world.ok("set_deck_lines", id=world.deck("A"), lines=lines[:1])
+    assert [(c["copy_id"], c["printing_id"]) for c in result["lines"][0]["copies"]] == [
+        (first, world.two["printing_id"])]
+    world.ok("release_deck", id=result["deck"]["id"])
+
+    mcp_world.execute(world.db, "UPDATE collection SET printing_id = ? WHERE id = ?",
+                      (reprint, second))
+    result = world.ok("set_deck_lines", id=world.deck("B"), lines=lines)
+    assert {line["printing_id"]: [c["copy_id"] for c in line["copies"]]
+            for line in result["lines"]} == {reprint: [second],
+                                             world.two["printing_id"]: [first]}
+
+
+def test_copies_listed_on_a_deck_that_is_not_constructed_are_not_reserved(world):
+    deck = world.deck()
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
+    world.ok("release_deck", id=deck)
+    added = world.client.post(
+        f"/api/decks/{deck}/cards", json={"collection_ids": world.one["copy_ids"]},
+        headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert added.status_code == 200, added.text
+    line = world.ok("get_deck", id=deck)["lines"][0]
+    assert (line["reserved"], line["copies"]) == (0, [])
+    assert world.ok("collection_summary")["reserved_copies"] == 0
 
 
 def test_a_short_line_refuses_the_whole_call_and_changes_nothing(world):

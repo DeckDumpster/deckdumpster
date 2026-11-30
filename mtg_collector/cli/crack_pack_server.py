@@ -44,15 +44,8 @@ from mtg_collector.tenancy.connection import tenant_connection
 from mtg_collector.tenancy.fairpool import FairPool
 
 
-def _get_sqlite_price(db_path: str, set_code: str, collector_number: str, source: str, price_type: str) -> str | None:
-    """Look up a single price from the latest_prices view."""
-    conn = open_connection(db_path, _shared_db_path, wal=False)
-    price = _latest_price(conn, set_code, collector_number, source, price_type)
-    conn.close()
-    return price
-
-
 def _latest_price(conn, set_code: str, collector_number: str, source: str, price_type: str) -> str | None:
+    """Look up a single price from the latest_prices view."""
     row = conn.execute(
         "SELECT price FROM latest_prices WHERE set_code = ? AND collector_number = ? AND source = ? AND price_type = ?",
         (set_code.lower(), collector_number, source, price_type),
@@ -6114,7 +6107,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if row and row["color_identity"]:
                 cmd_colors = json.loads(row["color_identity"]) if isinstance(row["color_identity"], str) else row["color_identity"]
         # Get IDs already in this deck
-        from mtg_collector.db.models import DECK_STATE_CONSTRUCTED
+        from mtg_collector.db.models import DECK_STATE_CONSTRUCTED, FREE_COPY_SQL
         if deck["state_id"] != DECK_STATE_CONSTRUCTED:
             in_deck = {r["printing_id"] for r in conn.execute(
                 "SELECT printing_id FROM deck_expected_cards WHERE deck_id = ?", (deck_id,)
@@ -6144,20 +6137,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         else:
             # Physical: only cards not already in a constructed deck or binder
             rows = conn.execute(
-                """SELECT col.id, col.printing_id, col.finish, col.condition,
+                f"""SELECT col.id, col.printing_id, col.finish, col.condition,
                           p.set_code, p.collector_number, p.rarity, p.image_uri,
                           c.name, c.type_line, c.mana_cost, c.cmc,
                           c.color_identity, c.oracle_id
                    FROM collection col
                    JOIN printings p ON col.printing_id = p.printing_id
                    JOIN cards c ON p.oracle_id = c.oracle_id
-                   WHERE col.status = 'owned'
-                     AND NOT EXISTS (
-                       SELECT 1 FROM deck_cards dc
-                       JOIN decks d ON dc.deck_id = d.id
-                       WHERE dc.collection_id = col.id AND d.state_id = ?
-                     )
-                     AND col.binder_id IS NULL
+                   WHERE {FREE_COPY_SQL}
                      AND (c.name LIKE ? OR c.type_line LIKE ? OR c.oracle_text LIKE ?)
                    ORDER BY c.name
                    LIMIT 50""",
