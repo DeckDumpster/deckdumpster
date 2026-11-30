@@ -298,3 +298,52 @@ def test_a_redeploy_retires_the_timers_the_chain_replaced(host):
     host.deploy("inst")
 
     assert host.installed("inst") == repo_timer_prefixes()
+
+
+# The two tests below spawn deploy.sh (law-a-unit-test-calls-no-binary): what they
+# protect is where deploy.sh runs the oidc.env converge relative to the restart,
+# which no in-process call can show. tests/test_oidc_env_keys.py covers the rest.
+def _filled_oidc_env(host, *without):
+    values = {
+        "MTGC_OIDC_ISSUER": "https://id.gantt.pub",
+        "MTGC_OIDC_CLIENT_ID": "fixture-client-id",
+        "MTGC_OIDC_CLIENT_SECRET": "fixture-client-secret",
+        "MTGC_OIDC_REDIRECT_URL": "https://magic.example/auth/callback",
+        "MTGC_OIDC_REQUIRED_GROUP": "magic-users",
+        "MTGC_OIDC_COOKIE_KEY": "fixture-cookie-key",
+        "MTGC_MCP_RESOURCE": "https://magic.example/mcp",
+        "MTGC_AUTOMATION_TOKEN": "fixture-token",
+        "MTGC_MACHINE_CLIENTS": "fixture-machine-client",
+        "MTGC_HEALTH_REQUIRE_AUTH": "0",
+    }
+    path = host.home / ".config/mtgc/prod/oidc.env"
+    path.write_text("".join(f"{k}={v}\n" for k, v in values.items() if k not in without))
+    path.chmod(0o600)
+    return path
+
+
+def test_a_redeploy_adds_a_derivable_key_to_a_filled_oidc_env(host):
+    host.setup("prod", "8083")
+    oidc_env = _filled_oidc_env(host, "MTGC_MCP_RESOURCE")
+    host.systemctl_log.unlink(missing_ok=True)
+
+    result = host.deploy("prod")
+
+    assert "MTGC_MCP_RESOURCE=https://magic.example/mcp\n" in oidc_env.read_text()
+    assert oidc_env.stat().st_mode & 0o777 == 0o600
+    assert "oidc.env: added MTGC_MCP_RESOURCE" in result.stdout
+    # The control for the refusal test below: a restart does show up here.
+    assert any("restart mtgc-prod" in call for call in host.systemctl_calls())
+
+
+def test_a_redeploy_refuses_before_the_restart_when_a_secret_key_is_missing(host):
+    host.setup("prod", "8083")
+    _filled_oidc_env(host, "MTGC_OIDC_CLIENT_SECRET")
+    host.systemctl_log.unlink(missing_ok=True)
+
+    result = host.run(DEPLOY, "prod", check=False)
+
+    assert result.returncode != 0
+    assert "MTGC_OIDC_CLIENT_SECRET" in result.stderr
+    assert "bash deploy/oidc-env.sh prod" in result.stderr
+    assert not any("restart mtgc-prod" in call for call in host.systemctl_calls())

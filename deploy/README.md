@@ -1253,7 +1253,12 @@ scaffolded fully commented out, so an instance that never ran the script is unch
 
 The script also writes `MTGC_MCP_RESOURCE=https://<host>/mcp`, which turns on the OAuth
 resource server for `/mcp` and `/api` (see CLAUDE.md, "Bearer tokens on /api and /mcp").
-**An `oidc.env` written before that line existed does not gain it by redeploying**: re-run
-`oidc-env.sh`, then `deploy.sh`. Until then cdn-check's step 8 fails, because `GET /mcp`
-still redirects to sign-in. Pocket ID issues tokens for the resource only once it is
-registered there.
+Pocket ID issues tokens for the resource only once it is registered there.
+
+A redeploy brings a filled `oidc.env` up to date (`deploy/oidc_env_keys.py`). It appends
+any missing key it can derive without the secret store (`MTGC_OIDC_ISSUER`,
+`MTGC_OIDC_REQUIRED_GROUP`, `MTGC_HEALTH_REQUIRE_AUTH`, and `MTGC_MCP_RESOURCE` from the
+host in `MTGC_OIDC_REDIRECT_URL`), leaves existing lines as they are, and logs the names it
+added. If a key that needs a secret is missing, or the redirect URL is absent or malformed,
+`deploy.sh` fails before the restart and names the command to run:
+`bash deploy/oidc-env.sh <instance> <host>`. The scaffold, with nothing set, is left alone.
