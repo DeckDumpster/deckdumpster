@@ -28,6 +28,7 @@ from starlette.responses import JSONResponse, Response
 
 METADATA_PATH = "/.well-known/oauth-protected-resource"
 USERINFO_CACHE_MAX = 256
+USERINFO_TIMEOUT_S = 5
 
 # Nothing configures logging, so only WARNING and above reaches stderr: the audit lines
 # are logged there. They never carry a token, an email or a subject.
@@ -170,7 +171,7 @@ class McpAuth:
         with self._userinfo_lock:
             if digest in self._userinfo:
                 return self._userinfo[digest]
-        resp = self._oidc._http.get(url, timeout=10, allow_redirects=False,
+        resp = self._oidc._http.get(url, timeout=USERINFO_TIMEOUT_S, allow_redirects=False,
                                     headers={"Authorization": f"Bearer {token}"})
         if 400 <= resp.status_code < 500:
             return None
@@ -183,7 +184,7 @@ class McpAuth:
         return info
 
     def refuse(self, refusal: Refusal) -> Response:
-        log.warning("mcp-auth: refused reason=%s", refusal.reason)
+        self.refused(refusal.reason)
         if refusal.status == 403:
             error = 'error="insufficient_scope", '
         elif refusal.presented:
@@ -194,6 +195,10 @@ class McpAuth:
             {"error": refusal.reason}, status_code=refusal.status,
             headers={"WWW-Authenticate": f'Bearer {error}resource_metadata="{self.metadata_url}"',
                      "Cache-Control": "no-store"})
+
+    @staticmethod
+    def refused(reason: str) -> None:
+        log.warning("mcp-auth: refused reason=%s", reason)
 
     @staticmethod
     def accepted(user: BearerUser) -> None:

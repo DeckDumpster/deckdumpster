@@ -29,6 +29,7 @@ class FakeProvider:
         self.userinfo: dict[str, dict] = {}
         self.jwks_fetches = 0
         self.userinfo_fetches = 0
+        self.userinfo_status = None  # set to make /userinfo fail with this status
         self.clock = time.time
         owner = self
 
@@ -51,7 +52,9 @@ class FakeProvider:
                 elif self.path == "/userinfo":
                     owner.userinfo_fetches += 1
                     token = self.headers.get("Authorization", "").removeprefix("Bearer ")
-                    if token in owner.userinfo:
+                    if owner.userinfo_status is not None:
+                        self.send_error(owner.userinfo_status)
+                    elif token in owner.userinfo:
                         self._json(owner.userinfo[token])
                     else:
                         self.send_error(401)

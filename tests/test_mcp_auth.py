@@ -8,10 +8,10 @@ pass because nothing was there to admit.
 import logging
 import os
 import subprocess
-import time
 
 import jwt
 import pytest
+import requests
 from cryptography.hazmat.primitives.asymmetric import rsa
 from starlette.testclient import TestClient
 
@@ -25,7 +25,7 @@ from tests.fake_oidc import FakeProvider
 from tests.subprocess_run import DEFAULT_TIMEOUT
 from tests.test_access_identity import _verifier
 from tests.test_isolation_gate import REPO_ROOT, STATIC, _declared_routes
-from tests.test_oidc_signin import BOT, GROUP, env_for
+from tests.test_oidc_signin import BOT, GROUP, Clock, env_for
 
 RESOURCE = "https://magic.test/mcp"
 METADATA_URL = "https://magic.test/.well-known/oauth-protected-resource/mcp"
@@ -33,14 +33,6 @@ METADATA_PATHS = ("/.well-known/oauth-protected-resource/mcp",
                   "/.well-known/oauth-protected-resource")
 ALICE = "me@example.org"
 BOBBY = "b@x.org"
-
-
-class Clock:
-    def __init__(self):
-        self.now = float(int(time.time()))
-
-    def __call__(self):
-        return self.now
 
 
 @pytest.fixture
@@ -285,6 +277,21 @@ def test_userinfo_groups_lacking_the_group_are_refused(world):
     t = token(p, email=None, groups=None)
     p.userinfo[t] = {"sub": "u1", "email": ALICE, "groups": ["someone-else"]}
     assert_refused(world, t, 403, "insufficient_scope")
+    good = token(p, email=None, groups=None, jti="good")  # control arm
+    p.userinfo[good] = {"sub": "u1", "email": ALICE, "groups": [GROUP]}
+    assert_admitted_as(world, good, "alice")
+
+
+def test_a_failing_userinfo_is_an_error_not_a_refusal_and_is_not_cached(world):
+    p = world.provider
+    t = token(p, email=None)
+    p.userinfo[t] = {"sub": "u1", "email": ALICE}
+    p.userinfo_status = 500
+    with pytest.raises(requests.HTTPError):
+        world.client.get("/api/decks", headers=bearer(t))
+    assert world.bound == []
+    p.userinfo_status = None
+    assert_admitted_as(world, t, "alice")
 
 
 def test_the_userinfo_cache_does_not_outlive_the_token(world):
@@ -348,6 +355,14 @@ def test_the_log_names_the_reason_and_client_but_never_the_token_or_identity(wor
         assert secret not in caplog.text
 
 
+def test_a_token_no_tenant_claims_is_logged_refused_never_accepted(world, caplog):
+    stranger = token(world.provider, email="nobody@x.org")
+    with caplog.at_level(logging.INFO, logger="mtg_collector.mcp_auth"):
+        assert world.client.get("/api/decks", headers=bearer(stranger)).status_code == 403
+    assert "mcp-auth: refused reason=no_tenant" in caplog.text
+    assert "accepted" not in caplog.text and "nobody@x.org" not in caplog.text
+
+
 # --- tenants -------------------------------------------------------------------
 
 def test_a_bearer_is_bound_to_its_owners_tenant_exactly(world):
@@ -407,6 +422,7 @@ def test_a_machine_token_on_api_is_still_401(tmp_path, monkeypatch, provider):
     r = client.get("/api/decks", headers=bearer(t))
     assert r.status_code == 401
     assert r.json() == {"error": "a machine token reaches /health and nothing else"}
+    assert client.get("/mcp", headers=bearer(token(provider))).status_code == 404  # control
 
 
 # --- the ratchet, with the resource server on ------------------------------------
@@ -451,6 +467,17 @@ def test_unset_or_blank_leaves_the_resource_server_off(tmp_path, monkeypatch, pr
         "error": "sign-in required"}
 
 
+@pytest.mark.parametrize("path", METADATA_PATHS)
+def test_multi_mode_with_it_off_still_demands_an_identity_for_the_metadata_paths(
+        tmp_path, monkeypatch, provider, path):
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path))
+    monkeypatch.setenv("MTGC_MULTITENANT", "1")
+    registry.open_registry().close()
+    app = create_app(None, STATIC, str(tmp_path / "c.sqlite"),
+                     resolver=MultiTenantResolver(_verifier()), multi=True)
+    assert TestClient(app).get(path).status_code == 401
+
+
 @pytest.mark.parametrize("bad", ["/mcp", "magic.test/mcp", "ftp://magic.test/mcp",
                                  "https://magic.test", "https://magic.test/",
                                  "https:///mcp"])
@@ -460,6 +487,8 @@ def test_a_malformed_resource_is_fatal_and_named(provider, bad):
 
 
 def test_oidc_env_script_names_this_hosts_mcp_resource(tmp_path):
+    # Spawns bash: the unit under test is a shell script, so there is no in-process
+    # entry point. aws is a stub on PATH and HOME is the tmp dir.
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     aws = bin_dir / "aws"

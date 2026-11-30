@@ -546,7 +546,6 @@ class OidcMiddleware:
         if isinstance(verdict, Refusal):
             await self.mcp.refuse(verdict)(scope, receive, send)
             return
-        self.mcp.accepted(verdict)
         scope["mtgc.bearer_user"] = verdict
         await self.app(scope, receive, send)
 
