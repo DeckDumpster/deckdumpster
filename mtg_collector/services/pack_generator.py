@@ -8,6 +8,20 @@ from mtg_collector.db.connection import get_db_path, open_catalog_connection
 from mtg_collector.db.mtgjson_faces import front_face_sql
 
 
+def ck_url_for(conn, printing_id: str, foil: bool = False) -> str:
+    """The front face's Card Kingdom product URL, "" when there is none."""
+    row = conn.execute(
+        front_face_sql("ck_url, ck_url_foil"),
+        (printing_id,),
+    ).fetchone()
+    if not row:
+        return ""
+    ck_url = (row["ck_url_foil"] if foil else row["ck_url"]) or ""
+    if not ck_url:
+        ck_url = row["ck_url"] or ""
+    return ck_url
+
+
 class PackGenerator:
     """Generate virtual booster packs from MTGJSON data stored in SQLite."""
 
@@ -306,17 +320,9 @@ class PackGenerator:
     def get_ck_url(self, printing_id: str, foil: bool = False) -> str:
         """Get Card Kingdom product URL for a card by printing ID."""
         conn = self._connect()
-        row = conn.execute(
-            front_face_sql("ck_url, ck_url_foil"),
-            (printing_id,),
-        ).fetchone()
+        url = ck_url_for(conn, printing_id, foil)
         conn.close()
-        if not row:
-            return ""
-        ck_url = (row["ck_url_foil"] if foil else row["ck_url"]) or ""
-        if not ck_url:
-            ck_url = row["ck_url"] or ""
-        return ck_url
+        return url
 
     def get_uuid_for_printing_id(self, printing_id: str) -> str | None:
         """Look up MTGJSON uuid for a printing ID."""

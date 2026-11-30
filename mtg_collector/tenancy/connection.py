@@ -14,10 +14,14 @@ from mtg_collector.tenancy import paths as tenant_paths
 from mtg_collector.tenancy.context import current_tenant
 
 
-def tenant_connection(default_db_path, shared_path, *, wal=True):
+def tenant_db_path(default_db_path) -> str:
+    """The database file the current request's tenant is served from."""
     # current_tenant() raises outside a resolved request: no answer without one.
     tenant = current_tenant()
-    db_path = default_db_path
     if multitenant_enabled():
-        db_path = str(tenant_paths.tenant_db_file(tenant.value))
-    return open_connection(db_path, shared_path, wal=wal)
+        return str(tenant_paths.tenant_db_file(tenant.value))
+    return default_db_path
+
+
+def tenant_connection(default_db_path, shared_path, *, wal=True):
+    return open_connection(tenant_db_path(default_db_path), shared_path, wal=wal)
