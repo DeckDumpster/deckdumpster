@@ -43,11 +43,15 @@ from mtg_collector.db.models import (
     DeckRepository,
     PrintingRepository,
 )
+from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
 from mtg_collector.search.keywords import load_keywords
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
 
 SERVER_NAME = "deckdumpster"
 ZONES = ["mainboard", "sideboard", "commander"]
+MAX_CARD_BATCH = 500
+#: The tool's ``decks`` values, and the repository's name for each.
+_GROUP_DELETE_MODES = {"ungroup": "ungroup", "delete": "delete_decks"}
 _SQLITE_INT_MAX = 2**63 - 1
 _SEARCH_EXAMPLES = (
     "t:creature c:g mv<=3 (green creatures with mana value 3 or less)",
@@ -93,6 +97,9 @@ class ToolSpec:
     description: str
     input_schema: dict
     handler: Callable[[_Tenant, dict], dict]
+    #: Runs before the schema check, for a refusal the contract words itself:
+    #: raises Refusal, or returns the arguments the schema then judges.
+    prepare: Callable[[dict], dict] = lambda arguments: arguments
 
 
 def _object(properties: dict | None = None, required: tuple = ()) -> dict:
@@ -183,6 +190,36 @@ def _check_get_card(args: dict) -> str | None:
     return "give either printing_id, or set and collector_number"
 
 
+def _cards(conn, ids: list[str]) -> dict:
+    """What get_card serves for each id, and the ids that are not cards."""
+    from mtg_collector.cli.crack_pack_server import card_detail
+
+    cards, missing = {}, []
+    for card_id in ids:
+        card = card_detail(conn, card_id)
+        if card is None:
+            missing.append(card_id)
+        else:
+            cards[card_id] = card
+    return {"cards": cards, "missing": missing}
+
+
+def _prepare_get_cards(args: dict) -> dict:
+    """Drop repeated ids, then hold what is left to the batch limit."""
+    ids = args.get("ids")
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+        return args  # the schema says what is wrong
+    ids = list(dict.fromkeys(ids))
+    if len(ids) > MAX_CARD_BATCH:
+        raise Refusal(f"get_cards takes at most {MAX_CARD_BATCH} ids; got {len(ids)}")
+    return {**args, "ids": ids}
+
+
+def _get_cards(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        return _cards(conn, args["ids"])
+
+
 def _collection_summary(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
         decks = DeckRepository(conn)
@@ -197,8 +234,12 @@ def _collection_summary(tenant: _Tenant, args: dict) -> dict:
 
 
 def _list_decks(tenant: _Tenant, args: dict) -> dict:
+    group = args.get("group")
     with tenant.transaction() as conn:
-        return {"decks": DeckRepository(conn).list_all()}
+        decks = DeckRepository(conn).list_all()
+    if group is not None:
+        decks = [d for d in decks if d["deck_group"] == group]
+    return {"decks": decks}
 
 
 def _require_deck(repo: DeckRepository, deck_id: int) -> dict:
@@ -261,9 +302,17 @@ def _deck_view(repo: DeckRepository, deck_id: int) -> dict:
     return {"deck": deck, "lines": lines}
 
 
+def _deck_document(conn, deck_id: int) -> dict:
+    """The deck view with every line's card and the digest of the two."""
+    view = _deck_view(DeckRepository(conn), deck_id)
+    ids = list(dict.fromkeys(line["printing_id"] for line in view["lines"]))
+    cards = _cards(conn, ids)["cards"]
+    return {**view, "cards": cards, "lines_digest": lines_digest(view["lines"], cards)}
+
+
 def _get_deck(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
-        return _deck_view(DeckRepository(conn), int(args["id"]))
+        return _deck_document(conn, int(args["id"]))
 
 
 def _create_deck(tenant: _Tenant, args: dict) -> dict:
@@ -274,7 +323,7 @@ def _create_deck(tenant: _Tenant, args: dict) -> dict:
             deck = create_deck(conn, args)
         except DeckCreateRefused as e:
             raise Refusal(str(e)) from None
-        return _deck_view(DeckRepository(conn), deck["id"])
+        return _deck_document(conn, deck["id"])
 
 
 def _set_deck_lines(tenant: _Tenant, args: dict) -> dict:
@@ -344,6 +393,87 @@ def _validate_deck(tenant: _Tenant, args: dict) -> dict:
     return result
 
 
+def _unknown_group(group) -> Refusal:
+    return Refusal(f"not found: deck group {group}")
+
+
+def _group_view(repo: DeckGroupRepository, group_id: int) -> dict:
+    group = repo.get(group_id)
+    if group is None:
+        raise _unknown_group(group_id)
+    return {"group": group, "decks": repo.decks_of(group_id)}
+
+
+@contextlib.contextmanager
+def _group_transaction(tenant: _Tenant):
+    """The repository's refusals are the tool's; either way nothing is kept."""
+    with tenant.transaction() as conn:
+        try:
+            yield DeckGroupRepository(conn)
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+
+
+def _list_groups(tenant: _Tenant, args: dict) -> dict:
+    with _group_transaction(tenant) as repo:
+        return {"groups": repo.list_all()}
+
+
+def _get_group(tenant: _Tenant, args: dict) -> dict:
+    if not {"id", "name"} & set(args):
+        raise Refusal("give the group's 'id' or 'name'")
+    with _group_transaction(tenant) as repo:
+        if "id" in args:
+            return _group_view(repo, int(args["id"]))
+        for group in repo.list_all():
+            if group["name"] == args["name"]:
+                return _group_view(repo, group["id"])
+        raise _unknown_group(args["name"])
+
+
+def _create_group(tenant: _Tenant, args: dict) -> dict:
+    with _group_transaction(tenant) as repo:
+        return _group_view(repo, repo.add(args))
+
+
+def _prepare_update_group(args: dict) -> dict:
+    for key in args:
+        if key not in ("id", "name", "description", "format"):
+            raise Refusal(
+                f"unknown key '{key}'; update_group takes id, name, description, format")
+    return args
+
+
+def _update_group(tenant: _Tenant, args: dict) -> dict:
+    group_id = int(args["id"])
+    data = {key: None if value == "" else value
+            for key, value in args.items() if key != "id"}
+    with _group_transaction(tenant) as repo:
+        if repo.get(group_id) is None:
+            raise _unknown_group(group_id)
+        repo.update(group_id, data)
+        return _group_view(repo, group_id)
+
+
+def _prepare_delete_group(args: dict) -> dict:
+    if args.get("decks") not in tuple(_GROUP_DELETE_MODES):
+        raise Refusal(
+            '\'decks\' is required: "ungroup" keeps the decks, '
+            '"delete" deletes them with the group')
+    return args
+
+
+def _delete_group(tenant: _Tenant, args: dict) -> dict:
+    group_id = int(args["id"])
+    with _group_transaction(tenant) as repo:
+        done = repo.delete(group_id, _GROUP_DELETE_MODES[args["decks"]])
+        if done is None:
+            raise _unknown_group(group_id)
+        return {"deleted": group_id, **done}
+
+
+_NULLABLE_STRING = {"type": ["string", "null"]}
+
 _LINE = _object(
     {
         "printing_id": _STRING,
@@ -374,9 +504,21 @@ TOOLS = (
         "How many copies are owned, reserved by decks and free to reserve, and how many "
         "decks and deck groups there are.",
         _object(), _collection_summary),
-    ToolSpec("list_decks", "Every deck in the collection.", _object(), _list_decks),
     ToolSpec(
-        "get_deck", "One deck: its lines and the copies each line has reserved.",
+        "list_decks",
+        "Every deck in the collection, or with group only the decks of the group of that "
+        "exact name.",
+        _object({"group": _STRING}), _list_decks),
+    ToolSpec(
+        "get_deck",
+        "One deck: its lines, the copies each line has reserved, and under cards the full "
+        "card object of every line keyed by its printing_id (as get_card returns it), so "
+        "the result is a self-contained pack document. lines_digest is the SHA-256 "
+        "(lowercase hex) of the lines and their card objects in canonical form: one row "
+        "per line, sorted, of printing_id<TAB>qty<TAB>reserved then the card's "
+        f"{', '.join(DIGEST_CARD_FIELDS)} as compact JSON (arrays sorted), each row "
+        "ending in LF (zone is not included, nor prices or images); a client recomputes "
+        "it and refuses a file whose lines or cards were altered in copying.",
         _DECK_ID, _get_deck),
     ToolSpec(
         "create_deck", "Create an empty deck. deck_group names an existing group.",
@@ -405,6 +547,54 @@ TOOLS = (
         "Check each line's card is legal in the deck's format, when the card data knows "
         "that format. Deck size and copy limits are not checked.",
         _DECK_ID, _validate_deck),
+    ToolSpec(
+        "get_cards",
+        "Many cards at once: each entry is exactly what get_card returns for that "
+        "printing_id, keyed by the id as given; ids that are not cards are listed under "
+        f"missing. At most {MAX_CARD_BATCH} ids per call. Use it instead of get_card "
+        "whenever more than a few cards are needed.",
+        _object(
+            {"ids": {"type": "array", "items": _STRING, "maxItems": MAX_CARD_BATCH}},
+            ("ids",)),
+        _get_cards, _prepare_get_cards),
+    ToolSpec(
+        "list_groups",
+        "The user's deck groups (a cube, a set of packs), each with its description, "
+        "format label, deck count and the cards its decks hold. A deck belongs to at most "
+        "one group; list_decks takes the group's name to list its decks.",
+        _object(), _list_groups),
+    ToolSpec(
+        "get_group", "One deck group and its decks, by id or exact name.",
+        _object({"id": _ID, "name": {**_STRING, "description": "Exact group name, instead of id"}}),
+        _get_group),
+    ToolSpec(
+        "create_group",
+        "Create a deck group. Names are unique. create_deck's deck_group then takes its "
+        "name.",
+        _object(
+            {"name": _STRING, "description": _STRING,
+             "format": {**_STRING, "description": "Free-text format label"}},
+            ("name",)),
+        _create_group),
+    ToolSpec(
+        "update_group",
+        "Rename a deck group or change its description or format label; a rename moves "
+        "its decks with it. Partial: an absent key is left unchanged, and null (or an "
+        "empty string) clears description or format.",
+        _object(
+            {"id": _ID, "name": _STRING, "description": _NULLABLE_STRING,
+             "format": _NULLABLE_STRING},
+            ("id",)),
+        _update_group, _prepare_update_group),
+    ToolSpec(
+        "delete_group",
+        'Delete a deck group. decks chooses what happens to its decks: "ungroup" keeps '
+        'them without a group, "delete" deletes them with it (their cards return to the '
+        "collection).",
+        _object(
+            {"id": _ID, "decks": {**_STRING, "enum": list(_GROUP_DELETE_MODES)}},
+            ("id", "decks")),
+        _delete_group, _prepare_delete_group),
 )
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}
@@ -440,9 +630,9 @@ def build_server(db_path: str) -> Server:
         tool = _BY_NAME.get(params.name)
         if tool is None:
             raise MCPError(INVALID_PARAMS, f"unknown tool {params.name!r}")
-        arguments = params.arguments or {}
-        _check_arguments(tool.name, arguments)
         try:
+            arguments = tool.prepare(params.arguments or {})
+            _check_arguments(tool.name, arguments)
             # The worker thread gets a copy of the context, tenant binding included.
             value = await anyio.to_thread.run_sync(tool.handler, tenant, arguments)
         except Refusal as refusal:
