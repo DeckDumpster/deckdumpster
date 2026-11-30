@@ -30,6 +30,19 @@ REGISTRY_REPO="${MTGC_DEPS_REPO:-ghcr.io/deckdumpster/deckdumpster-deps}"
 HASH="$(cat "$REPO_DIR/uv.lock" "$REPO_DIR/Containerfile.deps" | sha256sum | cut -c1-16)"
 REF="${REGISTRY_REPO}:${HASH}"
 
+# Never read the box's shared login (sp-6il9j5). Unless told otherwise, podman
+# uses ${XDG_RUNTIME_DIR}/containers/auth.json, which every job running as this
+# user writes to. A stale ghcr login another job left there got 403 on the pull,
+# which reads as "new hash", and then 403 on the build's COPY --from=ghcr.io/...,
+# which failed a deploy. Everything pulled here is public, so send no login. A
+# caller that sets REGISTRY_AUTH_FILE (CI, to push) keeps its own.
+if [ -z "${REGISTRY_AUTH_FILE:-}" ]; then
+    AUTH_DIR="$(mktemp -d)"
+    trap 'rm -rf "$AUTH_DIR"' EXIT
+    export REGISTRY_AUTH_FILE="$AUTH_DIR/auth.json"
+    echo '{}' > "$REGISTRY_AUTH_FILE"
+fi
+
 if podman image exists "$REF" >&2; then
     echo "==> deps base ${HASH}: in local store" >&2
 elif podman pull -q "$REF" >&2 2>&1; then
