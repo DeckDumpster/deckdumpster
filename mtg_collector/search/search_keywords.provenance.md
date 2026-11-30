@@ -1,9 +1,8 @@
 # Provenance of `search_keywords.json`
 
-The collection search vocabulary, in dumpster-kit's keyword-file format
-(`canonical`, `aliases`, `operators`, `help`; kit `v0.1.9`,
-`crates/dumpster-kit-mcp/src/keywords.rs`). Entries are in usefulness order,
-which the kit reads from file order.
+The collection search vocabulary: a JSON array with one entry per term, each
+holding `canonical`, `aliases`, `operators` and `help`. File order is
+usefulness order.
 
 ## Sources
 

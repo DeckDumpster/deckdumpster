@@ -1,15 +1,26 @@
 """The search vocabulary is one data file, and the parser reads it.
 
-``mtg_collector/search/search_keywords.json`` is in dumpster-kit's keyword-file
-format; the search help an agent is given is generated from the same entries the
-parser's alias table is built from.
+``mtg_collector/search/search_keywords.json`` holds the terms, and the parser's
+alias table is built from it.
 """
 
+import importlib.resources
+import importlib.util
 import json
 
 from mtg_collector.search import keywords, transformer
 from mtg_collector.search.ast_nodes import ComparisonNode
 from mtg_collector.search.grammar import parse_query
+
+
+def _file_with_an_added_alias(directory):
+    """A copy of the vocabulary file in which ``type`` also answers to ``kind``."""
+    entries = keywords.load_keywords()
+    next(e for e in entries if e["canonical"] == "type")["aliases"].append("kind")
+    edited = directory / "search_keywords.json"
+    edited.write_text(json.dumps(entries), encoding="utf-8")
+    return edited
+
 
 # The alias table as it stood on 167b8dc3, when it was a dict literal.
 ALIASES_AT_167B8DC3 = {
@@ -102,7 +113,7 @@ def test_alias_table_is_what_it_was_before_the_file():
 
 
 def test_the_most_useful_terms_come_first():
-    # The kit reads file order as usefulness order.
+    # Consumers of the file read its order as usefulness order.
     assert [e["canonical"] for e in keywords.load_keywords()[:8]] == [
         "type", "oracle", "color", "color_identity",
         "mana_value", "rarity", "set", "format",
@@ -110,12 +121,23 @@ def test_the_most_useful_terms_come_first():
 
 
 def test_an_alias_added_only_to_the_file_is_accepted_by_the_parser(tmp_path, monkeypatch):
-    entries = keywords.load_keywords()
-    next(e for e in entries if e["canonical"] == "type")["aliases"].append("kind")
-    edited = tmp_path / "search_keywords.json"
-    edited.write_text(json.dumps(entries), encoding="utf-8")
+    edited = _file_with_an_added_alias(tmp_path)
 
     table = keywords.alias_table(keywords.load_keywords(edited))
     monkeypatch.setattr(transformer, "KEYWORD_ALIASES", table)
 
     assert parse_query("KIND:elf") == ComparisonNode(keyword="type", operator=":", value="elf")
+
+
+def test_the_parsers_table_is_loaded_from_the_packaged_file_at_import(tmp_path, monkeypatch):
+    _file_with_an_added_alias(tmp_path)
+    monkeypatch.setattr(importlib.resources, "files", lambda package: tmp_path)
+    # A second, throwaway import: reloading would swap the table under other tests.
+    spec = importlib.util.spec_from_file_location(
+        "mtg_collector.search._keywords_reimport", keywords.__file__
+    )
+    reimported = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reimported)
+
+    assert reimported.KEYWORD_ALIASES["kind"] == "type"
+    assert transformer.KEYWORD_ALIASES is keywords.KEYWORD_ALIASES
