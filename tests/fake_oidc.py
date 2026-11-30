@@ -2,8 +2,10 @@
 
 Real HTTP on a loopback port, so the module's own discovery, JWKS and token-exchange
 code is what runs. ``grant(...)`` registers the claims a code will exchange for;
-``access_token(...)`` mints an API access token, ``userinfo[token]`` is what
-``/userinfo`` answers for it, and ``rotate()`` publishes a new signing key.
+``access_token(...)`` mints an API access token and ``rotate()`` publishes a new
+signing key. ``/userinfo`` behaves as Pocket ID's: a token audienced to anything but
+the client itself, such as an API resource, is refused with 403 ``access_denied``;
+for the rest, ``userinfo[token]`` is the answer.
 """
 
 from __future__ import annotations
@@ -29,14 +31,13 @@ class FakeProvider:
         self.userinfo: dict[str, dict] = {}
         self.jwks_fetches = 0
         self.userinfo_fetches = 0
-        self.userinfo_status = None  # set to make /userinfo fail with this status
         self.clock = time.time
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
-            def _json(self, body):
+            def _json(self, body, status=200):
                 raw = json.dumps(body).encode()
-                self.send_response(200)
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
@@ -52,8 +53,12 @@ class FakeProvider:
                 elif self.path == "/userinfo":
                     owner.userinfo_fetches += 1
                     token = self.headers.get("Authorization", "").removeprefix("Bearer ")
-                    if owner.userinfo_status is not None:
-                        self.send_error(owner.userinfo_status)
+                    aud = jwt.decode(token, options={"verify_signature": False}).get("aud")
+                    if aud != CLIENT_ID:
+                        self._json({"error": "access_denied",
+                                    "error_description": "The access token is not audienced "
+                                    "to this server and cannot be used to access user "
+                                    "information."}, status=403)
                     elif token in owner.userinfo:
                         self._json(owner.userinfo[token])
                     else:

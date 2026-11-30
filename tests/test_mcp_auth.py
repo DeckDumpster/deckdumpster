@@ -25,7 +25,7 @@ from tests.fake_oidc import FakeProvider
 from tests.subprocess_run import DEFAULT_TIMEOUT
 from tests.test_access_identity import _verifier
 from tests.test_isolation_gate import REPO_ROOT, STATIC, _declared_routes
-from tests.test_oidc_signin import BOT, GROUP, Clock, env_for
+from tests.test_oidc_signin import BOT, GROUP, Clock, env_for, sign_in
 
 RESOURCE = "https://magic.test/mcp"
 METADATA_URL = "https://magic.test/.well-known/oauth-protected-resource/mcp"
@@ -83,6 +83,17 @@ def token(provider, **claims):
                                     "client_id": "claude", **claims})
 
 
+def pocket_id_token(provider, **claims):
+    """Exactly the claims Pocket ID puts on a resource token: no email, no groups."""
+    return provider.access_token(aud=RESOURCE, **claims)
+
+
+def website_sign_in(client, provider, **who):
+    """Sign in on the website, then drop the cookies so only a bearer is judged next."""
+    assert sign_in(client, provider, [GROUP], **who).status_code == 303
+    client.cookies.clear()
+
+
 def bearer(t):
     return {"Authorization": f"Bearer {t}"}
 
@@ -110,6 +121,18 @@ def assert_refused(w, t, status, error):
     assert w.bound == []
 
 
+def assert_deck_is_private(w, owner, other):
+    """A deck ``owner``'s headers create is invisible to ``other``'s."""
+    made = w.client.post("/api/decks", json={"name": "owners-deck"}, headers=owner)
+    assert made.status_code == 201, made.text
+    deck = made.json()["id"]
+    theirs = w.client.get("/api/decks", headers=other)
+    assert theirs.status_code == 200 and "owners-deck" not in theirs.text
+    assert w.client.get(f"/api/decks/{deck}", headers=other).status_code == 404
+    mine = w.client.get(f"/api/decks/{deck}", headers=owner)  # control arm
+    assert mine.status_code == 200 and mine.json()["name"] == "owners-deck"
+
+
 # --- metadata and the challenge ------------------------------------------------
 
 @pytest.mark.parametrize("path", METADATA_PATHS)
@@ -133,8 +156,6 @@ def test_a_tokenless_mcp_request_is_challenged_not_redirected(world, path, metho
 
 
 def test_a_session_cookie_does_not_open_mcp(world):
-    from tests.test_oidc_signin import sign_in
-
     sign_in(world.client, world.provider, [GROUP])
     assert world.client.get("/api/decks").status_code == 200  # control: the session is good
     r = world.client.get("/mcp")
@@ -245,78 +266,69 @@ def test_the_email_claim_is_matched_whatever_its_case(world):
     assert_admitted_as(world, token(world.provider, email=ALICE.upper()), "alice")
 
 
-# --- userinfo ------------------------------------------------------------------
+# --- the subject binding ---------------------------------------------------------
 
-def test_a_token_with_no_email_is_resolved_through_userinfo_once(world):
-    p = world.provider
-    t = token(p, email=None, groups=None)
-    p.userinfo[t] = {"sub": "u1", "email": "Me@Example.org"}
-    assert_admitted_as(world, t, "alice")
-    assert p.userinfo_fetches == 1
+EXIT = "sign in once at https://magic.test/auth/login, then reconnect"
 
 
-@pytest.mark.parametrize("answer", [
-    {"sub": "someone-else", "email": ALICE},
-    {"email": ALICE},
-    {"sub": "u1"},
-    None,  # userinfo itself refuses the token
-])
-def test_an_untrustworthy_userinfo_answer_is_refused(world, answer):
-    p = world.provider
-    t = token(p, email=None, jti="bad")
-    if answer is not None:
-        p.userinfo[t] = answer
-    assert_refused(world, t, 403, "insufficient_scope")
-    good = token(p, email=None, jti="good")  # control arm
-    p.userinfo[good] = {"sub": "u1", "email": ALICE}
-    assert_admitted_as(world, good, "alice")
+def test_the_fake_mints_pocket_ids_claims_and_refuses_userinfo_for_them(provider):
+    t = pocket_id_token(provider)
+    claims = jwt.decode(t, options={"verify_signature": False})
+    assert set(claims) == {"iss", "sub", "aud", "iat", "exp"}
+    r = requests.get(provider.issuer + "/userinfo", headers=bearer(t), timeout=DEFAULT_TIMEOUT)
+    assert (r.status_code, r.json()["error"]) == (403, "access_denied")
 
 
-def test_userinfo_groups_lacking_the_group_are_refused(world):
-    p = world.provider
-    t = token(p, email=None, groups=None)
-    p.userinfo[t] = {"sub": "u1", "email": ALICE, "groups": ["someone-else"]}
-    assert_refused(world, t, 403, "insufficient_scope")
-    good = token(p, email=None, groups=None, jti="good")  # control arm
-    p.userinfo[good] = {"sub": "u1", "email": ALICE, "groups": [GROUP]}
-    assert_admitted_as(world, good, "alice")
+def test_a_subject_learned_at_website_sign_in_is_admitted(world):
+    website_sign_in(world.client, world.provider)
+    assert_admitted_as(world, pocket_id_token(world.provider, sub="u1"), "alice")
+    assert world.provider.userinfo_fetches == 0
 
 
-def test_a_failing_userinfo_is_an_error_not_a_refusal_and_is_not_cached(world):
-    p = world.provider
-    t = token(p, email=None)
-    p.userinfo[t] = {"sub": "u1", "email": ALICE}
-    p.userinfo_status = 500
-    with pytest.raises(requests.HTTPError):
-        world.client.get("/api/decks", headers=bearer(t))
+def test_an_unlearned_subject_is_refused_and_told_to_sign_in(world):
+    t = pocket_id_token(world.provider, sub="u1")
+    for path in ("/mcp", "/api/decks"):
+        r = world.client.get(path, headers=bearer(t))
+        assert r.status_code == 403, f"{path}: {r.status_code} {r.text}"
+        assert r.json() == {"error": "unknown_subject", "message": EXIT}, path
+        assert r.headers["www-authenticate"] == (
+            f'Bearer error_description="{EXIT}", resource_metadata="{METADATA_URL}"'), path
+        assert r.headers["cache-control"] == "no-store", path
     assert world.bound == []
-    p.userinfo_status = None
+    assert world.provider.userinfo_fetches == 0
+    website_sign_in(world.client, world.provider)  # control arm: the named exit works
     assert_admitted_as(world, t, "alice")
 
 
-def test_the_userinfo_cache_does_not_outlive_the_token(world):
+def test_a_subject_learned_for_one_tenant_never_reads_another(world):
     p = world.provider
-    t = token(p, email=None)
-    p.userinfo[t] = {"sub": "u1", "email": ALICE}
+    website_sign_in(world.client, p)
+    website_sign_in(world.client, p, code="c2", sub="u2", email=BOBBY)
+    assert_deck_is_private(world, bearer(pocket_id_token(p, sub="u1")),
+                           bearer(pocket_id_token(p, sub="u2")))
+
+
+def test_signing_in_again_moves_the_binding(world):
+    p = world.provider
+    t = pocket_id_token(p, sub="u1")
+    website_sign_in(world.client, p)
     assert_admitted_as(world, t, "alice")
-    world.clock.now += 301 + oidc.CLOCK_SKEW_S
-    assert_refused(world, t, 401, "invalid_token")
+    website_sign_in(world.client, p, code="c2", email=BOBBY)
+    assert_admitted_as(world, t, "bobby")
 
 
-def test_the_userinfo_cache_is_bounded(world, monkeypatch):
-    from mtg_collector import mcp_auth
+def test_a_sign_in_without_an_email_succeeds_and_teaches_nothing(world):
+    website_sign_in(world.client, world.provider, email="")
+    r = world.client.get("/api/decks", headers=bearer(pocket_id_token(world.provider)))
+    assert r.status_code == 403 and r.json()["error"] == "unknown_subject"
+    assert world.bound == []
 
-    monkeypatch.setattr(mcp_auth, "USERINFO_CACHE_MAX", 2)
-    p = world.provider
-    tokens = [token(p, email=None, jti=str(i)) for i in range(3)]
-    for t in tokens:
-        p.userinfo[t] = {"sub": "u1", "email": ALICE}
-        assert world.client.get("/api/decks", headers=bearer(t)).status_code == 200
-    assert p.userinfo_fetches == 3
-    world.client.get("/api/decks", headers=bearer(tokens[2]))
-    assert p.userinfo_fetches == 3  # control: the newest is held
-    world.client.get("/api/decks", headers=bearer(tokens[0]))
-    assert p.userinfo_fetches == 4  # the oldest was evicted
+
+def test_a_sign_in_outside_the_group_teaches_nothing(world):
+    assert sign_in(world.client, world.provider, ["someone-else"]).status_code == 403
+    r = world.client.get("/api/decks", headers=bearer(pocket_id_token(world.provider)))
+    assert r.status_code == 403 and r.json()["error"] == "unknown_subject"
+    assert world.bound == []
 
 
 # --- single-tenant mode --------------------------------------------------------
@@ -330,15 +342,14 @@ def test_single_tenant_mode_admits_nobody_without_a_stated_group(tmp_path, monke
     assert r.status_code == 403
     assert r.json() == {"error": "no_group"}
     assert r.headers["www-authenticate"].startswith('Bearer error="insufficient_scope"')
-    via_userinfo = token(provider, groups=None, email=None)
-    provider.userinfo[via_userinfo] = {"sub": "u1", "email": ALICE}
-    assert client.get("/mcp", headers=bearer(via_userinfo)).status_code == 403
-    # control arms: a group stated by the token, or by userinfo
+    # a website sign-in teaches nothing here: there is no registry to hold it
+    website_sign_in(client, provider)
+    unnamed = client.get("/mcp", headers=bearer(pocket_id_token(provider)))
+    assert unnamed.status_code == 403 and unnamed.json()["error"] == "unknown_subject"
+    # control arm: a group stated by the token
     ok = client.get("/mcp", headers=bearer(token(provider)))
     assert ok.status_code == 405 and ok.headers["cache-control"] == "no-store"
-    stated = token(provider, groups=None, email=None, jti="2")
-    provider.userinfo[stated] = {"sub": "u1", "email": ALICE, "groups": [GROUP]}
-    assert client.get("/mcp", headers=bearer(stated)).status_code == 405
+    assert provider.userinfo_fetches == 0
 
 
 # --- the log -------------------------------------------------------------------
@@ -367,15 +378,7 @@ def test_a_token_no_tenant_claims_is_logged_refused_never_accepted(world, caplog
 
 def test_a_bearer_is_bound_to_its_owners_tenant_exactly(world):
     p = world.provider
-    alice = bearer(token(p))
-    bobby = bearer(token(p, sub="u2", email=BOBBY))
-    made = world.client.post("/api/decks", json={"name": "alices-deck"}, headers=alice)
-    assert made.status_code == 201, made.text
-    deck = made.json()["id"]
-    assert "alices-deck" not in world.client.get("/api/decks", headers=bobby).text
-    assert world.client.get(f"/api/decks/{deck}", headers=bobby).status_code == 404
-    mine = world.client.get(f"/api/decks/{deck}", headers=alice)  # control arm
-    assert mine.status_code == 200 and mine.json()["name"] == "alices-deck"
+    assert_deck_is_private(world, bearer(token(p)), bearer(token(p, sub="u2", email=BOBBY)))
 
 
 # --- what a bearer does not reach ------------------------------------------------
