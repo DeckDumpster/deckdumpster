@@ -378,6 +378,27 @@ def test_a_copy_past_a_lines_quantity_is_unplaced(world):
     assert sorted(placed + unplaced) == world.two["copy_ids"]
 
 
+def test_unplaced_copies_are_ordered_by_copy_id_and_keep_their_zone(world):
+    headers = {"Authorization": f"Bearer {world.tokens['alice']}"}
+    created = world.client.post(
+        "/api/decks", json={"name": "Loose", "state": "constructed"}, headers=headers)
+    deck = created.json()["id"]
+    cards = (world.two, world.one, world.other)
+    ids = sorted(i for card in cards for i in card["copy_ids"])
+    # The repository returns copies by name: make the lowest id sort last by name.
+    first = next(card for card in cards if ids[0] in card["copy_ids"])
+    mcp_world.execute(world.db, "UPDATE cards SET name = 'Zzz' WHERE oracle_id = ?",
+                      (first["oracle_id"],))
+    zones = {i: "sideboard" if n % 2 else "mainboard" for n, i in enumerate(ids)}
+    for zone in ("sideboard", "mainboard"):
+        added = world.client.post(
+            f"/api/decks/{deck}/cards", headers=headers,
+            json={"collection_ids": [i for i in ids if zones[i] == zone], "zone": zone})
+        assert added.status_code == 200, added.text
+    unplaced = world.ok("get_deck", id=deck)["unplaced"]
+    assert [(c["copy_id"], c["zone"]) for c in unplaced] == [(i, zones[i]) for i in ids]
+
+
 def test_a_short_line_refuses_the_whole_call_and_changes_nothing(world):
     deck = world.deck()
     world.ok("set_deck_lines", id=deck, lines=[world.line(world.other)])
