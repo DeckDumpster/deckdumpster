@@ -264,6 +264,19 @@ def _require_deck(repo: DeckRepository, deck_id: int) -> dict:
     return deck
 
 
+def _refuse_unknown_keys(args: dict, tool: str, takes: tuple[str, ...]) -> dict:
+    for key in args:
+        if key not in takes:
+            raise Refusal(f"unknown key '{key}'; {tool} takes {', '.join(takes)}")
+    return args
+
+
+def _patch(args: dict) -> dict:
+    """What an update writes: every key given but id, with "" meaning cleared."""
+    return {key: None if value == "" else value
+            for key, value in args.items() if key != "id"}
+
+
 def _copy_view(card: dict) -> dict:
     return {
         "copy_id": card["id"],
@@ -337,6 +350,26 @@ def _create_deck(tenant: _Tenant, args: dict) -> dict:
         except DeckCreateRefused as e:
             raise Refusal(str(e)) from None
         return _deck_document(conn, deck["id"])
+
+
+def _prepare_update_deck(args: dict) -> dict:
+    return _refuse_unknown_keys(
+        args, "update_deck", ("id", "name", "description", "format", "deck_group"))
+
+
+def _update_deck(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    data = _patch(args)
+    if "name" in data and not (data["name"] or "").strip():
+        raise Refusal("name is required")
+    with tenant.transaction() as conn:
+        repo = DeckRepository(conn)
+        _require_deck(repo, deck_id)
+        try:
+            repo.update(deck_id, data)
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+        return _deck_document(conn, deck_id)
 
 
 def _set_deck_lines(tenant: _Tenant, args: dict) -> dict:
@@ -448,17 +481,12 @@ def _create_group(tenant: _Tenant, args: dict) -> dict:
 
 
 def _prepare_update_group(args: dict) -> dict:
-    for key in args:
-        if key not in ("id", "name", "description", "format"):
-            raise Refusal(
-                f"unknown key '{key}'; update_group takes id, name, description, format")
-    return args
+    return _refuse_unknown_keys(args, "update_group", ("id", "name", "description", "format"))
 
 
 def _update_group(tenant: _Tenant, args: dict) -> dict:
     group_id = int(args["id"])
-    data = {key: None if value == "" else value
-            for key, value in args.items() if key != "id"}
+    data = _patch(args)
     with _group_transaction(tenant) as repo:
         if repo.get(group_id) is None:
             raise _unknown_group(group_id)
@@ -543,6 +571,18 @@ TOOLS = (
              "deck_group": _STRING},
             ("name",)),
         _create_deck),
+    ToolSpec(
+        "update_deck",
+        "Rename a deck, change its description or format, or move it to another group "
+        "(deck_group names an existing group, as in create_deck). Partial: an absent key "
+        "is left unchanged, and null (or an empty string) clears description or format, "
+        "or takes the deck out of its group. Its lines and reserved copies are "
+        "untouched. Returns what get_deck returns.",
+        _object(
+            {"id": _ID, "name": _STRING, "description": _NULLABLE_STRING,
+             "format": _NULLABLE_STRING, "deck_group": _NULLABLE_STRING},
+            ("id",)),
+        _update_deck, _prepare_update_deck),
     ToolSpec(
         "set_deck_lines",
         "Set which owned copies a deck holds: one per card the lines ask for. Copies the "
