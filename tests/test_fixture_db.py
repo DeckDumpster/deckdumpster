@@ -2,7 +2,10 @@
 
 import os
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
@@ -55,8 +58,14 @@ def test_uncheckpointed_wal_data_does_not_reach_the_next_copy(tmp_path, template
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("DELETE FROM t")
     conn.commit()
+    # Closing checkpoints and removes the log, so put it back as a killed writer would leave it.
+    wal = tmp_path / "db.sqlite-wal"
+    log = wal.read_bytes()
     conn.close()
+    wal.write_bytes(log)
     pool.release(first)
+
+    assert not wal.exists()
 
     second = pool.copy(template, tmp_path / "db.sqlite")
 
@@ -89,3 +98,48 @@ def test_relaxing_durability_keeps_a_rollback_journal_off_the_disk(tmp_path):
     with closing(sqlite3.connect(tmp_path / "plain.sqlite")) as conn:
         relax_durability(conn)
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "memory"
+
+
+# The two rules the shared conftest adds around each test, seen from a run of their own.
+_INNER = """
+import os
+from pathlib import Path
+
+from mtg_collector.db.connection import get_connection
+
+OUT = Path(os.environ["INNER_OUT"])
+handles = []
+
+
+def test_1_passes(copy_db):
+    copy_db(OUT / "template.sqlite", OUT / "passed.sqlite")
+    handles.append(get_connection(str(OUT / "cached.sqlite")))
+
+
+def test_2_gets_its_own_connection_to_a_reused_path():
+    assert get_connection(str(OUT / "cached.sqlite")) is not handles[0]
+
+
+def test_3_fails(copy_db):
+    copy_db(OUT / "template.sqlite", OUT / "failed.sqlite")
+    assert False
+"""
+
+
+def test_only_a_failed_test_keeps_its_copy_and_no_cached_connection_outlives_a_test(tmp_path):
+    repo = Path(__file__).resolve().parent.parent
+    _make_db(tmp_path / "template.sqlite", 1)
+    (tmp_path / "test_inner.py").write_text(_INNER)
+    env = {**os.environ, "PYTHONPATH": str(repo), "INNER_OUT": str(tmp_path),
+           "PYTEST_PROGRESS_FILE": str(tmp_path / "progress.jsonl")}
+    env.pop("PYTEST_XDIST_WORKER", None)
+
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-c", os.devnull, "--rootdir", str(tmp_path),
+         "--basetemp", str(tmp_path / "basetemp"), "-p", "tests.conftest", "-p", "no:cacheprovider",
+         str(tmp_path / "test_inner.py")],
+        capture_output=True, text=True, env=env, cwd=tmp_path)
+
+    assert "1 failed, 2 passed" in run.stdout, run.stdout + run.stderr
+    assert not (tmp_path / "passed.sqlite").exists()
+    assert (tmp_path / "failed.sqlite").exists()

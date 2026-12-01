@@ -19,6 +19,7 @@ from pathlib import Path
 FIXTURE = Path(__file__).parent / "fixtures" / "test-data.sqlite"
 _BLOCK = 64 * 1024
 _SIDECARS = ("-wal", "-shm", "-journal")
+_FD_DIR = Path("/proc/self/fd")
 
 
 def relax_durability(conn: sqlite3.Connection) -> None:
@@ -52,11 +53,16 @@ def migrated_fixture(shared_dir: Path) -> Path:
 
 
 def _is_open(path: Path) -> bool:
-    """Whether this process still holds the file, e.g. through a leaked connection."""
+    """Whether this process may still hold the file, e.g. through a leaked connection.
+
+    Only Linux can say; elsewhere every file counts as held, so none is reused.
+    """
+    if not _FD_DIR.is_dir():
+        return True
     want = path.stat()
-    for fd in os.listdir("/proc/self/fd"):
+    for fd in os.listdir(_FD_DIR):
         try:
-            got = os.stat(f"/proc/self/fd/{fd}")
+            got = os.stat(_FD_DIR / fd)
         except OSError:  # closed since the listing (the listing's own fd)
             continue
         if (got.st_dev, got.st_ino) == (want.st_dev, want.st_ino):
