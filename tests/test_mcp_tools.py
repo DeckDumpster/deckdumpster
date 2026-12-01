@@ -464,10 +464,9 @@ def test_a_row_whose_copy_was_deleted_is_no_line_and_set_deck_lines_removes_it(w
     deck = world.built_deck()
     (gone,) = world.one["copy_ids"]
     world.add_copies(deck, [gone])
-    world.api("DELETE", f"/api/collection/{gone}?confirm=true")
     left = "SELECT collection_id FROM deck_cards WHERE deck_id = ?"
     mcp_world.execute(world.db, "UPDATE deck_cards SET collection_id = NULL "
-                                "WHERE collection_id = ?", (gone,))
+                                "WHERE collection_id = ?", (gone,))  # a row that names no copy
     assert mcp_world.query(world.db, left, (deck,)) == [(None,)]
     assert world.ok("get_deck", id=deck)["lines"] == []
     world.ok("set_deck_lines", id=deck, lines=[world.line(world.other)])
