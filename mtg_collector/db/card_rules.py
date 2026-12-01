@@ -1,0 +1,65 @@
+"""The rules fields of a /mcp card object: what a card does, and its lowest rarity.
+
+``card_detail`` (get_card, get_cards, the deck documents and /api/card) and the MCP
+``search_cards`` both merge these in, so one printing reads the same through either.
+"""
+
+from __future__ import annotations
+
+import json
+
+from mtg_collector.search.keywords import RARITY_ORDER
+
+#: A rarity's rank as SQL, NULL for one the order does not name.
+_RANK = "CASE other.rarity {} END".format(
+    " ".join(f"WHEN '{rarity}' THEN {rank}" for rarity, rank in RARITY_ORDER.items()))
+
+
+def card_rules(conn, printing_ids) -> dict[str, dict]:
+    """{printing_id: rules fields} for the ids that are printings.
+
+    ``power`` and ``toughness`` are absent when the card has none. ``min_rarity`` is the
+    lowest rarity of any printing of the card in the catalog. One statement binding one
+    parameter per id: callers pass at most a page (1000).
+    """
+    ids = list(printing_ids)
+    rows = conn.execute(
+        f"""
+        SELECT p.printing_id, p.power, p.toughness, p.raw_json,
+               card.oracle_text, card.keywords,
+               (SELECT other.rarity FROM printings other
+                WHERE other.oracle_id = p.oracle_id AND {_RANK} IS NOT NULL
+                ORDER BY {_RANK} LIMIT 1) AS min_rarity
+        FROM printings p
+        JOIN cards card ON p.oracle_id = card.oracle_id
+        WHERE p.printing_id IN ({",".join("?" * len(ids))})
+        """,
+        ids,
+    ).fetchall()
+    found = {}
+    for row in rows:
+        rules = {
+            "oracle_text": _oracle_text(row["oracle_text"], row["raw_json"]),
+            "keywords": json.loads(row["keywords"]) if row["keywords"] else [],
+            "min_rarity": row["min_rarity"],
+        }
+        for stat in ("power", "toughness"):
+            if row[stat] is not None:
+                rules[stat] = row[stat]
+        found[row["printing_id"]] = rules
+    return found
+
+
+def _oracle_text(card_text: str | None, raw_json: str | None) -> str:
+    """Every face's text. ``cards.oracle_text`` holds only the first face's when the
+    Scryfall object carries its text per face."""
+    scryfall = json.loads(raw_json) if raw_json else {}
+    if "oracle_text" in scryfall or "card_faces" not in scryfall:
+        return card_text or ""
+    texts = []
+    for face in scryfall["card_faces"]:
+        text = face.get("oracle_text", "")
+        # A reversible card prints the same face twice.
+        if not texts or text != texts[-1]:
+            texts.append(text)
+    return "\n//\n".join(texts)
