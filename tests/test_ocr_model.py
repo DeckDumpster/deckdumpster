@@ -4,6 +4,8 @@ import hashlib
 import importlib.util
 from pathlib import Path
 
+import requests
+
 
 def _load():
     spec = importlib.util.spec_from_file_location(
@@ -71,6 +73,21 @@ def test_a_download_cut_short_fails_the_setup_step(tmp_path, monkeypatch, capsys
 
     assert rc == 1
     assert f"OCR model {path} is corrupt: 6 bytes" in capsys.readouterr().err
+
+
+def test_a_download_that_breaks_mid_stream_names_the_partial_file(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "m.onnx"
+
+    def download(request):
+        path.write_bytes(b"the wh")
+        raise requests.exceptions.ChunkedEncodingError("connection broken")
+
+    rc = _main_with_download(_load(), monkeypatch, path, download)
+
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert "https://x/m.onnx" in err
+    assert f"OCR model {path} is corrupt: 6 bytes" in err
 
 
 def test_a_failed_download_fails_the_setup_step_naming_the_url(tmp_path, monkeypatch, capsys):

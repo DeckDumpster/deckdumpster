@@ -11,6 +11,7 @@ The URLs and checksums come from the installed (locked) rapidocr wheel.
 import sys
 from pathlib import Path
 
+import requests
 from rapidocr.inference_engine.base import FileInfo, InferSession
 from rapidocr.main import DEFAULT_CFG_PATH
 from rapidocr.utils.download_file import (
@@ -66,9 +67,9 @@ def main():
             DownloadFile.run(
                 DownloadFileInput(file_url=url, save_path=path, logger=logger, sha256=sha256)
             )
-        except DownloadFileException as e:
-            problems.append(f"OCR model download failed: {url} ({e.__cause__})")
-            continue
+        # rapidocr wraps only the request; a body cut off mid-stream raises from requests.
+        except (DownloadFileException, requests.RequestException) as e:
+            problems.append(f"OCR model download failed: {url} ({e.__cause__ or e})")
         problem = check_model(path, sha256)
         if problem:
             problems.append(problem)
