@@ -2,6 +2,12 @@
 
 from rapidocr import LangRec, RapidOCR
 
+OCR_PARAMS = {
+    "Global.use_cls": True,
+    "Global.log_level": "critical",
+    "Rec.lang_type": LangRec.EN,
+}
+
 _ocr = None
 
 
@@ -9,11 +15,7 @@ def _get_ocr():
     global _ocr
     if _ocr is not None:
         return _ocr
-    _ocr = RapidOCR(params={
-        "Global.use_cls": True,
-        "Global.log_level": "critical",
-        "Rec.lang_type": LangRec.EN,
-    })
+    _ocr = RapidOCR(params=OCR_PARAMS)
     return _ocr
 
 
