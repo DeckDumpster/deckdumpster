@@ -82,6 +82,12 @@ def _make_db(path, rows):
     conn.close()
 
 
+def _sparse(path, size):
+    """A file of ``size`` bytes that costs the disk nothing: only sizes are read."""
+    with path.open("wb") as fh:
+        fh.truncate(size)
+
+
 class Rig:
     """A throwaway box: one instance volume, one backup directory, one disk."""
 
@@ -144,8 +150,7 @@ class Rig:
     def plant_daily(self, name, size, in_s3=True, s3_size=None):
         """A retained local tarball, optionally with an S3 object behind it."""
         path = self.daily / name
-        with path.open("wb") as fh:
-            fh.write(b"\0" * size)
+        _sparse(path, size)
         if in_s3:
             with self.s3_table.open("a") as fh:
                 fh.write(f"{name} {s3_size if s3_size is not None else size}\n")
@@ -154,8 +159,7 @@ class Rig:
     def leave_dead_staging(self, size):
         """What a run killed mid-snapshot leaves behind: its EXIT trap never fired."""
         self.staging.mkdir(parents=True, exist_ok=True)
-        with (self.staging / "collection.sqlite").open("wb") as fh:
-            fh.write(b"\0" * size)
+        _sparse(self.staging / "collection.sqlite", size)
 
     def free_space(self, avail):
         """Set the disk so `avail` bytes are free, counting what is on it right now.

@@ -19,12 +19,12 @@ from tests.subprocess_run import DEFAULT_TIMEOUT
 KEYWORDS = Path(__file__).resolve().parents[2] / "mtg_collector/search/search_keywords.json"
 
 
-def test_the_kits_conformance_suite_passes(tmp_path, monkeypatch):
+def test_the_kits_conformance_suite_passes(tmp_path, monkeypatch, migrated_fixture_db):
     binary = shutil.which("mcp-conformance")
     assert binary, "mcp-conformance is not on PATH: run bash deploy/runner-deps.sh"
     template_home = tmp_path / "template"
     template_home.mkdir()
-    mcp_world.build_home(template_home)
+    mcp_world.build_home(template_home, migrated_fixture_db)
     with FakeProvider() as provider:
         app = mcp_world.build_app(tmp_path / "home", monkeypatch, provider, template_home)
         # Listening before the server starts: an early request waits in the backlog.

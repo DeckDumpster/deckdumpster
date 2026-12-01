@@ -289,13 +289,9 @@ def test_the_fixture_upgrades_across_versions(tmp_path):
     conn.close()
 
 
-def test_the_migrated_fixture_accepts_a_backfill(tmp_path):
+def test_the_migrated_fixture_accepts_a_backfill(fixture_copy):
     """Sizes land on rows that existed long before the columns did."""
-    upgraded = tmp_path / "test-data.sqlite"
-    shutil.copy(FIXTURE_DB, upgraded)
-    conn = sqlite3.connect(upgraded)
-    conn.row_factory = sqlite3.Row
-    init_db(conn)
+    conn = _open(fixture_copy)
 
     codes = [r[0] for r in conn.execute("SELECT set_code FROM sets LIMIT 5")]
     changed = apply_total_set_sizes(
@@ -320,19 +316,15 @@ def test_the_migrated_fixture_accepts_a_backfill(tmp_path):
 FIXTURE_NULL_BASE_SET = "spg"
 
 
-def _migrated_fixture(tmp_path):
-    """The committed fixture, brought forward the way every consumer gets it."""
-    migrated = tmp_path / "test-data.sqlite"
-    shutil.copy(FIXTURE_DB, migrated)
-    conn = sqlite3.connect(migrated)
+def _open(path):
+    conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
-    init_db(conn)
     return conn
 
 
-def test_the_fixture_carries_sizes_for_every_cached_set(tmp_path):
+def test_the_fixture_carries_sizes_for_every_cached_set(fixture_copy):
     """Both columns are populated -- except the one deliberate NULL."""
-    conn = _migrated_fixture(tmp_path)
+    conn = _open(fixture_copy)
     rows = conn.execute(
         "SELECT set_code, base_set_size, total_set_size FROM sets "
         "WHERE cards_fetched_at IS NOT NULL"
@@ -346,9 +338,9 @@ def test_the_fixture_carries_sizes_for_every_cached_set(tmp_path):
     ]
 
 
-def test_the_fixture_reaches_both_meter_states(tmp_path):
+def test_the_fixture_reaches_both_meter_states(fixture_copy):
     """One cached set hides the base meter, the rest draw it."""
-    conn = _migrated_fixture(tmp_path)
+    conn = _open(fixture_copy)
     index = {row["set_code"]: row for row in set_index(conn)}
     conn.close()
 
@@ -362,7 +354,7 @@ def test_the_fixture_reaches_both_meter_states(tmp_path):
     assert all(row["total_base"] is not None for row in drawn)
 
 
-def test_the_fixture_reaches_a_boundary_that_is_not_a_count(tmp_path):
+def test_the_fixture_reaches_a_boundary_that_is_not_a_count(fixture_copy):
     """fin stops at 309 with more than 309 printings at or below it.
 
     The rule the columns exist for -- a size is a boundary, not a count --
@@ -370,7 +362,7 @@ def test_the_fixture_reaches_a_boundary_that_is_not_a_count(tmp_path):
     base_set_size would pass every test here and still read 309/309 on a
     binder with empty pockets.
     """
-    conn = _migrated_fixture(tmp_path)
+    conn = _open(fixture_copy)
     index = {row["set_code"]: row for row in set_index(conn)}
     conn.close()
 
@@ -380,7 +372,7 @@ def test_the_fixture_reaches_a_boundary_that_is_not_a_count(tmp_path):
     assert fin["total_base"] > FIN_BASE_SET_SIZE
 
 
-def test_the_builder_and_the_fixture_agree_on_the_base_sizes(tmp_path):
+def test_the_builder_and_the_fixture_agree_on_the_base_sizes(fixture_copy):
     """The constant and the committed binary must not drift apart.
 
     The fixture is a binary, so the table in build_test_fixture.py is the only
@@ -389,7 +381,7 @@ def test_the_builder_and_the_fixture_agree_on_the_base_sizes(tmp_path):
     """
     from scripts.build_test_fixture import FIXTURE_BASE_SET_SIZES
 
-    conn = _migrated_fixture(tmp_path)
+    conn = _open(fixture_copy)
     stored = {
         row["set_code"]: row["base_set_size"]
         for row in conn.execute(
