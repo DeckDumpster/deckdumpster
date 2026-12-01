@@ -138,7 +138,7 @@ def test_only_a_failed_test_keeps_its_copy_and_no_cached_connection_outlives_a_t
         [sys.executable, "-m", "pytest", "-c", os.devnull, "--rootdir", str(tmp_path),
          "--basetemp", str(tmp_path / "basetemp"), "-p", "tests.conftest", "-p", "no:cacheprovider",
          str(tmp_path / "test_inner.py")],
-        capture_output=True, text=True, env=env, cwd=tmp_path)
+        capture_output=True, text=True, env=env, cwd=tmp_path, timeout=120)
 
     assert "1 failed, 2 passed" in run.stdout, run.stdout + run.stderr
     assert not (tmp_path / "passed.sqlite").exists()
