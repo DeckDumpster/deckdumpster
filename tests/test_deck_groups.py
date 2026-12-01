@@ -221,5 +221,6 @@ def test_migration_from_v55_repoints_drifted_deck_rows(db_path):
     init_db(conn)
     rows = {r["collection_id"]: r["printing_id"] for r in conn.execute(
         "SELECT collection_id, printing_id FROM deck_cards WHERE deck_id = ?", (deck_id,))}
-    assert rows == {copy_id: "p2", None: "p1", 999: "p1"}
+    # the 999 row (a deleted copy) is v57's to remove, not v56's
+    assert rows == {copy_id: "p2", None: "p1"}
     assert get_current_version(conn) == SCHEMA_VERSION

@@ -455,6 +455,77 @@ class TestDeckRepository:
             ).fetchone()
             assert dc is None
 
+    @pytest.mark.parametrize("foreign_keys", ["OFF", "ON"])
+    def test_deleting_a_copy_drops_its_deck_row(self, seeded_db, foreign_keys):
+        db, card_ids = seeded_db
+        db.execute(f"PRAGMA foreign_keys = {foreign_keys}")
+        deck_repo = DeckRepository(db)
+        deck_id = deck_repo.add(Deck(id=None, name="D", state_id=DECK_STATE_CONSTRUCTED))
+        deck_repo.add_cards(deck_id, card_ids[:2])
+        db.commit()
+        before = {d["id"]: d for d in deck_repo.list_all()}[deck_id]["card_count"]
+
+        CollectionRepository(db).delete(card_ids[0])
+        db.commit()
+
+        assert db.execute(
+            "SELECT COUNT(*) FROM deck_cards WHERE deck_id = ?", (deck_id,)
+        ).fetchone()[0] == 1
+        assert db.execute(
+            "SELECT COUNT(*) FROM deck_cards WHERE collection_id = ? OR collection_id IS NULL",
+            (card_ids[0],)).fetchone()[0] == 0
+        after = {d["id"]: d for d in deck_repo.list_all()}[deck_id]["card_count"]
+        assert after == before - 1
+
+    def test_bulk_delete_drops_deck_rows(self, seeded_db):
+        db, card_ids = seeded_db
+        deck_repo = DeckRepository(db)
+        deck_id = deck_repo.add(Deck(id=None, name="D", state_id=DECK_STATE_CONSTRUCTED))
+        deck_repo.add_cards(deck_id, card_ids)
+        db.commit()
+
+        result = CollectionRepository(db).bulk_delete(card_ids[:2])
+        db.commit()
+
+        assert result["deleted"] == card_ids[:2]
+        rows = db.execute("SELECT collection_id FROM deck_cards WHERE deck_id = ?", (deck_id,)).fetchall()
+        assert [r[0] for r in rows] == [card_ids[2]]
+
+    def test_wipe_user_data_leaves_no_deck_rows(self, seeded_db):
+        from mtg_collector.cli.demo_data import wipe_user_data
+        db, card_ids = seeded_db
+        deck_repo = DeckRepository(db)
+        deck_id = deck_repo.add(Deck(id=None, name="D", state_id=DECK_STATE_CONSTRUCTED))
+        deck_repo.add_cards(deck_id, card_ids[:1])
+        db.commit()
+
+        wipe_user_data(db)
+
+        assert db.execute("SELECT COUNT(*) FROM deck_cards").fetchone()[0] == 0
+
+    def test_v57_removes_dangling_deck_rows_and_adds_trigger(self, seeded_db):
+        db, card_ids = seeded_db
+        deck_repo = DeckRepository(db)
+        deck_id = deck_repo.add(Deck(id=None, name="D", state_id=DECK_STATE_CONSTRUCTED))
+        deck_repo.add_cards(deck_id, card_ids[:1])
+        db.execute("DROP TRIGGER deck_cards_follow_collection_delete")
+        CollectionRepository(db).delete(card_ids[0])
+        db.execute(
+            "INSERT INTO deck_cards (deck_id, printing_id, collection_id) VALUES (?, 'p2', NULL)",
+            (deck_id,))
+        db.execute("DELETE FROM schema_version")
+        db.execute("INSERT INTO schema_version (version, applied_at) VALUES (56, '2026-01-01T00:00:00Z')")
+        db.commit()
+        assert db.execute("SELECT COUNT(*) FROM deck_cards").fetchone()[0] == 2
+
+        init_db(db)
+
+        rows = db.execute("SELECT collection_id FROM deck_cards").fetchall()
+        assert [r[0] for r in rows] == [None]
+        assert db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='deck_cards_follow_collection_delete'"
+        ).fetchone()
+
     def test_add_cards(self, seeded_db):
         db, card_ids = seeded_db
         deck_repo = DeckRepository(db)
