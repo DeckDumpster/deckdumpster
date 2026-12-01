@@ -259,55 +259,45 @@ def _copy_view(card: dict) -> dict:
     }
 
 
-def _deck_view(repo: DeckRepository, deck_id: int) -> dict:
-    """The deck, its lines with their share of the reserved copies, and the rest.
+def _line_view(card: dict, zone: str) -> dict:
+    return {
+        "printing_id": card["printing_id"],
+        "name": card["name"],
+        "set_code": card["set_code"],
+        "collector_number": card["collector_number"],
+        "zone": zone,
+        "finish": card["finish"],
+    }
 
-    Only a constructed deck reserves: copies listed on any other are still free for
-    another deck to take, as ``copy_counts`` counts them. A copy goes to the line it
-    matches best (zone, finish and printing, then looser), and no line takes more than
-    its quantity. A reserved copy no line takes is ``unplaced``.
+
+def _deck_view(repo: DeckRepository, deck_id: int) -> dict:
+    """The deck and its lines.
+
+    A constructed deck is the copies assigned to it, one line per printing, finish
+    and zone. Any other deck holds no copies, so its lines are its expected cards:
+    copies listed on it are still free for another deck to take, as
+    ``copy_counts`` counts them.
     """
     deck = _require_deck(repo, deck_id)
-    expected = repo.get_expected_cards(deck_id)
-    reserved = repo.get_cards(deck_id) if deck["state_id"] == DECK_STATE_CONSTRUCTED else []
-    unplaced = sorted((c for c in reserved if c["id"] is not None), key=lambda c: c["id"])
-    held: list[list[dict]] = [[] for _ in expected]
-    matches = (
-        lambda c, e: (c["deck_zone"], c["finish"], c["printing_id"])
-        == (e["zone"], e["finish"], e["printing_id"]),
-        lambda c, e: (c["deck_zone"], c["finish"]) == (e["zone"], e["finish"]),
-        lambda c, e: c["deck_zone"] == e["zone"],
-        lambda c, e: True,
-    )
-    for matching in matches:
-        for line, copies in zip(expected, held):
-            for copy in list(unplaced):
-                if len(copies) >= line["quantity"]:
-                    break
-                if copy["oracle_id"] == line["oracle_id"] and matching(copy, line):
-                    copies.append(copy)
-                    unplaced.remove(copy)
+    if deck["state_id"] != DECK_STATE_CONSTRUCTED:
+        lines = [
+            {**_line_view(card, card["zone"]), "qty": card["quantity"],
+             "reserved": 0, "copies": []}
+            for card in repo.get_expected_cards(deck_id)
+        ]
+        return {"deck": deck, "lines": lines}
+    held: dict[tuple, list[dict]] = {}
+    for card in repo.get_cards(deck_id):
+        if card["id"] is not None:  # the collection entry was deleted
+            key = (card["name"], card["printing_id"], card["finish"], card["deck_zone"])
+            held.setdefault(key, []).append(card)
     lines = [
-        {
-            "printing_id": line["printing_id"],
-            "name": line["name"],
-            "set_code": line["set_code"],
-            "collector_number": line["collector_number"],
-            "zone": line["zone"],
-            "qty": line["quantity"],
-            "finish": line["finish"],
-            "reserved": len(copies),
-            "copies": [_copy_view(c) for c in copies],
-        }
-        for line, copies in zip(expected, held)
+        {**_line_view(copies[0], copies[0]["deck_zone"]), "qty": len(copies),
+         "reserved": len(copies),
+         "copies": [_copy_view(c) for c in sorted(copies, key=lambda c: c["id"])]}
+        for _, copies in sorted(held.items())
     ]
-    return {
-        "deck": deck,
-        "lines": lines,
-        "unplaced": [
-            {**_copy_view(c), "name": c["name"], "zone": c["deck_zone"]} for c in unplaced
-        ],
-    }
+    return {"deck": deck, "lines": lines}
 
 
 def _deck_document(conn, deck_id: int) -> dict:
@@ -353,19 +343,17 @@ def _set_deck_lines(tenant: _Tenant, args: dict) -> dict:
         for card in cards:
             if printings.get(card["printing_id"]) is None:
                 raise Refusal(f"unknown printing_id {card['printing_id']!r}")
-            if (card["printing_id"], card["zone"]) in seen:
+            try:
+                card["finish"] = repo._resolve_finish(card["printing_id"], card["finish"])
+            except ValueError as e:
+                raise Refusal(str(e)) from None
+            key = (card["printing_id"], card["zone"], card["finish"])
+            if key in seen:
                 raise Refusal(
                     f"more than one line for printing_id {card['printing_id']!r} "
-                    f"in zone {card['zone']}")
-            seen.add((card["printing_id"], card["zone"]))
-        # First, so the deck's own copies are free to be chosen again. It also
-        # takes the write lock, so the copies chosen below cannot be taken meanwhile.
-        repo.release(deck_id)
-        try:
-            repo.set_expected_cards(deck_id, cards)
-        except ValueError as e:
-            raise Refusal(str(e)) from None
-        missing = repo.materialize_deck(deck_id)["missing"]
+                    f"in zone {card['zone']} and finish {card['finish']}")
+            seen.add(key)
+        missing = repo.assign_copies(deck_id, cards)["missing"]
         if missing:
             short = "\n".join(
                 f"- {m['name']} (printing_id {m['printing_id']}, {m['zone']}): "
@@ -521,15 +509,16 @@ TOOLS = (
         "get_deck",
         "One deck: its lines, the copies each line has reserved, and under cards the full "
         "card object of every line keyed by its printing_id (as get_card returns it), so "
-        "the result is a self-contained pack document. lines_digest is the SHA-256 "
+        "the result is a self-contained pack document. On a constructed deck the lines are "
+        "its assigned copies, one per printing, finish and zone, with reserved equal to "
+        "qty; on any other deck they are its planned cards, with nothing reserved. "
+        "lines_digest is the SHA-256 "
         "(lowercase hex) of the lines and their card objects in canonical form: one row "
         "per line, sorted, of printing_id<TAB>qty<TAB>reserved then the card's "
         f"{', '.join(DIGEST_CARD_FIELDS)} as compact JSON, each value as the card "
         "object serves it (colors and color_identity are strings, digested as strings), "
         "absent as null, any array sorted, each row ending in LF (zone is not included, nor prices or images); a client recomputes "
-        "it and refuses a file whose lines or cards were altered in copying. unplaced "
-        "lists the deck's reserved copies that are on no line (neither cards nor "
-        "lines_digest covers them); release_deck releases them too.",
+        "it and refuses a file whose lines or cards were altered in copying.",
         _DECK_ID, _get_deck),
     ToolSpec(
         "create_deck", "Create an empty deck. deck_group names an existing group.",
@@ -540,15 +529,18 @@ TOOLS = (
         _create_deck),
     ToolSpec(
         "set_deck_lines",
-        "Replace all of a deck's lines and reserve one owned, free copy per card. If any "
-        "line is short the whole call is refused, nothing changes, and the short lines "
-        "are named. Any printing of the card in the line's finish may fill it; the "
-        "line's own printing is preferred.",
+        "Set which owned copies a deck holds: one per card the lines ask for. Copies the "
+        "deck already holds are kept where a line still names them, and the rest are "
+        "released. If any line is short the whole call is refused, nothing changes, and "
+        "the short lines are named. Any printing of the card in the line's finish may "
+        "fill it; the line's own printing is preferred, and a line filled by another "
+        "printing comes back from get_deck under the printing that filled it.",
         _object({"id": _ID, "lines": {"type": "array", "items": _LINE}}, ("id", "lines")),
         _set_deck_lines),
     ToolSpec(
         "release_deck",
-        "Return a deck's reserved copies to the collection; the deck and its lines stay.",
+        "Return a deck's reserved copies to the collection; the deck stays. Its lines are "
+        "then its planned cards, if it has any.",
         _DECK_ID, _release_deck),
     ToolSpec(
         "delete_deck", "Delete a deck. Its copies stay in the collection.",
