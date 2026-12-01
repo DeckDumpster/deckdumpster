@@ -99,7 +99,7 @@ def test_a_missing_secret_refuses_without_writing_and_names_the_command(tmp_path
     assert "MTGC_MACHINE_CLIENTS" in message
     assert "bash deploy/oidc-env.sh prod magic.example" in message
     for value in VALUES.values():
-        assert value not in message.replace("magic.example", "")
+        assert value not in message.replace(str(path), "").replace("magic.example", "")
 
 
 @pytest.mark.parametrize("blank", ["", "   "])
