@@ -172,6 +172,13 @@ fi
 echo "==> Install dependencies"
 uv sync
 
+# rapidocr fetches the English model on first use and does not checksum a fresh
+# download, so fetch and verify before a test can be charged with a bad one.
+if _has_tier unit; then
+    echo "==> OCR models"
+    uv run python deploy/ocr_model.py
+fi
+
 if _needs_browser; then
     echo "==> Install Playwright browser"
     uv run shot-scraper install

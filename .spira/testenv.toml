@@ -17,7 +17,7 @@ timeout = 300
 
 [tier.unit]
 env = { USER = "root" }
-argv = ["sh", "-c", "apt-get update -qq && apt-get install -y -qq --no-install-recommends libgl1 libglib2.0-0 && uv sync && uv run playwright install --with-deps chromium-headless-shell && uv run pytest tests/ -n 8 --dist loadgroup --ignore=tests/integration --ignore=tests/ui"]
+argv = ["sh", "-c", "apt-get update -qq && apt-get install -y -qq --no-install-recommends libgl1 libglib2.0-0 && uv sync && uv run python deploy/ocr_model.py && uv run playwright install --with-deps chromium-headless-shell && uv run pytest tests/ -n 8 --dist loadgroup --ignore=tests/integration --ignore=tests/ui"]
 timeout = 1800
 
 [tier.integration]
