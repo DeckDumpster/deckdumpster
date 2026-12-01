@@ -1,4 +1,7 @@
+from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
+
+import pytest
 
 from mtg_collector.services.ocr import run_ocr, run_ocr_with_boxes
 
@@ -18,3 +21,11 @@ def test_ocr_one_card(capsys):
         print(f"{f['confidence']:.3f}  {f['bbox']}  {f['text']}")
 
     assert "Slingbow Trap" in texts
+
+
+def test_cv2_comes_from_the_headless_wheel():
+    # The GUI wheel links the system libGL, which CI would have to apt-install.
+    # Both wheels own the `cv2` directory, so the GUI one must be absent entirely.
+    with pytest.raises(PackageNotFoundError):
+        distribution("opencv-python")
+    assert distribution("opencv-python-headless")
