@@ -32,6 +32,8 @@ dependencies = [
     "numpy<2",
     "pyiceberg[pyarrow,sql-sqlite]>=0.9",
     "onnxruntime>=1.18.0,<=1.23.0",
+    # Provides rapidocr's cv2; 4.12+ needs numpy>=2.
+    "opencv-python-headless==4.11.0.86",
     "rapidocr>=3.3,<4",
     "requests>=2.28.0",
     "fastapi>=0.115",
@@ -64,6 +66,10 @@ mtg_collector = ["static/*.html", "search/search_keywords.json"]
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["mtg_collector*"]
+
+[tool.uv]
+# Drop rapidocr's GUI cv2 wheel: it needs the system libGL; headless does not (sp-u884un).
+override-dependencies = ["opencv-python; sys_platform == 'never'"]
 
 [tool.black]
 line-length = 100
