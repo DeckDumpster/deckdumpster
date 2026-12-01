@@ -2034,14 +2034,16 @@ def _log_movement(conn, collection_id, from_deck_id, to_deck_id,
 
 #: A copy aliased ``col`` is reserved while a constructed deck holds it, and free
 #: while it is owned, in no binder and not reserved. Each fragment binds
-#: DECK_STATE_CONSTRUCTED once.
-_RESERVED_COPY_SQL = (
-    "EXISTS (SELECT 1 FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
-    "WHERE dc.collection_id = col.id AND d.state_id = ?)"
+#: DECK_STATE_CONSTRUCTED once.  _FREE_FOR_DECK_SQL is free as one deck sees it,
+#: its own hold not counting, and binds that deck's id after the state.
+_HOLD_SQL = (
+    "SELECT 1 FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
+    "WHERE dc.collection_id = col.id AND d.state_id = ?"
 )
-FREE_COPY_SQL = (
-    f"col.status = 'owned' AND col.binder_id IS NULL AND NOT {_RESERVED_COPY_SQL}"
-)
+_RESERVED_COPY_SQL = f"EXISTS ({_HOLD_SQL})"
+_UNBOUND_COPY_SQL = "col.status = 'owned' AND col.binder_id IS NULL"
+FREE_COPY_SQL = f"{_UNBOUND_COPY_SQL} AND NOT {_RESERVED_COPY_SQL}"
+_FREE_FOR_DECK_SQL = f"{_UNBOUND_COPY_SQL} AND NOT EXISTS ({_HOLD_SQL} AND d.id != ?)"
 
 
 class DeckRepository:
@@ -2813,14 +2815,10 @@ class DeckRepository:
                 "JOIN cards c ON p.oracle_id = c.oracle_id WHERE p.printing_id = ?",
                 (line["printing_id"],),
             ).fetchone()
-            # FREE_COPY_SQL, except that this deck's own hold does not count.
             free = self.conn.execute(
                 "SELECT col.id, col.printing_id FROM collection col "
                 "JOIN printings p ON col.printing_id = p.printing_id "
-                "WHERE p.oracle_id = ? AND col.finish = ? AND col.status = 'owned' "
-                "AND col.binder_id IS NULL AND NOT EXISTS ("
-                "SELECT 1 FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
-                "WHERE dc.collection_id = col.id AND d.state_id = ? AND d.id != ?) "
+                f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_FOR_DECK_SQL} "
                 "ORDER BY col.id",
                 (card["oracle_id"], line["finish"], DECK_STATE_CONSTRUCTED, deck_id),
             ).fetchall()

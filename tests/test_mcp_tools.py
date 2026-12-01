@@ -441,6 +441,29 @@ def test_set_deck_lines_keeps_the_copy_the_deck_already_holds(world):
     assert [c["copy_id"] for c in result["lines"][0]["copies"]] == [higher]
 
 
+def test_a_held_copy_stays_when_its_line_changes_zone(world):
+    deck = world.built_deck()
+    higher = max(world.two["copy_ids"])
+    world.add_copies(deck, [higher])
+    (line,) = world.ok("set_deck_lines", id=deck,
+                       lines=[world.line(world.two, zone="sideboard")])["lines"]
+    assert (line["zone"], [c["copy_id"] for c in line["copies"]]) == ("sideboard", [higher])
+
+
+def test_a_row_whose_copy_was_deleted_is_no_line_and_set_deck_lines_removes_it(world):
+    deck = world.built_deck()
+    (gone,) = world.one["copy_ids"]
+    world.add_copies(deck, [gone])
+    world.api("DELETE", f"/api/collection/{gone}?confirm=true")
+    left = "SELECT collection_id FROM deck_cards WHERE deck_id = ?"
+    mcp_world.execute(world.db, "UPDATE deck_cards SET collection_id = NULL "
+                                "WHERE collection_id = ?", (gone,))
+    assert mcp_world.query(world.db, left, (deck,)) == [(None,)]
+    assert world.ok("get_deck", id=deck)["lines"] == []
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.other)])
+    assert mcp_world.query(world.db, left, (deck,)) == [(world.other["copy_ids"][0],)]
+
+
 def test_one_printing_in_two_zones_keeps_each_zones_copy_and_logs_no_movement(world):
     deck = world.built_deck()
     low, high = world.two["copy_ids"]
@@ -595,6 +618,18 @@ def test_validate_deck_checks_a_format_the_cards_know(world):
          (world.one["name"], world.one["printing_id"], "banned")])
     world.ok("set_deck_lines", id=deck, lines=[world.line(world.two, 1)])
     assert world.ok("validate_deck", id=deck)["valid"] is True
+
+
+def test_validate_deck_checks_the_plan_of_a_deck_that_is_not_constructed(world):
+    deck = world.deck(format="Commander")
+    world.plan(deck, world.one)
+    world.add_copies(deck, world.other["copy_ids"])  # listed, not held
+    for card in (world.one, world.other):
+        mcp_world.execute(
+            world.db, "UPDATE cards SET legalities = json_set(legalities, '$.commander', "
+                      "'banned') WHERE oracle_id = ?", (card["oracle_id"],))
+    result = world.ok("validate_deck", id=deck)
+    assert [p["printing_id"] for p in result["problems"]] == [world.one["printing_id"]]
 
 
 @pytest.mark.parametrize("label", ["Kitchen Table", None])
