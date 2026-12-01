@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from mtg_collector.access import multitenant_enabled
 from mtg_collector.cli.page_routes import PageRoute, match_page_route
+from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.connection import get_db_path, open_catalog_connection, open_connection
 from mtg_collector.db.enrich import (
     COPY_IS_FOIL,
@@ -109,6 +110,7 @@ def card_detail(conn, printing_id: str) -> dict | None:
         "promo_types": row["promo_types"],
         "finishes": row["finishes"],
         "layout": row["layout"] or "normal",
+        **card_rules(conn, [printing_id])[printing_id],
     }
 
     # Prices from SQLite
