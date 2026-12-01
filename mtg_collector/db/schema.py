@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 56
+SCHEMA_VERSION = 57
 
 
 class SchemaIntegrityError(Exception):
@@ -792,6 +792,21 @@ END;
 
 USER_SCHEMA_SQL = USER_SCHEMA_SQL + GROWTH_CACHE_SQL
 
+# A deck row follows its copy out.  `deck_cards.collection_id ... ON DELETE SET
+# NULL` never fires in split-DB mode (foreign keys are off there), and with them
+# on it leaves a NULL row that still counts.  BEFORE, because the SET NULL
+# action runs ahead of an AFTER trigger and would leave it nothing to match.  A trigger binds every writer in
+# both modes.
+DECK_CARDS_FOLLOW_COLLECTION_DELETE_SQL = """
+CREATE TRIGGER IF NOT EXISTS deck_cards_follow_collection_delete
+BEFORE DELETE ON collection
+BEGIN
+    DELETE FROM deck_cards WHERE collection_id = OLD.id;
+END;
+"""
+
+USER_SCHEMA_SQL = USER_SCHEMA_SQL + DECK_CARDS_FOLLOW_COLLECTION_DELETE_SQL
+
 # Holdings outbox (lakehouse K4).  Written by the triggers below in the same
 # transaction as the mutation, so a rolled-back mutation leaves no row and a
 # committed one cannot miss.  It ships holdings only -- collection and
@@ -1169,6 +1184,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v54_to_v55(conn)
         if current < 56:
             _migrate_v55_to_v56(conn)
+        if current < 57:
+            _migrate_v56_to_v57(conn)
 
     # Record schema version
     conn.execute(
@@ -3242,6 +3259,17 @@ def _migrate_v48_to_v49(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE sets ADD COLUMN base_set_size INTEGER")
     if "total_set_size" not in columns:
         conn.execute("ALTER TABLE sets ADD COLUMN total_set_size INTEGER")
+
+
+def _migrate_v56_to_v57(conn: sqlite3.Connection):
+    """Deleting a copy deletes its deck rows; drop the rows already left behind.
+    Only a non-NULL collection_id naming no copy is debris here: a NULL row still
+    has a live writer (the expected-list printing swap) and is left alone."""
+    conn.executescript(DECK_CARDS_FOLLOW_COLLECTION_DELETE_SQL)
+    conn.execute(
+        "DELETE FROM deck_cards WHERE collection_id IS NOT NULL"
+        " AND collection_id NOT IN (SELECT id FROM collection)"
+    )
 
 
 def _migrate_v55_to_v56(conn: sqlite3.Connection):
