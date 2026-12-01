@@ -405,6 +405,8 @@ route calls, or a repository method. `set_deck_lines` releases, rewrites and mat
 deck in one transaction and rolls it all back if any line is short. A session manager serves one
 event loop, so each uvicorn listener's lifespan makes its own — which is why `_new_listener`
 runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
+Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
+`keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
 `get_deck` (and `create_deck`) also return each line's card and a `lines_digest`
 (`mtg_collector/mcp_digest.py`; its field list is part of the contract). A refusal whose
 wording the contract fixes, where the schema would speak first, goes in a tool's `prepare`.

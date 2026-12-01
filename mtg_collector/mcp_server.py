@@ -37,6 +37,7 @@ from mcp_types import (
 from mcp_types import Tool as McpTool
 from starlette.responses import Response
 
+from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
     DECK_STATE_CONSTRUCTED,
     DeckGroupRepository,
@@ -56,6 +57,13 @@ _SQLITE_INT_MAX = 2**63 - 1
 _SEARCH_EXAMPLES = (
     "t:creature c:g mv<=3 (green creatures with mana value 3 or less)",
     'o:"draw a card" r>=rare (rare or better cards that draw a card)',
+)
+
+
+_RULES_FIELDS = (
+    "oracle_text, power and toughness (absent when the card has none), keywords, and "
+    "min_rarity (the lowest rarity of any printing of the card, common < uncommon < rare "
+    "< mythic; special or bonus only when it has no other)"
 )
 
 
@@ -133,6 +141,7 @@ def _search_description() -> str:
         )
     lines += ["", "Examples:", *(f"- {example}" for example in _SEARCH_EXAMPLES)]
     lines += ["", "Call query_help for the vocabulary as data."]
+    lines += ["", f"Each result also carries the card's rules fields: {_RULES_FIELDS}."]
     return "\n".join(lines)
 
 
@@ -148,6 +157,12 @@ def _search_cards(tenant: _Tenant, args: dict) -> dict:
 
     try:
         found = collection_list(get_conn, params)
+        if found.status == 200:
+            rows = found.obj["rows"]
+            # Added here, not in collection_list: the web payload does not carry them.
+            rules = card_rules(
+                get_conn(), dict.fromkeys(row["printing_id"] for row in rows))
+            rows = [{**row, **rules[row["printing_id"]]} for row in rows]
     finally:
         for conn in opened:
             conn.close()
@@ -157,7 +172,7 @@ def _search_cards(tenant: _Tenant, args: dict) -> dict:
         raise Refusal(f"{found.obj['error']}{where}")
     if found.status != 200:
         raise RuntimeError(f"collection search answered {found.status}: {found.obj}")
-    return {"results": found.obj["rows"], "next_cursor": found.obj["next_cursor"]}
+    return {"results": rows, "next_cursor": found.obj["next_cursor"]}
 
 
 def _query_help(tenant: _Tenant, args: dict) -> dict:
@@ -501,7 +516,7 @@ TOOLS = (
     ToolSpec(
         "get_card",
         "One printing's card data and prices, named either by printing_id or by set and "
-        "collector_number together.",
+        f"collector_number together. The card's rules fields are {_RULES_FIELDS}.",
         _object({"printing_id": _STRING, "set": _STRING, "collector_number": _STRING}),
         _get_card),
     ToolSpec(
@@ -529,7 +544,8 @@ TOOLS = (
         "absent as null, any array sorted, each row ending in LF (zone is not included, nor prices or images); a client recomputes "
         "it and refuses a file whose lines or cards were altered in copying. unplaced "
         "lists the deck's reserved copies that are on no line (neither cards nor "
-        "lines_digest covers them); release_deck releases them too.",
+        "lines_digest covers them); release_deck releases them too. A multi-face card's "
+        "oracle_text is its faces' texts joined by a line holding //.",
         _DECK_ID, _get_deck),
     ToolSpec(
         "create_deck", "Create an empty deck. deck_group names an existing group.",

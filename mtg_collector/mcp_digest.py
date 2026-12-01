@@ -19,7 +19,7 @@ import json
 
 DIGEST_CARD_FIELDS = (
     "name", "type_line", "mana_cost", "cmc", "rarity", "colors", "color_identity",
-    "set_code", "collector_number",
+    "set_code", "collector_number", "oracle_text", "min_rarity",
 )
 
 
