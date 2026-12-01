@@ -14,7 +14,7 @@ from tests.fake_oidc import FakeProvider
 TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_decks",
          "get_deck", "create_deck", "set_deck_lines", "release_deck", "delete_deck",
          "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
-         "update_group", "delete_group"}
+         "update_group", "delete_group", "update_deck"}
 INVALID_PARAMS = -32602
 
 
@@ -258,7 +258,7 @@ def test_create_deck_refusals_create_nothing(world, arguments, message):
 
 @pytest.mark.parametrize("name,extra", [
     ("get_deck", {}), ("release_deck", {}), ("delete_deck", {}), ("validate_deck", {}),
-    ("set_deck_lines", {"lines": []}),
+    ("set_deck_lines", {"lines": []}), ("update_deck", {"name": "x"}),
 ])
 def test_an_unknown_deck_is_refused(world, name, extra):
     assert "deck not found" in world.refused(name, id=999, **extra)
@@ -266,7 +266,7 @@ def test_an_unknown_deck_is_refused(world, name, extra):
 
 @pytest.mark.parametrize("name,extra", [
     ("get_deck", {}), ("release_deck", {}), ("delete_deck", {}), ("validate_deck", {}),
-    ("set_deck_lines", {"lines": []}),
+    ("set_deck_lines", {"lines": []}), ("update_deck", {"name": "x"}),
 ])
 def test_another_tenants_deck_is_unknown(world, name, extra):
     deck = world.deck("Alices")
@@ -491,6 +491,72 @@ def test_validate_deck_says_when_it_cannot_check_a_format(world, label):
     assert "valid" not in result
 
 
+def test_update_deck_moves_a_deck_to_another_group_keeping_its_id_lines_and_copies(world):
+    for group in ("Cube", "Cube retired"):
+        world.ok("create_group", name=group)
+    deck = world.deck("Pack 1", deck_group="Cube")
+    world.ok("set_deck_lines", id=deck,
+             lines=[world.line(world.two, 2), world.line(world.one)])
+    before = world.ok("get_deck", id=deck)
+
+    def rows():
+        return [mcp_world.query(world.db, f"SELECT * FROM {t} ORDER BY id")
+                for t in ("deck_cards", "deck_expected_cards")]
+
+    held = rows()
+    available = world.ok("collection_summary")["available_copies"]
+    moved = world.ok("update_deck", id=deck, deck_group="Cube retired")
+    assert moved["deck"]["id"] == before["deck"]["id"]
+    for key in ("lines", "unplaced", "lines_digest"):
+        assert moved[key] == before[key], key
+    assert moved["deck"]["deck_group"] == "Cube retired"
+    assert world.ok("get_deck", id=deck) == moved
+    assert rows() == held
+    assert world.ok("collection_summary")["available_copies"] == available
+    assert world.ok("list_decks", group="Cube") == {"decks": []}
+    assert _names(world.ok("list_decks", group="Cube retired")["decks"]) == ["Pack 1"]
+
+
+def test_update_deck_changes_only_the_keys_given(world):
+    world.ok("create_group", name="Cube")
+    deck = world.deck("Old", format="commander", description="d", deck_group="Cube")
+
+    def update(**changes):
+        found = world.ok("update_deck", id=deck, **changes)["deck"]
+        return tuple(found[k] for k in ("name", "description", "format", "deck_group"))
+
+    assert update() == ("Old", "d", "commander", "Cube")
+    assert update(name="New") == ("New", "d", "commander", "Cube")
+    assert update(description=None) == ("New", None, "commander", "Cube")
+    assert update(format="") == ("New", None, None, "Cube")
+    assert update(deck_group=None) == ("New", None, None, None)
+    assert world.ok("get_group", name="Cube")["decks"] == []
+
+
+def test_update_deck_clears_with_either_null_or_an_empty_string(world):
+    world.ok("create_group", name="Cube")
+    deck = world.deck("D", format="commander", description="d", deck_group="Cube")
+    found = world.ok("update_deck", id=deck, description="", format=None,
+                     deck_group="")["deck"]
+    assert (found["description"], found["format"], found["deck_group"]) == (None, None, None)
+
+
+@pytest.mark.parametrize("arguments,message", [
+    ({"name": ""}, "name is required"),
+    ({"name": "  "}, "name is required"),
+    ({"deck_group": "nope"}, "deck group 'nope' does not exist"),
+    ({"colour": "red"},
+     "unknown key 'colour'; update_deck takes id, name, description, format, deck_group"),
+])
+def test_a_refused_update_deck_changes_no_row(world, arguments, message):
+    world.ok("create_group", name="Cube")
+    deck = world.deck("Pack 1", deck_group="Cube")
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
+    before = world.snapshot(), _group_rows(world)
+    assert world.refused("update_deck", id=deck, **arguments) == message
+    assert (world.snapshot(), _group_rows(world)) == before
+
+
 # --- card batches and the digest ---------------------------------------------------
 
 def test_tools_list_carries_the_group_and_batch_schemas(world):
@@ -501,6 +567,7 @@ def test_tools_list_carries_the_group_and_batch_schemas(world):
         "create_group": ({"name", "description", "format"}, {"name"}),
         "update_group": ({"id", "name", "description", "format"}, {"id"}),
         "delete_group": ({"id", "decks"}, {"id", "decks"}),
+        "update_deck": ({"id", "name", "description", "format", "deck_group"}, {"id"}),
         "get_cards": ({"ids"}, {"ids"}),
         "list_decks": ({"group"}, set()),
     }
