@@ -2,10 +2,12 @@
 
 import json
 from collections import Counter
+from contextlib import closing
 
 import pytest
 from starlette.testclient import TestClient
 
+from mtg_collector.db.connection import open_connection
 from mtg_collector.mcp_digest import lines_digest
 from mtg_collector.search.keywords import load_keywords
 from mtg_collector.tenancy import paths
@@ -771,6 +773,110 @@ def test_get_deck_carries_each_lines_card_and_a_digest_that_follows_the_lines(wo
     world.ok("set_deck_lines", id=deck,
              lines=[world.line(world.two, 1), world.line(world.one)])
     assert world.ok("get_deck", id=deck)["lines_digest"] != first["lines_digest"]
+
+
+# --- rules fields on card objects --------------------------------------------------
+
+RULES_FIELDS = ("oracle_text", "power", "toughness", "keywords", "min_rarity")
+
+
+def _rules(card):
+    return {field: card[field] for field in RULES_FIELDS if field in card}
+
+
+def test_min_rarity_is_the_lowest_printing_rarity_of_the_card(world):
+    angel = world.ok("get_card", set="8ED", collector_number="45")
+    assert angel["rarity"] == "rare"
+    assert angel["min_rarity"] == "uncommon"
+    assert (angel["power"], angel["toughness"]) == ("4", "4")
+    assert sorted(angel["keywords"]) == ["Flying", "Vigilance"]
+    entity = world.ok("get_card", set="DDH", collector_number="18")
+    assert (entity["min_rarity"], entity["keywords"]) == ("rare", [])
+
+
+def test_a_special_rarity_counts_only_when_it_is_the_cards_only_rarity(fixture_copy):
+    from mtg_collector.db.card_rules import card_rules
+
+    with closing(open_connection(str(fixture_copy), wal=False)) as conn:
+        (entity,) = conn.execute(
+            "SELECT printing_id FROM printings WHERE set_code = 'ddh' "
+            "AND collector_number = '18'").fetchone()
+        columns = [r["name"] for r in conn.execute("PRAGMA table_info(printings)")]
+        changed = {"printing_id": "'p-special'", "collector_number": "'18s'",
+                   "rarity": "'special'"}
+        conn.execute(
+            f"INSERT INTO printings ({', '.join(columns)}) SELECT "
+            f"{', '.join(changed.get(c, c) for c in columns)} FROM printings "
+            "WHERE printing_id = ?", (entity,))
+        (only,) = conn.execute(
+            "SELECT MIN(printing_id) FROM printings GROUP BY oracle_id "
+            "HAVING COUNT(*) = 1 AND MIN(printing_id) != ? LIMIT 1", (entity,)).fetchone()
+        conn.execute("UPDATE printings SET rarity = 'special' WHERE printing_id = ?", (only,))
+        found = card_rules(conn, [entity, only, "nope"])
+    assert {i: rules["min_rarity"] for i, rules in found.items()} == {
+        entity: "rare", only: "special"}
+
+
+def test_a_double_faced_card_carries_the_text_of_both_faces(world):
+    card = world.ok("get_card", set="LCI", collector_number="88")
+    ((raw,),) = mcp_world.query(
+        world.db, "SELECT raw_json FROM printings WHERE printing_id = ?",
+        (card["printing_id"],))
+    front, back = (face["oracle_text"] for face in json.loads(raw)["card_faces"])
+    assert front != back
+    assert card["oracle_text"] == f"{front}\n//\n{back}"
+    assert card["power"] == "4"
+    instant = world.ok("get_card", set="FDN", collector_number="188")
+    assert instant["type_line"] == "Instant" and instant["oracle_text"]
+    assert not {"power", "toughness"} & set(instant)
+
+
+def test_a_reversible_cards_repeated_face_text_is_given_once(world):
+    ((printing_id, raw),) = mcp_world.query(
+        world.db, "SELECT printing_id, raw_json FROM printings "
+                  "WHERE layout = 'reversible_card' ORDER BY printing_id LIMIT 1")
+    faces = [face["oracle_text"] for face in json.loads(raw)["card_faces"]]
+    assert len(faces) == 2 and faces[0] == faces[1]
+    assert world.ok("get_card", printing_id=printing_id)["oracle_text"] == faces[0]
+
+
+def test_every_card_object_carries_the_rules_fields(world):
+    def expected(printing_id):
+        rules = _rules(world.ok("get_card", printing_id=printing_id))
+        assert set(rules) == set(RULES_FIELDS)  # every card compared is a creature
+        return rules
+
+    ids = [world.two["printing_id"], world.one["printing_id"]]
+    batch = world.ok("get_cards", ids=ids)["cards"]
+    assert {i: _rules(c) for i, c in batch.items()} == {i: expected(i) for i in ids}
+
+    deck = world.deck()
+    world.ok("set_deck_lines", id=deck,
+             lines=[world.line(world.two, 2), world.line(world.one)])
+    document = world.ok("get_deck", id=deck)
+    assert {i: _rules(c) for i, c in document["cards"].items()} == {
+        i: expected(i) for i in ids}
+
+    # A new deck has no lines, so create_deck has no card to carry.
+    assert world.ok("create_deck", name="Empty")["cards"] == {}
+
+    owned = {r["printing_id"]: r
+             for r in world.ok("search_cards", q="t:creature")["results"]}
+    for printing_id in ids:
+        assert _rules(owned[printing_id]) == expected(printing_id)
+
+    (angel,) = [r for r in world.ok("search_cards", q="is:unowned s:8ed cn:45")["results"]
+                if r["collector_number"] == "45"]
+    assert angel["owned"] is False
+    assert _rules(angel) == expected(angel["printing_id"])
+
+
+def test_the_tool_descriptions_name_the_rules_fields(world):
+    tools = {t["name"]: t["description"] for t in world.rpc("tools/list")["result"]["tools"]}
+    for name in ("search_cards", "get_card"):
+        for field in RULES_FIELDS:
+            assert field in tools[name], (name, field)
+    assert "line holding //" in tools["get_deck"]
 
 
 # --- deck groups -------------------------------------------------------------------
