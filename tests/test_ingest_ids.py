@@ -13,16 +13,10 @@ Test categories:
 To run: pytest tests/test_ingest_ids.py -v
 """
 
-import os
-import shutil
-import tempfile
-from pathlib import Path
-
 import pytest
 
 from mtg_collector.db import (
     get_connection,
-    init_db,
     CardRepository,
     SetRepository,
     PrintingRepository,
@@ -31,9 +25,6 @@ from mtg_collector.db import (
 from mtg_collector.db.connection import close_connection
 from mtg_collector.cli.ingest_ids import resolve_and_add_ids, RARITY_MAP
 from mtg_collector.utils import normalize_condition
-
-# Pre-populated test fixture with card data (no network needed)
-FIXTURE_DB = Path(__file__).parent / "fixtures" / "test-data.sqlite"
 
 # Test cards from FDN set (present in fixture)
 # FDN 150 = Aegis Turtle (common)
@@ -48,20 +39,15 @@ FIXTURE_DB = Path(__file__).parent / "fixtures" / "test-data.sqlite"
 # =============================================================================
 
 @pytest.fixture
-def test_db():
-    """Create a temporary database from the pre-built test fixture."""
+def test_db(fixture_copy):
+    """A temporary database from the pre-built test fixture, at the current schema."""
     close_connection()
-    with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as f:
-        db_path = f.name
-
-    shutil.copy2(str(FIXTURE_DB), db_path)
+    db_path = str(fixture_copy)
     conn = get_connection(db_path)
-    init_db(conn)  # Apply any pending migrations
 
     yield db_path, conn
 
     close_connection()
-    os.unlink(db_path)
 
 
 @pytest.fixture

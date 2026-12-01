@@ -20,9 +20,17 @@ INVALID_PARAMS = -32602
 
 
 @pytest.fixture(scope="module")
-def template(tmp_path_factory):
+def template(tmp_path_factory, db_pool, migrated_fixture_db):
     home = tmp_path_factory.mktemp("mcp-home")
-    return (home, *mcp_world.build_home(home))
+    copied = []
+
+    def copy(source, target):
+        copied.append(db_pool.copy(source, target))
+
+    ids, held = mcp_world.build_home(home, migrated_fixture_db, copy)
+    yield home, ids, held
+    for target in copied:
+        db_pool.release(target)
 
 
 @pytest.fixture(scope="module")
@@ -95,9 +103,9 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch, template, provider):
+def world(tmp_path, monkeypatch, template, provider, copy_db):
     template_home, ids, held = template
-    app = mcp_world.build_app(tmp_path, monkeypatch, provider, template_home)
+    app = mcp_world.build_app(tmp_path, monkeypatch, provider, template_home, copy_db)
     with TestClient(app, base_url="https://magic.test", follow_redirects=False) as client:
         yield World(client, provider, ids, held)
 

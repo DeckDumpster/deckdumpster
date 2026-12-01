@@ -25,7 +25,6 @@ from mtg_collector.tenancy import MultiTenantResolver, paths
 from tests.test_access_identity import _verifier
 from tests.test_oidc_signin import GROUP, env_for
 
-FIXTURE = Path(__file__).parent / "fixtures" / "test-data.sqlite"
 RESOURCE = "https://magic.test/mcp"
 EMAILS = {"alice": "me@example.org", "bobby": "b@x.org"}
 
@@ -33,11 +32,12 @@ EMAILS = {"alice": "me@example.org", "bobby": "b@x.org"}
 HELD = (2, 1, 1)
 
 
-def build_home(home: Path) -> tuple[dict, list[dict]]:
+def build_home(home: Path, catalogue: Path, copy=shutil.copyfile) -> tuple[dict, list[dict]]:
     """Write the registry and both tenant databases under ``home``.
 
-    Returns ({handle: database_id}, the cards alice holds). Built once and copied per
-    test: creating and migrating the databases costs far more than a test may.
+    ``catalogue`` is the fixture at the current schema, and ``copy(source, target)``
+    puts it in place. Returns ({handle: database_id}, the cards alice holds). Built
+    once and copied per test: creating the databases costs far more than a test may.
     """
     with pytest.MonkeyPatch.context() as env:
         env.setenv("MTGC_HOME", str(home))
@@ -49,12 +49,13 @@ def build_home(home: Path) -> tuple[dict, list[dict]]:
         reg.close()
         for sibling in paths.tenant_sqlite_siblings(ids["alice"]):
             sibling.unlink(missing_ok=True)
-        held = _seed(paths.tenant_db_file(ids["alice"]))
+        target = paths.tenant_db_file(ids["alice"])
+        copy(catalogue, target)
+        held = _seed(target)
     return ids, held
 
 
 def _seed(target: Path) -> list[dict]:
-    shutil.copyfile(FIXTURE, target)
     with closing(open_connection(str(target), wal=False)) as conn:
         init_db(conn)
         rows = conn.execute(
@@ -79,9 +80,12 @@ def _seed(target: Path) -> list[dict]:
     return held
 
 
-def build_app(home: Path, monkeypatch, provider, template_home: Path):
+def build_app(home: Path, monkeypatch, provider, template_home: Path, copy=shutil.copyfile):
     """The multi-tenant app, resource server on, over a copy of ``template_home``."""
-    shutil.copytree(template_home, home, dirs_exist_ok=True)
+    shutil.copytree(
+        template_home, home, dirs_exist_ok=True,
+        copy_function=lambda src, dst: (copy if src.endswith(".sqlite") else shutil.copy2)(
+            Path(src), Path(dst)))
     monkeypatch.setenv("MTGC_HOME", str(home))
     monkeypatch.setenv("MTGC_MULTITENANT", "1")
     monkeypatch.setattr(cps, "_shared_db_path", None)

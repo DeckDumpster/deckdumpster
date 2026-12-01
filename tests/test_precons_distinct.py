@@ -6,15 +6,12 @@ All tests run at the unit tier (no container, no network).  The test fixture
 """
 
 import json
-import shutil
 import sqlite3
-from pathlib import Path
 
 import pytest
 
 from tests.legacy_handler import bare_handler
 
-FIXTURE_DB = Path(__file__).parent / "fixtures" / "test-data.sqlite"
 
 
 def _make_handler(db_path: str):
@@ -32,11 +29,9 @@ def _make_handler(db_path: str):
 
 
 @pytest.fixture()
-def fixture_db(tmp_path):
-    """Read-only copy of the test fixture so tests don't mutate it."""
-    dest = tmp_path / "test-data.sqlite"
-    shutil.copy(FIXTURE_DB, dest)
-    return str(dest)
+def fixture_db(fixture_copy):
+    """This test's own copy of the test fixture, so tests don't mutate it."""
+    return str(fixture_copy)
 
 
 def _call_precons_decks(handler, set_code: str, kind: str = "jumpstart") -> list:

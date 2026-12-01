@@ -4,10 +4,11 @@ import json
 import os
 import shutil
 import sqlite3
-import tempfile
 import time
 
 import pytest
+
+from tests.fixture_db import FIXTURE, CopyPool, migrated_fixture, relax_durability
 
 # ---------------------------------------------------------------------------
 # Progress file — write test results as JSONL for real-time monitoring
@@ -192,14 +193,68 @@ def _resolve_search_db_path(request) -> str:
         if full_db.exists():
             return str(full_db)
 
-    fixture = pathlib.Path(__file__).parent / "fixtures" / "test-data.sqlite"
-    if not fixture.exists():
+    if not FIXTURE.exists():
         pytest.skip("test-data.sqlite fixture not found")
-    return str(fixture)
+    return str(FIXTURE)
+
+
+# ---------------------------------------------------------------------------
+# Copies of the fixture database (tests/fixture_db.py says why they are shared)
+# ---------------------------------------------------------------------------
+
+_FAILED = pytest.StashKey[bool]()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    if report.failed:
+        item.stash[_FAILED] = True
+    return report
 
 
 @pytest.fixture(scope="session")
-def search_db(request):
+def migrated_fixture_db(tmp_path_factory):
+    """The fixture at the current schema, one per run. Read-only: copy it to write."""
+    base = tmp_path_factory.getbasetemp()
+    # Under xdist each worker's basetemp sits inside the run's own directory.
+    return migrated_fixture(base.parent if _worker else base)
+
+
+@pytest.fixture(scope="session")
+def db_pool(tmp_path_factory):
+    pool = CopyPool(tmp_path_factory.mktemp("db-spares"))
+    yield pool
+    pool.close()
+
+
+@pytest.fixture
+def copy_db(request, db_pool, tmp_path):
+    """``copy_db(template, dest)``: a writable copy for this test only.
+
+    The file is taken back when the test ends; a failed test keeps its own.
+    """
+    handed_out = []
+
+    def copy(template, dest):
+        handed_out.append(db_pool.copy(template, dest))
+        return dest
+
+    yield copy
+
+    if not request.node.stash.get(_FAILED, False):
+        for dest in handed_out:
+            db_pool.release(dest)
+
+
+@pytest.fixture
+def fixture_copy(copy_db, migrated_fixture_db, tmp_path):
+    """This test's own writable copy of the migrated fixture."""
+    return copy_db(migrated_fixture_db, tmp_path / "test-data.sqlite")
+
+
+@pytest.fixture(scope="session")
+def search_db(request, tmp_path_factory, db_pool):
     """Session-scoped migrated copy of the search DB.
 
     With --scryfall: uses ~/.mtgc/collection.sqlite (full Scryfall corpus)
@@ -207,25 +262,30 @@ def search_db(request):
     Without --scryfall: uses the 16-set test fixture for fast offline tests.
     Explicit --search-db overrides both.
     """
-    import pathlib
-
     from mtg_collector.db.schema import init_db
 
     source = _resolve_search_db_path(request)
+    path = tmp_path_factory.mktemp("search-db") / "search.sqlite"
+    pooled = source == str(FIXTURE)
+    if pooled:
+        db_pool.copy(request.getfixturevalue("migrated_fixture_db"), path)
+    else:
+        # Copy so we can migrate without touching the original
+        shutil.copy2(source, path)
 
-    # Copy to temp so we can migrate without touching the original
-    tmp = tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False)
-    tmp.close()
-    shutil.copy2(source, tmp.name)
-
-    conn = sqlite3.connect(tmp.name)
+    conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     init_db(conn)
+    # Big sorts otherwise spill to temp files on disk, query after query.
+    conn.execute("PRAGMA temp_store = MEMORY")
 
     yield conn
 
     conn.close()
-    pathlib.Path(tmp.name).unlink(missing_ok=True)
+    if pooled:
+        db_pool.release(path)
+    else:
+        path.unlink()
 
 
 @pytest.fixture(scope="session")
@@ -282,9 +342,9 @@ def seed_range(request):
 # Throwaway test databases need no durability
 # ---------------------------------------------------------------------------
 # Most unit tests build a fresh SQLite file per test through init_db, whose
-# ~90 autocommitted DDL statements each fsync.  The fsync buys nothing on a
-# database the test deletes, so connections handed to init_db run with
-# synchronous=OFF.  Test-only: production init_db is untouched.
+# ~90 autocommitted DDL statements each fsync and journal.  Neither buys
+# anything on a database the test deletes, so connections handed to init_db are
+# relaxed.  Test-only: production init_db is untouched.
 
 
 def _install_unsynced_init_db():
@@ -297,7 +357,7 @@ def _install_unsynced_init_db():
 
     @functools.wraps(original)
     def init_db(conn, *args, **kwargs):
-        conn.execute("PRAGMA synchronous = OFF")
+        relax_durability(conn)
         return original(conn, *args, **kwargs)
 
     schema.init_db = init_db
@@ -306,6 +366,19 @@ def _install_unsynced_init_db():
 
 
 _install_unsynced_init_db()
+
+
+@pytest.fixture(autouse=True)
+def _no_cached_connection_outlives_its_test():
+    """get_connection() caches by path, and tmp_path names repeat.
+
+    A passed test's directory is deleted, so the next test with the same
+    (truncated) name gets the same paths and would be handed the old connection.
+    """
+    yield
+    from mtg_collector.db.connection import close_connection
+
+    close_connection()
 
 
 @pytest.fixture(autouse=True)

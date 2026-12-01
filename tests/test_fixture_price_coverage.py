@@ -15,36 +15,29 @@ quietly return every price-ordering test above to passing for the wrong reason.
 To run: uv run pytest tests/test_fixture_price_coverage.py -v
 """
 
-import shutil
 import sqlite3
-from pathlib import Path
 
 import pytest
 
 from mtg_collector.cli.demo_data import DEMO_CARDS
-from mtg_collector.db.schema import init_db
 from tests.test_collection_totals import _page
 
-FIXTURE_DB = Path(__file__).parent / "fixtures" / "test-data.sqlite"
 
 # The page the collection client actually asks for.
 PAGE = 250
 
 
 @pytest.fixture(scope="module")
-def fixture_db(tmp_path_factory):
+def fixture_db(tmp_path_factory, db_pool, migrated_fixture_db):
     """A migrated copy of the committed fixture.
 
     Module-scoped: the copy is ~60 MB and the migration walks several versions,
     and nothing here writes.
     """
     path = tmp_path_factory.mktemp("fixture-prices") / "test-data.sqlite"
-    shutil.copy(FIXTURE_DB, path)
-    conn = sqlite3.connect(path)
-    init_db(conn)
-    conn.commit()
-    conn.close()
-    return str(path)
+    db_pool.copy(migrated_fixture_db, path)
+    yield str(path)
+    db_pool.release(path)
 
 
 def _prices(rows, key="tcg_price"):

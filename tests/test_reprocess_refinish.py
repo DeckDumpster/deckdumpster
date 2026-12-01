@@ -18,31 +18,21 @@ from unittest import mock
 
 import pytest
 
-from mtg_collector.db.schema import init_db
-
-FIXTURE_DB = Path(__file__).parent / "fixtures" / "test-data.sqlite"
 BRIMSTONE_IMAGE = Path(__file__).parent / "fixtures" / "sample-brimstone-mage.jpg"
 BRIMSTONE_MD5 = "d6e51a55cb0d624587ae3ea8ddb6d360"
 
 
 @pytest.fixture
-def db():
-    """Create a temp DB from the test fixture with ingest tables populated."""
-    with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as f:
-        db_path = f.name
-
-    if FIXTURE_DB.exists():
-        shutil.copy2(str(FIXTURE_DB), db_path)
-
+def db(fixture_copy):
+    """A temp DB from the test fixture with ingest tables populated."""
+    db_path = str(fixture_copy)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    init_db(conn)
 
     yield db_path, conn
 
     conn.close()
-    os.unlink(db_path)
 
 
 def _seed_ingest_image(conn, *, status="INGESTED", md5="abc123", filename="test.jpg",
