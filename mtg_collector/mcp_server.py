@@ -249,6 +249,19 @@ def _require_deck(repo: DeckRepository, deck_id: int) -> dict:
     return deck
 
 
+def _refuse_unknown_keys(args: dict, tool: str, takes: tuple[str, ...]) -> dict:
+    for key in args:
+        if key not in takes:
+            raise Refusal(f"unknown key '{key}'; {tool} takes {', '.join(takes)}")
+    return args
+
+
+def _patch(args: dict) -> dict:
+    """What an update writes: every key given but id, with "" meaning cleared."""
+    return {key: None if value == "" else value
+            for key, value in args.items() if key != "id"}
+
+
 def _copy_view(card: dict) -> dict:
     return {
         "copy_id": card["id"],
@@ -335,18 +348,13 @@ def _create_deck(tenant: _Tenant, args: dict) -> dict:
 
 
 def _prepare_update_deck(args: dict) -> dict:
-    for key in args:
-        if key not in ("id", "name", "description", "format", "deck_group"):
-            raise Refusal(
-                f"unknown key '{key}'; update_deck takes "
-                "id, name, description, format, deck_group")
-    return args
+    return _refuse_unknown_keys(
+        args, "update_deck", ("id", "name", "description", "format", "deck_group"))
 
 
 def _update_deck(tenant: _Tenant, args: dict) -> dict:
     deck_id = int(args["id"])
-    data = {key: None if value == "" else value
-            for key, value in args.items() if key != "id"}
+    data = _patch(args)
     if "name" in data and not (data["name"] or "").strip():
         raise Refusal("name is required")
     with tenant.transaction() as conn:
@@ -470,17 +478,12 @@ def _create_group(tenant: _Tenant, args: dict) -> dict:
 
 
 def _prepare_update_group(args: dict) -> dict:
-    for key in args:
-        if key not in ("id", "name", "description", "format"):
-            raise Refusal(
-                f"unknown key '{key}'; update_group takes id, name, description, format")
-    return args
+    return _refuse_unknown_keys(args, "update_group", ("id", "name", "description", "format"))
 
 
 def _update_group(tenant: _Tenant, args: dict) -> dict:
     group_id = int(args["id"])
-    data = {key: None if value == "" else value
-            for key, value in args.items() if key != "id"}
+    data = _patch(args)
     with _group_transaction(tenant) as repo:
         if repo.get(group_id) is None:
             raise _unknown_group(group_id)
