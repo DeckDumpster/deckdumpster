@@ -98,8 +98,11 @@ def test_a_missing_secret_refuses_without_writing_and_names_the_command(tmp_path
     assert "MTGC_OIDC_CLIENT_SECRET" in message
     assert "MTGC_MACHINE_CLIENTS" in message
     assert "bash deploy/oidc-env.sh prod magic.example" in message
+    assert str(path) in message
+    # The path and host are meant to be there; a tmp path can contain a short value like "1".
+    scrubbed = message.replace(str(path), "").replace("magic.example", "")
     for value in VALUES.values():
-        assert value not in message.replace(str(path), "").replace("magic.example", "")
+        assert value not in scrubbed
 
 
 @pytest.mark.parametrize("blank", ["", "   "])
