@@ -15,6 +15,8 @@ CARDS = {
         "name": "Lightning Bolt", "type_line": "Instant", "mana_cost": "{R}", "cmc": 1.0,
         "rarity": "common", "colors": '["R"]', "color_identity": '["R"]',
         "set_code": "lea", "collector_number": "161",
+        "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+        "min_rarity": "common", "keywords": [],
         "tcg_price": "1.25", "image_uri": "https://img.test/bolt.jpg",
     },
     "p-fire": {
@@ -22,11 +24,13 @@ CARDS = {
         "mana_cost": "{1}{R} // {1}{U}", "cmc": 4.0, "rarity": "uncommon",
         "colors": '["U", "R"]', "color_identity": None,
         "set_code": "apc", "collector_number": "128",
+        "oracle_text": "Fire deals 2 damage — divided.\n//\nTap target permanent.\nDraw a card.",
+        "min_rarity": "uncommon",
     },
 }
-#: sha256sum of the two rows written out by hand: card_id, qty, reserved, then the nine
+#: sha256sum of the two rows written out by hand: card_id, qty, reserved, then the eleven
 #: fields as compact JSON, arrays sorted, absent as null, rows sorted, each ending in LF.
-DIGEST = "8b843aa5f46ac9a096e424ca8d93abbc20955a0fdd6b69704c04e4383a9d88b0"
+DIGEST = "de18f5688969e1cea3e0ac40c8ac9c0c7b4b5cce1f61ace539c3ad18155e2888"
 
 
 def test_the_fixture_deck_digests_to_its_pinned_value():
@@ -44,9 +48,11 @@ def _changed(edit):
     lambda lines, cards: lines[0].update(reserved=4),
     lambda lines, cards: cards["p-bolt"].update(mana_cost="{R}{R}"),
     lambda lines, cards: lines.append({"printing_id": "p-bolt", "qty": 1}),
-], ids=["qty", "reserved", "mana_cost", "added_line"])
+    lambda lines, cards: cards["p-bolt"].update(oracle_text="Draw three cards."),
+    lambda lines, cards: cards["p-fire"].update(min_rarity="common"),
+], ids=["qty", "reserved", "mana_cost", "added_line", "oracle_text", "min_rarity"])
 def test_altering_a_line_or_a_card_field_changes_the_digest(edit):
-    assert _changed(edit) != DIGEST
+    assert _changed(edit) != lines_digest(LINES, CARDS)
 
 
 @pytest.mark.parametrize("edit", [
@@ -55,7 +61,8 @@ def test_altering_a_line_or_a_card_field_changes_the_digest(edit):
     lambda lines, cards: cards["p-bolt"].update(tcg_price="9.99"),
     lambda lines, cards: cards["p-bolt"].update(image_uri="https://img.test/other.jpg"),
     lambda lines, cards: lines[1].pop("reserved"),
-], ids=["line_order", "zone", "price", "image_uri", "reserved_absent_is_0"])
+    lambda lines, cards: cards["p-bolt"].update(keywords=["Flying"]),
+], ids=["line_order", "zone", "price", "image_uri", "reserved_absent_is_0", "keywords"])
 def test_what_is_outside_the_canonical_form_leaves_the_digest_alone(edit):
     assert _changed(edit) == DIGEST
 
