@@ -1,7 +1,6 @@
 """The v1 tool contract on /mcp (sp-oargj8), through auth, tenant binding and transport."""
 
 import json
-import shutil
 from collections import Counter
 from contextlib import closing
 
@@ -727,12 +726,10 @@ def test_min_rarity_is_the_lowest_printing_rarity_of_the_card(world):
     assert (entity["min_rarity"], entity["keywords"]) == ("rare", [])
 
 
-def test_a_special_rarity_counts_only_when_it_is_the_cards_only_rarity(tmp_path):
+def test_a_special_rarity_counts_only_when_it_is_the_cards_only_rarity(fixture_copy):
     from mtg_collector.db.card_rules import card_rules
 
-    db = tmp_path / "catalog.sqlite"
-    shutil.copyfile(mcp_world.FIXTURE, db)
-    with closing(open_connection(str(db), wal=False)) as conn:
+    with closing(open_connection(str(fixture_copy), wal=False)) as conn:
         (entity,) = conn.execute(
             "SELECT printing_id FROM printings WHERE set_code = 'ddh' "
             "AND collector_number = '18'").fetchone()
