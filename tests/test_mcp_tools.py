@@ -658,7 +658,8 @@ def test_update_deck_moves_a_deck_to_another_group_keeping_its_id_lines_and_copi
     available = world.ok("collection_summary")["available_copies"]
     moved = world.ok("update_deck", id=deck, deck_group="Cube retired")
     assert moved["deck"]["id"] == before["deck"]["id"]
-    for key in ("lines", "unplaced", "lines_digest"):
+    assert set(moved) == set(before)
+    for key in ("lines", "cards", "lines_digest"):
         assert moved[key] == before[key], key
     assert moved["deck"]["deck_group"] == "Cube retired"
     assert world.ok("get_deck", id=deck) == moved
