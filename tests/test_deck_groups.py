@@ -198,3 +198,23 @@ def test_migration_from_v54_adds_groups(db_path):
     assert get_current_version(conn) == SCHEMA_VERSION
     conn.execute("INSERT INTO deck_groups (name, created_at, updated_at) VALUES ('g', ?, ?)", (NOW, NOW))
     assert "deck_group" in [r[1] for r in conn.execute("PRAGMA table_info(decks)")]
+
+
+def test_migration_from_v55_repoints_drifted_deck_rows(db_path):
+    deck_id, copy_id = make_deck(db_path, "Drifted")
+    conn = conn_of(db_path)
+    conn.execute(
+        "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes)"
+        " VALUES ('p2', 'o1', 'tst', '2', 'R', '[\"nonfoil\"]')")
+    conn.execute("UPDATE collection SET printing_id = 'p2' WHERE id = ?", (copy_id,))
+    conn.execute(
+        "INSERT INTO deck_cards (deck_id, printing_id, collection_id, zone, quantity)"
+        " VALUES (?, 'p1', NULL, 'sideboard', 1)", (deck_id,))
+    conn.execute("DELETE FROM schema_version")
+    conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (55, ?)", (NOW,))
+    conn.commit()
+    init_db(conn)
+    rows = {r["collection_id"]: r["printing_id"] for r in conn.execute(
+        "SELECT collection_id, printing_id FROM deck_cards WHERE deck_id = ?", (deck_id,))}
+    assert rows == {copy_id: "p2", None: "p1"}
+    assert get_current_version(conn) == SCHEMA_VERSION

@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 55
+SCHEMA_VERSION = 56
 
 
 class SchemaIntegrityError(Exception):
@@ -1167,6 +1167,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v53_to_v54(conn)
         if current < 55:
             _migrate_v54_to_v55(conn)
+        if current < 56:
+            _migrate_v55_to_v56(conn)
 
     # Record schema version
     conn.execute(
@@ -3240,6 +3242,18 @@ def _migrate_v48_to_v49(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE sets ADD COLUMN base_set_size INTEGER")
     if "total_set_size" not in columns:
         conn.execute("ALTER TABLE sets ADD COLUMN total_set_size INTEGER")
+
+
+def _migrate_v55_to_v56(conn: sqlite3.Connection):
+    """Repoint deck rows that drifted from their copy.  Editing a copy's printing
+    once left `deck_cards.printing_id` behind; fixing the writers did not repair
+    rows already saved that way."""
+    conn.execute(
+        "UPDATE deck_cards SET printing_id ="
+        " (SELECT c.printing_id FROM collection c WHERE c.id = deck_cards.collection_id)"
+        " WHERE collection_id IS NOT NULL AND printing_id IS NOT"
+        " (SELECT c.printing_id FROM collection c WHERE c.id = deck_cards.collection_id)"
+    )
 
 
 def _migrate_v54_to_v55(conn: sqlite3.Connection):
