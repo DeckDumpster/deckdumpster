@@ -210,11 +210,16 @@ def test_migration_from_v55_repoints_drifted_deck_rows(db_path):
     conn.execute(
         "INSERT INTO deck_cards (deck_id, printing_id, collection_id, zone, quantity)"
         " VALUES (?, 'p1', NULL, 'sideboard', 1)", (deck_id,))
+    # A row whose copy is gone: split mode runs with foreign keys off (as this
+    # connection does), so deleting a copy does not null its deck row.
+    conn.execute(
+        "INSERT INTO deck_cards (deck_id, printing_id, collection_id, zone, quantity)"
+        " VALUES (?, 'p1', 999, 'sideboard', 1)", (deck_id,))
     conn.execute("DELETE FROM schema_version")
     conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (55, ?)", (NOW,))
     conn.commit()
     init_db(conn)
     rows = {r["collection_id"]: r["printing_id"] for r in conn.execute(
         "SELECT collection_id, printing_id FROM deck_cards WHERE deck_id = ?", (deck_id,))}
-    assert rows == {copy_id: "p2", None: "p1"}
+    assert rows == {copy_id: "p2", None: "p1", 999: "p1"}
     assert get_current_version(conn) == SCHEMA_VERSION

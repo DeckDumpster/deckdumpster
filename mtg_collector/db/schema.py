@@ -3247,11 +3247,14 @@ def _migrate_v48_to_v49(conn: sqlite3.Connection):
 def _migrate_v55_to_v56(conn: sqlite3.Connection):
     """Repoint deck rows that drifted from their copy.  Editing a copy's printing
     once left `deck_cards.printing_id` behind; fixing the writers did not repair
-    rows already saved that way."""
+    rows already saved that way.
+
+    A row can also name a deleted copy (split mode runs with foreign keys off, so
+    ON DELETE SET NULL never fires); it has no printing to take and is left alone."""
     conn.execute(
         "UPDATE deck_cards SET printing_id ="
         " (SELECT c.printing_id FROM collection c WHERE c.id = deck_cards.collection_id)"
-        " WHERE collection_id IS NOT NULL AND printing_id IS NOT"
+        " WHERE collection_id IN (SELECT id FROM collection) AND printing_id IS NOT"
         " (SELECT c.printing_id FROM collection c WHERE c.id = deck_cards.collection_id)"
     )
 
