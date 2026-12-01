@@ -468,6 +468,21 @@ def test_a_substitute_line_does_not_take_the_copy_another_line_names(world):
         "mainboard": [low], "sideboard": [high]}
 
 
+def test_a_held_copy_whose_printing_is_edited_is_its_new_printings_line(world):
+    (reprint,), = mcp_world.query(
+        world.db, "SELECT printing_id FROM printings WHERE oracle_id != ? "
+                  "AND finishes LIKE '%\"nonfoil\"%' LIMIT 1", (world.two["oracle_id"],))
+    mcp_world.execute(world.db, "UPDATE printings SET oracle_id = ? WHERE printing_id = ?",
+                      (world.two["oracle_id"], reprint))
+    deck = world.built_deck()
+    higher = max(world.two["copy_ids"])
+    world.add_copies(deck, [higher])
+    world.api("PUT", f"/api/collection/{higher}", json={"printing_id": reprint})
+    lines = world.ok("get_deck", id=deck)["lines"]
+    assert [li["printing_id"] for li in lines] == [reprint]
+    assert world.ok("set_deck_lines", id=deck, lines=_as_input(lines))["lines"] == lines
+
+
 def test_a_foil_and_a_nonfoil_of_one_printing_are_two_lines_that_set_back(world):
     (printing,), = mcp_world.query(
         world.db, "SELECT printing_id FROM printings WHERE finishes LIKE '%\"nonfoil\"%' "

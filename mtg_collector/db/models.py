@@ -895,6 +895,13 @@ class CollectionRepository:
         )
         updated = cursor.rowcount > 0
 
+        # A deck row repeats the copy's printing, and decks are read by it.
+        if updated and old.printing_id != entry.printing_id:
+            self.conn.execute(
+                "UPDATE deck_cards SET printing_id = ? WHERE collection_id = ?",
+                (entry.printing_id, entry.id),
+            )
+
         # Log status change
         if updated and old_status and old_status != entry.status:
             self.conn.execute(

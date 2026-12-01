@@ -302,6 +302,10 @@ def run_recache(args):
                 " WHERE printing_id = ?",
                 (new_id, new_id, old_id),
             )
+            conn.execute(
+                "UPDATE deck_cards SET printing_id = ? WHERE printing_id = ?",
+                (new_id, old_id),
+            )
 
             print(f"  Fixed: {old_name} ({set_code.upper()} #{cn}) [{old_lang} -> en]")
             fixed += 1
