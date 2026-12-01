@@ -80,6 +80,9 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "--ignore=tests/ui/ --tb=short -q"
 timeout = 300
+# A passed test's tmp_path is deleted at once: its databases are often never
+# written back to disk, and a run does not leave GiBs behind.
+tmp_path_retention_policy = "failed"
 markers = [
     "scryfall: tests requiring Scryfall API access (use --scryfall to enable)",
     "generative: seed-based generative tests with reverse parser",
