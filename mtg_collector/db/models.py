@@ -2617,9 +2617,10 @@ class DeckRepository:
         return dict(row)
 
     def validate(self, deck_id: int) -> Optional[Dict[str, Any]]:
-        """Check a deck's lines against the legality of its format label.
+        """Check a deck's cards against the legality of its format label.
 
-        The formats that can be checked are the ones the deck's own cards name in
+        The cards are the copies a constructed deck holds, and any other deck's
+        expected list; a line is one printing in one zone.  The formats that can be checked are the ones the deck's own cards name in
         ``cards.legalities``; any other label is reported as unchecked. A line's
         card must be legal, or restricted with one copy in the whole deck. Deck
         size and copy limits are not checked. None when there is no such deck.
@@ -2628,9 +2629,14 @@ class DeckRepository:
         if deck is None:
             return None
         label = deck["format"].lower() if deck["format"] else None
+        contents = (
+            "(SELECT deck_id, printing_id, zone, COUNT(*) AS quantity FROM deck_cards "
+            "WHERE collection_id IS NOT NULL GROUP BY deck_id, printing_id, zone)"
+            if deck["state_id"] == DECK_STATE_CONSTRUCTED else "deck_expected_cards"
+        )
         lines = self.conn.execute(
             "SELECT e.printing_id, e.quantity, p.oracle_id, c.name, c.legalities "
-            "FROM deck_expected_cards e "
+            f"FROM {contents} e "
             "JOIN printings p ON e.printing_id = p.printing_id "
             "JOIN cards c ON p.oracle_id = c.oracle_id "
             "WHERE e.deck_id = ? ORDER BY c.name, e.printing_id, e.zone",
@@ -2767,6 +2773,99 @@ class DeckRepository:
                 })
 
         return {"present": present, "missing": missing, "extra": extra}
+
+    def assign_copies(self, deck_id: int, lines: List[Dict]) -> Dict:
+        """Make a deck hold one free owned copy per card its lines ask for.
+
+        Each dict: {printing_id, zone, quantity, finish}, finish resolved.  A line
+        takes copies of its card in its finish: those the deck holds in its
+        printing, then others of that printing, then other printings, each in id
+        order.  Every line fills from its own printing before any line takes a
+        substitute, and a held copy goes to the line in its zone first, so lines
+        naming what the deck holds keep exactly those copies.
+
+        Returns {missing: [...]} as materialize_deck does.  When anything is
+        missing nothing is written; otherwise the deck is constructed and holds
+        exactly the chosen copies, and only the changes are logged.
+        """
+        # A write that changes nothing: it takes the write lock, so the copies
+        # chosen below cannot be taken meanwhile.
+        self.conn.execute("UPDATE decks SET id = id WHERE 0")
+        held: Dict[int, List[str]] = {}
+        for row in self.conn.execute(
+            "SELECT collection_id, zone FROM deck_cards "
+            "WHERE deck_id = ? AND collection_id IS NOT NULL",
+            (deck_id,),
+        ):
+            held.setdefault(row["collection_id"], []).append(row["zone"])
+
+        wanted = []
+        for line in lines:
+            card = self.conn.execute(
+                "SELECT p.oracle_id, c.name FROM printings p "
+                "JOIN cards c ON p.oracle_id = c.oracle_id WHERE p.printing_id = ?",
+                (line["printing_id"],),
+            ).fetchone()
+            # FREE_COPY_SQL, except that this deck's own hold does not count.
+            free = self.conn.execute(
+                "SELECT col.id, col.printing_id FROM collection col "
+                "JOIN printings p ON col.printing_id = p.printing_id "
+                "WHERE p.oracle_id = ? AND col.finish = ? AND col.status = 'owned' "
+                "AND col.binder_id IS NULL AND NOT EXISTS ("
+                "SELECT 1 FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
+                "WHERE dc.collection_id = col.id AND d.state_id = ? AND d.id != ?) "
+                "ORDER BY col.id",
+                (card["oracle_id"], line["finish"], DECK_STATE_CONSTRUCTED, deck_id),
+            ).fetchall()
+            wanted.append((line, card, free, []))
+
+        claimed: set = set()
+
+        def take(line, found, candidates):
+            for copy_id in candidates:
+                if len(found) < line["quantity"] and copy_id not in claimed:
+                    found.append(copy_id)
+                    claimed.add(copy_id)
+
+        for line, _, free, found in wanted:
+            take(line, found, [
+                r["id"] for r in free
+                if r["printing_id"] == line["printing_id"]
+                and line["zone"] in held.get(r["id"], ())])
+        for line, _, free, found in wanted:
+            own = [r["id"] for r in free if r["printing_id"] == line["printing_id"]]
+            take(line, found, sorted(own, key=lambda i: i not in held))
+        for line, _, free, found in wanted:
+            take(line, found, [r["id"] for r in free])
+
+        missing = [
+            {
+                "name": card["name"],
+                "oracle_id": card["oracle_id"],
+                "printing_id": line["printing_id"],
+                "zone": line["zone"],
+                "expected": line["quantity"],
+                "found": len(found),
+                "short": line["quantity"] - len(found),
+            }
+            for line, card, _, found in wanted
+            if len(found) < line["quantity"]
+        ]
+        if missing:
+            return {"missing": missing}
+
+        zones = {copy_id: line["zone"] for line, _, _, found in wanted for copy_id in found}
+        kept = {i for i, zone in zones.items() if held.get(i) == [zone]}
+        self.remove_cards(deck_id, [i for i in held if i not in kept])
+        # A row whose collection entry was deleted names no copy.
+        self.conn.execute(
+            "DELETE FROM deck_cards WHERE deck_id = ? AND collection_id IS NULL", (deck_id,)
+        )
+        for zone in dict.fromkeys(zones.values()):
+            self.add_cards(
+                deck_id, [i for i, z in zones.items() if z == zone and i not in kept], zone=zone)
+        self.update(deck_id, {"state_id": DECK_STATE_CONSTRUCTED})
+        return {"missing": []}
 
     def materialize_deck(self, deck_id: int) -> Dict:
         """Convert an idea/ready deck to constructed by assigning owned, unassigned collection entries.

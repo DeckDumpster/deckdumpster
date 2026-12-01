@@ -1,6 +1,7 @@
 """The v1 tool contract on /mcp (sp-oargj8), through auth, tenant binding and transport."""
 
 import json
+from collections import Counter
 
 import pytest
 from starlette.testclient import TestClient
@@ -67,6 +68,26 @@ class World:
 
     def line(self, card, qty=1, **extra):
         return {"printing_id": card["printing_id"], "qty": qty, **extra}
+
+    def api(self, method, url, **kwargs):
+        r = self.client.request(
+            method, url, headers={"Authorization": f"Bearer {self.tokens['alice']}"}, **kwargs)
+        assert r.is_success, r.text
+        return r.json()
+
+    def built_deck(self, name="Loose"):
+        """A constructed deck made the way the web makes one: no plan, no copies."""
+        return self.api("POST", "/api/decks", json={"name": name, "state": "constructed"})["id"]
+
+    def add_copies(self, deck, ids, zone="mainboard"):
+        self.api("POST", f"/api/decks/{deck}/cards",
+                 json={"collection_ids": ids, "zone": zone})
+
+    def plan(self, deck, card, qty=1):
+        mcp_world.execute(
+            self.db, "INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, "
+                     "finish) VALUES (?, ?, 'mainboard', ?, 'nonfoil')",
+            (deck, card["printing_id"], qty))
 
     def snapshot(self):
         return [mcp_world.query(self.db, f"SELECT * FROM {t} ORDER BY id")
@@ -317,6 +338,7 @@ def test_each_line_gets_its_own_printing_and_a_substitute_when_it_has_none(world
     result = world.ok("set_deck_lines", id=world.deck("A"), lines=lines[:1])
     assert [(c["copy_id"], c["printing_id"]) for c in result["lines"][0]["copies"]] == [
         (first, world.two["printing_id"])]
+    assert [line["printing_id"] for line in result["lines"]] == [world.two["printing_id"]]
     world.ok("release_deck", id=result["deck"]["id"])
 
     mcp_world.execute(world.db, "UPDATE collection SET printing_id = ? WHERE id = ?",
@@ -329,74 +351,152 @@ def test_each_line_gets_its_own_printing_and_a_substitute_when_it_has_none(world
 
 def test_copies_listed_on_a_deck_that_is_not_constructed_are_not_reserved(world):
     deck = world.deck()
-    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
-    world.ok("release_deck", id=deck)
-    added = world.client.post(
-        f"/api/decks/{deck}/cards", json={"collection_ids": world.one["copy_ids"]},
-        headers={"Authorization": f"Bearer {world.tokens['alice']}"})
-    assert added.status_code == 200, added.text
-    line = world.ok("get_deck", id=deck)["lines"][0]
-    assert (line["reserved"], line["copies"]) == (0, [])
-    assert world.ok("get_deck", id=deck)["unplaced"] == []
+    world.plan(deck, world.one)
+    world.add_copies(deck, world.one["copy_ids"])
+    result = world.ok("get_deck", id=deck)
+    assert "unplaced" not in result
+    assert [(li["printing_id"], li["qty"], li["reserved"], li["copies"])
+            for li in result["lines"]] == [(world.one["printing_id"], 1, 0, [])]
     assert world.ok("collection_summary")["reserved_copies"] == 0
 
 
-def test_a_constructed_deck_with_no_lines_lists_its_copies_as_unplaced(world):
-    headers = {"Authorization": f"Bearer {world.tokens['alice']}"}
-    created = world.client.post(
-        "/api/decks", json={"name": "Loose", "state": "constructed"}, headers=headers)
-    assert created.status_code == 201, created.text
-    deck = created.json()["id"]
-    added = world.client.post(
-        f"/api/decks/{deck}/cards", json={"collection_ids": world.one["copy_ids"]},
-        headers=headers)
-    assert added.status_code == 200, added.text
-    result = world.ok("get_deck", id=deck)
-    unplaced = result["unplaced"]
-    assert result["lines"] == []
-    assert [c["copy_id"] for c in unplaced] == sorted(world.one["copy_ids"])
-    assert {(c["name"], c["zone"], c["printing_id"]) for c in unplaced} == {
-        (world.one["name"], "mainboard", world.one["printing_id"])}
-    assert set(unplaced[0]) == {"copy_id", "printing_id", "set_code", "collector_number",
-                                "finish", "name", "zone"}
-    assert world.ok("release_deck", id=deck)["released"] == len(unplaced)
+def test_a_constructed_deck_with_no_plan_lists_its_copies_as_lines(world):
+    deck = world.built_deck()
+    world.add_copies(deck, world.one["copy_ids"])
+    (line,) = world.ok("get_deck", id=deck)["lines"]
+    assert {k: v for k, v in line.items() if k not in ("set_code", "collector_number",
+                                                      "copies")} == {
+        "printing_id": world.one["printing_id"], "name": world.one["name"],
+        "zone": "mainboard", "finish": "nonfoil", "qty": 1, "reserved": 1}
+    assert [c["copy_id"] for c in line["copies"]] == world.one["copy_ids"]
+    assert world.ok("release_deck", id=deck)["released"] == 1
+    assert world.ok("get_deck", id=deck)["lines"] == []
 
 
-def test_a_copy_past_a_lines_quantity_is_unplaced(world):
+def test_a_copy_added_past_the_set_quantity_joins_its_line(world):
     deck = world.deck()
     result = world.ok("set_deck_lines", id=deck, lines=[world.line(world.two, 1)])
     (held,) = [c["copy_id"] for c in result["lines"][0]["copies"]]
     (surplus,) = set(world.two["copy_ids"]) - {held}
-    added = world.client.post(
-        f"/api/decks/{deck}/cards", json={"collection_ids": [surplus]},
-        headers={"Authorization": f"Bearer {world.tokens['alice']}"})
-    assert added.status_code == 200, added.text
-    result = world.ok("get_deck", id=deck)
-    unplaced = [c["copy_id"] for c in result["unplaced"]]
-    placed = [c["copy_id"] for c in result["lines"][0]["copies"]]
-    assert (len(placed), len(unplaced)) == (1, 1)
-    assert sorted(placed + unplaced) == world.two["copy_ids"]
+    world.add_copies(deck, [surplus])
+    (line,) = world.ok("get_deck", id=deck)["lines"]
+    assert (line["qty"], line["reserved"]) == (2, 2)
+    assert [c["copy_id"] for c in line["copies"]] == world.two["copy_ids"]
 
 
-def test_unplaced_copies_are_ordered_by_copy_id_and_keep_their_zone(world):
-    headers = {"Authorization": f"Bearer {world.tokens['alice']}"}
-    created = world.client.post(
-        "/api/decks", json={"name": "Loose", "state": "constructed"}, headers=headers)
-    deck = created.json()["id"]
-    cards = (world.two, world.one, world.other)
-    ids = sorted(i for card in cards for i in card["copy_ids"])
-    # The repository returns copies by name: make the lowest id sort last by name.
-    first = next(card for card in cards if ids[0] in card["copy_ids"])
+def test_lines_are_ordered_by_name_and_their_copies_by_copy_id(world):
+    deck = world.built_deck()
+    # The lowest copy ids sort last by name.
     mcp_world.execute(world.db, "UPDATE cards SET name = 'Zzz' WHERE oracle_id = ?",
-                      (first["oracle_id"],))
-    zones = {i: "sideboard" if n % 2 else "mainboard" for n, i in enumerate(ids)}
-    for zone in ("sideboard", "mainboard"):
-        added = world.client.post(
-            f"/api/decks/{deck}/cards", headers=headers,
-            json={"collection_ids": [i for i in ids if zones[i] == zone], "zone": zone})
-        assert added.status_code == 200, added.text
-    unplaced = world.ok("get_deck", id=deck)["unplaced"]
-    assert [(c["copy_id"], c["zone"]) for c in unplaced] == [(i, zones[i]) for i in ids]
+                      (world.two["oracle_id"],))
+    for copy_id in reversed(world.two["copy_ids"]):
+        world.add_copies(deck, [copy_id])
+    world.add_copies(deck, world.one["copy_ids"], zone="sideboard")
+    lines = world.ok("get_deck", id=deck)["lines"]
+    assert [(li["name"], li["zone"], [c["copy_id"] for c in li["copies"]])
+            for li in lines] == [(world.one["name"], "sideboard", world.one["copy_ids"]),
+                                 ("Zzz", "mainboard", world.two["copy_ids"])]
+
+
+def test_a_stale_plan_is_not_the_deck(world):
+    deck = world.built_deck()
+    world.plan(deck, world.other)
+    world.add_copies(deck, world.one["copy_ids"])
+    result = world.ok("get_deck", id=deck)
+    held = len(world.one["copy_ids"])
+    assert [(li["printing_id"], li["qty"], li["reserved"]) for li in result["lines"]] == [
+        (world.one["printing_id"], held, held)]
+    assert "unplaced" not in result
+
+
+def _line_keys(lines, zone="zone", qty="qty"):
+    return sorted((li["printing_id"], li["finish"], li[zone], li[qty]) for li in lines)
+
+
+def _as_input(lines):
+    return [{k: li[k] for k in ("printing_id", "qty", "zone", "finish")} for li in lines]
+
+
+def test_set_deck_lines_and_get_deck_round_trip(world):
+    deck = world.deck()
+    lines = [world.line(world.two, 2, zone="mainboard", finish="nonfoil"),
+             world.line(world.one, zone="sideboard", finish="nonfoil")]
+    world.ok("set_deck_lines", id=deck, lines=lines)
+    first = world.ok("get_deck", id=deck)
+    assert set(first) == {"deck", "lines", "cards", "lines_digest"}
+    assert _line_keys(first["lines"]) == _line_keys(lines)
+    world.ok("set_deck_lines", id=deck, lines=_as_input(first["lines"]))
+    second = world.ok("get_deck", id=deck)
+    assert (second["lines"], second["lines_digest"]) == (first["lines"], first["lines_digest"])
+    rows = Counter((c["printing_id"], c["finish"], c["deck_zone"])
+                   for c in world.api("GET", f"/api/decks/{deck}/cards"))
+    assert sorted((*key, n) for key, n in rows.items()) == _line_keys(lines)
+
+
+def test_set_deck_lines_keeps_the_copy_the_deck_already_holds(world):
+    deck = world.built_deck()
+    higher = max(world.two["copy_ids"])
+    world.add_copies(deck, [higher])
+    result = world.ok("set_deck_lines", id=deck, lines=[world.line(world.two)])
+    assert [c["copy_id"] for c in result["lines"][0]["copies"]] == [higher]
+
+
+def test_one_printing_in_two_zones_keeps_each_zones_copy_and_logs_no_movement(world):
+    deck = world.built_deck()
+    low, high = world.two["copy_ids"]
+    world.add_copies(deck, [low], zone="sideboard")
+    world.add_copies(deck, [high])
+    before = world.snapshot()[2:]
+    world.ok("set_deck_lines", id=deck,
+             lines=[world.line(world.two), world.line(world.two, zone="sideboard")])
+    assert world.snapshot()[2:] == before
+
+
+def test_a_substitute_line_does_not_take_the_copy_another_line_names(world):
+    (reprint,), = mcp_world.query(
+        world.db, "SELECT printing_id FROM printings WHERE oracle_id != ? "
+                  "AND finishes LIKE '%\"nonfoil\"%' LIMIT 1", (world.two["oracle_id"],))
+    mcp_world.execute(world.db, "UPDATE printings SET oracle_id = ? WHERE printing_id = ?",
+                      (world.two["oracle_id"], reprint))
+    low, high = world.two["copy_ids"]
+    deck = world.built_deck()
+    world.add_copies(deck, [low])
+    # No copy of the reprint exists, and its line comes first.
+    result = world.ok("set_deck_lines", id=deck, lines=[
+        {"printing_id": reprint, "qty": 1, "zone": "sideboard"}, world.line(world.two)])
+    assert {li["zone"]: [c["copy_id"] for c in li["copies"]] for li in result["lines"]} == {
+        "mainboard": [low], "sideboard": [high]}
+
+
+def test_a_foil_and_a_nonfoil_of_one_printing_are_two_lines_that_set_back(world):
+    (printing,), = mcp_world.query(
+        world.db, "SELECT printing_id FROM printings WHERE finishes LIKE '%\"nonfoil\"%' "
+                  "AND finishes LIKE '%\"foil\"%' LIMIT 1")
+    mcp_world.execute(world.db, "UPDATE printings SET oracle_id = ? WHERE printing_id = ?",
+                      (world.two["oracle_id"], printing))
+    nonfoil, foil = world.two["copy_ids"]
+    mcp_world.execute(world.db, "UPDATE collection SET printing_id = ? WHERE id IN (?, ?)",
+                      (printing, nonfoil, foil))
+    mcp_world.execute(world.db, "UPDATE collection SET finish = 'foil' WHERE id = ?", (foil,))
+    deck = world.built_deck()
+    world.add_copies(deck, [nonfoil, foil])
+    world.ok("set_deck_lines", id=deck, lines=[
+        {"printing_id": printing, "qty": 1, "finish": f} for f in ("nonfoil", "foil")])
+    lines = world.ok("get_deck", id=deck)["lines"]
+    assert [(li["printing_id"], li["finish"], [c["copy_id"] for c in li["copies"]])
+            for li in lines] == [(printing, "foil", [foil]), (printing, "nonfoil", [nonfoil])]
+    assert world.ok("set_deck_lines", id=deck, lines=_as_input(lines))["lines"] == lines
+
+
+def test_the_digest_follows_a_constructed_decks_copies(world):
+    deck = world.built_deck()
+    world.add_copies(deck, world.one["copy_ids"])
+    first = world.ok("get_deck", id=deck)["lines_digest"]
+    added = world.two["copy_ids"][:1]
+    world.add_copies(deck, added)
+    assert world.ok("get_deck", id=deck)["lines_digest"] != first
+    world.api("DELETE", f"/api/decks/{deck}/cards", json={"collection_ids": added})
+    assert world.ok("get_deck", id=deck)["lines_digest"] == first
 
 
 def test_a_short_line_refuses_the_whole_call_and_changes_nothing(world):
@@ -424,6 +524,7 @@ def test_one_copy_cannot_fill_two_lines(world):
     ([{"printing_id": "nope", "qty": 1}], "nope"),
     ([("one", {"finish": "etched-glitter"})], "etched-glitter"),
     ([("one", {}), ("one", {})], "more than one line"),
+    ([("one", {}), ("one", {"finish": "nonfoil"})], "more than one line"),
 ])
 def test_set_deck_lines_refuses_bad_lines_and_changes_nothing(world, lines, message):
     deck = world.deck()
@@ -450,7 +551,7 @@ def test_a_reserved_copy_is_refused_to_a_second_deck_until_released(world):
                                       lines=[world.line(world.one)])
     released = world.ok("release_deck", id=holder)
     assert released["released"] == 1 and released["deck"]["state"] == "ready"
-    assert world.ok("get_deck", id=holder)["lines"][0]["reserved"] == 0
+    assert world.ok("get_deck", id=holder)["lines"] == []
     world.ok("set_deck_lines", id=second, lines=[world.line(world.one)])
 
 
@@ -536,7 +637,7 @@ def test_get_deck_carries_each_lines_card_and_a_digest_that_follows_the_lines(wo
     world.ok("set_deck_lines", id=deck,
              lines=[world.line(world.two, 2), world.line(world.one)])
     first = world.ok("get_deck", id=deck)
-    assert set(first) == {"deck", "lines", "unplaced", "cards", "lines_digest"}
+    assert set(first) == {"deck", "lines", "cards", "lines_digest"}
     assert first["cards"] == world.ok(
         "get_cards", ids=[line["printing_id"] for line in first["lines"]])["cards"]
     assert first["lines_digest"] == lines_digest(first["lines"], first["cards"])

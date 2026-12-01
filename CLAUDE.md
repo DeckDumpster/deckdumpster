@@ -401,8 +401,10 @@ teaches nothing. Where nothing states groups the registry decides; single-tenant
 `mtg_collector/mcp_server.py` serves dumpster-kit's v1 tool contract with the SDK's low-level
 server (its high-level one answers an unknown tool with a result, which the contract refuses),
 stateless, one JSON reply per POST; GET is a 405. It holds no SQL: a tool calls what an `/api`
-route calls, or a repository method. `set_deck_lines` releases, rewrites and materializes the
-deck in one transaction and rolls it all back if any line is short. A session manager serves one
+route calls, or a repository method. A constructed deck's lines are its `deck_cards` copies
+(one per printing, finish and zone), any other deck's are its expected cards; `set_deck_lines`
+assigns copies (`DeckRepository.assign_copies`, keeping the ones still named), writes no
+expected cards, and rolls back if any line is short. A session manager serves one
 event loop, so each uvicorn listener's lifespan makes its own — which is why `_new_listener`
 runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
 `get_deck` (and `create_deck`) also return each line's card and a `lines_digest`
