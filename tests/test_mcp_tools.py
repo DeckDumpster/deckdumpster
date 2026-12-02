@@ -645,7 +645,7 @@ def test_every_reader_names_one_deck_per_copy(world):
     assert [c["copy_id"] for line in shown for c in line["copies"]] == [first]
     on_pack = world.ok("get_deck", id=pack)["lines"]
     assert [c["copy_id"] for line in on_pack for c in line["copies"]] == [second]
-    found = world.ok("search_cards", q="is:decked", expand="copies")["results"]
+    found = world.ok("search_cards", q="is:decked")["results"]
     rows = [r for r in found if r["printing_id"] == world.two["printing_id"]]
     assert sum(r["qty"] for r in rows) == 2
 
