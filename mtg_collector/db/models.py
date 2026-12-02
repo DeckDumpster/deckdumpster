@@ -1134,20 +1134,20 @@ class CollectionRepository:
 
     def copies_of(self, printing_id: str) -> List[Dict[str, Any]]:
         """One row per copy of a printing, by id: where it is and whether a
-        constructed deck reserves it.  The deck is the reserving one, else the
-        lowest deck id; a copy with several deck_cards rows is still one row."""
+        deck holds it.  A copy has at most one deck_cards row, so the deck is
+        that row's deck."""
         rows = self.conn.execute(
             f"""SELECT col.id AS copy_id, col.finish, col.condition, col.status,
                        col.binder_id, b.name AS binder_name,
                        ({_RESERVED_COPY_SQL}) AS reserved,
                        (SELECT dc.deck_id FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id
                          WHERE dc.collection_id = col.id
-                         ORDER BY d.state_id = ? DESC, dc.deck_id LIMIT 1) AS deck_id
+                         ORDER BY dc.id LIMIT 1) AS deck_id
                 FROM collection col
                 LEFT JOIN binders b ON col.binder_id = b.id
                 WHERE col.printing_id = ?
                 ORDER BY col.id""",
-            (DECK_STATE_CONSTRUCTED, DECK_STATE_CONSTRUCTED, printing_id),
+            (printing_id,),
         ).fetchall()
         names = {}
         copies = []
@@ -2063,13 +2063,14 @@ def _log_movement(conn, collection_id, from_deck_id, to_deck_id,
     )
 
 
-#: A copy aliased ``col`` is reserved while a constructed deck holds it, and free
-#: while it is owned, in no binder and not reserved. Each fragment binds
-#: DECK_STATE_CONSTRUCTED once.  _FREE_FOR_DECK_SQL is free as one deck sees it,
-#: its own hold not counting, and binds that deck's id after the state.
+#: A copy aliased ``col`` is held while any deck_cards row names it, whatever the
+#: deck's state (a copy is in at most one deck: idx_deck_cards_one_deck_per_copy),
+#: and free while it is owned, in no binder and not held.  No fragment binds
+#: anything but _FREE_FOR_DECK_SQL, which is free as one deck sees it, its own
+#: hold not counting, and binds that deck's id.
 _HOLD_SQL = (
     "SELECT 1 FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
-    "WHERE dc.collection_id = col.id AND d.state_id = ?"
+    "WHERE dc.collection_id = col.id"
 )
 _RESERVED_COPY_SQL = f"EXISTS ({_HOLD_SQL})"
 _UNBOUND_COPY_SQL = "col.status = 'owned' AND col.binder_id IS NULL"
@@ -2103,13 +2104,11 @@ class DeckRepository:
         return cursor.lastrowid
 
     def holder_of(self, copy_id: int) -> Optional[Dict[str, Any]]:
-        """The constructed deck (id, name) that reserves a copy, or None."""
+        """The deck (id, name) that holds a copy, whatever its state, or None."""
         row = self.conn.execute(
-            "SELECT d.id, d.name FROM collection col JOIN decks d ON d.id = "
-            f"(SELECT d.id FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
-            f"WHERE dc.collection_id = col.id AND d.state_id = ? ORDER BY d.id LIMIT 1) "
-            f"WHERE col.id = ? AND {_RESERVED_COPY_SQL}",
-            (DECK_STATE_CONSTRUCTED, copy_id, DECK_STATE_CONSTRUCTED),
+            "SELECT d.id, d.name FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
+            "WHERE dc.collection_id = ? ORDER BY dc.id LIMIT 1",
+            (copy_id,),
         ).fetchone()
         return None if row is None else dict(row)
 
@@ -2402,7 +2401,7 @@ class DeckRepository:
                     f"WHERE p.oracle_id = ? AND {FREE_COPY_SQL} "
                     "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id "
                     "LIMIT 1",
-                    (oracle_id, DECK_STATE_CONSTRUCTED, printing_id),
+                    (oracle_id, printing_id),
                 ).fetchone()
                 if not candidate:
                     raise ValueError("No unassigned copy available")
@@ -2529,12 +2528,10 @@ class DeckRepository:
         if not collection_ids:
             return 0
         placeholders = ",".join("?" * len(collection_ids))
-        # Check for deck conflicts (only block cards in constructed decks)
+        # A copy is in at most one deck, whatever the deck's state
         deck_conflicts = self.conn.execute(
-            f"SELECT dc.collection_id FROM deck_cards dc "
-            f"JOIN decks d ON dc.deck_id = d.id "
-            f"WHERE dc.collection_id IN ({placeholders}) "
-            f"AND d.state_id = {DECK_STATE_CONSTRUCTED}",
+            f"SELECT collection_id FROM deck_cards "
+            f"WHERE collection_id IN ({placeholders})",
             collection_ids,
         ).fetchall()
         # Check for binder conflicts
@@ -2663,7 +2660,7 @@ class DeckRepository:
             f"COALESCE(SUM({_RESERVED_COPY_SQL}), 0) AS reserved, "
             f"COALESCE(SUM({FREE_COPY_SQL}), 0) AS available "
             "FROM collection col WHERE col.status = 'owned'",
-            (DECK_STATE_CONSTRUCTED, DECK_STATE_CONSTRUCTED),
+            (),
         ).fetchone()
         return dict(row)
 
@@ -2862,7 +2859,7 @@ class DeckRepository:
                 "JOIN printings p ON col.printing_id = p.printing_id "
                 f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_FOR_DECK_SQL} "
                 "ORDER BY col.id",
-                (card["oracle_id"], line["finish"], DECK_STATE_CONSTRUCTED, deck_id),
+                (card["oracle_id"], line["finish"], deck_id),
             ).fetchall()
             wanted.append((line, card, free, []))
 
@@ -2961,6 +2958,10 @@ class DeckRepository:
 
         a_row = row_of(deck_id, out_copy)
         b_row = row_of(other["id"], in_copy) if other is not None else None
+        if b_row is not None:
+            # One row per copy: free in_copy's row before the other takes it.
+            self.conn.execute(
+                "UPDATE deck_cards SET collection_id = NULL WHERE id = ?", (b_row["id"],))
         replace(a_row, in_row)
         if b_row is not None:
             replace(b_row, out_row)
@@ -2998,7 +2999,7 @@ class DeckRepository:
                 "JOIN printings p ON col.printing_id = p.printing_id "
                 f"WHERE p.oracle_id = ? AND col.finish = ? AND {FREE_COPY_SQL} "
                 "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id",
-                (exp["oracle_id"], exp_finish, DECK_STATE_CONSTRUCTED, exp["printing_id"]),
+                (exp["oracle_id"], exp_finish, exp["printing_id"]),
             ).fetchall()
 
             found_ids = [r["id"] for r in rows if r["id"] not in claimed][:exp["quantity"]]
@@ -3339,12 +3340,10 @@ class BinderRepository:
         if not collection_ids:
             return 0
         placeholders = ",".join("?" * len(collection_ids))
-        # Check for deck conflicts (only block cards in constructed decks)
+        # A copy is in at most one deck, whatever the deck's state
         deck_conflicts = self.conn.execute(
-            f"SELECT dc.collection_id FROM deck_cards dc "
-            f"JOIN decks d ON dc.deck_id = d.id "
-            f"WHERE dc.collection_id IN ({placeholders}) "
-            f"AND d.state_id = {DECK_STATE_CONSTRUCTED}",
+            f"SELECT collection_id FROM deck_cards "
+            f"WHERE collection_id IN ({placeholders})",
             collection_ids,
         ).fetchall()
         # Check for binder conflicts

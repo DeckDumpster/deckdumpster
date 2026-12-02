@@ -670,8 +670,8 @@ class TestExclusivity:
         with pytest.raises(ValueError, match="already assigned"):
             binder_repo.add_cards(binder_id, [card_ids[0]])
 
-    def test_idea_deck_does_not_block_assignment(self, seeded_db):
-        """Cards in idea decks should not block assignment to constructed decks."""
+    def test_idea_deck_blocks_assignment(self, seeded_db):
+        """A copy is in at most one deck, whatever the deck's state."""
         db, card_ids = seeded_db
         deck_repo = DeckRepository(db)
 
@@ -682,9 +682,59 @@ class TestExclusivity:
         constructed_id = deck_repo.add(Deck(id=None, name="Real Deck", state_id=DECK_STATE_CONSTRUCTED))
         db.commit()
 
-        # Should succeed — idea decks don't block
-        count = deck_repo.add_cards(constructed_id, [card_ids[0]], zone="mainboard")
-        assert count == 1
+        with pytest.raises(ValueError, match="already assigned"):
+            deck_repo.add_cards(constructed_id, [card_ids[0]], zone="mainboard")
+
+    def test_bling_upgrade_never_takes_a_copy_another_deck_holds(self, seeded_db):
+        from mtg_collector.services.deck_builder import DeckBuilderService
+        db, card_ids = seeded_db
+        deck_repo = DeckRepository(db)
+        foil = CollectionRepository(db).add(
+            CollectionEntry(id=None, printing_id="p1", finish="foil"))
+        mine = deck_repo.add(Deck(id=None, name="Mine", state_id=DECK_STATE_CONSTRUCTED))
+        theirs = deck_repo.add(Deck(id=None, name="Theirs", state_id=DECK_STATE_IDEA))
+        deck_repo.add_cards(mine, [card_ids[0]])
+        deck_repo.add_cards(theirs, [foil])
+        db.commit()
+
+        result = DeckBuilderService(db).bling_upgrade(mine)
+
+        assert result["swaps"] == []
+        assert [r[0] for r in db.execute(
+            "SELECT collection_id FROM deck_cards WHERE deck_id = ?", (mine,))] == [card_ids[0]]
+
+    def test_v58_gives_each_copy_one_deck(self, seeded_db):
+        db, card_ids = seeded_db
+        deck_repo = DeckRepository(db)
+        collection = CollectionRepository(db)
+        x = card_ids[0]
+        y = collection.add(CollectionEntry(id=None, printing_id="p1", finish="nonfoil"))
+        z = card_ids[1]
+        a = deck_repo.add(Deck(id=None, name="A", state_id=DECK_STATE_IDEA))
+        b = deck_repo.add(Deck(id=None, name="B", state_id=DECK_STATE_CONSTRUCTED))
+        db.execute("DROP INDEX idx_deck_cards_one_deck_per_copy")
+        for deck, copy, pid in ((a, x, "p1"), (a, z, "p2"), (b, x, "p1"), (b, z, "p2")):
+            db.execute("INSERT INTO deck_cards (deck_id, printing_id, collection_id) "
+                       "VALUES (?, ?, ?)", (deck, pid, copy))
+        db.execute("DELETE FROM schema_version")
+        db.execute("INSERT INTO schema_version (version, applied_at) VALUES (57, '2026-01-01T00:00:00Z')")
+        db.commit()
+
+        init_db(db)
+
+        def held(deck):
+            return sorted(r[0] for r in db.execute(
+                "SELECT collection_id FROM deck_cards WHERE deck_id = ?", (deck,)))
+        assert held(a) == sorted([x, z])
+        assert held(b) == [y]
+        notes = [r[0] for r in db.execute(
+            "SELECT note FROM movement_log WHERE note LIKE 'v58:%' ORDER BY id")]
+        assert notes == [f"v58: copy {x} also in deck {a}; moved to copy {y}",
+                         f"v58: copy {z} also in deck {a}; no free copy, removed"]
+        assert db.execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_deck_cards_one_deck_per_copy'").fetchone()
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO deck_cards (deck_id, printing_id, collection_id) "
+                       "VALUES (?, 'p1', ?)", (b, x))
 
     def test_move_bypasses_exclusivity(self, seeded_db):
         """Move should atomically reassign, not fail on exclusivity."""

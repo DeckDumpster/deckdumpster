@@ -110,14 +110,13 @@ def joined_db():
     for n in range(3, 7):
         own(n, "nonfoil")
 
-    # One copy in two deck zones: the fan-out `deck_cards` can produce, and the
-    # reason `expand=copies` keeps that join while the grouped templates drop it.
-    for zone in ("mainboard", "sideboard"):
-        conn.execute(
-            "INSERT INTO deck_cards (deck_id, collection_id, printing_id, zone) "
-            "VALUES (1, ?, 'p3', ?)",
-            (first + 5, zone),
-        )
+    # A held copy: a copy has at most one deck_cards row, so this join no longer
+    # fans a result row out, but `expand=copies` still pages deck_cards rows.
+    conn.execute(
+        "INSERT INTO deck_cards (deck_id, collection_id, printing_id, zone) "
+        "VALUES (1, ?, 'p3', 'mainboard')",
+        (first + 5,),
+    )
     conn.execute(
         "INSERT INTO wishlist (oracle_id, priority, added_at) VALUES ('o4', 1, ?)", (NOW,)
     )

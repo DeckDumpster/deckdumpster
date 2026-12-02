@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 57
+SCHEMA_VERSION = 58
 
 
 class SchemaIntegrityError(Exception):
@@ -117,6 +117,8 @@ CREATE TABLE IF NOT EXISTS deck_cards (
 );
 CREATE INDEX IF NOT EXISTS idx_deck_cards_deck ON deck_cards(deck_id);
 CREATE INDEX IF NOT EXISTS idx_deck_cards_collection ON deck_cards(collection_id);
+-- A copy is in at most one deck, whatever the deck's state (NULL rows are expected-list placeholders)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_deck_cards_one_deck_per_copy ON deck_cards(collection_id) WHERE collection_id IS NOT NULL;
 
 -- Binders (physical binder groupings)
 CREATE TABLE IF NOT EXISTS binders (
@@ -1186,6 +1188,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v55_to_v56(conn)
         if current < 57:
             _migrate_v56_to_v57(conn)
+        if current < 58:
+            _migrate_v57_to_v58(conn)
 
     # Record schema version
     conn.execute(
@@ -3259,6 +3263,54 @@ def _migrate_v48_to_v49(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE sets ADD COLUMN base_set_size INTEGER")
     if "total_set_size" not in columns:
         conn.execute("ALTER TABLE sets ADD COLUMN total_set_size INTEGER")
+
+
+def _migrate_v57_to_v58(conn: sqlite3.Connection):
+    """Give each copy one deck.  Idea and ready decks used to list copies other
+    decks held, so a copy could sit on two.  The row with the lowest id keeps it;
+    each other row moves to a free copy of the same printing and finish, or is
+    removed.  Every change is a movement_log note, for a person to read."""
+    from mtg_collector.utils import now_iso
+
+    chosen: set = set()
+    dupes = conn.execute(
+        "SELECT dc.id, dc.deck_id, dc.zone, dc.collection_id, col.printing_id, col.finish, "
+        "(SELECT k.deck_id FROM deck_cards k WHERE k.collection_id = dc.collection_id "
+        " ORDER BY k.id LIMIT 1) AS keeper "
+        "FROM deck_cards dc JOIN collection col ON col.id = dc.collection_id "
+        "WHERE dc.id != (SELECT MIN(k.id) FROM deck_cards k WHERE k.collection_id = dc.collection_id) "
+        "ORDER BY dc.id"
+    ).fetchall()
+    for row in dupes:
+        free = conn.execute(
+            "SELECT col.id FROM collection col WHERE col.printing_id = ? AND col.finish IS ? "
+            "AND col.status = 'owned' AND col.binder_id IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM deck_cards k WHERE k.collection_id = col.id) "
+            "ORDER BY col.id",
+            (row["printing_id"], row["finish"]),
+        ).fetchall()
+        target = next((r["id"] for r in free if r["id"] not in chosen), None)
+        if target is None:
+            conn.execute("DELETE FROM deck_cards WHERE id = ?", (row["id"],))
+            note = (f"v58: copy {row['collection_id']} also in deck {row['keeper']}; "
+                    f"no free copy, removed")
+        else:
+            chosen.add(target)
+            conn.execute("UPDATE deck_cards SET collection_id = ? WHERE id = ?",
+                         (target, row["id"]))
+            note = (f"v58: copy {row['collection_id']} also in deck {row['keeper']}; "
+                    f"moved to copy {target}")
+        conn.execute(
+            "INSERT INTO movement_log (collection_id, from_deck_id, to_deck_id, "
+            "from_binder_id, to_binder_id, from_zone, to_zone, changed_at, note) "
+            "VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?)",
+            (row["collection_id"], row["deck_id"], None if target is None else row["deck_id"],
+             row["zone"], None if target is None else row["zone"], now_iso(), note),
+        )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_deck_cards_one_deck_per_copy "
+        "ON deck_cards(collection_id) WHERE collection_id IS NOT NULL"
+    )
 
 
 def _migrate_v56_to_v57(conn: sqlite3.Connection):

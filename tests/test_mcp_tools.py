@@ -371,15 +371,16 @@ def test_each_line_gets_its_own_printing_and_a_substitute_when_it_has_none(world
                                              world.two["printing_id"]: [first]}
 
 
-def test_copies_listed_on_a_deck_that_is_not_constructed_are_not_reserved(world):
+def test_copies_listed_on_a_deck_that_is_not_constructed_are_reserved(world):
     deck = world.deck()
     world.plan(deck, world.one)
     world.add_copies(deck, world.one["copy_ids"])
     result = world.ok("get_deck", id=deck)
     assert "unplaced" not in result
-    assert [(li["printing_id"], li["qty"], li["reserved"], li["copies"])
-            for li in result["lines"]] == [(world.one["printing_id"], 1, 0, [])]
-    assert world.ok("collection_summary")["reserved_copies"] == 0
+    assert [(li["printing_id"], li["qty"], li["reserved"],
+             [c["copy_id"] for c in li["copies"]]) for li in result["lines"]] == [
+        (world.one["printing_id"], 1, 1, world.one["copy_ids"])]
+    assert world.ok("collection_summary")["reserved_copies"] == 1
 
 
 def test_a_constructed_deck_with_no_plan_lists_its_copies_as_lines(world):
@@ -612,6 +613,41 @@ def test_a_reserved_copy_is_refused_to_a_second_deck_until_released(world):
     assert released["released"] == 1 and released["deck"]["state"] == "ready"
     assert world.ok("get_deck", id=holder)["lines"] == []
     world.ok("set_deck_lines", id=second, lines=[world.line(world.one)])
+
+
+def test_set_deck_lines_skips_a_copy_an_idea_deck_holds(world):
+    precon = world.deck("Precon")
+    world.add_copies(precon, [world.two["copy_ids"][0]])
+    pack = world.deck("Pack")
+    result = world.ok("set_deck_lines", id=pack, lines=[world.line(world.two, 1)])
+    assert [c["copy_id"] for line in result["lines"] for c in line["copies"]] == [
+        world.two["copy_ids"][1]]
+
+
+def test_every_reader_names_one_deck_per_copy(world):
+    first, second = world.two["copy_ids"][:2]
+    precon, pack = world.deck("Precon"), world.deck("Pack")
+    world.add_copies(precon, [first])
+    world.ok("set_deck_lines", id=pack, lines=[world.line(world.two, 1)])
+
+    listed = world.api("GET", f"/api/collection/copies?printing_id={world.two['printing_id']}")
+    rows = listed if isinstance(listed, list) else next(
+        v for v in listed.values() if isinstance(v, list))
+    ids = [r["id"] for r in rows]
+    assert len(ids) == len(set(ids))
+    decks = {r["id"]: r.get("deck_id") for r in rows}
+    assert decks[first] == precon and decks[second] == pack
+
+    held = {c["copy_id"]: c["deck_id"] for c in
+            world.ok("get_card", printing_id=world.two["printing_id"])["copies"]}
+    assert held[first] == precon and held[second] == pack
+    shown = world.ok("get_deck", id=precon)["lines"]
+    assert [c["copy_id"] for line in shown for c in line["copies"]] == [first]
+    on_pack = world.ok("get_deck", id=pack)["lines"]
+    assert [c["copy_id"] for line in on_pack for c in line["copies"]] == [second]
+    found = world.ok("search_cards", q="is:decked")["results"]
+    rows = [r for r in found if r["printing_id"] == world.two["printing_id"]]
+    assert sum(r["qty"] for r in rows) == 2
 
 
 def test_delete_deck_leaves_the_copy_in_the_collection(world):
@@ -1056,32 +1092,30 @@ def test_a_copy_a_constructed_deck_reserves_is_refused_by_name_and_nothing_chang
     assert _copies(world, world.one)[0]["status"] == "owned"
 
 
-def test_a_copy_on_a_deck_that_is_not_constructed_can_change_status(world):
+def test_a_copy_on_a_deck_that_is_not_constructed_cannot_change_status(world):
     deck = world.deck()
     world.plan(deck, world.one)
     world.add_copies(deck, world.one["copy_ids"])
     copy = world.one["copy_ids"][0]
-    result = world.ok("set_copy_status", copy_id=copy, status="lost")
-    assert (result["copy"]["status"], result["copy"]["deck_id"],
-            result["copy"]["reserved"]) == ("lost", deck, False)
-    assert _log(world, copy)[-1] == ("owned", "lost")
-    assert _found(world, f'status:lost "{world.one["name"]}"') == 1
+    assert "reserved by deck" in world.refused("set_copy_status", copy_id=copy, status="lost")
+    (row,) = _copies(world, world.one)
+    assert (row["status"], row["deck_id"], row["reserved"]) == ("owned", deck, True)
 
 
-def test_a_copy_on_two_decks_is_one_row_and_names_the_constructed_one(world):
+def test_a_copy_on_a_planned_deck_is_refused_to_a_built_one(world):
     copy = world.one["copy_ids"][0]
     planned = world.deck("Planned")
     world.plan(planned, world.one)
     world.add_copies(planned, [copy])
     (row,) = _copies(world, world.one)
-    assert (row["deck_id"], row["deck_name"], row["reserved"]) == (planned, "Planned", False)
+    assert (row["deck_id"], row["deck_name"], row["reserved"]) == (planned, "Planned", True)
     built = world.built_deck("Built")
-    mcp_world.execute(world.db, "INSERT INTO deck_cards (deck_id, collection_id, printing_id, "
-                      "zone) SELECT ?, id, printing_id, 'mainboard' FROM collection WHERE id = ?",
-                      (built, copy))
+    r = world.client.post(
+        f"/api/decks/{built}/cards", json={"collection_ids": [copy]},
+        headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert not r.is_success
     (row,) = _copies(world, world.one)
-    assert (row["deck_id"], row["deck_name"], row["reserved"]) == (built, "Built", True)
-    assert "Built" in world.refused("set_copy_status", copy_id=copy, status="lost")
+    assert row["deck_id"] == planned
 
 
 def test_another_tenants_copy_and_an_unknown_copy_are_not_found(world):
@@ -1335,15 +1369,18 @@ def test_swap_deck_copy_bumps_both_decks_and_leaves_a_planned_decks_row(world):
     a, b, planned = world.deck("A"), world.deck("B"), world.deck("Planned")
     world.ok("set_deck_lines", id=a, lines=[world.line(world.two)])
     world.ok("set_deck_lines", id=b, lines=[world.line(world.two)])
+    spare = world.one["copy_ids"][0]
     mcp_world.execute(world.db, "INSERT INTO deck_cards (deck_id, collection_id, printing_id, "
                       "zone) SELECT ?, id, printing_id, 'mainboard' FROM collection WHERE id = ?",
-                      (planned, high))
+                      (planned, spare))
     mcp_world.execute(world.db, "UPDATE decks SET updated_at = 'then'")
     world.ok("swap_deck_copy", id=a, out_copy_id=low, in_copy_id=high)
     stamps = dict(mcp_world.query(world.db, "SELECT id, updated_at FROM decks"))
     assert stamps[a] != "then" and stamps[b] != "then" and stamps[planned] == "then"
     assert mcp_world.query(world.db, "SELECT collection_id FROM deck_cards WHERE deck_id = ?",
-                           (planned,)) == [(high,)]
+                           (planned,)) == [(spare,)]
+    assert dict(mcp_world.query(world.db, "SELECT collection_id, deck_id FROM deck_cards "
+                                "WHERE collection_id IN (?, ?)", (low, high))) == {low: b, high: a}
 
 
 def test_swap_deck_copy_does_not_find_another_tenants_copies(world):
