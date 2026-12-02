@@ -1054,8 +1054,28 @@ def test_a_copy_on_a_deck_that_is_not_constructed_can_change_status(world):
     deck = world.deck()
     world.plan(deck, world.one)
     world.add_copies(deck, world.one["copy_ids"])
-    result = world.ok("set_copy_status", copy_id=world.one["copy_ids"][0], status="lost")
-    assert result["copy"]["status"] == "lost"
+    copy = world.one["copy_ids"][0]
+    result = world.ok("set_copy_status", copy_id=copy, status="lost")
+    assert (result["copy"]["status"], result["copy"]["deck_id"],
+            result["copy"]["reserved"]) == ("lost", deck, False)
+    assert _log(world, copy)[-1] == ("owned", "lost")
+    assert _found(world, f'status:lost "{world.one["name"]}"') == 1
+
+
+def test_a_copy_on_two_decks_is_one_row_and_names_the_constructed_one(world):
+    copy = world.one["copy_ids"][0]
+    planned = world.deck("Planned")
+    world.plan(planned, world.one)
+    world.add_copies(planned, [copy])
+    (row,) = _copies(world, world.one)
+    assert (row["deck_id"], row["deck_name"], row["reserved"]) == (planned, "Planned", False)
+    built = world.built_deck("Built")
+    mcp_world.execute(world.db, "INSERT INTO deck_cards (deck_id, collection_id, printing_id, "
+                      "zone) SELECT ?, id, printing_id, 'mainboard' FROM collection WHERE id = ?",
+                      (built, copy))
+    (row,) = _copies(world, world.one)
+    assert (row["deck_id"], row["deck_name"], row["reserved"]) == (built, "Built", True)
+    assert "Built" in world.refused("set_copy_status", copy_id=copy, status="lost")
 
 
 def test_another_tenants_copy_and_an_unknown_copy_are_not_found(world):

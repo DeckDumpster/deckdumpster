@@ -2104,9 +2104,11 @@ class DeckRepository:
     def holder_of(self, copy_id: int) -> Optional[Dict[str, Any]]:
         """The constructed deck (id, name) that reserves a copy, or None."""
         row = self.conn.execute(
-            "SELECT d.id, d.name FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
-            "WHERE dc.collection_id = ? AND d.state_id = ? ORDER BY d.id LIMIT 1",
-            (copy_id, DECK_STATE_CONSTRUCTED),
+            "SELECT d.id, d.name FROM collection col JOIN decks d ON d.id = "
+            f"(SELECT d.id FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
+            f"WHERE dc.collection_id = col.id AND d.state_id = ? ORDER BY d.id LIMIT 1) "
+            f"WHERE col.id = ? AND {_RESERVED_COPY_SQL}",
+            (DECK_STATE_CONSTRUCTED, copy_id, DECK_STATE_CONSTRUCTED),
         ).fetchone()
         return None if row is None else dict(row)
 
