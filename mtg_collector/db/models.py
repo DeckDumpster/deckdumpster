@@ -2914,6 +2914,67 @@ class DeckRepository:
         self.update(deck_id, {"state_id": DECK_STATE_CONSTRUCTED})
         return {"missing": []}
 
+    def swap_copy(self, deck_id: int, out_copy: int, in_copy: int) -> None:
+        """Put ``in_copy`` in ``out_copy``'s place on a constructed deck, in its zone.
+
+        A constructed deck that held ``in_copy`` gets ``out_copy`` in its place,
+        otherwise ``out_copy`` is freed.  A binder copy leaves its binder.  Raises
+        ValueError, having written nothing, when a copy is unknown, ``out_copy`` is
+        not reserved by the deck, ``in_copy`` is not owned or is already in the
+        deck, or the two are different cards.
+        """
+        # Takes the write lock, as assign_copies does.
+        self.conn.execute("UPDATE decks SET id = id WHERE 0")
+        copies = {}
+        for copy_id in (out_copy, in_copy):
+            row = self.conn.execute(
+                "SELECT col.id, col.status, col.binder_id, col.printing_id, p.oracle_id, "
+                "c.name FROM collection col JOIN printings p ON col.printing_id = p.printing_id "
+                "JOIN cards c ON c.oracle_id = p.oracle_id WHERE col.id = ?",
+                (copy_id,)).fetchone()
+            if row is None:
+                raise ValueError("copy not found")
+            copies[copy_id] = row
+        out_row, in_row = copies[out_copy], copies[in_copy]
+        holder = self.holder_of(out_copy)
+        if holder is None or holder["id"] != deck_id:
+            raise ValueError(f"copy {out_copy} is not in deck {deck_id}")
+        if in_row["status"] != "owned":
+            raise ValueError(f"copy {in_copy} is not owned (status {in_row['status']})")
+        other = self.holder_of(in_copy)
+        if other is not None and other["id"] == deck_id:
+            raise ValueError(f"copy {in_copy} is already in deck {deck_id}")
+        if out_row["oracle_id"] != in_row["oracle_id"]:
+            raise ValueError(
+                f"copy {out_copy} is {out_row['name']} but copy {in_copy} is "
+                f"{in_row['name']}: a swap needs the same card")
+
+        def row_of(deck, copy_id):
+            return self.conn.execute(
+                "SELECT id, zone FROM deck_cards WHERE deck_id = ? AND collection_id = ? "
+                "ORDER BY id LIMIT 1", (deck, copy_id)).fetchone()
+
+        def replace(row, copy):
+            self.conn.execute(
+                "UPDATE deck_cards SET collection_id = ?, printing_id = ? WHERE id = ?",
+                (copy["id"], copy["printing_id"], row["id"]))
+
+        a_row = row_of(deck_id, out_copy)
+        b_row = row_of(other["id"], in_copy) if other is not None else None
+        replace(a_row, in_row)
+        if b_row is not None:
+            replace(b_row, out_row)
+        self.conn.execute("UPDATE collection SET binder_id = NULL WHERE id = ?", (in_copy,))
+        b_id = other["id"] if other is not None else None
+        b_zone = b_row["zone"] if b_row is not None else None
+        _log_movement(self.conn, out_copy, deck_id, b_id, None, None,
+                      a_row["zone"], b_zone, "swapped out by swap_deck_copy")
+        _log_movement(self.conn, in_copy, b_id, deck_id, in_row["binder_id"], None,
+                      b_zone, a_row["zone"], "swapped in by swap_deck_copy")
+        ts = now_iso()
+        for deck in {deck_id, b_id} - {None}:
+            self.conn.execute("UPDATE decks SET updated_at = ? WHERE id = ?", (ts, deck))
+
     def materialize_deck(self, deck_id: int) -> Dict:
         """Convert an idea/ready deck to constructed by assigning owned, unassigned collection entries.
 

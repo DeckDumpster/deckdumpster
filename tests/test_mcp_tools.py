@@ -17,7 +17,8 @@ from tests.fake_oidc import FakeProvider
 TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_decks",
          "get_deck", "create_deck", "set_deck_lines", "release_deck", "delete_deck",
          "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
-         "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy"}
+         "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy",
+         "swap_deck_copy"}
 INVALID_PARAMS = -32602
 
 
@@ -142,6 +143,7 @@ def test_initialize_and_tools_list_name_every_tool_with_an_object_schema(world):
     ("set_copy_status", {"copy_id": 1}),
     ("add_copy", {"printing_id": "x", "qty": 0}),
     ("add_copy", {"printing_id": "x", "condition": "Mint"}),
+    ("swap_deck_copy", {"id": 1, "out_copy_id": 1}),
 ])
 def test_an_unknown_tool_or_bad_arguments_is_a_json_rpc_error(world, name, arguments):
     body = world.rpc("tools/call", {"name": name, "arguments": arguments})
@@ -298,6 +300,7 @@ def test_create_deck_refusals_create_nothing(world, arguments, message):
 @pytest.mark.parametrize("name,extra", [
     ("get_deck", {}), ("release_deck", {}), ("delete_deck", {}), ("validate_deck", {}),
     ("set_deck_lines", {"lines": []}), ("update_deck", {"name": "x"}),
+    ("swap_deck_copy", {"out_copy_id": 1, "in_copy_id": 2}),
 ])
 def test_an_unknown_deck_is_refused(world, name, extra):
     assert "deck not found" in world.refused(name, id=999, **extra)
@@ -306,6 +309,7 @@ def test_an_unknown_deck_is_refused(world, name, extra):
 @pytest.mark.parametrize("name,extra", [
     ("get_deck", {}), ("release_deck", {}), ("delete_deck", {}), ("validate_deck", {}),
     ("set_deck_lines", {"lines": []}), ("update_deck", {"name": "x"}),
+    ("swap_deck_copy", {"out_copy_id": 1, "in_copy_id": 2}),
 ])
 def test_another_tenants_deck_is_unknown(world, name, extra):
     deck = world.deck("Alices")
@@ -1209,3 +1213,143 @@ def test_the_web_add_still_reports_the_wishlist_row_it_fulfilled(world):
     assert added["fulfilled_wishlist_id"] == wish[0]
     assert mcp_world.query(
         world.db, "SELECT fulfilled_at FROM wishlist WHERE id = ?", wish)[0][0] is not None
+
+
+# --- swap_deck_copy (sp-gjedhd) ----------------------------------------------------
+
+def _movements(world):
+    return mcp_world.query(
+        world.db, "SELECT collection_id, from_deck_id, to_deck_id, from_binder_id, "
+                  "from_zone, to_zone, note FROM movement_log WHERE note LIKE '%swap_deck_copy' "
+                  "ORDER BY id")
+
+
+def _deck_lines(world, deck):
+    return sorted((li["printing_id"], li["zone"], li["qty"])
+                  for li in world.ok("get_deck", id=deck)["lines"])
+
+
+def test_swap_deck_copy_exchanges_two_decks_copies(world):
+    low, high = sorted(world.two["copy_ids"])
+    a, b = world.deck("A"), world.deck("B")
+    world.ok("set_deck_lines", id=a, lines=[world.line(world.two)])
+    world.ok("set_deck_lines", id=b, lines=[world.line(world.two)])
+    assert [c["copy_id"] for li in world.ok("get_deck", id=a)["lines"]
+            for c in li["copies"]] == [low]
+    lines_a, lines_b = _deck_lines(world, a), _deck_lines(world, b)
+    summary = world.ok("collection_summary")
+    result = world.ok("swap_deck_copy", id=a, out_copy_id=low, in_copy_id=high)
+    assert [c["copy_id"] for li in result["lines"] for c in li["copies"]] == [high]
+    assert [c["copy_id"] for li in world.ok("get_deck", id=b)["lines"]
+            for c in li["copies"]] == [low]
+    assert (_deck_lines(world, a), _deck_lines(world, b)) == (lines_a, lines_b)
+    assert world.ok("collection_summary") == summary
+    assert _movements(world) == [
+        (low, a, b, None, "mainboard", "mainboard", "swapped out by swap_deck_copy"),
+        (high, b, a, None, "mainboard", "mainboard", "swapped in by swap_deck_copy")]
+
+
+def test_swap_deck_copy_puts_another_printing_on_the_line_and_frees_the_old_copy(world):
+    (reprint,), = mcp_world.query(
+        world.db, "SELECT printing_id FROM printings WHERE oracle_id != ? "
+                  "AND finishes LIKE '%\"nonfoil\"%' LIMIT 1", (world.two["oracle_id"],))
+    mcp_world.execute(world.db, "UPDATE printings SET oracle_id = ? WHERE printing_id = ?",
+                      (world.two["oracle_id"], reprint))
+    low, high = sorted(world.two["copy_ids"])
+    mcp_world.execute(world.db, "UPDATE collection SET printing_id = ? WHERE id = ?",
+                      (reprint, high))
+    deck = world.deck()
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.two)])
+    result = world.ok("swap_deck_copy", id=deck, out_copy_id=low, in_copy_id=high)
+    assert [(li["printing_id"], li["qty"]) for li in result["lines"]] == [(reprint, 1)]
+    copies = {c["copy_id"]: c for c in world.ok(
+        "get_card", printing_id=world.two["printing_id"])["copies"]}
+    assert (copies[low]["reserved"], copies[low]["deck_id"]) == (False, None)
+
+
+def test_swap_deck_copy_takes_a_binder_copy_out_of_its_binder(world):
+    low, high = sorted(world.two["copy_ids"])
+    deck = world.deck()
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.two)])
+    mcp_world.execute(world.db, "INSERT INTO binders (id, name, created_at, updated_at) "
+                                "VALUES (1, 'b', 'now', 'now')")
+    mcp_world.execute(world.db, "UPDATE collection SET binder_id = 1 WHERE id = ?", (high,))
+    world.ok("swap_deck_copy", id=deck, out_copy_id=low, in_copy_id=high)
+    assert mcp_world.query(world.db, "SELECT binder_id FROM collection WHERE id = ?",
+                           (high,)) == [(None,)]
+    assert _movements(world)[-1][:4] == (high, None, deck, 1)
+
+
+def _refusal_cases(world):
+    low, high = sorted(world.two["copy_ids"])
+    other = world.one["copy_ids"][0]
+    return {
+        "unknown": (low, 999999, "copy not found"),
+        "out-not-in-deck": (high, low, "not in deck"),
+        "out-on-planned-deck": ("planned", low, "not in deck"),
+        "in-not-owned": (low, "lost", "not owned"),
+        "in-already-in-deck": (low, "same", "already in deck"),
+        "other-card": (low, other, "same card"),
+    }
+
+
+@pytest.mark.parametrize("case", ["unknown", "out-not-in-deck", "out-on-planned-deck",
+                                  "in-not-owned", "in-already-in-deck", "other-card"])
+def test_swap_deck_copy_refusals_change_nothing(world, case):
+    low, high = sorted(world.two["copy_ids"])
+    deck = world.deck()
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.two)])
+    out, into, message = _refusal_cases(world)[case]
+    if out == "planned":
+        planned = world.deck("Planned")
+        world.plan(planned, world.two)
+        world.add_copies(planned, [high])
+        out, into = high, low
+    if into == "lost":
+        world.ok("set_copy_status", copy_id=high, status="lost")
+        into = high
+    if into == "same":
+        world.ok("set_deck_lines", id=deck, lines=[world.line(world.two, 2)])
+        out, into = low, high
+    before = world.snapshot()
+    assert message in world.refused("swap_deck_copy", id=deck, out_copy_id=out, in_copy_id=into)
+    assert world.snapshot() == before
+
+
+def test_swap_deck_copy_keeps_each_decks_own_zone(world):
+    low, high = sorted(world.two["copy_ids"])
+    a, b = world.deck("A"), world.deck("B")
+    world.ok("set_deck_lines", id=a, lines=[world.line(world.two, zone="sideboard")])
+    world.ok("set_deck_lines", id=b, lines=[world.line(world.two)])
+    world.ok("swap_deck_copy", id=a, out_copy_id=low, in_copy_id=high)
+    assert [(li["zone"], li["copies"][0]["copy_id"]) for li in world.ok("get_deck", id=a)["lines"]
+            ] == [("sideboard", high)]
+    assert [(li["zone"], li["copies"][0]["copy_id"]) for li in world.ok("get_deck", id=b)["lines"]
+            ] == [("mainboard", low)]
+    assert [m[4:6] for m in _movements(world)] == [("sideboard", "mainboard"),
+                                                   ("mainboard", "sideboard")]
+
+
+def test_swap_deck_copy_bumps_both_decks_and_leaves_a_planned_decks_row(world):
+    low, high = sorted(world.two["copy_ids"])
+    a, b, planned = world.deck("A"), world.deck("B"), world.deck("Planned")
+    world.ok("set_deck_lines", id=a, lines=[world.line(world.two)])
+    world.ok("set_deck_lines", id=b, lines=[world.line(world.two)])
+    mcp_world.execute(world.db, "INSERT INTO deck_cards (deck_id, collection_id, printing_id, "
+                      "zone) SELECT ?, id, printing_id, 'mainboard' FROM collection WHERE id = ?",
+                      (planned, high))
+    mcp_world.execute(world.db, "UPDATE decks SET updated_at = 'then'")
+    world.ok("swap_deck_copy", id=a, out_copy_id=low, in_copy_id=high)
+    stamps = dict(mcp_world.query(world.db, "SELECT id, updated_at FROM decks"))
+    assert stamps[a] != "then" and stamps[b] != "then" and stamps[planned] == "then"
+    assert mcp_world.query(world.db, "SELECT collection_id FROM deck_cards WHERE deck_id = ?",
+                           (planned,)) == [(high,)]
+
+
+def test_swap_deck_copy_does_not_find_another_tenants_copies(world):
+    deck = world.ok("create_deck", who="bobby", name="Bobs")["deck"]["id"]
+    before = world.snapshot()
+    low, high = sorted(world.two["copy_ids"])
+    assert "copy not found" in world.refused(
+        "swap_deck_copy", who="bobby", id=deck, out_copy_id=low, in_copy_id=high)
+    assert world.snapshot() == before

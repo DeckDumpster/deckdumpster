@@ -404,7 +404,7 @@ stateless, one JSON reply per POST; GET is a 405. It holds no SQL: a tool calls 
 route calls, or a repository method. A constructed deck's lines are its `deck_cards` copies
 (one per printing, finish and zone), any other deck's are its expected cards; `set_deck_lines`
 assigns copies (`DeckRepository.assign_copies`, keeping the ones still named), writes no
-expected cards, and rolls back if any line is short. A session manager serves one
+expected cards, and rolls back if any line is short; `swap_deck_copy` (`DeckRepository.swap_copy`) exchanges one held copy for another of the same card in one transaction, giving the other constructed deck that held it the out copy. A session manager serves one
 event loop, so each uvicorn listener's lifespan makes its own — which is why `_new_listener`
 runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
 Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
