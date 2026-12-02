@@ -808,21 +808,6 @@ class DeckBuilderService:
                   col.id
             """, (name, preferred_set)).fetchall()
 
-            if len(rows) < count:
-                rows = self.conn.execute("""
-                    SELECT col.id, p.set_code, p.full_art
-                    FROM collection col
-                    JOIN printings p ON col.printing_id = p.printing_id
-                    JOIN cards c ON p.oracle_id = c.oracle_id
-                    LEFT JOIN deck_cards dc ON dc.collection_id = col.id
-                    WHERE c.name = ? AND col.status = 'owned'
-                      AND (dc.id IS NULL OR dc.deck_id != ?)
-                    ORDER BY
-                      p.full_art DESC,
-                      CASE WHEN p.set_code = ? THEN 0 ELSE 1 END,
-                      col.id
-                """, (name, deck_id, preferred_set)).fetchall()
-
             added = 0
             full_art_count = 0
             for row in rows:
@@ -935,8 +920,8 @@ class DeckBuilderService:
                     LEFT JOIN deck_cards dc2 ON dc2.collection_id = col.id
                     WHERE p.oracle_id = ? AND col.status = 'owned'
                       AND col.id != ?
-                      AND (dc2.id IS NULL OR dc2.deck_id != ?)
-                """, (oracle_id, card["collection_id"], deck_id)).fetchall()
+                      AND dc2.id IS NULL
+                """, (oracle_id, card["collection_id"])).fetchall()
             else:
                 candidates = self.conn.execute("""
                     SELECT col.id as collection_id, col.printing_id, col.finish,
