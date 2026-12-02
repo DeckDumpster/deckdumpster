@@ -1314,3 +1314,42 @@ def test_swap_deck_copy_refusals_change_nothing(world, case):
     before = world.snapshot()
     assert message in world.refused("swap_deck_copy", id=deck, out_copy_id=out, in_copy_id=into)
     assert world.snapshot() == before
+
+
+def test_swap_deck_copy_keeps_each_decks_own_zone(world):
+    low, high = sorted(world.two["copy_ids"])
+    a, b = world.deck("A"), world.deck("B")
+    world.ok("set_deck_lines", id=a, lines=[world.line(world.two, zone="sideboard")])
+    world.ok("set_deck_lines", id=b, lines=[world.line(world.two)])
+    world.ok("swap_deck_copy", id=a, out_copy_id=low, in_copy_id=high)
+    assert [(li["zone"], li["copies"][0]["copy_id"]) for li in world.ok("get_deck", id=a)["lines"]
+            ] == [("sideboard", high)]
+    assert [(li["zone"], li["copies"][0]["copy_id"]) for li in world.ok("get_deck", id=b)["lines"]
+            ] == [("mainboard", low)]
+    assert [m[4:6] for m in _movements(world)] == [("sideboard", "mainboard"),
+                                                   ("mainboard", "sideboard")]
+
+
+def test_swap_deck_copy_bumps_both_decks_and_leaves_a_planned_decks_row(world):
+    low, high = sorted(world.two["copy_ids"])
+    a, b, planned = world.deck("A"), world.deck("B"), world.deck("Planned")
+    world.ok("set_deck_lines", id=a, lines=[world.line(world.two)])
+    world.ok("set_deck_lines", id=b, lines=[world.line(world.two)])
+    mcp_world.execute(world.db, "INSERT INTO deck_cards (deck_id, collection_id, printing_id, "
+                      "zone) SELECT ?, id, printing_id, 'mainboard' FROM collection WHERE id = ?",
+                      (planned, high))
+    mcp_world.execute(world.db, "UPDATE decks SET updated_at = 'then'")
+    world.ok("swap_deck_copy", id=a, out_copy_id=low, in_copy_id=high)
+    stamps = dict(mcp_world.query(world.db, "SELECT id, updated_at FROM decks"))
+    assert stamps[a] != "then" and stamps[b] != "then" and stamps[planned] == "then"
+    assert mcp_world.query(world.db, "SELECT collection_id FROM deck_cards WHERE deck_id = ?",
+                           (planned,)) == [(high,)]
+
+
+def test_swap_deck_copy_does_not_find_another_tenants_copies(world):
+    deck = world.ok("create_deck", who="bobby", name="Bobs")["deck"]["id"]
+    before = world.snapshot()
+    low, high = sorted(world.two["copy_ids"])
+    assert "copy not found" in world.refused(
+        "swap_deck_copy", who="bobby", id=deck, out_copy_id=low, in_copy_id=high)
+    assert world.snapshot() == before
