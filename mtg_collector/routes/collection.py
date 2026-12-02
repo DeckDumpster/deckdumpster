@@ -931,6 +931,46 @@ def collection_receive(get_conn, collection_id: int):
     return Json({"received": 1 if ok else 0})
 
 
+def add_copy_entry(conn, entry) -> dict:
+    """Insert one copy and fulfil one matching wishlist row. Does not commit.
+
+    Shared by POST /api/collection and the /mcp `add_copy` tool.
+    """
+    from mtg_collector.db.models import CollectionRepository, WishlistRepository
+
+    printing_id = entry.printing_id
+    new_id = CollectionRepository(conn).add(entry)
+
+    # Auto-fulfill matching wishlist entry
+    fulfilled_wishlist_id = None
+    wishlist_repo = WishlistRepository(conn)
+    # Check for a printing-specific wishlist entry first
+    row = conn.execute(
+        "SELECT id FROM wishlist WHERE printing_id = ? AND fulfilled_at IS NULL LIMIT 1",
+        (printing_id,),
+    ).fetchone()
+    if row:
+        wishlist_repo.fulfill(row["id"])
+        fulfilled_wishlist_id = row["id"]
+    else:
+        # Check for an oracle-level wishlist entry
+        row = conn.execute(
+            """SELECT w.id FROM wishlist w
+               JOIN printings p ON p.oracle_id = w.oracle_id
+               WHERE p.printing_id = ? AND w.printing_id IS NULL
+                 AND w.fulfilled_at IS NULL LIMIT 1""",
+            (printing_id,),
+        ).fetchone()
+        if row:
+            wishlist_repo.fulfill(row["id"])
+            fulfilled_wishlist_id = row["id"]
+
+    result = {"id": new_id}
+    if fulfilled_wishlist_id is not None:
+        result["fulfilled_wishlist_id"] = fulfilled_wishlist_id
+    return result
+
+
 def collection_add(get_conn, data: dict):
     """Add a card to the collection manually.
 
@@ -949,8 +989,6 @@ def collection_add(get_conn, data: dict):
         Batch,
         BatchRepository,
         CollectionEntry,
-        CollectionRepository,
-        WishlistRepository,
     )
     from mtg_collector.db.schema import init_db
     from mtg_collector.utils import CONDITIONS
@@ -997,7 +1035,6 @@ def collection_add(get_conn, data: dict):
                 set_code=batch_spec.get("set_code"),
             ))
 
-        collection_repo = CollectionRepository(conn)
         entry = CollectionEntry(
             id=None,
             printing_id=printing_id,
@@ -1008,33 +1045,11 @@ def collection_add(get_conn, data: dict):
             source=source,
             batch_id=batch_id,
         )
-        new_id = collection_repo.add(entry)
+        added = add_copy_entry(conn, entry)
+        new_id = added["id"]
+        fulfilled_wishlist_id = added.get("fulfilled_wishlist_id")
         if batch_id is not None:
             batch_repo.increment_card_count(batch_id, 1)
-
-        # Auto-fulfill matching wishlist entry
-        fulfilled_wishlist_id = None
-        wishlist_repo = WishlistRepository(conn)
-        # Check for a printing-specific wishlist entry first
-        row = conn.execute(
-            "SELECT id FROM wishlist WHERE printing_id = ? AND fulfilled_at IS NULL LIMIT 1",
-            (printing_id,),
-        ).fetchone()
-        if row:
-            wishlist_repo.fulfill(row["id"])
-            fulfilled_wishlist_id = row["id"]
-        else:
-            # Check for an oracle-level wishlist entry
-            row = conn.execute(
-                """SELECT w.id FROM wishlist w
-                   JOIN printings p ON p.oracle_id = w.oracle_id
-                   WHERE p.printing_id = ? AND w.printing_id IS NULL
-                     AND w.fulfilled_at IS NULL LIMIT 1""",
-                (printing_id,),
-            ).fetchone()
-            if row:
-                wishlist_repo.fulfill(row["id"])
-                fulfilled_wishlist_id = row["id"]
 
         conn.commit()
     finally:
