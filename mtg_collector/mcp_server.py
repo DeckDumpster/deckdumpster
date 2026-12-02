@@ -353,25 +353,38 @@ def _line_view(card: dict, zone: str) -> dict:
 def _deck_view(repo: DeckRepository, deck_id: int) -> dict:
     """The deck and its lines.
 
-    A constructed deck is the copies assigned to it, one line per printing, finish
-    and zone. Any other deck holds no copies, so its lines are its expected cards:
-    copies listed on it are still free for another deck to take, as
-    ``copy_counts`` counts them.
+    A deck holds every copy its deck_cards rows name, whatever its state. A
+    constructed deck's lines are those copies, one line per printing, finish and
+    zone. Any other deck keeps its expected-card lines, and each line's
+    ``reserved`` and ``copies`` are the copies the deck holds for that printing
+    and zone; a held copy matching no expected line is a line of its own, shaped
+    like a constructed one.
     """
     deck = _require_deck(repo, deck_id)
-    if deck["state_id"] != DECK_STATE_CONSTRUCTED:
-        lines = [
-            {**_line_view(card, card["zone"]), "qty": card["quantity"],
-             "reserved": 0, "copies": []}
-            for card in repo.get_expected_cards(deck_id)
-        ]
-        return {"deck": deck, "lines": lines}
     held: dict[tuple, list[dict]] = {}
     for card in repo.get_cards(deck_id):
         if card["id"] is not None:  # the collection entry was deleted
             key = (card["name"], card["printing_id"], card["finish"], card["deck_zone"])
             held.setdefault(key, []).append(card)
-    lines = [
+    lines = []
+    if deck["state_id"] != DECK_STATE_CONSTRUCTED:
+        by_slot: dict[tuple, list[dict]] = {}
+        for copies in held.values():
+            for c in copies:
+                by_slot.setdefault((c["printing_id"], c["deck_zone"]), []).append(c)
+        for slot in by_slot.values():
+            slot.sort(key=lambda c: c["id"])
+        for card in repo.get_expected_cards(deck_id):
+            slot = by_slot.get((card["printing_id"], card["zone"]), [])
+            taken, slot[:] = slot[:card["quantity"]], slot[card["quantity"]:]
+            lines.append({**_line_view(card, card["zone"]), "qty": card["quantity"],
+                          "reserved": len(taken),
+                          "copies": [_copy_view(c) for c in taken]})
+        held = {}
+        for slot in by_slot.values():
+            for c in slot:
+                held.setdefault((c["name"], c["printing_id"], c["finish"], c["deck_zone"]), []).append(c)
+    lines += [
         {**_line_view(copies[0], copies[0]["deck_zone"]), "qty": len(copies),
          "reserved": len(copies),
          "copies": [_copy_view(c) for c in sorted(copies, key=lambda c: c["id"])]}

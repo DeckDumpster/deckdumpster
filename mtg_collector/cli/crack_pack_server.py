@@ -6150,7 +6150,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                      AND (c.name LIKE ? OR c.type_line LIKE ? OR c.oracle_text LIKE ?)
                    ORDER BY c.name
                    LIMIT 50""",
-                (DECK_STATE_CONSTRUCTED, search, search, search),
+                (search, search, search),
             ).fetchall()
         conn.close()
         # Filter by color identity subset and exclude already-in-deck

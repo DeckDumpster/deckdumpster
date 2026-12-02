@@ -614,6 +614,36 @@ def test_a_reserved_copy_is_refused_to_a_second_deck_until_released(world):
     world.ok("set_deck_lines", id=second, lines=[world.line(world.one)])
 
 
+def test_set_deck_lines_skips_a_copy_an_idea_deck_holds(world):
+    precon = world.deck("Precon")
+    world.add_copies(precon, [world.two["copy_ids"][0]])
+    pack = world.deck("Pack")
+    result = world.ok("set_deck_lines", id=pack, lines=[world.line(world.two, 1)])
+    assert [c["copy_id"] for line in result["lines"] for c in line["copies"]] == [
+        world.two["copy_ids"][1]]
+
+
+def test_every_reader_names_one_deck_per_copy(world):
+    first, second = world.two["copy_ids"][:2]
+    precon, pack = world.deck("Precon"), world.deck("Pack")
+    world.add_copies(precon, [first])
+    world.ok("set_deck_lines", id=pack, lines=[world.line(world.two, 1)])
+
+    listed = world.api("GET", f"/api/collection/copies?printing_id={world.two['printing_id']}")
+    rows = listed if isinstance(listed, list) else next(
+        v for v in listed.values() if isinstance(v, list))
+    ids = [r["id"] for r in rows]
+    assert len(ids) == len(set(ids))
+    decks = {r["id"]: r.get("deck_id") for r in rows}
+    assert decks[first] == precon and decks[second] == pack
+
+    held = {c["copy_id"]: c["deck_id"] for c in
+            world.ok("get_card", printing_id=world.two["printing_id"])["copies"]}
+    assert held[first] == precon and held[second] == pack
+    shown = world.ok("get_deck", id=precon)["lines"]
+    assert [c["copy_id"] for line in shown for c in line["copies"]] == [first]
+
+
 def test_delete_deck_leaves_the_copy_in_the_collection(world):
     deck = world.deck()
     world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
