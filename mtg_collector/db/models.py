@@ -1076,6 +1076,7 @@ class CollectionRepository:
     VALID_TRANSITIONS = {
         'owned': {'sold', 'traded', 'gifted', 'lost', 'listed'},
         'listed': {'sold', 'owned'},
+        'lost': {'owned'},
     }
 
     def get_copies(

@@ -5,7 +5,7 @@ from starlette.testclient import TestClient
 
 from mtg_collector.asgi_app import create_app
 from mtg_collector.cli import crack_pack_server as cps
-from mtg_collector.db.connection import get_connection
+from mtg_collector.db.connection import get_connection, open_connection
 from mtg_collector.db.schema import init_db
 
 
@@ -108,3 +108,43 @@ def test_receive_missing_entry_reports_zero(client):
 def test_non_numeric_id_falls_through_to_the_legacy_adapter(client):
     r = client.get("/api/collection/abc")
     assert r.status_code == 500  # legacy_hit fixture raised: it was the adapter
+
+
+def _seed_owned_copy(tmp_path):
+    conn = open_connection(str(tmp_path / "c.sqlite"))
+    conn.execute("INSERT INTO sets (set_code, set_name) VALUES ('tst', 'Test Set')")
+    conn.execute("INSERT INTO cards (oracle_id, name, type_line) "
+                 "VALUES ('o1', 'Local Card', 'Creature')")
+    conn.execute("INSERT INTO printings (printing_id, oracle_id, set_code, "
+                 "collector_number, rarity) VALUES ('p1', 'o1', 'tst', '1', 'R')")
+    cur = conn.execute(
+        "INSERT INTO collection (printing_id, status, finish, condition, "
+        "acquired_at, source) VALUES ('p1', 'owned', 'nonfoil', 'Near Mint', "
+        "'2025-01-01T00:00:00', 'manual')")
+    conn.commit()
+    entry_id = cur.lastrowid
+    conn.close()
+    return entry_id
+
+
+def test_dispose_sets_a_lost_copy_back_to_owned(client, tmp_path):
+    entry_id = _seed_owned_copy(tmp_path)
+    url = f"/api/collection/{entry_id}/dispose"
+    assert client.post(url, json={"new_status": "lost"}).json() == {"ok": True}
+    assert client.post(url, json={"new_status": "owned"}).json() == {"ok": True}
+    history = client.get(f"/api/collection/{entry_id}/history").json()["status_history"]
+    assert [(h["from_status"], h["to_status"]) for h in history][-2:] == [
+        ("owned", "lost"), ("lost", "owned")]
+    conn = open_connection(str(tmp_path / "c.sqlite"))
+    status = conn.execute("SELECT status FROM collection WHERE id = ?",
+                          (entry_id,)).fetchone()[0]
+    conn.close()
+    assert status == "owned"
+
+
+def test_a_lost_copy_cannot_be_disposed_any_other_way(client, tmp_path):
+    entry_id = _seed_owned_copy(tmp_path)
+    url = f"/api/collection/{entry_id}/dispose"
+    client.post(url, json={"new_status": "lost"})
+    r = client.post(url, json={"new_status": "sold"})
+    assert r.status_code == 400

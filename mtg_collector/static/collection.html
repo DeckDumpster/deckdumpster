@@ -3167,6 +3167,15 @@ function renderCopySection(copy) {
       <button class="dispose-btn" data-id="${copy.id}" disabled>Dispose</button>
       ${isDeleteable ? `<button class="delete-copy-btn" data-id="${copy.id}">Delete</button>` : ''}
     </div>`;
+  } else if (copy.status === 'lost') {
+    controlsHtml = `<div class="dispose-controls">
+      <select class="dispose-select">
+        <option value="">Dispose...</option>
+        <option value="owned">Found</option>
+      </select>
+      <input type="text" placeholder="Note" class="dispose-note">
+      <button class="dispose-btn" data-id="${copy.id}" disabled>Dispose</button>
+    </div>`;
   } else if (isDeleteable) {
     controlsHtml = `<div class="dispose-controls">
       <button class="delete-copy-btn" data-id="${copy.id}">Delete</button>
