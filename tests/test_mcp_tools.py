@@ -17,7 +17,7 @@ from tests.fake_oidc import FakeProvider
 TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_decks",
          "get_deck", "create_deck", "set_deck_lines", "release_deck", "delete_deck",
          "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
-         "update_group", "delete_group", "update_deck"}
+         "update_group", "delete_group", "update_deck", "set_copy_status"}
 INVALID_PARAMS = -32602
 
 
@@ -138,6 +138,8 @@ def test_initialize_and_tools_list_name_every_tool_with_an_object_schema(world):
     ("get_card", {}),
     ("get_card", {"set": "abc"}),
     ("get_card", {"printing_id": "x", "set": "abc", "collector_number": "1"}),
+    ("set_copy_status", {"copy_id": 1, "status": "misplaced"}),
+    ("set_copy_status", {"copy_id": 1}),
 ])
 def test_an_unknown_tool_or_bad_arguments_is_a_json_rpc_error(world, name, arguments):
     body = world.rpc("tools/call", {"name": name, "arguments": arguments})
@@ -204,6 +206,10 @@ def test_query_help_and_the_search_description_come_from_the_keyword_file(world)
             assert text in description, text
 
 
+def _without_copies(card):
+    return {k: v for k, v in card.items() if k != "copies"}
+
+
 def test_get_card_by_printing_id_and_by_set_and_number_agree(world):
     by_id = world.ok("get_card", printing_id=world.one["printing_id"])
     assert by_id["name"] == world.one["name"]
@@ -212,12 +218,12 @@ def test_get_card_by_printing_id_and_by_set_and_number_agree(world):
     assert by_number == by_id
     rest = world.client.get(f"/api/card/{world.one['printing_id']}",
                             headers={"Authorization": f"Bearer {world.tokens['alice']}"})
-    assert rest.json() == by_id
+    assert rest.json() == _without_copies(by_id)
 
 
 def test_the_card_routes_and_get_card_serve_prices_and_the_card_kingdom_link(world):
     printing = world.one["printing_id"]
-    card = world.ok("get_card", printing_id=printing)
+    card = _without_copies(world.ok("get_card", printing_id=printing))
     key = (card["set_code"], card["collector_number"])
     mcp_world.execute(world.db, "DELETE FROM latest_prices WHERE set_code = ? "
                                 "AND collector_number = ?", key)
@@ -236,7 +242,7 @@ def test_the_card_routes_and_get_card_serve_prices_and_the_card_kingdom_link(wor
         (printing, *key))
     expected = {**card, "tcg_price": "1.25", "ck_price": "0.75",
                 "ck_url": "https://ck.test/c"}
-    assert world.ok("get_card", printing_id=printing) == expected
+    assert _without_copies(world.ok("get_card", printing_id=printing)) == expected
     headers = {"Authorization": f"Bearer {world.tokens['alice']}"}
     for url in (f"/api/card/{printing}",
                 f"/api/card/by-set-cn?set={key[0]}&cn={key[1]}"):
@@ -742,7 +748,8 @@ def test_tools_list_carries_the_group_and_batch_schemas(world):
 def test_get_cards_serves_what_get_card_serves_once_per_id(world):
     ids = [c["printing_id"] for c in (world.two, world.one)]
     result = world.ok("get_cards", ids=[ids[0], "nope", ids[1], ids[0], "nope"])
-    assert result == {"cards": {i: world.ok("get_card", printing_id=i) for i in ids},
+    assert result == {"cards": {i: _without_copies(world.ok("get_card", printing_id=i))
+                                for i in ids},
                       "missing": ["nope"]}
     assert list(result["cards"]) == ids
 
@@ -976,3 +983,85 @@ def test_one_tenants_groups_are_unknown_to_another(world):
     assert "not found" in world.refused("get_group", name="Bobbys")
     assert world.ok("list_decks", group="Bobbys") == {"decks": []}
     assert _names(world.ok("get_group", who="bobby", id=theirs)["decks"]) == ["Bobby deck"]
+
+
+# --- copies and set_copy_status (sp-vuobja) ---------------------------------------
+
+def _copies(world, card):
+    return world.ok("get_card", printing_id=card["printing_id"])["copies"]
+
+
+def _found(world, q):
+    rows = world.ok("search_cards", q=q)["results"]
+    return sum(r["qty"] for r in rows if r["printing_id"] == world.one["printing_id"])
+
+
+def _log(world, copy_id):
+    return mcp_world.query(
+        world.db, "SELECT from_status, to_status FROM status_log WHERE collection_id = ? "
+                  "ORDER BY id", (copy_id,))
+
+
+def test_get_card_lists_the_callers_copies_with_their_deck_and_binder(world):
+    copies = _copies(world, world.two)
+    assert [c["copy_id"] for c in copies] == world.two["copy_ids"]
+    for c in copies:
+        assert (c["status"], c["deck_id"], c["deck_name"], c["binder_id"], c["reserved"]) == (
+            "owned", None, None, None, False)
+        assert {"finish", "condition", "binder_name"} <= set(c)
+    deck = world.deck("Held")
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.two)])
+    held = [c for c in _copies(world, world.two) if c["reserved"]]
+    assert [(c["deck_id"], c["deck_name"]) for c in held] == [(deck, "Held")]
+    other = [c for c in _copies(world, world.two) if not c["reserved"]][0]
+    binder = world.api("POST", "/api/binders", json={"name": "Shelf"})["id"]
+    mcp_world.execute(world.db, "UPDATE collection SET binder_id = ? WHERE id = ?",
+                      (binder, other["copy_id"]))
+    again = {c["copy_id"]: c for c in _copies(world, world.two)}
+    assert again[other["copy_id"]]["binder_name"] == "Shelf"
+
+
+def test_set_copy_status_lost_leaves_the_searches_and_owned_brings_it_back(world):
+    copy = world.one["copy_ids"][0]
+    name = world.one["name"]
+    before = (_found(world, "is:unassigned"), _found(world, f'"{name}"'))
+    assert before[0] and before[1]
+    result = world.ok("set_copy_status", copy_id=copy, status="lost")
+    assert result["copy"]["status"] == "lost"
+    assert (_found(world, "is:unassigned"), _found(world, f'"{name}"')) == (
+        before[0] - 1, before[1] - 1)
+    assert _found(world, f'status:lost "{name}"') == 1
+    assert _log(world, copy)[-1:] == [("owned", "lost")]
+    n = len(_log(world, copy))
+    world.ok("set_copy_status", copy_id=copy, status="owned")
+    assert (_found(world, "is:unassigned"), _found(world, f'"{name}"')) == before
+    assert _log(world, copy)[-1:] == [("lost", "owned")] and len(_log(world, copy)) == n + 1
+    world.ok("set_copy_status", copy_id=copy, status="owned")
+    assert len(_log(world, copy)) == n + 1
+
+
+def test_a_copy_a_constructed_deck_reserves_is_refused_by_name_and_nothing_changes(world):
+    deck = world.deck("Reserver")
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
+    copy = world.one["copy_ids"][0]
+    before, log = world.snapshot(), _log(world, copy)
+    assert "Reserver" in world.refused("set_copy_status", copy_id=copy, status="lost")
+    assert world.snapshot() == before and _log(world, copy) == log
+    assert _copies(world, world.one)[0]["status"] == "owned"
+
+
+def test_a_copy_on_a_deck_that_is_not_constructed_can_change_status(world):
+    deck = world.deck()
+    world.plan(deck, world.one)
+    world.add_copies(deck, world.one["copy_ids"])
+    result = world.ok("set_copy_status", copy_id=world.one["copy_ids"][0], status="lost")
+    assert result["copy"]["status"] == "lost"
+
+
+def test_another_tenants_copy_and_an_unknown_copy_are_not_found(world):
+    copy = world.one["copy_ids"][0]
+    for who, cid in (("bobby", copy), ("alice", 999999)):
+        assert "copy not found" in world.refused(
+            "set_copy_status", who=who, copy_id=cid, status="lost")
+    assert _copies(world, world.one)[0]["status"] == "owned"
+    assert world.ok("set_copy_status", copy_id=copy, status="lost")["copy"]["status"] == "lost"

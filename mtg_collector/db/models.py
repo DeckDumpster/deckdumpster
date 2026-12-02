@@ -1131,6 +1131,36 @@ class CollectionRepository:
             copies.append(copy)
         return copies
 
+    def copies_of(self, printing_id: str) -> List[Dict[str, Any]]:
+        """One row per copy of a printing, by id: where it is and whether a
+        constructed deck reserves it.  The deck is the reserving one, else the
+        lowest deck id; a copy with several deck_cards rows is still one row."""
+        rows = self.conn.execute(
+            f"""SELECT col.id AS copy_id, col.finish, col.condition, col.status,
+                       col.binder_id, b.name AS binder_name,
+                       ({_RESERVED_COPY_SQL}) AS reserved,
+                       (SELECT dc.deck_id FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id
+                         WHERE dc.collection_id = col.id
+                         ORDER BY d.state_id = ? DESC, dc.deck_id LIMIT 1) AS deck_id
+                FROM collection col
+                LEFT JOIN binders b ON col.binder_id = b.id
+                WHERE col.printing_id = ?
+                ORDER BY col.id""",
+            (DECK_STATE_CONSTRUCTED, DECK_STATE_CONSTRUCTED, printing_id),
+        ).fetchall()
+        names = {}
+        copies = []
+        for row in rows:
+            copy = dict(row)
+            copy["reserved"] = bool(copy["reserved"])
+            deck_id = copy["deck_id"]
+            if deck_id is not None and deck_id not in names:
+                names[deck_id] = self.conn.execute(
+                    "SELECT name FROM decks WHERE id = ?", (deck_id,)).fetchone()["name"]
+            copy["deck_name"] = None if deck_id is None else names[deck_id]
+            copies.append(copy)
+        return copies
+
     def dispose(
         self,
         entry_id: int,
@@ -2070,6 +2100,15 @@ class DeckRepository:
              deck.deck_group, ts, ts),
         )
         return cursor.lastrowid
+
+    def holder_of(self, copy_id: int) -> Optional[Dict[str, Any]]:
+        """The constructed deck (id, name) that reserves a copy, or None."""
+        row = self.conn.execute(
+            "SELECT d.id, d.name FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
+            "WHERE dc.collection_id = ? AND d.state_id = ? ORDER BY d.id LIMIT 1",
+            (copy_id, DECK_STATE_CONSTRUCTED),
+        ).fetchone()
+        return None if row is None else dict(row)
 
     def get(self, deck_id: int) -> Optional[Dict[str, Any]]:
         row = self.conn.execute(
