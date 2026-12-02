@@ -40,6 +40,7 @@ from starlette.responses import Response
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
     DECK_STATE_CONSTRUCTED,
+    CollectionEntry,
     CollectionRepository,
     DeckGroupRepository,
     DeckRepository,
@@ -48,6 +49,7 @@ from mtg_collector.db.models import (
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
 from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
+from mtg_collector.utils import CONDITIONS
 
 SERVER_NAME = "deckdumpster"
 ZONES = ["mainboard", "sideboard", "commander"]
@@ -211,6 +213,37 @@ def _set_copy_status(tenant: _Tenant, args: dict) -> dict:
         repo.update(entry, status_note="set over /mcp")
         return {"copy": next(c for c in repo.copies_of(entry.printing_id)
                              if c["copy_id"] == copy_id)}
+
+
+def _add_copy(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.routes.collection import add_copy_entry
+
+    pid = args["printing_id"]
+    with tenant.transaction() as conn:
+        printing = PrintingRepository(conn).get(pid)
+        if printing is None:
+            raise Refusal(f"unknown printing_id {pid!r}")
+        finishes = printing.finishes
+        finish = args.get("finish")
+        if finish is None:
+            if len(finishes) != 1:
+                raise Refusal(
+                    f"printing {pid!r} offers several finishes; say which with finish: "
+                    f"{finishes}")
+            finish = finishes[0]
+        elif finish not in finishes:
+            raise Refusal(
+                f"finish {finish!r} is not offered by printing {pid!r}; available: {finishes}")
+        condition = args.get("condition", "Near Mint")
+        new_ids = [
+            add_copy_entry(conn, CollectionEntry(
+                id=None, printing_id=pid, finish=finish, condition=condition,
+                source="manual"))["id"]
+            for _ in range(args.get("qty", 1))
+        ]
+        return {"copy_ids": new_ids,
+                "copies": [c for c in CollectionRepository(conn).copies_of(pid)
+                           if c["copy_id"] in new_ids]}
 
 
 def _check_get_card(args: dict) -> str | None:
@@ -568,6 +601,20 @@ TOOLS = (
         _object({"copy_id": _ID, "status": {**_STRING, "enum": list(STATUS_ORDER)}},
                 ("copy_id", "status")),
         _set_copy_status),
+    ToolSpec(
+        "add_copy",
+        "Add owned copies of a printing to the caller's collection, the way the website's "
+        "add does. qty defaults to 1 and condition to Near Mint. finish defaults to the "
+        "printing's only finish; a printing with several needs finish given, and a finish "
+        "the printing lacks is refused with the finishes it has named. The new copies are "
+        "owned and on no deck or binder, so search_cards is:unassigned finds them and "
+        "set_deck_lines can reserve them. Returns copy_ids and the new copies; get_card "
+        "lists them.",
+        _object({"printing_id": _STRING, "finish": _STRING,
+                 "condition": {**_STRING, "enum": list(CONDITIONS)},
+                 "qty": {"type": "integer", "minimum": 1, "maximum": 1000}},
+                ("printing_id",)),
+        _add_copy),
     ToolSpec(
         "query_help", "Every search_cards term with its aliases, operators and help.",
         _object(), _query_help),
