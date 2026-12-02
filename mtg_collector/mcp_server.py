@@ -40,12 +40,13 @@ from starlette.responses import Response
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
     DECK_STATE_CONSTRUCTED,
+    CollectionRepository,
     DeckGroupRepository,
     DeckRepository,
     PrintingRepository,
 )
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
-from mtg_collector.search.keywords import load_keywords
+from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
 
 SERVER_NAME = "deckdumpster"
@@ -189,9 +190,27 @@ def _get_card(tenant: _Tenant, args: dict) -> dict:
                 args["set"].lower(), args["collector_number"])
             printing_id = None if printing is None else printing.printing_id
         card = None if printing_id is None else card_detail(conn, printing_id)
-    if card is None:
-        raise Refusal("card not found")
-    return card
+        if card is None:
+            raise Refusal("card not found")
+        return {**card, "copies": CollectionRepository(conn).copies_of(printing_id)}
+
+
+def _set_copy_status(tenant: _Tenant, args: dict) -> dict:
+    copy_id = int(args["copy_id"])
+    with tenant.transaction() as conn:
+        repo = CollectionRepository(conn)
+        entry = repo.get(copy_id)
+        if entry is None:
+            raise Refusal("copy not found")
+        holder = DeckRepository(conn).holder_of(copy_id)
+        if holder is not None:
+            raise Refusal(
+                f"copy {copy_id} is reserved by deck {holder['name']!r} (id {holder['id']}); "
+                "release it from the deck first")
+        entry.status = args["status"]
+        repo.update(entry, status_note="set over /mcp")
+        return {"copy": next(c for c in repo.copies_of(entry.printing_id)
+                             if c["copy_id"] == copy_id)}
 
 
 def _check_get_card(args: dict) -> str | None:
@@ -532,9 +551,23 @@ TOOLS = (
     ToolSpec(
         "get_card",
         "One printing's card data and prices, named either by printing_id or by set and "
-        f"collector_number together. The card's rules fields are {_RULES_FIELDS}.",
+        f"collector_number together. The card's rules fields are {_RULES_FIELDS}. Also "
+        "copies: the caller's copies of this printing, each with copy_id, finish, "
+        "condition, status, deck_id and deck_name (null when on no deck), binder_id and "
+        "binder_name (null when in no binder), and reserved (true when a constructed deck "
+        "holds it).",
         _object({"printing_id": _STRING, "set": _STRING, "collector_number": _STRING}),
         _get_card),
+    ToolSpec(
+        "set_copy_status",
+        "Set one copy's collection status (see get_card for copy_ids). A copy that leaves "
+        "owned drops out of search_cards' default view and is:unassigned, and shows under "
+        "status:<new>; lost or any other status can be set back to owned. Every change is "
+        "logged. A copy a constructed deck reserves is refused, naming the deck, until "
+        "release_deck or set_deck_lines frees it.",
+        _object({"copy_id": _ID, "status": {**_STRING, "enum": list(STATUS_ORDER)}},
+                ("copy_id", "status")),
+        _set_copy_status),
     ToolSpec(
         "query_help", "Every search_cards term with its aliases, operators and help.",
         _object(), _query_help),
@@ -551,7 +584,7 @@ TOOLS = (
     ToolSpec(
         "get_deck",
         "One deck: its lines, the copies each line has reserved, and under cards the full "
-        "card object of every line keyed by its printing_id (as get_card returns it), so "
+        "card object of every line keyed by its printing_id (get_card's card object, without copies), so "
         "the result is a self-contained pack document. On a constructed deck the lines are "
         "its assigned copies, one per printing, finish and zone, with reserved equal to "
         "qty; on any other deck they are its planned cards, with nothing reserved. "
@@ -608,8 +641,8 @@ TOOLS = (
         _DECK_ID, _validate_deck),
     ToolSpec(
         "get_cards",
-        "Many cards at once: each entry is exactly what get_card returns for that "
-        "printing_id, keyed by the id as given; ids that are not cards are listed under "
+        "Many cards at once: each entry is get_card's card object for that "
+        "printing_id, without copies, keyed by the id as given; ids that are not cards are listed under "
         f"missing. At most {MAX_CARD_BATCH} ids per call. Use it instead of get_card "
         "whenever more than a few cards are needed.",
         _object(

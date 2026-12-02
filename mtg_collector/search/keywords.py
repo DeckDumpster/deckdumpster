@@ -111,3 +111,5 @@ RARITY_ALIASES = {
 STATUS_VALUES = {
     "owned", "ordered", "listed", "sold", "removed", "traded", "gifted", "lost",
 }
+#: The same eight, in a fixed order, for a tool schema's enum.
+STATUS_ORDER = tuple(sorted(STATUS_VALUES))
