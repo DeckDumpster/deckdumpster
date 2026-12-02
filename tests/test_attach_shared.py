@@ -1208,3 +1208,15 @@ def test_collection_dispose_non_valueerror_does_not_lock_db(single_db_path):
 
         _assert_wal_write_lock_free(
             single_db_path, "after_collection_dispose_error")
+
+
+def test_collection_dispose_sets_a_lost_copy_back_to_owned(single_db_path):
+    """The legacy handler shares repo.dispose: lost -> owned is accepted."""
+    conn = sqlite3.connect(single_db_path)
+    conn.execute("UPDATE collection SET status = 'lost' WHERE id = 1")
+    conn.commit()
+    conn.close()
+    handler = _make_handler(single_db_path)
+    with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
+        handler._api_collection_dispose(1, {"new_status": "owned"})
+    assert handler._responses == [(200, {"ok": True})]

@@ -3,6 +3,7 @@ Hand-written implementation for card_detail_dispose_listed_unlist.
 
 Disposes a copy as "Listed", verifies the Unlist option appears, then unlists it
 and verifies it returns to owned status with the Listed option restored.
+Then marks it Lost and sets it back to owned with Found.
 """
 
 
@@ -27,4 +28,13 @@ def steps(harness):
     # now show "Listed" as an option again.
     harness.wait_for_visible(".dispose-select", timeout=5_000)
     harness.assert_visible(".dispose-select")
+    # Mark the same copy Lost; a lost copy shows the badge and a "Found" way back.
+    harness.select_by_label(".dispose-select", "Lost")
+    harness.click_by_selector(".dispose-btn")
+    harness.wait_for_visible(".disposition-badge.lost", timeout=5_000)
+    # Found sets it back to owned: the badge goes and "Listed" is offered again.
+    harness.select_by_label(".dispose-select", "Found")
+    harness.click_by_selector(".dispose-btn")
+    harness.wait_for_hidden(".disposition-badge.lost")
+    harness.select_by_label(".dispose-select", "Listed")
     harness.screenshot("final_state")
