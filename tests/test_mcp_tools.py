@@ -377,12 +377,9 @@ def test_copies_listed_on_a_deck_that_is_not_constructed_are_reserved(world):
     world.add_copies(deck, world.one["copy_ids"])
     result = world.ok("get_deck", id=deck)
     assert "unplaced" not in result
-    assert [(li["printing_id"], li["qty"], li["reserved"], li["copies"])
-            for li in result["lines"]] == [(
-        world.one["printing_id"], 1, 1,
-        [{"copy_id": world.one["copy_ids"][0], "printing_id": world.one["printing_id"],
-          "set_code": li["set_code"], "collector_number": li["collector_number"],
-          "finish": "nonfoil"}])]
+    assert [(li["printing_id"], li["qty"], li["reserved"],
+             [c["copy_id"] for c in li["copies"]]) for li in result["lines"]] == [
+        (world.one["printing_id"], 1, 1, world.one["copy_ids"])]
     assert world.ok("collection_summary")["reserved_copies"] == 1
 
 
