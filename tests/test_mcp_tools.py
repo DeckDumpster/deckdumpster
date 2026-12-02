@@ -17,7 +17,7 @@ from tests.fake_oidc import FakeProvider
 TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_decks",
          "get_deck", "create_deck", "set_deck_lines", "release_deck", "delete_deck",
          "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
-         "update_group", "delete_group", "update_deck", "set_copy_status"}
+         "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy"}
 INVALID_PARAMS = -32602
 
 
@@ -140,6 +140,8 @@ def test_initialize_and_tools_list_name_every_tool_with_an_object_schema(world):
     ("get_card", {"printing_id": "x", "set": "abc", "collector_number": "1"}),
     ("set_copy_status", {"copy_id": 1, "status": "misplaced"}),
     ("set_copy_status", {"copy_id": 1}),
+    ("add_copy", {"printing_id": "x", "qty": 0}),
+    ("add_copy", {"printing_id": "x", "condition": "Mint"}),
 ])
 def test_an_unknown_tool_or_bad_arguments_is_a_json_rpc_error(world, name, arguments):
     body = world.rpc("tools/call", {"name": name, "arguments": arguments})
@@ -1085,3 +1087,125 @@ def test_another_tenants_copy_and_an_unknown_copy_are_not_found(world):
             "set_copy_status", who=who, copy_id=cid, status="lost")
     assert _copies(world, world.one)[0]["status"] == "owned"
     assert world.ok("set_copy_status", copy_id=copy, status="lost")["copy"]["status"] == "lost"
+
+
+# --- add_copy (sp-3kk7gh) -------------------------------------------------------
+
+def _printing_with(world, finishes_sql):
+    (row,) = mcp_world.query(
+        world.db, "SELECT printing_id FROM printings WHERE " + finishes_sql +
+        " ORDER BY printing_id LIMIT 1")
+    return {"printing_id": row[0]}
+
+
+def _nonfoil_only(world):
+    return _printing_with(world, "finishes = '[\"nonfoil\"]'")
+
+
+def _several(world):
+    p = _printing_with(world, "json_array_length(finishes) > 1")
+    (fin,) = mcp_world.query(world.db, "SELECT finishes FROM printings WHERE printing_id = ?",
+                             (p["printing_id"],))
+    return p, json.loads(fin[0])
+
+
+def _unassigned(world, card):
+    rows = world.ok("search_cards", q="is:unassigned")["results"]
+    return sum(r["qty"] for r in rows if r["printing_id"] == card["printing_id"])
+
+
+def test_add_copy_on_a_nonfoil_only_printing_makes_one_owned_copy_a_deck_can_reserve(world):
+    card = _nonfoil_only(world)
+    before = _unassigned(world, card)
+    (copy_id,) = world.ok("add_copy", **card)["copy_ids"]
+    (row,) = _copies(world, card)
+    assert (row["copy_id"], row["status"], row["finish"], row["condition"],
+            row["reserved"]) == (copy_id, "owned", "nonfoil", "Near Mint", False)
+    assert _unassigned(world, card) == before + 1
+    deck = world.deck()
+    lines = world.ok("set_deck_lines", id=deck, lines=[world.line(card)])["lines"]
+    assert [c["copy_id"] for c in lines[0]["copies"]] == [copy_id]
+
+
+def test_add_copy_qty_three_makes_three_copies_with_three_ids(world):
+    card = _nonfoil_only(world)
+    made = world.ok("add_copy", qty=3, condition="Lightly Played", **card)
+    ids = made["copy_ids"]
+    assert sorted(c["copy_id"] for c in made["copies"]) == sorted(ids)
+    assert {c["condition"] for c in made["copies"]} == {"Lightly Played"}
+    assert len(set(ids)) == 3
+    assert sorted(c["copy_id"] for c in _copies(world, card)) == sorted(ids)
+    assert {c["condition"] for c in _copies(world, card)} == {"Lightly Played"}
+
+
+def test_add_copy_refuses_a_finish_the_printing_lacks_and_names_its_finishes(world):
+    card = _nonfoil_only(world)
+    assert "nonfoil" in world.refused("add_copy", finish="etched", **card)
+    assert _copies(world, card) == []
+    many, finishes = _several(world)
+    text = world.refused("add_copy", **many)
+    assert all(f in text for f in finishes)
+    assert _copies(world, many) == []
+
+
+def test_add_copy_unknown_printing_is_refused(world):
+    before = mcp_world.query(world.db, "SELECT COUNT(*) FROM collection")
+    assert "unknown printing_id" in world.refused("add_copy", printing_id="no-such")
+    assert mcp_world.query(world.db, "SELECT COUNT(*) FROM collection") == before
+
+
+def test_add_copy_belongs_to_the_caller_only(world):
+    card = {"printing_id": world.one["printing_id"]}
+    # Bobby's file holds no catalogue in this world; give him one printing's rows.
+    bobby = str(paths.tenant_db_file(world.ids["bobby"]))
+    with closing(open_connection(bobby, wal=False)) as conn:
+        conn.execute("ATTACH ? AS alice", (world.db,))
+        conn.execute("INSERT OR IGNORE INTO sets SELECT s.* FROM alice.sets s "
+                     "JOIN alice.printings p ON p.set_code = s.set_code "
+                     "WHERE p.printing_id = ?", (card["printing_id"],))
+        conn.execute("INSERT OR IGNORE INTO cards SELECT c.* FROM alice.cards c "
+                     "JOIN alice.printings p ON p.oracle_id = c.oracle_id "
+                     "WHERE p.printing_id = ?", (card["printing_id"],))
+        conn.execute("INSERT INTO printings SELECT * FROM alice.printings "
+                     "WHERE printing_id = ?", (card["printing_id"],))
+        conn.commit()
+    alice = _copies(world, card)
+    owned = world.ok("collection_summary")["owned_copies"]
+    (copy_id,) = world.ok("add_copy", who="bobby", finish="nonfoil", **card)["copy_ids"]
+    assert [c["copy_id"] for c in world.ok(
+        "get_card", who="bobby", printing_id=card["printing_id"])["copies"]] == [copy_id]
+    assert _copies(world, card) == alice
+    assert world.ok("collection_summary")["owned_copies"] == owned
+
+
+def test_add_copy_fulfils_a_matching_wishlist_entry_as_the_web_does(world):
+    card = _nonfoil_only(world)
+    mcp_world.execute(world.db, "INSERT INTO wishlist (oracle_id, printing_id, added_at) "
+                      "SELECT oracle_id, printing_id, '2026-01-01T00:00:00Z' FROM printings WHERE printing_id = ?",
+                      (card["printing_id"],))
+    world.ok("add_copy", **card)
+    (row,) = mcp_world.query(world.db, "SELECT fulfilled_at FROM wishlist WHERE printing_id = ?",
+                             (card["printing_id"],))
+    assert row[0] is not None
+
+
+def test_add_copy_fulfils_an_oracle_level_wishlist_entry(world):
+    card = _nonfoil_only(world)
+    mcp_world.execute(world.db, "INSERT INTO wishlist (oracle_id, added_at) "
+                      "SELECT oracle_id, '2026-01-01T00:00:00Z' FROM printings "
+                      "WHERE printing_id = ?", (card["printing_id"],))
+    world.ok("add_copy", **card)
+    (row,) = mcp_world.query(world.db, "SELECT fulfilled_at FROM wishlist")
+    assert row[0] is not None
+
+
+def test_the_web_add_still_reports_the_wishlist_row_it_fulfilled(world):
+    card = _nonfoil_only(world)
+    mcp_world.execute(world.db, "INSERT INTO wishlist (oracle_id, printing_id, added_at) "
+                      "SELECT oracle_id, printing_id, '2026-01-01T00:00:00Z' FROM printings "
+                      "WHERE printing_id = ?", (card["printing_id"],))
+    (wish,) = mcp_world.query(world.db, "SELECT id FROM wishlist")
+    added = world.api("POST", "/api/collection", json=card)
+    assert added["fulfilled_wishlist_id"] == wish[0]
+    assert mcp_world.query(
+        world.db, "SELECT fulfilled_at FROM wishlist WHERE id = ?", wish)[0][0] is not None

@@ -409,6 +409,8 @@ event loop, so each uvicorn listener's lifespan makes its own — which is why `
 runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
 Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
+`add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
+path `POST /api/collection` uses (insert plus wishlist fulfilment).
 `get_deck` (and `create_deck`) also return each line's card and a `lines_digest`
 (`mtg_collector/mcp_digest.py`; its field list is part of the contract). A refusal whose
 wording the contract fixes, where the schema would speak first, goes in a tool's `prepare`.
