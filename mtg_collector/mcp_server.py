@@ -465,6 +465,18 @@ def _set_deck_lines(tenant: _Tenant, args: dict) -> dict:
         return _deck_view(repo, deck_id)
 
 
+def _swap_deck_copy(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with tenant.transaction() as conn:
+        repo = DeckRepository(conn)
+        _require_deck(repo, deck_id)
+        try:
+            repo.swap_copy(deck_id, int(args["out_copy_id"]), int(args["in_copy_id"]))
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+        return _deck_view(repo, deck_id)
+
+
 def _release_deck(tenant: _Tenant, args: dict) -> dict:
     deck_id = int(args["id"])
     with tenant.transaction() as conn:
@@ -673,6 +685,19 @@ TOOLS = (
         "printing comes back from get_deck under the printing that filled it.",
         _object({"id": _ID, "lines": {"type": "array", "items": _LINE}}, ("id", "lines")),
         _set_deck_lines),
+    ToolSpec(
+        "swap_deck_copy",
+        "Exchange one copy a deck holds for another copy of the same card (get_card lists "
+        "copy ids), in one call: in_copy_id takes out_copy_id's place, in the same zone. "
+        "When another deck held in_copy_id, that deck gets out_copy_id in its place; "
+        "otherwise out_copy_id is freed. A copy in a binder leaves its binder. Refused, "
+        "changing nothing, when a copy is unknown, the copies are different cards, "
+        "out_copy_id is not in the deck, or in_copy_id is not owned or already in the deck. "
+        "Returns what get_deck returns; the line comes back under in_copy_id's printing "
+        "and finish.",
+        _object({"id": _ID, "out_copy_id": _ID, "in_copy_id": _ID},
+                ("id", "out_copy_id", "in_copy_id")),
+        _swap_deck_copy),
     ToolSpec(
         "release_deck",
         "Return a deck's reserved copies to the collection; the deck stays. Its lines are "
