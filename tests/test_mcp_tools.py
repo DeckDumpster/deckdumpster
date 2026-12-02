@@ -1129,7 +1129,10 @@ def test_add_copy_on_a_nonfoil_only_printing_makes_one_owned_copy_a_deck_can_res
 
 def test_add_copy_qty_three_makes_three_copies_with_three_ids(world):
     card = _nonfoil_only(world)
-    ids = world.ok("add_copy", qty=3, condition="Lightly Played", **card)["copy_ids"]
+    made = world.ok("add_copy", qty=3, condition="Lightly Played", **card)
+    ids = made["copy_ids"]
+    assert sorted(c["copy_id"] for c in made["copies"]) == sorted(ids)
+    assert {c["condition"] for c in made["copies"]} == {"Lightly Played"}
     assert len(set(ids)) == 3
     assert sorted(c["copy_id"] for c in _copies(world, card)) == sorted(ids)
     assert {c["condition"] for c in _copies(world, card)} == {"Lightly Played"}
@@ -1184,3 +1187,25 @@ def test_add_copy_fulfils_a_matching_wishlist_entry_as_the_web_does(world):
     (row,) = mcp_world.query(world.db, "SELECT fulfilled_at FROM wishlist WHERE printing_id = ?",
                              (card["printing_id"],))
     assert row[0] is not None
+
+
+def test_add_copy_fulfils_an_oracle_level_wishlist_entry(world):
+    card = _nonfoil_only(world)
+    mcp_world.execute(world.db, "INSERT INTO wishlist (oracle_id, added_at) "
+                      "SELECT oracle_id, '2026-01-01T00:00:00Z' FROM printings "
+                      "WHERE printing_id = ?", (card["printing_id"],))
+    world.ok("add_copy", **card)
+    (row,) = mcp_world.query(world.db, "SELECT fulfilled_at FROM wishlist")
+    assert row[0] is not None
+
+
+def test_the_web_add_still_reports_the_wishlist_row_it_fulfilled(world):
+    card = _nonfoil_only(world)
+    mcp_world.execute(world.db, "INSERT INTO wishlist (oracle_id, printing_id, added_at) "
+                      "SELECT oracle_id, printing_id, '2026-01-01T00:00:00Z' FROM printings "
+                      "WHERE printing_id = ?", (card["printing_id"],))
+    (wish,) = mcp_world.query(world.db, "SELECT id FROM wishlist")
+    added = world.api("POST", "/api/collection", json=card)
+    assert added["fulfilled_wishlist_id"] == wish[0]
+    assert mcp_world.query(
+        world.db, "SELECT fulfilled_at FROM wishlist WHERE id = ?", wish)[0][0] is not None
