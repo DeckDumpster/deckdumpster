@@ -16,8 +16,8 @@ def _put(stack, handle, name, body):
 
 
 def _row(stack, handle, name):
-    stack.sql(handle, "INSERT INTO ingest_images (filename, stored_name, md5) VALUES (?, ?, ?)",
-              name, name, "x")
+    stack.sql(handle, "INSERT INTO ingest_images (filename, stored_name, md5, created_at, updated_at) "
+              "VALUES (?, ?, ?, '2026-01-01', '2026-01-01')", name, name, "x")
 
 
 def _fetch(stack, who, name):
