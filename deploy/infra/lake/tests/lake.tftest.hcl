@@ -68,7 +68,8 @@ run "lifecycle_touches_only_tenant" {
     condition = one([
       for r in aws_s3_bucket_lifecycle_configuration.lake.rule : r
       if r.filter[0].prefix == "tenant-files/" && length(r.expiration) == 0 &&
-      one(r.noncurrent_version_expiration).noncurrent_days == 30
+      one(r.noncurrent_version_expiration).noncurrent_days == var.tenant_files_noncurrent_days &&
+      var.tenant_files_noncurrent_days == 30
     ]) != null
     error_message = "tenant-files/ has no current-object expiry and expires old versions at 30 days"
   }
@@ -97,7 +98,7 @@ run "tenant_identity_owns_tenant_files" {
     condition = alltrue(flatten([
       for d in [data.aws_iam_policy_document.lake, data.aws_iam_policy_document.tenant] :
       [for s in d.statement :
-        !(contains(s.actions, "s3:DeleteObjectVersion") || contains(s.actions, "s3:*")) || s.effect == "Deny" ||
+        !anytrue([for a in s.actions : can(regex("^(\\*|s3:\\*|s3:Delete\\*|s3:DeleteObjectVersion)$", a))]) || s.effect == "Deny" ||
       !anytrue([for r in s.resources : strcontains(r, "tenant-files/")])]
     ]))
     error_message = "no identity may delete versions under tenant-files/: that is the recovery window"
