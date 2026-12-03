@@ -256,3 +256,93 @@ def test_the_reduce_verb_runs_in_process(tmp_path, capsys):
         a.func(a)
     assert e.value.code == 1
     assert "error:" in capsys.readouterr().err
+
+
+# --- space and image placement (sp-ucr86t) ------------------------------
+
+def test_a_short_volume_is_refused_before_anything_is_written(home, tmp_path, monkeypatch):
+    arc = _build(tmp_path)
+    need = archive.required_bytes(arc)
+    monkeypatch.setattr(archive.shutil, "disk_usage",
+                        lambda _p: type("U", (), {"free": need - 1})())
+    with pytest.raises(archive.ArchiveError, match="nothing was written"):
+        archive.import_archive(arc, "friend", "f@example.com")
+    assert not list(home.glob("import-archive-*"))
+    assert _tenants() == []
+
+
+def test_images_are_moved_not_copied(home, tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("copy2 called")
+    monkeypatch.setattr(archive.shutil, "copy2", boom)
+    dbid = archive.import_archive(_build(tmp_path), "friend", "f@example.com")
+    assert (paths.tenant_source_dir(dbid) / "b_1234.jpg").read_bytes() == FILES["images/source_images/b_1234.jpg"]
+    assert (paths.tenant_ingest_dir(dbid) / "a.jpg").read_bytes() == FILES["images/ingest_images/a.jpg"]
+
+
+def test_required_bytes_counts_images_and_database(home, tmp_path):
+    from mtg_collector.tenancy import upgrade
+
+    arc = _build(tmp_path)
+    with tarfile.open(arc) as tf:
+        db = tf.getmember("collection.sqlite").size
+    assert archive.required_bytes(arc) == db + sum(len(b) for b in FILES.values()) + upgrade.database_share(db, db)
+
+
+def test_a_cross_device_scratch_still_places_images_by_copy(home, tmp_path, monkeypatch):
+    import errno
+
+    real = os.replace
+
+    def replace(src, dst):
+        if "images" in str(src):
+            raise OSError(errno.EXDEV, "cross-device")
+        return real(src, dst)
+    monkeypatch.setattr(archive.os, "replace", replace)
+    dbid = archive.import_archive(_build(tmp_path), "friend", "f@example.com")
+    assert (paths.tenant_ingest_dir(dbid) / "a.jpg").read_bytes() == FILES["images/ingest_images/a.jpg"]
+
+
+def test_a_move_failing_for_another_reason_propagates_and_leaves_no_tenant(home, tmp_path, monkeypatch):
+    import errno
+
+    real = os.replace
+
+    def replace(src, dst):
+        if "images" in str(src):
+            raise OSError(errno.EACCES, "denied")
+        return real(src, dst)
+    monkeypatch.setattr(archive.os, "replace", replace)
+    with pytest.raises(OSError):
+        archive.import_archive(_build(tmp_path), "friend", "f@example.com")
+    c = registry.open_registry()
+    try:
+        assert [r["purged_at"] is not None for r in registry.list_tenants(c)] == [True]
+    finally:
+        c.close()
+
+
+def test_a_short_scratch_volume_refuses_a_dry_run_too(home, tmp_path, monkeypatch):
+    arc = _build(tmp_path)
+    seen = []
+
+    def usage(p):
+        seen.append(p)
+        return type("U", (), {"free": 0})()
+    monkeypatch.setattr(archive.shutil, "disk_usage", usage)
+    with pytest.raises(archive.ArchiveError, match="nothing was written"):
+        archive.import_archive(arc, "friend", "f@example.com", dry_run=True)
+    assert seen == [__import__("tempfile").gettempdir()]
+
+
+def test_required_bytes_names_a_first_member_that_is_not_the_manifest(tmp_path):
+    out = tmp_path / "bad.tar.gz"
+    with tarfile.open(out, "w:gz") as tf:
+        ti = tarfile.TarInfo("collection.sqlite")
+        tf.addfile(ti, io.BytesIO(b""))
+    with pytest.raises(archive.ArchiveError, match="collection.sqlite"):
+        archive.required_bytes(str(out))
+    junk = tmp_path / "junk.tar.gz"
+    junk.write_bytes(b"not a tar")
+    with pytest.raises(archive.ArchiveError, match="not a readable"):
+        archive.required_bytes(str(junk))
