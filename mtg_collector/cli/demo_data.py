@@ -288,6 +288,7 @@ DEMO_CORNER_BATCHES = [
         "assign_to_deck": "Bolt Tribal",
         "deck_zone": "sideboard",
         "cards_slice": slice(26, 29),  # SPG + WOE cards
+        "source_photo": ("demo_wednesday_scan.jpg", "sample-brimstone-mage.jpg"),
     },
     {
         "batch_uuid": "demo-batch-002",
@@ -664,6 +665,12 @@ def load_demo_data(conn: sqlite3.Connection) -> bool:
 
         s = batch_def["cards_slice"]
         batch_card_ids = []
+        photo_name = None
+        if "source_photo" in batch_def:
+            from mtg_collector.tenancy import images as image_store
+
+            photo_name, photo_fixture = batch_def["source_photo"]
+            image_store.put(None, "source", photo_name, (FIXTURES_DIR / photo_fixture).read_bytes())
         for ci in range(s.start, s.stop):
             if ci in collection_id_by_card_idx:
                 cid = collection_id_by_card_idx[ci]
@@ -673,6 +680,10 @@ def load_demo_data(conn: sqlite3.Connection) -> bool:
                     "UPDATE collection SET batch_id = ? WHERE id = ?",
                     (batch_id, cid),
                 )
+                if photo_name:
+                    conn.execute(
+                        "UPDATE collection SET source_image = ? WHERE id = ?", (photo_name, cid)
+                    )
                 # Create lineage record linking to batch
                 conn.execute(
                     """INSERT INTO ingest_lineage
