@@ -246,3 +246,62 @@ def test_a_set_short_in_the_bulk_is_still_backfilled(partition, tmp_path, monkey
     a = _dump(inline_db)
     assert len([r for r in a["printings"] if "ounk" in repr(r)]) == 3
     assert a == _dump(derived)
+
+
+N_SETS, N_CARDS = 200, 200
+
+
+def _big_allprintings():
+    """200 sets x 200 cards, padded past 20 MB; each set boosts and holds a deck,
+    and set 0's sealed product names a deck of set 5."""
+    sets = {}
+    for s in range(N_SETS):
+        cards = [{"uuid": f"u{s}-{i}", "name": f"C{s}-{i}", "number": str(i + 1),
+                  "rarity": "common", "pad": "x" * 500,
+                  "identifiers": {"scryfallId": f"sc{s}-{i}"}} for i in range(N_CARDS)]
+        sheet = {"cards": {f"u{s}-{i}": 1 for i in range(3)}}
+        sets[f"S{s:03d}"] = {
+            "name": f"Set {s}", "baseSetSize": N_CARDS, "cards": cards,
+            "booster": {"default": {"sheets": {"a": sheet, "b": sheet},
+                                    "boosters": [{"weight": 1, "contents": {"a": 1, "b": 1}}]}},
+            "decks": [{"name": f"D{s}", "type": "Deck", "mainBoard": [
+                {"uuid": f"u{s}-{i}", "count": 1} for i in range(5)]}],
+        }
+    sets["S000"]["sealedProduct"] = [{"uuid": "sp-1", "name": "Bundle", "category": "deck",
+        "contents": {"deck": [{"name": "D5", "set": "S005"}],
+                     "card": [{"uuid": "u0-9", "count": 2}]}}]
+    return json.dumps({"meta": {"v": 1}, "data": sets}).encode()
+
+
+BIG = _big_allprintings()
+
+
+@pytest.mark.parametrize("partition", [{
+    **BODIES,
+    "https://mtgjson.com/api/v5/AllPrintings.json.gz": gzip.compress(BIG)}], indirect=True)
+def test_derive_peak_memory_is_bounded_by_a_set_not_the_document(partition, tmp_path, monkeypatch):
+    import tracemalloc
+    raw, _ = partition
+    doc_bytes = len(BIG)
+    assert doc_bytes >= 20_000_000
+    monkeypatch.setattr(data_cmd, "_IMPORT_BATCH", 1000)
+    monkeypatch.setattr(requests.Session, "request", _no_network)
+    monkeypatch.setattr(requests.Session, "get", _no_network)
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "urlopen", _no_network)
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path / "derive-home"))
+    derived = str(tmp_path / "derived.sqlite")
+    tracemalloc.start()
+    data_cmd.derive_catalog(derived, raw_root=str(raw))
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    reset_run()
+    assert peak < doc_bytes / 4, f"peak {peak/1e6:.0f} MB for {doc_bytes/1e6:.0f} MB of AllPrintings"
+    conn = sqlite3.connect(derived)
+    count = lambda t, w="1": conn.execute(f"SELECT COUNT(*) FROM {t} WHERE {w}").fetchone()[0]
+    assert count("mtgjson_printings") == N_SETS * N_CARDS
+    assert count("mtgjson_booster_sheets") == N_SETS * 2 * 3
+    assert count("mtgjson_decks") == N_SETS
+    assert count("sealed_product_cards") == 6
+    assert count("sealed_product_cards", "source_type='deck' AND source_name='D5'"
+                 " AND mtgjson_uuid LIKE 'u5-%' AND zone='mainBoard'") == 5

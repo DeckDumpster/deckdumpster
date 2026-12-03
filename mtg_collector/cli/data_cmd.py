@@ -395,9 +395,6 @@ def import_mtgjson(db_path: str):
         return
 
     print(f"Loading {path} ...")
-    with open(path) as f:
-        raw = json.load(f)
-
     conn = sqlite3.connect(get_shared_write_path(db_path))
     conn.execute("PRAGMA foreign_keys = OFF")  # defer FK checks for bulk import
     init_db(conn)
@@ -409,195 +406,224 @@ def import_mtgjson(db_path: str):
     conn.execute("DELETE FROM mtgjson_uuid_map")
     conn.execute("DELETE FROM sealed_product_cards")
     conn.execute("DELETE FROM sealed_products WHERE source = 'mtgjson'")
+    conn.execute("DELETE FROM mtgjson_decks")
 
     imported_at = now_iso()
+    # One set at a time, flushed in batches: memory is bounded by a set and a
+    # batch, never by the document.  Only per-set values survive a set.
     printing_rows = []
     uuid_map_rows = []
     sheet_rows = []
     config_rows = []
     sealed_rows = []
-    sealed_card_rows = []
     deck_rows = []  # for mtgjson_decks
+    counts = {"printings": 0, "uuid_map": 0, "sheets": 0, "configs": 0,
+              "sealed": 0, "decks": 0}
     set_count = 0
     sets_with_boosters = []
-    # Deck lookup: (set_code, deck_name) → [{uuid, count, is_foil, zone}]
-    deck_lookup = {}
+    base_sizes = {}  # set code -> {"baseSetSize": ...}, for apply_base_set_sizes
 
-    data = raw.get("data", {})
-    for set_code_raw, set_data in data.items():
-        set_code = set_code_raw.lower()
-        set_count += 1
-
-        # Cards → mtgjson_printings + mtgjson_uuid_map
-        for card in set_data.get("cards", []):
-            uuid = card.get("uuid")
-            if not uuid:
-                continue
-            number = card.get("number", "")
-            identifiers = card.get("identifiers", {})
-            purchase_urls = card.get("purchaseUrls", {})
-            frame_effects = card.get("frameEffects")
-
-            printing_rows.append((
-                uuid,
-                identifiers.get("scryfallId", ""),
-                card.get("name", "Unknown"),
-                set_code,
-                number,
-                card.get("rarity", ""),
-                card.get("borderColor", "black"),
-                1 if card.get("isFullArt", False) else 0,
-                json.dumps(frame_effects) if frame_effects else None,
-                purchase_urls.get("cardKingdom", ""),
-                purchase_urls.get("cardKingdomFoil", ""),
-                # Which face this row is.  MTGJSON emits one row per face and
-                # every face repeats the same scryfallId, so without `side`
-                # nothing downstream can ask for the front one -- see
-                # mtg_collector/db/mtgjson_faces.py.  Absent on single-faced
-                # cards, which is the NULL that means "the only face".
-                card.get("side"),
-                imported_at,
-            ))
-            uuid_map_rows.append((uuid, set_code, number))
-
-        # Tokens → mtgjson_printings + mtgjson_uuid_map
-        # Tokens use the parent set's tokenSetCode (matching Scryfall's token
-        # set code) so lookups align with the set_code in our printings table.
-        token_set_code = set_data.get("tokenSetCode", set_code_raw).lower()
-        for token in set_data.get("tokens", []):
-            uuid = token.get("uuid")
-            if not uuid:
-                continue
-            number = token.get("number", "")
-            identifiers = token.get("identifiers", {})
-            frame_effects = token.get("frameEffects")
-
-            printing_rows.append((
-                uuid,
-                identifiers.get("scryfallId", ""),
-                token.get("name", "Unknown"),
-                token_set_code,
-                number,
-                token.get("rarity", ""),
-                token.get("borderColor", "black"),
-                1 if token.get("isFullArt", False) else 0,
-                json.dumps(frame_effects) if frame_effects else None,
-                "",  # no ck_url for tokens
-                "",  # no ck_url_foil for tokens
-                token.get("side"),  # double-faced tokens split by face too
-                imported_at,
-            ))
-            uuid_map_rows.append((uuid, token_set_code, number))
-
-        # Sealed products
-        for sealed in set_data.get("sealedProduct", []):
-            sealed_uuid = sealed.get("uuid")
-            if not sealed_uuid:
-                continue
-            identifiers = sealed.get("identifiers", {})
-            purchase_urls = sealed.get("purchaseUrls", {})
-            contents = sealed.get("contents")
-            sealed_rows.append((
-                sealed_uuid,
-                sealed.get("name", "Unknown"),
-                set_code,
-                sealed.get("category", "unknown"),
-                sealed.get("subtype"),
-                identifiers.get("tcgplayerProductId"),
-                sealed.get("cardCount"),
-                sealed.get("productSize"),
-                sealed.get("releaseDate"),
-                purchase_urls.get("tcgplayer"),
-                purchase_urls.get("cardKingdom"),
-                json.dumps(contents) if contents else None,
-                imported_at,
-                "mtgjson",
-            ))
-
-        # Decks → deck_lookup for resolving sealed product contents,
-        # plus mtgjson_decks rows so the precon/Jumpstart picker can read them.
-        set_decks = [d for d in set_data.get("decks", []) if d.get("name")]
-        variant_map = _detect_deck_variants([d["name"] for d in set_decks])
-        for deck in set_decks:
-            deck_name = deck["name"]
-            entries = []
-            zones_for_table = {"mainBoard": [], "sideBoard": [], "commander": []}
-            for zone_name in ("mainBoard", "sideBoard", "commander"):
-                zone_cards = deck.get(zone_name, [])
-                for card in zone_cards:
-                    card_uuid = card.get("uuid")
-                    if not card_uuid:
-                        continue
-                    entries.append({
-                        "uuid": card_uuid,
-                        "count": card.get("count", 1),
-                        "is_foil": 1 if card.get("isFoil", False) else 0,
-                        "zone": zone_name,
-                    })
-                    zones_for_table[zone_name].append({
-                        "uuid": card_uuid,
-                        "count": card.get("count", 1),
-                        "is_foil": 1 if card.get("isFoil", False) else 0,
-                    })
-            if entries:
-                deck_lookup[(set_code, deck_name)] = entries
-            base_name, variation = variant_map.get(deck_name, (deck_name, None))
-            main_count = sum(c["count"] for c in zones_for_table["mainBoard"])
-            deck_rows.append((
-                set_code,
-                deck_name,
-                base_name,
-                variation,
-                deck.get("type"),
-                deck.get("releaseDate"),
-                main_count,
-                json.dumps(zones_for_table),
-            ))
-
-        # Booster data
-        booster = set_data.get("booster")
-        if not booster:
-            continue
-
-        set_name = set_data.get("name", set_code_raw)
-        sets_with_boosters.append((set_code, set_name))
-
-        for product, product_data in booster.items():
-            sheets = product_data.get("sheets", {})
-            variants = product_data.get("boosters", [])
-
-            # Sheets → mtgjson_booster_sheets
-            for sheet_name, sheet in sheets.items():
-                is_foil = 1 if sheet.get("foil", False) else 0
-                for card_uuid, weight in sheet.get("cards", {}).items():
-                    sheet_rows.append((
-                        set_code, product, sheet_name, is_foil,
-                        card_uuid, int(weight),
-                    ))
-
-            # Variants → mtgjson_booster_configs
-            for variant_index, variant in enumerate(variants):
-                variant_weight = variant.get("weight", 1)
-                for sheet_name, card_count in variant.get("contents", {}).items():
-                    config_rows.append((
-                        set_code, product, variant_index, int(variant_weight),
-                        sheet_name, int(card_count),
-                    ))
-
-    # Bulk insert
-    print(f"  Inserting {len(printing_rows)} printings ...")
-    conn.executemany(
+    sql_printings = (
         "INSERT OR IGNORE INTO mtgjson_printings "
         "(uuid, printing_id, name, set_code, number, rarity, border_color, "
         "is_full_art, frame_effects, ck_url, ck_url_foil, side, imported_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        printing_rows,
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    sql_uuid_map = "INSERT OR IGNORE INTO mtgjson_uuid_map (uuid, set_code, collector_number) VALUES (?, ?, ?)"
+    sql_sheets = (
+        "INSERT INTO mtgjson_booster_sheets "
+        "(set_code, product, sheet_name, is_foil, uuid, weight) "
+        "VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    sql_configs = (
+        "INSERT INTO mtgjson_booster_configs "
+        "(set_code, product, variant_index, variant_weight, sheet_name, card_count) "
+        "VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    sql_sealed = (
+        "INSERT OR IGNORE INTO sealed_products "
+        "(uuid, name, set_code, category, subtype, tcgplayer_product_id, "
+        "card_count, product_size, release_date, purchase_url_tcgplayer, "
+        "purchase_url_cardkingdom, contents_json, imported_at, source) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    sql_decks = (
+        "INSERT INTO mtgjson_decks "
+        "(set_code, name, base_name, variation, type, release_date, main_count, deck_data) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    flushes = (
+        ("printings", printing_rows, sql_printings),
+        ("uuid_map", uuid_map_rows, sql_uuid_map),
+        ("sheets", sheet_rows, sql_sheets),
+        ("configs", config_rows, sql_configs),
+        ("sealed", sealed_rows, sql_sealed),
+        ("decks", deck_rows, sql_decks),
     )
 
-    conn.executemany(
-        "INSERT OR IGNORE INTO mtgjson_uuid_map (uuid, set_code, collector_number) VALUES (?, ?, ?)",
-        uuid_map_rows,
-    )
+    def flush(force=False):
+        for name, rows, sql in flushes:
+            if rows and (force or len(rows) >= _IMPORT_BATCH):
+                conn.executemany(sql, rows)
+                counts[name] += len(rows)
+                rows.clear()
+
+    with open(path) as f:
+        for set_code_raw, set_data in iter_object_members(f, "data"):
+            set_code = set_code_raw.lower()
+            set_count += 1
+            base_sizes[set_code_raw] = {"baseSetSize": set_data.get("baseSetSize")}
+
+            # Cards → mtgjson_printings + mtgjson_uuid_map
+            for card in set_data.get("cards", []):
+                uuid = card.get("uuid")
+                if not uuid:
+                    continue
+                number = card.get("number", "")
+                identifiers = card.get("identifiers", {})
+                purchase_urls = card.get("purchaseUrls", {})
+                frame_effects = card.get("frameEffects")
+
+                printing_rows.append((
+                    uuid,
+                    identifiers.get("scryfallId", ""),
+                    card.get("name", "Unknown"),
+                    set_code,
+                    number,
+                    card.get("rarity", ""),
+                    card.get("borderColor", "black"),
+                    1 if card.get("isFullArt", False) else 0,
+                    json.dumps(frame_effects) if frame_effects else None,
+                    purchase_urls.get("cardKingdom", ""),
+                    purchase_urls.get("cardKingdomFoil", ""),
+                    # Which face this row is.  MTGJSON emits one row per face and
+                    # every face repeats the same scryfallId, so without `side`
+                    # nothing downstream can ask for the front one -- see
+                    # mtg_collector/db/mtgjson_faces.py.  Absent on single-faced
+                    # cards, which is the NULL that means "the only face".
+                    card.get("side"),
+                    imported_at,
+                ))
+                uuid_map_rows.append((uuid, set_code, number))
+
+            # Tokens → mtgjson_printings + mtgjson_uuid_map
+            # Tokens use the parent set's tokenSetCode (matching Scryfall's token
+            # set code) so lookups align with the set_code in our printings table.
+            token_set_code = set_data.get("tokenSetCode", set_code_raw).lower()
+            for token in set_data.get("tokens", []):
+                uuid = token.get("uuid")
+                if not uuid:
+                    continue
+                number = token.get("number", "")
+                identifiers = token.get("identifiers", {})
+                frame_effects = token.get("frameEffects")
+
+                printing_rows.append((
+                    uuid,
+                    identifiers.get("scryfallId", ""),
+                    token.get("name", "Unknown"),
+                    token_set_code,
+                    number,
+                    token.get("rarity", ""),
+                    token.get("borderColor", "black"),
+                    1 if token.get("isFullArt", False) else 0,
+                    json.dumps(frame_effects) if frame_effects else None,
+                    "",  # no ck_url for tokens
+                    "",  # no ck_url_foil for tokens
+                    token.get("side"),  # double-faced tokens split by face too
+                    imported_at,
+                ))
+                uuid_map_rows.append((uuid, token_set_code, number))
+
+            # Sealed products
+            for sealed in set_data.get("sealedProduct", []):
+                sealed_uuid = sealed.get("uuid")
+                if not sealed_uuid:
+                    continue
+                identifiers = sealed.get("identifiers", {})
+                purchase_urls = sealed.get("purchaseUrls", {})
+                contents = sealed.get("contents")
+                sealed_rows.append((
+                    sealed_uuid,
+                    sealed.get("name", "Unknown"),
+                    set_code,
+                    sealed.get("category", "unknown"),
+                    sealed.get("subtype"),
+                    identifiers.get("tcgplayerProductId"),
+                    sealed.get("cardCount"),
+                    sealed.get("productSize"),
+                    sealed.get("releaseDate"),
+                    purchase_urls.get("tcgplayer"),
+                    purchase_urls.get("cardKingdom"),
+                    json.dumps(contents) if contents else None,
+                    imported_at,
+                    "mtgjson",
+                ))
+
+            # Decks → deck_lookup for resolving sealed product contents,
+            # plus mtgjson_decks rows so the precon/Jumpstart picker can read them.
+            set_decks = [d for d in set_data.get("decks", []) if d.get("name")]
+            variant_map = _detect_deck_variants([d["name"] for d in set_decks])
+            for deck in set_decks:
+                deck_name = deck["name"]
+                zones_for_table = {"mainBoard": [], "sideBoard": [], "commander": []}
+                for zone_name in ("mainBoard", "sideBoard", "commander"):
+                    zone_cards = deck.get(zone_name, [])
+                    for card in zone_cards:
+                        card_uuid = card.get("uuid")
+                        if not card_uuid:
+                            continue
+                        zones_for_table[zone_name].append({
+                            "uuid": card_uuid,
+                            "count": card.get("count", 1),
+                            "is_foil": 1 if card.get("isFoil", False) else 0,
+                        })
+                base_name, variation = variant_map.get(deck_name, (deck_name, None))
+                main_count = sum(c["count"] for c in zones_for_table["mainBoard"])
+                deck_rows.append((
+                    set_code,
+                    deck_name,
+                    base_name,
+                    variation,
+                    deck.get("type"),
+                    deck.get("releaseDate"),
+                    main_count,
+                    json.dumps(zones_for_table),
+                ))
+
+            # Booster data
+            booster = set_data.get("booster")
+            if not booster:
+                flush()
+                continue
+
+            set_name = set_data.get("name", set_code_raw)
+            sets_with_boosters.append((set_code, set_name))
+
+            for product, product_data in booster.items():
+                sheets = product_data.get("sheets", {})
+                variants = product_data.get("boosters", [])
+
+                # Sheets → mtgjson_booster_sheets
+                for sheet_name, sheet in sheets.items():
+                    is_foil = 1 if sheet.get("foil", False) else 0
+                    for card_uuid, weight in sheet.get("cards", {}).items():
+                        sheet_rows.append((
+                            set_code, product, sheet_name, is_foil,
+                            card_uuid, int(weight),
+                        ))
+
+                # Variants → mtgjson_booster_configs
+                for variant_index, variant in enumerate(variants):
+                    variant_weight = variant.get("weight", 1)
+                    for sheet_name, card_count in variant.get("contents", {}).items():
+                        config_rows.append((
+                            set_code, product, variant_index, int(variant_weight),
+                            sheet_name, int(card_count),
+                        ))
+
+            flush()
+        flush(force=True)
 
     # Insert sets with booster data
     for sc, sn in sets_with_boosters:
@@ -607,55 +633,27 @@ def import_mtgjson(db_path: str):
         )
 
     # baseSetSize is on every set object we just walked and was being dropped.
-    # Applied here rather than inside the loop so the rows the block above just
-    # created are covered too.  This is the eager backfill for base_set_size:
-    # AllPrintings carries every set at once, so one import populates the lot.
-    base_sized = apply_base_set_sizes(conn, data)
+    # Applied after the stream so the rows the block above just created are
+    # covered too.  This is the eager backfill for base_set_size.
+    base_sized = apply_base_set_sizes(conn, base_sizes)
     print(f"  Base set sizes updated: {base_sized}")
 
-    print(f"  Inserting {len(sheet_rows)} booster sheet rows ...")
-    conn.executemany(
-        "INSERT INTO mtgjson_booster_sheets "
-        "(set_code, product, sheet_name, is_foil, uuid, weight) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        sheet_rows,
-    )
-
-    print(f"  Inserting {len(config_rows)} booster config rows ...")
-    conn.executemany(
-        "INSERT INTO mtgjson_booster_configs "
-        "(set_code, product, variant_index, variant_weight, sheet_name, card_count) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        config_rows,
-    )
-
-    print(f"  Inserting {len(sealed_rows)} sealed product rows ...")
-    conn.executemany(
-        "INSERT OR IGNORE INTO sealed_products "
-        "(uuid, name, set_code, category, subtype, tcgplayer_product_id, "
-        "card_count, product_size, release_date, purchase_url_tcgplayer, "
-        "purchase_url_cardkingdom, contents_json, imported_at, source) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        sealed_rows,
-    )
-
-    print(f"  Inserting {len(deck_rows)} MTGJSON deck rows ...")
-    conn.execute("DELETE FROM mtgjson_decks")
-    conn.executemany(
-        "INSERT INTO mtgjson_decks "
-        "(set_code, name, base_name, variation, type, release_date, main_count, deck_data) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        deck_rows,
-    )
-
-    # Resolve sealed product contents → sealed_product_cards
+    # Resolve sealed product contents -> sealed_product_cards.  A product may
+    # name a deck of another set, so this runs once every deck is written, and
+    # reads them back from mtgjson_decks rather than holding them.
     # MTGJSON contents is {card: [...], deck: [...], sealed: [...], ...}
-    for row in sealed_rows:
-        product_uuid = row[0]
-        product_set = row[2]  # set_code
-        contents_json_str = row[11]  # contents_json
-        if not contents_json_str:
-            continue
+    sealed_card_rows = []
+    sealed_card_count = 0
+    sql_sealed_cards = (
+        "INSERT INTO sealed_product_cards "
+        "(sealed_product_uuid, mtgjson_uuid, quantity, is_foil, zone, source_type, source_name) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)"
+    )
+    products = conn.execute(
+        "SELECT uuid, set_code, contents_json FROM sealed_products "
+        "WHERE source = 'mtgjson' AND contents_json IS NOT NULL"
+    )
+    for product_uuid, product_set, contents_json_str in products:
         try:
             contents = json.loads(contents_json_str)
         except (json.JSONDecodeError, TypeError):
@@ -673,40 +671,47 @@ def import_mtgjson(db_path: str):
                 None, "card", None,
             ))
 
-        # Deck references — resolve via deck_lookup
+        # Deck references -- read the deck back from mtgjson_decks
         for deck_ref in contents.get("deck", []):
             deck_name = deck_ref.get("name", "")
             deck_set = deck_ref.get("set", product_set).lower()
-            lookup_key = (deck_set, deck_name)
-            deck_entries = deck_lookup.get(lookup_key, [])
-            for de in deck_entries:
-                sealed_card_rows.append((
-                    product_uuid, de["uuid"],
-                    de["count"], de["is_foil"],
-                    de["zone"], "deck", deck_name,
-                ))
+            deck_row = conn.execute(
+                "SELECT deck_data FROM mtgjson_decks WHERE set_code = ? AND name = ?",
+                (deck_set, deck_name),
+            ).fetchone()
+            if not deck_row:
+                continue
+            zones = json.loads(deck_row[0])
+            for zone_name in ("mainBoard", "sideBoard", "commander"):
+                for de in zones.get(zone_name, []):
+                    sealed_card_rows.append((
+                        product_uuid, de["uuid"],
+                        de["count"], de["is_foil"],
+                        zone_name, "deck", deck_name,
+                    ))
 
+        if len(sealed_card_rows) >= _IMPORT_BATCH:
+            conn.executemany(sql_sealed_cards, sealed_card_rows)
+            sealed_card_count += len(sealed_card_rows)
+            sealed_card_rows.clear()
     if sealed_card_rows:
-        print(f"  Inserting {len(sealed_card_rows)} sealed product card rows ...")
-        conn.executemany(
-            "INSERT INTO sealed_product_cards "
-            "(sealed_product_uuid, mtgjson_uuid, quantity, is_foil, zone, source_type, source_name) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            sealed_card_rows,
-        )
+        conn.executemany(sql_sealed_cards, sealed_card_rows)
+        sealed_card_count += len(sealed_card_rows)
+        sealed_card_rows.clear()
+    print(f"  Inserted {sealed_card_count} sealed product card rows")
 
     conn.commit()
     conn.close()
 
     elapsed = time.time() - t0
     print(f"  Sets: {set_count} total, {len(sets_with_boosters)} with boosters")
-    print(f"  Printings: {len(printing_rows)}")
-    print(f"  Booster sheet rows: {len(sheet_rows)}")
-    print(f"  Booster config rows: {len(config_rows)}")
-    print(f"  UUID map rows: {len(uuid_map_rows)}")
-    print(f"  Sealed products: {len(sealed_rows)}")
-    print(f"  Sealed product cards: {len(sealed_card_rows)}")
-    print(f"  MTGJSON decks: {len(deck_rows)}")
+    print(f"  Printings: {counts['printings']}")
+    print(f"  Booster sheet rows: {counts['sheets']}")
+    print(f"  Booster config rows: {counts['configs']}")
+    print(f"  UUID map rows: {counts['uuid_map']}")
+    print(f"  Sealed products: {counts['sealed']}")
+    print(f"  Sealed product cards: {sealed_card_count}")
+    print(f"  MTGJSON decks: {counts['decks']}")
     print(f"  Elapsed: {elapsed:.1f}s")
 
 
@@ -766,8 +771,11 @@ def backfill_sets(db_path: str):
     if path.exists():
         print(f"Loading {path} ...")
         with open(path) as f:
-            raw = json.load(f)
-        base_changed = apply_base_set_sizes(conn, raw.get("data", {}))
+            base_sizes = {
+                code: {"baseSetSize": set_data.get("baseSetSize")}
+                for code, set_data in iter_object_members(f, "data")
+            }
+        base_changed = apply_base_set_sizes(conn, base_sizes)
         print(f"  base_set_size: {base_changed} row(s) updated")
     else:
         # Not an error and not a fallback: base_set_size stays NULL, which is a
