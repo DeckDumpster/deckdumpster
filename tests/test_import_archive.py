@@ -315,7 +315,11 @@ def test_a_move_failing_for_another_reason_propagates_and_leaves_no_tenant(home,
     monkeypatch.setattr(archive.os, "replace", replace)
     with pytest.raises(OSError):
         archive.import_archive(_build(tmp_path), "friend", "f@example.com")
-    assert _tenants() == []
+    c = registry.open_registry()
+    try:
+        assert [r["purged_at"] is not None for r in registry.list_tenants(c)] == [True]
+    finally:
+        c.close()
 
 
 def test_a_short_scratch_volume_refuses_a_dry_run_too(home, tmp_path, monkeypatch):
