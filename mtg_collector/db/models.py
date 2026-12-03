@@ -3558,6 +3558,20 @@ class BatchRepository:
         )
         return [dict(row) for row in cursor]
 
+    def source_images(self, batch_id: int) -> List[str]:
+        """Distinct source_image values of the batch's cards, in `get_cards` order."""
+        cursor = self.conn.execute(
+            """SELECT c.source_image
+               FROM collection c
+               JOIN printings p ON c.printing_id = p.printing_id
+               JOIN cards card ON p.oracle_id = card.oracle_id
+               JOIN sets s ON p.set_code = s.set_code
+               WHERE c.batch_id = ? AND c.source_image IS NOT NULL
+               ORDER BY card.name, c.id""",
+            (batch_id,),
+        )
+        return list(dict.fromkeys(row[0] for row in cursor))
+
     def update(self, batch_id: int, **kwargs) -> bool:
         """Update batch metadata. Accepts name, product_type, set_code, notes."""
         allowed = {"name", "product_type", "set_code", "notes"}
