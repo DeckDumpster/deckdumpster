@@ -23,6 +23,11 @@ def store(s3_server, monkeypatch):
     for k, v in s3_minio.aws_env(s3_server.endpoint, s3_server.bucket).items():
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("AWS_PROFILE", raising=False)
+    # The server is shared by the session: every test starts with both tenants empty.
+    for tenant in (A, B):
+        for kind in images.KINDS:
+            for name in images.names(tenant, kind):
+                images.delete(tenant, kind, name)
     return s3_server
 
 

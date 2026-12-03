@@ -488,7 +488,6 @@ LAKEEOF
         "$S3_AK" "$S3_SK" > "$AWS_TEST_DIR/credentials"
     chmod 600 "$AWS_TEST_DIR/config" "$AWS_TEST_DIR/credentials"
     sed -i "s|^Volume=%h/.aws:|Volume=${AWS_TEST_DIR}:|" "$QUADLET_FILE"
-    systemctl --user daemon-reload
 
     # 1. Populate a temporary volume with fixture + sample data.
     #
@@ -526,6 +525,10 @@ LAKEEOF
 
     # 2. Set MTGC_SHARED_DB BEFORE restore (restore starts the service)
     sed -i '/^Environment=MTGC_HOME/a Environment=MTGC_SHARED_DB=/data/shared.sqlite' "$QUADLET_FILE"
+    # Every edit to the unit is made by now; restore.sh starts the service and
+    # systemd only regenerates it from the file on a reload. Reloading before the
+    # edit above starts the instance with no shared catalogue (sp-3n6ee7).
+    systemctl --user daemon-reload
 
     # 3. Package into a backup tarball
     TARBALL=$(mktemp --suffix=.tar.gz)
