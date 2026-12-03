@@ -4,6 +4,7 @@ import gzip
 import json
 import sqlite3
 import sys
+from collections import defaultdict
 
 from mtg_collector.db import get_connection, get_shared_write_path, init_db
 from mtg_collector.db.models import CardRepository, PrintingRepository, SetRepository
@@ -92,6 +93,18 @@ def run(args):
         sys.exit(1)
 
 
+def _backfill_gaps(all_sets: list[dict], ids: dict[str, set]) -> list[str]:
+    """Set codes whose landed English ids fall short of Scryfall's card_count.
+
+    The one rule for which sets get a per-set search page, shared by land and
+    derive so both ask for the same URLs: not digital, card_count > 0, and
+    fewer ids tallied than card_count, in all_sets order.
+    """
+    return [s["code"] for s in all_sets
+            if not s.get("digital") and s.get("card_count", 0) > 0
+            and len(ids.get(s["code"], ())) < s["card_count"]]
+
+
 def cache_all(db_path: str):
     """Download Scryfall bulk data and cache all cards/sets/printings."""
     conn = get_connection(get_shared_write_path(db_path))
@@ -160,6 +173,9 @@ def cache_all(db_path: str):
     processed = 0
     all_set_codes = set()
     skipped = []
+    # The backfill sets come from this tally, never from the database: land
+    # picks its sets with the same function over the same ids (sp-3l0b18).
+    ids: dict[str, set] = defaultdict(set)
 
     for card_data in _iter_bulk_cards(tmp_path):
         set_code = card_data.get("set")
@@ -174,6 +190,8 @@ def cache_all(db_path: str):
         # Skip non-English cards
         if card_data.get("lang", "en") != "en":
             continue
+
+        ids[set_code].add(card_data["id"])
 
         if not _upsert_card_row(api, card_data, card_repo, printing_repo, skipped):
             continue
@@ -198,27 +216,13 @@ def cache_all(db_path: str):
     # The bulk data snapshot can lag behind the live API for pre-release,
     # newly released, or token sets. Compare local printing counts against
     # Scryfall's reported card_count and backfill via per-set API.
-    expected_counts = {s["code"]: s.get("card_count", 0) for s in all_sets}
     backfill_count = 0
-
-    cursor = conn.execute(
-        "SELECT s.set_code, s.digital, COUNT(p.printing_id) as local_count"
-        " FROM sets s"
-        " LEFT JOIN printings p ON s.set_code = p.set_code"
-        " WHERE s.digital = 0"
-        " GROUP BY s.set_code"
-    )
-    sets_needing_backfill = []
-    for row in cursor.fetchall():
-        sc = row["set_code"]
-        local = row["local_count"]
-        expected = expected_counts.get(sc, 0)
-        if expected > 0 and local < expected:
-            sets_needing_backfill.append((sc, local, expected))
+    sets_needing_backfill = _backfill_gaps(all_sets, ids)
 
     if sets_needing_backfill:
         print(f"  Backfilling {len(sets_needing_backfill)} sets not fully covered by bulk data...")
-        for sc, local, expected in sets_needing_backfill:
+        for sc in sets_needing_backfill:
+            local = len(ids[sc])
             cards = api.get_set_cards(sc)
             if not cards:
                 continue
@@ -227,6 +231,7 @@ def cache_all(db_path: str):
                 resolve_reversible_oracle_id(card_data)
                 if "oracle_id" not in card_data:
                     continue
+                ids[sc].add(card_data["id"])
                 if not _upsert_card_row(api, card_data, card_repo, printing_repo, skipped):
                     continue
                 set_backfill += 1
@@ -244,25 +249,13 @@ def cache_all(db_path: str):
     # After the English backfill, re-check gaps and fetch all languages
     # for sets that are still under-populated. Only insert cards for
     # collector numbers not already present locally.
-    cursor = conn.execute(
-        "SELECT s.set_code, COUNT(p.printing_id) as local_count"
-        " FROM sets s"
-        " LEFT JOIN printings p ON s.set_code = p.set_code"
-        " WHERE s.digital = 0"
-        " GROUP BY s.set_code"
-    )
-    still_gapped = []
-    for row in cursor.fetchall():
-        sc = row["set_code"]
-        local = row["local_count"]
-        expected = expected_counts.get(sc, 0)
-        if expected > 0 and local < expected:
-            still_gapped.append((sc, local, expected))
+    still_gapped = _backfill_gaps(all_sets, ids)
 
     non_en_count = 0
     if still_gapped:
         print(f"  Non-English backfill: {len(still_gapped)} sets still have gaps...")
-        for sc, local, expected in still_gapped:
+        for sc in still_gapped:
+            local = len(ids[sc])
             cards = api.get_set_cards_all_langs(sc)
             if not cards:
                 continue
