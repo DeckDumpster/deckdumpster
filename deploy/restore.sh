@@ -3,6 +3,10 @@
 # Restore an MTGC instance from a backup tarball.
 # Stops the instance, replaces data, restarts, and verifies integrity.
 #
+# Restores collection.sqlite, shared.sqlite (if present), registry.sqlite and
+# tenants/ (if present; tenants absent from the backup are removed),
+# source_images/ and ingest_images/.
+#
 # Usage:
 #   bash deploy/restore.sh [--yes] <backup-file.tar.gz> [instance]
 #
@@ -134,6 +138,23 @@ podman cp "$STAGING_DIR/collection.sqlite" "$TEMP_CONTAINER:/data/collection.sql
 if [ -f "$STAGING_DIR/shared.sqlite" ]; then
     echo "    Restoring shared.sqlite..."
     podman cp "$STAGING_DIR/shared.sqlite" "$TEMP_CONTAINER:/data/shared.sqlite"
+fi
+
+# Copy the tenancy control plane and every tenant database if the tarball has them
+if [ -f "$STAGING_DIR/registry.sqlite" ]; then
+    echo "    Restoring registry.sqlite..."
+    podman cp "$STAGING_DIR/registry.sqlite" "$TEMP_CONTAINER:/data/registry.sqlite"
+fi
+if [ -d "$STAGING_DIR/tenants" ]; then
+    # Replace the directory, so a tenant absent from the backup (and any stale
+    # -wal/-shm beside it) does not survive the restore.
+    podman exec "$TEMP_CONTAINER" rm -rf /data/tenants
+    podman exec "$TEMP_CONTAINER" mkdir -p /data/tenants
+    for f in "$STAGING_DIR"/tenants/*.sqlite; do
+        [ -e "$f" ] || continue
+        echo "    Restoring tenants/$(basename "$f")..."
+        podman cp "$f" "$TEMP_CONTAINER:/data/tenants/$(basename "$f")"
+    done
 fi
 
 # Copy images (remove existing first to avoid stale files)
