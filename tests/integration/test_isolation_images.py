@@ -15,18 +15,32 @@ def _put(stack, handle, name, body):
     )
 
 
+def _row(stack, handle, name):
+    stack.sql(handle, "INSERT INTO ingest_images (filename, stored_name, md5) VALUES (?, ?, ?)",
+              name, name, "x")
+
+
+def _fetch(stack, who, name):
+    """Follow the route's redirect the way a browser would: the link, from in-network."""
+    status, headers, _ = getattr(stack, who).raw_noredirect("GET", f"/api/ingest/image/{name}")
+    assert status == 302, status
+    return stack.fetch_in_container(headers["Location"])
+
+
 def test_b_cannot_fetch_a_image(two_tenants):
     _put(two_tenants, "alice", "a.jpg", b"alice-bytes")
-    status, body = two_tenants.alice.raw("GET", "/api/ingest/image/a.jpg")
-    assert status == 200 and body == b"alice-bytes"  # control arm
+    _row(two_tenants, "alice", "a.jpg")
+    assert _fetch(two_tenants, "alice", "a.jpg") == b"alice-bytes"  # control arm
     assert two_tenants.bobby.raw("GET", "/api/ingest/image/a.jpg")[0] == 404
 
 
 def test_one_filename_two_tenants_two_files(two_tenants):
+    for who in ("alice", "bobby"):
+        _row(two_tenants, who, "same.jpg")
     _put(two_tenants, "alice", "same.jpg", b"A")
     _put(two_tenants, "bobby", "same.jpg", b"B")
-    assert two_tenants.alice.raw("GET", "/api/ingest/image/same.jpg")[1] == b"A"
-    assert two_tenants.bobby.raw("GET", "/api/ingest/image/same.jpg")[1] == b"B"
+    assert _fetch(two_tenants, "alice", "same.jpg") == b"A"
+    assert _fetch(two_tenants, "bobby", "same.jpg") == b"B"
 
 
 @pytest.mark.parametrize("name", [
@@ -39,7 +53,7 @@ def test_b_cannot_reach_a_image_by_path(two_tenants, name):
     _put(two_tenants, "alice", "a.jpg", b"alice-bytes")
     path = "/api/ingest/image/" + name.format(a=two_tenants.ids["alice"])
     status, body = two_tenants.bobby.raw("GET", path)
-    assert status in (400, 404)
+    assert status == 404
     assert b"alice-bytes" not in body
 
 
@@ -47,5 +61,7 @@ def test_no_image_is_served_from_the_pre_tenancy_global_dir(two_tenants):
     # The demo dataset's images sit under tenant-files/single/ (single-tenant mode's
     # segment); neither tenant is served one, nor anything from a global location.
     assert two_tenants.keys("tenant-files/single/ingest/"), "the demo images were not stored"
+    for handle in ("alice", "bobby"):
+        _row(two_tenants, handle, "sample_brimstone_mage.jpg")
     for who in (two_tenants.alice, two_tenants.bobby):
         assert who.raw("GET", "/api/ingest/image/sample_brimstone_mage.jpg")[0] == 404
