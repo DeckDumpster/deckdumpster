@@ -107,7 +107,7 @@ def test_missing_file_is_reported_by_name_and_its_rows_untouched(env):
     lines = []
     summary = migrate_images.migrate("alice", report=lines.append)
     assert summary.missing == 1
-    assert any(l.startswith("missing") and "source/x.jpg" in l and "collection.source_image=1" in l for l in lines)
+    assert any(ln.startswith("missing") and "source/x.jpg" in ln and "collection.source_image=1" in ln for ln in lines)
     assert _values(tid, "collection", "source_image") == [f"{MAC}/x.jpg"]
 
 
@@ -151,7 +151,7 @@ def test_second_run_changes_nothing(env):
     again = migrate_images.migrate("alice")
     assert again.uploaded == 0 and again.rows_rewritten == 0
     assert again.missing == 1
-    assert [l for l in again.lines if l.startswith("missing")]
+    assert [ln for ln in again.lines if ln.startswith("missing")]
 
 
 def test_conflict_is_left_alone(env):
@@ -185,5 +185,5 @@ def test_unreferenced_file_is_reported_and_left(env):
     lines = []
     summary = migrate_images.migrate("alice", report=lines.append)
     assert summary.unreferenced == 1
-    assert any(l.startswith("unreferenced") and "source/orphan.jpg" in l for l in lines)
+    assert any(ln.startswith("unreferenced") and "source/orphan.jpg" in ln for ln in lines)
     assert (home / "source_images" / "orphan.jpg").exists()
