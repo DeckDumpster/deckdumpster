@@ -123,6 +123,8 @@ button.danger {
 }
 button.danger:hover { background: #9b2e2e; }
 
+.photos-section { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.batch-photo { height: 120px; border-radius: 4px; display: block; }
 .cards-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -204,6 +206,7 @@ const batchId = pathMatch ? pathMatch[1] : null;
 
 let currentBatch = null;
 let currentCards = [];
+let currentPhotos = [];
 let decks = [];
 
 const TYPE_LABELS = {
@@ -245,6 +248,7 @@ async function load() {
   const data = await batchRes.json();
   currentBatch = data.batch;
   currentCards = data.cards;
+  currentPhotos = data.photos;
   decks = await decksRes.json();
   render();
 }
@@ -313,6 +317,14 @@ function render() {
       </div>`;
   }
 
+  let photosHtml = '';
+  if (currentPhotos.length) {
+    photosHtml = '<div class="photos-section">' + currentPhotos.map(n => {
+      const href = '/api/source-image/' + encodeURIComponent(n);
+      return `<a href="${esc(href)}"><img class="batch-photo" src="${esc(href)}" alt="Scan photo ${esc(n)}" loading="lazy"></a>`;
+    }).join('') + '</div>';
+  }
+
   view.innerHTML = `
     <div class="detail-header">
       <a href="/batches" style="text-decoration:none"><button class="secondary" style="padding:4px 12px;font-size:0.8rem;">&larr; Back</button></a>
@@ -323,6 +335,7 @@ function render() {
     <div class="assign-section">${assignHtml}</div>
     ${reverseHtml}
     <div id="detail-messages"></div>
+    ${photosHtml}
     <div class="cards-grid">${cardsHtml}</div>`;
 }
 

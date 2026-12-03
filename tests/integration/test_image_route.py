@@ -102,3 +102,56 @@ def test_store_unreachable_is_503(two_tenants):
     finally:
         two_tenants._run("network", "connect", two_tenants.network, two_tenants.minio)
     assert status == 503 and headers["Location"] is None
+
+
+# --- /api/batches/<id>/cards lists the photos its cards were scanned from (sp-temy10) ---
+
+_BATCH_UUID = "sp-temy10-batch"
+
+
+@pytest.fixture
+def alice_batch(two_tenants):
+    """A corner batch of three alice cards (distinct names); `photos(a, b, c)` sets each card's
+    source_image in name order. The rows are put back so the sweeps see alice's own data."""
+    stack = two_tenants
+    stack.sql("alice", "INSERT INTO batches (batch_uuid, name, batch_type, created_at) "
+              "VALUES (?, 'sp-temy10', 'corner', '2026-01-01')", _BATCH_UUID)
+    stack.sql("alice", "UPDATE collection SET batch_id = (SELECT id FROM batches WHERE batch_uuid = ?) "
+              "WHERE id IN (SELECT MIN(id) FROM collection WHERE batch_id IS NULL "
+              "GROUP BY card_name ORDER BY card_name LIMIT 3)", _BATCH_UUID)
+    status, batches = stack.alice.get("/api/batches")
+    batch_id = next(b["id"] for b in batches if b["batch_uuid"] == _BATCH_UUID)
+
+    def photos(*names):
+        for offset, name in enumerate(names):
+            stack.sql("alice", "UPDATE collection SET source_image = ? WHERE id = (SELECT id FROM collection "
+                      "WHERE batch_id = ? ORDER BY card_name, id LIMIT 1 OFFSET ?)", name, batch_id, offset)
+        return batch_id
+
+    yield photos
+    stack.sql("alice", "UPDATE collection SET source_image = NULL, batch_id = NULL WHERE batch_id = ?", batch_id)
+    stack.sql("alice", "DELETE FROM batches WHERE id = ?", batch_id)
+
+
+def _photos(who, batch_id):
+    status, body = who.get(f"/api/batches/{batch_id}/cards")
+    assert status == 200, body
+    return body["photos"]
+
+
+def test_batch_cards_lists_its_photos(two_tenants, alice_batch):
+    _put(two_tenants, "alice", "source", "scan-a.jpg", b"a")
+    _put(two_tenants, "alice", "source", "scan-b.jpg", b"b")
+    batch_id = alice_batch("scan-a.jpg", "scan-a.jpg", "scan-b.jpg")
+    assert _photos(two_tenants.alice, batch_id) == ["scan-a.jpg", "scan-b.jpg"]
+
+
+def test_batch_photos_skip_missing_objects_and_paths(two_tenants, alice_batch):
+    _put(two_tenants, "alice", "source", "scan-c.jpg", b"c")
+    batch_id = alice_batch("/Users/ryangantt/.mtgc/source_images/x.jpg", "scan-ghost.jpg", "scan-c.jpg")
+    assert _photos(two_tenants.alice, batch_id) == ["scan-c.jpg"]
+
+
+def test_batch_without_photos_has_empty_photos(two_tenants, alice_batch):
+    batch_id = alice_batch()
+    assert _photos(two_tenants.alice, batch_id) == []
