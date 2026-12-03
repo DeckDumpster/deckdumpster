@@ -7,7 +7,6 @@ file that is missing, in conflict, or whose name cannot be an S3 key keeps its r
 A second run finds every moved file already there and rewrites nothing.
 """
 
-import hashlib
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -16,7 +15,7 @@ from typing import Callable, Optional
 
 from mtg_collector.db import registry
 from mtg_collector.tenancy import images, paths
-from mtg_collector.tenancy.archive import PATH_COLUMNS
+from mtg_collector.tenancy.archive import PATH_COLUMNS, _sha256
 
 LEGACY_DIRS = {"ingest": "ingest_images", "source": "source_images"}
 _KIND_BY_DIRNAME = {
@@ -36,14 +35,6 @@ class Summary:
     invalid: int = 0
     rows_rewritten: int = 0
     lines: list = field(default_factory=list)
-
-
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _classify(value: str, column_kind: str):
@@ -138,12 +129,18 @@ def migrate(handle: str, *, extra_source=None, dry_run: bool = False,
             label = f"{kind}/{name}"
             found = _find_local(tenant_id, kind, name, {v for (_, _, v) in rows}, extra)
             held = images.exists(tenant_id, kind, name)
-            if found is None and not held:
-                summary.missing += 1
-                emit("missing", label, _rows_text(rows))
-                continue
             if found is None:
-                # An earlier run moved it: S3 holds it and no local copy is left to compare.
+                # Nothing local to compare. Only rows already bare, naming an object S3 holds
+                # (a bare ingest-column value may have been a source image: try that kind too),
+                # are a finished earlier run; a path row stays missing, untouched.
+                bare = all("/" not in v for (_, _, v) in rows)
+                other = [k for k in images.KINDS if k != kind]
+                if bare and not held and rows and images.exists(tenant_id, other[0], name):
+                    kind, label, held = other[0], f"{other[0]}/{name}", True
+                if not (bare and held):
+                    summary.missing += 1
+                    emit("missing", label, _rows_text(rows))
+                    continue
                 path, deletable, status = None, False, "already there"
             else:
                 path, deletable = found

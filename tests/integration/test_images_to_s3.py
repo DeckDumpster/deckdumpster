@@ -137,6 +137,12 @@ def test_interrupted_run_resumes(env):
 
     with pytest.raises(KeyboardInterrupt):
         migrate_images.migrate("alice", report=stop_after_two)
+    assert not (home / "ingest_images" / "a.jpg").exists()
+    assert (home / "ingest_images" / "c.jpg").exists()
+    stored = set(images.names(tid, "ingest"))
+    for v in _values(tid, "ingest_cache", "image_path"):
+        name = v.rsplit("/", 1)[-1]
+        assert name in stored or (home / "ingest_images" / name).exists()
     second = migrate_images.migrate("alice")
     assert second.uploaded == 1
     assert images.names(tid, "ingest") == ["a.jpg", "b.jpg", "c.jpg"]
@@ -147,11 +153,11 @@ def test_second_run_changes_nothing(env):
     tid, home = env
     _put(home / "ingest_images", "a.jpg", b"A")
     _insert(tid, lineage=[f"{home}/ingest_images/a.jpg"], source=[f"{MAC}/x.jpg"])
-    migrate_images.migrate("alice")
+    first = migrate_images.migrate("alice")
     again = migrate_images.migrate("alice")
     assert again.uploaded == 0 and again.rows_rewritten == 0
-    assert again.missing == 1
-    assert [ln for ln in again.lines if ln.startswith("missing")]
+    missing = [ln for ln in first.lines if ln.startswith("missing")]
+    assert missing and missing == [ln for ln in again.lines if ln.startswith("missing")]
 
 
 def test_conflict_is_left_alone(env):
@@ -187,3 +193,52 @@ def test_unreferenced_file_is_reported_and_left(env):
     assert summary.unreferenced == 1
     assert any(ln.startswith("unreferenced") and "source/orphan.jpg" in ln for ln in lines)
     assert (home / "source_images" / "orphan.jpg").exists()
+
+
+def test_unclassified_and_invalid_values_are_reported_and_left(env):
+    tid, _ = env
+    _insert(tid, lineage=["/somewhere/else/a.jpg", "/x/ingest_images/.."])
+    summary = migrate_images.migrate("alice")
+    assert summary.unclassified == 1 and summary.invalid == 1
+    assert _values(tid, "ingest_cache", "image_path") == ["/somewhere/else/a.jpg", "/x/ingest_images/.."]
+
+
+def test_source_image_named_by_an_ingest_column_is_not_missing_on_the_second_run(env):
+    tid, home = env
+    _put(home / "source_images", "s.jpg", b"S")
+    _insert(tid, lineage=[f"{home}/source_images/s.jpg"])
+    migrate_images.migrate("alice")
+    again = migrate_images.migrate("alice")
+    assert again.missing == 0 and again.already_there == 1
+
+
+def test_path_row_whose_basename_is_in_s3_but_has_no_local_file_stays_missing(env):
+    tid, _ = env
+    images.put(tid, "source", "x.jpg", b"someone else's")
+    _insert(tid, source=[f"{MAC}/x.jpg"])
+    summary = migrate_images.migrate("alice")
+    assert summary.missing == 1 and summary.rows_rewritten == 0
+    assert _values(tid, "collection", "source_image") == [f"{MAC}/x.jpg"]
+
+
+def test_local_file_matching_the_stored_object_is_already_there_and_removed(env):
+    tid, home = env
+    _put(home / "ingest_images", "a.jpg", b"A")
+    images.put(tid, "ingest", "a.jpg", b"A")
+    _insert(tid, lineage=[f"{home}/ingest_images/a.jpg"])
+    summary = migrate_images.migrate("alice")
+    assert summary.already_there == 1 and summary.uploaded == 0
+    assert _values(tid, "ingest_cache", "image_path") == ["a.jpg"]
+    assert not (home / "ingest_images").exists()
+
+
+def test_the_verb_prints_a_line_per_file_and_the_totals(env, capsys):
+    from mtg_collector.cli import tenant_cmd
+
+    tid, home = env
+    _put(home / "ingest_images", "a.jpg", b"A")
+    _insert(tid, lineage=[f"{home}/ingest_images/a.jpg"])
+    args = type("A", (), {"handle": "alice", "extra_source": None, "dry_run": False})()
+    tenant_cmd.run_images_to_s3(args)
+    out = capsys.readouterr().out
+    assert "uploaded     ingest/a.jpg" in out and "1 uploaded" in out
