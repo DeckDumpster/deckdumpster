@@ -303,7 +303,7 @@ def test_a_cross_device_scratch_still_places_images_by_copy(home, tmp_path, monk
     assert (paths.tenant_ingest_dir(dbid) / "a.jpg").read_bytes() == FILES["images/ingest_images/a.jpg"]
 
 
-def test_a_move_failing_for_another_reason_propagates_and_leaves_no_tenant(home, tmp_path, monkeypatch):
+def test_a_move_failing_for_another_reason_propagates_and_leaves_no_tenant(home, tmp_path, monkeypatch, empty_image_store):
     import errno
 
     real = os.replace
