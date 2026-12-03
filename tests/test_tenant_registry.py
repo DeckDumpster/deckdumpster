@@ -11,6 +11,9 @@ import pytest
 from mtg_collector.db import registry
 from mtg_collector.tenancy import keycrypt, paths
 
+# Purging lists the tenant's S3 objects; these tests are not about images.
+pytestmark = pytest.mark.usefixtures("empty_image_store")
+
 ULID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
 
@@ -295,7 +298,7 @@ def test_cli_lifecycle_and_key_never_printed(home):
         (("tenant", "detach", "alicia"), None),
         (("tenant", "reattach", "alicia"), None),
         (("tenant", "detach", "alicia"), None),
-        (("tenant", "purge", "alicia", "--confirm", "alicia"), None),
+        # purge lists the tenant's S3 objects: tests/integration/test_image_store.py
     ]
     for args, stdin in steps:
         r = _mtg(home, *args, stdin=stdin)

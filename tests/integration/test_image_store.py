@@ -113,3 +113,22 @@ def test_unreachable_s3_raises_image_store_unavailable(monkeypatch):
     monkeypatch.setenv("AWS_ENDPOINT_URL", "http://127.0.0.1:1")
     with pytest.raises(images.ImageStoreUnavailable):
         images.put(A, "ingest", "a.jpg", b"x")
+
+
+def test_purging_a_tenant_deletes_its_prefix_and_only_its_prefix(tmp_path, monkeypatch):
+    from mtg_collector.db import registry
+    from mtg_collector.tenancy import keycrypt
+
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path))
+    monkeypatch.setenv("MTGC_MASTER_KEY", keycrypt.generate_master_key())
+    reg = registry.open_registry()
+    gone = registry.create_tenant(reg, "alice")
+    kept = registry.create_tenant(reg, "bobby")
+    for tenant in (gone, kept):
+        images.put(tenant, "ingest", "i.jpg", b"i")
+        images.put(tenant, "source", "s.jpg", b"s")
+    registry.detach_tenant(reg, "alice")
+    registry.purge_tenant(reg, "alice")
+    reg.close()
+    assert images.names(gone, "ingest") == [] and images.names(gone, "source") == []
+    assert images.names(kept, "ingest") == ["i.jpg"] and images.names(kept, "source") == ["s.jpg"]
