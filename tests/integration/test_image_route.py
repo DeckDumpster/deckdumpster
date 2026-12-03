@@ -70,8 +70,19 @@ def test_row_without_object_is_404(two_tenants):
 
 @pytest.mark.parametrize("name", ["..", "a/b", "%2e%2e"])
 def test_invalid_names_are_rejected(two_tenants, name):
-    assert _get(two_tenants.alice, f"/api/ingest/image/{name}")[0] in (400, 404)
-    assert _get(two_tenants.alice, f"/api/source-image/{name}")[0] in (400, 404)
+    assert _get(two_tenants.alice, f"/api/ingest/image/{name}")[0] == 404
+    assert _get(two_tenants.alice, f"/api/source-image/{name}")[0] == 404
+
+
+def test_source_image_is_404_for_another_tenant_and_for_a_row_without_object(two_tenants):
+    _put(two_tenants, "alice", "source", "s2.jpg", b"alice-source")
+    two_tenants.sql("alice", "UPDATE collection SET source_image = ? WHERE id = (SELECT MIN(id) FROM collection)",
+                    "s2.jpg")
+    status, headers, _ = _get(two_tenants.bobby, "/api/source-image/s2.jpg")
+    assert status == 404 and headers["Location"] is None
+    two_tenants.sql("alice", "UPDATE collection SET source_image = ? WHERE id = (SELECT MIN(id) FROM collection)",
+                    "ghost-source.jpg")
+    assert _get(two_tenants.alice, "/api/source-image/ghost-source.jpg")[0] == 404
 
 
 def test_redirect_is_not_cached_past_the_link(two_tenants):
@@ -87,7 +98,7 @@ def test_store_unreachable_is_503(two_tenants):
     _ingest_row(two_tenants, "alice", "r4.jpg")
     two_tenants._run("network", "disconnect", two_tenants.network, two_tenants.minio)
     try:
-        status = _get(two_tenants.alice, "/api/ingest/image/r4.jpg")[0]
+        status, headers, _ = _get(two_tenants.alice, "/api/ingest/image/r4.jpg")
     finally:
         two_tenants._run("network", "connect", two_tenants.network, two_tenants.minio)
-    assert status == 503
+    assert status == 503 and headers["Location"] is None
