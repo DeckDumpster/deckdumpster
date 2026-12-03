@@ -152,52 +152,6 @@ def test_config_without_bucket_is_refused(env):
     assert r.returncode != 0 and "MTGC_BACKUP_S3_BUCKET" in r.stderr
 
 
-# --- per-tenant file sync ---------------------------------------------------
-
-def test_sync_is_keyed_by_database_id(env):
-    seed_tenants(env, [T1, T2], replicate=False)
-    (env.home / "tenant-files" / T1 / "source").mkdir(parents=True)
-    (env.home / "tenant-files" / T2 / "source").mkdir(parents=True)
-    r = env.run("tenant-files-sync.sh")
-    assert r.returncode == 0, r.stderr
-    log = env.aws_log.read_text()
-    assert f"s3://bkt/mtgc-t/tenant-files/{T1}/" in log
-    assert f"s3://bkt/mtgc-t/tenant-files/{T2}/" in log
-    assert "--delete" not in log
-
-
-def test_sync_ignores_directories_the_registry_does_not_name(env):
-    seed_tenants(env, [T1], replicate=False)
-    (env.home / "tenant-files" / T1).mkdir(parents=True)
-    (env.home / "tenant-files" / T3).mkdir(parents=True)  # orphan / predecessor
-    r = env.run("tenant-files-sync.sh")
-    assert r.returncode == 0
-    assert T3 not in env.aws_log.read_text()
-
-
-def test_sync_one_failure_does_not_hide_or_stop_the_rest(env):
-    seed_tenants(env, [T1, T2], replicate=False)
-    for i in (T1, T2):
-        (env.home / "tenant-files" / i).mkdir(parents=True)
-    r = env.run("tenant-files-sync.sh", AWS_FAIL_ID=T1)
-    assert r.returncode == 1
-    assert f"FAILED for {T1}" in r.stderr
-    assert T2 in env.aws_log.read_text()
-
-
-@pytest.mark.parametrize("bad", ["../etc", T1.lower(), T1[:-1]])
-def test_sync_refuses_a_malformed_id(env, bad):
-    make_registry(env.home / "registry.sqlite", [bad])
-    r = env.run("tenant-files-sync.sh")
-    assert r.returncode != 0 and "malformed" in r.stderr
-    assert env.aws_log.read_text() == ""
-
-
-def test_sync_requires_the_registry(env):
-    r = env.run("tenant-files-sync.sh")
-    assert r.returncode != 0 and "registry not found" in r.stderr
-
-
 # --- drill ------------------------------------------------------------------
 
 def test_drill_restores_a_non_first_tenant_and_leaves_others_untouched(env):

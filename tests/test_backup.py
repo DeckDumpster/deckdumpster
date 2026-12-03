@@ -99,9 +99,6 @@ class Rig:
         self.volume = tmp_path / "volume" / "_data"
         self.volume.mkdir(parents=True)
         _make_db(self.volume / "collection.sqlite", 4000)
-        for name, payload in (("source_images", b"jpeg-a"), ("ingest_images", b"jpeg-b")):
-            (self.volume / name).mkdir()
-            (self.volume / name / "photo.jpg").write_bytes(payload * 4096)
 
         self.backups = tmp_path / "backups"
         self.instance_dir = self.backups / "prod"
@@ -233,44 +230,12 @@ def test_a_roomy_night_produces_a_restorable_tarball(rig, tmp_path):
         names = tf.getnames()
         with tf.extractfile("collection.sqlite") as src:
             (restored / "collection.sqlite").write_bytes(src.read())
-        with tf.extractfile("source_images/photo.jpg") as src:
-            photo = src.read()
     assert "collection.sqlite" in names
-    assert "source_images/photo.jpg" in names
-    assert "ingest_images/photo.jpg" in names
 
     conn = sqlite3.connect(restored / "collection.sqlite")
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert conn.execute("SELECT COUNT(*) FROM collection").fetchone()[0] == 4000
     conn.close()
-    assert photo == (rig.volume / "source_images" / "photo.jpg").read_bytes()
-
-
-def test_images_are_never_staged(rig):
-    """~1 GB on prod that the run no longer has to have free.
-
-    The budget only ever set 200 MB aside for the image trees, so copying them
-    into staging could carry a run past a check it had already passed.
-    """
-    result = rig.run()
-    assert result.returncode == 0, result.stdout + result.stderr
-
-    assert rig.staging_at_tar_time == ["collection.sqlite"]
-    tar_argv = rig.tar_log.read_text()
-    assert f"-C {rig.volume} source_images" in tar_argv
-    assert f"-C {rig.volume} ingest_images" in tar_argv
-
-
-def test_an_instance_with_no_images_still_archives_the_directories(rig):
-    """restore.sh copies both trees unconditionally, so both must be in there."""
-    shutil.rmtree(rig.volume / "source_images")
-    result = rig.run()
-    assert result.returncode == 0, result.stdout + result.stderr
-
-    tarball = next(iter(rig.daily.glob("mtgc-prod-*.tar.gz")))
-    with tarfile.open(tarball) as tf:
-        assert "source_images" in tf.getnames()
-        assert "ingest_images/photo.jpg" in tf.getnames()
 
 
 def test_a_dead_runs_staging_is_cleared_before_the_disk_is_measured(rig):

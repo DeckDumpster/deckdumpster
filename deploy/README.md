@@ -757,14 +757,13 @@ is `s3api list-objects-v2`.
 ## Litestream replication and the restore drill
 
 Beside the nightly tarball (which retires only once the drill is green **on prod**),
-the databases are replicated continuously and the tenant files are synced nightly.
+the databases are replicated continuously.
 Installed by `setup.sh` / `deploy.sh` like every timer, **armed by hand**; arming prod
 is Ryan's decision.
 
 | Unit | Does |
 |---|---|
 | `mtgc-litestream` (timer supervises the sidecar) | `litestream replicate` of `collection.sqlite` (today's single tenant), `registry.sqlite`, and `tenants/*.sqlite` in directory mode — a new tenant is picked up live, no config edit. Config is rendered by `litestream-config.sh`; `shared.sqlite` is the catalogue and is not replicated. CPU-fenced. |
-| `mtgc-tenant-files` (03:30) | `tenant-files-sync.sh`: walks the **registry**, keyed by `database_id`, syncing `tenant-files/<id>/` to `s3://<bucket>/mtgc-<inst>/tenant-files/<id>/`. Never by handle or directory, so a re-created handle cannot reach a predecessor's images. One tenant failing is reported and the walk continues; the exit status is the worst. No `--delete`. |
 | `mtgc-litestream-check` (6-hourly) | `litestream-check.sh`: lists the replica, **restores** a sampled tenant and runs `integrity_check`, and fails if the replica position did not advance although a database was written since the last run (pd-1717: liveness is not freshness). |
 
 The **drill** is `litestream-drill.sh <instance>`: restore the registry first, then a

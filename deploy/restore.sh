@@ -4,8 +4,7 @@
 # Stops the instance, replaces data, restarts, and verifies integrity.
 #
 # Restores collection.sqlite, shared.sqlite (if present), registry.sqlite and
-# tenants/ (if present; tenants absent from the backup are removed),
-# source_images/ and ingest_images/.
+# tenants/ (if present; tenants absent from the backup are removed).
 #
 # Usage:
 #   bash deploy/restore.sh [--yes] <backup-file.tar.gz> [instance]
@@ -156,15 +155,6 @@ if [ -d "$STAGING_DIR/tenants" ]; then
         podman cp "$f" "$TEMP_CONTAINER:/data/tenants/$(basename "$f")"
     done
 fi
-
-# Copy images (remove existing first to avoid stale files)
-echo "    Restoring source_images/..."
-podman exec "$TEMP_CONTAINER" rm -rf /data/source_images
-podman cp "$STAGING_DIR/source_images" "$TEMP_CONTAINER:/data/source_images"
-
-echo "    Restoring ingest_images/..."
-podman exec "$TEMP_CONTAINER" rm -rf /data/ingest_images
-podman cp "$STAGING_DIR/ingest_images" "$TEMP_CONTAINER:/data/ingest_images"
 
 # Stop and remove temporary container
 podman rm -f "$TEMP_CONTAINER" >/dev/null

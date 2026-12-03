@@ -6,8 +6,8 @@
 #   replication-doctor.sh --enable [instance]
 #   replication-doctor.sh --detect [instance]   exit 0 iff multi-tenant
 #
-# Installed timers are not running timers: mtgc-litestream, mtgc-litestream-check
-# and mtgc-tenant-files sat installed-but-disabled for the first day of
+# Installed timers are not running timers: mtgc-litestream and
+# mtgc-litestream-check sat installed-but-disabled for the first day of
 # multi-tenant production, and every deploy reported green. Without --enable
 # this only checks, names every unit that is not running, and exits 1. With
 # --enable it enables and starts them first, then checks — deploy.sh does that.
@@ -50,7 +50,7 @@ if [ "$multitenant" = false ]; then
     exit 0
 fi
 
-TIMERS=(mtgc-litestream mtgc-litestream-check mtgc-tenant-files)
+TIMERS=(mtgc-litestream mtgc-litestream-check)
 if [ "$ENABLE" = true ]; then
     for u in "${TIMERS[@]}"; do
         systemctl --user enable --now "${u}-${INSTANCE}.timer"

@@ -11,7 +11,7 @@ from tests.subprocess_run import DEFAULT_TIMEOUT
 
 DEPLOY = Path(__file__).resolve().parent.parent / "deploy"
 CHAIN = ["mtgc-land", "mtgc-derive", "mtgc-prices", "mtgc-ship", "mtgc-value"]
-RETIRED = ["mtgc-catalog-refresh", "mtgc-sealed-catalog", "mtgc-edhrec"]
+RETIRED = ["mtgc-catalog-refresh", "mtgc-sealed-catalog", "mtgc-edhrec", "mtgc-tenant-files"]
 
 
 def _lines(name, ext, key):
