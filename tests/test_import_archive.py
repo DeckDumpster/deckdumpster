@@ -256,3 +256,34 @@ def test_the_reduce_verb_runs_in_process(tmp_path, capsys):
         a.func(a)
     assert e.value.code == 1
     assert "error:" in capsys.readouterr().err
+
+
+# --- space and image placement (sp-ucr86t) ------------------------------
+
+def test_a_short_volume_is_refused_before_anything_is_written(home, tmp_path, monkeypatch):
+    arc = _build(tmp_path)
+    need = archive.required_bytes(arc)
+    monkeypatch.setattr(archive.shutil, "disk_usage",
+                        lambda _p: type("U", (), {"free": need - 1})())
+    with pytest.raises(archive.ArchiveError, match="nothing was written"):
+        archive.import_archive(arc, "friend", "f@example.com")
+    assert not list(home.glob("import-archive-*"))
+    assert _tenants() == []
+
+
+def test_images_are_moved_not_copied(home, tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("copy2 called")
+    monkeypatch.setattr(archive.shutil, "copy2", boom)
+    dbid = archive.import_archive(_build(tmp_path), "friend", "f@example.com")
+    assert (paths.tenant_source_dir(dbid) / "b_1234.jpg").read_bytes() == FILES["images/source_images/b_1234.jpg"]
+    assert (paths.tenant_ingest_dir(dbid) / "a.jpg").read_bytes() == FILES["images/ingest_images/a.jpg"]
+
+
+def test_required_bytes_counts_images_and_database(home, tmp_path):
+    from mtg_collector.tenancy import upgrade
+
+    arc = _build(tmp_path)
+    with tarfile.open(arc) as tf:
+        db = tf.getmember("collection.sqlite").size
+    assert archive.required_bytes(arc) == db + sum(len(b) for b in FILES.values()) + upgrade.database_share(db, db)
