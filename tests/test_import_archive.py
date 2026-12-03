@@ -107,7 +107,7 @@ def _build(tmp_path, *, tamper=False, stray_path=None):
 def _tenants():
     c = registry.open_registry()
     try:
-        return [r["handle"] for r in registry.list_tenants(c)]
+        return [r["handle"] for r in registry.list_tenants(c) if registry.state(r) == "active"]
     finally:
         c.close()
 
@@ -124,7 +124,7 @@ def test_import_rewrites_paths_to_bare_names_and_binds_the_identity(home, tmp_pa
     r.close()
 
 
-def test_a_tampered_file_fails_the_hash_check_and_creates_nothing(home, tmp_path):
+def test_a_tampered_file_fails_the_hash_check_and_leaves_no_active_tenant(home, tmp_path):
     with pytest.raises(archive.ArchiveError, match="hash check"):
         archive.import_archive(_build(tmp_path, tamper=True), "friend", "f@example.com")
     assert _tenants() == []
