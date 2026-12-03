@@ -8377,9 +8377,6 @@ def run(args):
     else:
         access.load_config()
 
-    # Images live in S3: a missing bucket fails the start, not the first upload.
-    image_store.bucket()
-
     db_path = get_db_path(getattr(args, "db", None))
 
     global _ingest_executor, _background_db_path, _shared_db_path

@@ -31,7 +31,6 @@ class _Verifier:
 
 def test_server_starts_multitenant_and_serves_the_tenant(tmp_path, monkeypatch):
     monkeypatch.setenv("MTGC_HOME", str(tmp_path))
-    monkeypatch.setenv("MTGC_LAKE_S3_BUCKET", "unit-bucket")  # run() refuses to start without one
     monkeypatch.delenv("MTGC_DB", raising=False)
     # run() pins MTGC_SHARED_DB in os.environ; setenv first so monkeypatch
     # restores it (a delenv of an absent var records nothing and the pin leaks).

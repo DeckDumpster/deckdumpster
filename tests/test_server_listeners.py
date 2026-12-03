@@ -35,7 +35,6 @@ def clean_env(monkeypatch, tmp_path):
     any test reaches that path) land in the tmpdir.
     """
     monkeypatch.setenv("MTGC_HOME", str(tmp_path))
-    monkeypatch.setenv("MTGC_LAKE_S3_BUCKET", "unit-bucket")  # run() refuses to start without one
     for var in ("MTGC_HTTP_PORT", "MTGC_TLS_CERT", "MTGC_TLS_KEY", "MTGC_SHARED_DB", "MTGC_DB"):
         monkeypatch.delenv(var, raising=False)
     return monkeypatch
