@@ -17,7 +17,7 @@ def test_s3_server_is_versioned_and_round_trips(s3_server):
     assert len(versions) == 2
 
 
-def test_instance_container_reaches_its_own_bucket(instance_name):
+def test_instance_container_reaches_its_own_bucket(request, instance_name):
     container = discover_container(instance_name)
     if container is None:
         pytest.skip("no instance container")
@@ -29,8 +29,10 @@ def test_instance_container_reaches_its_own_bucket(instance_name):
         )
 
     env = exec_("env").stdout
-    if "AWS_ENDPOINT_URL=" not in env:
-        pytest.skip("instance was not brought up with --test (no MinIO beside it)")
+    if "AWS_ENDPOINT_URL=" not in env and not request.config.getoption("--instance"):
+        pytest.skip("default instance was not brought up with --test")
+    # A named --instance must have its MinIO: a skip here would read as a pass.
+    assert "AWS_ENDPOINT_URL=" in env
     assert "MTGC_LAKE_S3_BUCKET=" in env
     put = exec_(
         "python", "-c",

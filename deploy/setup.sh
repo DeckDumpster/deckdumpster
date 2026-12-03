@@ -477,8 +477,11 @@ if [ "$TEST" = "true" ]; then
     S3_NET="mtgc-${INSTANCE}-net"
     S3_CTR="mtgc-${INSTANCE}-minio"
     S3_BUCKET="mtgc-${INSTANCE}-images"
-    S3_AK="mtgc-test-access"
-    S3_SK="mtgc-test-secret-key"
+    # shellcheck source=deploy/minio-test.env
+    . "$SCRIPT_DIR/minio-test.env"
+    S3_AK="$MINIO_TEST_ACCESS_KEY"
+    S3_SK="$MINIO_TEST_SECRET_KEY"
+    S3_REGION="$MINIO_TEST_REGION"
     echo "==> Starting MinIO ($S3_CTR) and a versioned bucket..."
     podman rm -f "$S3_CTR" >/dev/null 2>&1 || true
     podman network rm -f "$S3_NET" >/dev/null 2>&1 || true
@@ -491,20 +494,8 @@ if [ "$TEST" = "true" ]; then
     podman run --rm --network "$S3_NET" --entrypoint python \
         -e AWS_ENDPOINT_URL="http://${S3_CTR}:9000" \
         -e AWS_ACCESS_KEY_ID="$S3_AK" -e AWS_SECRET_ACCESS_KEY="$S3_SK" \
-        -e AWS_REGION=us-east-1 -e BUCKET="$S3_BUCKET" \
-        "$IMAGE" -c '
-import os, time, boto3
-s3 = boto3.client("s3")
-for _ in range(120):
-    try:
-        s3.create_bucket(Bucket=os.environ["BUCKET"])
-        break
-    except Exception:
-        time.sleep(0.5)
-else:
-    raise SystemExit("MinIO never accepted a bucket")
-s3.put_bucket_versioning(Bucket=os.environ["BUCKET"], VersioningConfiguration={"Status": "Enabled"})
-'
+        -e AWS_REGION="$S3_REGION" -e BUCKET="$S3_BUCKET" \
+        "$IMAGE" -c "$(cat "$SCRIPT_DIR/make_versioned_bucket.py")"
     # lake.env is a test instance's alone; written whole, never merged.
     mkdir -p "$HOME/.config/mtgc/${INSTANCE}" "$HOME/.aws"
     cat > "$HOME/.config/mtgc/${INSTANCE}/lake.env" <<LAKEEOF
@@ -512,10 +503,20 @@ MTGC_LAKE_S3_BUCKET=${S3_BUCKET}
 AWS_ENDPOINT_URL=http://${S3_CTR}:9000
 AWS_ACCESS_KEY_ID=${S3_AK}
 AWS_SECRET_ACCESS_KEY=${S3_SK}
-AWS_REGION=us-east-1
+AWS_REGION=${S3_REGION}
 LAKEEOF
     chmod 600 "$HOME/.config/mtgc/${INSTANCE}/lake.env"
     sed -i "/^Environment=MTGC_HOME/a Network=${S3_NET}" "$QUADLET_FILE"
+    # AWS_PROFILE=mtgc-tenant is in the unit, and botocore refuses a profile it
+    # cannot find even with env keys set. The test instance gets its own aws
+    # dir holding that profile instead of touching the host's ~/.aws.
+    AWS_TEST_DIR="$HOME/.config/mtgc/${INSTANCE}/aws"
+    mkdir -p "$AWS_TEST_DIR"
+    printf '[profile mtgc-tenant]\nregion = %s\n' "$S3_REGION" > "$AWS_TEST_DIR/config"
+    printf '[mtgc-tenant]\naws_access_key_id = %s\naws_secret_access_key = %s\n' \
+        "$S3_AK" "$S3_SK" > "$AWS_TEST_DIR/credentials"
+    chmod 600 "$AWS_TEST_DIR/config" "$AWS_TEST_DIR/credentials"
+    sed -i "s|^Volume=%h/.aws:|Volume=${AWS_TEST_DIR}:|" "$QUADLET_FILE"
     systemctl --user daemon-reload
 
     # 3. Package into a backup tarball

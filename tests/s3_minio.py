@@ -11,11 +11,16 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-ROOT_USER = "mtgc-test-access"
-ROOT_PASSWORD = "mtgc-test-secret-key"
-REGION = "us-east-1"
-
-_IMAGE_FILE = Path(__file__).resolve().parent.parent / "deploy" / "minio.image"
+_DEPLOY = Path(__file__).resolve().parent.parent / "deploy"
+_IMAGE_FILE = _DEPLOY / "minio.image"
+_KEYS = dict(
+    line.split("=", 1)
+    for line in (_DEPLOY / "minio-test.env").read_text().splitlines()
+    if line and not line.startswith("#")
+)
+ROOT_USER = _KEYS["MINIO_TEST_ACCESS_KEY"]
+ROOT_PASSWORD = _KEYS["MINIO_TEST_SECRET_KEY"]
+REGION = _KEYS["MINIO_TEST_REGION"]
 
 
 def minio_image() -> str:
@@ -62,17 +67,5 @@ def make_versioned_bucket(client, bucket: str) -> None:
 
 
 # Run inside an image that has boto3 (the instance's own), so a bucket can be
-# made where the host cannot reach MinIO. Endpoint and keys come from the env.
-IN_IMAGE_MAKE_BUCKET = (
-    "import os, time, boto3\n"
-    "s3 = boto3.client('s3')\n"
-    "for _ in range(240):\n"
-    "    try:\n"
-    "        s3.create_bucket(Bucket=os.environ['BUCKET']); break\n"
-    "    except Exception:\n"
-    "        time.sleep(0.25)\n"
-    "else:\n"
-    "    raise SystemExit('MinIO never accepted a bucket')\n"
-    "s3.put_bucket_versioning(Bucket=os.environ['BUCKET'],"
-    " VersioningConfiguration={'Status': 'Enabled'})\n"
-)
+# made where the host cannot reach MinIO; the same script setup.sh --test runs.
+IN_IMAGE_MAKE_BUCKET = (_DEPLOY / "make_versioned_bucket.py").read_text()
