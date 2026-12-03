@@ -72,6 +72,12 @@ def register(subparsers):
     s.add_argument("--dry-run", action="store_true", help="Verify, prune and migrate; write no archive")
     s.set_defaults(func=run_reduce_archive)
 
+    s = sub.add_parser("images-to-s3", help="Move a tenant's local images to S3, verified; reports what is missing")
+    s.add_argument("handle")
+    s.add_argument("--extra-source", metavar="DIR", help="Folder of files no layout on this host holds, matched by basename")
+    s.add_argument("--dry-run", action="store_true", help="Print the same lines and write nothing")
+    s.set_defaults(func=run_images_to_s3)
+
     s = sub.add_parser("legacy-rollback", help="Detach a migrated tenant so the legacy database serves again")
     s.add_argument("handle")
     s.set_defaults(func=run_legacy_rollback)
@@ -203,6 +209,13 @@ def _migrate(conn, args):
         sys.exit(1)
 
 
+def _images_to_s3(conn, args):
+    from mtg_collector.tenancy import migrate_images
+
+    migrate_images.migrate(args.handle, extra_source=args.extra_source, dry_run=args.dry_run,
+                           report=lambda line: print(line, flush=True))
+
+
 def _legacy_migrate(conn, args):
     from mtg_collector.tenancy import upgrade
 
@@ -329,6 +342,7 @@ run_adopt = _guarded(_adopt)
 run_migrate = _guarded(_migrate)
 run_legacy_migrate = _guarded(_legacy_migrate)
 run_import_archive = _guarded(_import_archive)
+run_images_to_s3 = _guarded(_images_to_s3)
 run_legacy_rollback = _guarded(_legacy_rollback)
 run_set_key = _guarded(_set_key)
 run_identity_add = _guarded(_identity_add)

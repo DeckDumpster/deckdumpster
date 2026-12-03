@@ -4,12 +4,12 @@ The archive is one `deckdumpster-export-<host>-<UTC>.tar.gz` holding
 `manifest.json`, `collection.sqlite` and `images/{ingest_images,source_images}/`.
 The database goes through `upgrade.migrate_legacy` (never writes its source,
 refuses a busy file, checks space, compares `collection_digest`); this module
-adds the manifest and hash checks, the image copy, the rewrite of stored
-absolute paths, and the final count comparison. Nothing outside the new tenant
+adds the manifest and hash checks, the streaming of each image into the
+tenant's S3 prefix (sp-mvnl9w), the rewrite of stored absolute paths to bare
+filenames, and the final count comparison. Nothing outside the new tenant
 is touched; a failure after the tenant exists detaches and purges it.
 """
 
-import errno
 import hashlib
 import io
 import json
@@ -54,30 +54,64 @@ def _sha256(path) -> str:
     return h.hexdigest()
 
 
-def extract(archive: str, dest: Path) -> dict:
-    """Unpack `archive` into the empty `dest`, regular files only, and return the verified manifest."""
+def _open(archive: str):
     try:
-        tf = tarfile.open(archive, "r:gz")
+        return tarfile.open(archive, "r:gz")
     except (tarfile.TarError, OSError) as exc:
         raise ArchiveError(f"{archive} is not a readable .tar.gz: {exc}") from exc
-    with tf:
-        root = dest.resolve()
-        for m in tf:
-            if m.isdir():
-                continue
-            parts = Path(m.name).parts
-            if not m.isreg() or Path(m.name).is_absolute() or ".." in parts:
-                raise ArchiveError(f"archive member {m.name!r} is not a plain relative file")
-            target = (root / m.name).resolve()
-            if root not in target.parents:
-                raise ArchiveError(f"archive member {m.name!r} escapes the archive")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with tf.extractfile(m) as src, open(target, "wb") as out:
-                shutil.copyfileobj(src, out)
-    return verify(dest)
 
 
-def verify(root: Path) -> dict:
+def _safe_members(tf, root: Path):
+    """Every regular-file member of `tf`, refusing one that is not a plain relative file."""
+    root = root.resolve()
+    for m in tf:
+        if m.isdir():
+            continue
+        parts = Path(m.name).parts
+        if not m.isreg() or Path(m.name).is_absolute() or ".." in parts:
+            raise ArchiveError(f"archive member {m.name!r} is not a plain relative file")
+        if root not in (root / m.name).resolve().parents:
+            raise ArchiveError(f"archive member {m.name!r} escapes the archive")
+        yield m
+
+
+def _write_member(tf, m, root: Path) -> None:
+    target = root / m.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tf.extractfile(m) as src, open(target, "wb") as out:
+        shutil.copyfileobj(src, out)
+
+
+def extract(archive: str, dest: Path, *, images: bool = True) -> dict:
+    """Unpack `archive` into the empty `dest`, regular files only, and return the verified manifest.
+
+    `images=False` writes only manifest.json and collection.sqlite: the images
+    are read member by member in a second pass (`_put_images`), so no unpacked
+    copy of them is ever held. Every member is still checked for safety.
+    """
+    with _open(archive) as tf:
+        for m in _safe_members(tf, dest):
+            if images or m.name in ("manifest.json", "collection.sqlite"):
+                _write_member(tf, m, dest)
+    return verify(dest, images=images)
+
+
+def _image_entries(manifest: dict) -> dict:
+    """{path: manifest entry}, refusing a path no S3 name can hold."""
+    entries = {}
+    for f in manifest["files"]:
+        rel = f["path"]
+        parts = Path(rel).parts
+        if len(parts) < 3 or parts[0] != "images" or parts[1] not in IMAGE_DIRS or ".." in parts:
+            raise ArchiveError(f"manifest lists {rel!r}, outside images/{{{','.join(IMAGE_DIRS)}}}/")
+        if len(parts) > 3:
+            raise ArchiveError(
+                f"manifest lists {rel!r}, nested below images/{parts[1]}/; an image is stored under one plain filename")
+        entries[rel] = f
+    return entries
+
+
+def verify(root: Path, *, images: bool = True) -> dict:
     mpath = root / "manifest.json"
     if not mpath.is_file():
         raise ArchiveError("archive has no manifest.json")
@@ -94,13 +128,10 @@ def verify(root: Path) -> dict:
         want = manifest["database"]
         if dbfile.stat().st_size != want["size"] or _sha256(dbfile) != want["sha256"]:
             raise ArchiveError("collection.sqlite fails its manifest hash check; the archive was altered or damaged")
-    listed = set()
-    for f in manifest["files"]:
-        rel = f["path"]
-        listed.add(rel)
-        parts = Path(rel).parts
-        if len(parts) < 3 or parts[0] != "images" or parts[1] not in IMAGE_DIRS or ".." in parts:
-            raise ArchiveError(f"manifest lists {rel!r}, outside images/{{{','.join(IMAGE_DIRS)}}}/")
+    listed = _image_entries(manifest)
+    if not images:
+        return manifest
+    for rel, f in listed.items():
         p = root / rel
         if not p.is_file():
             raise ArchiveError(f"manifest lists {rel} but the archive does not hold it")
@@ -109,7 +140,7 @@ def verify(root: Path) -> dict:
     on_disk = {
         p.relative_to(root).as_posix() for p in (root / "images").rglob("*") if p.is_file()
     } if (root / "images").is_dir() else set()
-    extra = on_disk - listed
+    extra = on_disk - set(listed)
     if extra:
         raise ArchiveError(f"archive holds files the manifest does not list: {sorted(extra)[:3]}")
     return manifest
@@ -141,35 +172,52 @@ def _plan_rewrites(db: str, mtgc_home: str, listed: set) -> dict:
     return plan
 
 
-def _tenant_dir(database_id: str, image_dir: str) -> Path:
-    return (paths.tenant_ingest_dir if image_dir == "ingest_images" else paths.tenant_source_dir)(database_id)
+def _put_images(archive: str, manifest: dict, database_id: str, tmp: Path, *, dry_run: bool) -> int:
+    """Second pass: stream each image member to one temp file, check it, put it, delete it.
 
-
-def _place_images(root: Path, manifest: dict, database_id: str) -> int:
-    """Move each manifest image from the unpacked scratch into the tenant's directories.
-
-    The one place images go to their destination. A move needs no second copy;
-    across devices (a dry-run scratch in the system temp directory) it copies.
+    At most one image is on local disk at any moment. Dry-run does everything but
+    the put. Returns the number of images that passed.
     """
-    n = 0
-    for f in manifest["files"]:
-        _, image_dir, *rest = Path(f["path"]).parts
-        dest_dir = paths.ensure_private_dir(_tenant_dir(database_id, image_dir))
-        dest = dest_dir.joinpath(*rest)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            os.replace(root / f["path"], dest)
-        except OSError as exc:
-            if exc.errno != errno.EXDEV:
-                raise
-            shutil.copy2(root / f["path"], dest)
-        n += 1
-    return n
+    from mtg_collector.tenancy import images
+
+    entries = _image_entries(manifest)
+    seen = set()
+    tmp.mkdir(parents=True, exist_ok=True)
+    temp = tmp / "image"
+    with _open(archive) as tf:
+        for m in _safe_members(tf, tmp):
+            if not m.name.startswith("images/"):
+                continue
+            want = entries.get(m.name)
+            if want is None:
+                raise ArchiveError(f"archive holds files the manifest does not list: {[m.name]}")
+            if m.name in seen:
+                raise ArchiveError(f"archive holds {m.name} twice")
+            seen.add(m.name)
+            h = hashlib.sha256()
+            size = 0
+            try:
+                with tf.extractfile(m) as src, open(temp, "wb") as out:
+                    for chunk in iter(lambda: src.read(1 << 20), b""):
+                        h.update(chunk)
+                        size += len(chunk)
+                        out.write(chunk)
+                if size != want["size"] or h.hexdigest() != want["sha256"]:
+                    raise ArchiveError(f"{m.name} fails its manifest hash check; the archive was altered or damaged")
+                if not dry_run:
+                    _, image_dir, name = Path(m.name).parts
+                    images.put(database_id, "ingest" if image_dir == "ingest_images" else "source", name, temp)
+            finally:
+                temp.unlink(missing_ok=True)
+    for rel in entries:
+        if rel not in seen:
+            raise ArchiveError(f"manifest lists {rel} but the archive does not hold it")
+    return len(seen)
 
 
 def required_bytes(archive: str) -> int:
-    """What importing `archive` writes, read from its first two members without unpacking:
-    the database, every image, and the migration's share for the database."""
+    """What importing `archive` writes locally, read from its first two members without unpacking:
+    the database, the migration's share for it, and the largest single image (images go to S3 one at a time)."""
     try:
         tf = tarfile.open(archive, "r:gz")
     except (tarfile.TarError, OSError) as exc:
@@ -183,19 +231,18 @@ def required_bytes(archive: str) -> int:
         if second is None or second.name != "collection.sqlite":
             raise ArchiveError(f"archive's second member is {second.name if second else 'nothing'!r}, not collection.sqlite")
         db = second.size
-    images = sum(f["size"] for f in manifest["files"])
-    return db + images + upgrade.database_share(db, db)
+    largest = max((f["size"] for f in manifest["files"]), default=0)
+    return db + largest + upgrade.database_share(db, db)
 
 
-def _rewrite(db: str, plan: dict, database_id: str, mtgc_home: str) -> int:
+def _rewrite(db: str, plan: dict, mtgc_home: str) -> int:
     prefix = mtgc_home.rstrip("/") + "/"
     changed = 0
     conn = sqlite3.connect(db)
     with closing(conn):
         for (table, col), items in plan.items():
             for old, _rel in items:
-                image_dir, *rest = old[len(prefix):].split("/")
-                new = str(_tenant_dir(database_id, image_dir).joinpath(*rest))
+                *_dirs, new = old[len(prefix):].split("/")
                 changed += conn.execute(f"UPDATE [{table}] SET [{col}] = ? WHERE [{col}] = ?", (new, old)).rowcount
         conn.commit()
     return changed
@@ -362,12 +409,12 @@ def reduce_archive(archive: str, out_dir, *, dry_run: bool = False,
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def _do_import(archive, handle, email, scratch, report):
+def _do_import(archive, handle, email, scratch, report, dry_run=False):
     root = scratch / "archive"
     root.mkdir()
-    manifest = extract(archive, root)
+    manifest = extract(archive, root, images=False)
     report(f"manifest ok: format {manifest['format']}, schema {manifest['schema_version']}, "
-           f"{len(manifest['files'])} image files, every sha256 matches")
+           f"{len(manifest['files'])} image files")
     reduced_from = manifest.get("reduced_from")
     if reduced_from is not None:
         from mtg_collector.db.schema import SCHEMA_VERSION
@@ -393,10 +440,12 @@ def _do_import(archive, handle, email, scratch, report):
             raise ArchiveError(f"tenant {handle} already exists; pick a new handle")
         try:
             tenant_db = str(paths.tenant_db_file(database_id))
-            images = _place_images(root, manifest, database_id)
-            rewritten = _rewrite(tenant_db, plan, database_id, manifest["mtgc_home"])
+            from mtg_collector.tenancy import images as image_store
+
+            images = _put_images(archive, manifest, database_id, scratch / "put", dry_run=dry_run)
+            rewritten = _rewrite(tenant_db, plan, manifest["mtgc_home"])
             counts = _all_tenant_counts(tenant_db) if reduced_from is None else _check_counts(tenant_db, manifest)
-            held = sum(1 for d in IMAGE_DIRS for p in _tenant_dir(database_id, d).rglob("*") if p.is_file())
+            held = images if dry_run else sum(len(image_store.names(database_id, k)) for k in image_store.KINDS)
             if images != len(manifest["files"]) or held != len(manifest["files"]):
                 raise ArchiveError(f"image count {held} != manifest {len(manifest['files'])}")
             registry.add_identity(conn, handle, email)
@@ -419,8 +468,10 @@ def import_archive(archive: str, handle: str, email: str, *, dry_run: bool = Fal
                    report: Callable[[str], None] = _nothing) -> str:
     """Import `archive` as tenant `handle` bound to `email`. Returns the new database_id.
 
-    Dry-run does the same against a scratch home holding a copy of the registry
-    and a link to the shared catalogue, and removes it afterwards.
+    Images are streamed into the tenant's S3 prefix one at a time. Dry-run does
+    the same against a scratch home holding a copy of the registry and a link to
+    the shared catalogue, reads and verifies every image, puts none, and removes
+    the scratch afterwards.
     """
     real_home = paths.home()
     paths.ensure_private_dir(real_home)
@@ -445,7 +496,7 @@ def import_archive(archive: str, handle: str, email: str, *, dry_run: bool = Fal
             if shared.exists() and shared.stat().st_size > 0:
                 os.symlink(shared, scratch / "home" / paths.SHARED_FILE)
             report(f"dry run against scratch home {scratch / 'home'}")
-        return _do_import(archive, handle, email, scratch, report)
+        return _do_import(archive, handle, email, scratch, report, dry_run)
     finally:
         if saved is None:
             os.environ.pop("MTGC_HOME", None)
