@@ -123,8 +123,11 @@ def test_extra_source_supplies_by_basename_and_is_not_deleted(env, tmp_path_fact
     assert (extra / "x.jpg").read_bytes() == b"X"
 
 
-def test_interrupted_run_resumes(env):
+def test_interrupted_run_resumes(env, monkeypatch):
     tid, home = env
+    # Completion order is the pool's; width 1 pins it so the stop point is after exactly two files.
+    real_many = images.put_many
+    monkeypatch.setattr(images, "put_many", lambda t, items, **kw: real_many(t, items, width=1))
     for n in ("a.jpg", "b.jpg", "c.jpg"):
         _put(home / "ingest_images", n, n.encode())
     _insert(tid, lineage=[f"{home}/ingest_images/{n}" for n in ("a.jpg", "b.jpg", "c.jpg")])
@@ -269,13 +272,13 @@ def test_an_upload_whose_etag_differs_keeps_rows_and_file(env, monkeypatch):
     _put(home / "ingest_images", "a.jpg", b"A")
     path = f"{home}/ingest_images/a.jpg"
     _insert(tid, lineage=[path])
-    real_put = images.put
+    real_many = images.put_many
 
-    def lying_put(*a, **k):
-        real_put(*a, **k)
-        return "0" * 32
+    def lying_put_many(*a, **k):
+        for kind, name, _ in real_many(*a, **k):
+            yield kind, name, "0" * 32
 
-    monkeypatch.setattr(images, "put", lying_put)
+    monkeypatch.setattr(images, "put_many", lying_put_many)
     with pytest.raises(images.ImageStoreUnavailable):
         migrate_images.migrate("alice")
     assert _values(tid, "ingest_cache", "image_path") == [path]

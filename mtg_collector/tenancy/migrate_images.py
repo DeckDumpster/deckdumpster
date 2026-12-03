@@ -126,12 +126,38 @@ def migrate(handle: str, *, extra_source=None, dry_run: bool = False,
         emit(status, value, f"{table}.{col}={n}")
 
     conn = None if dry_run else sqlite3.connect(db, timeout=30)
+
+    def finish(status: str, label: str, name: str, rows: dict, path, deletable: bool):
+        """Rewrite this file's rows in their own transaction, then delete the local file."""
+        if not dry_run:
+            changed = 0
+            with conn:
+                for (table, col, value), _n in rows.items():
+                    if value != name:
+                        changed += conn.execute(
+                            f"UPDATE [{table}] SET [{col}] = ? WHERE [{col}] = ?", (name, value)
+                        ).rowcount
+            summary.rows_rewritten += changed
+            if deletable:
+                path.unlink()
+        if status == "uploaded":
+            summary.uploaded += 1
+        else:
+            summary.already_there += 1
+        emit(status, label, _rows_text(rows))
+
     try:
+        located = {}
+        for (kind, name) in sorted(wanted):
+            rows = wanted[(kind, name)]
+            located[(kind, name)] = _find_local(tenant_id, kind, name, {v for (_, _, v) in rows}, extra)
+        stored_etags = images.etags(tenant_id, sorted(wanted))
+        uploads: dict = {}
         for (kind, name) in sorted(wanted):
             rows = wanted[(kind, name)]
             label = f"{kind}/{name}"
-            found = _find_local(tenant_id, kind, name, {v for (_, _, v) in rows}, extra)
-            stored = images.etag(tenant_id, kind, name)
+            found = located[(kind, name)]
+            stored = stored_etags[(kind, name)]
             if found is None:
                 # Nothing local to compare. Only rows already bare, naming an object S3 holds
                 # (a bare ingest-column value may have been a source image: try that kind too),
@@ -144,41 +170,29 @@ def migrate(handle: str, *, extra_source=None, dry_run: bool = False,
                     summary.missing += 1
                     emit("missing", label, _rows_text(rows))
                     continue
-                path, deletable, status = None, False, "already there"
-            else:
-                path, deletable = found
-                md5 = _md5(path)
-            if path is None:
-                pass
-            elif stored is not None:
+                finish("already there", label, name, rows, None, False)
+                continue
+            path, deletable = found
+            md5 = _md5(path)
+            if stored is not None:
                 if stored != md5:
                     summary.conflict += 1
                     emit("conflict", label, _rows_text(rows))
                     continue
-                status = "already there"
+                finish("already there", label, name, rows, path, deletable)
+            elif dry_run:
+                finish("uploaded", label, name, rows, path, deletable)
             else:
-                status = "uploaded"
-                if not dry_run:
-                    if images.put(tenant_id, kind, name, path) != md5:
-                        raise images.ImageStoreUnavailable(
-                            f"{label}: the stored object does not match {path}; rows left untouched"
-                        )
-            if not dry_run:
-                changed = 0
-                with conn:
-                    for (table, col, value) in rows:
-                        if value != name:
-                            changed += conn.execute(
-                                f"UPDATE [{table}] SET [{col}] = ? WHERE [{col}] = ?", (name, value)
-                            ).rowcount
-                summary.rows_rewritten += changed
-                if deletable:
-                    path.unlink()
-            if status == "uploaded":
-                summary.uploaded += 1
-            else:
-                summary.already_there += 1
-            emit(status, label, _rows_text(rows))
+                uploads[(kind, name)] = (label, rows, path, deletable, md5)
+        for kind, name, got in images.put_many(
+            tenant_id, ((k, n, uploads[(k, n)][2]) for (k, n) in uploads)
+        ):
+            label, rows, path, deletable, md5 = uploads[(kind, name)]
+            if got != md5:
+                raise images.ImageStoreUnavailable(
+                    f"{label}: the stored object does not match {path}; rows left untouched"
+                )
+            finish("uploaded", label, name, rows, path, deletable)
     finally:
         if conn is not None:
             conn.close()

@@ -30,6 +30,13 @@ def fake_image_store(monkeypatch):
 
     held = {}
     monkeypatch.setattr(images, "put", lambda t, k, n, data, **kw: held.__setitem__((t, k, n), Path(data).read_bytes()))
+
+    def put_many(t, items, **kw):
+        for k, n, data in items:
+            held[(t, k, n)] = bytes(data)
+            yield k, n, "etag"
+
+    monkeypatch.setattr(images, "put_many", put_many)
     monkeypatch.setattr(images, "names", lambda t, k: sorted(n for (tt, kk, n) in held if (tt, kk) == (t, k)))
     monkeypatch.setattr(images, "delete", lambda t, k, n: held.pop((t, k, n), None))
     return held
@@ -277,13 +284,13 @@ def test_a_short_volume_is_refused_before_anything_is_written(home, tmp_path, mo
     assert _tenants() == []
 
 
-def test_required_bytes_counts_database_and_the_largest_image(home, tmp_path):
+def test_required_bytes_counts_the_database_only(home, tmp_path):
     from mtg_collector.tenancy import upgrade
 
     arc = _build(tmp_path)
     with tarfile.open(arc) as tf:
         db = tf.getmember("collection.sqlite").size
-    assert archive.required_bytes(arc) == db + max(len(b) for b in FILES.values()) + upgrade.database_share(db, db)
+    assert archive.required_bytes(arc) == db + upgrade.database_share(db, db)
 
 
 def test_a_short_scratch_volume_refuses_a_dry_run_too(home, tmp_path, monkeypatch):

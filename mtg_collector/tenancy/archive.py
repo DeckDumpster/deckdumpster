@@ -173,42 +173,46 @@ def _plan_rewrites(db: str, mtgc_home: str, listed: set) -> dict:
 
 
 def _put_images(archive: str, manifest: dict, database_id: str, tmp: Path, *, dry_run: bool) -> int:
-    """Second pass: stream each image member to one temp file, check it, put it, delete it.
+    """Second pass: read each image member into memory, check it against the manifest, put it.
 
-    At most one image is on local disk at any moment. Dry-run does everything but
-    the put. Returns the number of images that passed.
+    No image touches local disk. Members feed `images.put_many` through a generator, so
+    a failed check stops the feed and raises. Dry-run reads and checks every member and
+    puts none. Returns the number of images that passed.
     """
     from mtg_collector.tenancy import images
 
     entries = _image_entries(manifest)
     seen = set()
-    tmp.mkdir(parents=True, exist_ok=True)
-    temp = tmp / "image"
-    with _open(archive) as tf:
-        for m in _safe_members(tf, tmp):
-            if not m.name.startswith("images/"):
-                continue
-            want = entries.get(m.name)
-            if want is None:
-                raise ArchiveError(f"archive holds files the manifest does not list: {[m.name]}")
-            if m.name in seen:
-                raise ArchiveError(f"archive holds {m.name} twice")
-            seen.add(m.name)
-            h = hashlib.sha256()
-            size = 0
-            try:
-                with tf.extractfile(m) as src, open(temp, "wb") as out:
+
+    def read_members():
+        with _open(archive) as tf:
+            for m in _safe_members(tf, tmp):
+                if not m.name.startswith("images/"):
+                    continue
+                want = entries.get(m.name)
+                if want is None:
+                    raise ArchiveError(f"archive holds files the manifest does not list: {[m.name]}")
+                if m.name in seen:
+                    raise ArchiveError(f"archive holds {m.name} twice")
+                seen.add(m.name)
+                h = hashlib.sha256()
+                chunks = []
+                with tf.extractfile(m) as src:
                     for chunk in iter(lambda: src.read(1 << 20), b""):
                         h.update(chunk)
-                        size += len(chunk)
-                        out.write(chunk)
-                if size != want["size"] or h.hexdigest() != want["sha256"]:
+                        chunks.append(chunk)
+                data = b"".join(chunks)
+                if len(data) != want["size"] or h.hexdigest() != want["sha256"]:
                     raise ArchiveError(f"{m.name} fails its manifest hash check; the archive was altered or damaged")
-                if not dry_run:
-                    _, image_dir, name = Path(m.name).parts
-                    images.put(database_id, "ingest" if image_dir == "ingest_images" else "source", name, temp)
-            finally:
-                temp.unlink(missing_ok=True)
+                _, image_dir, name = Path(m.name).parts
+                yield "ingest" if image_dir == "ingest_images" else "source", name, data
+
+    if dry_run:
+        for _ in read_members():
+            pass
+    else:
+        for _ in images.put_many(database_id, read_members()):
+            pass
     for rel in entries:
         if rel not in seen:
             raise ArchiveError(f"manifest lists {rel} but the archive does not hold it")
@@ -217,7 +221,7 @@ def _put_images(archive: str, manifest: dict, database_id: str, tmp: Path, *, dr
 
 def required_bytes(archive: str) -> int:
     """What importing `archive` writes locally, read from its first two members without unpacking:
-    the database, the migration's share for it, and the largest single image (images go to S3 one at a time)."""
+    the database and the migration's share for it. Images go straight to S3 and never touch local disk."""
     try:
         tf = tarfile.open(archive, "r:gz")
     except (tarfile.TarError, OSError) as exc:
@@ -226,13 +230,12 @@ def required_bytes(archive: str) -> int:
         first = tf.next()
         if first is None or first.name != "manifest.json":
             raise ArchiveError(f"archive's first member is {first.name if first else 'nothing'!r}, not manifest.json")
-        manifest = json.load(tf.extractfile(first))
+        json.load(tf.extractfile(first))
         second = tf.next()
         if second is None or second.name != "collection.sqlite":
             raise ArchiveError(f"archive's second member is {second.name if second else 'nothing'!r}, not collection.sqlite")
         db = second.size
-    largest = max((f["size"] for f in manifest["files"]), default=0)
-    return db + largest + upgrade.database_share(db, db)
+    return db + upgrade.database_share(db, db)
 
 
 def _rewrite(db: str, plan: dict, mtgc_home: str) -> int:
@@ -468,7 +471,7 @@ def import_archive(archive: str, handle: str, email: str, *, dry_run: bool = Fal
                    report: Callable[[str], None] = _nothing) -> str:
     """Import `archive` as tenant `handle` bound to `email`. Returns the new database_id.
 
-    Images are streamed into the tenant's S3 prefix one at a time. Dry-run does
+    Images are read into memory and put into the tenant's S3 prefix several at a time, never written to local disk. Dry-run does
     the same against a scratch home holding a copy of the registry and a link to
     the shared catalogue, reads and verifies every image, puts none, and removes
     the scratch afterwards.
