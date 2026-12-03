@@ -22,6 +22,8 @@ KINDS = ("ingest", "source")
 SINGLE_SEGMENT = "single"
 LINK_EXPIRES = 300
 _BUCKET_ENV = "MTGC_LAKE_S3_BUCKET"
+# What an S3 server answers a conditional create when the key is already held.
+_HELD_CODES = ("PreconditionFailed", "412", "ConditionalRequestConflict")
 
 
 class ImageMissing(LookupError):
@@ -92,17 +94,16 @@ def put(tenant_id: Optional[str], kind: str, name: str, data: Union[bytes, Path,
     key = _key(tenant_id, kind, name)
     body = data if isinstance(data, (bytes, bytearray)) else Path(data).read_bytes()
     extra = {"IfNoneMatch": "*"} if create_only else {}
-    from botocore.exceptions import ClientError
+    from botocore.exceptions import BotoCoreError, ClientError
 
     try:
-        with _s3_errors():
-            _client().put_object(Bucket=bucket(), Key=key, Body=bytes(body), **extra)
+        _client().put_object(Bucket=bucket(), Key=key, Body=bytes(body), **extra)
     except ClientError as exc:
-        if create_only and exc.response.get("Error", {}).get("Code") in (
-            "PreconditionFailed", "412", "ConditionalRequestConflict",
-        ):
+        if create_only and exc.response.get("Error", {}).get("Code") in _HELD_CODES:
             raise ImageExists(f"{kind} image {name!r} already exists") from exc
-        raise
+        raise ImageStoreUnavailable(f"image store request failed: {exc}") from exc
+    except BotoCoreError as exc:
+        raise ImageStoreUnavailable(f"image store request failed: {exc}") from exc
 
 
 @contextlib.contextmanager

@@ -132,3 +132,26 @@ def test_purging_a_tenant_deletes_its_prefix_and_only_its_prefix(tmp_path, monke
     reg.close()
     assert images.names(gone, "ingest") == [] and images.names(gone, "source") == []
     assert images.names(kept, "ingest") == ["i.jpg"] and images.names(kept, "source") == ["s.jpg"]
+
+
+def test_cli_tenant_purge_deletes_the_prefix(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+
+    from mtg_collector.db import registry
+    from mtg_collector.tenancy import keycrypt
+
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path))
+    monkeypatch.setenv("MTGC_MASTER_KEY", keycrypt.generate_master_key())
+    reg = registry.open_registry()
+    tenant = registry.create_tenant(reg, "carol")
+    registry.detach_tenant(reg, "carol")
+    reg.close()
+    images.put(tenant, "ingest", "i.jpg", b"i")
+    images.put(tenant, "source", "s.jpg", b"s")
+    out = subprocess.run(
+        [sys.executable, "-m", "mtg_collector", "tenant", "purge", "carol", "--confirm", "carol"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    assert images.names(tenant, "ingest") == [] and images.names(tenant, "source") == []
