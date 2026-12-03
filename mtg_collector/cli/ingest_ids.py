@@ -234,7 +234,7 @@ def run(args):
         collection_repo=collection_repo,
         condition=condition,
         source=args.source,
-        source_image=store_source_image(args.source_image) if args.source_image else None,
+        source_image=store_source_image(None, args.source_image, args.source_image) if args.source_image else None,
     )
 
     # Commit or rollback

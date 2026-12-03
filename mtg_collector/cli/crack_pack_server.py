@@ -40,6 +40,7 @@ from mtg_collector.http_cache import (
 from mtg_collector.services.pack_generator import PackGenerator, ck_url_for
 from mtg_collector.static_assets import hasher_for
 from mtg_collector.tenancy import current_tenant
+from mtg_collector.tenancy import images as image_store
 from mtg_collector.tenancy import paths as tenant_paths
 from mtg_collector.tenancy.connection import tenant_connection
 from mtg_collector.tenancy.fairpool import FairPool
@@ -225,11 +226,6 @@ def _batch_ingest_query(image_id=None):
         query += " AND id = ?"
         params.append(image_id)
     return query, params
-
-
-def _get_ingest_images_dir(tenant_id=None) -> Path:
-    from mtg_collector.tenancy.images import ingest_images_dir
-    return ingest_images_dir(tenant_id)
 
 
 def _md5_file(filepath: str) -> str:
@@ -733,11 +729,17 @@ def _no_key_error(tenant_id, what):
 
 
 def _process_image_core(conn, image_id, img, log_fn, tenant_id=None):
-    """Process a single image: OCR -> Claude -> DB lookup. Returns final status string.
+    """Process a single image: OCR -> Claude -> DB lookup.
 
     Used by both the SSE endpoint and background workers.
-    log_fn(event_type, data_dict) is called for progress events.
+    log_fn(event_type, data_dict) is called for progress events. The image is
+    read from the store into a temp file that is gone when the step ends.
     """
+    with image_store.open_temp(tenant_id, "ingest", img["stored_name"]) as local:
+        return _process_image_local(conn, image_id, img, log_fn, str(local), tenant_id)
+
+
+def _process_image_local(conn, image_id, img, log_fn, image_path, tenant_id=None):
     from mtg_collector.services.agent import run_agent as real_agent
     from mtg_collector.services.fake_agent import run_agent as fake_agent
     from mtg_collector.services.ocr import run_ocr_with_boxes
@@ -764,7 +766,7 @@ def _process_image_core(conn, image_id, img, log_fn, tenant_id=None):
     from mtg_collector.tenancy.apikey import tenant_api_key
     from mtg_collector.utils import now_iso
 
-    image_path = str(_get_ingest_images_dir(tenant_id) / img["stored_name"])
+    stored_name = img["stored_name"]
     md5 = img["md5"]
 
     _log_ingest(f"Processing image {image_id}: {img['filename']} (MD5={md5})")
@@ -846,7 +848,7 @@ def _process_image_core(conn, image_id, img, log_fn, tenant_id=None):
         """INSERT OR REPLACE INTO ingest_cache
            (image_md5, image_path, ocr_result, claude_result, agent_trace, api_usage, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (md5, image_path, json.dumps(ocr_fragments),
+        (md5, stored_name, json.dumps(ocr_fragments),
          json.dumps(claude_cards), json.dumps(agent_trace),
          json.dumps(api_usage) if api_usage else None, now_iso()),
     )
@@ -2989,15 +2991,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 continue
 
             stored_name = original_name
-            dest = _get_ingest_images_dir(self.tenant_id) / stored_name
-
-            if dest.exists():
+            try:
+                image_store.put(self.tenant_id, "ingest", stored_name, file_content, create_only=True)
+            except image_store.ImageExists:
                 collisions.append(original_name)
                 continue
 
-            dest.write_bytes(file_content)
-
-            md5 = _md5_file(str(dest))
+            md5 = hashlib.md5(file_content).hexdigest()
 
             cursor = conn.execute(
                 """INSERT INTO ingest_images (filename, stored_name, md5, status, set_hint, created_at, updated_at)
@@ -3835,9 +3835,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             return
 
         # Delete file
-        filepath = _get_ingest_images_dir(self.tenant_id) / img["stored_name"]
-        if filepath.is_file():
-            filepath.unlink()
+        image_store.delete(self.tenant_id, "ingest", img["stored_name"])
 
         conn.execute("DELETE FROM ingest_images WHERE id = ?", (image_id,))
         conn.commit()
@@ -3853,13 +3851,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         if "/" in filename or "\\" in filename or ".." in filename:
             self._send_json({"error": "Invalid filename"}, 400)
             return
-        from mtg_collector.tenancy.images import tenant_image_path
-        filepath = tenant_image_path(self.tenant_id, filename)
-        if filepath is None or not filepath.is_file():
+        try:
+            with image_store.open_temp(self.tenant_id, "ingest", filename) as local:
+                content = local.read_bytes()
+                suffix = local.suffix
+        except (ValueError, image_store.ImageMissing):
             self._send_json({"error": "Not found"}, 404)
             return
-        content = filepath.read_bytes()
-        content_type = self._CONTENT_TYPES.get(filepath.suffix, "application/octet-stream")
+        content_type = self._CONTENT_TYPES.get(suffix, "application/octet-stream")
         # The one path that was already doing caching correctly; its headers are
         # unchanged.  See CACHE_IMMUTABLE for what these URLs actually rest on,
         # and why the window is a day rather than a year.
@@ -4268,8 +4267,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         ext = Path(original_name).suffix.lower()
         stored_name = f"corners_{ts}{ext}"
-        dest = _get_ingest_images_dir(self.tenant_id) / stored_name
-        dest.write_bytes(file_content)
+        image_store.put(self.tenant_id, "ingest", stored_name, file_content)
         image_key = stored_name
 
         _log_ingest(f"Corner detect: saved {original_name} as {stored_name}")
@@ -4277,7 +4275,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         # Run Claude Vision corner detection
         try:
             claude = ClaudeVision(api_key=tenant_api_key(self.tenant_id))
-            detections, skipped = claude.read_card_corners(str(dest))
+            with image_store.open_temp(self.tenant_id, "ingest", stored_name) as local:
+                detections, skipped = claude.read_card_corners(str(local))
         except Exception as e:
             self._send_json({"error": f"Claude Vision error: {e}"}, 500)
             return
@@ -4449,10 +4448,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
             # Store source image permanently if image_key provided
             source_image = None
+            md5 = ""
             if image_key:
-                src_path = _get_ingest_images_dir(self.tenant_id) / image_key
-                if src_path.exists():
-                    source_image = store_source_image(str(src_path), self.tenant_id)
+                with image_store.open_temp(self.tenant_id, "ingest", image_key) as local:
+                    md5 = _md5_file(str(local))
+                    source_image = store_source_image(self.tenant_id, local, image_key)
 
             added = []
             entry_ids = []
@@ -4482,7 +4482,6 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 entry_ids.append(entry_id)
 
                 # Insert lineage record with batch_id
-                md5 = _md5_file(str(_get_ingest_images_dir(self.tenant_id) / image_key)) if image_key else ""
                 conn.execute(
                     """INSERT INTO ingest_lineage (collection_id, image_md5, image_path, card_index, batch_id, created_at)
                        VALUES (?, ?, ?, ?, ?, ?)""",

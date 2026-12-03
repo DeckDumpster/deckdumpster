@@ -5,7 +5,7 @@ the real ASGI front door driven in-process. Every proof has a control arm: the
 same request that is refused for the other tenant succeeds for the owner, so a
 test that passed because nothing was there to find cannot pass.
 
-Covered here: the cross-tenant data proof (read, write, delete), the image proof,
+Covered here: the cross-tenant data proof (read, write, delete), the image proof (now integration),
 the leftover-header escalation proof, the ratchet of authenticated routes, and
 the cache-header enumeration. The JWT negative list lives in
 test_access_identity.py; deploy/handles.sh runs the same shapes against a real
@@ -24,7 +24,7 @@ from mtg_collector.asgi_app import PUBLIC_ROUTES, create_app
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.cli.page_routes import PAGE_ROUTES
 from mtg_collector.db import registry
-from mtg_collector.tenancy import MultiTenantResolver, images, paths
+from mtg_collector.tenancy import MultiTenantResolver, paths
 from tests.jwks_server import JwksServer
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
@@ -124,46 +124,7 @@ def test_b_cannot_delete_a(world):
     assert len(_binder_names(paths.tenant_db_file(w.a))) == 2
 
 
-# --- images ---------------------------------------------------------------------
-
-def test_b_cannot_fetch_a_image(world):
-    w = world
-    (images.ingest_images_dir(w.a) / "a.jpg").write_bytes(b"alice-bytes")
-    got = w.client.get("/api/ingest/image/a.jpg", headers=w.ha)
-    assert got.status_code == 200 and got.content == b"alice-bytes"  # control arm
-    assert w.client.get("/api/ingest/image/a.jpg", headers=w.hb).status_code == 404
-
-
-def test_one_filename_two_tenants_two_files(world):
-    w = world
-    (images.ingest_images_dir(w.a) / "same.jpg").write_bytes(b"A")
-    (images.ingest_images_dir(w.b) / "same.jpg").write_bytes(b"B")
-    assert w.client.get("/api/ingest/image/same.jpg", headers=w.ha).content == b"A"
-    assert w.client.get("/api/ingest/image/same.jpg", headers=w.hb).content == b"B"
-
-
-@pytest.mark.parametrize("name", [
-    "../{a}/ingest/a.jpg",
-    "..%2F{a}%2Fingest%2Fa.jpg",
-    "%2e%2e/{a}/ingest/a.jpg",
-    "..\\{a}\\ingest\\a.jpg",
-])
-def test_b_cannot_reach_a_image_by_path(world, name):
-    w = world
-    (images.ingest_images_dir(w.a) / "a.jpg").write_bytes(b"alice-bytes")
-    r = w.client.get("/api/ingest/image/" + name.format(a=w.a), headers=w.hb)
-    assert r.status_code in (400, 404)
-    assert b"alice-bytes" not in r.content
-
-
-def test_no_image_is_served_from_the_pre_tenancy_global_dir(world):
-    w = world
-    legacy = w.home / "ingest_images"
-    legacy.mkdir()
-    (legacy / "old.jpg").write_bytes(b"global")
-    for h in (w.ha, w.hb):
-        assert w.client.get("/api/ingest/image/old.jpg", headers=h).status_code == 404
-
+# The image proofs live in tests/integration/test_isolation_images.py: images are in S3 now.
 
 # --- identity cannot be steered by anything but the verified token --------------
 
