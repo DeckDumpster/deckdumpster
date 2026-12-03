@@ -28,8 +28,7 @@
 #      only the comparison catches it.
 #   7. Every tenant image the registry names (tenant-files/<database_id>/**, older
 #      than the threshold) has an object of the same size at the same key under
-#      the prefix. The nightly tenant-files sync puts them there; this is its
-#      check (sp-uxn1gf).
+#      the prefix. Whatever writes them there is judged by this check.
 #   8. All of the above pass -> ping the off-box monitor (healthchecks.io).
 #
 # The ping happens HERE and only on a verified-fresh result. Pinging from inside
@@ -228,10 +227,9 @@ fi
 
 # --- Tenant images: every file old enough to have been synced is in S3 -------
 #
-# The ids come from the registry through the function the sync walks, so the two
-# always agree on which tenants count; a directory the registry does not name is
-# ignored, as the sync ignores it. A file newer than the window is not required
-# yet: the sync runs once a night.
+# The ids come from the registry through the registry, so only tenants it names count;
+# a directory the registry does not name is ignored. A file newer than the window
+# is not required yet.
 TF_NOTE=""
 if [ -n "$HOME_DIR" ] && [ -f "${HOME_DIR}/registry.sqlite" ]; then
     TF_IDS="$(bash -c '. "$1/litestream-lib.sh"; mtgc_ls_tenant_ids "$2"' _ "$SCRIPT_DIR" "${HOME_DIR}/registry.sqlite")" \

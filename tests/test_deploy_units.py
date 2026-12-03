@@ -291,11 +291,12 @@ def test_prune_removes_every_timer_the_host_has(host):
 
 
 def test_a_redeploy_retires_the_timers_the_chain_replaced(host):
-    """The three replaced timers are not in the repo, so the install loop cannot
+    """The replaced and retired timers are not in the repo, so the install loop cannot
     overwrite them: left alone they stay armed and refresh a second time."""
     host.setup("inst", "8083")
-    host.write_units("inst", "mtgc-catalog-refresh", "mtgc-sealed-catalog", "mtgc-edhrec")
-    assert {"mtgc-catalog-refresh", "mtgc-sealed-catalog", "mtgc-edhrec"} <= host.installed("inst")
+    host.write_units("inst", "mtgc-catalog-refresh", "mtgc-sealed-catalog", "mtgc-edhrec",
+                     "mtgc-tenant-files")
+    assert {"mtgc-catalog-refresh", "mtgc-sealed-catalog", "mtgc-edhrec", "mtgc-tenant-files"} <= host.installed("inst")
 
     host.deploy("inst")
 

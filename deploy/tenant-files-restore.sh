@@ -4,7 +4,7 @@
 #
 #   tenant-files-restore.sh <instance> <database_id> <dest-dir>
 #
-# The reverse of tenant-files-sync.sh: copies
+# Copies
 # s3://<bucket>/mtgc-<inst>/tenant-files/<database_id>/ into <dest-dir>. The
 # destination is required and has no default, so nothing is written into a live
 # volume unless the caller names it. The id must be well formed and named by the

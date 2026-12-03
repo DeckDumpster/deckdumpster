@@ -402,7 +402,7 @@ mtgc_install_units "$INSTANCE" "$REPO_DIR"
 # --- Optional: initialize data volume (always exercises restore.sh) ---
 
 # Helper: package backup-able data from a volume into a tarball.
-# Extracts collection.sqlite, source_images/, and ingest_images/.
+# Extracts collection.sqlite and shared.sqlite.
 create_backup_tarball() {
     local volume="$1"
     local image="$2"
@@ -417,14 +417,10 @@ create_backup_tarball() {
 
     podman cp "$temp:/data/collection.sqlite" "$staging/collection.sqlite"
     podman cp "$temp:/data/shared.sqlite" "$staging/shared.sqlite" 2>/dev/null || true
-    podman cp "$temp:/data/source_images" "$staging/source_images" 2>/dev/null \
-        || mkdir -p "$staging/source_images"
-    podman cp "$temp:/data/ingest_images" "$staging/ingest_images" 2>/dev/null \
-        || mkdir -p "$staging/ingest_images"
     podman rm -f "$temp" >/dev/null
 
     # Include shared.sqlite in the tarball if it exists (after db split)
-    local tar_files="collection.sqlite source_images ingest_images"
+    local tar_files="collection.sqlite"
     [ -f "$staging/shared.sqlite" ] && tar_files="$tar_files shared.sqlite"
     tar czf "$tarball_path" -C "$staging" $tar_files
     rm -rf "$staging"

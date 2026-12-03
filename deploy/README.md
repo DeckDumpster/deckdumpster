@@ -703,7 +703,7 @@ it asks S3 what is actually there, and goes red when:
 | newest object older than `MTGC_BACKUP_MAX_AGE_HOURS` (30) | the upload stopped |
 | newest object under `MTGC_BACKUP_MIN_BYTES` (1 MiB) | a 0-byte object is not a backup |
 | newest object >`MTGC_BACKUP_MAX_SHRINK_PCT`% (10) smaller than the previous one | content went missing; a truncated dump has a plausible mtime and a plausible size |
-| a file under `tenant-files/<database_id>/` on the volume (id named by the registry), older than `MTGC_BACKUP_MAX_AGE_HOURS`, has no same-size object at `<prefix>tenant-files/<id>/<path>` | the nightly tenant-files sync stopped, failed for one tenant, or never ran. These objects are not judged as tarballs |
+| a file under `tenant-files/<database_id>/` on the volume (id named by the registry), older than `MTGC_BACKUP_MAX_AGE_HOURS`, has no same-size object at `<prefix>tenant-files/<id>/<path>` | the upload of a tenant file to S3 failed or never happened. These objects are not judged as tarballs |
 | `MTGC_BACKUP_S3_BUCKET` unset | nothing off-box to be fresh — a failure, never a skip |
 
 Only when all of those pass does it ping the off-box monitor. The ping lives here
@@ -757,21 +757,20 @@ is `s3api list-objects-v2`.
 ## Litestream replication and the restore drill
 
 Beside the nightly tarball (which retires only once the drill is green **on prod**),
-the databases are replicated continuously and the tenant files are synced nightly.
+the databases are replicated continuously.
 Installed by `setup.sh` / `deploy.sh` like every timer, **armed by hand**; arming prod
 is Ryan's decision.
 
 | Unit | Does |
 |---|---|
 | `mtgc-litestream` (timer supervises the sidecar) | `litestream replicate` of `collection.sqlite` (today's single tenant), `registry.sqlite`, and `tenants/*.sqlite` in directory mode — a new tenant is picked up live, no config edit. Config is rendered by `litestream-config.sh`; `shared.sqlite` is the catalogue and is not replicated. CPU-fenced. |
-| `mtgc-tenant-files` (03:30) | `tenant-files-sync.sh`: walks the **registry**, keyed by `database_id`, syncing `tenant-files/<id>/` to `s3://<bucket>/mtgc-<inst>/tenant-files/<id>/`. Never by handle or directory, so a re-created handle cannot reach a predecessor's images. One tenant failing is reported and the walk continues; the exit status is the worst. No `--delete`. |
 | `mtgc-litestream-check` (6-hourly) | `litestream-check.sh`: lists the replica, **restores** a sampled tenant and runs `integrity_check`, and fails if the replica position did not advance although a database was written since the last run (pd-1717: liveness is not freshness). |
 
 The **drill** is `litestream-drill.sh <instance>`: restore the registry first, then a
 **non-first** tenant into a scratch directory, and assert every other live tenant file
 is byte-identical before and after. It fails with fewer than two tenants. Restore
 order is always registry, then tenant, then the tenant's files
-(`tenant-files-restore.sh`): every live file older than `MTGC_BACKUP_MAX_AGE_HOURS`
+(`tenant-files-restore.sh`, which reads the S3 copy): every live file older than `MTGC_BACKUP_MAX_AGE_HOURS`
 (30) must be in the restore with the same sha256.
 
 The scripts assume the registry's `user(handle, database_id, retired_at)` table
