@@ -274,6 +274,7 @@ jobs:
         # no timings and no annotations (sp-undk0p). ci.sh's per-tier walls fire first.
         timeout-minutes: 80
         env:
+          MTGC_CI_RUNNER: ${{ needs.provision.outputs.label }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DECKDUMP_CI_TIERS: ${{ steps.tiers.outputs.tiers }}
           # Pull/push of the deckdumpster-deps base image (deploy/deps-image.sh).

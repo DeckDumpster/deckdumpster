@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.deploy_host import declared_host_env
+
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -62,7 +64,7 @@ def run_deploy(tmp_path):
     (tmp_path / "tmp").mkdir()
 
     def run(serves, publish_8080):
-        env = dict(os.environ)
+        env = declared_host_env(bin_dir)
         env.update(
             TMPDIR=str(tmp_path / "tmp"),
             HOME=str(home),

@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.deploy_host import declared_host_env
+
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -63,7 +65,7 @@ def box(tmp_path):
     write_stubs(bin_dir, {"podman": PODMAN_STUB})
     tmpdir = tmp_path / "tmp"
     tmpdir.mkdir()
-    env = dict(os.environ)
+    env = declared_host_env(bin_dir)
     env.update(
         HOME=str(tmp_path / "home"),
         PATH=f"{bin_dir}:{env['PATH']}",
@@ -217,7 +219,7 @@ def host(tmp_path):
     (home / ".config/containers/systemd").mkdir(parents=True)
     (home / ".config/containers/systemd/mtgc-prod.container").write_text("")
     (tmp_path / "tmp").mkdir()
-    env = dict(os.environ)
+    env = declared_host_env(bin_dir)
     env.update(
         TMPDIR=str(tmp_path / "tmp"),
         HOME=str(home),

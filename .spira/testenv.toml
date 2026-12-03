@@ -5,7 +5,9 @@
 # and the browser system libraries, which the unit tier installs.
 # The uv image stands in for CI's host runner: lint and unit need only python+uv.
 # integration and ui drive deploy/ci.sh itself, which needs podman and systemd and
-# so only works where those are reachable; they are not in `default`.
+# so only works where those are reachable; they are not in `default`. setup.sh refuses
+# any host but deploy/prod-host or a CI runner claiming MTGC_CI_RUNNER (sp-9qmwuq), so
+# these two refuse here, in a container on any other host.
 image = "ghcr.io/astral-sh/uv:python3.12-bookworm"
 workdir = "/work"
 timeout = 1800
