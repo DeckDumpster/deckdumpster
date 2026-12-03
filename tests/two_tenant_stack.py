@@ -48,6 +48,11 @@ _ACCESS_ENV = {
 }
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 class Tenant:
     """One tenant's view of the stack: JSON over the published port."""
 
@@ -59,16 +64,22 @@ class Tenant:
         return {HEADER: self.token}
 
     def raw(self, method: str, path: str, data: dict | None = None):
+        status, _, body = self.raw_noredirect(method, path, data, follow=True)
+        return status, body
+
+    def raw_noredirect(self, method: str, path: str, data: dict | None = None, *, follow=False):
+        """(status, headers, body); a 3xx is returned, not followed, unless `follow`."""
         body = None if data is None else json.dumps(data).encode()
         headers = dict(self.headers)
         if body is not None:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(self.base + path, data=body, method=method, headers=headers)
+        opener = urllib.request.build_opener() if follow else urllib.request.build_opener(_NoRedirect)
         try:
-            resp = urllib.request.urlopen(req, timeout=30)
-            return resp.status, resp.read()
+            resp = opener.open(req, timeout=60)
+            return resp.status, resp.headers, resp.read()
         except urllib.error.HTTPError as exc:
-            return exc.code, exc.read()
+            return exc.code, exc.headers, exc.read()
 
     def json(self, method: str, path: str, data: dict | None = None):
         status, body = self.raw(method, path, data)
@@ -143,6 +154,25 @@ class TwoTenantStack:
             aws_secret_access_key=s3_minio.ROOT_PASSWORD, region_name=s3_minio.REGION,
         )
         s3_minio.make_versioned_bucket(self.s3, self.bucket)
+
+    def sql(self, handle: str, statement: str, *params):
+        """Run one write against a tenant's own database file, from inside the container."""
+        script = (
+            "import sqlite3, sys, json; c = sqlite3.connect(sys.argv[1]); "
+            "c.execute(sys.argv[2], json.loads(sys.argv[3])); c.commit()"
+        )
+        db = f"/data/tenants/{self.ids[handle]}.sqlite"
+        return self._run("exec", self.container, "python3", "-c", script, db, statement, json.dumps(params))
+
+    def fetch_in_container(self, url: str) -> bytes:
+        """GET `url` from inside the container: a signed link names the in-network endpoint."""
+        script = "import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1]).read())"
+        out = subprocess.run(
+            [*self.podman, "exec", self.container, "python3", "-c", script, url],
+            capture_output=True, timeout=60,
+        )
+        assert out.returncode == 0, out.stderr
+        return out.stdout
 
     def keys(self, prefix: str = "") -> list:
         """Every object key in the stack's bucket under `prefix`."""

@@ -68,6 +68,11 @@ CACHE_IMMUTABLE = "public, max-age=86400, immutable"
 #: able from an ingest bug.
 CACHE_API = "private, no-cache"
 
+#: The photo routes' 302 to a presigned link.  Under the link's 300 s life, so a
+#: browser never reuses a link S3 has stopped honouring; ``private`` keeps it out of
+#: the shared edge.  The tenant layer lets exactly this on a 302 through its no-store.
+CACHE_IMAGE_REDIRECT = "private, max-age=240"
+
 #: Compressible content types.  Images, PDFs and fonts in already-compressed
 #: containers are omitted: gzip costs CPU on both ends and returns nothing.
 GZIPPABLE = frozenset({
