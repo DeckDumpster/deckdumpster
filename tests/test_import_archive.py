@@ -310,3 +310,48 @@ def test_required_bytes_names_a_first_member_that_is_not_the_manifest(tmp_path):
     junk.write_bytes(b"not a tar")
     with pytest.raises(archive.ArchiveError, match="not a readable"):
         archive.required_bytes(str(junk))
+
+
+# --- the image pass (sp-mvnl9w) -----------------------------------------
+
+def _rewritten(src, dst, *, extra=(), drop=()):
+    """Copy a tarball, adding members (name, bytes) and dropping names."""
+    with tarfile.open(src) as tin, tarfile.open(dst, "w:gz") as tout:
+        for m in tin:
+            if m.name in drop:
+                continue
+            tout.addfile(m, io.BytesIO(tin.extractfile(m).read()))
+        for name, data in extra:
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            tout.addfile(ti, io.BytesIO(data))
+    return str(dst)
+
+
+def test_a_dry_run_still_verifies_every_image_and_puts_none(home, tmp_path, fake_image_store):
+    bad = _alter(_build(tmp_path), "images/ingest_images/a.jpg", tmp_path / "bad.tar.gz")
+    with pytest.raises(archive.ArchiveError, match="hash check"):
+        archive.import_archive(bad, "friend", "f@example.com", dry_run=True)
+    assert fake_image_store == {}
+
+
+def test_an_image_member_the_manifest_does_not_list_is_refused(home, tmp_path):
+    arc = _rewritten(_build(tmp_path), tmp_path / "x.tar.gz", extra=[("images/ingest_images/extra.jpg", b"?")])
+    with pytest.raises(archive.ArchiveError, match="does not list"):
+        archive.import_archive(arc, "friend", "f@example.com")
+    assert _tenants() == []
+
+
+def test_a_duplicate_image_member_is_refused(home, tmp_path):
+    arc = _rewritten(_build(tmp_path), tmp_path / "x.tar.gz",
+                     extra=[("images/ingest_images/a.jpg", FILES["images/ingest_images/a.jpg"])])
+    with pytest.raises(archive.ArchiveError, match="twice"):
+        archive.import_archive(arc, "friend", "f@example.com")
+    assert _tenants() == []
+
+
+def test_a_manifest_image_the_archive_lacks_is_refused(home, tmp_path):
+    arc = _rewritten(_build(tmp_path), tmp_path / "x.tar.gz", drop=["images/source_images/b_1234.jpg"])
+    with pytest.raises(archive.ArchiveError, match="does not hold it"):
+        archive.import_archive(arc, "friend", "f@example.com")
+    assert _tenants() == []
