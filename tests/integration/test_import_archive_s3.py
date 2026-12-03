@@ -50,19 +50,27 @@ def test_import_puts_every_image_and_writes_no_local_image(s3_server, store, tmp
     c.close()
 
 
-def test_import_never_holds_more_than_one_image_on_disk(store, tmp_path, monkeypatch):
-    seen = []
-    real = images.put
+def test_import_writes_no_image_to_local_disk(store, tmp_path, s3_server, monkeypatch):
+    held = []
+    real = images.put_many
 
-    def spy(tenant_id, kind, name, data, **kw):
-        scratch = Path(data).parent
-        seen.append(sum(1 for p in scratch.rglob("*") if p.is_file()))
-        return real(tenant_id, kind, name, data, **kw)
+    def spy(tenant_id, items, **kw):
+        def watch():
+            for kind, name, data in items:
+                held.append(data)
+                yield kind, name, data
 
-    monkeypatch.setattr(images, "put", spy)
-    archive.import_archive(_build(tmp_path), "friend", "f@example.com")
-    assert len(seen) == len(FILES)
-    assert max(seen) == 1
+        return real(tenant_id, watch(), **kw)
+
+    monkeypatch.setattr(images, "put_many", spy)
+    dbid = archive.import_archive(_build(tmp_path), "friend", "f@example.com")
+    assert len(held) == len(FILES)
+    assert all(type(d) is bytes for d in held)
+    assert not (store / "tenant-files").exists()
+    assert [p for p in store.rglob("*") if p.is_file() and p.suffix == ".jpg"] == []
+    for member, (kind, name) in KINDS.items():
+        body = s3_server.client.get_object(Bucket=s3_server.bucket, Key=f"tenant-files/{dbid}/{kind}/{name}")["Body"].read()
+        assert body == FILES[member]
 
 
 def test_a_hash_mismatch_purges_the_tenant_and_its_objects(store, tmp_path, s3_server):
