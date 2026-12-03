@@ -15,18 +15,32 @@ def _put(stack, handle, name, body):
     )
 
 
+def _row(stack, handle, name):
+    stack.sql(handle, "INSERT INTO ingest_images (filename, stored_name, md5) VALUES (?, ?, ?)",
+              name, name, "x")
+
+
+def _fetch(stack, who, name):
+    """Follow the route's redirect the way a browser would: the link, from in-network."""
+    status, headers, _ = getattr(stack, who).raw_noredirect("GET", f"/api/ingest/image/{name}")
+    assert status == 302, status
+    return stack.fetch_in_container(headers["Location"])
+
+
 def test_b_cannot_fetch_a_image(two_tenants):
     _put(two_tenants, "alice", "a.jpg", b"alice-bytes")
-    status, body = two_tenants.alice.raw("GET", "/api/ingest/image/a.jpg")
-    assert status == 200 and body == b"alice-bytes"  # control arm
+    _row(two_tenants, "alice", "a.jpg")
+    assert _fetch(two_tenants, "alice", "a.jpg") == b"alice-bytes"  # control arm
     assert two_tenants.bobby.raw("GET", "/api/ingest/image/a.jpg")[0] == 404
 
 
 def test_one_filename_two_tenants_two_files(two_tenants):
+    for who in ("alice", "bobby"):
+        _row(two_tenants, who, "same.jpg")
     _put(two_tenants, "alice", "same.jpg", b"A")
     _put(two_tenants, "bobby", "same.jpg", b"B")
-    assert two_tenants.alice.raw("GET", "/api/ingest/image/same.jpg")[1] == b"A"
-    assert two_tenants.bobby.raw("GET", "/api/ingest/image/same.jpg")[1] == b"B"
+    assert _fetch(two_tenants, "alice", "same.jpg") == b"A"
+    assert _fetch(two_tenants, "bobby", "same.jpg") == b"B"
 
 
 @pytest.mark.parametrize("name", [
