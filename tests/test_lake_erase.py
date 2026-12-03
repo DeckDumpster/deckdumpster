@@ -10,6 +10,9 @@ from mtg_collector.lake import keys as lake_keys
 from mtg_collector.lake import resolve as rs
 from mtg_collector.tenancy import paths
 
+# Purging lists the tenant's S3 objects; these tests are not about images.
+pytestmark = pytest.mark.usefixtures("empty_image_store")
+
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):

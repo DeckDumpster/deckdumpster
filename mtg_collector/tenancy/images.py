@@ -62,8 +62,11 @@ def _key(tenant_id: Optional[str], kind: str, name: Optional[str]) -> str:
 
 def _client():
     import boto3
+    from botocore.config import Config
 
-    return boto3.client("s3")
+    # SigV4 explicitly: boto3's default for a presigned S3 GET in us-east-1 is the
+    # legacy SigV2 query form, which carries `Expires=` and not `X-Amz-Expires=`.
+    return boto3.client("s3", config=Config(signature_version="s3v4"))
 
 
 def _not_found(exc) -> bool:
