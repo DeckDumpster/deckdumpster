@@ -119,13 +119,15 @@ def test_unset_tls_certs_mounts_only_the_data_volume():
         ln for ln in render("myinst", ":8081", "", "").splitlines()
         if ln.startswith("Volume=")
     ]
-    assert volumes == ["Volume=mtgc-myinst-data:/data:Z"]
+    # the .aws mount is the lake credential, not a cert mount (sp-ykougm)
+    assert volumes == ["Volume=%h/.aws:/root/.aws:ro,Z", "Volume=mtgc-myinst-data:/data:Z"]
 
 
 def test_tls_certs_renders_read_only_mount_at_certs():
     unit = render("myinst", ":8081", "", "%h/.config/mtgc/certs")
     volumes = [ln for ln in unit.splitlines() if ln.startswith("Volume=")]
     assert volumes == [
+        "Volume=%h/.aws:/root/.aws:ro,Z",
         "Volume=mtgc-myinst-data:/data:Z",
         "Volume=%h/.config/mtgc/certs:/certs:ro,Z",
     ]
@@ -338,3 +340,10 @@ def test_the_start_limit_window_outlasts_the_restarts_it_counts():
         f"{burst} attempts {restart_sec}s apart span {restart_sec * burst}s, "
         f"which does not fit in a {interval}s window — the limit cannot fire."
     )
+
+
+def test_rendered_unit_reaches_the_lake_bucket_as_mtgc_tenant():
+    unit = render("myinst", ":8081", "")
+    assert "EnvironmentFile=%h/.config/mtgc/myinst/lake.env" in unit.splitlines()
+    assert "Environment=AWS_PROFILE=mtgc-tenant" in unit.splitlines()
+    assert "Volume=%h/.aws:/root/.aws:ro,Z" in unit.splitlines()

@@ -31,10 +31,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from tests import s3_minio
 from tests.container_store import podman_argv
 
 HEADER = "Cf-Access-Jwt-Assertion"
 JWKS_PORT = 18099
+MINIO_PORT = 19000
 TOKEN_TTL_S = 6 * 3600
 ALICE = "alice@example.org"
 BOBBY = "bobby@example.org"
@@ -91,6 +93,8 @@ class TwoTenantStack:
         self.volume = f"mtgc-twot-{tag}"
         self.container = f"mtgc-twot-{tag}"
         self.sidecar = f"mtgc-twot-jwks-{tag}"
+        self.minio = f"mtgc-twot-minio-{tag}"
+        self.bucket = f"mtgc-twot-{tag}".lower()
         self.work = Path(tempfile.mkdtemp(prefix="twot."))
         self.base = ""
         self.alice: Tenant
@@ -142,6 +146,8 @@ class TwoTenantStack:
         for k, v in {
             "MTGC_HOME": "/data", "MTGC_DB": "/data/collection.sqlite",
             "MTGC_MULTITENANT": "1", "MTGC_HTTP_PORT": "8080", **_ACCESS_ENV,
+            # MinIO is a sidecar in this container's namespace, so it is loopback.
+            **s3_minio.aws_env(f"http://127.0.0.1:{MINIO_PORT}", self.bucket),
         }.items():
             env += ["-e", f"{k}={v}"]
         self._run("run", "-d", "--name", self.container,
@@ -155,6 +161,18 @@ class TwoTenantStack:
             "-e", f"JWKS_PORT={JWKS_PORT}", "-e", f"JWKS_TOKEN_TTL={TOKEN_TTL_S}",
             "--entrypoint", "python", self.image,
             "/jwks/jwks_server.py", "serve", "/jwks/out", ALICE, BOBBY,
+        )
+
+        self._run("run", "-d", "--name", self.minio, "--network", f"container:{self.container}",
+                  "-e", f"MINIO_ROOT_USER={s3_minio.ROOT_USER}",
+                  "-e", f"MINIO_ROOT_PASSWORD={s3_minio.ROOT_PASSWORD}",
+                  s3_minio.minio_image(), "server", "/data", "--address", f":{MINIO_PORT}")
+        self._run(
+            "run", "--rm", "--network", f"container:{self.container}",
+            "--entrypoint", "python", "-e", f"BUCKET={self.bucket}",
+            *[a for k, v in s3_minio.aws_env(f"http://127.0.0.1:{MINIO_PORT}", self.bucket).items()
+              for a in ("-e", f"{k}={v}")],
+            self.image, "-c", s3_minio.IN_IMAGE_MAKE_BUCKET,
         )
 
         port = self._published_port()
@@ -187,7 +205,7 @@ class TwoTenantStack:
         self._until(up, f"{self.base}{path}")
 
     def stop(self):
-        for name in (self.sidecar, self.container):
+        for name in (self.minio, self.sidecar, self.container):
             self._run("rm", "-f", name, check=False)
         self._run("volume", "rm", "-f", self.volume, check=False)
         shutil.rmtree(self.work, ignore_errors=True)
