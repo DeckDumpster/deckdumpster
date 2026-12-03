@@ -72,7 +72,28 @@ sys.exit(0 if v[0] == v[1] else 1)
 PY
 fi
 
+# 3. Then its files. Every live file old enough to have been through a nightly
+# sync must be in the restore with the same bytes.
+LIVE_FILES="$HOME_DIR/tenant-files/$TARGET"
+FILES_NOTE="no tenant files to restore"
+restore_failed=0
+if [ -d "$LIVE_FILES" ]; then
+    bash "$SCRIPT_DIR/tenant-files-restore.sh" "$INSTANCE" "$TARGET" "$SCRATCH/tenant-files/$TARGET" >/dev/null \
+        || restore_failed=1
+    compared=0
+    while IFS= read -r -d '' f; do
+        rel="${f#"$LIVE_FILES"/}"
+        restored="$SCRATCH/tenant-files/$TARGET/$rel"
+        [ -f "$restored" ] || fail "tenant $TARGET's file $rel is not in the restore"
+        [ "$(sha256sum < "$f")" = "$(sha256sum < "$restored")" ] \
+            || fail "tenant $TARGET's file $rel differs from the restore"
+        compared=$((compared + 1))
+    done < <(find "$LIVE_FILES" -type f -mmin "+$(( ${MTGC_BACKUP_MAX_AGE_HOURS:-30} * 60 ))" -print0 | sort -z)
+    [ "$restore_failed" = 0 ] || fail "could not restore tenant $TARGET's files"
+    FILES_NOTE="${compared} tenant file(s) compared"
+fi
+
 AFTER="$(fingerprint "$TARGET")"
 [ "$BEFORE" = "$AFTER" ] || fail "the drill changed another tenant's live files"
 
-echo "litestream-drill: OK — registry and tenant ${TARGET} restored; ${#IDS[@]} tenants, the other $((${#IDS[@]} - 1)) byte-identical"
+echo "litestream-drill: OK — registry and tenant ${TARGET} restored; ${#IDS[@]} tenants, the other $((${#IDS[@]} - 1)) byte-identical; ${FILES_NOTE}"
