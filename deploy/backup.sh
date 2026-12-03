@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Back up an MTGC instance (database + images).
+# Back up an MTGC instance (databases only; images live in S3).
 # Runs on the host, outside the container. No sudo required.
 #
 # Usage:

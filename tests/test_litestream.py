@@ -1,4 +1,4 @@
-"""Litestream backups (sp-sal0ci): config, per-tenant file sync, drill, check.
+"""Litestream backups (sp-sal0ci): config, drill, check.
 
 `aws` and `litestream` are PATH shims, as in test_backup_check.py: the aws shim
 records argv and replays a listing; the litestream shim "restores" by copying a
@@ -29,7 +29,6 @@ case "$*" in
     dest="${@: -1}"
     [ -d "$LS_REPLICA/$key" ] || exit 1
     mkdir -p "$dest"; cp -r "$LS_REPLICA/$key/." "$dest"; exit 0;;
-  *"s3 sync"*) case "$*" in *"${AWS_FAIL_ID:-@@none@@}"*) exit 1;; esac; exit 0;;
 esac
 cat "$AWS_STUB_OUT"
 exit "${AWS_STUB_RC:-0}"
@@ -93,7 +92,6 @@ def env(tmp_path):
         "AWS_CALL_LOG": str(tmp_path / "aws.log"),
         "AWS_STUB_OUT": str(tmp_path / "aws.out"),
     }
-    e.pop("AWS_FAIL_ID", None)
 
     class Env:
         pass

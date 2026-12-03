@@ -83,7 +83,7 @@ echo "    Backup file validated."
 if [ "$YES" = "false" ]; then
     echo ""
     echo "WARNING: This will replace ALL data for instance '$INSTANCE'."
-    echo "    The current database and images will be overwritten."
+    echo "    The current databases will be overwritten."
     echo ""
     read -r -p "Continue? [y/N] " response
     if [[ ! "$response" =~ ^[Yy]$ ]]; then
