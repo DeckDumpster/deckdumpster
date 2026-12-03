@@ -63,6 +63,11 @@ password manager, and the pinned litestream binary (`deploy/litestream-install.s
    Pass: `mtg tenant list` shows the tenants; `lake-key status` shows the same
    tombstones as before. An empty or tombstone-less registry is **stop**, not
    "carry on": absence is never permission (`LAKE-KEYS.md`).
+   **Tenant files.** For each id the restored registry names:
+   `bash deploy/tenant-files-restore.sh <inst> <id> <home>/tenant-files/<id>`
+   (copies `s3://<bucket>/mtgc-<inst>/tenant-files/<id>/`; refuses an id the registry
+   does not name). Pass: it prints `N file(s) in <dest>` with N matching the tenant's
+   photo count. `deploy/litestream-drill.sh` rehearses this step.
 2. **Master key.** Write the password-manager copy to
    `~/.config/mtgc/<inst>/tenant-master.key`, mode 600 (directory 700). Pass:
    `mtg tenant lake-key status` prints the fingerprint recorded when it was minted.
