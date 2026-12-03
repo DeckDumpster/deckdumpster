@@ -133,8 +133,17 @@ def test_b_sees_no_trace_of_a_on_any_page(route, browser, two_tenants, alice_dat
 PHOTO = 'img[src^="/api/source-image/"]'
 
 
-def _batch_photo_state(browser, tenant, base, batch_id):
+def _batch_photo_state(browser, tenant, stack, batch_id):
+    base = stack.base
     ctx = browser.new_context(ignore_https_errors=True, extra_http_headers=tenant.headers)
+    # The signed link names MinIO as the server container sees it (`http://<minio>:9000`), which a
+    # browser on the host cannot resolve. Serve that one origin by fetching the link from inside the
+    # network, exactly as the route tests do; the bytes are still what the signed link returns.
+    ctx.route(
+        f"http://{stack.minio}:9000/**",
+        lambda route: route.fulfill(
+            status=200, content_type="image/jpeg",
+            body=stack.fetch_in_container(route.request.url)))
     try:
         page = ctx.new_page()
         page.goto(f"{base}/batches/{batch_id}", wait_until="load", timeout=budget_ms(ROUND_TRIP_BUDGET_MS))
@@ -154,9 +163,9 @@ def _batch_photo_state(browser, tenant, base, batch_id):
 
 def test_batch_page_shows_its_photo_to_alice_and_none_to_bobby(browser, two_tenants, alice_data):
     batch_id = alice_data["ids"]["batch"]
-    count, widths = _batch_photo_state(browser, two_tenants.alice, two_tenants.base, batch_id)
+    count, widths = _batch_photo_state(browser, two_tenants.alice, two_tenants, batch_id)
     assert count == 1 and widths[0] > 0, f"alice's batch photo: {count} img, widths {widths}"
-    assert _batch_photo_state(browser, two_tenants.bobby, two_tenants.base, batch_id)[0] == 0
+    assert _batch_photo_state(browser, two_tenants.bobby, two_tenants, batch_id)[0] == 0
 
 
 def test_the_collection_page_is_alices_for_alice_and_empty_for_bobby(browser, two_tenants, alice_data):
