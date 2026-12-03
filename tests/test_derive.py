@@ -11,6 +11,7 @@ network live is refused.
 import gzip
 import json
 import sqlite3
+import sys
 
 import pytest
 import requests
@@ -50,13 +51,17 @@ BODIES = {
 }
 
 
+# The upstream the stubs serve; the `partition` fixture points it at the test's own.
+ACTIVE = BODIES
+
+
 class _Resp:
     status_code = 200
     headers = {}
 
     def __init__(self, url):
         self.url = url
-        self.content = BODIES[url]
+        self.content = ACTIVE[url]
 
     def json(self):
         return json.loads(self.content)
@@ -76,7 +81,7 @@ class _Resp:
 
 class _Urlopen:
     def __init__(self, req, timeout=None):
-        self._body = BODIES[req.full_url]
+        self._body = ACTIVE[req.full_url]
 
     def read(self):
         return self._body
@@ -107,7 +112,8 @@ def _dump(db):
 
 
 @pytest.fixture
-def partition(tmp_path, monkeypatch):
+def partition(tmp_path, monkeypatch, request):
+    monkeypatch.setattr(sys.modules[__name__], "ACTIVE", getattr(request, "param", BODIES))
     raw = tmp_path / "raw"
     monkeypatch.setenv("MTGC_LAKE_RAW_DIR", str(raw))
     monkeypatch.setenv("MTGC_HOME", str(tmp_path / "inline-home"))
@@ -189,3 +195,54 @@ def test_landing_alone_writes_no_catalogue(partition, tmp_path):
     reset_run()
     assert run_id
     assert before == sorted(p.name for p in tmp_path.glob("*.sqlite"))
+
+
+def _card(cid, name, set_code, cn):
+    return {**CARDS[0], "id": cid, "oracle_id": "or-" + cid, "name": name, "set": set_code,
+            "collector_number": cn}
+
+
+def _upstream(card_count, bulk, search=None):
+    sets = json.loads(BODIES["https://api.scryfall.com/sets"])
+    sets["data"] = [{**sets["data"][0], "code": "ounk", "name": "Unknown", "card_count": card_count}]
+    out = {**BODIES,
+           "https://api.scryfall.com/sets": json.dumps(sets).encode(),
+           BULK_URI: gzip.compress("".join(json.dumps(c) + "\n" for c in bulk).encode())}
+    if search is not None:
+        out["https://api.scryfall.com/cards/search?q=set%3Aounk+lang%3Aen&unique=prints"
+            "&order=collector_number"] = json.dumps(
+                {"object": "list", "data": search, "has_more": False}).encode()
+    return out
+
+
+def _manifest_urls(raw):
+    return [line for p in raw.rglob("*") if p.is_file() and p.suffix in (".json", ".jsonl")
+            for line in p.read_text().splitlines() if "cards/search" in line]
+
+
+SHARED_CN = [_card("a-1", "Twin", "ounk", "7"), _card("a-2", "Twin", "ounk", "7")]
+SHORT_BULK = [_card("b-1", "One", "ounk", "1"), _card("b-2", "Two", "ounk", "2")]
+
+
+@pytest.mark.parametrize("partition", [_upstream(2, SHARED_CN)], indirect=True)
+def test_derive_completes_when_a_set_has_prints_sharing_a_collector_number(partition):
+    raw, db = partition
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT COUNT(*) FROM printings WHERE set_code='ounk'").fetchone()[0] == 1
+    assert not _manifest_urls(raw)
+
+
+@pytest.mark.parametrize("partition", [_upstream(
+    3, SHORT_BULK, SHORT_BULK + [_card("b-3", "Three", "ounk", "3")])], indirect=True)
+def test_a_set_short_in_the_bulk_is_still_backfilled(partition, tmp_path, monkeypatch):
+    raw, inline_db = partition
+    assert _manifest_urls(raw)
+    monkeypatch.setattr(requests.Session, "request", _no_network)
+    monkeypatch.setattr(requests.Session, "get", _no_network)
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path / "derive-home"))
+    derived = str(tmp_path / "derived.sqlite")
+    data_cmd.derive_catalog(derived, raw_root=str(raw))
+    reset_run()
+    a = _dump(inline_db)
+    assert len([r for r in a["printings"] if "ounk" in repr(r)]) == 3
+    assert a == _dump(derived)
