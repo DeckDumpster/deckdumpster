@@ -83,7 +83,7 @@ def test_correct_rule_is_0(run):
     rule("raw/"),                              # reaches the catalog
     rule("lake/catalog/"),
     rule("", shape="legacy"),
-    {"Rules": GOOD["Rules"] + rule("raw/")["Rules"]},   # right rule plus a bad second
+    {"Rules": GOOD["Rules"] + rule("raw/")["Rules"]},   # both good rules plus a bad third
 ], ids=["whole-bucket", "365-days", "raw", "lake", "legacy-empty", "good-plus-raw"])
 def test_wrong_rule_is_1(run, doc):
     r = run("--check", lifecycle=doc)
@@ -235,9 +235,19 @@ def test_prefixes_and_retention_have_not_drifted_across_their_homes():
     assert re.search(r'^TENANT_PREFIX="%s"$' % re.escape(resolve.TENANT_PREFIX), script, re.M)
     assert re.search(r'^CATALOG_PREFIXES="%s"$' % " ".join(resolve.CATALOG_PREFIXES), script, re.M)
     assert re.search(r"^RETENTION_DAYS=%d$" % resolve.RETENTION_DAYS, script, re.M)
-    (r,) = GOOD["Rules"]
+    by_id = {r["ID"]: r for r in GOOD["Rules"]}
+    assert set(by_id) == {"tenant-90d", "tenant-files-recovery"}
+    r = by_id["tenant-90d"]
     assert r["Filter"]["Prefix"] == resolve.TENANT_PREFIX
     assert r["Expiration"]["Days"] == resolve.RETENTION_DAYS
+    f = by_id["tenant-files-recovery"]
+    assert f["Filter"]["Prefix"] == "tenant-files/"
+    assert "Expiration" not in f
+    assert f["NoncurrentVersionExpiration"]["NoncurrentDays"] == 30
+    tf = (REPO / "deploy" / "infra" / "lake" / "main.tf").read_text()
+    assert 'prefix = "tenant-files/"' in tf
+    assert re.search(r'variable "tenant_files_noncurrent_days"[^}]*default\s*=\s*30',
+                     (REPO / "deploy" / "infra" / "lake" / "variables.tf").read_text(), re.S)
     sop = (REPO / "deploy" / "LAKE-SOP.md").read_text()
     assert f'"Prefix":"{resolve.TENANT_PREFIX}"' in sop.replace(" ", "")
     assert f'"Days":{resolve.RETENTION_DAYS}' in sop.replace(" ", "")
