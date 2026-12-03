@@ -30,7 +30,6 @@ from mtg_collector.http_cache import (
     CACHE_API,
     CACHE_DOCUMENT,
     CACHE_HASHED_ASSET,
-    CACHE_IMMUTABLE,
     RangeNotSatisfiable,
     compute_etag,
     etag_matches,
@@ -1518,7 +1517,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._api_ingest2_next_card(int(image_id) if image_id else None)
         elif path.startswith("/api/ingest/image/"):
             filename = unquote(path[len("/api/ingest/image/"):])
-            self._api_ingest_serve_image(filename)
+            self._api_serve_image("ingest", filename)
+        elif path.startswith("/api/source-image/"):
+            self._api_serve_image("source", unquote(path[len("/api/source-image/"):]))
         # Sealed product API routes
         elif path == "/api/sealed/products/sets":
             self._api_sealed_products_sets()
@@ -3846,23 +3847,47 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     # ── Ingest image serving (shared by ingest2 frontend) ──
 
-    def _api_ingest_serve_image(self, filename):
-        # Sanitize filename
-        if "/" in filename or "\\" in filename or ".." in filename:
-            self._send_json({"error": "Invalid filename"}, 400)
-            return
+    # The cache window of the redirect: under the link's own life (LINK_EXPIRES),
+    # so a browser never reuses a link S3 has already stopped honouring.
+    _IMAGE_REDIRECT_CACHE = "private, max-age=240"
+
+    def _api_serve_image(self, kind, name):
+        """302 to a presigned S3 link, after proving the name is this tenant's row."""
         try:
-            with image_store.open_temp(self.tenant_id, "ingest", filename) as local:
-                content = local.read_bytes()
-                suffix = local.suffix
-        except (ValueError, image_store.ImageMissing):
+            image_store._check_name(name)
+        except ValueError:
             self._send_json({"error": "Not found"}, 404)
             return
-        content_type = self._CONTENT_TYPES.get(suffix, "application/octet-stream")
-        # The one path that was already doing caching correctly; its headers are
-        # unchanged.  See CACHE_IMMUTABLE for what these URLs actually rest on,
-        # and why the window is a day rather than a year.
-        self._respond(content, content_type, CACHE_IMMUTABLE, ranges=True)
+        conn = self._get_conn()
+        try:
+            if kind == "ingest":
+                owned = conn.execute(
+                    "SELECT 1 FROM ingest_images WHERE stored_name = ? "
+                    "OR EXISTS (SELECT 1 FROM ingest_lineage WHERE image_path = ?)",
+                    (name, name),
+                ).fetchone()
+            else:
+                owned = conn.execute(
+                    "SELECT 1 FROM collection WHERE source_image = ? LIMIT 1", (name,)
+                ).fetchone()
+        finally:
+            conn.close()
+        if not owned:
+            self._send_json({"error": "Not found"}, 404)
+            return
+        try:
+            if not image_store.exists(self.tenant_id, kind, name):
+                self._send_json({"error": "Not found"}, 404)
+                return
+            location = image_store.link(self.tenant_id, kind, name)
+        except image_store.ImageStoreUnavailable as exc:
+            self._send_json({"error": str(exc)}, 503)
+            return
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Cache-Control", self._IMAGE_REDIRECT_CACHE)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     # (Legacy session-based ingest pipeline removed — use ingest2 endpoints)
 
