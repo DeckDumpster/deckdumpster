@@ -536,6 +536,20 @@ def test_a_tenant_file_object_is_not_judged_as_a_tarball(check, tmp_path):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert check.pinged()
+    assert "1 tenant(s), 0 tenant file(s) in S3" in result.stdout
+
+
+def test_many_synced_tenant_files_all_pass(check, tmp_path):
+    n = 300
+    tenant_home(check, tmp_path, {f"source/{i}.jpg": (10, 48) for i in range(n)})
+    lines = [
+        s3_line(40, 10, f"mtgc-prod/tenant-files/{TENANT_ID}/source/{i}.jpg") for i in range(n)
+    ]
+
+    result = check.run(listing=HEALTHY + "\n" + "\n".join(lines))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"{n} tenant file(s) in S3" in result.stdout
 
 
 def test_a_registered_tenant_file_missing_from_s3_fails(check, tmp_path):
@@ -555,6 +569,8 @@ def test_a_tenant_file_of_a_different_size_in_s3_fails(check, tmp_path):
     result = check.run(listing=photo_listing(199_999, age_hours=40))
 
     assert result.returncode == 1
+    assert TENANT_ID in result.stderr
+    assert "source/a.jpg" in result.stderr
     assert check.pinged("/fail")
 
 

@@ -236,7 +236,10 @@ TF_NOTE=""
 if [ -n "$HOME_DIR" ] && [ -f "${HOME_DIR}/registry.sqlite" ]; then
     TF_IDS="$(bash -c '. "$1/litestream-lib.sh"; mtgc_ls_tenant_ids "$2"' _ "$SCRIPT_DIR" "${HOME_DIR}/registry.sqlite")" \
         || stale "cannot read the tenant list from ${HOME_DIR}/registry.sqlite"
-    TF_KEYS="$(printf '%s\n' "$TFILES" | awk -F'\t' 'NF >= 3 { print $2 "\t" $3 }')"
+    declare -A TF_SIZE_OF=()
+    while IFS=$'\t' read -r _ TF_OSIZE TF_OKEY; do
+        [ -z "$TF_OKEY" ] || TF_SIZE_OF["$TF_OKEY"]="$TF_OSIZE"
+    done <<<"$TFILES"
     NTF_TENANTS=0
     NTF_FILES=0
     while IFS= read -r TF_ID; do
@@ -249,7 +252,7 @@ if [ -n "$HOME_DIR" ] && [ -f "${HOME_DIR}/registry.sqlite" ]; then
         while IFS= read -r -d '' TF_FILE; do
             TF_REL="${TF_FILE#"${TF_DIR}/"}"
             TF_SIZE="$(stat -c %s "$TF_FILE")"
-            if printf '%s\n' "$TF_KEYS" | grep -qxF "${TF_SIZE}"$'\t'"${PREFIX}tenant-files/${TF_ID}/${TF_REL}"; then
+            if [ "${TF_SIZE_OF[${PREFIX}tenant-files/${TF_ID}/${TF_REL}]:-}" = "$TF_SIZE" ]; then
                 NTF_FILES=$(( NTF_FILES + 1 ))
             else
                 TF_BAD=$(( TF_BAD + 1 ))
