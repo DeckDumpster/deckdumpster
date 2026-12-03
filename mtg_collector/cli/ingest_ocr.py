@@ -368,7 +368,7 @@ def run(args):
 
     # Step 5: Insert into collection
     condition = normalize_condition(args.condition)
-    si = store_source_image(image_path)
+    si = store_source_image(None, image_path, image_path)
 
     added = 0
     for r in resolved:
