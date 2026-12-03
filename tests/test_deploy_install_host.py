@@ -102,7 +102,8 @@ def test_deploy_refuses_an_undeclared_host(box):
 
 
 def test_ci_runner_claim_admits_a_test_instance(box):
-    r = box.run(SETUP, "ci-test", "--test", hostname="ip-10-0-0-1",
+    # No --test: that mode seeds data through real podman, which a stub cannot do.
+    r = box.run(SETUP, "ci-test", hostname="ip-10-0-0-1",
                 claim="ci-deckdumpster-1-1", runner="ci-deckdumpster-1-1")
     assert r.returncode == 0, r.stdout + r.stderr
     assert (box.home / ".config/containers/systemd/mtgc-ci-test.container").is_file()
@@ -122,6 +123,6 @@ def test_ci_runner_claim_never_admits_prod(box):
 
 
 def test_declared_host_installs(box):
-    r = box.run(SETUP, "inst", "--test", hostname=DECLARED)
+    r = box.run(SETUP, "inst", hostname=DECLARED)
     assert r.returncode == 0, r.stdout + r.stderr
     assert (box.home / ".config/containers/systemd/mtgc-inst.container").is_file()
