@@ -21,6 +21,9 @@ INSTANCE="$1"
 SERVICE_NAME="mtgc-${INSTANCE}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=deploy/install-host-lib.sh
+. "$SCRIPT_DIR/install-host-lib.sh"
+mtgc_require_install_host "$INSTANCE"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 cd "$REPO_DIR"

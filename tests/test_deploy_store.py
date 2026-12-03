@@ -28,6 +28,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.deploy_host import declared_host_env
+
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -91,7 +93,7 @@ class Host:
         self.log.write_text("")
         self.store = tmp_path / "store"
 
-        self.env = dict(os.environ)
+        self.env = declared_host_env(bin_dir)
         self.env["HOME"] = str(self.home)
         self.env["PATH"] = f"{bin_dir}:{self.env['PATH']}"
         self.env["XDG_RUNTIME_DIR"] = str(tmp_path / "run")

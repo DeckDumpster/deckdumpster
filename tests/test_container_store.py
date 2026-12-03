@@ -31,6 +31,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.deploy_host import declared_host_env
+
 pytestmark = pytest.mark.xdist_group('podman-store')
 
 from tests.container_store import _env_global_args, discover_container, podman_argv
@@ -86,7 +88,7 @@ class Box:
         self.store = tmp_path / "store"
 
     def env(self, **overrides):
-        env = dict(os.environ)
+        env = declared_host_env(self.bin)
         env["HOME"] = str(self.home)
         env["PATH"] = f"{self.bin}:{env['PATH']}"
         env["XDG_RUNTIME_DIR"] = str(self.tmp_path / "run")

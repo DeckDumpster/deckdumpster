@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.deploy_host import declared_host_env
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -461,7 +462,7 @@ def test_units_are_installed_and_rendered(tmp_path):
 
     home = tmp_path / "home"
     home.mkdir()
-    env = dict(os.environ)
+    env = declared_host_env(bin_dir)
     env.update(
         HOME=str(home),
         PATH=f"{bin_dir}:{env['PATH']}",
