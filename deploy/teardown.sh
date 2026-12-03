@@ -71,6 +71,10 @@ systemctl --user disable "$SERVICE_NAME" 2>/dev/null || true
 rm -f "$QUADLET_FILE"
 systemctl --user daemon-reload
 
+# Remove the test instance's MinIO and its network, if it has them (sp-ykougm)
+podman rm -f "mtgc-${INSTANCE}-minio" >/dev/null 2>&1 || true
+podman network rm -f "mtgc-${INSTANCE}-net" >/dev/null 2>&1 || true
+
 # Remove image
 podman rmi "mtgc:${INSTANCE}" 2>/dev/null || true
 

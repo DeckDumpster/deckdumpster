@@ -364,6 +364,8 @@ fi
 mtgc_scaffold_access_env "$INSTANCE"
 mtgc_scaffold_oidc_env "$INSTANCE"
 mtgc_scaffold_lake_env "$INSTANCE"
+# The unit bind-mounts ~/.aws read-only; podman refuses a missing source.
+mkdir -p "$HOME/.aws"
 
 bash "$REPO_DIR/deploy/render-quadlet.sh" \
     "$INSTANCE" "$PORT_MAPPING" "$HTTP_PORT" "$TLS_CERTS" "$MEMORY_MAX" \
@@ -466,6 +468,54 @@ if [ "$TEST" = "true" ]; then
 
     # 2. Set MTGC_SHARED_DB BEFORE restore (restore starts the service)
     sed -i '/^Environment=MTGC_HOME/a Environment=MTGC_SHARED_DB=/data/shared.sqlite' "$QUADLET_FILE"
+
+    # 2b. A real MinIO beside the instance, on a podman network the instance
+    # joins, so the published-port container reaches it by name (sp-ykougm).
+    # The bucket is versioned; lake.env points the instance at it. Torn down
+    # by teardown.sh with the instance.
+    MINIO_IMAGE="$(tr -d '[:space:]' < "$SCRIPT_DIR/minio.image")"
+    S3_NET="mtgc-${INSTANCE}-net"
+    S3_CTR="mtgc-${INSTANCE}-minio"
+    S3_BUCKET="mtgc-${INSTANCE}-images"
+    S3_AK="mtgc-test-access"
+    S3_SK="mtgc-test-secret-key"
+    echo "==> Starting MinIO ($S3_CTR) and a versioned bucket..."
+    podman rm -f "$S3_CTR" >/dev/null 2>&1 || true
+    podman network rm -f "$S3_NET" >/dev/null 2>&1 || true
+    podman network create "$S3_NET" >/dev/null
+    podman run -d --name "$S3_CTR" --network "$S3_NET" \
+        -e MINIO_ROOT_USER="$S3_AK" -e MINIO_ROOT_PASSWORD="$S3_SK" \
+        "$MINIO_IMAGE" server /data >/dev/null
+    # The bucket is made from the instance's own image (boto3 is in it), which
+    # also waits for MinIO to answer.
+    podman run --rm --network "$S3_NET" --entrypoint python \
+        -e AWS_ENDPOINT_URL="http://${S3_CTR}:9000" \
+        -e AWS_ACCESS_KEY_ID="$S3_AK" -e AWS_SECRET_ACCESS_KEY="$S3_SK" \
+        -e AWS_REGION=us-east-1 -e BUCKET="$S3_BUCKET" \
+        "$IMAGE" -c '
+import os, time, boto3
+s3 = boto3.client("s3")
+for _ in range(120):
+    try:
+        s3.create_bucket(Bucket=os.environ["BUCKET"])
+        break
+    except Exception:
+        time.sleep(0.5)
+else:
+    raise SystemExit("MinIO never accepted a bucket")
+s3.put_bucket_versioning(Bucket=os.environ["BUCKET"], VersioningConfiguration={"Status": "Enabled"})
+'
+    # lake.env is a test instance's alone; written whole, never merged.
+    mkdir -p "$HOME/.config/mtgc/${INSTANCE}" "$HOME/.aws"
+    cat > "$HOME/.config/mtgc/${INSTANCE}/lake.env" <<LAKEEOF
+MTGC_LAKE_S3_BUCKET=${S3_BUCKET}
+AWS_ENDPOINT_URL=http://${S3_CTR}:9000
+AWS_ACCESS_KEY_ID=${S3_AK}
+AWS_SECRET_ACCESS_KEY=${S3_SK}
+AWS_REGION=us-east-1
+LAKEEOF
+    chmod 600 "$HOME/.config/mtgc/${INSTANCE}/lake.env"
+    sed -i "/^Environment=MTGC_HOME/a Network=${S3_NET}" "$QUADLET_FILE"
     systemctl --user daemon-reload
 
     # 3. Package into a backup tarball
