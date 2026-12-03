@@ -208,6 +208,12 @@ class TwoTenantStack:
             cols = line.split()
             if len(cols) >= 2 and cols[0] in ("alice", "bobby"):
                 self.ids[cols[0]] = cols[1]
+        # `setup --demo` ran single-tenant, so its source photos sit under `single/`; legacy-migrate
+        # moves the database, not the bucket. Alice is that data, so she holds its photos.
+        for key in self.keys("tenant-files/single/source/"):
+            self.s3.copy_object(
+                Bucket=self.bucket, Key=key.replace("tenant-files/single/", f"tenant-files/{self.ids['alice']}/", 1),
+                CopySource={"Bucket": self.bucket, "Key": key})
 
         env = []
         for k, v in {

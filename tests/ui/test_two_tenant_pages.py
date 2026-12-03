@@ -76,7 +76,8 @@ def alice_data(two_tenants):
         "ids": {
             "deck": ok("/api/decks")[0]["id"],
             "group": group["id"],
-            "batch": ok("/api/batches")[0]["id"],
+            # the demo corner batch whose cards carry a source photo (sp-temy10)
+            "batch": next(b["id"] for b in ok("/api/batches") if ok(f"/api/batches/{b['id']}/cards")["photos"]),
             "order": ok("/api/orders")[0]["id"],
         },
         "cards": [r["name"] for r in ok("/api/collection?limit=20")["rows"]],
@@ -127,6 +128,44 @@ def test_b_sees_no_trace_of_a_on_any_page(route, browser, two_tenants, alice_dat
     assert alice_data["header"] not in theirs, f"bobby's {url} shows alice's card count"
     assert alice_data["value"] not in theirs, f"bobby's {url} shows alice's collection value"
     assert not re.search(r"\b[1-9][\d,]* owned\b", theirs), f"bobby's {url} reports owned sets: {theirs[:300]}"
+
+
+PHOTO = 'img[src^="/api/source-image/"]'
+
+
+def _batch_photo_state(browser, tenant, stack, batch_id):
+    base = stack.base
+    ctx = browser.new_context(ignore_https_errors=True, extra_http_headers=tenant.headers)
+    # The signed link names MinIO as the server container sees it (`http://<minio>:9000`), which a
+    # browser on the host cannot resolve. Serve that one origin by fetching the link from inside the
+    # network, exactly as the route tests do; the bytes are still what the signed link returns.
+    ctx.route(
+        f"http://{stack.minio}:9000/**",
+        lambda route: route.fulfill(
+            status=200, content_type="image/jpeg",
+            body=stack.fetch_in_container(route.request.url)))
+    try:
+        page = ctx.new_page()
+        page.goto(f"{base}/batches/{batch_id}", wait_until="load", timeout=budget_ms(ROUND_TRIP_BUDGET_MS))
+        page.wait_for_function(
+            "() => document.querySelector('.detail-header, .error-msg')",
+            timeout=budget_ms(ROUND_TRIP_BUDGET_MS))
+        imgs = page.locator(PHOTO)
+        count = imgs.count()
+        if count:
+            page.wait_for_function(
+                "(sel) => [...document.querySelectorAll(sel)].every(i => i.complete)", arg=PHOTO,
+                timeout=budget_ms(ROUND_TRIP_BUDGET_MS))
+        return count, [imgs.nth(i).evaluate("i => i.naturalWidth") for i in range(count)]
+    finally:
+        ctx.close()
+
+
+def test_batch_page_shows_its_photo_to_alice_and_none_to_bobby(browser, two_tenants, alice_data):
+    batch_id = alice_data["ids"]["batch"]
+    count, widths = _batch_photo_state(browser, two_tenants.alice, two_tenants, batch_id)
+    assert count == 1 and widths[0] > 0, f"alice's batch photo: {count} img, widths {widths}"
+    assert _batch_photo_state(browser, two_tenants.bobby, two_tenants, batch_id)[0] == 0
 
 
 def test_the_collection_page_is_alices_for_alice_and_empty_for_bobby(browser, two_tenants, alice_data):
