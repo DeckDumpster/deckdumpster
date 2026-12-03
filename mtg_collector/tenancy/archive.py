@@ -9,6 +9,7 @@ absolute paths, and the final count comparison. Nothing outside the new tenant
 is touched; a failure after the tenant exists detaches and purges it.
 """
 
+import errno
 import hashlib
 import io
 import json
@@ -27,6 +28,7 @@ from mtg_collector.db.schema import SHARED_TABLES, SHARED_VIEWS, SHARED_VIRTUAL
 from mtg_collector.tenancy import paths, upgrade
 
 FORMAT = 1
+GIB = 1 << 30
 IMAGE_DIRS = ("ingest_images", "source_images")
 # (table, column) pairs that hold an absolute path under the source's $MTGC_HOME
 PATH_COLUMNS = (
@@ -143,16 +145,46 @@ def _tenant_dir(database_id: str, image_dir: str) -> Path:
     return (paths.tenant_ingest_dir if image_dir == "ingest_images" else paths.tenant_source_dir)(database_id)
 
 
-def _copy_images(root: Path, manifest: dict, database_id: str) -> int:
+def _place_images(root: Path, manifest: dict, database_id: str) -> int:
+    """Move each manifest image from the unpacked scratch into the tenant's directories.
+
+    The one place images go to their destination. A move needs no second copy;
+    across devices (a dry-run scratch in the system temp directory) it copies.
+    """
     n = 0
     for f in manifest["files"]:
         _, image_dir, *rest = Path(f["path"]).parts
         dest_dir = paths.ensure_private_dir(_tenant_dir(database_id, image_dir))
         dest = dest_dir.joinpath(*rest)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(root / f["path"], dest)
+        try:
+            os.replace(root / f["path"], dest)
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+            shutil.copy2(root / f["path"], dest)
         n += 1
     return n
+
+
+def required_bytes(archive: str) -> int:
+    """What importing `archive` writes, read from its first two members without unpacking:
+    the database, every image, and the migration's share for the database."""
+    try:
+        tf = tarfile.open(archive, "r:gz")
+    except (tarfile.TarError, OSError) as exc:
+        raise ArchiveError(f"{archive} is not a readable .tar.gz: {exc}") from exc
+    with tf:
+        first = tf.next()
+        if first is None or first.name != "manifest.json":
+            raise ArchiveError(f"archive's first member is {first.name if first else 'nothing'!r}, not manifest.json")
+        manifest = json.load(tf.extractfile(first))
+        second = tf.next()
+        if second is None or second.name != "collection.sqlite":
+            raise ArchiveError(f"archive's second member is {second.name if second else 'nothing'!r}, not collection.sqlite")
+        db = second.size
+    images = sum(f["size"] for f in manifest["files"])
+    return db + images + upgrade.database_share(db, db)
 
 
 def _rewrite(db: str, plan: dict, database_id: str, mtgc_home: str) -> int:
@@ -361,7 +393,7 @@ def _do_import(archive, handle, email, scratch, report):
             raise ArchiveError(f"tenant {handle} already exists; pick a new handle")
         try:
             tenant_db = str(paths.tenant_db_file(database_id))
-            images = _copy_images(root, manifest, database_id)
+            images = _place_images(root, manifest, database_id)
             rewritten = _rewrite(tenant_db, plan, database_id, manifest["mtgc_home"])
             counts = _all_tenant_counts(tenant_db) if reduced_from is None else _check_counts(tenant_db, manifest)
             held = sum(1 for d in IMAGE_DIRS for p in _tenant_dir(database_id, d).rglob("*") if p.is_file())
@@ -392,6 +424,12 @@ def import_archive(archive: str, handle: str, email: str, *, dry_run: bool = Fal
     """
     real_home = paths.home()
     paths.ensure_private_dir(real_home)
+    where = str(real_home) if not dry_run else tempfile.gettempdir()
+    need, free = required_bytes(archive), shutil.disk_usage(where).free
+    if need > free:
+        raise ArchiveError(
+            f"import-archive needs {need / GIB:.1f} G, has {free / GIB:.1f} G free on {where}; "
+            "free space and retry (nothing was written)")
     scratch = Path(tempfile.mkdtemp(prefix="import-archive-", dir=real_home if not dry_run else None))
     saved = os.environ.get("MTGC_HOME")
     try:

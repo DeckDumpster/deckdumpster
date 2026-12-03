@@ -81,10 +81,15 @@ def required_bytes(source: str, legacy_shared: Optional[str] = None) -> int:
     tenant copy, and the prune's VACUUM/journal headroom on top of the copy.
     """
     src = _size(source)
+    return database_share(src, _size(legacy_shared) if legacy_shared else src)
+
+
+def database_share(src: int, catalogue_size: int) -> int:
+    """The migration's write for a source of `src` bytes: tenant copy, prune headroom, and the
+    catalogue copy (`catalogue_size`) unless a non-empty shared.sqlite is kept."""
     shared = paths.shared_file()
     have_shared = os.path.exists(shared) and os.path.getsize(shared) > 0
-    catalogue = 0 if have_shared else (_size(legacy_shared) if legacy_shared else src)
-    return catalogue + src + int(src * PRUNE_HEADROOM)
+    return (0 if have_shared else catalogue_size) + src + int(src * PRUNE_HEADROOM)
 
 
 def _existing_ancestor(path: str) -> str:
