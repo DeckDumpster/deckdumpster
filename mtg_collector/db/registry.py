@@ -288,6 +288,11 @@ def purge_tenant(conn, handle: str) -> str:
         lake_keys.tombstone_in_tx(conn, database_id, "tenant purged")
         for f in paths.tenant_sqlite_siblings(database_id):
             f.unlink(missing_ok=True)
+        from mtg_collector.tenancy import images as image_store
+
+        for kind in image_store.KINDS:
+            for name in image_store.names(database_id, kind):
+                image_store.delete(database_id, kind, name)
         files = paths.tenant_files_dir(database_id)
         if files.exists():
             shutil.rmtree(files)

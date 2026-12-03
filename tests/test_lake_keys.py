@@ -15,6 +15,9 @@ from mtg_collector.db import registry
 from mtg_collector.lake import crypto, holdings_outbox, keys, resolve
 from mtg_collector.tenancy import keycrypt
 
+# Purging lists the tenant's S3 objects; these tests are not about images.
+pytestmark = pytest.mark.usefixtures("empty_image_store")
+
 A = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 B = "01BX5ZZKBKACTAV9WEVGEMMVRY"
 
