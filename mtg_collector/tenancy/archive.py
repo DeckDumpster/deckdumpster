@@ -230,7 +230,7 @@ def required_bytes(archive: str) -> int:
         first = tf.next()
         if first is None or first.name != "manifest.json":
             raise ArchiveError(f"archive's first member is {first.name if first else 'nothing'!r}, not manifest.json")
-        manifest = json.load(tf.extractfile(first))
+        json.load(tf.extractfile(first))
         second = tf.next()
         if second is None or second.name != "collection.sqlite":
             raise ArchiveError(f"archive's second member is {second.name if second else 'nothing'!r}, not collection.sqlite")
