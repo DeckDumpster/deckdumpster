@@ -15,8 +15,8 @@
 # is started from, and a deploy's own exported PATH is not what makes it work.
 export PATH="${MTGC_LITESTREAM_BIN_DIR:-$HOME/.local/bin}:$PATH"
 
-# mtgc_ls_home <instance> — the directory holding registry.sqlite, tenants/ and
-# tenant-files/ (the volume mount; /data inside the container). MTGC_LITESTREAM_HOME
+# mtgc_ls_home <instance> — the directory holding registry.sqlite and tenants/
+# (the volume mount; /data inside the container). MTGC_LITESTREAM_HOME
 # names it outright; only tests use that, production asks podman.
 mtgc_ls_home() {
     local instance="$1" volume

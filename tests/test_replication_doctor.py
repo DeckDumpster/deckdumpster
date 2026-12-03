@@ -23,7 +23,6 @@ esac
 UNITS = [
     "mtgc-litestream-t.timer",
     "mtgc-litestream-check-t.timer",
-    "mtgc-tenant-files-t.timer",
     "mtgc-litestream-t.service",
 ]
 
@@ -64,7 +63,6 @@ def test_disabled_replication_fails_naming_the_unit(tmp_path):
     r = _doctor(env)
     assert r.returncode == 1
     assert "mtgc-litestream-check-t.timer" in r.stderr
-    assert "mtgc-tenant-files-t.timer" not in r.stderr
 
 
 def test_a_missing_binary_fails(tmp_path):

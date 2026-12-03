@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Back up an MTGC instance (database + images).
+# Back up an MTGC instance (databases only; images live in S3).
 # Runs on the host, outside the container. No sudo required.
 #
 # Usage:
@@ -13,8 +13,7 @@
 # What gets backed up:
 #   - collection.sqlite  (online snapshot via sqlite3.backup())
 #   - registry.sqlite, tenants/*.sqlite  (online snapshots, multi-tenant)
-#   - source_images/     (original uploaded photos)
-#   - ingest_images/     (processed ingestion images)
+#   Images are not archived: they live in S3, whose versioning is their recovery.
 #
 # Backup directory (default ~/mtgc-backups):
 #   Override with MTGC_BACKUP_DIR env var.
@@ -234,29 +233,9 @@ fi
 
 # --- Create tarball ---
 #
-# The images are read straight from the volume mount rather than copied into
-# staging first. On prod that is ~1 GB the run no longer has to have free —
-# against a budget that only ever set 200 MB aside for them, so the copy could
-# take the run past a check it had already passed. Reading them live is no more
-# exposed than the copy was: `cp -a` fails just the same on a file deleted from
-# under it (`/api/ingest2` can delete one), and neither sees a file created
-# after the directory was listed.
-#
-# restore.sh needs both directories present in the archive, so an instance that
-# has never had one contributes an empty directory from staging.
-
 TAR_MEMBERS=(-C "$STAGING_DIR" collection.sqlite)
 for REL in "${TENANT_MEMBERS[@]}"; do
     TAR_MEMBERS+=(-C "$STAGING_DIR" "$REL")
-done
-for IMG_DIR in source_images ingest_images; do
-    if [ -d "${VOLUME_MOUNT}/${IMG_DIR}" ]; then
-        TAR_MEMBERS+=(-C "$VOLUME_MOUNT" "$IMG_DIR")
-    else
-        echo "    (no ${IMG_DIR} directory — archiving an empty one)"
-        mkdir -p "$STAGING_DIR/${IMG_DIR}"
-        TAR_MEMBERS+=(-C "$STAGING_DIR" "$IMG_DIR")
-    fi
 done
 
 echo "==> Creating tarball: $TARBALL_NAME"
