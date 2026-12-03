@@ -396,3 +396,44 @@ def test_the_builder_and_the_fixture_agree_on_the_base_sizes(fixture_copy):
         code.lower(): (size or None) for code, size in FIXTURE_BASE_SET_SIZES.items()
     }
     assert stored == expected
+
+
+def test_backfill_sets_streams_allprintings(tmp_path, monkeypatch):
+    """backfill_sets reads AllPrintings one set at a time, not whole."""
+    import json
+    import tracemalloc
+
+    from mtg_collector.cli import data_cmd
+    from mtg_collector.services.scryfall import ScryfallAPI
+
+    n = 400
+    doc = json.dumps({"meta": {"v": 1}, "data": {
+        f"S{s:03d}": {"baseSetSize": 100 + s,
+                      "cards": [{"uuid": f"u{s}-{i}", "pad": "x" * 1000} for i in range(100)]}
+        for s in range(n)}}).encode()
+    assert len(doc) >= 40_000_000
+    path = tmp_path / "AllPrintings.json"
+    path.write_bytes(doc)
+
+    db = tmp_path / "c.sqlite"
+    conn = sqlite3.connect(db)
+    init_db(conn)
+    conn.executemany("INSERT INTO sets (set_code, set_name) VALUES (?, ?)",
+                     [(f"s{s:03d}", f"Set {s}") for s in range(n)])
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr(data_cmd, "get_allprintings_path", lambda: path)
+    monkeypatch.setattr(ScryfallAPI, "get_all_sets",
+                        lambda self: [{"code": "s000", "card_count": 5}])
+
+    tracemalloc.start()
+    data_cmd.backfill_sets(str(db))
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    conn = sqlite3.connect(db)
+    sizes = dict(conn.execute("SELECT set_code, base_set_size FROM sets"))
+    conn.close()
+    assert sizes == {f"s{s:03d}": 100 + s for s in range(n)}
+    assert peak < len(doc) / 4, f"peak {peak/1e6:.0f} MB for {len(doc)/1e6:.0f} MB of AllPrintings"
