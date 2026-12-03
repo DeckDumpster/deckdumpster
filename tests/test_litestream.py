@@ -25,8 +25,8 @@ AWS_STUB = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$AWS_CALL_LOG"
 case "$*" in
   *"s3 sync s3://"*)
-    src="${*#*s3 sync }"; src="${src%% *}"; key="${src#s3://*/}"
-    dest="${*##* }"
+    src="${@: -2:1}"; key="${src#s3://*/}"
+    dest="${@: -1}"
     [ -d "$LS_REPLICA/$key" ] || exit 1
     mkdir -p "$dest"; cp -r "$LS_REPLICA/$key/." "$dest"; exit 0;;
   *"s3 sync"*) case "$*" in *"${AWS_FAIL_ID:-@@none@@}"*) exit 1;; esac; exit 0;;
