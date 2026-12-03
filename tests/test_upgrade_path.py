@@ -16,6 +16,9 @@ from mtg_collector.db.registry import RegistryError
 from mtg_collector.db.schema import init_db, refresh_latest_prices, rebuild_fts
 from mtg_collector.tenancy import keycrypt, paths, upgrade
 
+# Purging lists the tenant's S3 objects; these tests are not about images.
+pytestmark = pytest.mark.usefixtures("empty_image_store")
+
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
