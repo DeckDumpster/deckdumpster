@@ -66,6 +66,12 @@ def register(subparsers):
     s.add_argument("--dry-run", action="store_true", help="Rehearse against a scratch home; production untouched")
     s.set_defaults(func=run_import_archive)
 
+    s = sub.add_parser("reduce-archive", help="Reduce an export-install archive to its tenant part (needs no install)")
+    s.add_argument("archive")
+    s.add_argument("--out", required=True, help="Directory for <archive stem>-reduced.tar.gz")
+    s.add_argument("--dry-run", action="store_true", help="Verify, prune and migrate; write no archive")
+    s.set_defaults(func=run_reduce_archive)
+
     s = sub.add_parser("legacy-rollback", help="Detach a migrated tenant so the legacy database serves again")
     s.add_argument("handle")
     s.set_defaults(func=run_legacy_rollback)
@@ -219,6 +225,19 @@ def _import_archive(conn, args):
         report=lambda line: print(f"  {line}", flush=True),
     )
     print(f"{'dry run ok (nothing kept)' if args.dry_run else 'imported'}: {args.handle} -> {database_id}")
+
+
+def run_reduce_archive(args):
+    from mtg_collector.tenancy import archive
+
+    try:
+        out = archive.reduce_archive(
+            args.archive, args.out, dry_run=args.dry_run,
+            report=lambda line: print(f"  {line}", flush=True))
+    except archive.ArchiveError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    print(f"{'dry run ok, would write' if args.dry_run else 'wrote'}: {out}")
 
 
 def _legacy_rollback(conn, args):

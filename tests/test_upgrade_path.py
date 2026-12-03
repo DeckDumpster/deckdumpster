@@ -317,3 +317,14 @@ def test_a_non_catalogue_shared_file_is_refused(legacy, reg):
         upgrade.migrate_legacy(reg, "ryan", legacy)
     assert _sha(paths.shared_file()) == before
     assert registry.list_tenants(reg) == []
+
+
+def test_a_pruned_source_migrates_against_an_existing_shared_catalogue(legacy, home, reg):
+    shutil.copy(legacy, home / "shared.sqlite")
+    pruned = str(home / "pruned.sqlite")
+    shutil.copy(legacy, pruned)
+    upgrade._prune_catalogue(pruned)
+    dbid, outcome = upgrade.migrate_legacy(reg, "alice", pruned)
+    assert outcome == "created"
+    assert upgrade.collection_digest(str(paths.tenant_db_file(dbid)), str(home / "shared.sqlite")) \
+        == upgrade.collection_digest(legacy)
