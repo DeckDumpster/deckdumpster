@@ -703,6 +703,7 @@ it asks S3 what is actually there, and goes red when:
 | newest object older than `MTGC_BACKUP_MAX_AGE_HOURS` (30) | the upload stopped |
 | newest object under `MTGC_BACKUP_MIN_BYTES` (1 MiB) | a 0-byte object is not a backup |
 | newest object >`MTGC_BACKUP_MAX_SHRINK_PCT`% (10) smaller than the previous one | content went missing; a truncated dump has a plausible mtime and a plausible size |
+| a file under `tenant-files/<database_id>/` on the volume (id named by the registry), older than `MTGC_BACKUP_MAX_AGE_HOURS`, has no same-size object at `<prefix>tenant-files/<id>/<path>` | the nightly tenant-files sync stopped, failed for one tenant, or never ran. These objects are not judged as tarballs |
 | `MTGC_BACKUP_S3_BUCKET` unset | nothing off-box to be fresh — a failure, never a skip |
 
 Only when all of those pass does it ping the off-box monitor. The ping lives here
@@ -769,7 +770,9 @@ is Ryan's decision.
 The **drill** is `litestream-drill.sh <instance>`: restore the registry first, then a
 **non-first** tenant into a scratch directory, and assert every other live tenant file
 is byte-identical before and after. It fails with fewer than two tenants. Restore
-order is always registry, then tenant.
+order is always registry, then tenant, then the tenant's files
+(`tenant-files-restore.sh`): every live file older than `MTGC_BACKUP_MAX_AGE_HOURS`
+(30) must be in the restore with the same sha256.
 
 The scripts assume the registry's `user(handle, database_id, retired_at)` table
 from the multi-tenancy design and refuse a `database_id` that is not an uppercase
@@ -1164,6 +1167,7 @@ catch, with a `curl` PATH shim, so none of the above is only ever seen green.
 | `store-isolation-gate.sh [name]` | CI gate — brings up a `--test` instance in a probe store and fails if this instance's objects, or any image its build labelled, turn up in Podman's default store, or if nothing was built. Removes what it catches, on both paths. See [The gate that keeps this true](#the-gate-that-keeps-this-true) |
 | `ci.sh` | Everything CI runs, in one script: store selection, the disk floor check, the isolation gate, `uv sync`, a `--test` bring-up and all three pytest tiers. `.github/workflows/ci.yml` calls this and nothing else, so a gate wired in here runs in CI *and* by hand. `INSTANCE` defaults to the runner's `ci-test` — override it for a hand run. See [CI](#ci) |
 | `cdn-check.sh [--url U] [--origin U] [--path P]` | Verify the deployed document is what the CDN is actually serving, by comparing edge and origin ETags. Also checks revalidation, gzip, that no document is held for hours, and that a content-addressed asset is immutable and identical on both sides — see [CDN deploy check](#cdn-deploy-check) |
+| `tenant-files-restore.sh <inst> <id> <dest-dir>` | Copy one tenant's files from `s3://<bucket>/mtgc-<inst>/tenant-files/<id>/` into `<dest-dir>` (required). Refuses a malformed id or one the registry does not name. The drill runs it |
 | `backup-check.sh [name]` | Verify the newest S3 backup is recent and plausibly sized, then ping the off-box monitor. Read-only; exits 1 on any doubt — see [Backup freshness check](#backup-freshness-check) |
 | `alert.sh "<title>" "<message>"` | Push to Pushover. Shared by `backup-check.sh` and `mtgc-alert-<name>@.service`. Exits 1 if the channel is unconfigured, so a dropped alert cannot pass as sent |
 | `mtg data check-catalog` (in-container) | Compare the local set list against Scryfall's and exit 1 if it has fallen behind. Read-only — see [Catalog freshness check](#catalog-freshness-check) |

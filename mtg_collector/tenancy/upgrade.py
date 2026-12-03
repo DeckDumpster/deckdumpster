@@ -216,7 +216,13 @@ def migrate_legacy(conn, handle: str, source: str, *, legacy_shared: Optional[st
     clock = _Clock(report)
     shared = ensure_shared(source, legacy_shared, report)
     clock.lap("catalogue copy")
-    want = collection_digest(source, legacy_shared if legacy_shared else None)
+    if legacy_shared:
+        digest_catalogue = legacy_shared
+    elif _count(source, "printings") == 0:
+        digest_catalogue = shared  # a pruned source reads the catalogue it will be served against
+    else:
+        digest_catalogue = None
+    want = collection_digest(source, digest_catalogue)
     clock.lap("source digest")
 
     database_id = registry.adopt_database(conn, handle, source)

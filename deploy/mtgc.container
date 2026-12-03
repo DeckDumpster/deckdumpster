@@ -38,6 +38,13 @@ EnvironmentFile=%h/.config/mtgc/{{INSTANCE}}.env
 # instance without its Access gate. setup.sh and deploy.sh scaffold it.
 EnvironmentFile=%h/.config/mtgc/{{INSTANCE}}/access.env
 EnvironmentFile=%h/.config/mtgc/{{INSTANCE}}/oidc.env
+# The S3 image bucket, the way the lake jobs reach it (mtgc-ship.service): the
+# bucket name from lake.env, credentials from the mtgc-tenant profile. No leading
+# '-' for the same reason as above. AWS_ENDPOINT_URL appears only in a test
+# instance's lake.env, never in prod's (sp-ykougm).
+EnvironmentFile=%h/.config/mtgc/{{INSTANCE}}/lake.env
+Environment=AWS_PROFILE=mtgc-tenant
+Volume=%h/.aws:/root/.aws:ro,Z
 Environment=MTGC_HOME=/data
 PublishPort={{PORT}}:8081
 {{HTTP_PUBLISH}}

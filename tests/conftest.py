@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import time
 
 import pytest
@@ -410,3 +411,52 @@ def two_tenants(request, instance_name):
     stack = start_stack(instance_name)
     yield stack
     stack.stop()
+
+
+# ---------------------------------------------------------------------------
+# s3_server — a real MinIO for integration and UI tests (sp-ykougm)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def s3_server(request):
+    """Start the pinned MinIO; yield endpoint, keys, bucket and a boto3 client.
+
+    Needs podman, so it belongs to tests/integration and tests/ui (a unit test
+    starts no server). The bucket is fresh and versioned; the container is removed
+    on exit. Stores are resolved the way the instance's own are (container_store).
+    """
+    import uuid
+
+    import boto3
+    from types import SimpleNamespace
+
+    from tests import s3_minio
+    from tests.container_store import podman_argv
+
+    try:
+        instance = request.config.getoption("--instance")
+    except ValueError:
+        instance = None
+    podman = podman_argv(instance or "integration-test")
+    name = f"mtgc-s3-{uuid.uuid4().hex[:10]}"
+    s3_minio.run_minio(podman, name, "-p", "127.0.0.1::9000")
+    try:
+        out = subprocess.run(
+            [*podman, "port", name, "9000/tcp"], capture_output=True, text=True, check=True, timeout=60
+        ).stdout.strip()
+        endpoint = f"http://127.0.0.1:{out.splitlines()[0].rsplit(':', 1)[1]}"
+        s3_minio.wait_healthy(endpoint)
+        bucket = f"mtgc-test-{uuid.uuid4().hex[:10]}"
+        client = boto3.client(
+            "s3", endpoint_url=endpoint, aws_access_key_id=s3_minio.ROOT_USER,
+            aws_secret_access_key=s3_minio.ROOT_PASSWORD, region_name=s3_minio.REGION,
+        )
+        s3_minio.make_versioned_bucket(client, bucket)
+        yield SimpleNamespace(
+            endpoint=endpoint, access_key=s3_minio.ROOT_USER,
+            secret_key=s3_minio.ROOT_PASSWORD, region=s3_minio.REGION,
+            bucket=bucket, client=client,
+        )
+    finally:
+        subprocess.run([*podman, "rm", "-f", name], capture_output=True, timeout=120)

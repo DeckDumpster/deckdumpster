@@ -8,6 +8,7 @@ file out of a local directory standing in for the bucket.
 import os
 import sqlite3
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,11 @@ T3 = "01J0000000000000000000000C"
 AWS_STUB = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$AWS_CALL_LOG"
 case "$*" in
+  *"s3 sync s3://"*)
+    src="${@: -2:1}"; key="${src#s3://*/}"
+    dest="${@: -1}"
+    [ -d "$LS_REPLICA/$key" ] || exit 1
+    mkdir -p "$dest"; cp -r "$LS_REPLICA/$key/." "$dest"; exit 0;;
   *"s3 sync"*) case "$*" in *"${AWS_FAIL_ID:-@@none@@}"*) exit 1;; esac; exit 0;;
 esac
 cat "$AWS_STUB_OUT"
@@ -218,6 +224,54 @@ def test_drill_fails_on_a_corrupt_restore(env):
     seed_tenants(env, [T1, T2])
     (env.replica / f"mtgc-t/litestream/tenants/{T2}.sqlite").write_bytes(b"not a database" * 100)
     assert env.run("litestream-drill.sh").returncode == 1
+
+
+def put(path, data=b"jpeg", age_h=0):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    t = time.time() - age_h * 3600
+    os.utime(path, (t, t))
+
+
+def test_files_restore_puts_a_tenants_images_back(env, tmp_path):
+    seed_tenants(env, [T1, T2])
+    put(env.replica / f"mtgc-t/tenant-files/{T2}/source/a.jpg", b"photo")
+    dest = tmp_path / "out"
+    r = env.run("tenant-files-restore.sh", T2, str(dest))
+    assert r.returncode == 0, r.stderr
+    assert (dest / "source/a.jpg").read_bytes() == b"photo"
+    assert "1 file(s)" in r.stdout
+
+
+def test_files_restore_refuses_an_id_the_registry_does_not_name(env, tmp_path):
+    seed_tenants(env, [T1, T2])
+    put(env.replica / f"mtgc-t/tenant-files/{T3}/source/a.jpg")
+    dest = tmp_path / "out"
+    r = env.run("tenant-files-restore.sh", T3, str(dest))
+    assert r.returncode != 0 and not dest.exists()
+
+
+def test_files_restore_refuses_a_malformed_id(env, tmp_path):
+    seed_tenants(env, [T1, T2])
+    dest = tmp_path / "out"
+    r = env.run("tenant-files-restore.sh", "../etc", str(dest))
+    assert r.returncode != 0 and not dest.exists()
+
+
+def test_drill_restores_the_targets_files(env):
+    seed_tenants(env, [T1, T2, T3])
+    put(env.home / f"tenant-files/{T2}/source/a.jpg", b"photo", age_h=48)
+    put(env.replica / f"mtgc-t/tenant-files/{T2}/source/a.jpg", b"photo")
+    r = env.run("litestream-drill.sh")
+    assert r.returncode == 0, r.stderr
+    assert "1 tenant file(s) compared" in r.stdout
+
+
+def test_drill_fails_when_a_targets_file_is_not_in_the_replica(env):
+    seed_tenants(env, [T1, T2, T3])
+    put(env.home / f"tenant-files/{T2}/source/a.jpg", b"photo", age_h=48)
+    r = env.run("litestream-drill.sh")
+    assert r.returncode == 1 and "source/a.jpg" in r.stderr
 
 
 # --- freshness check --------------------------------------------------------
