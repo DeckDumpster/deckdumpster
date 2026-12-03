@@ -288,7 +288,7 @@ DEMO_CORNER_BATCHES = [
         "assign_to_deck": "Bolt Tribal",
         "deck_zone": "sideboard",
         "cards_slice": slice(26, 29),  # SPG + WOE cards
-        "source_photo": ("demo_wednesday_scan.jpg", "ocr-full-cards.jpeg"),
+        "source_photo": ("demo_wednesday_scan.jpg", "sample-brimstone-mage.jpg"),
     },
     {
         "batch_uuid": "demo-batch-002",
