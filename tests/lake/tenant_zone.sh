@@ -36,7 +36,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-MINIO_IMAGE=${MINIO_IMAGE:-ghcr.io/deckdumpster/minio:RELEASE.2025-09-07T16-13-09Z}
+# The pinned MinIO lives in deploy/minio.image, the one place setup.sh --test, the
+# pytest s3_server fixture and this script all read it from (sp-ykougm).
+MINIO_IMAGE=${MINIO_IMAGE:-$(tr -d '[:space:]' <"${REPO_DIR}/deploy/minio.image")}
 MC_IMAGE=${MC_IMAGE:-ghcr.io/deckdumpster/mc:RELEASE.2025-08-13T08-35-41Z}
 AWSCLI_IMAGE=${AWSCLI_IMAGE:-docker.io/amazon/aws-cli:2.37.3}
 
