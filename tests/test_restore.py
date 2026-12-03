@@ -12,7 +12,6 @@ files, so restoring a multi-tenant instance silently dropped every tenant
 
 import os
 import sqlite3
-import subprocess
 import tarfile
 from pathlib import Path
 
