@@ -13,7 +13,7 @@ import tarfile
 import pytest
 
 from mtg_collector.db import registry
-from mtg_collector.tenancy import archive, images, keycrypt, paths
+from mtg_collector.tenancy import archive, keycrypt, paths
 
 SRC_HOME = "/home/friend/.mtgc"
 FILES = {
@@ -111,7 +111,7 @@ def test_import_serves_images_from_the_tenant_directory(home, tmp_path):
     assert src == str(paths.tenant_source_dir(dbid) / "b_1234.jpg")
     assert lin == str(paths.tenant_ingest_dir(dbid) / "a.jpg")
     assert open(src, "rb").read() == FILES["images/source_images/b_1234.jpg"]
-    assert images.tenant_image_path(dbid, stored).read_bytes() == FILES["images/ingest_images/a.jpg"]
+    assert (paths.tenant_ingest_dir(dbid) / stored).read_bytes() == FILES["images/ingest_images/a.jpg"]
     r = registry.open_registry()
     assert registry.resolve_identity(r, "friend@example.com") == dbid
     r.close()
@@ -192,7 +192,7 @@ def test_a_reduced_archive_imports_with_the_original_tenant_counts(home, tmp_pat
     (cached,) = c.execute("SELECT image_path FROM ingest_cache").fetchone()
     c.close()
     assert open(src, "rb").read() == FILES["images/source_images/b_1234.jpg"]
-    assert images.tenant_image_path(dbid, stored).read_bytes() == FILES["images/ingest_images/a.jpg"]
+    assert (paths.tenant_ingest_dir(dbid) / stored).read_bytes() == FILES["images/ingest_images/a.jpg"]
     assert cached == ""
     m = _manifest(reduced)
     assert m["reduced_from"]["sha256"] == hashlib.sha256(open(full, "rb").read()).hexdigest()

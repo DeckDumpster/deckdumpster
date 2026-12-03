@@ -36,7 +36,6 @@ from tests.container_store import podman_argv
 
 HEADER = "Cf-Access-Jwt-Assertion"
 JWKS_PORT = 18099
-MINIO_PORT = 19000
 TOKEN_TTL_S = 6 * 3600
 ALICE = "alice@example.org"
 BOBBY = "bobby@example.org"
@@ -94,6 +93,9 @@ class TwoTenantStack:
         self.container = f"mtgc-twot-{tag}"
         self.sidecar = f"mtgc-twot-jwks-{tag}"
         self.minio = f"mtgc-twot-minio-{tag}"
+        self.network = f"mtgc-twot-net-{tag}"
+        self.ids: dict = {}  # handle -> database_id
+        self.s3 = None  # a boto3 client on the host-published MinIO, set by start()
         self.bucket = f"mtgc-twot-{tag}".lower()
         self.work = Path(tempfile.mkdtemp(prefix="twot."))
         self.base = ""
@@ -114,10 +116,38 @@ class TwoTenantStack:
 
     def _mtg(self, *args):
         return self._run(
-            "run", "--rm", "-v", f"{self.volume}:/data:Z",
-            "-e", "MTGC_HOME=/data", "-e", "MTGC_MULTITENANT=1",
+            "run", "--rm", "--network", self.network, "-v", f"{self.volume}:/data:Z",
+            "-e", "MTGC_HOME=/data", "-e", "MTGC_MULTITENANT=1", *self._s3_env_args(),
             "--entrypoint", "mtg", self.image, *args,
         )
+
+    @property
+    def _s3_endpoint(self) -> str:
+        return f"http://{self.minio}:9000"
+
+    def _s3_env_args(self) -> list:
+        env = s3_minio.aws_env(self._s3_endpoint, self.bucket)
+        return [a for k, v in env.items() for a in ("-e", f"{k}={v}")]
+
+    def _start_minio(self):
+        """MinIO on its own network, published to the host so tests can look in the bucket."""
+        import boto3
+
+        self._run("network", "create", self.network)
+        s3_minio.run_minio(self.podman, self.minio, "--network", self.network, "-p", "127.0.0.1::9000")
+        out = self._run("port", self.minio, "9000/tcp").stdout.strip()
+        host_endpoint = f"http://127.0.0.1:{out.splitlines()[0].rsplit(':', 1)[1]}"
+        s3_minio.wait_healthy(host_endpoint)
+        self.s3 = boto3.client(
+            "s3", endpoint_url=host_endpoint, aws_access_key_id=s3_minio.ROOT_USER,
+            aws_secret_access_key=s3_minio.ROOT_PASSWORD, region_name=s3_minio.REGION,
+        )
+        s3_minio.make_versioned_bucket(self.s3, self.bucket)
+
+    def keys(self, prefix: str = "") -> list:
+        """Every object key in the stack's bucket under `prefix`."""
+        pages = self.s3.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix)
+        return sorted(o["Key"] for p in pages for o in p.get("Contents", []))
 
     # -- lifecycle ------------------------------------------------------------
     def start(self) -> "TwoTenantStack":
@@ -134,6 +164,7 @@ class TwoTenantStack:
                 f"no image {self.image}: run deploy/setup.sh {self.instance} --test first"
             )
         self._run("volume", "create", self.volume)
+        self._start_minio()
         self._mtg("setup", "--demo", "--from-fixture", "/app/test-data.sqlite")
         self._mtg("db", "split", "--shared-out", "/data/shared.sqlite", "--prune")
         self._mtg("tenant", "legacy-migrate", "alice", "/data/collection.sqlite",
@@ -141,16 +172,21 @@ class TwoTenantStack:
         self._mtg("tenant", "create", "bobby")
         self._mtg("tenant", "identity", "add", "alice", ALICE)
         self._mtg("tenant", "identity", "add", "bobby", BOBBY)
+        listing = self._mtg("tenant", "list").stdout.split("\n")
+        self.ids = {}
+        for line in listing:
+            cols = line.split()
+            if len(cols) >= 2 and cols[0] in ("alice", "bobby"):
+                self.ids[cols[0]] = cols[1]
 
         env = []
         for k, v in {
             "MTGC_HOME": "/data", "MTGC_DB": "/data/collection.sqlite",
             "MTGC_MULTITENANT": "1", "MTGC_HTTP_PORT": "8080", **_ACCESS_ENV,
-            # MinIO is a sidecar in this container's namespace, so it is loopback.
-            **s3_minio.aws_env(f"http://127.0.0.1:{MINIO_PORT}", self.bucket),
+            **s3_minio.aws_env(self._s3_endpoint, self.bucket),
         }.items():
             env += ["-e", f"{k}={v}"]
-        self._run("run", "-d", "--name", self.container,
+        self._run("run", "-d", "--name", self.container, "--network", self.network,
                   "-p", "127.0.0.1::8080", "-v", f"{self.volume}:/data:Z", *env, self.image)
 
         shutil.copy(_JWKS_SCRIPT, self.work / "jwks_server.py")
@@ -161,18 +197,6 @@ class TwoTenantStack:
             "-e", f"JWKS_PORT={JWKS_PORT}", "-e", f"JWKS_TOKEN_TTL={TOKEN_TTL_S}",
             "--entrypoint", "python", self.image,
             "/jwks/jwks_server.py", "serve", "/jwks/out", ALICE, BOBBY,
-        )
-
-        self._run("run", "-d", "--name", self.minio, "--network", f"container:{self.container}",
-                  "-e", f"MINIO_ROOT_USER={s3_minio.ROOT_USER}",
-                  "-e", f"MINIO_ROOT_PASSWORD={s3_minio.ROOT_PASSWORD}",
-                  s3_minio.minio_image(), "server", "/data", "--address", f":{MINIO_PORT}")
-        self._run(
-            "run", "--rm", "--network", f"container:{self.container}",
-            "--entrypoint", "python", "-e", f"BUCKET={self.bucket}",
-            *[a for k, v in s3_minio.aws_env(f"http://127.0.0.1:{MINIO_PORT}", self.bucket).items()
-              for a in ("-e", f"{k}={v}")],
-            self.image, "-c", s3_minio.IN_IMAGE_MAKE_BUCKET,
         )
 
         port = self._published_port()
@@ -205,8 +229,9 @@ class TwoTenantStack:
         self._until(up, f"{self.base}{path}")
 
     def stop(self):
-        for name in (self.minio, self.sidecar, self.container):
+        for name in (self.sidecar, self.container, self.minio):
             self._run("rm", "-f", name, check=False)
+        self._run("network", "rm", "-f", self.network, check=False)
         self._run("volume", "rm", "-f", self.volume, check=False)
         shutil.rmtree(self.work, ignore_errors=True)
 

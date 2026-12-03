@@ -8,11 +8,10 @@ Refinish: remove collection entry but keep Agent results, so the user can
 These are unit tests against the server helpers and DB state, not full HTTP tests.
 """
 
+import contextlib
 import json
 import os
-import shutil
 import sqlite3
-import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -176,9 +175,13 @@ class TestReprocess:
         printing_id = _get_first_printing_id(conn)
 
         # Copy brimstone mage image to a temp ingest dir
-        ingest_dir = Path(tempfile.mkdtemp()) / "ingest_images"
-        ingest_dir.mkdir()
-        shutil.copy2(str(BRIMSTONE_IMAGE), str(ingest_dir / "sample_brimstone_mage.jpg"))
+        # The image store is S3 (covered against a real server in
+        # tests/integration/test_image_store.py); here the processing step just
+        # needs a local file where open_temp would put one.
+        @contextlib.contextmanager
+        def local_copy(tenant_id, kind, name):
+            assert (kind, name) == ("ingest", "sample_brimstone_mage.jpg")
+            yield BRIMSTONE_IMAGE
 
         # Seed ingest_cache with OCR results so OCR is skipped (agent still runs)
         ocr_fragments = [
@@ -187,7 +190,7 @@ class TestReprocess:
         ]
         conn.execute(
             "INSERT INTO ingest_cache (image_md5, image_path, ocr_result, created_at) VALUES (?, ?, ?, ?)",
-            (BRIMSTONE_MD5, str(ingest_dir / "sample_brimstone_mage.jpg"),
+            (BRIMSTONE_MD5, "sample_brimstone_mage.jpg",
              json.dumps(ocr_fragments), "2025-01-01T00:00:00"),
         )
 
@@ -212,7 +215,7 @@ class TestReprocess:
 
         # Run background processing with fake agent
         with mock.patch.dict(os.environ, {"MTGC_FAKE_AGENT": "1"}), \
-             mock.patch("mtg_collector.cli.crack_pack_server._get_ingest_images_dir", return_value=ingest_dir):
+             mock.patch("mtg_collector.tenancy.images.open_temp", local_copy):
             _process_image_background(db_path, image_id)
 
         # Verify the image was processed successfully
@@ -227,7 +230,6 @@ class TestReprocess:
         assert disambiguated[0] == "1f65ebef-e159-4698-8852-650b7b6a08d3"
 
         # Clean up
-        shutil.rmtree(ingest_dir.parent)
 
 
 # =============================================================================
