@@ -4,6 +4,8 @@ Never a mock: versioning, conditional writes, listing and presigned GETs are the
 behaviours the image store rests on. `s3_server` is the pinned MinIO.
 """
 
+import hashlib
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -169,3 +171,39 @@ def test_put_returns_the_md5_etag_and_etag_reads_it_back():
     assert images.put(A, "ingest", "e.jpg", b"etag-bytes") == want
     assert images.etag(A, "ingest", "e.jpg") == want
     assert images.etag(A, "ingest", "absent.jpg") is None
+
+
+def test_put_many_keeps_several_puts_in_flight(monkeypatch):
+    real_client = images._client
+    lock = threading.Lock()
+    gate = threading.Event()
+    state = {"now": 0, "peak": 0}
+
+    def counting_client(width=None):
+        client = real_client(width)
+        real_put = client.put_object
+
+        def put_object(**kw):
+            with lock:
+                state["now"] += 1
+                state["peak"] = max(state["peak"], state["now"])
+                if state["now"] >= 4:
+                    gate.set()
+            gate.wait(10)  # held open until four are in flight together
+            try:
+                return real_put(**kw)
+            finally:
+                with lock:
+                    state["now"] -= 1
+
+        client.put_object = put_object
+        return client
+
+    monkeypatch.setattr(images, "_client", counting_client)
+    bodies = {f"m{i}.jpg": f"body-{i}".encode() for i in range(8)}
+    items = [("ingest", n, b) for n, b in bodies.items()]
+    got = list(images.put_many(A, items, width=4))
+    assert state["peak"] == 4
+    assert sorted(n for _, n, _ in got) == sorted(bodies)
+    for kind, name, tag in got:
+        assert tag == hashlib.md5(bodies[name]).hexdigest()
