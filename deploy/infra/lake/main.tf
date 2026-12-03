@@ -41,7 +41,7 @@ resource "aws_s3_bucket_versioning" "lake" {
   }
 }
 
-# There is deliberately no expiry on raw/ or lake/. The only expiring prefix is tenant/.
+# There is deliberately no expiry on raw/ or lake/. tenant/ expires at 90 days; tenant-files/ expires only old versions (30 days) and never a current object.
 resource "aws_s3_bucket_lifecycle_configuration" "lake" {
   bucket = aws_s3_bucket.lake.id
 
@@ -59,6 +59,25 @@ resource "aws_s3_bucket_lifecycle_configuration" "lake" {
 
     noncurrent_version_expiration {
       noncurrent_days = 1
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+
+  # Tenant images (designs/tenant-images-in-s3-2026-12-02.md): versioning is the backup, so only
+  # noncurrent versions expire and there is no expiration block.
+  rule {
+    id     = "tenant-files-recovery"
+    status = "Enabled"
+
+    filter {
+      prefix = "tenant-files/"
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = var.tenant_files_noncurrent_days
     }
 
     abort_incomplete_multipart_upload {
@@ -153,7 +172,7 @@ resource "aws_secretsmanager_secret_version" "lake" {
   })
 }
 
-# mtgc-tenant: ship and value. The only identity that may delete, and only under tenant/.
+# mtgc-tenant: ship and value. The only identity that may delete, and only under tenant/ and tenant-files/ (never DeleteObjectVersion on tenant-files/: versions are the backup).
 resource "aws_iam_user" "tenant" {
   name                 = "mtgc-tenant"
   permissions_boundary = var.permissions_boundary_arn
@@ -168,6 +187,12 @@ data "aws_iam_policy_document" "tenant" {
   }
 
   statement {
+    sid       = "TenantFilesObjects"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"]
+    resources = ["${aws_s3_bucket.lake.arn}/tenant-files/*"]
+  }
+
+  statement {
     sid       = "TenantZoneListingIsPrefixScoped"
     actions   = ["s3:ListBucket", "s3:ListBucketVersions"]
     resources = [aws_s3_bucket.lake.arn]
@@ -175,7 +200,7 @@ data "aws_iam_policy_document" "tenant" {
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["tenant/*"]
+      values   = ["tenant/*", "tenant-files/*"]
     }
   }
 
@@ -199,7 +224,7 @@ resource "aws_iam_access_key" "tenant" {
 
 resource "aws_secretsmanager_secret" "tenant" {
   name        = "mtgc/tenant"
-  description = "S3 credential for the mtgc tenant zone, tenant/ of the lake bucket (deploy/lake-config.sh reads it)"
+  description = "S3 credential for the mtgc tenant zone, tenant/ and tenant-files/ of the lake bucket (deploy/lake-config.sh reads it)"
 }
 
 resource "aws_secretsmanager_secret_version" "tenant" {
