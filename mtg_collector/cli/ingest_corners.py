@@ -259,7 +259,7 @@ def run(args):
         for r in resolved:
             finish = normalize_finish("foil" if r["foil"] else "nonfoil")
             raw_si = args.source_image if args.source_image else r.get("_source_image")
-            si = store_source_image(raw_si) if raw_si else None
+            si = store_source_image(None, raw_si, raw_si) if raw_si else None
             entry = CollectionEntry(
                 id=None,
                 printing_id=r["card_data"]["id"],
@@ -294,7 +294,7 @@ def run(args):
 
     # Default source_image: CLI override, or the first image path
     raw_si = args.source_image if args.source_image else args.images[0]
-    si = store_source_image(raw_si)
+    si = store_source_image(None, raw_si, raw_si)
 
     added, failed = resolve_and_add_ids(
         entries=entries,

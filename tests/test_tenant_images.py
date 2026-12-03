@@ -1,13 +1,20 @@
-"""Per-tenant image placement, filename containment, and OCR recovery targets."""
+"""Image key building and validation, and OCR recovery targets. No server.
+
+The S3 behaviour itself (round trip, expiry, versioning, isolation) is in
+tests/integration/test_image_store.py against a real S3-compatible server.
+"""
+
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from mtg_collector.db import registry
 from mtg_collector.tenancy import images, keycrypt, paths
-from mtg_collector.utils import store_source_image
 
 A = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 B = "01BX5ZZKBKACTAV9WEVGEMMVRY"
+
+BAD_NAMES = ["", ".", "..", f"../{B}/ingest/b.jpg", f"../../{B}/ingest/b.jpg", "a/b.jpg", "x\\y", "a\x00b"]
 
 
 @pytest.fixture
@@ -18,38 +25,69 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_single_tenant_keeps_legacy_layout(home):
-    assert images.ingest_images_dir(None) == home / "ingest_images"
-    assert images.source_images_dir(None) == home / "source_images"
+@pytest.fixture
+def s3_env(monkeypatch):
+    monkeypatch.setenv("MTGC_LAKE_S3_BUCKET", "img-bucket")
+    monkeypatch.delenv("AWS_ENDPOINT_URL", raising=False)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "k")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
 
 
-def test_tenant_dirs_are_under_tenant_files(home):
-    assert images.ingest_images_dir(A) == home / "tenant-files" / A / "ingest"
-    assert images.source_images_dir(B) == home / "tenant-files" / B / "source"
-    assert images.ingest_images_dir(A) != images.ingest_images_dir(B)
+def test_keys_are_tenant_then_kind_then_name():
+    assert images._key(A, "ingest", "a.jpg") == f"tenant-files/{A}/ingest/a.jpg"
+    assert images._key(B, "source", "s.png") == f"tenant-files/{B}/source/s.png"
+    assert images._key(A, "ingest", "a.jpg") != images._key(B, "ingest", "a.jpg")
 
 
-def test_bad_tenant_id_refused(home):
+def test_single_mode_keys_under_the_fixed_single_segment():
+    assert images._key(None, "ingest", "a.jpg") == "tenant-files/single/ingest/a.jpg"
+    assert images._key(None, "source", None) == "tenant-files/single/source/"
+
+
+@pytest.mark.parametrize("bad", BAD_NAMES)
+def test_every_bad_name_raises_for_every_operation(s3_env, bad):
+    ops = [
+        lambda: images.put(A, "ingest", bad, b"x"),
+        lambda: images.put(A, "ingest", bad, b"x", create_only=True),
+        lambda: images.link(A, "ingest", bad),
+        lambda: images.exists(A, "ingest", bad),
+        lambda: images.delete(A, "ingest", bad),
+        lambda: images.open_temp(A, "ingest", bad).__enter__(),
+    ]
+    for op in ops:
+        with pytest.raises(ValueError):
+            op()
+
+
+@pytest.mark.parametrize("kind", ["", "ingest/", "sources", "..", "INGEST"])
+def test_every_bad_kind_raises(s3_env, kind):
+    with pytest.raises(ValueError):
+        images.put(A, kind, "a.jpg", b"x")
+    with pytest.raises(ValueError):
+        images.names(A, kind)
+    with pytest.raises(ValueError):
+        images.link(A, kind, "a.jpg")
+
+
+def test_bad_tenant_id_refused(s3_env):
     with pytest.raises(paths.InvalidDatabaseId):
-        images.ingest_images_dir(A.lower())
+        images.link(A.lower(), "ingest", "a.jpg")
+    with pytest.raises(paths.InvalidDatabaseId):
+        images.names("single", "ingest")
 
 
-def test_filename_cannot_leave_tenant_dir(home):
-    (images.ingest_images_dir(B) / "b.jpg").write_bytes(b"b")
-    (images.ingest_images_dir(A) / "a.jpg").write_bytes(b"a")
-    assert images.tenant_image_path(A, "a.jpg").read_bytes() == b"a"
-    # Control arm: the file exists in B, so a traversal that worked would return it.
-    assert images.tenant_image_path(B, "b.jpg").is_file()
-    for bad in ("", ".", "..", f"../{B}/ingest/b.jpg", f"../../{B}/ingest/b.jpg", "a/b.jpg", "x\\y"):
-        assert images.tenant_image_path(A, bad) is None
+def test_link_is_a_five_minute_presigned_get_for_one_key(s3_env):
+    url = urlparse(images.link(A, "ingest", "a.jpg"))
+    assert url.path == f"/tenant-files/{A}/ingest/a.jpg"
+    assert parse_qs(url.query)["X-Amz-Expires"] == ["300"]
 
 
-def test_store_source_image_goes_to_tenant_dir(home, tmp_path):
-    src = tmp_path / "x.jpg"
-    src.write_bytes(b"x")
-    dest = store_source_image(str(src), A)
-    assert dest.startswith(str(home / "tenant-files" / A / "source"))
-    assert store_source_image(str(src)).startswith(str(home / "source_images"))
+def test_missing_bucket_config_refuses_naming_the_key(monkeypatch):
+    monkeypatch.delenv("MTGC_LAKE_S3_BUCKET", raising=False)
+    with pytest.raises(images.ImageStoreUnavailable, match="MTGC_LAKE_S3_BUCKET"):
+        images.bucket()
 
 
 def test_recovery_single_mode_is_the_one_db(home):

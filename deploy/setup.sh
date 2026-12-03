@@ -439,46 +439,11 @@ if [ "$TEST" = "true" ]; then
 
     echo "==> Initializing data from fixture via backup/restore pipeline..."
 
-    # 1. Populate a temporary volume with fixture + sample data.
-    #
-    # It must start EMPTY. A run that dies between here and the `podman volume
-    # rm` in step 3 leaves this volume behind holding a collection.sqlite that
-    # `db split --prune` has already emptied of reference data; splitting that
-    # again writes a shared.sqlite with zero rows in cards / printings / sets,
-    # and nothing errors. The instance comes up, serves 200s, and every list
-    # endpoint answers honestly about a catalogue that is not there — which
-    # reads as a bug in whatever you were testing (de-8eu).
-    #
-    # The removal is best-effort ("if one is there, drop it"); the guarantee is
-    # `volume create`, which is no longer allowed to fail quietly — a name that
-    # still exists at this point is a hard error rather than a silent reuse.
-    podman volume rm -f "$TEMP_VOL" >/dev/null 2>&1 || true
-    podman volume create "$TEMP_VOL" >/dev/null
-    podman run --rm \
-        -v "${TEMP_VOL}:/data:Z" \
-        -e MTGC_HOME=/data \
-        --entrypoint mtg \
-        "$IMAGE" \
-        setup --demo --from-fixture /app/test-data.sqlite
-
-    # 1b. Split shared reference data onto the same volume (writable).
-    # Production uses a separate read-only shared volume; test containers
-    # keep everything on one volume so tests can write to any table.
-    echo "==> Splitting shared reference data..."
-    podman run --rm \
-        -v "${TEMP_VOL}:/data:Z" \
-        -e MTGC_HOME=/data \
-        --entrypoint mtg \
-        "$IMAGE" \
-        db split --shared-out /data/shared.sqlite --prune
-
-    # 2. Set MTGC_SHARED_DB BEFORE restore (restore starts the service)
-    sed -i '/^Environment=MTGC_HOME/a Environment=MTGC_SHARED_DB=/data/shared.sqlite' "$QUADLET_FILE"
-
-    # 2b. A real MinIO beside the instance, on a podman network the instance
+    # 0. A real MinIO beside the instance, on a podman network the instance
     # joins, so the published-port container reaches it by name (sp-ykougm).
     # The bucket is versioned; lake.env points the instance at it. Torn down
-    # by teardown.sh with the instance.
+    # by teardown.sh with the instance. It comes up before the demo load, which
+    # puts the fixture images in the bucket and so needs S3 (sp-3n6ee7).
     MINIO_IMAGE="$(tr -d '[:space:]' < "$SCRIPT_DIR/minio.image")"
     S3_NET="mtgc-${INSTANCE}-net"
     S3_CTR="mtgc-${INSTANCE}-minio"
@@ -523,6 +488,46 @@ LAKEEOF
         "$S3_AK" "$S3_SK" > "$AWS_TEST_DIR/credentials"
     chmod 600 "$AWS_TEST_DIR/config" "$AWS_TEST_DIR/credentials"
     sed -i "s|^Volume=%h/.aws:|Volume=${AWS_TEST_DIR}:|" "$QUADLET_FILE"
+
+    # 1. Populate a temporary volume with fixture + sample data.
+    #
+    # It must start EMPTY. A run that dies between here and the `podman volume
+    # rm` in step 3 leaves this volume behind holding a collection.sqlite that
+    # `db split --prune` has already emptied of reference data; splitting that
+    # again writes a shared.sqlite with zero rows in cards / printings / sets,
+    # and nothing errors. The instance comes up, serves 200s, and every list
+    # endpoint answers honestly about a catalogue that is not there — which
+    # reads as a bug in whatever you were testing (de-8eu).
+    #
+    # The removal is best-effort ("if one is there, drop it"); the guarantee is
+    # `volume create`, which is no longer allowed to fail quietly — a name that
+    # still exists at this point is a hard error rather than a silent reuse.
+    podman volume rm -f "$TEMP_VOL" >/dev/null 2>&1 || true
+    podman volume create "$TEMP_VOL" >/dev/null
+    podman run --rm \
+        -v "${TEMP_VOL}:/data:Z" \
+        -e MTGC_HOME=/data \
+        --network "$S3_NET" --env-file "$HOME/.config/mtgc/${INSTANCE}/lake.env" \
+        --entrypoint mtg \
+        "$IMAGE" \
+        setup --demo --from-fixture /app/test-data.sqlite
+
+    # 1b. Split shared reference data onto the same volume (writable).
+    # Production uses a separate read-only shared volume; test containers
+    # keep everything on one volume so tests can write to any table.
+    echo "==> Splitting shared reference data..."
+    podman run --rm \
+        -v "${TEMP_VOL}:/data:Z" \
+        -e MTGC_HOME=/data \
+        --entrypoint mtg \
+        "$IMAGE" \
+        db split --shared-out /data/shared.sqlite --prune
+
+    # 2. Set MTGC_SHARED_DB BEFORE restore (restore starts the service)
+    sed -i '/^Environment=MTGC_HOME/a Environment=MTGC_SHARED_DB=/data/shared.sqlite' "$QUADLET_FILE"
+    # Every edit to the unit is made by now; restore.sh starts the service and
+    # systemd only regenerates it from the file on a reload. Reloading before the
+    # edit above starts the instance with no shared catalogue (sp-3n6ee7).
     systemctl --user daemon-reload
 
     # 3. Package into a backup tarball

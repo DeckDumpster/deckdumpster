@@ -1,0 +1,51 @@
+"""The image half of the isolation gate, against the two-tenant stack (sp-3n6ee7).
+
+Moved from tests/test_isolation_gate.py: images live in S3 now, so the proof needs
+a real bucket behind the published port. Same names, same claims.
+"""
+
+import pytest
+
+pytestmark = pytest.mark.usefixtures("two_tenants")
+
+
+def _put(stack, handle, name, body):
+    stack.s3.put_object(
+        Bucket=stack.bucket, Key=f"tenant-files/{stack.ids[handle]}/ingest/{name}", Body=body
+    )
+
+
+def test_b_cannot_fetch_a_image(two_tenants):
+    _put(two_tenants, "alice", "a.jpg", b"alice-bytes")
+    status, body = two_tenants.alice.raw("GET", "/api/ingest/image/a.jpg")
+    assert status == 200 and body == b"alice-bytes"  # control arm
+    assert two_tenants.bobby.raw("GET", "/api/ingest/image/a.jpg")[0] == 404
+
+
+def test_one_filename_two_tenants_two_files(two_tenants):
+    _put(two_tenants, "alice", "same.jpg", b"A")
+    _put(two_tenants, "bobby", "same.jpg", b"B")
+    assert two_tenants.alice.raw("GET", "/api/ingest/image/same.jpg")[1] == b"A"
+    assert two_tenants.bobby.raw("GET", "/api/ingest/image/same.jpg")[1] == b"B"
+
+
+@pytest.mark.parametrize("name", [
+    "../{a}/ingest/a.jpg",
+    "..%2F{a}%2Fingest%2Fa.jpg",
+    "%2e%2e/{a}/ingest/a.jpg",
+    "..\\{a}\\ingest\\a.jpg",
+])
+def test_b_cannot_reach_a_image_by_path(two_tenants, name):
+    _put(two_tenants, "alice", "a.jpg", b"alice-bytes")
+    path = "/api/ingest/image/" + name.format(a=two_tenants.ids["alice"])
+    status, body = two_tenants.bobby.raw("GET", path)
+    assert status in (400, 404)
+    assert b"alice-bytes" not in body
+
+
+def test_no_image_is_served_from_the_pre_tenancy_global_dir(two_tenants):
+    # The demo dataset's images sit under tenant-files/single/ (single-tenant mode's
+    # segment); neither tenant is served one, nor anything from a global location.
+    assert two_tenants.keys("tenant-files/single/ingest/"), "the demo images were not stored"
+    for who in (two_tenants.alice, two_tenants.bobby):
+        assert who.raw("GET", "/api/ingest/image/sample_brimstone_mage.jpg")[0] == 404
