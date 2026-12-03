@@ -24,11 +24,11 @@ The console steps this page used to carry (bucket, the `mtgc-lake` and `mtgc-ten
 identities with their mirror Denies, the tenant-zone lifecycle, the profiles) are
 `deploy/infra/lake/` (law-infrastructure-is-terraform). Read the `.tf` files for the policies:
 
-- `mtgc-lake-<account>`: private, versioned, SSE-S3, TLS-only. The one expiring prefix is
-  `tenant/` (90 days, noncurrent 1 day); `raw/` and `lake/` have no rule.
+- `mtgc-lake-<account>`: private, versioned, SSE-S3, TLS-only. `tenant/` expires at 90 days (noncurrent 1 day); `tenant-files/` expires only noncurrent
+  versions, at 30 days; `raw/` and `lake/` have no rule.
 - user `mtgc-lake`: get/put under `raw/` and `lake/`, no delete (append-only), denied `tenant/`;
   secret `mtgc/lake`.
-- user `mtgc-tenant`: get/put/delete under `tenant/` only, denied `raw/` and `lake/`;
+- user `mtgc-tenant`: get/put/delete under `tenant/` and get/put/delete/abort under `tenant-files/` (never `DeleteObjectVersion` there), denied `raw/` and `lake/`;
   secret `mtgc/tenant`.
 
 The lifecycle Terraform applies, for reference (no rule may match `raw/` or `lake/`):
@@ -38,6 +38,10 @@ The lifecycle Terraform applies, for reference (no rule may match `raw/` or `lak
   "Filter":{"Prefix":"tenant/"},
   "Expiration":{"Days":90},
   "NoncurrentVersionExpiration":{"NoncurrentDays":1},
+  "AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}},
+ {"ID":"tenant-files-recovery","Status":"Enabled",
+  "Filter":{"Prefix":"tenant-files/"},
+  "NoncurrentVersionExpiration":{"NoncurrentDays":30},
   "AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}}]}
 ```
 
