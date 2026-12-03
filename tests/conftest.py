@@ -460,3 +460,14 @@ def s3_server(request):
         )
     finally:
         subprocess.run([*podman, "rm", "-f", name], capture_output=True, timeout=120)
+
+
+@pytest.fixture
+def empty_image_store(monkeypatch):
+    """For a unit test that purges a tenant but is not about images.
+
+    `registry.purge_tenant` lists the tenant's objects to delete them; with no
+    bucket configured that refuses, by design. The image store itself is tested
+    against a real S3 server (tests/integration/test_image_store.py).
+    """
+    monkeypatch.setattr("mtg_collector.tenancy.images.names", lambda tenant_id, kind: [])
