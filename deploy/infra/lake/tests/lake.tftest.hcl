@@ -54,15 +54,67 @@ run "lifecycle_touches_only_tenant" {
   command = plan
 
   assert {
-    condition     = length(aws_s3_bucket_lifecycle_configuration.lake.rule) == 1
-    error_message = "the lake has exactly one lifecycle rule"
+    condition     = length(aws_s3_bucket_lifecycle_configuration.lake.rule) == 2
+    error_message = "the lake has exactly two lifecycle rules: tenant/ and tenant-files/"
   }
   assert {
     condition = alltrue([
       for r in aws_s3_bucket_lifecycle_configuration.lake.rule :
-      r.filter[0].prefix == "tenant/" && r.expiration[0].days == 90
+      r.filter[0].prefix == "tenant/" ? (length(r.expiration) == 1 && r.expiration[0].days == 90) : true
     ])
-    error_message = "the only expiry is tenant/ at 90 days; raw/ and lake/ never expire"
+    error_message = "tenant/ expires at 90 days"
+  }
+  assert {
+    condition = one([
+      for r in aws_s3_bucket_lifecycle_configuration.lake.rule : r
+      if r.filter[0].prefix == "tenant-files/" && length(r.expiration) == 0 &&
+      one(r.noncurrent_version_expiration).noncurrent_days == 30
+    ]) != null
+    error_message = "tenant-files/ has no current-object expiry and expires old versions at 30 days"
+  }
+  assert {
+    condition = alltrue([
+      for r in aws_s3_bucket_lifecycle_configuration.lake.rule :
+      contains(["tenant/", "tenant-files/"], r.filter[0].prefix)
+    ])
+    error_message = "raw/ and lake/ never expire"
+  }
+}
+
+run "tenant_identity_owns_tenant_files" {
+  command = plan
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.tenant.statement :
+      s.effect != "Deny" &&
+      contains(s.resources, "arn:aws:s3:::mtgc-lake-123456789012/tenant-files/*") &&
+      alltrue([for a in ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"] : contains(s.actions, a)])
+    ])
+    error_message = "mtgc-tenant must get/put/delete on tenant-files/*"
+  }
+  assert {
+    condition = alltrue(flatten([
+      for d in [data.aws_iam_policy_document.lake, data.aws_iam_policy_document.tenant] :
+      [for s in d.statement :
+        !(contains(s.actions, "s3:DeleteObjectVersion") || contains(s.actions, "s3:*")) || s.effect == "Deny" ||
+      !anytrue([for r in s.resources : strcontains(r, "tenant-files/")])]
+    ]))
+    error_message = "no identity may delete versions under tenant-files/: that is the recovery window"
+  }
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.lake.statement :
+      s.effect == "Deny" || !anytrue([for r in s.resources : strcontains(r, "tenant-files/")])
+    ])
+    error_message = "mtgc-lake must have no allow on tenant-files/"
+  }
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.tenant.statement :
+      contains(s.actions, "s3:ListBucket") && anytrue([for c in s.condition : contains(c.values, "tenant-files/*")])
+    ])
+    error_message = "the tenant listing condition must admit tenant-files/*"
   }
 }
 
