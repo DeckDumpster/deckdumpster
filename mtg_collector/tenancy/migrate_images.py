@@ -1,12 +1,13 @@
 """Move a tenant's local images into S3, verified and re-runnable (sp-tpgwpi).
 
-Per file: upload through `images.put`, read the stored object back from S3 and
-compare its size and SHA-256 with the local file, rewrite every row naming it to the
+Per file: upload through `images.put`, confirm the ETag S3 returns equals the local
+file's MD5 (the object is never read back), rewrite every row naming it to the
 bare filename in one transaction, commit, and only then delete the local file. A
 file that is missing, in conflict, or whose name cannot be an S3 key keeps its rows.
 A second run finds every moved file already there and rewrites nothing.
 """
 
+import hashlib
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -15,7 +16,7 @@ from typing import Callable, Optional
 
 from mtg_collector.db import registry
 from mtg_collector.tenancy import images, paths
-from mtg_collector.tenancy.archive import PATH_COLUMNS, _sha256
+from mtg_collector.tenancy.archive import PATH_COLUMNS
 
 LEGACY_DIRS = {"ingest": "ingest_images", "source": "source_images"}
 _KIND_BY_DIRNAME = {
@@ -98,10 +99,12 @@ def _rows_text(rows: dict) -> str:
     return ", ".join(f"{k}={n}" for k, n in sorted(by.items()))
 
 
-def _stored_matches(tenant_id: str, kind: str, name: str, size: int, digest: str) -> bool:
-    """S3's own answer: download the object and compare size and SHA-256."""
-    with images.open_temp(tenant_id, kind, name) as stored:
-        return stored.stat().st_size == size and _sha256(stored) == digest
+def _md5(path: Path) -> str:
+    digest = hashlib.md5()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def migrate(handle: str, *, extra_source=None, dry_run: bool = False,
@@ -128,27 +131,27 @@ def migrate(handle: str, *, extra_source=None, dry_run: bool = False,
             rows = wanted[(kind, name)]
             label = f"{kind}/{name}"
             found = _find_local(tenant_id, kind, name, {v for (_, _, v) in rows}, extra)
-            held = images.exists(tenant_id, kind, name)
+            stored = images.etag(tenant_id, kind, name)
             if found is None:
                 # Nothing local to compare. Only rows already bare, naming an object S3 holds
                 # (a bare ingest-column value may have been a source image: try that kind too),
                 # are a finished earlier run; a path row stays missing, untouched.
                 bare = all("/" not in v for (_, _, v) in rows)
                 other = [k for k in images.KINDS if k != kind]
-                if bare and not held and rows and images.exists(tenant_id, other[0], name):
-                    kind, label, held = other[0], f"{other[0]}/{name}", True
-                if not (bare and held):
+                if bare and stored is None and rows and images.exists(tenant_id, other[0], name):
+                    kind, label, stored = other[0], f"{other[0]}/{name}", ""
+                if not (bare and stored is not None):
                     summary.missing += 1
                     emit("missing", label, _rows_text(rows))
                     continue
                 path, deletable, status = None, False, "already there"
             else:
                 path, deletable = found
-                digest, size = _sha256(path), path.stat().st_size
+                md5 = _md5(path)
             if path is None:
                 pass
-            elif held:
-                if not _stored_matches(tenant_id, kind, name, size, digest):
+            elif stored is not None:
+                if stored != md5:
                     summary.conflict += 1
                     emit("conflict", label, _rows_text(rows))
                     continue
@@ -156,8 +159,7 @@ def migrate(handle: str, *, extra_source=None, dry_run: bool = False,
             else:
                 status = "uploaded"
                 if not dry_run:
-                    images.put(tenant_id, kind, name, path)
-                    if not _stored_matches(tenant_id, kind, name, size, digest):
+                    if images.put(tenant_id, kind, name, path) != md5:
                         raise images.ImageStoreUnavailable(
                             f"{label}: the stored object does not match {path}; rows left untouched"
                         )
