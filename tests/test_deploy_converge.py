@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.deploy_host import declared_host_env
+
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -43,7 +45,7 @@ def host(tmp_path):
     # root puts flags ahead of the stub's subcommand, and past the build
     # reclaim.sh removes cache entries under TMPDIR.
     (tmp_path / "tmp").mkdir()
-    env = dict(os.environ)
+    env = declared_host_env(bin_dir)
     for name in ("MTGC_STORE_GLOBAL_ARGS", "MTGC_STORE_PREV_TMPDIR"):
         env.pop(name, None)
     env.update(

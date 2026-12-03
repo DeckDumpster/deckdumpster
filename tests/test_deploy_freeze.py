@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.deploy_host import declared_host_env
+
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -55,7 +57,7 @@ def host(tmp_path):
     # A deploy that gets past the build ends in reclaim.sh, which removes stale
     # entries from the build cache under TMPDIR: never let that be the host's.
     (tmp_path / "tmp").mkdir()
-    env = dict(os.environ)
+    env = declared_host_env(bin_dir)
     env.update(
         TMPDIR=str(tmp_path / "tmp"),
         HOME=str(home),

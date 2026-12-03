@@ -47,6 +47,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.deploy_host import declared_host_env
+
 pytestmark = pytest.mark.xdist_group('podman-store')
 
 from tests.subprocess_run import DEFAULT_TIMEOUT
@@ -310,7 +312,7 @@ def run_gate(tmp_path, mode, extra_env=None, keep_file=None):
     # it however often it turns up in our own build's history.
     (state / "default").write_text(f"image docker.io/library/python:3.12-slim {BASE_ID} 0\n")
 
-    env = dict(os.environ)
+    env = declared_host_env(bin_dir)
     env.update(
         HOME=str(home),
         PATH=f"{bin_dir}:{env['PATH']}",

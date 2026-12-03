@@ -52,10 +52,13 @@ uv run pytest tests/ --ignore=tests/ui --ignore=tests/integration
 # 2. Targeted search tests — fast iteration (~20s)
 uv run pytest tests/test_search_compiler.py tests/test_search_corpus.py -q
 
-# 3. Integration tests — requires running container instance (~10s)
-bash deploy/setup.sh <instance> --test
-systemctl --user start mtgc-<instance>
-uv run pytest tests/integration/ --instance <instance>
+# 3. Integration tests — need a running container instance, and `deploy/setup.sh` and
+#    `deploy/deploy.sh` install only on ubuntu-mini-0 (`deploy/prod-host`) or a CI runner
+#    that claims itself with MTGC_CI_RUNNER; anywhere else they refuse. So the integration and
+#    ui tiers run in CI's gate, and a deploy-script change is verified with the stub-driven
+#    `tests/test_deploy_*.py`: `testenv --suites unit spira/<bead> deckdumpster`. Never install
+#    an instance from a builder worktree (sp-9qmwuq).
+uv run pytest tests/integration/ --instance <instance>   # only where an instance is running
 
 # MCP conformance (in tier 3's directory, needs no container) — needs dumpster-kit's
 # mcp-conformance on PATH: flake.nix pins it, deploy/runner-deps.sh installs it
@@ -81,6 +84,7 @@ mtg crack-pack-server                                  # Web UI on port 8080
 # --- Deployment (rootless Podman, per-instance isolation) ---
 bash deploy/seed.sh                                    # One-time reusable seed volume (~15-30 min)
 bash deploy/seed.sh --force                            # Recreate after schema migrations
+# setup.sh / deploy.sh: run on ubuntu-mini-0 only (deploy/prod-host), or a CI runner (MTGC_CI_RUNNER)
 bash deploy/setup.sh <name> --test                     # Pre-built fixture (~seconds)
 bash deploy/setup.sh <name> --init                     # Clone seed volume (~seconds)
 bash deploy/setup.sh <name>                            # No data (auto-port, inherits API key)
@@ -850,19 +854,16 @@ Key files: `Containerfile` (multi-stage build), `deploy/seed.sh` (one-time seed 
 
 ## Container validation
 
-**Always validate UI / API changes in an isolated container before opening a PR.** Use the deployment scripts; never run the server on the host.
+**Validate UI / API changes in an isolated container, on ubuntu-mini-0 or in CI's gate.** `setup.sh` and `deploy.sh` refuse every other host (`deploy/prod-host`; sp-9qmwuq), so a builder on the Spira host does not install an instance: CI's gate runs the integration and ui tiers. Never run the server on the host.
 
-### Setup (Linux)
+### Setup (Linux, ubuntu-mini-0 only)
 
 ```bash
 # Fast: pre-built fixture, no network
-bash deploy/setup.sh <instance> --test
-systemctl --user start mtgc-<instance>
-sleep 5
+bash deploy/setup.sh <name> --test && systemctl --user start mtgc-<name> && sleep 5
 
 # Full data: clone seed volume (run deploy/seed.sh once first)
-bash deploy/setup.sh <instance> --init
-systemctl --user start mtgc-<instance>
+bash deploy/setup.sh <name> --init && systemctl --user start mtgc-<name>
 ```
 
 `--test` uses `tests/fixtures/test-data.sqlite` baked into the image plus `--demo` data (~50 cards + sealed products); no seed volume needed. `--init` clones the `mtgc-seed-data` volume (DB + Scryfall cache + MTGJSON catalogue + demo data) — falls back to a slow `mtg setup --demo` if the volume doesn't exist.

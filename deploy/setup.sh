@@ -102,6 +102,12 @@ if [ ${#POSITIONAL[@]} -lt 1 ]; then
 fi
 
 INSTANCE="${POSITIONAL[0]}"
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=deploy/install-host-lib.sh
+. "$SCRIPT_DIR/install-host-lib.sh"
+mtgc_require_install_host "$INSTANCE"
+
 SERVICE_NAME="mtgc-${INSTANCE}"
 QUADLET_DIR="$HOME/.config/containers/systemd"
 MTGC_CONFIG="$HOME/.config/mtgc"
