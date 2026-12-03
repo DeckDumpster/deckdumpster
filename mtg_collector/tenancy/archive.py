@@ -10,6 +10,7 @@ is touched; a failure after the tenant exists detaches and purges it.
 """
 
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -84,8 +85,13 @@ def verify(root: Path) -> dict:
     for key in ("mtgc_home", "schema_version", "row_counts", "files"):
         if key not in manifest:
             raise ArchiveError(f"manifest has no {key!r}")
-    if not (root / "collection.sqlite").is_file():
+    dbfile = root / "collection.sqlite"
+    if not dbfile.is_file():
         raise ArchiveError("archive has no collection.sqlite")
+    if "database" in manifest:
+        want = manifest["database"]
+        if dbfile.stat().st_size != want["size"] or _sha256(dbfile) != want["sha256"]:
+            raise ArchiveError("collection.sqlite fails its manifest hash check; the archive was altered or damaged")
     listed = set()
     for f in manifest["files"]:
         rel = f["path"]
@@ -170,11 +176,14 @@ def _tenant_counts(db: str, tables) -> dict:
         return {t: conn.execute(f"SELECT COUNT(*) FROM [{t}]").fetchone()[0] if t in have else None for t in tables}
 
 
-def _check_counts(db: str, manifest: dict) -> dict:
+def _is_tenant_table(name: str) -> bool:
     # Catalogue objects (cards_fts and its FTS5 shadow tables, latest_prices) are not in a tenant file.
     shared = set(SHARED_TABLES) | set(SHARED_VIEWS) | set(SHARED_VIRTUAL)
-    wanted = {t: n for t, n in manifest["row_counts"].items()
-              if t not in shared and not t.startswith(tuple(v + "_" for v in SHARED_VIRTUAL))}
+    return name not in shared and not name.startswith(tuple(v + "_" for v in SHARED_VIRTUAL))
+
+
+def _check_counts(db: str, manifest: dict) -> dict:
+    wanted = {t: n for t, n in manifest["row_counts"].items() if _is_tenant_table(t)}
     got = _tenant_counts(db, wanted)
     bad = {t: (wanted[t], got[t]) for t in wanted if got[t] != wanted[t]}
     if bad:
@@ -183,13 +192,162 @@ def _check_counts(db: str, manifest: dict) -> dict:
     return got
 
 
+def _all_tenant_counts(db: str) -> dict:
+    conn = sqlite3.connect(f"file:{os.path.abspath(db)}?mode=ro", uri=True)
+    with closing(conn):
+        names = [r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+    return _tenant_counts(db, sorted(n for n in names if _is_tenant_table(n)))
+
+
+def _missing_printings(db: str, catalogue) -> tuple:
+    """(rows, [printing_id, up to 20]) of `db`'s collection whose printing `catalogue` lacks.
+
+    `catalogue` is a path, or None for the printings in `db` itself.
+    """
+    conn = sqlite3.connect(f"file:{os.path.abspath(db)}?mode=ro", uri=True)
+    with closing(conn):
+        schema = "main"
+        if catalogue is not None:
+            conn.execute("ATTACH DATABASE ? AS cat", (f"file:{os.path.abspath(catalogue)}?mode=ro",))
+            schema = "cat"
+        if not conn.execute(f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name='printings'").fetchone():
+            return 0, []  # no catalogue anywhere: ensure_shared refuses with its own message
+        where = f"printing_id NOT IN (SELECT printing_id FROM {schema}.printings)"
+        rows = conn.execute(f"SELECT COUNT(*) FROM collection WHERE {where}").fetchone()[0]
+        ids = [r[0] for r in conn.execute(
+            f"SELECT DISTINCT printing_id FROM collection WHERE {where} ORDER BY printing_id LIMIT 20")]
+        return rows, ids
+
+
+def _refuse_missing_printings(db: str) -> None:
+    shared = paths.shared_file()
+    has_shared = shared.exists() and shared.stat().st_size > 0
+    rows, ids = _missing_printings(db, str(shared) if has_shared else None)
+    if rows:
+        raise ArchiveError(
+            f"{rows} collection rows name printings this instance's catalogue lacks "
+            f"(printing_id, up to 20): {', '.join(ids)}; "
+            "refresh the catalogue on this instance, then retry; nothing was written")
+
+
+def _tar_add_bytes(tf, name: str, data: bytes) -> None:
+    ti = tarfile.TarInfo(name)
+    ti.size = len(data)
+    tf.addfile(ti, io.BytesIO(data))
+
+
+def reduce_archive(archive: str, out_dir, *, dry_run: bool = False,
+                   report: Callable[[str], None] = _nothing) -> Path:
+    """Reduce a full export-install archive to its tenant part, off the instance.
+
+    Needs no MTGC_HOME, registry or shared file: the archive's own catalogue is
+    the catalogue for the digest and the migration. The source is only read.
+    """
+    from mtg_collector.db.connection import open_connection
+    from mtg_collector.db.schema import SCHEMA_VERSION, init_db
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    archive = str(archive)
+    name = Path(archive).name
+    stem = name[:-len(".tar.gz")] if name.endswith(".tar.gz") else Path(name).stem
+    target = out_dir / f"{stem}-reduced.tar.gz"
+    scratch = Path(tempfile.mkdtemp(prefix="reduce-archive-", dir=out_dir))
+    try:
+        root = scratch / "archive"
+        root.mkdir()
+        manifest = extract(archive, root)
+        archive_sha = _sha256(archive)
+        extracted = str(root / "collection.sqlite")
+        report(f"archive ok: schema {manifest['schema_version']}, {len(manifest['files'])} image files, "
+               f"sha256 {archive_sha[:16]}")
+
+        tenant = str(scratch / "tenant.sqlite")
+        src = sqlite3.connect(f"file:{os.path.abspath(extracted)}?mode=ro", uri=True)
+        with closing(src), closing(sqlite3.connect(tenant)) as out:
+            src.backup(out)
+        upgrade._prune_catalogue(tenant)
+        before = _check_counts(tenant, manifest)
+        report(f"tenant counts match the manifest ({len(before)} tables)")
+
+        want = upgrade.collection_digest(extracted)
+        got = upgrade.collection_digest(tenant, extracted)
+        if want != got:
+            raise ArchiveError(f"served collection differs after the catalogue prune ({want[:12]} != {got[:12]})")
+        report(f"collection_view digest {got[:16]} matches")
+
+        pre = _all_tenant_counts(tenant)
+        conn = open_connection(tenant, extracted)
+        with closing(conn):
+            init_db(conn)
+            conn.commit()
+            conn.execute("PRAGMA journal_mode = DELETE")
+        post = _all_tenant_counts(tenant)
+        migration = {t: [pre.get(t), post.get(t)] for t in sorted(set(pre) | set(post)) if pre.get(t) != post.get(t)}
+        report(f"row counts after migration to schema {SCHEMA_VERSION}: "
+               + ", ".join(f"{t} {n}" for t, n in sorted(post.items())))
+        for t, (a, b) in migration.items():
+            report(f"migration changed {t}: {a} -> {b}")
+        if dry_run:
+            report(f"dry run: would write {target}")
+            return target
+
+        dbsize = os.path.getsize(tenant)
+        reduced = {
+            "format": FORMAT,
+            "mtgc_home": manifest["mtgc_home"],
+            "schema_version": SCHEMA_VERSION,
+            "row_counts": post,
+            "database": {"size": dbsize, "sha256": _sha256(tenant)},
+            "files": manifest["files"],
+            "reduced_from": {
+                "archive": name,
+                "sha256": archive_sha,
+                "database": manifest.get("database"),
+                "schema_version": manifest["schema_version"],
+                "git_commit": manifest.get("git_commit"),
+                "exported_at": manifest.get("exported_at"),
+                "row_counts": manifest["row_counts"],
+                "export_adjustments": manifest.get("export_adjustments"),
+                "migration": migration,
+            },
+        }
+        partial = out_dir / (target.name + ".partial")
+        try:
+            with tarfile.open(partial, "w:gz") as tf:
+                _tar_add_bytes(tf, "manifest.json", json.dumps(reduced, indent=1).encode())
+                tf.add(tenant, arcname="collection.sqlite")
+                for f in manifest["files"]:
+                    tf.add(root / f["path"], arcname=f["path"])
+            os.replace(partial, target)
+        finally:
+            if partial.exists():
+                partial.unlink()
+        report(f"wrote {target}")
+        return target
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
 def _do_import(archive, handle, email, scratch, report):
     root = scratch / "archive"
     root.mkdir()
     manifest = extract(archive, root)
     report(f"manifest ok: format {manifest['format']}, schema {manifest['schema_version']}, "
            f"{len(manifest['files'])} image files, every sha256 matches")
+    reduced_from = manifest.get("reduced_from")
+    if reduced_from is not None:
+        from mtg_collector.db.schema import SCHEMA_VERSION
+
+        if manifest["schema_version"] != SCHEMA_VERSION:
+            raise ArchiveError(
+                f"reduced at schema {manifest['schema_version']}, this release is {SCHEMA_VERSION}; "
+                "run reduce-archive with this release")
     db = str(root / "collection.sqlite")
+    # The manifest's counts describe the extracted file, before any migration.
+    _check_counts(db, manifest)
+    _refuse_missing_printings(db)
     listed = {f["path"] for f in manifest["files"]}
     plan = _plan_rewrites(db, manifest["mtgc_home"], listed)
 
@@ -205,7 +363,7 @@ def _do_import(archive, handle, email, scratch, report):
             tenant_db = str(paths.tenant_db_file(database_id))
             images = _copy_images(root, manifest, database_id)
             rewritten = _rewrite(tenant_db, plan, database_id, manifest["mtgc_home"])
-            counts = _check_counts(tenant_db, manifest)
+            counts = _all_tenant_counts(tenant_db) if reduced_from is None else _check_counts(tenant_db, manifest)
             held = sum(1 for d in IMAGE_DIRS for p in _tenant_dir(database_id, d).rglob("*") if p.is_file())
             if images != len(manifest["files"]) or held != len(manifest["files"]):
                 raise ArchiveError(f"image count {held} != manifest {len(manifest['files'])}")
@@ -217,7 +375,11 @@ def _do_import(archive, handle, email, scratch, report):
     report(f"paths rewritten: {rewritten}")
     report(f"images: {held} of {len(manifest['files'])}")
     for t, n in sorted(counts.items()):
-        report(f"rows {t}: {n} (manifest {manifest['row_counts'][t]})")
+        report(f"rows {t}: {n} (manifest {manifest['row_counts'].get(t)})")
+    if reduced_from is not None:
+        report(f"reduced from sha256 {reduced_from['sha256']}")
+        report(f"original row counts: {reduced_from['row_counts']}")
+        report(f"migration changes: {reduced_from['migration']}")
     return database_id
 
 

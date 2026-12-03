@@ -6,6 +6,7 @@ The archive is built here to the documented format, not by the export script.
 import hashlib
 import io
 import json
+import os
 import sqlite3
 import tarfile
 
@@ -47,6 +48,7 @@ def _db(path, source_image):
               (source_image,))
     c.execute("INSERT INTO ingest_images (filename, stored_name, md5, status, created_at, updated_at) "
               "VALUES ('a.jpg', 'a.jpg', 'x', 'DONE', 'n', 'n')")
+    c.execute("INSERT INTO ingest_cache (image_md5, image_path, ocr_result, created_at) VALUES ('m1', '', '[]', 'n')")
     c.execute("INSERT INTO ingest_lineage (collection_id, image_md5, image_path, card_index, created_at) "
               "VALUES (1, 'x', ?, 0, 'n')", (f"{SRC_HOME}/ingest_images/a.jpg",))
     c.commit()
@@ -70,6 +72,11 @@ def _build(tmp_path, *, tamper=False, stray_path=None):
         "format": 1, "exported_at": "2026-10-20T00:00:00Z", "mtgc_home": SRC_HOME,
         "schema_version": 1, "commit": None, "row_counts": _counts(db),
         "files": [{"path": p, "size": len(b), "sha256": hashlib.sha256(b).hexdigest()} for p, b in FILES.items()],
+        "database": {"size": os.path.getsize(db), "sha256": hashlib.sha256(open(db, "rb").read()).hexdigest()},
+        "export_adjustments": [{
+            "table": "ingest_cache", "key": "m1", "column": "image_path",
+            "original_path": f"{SRC_HOME}/ingest_images/gone.jpg", "exported_path": "",
+            "reason": "missing unreferenced image"}],
     }
     out = tmp_path / "deckdumpster-export-host-20261020T000000Z.tar.gz"
     with tarfile.open(out, "w:gz") as tf:
@@ -130,3 +137,122 @@ def test_dry_run_leaves_production_untouched(home, tmp_path):
     assert not (home / "tenant-files").exists()
     assert [n for n in sorted(p.name for p in home.rglob("*")) if not n.startswith("registry")] == \
         [n for n in before if not n.startswith("registry")]
+
+
+# --- reduce-archive (sp-gy0o1o) -----------------------------------------
+
+def _shared(home, *, with_p1=True):
+    from mtg_collector.db.schema import init_db, rebuild_fts, refresh_latest_prices
+
+    c = sqlite3.connect(home / paths.SHARED_FILE)
+    init_db(c)
+    c.execute("INSERT INTO sets (set_code, set_name) VALUES ('tst', 'Test')")
+    c.execute("INSERT INTO cards (oracle_id, name, type_line) VALUES ('o1', 'Alpha', 'Instant')")
+    c.execute("INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity) "
+              "VALUES (?, 'o1', 'tst', ?, 'R')", ("p1" if with_p1 else "p2", "1" if with_p1 else "2"))
+    refresh_latest_prices(c)
+    rebuild_fts(c)
+    c.commit()
+    c.close()
+
+
+def _reduce(tmp_path, **kw):
+    return archive.reduce_archive(_build(tmp_path), tmp_path / "out", **kw)
+
+
+def _alter(src, member, dst):
+    """Copy a tarball with one byte of `member` changed."""
+    with tarfile.open(src) as tin, tarfile.open(dst, "w:gz") as tout:
+        for m in tin:
+            data = tin.extractfile(m).read()
+            if m.name == member:
+                data = data[:-1] + bytes([data[-1] ^ 1])
+            tout.addfile(m, io.BytesIO(data))
+    return str(dst)
+
+
+def _manifest(path):
+    with tarfile.open(path) as tf:
+        return json.load(tf.extractfile("manifest.json"))
+
+
+def test_a_reduced_archive_imports_with_the_original_tenant_counts(home, tmp_path):
+    full = _build(tmp_path)
+    original = _manifest(full)
+    reduced = archive.reduce_archive(full, tmp_path / "out")
+    _shared(home)
+    dbid = archive.import_archive(str(reduced), "friend", "f@example.com")
+    got = _counts(paths.tenant_db_file(dbid))
+    for t, n in original["row_counts"].items():
+        if t in got and t != "schema_version":
+            assert got[t] == n, t
+    c = sqlite3.connect(paths.tenant_db_file(dbid))
+    (src,) = c.execute("SELECT source_image FROM collection").fetchone()
+    (stored,) = c.execute("SELECT stored_name FROM ingest_images").fetchone()
+    (cached,) = c.execute("SELECT image_path FROM ingest_cache").fetchone()
+    c.close()
+    assert open(src, "rb").read() == FILES["images/source_images/b_1234.jpg"]
+    assert images.tenant_image_path(dbid, stored).read_bytes() == FILES["images/ingest_images/a.jpg"]
+    assert cached == ""
+    m = _manifest(reduced)
+    assert m["reduced_from"]["sha256"] == hashlib.sha256(open(full, "rb").read()).hexdigest()
+    assert m["reduced_from"]["export_adjustments"] == original["export_adjustments"]
+    with tarfile.open(reduced) as tf:
+        tf.extract("collection.sqlite", tmp_path / "x")
+    assert "printings" not in _counts(tmp_path / "x" / "collection.sqlite")
+
+
+def test_a_reduced_archive_with_a_tampered_image_is_refused(home, tmp_path):
+    bad = _alter(_reduce(tmp_path), "images/ingest_images/a.jpg", tmp_path / "bad.tar.gz")
+    _shared(home)
+    with pytest.raises(archive.ArchiveError, match="hash check"):
+        archive.import_archive(bad, "friend", "f@example.com")
+    assert _tenants() == []
+
+
+def test_a_reduced_archive_with_a_tampered_database_is_refused(home, tmp_path):
+    bad = _alter(_reduce(tmp_path), "collection.sqlite", tmp_path / "bad.tar.gz")
+    _shared(home)
+    with pytest.raises(archive.ArchiveError, match="hash check"):
+        archive.import_archive(bad, "friend", "f@example.com")
+    assert _tenants() == []
+
+
+def test_reduce_needs_no_install(tmp_path, monkeypatch):
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path / "nowhere"))
+    monkeypatch.delenv("MTGC_DB", raising=False)
+    full = _build(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    archive.reduce_archive(full, out, dry_run=True)
+    assert list(out.iterdir()) == []
+    archive.reduce_archive(full, out)
+    assert [p.name for p in out.iterdir()] == [
+        "deckdumpster-export-host-20261020T000000Z-reduced.tar.gz"]
+    assert not (tmp_path / "nowhere").exists()
+
+
+def test_a_collection_row_whose_printing_the_instance_lacks_is_refused(home, tmp_path):
+    reduced = _reduce(tmp_path)
+    _shared(home, with_p1=False)
+    with pytest.raises(archive.ArchiveError, match=r"1 collection rows.*p1.*nothing was written"):
+        archive.import_archive(str(reduced), "friend", "f@example.com")
+    assert _tenants() == []
+
+
+def test_the_reduce_verb_runs_in_process(tmp_path, capsys):
+    import argparse
+
+    from mtg_collector.cli import tenant_cmd
+
+    full = _build(tmp_path)
+    ap = argparse.ArgumentParser()
+    tenant_cmd.register(ap.add_subparsers())
+    a = ap.parse_args(["tenant", "reduce-archive", full, "--out", str(tmp_path / "o")])
+    a.func(a)
+    assert (tmp_path / "o" / "deckdumpster-export-host-20261020T000000Z-reduced.tar.gz").is_file()
+    a = ap.parse_args(["tenant", "reduce-archive", str(tmp_path / "nope.tar.gz"), "--out", str(tmp_path / "o")])
+    with pytest.raises(SystemExit) as e:
+        a.func(a)
+    assert e.value.code == 1
+    assert "error:" in capsys.readouterr().err
