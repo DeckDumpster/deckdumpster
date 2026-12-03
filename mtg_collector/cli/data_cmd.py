@@ -926,7 +926,12 @@ def land_catalog() -> str:
 
     Returns the run id the pairing derive must read.
     """
-    from mtg_collector.cli.cache_cmd import _BULK_DATA_URL, _bulk_jsonl_uri, _iter_bulk_cards
+    from mtg_collector.cli.cache_cmd import (
+        _BULK_DATA_URL,
+        _backfill_gaps,
+        _bulk_jsonl_uri,
+        _iter_bulk_cards,
+    )
     from mtg_collector.services.bulk_import import resolve_reversible_oracle_id
     from mtg_collector.services.scryfall import ScryfallAPI
 
@@ -953,19 +958,12 @@ def land_catalog() -> str:
             ids[card["set"]].add(card["id"])
     bulk.unlink()
 
-    expected = {s["code"]: s.get("card_count", 0) for s in all_sets}
-    digital = {s["code"]: bool(s.get("digital")) for s in all_sets}
-
-    def gapped():
-        return [c for c, n in expected.items()
-                if not digital[c] and n > 0 and len(ids[c]) < n]
-
-    for code in gapped():
+    for code in _backfill_gaps(all_sets, ids):
         for card in api.get_set_cards(code):
             resolve_reversible_oracle_id(card)
             if "oracle_id" in card:
                 ids[code].add(card["id"])
-    for code in gapped():
+    for code in _backfill_gaps(all_sets, ids):
         api.get_set_cards_all_langs(code)
     print(f"Scryfall sets with no English prints (empty): {len(api.empty_sets)}")
 
