@@ -17,7 +17,7 @@ DEPLOY = REPO_ROOT / "deploy" / "deploy.sh"
 DECLARED = PROD_HOST_FILE.read_text().strip()
 
 LOGGING_STUB = '#!/usr/bin/env bash\necho "$(basename "$0") $*" >> "$STUB_LOG"\n{body}\nexit 0\n'
-PODMAN_BODY = 'case "$1" in --version) echo "podman version 0.0.0-stub" ;; esac'
+PODMAN_BODY = 'case "$1" in volume) exit 1 ;; --version) echo "podman version 0.0.0-stub" ;; esac'
 LINGER_BODY = "echo Linger=yes"
 
 
