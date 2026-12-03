@@ -26,7 +26,11 @@
 #   6. Newest object materially SMALLER than the one before it -> STALE. A
 #      truncated dump still has a plausible mtime and a plausible-looking size;
 #      only the comparison catches it.
-#   7. All of the above pass -> ping the off-box monitor (healthchecks.io).
+#   7. Every tenant image the registry names (tenant-files/<database_id>/**, older
+#      than the threshold) has an object of the same size at the same key under
+#      the prefix. The nightly tenant-files sync puts them there; this is its
+#      check (sp-uxn1gf).
+#   8. All of the above pass -> ping the off-box monitor (healthchecks.io).
 #
 # The ping happens HERE and only on a verified-fresh result. Pinging from inside
 # backup.sh would prove the job ran, which is the thing that is already not in
@@ -140,13 +144,26 @@ if [ -z "$LISTING" ]; then
     stale "s3://${BUCKET}/${PREFIX} contains NO objects — this instance is not backed up"
 fi
 
-# Two kinds of object live under the prefix. Litestream replicas
+# Three kinds of object live under the prefix. Tenant images
+# (tenant-files/<id>/...) are judged file by file against the data volume
+# below; a photo is not a tarball and its size says nothing about one. Litestream replicas
 # (litestream/tenants/<tenant>/<level>/<min>-<max>.ltx) are judged per tenant
 # below; a small tenant's newest segment is legitimately a few KB, so size says
 # nothing about them. Everything else is the nightly tarball, judged by age and
 # size as before.
 LTX="$(printf '%s\n' "$LISTING" | grep -E '/litestream/' || true)"
-LISTING="$(printf '%s\n' "$LISTING" | grep -vE '/litestream/' || true)"
+TFILES="$(printf '%s\n' "$LISTING" | grep -E '/tenant-files/' || true)"
+LISTING="$(printf '%s\n' "$LISTING" | grep -vE '/litestream/|/tenant-files/' || true)"
+
+# The data volume. Needed to compare replication position and tenant images; an
+# instance with neither has no use for it, so only then may it be unresolvable.
+HOME_DIR=""
+if ! HOME_DIR="$(bash -c '. "$1/litestream-lib.sh"; mtgc_ls_home "$2"' _ "$SCRIPT_DIR" "$INSTANCE" 2>/dev/null)"; then
+    HOME_DIR=""
+    if [ -n "$LTX" ] || [ -n "$TFILES" ]; then
+        stale "cannot locate the instance's data to compare replication position"
+    fi
+fi
 
 now_epoch="$(date +%s)"
 age_hours_of() {
@@ -184,8 +201,6 @@ if [ -n "$LTX" ]; then
         END { for (t in seen) printf "%s\t%d\t%s\n", t, (t in snap) ? 1 : 0, maxtx[t] }
     ' | sort)"
     [ -n "$TENANTS" ] || stale "litestream objects under s3://${BUCKET}/${PREFIX} match no tenant/level layout"
-    HOME_DIR="$(bash -c '. "$1/litestream-lib.sh"; mtgc_ls_home "$2"' _ "$SCRIPT_DIR" "$INSTANCE")" \
-        || stale "cannot locate the instance's data to compare replication position"
     NTENANTS=0
     while IFS=$'\t' read -r T_NAME T_HASSNAP T_REMOTE_TX; do
         NTENANTS=$(( NTENANTS + 1 ))
@@ -211,8 +226,46 @@ if [ -n "$LTX" ]; then
     LTX_NOTE="${NTENANTS} litestream replica(s) have a snapshot and are at the local txid (lag window ${LAG_WINDOW_MINUTES}m)"
 fi
 
+# --- Tenant images: every file old enough to have been synced is in S3 -------
+#
+# The ids come from the registry through the function the sync walks, so the two
+# always agree on which tenants count; a directory the registry does not name is
+# ignored, as the sync ignores it. A file newer than the window is not required
+# yet: the sync runs once a night.
+TF_NOTE=""
+if [ -n "$HOME_DIR" ] && [ -f "${HOME_DIR}/registry.sqlite" ]; then
+    TF_IDS="$(bash -c '. "$1/litestream-lib.sh"; mtgc_ls_tenant_ids "$2"' _ "$SCRIPT_DIR" "${HOME_DIR}/registry.sqlite")" \
+        || stale "cannot read the tenant list from ${HOME_DIR}/registry.sqlite"
+    TF_KEYS="$(printf '%s\n' "$TFILES" | awk -F'\t' 'NF >= 3 { print $2 "\t" $3 }')"
+    NTF_TENANTS=0
+    NTF_FILES=0
+    while IFS= read -r TF_ID; do
+        [ -n "$TF_ID" ] || continue
+        NTF_TENANTS=$(( NTF_TENANTS + 1 ))
+        TF_DIR="${HOME_DIR}/tenant-files/${TF_ID}"
+        [ -d "$TF_DIR" ] || continue
+        TF_BAD=0
+        TF_FIRST=""
+        while IFS= read -r -d '' TF_FILE; do
+            TF_REL="${TF_FILE#"${TF_DIR}/"}"
+            TF_SIZE="$(stat -c %s "$TF_FILE")"
+            if printf '%s\n' "$TF_KEYS" | grep -qxF "${TF_SIZE}"$'\t'"${PREFIX}tenant-files/${TF_ID}/${TF_REL}"; then
+                NTF_FILES=$(( NTF_FILES + 1 ))
+            else
+                TF_BAD=$(( TF_BAD + 1 ))
+                [ -n "$TF_FIRST" ] || TF_FIRST="$TF_REL"
+            fi
+        done < <(find "$TF_DIR" -type f -mmin "+$(( MAX_AGE_HOURS * 60 ))" -print0 | sort -z)
+        if [ "$TF_BAD" -gt 0 ]; then
+            stale "tenant ${TF_ID}: ${TF_BAD} file(s) older than ${MAX_AGE_HOURS}h are missing from s3://${BUCKET}/${PREFIX}tenant-files/${TF_ID}/ or differ in size; first: ${TF_FIRST}"
+        fi
+    done <<<"$TF_IDS"
+    TF_NOTE="${NTF_TENANTS} tenant(s), ${NTF_FILES} tenant file(s) in S3"
+fi
+[ -z "$TF_NOTE" ] || LTX_NOTE="${LTX_NOTE:+${LTX_NOTE}; }${TF_NOTE}"
+
 if [ -z "$LISTING" ]; then
-    if [ -z "$LTX" ]; then
+    if [ -z "$LTX" ] && [ -z "$TFILES" ]; then
         stale "s3://${BUCKET}/${PREFIX} contains NO objects — this instance is not backed up"
     fi
     echo "backup-check: OK — ${LTX_NOTE}; no tarballs under the prefix"

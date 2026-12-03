@@ -703,6 +703,7 @@ it asks S3 what is actually there, and goes red when:
 | newest object older than `MTGC_BACKUP_MAX_AGE_HOURS` (30) | the upload stopped |
 | newest object under `MTGC_BACKUP_MIN_BYTES` (1 MiB) | a 0-byte object is not a backup |
 | newest object >`MTGC_BACKUP_MAX_SHRINK_PCT`% (10) smaller than the previous one | content went missing; a truncated dump has a plausible mtime and a plausible size |
+| a file under `tenant-files/<database_id>/` on the volume (id named by the registry), older than `MTGC_BACKUP_MAX_AGE_HOURS`, has no same-size object at `<prefix>tenant-files/<id>/<path>` | the nightly tenant-files sync stopped, failed for one tenant, or never ran. These objects are not judged as tarballs |
 | `MTGC_BACKUP_S3_BUCKET` unset | nothing off-box to be fresh — a failure, never a skip |
 
 Only when all of those pass does it ping the off-box monitor. The ping lives here
