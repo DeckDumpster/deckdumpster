@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 import tarfile
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +21,18 @@ FILES = {
     "images/ingest_images/a.jpg": b"ingest-bytes",
     "images/source_images/b_1234.jpg": b"source-bytes",
 }
+
+
+@pytest.fixture(autouse=True)
+def fake_image_store(monkeypatch):
+    """An in-memory image store: these cases are not about S3 (tests/integration/test_import_archive_s3.py is)."""
+    from mtg_collector.tenancy import images
+
+    held = {}
+    monkeypatch.setattr(images, "put", lambda t, k, n, data, **kw: held.__setitem__((t, k, n), Path(data).read_bytes()))
+    monkeypatch.setattr(images, "names", lambda t, k: sorted(n for (tt, kk, n) in held if (tt, kk) == (t, k)))
+    monkeypatch.setattr(images, "delete", lambda t, k, n: held.pop((t, k, n), None))
+    return held
 
 
 @pytest.fixture
@@ -94,30 +107,24 @@ def _build(tmp_path, *, tamper=False, stray_path=None):
 def _tenants():
     c = registry.open_registry()
     try:
-        return [r["handle"] for r in registry.list_tenants(c)]
+        return [r["handle"] for r in registry.list_tenants(c) if registry.state(r) == "active"]
     finally:
         c.close()
 
 
-def test_import_serves_images_from_the_tenant_directory(home, tmp_path):
-    # the shared catalogue is the archive's own (a fresh install has none yet)
-    out = archive.import_archive(_build(tmp_path), "friend", "Friend@Example.com")
-    dbid = out
+def test_import_rewrites_paths_to_bare_names_and_binds_the_identity(home, tmp_path):
+    dbid = archive.import_archive(_build(tmp_path), "friend", "Friend@Example.com")
     c = sqlite3.connect(paths.tenant_db_file(dbid))
     (src,) = c.execute("SELECT source_image FROM collection").fetchone()
     (lin,) = c.execute("SELECT image_path FROM ingest_lineage").fetchone()
-    (stored,) = c.execute("SELECT stored_name FROM ingest_images").fetchone()
     c.close()
-    assert src == str(paths.tenant_source_dir(dbid) / "b_1234.jpg")
-    assert lin == str(paths.tenant_ingest_dir(dbid) / "a.jpg")
-    assert open(src, "rb").read() == FILES["images/source_images/b_1234.jpg"]
-    assert (paths.tenant_ingest_dir(dbid) / stored).read_bytes() == FILES["images/ingest_images/a.jpg"]
+    assert (src, lin) == ("b_1234.jpg", "a.jpg")
     r = registry.open_registry()
     assert registry.resolve_identity(r, "friend@example.com") == dbid
     r.close()
 
 
-def test_a_tampered_file_fails_the_hash_check_and_creates_nothing(home, tmp_path):
+def test_a_tampered_file_fails_the_hash_check_and_leaves_no_active_tenant(home, tmp_path):
     with pytest.raises(archive.ArchiveError, match="hash check"):
         archive.import_archive(_build(tmp_path, tamper=True), "friend", "f@example.com")
     assert _tenants() == []
@@ -130,11 +137,12 @@ def test_a_path_naming_a_file_not_in_the_archive_is_refused(home, tmp_path):
     assert _tenants() == []
 
 
-def test_dry_run_leaves_production_untouched(home, tmp_path):
+def test_dry_run_leaves_production_untouched(home, tmp_path, fake_image_store):
     before = sorted(p.name for p in home.rglob("*"))
     archive.import_archive(_build(tmp_path), "friend", "f@example.com", dry_run=True)
     assert _tenants() == []
     assert not (home / "tenant-files").exists()
+    assert fake_image_store == {}
     assert [n for n in sorted(p.name for p in home.rglob("*")) if not n.startswith("registry")] == \
         [n for n in before if not n.startswith("registry")]
 
@@ -191,9 +199,7 @@ def test_a_reduced_archive_imports_with_the_original_tenant_counts(home, tmp_pat
     (stored,) = c.execute("SELECT stored_name FROM ingest_images").fetchone()
     (cached,) = c.execute("SELECT image_path FROM ingest_cache").fetchone()
     c.close()
-    assert open(src, "rb").read() == FILES["images/source_images/b_1234.jpg"]
-    assert (paths.tenant_ingest_dir(dbid) / stored).read_bytes() == FILES["images/ingest_images/a.jpg"]
-    assert cached == ""
+    assert (src, stored, cached) == ("b_1234.jpg", "a.jpg", "")
     m = _manifest(reduced)
     assert m["reduced_from"]["sha256"] == hashlib.sha256(open(full, "rb").read()).hexdigest()
     assert m["reduced_from"]["export_adjustments"] == original["export_adjustments"]
@@ -271,55 +277,13 @@ def test_a_short_volume_is_refused_before_anything_is_written(home, tmp_path, mo
     assert _tenants() == []
 
 
-def test_images_are_moved_not_copied(home, tmp_path, monkeypatch):
-    def boom(*a, **k):
-        raise AssertionError("copy2 called")
-    monkeypatch.setattr(archive.shutil, "copy2", boom)
-    dbid = archive.import_archive(_build(tmp_path), "friend", "f@example.com")
-    assert (paths.tenant_source_dir(dbid) / "b_1234.jpg").read_bytes() == FILES["images/source_images/b_1234.jpg"]
-    assert (paths.tenant_ingest_dir(dbid) / "a.jpg").read_bytes() == FILES["images/ingest_images/a.jpg"]
-
-
-def test_required_bytes_counts_images_and_database(home, tmp_path):
+def test_required_bytes_counts_database_and_the_largest_image(home, tmp_path):
     from mtg_collector.tenancy import upgrade
 
     arc = _build(tmp_path)
     with tarfile.open(arc) as tf:
         db = tf.getmember("collection.sqlite").size
-    assert archive.required_bytes(arc) == db + sum(len(b) for b in FILES.values()) + upgrade.database_share(db, db)
-
-
-def test_a_cross_device_scratch_still_places_images_by_copy(home, tmp_path, monkeypatch):
-    import errno
-
-    real = os.replace
-
-    def replace(src, dst):
-        if "images" in str(src):
-            raise OSError(errno.EXDEV, "cross-device")
-        return real(src, dst)
-    monkeypatch.setattr(archive.os, "replace", replace)
-    dbid = archive.import_archive(_build(tmp_path), "friend", "f@example.com")
-    assert (paths.tenant_ingest_dir(dbid) / "a.jpg").read_bytes() == FILES["images/ingest_images/a.jpg"]
-
-
-def test_a_move_failing_for_another_reason_propagates_and_leaves_no_tenant(home, tmp_path, monkeypatch, empty_image_store):
-    import errno
-
-    real = os.replace
-
-    def replace(src, dst):
-        if "images" in str(src):
-            raise OSError(errno.EACCES, "denied")
-        return real(src, dst)
-    monkeypatch.setattr(archive.os, "replace", replace)
-    with pytest.raises(OSError):
-        archive.import_archive(_build(tmp_path), "friend", "f@example.com")
-    c = registry.open_registry()
-    try:
-        assert [r["purged_at"] is not None for r in registry.list_tenants(c)] == [True]
-    finally:
-        c.close()
+    assert archive.required_bytes(arc) == db + max(len(b) for b in FILES.values()) + upgrade.database_share(db, db)
 
 
 def test_a_short_scratch_volume_refuses_a_dry_run_too(home, tmp_path, monkeypatch):
@@ -346,3 +310,48 @@ def test_required_bytes_names_a_first_member_that_is_not_the_manifest(tmp_path):
     junk.write_bytes(b"not a tar")
     with pytest.raises(archive.ArchiveError, match="not a readable"):
         archive.required_bytes(str(junk))
+
+
+# --- the image pass (sp-mvnl9w) -----------------------------------------
+
+def _rewritten(src, dst, *, extra=(), drop=()):
+    """Copy a tarball, adding members (name, bytes) and dropping names."""
+    with tarfile.open(src) as tin, tarfile.open(dst, "w:gz") as tout:
+        for m in tin:
+            if m.name in drop:
+                continue
+            tout.addfile(m, io.BytesIO(tin.extractfile(m).read()))
+        for name, data in extra:
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            tout.addfile(ti, io.BytesIO(data))
+    return str(dst)
+
+
+def test_a_dry_run_still_verifies_every_image_and_puts_none(home, tmp_path, fake_image_store):
+    bad = _alter(_build(tmp_path), "images/ingest_images/a.jpg", tmp_path / "bad.tar.gz")
+    with pytest.raises(archive.ArchiveError, match="hash check"):
+        archive.import_archive(bad, "friend", "f@example.com", dry_run=True)
+    assert fake_image_store == {}
+
+
+def test_an_image_member_the_manifest_does_not_list_is_refused(home, tmp_path):
+    arc = _rewritten(_build(tmp_path), tmp_path / "x.tar.gz", extra=[("images/ingest_images/extra.jpg", b"?")])
+    with pytest.raises(archive.ArchiveError, match="does not list"):
+        archive.import_archive(arc, "friend", "f@example.com")
+    assert _tenants() == []
+
+
+def test_a_duplicate_image_member_is_refused(home, tmp_path):
+    arc = _rewritten(_build(tmp_path), tmp_path / "x.tar.gz",
+                     extra=[("images/ingest_images/a.jpg", FILES["images/ingest_images/a.jpg"])])
+    with pytest.raises(archive.ArchiveError, match="twice"):
+        archive.import_archive(arc, "friend", "f@example.com")
+    assert _tenants() == []
+
+
+def test_a_manifest_image_the_archive_lacks_is_refused(home, tmp_path):
+    arc = _rewritten(_build(tmp_path), tmp_path / "x.tar.gz", drop=["images/source_images/b_1234.jpg"])
+    with pytest.raises(archive.ArchiveError, match="does not hold it"):
+        archive.import_archive(arc, "friend", "f@example.com")
+    assert _tenants() == []
