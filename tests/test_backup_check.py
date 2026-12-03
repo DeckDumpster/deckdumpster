@@ -496,3 +496,98 @@ def test_units_are_installed_and_rendered(tmp_path):
     assert "OnFailure=mtgc-alert-inst@%n.service" in service
     assert "WantedBy=timers.target" in timer
     assert f"{REPO_ROOT}/deploy/alert.sh" in alert
+
+
+# --- Tenant images: synced per tenant, judged file by file (sp-uxn1gf) -------
+
+TENANT_ID = "01HZX3ABCDEFGHJKMNPQRSTVWX"
+
+
+def tenant_home(check, tmp_path, files, registered=(TENANT_ID,), dir_id=TENANT_ID):
+    """A data volume whose registry names `registered`, with `files` on disk as
+    {relative path: (size, age_hours)} under tenant-files/<dir_id>/."""
+    import sqlite3
+
+    home = tmp_path / "data"
+    home.mkdir()
+    con = sqlite3.connect(home / "registry.sqlite")
+    con.execute("CREATE TABLE user (handle TEXT, database_id TEXT, retired_at TEXT)")
+    for i, db_id in enumerate(registered):
+        con.execute("INSERT INTO user VALUES (?, ?, NULL)", (f"h{i}", db_id))
+    con.commit()
+    con.close()
+    for rel, (size, age_hours) in files.items():
+        f = home / "tenant-files" / dir_id / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x" * size)
+        t = datetime.now(timezone.utc).timestamp() - age_hours * 3600
+        os.utime(f, (t, t))
+    check.configure(MTGC_LITESTREAM_HOME=str(home))
+
+
+def photo_listing(size, age_hours=1, id=TENANT_ID):
+    return HEALTHY + "\n" + s3_line(age_hours, size, f"mtgc-prod/tenant-files/{id}/source/a.jpg")
+
+
+def test_a_tenant_file_object_is_not_judged_as_a_tarball(check, tmp_path):
+    tenant_home(check, tmp_path, {"source/a.jpg": (200_000, 1)})
+
+    result = check.run(listing=photo_listing(200_000))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert check.pinged()
+    assert "1 tenant(s), 0 tenant file(s) in S3" in result.stdout
+
+
+def test_many_synced_tenant_files_all_pass(check, tmp_path):
+    n = 300
+    tenant_home(check, tmp_path, {f"source/{i}.jpg": (10, 48) for i in range(n)})
+    lines = [
+        s3_line(40, 10, f"mtgc-prod/tenant-files/{TENANT_ID}/source/{i}.jpg") for i in range(n)
+    ]
+
+    result = check.run(listing=HEALTHY + "\n" + "\n".join(lines))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"{n} tenant file(s) in S3" in result.stdout
+
+
+def test_a_registered_tenant_file_missing_from_s3_fails(check, tmp_path):
+    tenant_home(check, tmp_path, {"source/a.jpg": (200_000, 48)})
+
+    result = check.run()
+
+    assert result.returncode == 1
+    assert TENANT_ID in result.stderr
+    assert "source/a.jpg" in result.stderr
+    assert check.pinged("/fail")
+
+
+def test_a_tenant_file_of_a_different_size_in_s3_fails(check, tmp_path):
+    tenant_home(check, tmp_path, {"source/a.jpg": (200_000, 48)})
+
+    result = check.run(listing=photo_listing(199_999, age_hours=40))
+
+    assert result.returncode == 1
+    assert TENANT_ID in result.stderr
+    assert "source/a.jpg" in result.stderr
+    assert check.pinged("/fail")
+
+
+def test_a_tenant_file_newer_than_the_window_is_not_yet_required(check, tmp_path):
+    tenant_home(check, tmp_path, {"source/a.jpg": (200_000, 1)})
+
+    result = check.run()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_directory_the_registry_does_not_name_is_not_checked(check, tmp_path):
+    tenant_home(
+        check, tmp_path, {"source/a.jpg": (200_000, 48)},
+        registered=("01HZX3ZZZZZZZZZZZZZZZZZZZZ",),
+    )
+
+    result = check.run()
+
+    assert result.returncode == 0, result.stdout + result.stderr
