@@ -265,11 +265,14 @@ def _big_allprintings():
             "booster": {"default": {"sheets": {"a": sheet, "b": sheet},
                                     "boosters": [{"weight": 1, "contents": {"a": 1, "b": 1}}]}},
             "decks": [{"name": f"D{s}", "type": "Deck", "mainBoard": [
-                {"uuid": f"u{s}-{i}", "count": 1} for i in range(5)]}],
+                {"uuid": f"u{s}-{i}", "count": 1} for i in range(5)],
+                        "sideBoard": [{"uuid": f"u{s}-5", "count": 2}],
+                        "commander": [{"uuid": f"u{s}-6", "count": 1, "isFoil": True}]}],
         }
-    sets["S000"]["sealedProduct"] = [{"uuid": "sp-1", "name": "Bundle", "category": "deck",
+    # 250 products x (7 deck lines + 1 card line) crosses the patched batch of 1000
+    sets["S000"]["sealedProduct"] = [{"uuid": f"sp-{n}", "name": f"Bundle {n}", "category": "deck",
         "contents": {"deck": [{"name": "D5", "set": "S005"}],
-                     "card": [{"uuid": "u0-9", "count": 2}]}}]
+                     "card": [{"uuid": "u0-9", "count": 2}]}} for n in range(250)]
     return json.dumps({"meta": {"v": 1}, "data": sets}).encode()
 
 
@@ -302,6 +305,9 @@ def test_derive_peak_memory_is_bounded_by_a_set_not_the_document(partition, tmp_
     assert count("mtgjson_printings") == N_SETS * N_CARDS
     assert count("mtgjson_booster_sheets") == N_SETS * 2 * 3
     assert count("mtgjson_decks") == N_SETS
-    assert count("sealed_product_cards") == 6
-    assert count("sealed_product_cards", "source_type='deck' AND source_name='D5'"
-                 " AND mtgjson_uuid LIKE 'u5-%' AND zone='mainBoard'") == 5
+    assert count("sealed_product_cards") == 250 * 8
+    rows = sorted(conn.execute(
+        "SELECT mtgjson_uuid, quantity, is_foil, zone FROM sealed_product_cards "
+        "WHERE sealed_product_uuid = 'sp-7' AND source_type = 'deck' AND source_name = 'D5'"))
+    assert rows == sorted([(f"u5-{i}", 1, 0, "mainBoard") for i in range(5)]
+                          + [("u5-5", 2, 0, "sideBoard"), ("u5-6", 1, 1, "commander")])
