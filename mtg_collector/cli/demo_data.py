@@ -20,7 +20,6 @@ Index layout:
 
 import hashlib
 import json
-import shutil
 import sqlite3
 from pathlib import Path
 
@@ -43,7 +42,7 @@ from mtg_collector.db.models import (
     WishlistEntry,
     WishlistRepository,
 )
-from mtg_collector.utils import get_mtgc_home, now_iso
+from mtg_collector.utils import now_iso
 
 # Each tuple: (set_code, collector_number, finish, condition, status)
 # status is one of: "owned", "ordered"
@@ -339,8 +338,8 @@ def _load_demo_ingest(conn, ts):
     if not FIXTURES_DIR.is_dir():
         return 0
 
-    images_dir = get_mtgc_home() / "ingest_images"
-    images_dir.mkdir(parents=True, exist_ok=True)
+    from mtg_collector.tenancy import images as image_store
+
     added = 0
 
     for sample in DEMO_INGEST_SAMPLES:
@@ -348,10 +347,10 @@ def _load_demo_ingest(conn, ts):
         if not fixture_path.is_file():
             continue
 
-        # Copy fixture image
-        image_path = images_dir / sample["stored_name"]
-        shutil.copy2(str(fixture_path), str(image_path))
-        md5 = hashlib.md5(image_path.read_bytes()).hexdigest()
+        # Store the fixture image
+        fixture_bytes = fixture_path.read_bytes()
+        image_store.put(None, "ingest", sample["stored_name"], fixture_bytes)
+        md5 = hashlib.md5(fixture_bytes).hexdigest()
 
         # Unprocessed: insert as just-uploaded, then run the processing
         # pipeline immediately.

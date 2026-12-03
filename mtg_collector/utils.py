@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -95,25 +94,21 @@ def normalize_finish(finish: str) -> str:
         return "nonfoil"
 
 
-def store_source_image(image_path: str, tenant_id: Optional[str] = None) -> str:
+def store_source_image(tenant_id: Optional[str], data_or_path, original_name: str) -> str:
+    """Put a source image in the tenant's `source` store and return its bare name.
+
+    `tenant_id` None is single-tenant mode. `data_or_path` is bytes or a local
+    path. The name is `<stem>_<uuid8><suffix>` of `original_name`, so two photos
+    with one name never collide.
     """
-    Copy a source image into the tenant's source dir and return the stored path.
+    from mtg_collector.tenancy import images
 
-    `tenant_id` None is single-tenant mode: <MTGC_HOME>/source_images/.
-    Otherwise tenant-files/<database_id>/source/.
-
-    Generates a unique filename using a UUID suffix to avoid collisions.
-    """
-    src = Path(image_path).expanduser().resolve()
-    from mtg_collector.tenancy.images import source_images_dir
-
-    dest_dir = source_images_dir(tenant_id)
-
-    unique_name = f"{src.stem}_{uuid.uuid4().hex[:8]}{src.suffix}"
-    dest = dest_dir / unique_name
-
-    shutil.copy2(str(src), str(dest))
-    return str(dest)
+    orig = Path(original_name)
+    unique_name = f"{orig.stem}_{uuid.uuid4().hex[:8]}{orig.suffix}"
+    if not isinstance(data_or_path, (bytes, bytearray)):
+        data_or_path = Path(data_or_path).expanduser().resolve()
+    images.put(tenant_id, "source", unique_name, data_or_path)
+    return unique_name
 
 
 def format_box(title: str, width: int = 100) -> str:
