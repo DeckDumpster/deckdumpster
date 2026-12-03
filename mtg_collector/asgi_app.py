@@ -28,7 +28,7 @@ from starlette.responses import JSONResponse, StreamingResponse
 
 from mtg_collector.access import AccessDenied
 from mtg_collector.cli.crack_pack_server import CrackPackHandler
-from mtg_collector.http_cache import CACHE_HASHED_ASSET
+from mtg_collector.http_cache import CACHE_HASHED_ASSET, CACHE_IMAGE_REDIRECT
 from mtg_collector.mcp_auth import McpAuth
 from mtg_collector.mcp_server import McpEndpoint
 from mtg_collector.oidc import OidcMiddleware
@@ -110,7 +110,16 @@ class TenantMiddleware:
                 headers = [(k, v) for k, v in message["headers"]
                            if k.lower() not in (b"cache-control", b"etag", b"vary")]
                 original = [v for k, v in message["headers"] if k.lower() == b"cache-control"]
-                if original and original[-1].decode("latin-1") == CACHE_HASHED_ASSET:
+                kept = original and (
+                    original[-1].decode("latin-1") == CACHE_HASHED_ASSET
+                    or (message["status"] == 302
+                        and original[-1].decode("latin-1") == CACHE_IMAGE_REDIRECT))
+                if kept and message["status"] == 302:
+                    # A signed-link redirect: its own short window, still keyed on identity.
+                    headers.append((b"cache-control", CACHE_IMAGE_REDIRECT.encode()))
+                    headers.append((b"vary", VARY_TENANT.encode()))
+                    message = {**message, "headers": headers}
+                elif kept:
                     message = {**message, "headers": message["headers"]}
                 else:
                     headers.append((b"cache-control", CACHE_TENANT.encode()))
