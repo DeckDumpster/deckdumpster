@@ -160,3 +160,12 @@ def test_cli_tenant_purge_deletes_the_prefix(tmp_path, monkeypatch):
     )
     assert out.returncode == 0, out.stderr
     assert images.names(tenant, "ingest") == [] and images.names(tenant, "source") == []
+
+
+def test_put_returns_the_md5_etag_and_etag_reads_it_back():
+    import hashlib
+
+    want = hashlib.md5(b"etag-bytes").hexdigest()
+    assert images.put(A, "ingest", "e.jpg", b"etag-bytes") == want
+    assert images.etag(A, "ingest", "e.jpg") == want
+    assert images.etag(A, "ingest", "absent.jpg") is None

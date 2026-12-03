@@ -89,21 +89,22 @@ def _s3_errors():
 
 
 def put(tenant_id: Optional[str], kind: str, name: str, data: Union[bytes, Path, str],
-        *, create_only: bool = False) -> None:
-    """Store `data` (bytes, or a local path to read) as the named object."""
+        *, create_only: bool = False) -> str:
+    """Store `data` (bytes, or a local path to read) as the named object; return S3's ETag."""
     key = _key(tenant_id, kind, name)
     body = data if isinstance(data, (bytes, bytearray)) else Path(data).read_bytes()
     extra = {"IfNoneMatch": "*"} if create_only else {}
     from botocore.exceptions import BotoCoreError, ClientError
 
     try:
-        _client().put_object(Bucket=bucket(), Key=key, Body=bytes(body), **extra)
+        response = _client().put_object(Bucket=bucket(), Key=key, Body=bytes(body), **extra)
     except ClientError as exc:
         if create_only and exc.response.get("Error", {}).get("Code") in _HELD_CODES:
             raise ImageExists(f"{kind} image {name!r} already exists") from exc
         raise ImageStoreUnavailable(f"image store request failed: {exc}") from exc
     except BotoCoreError as exc:
         raise ImageStoreUnavailable(f"image store request failed: {exc}") from exc
+    return response["ETag"].strip('"')
 
 
 @contextlib.contextmanager
@@ -137,16 +138,21 @@ def link(tenant_id: Optional[str], kind: str, name: str) -> str:
     return _presign(tenant_id, kind, name, LINK_EXPIRES)
 
 
-def exists(tenant_id: Optional[str], kind: str, name: str) -> bool:
+def etag(tenant_id: Optional[str], kind: str, name: str) -> Optional[str]:
+    """The object's ETag (for a single-part SSE-S3 object, its body's MD5), or None if absent."""
     from botocore.exceptions import ClientError
 
     key = _key(tenant_id, kind, name)
     try:
         with _s3_errors():
-            _client().head_object(Bucket=bucket(), Key=key)
+            response = _client().head_object(Bucket=bucket(), Key=key)
     except ClientError:
-        return False
-    return True
+        return None
+    return response["ETag"].strip('"')
+
+
+def exists(tenant_id: Optional[str], kind: str, name: str) -> bool:
+    return etag(tenant_id, kind, name) is not None
 
 
 def names(tenant_id: Optional[str], kind: str) -> list[str]:

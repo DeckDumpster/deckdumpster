@@ -52,8 +52,6 @@ def _db(path: Path, marker: str) -> None:
 def _tarball(tmp: Path, *, tenancy: bool) -> Path:
     src = tmp / "src"
     _db(src / "collection.sqlite", "collection")
-    (src / "source_images").mkdir()
-    (src / "ingest_images").mkdir()
     if tenancy:
         _db(src / "registry.sqlite", "registry")
         _db(src / "tenants" / f"{T1}.sqlite", "t1")
@@ -119,7 +117,7 @@ def test_a_single_tenant_tarball_restores_as_before(tmp_path):
     r = _restore(tmp_path, tarball, volume)
     assert r.returncode == 0, r.stderr + r.stdout
     assert (volume / "collection.sqlite").is_file()
-    assert (volume / "source_images").is_dir()
-    assert (volume / "ingest_images").is_dir()
+    assert not (volume / "source_images").exists()
+    assert not (volume / "ingest_images").exists()
     assert not (volume / "registry.sqlite").exists()
     assert not (volume / "tenants").exists()

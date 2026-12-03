@@ -242,3 +242,41 @@ def test_the_verb_prints_a_line_per_file_and_the_totals(env, capsys):
     tenant_cmd.run_images_to_s3(args)
     out = capsys.readouterr().out
     assert "uploaded     ingest/a.jpg" in out and "1 uploaded" in out
+
+
+def test_no_object_is_downloaded_to_verify(env, monkeypatch):
+    tid, home = env
+    d = home / "ingest_images"
+    _put(d, "a.jpg", b"A")
+    _put(d, "b.jpg", b"B")
+    _put(d, "c.jpg", b"LOCAL")
+    images.put(tid, "ingest", "b.jpg", b"B")
+    images.put(tid, "ingest", "c.jpg", b"DIFFERENT")
+    _insert(tid, ingest=["a.jpg", "b.jpg", "c.jpg"])
+
+    def refuse(*a, **k):
+        raise AssertionError("downloaded")
+
+    monkeypatch.setattr(images, "open_temp", refuse)
+    first = migrate_images.migrate("alice")
+    assert (first.uploaded, first.already_there, first.conflict) == (1, 1, 1)
+    second = migrate_images.migrate("alice")
+    assert (second.uploaded, second.already_there, second.conflict, second.rows_rewritten) == (0, 2, 1, 0)
+
+
+def test_an_upload_whose_etag_differs_keeps_rows_and_file(env, monkeypatch):
+    tid, home = env
+    _put(home / "ingest_images", "a.jpg", b"A")
+    path = f"{home}/ingest_images/a.jpg"
+    _insert(tid, lineage=[path])
+    real_put = images.put
+
+    def lying_put(*a, **k):
+        real_put(*a, **k)
+        return "0" * 32
+
+    monkeypatch.setattr(images, "put", lying_put)
+    with pytest.raises(images.ImageStoreUnavailable):
+        migrate_images.migrate("alice")
+    assert _values(tid, "ingest_cache", "image_path") == [path]
+    assert (home / "ingest_images" / "a.jpg").exists()

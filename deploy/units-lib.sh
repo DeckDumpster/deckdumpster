@@ -56,7 +56,9 @@ mtgc_units_list() {
 # link -- so rewriting its unit files is its retirement and it is not listed.
 # This is the one place the repo has to remember a unit it no longer defines,
 # because the directory cannot name what is gone.
-MTGC_RETIRED_UNITS=(mtgc-catalog-refresh mtgc-sealed-catalog mtgc-edhrec)
+# `mtgc-tenant-files` is the nightly image sync, retired because tenant images now live
+# in S3 and its versioning (30 days) is their only recovery (sp-fjq42i).
+MTGC_RETIRED_UNITS=(mtgc-catalog-refresh mtgc-sealed-catalog mtgc-edhrec mtgc-tenant-files)
 
 # mtgc_retire_units <instance> -- stop, disable and delete the retired units on
 # this host. Idempotent; a host that never had them does nothing. Without this a
@@ -67,7 +69,7 @@ mtgc_retire_units() {
     local dir="$HOME/.config/systemd/user" prefix ext
     for prefix in "${MTGC_RETIRED_UNITS[@]}"; do
         [ -e "$dir/${prefix}-${instance}.timer" ] || [ -e "$dir/${prefix}-${instance}.service" ] || continue
-        echo "==> Retiring ${prefix} (replaced by the lakehouse chain)"
+        echo "==> Retiring ${prefix} (retired)"
         systemctl --user disable --now "${prefix}-${instance}.timer" >/dev/null 2>&1 || true
         for ext in timer service; do
             rm -f "$dir/${prefix}-${instance}.${ext}"
