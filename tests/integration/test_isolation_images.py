@@ -6,7 +6,7 @@ a real bucket behind the published port. Same names, same claims.
 
 import pytest
 
-pytestmark = pytest.mark.usefixtures("two_tenants")
+pytestmark = pytest.mark.usefixtures("two_tenants", "clean_image_rows")
 
 
 def _put(stack, handle, name, body):

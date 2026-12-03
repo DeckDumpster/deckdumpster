@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-pytestmark = pytest.mark.usefixtures("two_tenants")
+pytestmark = pytest.mark.usefixtures("two_tenants", "clean_image_rows")
 
 
 def _put(stack, handle, kind, name, body):

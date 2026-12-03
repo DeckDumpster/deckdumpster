@@ -30,6 +30,7 @@ from mtg_collector.http_cache import (
     CACHE_API,
     CACHE_DOCUMENT,
     CACHE_HASHED_ASSET,
+    CACHE_IMAGE_REDIRECT,
     RangeNotSatisfiable,
     compute_etag,
     etag_matches,
@@ -3849,7 +3850,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     # The cache window of the redirect: under the link's own life (LINK_EXPIRES),
     # so a browser never reuses a link S3 has already stopped honouring.
-    _IMAGE_REDIRECT_CACHE = "private, max-age=240"
+    _IMAGE_REDIRECT_CACHE = CACHE_IMAGE_REDIRECT
 
     def _api_serve_image(self, kind, name):
         """302 to a presigned S3 link, after proving the name is this tenant's row."""

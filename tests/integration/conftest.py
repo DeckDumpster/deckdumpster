@@ -255,3 +255,15 @@ class APIClient:
         except urllib.error.HTTPError as e:
             resp_body = json.loads(e.read())
             return e.code, resp_body
+
+
+@pytest.fixture
+def clean_image_rows(two_tenants):
+    """Rows an image test writes live in the session-shared tenant files; take them out
+    again so the two-tenant sweeps still see an empty bobby and alice's own data."""
+    yield
+    for handle in ("alice", "bobby"):
+        two_tenants.sql(handle, "DELETE FROM ingest_lineage WHERE image_md5 = 'x'")
+        two_tenants.sql(handle, "DELETE FROM ingest_images WHERE md5 = 'x'")
+        two_tenants.sql(handle, "UPDATE collection SET source_image = NULL WHERE source_image IS NOT NULL "
+                                "AND source_image IN ('s1.jpg','s2.jpg','ghost-source.jpg')")
