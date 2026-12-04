@@ -178,5 +178,6 @@ def test_with_no_rejects_the_page_goes_to_the_cart(run):
     gw = Gateway(bad=set(), names_lines=True)
     page = run(["Good Card"], gw)
 
+    page.wait_for_selector("text=Cart Optimizer")  # the cart opens 1.2 s later
     page.wait_for_url(CART)
     _keeps_the_pages_choices(gw)

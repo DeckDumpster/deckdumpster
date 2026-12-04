@@ -5,7 +5,7 @@ Opens the wishlist panel from the More menu, verifies entries are shown,
 removes one entry, and closes the panel via the backdrop.
 """
 
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 MASS_ENTRY = "https://www.tcgplayer.com/massentry?productline=Magic&c="
 
@@ -46,7 +46,8 @@ def steps(harness):
     expected = MASS_ENTRY + "||".join(quote(line, safe="!'()*~") for line in lines)
     assert opened.value.url == expected, (opened.value.url, expected)
     opened.value.close()
-    assert harness.page.locator("#wl-batched-entry").count() == 1
+    href = harness.page.get_attribute("#wl-batched-entry", "href")
+    assert href.startswith("javascript:") and "__mtgMassEntry" in unquote(href), href[:80]
 
     # Remove the first wishlist entry
     harness.click_by_selector(".wl-remove")
