@@ -1,0 +1,6 @@
+# Build context of Containerfile.test: only what its COPY lines read.
+*
+!pyproject.toml
+!uv.lock
+!deploy/ocr_model.py
+!mtg_collector/services/ocr.py

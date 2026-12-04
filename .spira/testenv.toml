@@ -1,9 +1,13 @@
 # Declares deploy/ci.sh's tiers to testenv (testenv/DESIGN.md §2.1.1), so
 # `testenv --suites <tier> <branch> deckdumpster` runs what CI runs for that tier.
 # Tier names and argv mirror deploy/ci.sh (DECKDUMP_CI_TIERS); keep them in step.
-# The image is bare Debian: unit needs $USER (deploy scripts run under set -u)
-# and the browser system libraries, which the unit tier installs.
-# The uv image stands in for CI's host runner: lint and unit need only python+uv.
+# lint and unit run in deckdumpster's own test image (Containerfile.test): the locked
+# dependencies with the dev group, the RapidOCR models and chromium-headless-shell with
+# its libraries, all installed when the image is built, so a run installs nothing.
+# The tag is a hash of the image's inputs (deploy/test-image.sh --ref); the image is built
+# once per hash into the local podman store by `deploy/test-image.sh --ensure` and never
+# pushed. tests/test_test_image.py fails when this tag is not that hash.
+# integration and ui keep the bare uv image, which stands in for CI's host runner.
 # integration and ui drive deploy/ci.sh itself, which needs podman and systemd and
 # so only works where those are reachable; they are not in `default`. setup.sh refuses
 # any host but deploy/prod-host or a CI runner claiming MTGC_CI_RUNNER (sp-9qmwuq), so
@@ -14,12 +18,13 @@ timeout = 1800
 default = ["lint", "unit"]
 
 [tier.lint]
-argv = ["sh", "-c", "uv sync && uv run ruff check mtg_collector/"]
+image = "localhost/deckdumpster-test:115655f4ea5e460e"
+argv = ["sh", "-c", "uv run ruff check mtg_collector/"]
 timeout = 300
 
 [tier.unit]
-env = { USER = "root" }
-argv = ["sh", "-c", "uv sync && uv run python deploy/ocr_model.py && uv run playwright install --with-deps chromium-headless-shell && uv run pytest tests/ -n 8 --dist loadgroup --ignore=tests/integration --ignore=tests/ui"]
+image = "localhost/deckdumpster-test:115655f4ea5e460e"
+argv = ["sh", "-c", "uv run pytest tests/ -n 8 --dist loadgroup --ignore=tests/integration --ignore=tests/ui"]
 timeout = 1800
 
 [tier.integration]
