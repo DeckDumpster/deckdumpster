@@ -23,7 +23,7 @@ The Collection Browser is the primary interface for viewing, searching, filterin
 | Order "Edit" link (orders view) | Link (`<a>`) | `/edit-order?id=:orderId` | Edit order page |
 | Deck name link in copy section | Link (`<a>`) | N/A (inline removal) | Remove from deck action |
 | Wishlist panel CK button | External link | `https://www.cardkingdom.com/builder` | Opens CK deck builder (copies list to clipboard) |
-| Wishlist panel TCG button | External link | `https://www.tcgplayer.com/massentry` | Opens TCG mass entry (copies list to clipboard) |
+| Wishlist panel TCG button | External link | `https://www.tcgplayer.com/massentry` | Opens TCG mass entry with the wishlist already in the box (URL prefill, no clipboard) |
 
 ---
 
@@ -222,7 +222,8 @@ Slides in from the right. 320px wide.
 | Wishlist entry list | `wishlist-panel-list` | `<div>` | Scrollable list of wishlist entries. Each entry is clickable to open card modal. |
 | Remove entry button | (dynamic) `.wl-remove` | `<button>` | X button per entry. `DELETE /api/wishlist/:id`. |
 | Copy for CK | `wl-copy-ck` | `<button class="secondary">` | Copies wishlist as CK format text, opens Card Kingdom builder. |
-| Copy for TCG | `wl-copy-tcg` | `<button class="secondary">` | Copies wishlist as TCG format text, opens TCGplayer mass entry. |
+| Copy for TCG | `wl-copy-tcg` | `<button class="secondary">` | Opens `https://www.tcgplayer.com/massentry?productline=Magic&c=` with the wishlist's TCG lines `||`-joined and URL-encoded. Writes nothing to the clipboard. |
+| Batched TCG entry | `wl-batched-entry` | `<a>` bookmarklet | Drag to the bookmarks bar; click on the Mass Entry page before Add to Cart to add the list in batches and see rejected lines. |
 | Clear All | `wl-clear-all` | `<button class="secondary">` | Deletes all wishlist entries after confirmation dialog. Red styling. |
 
 ### 3.8 Assign to Deck Modal (`assign-deck-overlay`)
