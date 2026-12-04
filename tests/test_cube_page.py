@@ -20,7 +20,7 @@ _CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/
 
 COUNTS = {"held": 0, "on_order": 0, "free": 1, "elsewhere": 0, "short": 1, "to_buy": 0}
 CUBE = {
-    "id": 7, "name": "Test Cube", "description": "d", "source_rule": None,
+    "id": 7, "name": "Test Cube", "description": "d", "source_rule": None, "line_count": 2,
     "packs": [{"id": 3, "name": "Pack A", "card_count": 15}],
     "lines": [
         {"oracle_id": "snap", "name": "Snapcaster Mage", "qty": 1, "printing_id": "p-snap-b",
