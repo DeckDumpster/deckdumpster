@@ -371,6 +371,19 @@ class CardRepository:
 
         return None
 
+    def candidates_by_name(self, name: str) -> List[Card]:
+        """Every card a name can denote: exact-name cards first, then each
+        double-faced card whose front face is the name."""
+        exact = self.conn.execute(
+            "SELECT * FROM cards WHERE name COLLATE NOCASE = ? ORDER BY name",
+            (name,),
+        ).fetchall()
+        faces = self.conn.execute(
+            "SELECT * FROM cards WHERE name LIKE ? ESCAPE '\\' ORDER BY name",
+            (name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + " // %",),
+        ).fetchall()
+        return [self._row_to_card(r) for r in list(exact) + list(faces)]
+
     def search_cards_by_name(self, name: str, limit: int = 20) -> List[Card]:
         """Search for cards by name, returning multiple results.
 
