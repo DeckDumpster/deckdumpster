@@ -12,7 +12,7 @@ from mtg_collector.db.enrich import (
     enrich_columns,
     enrich_joins,
 )
-from mtg_collector.db.natural_sort import sort_by_name
+from mtg_collector.db.natural_sort import natural_key, sort_by_name
 from mtg_collector.utils import now_iso, parse_json_array, to_json_array
 
 # Prices and the Card Kingdom link, rendered by the deck page beside the
@@ -3750,7 +3750,8 @@ class CubeRepository:
             """SELECT l.oracle_id, c.name, l.qty, l.printing_id
                  FROM cube_lines l JOIN cards c ON c.oracle_id = l.oracle_id
                 WHERE l.cube_id = ?""", (cube_id,)).fetchall()
-        return sort_by_name([dict(r) for r in rows])
+        return sorted((dict(r) for r in rows),
+                      key=lambda r: (natural_key(r["name"]), r["oracle_id"]))
 
     def changes(self, cube_id: int) -> List[Dict[str, Any]]:
         rows = self.conn.execute(

@@ -1464,7 +1464,7 @@ def _cube_set(world):
 
 
 def _cube_lines(cube):
-    return {l["oracle_id"]: (l["qty"], l["printing_id"]) for l in cube["lines"]}
+    return {ln["oracle_id"]: (ln["qty"], ln["printing_id"]) for ln in cube["lines"]}
 
 
 def test_a_cube_is_listed_edited_cut_renamed_and_deleted_with_every_change_logged(world):
@@ -1477,7 +1477,7 @@ def test_a_cube_is_listed_edited_cut_renamed_and_deleted_with_every_change_logge
     assert _cube_lines(listed) == {
         a["oracle_id"]: (2, a["printing_id"]), b["oracle_id"]: (1, b["printing_id"]),
         c["oracle_id"]: (1, c["printing_id"])}
-    assert {l["name"] for l in listed["lines"]} == {a["name"], b["name"], c["name"]}
+    assert {ln["name"] for ln in listed["lines"]} == {a["name"], b["name"], c["name"]}
     assert len(listed["changes"]) == 3
     edited = world.ok("set_cube_line", id=cube_id, oracle_id=a["oracle_id"], qty=3)["cube"]
     assert _cube_lines(edited)[a["oracle_id"]] == (3, None)
