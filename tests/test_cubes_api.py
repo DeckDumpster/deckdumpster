@@ -236,3 +236,10 @@ def test_add_packs_over_the_api_refuses_another_cubes_deck_and_an_unknown_cube(d
     assert call(db_path, "GET", f"/api/cubes/{mine}")[1]["packs"] == []
     for action in ("add-packs", "remove-packs"):
         assert call(db_path, "POST", f"/api/cubes/999/{action}", {"deck_ids": ids})[0] == 404
+
+
+def test_the_buy_list_names_the_preferred_printings_set(db_path):
+    _, made = call(db_path, "POST", "/api/cubes", {"name": "C"})
+    status, cube = call(db_path, "PUT", f"/api/cubes/{made['id']}/list",
+                        {"lines": [{"oracle_id": "o1", "qty": 2, "printing_id": "p1"}]})
+    assert [(b["qty"], b["printing_id"], b["set_code"]) for b in cube["buy_list"]] == [(2, "p1", "tst")]

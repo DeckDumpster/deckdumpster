@@ -35,6 +35,7 @@ def _urls(ids):
         "/card/": "/card/dsk/1",
         "/batches/": f"/batches/{ids['batch']}",
         "/orders/": f"/orders/{ids['order']}",
+        "/cubes/": f"/cubes/{ids['cube']}",
     }
 
 
@@ -54,12 +55,15 @@ def alice_data(two_tenants):
     assert status == 201, group
     status, binder = a.json("POST", "/api/binders", {"name": "ntly-secret-binder"})
     assert status == 201, binder
+    status, cube = a.json("POST", "/api/cubes", {"name": "ntly-secret-cube"})
+    assert status == 201, cube
 
     names = set()
     for path, keys in (
         ("/api/decks", ("name", "description")),
         ("/api/deck-groups", ("name",)),
         ("/api/binders", ("name",)),
+        ("/api/cubes", ("name",)),
         ("/api/orders", ("order_number",)),
         ("/api/batches", ("name",)),
         ("/api/views", ("name",)),
@@ -76,6 +80,7 @@ def alice_data(two_tenants):
         "ids": {
             "deck": ok("/api/decks")[0]["id"],
             "group": group["id"],
+            "cube": cube["id"],
             # the demo corner batch whose cards carry a source photo (sp-temy10)
             "batch": next(b["id"] for b in ok("/api/batches") if ok(f"/api/batches/{b['id']}/cards")["photos"]),
             "order": ok("/api/orders")[0]["id"],

@@ -130,3 +130,11 @@ class TestTheCacheMessageSurvives:
         the check is alphanumeric with no length bound -- a cap would reject a
         real set as malformed."""
         assert cps._parse_set_code(code) == code
+
+
+@pytest.mark.parametrize("path,expected", [
+    ("/cubes", "cubes.html"),
+    ("/cubes/7", "cube.html"),
+])
+def test_the_cube_pages_are_served(path, expected):
+    assert _page_served(path) == expected
