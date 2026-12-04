@@ -218,3 +218,21 @@ def test_cube_packs_over_the_api(db_path):
     assert call(db_path, "DELETE", f"/api/cubes/{cid}?packs=delete")[0] == 200
     left = [r[0] for r in sqlite3.connect(db_path).execute("SELECT id FROM decks")]
     assert left == ids[:1]
+
+
+def test_add_packs_over_the_api_refuses_another_cubes_deck_and_an_unknown_cube(db_path):
+    conn = sqlite3.connect(db_path)
+    ts = "2026-01-01T00:00:00Z"
+    for name in ("P1", "P2"):
+        conn.execute("INSERT INTO decks (name, state_id, created_at, updated_at) "
+                     "VALUES (?, 1, ?, ?)", (name, ts, ts))
+    conn.commit()
+    ids = [r[0] for r in conn.execute("SELECT id FROM decks ORDER BY id")]
+    theirs = call(db_path, "POST", "/api/cubes", {"name": "Theirs"})[1]["id"]
+    mine = call(db_path, "POST", "/api/cubes", {"name": "Mine"})[1]["id"]
+    assert call(db_path, "POST", f"/api/cubes/{theirs}/add-packs", {"deck_ids": ids[1:]})[0] == 200
+    status, out = call(db_path, "POST", f"/api/cubes/{mine}/add-packs", {"deck_ids": ids})
+    assert status == 400 and "Theirs" in out["error"]
+    assert call(db_path, "GET", f"/api/cubes/{mine}")[1]["packs"] == []
+    for action in ("add-packs", "remove-packs"):
+        assert call(db_path, "POST", f"/api/cubes/999/{action}", {"deck_ids": ids})[0] == 404
