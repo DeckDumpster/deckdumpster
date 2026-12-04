@@ -3,6 +3,7 @@
 import sqlite3
 import tempfile
 from os import unlink
+from urllib.parse import parse_qs
 
 import pytest
 
@@ -32,7 +33,8 @@ def call(db_path, method, path, body=None):
     out = []
     handler._send_json = lambda obj, status=200: out.append((status, obj))
     handler._read_json_body = lambda: body
-    handler._cubes_route(method, path)
+    path, _, query = path.partition("?")
+    handler._cubes_route(method, path, parse_qs(query))
     return out[-1]
 
 
@@ -53,7 +55,7 @@ def test_cube_crud_over_the_api(db_path):
     status, cube = call(db_path, "PUT", f"/api/cubes/{cid}", {"name": "Renamed"})
     assert (status, cube["name"], cube["description"]) == (200, "Renamed", "d")
     assert call(db_path, "GET", f"/api/cubes/{cid}")[1]["name"] == "Renamed"
-    assert call(db_path, "DELETE", f"/api/cubes/{cid}") == (200, {"deleted": cid})
+    assert call(db_path, "DELETE", f"/api/cubes/{cid}?packs=detach") == (200, {"deleted": cid})
     assert call(db_path, "GET", f"/api/cubes/{cid}")[0] == 404
     assert call(db_path, "GET", "/api/cubes")[1] == []
 
@@ -115,7 +117,7 @@ def test_deleting_a_cube_removes_its_list_and_log_without_foreign_keys(db_path):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = OFF")
     from mtg_collector.db.models import CubeRepository
-    assert CubeRepository(conn).delete(cid)
+    assert CubeRepository(conn).delete(cid, "detach")
     conn.commit()
     conn.close()
     assert _snapshot(db_path) == [[], [], []]
@@ -158,7 +160,7 @@ def test_a_cube_holds_and_releases_copies_over_the_api_all_or_nothing(db_path):
     assert (status, [c["copy_id"] for c in cube["copies"]]) == (200, [ids[1]])
     assert call(db_path, "POST", f"/api/cubes/{cid}/release", {"copy_ids": [ids[0]]})[0] == 400
     assert call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": "x"})[0] == 400
-    assert call(db_path, "DELETE", f"/api/cubes/{cid}")[0] == 200
+    assert call(db_path, "DELETE", f"/api/cubes/{cid}?packs=detach")[0] == 200
     conn = sqlite3.connect(db_path)
     assert conn.execute("SELECT COUNT(*) FROM cube_copies").fetchone()[0] == 0
 
@@ -194,3 +196,25 @@ def test_a_batch_with_a_copy_a_cube_holds_is_not_reversed(db_path):
         BatchRepository(conn).reverse_acquire_batch(1)
     assert conn.execute("SELECT COUNT(*) FROM collection").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM cube_copies").fetchone()[0] == 1
+
+
+def test_cube_packs_over_the_api(db_path):
+    conn = sqlite3.connect(db_path)
+    ts = "2026-01-01T00:00:00Z"
+    for name in ("P1", "P2"):
+        conn.execute("INSERT INTO decks (name, state_id, created_at, updated_at) "
+                     "VALUES (?, 1, ?, ?)", (name, ts, ts))
+    conn.commit()
+    ids = [r[0] for r in conn.execute("SELECT id FROM decks ORDER BY id")]
+    _, cube = call(db_path, "POST", "/api/cubes", {"name": "PC"})
+    cid = cube["id"]
+    status, cube = call(db_path, "POST", f"/api/cubes/{cid}/add-packs", {"deck_ids": ids})
+    assert (status, [p["id"] for p in cube["packs"]]) == (200, ids)
+    assert call(db_path, "POST", f"/api/cubes/{cid}/add-packs", {"deck_ids": []})[0] == 400
+    assert call(db_path, "POST", f"/api/cubes/{cid}/remove-packs", {"deck_ids": [999]})[0] == 400
+    status, cube = call(db_path, "POST", f"/api/cubes/{cid}/remove-packs", {"deck_ids": ids[:1]})
+    assert [p["id"] for p in cube["packs"]] == ids[1:]
+    assert call(db_path, "DELETE", f"/api/cubes/{cid}")[0] == 400
+    assert call(db_path, "DELETE", f"/api/cubes/{cid}?packs=delete")[0] == 200
+    left = [r[0] for r in sqlite3.connect(db_path).execute("SELECT id FROM decks")]
+    assert left == ids[:1]
