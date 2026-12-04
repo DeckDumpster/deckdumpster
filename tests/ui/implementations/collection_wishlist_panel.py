@@ -11,6 +11,15 @@ MASS_ENTRY = "https://www.tcgplayer.com/massentry?productline=Magic&c="
 
 
 def steps(harness):
+    # Two entries for one card in one set (different collector numbers), and one more
+    # card whose name carries two faces.
+    for name, cn in (("Central Elevator", "44"), ("Central Elevator", "336"), ("Bottomless Pool", "43")):
+        added = harness.page.request.post(
+            harness.base_url + "/api/wishlist",
+            data={"name": name, "set_code": "dsk", "collector_number": cn},
+        )
+        assert added.ok, added.text()
+
     # Navigate to Collection page
     harness.navigate("/collection")
     harness.wait_for_visible(".collection-table", timeout=5_000)
@@ -33,18 +42,24 @@ def steps(harness):
     entries = harness.page.evaluate(
         "fetch('/api/wishlist?fulfilled=false').then(r => r.json())"
     )
-    # The page lists Object.values(wishlistMap): integer keys, so ascending id.
-    lines = [
-        f"1 {e['name'].split(' // ')[0]} [{e['set_code'].upper()}] {e['collector_number']}"
-        if e.get("set_code") and e.get("collector_number")
-        else f"1 {e['name'].split(' // ')[0]}"
-        for e in sorted(entries, key=lambda e: e["id"])
-    ]
-    assert len(lines) == 3, lines
+    # One line per (front face, set), count as quantity, no collector number.
+    counts = {}
+    for e in sorted(entries, key=lambda e: e["id"]):
+        line = e["name"].split(" // ")[0]
+        if e.get("set_code"):
+            line += f" [{e['set_code'].upper()}]"
+        counts[line] = counts.get(line, 0) + 1
+    lines = [f"{n} {line}" for line, n in counts.items()]
+    assert "2 Central Elevator [DSK]" in lines, lines
+    assert "1 Bottomless Pool [DSK]" in lines, lines
     with harness.page.context.expect_page() as opened:
         harness.click_by_selector("#wl-copy-tcg")
     expected = MASS_ENTRY + "||".join(quote(line, safe="!'()*~") for line in lines)
     assert opened.value.url == expected, (opened.value.url, expected)
+    sent = unquote(opened.value.url[len(MASS_ENTRY):]).split("||")
+    assert sent.count("2 Central Elevator [DSK]") == 1, sent
+    assert "1 Bottomless Pool [DSK]" in sent, sent
+    assert not any("//" in l or ("]" in l and not l.endswith("]")) for l in sent), sent
     opened.value.close()
     # A wishlist too long for one link opens as several parts, each within TCGplayer's
     # 8,192 bytes of path and query. Every line holds an apostrophe (3 bytes sent).
