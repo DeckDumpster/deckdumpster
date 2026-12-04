@@ -1,0 +1,44 @@
+# Test image for the lint and unit tiers (sp-s2bcjl): everything a run used to install
+# before its first test, installed once here.
+#
+# `.spira/testenv.toml` names it for `lint` and `unit`; deploy/test-image.sh builds it
+# once per hash of its inputs into the local podman store, as localhost/deckdumpster-test.
+# A run writes only what its tests write. tests/test_test_image.py fails when the tag in
+# testenv.toml is not the hash of the inputs in the tree.
+#
+# Unlike Containerfile.deps this is the dev group (pytest, ruff, playwright) plus the
+# browser. The venv is /opt/venv, outside /work, so the bind-mounted checkout stays
+# clean; UV_NO_SYNC keeps `uv run` from installing anything into it, and the bytecode is
+# compiled here so the first import in a run does not write the venv's .pyc files.
+# Base fully qualified, as Containerfile.deps is (sp-wnh855). It is the image the tiers
+# ran on before, so nothing else about the environment moves.
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm
+
+LABEL cards.dumpster.mtgc.build=1
+
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_NO_SYNC=1 \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+    PATH=/opt/venv/bin:$PATH \
+    USER=root
+
+WORKDIR /build
+
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-install-project
+
+# The English models, fetched and checksummed by the script the old unit tier ran. It
+# imports OCR_PARAMS from the app, so the two files it reads are copied in (and are
+# inputs of the tag, see deploy/test-image.sh).
+COPY deploy/ocr_model.py deploy/ocr_model.py
+COPY mtg_collector/services/ocr.py mtg_collector/services/ocr.py
+RUN mkdir -p mtg_collector/services && touch mtg_collector/__init__.py mtg_collector/services/__init__.py \
+    && PYTHONPATH=/build python deploy/ocr_model.py
+
+# chromium-headless-shell and its system libraries, from the locked Playwright release.
+RUN playwright install --with-deps chromium-headless-shell \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work
