@@ -54,9 +54,9 @@ def _failure(input_errors):
     }
 
 
-def _success():
+def _success(cart_key):
     return {"errors": [], "results": [{
-        "success": True, "cartKey": "cart-1", "addedListings": [], "errors": []}]}
+        "success": True, "cartKey": cart_key, "addedListings": [], "errors": []}]}
 
 
 class Gateway:
@@ -80,7 +80,7 @@ class Gateway:
             out = _failure([])
         else:
             self.added.extend(p["name"] for p in body["products"])
-            out = _success()
+            out = _success(body["cartKey"])
         route.fulfill(status=200, content_type="application/json", body=json.dumps(out))
 
 
