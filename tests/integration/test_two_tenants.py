@@ -71,6 +71,7 @@ LIST_FAMILIES = {
     "growth": ("/api/collection/growth", _growth_points),
     "decks": ("/api/decks", len),
     "deck-groups": ("/api/deck-groups", len),
+    "cubes": ("/api/cubes", len),
     "binders": ("/api/binders", len),
     "sealed": ("/api/sealed/collection", len),
     "sealed-stats": ("/api/sealed/collection/stats", _sealed_entries),
@@ -110,10 +111,19 @@ def alice_group(alice):
     return group
 
 
+@pytest.fixture(scope="module", autouse=True)
+def alice_cube(alice):
+    """Alice's demo data holds no cube either."""
+    status, cube = alice.json("POST", "/api/cubes", {"name": "ntly-secret-cube"})
+    assert status == 201, cube
+    return cube
+
+
 @pytest.fixture(scope="module")
-def ids(alice, alice_group):
+def ids(alice, alice_group, alice_cube):
     return {
         "group": alice_group["id"],
+        "cube": alice_cube["id"],
         "deck": _first_id(alice, "/api/decks"),
         "binder": _first_id(alice, "/api/binders"),
         "order": _first_id(alice, "/api/orders"),
@@ -127,6 +137,7 @@ def ids(alice, alice_group):
 BY_ID = {
     "deck": "/api/decks/{deck}",
     "deck-group": "/api/deck-groups/{group}",
+    "cube": "/api/cubes/{cube}",
     "deck-completeness": "/api/decks/{deck}/completeness",
     "deck-builder": "/api/deck-builder/{deck}",
     "binder": "/api/binders/{binder}",
@@ -183,6 +194,7 @@ def _alice_markers(alice):
     for path, keys in (
         ("/api/decks", ("name", "description")),
         ("/api/deck-groups", ("name",)),
+        ("/api/cubes", ("name",)),
         ("/api/binders", ("name", "description")),
         ("/api/orders", ("order_number",)),
         ("/api/batches", ("name", "batch_uuid")),

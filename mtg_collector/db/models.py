@@ -12,7 +12,7 @@ from mtg_collector.db.enrich import (
     enrich_columns,
     enrich_joins,
 )
-from mtg_collector.db.natural_sort import sort_by_name
+from mtg_collector.db.natural_sort import natural_key, sort_by_name
 from mtg_collector.utils import now_iso, parse_json_array, to_json_array
 
 # Prices and the Card Kingdom link, rendered by the deck page beside the
@@ -3659,3 +3659,232 @@ class BatchRepository:
 
 # Backward-compatible alias
 CornerBatchRepository = BatchRepository
+
+
+CUBE_RARITIES = ("common", "uncommon", "rare", "mythic")
+
+
+class CubeRepository:
+    """Cubes: a name, a description and a list of cards (oracle_id, qty, preferred
+    printing).  A cube claims no copies.  Every change to the list lands in
+    ``cube_changes``, one row per line added, cut or altered.
+
+    The store holds one line per card per cube and a positive qty; that a preferred
+    printing belongs to the line's card is checked here, because split-DB tenants
+    run without foreign keys and cannot see the catalogue's keys.
+    """
+
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    # --- the cube itself ---
+
+    @staticmethod
+    def _name(value) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("name is required")
+        return value.strip()
+
+    def _name_free(self, name: str, except_id: Optional[int] = None) -> None:
+        row = self.conn.execute("SELECT id FROM cubes WHERE name = ?", (name,)).fetchone()
+        if row is not None and row["id"] != except_id:
+            raise ValueError(f"cube {name!r} already exists")
+
+    def add(self, data: Dict[str, Any]) -> int:
+        name = self._name(data.get("name"))
+        self._name_free(name)
+        ts = now_iso()
+        return self.conn.execute(
+            "INSERT INTO cubes (name, description, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (name, data.get("description"), ts, ts),
+        ).lastrowid
+
+    def update(self, cube_id: int, data: Dict[str, Any]) -> bool:
+        """Partial: an absent key is left alone; "" or null clears the description."""
+        cube = self.get(cube_id)
+        if cube is None:
+            return False
+        unknown = set(data) - {"name", "description"}
+        if unknown:
+            raise ValueError(f"unknown key {sorted(unknown)[0]!r}; update takes name, description")
+        if data.get("description") == "":
+            data = {**data, "description": None}
+        name = self._name(data["name"]) if "name" in data else cube["name"]
+        self._name_free(name, cube_id)
+        self.conn.execute(
+            "UPDATE cubes SET name = ?, description = ?, updated_at = ? WHERE id = ?",
+            (name, data.get("description", cube["description"]), now_iso(), cube_id),
+        )
+        return True
+
+    def delete(self, cube_id: int) -> bool:
+        # Explicit: split-DB tenants run without foreign keys, so no cascade fires.
+        for table in ("cube_lines", "cube_changes"):
+            self.conn.execute(f"DELETE FROM {table} WHERE cube_id = ?", (cube_id,))
+        return self.conn.execute("DELETE FROM cubes WHERE id = ?", (cube_id,)).rowcount > 0
+
+    _SELECT = """SELECT cu.*,
+                   (SELECT COUNT(*) FROM cube_lines l WHERE l.cube_id = cu.id) AS line_count,
+                   (SELECT COALESCE(SUM(l.qty), 0) FROM cube_lines l
+                     WHERE l.cube_id = cu.id) AS card_count
+                 FROM cubes cu"""
+
+    @staticmethod
+    def _shape(row) -> Dict[str, Any]:
+        cube = dict(row)
+        code = cube.pop("rule_set_code")
+        rule = cube.pop("rule_no_basics"), *(cube.pop(f"rule_{r}") for r in CUBE_RARITIES)
+        cube["source_rule"] = None if code is None else {
+            "set_code": code, "no_basics": bool(rule[0]),
+            "qty": dict(zip(CUBE_RARITIES, rule[1:])),
+        }
+        return cube
+
+    def get(self, cube_id: int) -> Optional[Dict[str, Any]]:
+        row = self.conn.execute(self._SELECT + " WHERE cu.id = ?", (cube_id,)).fetchone()
+        return self._shape(row) if row else None
+
+    def list_all(self) -> List[Dict[str, Any]]:
+        return sort_by_name([self._shape(r) for r in self.conn.execute(self._SELECT)])
+
+    def document(self, cube_id: int) -> Optional[Dict[str, Any]]:
+        """The cube with its lines (each card's name) and its change log."""
+        cube = self.get(cube_id)
+        if cube is None:
+            return None
+        return {**cube, "lines": self.lines(cube_id), "changes": self.changes(cube_id)}
+
+    def lines(self, cube_id: int) -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            """SELECT l.oracle_id, c.name, l.qty, l.printing_id
+                 FROM cube_lines l JOIN cards c ON c.oracle_id = l.oracle_id
+                WHERE l.cube_id = ?""", (cube_id,)).fetchall()
+        return sorted((dict(r) for r in rows),
+                      key=lambda r: (natural_key(r["name"]), r["oracle_id"]))
+
+    def changes(self, cube_id: int) -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            """SELECT ch.id, ch.oracle_id, c.name, ch.changed_at, ch.qty_before, ch.qty_after,
+                      ch.printing_before, ch.printing_after
+                 FROM cube_changes ch LEFT JOIN cards c ON c.oracle_id = ch.oracle_id
+                WHERE ch.cube_id = ? ORDER BY ch.id""", (cube_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    # --- the list ---
+
+    def _validate_line(self, oracle_id, qty, printing_id) -> None:
+        if not isinstance(qty, int) or isinstance(qty, bool) or qty < 1:
+            raise ValueError(f"quantity of {oracle_id} must be a whole number of at least 1")
+        if self.conn.execute(
+                "SELECT 1 FROM cards WHERE oracle_id = ?", (oracle_id,)).fetchone() is None:
+            raise ValueError(f"unknown card {oracle_id!r}")
+        if printing_id is not None:
+            row = self.conn.execute(
+                "SELECT oracle_id FROM printings WHERE printing_id = ?", (printing_id,)).fetchone()
+            if row is None:
+                raise ValueError(f"unknown printing {printing_id!r}")
+            if row["oracle_id"] != oracle_id:
+                raise ValueError(
+                    f"printing {printing_id!r} is not a printing of card {oracle_id!r}")
+
+    def _log(self, cube_id, oracle_id, before, after, ts) -> None:
+        if before == after:
+            return
+        b = before or (None, None)
+        a = after or (None, None)
+        self.conn.execute(
+            "INSERT INTO cube_changes (cube_id, oracle_id, changed_at, qty_before, qty_after, "
+            "printing_before, printing_after) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (cube_id, oracle_id, ts, b[0], a[0], b[1], a[1]))
+
+    def _current(self, cube_id) -> Dict[str, tuple]:
+        return {r["oracle_id"]: (r["qty"], r["printing_id"]) for r in self.conn.execute(
+            "SELECT oracle_id, qty, printing_id FROM cube_lines WHERE cube_id = ?", (cube_id,))}
+
+    def set_list(self, cube_id: int, lines: List[Dict[str, Any]]) -> None:
+        """Replace the whole list; every line is checked before any is written."""
+        wanted: Dict[str, tuple] = {}
+        for line in lines:
+            if not isinstance(line, dict):
+                raise ValueError("each line must be an object with oracle_id and qty")
+            oracle_id = line.get("oracle_id")
+            if oracle_id in wanted:
+                raise ValueError(f"card {oracle_id!r} appears twice in the list")
+            self._validate_line(oracle_id, line.get("qty"), line.get("printing_id"))
+            wanted[oracle_id] = (line["qty"], line.get("printing_id"))
+        before = self._current(cube_id)
+        ts = now_iso()
+        for oracle_id in before.keys() - wanted.keys():
+            self.conn.execute("DELETE FROM cube_lines WHERE cube_id = ? AND oracle_id = ?",
+                              (cube_id, oracle_id))
+        for oracle_id, (qty, printing_id) in wanted.items():
+            self.conn.execute(
+                "INSERT INTO cube_lines (cube_id, oracle_id, qty, printing_id) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (cube_id, oracle_id) DO UPDATE SET qty = excluded.qty, "
+                "printing_id = excluded.printing_id", (cube_id, oracle_id, qty, printing_id))
+        for oracle_id in sorted(before.keys() | wanted.keys()):
+            self._log(cube_id, oracle_id, before.get(oracle_id), wanted.get(oracle_id), ts)
+        self._touch(cube_id, ts)
+
+    def set_line(self, cube_id: int, oracle_id: str, qty: int, printing_id: Optional[str]) -> None:
+        """One card's quantity and preferred printing; quantity 0 cuts the line."""
+        before = self._current(cube_id).get(oracle_id)
+        ts = now_iso()
+        if qty == 0:
+            if before is None:
+                raise ValueError(f"card {oracle_id!r} is not in the cube's list")
+            if printing_id is not None:
+                raise ValueError("a line cut with quantity 0 takes no printing_id")
+            self.conn.execute("DELETE FROM cube_lines WHERE cube_id = ? AND oracle_id = ?",
+                              (cube_id, oracle_id))
+            self._log(cube_id, oracle_id, before, None, ts)
+        else:
+            self._validate_line(oracle_id, qty, printing_id)
+            self.conn.execute(
+                "INSERT INTO cube_lines (cube_id, oracle_id, qty, printing_id) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (cube_id, oracle_id) DO UPDATE SET qty = excluded.qty, "
+                "printing_id = excluded.printing_id", (cube_id, oracle_id, qty, printing_id))
+            self._log(cube_id, oracle_id, before, (qty, printing_id), ts)
+        self._touch(cube_id, ts)
+
+    def _touch(self, cube_id, ts) -> None:
+        self.conn.execute("UPDATE cubes SET updated_at = ? WHERE id = ?", (ts, cube_id))
+
+    def build_from_rule(self, cube_id: int, set_code: str, no_basics: bool,
+                        qty: Dict[str, int]) -> None:
+        """Replace the list with one line per card printed in the set, at its rarity's
+        quantity (0 leaves that rarity out), preferring its printing in the set, and
+        keep the rule on the cube.  Afterwards the list is edited like any other."""
+        if not isinstance(set_code, str) or self.conn.execute(
+                "SELECT 1 FROM printings WHERE set_code = ?", (set_code.lower(),)).fetchone() is None:
+            raise ValueError(f"unknown set {set_code!r}")
+        set_code = set_code.lower()
+        if set(qty) != set(CUBE_RARITIES) or any(
+                not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in qty.values()):
+            raise ValueError("qty needs a whole number of at least 0 for each of "
+                             + ", ".join(CUBE_RARITIES))
+        rows = self.conn.execute(
+            """SELECT p.oracle_id, p.printing_id, p.rarity, c.type_line
+                 FROM printings p JOIN cards c ON c.oracle_id = p.oracle_id
+                WHERE p.set_code = ?
+                ORDER BY p.number_sortable, p.printing_id""", (set_code,)).fetchall()
+        lines: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            if r["oracle_id"] in lines:
+                continue
+            if no_basics and (r["type_line"] or "").startswith("Basic") \
+                    and "Land" in r["type_line"]:
+                continue
+            if r["rarity"] not in qty:
+                raise ValueError(
+                    f"printing {r['printing_id']!r} in {set_code} has rarity {r['rarity']!r}, "
+                    "which the rule has no quantity for")
+            if qty[r["rarity"]] == 0:
+                continue
+            lines[r["oracle_id"]] = {"oracle_id": r["oracle_id"], "qty": qty[r["rarity"]],
+                                     "printing_id": r["printing_id"]}
+        self.set_list(cube_id, list(lines.values()))
+        self.conn.execute(
+            "UPDATE cubes SET rule_set_code = ?, rule_no_basics = ?, rule_common = ?, "
+            "rule_uncommon = ?, rule_rare = ?, rule_mythic = ? WHERE id = ?",
+            (set_code, int(no_basics), *(qty[r] for r in CUBE_RARITIES), cube_id))

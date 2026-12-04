@@ -18,7 +18,8 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "get_deck", "create_deck", "set_deck_lines", "release_deck", "delete_deck",
          "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
          "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy",
-         "swap_deck_copy"}
+         "swap_deck_copy", "list_cubes", "get_cube", "create_cube",
+         "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list"}
 INVALID_PARAMS = -32602
 
 
@@ -1435,3 +1436,126 @@ def test_swap_deck_copy_does_not_find_another_tenants_copies(world):
     assert "copy not found" in world.refused(
         "swap_deck_copy", who="bobby", id=deck, out_copy_id=low, in_copy_id=high)
     assert world.snapshot() == before
+
+
+# --- cubes (sp-oup11s) -------------------------------------------------------------
+
+CUBE_SET = (  # oracle_id, name, type_line, rarity
+    ("cu-c", "Cube Common", "Creature", "common"),
+    ("cu-u", "Cube Uncommon", "Instant", "uncommon"),
+    ("cu-r", "Cube Rare", "Sorcery", "rare"),
+    ("cu-m", "Cube Mythic", "Planeswalker", "mythic"),
+    ("cu-b", "Cube Forest", "Basic Land — Forest", "common"),
+)
+
+
+def _cube_set(world):
+    """A set 'zcb' with one card per rarity and a basic land, and a printing of
+    each card in another set so a preferred printing can be the wrong one."""
+    execute = mcp_world.execute
+    execute(world.db, "INSERT INTO sets (set_code, set_name) VALUES ('zcb', 'Cube Set')")
+    for n, (oracle, name, type_line, rarity) in enumerate(CUBE_SET, 1):
+        execute(world.db, "INSERT INTO cards (oracle_id, name, type_line) VALUES (?, ?, ?)",
+                (oracle, name, type_line))
+        execute(world.db,
+                "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, "
+                "rarity, finishes) VALUES (?, ?, 'zcb', ?, ?, '[\"nonfoil\"]')",
+                (f"zcb-{oracle}", oracle, str(n), rarity))
+
+
+def _cube_lines(cube):
+    return {ln["oracle_id"]: (ln["qty"], ln["printing_id"]) for ln in cube["lines"]}
+
+
+def test_a_cube_is_listed_edited_cut_renamed_and_deleted_with_every_change_logged(world):
+    cube_id = world.ok("create_cube", name="Mine", description="d")["cube"]["id"]
+    assert world.ok("get_cube", id=cube_id)["cube"]["lines"] == []
+    a, b, c = (world.two, world.one, world.other)
+    listed = world.ok("set_cube_list", id=cube_id, lines=[
+        {"oracle_id": x["oracle_id"], "qty": q, "printing_id": x["printing_id"]}
+        for x, q in ((a, 2), (b, 1), (c, 1))])["cube"]
+    assert _cube_lines(listed) == {
+        a["oracle_id"]: (2, a["printing_id"]), b["oracle_id"]: (1, b["printing_id"]),
+        c["oracle_id"]: (1, c["printing_id"])}
+    assert {ln["name"] for ln in listed["lines"]} == {a["name"], b["name"], c["name"]}
+    assert len(listed["changes"]) == 3
+    edited = world.ok("set_cube_line", id=cube_id, oracle_id=a["oracle_id"], qty=3)["cube"]
+    assert _cube_lines(edited)[a["oracle_id"]] == (3, None)
+    cut = world.ok("set_cube_line", id=cube_id, oracle_id=b["oracle_id"], qty=0)["cube"]
+    assert b["oracle_id"] not in _cube_lines(cut)
+    change = cut["changes"][-1]
+    assert (change["oracle_id"], change["qty_before"], change["qty_after"]) == (
+        b["oracle_id"], 1, None)
+    assert len(cut["changes"]) == 5
+    assert (edited["changes"][-1]["qty_before"], edited["changes"][-1]["qty_after"],
+            edited["changes"][-1]["printing_before"]) == (2, 3, a["printing_id"])
+    renamed = world.ok("update_cube", id=cube_id, name="Ours")["cube"]
+    assert (renamed["name"], renamed["description"]) == ("Ours", "d")
+    assert [c["name"] for c in world.ok("list_cubes")["cubes"]] == ["Ours"]
+    assert world.ok("delete_cube", id=cube_id) == {"deleted": cube_id}
+    assert world.ok("list_cubes") == {"cubes": []}
+    assert "not found" in world.refused("get_cube", id=cube_id)
+
+
+def test_build_cube_list_writes_one_line_per_non_basic_card_at_its_rarity(world):
+    _cube_set(world)
+    cube_id = world.ok("create_cube", name="Zcb")["cube"]["id"]
+    cube = world.ok("build_cube_list", id=cube_id, set_code="zcb", no_basics=True,
+                    qty={"common": 2, "uncommon": 2, "rare": 1, "mythic": 1})["cube"]
+    assert _cube_lines(cube) == {
+        "cu-c": (2, "zcb-cu-c"), "cu-u": (2, "zcb-cu-u"),
+        "cu-r": (1, "zcb-cu-r"), "cu-m": (1, "zcb-cu-m")}
+    assert cube["source_rule"] == {
+        "set_code": "zcb", "no_basics": True,
+        "qty": {"common": 2, "uncommon": 2, "rare": 1, "mythic": 1}}
+    assert len(cube["changes"]) == 4
+    with_basics = world.ok("build_cube_list", id=cube_id, set_code="zcb", no_basics=False,
+                           qty={"common": 1, "uncommon": 1, "rare": 1, "mythic": 1})["cube"]
+    assert _cube_lines(with_basics)["cu-b"] == (1, "zcb-cu-b")
+    assert len(with_basics["lines"]) == 5
+
+
+def test_two_cubes_may_list_one_card_and_claim_no_copies(world):
+    before = world.ok("collection_summary")
+    for name in ("One", "Two"):
+        cube_id = world.ok("create_cube", name=name)["cube"]["id"]
+        world.ok("set_cube_line", id=cube_id, oracle_id=world.two["oracle_id"], qty=2)
+    for cube in world.ok("list_cubes")["cubes"]:
+        assert cube["card_count"] == 2
+        assert world.ok("get_cube", id=cube["id"])["cube"]["lines"][0]["qty"] == 2
+    assert world.ok("collection_summary") == before
+
+
+def _cube_rows(world):
+    return [mcp_world.query(world.db, f"SELECT * FROM {t} ORDER BY 1, 2")
+            for t in ("cubes", "cube_lines", "cube_changes")]
+
+
+@pytest.mark.parametrize("tool,arguments,message", [
+    ("set_cube_list", {"lines": [{"oracle_id": "cu-c", "qty": 1, "printing_id": "zcb-cu-u"}]},
+     "is not a printing of card 'cu-c'"),
+    ("set_cube_list", {"lines": [{"oracle_id": "cu-c", "qty": 1},
+                                 {"oracle_id": "nope", "qty": 1}]}, "unknown card 'nope'"),
+    ("set_cube_list", {"lines": [{"oracle_id": "cu-c", "qty": 1},
+                                 {"oracle_id": "cu-c", "qty": 2}]}, "appears twice"),
+    ("set_cube_line", {"oracle_id": "cu-c", "qty": 1, "printing_id": "zcb-cu-u"},
+     "is not a printing of card 'cu-c'"),
+    ("set_cube_line", {"oracle_id": "nope", "qty": 1}, "unknown card 'nope'"),
+    ("build_cube_list", {"set_code": "nope", "no_basics": True,
+                         "qty": {"common": 1, "uncommon": 1, "rare": 1, "mythic": 1}},
+     "unknown set 'nope'"),
+    ("create_cube", {"name": "  "}, "name is required"),
+    ("create_cube", {"name": "Existing"}, "cube 'Existing' already exists"),
+    ("update_cube", {"id": 1, "name": "Other"}, "cube 'Other' already exists"),
+    ("update_cube", {"id": 1, "name": ""}, "name is required"),
+])
+def test_a_refused_cube_call_changes_nothing(world, tool, arguments, message):
+    _cube_set(world)
+    first = world.ok("create_cube", name="Existing")["cube"]["id"]
+    world.ok("create_cube", name="Other")
+    world.ok("set_cube_line", id=first, oracle_id="cu-r", qty=1)
+    before = _cube_rows(world)
+    arguments = {"id": first, **arguments} if "id" not in arguments and tool not in (
+        "create_cube",) else arguments
+    assert message in world.refused(tool, **arguments)
+    assert _cube_rows(world) == before
