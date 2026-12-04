@@ -399,9 +399,12 @@ parseBtn.addEventListener('click', async () => {
 const TOTAL_LABELS = {subtotal: 'Subtotal', shipping: 'Shipping', tax: 'Tax', total: 'Total'};
 function money(v) { return v == null ? 'none' : formatPrice(v); }
 function moneyList(v) { return Array.isArray(v) ? v.map(money).join(', ') : money(v); }
+function esc(v) {
+  return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 function diffLine(d) {
   if (d.kind === 'total') return `${TOTAL_LABELS[d.field] || d.field}: ${money(d.stored)} → ${money(d.pasted)}`;
-  const what = `${d.card_name} (${(d.set_code || '').toUpperCase()} #${d.collector_number || ''}${d.finish && d.finish !== 'nonfoil' ? ', ' + d.finish : ''})`;
+  const what = esc(`${d.card_name} (${(d.set_code || '').toUpperCase()} #${d.collector_number || ''}${d.finish && d.finish !== 'nonfoil' ? ', ' + d.finish : ''})`);
   if (d.kind === 'missing_in_stored') return `${what}: added`;
   if (d.kind === 'missing_in_paste') return `${what}: removed`;
   if (d.kind === 'price') return `${what}: price ${moneyList(d.stored)} → ${moneyList(d.pasted)}`;

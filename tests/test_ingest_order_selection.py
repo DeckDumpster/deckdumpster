@@ -150,3 +150,39 @@ def test_unchecking_the_only_checked_order_disables_the_button(parsed):
 
     assert page.locator("#commit-btn").is_disabled()
     assert page.inner_text("#commit-btn") == "Add 0 orders"
+
+
+def _diff(kind, **kw):
+    return {**QTY_DIFF, "kind": kind, **kw}
+
+
+def test_every_kind_of_difference_has_its_line_and_names_are_not_markup(parsed):
+    diffs = [
+        _diff("missing_in_stored", card_name="Fire & <b>Ice</b>", stored=0, pasted=1),
+        _diff("missing_in_paste", stored=1, pasted=0),
+        _diff("price", stored=[1.0], pasted=[2.5]),
+        {"kind": "total", "field": "shipping", "stored": 0.0, "pasted": 1.5},
+    ]
+    page, _ = parsed([_order("CHG-1", "changed", diffs)])
+    lines = page.locator(".order-diffs div").all_inner_texts()
+
+    assert "Fire & <b>Ice</b> (LEA #161): added" in lines
+    assert "Lightning Bolt (LEA #161): removed" in lines
+    assert "Lightning Bolt (LEA #161): price $1.00 → $2.50" in lines
+    assert "Shipping: $0.00 → $1.50" in lines
+    assert page.locator(".order-diffs b").count() == 0
+
+
+def test_leaving_out_one_order_of_each_kind_is_said_in_the_singular(parsed):
+    page, server = parsed(
+        [_order("NEW-1", "new"), _order("NEW-2", "new"), _order("OLD-1", "unchanged")],
+        {"cards_added": 1, "orders_created": 1, "orders_updated": 0,
+         "orders_skipped": 0, "errors": []})
+    page.locator(".order-group:has-text('NEW-2') input.pick").uncheck()
+    assert page.inner_text("#commit-btn") == "Add 1 order"
+    page.click("#commit-btn")
+    page.wait_for_selector(".status-msg.success")
+
+    assert page.inner_text(".status-msg.success") == (
+        "Added 1 card across 1 order; 1 order already imported was left out; "
+        "1 new order was left out.")
