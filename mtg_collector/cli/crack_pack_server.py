@@ -4035,10 +4035,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_order_resolve(self):
         """Resolve parsed orders against local card database."""
-        from mtg_collector.db.models import CardRepository, PrintingRepository, SetRepository
+        from mtg_collector.db.models import (
+            CardRepository,
+            OrderRepository,
+            PrintingRepository,
+            SetRepository,
+        )
         from mtg_collector.db.schema import init_db
         from mtg_collector.services.order_parser import ParsedOrder, ParsedOrderItem
-        from mtg_collector.services.order_resolver import resolve_orders
+        from mtg_collector.services.order_resolver import compare_to_stored, resolve_orders
 
         data = self._read_json_body()
         if data is None:
@@ -4081,10 +4086,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         printing_repo = PrintingRepository(conn)
 
         resolved = resolve_orders(orders, card_repo, set_repo, printing_repo)
+        order_repo = OrderRepository(conn)
 
         # Serialize
         result = []
         for ro in resolved:
+            comparison = compare_to_stored(ro, order_repo, conn)
             items = []
             for item in ro.items:
                 items.append({
@@ -4115,6 +4122,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 "total": ro.parsed.total,
                 "shipping_status": ro.parsed.shipping_status,
                 "estimated_delivery": ro.parsed.estimated_delivery,
+                "import_state": comparison["import_state"],
+                "differences": comparison["differences"],
                 "items": items,
             })
 
