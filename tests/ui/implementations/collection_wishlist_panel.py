@@ -5,6 +5,10 @@ Opens the wishlist panel from the More menu, verifies entries are shown,
 removes one entry, and closes the panel via the backdrop.
 """
 
+from urllib.parse import quote, unquote
+
+MASS_ENTRY = "https://www.tcgplayer.com/massentry?productline=Magic&c="
+
 
 def steps(harness):
     # Navigate to Collection page
@@ -19,6 +23,31 @@ def steps(harness):
     harness.wait_for_visible("#wishlist-panel")
     harness.assert_text_present("Disruptor Flute")
     harness.screenshot("wishlist_open")
+
+    # Copy for TCG opens Mass Entry with the wishlist already in the box. The popup is
+    # answered here, so nothing reaches tcgplayer.com.
+    harness.page.context.route(
+        "https://www.tcgplayer.com/**",
+        lambda route: route.fulfill(status=200, content_type="text/html", body="<title>stub</title>"),
+    )
+    entries = harness.page.evaluate(
+        "fetch('/api/wishlist?fulfilled=false').then(r => r.json())"
+    )
+    # The page lists Object.values(wishlistMap): integer keys, so ascending id.
+    lines = [
+        f"1 {e['name'].split(' // ')[0]} [{e['set_code'].upper()}] {e['collector_number']}"
+        if e.get("set_code") and e.get("collector_number")
+        else f"1 {e['name'].split(' // ')[0]}"
+        for e in sorted(entries, key=lambda e: e["id"])
+    ]
+    assert len(lines) == 3, lines
+    with harness.page.context.expect_page() as opened:
+        harness.click_by_selector("#wl-copy-tcg")
+    expected = MASS_ENTRY + "||".join(quote(line, safe="!'()*~") for line in lines)
+    assert opened.value.url == expected, (opened.value.url, expected)
+    opened.value.close()
+    href = harness.page.get_attribute("#wl-batched-entry", "href")
+    assert href.startswith("javascript:") and "__mtgMassEntry" in unquote(href), href[:80]
 
     # Remove the first wishlist entry
     harness.click_by_selector(".wl-remove")
