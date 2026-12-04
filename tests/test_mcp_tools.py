@@ -19,7 +19,8 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
          "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy",
          "swap_deck_copy", "list_cubes", "get_cube", "create_cube",
-         "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list"}
+         "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
+         "hold_cube_copies", "release_cube_copies"}
 INVALID_PARAMS = -32602
 
 
@@ -1559,3 +1560,101 @@ def test_a_refused_cube_call_changes_nothing(world, tool, arguments, message):
         "create_cube",) else arguments
     assert message in world.refused(tool, **arguments)
     assert _cube_rows(world) == before
+
+
+# --- a cube holds copies (sp-r3ahdj) -----------------------------------------------
+
+def _copy_ids(card):
+    return sorted(card["copy_ids"])
+
+
+def _free_rows(world, card):
+    found = world.ok("search_cards", q="is:unassigned", limit=500)["results"]
+    return [r for r in found if r["printing_id"] == card["printing_id"]]
+
+
+def _held_cube(world, name, ids):
+    cube = world.ok("create_cube", name=name)["cube"]["id"]
+    world.ok("hold_cube_copies", id=cube, copy_ids=ids)
+    return cube
+
+
+def test_copies_a_cube_holds_are_reserved_everywhere_a_copy_says_where_it_is(world):
+    ids = _copy_ids(world.two)
+    assert _free_rows(world, world.two)[0]["qty"] == 2
+    cube = _held_cube(world, "Held", ids)
+    held = world.ok("get_cube", id=cube)["cube"]
+    assert [(c["copy_id"], c["printing_id"], c["finish"], c["line"])
+            for c in held["copies"]] == [
+        (i, world.two["printing_id"], "nonfoil", None) for i in ids]
+    assert "short 2" in world.refused("set_deck_lines", id=world.deck(),
+                                      lines=[world.line(world.two, 2)])
+    copies = world.ok("get_card", printing_id=world.two["printing_id"])["copies"]
+    assert [(c["cube_id"], c["cube_name"], c["reserved"]) for c in copies] == [
+        (cube, "Held", True)] * 2
+    summary = world.ok("collection_summary")
+    assert (summary["reserved_copies"], summary["available_copies"]) == (2, 2)
+    assert _free_rows(world, world.two) == []
+    assert "cube 'Held'" in world.refused("set_copy_status", copy_id=ids[0], status="sold")
+
+
+def test_hold_cube_copies_refuses_a_copy_something_else_holds_and_changes_nothing(world):
+    _held_cube(world, "Theirs", [world.two["copy_ids"][1]])
+    mine = world.ok("create_cube", name="Mine")["cube"]["id"]
+    free = world.two["copy_ids"][0]
+    world.ok("set_deck_lines", id=world.deck(), lines=[world.line(world.one)])
+    by_deck, by_cube = world.one["copy_ids"][0], world.two["copy_ids"][1]
+    binder = world.other["copy_ids"][0]
+    mcp_world.execute(world.db, "INSERT INTO binders (id, name, created_at, updated_at) "
+                                "VALUES (1, 'b', 'now', 'now')")
+    mcp_world.execute(world.db, "UPDATE collection SET binder_id = 1 WHERE id = ?", (binder,))
+    bad = [(by_deck, "deck"), (by_cube, "cube 'Theirs'"), (binder, "binder")]
+    for copy, why in bad:
+        message = world.refused("hold_cube_copies", id=mine, copy_ids=[free, copy])
+        assert f"copy {copy}" in message and why in message and f"copy {free}" not in message
+    message = world.refused("hold_cube_copies", id=mine, copy_ids=[c for c, _ in bad])
+    assert all(f"copy {c}" in message for c, _ in bad)
+    assert world.ok("get_cube", id=mine)["cube"]["copies"] == []
+
+
+def test_the_store_refuses_a_hold_on_a_copy_a_deck_or_another_cube_holds(world):
+    import sqlite3
+    a = world.ok("create_cube", name="A")["cube"]["id"]
+    b = world.ok("create_cube", name="B")["cube"]["id"]
+    deck = world.deck()
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
+    by_deck, free = world.one["copy_ids"][0], world.two["copy_ids"][0]
+    insert = "INSERT INTO cube_copies (cube_id, collection_id) VALUES (?, ?)"
+    with pytest.raises(sqlite3.DatabaseError, match="held by a deck"):
+        mcp_world.execute(world.db, insert, (a, by_deck))
+    mcp_world.execute(world.db, insert, (a, free))
+    with pytest.raises(sqlite3.DatabaseError):
+        mcp_world.execute(world.db, insert, (b, free))
+    with pytest.raises(sqlite3.DatabaseError, match="held by a cube"):
+        mcp_world.execute(
+            world.db, "INSERT INTO deck_cards (deck_id, printing_id, collection_id) "
+                      "VALUES (?, ?, ?)", (deck, world.two["printing_id"], free))
+
+
+def test_cutting_a_line_leaves_its_copies_held_and_release_frees_them(world):
+    oracle = mcp_world.query(
+        world.db, "SELECT oracle_id FROM printings WHERE printing_id = ?",
+        (world.two["printing_id"],))[0][0]
+    ids = _copy_ids(world.two)
+    cube = world.ok("create_cube", name="Lines")["cube"]["id"]
+    world.ok("set_cube_line", id=cube, oracle_id=oracle, qty=1)
+    held = world.ok("hold_cube_copies", id=cube, copy_ids=ids)["cube"]
+    assert [c["line"] for c in held["copies"]] == [oracle, None]
+    cut = world.ok("set_cube_line", id=cube, oracle_id=oracle, qty=0)["cube"]
+    assert cut["lines"] == [] and [c["line"] for c in cut["copies"]] == [None, None]
+    assert world.ok("collection_summary")["reserved_copies"] == 2
+    assert world.ok("release_cube_copies", id=cube, copy_ids=ids)["cube"]["copies"] == []
+    assert world.ok("collection_summary")["reserved_copies"] == 0
+    assert "does not hold" in world.refused("release_cube_copies", id=cube, copy_ids=ids)
+
+
+def test_delete_cube_frees_the_copies_it_holds(world):
+    cube = _held_cube(world, "Gone", _copy_ids(world.two))
+    world.ok("delete_cube", id=cube)
+    assert world.ok("collection_summary")["reserved_copies"] == 0
+    world.ok("set_deck_lines", id=world.deck(), lines=[world.line(world.two, 2)])

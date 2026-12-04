@@ -5156,14 +5156,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn.close()
 
     def _cubes_route(self, method: str, path: str):
-        """/api/cubes[/:id[/list | /build | /lines/:oracle_id]] -- CRUDL plus the list ops."""
+        """/api/cubes[/:id[/list | /build | /hold | /release | /lines/:oracle_id]] -- CRUDL plus the list ops."""
         parts = path[len("/api/cubes"):].strip("/").split("/") if path != "/api/cubes" else [""]
         cid = parts[0]
         action = parts[1] if len(parts) > 1 else ""
         oracle_id = parts[2] if len(parts) > 2 else ""
         shape = (action, bool(oracle_id))
         if cid and not cid.isdigit() or len(parts) > 3 or shape not in (
-                ("", False), ("list", False), ("build", False), ("lines", True)):
+                ("", False), ("list", False), ("build", False), ("hold", False),
+                ("release", False), ("lines", True)):
             self._send_json({"error": "Not found"}, 404)
             return
         body = None
@@ -5212,6 +5213,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 if key not in body:
                     raise ValueError(f"{key} is required")
             repo.build_from_rule(cid, body["set_code"], body["no_basics"], body["qty"])
+        elif action in ("hold", "release"):
+            ids = body.get("copy_ids")
+            if method != "POST":
+                return not_allowed
+            if not isinstance(ids, list) or not all(
+                    isinstance(i, int) and not isinstance(i, bool) for i in ids):
+                raise ValueError("copy_ids must be a list of copy ids")
+            (repo.hold_copies if action == "hold" else repo.release_copies)(cid, ids)
         elif action == "lines":
             if method != "PUT":
                 return not_allowed

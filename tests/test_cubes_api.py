@@ -139,3 +139,25 @@ def test_the_v59_migration_adds_the_cube_tables_to_a_v58_database(db_path):
     assert get_current_version(conn) == SCHEMA_VERSION
     conn.execute("INSERT INTO cubes (name, created_at, updated_at) VALUES ('c', 'x', 'x')")
     conn.close()
+
+
+def test_a_cube_holds_and_releases_copies_over_the_api_all_or_nothing(db_path):
+    conn = sqlite3.connect(db_path)
+    for _ in range(2):
+        conn.execute("INSERT INTO collection (printing_id, finish, status, acquired_at) "
+                     "VALUES ('p1', 'nonfoil', 'owned', 'now')")
+    conn.commit()
+    ids = [r[0] for r in conn.execute("SELECT id FROM collection ORDER BY id")]
+    conn.close()
+    cid = call(db_path, "POST", "/api/cubes", {"name": "C"})[1]["id"]
+    status, cube = call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": ids})
+    assert (status, [c["copy_id"] for c in cube["copies"]]) == (200, ids)
+    status, out = call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": [ids[0], 999]})
+    assert status == 400 and "copy 999" in out["error"] and f"copy {ids[0]}" in out["error"]
+    status, cube = call(db_path, "POST", f"/api/cubes/{cid}/release", {"copy_ids": [ids[0]]})
+    assert (status, [c["copy_id"] for c in cube["copies"]]) == (200, [ids[1]])
+    assert call(db_path, "POST", f"/api/cubes/{cid}/release", {"copy_ids": [ids[0]]})[0] == 400
+    assert call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": "x"})[0] == 400
+    assert call(db_path, "DELETE", f"/api/cubes/{cid}")[0] == 200
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM cube_copies").fetchone()[0] == 0
