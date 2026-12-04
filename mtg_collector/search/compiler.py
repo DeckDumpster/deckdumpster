@@ -715,7 +715,9 @@ def _compile_is_flag(val: str, ctx: CompiledQuery | None = None) -> tuple[str, l
     if lower == "unassigned":
         if ctx:
             ctx.needs_deck_join = True
-        return "dc.deck_id IS NULL AND c.binder_id IS NULL", []
+        from mtg_collector.db.models import cube_hold_sql
+        return ("dc.deck_id IS NULL AND c.binder_id IS NULL AND NOT EXISTS "
+                f"({cube_hold_sql('c')})"), []
     if lower == "decked":
         if ctx:
             ctx.needs_deck_join = True

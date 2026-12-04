@@ -1155,9 +1155,12 @@ class CollectionRepository:
                        ({_RESERVED_COPY_SQL}) AS reserved,
                        (SELECT dc.deck_id FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id
                          WHERE dc.collection_id = col.id
-                         ORDER BY dc.id LIMIT 1) AS deck_id
+                         ORDER BY dc.id LIMIT 1) AS deck_id,
+                       cu.id AS cube_id, cu.name AS cube_name
                 FROM collection col
                 LEFT JOIN binders b ON col.binder_id = b.id
+                LEFT JOIN cube_copies cc ON cc.collection_id = col.id
+                LEFT JOIN cubes cu ON cu.id = cc.cube_id
                 WHERE col.printing_id = ?
                 ORDER BY col.id""",
             (printing_id,),
@@ -2078,17 +2081,31 @@ def _log_movement(conn, collection_id, from_deck_id, to_deck_id,
 
 #: A copy aliased ``col`` is held while any deck_cards row names it, whatever the
 #: deck's state (a copy is in at most one deck: idx_deck_cards_one_deck_per_copy),
-#: and free while it is owned, in no binder and not held.  No fragment binds
-#: anything but _FREE_FOR_DECK_SQL, which is free as one deck sees it, its own
+#: or while a cube holds it (cube_copies; the store keeps a copy out of a deck and a
+#: cube at once).  It is free while owned, in no binder and not held.  No fragment
+#: binds anything but _FREE_FOR_DECK_SQL, which is free as one deck sees it, its own
 #: hold not counting, and binds that deck's id.
 _HOLD_SQL = (
     "SELECT 1 FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id "
     "WHERE dc.collection_id = col.id"
 )
-_RESERVED_COPY_SQL = f"EXISTS ({_HOLD_SQL})"
+def cube_hold_sql(copy_alias: str = "col") -> str:
+    """The cube half of the hold rule for a copy under ``copy_alias``: a row exists
+    while a cube holds it.  Every query that asks whether a copy is held by a cube
+    takes it from here."""
+    return f"SELECT 1 FROM cube_copies cc WHERE cc.collection_id = {copy_alias}.id"
+
+
+_CUBE_HOLD_SQL = cube_hold_sql("col")
+#: Appended to a query over ``col`` that wants copies no cube holds.
+NOT_CUBE_HELD_SQL = f"NOT EXISTS ({_CUBE_HOLD_SQL})"
+_RESERVED_COPY_SQL = f"(EXISTS ({_HOLD_SQL}) OR EXISTS ({_CUBE_HOLD_SQL}))"
 _UNBOUND_COPY_SQL = "col.status = 'owned' AND col.binder_id IS NULL"
 FREE_COPY_SQL = f"{_UNBOUND_COPY_SQL} AND NOT {_RESERVED_COPY_SQL}"
-_FREE_FOR_DECK_SQL = f"{_UNBOUND_COPY_SQL} AND NOT EXISTS ({_HOLD_SQL} AND d.id != ?)"
+_FREE_FOR_DECK_SQL = (
+    f"{_UNBOUND_COPY_SQL} AND NOT EXISTS ({_HOLD_SQL} AND d.id != ?) "
+    f"AND NOT EXISTS ({_CUBE_HOLD_SQL})"
+)
 
 
 class DeckRepository:
@@ -2123,6 +2140,13 @@ class DeckRepository:
             "WHERE dc.collection_id = ? ORDER BY dc.id LIMIT 1",
             (copy_id,),
         ).fetchone()
+        return None if row is None else dict(row)
+
+    def cube_holder_of(self, copy_id: int) -> Optional[Dict[str, Any]]:
+        """The cube (id, name) that holds a copy, or None."""
+        row = self.conn.execute(
+            "SELECT cu.id, cu.name FROM cube_copies cc JOIN cubes cu ON cu.id = cc.cube_id "
+            "WHERE cc.collection_id = ?", (copy_id,)).fetchone()
         return None if row is None else dict(row)
 
     def get(self, deck_id: int) -> Optional[Dict[str, Any]]:
@@ -2553,9 +2577,16 @@ class DeckRepository:
             f"WHERE id IN ({placeholders}) AND binder_id IS NOT NULL",
             collection_ids,
         ).fetchall()
-        conflict_ids = [r["collection_id"] for r in deck_conflicts] + [r["id"] for r in binder_conflicts]
+        cube_conflicts = self.conn.execute(
+            f"SELECT collection_id FROM cube_copies "
+            f"WHERE collection_id IN ({placeholders})",
+            collection_ids,
+        ).fetchall()
+        conflict_ids = ([r["collection_id"] for r in deck_conflicts]
+                        + [r["id"] for r in binder_conflicts]
+                        + [r["collection_id"] for r in cube_conflicts])
         if conflict_ids:
-            raise ValueError(f"Cards already assigned to a deck or binder: {conflict_ids}")
+            raise ValueError(f"Cards already assigned to a deck, cube or binder: {conflict_ids}")
         # Get printing_ids for the collection entries
         rows = self.conn.execute(
             f"SELECT id, printing_id FROM collection WHERE id IN ({placeholders})",
@@ -2930,8 +2961,8 @@ class DeckRepository:
         A constructed deck that held ``in_copy`` gets ``out_copy`` in its place,
         otherwise ``out_copy`` is freed.  A binder copy leaves its binder.  Raises
         ValueError, having written nothing, when a copy is unknown, ``out_copy`` is
-        not reserved by the deck, ``in_copy`` is not owned or is already in the
-        deck, or the two are different cards.
+        not reserved by the deck, ``in_copy`` is not owned, is held by a cube or is
+        already in the deck, or the two are different cards.
         """
         # Takes the write lock, as assign_copies does.
         self.conn.execute("UPDATE decks SET id = id WHERE 0")
@@ -2951,6 +2982,9 @@ class DeckRepository:
             raise ValueError(f"copy {out_copy} is not in deck {deck_id}")
         if in_row["status"] != "owned":
             raise ValueError(f"copy {in_copy} is not owned (status {in_row['status']})")
+        cube = self.cube_holder_of(in_copy)
+        if cube is not None:
+            raise ValueError(f"copy {in_copy} is held by cube {cube['name']!r}")
         other = self.holder_of(in_copy)
         if other is not None and other["id"] == deck_id:
             raise ValueError(f"copy {in_copy} is already in deck {deck_id}")
@@ -3365,9 +3399,16 @@ class BinderRepository:
             f"WHERE id IN ({placeholders}) AND binder_id IS NOT NULL",
             collection_ids,
         ).fetchall()
-        conflict_ids = [r["collection_id"] for r in deck_conflicts] + [r["id"] for r in binder_conflicts]
+        cube_conflicts = self.conn.execute(
+            f"SELECT collection_id FROM cube_copies "
+            f"WHERE collection_id IN ({placeholders})",
+            collection_ids,
+        ).fetchall()
+        conflict_ids = ([r["collection_id"] for r in deck_conflicts]
+                        + [r["id"] for r in binder_conflicts]
+                        + [r["collection_id"] for r in cube_conflicts])
         if conflict_ids:
-            raise ValueError(f"Cards already assigned to a deck or binder: {conflict_ids}")
+            raise ValueError(f"Cards already assigned to a deck, cube or binder: {conflict_ids}")
         cursor = self.conn.execute(
             f"UPDATE collection SET binder_id = ? WHERE id IN ({placeholders})",
             [binder_id] + collection_ids,
@@ -3630,7 +3671,9 @@ class BatchRepository:
             """SELECT c.id, c.status, c.binder_id,
                       COALESCE(c.card_name, 'card #' || c.id) AS name,
                       (SELECT 1 FROM deck_cards dc
-                       WHERE dc.collection_id = c.id LIMIT 1) AS in_deck
+                       WHERE dc.collection_id = c.id LIMIT 1) AS in_deck,
+                      (SELECT 1 FROM cube_copies cc
+                       WHERE cc.collection_id = c.id) AS in_cube
                FROM collection c
                WHERE c.batch_id = ?""",
             (batch_id,),
@@ -3640,6 +3683,7 @@ class BatchRepository:
             r["name"]
             for r in rows
             if r["status"] != "owned" or r["binder_id"] is not None or r["in_deck"]
+            or r["in_cube"]
         ]
         if moved:
             names = ", ".join(moved[:10])
@@ -3666,7 +3710,8 @@ CUBE_RARITIES = ("common", "uncommon", "rare", "mythic")
 
 class CubeRepository:
     """Cubes: a name, a description and a list of cards (oracle_id, qty, preferred
-    printing).  A cube claims no copies.  Every change to the list lands in
+    printing) and holds owned copies directly (``cube_copies``), taken and released by
+    copy id and never moved by an edit to the list.  Every change to the list lands in
     ``cube_changes``, one row per line added, cut or altered.
 
     The store holds one line per card per cube and a positive qty; that a preferred
@@ -3719,7 +3764,7 @@ class CubeRepository:
 
     def delete(self, cube_id: int) -> bool:
         # Explicit: split-DB tenants run without foreign keys, so no cascade fires.
-        for table in ("cube_lines", "cube_changes"):
+        for table in ("cube_copies", "cube_lines", "cube_changes"):
             self.conn.execute(f"DELETE FROM {table} WHERE cube_id = ?", (cube_id,))
         return self.conn.execute("DELETE FROM cubes WHERE id = ?", (cube_id,)).rowcount > 0
 
@@ -3752,7 +3797,83 @@ class CubeRepository:
         cube = self.get(cube_id)
         if cube is None:
             return None
-        return {**cube, "lines": self.lines(cube_id), "changes": self.changes(cube_id)}
+        return {**cube, "lines": self.lines(cube_id), "copies": self.copies(cube_id),
+                "changes": self.changes(cube_id)}
+
+    def copies(self, cube_id: int) -> List[Dict[str, Any]]:
+        """The copies the cube holds, by copy id, each with the list line it fills
+        (its card's oracle_id) or None.  A line of qty n is filled by the n lowest
+        copy ids of its card; any further copy, and any copy of a card the list does
+        not name, fills no line."""
+        rows = self.conn.execute(
+            """SELECT cc.collection_id AS copy_id, col.printing_id, col.finish,
+                      p.oracle_id
+                 FROM cube_copies cc
+                 JOIN collection col ON col.id = cc.collection_id
+                 JOIN printings p ON p.printing_id = col.printing_id
+                WHERE cc.cube_id = ? ORDER BY cc.collection_id""", (cube_id,)).fetchall()
+        room = {oracle_id: qty for oracle_id, (qty, _) in self._current(cube_id).items()}
+        copies = []
+        for row in rows:
+            copy = dict(row)
+            oracle_id = copy.pop("oracle_id")
+            if room.get(oracle_id, 0) > 0:
+                room[oracle_id] -= 1
+                copy["line"] = oracle_id
+            else:
+                copy["line"] = None
+            copies.append(copy)
+        return copies
+
+    def _why_not_holdable(self, copy_id: int) -> Optional[str]:
+        """Why a copy cannot be held, or None when the one hold rule calls it free.
+        The queries after that test only name what has it."""
+        if self.conn.execute(
+                f"SELECT 1 FROM collection col WHERE col.id = ? AND {FREE_COPY_SQL}",
+                (copy_id,)).fetchone():
+            return None
+        row = self.conn.execute(
+            "SELECT status, binder_id FROM collection WHERE id = ?", (copy_id,)).fetchone()
+        if row is None:
+            return f"copy {copy_id} does not exist"
+        if row["status"] != "owned":
+            return f"copy {copy_id} is {row['status']}, not owned"
+        if row["binder_id"] is not None:
+            return f"copy {copy_id} is in a binder"
+        deck = DeckRepository(self.conn).holder_of(copy_id)
+        if deck is not None:
+            return f"copy {copy_id} is held by deck {deck['name']!r}"
+        cube = DeckRepository(self.conn).cube_holder_of(copy_id)
+        return f"copy {copy_id} is held by cube {cube['name']!r}"
+
+    def hold_copies(self, cube_id: int, copy_ids: List[int]) -> None:
+        """Take copies for the cube, all or nothing.  Each must be owned, in no
+        binder and held by nothing; the refusal names every copy that is not."""
+        if self.get(cube_id) is None:
+            raise ValueError(f"cube {cube_id} not found")
+        copy_ids = list(dict.fromkeys(copy_ids))
+        problems = [why for why in map(self._why_not_holdable, copy_ids) if why]
+        if problems:
+            raise ValueError("; ".join(problems))
+        for copy_id in copy_ids:
+            self.conn.execute(
+                "INSERT INTO cube_copies (collection_id, cube_id) VALUES (?, ?)",
+                (copy_id, cube_id))
+        self._touch(cube_id, now_iso())
+
+    def release_copies(self, cube_id: int, copy_ids: List[int]) -> None:
+        """Give copies back, all or nothing; each must be one this cube holds."""
+        if self.get(cube_id) is None:
+            raise ValueError(f"cube {cube_id} not found")
+        copy_ids = list(dict.fromkeys(copy_ids))
+        held = {r["collection_id"] for r in self.conn.execute(
+            "SELECT collection_id FROM cube_copies WHERE cube_id = ?", (cube_id,))}
+        missing = [c for c in copy_ids if c not in held]
+        if missing:
+            raise ValueError("copies the cube does not hold: " + ", ".join(map(str, missing)))
+        for copy_id in copy_ids:
+            self.conn.execute("DELETE FROM cube_copies WHERE collection_id = ?", (copy_id,))
+        self._touch(cube_id, now_iso())
 
     def lines(self, cube_id: int) -> List[Dict[str, Any]]:
         rows = self.conn.execute(

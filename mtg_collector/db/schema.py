@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 59
+SCHEMA_VERSION = 60
 
 
 class SchemaIntegrityError(Exception):
@@ -28,7 +28,7 @@ SHARED_VIRTUAL = ["cards_fts"]
 CUBES_SQL = """
 -- Cubes: a named container with a list of cards (by oracle_id, any printing fills a
 -- line), optionally generated once from a set rule that the cube then keeps as where
--- its list came from.  A cube claims no copies.  The rule columns are all set or all
+-- its list came from.  A cube holds copies in cube_copies (CUBE_COPIES_SQL).  The rule columns are all set or all
 -- NULL.  A line's preferred printing must be a printing of the line's card: the
 -- catalogue is ATTACHed in split-DB mode where foreign keys cannot see it, so
 -- CubeRepository checks that one before writing.
@@ -838,6 +838,46 @@ END;
 """
 
 USER_SCHEMA_SQL = USER_SCHEMA_SQL + CUBES_SQL
+
+# A cube holds owned copies directly, and a copy is in at most one deck or cube.
+# The primary key keeps it in one cube; the two deck_cards triggers and the
+# cube_copies one keep it out of a deck a cube holds it for and out of a cube a deck
+# holds it for -- a store constraint, so no writer can get round it.  Rows follow the
+# copy's deletion (a trigger, as deck_cards does, because a trigger binds every writer
+# in both DB modes) and the cube's.
+CUBE_COPIES_SQL = """
+CREATE TABLE IF NOT EXISTS cube_copies (
+    collection_id INTEGER PRIMARY KEY REFERENCES collection(id),
+    cube_id INTEGER NOT NULL REFERENCES cubes(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_cube_copies_cube ON cube_copies(cube_id);
+CREATE TRIGGER IF NOT EXISTS cube_copies_not_in_deck
+BEFORE INSERT ON cube_copies
+WHEN EXISTS (SELECT 1 FROM deck_cards WHERE collection_id = NEW.collection_id)
+BEGIN
+    SELECT RAISE(ABORT, 'copy is held by a deck');
+END;
+CREATE TRIGGER IF NOT EXISTS deck_cards_not_in_cube_insert
+BEFORE INSERT ON deck_cards
+WHEN NEW.collection_id IS NOT NULL
+ AND EXISTS (SELECT 1 FROM cube_copies WHERE collection_id = NEW.collection_id)
+BEGIN
+    SELECT RAISE(ABORT, 'copy is held by a cube');
+END;
+CREATE TRIGGER IF NOT EXISTS deck_cards_not_in_cube_update
+BEFORE UPDATE OF collection_id ON deck_cards
+WHEN NEW.collection_id IS NOT NULL
+ AND EXISTS (SELECT 1 FROM cube_copies WHERE collection_id = NEW.collection_id)
+BEGIN
+    SELECT RAISE(ABORT, 'copy is held by a cube');
+END;
+CREATE TRIGGER IF NOT EXISTS cube_copies_follow_collection_delete
+BEFORE DELETE ON collection
+BEGIN
+    DELETE FROM cube_copies WHERE collection_id = OLD.id;
+END;
+"""
+USER_SCHEMA_SQL = USER_SCHEMA_SQL + CUBE_COPIES_SQL
 USER_SCHEMA_SQL = USER_SCHEMA_SQL + GROWTH_CACHE_SQL
 
 # A deck row follows its copy out.  `deck_cards.collection_id ... ON DELETE SET
@@ -1238,6 +1278,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v57_to_v58(conn)
         if current < 59:
             _migrate_v58_to_v59(conn)
+        if current < 60:
+            _migrate_v59_to_v60(conn)
 
     # Record schema version
     conn.execute(
@@ -3311,6 +3353,11 @@ def _migrate_v48_to_v49(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE sets ADD COLUMN base_set_size INTEGER")
     if "total_set_size" not in columns:
         conn.execute("ALTER TABLE sets ADD COLUMN total_set_size INTEGER")
+
+
+def _migrate_v59_to_v60(conn: sqlite3.Connection):
+    """Add cube_copies: the copies a cube holds, exclusive with decks."""
+    conn.executescript(CUBE_COPIES_SQL)
 
 
 def _migrate_v58_to_v59(conn: sqlite3.Connection):
