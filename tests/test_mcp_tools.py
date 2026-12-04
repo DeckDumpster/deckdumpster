@@ -1658,3 +1658,18 @@ def test_delete_cube_frees_the_copies_it_holds(world):
     world.ok("delete_cube", id=cube)
     assert world.ok("collection_summary")["reserved_copies"] == 0
     world.ok("set_deck_lines", id=world.deck(), lines=[world.line(world.two, 2)])
+
+
+def test_swap_deck_copy_refuses_a_copy_a_cube_holds_and_the_store_refuses_the_update(world):
+    import sqlite3
+    out, held = world.two["copy_ids"]
+    deck = world.deck()
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.two)])
+    _held_cube(world, "Keeps", [held])
+    assert f"{held}" in world.refused("swap_deck_copy", id=deck, out_copy_id=out,
+                                      in_copy_id=held)
+    assert [c["copy_id"] for li in world.ok("get_deck", id=deck)["lines"]
+            for c in li["copies"]] == [out]
+    with pytest.raises(sqlite3.DatabaseError, match="held by a cube"):
+        mcp_world.execute(world.db, "UPDATE deck_cards SET collection_id = ? "
+                                    "WHERE collection_id = ?", (held, out))

@@ -7990,7 +7990,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             """SELECT c.id, c.status, c.binder_id,
                       COALESCE(c.card_name, 'card #' || c.id) AS name,
                       (SELECT 1 FROM deck_cards dc
-                       WHERE dc.collection_id = c.id LIMIT 1) AS in_deck
+                       WHERE dc.collection_id = c.id LIMIT 1) AS in_deck,
+                      (SELECT 1 FROM cube_copies cc
+                       WHERE cc.collection_id = c.id) AS in_cube
                FROM collection c WHERE c.batch_id = ?""",
             (batch_id,),
         ).fetchall()
@@ -7999,6 +8001,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             r["name"]
             for r in rows
             if r["status"] != "owned" or r["binder_id"] is not None or r["in_deck"]
+            or r["in_cube"]
         ]
         if moved:
             names = ", ".join(moved[:10])
