@@ -7,6 +7,7 @@ import sqlite3
 from mtg_collector.db.models import (
     DECK_STATE_CONSTRUCTED,
     DECK_STATE_IDEA,
+    NOT_CUBE_HELD_SQL,
     Deck,
     DeckRepository,
 )
@@ -411,11 +412,12 @@ class DeckBuilderService:
     def find_basic_land(self, deck_id: int, name: str) -> int | None:
         """Find an unassigned basic land by exact name. Returns collection_id or None."""
         row = self.conn.execute(
-            """SELECT col.id FROM collection col
+            f"""SELECT col.id FROM collection col
                JOIN printings p ON col.printing_id = p.printing_id
                JOIN cards c ON p.oracle_id = c.oracle_id
                LEFT JOIN deck_cards dc ON dc.collection_id = col.id
                WHERE c.name = ? AND col.status = 'owned' AND dc.id IS NULL
+                 AND {NOT_CUBE_HELD_SQL}
                LIMIT 1""",
             (name,),
         ).fetchone()
@@ -794,14 +796,14 @@ class DeckBuilderService:
         total_added = 0
 
         for name, count in counts.items():
-            rows = self.conn.execute("""
+            rows = self.conn.execute(f"""
                 SELECT col.id, p.set_code, p.full_art
                 FROM collection col
                 JOIN printings p ON col.printing_id = p.printing_id
                 JOIN cards c ON p.oracle_id = c.oracle_id
                 LEFT JOIN deck_cards dc ON dc.collection_id = col.id
                 WHERE c.name = ? AND col.status = 'owned'
-                  AND dc.id IS NULL
+                  AND dc.id IS NULL AND {NOT_CUBE_HELD_SQL}
                 ORDER BY
                   p.full_art DESC,
                   CASE WHEN p.set_code = ? THEN 0 ELSE 1 END,
@@ -911,7 +913,7 @@ class DeckBuilderService:
             oracle_id = card["oracle_id"]
 
             if is_virtual:
-                candidates = self.conn.execute("""
+                candidates = self.conn.execute(f"""
                     SELECT col.id as collection_id, col.printing_id, col.finish,
                            p.frame_effects, p.promo_types, p.border_color,
                            p.full_art, p.promo, p.set_code, p.collector_number
@@ -920,10 +922,10 @@ class DeckBuilderService:
                     LEFT JOIN deck_cards dc2 ON dc2.collection_id = col.id
                     WHERE p.oracle_id = ? AND col.status = 'owned'
                       AND col.id != ?
-                      AND dc2.id IS NULL
+                      AND dc2.id IS NULL AND {NOT_CUBE_HELD_SQL}
                 """, (oracle_id, card["collection_id"])).fetchall()
             else:
-                candidates = self.conn.execute("""
+                candidates = self.conn.execute(f"""
                     SELECT col.id as collection_id, col.printing_id, col.finish,
                            p.frame_effects, p.promo_types, p.border_color,
                            p.full_art, p.promo, p.set_code, p.collector_number
@@ -932,7 +934,7 @@ class DeckBuilderService:
                     LEFT JOIN deck_cards dc2 ON dc2.collection_id = col.id
                     WHERE p.oracle_id = ? AND col.status = 'owned'
                       AND col.id != ?
-                      AND dc2.id IS NULL AND col.binder_id IS NULL
+                      AND dc2.id IS NULL AND {NOT_CUBE_HELD_SQL} AND col.binder_id IS NULL
                 """, (oracle_id, card["collection_id"])).fetchall()
 
             candidates = [c for c in candidates if c["collection_id"] not in claimed_ids]

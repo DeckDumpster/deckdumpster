@@ -139,3 +139,58 @@ def test_the_v59_migration_adds_the_cube_tables_to_a_v58_database(db_path):
     assert get_current_version(conn) == SCHEMA_VERSION
     conn.execute("INSERT INTO cubes (name, created_at, updated_at) VALUES ('c', 'x', 'x')")
     conn.close()
+
+
+def test_a_cube_holds_and_releases_copies_over_the_api_all_or_nothing(db_path):
+    conn = sqlite3.connect(db_path)
+    for _ in range(2):
+        conn.execute("INSERT INTO collection (printing_id, finish, status, acquired_at, source) "
+                     "VALUES ('p1', 'nonfoil', 'owned', 'now', 'test')")
+    conn.commit()
+    ids = [r[0] for r in conn.execute("SELECT id FROM collection ORDER BY id")]
+    conn.close()
+    cid = call(db_path, "POST", "/api/cubes", {"name": "C"})[1]["id"]
+    status, cube = call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": ids})
+    assert (status, [c["copy_id"] for c in cube["copies"]]) == (200, ids)
+    status, out = call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": [ids[0], 999]})
+    assert status == 400 and "copy 999" in out["error"] and f"copy {ids[0]}" in out["error"]
+    status, cube = call(db_path, "POST", f"/api/cubes/{cid}/release", {"copy_ids": [ids[0]]})
+    assert (status, [c["copy_id"] for c in cube["copies"]]) == (200, [ids[1]])
+    assert call(db_path, "POST", f"/api/cubes/{cid}/release", {"copy_ids": [ids[0]]})[0] == 400
+    assert call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": "x"})[0] == 400
+    assert call(db_path, "DELETE", f"/api/cubes/{cid}")[0] == 200
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM cube_copies").fetchone()[0] == 0
+
+
+def test_the_v60_migration_adds_cube_copies_and_its_triggers_to_a_v59_database(db_path):
+    conn = sqlite3.connect(db_path)
+    conn.execute("DROP TABLE cube_copies")
+    conn.execute("DELETE FROM schema_version")
+    conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (59, 'x')")
+    conn.commit()
+    from mtg_collector.db.schema import SCHEMA_VERSION, get_current_version
+    init_db(conn)
+    assert get_current_version(conn) == SCHEMA_VERSION
+    triggers = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
+    assert {"cube_copies_not_in_deck", "deck_cards_not_in_cube_insert",
+            "deck_cards_not_in_cube_update", "cube_copies_follow_collection_delete"} <= triggers
+    conn.close()
+
+
+def test_a_batch_with_a_copy_a_cube_holds_is_not_reversed(db_path):
+    from mtg_collector.db.models import BatchRepository, CubeRepository
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("INSERT INTO batches (batch_uuid, batch_type, created_at) "
+                 "VALUES ('u', 'deck_acquire', 'now')")
+    conn.execute("INSERT INTO collection (printing_id, finish, status, acquired_at, source, "
+                 "batch_id) VALUES ('p1', 'nonfoil', 'owned', 'now', 'test', 1)")
+    cubes = CubeRepository(conn)
+    cube = cubes.add({"name": "C"})
+    copy = conn.execute("SELECT id FROM collection").fetchone()[0]
+    cubes.hold_copies(cube, [copy])
+    with pytest.raises(ValueError):
+        BatchRepository(conn).reverse_acquire_batch(1)
+    assert conn.execute("SELECT COUNT(*) FROM collection").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM cube_copies").fetchone()[0] == 1
