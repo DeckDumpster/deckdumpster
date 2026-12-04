@@ -59,6 +59,131 @@ def resolve_orders(
     return resolved
 
 
+TOTAL_FIELDS = ("subtotal", "shipping", "tax", "total")
+
+
+def _cents(value):
+    return None if value is None else round(float(value), 2)
+
+
+def _find_stored_order(order_repo, parsed: ParsedOrder):
+    """The stored order with this order_number + seller_name, or None."""
+    for o in order_repo.get_by_number(parsed.order_number):
+        if o.seller_name == parsed.seller_name:
+            return o
+    return None
+
+
+def compare_to_stored(resolved: ResolvedOrder, order_repo, conn) -> Dict:
+    """Classify a pasted order against the stored order of the same key.
+
+    Returns ``{"import_state", "differences", "order_id", "lacking"}``.
+    ``lacking`` is a list of ``(item, count)`` the stored order has fewer
+    copies of than the paste, by (printing_id, finish, condition, price).
+    Items that resolved to no printing take no part. shipping_status and
+    estimated_delivery are not compared.
+    """
+    parsed = resolved.parsed
+    stored = _find_stored_order(order_repo, parsed)
+    if stored is None:
+        return {"import_state": "new", "differences": [], "order_id": None, "lacking": []}
+
+    # (printing, finish, condition, price) -> count, plus display info
+    stored_counts: Dict[tuple, int] = {}
+    info: Dict[str, dict] = {}
+    rows = conn.execute(
+        """SELECT c.printing_id, c.finish, c.condition, c.purchase_price,
+                  p.set_code, p.collector_number, cd.name
+           FROM collection c
+           JOIN printings p ON p.printing_id = c.printing_id
+           JOIN cards cd ON cd.oracle_id = p.oracle_id
+           WHERE c.order_id = ?""",
+        (stored.id,),
+    ).fetchall()
+    for r in rows:
+        key = (r[0], r[1], r[2], _cents(r[3]))
+        stored_counts[key] = stored_counts.get(key, 0) + 1
+        info[r[0]] = {"card_name": r[6], "set_code": r[4], "collector_number": r[5]}
+
+    pasted_counts: Dict[tuple, int] = {}
+    first_item: Dict[tuple, ResolvedItem] = {}
+    for item in resolved.items:
+        if not item.printing_id:
+            continue
+        key = (
+            item.printing_id,
+            normalize_finish("foil" if item.parsed.foil else "nonfoil"),
+            normalize_condition(item.parsed.condition),
+            _cents(item.parsed.price),
+        )
+        pasted_counts[key] = pasted_counts.get(key, 0) + item.parsed.quantity
+        first_item.setdefault(key, item)
+        info[item.printing_id] = {
+            "card_name": item.card_name or item.parsed.card_name,
+            "set_code": item.set_code,
+            "collector_number": item.collector_number,
+        }
+
+    differences = []
+
+    def _group(counts):
+        g: Dict[tuple, Dict[Optional[float], int]] = {}
+        for (pid, fin, cond, price), n in counts.items():
+            g.setdefault((pid, fin, cond), {})[price] = n
+        return g
+
+    sg, pg = _group(stored_counts), _group(pasted_counts)
+    for ident in sorted(set(sg) | set(pg), key=lambda k: tuple(str(x) for x in k)):
+        pid, fin, cond = ident
+        base = {"printing_id": pid, "finish": fin, "condition": cond, **info[pid]}
+        s_prices, p_prices = sg.get(ident), pg.get(ident)
+        s_qty = sum(s_prices.values()) if s_prices else 0
+        p_qty = sum(p_prices.values()) if p_prices else 0
+        if s_prices is None:
+            differences.append({**base, "kind": "missing_in_stored", "stored": 0, "pasted": p_qty})
+        elif p_prices is None:
+            differences.append({**base, "kind": "missing_in_paste", "stored": s_qty, "pasted": 0})
+        else:
+            if s_qty != p_qty:
+                differences.append({**base, "kind": "quantity", "stored": s_qty, "pasted": p_qty})
+            # With equal counts compare the price multisets; with unequal
+            # counts only which prices appear can be compared.
+            price_differs = (s_prices != p_prices) if s_qty == p_qty else (set(s_prices) != set(p_prices))
+            if price_differs:
+                differences.append({
+                    **base, "kind": "price",
+                    "stored": sorted(s_prices, key=lambda x: (x is None, x)),
+                    "pasted": sorted(p_prices, key=lambda x: (x is None, x)),
+                })
+
+    for f in TOTAL_FIELDS:
+        sv, pv = _cents(getattr(stored, f)), _cents(getattr(parsed, f))
+        if sv != pv:
+            differences.append({"kind": "total", "field": f, "stored": sv, "pasted": pv})
+
+    # A copy is lacking when the paste has more copies of a (printing, finish,
+    # condition) than the stored order. A pure re-pricing (same count) adds
+    # nothing: the stored copies are the same physical cards. The added copies
+    # take the pasted prices the stored order has fewer of.
+    lacking = []
+    for ident, p_prices in pg.items():
+        shortage = sum(p_prices.values()) - sum(sg.get(ident, {}).values())
+        for price, n in sorted(p_prices.items(), key=lambda kv: (kv[0] is None, kv[0])):
+            if shortage <= 0:
+                break
+            take = min(shortage, max(0, n - sg.get(ident, {}).get(price, 0)))
+            if take:
+                lacking.append((first_item[ident + (price,)], take))
+                shortage -= take
+
+    return {
+        "import_state": "changed" if differences else "unchanged",
+        "differences": differences,
+        "order_id": stored.id,
+        "lacking": lacking,
+    }
+
+
 def _resolve_set_code(set_hint: Optional[str], set_repo) -> Optional[str]:
     """Map a vendor set name to a set code using local DB."""
     if not set_hint:
@@ -214,6 +339,39 @@ def _resolve_item(
     return resolved
 
 
+def _add_missing_copies(comparison, order_repo, collection_repo, conn, status, source, ts, batch_repo, summary) -> int:
+    """Add the copies a changed stored order lacks, on its order_id and batch."""
+    if not comparison["lacking"]:
+        return 0
+    order_id = comparison["order_id"]
+    batch_row = conn.execute(
+        "SELECT id FROM batches WHERE order_id = ? AND batch_type = 'order' ORDER BY id LIMIT 1",
+        (order_id,),
+    ).fetchone()
+    batch_id = batch_row[0] if batch_row else None
+    added = 0
+    for item, count in comparison["lacking"]:
+        for _ in range(count):
+            new_id = collection_repo.add(CollectionEntry(
+                id=None,
+                printing_id=item.printing_id,
+                finish=normalize_finish("foil" if item.parsed.foil else "nonfoil"),
+                condition=normalize_condition(item.parsed.condition),
+                purchase_price=item.parsed.price,
+                source=source,
+                status=status,
+                order_id=order_id,
+                acquired_at=ts,
+                batch_id=batch_id,
+            ))
+            summary["cards_added"] += 1
+            summary["collection_ids"].append(new_id)
+            added += 1
+    if batch_repo and batch_id and added:
+        batch_repo.increment_card_count(batch_id, added)
+    return added
+
+
 def commit_orders(
     resolved_orders: List[ResolvedOrder],
     order_repo,
@@ -234,6 +392,7 @@ def commit_orders(
     summary = {
         "orders_created": 0,
         "orders_skipped": 0,
+        "orders_updated": 0,
         "cards_added": 0,
         "cards_skipped": 0,
         "errors": [],
@@ -245,13 +404,15 @@ def commit_orders(
     for resolved in resolved_orders:
         parsed = resolved.parsed
 
-        # Idempotency: skip if order_number + seller already exists
-        existing_orders = order_repo.get_by_number(parsed.order_number)
-        already_exists = any(
-            o.seller_name == parsed.seller_name for o in existing_orders
-        )
-        if already_exists:
-            summary["orders_skipped"] += 1
+        # An existing order (same order_number + seller) is never recreated;
+        # it receives only the copies it lacks. The state is worked out here,
+        # never taken from the client.
+        comparison = compare_to_stored(resolved, order_repo, conn)
+        if comparison["import_state"] != "new":
+            added = _add_missing_copies(
+                comparison, order_repo, collection_repo, conn, status, source, ts, batch_repo, summary,
+            )
+            summary["orders_updated" if added else "orders_skipped"] += 1
             continue
 
         # Create order record
