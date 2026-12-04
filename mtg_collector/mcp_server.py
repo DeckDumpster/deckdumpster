@@ -928,7 +928,12 @@ TOOLS = (
     ToolSpec(
         "get_cube",
         "One cube: its description, source rule, its lines (card oracle_id and name, qty, "
-        "preferred printing_id or null), its packs (deck id, name, card count), the copies it "
+        "preferred printing_id or null; and per line where the copies that could fill it "
+        "stand, any printing filling it: held, on_order, free and elsewhere (copy lists, "
+        "elsewhere with each copy's holder deck, cube or binder) and counts {held, on_order, "
+        "free, elsewhere, short, to_buy}), not_on_list (held copies filling no line: cards "
+        "off the list and copies past a line's qty), buy_list (lines with to_buy > 0 "
+        "with qty to buy and preferred printing_id or null), its packs (deck id, name, card count), the copies it "
         "holds (copy_id, printing_id, finish, the list line it fills or null, and pack_id: "
         "the pack deck holding it, null for a copy the cube holds directly; a pack's "
         "copies are included) and its change log (one entry per line added, cut "
