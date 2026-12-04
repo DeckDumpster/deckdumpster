@@ -2083,7 +2083,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         params = parse_qs(parsed.query)
 
         if path.startswith("/api/cubes"):
-            self._cubes_route("DELETE", path)
+            self._cubes_route("DELETE", path, params)
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("DELETE", path, params)
         elif path.startswith("/api/sealed/collection/"):
@@ -5155,8 +5155,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(repo.list_all())
         conn.close()
 
-    def _cubes_route(self, method: str, path: str):
-        """/api/cubes[/:id[/list | /build | /hold | /release | /lines/:oracle_id]] -- CRUDL plus the list ops."""
+    def _cubes_route(self, method: str, path: str, params: dict | None = None):
+        """/api/cubes[/:id[/list | /build | /hold | /release | /add-packs | /remove-packs
+        | /lines/:oracle_id]] -- CRUDL plus the list ops.  DELETE takes packs=detach|delete."""
         parts = path[len("/api/cubes"):].strip("/").split("/") if path != "/api/cubes" else [""]
         cid = parts[0]
         action = parts[1] if len(parts) > 1 else ""
@@ -5164,7 +5165,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         shape = (action, bool(oracle_id))
         if cid and not cid.isdigit() or len(parts) > 3 or shape not in (
                 ("", False), ("list", False), ("build", False), ("hold", False),
-                ("release", False), ("lines", True)):
+                ("release", False), ("add-packs", False), ("remove-packs", False),
+                ("lines", True)):
             self._send_json({"error": "Not found"}, 404)
             return
         body = None
@@ -5178,7 +5180,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             repo = CubeRepository(conn)
             try:
                 status, out = self._cubes_dispatch(
-                    repo, method, int(cid) if cid else None, action, oracle_id, body)
+                    repo, method, int(cid) if cid else None, action, oracle_id, body,
+                    (params or {}).get("packs", [None])[0])
             except ValueError as e:
                 conn.rollback()
                 self._send_json({"error": str(e)}, 400)
@@ -5189,7 +5192,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(out, status)
 
     @staticmethod
-    def _cubes_dispatch(repo, method, cid, action, oracle_id, body):
+    def _cubes_dispatch(repo, method, cid, action, oracle_id, body, packs=None):
         not_allowed = (405, {"error": "Method not allowed"})
         if method in ("POST", "PUT") and not isinstance(body, dict):
             raise ValueError("the body must be a JSON object")
@@ -5221,6 +5224,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                     isinstance(i, int) and not isinstance(i, bool) for i in ids):
                 raise ValueError("copy_ids must be a list of copy ids")
             (repo.hold_copies if action == "hold" else repo.release_copies)(cid, ids)
+        elif action in ("add-packs", "remove-packs"):
+            ids = body.get("deck_ids")
+            if method != "POST":
+                return not_allowed
+            if not isinstance(ids, list) or not ids or not all(
+                    isinstance(i, int) and not isinstance(i, bool) for i in ids):
+                raise ValueError("deck_ids must be a list of deck ids")
+            (repo.add_packs if action == "add-packs" else repo.remove_packs)(cid, ids)
         elif action == "lines":
             if method != "PUT":
                 return not_allowed
@@ -5232,7 +5243,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         elif method == "PUT":
             repo.update(cid, body)
         elif method == "DELETE":
-            repo.delete(cid)
+            if packs is None:
+                raise ValueError("packs=detach|delete is required")
+            repo.delete(cid, packs)
             return 200, {"deleted": cid}
         else:
             return not_allowed

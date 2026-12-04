@@ -20,7 +20,7 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy",
          "swap_deck_copy", "list_cubes", "get_cube", "create_cube",
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
-         "hold_cube_copies", "release_cube_copies"}
+         "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs"}
 INVALID_PARAMS = -32602
 
 
@@ -1493,7 +1493,7 @@ def test_a_cube_is_listed_edited_cut_renamed_and_deleted_with_every_change_logge
     renamed = world.ok("update_cube", id=cube_id, name="Ours")["cube"]
     assert (renamed["name"], renamed["description"]) == ("Ours", "d")
     assert [c["name"] for c in world.ok("list_cubes")["cubes"]] == ["Ours"]
-    assert world.ok("delete_cube", id=cube_id) == {"deleted": cube_id}
+    assert world.ok("delete_cube", id=cube_id, packs="detach") == {"deleted": cube_id}
     assert world.ok("list_cubes") == {"cubes": []}
     assert "not found" in world.refused("get_cube", id=cube_id)
 
@@ -1655,7 +1655,7 @@ def test_cutting_a_line_leaves_its_copies_held_and_release_frees_them(world):
 
 def test_delete_cube_frees_the_copies_it_holds(world):
     cube = _held_cube(world, "Gone", _copy_ids(world.two))
-    world.ok("delete_cube", id=cube)
+    world.ok("delete_cube", id=cube, packs="detach")
     assert world.ok("collection_summary")["reserved_copies"] == 0
     world.ok("set_deck_lines", id=world.deck(), lines=[world.line(world.two, 2)])
 
@@ -1673,3 +1673,107 @@ def test_swap_deck_copy_refuses_a_copy_a_cube_holds_and_the_store_refuses_the_up
     with pytest.raises(sqlite3.DatabaseError, match="held by a cube"):
         mcp_world.execute(world.db, "UPDATE deck_cards SET collection_id = ? "
                                     "WHERE collection_id = ?", (held, out))
+
+
+# --- a cube owns packs, each an ordinary deck (sp-077ppg) --------------------------
+
+def _pack_decks(world):
+    """Three decks, each holding copies of a card."""
+    a, b, c = world.deck("PackA"), world.deck("PackB"), world.deck("PackC")
+    world.ok("set_deck_lines", id=a, lines=[world.line(world.two, 2)])
+    world.ok("set_deck_lines", id=b, lines=[world.line(world.one, 1)])
+    world.ok("set_deck_lines", id=c, lines=[])
+    return a, b, c
+
+
+def _deck_copy_ids(world, deck):
+    return sorted(c["copy_id"] for li in world.ok("get_deck", id=deck)["lines"]
+                  for c in li["copies"])
+
+
+def test_decks_become_packs_the_cube_holds_and_removing_them_leaves_the_decks(world):
+    a, b, c = _pack_decks(world)
+    cube = world.ok("create_cube", name="Packs")["cube"]["id"]
+    held = world.ok("add_cube_packs", id=cube, deck_ids=[a, b, c])["cube"]
+    assert [(p["id"], p["name"], p["card_count"]) for p in held["packs"]] == [
+        (a, "PackA", 2), (b, "PackB", 1), (c, "PackC", 0)]
+    assert sorted((x["copy_id"], x["pack_id"]) for x in held["copies"]) == sorted(
+        [(i, a) for i in _deck_copy_ids(world, a)] + [(i, b) for i in _deck_copy_ids(world, b)])
+    assert world.ok("get_deck", id=a)["deck"]["cube_id"] == cube
+    assert world.ok("get_deck", id=a)["deck"]["cube_name"] == "Packs"
+    listed = {d["id"]: d for d in world.ok("list_decks")["decks"]}
+    assert (listed[a]["cube_id"], listed[a]["cube_name"]) == (cube, "Packs")
+    assert world.api("GET", f"/api/decks/{a}")["cube_id"] == cube
+    kept = world.ok("remove_cube_packs", id=cube, deck_ids=[a, b])["cube"]
+    assert [p["id"] for p in kept["packs"]] == [c] and kept["copies"] == []
+    deck = world.ok("get_deck", id=a)
+    assert deck["deck"]["cube_id"] is None and deck["deck"]["cube_name"] is None
+    assert len(_deck_copy_ids(world, a)) == 2 and len(_deck_copy_ids(world, b)) == 1
+    assert "not a pack of this cube" in world.refused(
+        "remove_cube_packs", id=cube, deck_ids=[c, a])
+    assert [p["id"] for p in world.ok("get_cube", id=cube)["cube"]["packs"]] == [c]
+
+
+def test_add_cube_packs_refuses_a_deck_of_another_cube_and_changes_nothing(world):
+    a, b, c = _pack_decks(world)
+    theirs = world.ok("create_cube", name="Theirs")["cube"]["id"]
+    mine = world.ok("create_cube", name="Mine")["cube"]["id"]
+    world.ok("add_cube_packs", id=theirs, deck_ids=[b])
+    message = world.refused("add_cube_packs", id=mine, deck_ids=[a, b, c])
+    assert f"deck {b}" in message and "'Theirs'" in message
+    assert world.ok("get_cube", id=mine)["cube"]["packs"] == []
+    assert world.ok("get_deck", id=a)["deck"]["cube_id"] is None
+    assert [p["id"] for p in world.ok("get_cube", id=theirs)["cube"]["packs"]] == [b]
+    assert "does not exist" in world.refused("add_cube_packs", id=mine, deck_ids=[a, 99999])
+    assert world.ok("get_cube", id=mine)["cube"]["packs"] == []
+
+
+def test_delete_cube_detaches_or_deletes_its_packs_and_needs_a_mode(world):
+    a, b, _ = _pack_decks(world)
+    cube = world.ok("create_cube", name="Doomed")["cube"]["id"]
+    world.ok("add_cube_packs", id=cube, deck_ids=[a, b])
+    assert "'packs' is required" in world.refused("delete_cube", id=cube)
+    assert "'packs' is required" in world.refused("delete_cube", id=cube, packs="keep")
+    assert world.ok("get_cube", id=cube)["cube"]["packs"]
+    world.ok("delete_cube", id=cube, packs="detach")
+    assert mcp_world.query(world.db, "SELECT COUNT(*) FROM cube_packs")[0][0] == 0
+    assert world.ok("get_deck", id=a)["deck"]["cube_id"] is None
+    assert len(_deck_copy_ids(world, a)) == 2
+    assert world.ok("collection_summary")["reserved_copies"] == 3
+    again = world.ok("create_cube", name="Doomed again")["cube"]["id"]
+    world.ok("add_cube_packs", id=again, deck_ids=[a, b])
+    world.ok("delete_cube", id=again, packs="delete")
+    assert "deck not found" in world.refused("get_deck", id=a)
+    assert "deck not found" in world.refused("get_deck", id=b)
+    assert world.ok("collection_summary")["reserved_copies"] == 0
+    assert mcp_world.query(world.db, "SELECT COUNT(*) FROM cube_packs")[0][0] == 0
+
+
+def test_a_pack_still_takes_set_deck_lines_swap_deck_copy_and_release_deck(world):
+    a, b, _ = _pack_decks(world)
+    cube = world.ok("create_cube", name="Ordinary")["cube"]["id"]
+    world.ok("add_cube_packs", id=cube, deck_ids=[a, b])
+    world.ok("set_deck_lines", id=a, lines=[world.line(world.two, 1)])
+    assert len(_deck_copy_ids(world, a)) == 1
+    out = _deck_copy_ids(world, a)[0]
+    free = next(i for i in world.two["copy_ids"] if i != out)
+    world.ok("swap_deck_copy", id=a, out_copy_id=out, in_copy_id=free)
+    assert _deck_copy_ids(world, a) == [free]
+    assert world.ok("release_deck", id=a)["released"] == 1
+    assert _deck_copy_ids(world, a) == []
+    assert world.ok("get_deck", id=a)["deck"]["cube_id"] == cube
+
+
+def test_the_store_keeps_a_deck_a_pack_of_one_cube_and_no_pack_outlives_either_end(world):
+    import sqlite3
+    a, b, _ = _pack_decks(world)
+    one = world.ok("create_cube", name="One")["cube"]["id"]
+    two = world.ok("create_cube", name="Two")["cube"]["id"]
+    world.ok("add_cube_packs", id=one, deck_ids=[a, b])
+    with pytest.raises(sqlite3.DatabaseError):
+        mcp_world.execute(world.db, "INSERT INTO cube_packs (deck_id, cube_id) VALUES (?, ?)",
+                          (a, two))
+    world.ok("delete_deck", id=a)
+    assert [r[0] for r in mcp_world.query(world.db, "SELECT deck_id FROM cube_packs")] == [b]
+    mcp_world.execute(world.db, "DELETE FROM cubes WHERE id = ?", (one,))
+    assert mcp_world.query(world.db, "SELECT COUNT(*) FROM cube_packs")[0][0] == 0

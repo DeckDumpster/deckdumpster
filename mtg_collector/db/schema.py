@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 60
+SCHEMA_VERSION = 61
 
 
 class SchemaIntegrityError(Exception):
@@ -878,6 +878,30 @@ BEGIN
 END;
 """
 USER_SCHEMA_SQL = USER_SCHEMA_SQL + CUBE_COPIES_SQL
+
+# A cube owns packs, each an ordinary deck.  The primary key on deck_id keeps a deck
+# a pack of at most one cube, and the two triggers keep a row from outliving either
+# end (foreign keys are off in split-DB mode, so a cascade cannot be relied on) --
+# a store constraint, so no writer can leave a deck pointing at a cube that is gone.
+# The copies a pack holds stay its deck_cards rows; the cube holds them through it.
+CUBE_PACKS_SQL = """
+CREATE TABLE IF NOT EXISTS cube_packs (
+    deck_id INTEGER PRIMARY KEY REFERENCES decks(id),
+    cube_id INTEGER NOT NULL REFERENCES cubes(id)
+);
+CREATE INDEX IF NOT EXISTS idx_cube_packs_cube ON cube_packs(cube_id);
+CREATE TRIGGER IF NOT EXISTS cube_packs_follow_deck_delete
+BEFORE DELETE ON decks
+BEGIN
+    DELETE FROM cube_packs WHERE deck_id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS cube_packs_follow_cube_delete
+BEFORE DELETE ON cubes
+BEGIN
+    DELETE FROM cube_packs WHERE cube_id = OLD.id;
+END;
+"""
+USER_SCHEMA_SQL = USER_SCHEMA_SQL + CUBE_PACKS_SQL
 USER_SCHEMA_SQL = USER_SCHEMA_SQL + GROWTH_CACHE_SQL
 
 # A deck row follows its copy out.  `deck_cards.collection_id ... ON DELETE SET
@@ -1280,6 +1304,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v58_to_v59(conn)
         if current < 60:
             _migrate_v59_to_v60(conn)
+        if current < 61:
+            _migrate_v60_to_v61(conn)
 
     # Record schema version
     conn.execute(
@@ -3353,6 +3379,11 @@ def _migrate_v48_to_v49(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE sets ADD COLUMN base_set_size INTEGER")
     if "total_set_size" not in columns:
         conn.execute("ALTER TABLE sets ADD COLUMN total_set_size INTEGER")
+
+
+def _migrate_v60_to_v61(conn: sqlite3.Connection):
+    """Add cube_packs: the decks a cube owns as its packs, one cube per deck."""
+    conn.executescript(CUBE_PACKS_SQL)
 
 
 def _migrate_v59_to_v60(conn: sqlite3.Connection):

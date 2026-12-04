@@ -2152,6 +2152,9 @@ class DeckRepository:
     def get(self, deck_id: int) -> Optional[Dict[str, Any]]:
         row = self.conn.execute(
             """SELECT d.*, ds.name AS state,
+                      (SELECT cp.cube_id FROM cube_packs cp WHERE cp.deck_id = d.id) AS cube_id,
+                      (SELECT cu.name FROM cube_packs cp JOIN cubes cu ON cu.id = cp.cube_id
+                        WHERE cp.deck_id = d.id) AS cube_name,
                       (SELECT g.id FROM deck_groups g WHERE g.name = d.deck_group) AS deck_group_id,
                       (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) as card_count,
                       (SELECT COALESCE(SUM(c.purchase_price), 0)
@@ -2244,6 +2247,9 @@ class DeckRepository:
     def list_all(self) -> List[Dict[str, Any]]:
         cursor = self.conn.execute(
             """SELECT d.*, ds.name AS state,
+                      (SELECT cp.cube_id FROM cube_packs cp WHERE cp.deck_id = d.id) AS cube_id,
+                      (SELECT cu.name FROM cube_packs cp JOIN cubes cu ON cu.id = cp.cube_id
+                        WHERE cp.deck_id = d.id) AS cube_name,
                       (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) as card_count,
                       (SELECT COALESCE(SUM(c.purchase_price), 0)
                        FROM deck_cards dc2
@@ -3708,6 +3714,9 @@ CornerBatchRepository = BatchRepository
 CUBE_RARITIES = ("common", "uncommon", "rare", "mythic")
 
 
+CUBE_PACK_MODES = ("detach", "delete")
+
+
 class CubeRepository:
     """Cubes: a name, a description and a list of cards (oracle_id, qty, preferred
     printing) and holds owned copies directly (``cube_copies``), taken and released by
@@ -3762,11 +3771,73 @@ class CubeRepository:
         )
         return True
 
-    def delete(self, cube_id: int) -> bool:
+    def delete(self, cube_id: int, packs: str) -> bool:
+        """Delete a cube.  Its packs are detached (``"detach"``: the decks stay, with
+        their copies) or deleted with it (``"delete"``: their copies are freed)."""
+        if packs not in CUBE_PACK_MODES:
+            raise ValueError('packs must be "detach" or "delete"')
+        if self.get(cube_id) is None:
+            return False
+        if packs == "delete":
+            decks = DeckRepository(self.conn)
+            for pack in self.packs(cube_id):
+                decks.delete(pack["id"])
         # Explicit: split-DB tenants run without foreign keys, so no cascade fires.
+        # A detached pack's row goes with the cube (cube_packs_follow_cube_delete).
         for table in ("cube_copies", "cube_lines", "cube_changes"):
             self.conn.execute(f"DELETE FROM {table} WHERE cube_id = ?", (cube_id,))
         return self.conn.execute("DELETE FROM cubes WHERE id = ?", (cube_id,)).rowcount > 0
+
+    # --- packs: decks the cube owns ---
+
+    def packs(self, cube_id: int) -> List[Dict[str, Any]]:
+        """The cube's packs by deck id: id, name and card count (copies held)."""
+        rows = self.conn.execute(
+            """SELECT d.id, d.name,
+                      (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) AS card_count
+                 FROM cube_packs cp JOIN decks d ON d.id = cp.deck_id
+                WHERE cp.cube_id = ? ORDER BY d.id""", (cube_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def add_packs(self, cube_id: int, deck_ids: List[int]) -> None:
+        """Make decks packs of the cube, all or nothing.  A deck that does not exist
+        or is a pack of another cube refuses the call; one already a pack of this
+        cube is left as it is."""
+        if self.get(cube_id) is None:
+            raise ValueError(f"cube {cube_id} not found")
+        problems = []
+        for deck_id in dict.fromkeys(deck_ids):
+            deck = self.conn.execute(
+                "SELECT d.name, cp.cube_id, cu.name AS cube_name FROM decks d "
+                "LEFT JOIN cube_packs cp ON cp.deck_id = d.id "
+                "LEFT JOIN cubes cu ON cu.id = cp.cube_id WHERE d.id = ?",
+                (deck_id,)).fetchone()
+            if deck is None:
+                problems.append(f"deck {deck_id} does not exist")
+            elif deck["cube_id"] not in (None, cube_id):
+                problems.append(
+                    f"deck {deck_id} is a pack of cube {deck['cube_name']!r}")
+        if problems:
+            raise ValueError("; ".join(problems))
+        for deck_id in dict.fromkeys(deck_ids):
+            self.conn.execute(
+                "INSERT OR IGNORE INTO cube_packs (deck_id, cube_id) VALUES (?, ?)",
+                (deck_id, cube_id))
+        self._touch(cube_id, now_iso())
+
+    def remove_packs(self, cube_id: int, deck_ids: List[int]) -> None:
+        """Take decks out of the cube's packs, all or nothing.  The decks stay, with
+        their copies."""
+        if self.get(cube_id) is None:
+            raise ValueError(f"cube {cube_id} not found")
+        mine = {p["id"] for p in self.packs(cube_id)}
+        missing = [d for d in dict.fromkeys(deck_ids) if d not in mine]
+        if missing:
+            raise ValueError("not a pack of this cube: "
+                             + ", ".join(f"deck {d}" for d in missing))
+        for deck_id in deck_ids:
+            self.conn.execute("DELETE FROM cube_packs WHERE deck_id = ?", (deck_id,))
+        self._touch(cube_id, now_iso())
 
     _SELECT = """SELECT cu.*,
                    (SELECT COUNT(*) FROM cube_lines l WHERE l.cube_id = cu.id) AS line_count,
@@ -3797,7 +3868,8 @@ class CubeRepository:
         cube = self.get(cube_id)
         if cube is None:
             return None
-        return {**cube, "lines": self.lines(cube_id), "copies": self.copies(cube_id),
+        return {**cube, "lines": self.lines(cube_id), "packs": self.packs(cube_id),
+                "copies": self.copies(cube_id),
                 "changes": self.changes(cube_id)}
 
     def copies(self, cube_id: int) -> List[Dict[str, Any]]:
@@ -3817,12 +3889,22 @@ class CubeRepository:
         for row in rows:
             copy = dict(row)
             oracle_id = copy.pop("oracle_id")
+            copy["pack_id"] = None
             if room.get(oracle_id, 0) > 0:
                 room[oracle_id] -= 1
                 copy["line"] = oracle_id
             else:
                 copy["line"] = None
             copies.append(copy)
+        # A pack's copies are held by the cube through the pack, and fill no line.
+        for row in self.conn.execute(
+                """SELECT dc.collection_id AS copy_id, col.printing_id, col.finish,
+                          dc.deck_id AS pack_id
+                     FROM cube_packs cp
+                     JOIN deck_cards dc ON dc.deck_id = cp.deck_id
+                     JOIN collection col ON col.id = dc.collection_id
+                    WHERE cp.cube_id = ? ORDER BY dc.collection_id""", (cube_id,)):
+            copies.append({**dict(row), "line": None})
         return copies
 
     def _why_not_holdable(self, copy_id: int) -> Optional[str]:
