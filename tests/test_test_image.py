@@ -55,3 +55,32 @@ def test_the_script_and_the_test_hash_the_same_inputs():
 def test_the_tier_installs_nothing_before_its_check(tier):
     argv = tomllib.loads(TESTENV.read_text())["tier"][tier]["argv"]
     assert not any(w in " ".join(argv) for w in ("uv sync", "playwright install", "apt-get"))
+
+
+def _containerfile_lines():
+    return (REPO_ROOT / "Containerfile.test").read_text().splitlines()
+
+
+def test_every_file_the_image_build_reads_is_an_input_of_its_tag():
+    """A new COPY, or a new context entry, that is not in INPUTS leaves the tag stale."""
+    copied = {
+        src
+        for line in _containerfile_lines()
+        if line.startswith("COPY ")
+        for src in line.split()[1:-1]
+    }
+    allowed = {
+        line[1:]
+        for line in (REPO_ROOT / "Containerfile.test.containerignore").read_text().splitlines()
+        if line.startswith("!")
+    }
+    assert copied == allowed
+    assert copied <= set(INPUTS)
+
+
+def test_the_image_builds_what_the_run_no_longer_installs():
+    text = "\n".join(_containerfile_lines())
+    assert "uv sync --frozen --no-install-project" in text  # the dev group is the default group
+    assert "deploy/ocr_model.py" in text and "python deploy/ocr_model.py" in text
+    assert "playwright install --with-deps chromium-headless-shell" in text
+    assert "UV_NO_SYNC=1" in text
