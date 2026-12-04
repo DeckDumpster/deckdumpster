@@ -144,8 +144,8 @@ def test_the_v59_migration_adds_the_cube_tables_to_a_v58_database(db_path):
 def test_a_cube_holds_and_releases_copies_over_the_api_all_or_nothing(db_path):
     conn = sqlite3.connect(db_path)
     for _ in range(2):
-        conn.execute("INSERT INTO collection (printing_id, finish, status, acquired_at) "
-                     "VALUES ('p1', 'nonfoil', 'owned', 'now')")
+        conn.execute("INSERT INTO collection (printing_id, finish, status, acquired_at, source) "
+                     "VALUES ('p1', 'nonfoil', 'owned', 'now', 'test')")
     conn.commit()
     ids = [r[0] for r in conn.execute("SELECT id FROM collection ORDER BY id")]
     conn.close()
