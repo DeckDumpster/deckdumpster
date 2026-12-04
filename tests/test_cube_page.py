@@ -38,7 +38,14 @@ CUBE = {
                   "printing_id": "p-bolt", "set_code": "m10"}],
 }
 
+AFTER = {**CUBE, "lines": [{**CUBE["lines"][0], "free": [], "held": [
+    {"copy_id": 12, "printing_id": "p-snap-b", "finish": "nonfoil", "pack_id": None}],
+    "counts": {**COUNTS, "held": 1, "free": 1, "short": 0}}, CUBE["lines"][1]],
+         "not_on_list": []}
+
 POSTS = []
+#: What GET answers; a POST swaps in `AFTER` the way the server's state would move.
+STATE = {}
 
 
 def _fulfill(route):
@@ -46,9 +53,15 @@ def _fulfill(route):
     if path.startswith("/api/cubes/7"):
         if route.request.method == "POST":
             POSTS.append((path, json.loads(route.request.post_data)))
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(CUBE))
+            STATE["cube"] = AFTER
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(STATE["cube"]))
         return
-    file = STATIC / "cube.html" if path.startswith("/cubes/") else None
+    if path == "/api/cubes":
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps([{"id": 7, "name": "Test Cube", "line_count": 2}]))
+        return
+    file = (STATIC / "cube.html" if path.startswith("/cubes/")
+            else STATIC / "cubes.html" if path == "/cubes" else None)
     if file is None and path.startswith("/static/"):
         file = STATIC / path.removeprefix("/static/")
     if file is not None and file.is_file():
@@ -75,6 +88,7 @@ def page(browser):
     p.on("pageerror", lambda e: errors.append(str(e)))
     p.route("**/*", _fulfill)
     POSTS.clear()
+    STATE["cube"] = CUBE
     p.goto("https://cube.test/cubes/7")
     p.wait_for_selector(".line")
     yield p
@@ -88,7 +102,7 @@ def test_a_short_line_with_a_free_copy_offers_take_of_the_preferred_printing(pag
     assert "short 1" in page.locator('.line[data-oracle-id="snap"] .offer').inner_text()
 
     take.click()
-    page.wait_for_timeout(100)
+    page.wait_for_selector('.line[data-oracle-id="snap"] button.take', state="detached")
 
     assert POSTS == [("/api/cubes/7/hold", {"copy_ids": [12]})]
 
@@ -97,7 +111,7 @@ def test_a_not_on_list_copy_offers_release(page):
     assert "1 extra, not on the list" in page.locator(".extra .offer").inner_text()
 
     page.locator(".extra button.release").click()
-    page.wait_for_timeout(100)
+    page.wait_for_selector(".extra", state="detached")
 
     assert POSTS == [("/api/cubes/7/release", {"copy_ids": [21]})]
 
@@ -112,3 +126,28 @@ def test_buy_missing_for_tcgplayer_lists_the_preferred_printings(page):
 
 def test_the_page_fits_a_narrow_viewport(page):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_buy_missing_for_card_kingdom_copies_one_line_per_copy_wanted(page):
+    page.evaluate("""() => {
+        window.__copied = null; window.open = () => null;
+        navigator.clipboard.writeText = async t => { window.__copied = t; };
+    }""")
+    page.locator("#buy-ck").click()
+    page.wait_for_function("window.__copied !== null")
+
+    assert page.evaluate("window.__copied") == "1 Lightning Bolt\n1 Lightning Bolt"
+
+
+def test_the_cubes_page_links_each_cube_with_its_counts(browser):
+    ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    p = ctx.new_page()
+    p.route("**/*", _fulfill)
+    STATE["cube"] = CUBE
+    p.goto("https://cube.test/cubes")
+    p.wait_for_selector(".row a.name")
+
+    assert p.locator(".row a.name").get_attribute("href") == "/cubes/7"
+    assert p.locator(".row .counts").inner_text().split() == [
+        "2", "lines", "0", "held", "2", "to", "buy"]
+    ctx.close()

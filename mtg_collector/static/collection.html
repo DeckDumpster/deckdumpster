@@ -4225,11 +4225,6 @@ document.getElementById('wl-clear-all').addEventListener('click', async () => {
   renderWishlistPanel();
 });
 
-async function copyAndOpen(text, url) {
-  await navigator.clipboard.writeText(text);
-  window.open(url, '_blank');
-}
-
 // --- Deck/Binder/View Integration ---
 let allDecks = [];
 let allBinders = [];

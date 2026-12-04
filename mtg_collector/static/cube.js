@@ -65,11 +65,6 @@ function buyCards(cube) {
   return cube.buy_list.flatMap(b => Array.from({ length: b.qty }, () => ({ name: b.name, set_code: b.set_code })));
 }
 
-async function copyAndOpen(text, url) {
-  await navigator.clipboard.writeText(text);
-  window.open(url, '_blank');
-}
-
 async function act(action, button) {
   button.disabled = true;
   await cubeApi(`/api/cubes/${cubeMatch[1]}/${action}`, { copy_ids: [parseInt(button.dataset.copyId)] });

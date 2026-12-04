@@ -64,3 +64,8 @@ function renderTcgParts(note, urls, tooLong) {
     note.append(` Too long for any link, not opened: ${tooLong.join('; ')}`);
   }
 }
+
+async function copyAndOpen(text, url) {
+  await navigator.clipboard.writeText(text);
+  window.open(url, '_blank');
+}
