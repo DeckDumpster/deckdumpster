@@ -39,6 +39,7 @@ from starlette.responses import Response
 
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
+    CUBE_PACK_MODES,
     DECK_STATE_CONSTRUCTED,
     CollectionEntry,
     CollectionRepository,
@@ -649,10 +650,18 @@ def _update_cube(tenant: _Tenant, args: dict) -> dict:
         return _cube_document(repo, cube_id)
 
 
+def _prepare_delete_cube(args: dict) -> dict:
+    if args.get("packs") not in CUBE_PACK_MODES:
+        raise Refusal(
+            '\'packs\' is required: "detach" keeps the decks as standalone decks with '
+            'their copies, "delete" deletes them and frees their copies')
+    return _refuse_unknown_keys(args, "delete_cube", ("id", "packs"))
+
+
 def _delete_cube(tenant: _Tenant, args: dict) -> dict:
     cube_id = int(args["id"])
     with _cube_transaction(tenant) as repo:
-        if not repo.delete(cube_id):
+        if not repo.delete(cube_id, args["packs"]):
             raise _unknown_cube(cube_id)
         return {"deleted": cube_id}
 
@@ -690,6 +699,24 @@ def _release_cube_copies(tenant: _Tenant, args: dict) -> dict:
         if repo.get(cube_id) is None:
             raise _unknown_cube(cube_id)
         repo.release_copies(cube_id, args["copy_ids"])
+        return _cube_document(repo, cube_id)
+
+
+def _add_cube_packs(tenant: _Tenant, args: dict) -> dict:
+    cube_id = int(args["id"])
+    with _cube_transaction(tenant) as repo:
+        if repo.get(cube_id) is None:
+            raise _unknown_cube(cube_id)
+        repo.add_packs(cube_id, args["deck_ids"])
+        return _cube_document(repo, cube_id)
+
+
+def _remove_cube_packs(tenant: _Tenant, args: dict) -> dict:
+    cube_id = int(args["id"])
+    with _cube_transaction(tenant) as repo:
+        if repo.get(cube_id) is None:
+            raise _unknown_cube(cube_id)
+        repo.remove_packs(cube_id, args["deck_ids"])
         return _cube_document(repo, cube_id)
 
 
@@ -901,8 +928,10 @@ TOOLS = (
     ToolSpec(
         "get_cube",
         "One cube: its description, source rule, its lines (card oracle_id and name, qty, "
-        "preferred printing_id or null), the copies it holds "
-        "(copy_id, printing_id, finish and the list line it fills, or null) and its change log (one entry per line added, cut "
+        "preferred printing_id or null), its packs (deck id, name, card count), the copies it "
+        "holds (copy_id, printing_id, finish, the list line it fills or null, and pack_id: "
+        "the pack deck holding it, null for a copy the cube holds directly; a pack's "
+        "copies are included) and its change log (one entry per line added, cut "
         "or changed, with time and before and after).",
         _DECK_ID, _get_cube),
     ToolSpec(
@@ -916,7 +945,30 @@ TOOLS = (
         _object({"id": _ID, "name": _STRING, "description": _NULLABLE_STRING}, ("id",)),
         _update_cube, _prepare_update_cube),
     ToolSpec(
-        "delete_cube", "Delete a cube with its list and change log, releasing the copies it holds.", _DECK_ID, _delete_cube),
+        "delete_cube",
+        "Delete a cube with its list and change log, releasing the copies it holds. packs "
+        'chooses what happens to its packs: "detach" keeps the decks as standalone decks '
+        'with their copies, "delete" deletes them and frees their copies.',
+        _object({"id": _ID, "packs": {**_STRING, "enum": list(CUBE_PACK_MODES)}},
+                ("id", "packs")),
+        _delete_cube, _prepare_delete_cube),
+    ToolSpec(
+        "add_cube_packs",
+        "Make existing decks packs of a cube, by deck id. A deck is a pack of at most one "
+        "cube: if any deck is already a pack of another cube, or does not exist, the whole "
+        "call is refused and nothing changes. A deck in a deck group can be a pack too. "
+        "The copies a pack holds count as held by the cube. Returns what get_cube returns.",
+        _object({"id": _ID, "deck_ids": {"type": "array", "items": _ID, "minItems": 1}},
+                ("id", "deck_ids")),
+        _add_cube_packs),
+    ToolSpec(
+        "remove_cube_packs",
+        "Take decks out of a cube's packs, by deck id; each must be a pack of this cube, "
+        "else the whole call is refused. The decks stay, with their copies. Returns what "
+        "get_cube returns.",
+        _object({"id": _ID, "deck_ids": {"type": "array", "items": _ID, "minItems": 1}},
+                ("id", "deck_ids")),
+        _remove_cube_packs),
     ToolSpec(
         "set_cube_list",
         "Replace a cube's whole list. Each line is a card (oracle_id), a qty of at least 1 "
