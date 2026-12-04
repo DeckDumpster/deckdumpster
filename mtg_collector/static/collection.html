@@ -1234,6 +1234,7 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
 
 .wl-cart-row { display: flex; gap: 6px; }
 .wl-cart-row button { flex: 1; }
+.wl-tool-note { font-size: 0.75rem; color: #9aa; margin: 0; }
 
 /* Buy Missing dropdown */
 
@@ -1451,6 +1452,9 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
       <button class="secondary" id="wl-copy-ck">Copy for CK</button>
       <button class="secondary" id="wl-copy-tcg">Copy for TCG</button>
     </div>
+    <p class="wl-tool-note">TCGplayer rejects a whole list over one bad line. Drag
+      <a id="wl-batched-entry" href="#" draggable="true">Batched TCG entry</a> to your bookmarks bar, then click it on
+      the Mass Entry page before Add to Cart: it adds every line TCGplayer can match and lists the rest.</p>
     <button class="secondary" id="wl-clear-all" style="background:#4a1a1a;border-color:#8b3a3a;color:#e8a0a0">Clear All</button>
   </div>
 </div>
@@ -4192,8 +4196,17 @@ document.getElementById('wl-copy-ck').addEventListener('click', () => {
 document.getElementById('wl-copy-tcg').addEventListener('click', () => {
   const entries = Object.values(wishlistMap);
   if (!entries.length) return;
-  copyAndOpen(buildTCGList(entries), 'https://www.tcgplayer.com/massentry');
+  const lines = buildTCGList(entries).split('\n').map(encodeURIComponent).join('||');
+  window.open('https://www.tcgplayer.com/massentry?productline=Magic&c=' + lines, '_blank');
 });
+
+// The bookmarklet carries the tool's source, so clicking it on tcgplayer.com needs
+// nothing from this server (and no page there can be told to load a script from here).
+(async () => {
+  const res = await fetch('/static/tcg-batched-entry.js');
+  if (!res.ok) throw new Error('tcg-batched-entry.js: HTTP ' + res.status);
+  document.getElementById('wl-batched-entry').href = 'javascript:' + encodeURIComponent(await res.text());
+})();
 
 document.getElementById('wl-clear-all').addEventListener('click', async () => {
   const entries = Object.values(wishlistMap);
