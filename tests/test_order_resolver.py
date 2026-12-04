@@ -324,3 +324,69 @@ class TestCollectionEntryOrderId:
 
         entry = collection_repo.get(cid)
         assert entry.order_id == oid
+
+
+def _seed_dfc_and_art(conn):
+    """Art Series cards named exactly like a DFC's front face, plus the DFCs."""
+    sets = [("isd", "Innistrad"), ("amid", "Midnight Hunt Art Series"),
+            ("ainr", "Innistrad Remastered Art Series"), ("other", "Other Set")]
+    for code, name in sets:
+        conn.execute("INSERT OR IGNORE INTO sets (set_code, set_name) VALUES (?, ?)", (code, name))
+    rows = [
+        ("art-delver", "Delver of Secrets", "amid", "21", "art_series"),
+        ("dfc-delver", "Delver of Secrets // Insectile Aberration", "isd", "51", "transform"),
+        ("art-bloodline", "Bloodline Keeper", "ainr", "23", "art_series"),
+        ("dfc-bloodline", "Bloodline Keeper // Lord of Lineage", "isd", "90", "transform"),
+    ]
+    for oid, name, set_code, cn, layout in rows:
+        conn.execute("INSERT INTO cards (oracle_id, name) VALUES (?, ?)", (oid, name))
+        conn.execute(
+            "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, layout) "
+            "VALUES (?, ?, ?, ?, 'common', ?)",
+            (f"p-{set_code}-{cn}", oid, set_code, cn, layout),
+        )
+    conn.commit()
+
+
+def _tcg_order(number, *items):
+    return ParsedOrder(
+        order_number=number, source="tcgplayer", seller_name="S",
+        items=[ParsedOrderItem(card_name=n, set_hint=h) for n, h in items],
+    )
+
+
+class TestDoubleFacedVersusArtSeries:
+    def _resolve(self, repos, order):
+        return resolve_orders(
+            [order], repos["card_repo"], repos["set_repo"], repos["printing_repo"]
+        )
+
+    def test_front_face_line_resolves_to_the_set_printing_not_the_art_card(self, repos):
+        _seed_dfc_and_art(repos["conn"])
+        resolved = self._resolve(repos, _tcg_order(
+            "DFC-1", ("Delver of Secrets", "Innistrad"), ("Bloodline Keeper", "Innistrad")))
+        got = [(i.set_code, i.collector_number, i.error) for i in resolved[0].items]
+        assert got == [("isd", "51", None), ("isd", "90", None)]
+
+        commit_orders(resolved, repos["order_repo"], repos["collection_repo"], repos["conn"])
+        rows = repos["conn"].execute(
+            "SELECT printing_id FROM collection ORDER BY printing_id").fetchall()
+        assert [r[0] for r in rows] == ["p-isd-51", "p-isd-90"]
+
+    def test_set_with_no_printing_still_avoids_art_card_and_reports_it(self, repos):
+        _seed_dfc_and_art(repos["conn"])
+        resolved = self._resolve(repos, _tcg_order("DFC-2", ("Delver of Secrets", "Other Set")))
+        item = resolved[0].items[0]
+        assert (item.set_code, item.collector_number) == ("isd", "51")
+        assert "Delver of Secrets" in item.error and "Other Set" in item.error
+
+        summary = commit_orders(
+            resolved, repos["order_repo"], repos["collection_repo"], repos["conn"])
+        assert summary["cards_added"] == 1
+        assert summary["errors"] == [item.error]
+
+    def test_ordinary_card_with_set_hint_resolves_without_error(self, repos):
+        resolved = self._resolve(repos, _tcg_order("DFC-3", ("Test Card Alpha", "Test Set")))
+        item = resolved[0].items[0]
+        assert item.printing_id == "test-printing-001"
+        assert item.error is None

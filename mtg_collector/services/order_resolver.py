@@ -117,17 +117,21 @@ def _printing_matches_treatment(p, treatment: Optional[str]) -> bool:
 def _find_card_local(
     card_name: str, card_repo, printing_repo,
     set_code: Optional[str], treatment: Optional[str] = None,
+    set_hint: Optional[str] = None,
 ) -> Optional[ResolvedItem]:
     """Try to find a card in the local DB. Returns ResolvedItem or None."""
-    card = card_repo.get_by_name(card_name) or card_repo.search_by_name(card_name)
-    if not card:
+    candidates = []  # (card, printing), candidate order then printing order
+    for card in card_repo.candidates_by_name(card_name):
+        for p in printing_repo.get_by_oracle_id(card.oracle_id):
+            candidates.append((card, p))
+
+    # An Art Series card is only what the line says it is when it says "Art Card".
+    if "art card" not in card_name.lower():
+        candidates = [(c, p) for c, p in candidates if p.layout != "art_series"]
+    if not candidates:
         return None
 
-    printings = printing_repo.get_by_oracle_id(card.oracle_id)
-    if not printings:
-        return None
-
-    def _make_result(p):
+    def _make_result(card, p, error=None):
         return ResolvedItem(
             parsed=None,  # caller sets this
             printing_id=p.printing_id,
@@ -135,22 +139,23 @@ def _find_card_local(
             set_code=p.set_code,
             collector_number=p.collector_number,
             image_uri=p.image_uri,
+            error=error,
         )
 
-    # If we have a set code, prefer a printing from that set + matching treatment
     if set_code:
-        # Best: set + treatment match
-        for p in printings:
-            if p.set_code == set_code and _printing_matches_treatment(p, treatment):
-                return _make_result(p)
-        # Fallback: set match only
-        for p in printings:
-            if p.set_code == set_code:
-                return _make_result(p)
+        in_set = [(c, p) for c, p in candidates if p.set_code == set_code]
+        for c, p in in_set:
+            if _printing_matches_treatment(p, treatment):
+                return _make_result(c, p)
+        if in_set:
+            return _make_result(*in_set[0])
+        card, p = candidates[0]
+        return _make_result(card, p, error=(
+            f"No printing of {card_name} in set {set_hint or set_code}; "
+            f"used {p.set_code} {p.collector_number}"
+        ))
 
-    # Use any available printing
-    p = printings[0]
-    return _make_result(p)
+    return _make_result(*candidates[0])
 
 
 def _resolve_item(
@@ -192,7 +197,7 @@ def _resolve_item(
             return resolved
 
     # Try local DB — full name
-    result = _find_card_local(card_name, card_repo, printing_repo, set_code, treatment)
+    result = _find_card_local(card_name, card_repo, printing_repo, set_code, treatment, item.set_hint)
     if result:
         result.parsed = item
         return result
@@ -200,7 +205,7 @@ def _resolve_item(
     # For names with " - " (e.g. "FF Name - MTG Name"), try just the MTG part
     if " - " in card_name:
         mtg_name = card_name.split(" - ", 1)[1].strip()
-        result = _find_card_local(mtg_name, card_repo, printing_repo, set_code, treatment)
+        result = _find_card_local(mtg_name, card_repo, printing_repo, set_code, treatment, item.set_hint)
         if result:
             result.parsed = item
             return result
@@ -286,6 +291,8 @@ def commit_orders(
             if not item.printing_id:
                 summary["errors"].append(item.error or f"Unresolved: {item.parsed.card_name}")
                 continue
+            if item.error:
+                summary["errors"].append(item.error)
 
             for _ in range(item.parsed.quantity):
                 # One physical card per ordered quantity → one new collection row.
