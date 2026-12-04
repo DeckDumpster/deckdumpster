@@ -4227,14 +4227,16 @@ function buildCKList(cards) {
   return cards.map(c => `1 ${(c.name || '').split(' // ')[0]}`).join('\n');
 }
 
+// One line per (front face, set), the form Mass Entry was seen to resolve:
+// `N <front face> [<SET>]`. No collector number: Scryfall's suffixes (★, a, s) are not TCGplayer's.
 function buildTCGList(cards) {
-  return cards.map(c => {
+  const lines = new Map();
+  for (const c of cards) {
     const name = (c.name || '').split(' // ')[0];
-    if (c.set_code && c.collector_number) {
-      return `1 ${name} [${c.set_code.toUpperCase()}] ${c.collector_number}`;
-    }
-    return `1 ${name}`;
-  }).join('\n');
+    const line = c.set_code ? `${name} [${c.set_code.toUpperCase()}]` : name;
+    lines.set(line, (lines.get(line) || 0) + 1);
+  }
+  return [...lines].map(([line, n]) => `${n} ${line}`).join('\n');
 }
 
 async function copyAndOpen(text, url) {
