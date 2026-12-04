@@ -5181,6 +5181,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     @staticmethod
     def _cubes_dispatch(repo, method, cid, action, oracle_id, body):
         not_allowed = (405, {"error": "Method not allowed"})
+        if method in ("POST", "PUT") and not isinstance(body, dict):
+            raise ValueError("the body must be a JSON object")
         if cid is None:
             if method == "GET":
                 return 200, repo.list_all()

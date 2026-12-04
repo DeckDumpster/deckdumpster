@@ -67,3 +67,75 @@ def test_a_refused_cube_create_is_a_400(db_path, body, message):
     status, out = call(db_path, "POST", "/api/cubes", body)
     assert status == 400 and message in out["error"]
     assert len(call(db_path, "GET", "/api/cubes")[1]) == 1
+
+
+def _snapshot(db_path):
+    conn = sqlite3.connect(db_path)
+    try:
+        return [conn.execute(f"SELECT * FROM {t}").fetchall()
+                for t in ("cubes", "cube_lines", "cube_changes")]
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("method,path,body,status,message", [
+    ("PUT", "/list", {"lines": [{"oracle_id": "o1", "qty": 1}, {"oracle_id": "o1", "qty": 2}]},
+     400, "appears twice"),
+    ("PUT", "/list", {"lines": [{"oracle_id": "nope", "qty": 1}]}, 400, "unknown card"),
+    ("PUT", "/list", {"lines": ["o1"]}, 400, "each line must be an object"),
+    ("PUT", "/lines/o1", {"qty": 1, "printing_id": "nope"}, 400, "unknown printing"),
+    ("POST", "/build", {"set_code": "nope", "no_basics": True,
+                        "qty": {"common": 1, "uncommon": 1, "rare": 1, "mythic": 1}},
+     400, "unknown set"),
+    ("PUT", "", {"name": "Other"}, 400, "already exists"),
+    ("PUT", "", {"colour": "red"}, 400, "unknown key"),
+    ("PUT", "", ["not", "an", "object"], 400, "JSON object"),
+])
+def test_a_refused_cube_call_over_the_api_changes_nothing(db_path, method, path, body,
+                                                          status, message):
+    call(db_path, "POST", "/api/cubes", {"name": "Other"})
+    cid = call(db_path, "POST", "/api/cubes", {"name": "Mine"})[1]["id"]
+    call(db_path, "PUT", f"/api/cubes/{cid}/lines/o1", {"qty": 1})
+    before = _snapshot(db_path)
+    got, out = call(db_path, method, f"/api/cubes/{cid}{path}", body)
+    assert got == status and message in out["error"]
+    assert _snapshot(db_path) == before
+
+
+@pytest.mark.parametrize("path", ["/list", "/build", "/lines/o1"])
+def test_a_list_call_on_an_unknown_cube_is_a_404(db_path, path):
+    assert call(db_path, "PUT" if path != "/build" else "POST", f"/api/cubes/99{path}",
+                {"lines": [], "qty": 1})[0] == 404
+
+
+def test_deleting_a_cube_removes_its_list_and_log_without_foreign_keys(db_path):
+    cid = call(db_path, "POST", "/api/cubes", {"name": "Gone"})[1]["id"]
+    call(db_path, "PUT", f"/api/cubes/{cid}/lines/o1", {"qty": 1})
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = OFF")
+    from mtg_collector.db.models import CubeRepository
+    assert CubeRepository(conn).delete(cid)
+    conn.commit()
+    conn.close()
+    assert _snapshot(db_path) == [[], [], []]
+
+
+def test_a_description_given_empty_is_cleared(db_path):
+    cid = call(db_path, "POST", "/api/cubes", {"name": "C", "description": "d"})[1]["id"]
+    assert call(db_path, "PUT", f"/api/cubes/{cid}", {"description": ""})[1]["description"] is None
+
+
+def test_the_v59_migration_adds_the_cube_tables_to_a_v58_database(db_path):
+    conn = sqlite3.connect(db_path)
+    for table in ("cube_changes", "cube_lines", "cubes"):
+        conn.execute(f"DROP TABLE {table}")
+    conn.execute("DELETE FROM schema_version")
+    conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (58, 'x')")
+    conn.commit()
+    from mtg_collector.db.schema import SCHEMA_VERSION, get_current_version
+    assert get_current_version(conn) == 58
+    init_db(conn)
+    assert get_current_version(conn) == SCHEMA_VERSION
+    conn.execute("INSERT INTO cubes (name, created_at, updated_at) VALUES ('c', 'x', 'x')")
+    conn.close()

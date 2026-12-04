@@ -3700,9 +3700,15 @@ class CubeRepository:
         ).lastrowid
 
     def update(self, cube_id: int, data: Dict[str, Any]) -> bool:
+        """Partial: an absent key is left alone; "" or null clears the description."""
         cube = self.get(cube_id)
         if cube is None:
             return False
+        unknown = set(data) - {"name", "description"}
+        if unknown:
+            raise ValueError(f"unknown key {sorted(unknown)[0]!r}; update takes name, description")
+        if data.get("description") == "":
+            data = {**data, "description": None}
         name = self._name(data["name"]) if "name" in data else cube["name"]
         self._name_free(name, cube_id)
         self.conn.execute(
@@ -3712,6 +3718,9 @@ class CubeRepository:
         return True
 
     def delete(self, cube_id: int) -> bool:
+        # Explicit: split-DB tenants run without foreign keys, so no cascade fires.
+        for table in ("cube_lines", "cube_changes"):
+            self.conn.execute(f"DELETE FROM {table} WHERE cube_id = ?", (cube_id,))
         return self.conn.execute("DELETE FROM cubes WHERE id = ?", (cube_id,)).rowcount > 0
 
     _SELECT = """SELECT cu.*,
@@ -3796,6 +3805,8 @@ class CubeRepository:
         """Replace the whole list; every line is checked before any is written."""
         wanted: Dict[str, tuple] = {}
         for line in lines:
+            if not isinstance(line, dict):
+                raise ValueError("each line must be an object with oracle_id and qty")
             oracle_id = line.get("oracle_id")
             if oracle_id in wanted:
                 raise ValueError(f"card {oracle_id!r} appears twice in the list")
