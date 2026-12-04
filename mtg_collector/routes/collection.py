@@ -51,6 +51,20 @@ class Json:
     status: int = 200
 
 
+# A grouped row counts several copies, so a placement is the row's only when
+# every copy it counts has it. Rows are not split per deck: a deck column in
+# the grouping key would force the sort idx_collection_card_name avoids.
+# COUNT(DISTINCT ...) because the deck join can repeat a copy.
+_SAME_DECK_AND_ZONE = (
+    "CASE WHEN COUNT(DISTINCT dc.collection_id) = COUNT(DISTINCT c.id)"
+    " AND MIN(dc.deck_id) = MAX(dc.deck_id) AND MIN(dc.zone) = MAX(dc.zone)"
+)
+_SAME_BINDER = (
+    "CASE WHEN COUNT(DISTINCT CASE WHEN c.binder_id IS NOT NULL THEN c.id END)"
+    " = COUNT(DISTINCT c.id) AND MIN(c.binder_id) = MAX(c.binder_id)"
+)
+
+
 def collection_list(get_conn, params: dict):
     """Return aggregated collection data with Scryfall-style search.
 
@@ -453,9 +467,11 @@ def collection_list(get_conn, params: dict):
                 o.order_number as order_number,
                 o.order_date as order_date,
                 c.purchase_price,
-                dc.deck_id, dc.zone as deck_zone, c.binder_id,
-                d.name as deck_name,
-                b.name as binder_name,
+                {_SAME_DECK_AND_ZONE} THEN MIN(dc.deck_id) END as deck_id,
+                {_SAME_DECK_AND_ZONE} THEN MIN(dc.zone) END as deck_zone,
+                {_SAME_BINDER} THEN MIN(c.binder_id) END as binder_id,
+                {_SAME_DECK_AND_ZONE} THEN MIN(d.name) END as deck_name,
+                {_SAME_BINDER} THEN MIN(b.name) END as binder_name,
                 {_ENRICH_COLUMNS}
         """
         # Every key column is read off `collection`, never off `printings`:

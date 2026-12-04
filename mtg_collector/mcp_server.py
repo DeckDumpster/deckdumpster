@@ -144,6 +144,13 @@ def _search_description() -> str:
         )
     lines += ["", "Examples:", *(f"- {example}" for example in _SEARCH_EXAMPLES)]
     lines += ["", "Call query_help for the vocabulary as data."]
+    lines += [
+        "",
+        "A row counts every copy of one printing, finish, condition and status. Its "
+        "deck_id, deck_name, deck_zone, binder_id and binder_name appear only when they "
+        "hold for every copy in the row, so a row without them may still hold placed "
+        "copies: is:unassigned counts the free ones, and get_card lists each copy's deck.",
+    ]
     lines += ["", f"Each result also carries the card's rules fields: {_RULES_FIELDS}."]
     return "\n".join(lines)
 
