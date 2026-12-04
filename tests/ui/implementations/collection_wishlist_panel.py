@@ -5,7 +5,7 @@ Opens the wishlist panel from the More menu, verifies entries are shown,
 removes one entry, and closes the panel via the backdrop.
 """
 
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 MASS_ENTRY = "https://www.tcgplayer.com/massentry?productline=Magic&c="
 
@@ -46,6 +46,39 @@ def steps(harness):
     expected = MASS_ENTRY + "||".join(quote(line, safe="!'()*~") for line in lines)
     assert opened.value.url == expected, (opened.value.url, expected)
     opened.value.close()
+    # A wishlist too long for one link opens as several parts, each within TCGplayer's
+    # 8,192 bytes of path and query. Every line holds an apostrophe (3 bytes sent).
+    long_lines = [f"Urza's Saga number {i:03d}" for i in range(400)]
+    harness.page.evaluate(
+        """lines => {
+          window.__savedWishlist = wishlistMap;
+          wishlistMap = {};
+          lines.forEach((n, i) => { wishlistMap[i + 1] = {id: i + 1, name: n}; });
+        }""",
+        long_lines,
+    )
+    first_urls = []
+    try:
+        with harness.page.context.expect_page() as first:
+            harness.click_by_selector("#wl-copy-tcg")
+        first_urls.append(first.value.url)
+        first.value.close()
+        extra = harness.page.locator("#wl-tcg-parts a")
+        for i in range(1, extra.count()):
+            with harness.page.context.expect_page() as part:
+                extra.nth(i).click()
+            first_urls.append(part.value.url)
+            part.value.close()
+    finally:
+        harness.page.evaluate("wishlistMap = window.__savedWishlist")
+    assert len(first_urls) > 1, first_urls
+    got = []
+    for url in first_urls:
+        u = urlsplit(url)
+        assert len((u.path + "?" + u.query).encode()) <= 8192, len(u.path + u.query)
+        got += [unquote(x) for x in u.query.split("&c=", 1)[1].split("||")]
+    assert got == [f"1 {n}" for n in long_lines], got[:3]
+
     href = harness.page.get_attribute("#wl-batched-entry", "href")
     assert href.startswith("javascript:") and "__mtgMassEntry" in unquote(href), href[:80]
 
