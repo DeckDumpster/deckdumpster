@@ -164,6 +164,11 @@ header h1 { font-size: 1.2rem; color: #e0e0e0; }
   font-weight: 700;
   color: #4caf50;
 }
+.order-header input.pick { width: 18px; height: 18px; cursor: pointer; }
+.order-diffs { padding: 8px 16px; font-size: 0.8rem; color: #f0c878; background: rgba(240,160,48,0.08); }
+.order-diffs div + div { margin-top: 2px; }
+.unchanged-section { margin-bottom: 16px; }
+.unchanged-section > summary { cursor: pointer; color: #888; font-size: 0.9rem; padding: 8px 0; }
 .item-table {
   width: 100%;
   border-collapse: collapse;
@@ -391,43 +396,51 @@ parseBtn.addEventListener('click', async () => {
   parseBtn.disabled = false;
 });
 
-function renderResolved() {
-  if (!resolvedOrders) return;
+const TOTAL_LABELS = {subtotal: 'Subtotal', shipping: 'Shipping', tax: 'Tax', total: 'Total'};
+function money(v) { return v == null ? 'none' : formatPrice(v); }
+function moneyList(v) { return Array.isArray(v) ? v.map(money).join(', ') : money(v); }
+function esc(v) {
+  return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function diffLine(d) {
+  if (d.kind === 'total') return `${TOTAL_LABELS[d.field] || d.field}: ${money(d.stored)} → ${money(d.pasted)}`;
+  const what = esc(`${d.card_name} (${(d.set_code || '').toUpperCase()} #${d.collector_number || ''}${d.finish && d.finish !== 'nonfoil' ? ', ' + d.finish : ''})`);
+  if (d.kind === 'missing_in_stored') return `${what}: added`;
+  if (d.kind === 'missing_in_paste') return `${what}: removed`;
+  if (d.kind === 'price') return `${what}: price ${moneyList(d.stored)} → ${moneyList(d.pasted)}`;
+  return `${what}: ${d.stored} → ${d.pasted}`;
+}
+function diffsHtml(order) {
+  if (order.import_state !== 'changed' || !(order.differences || []).length) return '';
+  return `<div class="order-diffs">${order.differences.map(d => `<div>${diffLine(d)}</div>`).join('')}</div>`;
+}
+function plural(n, one, many) { return n === 1 ? `${n} ${one}` : `${n} ${many}`; }
+function checkedIndices() {
+  return Array.from(document.querySelectorAll('.order-group input.pick:checked')).map(c => +c.dataset.idx);
+}
+function commitLabel() { return `Add ${plural(checkedIndices().length, 'order', 'orders')}`; }
+function syncCommitBtn() {
+  const btn = document.getElementById('commit-btn');
+  if (!btn) return;
+  btn.textContent = commitLabel();
+  btn.disabled = checkedIndices().length === 0;
+}
 
-  let resolvedCount = 0, failedCount = 0;
-  for (const o of resolvedOrders) {
-    for (const item of o.items) {
-      if (item.resolved) resolvedCount += item.quantity;
-      else failedCount += item.quantity;
-    }
-  }
-
-  let html = `<div class="summary-bar">
-    <span class="stat">Orders: <b>${resolvedOrders.length}</b></span>
-    <span class="stat">Resolved: <b>${resolvedCount}</b></span>
-    ${failedCount ? `<span class="stat" style="color:#e94560">Failed: <b>${failedCount}</b></span>` : ''}
-  </div>
-  <div class="action-bar">
-    <select id="assign-target" style="padding:8px;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:6px">
-      <option value="">No deck/binder assignment</option>
-    </select>
-    <button class="btn-primary" id="commit-btn">Add All to Collection</button>
-    <button class="btn-secondary" id="cancel-btn">Cancel</button>
-  </div>`;
-
-  for (const order of resolvedOrders) {
+function renderOrder(order, idx) {
     const seller = order.seller_name || 'Unknown Seller';
     const totalStr = order.total != null ? formatPrice(order.total) : '';
     const itemCount = order.items.reduce((s, i) => s + i.quantity, 0);
 
-    html += `<div class="order-group">
+    let html = `<div class="order-group">
       <div class="order-header">
+        <input type="checkbox" class="pick" data-idx="${idx}" ${order.import_state === 'new' ? 'checked' : ''}>
         <span class="seller">${seller}</span>
         <span class="meta">${order.order_number || ''}</span>
         <span class="meta">${order.order_date || ''}</span>
         <span class="meta">${itemCount} cards</span>
         <span class="total">${totalStr}</span>
       </div>
+      ${diffsHtml(order)}
       <table class="item-table">
         <thead><tr>
           <th>Card</th><th>Set</th><th>Condition</th><th>Qty</th><th>Price</th>
@@ -454,6 +467,43 @@ function renderResolved() {
     }
 
     html += '</tbody></table></div>';
+    return html;
+}
+
+function renderResolved() {
+  if (!resolvedOrders) return;
+
+  let resolvedCount = 0, failedCount = 0;
+  for (const o of resolvedOrders) {
+    for (const item of o.items) {
+      if (item.resolved) resolvedCount += item.quantity;
+      else failedCount += item.quantity;
+    }
+  }
+
+  let html = `<div class="summary-bar">
+    <span class="stat">Orders: <b>${resolvedOrders.length}</b></span>
+    <span class="stat">Resolved: <b>${resolvedCount}</b></span>
+    ${failedCount ? `<span class="stat" style="color:#e94560">Failed: <b>${failedCount}</b></span>` : ''}
+  </div>
+  <div class="action-bar">
+    <select id="assign-target" style="padding:8px;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:6px">
+      <option value="">No deck/binder assignment</option>
+    </select>
+    <button class="btn-primary" id="commit-btn"></button>
+    <button class="btn-secondary" id="cancel-btn">Cancel</button>
+  </div>`;
+
+  const groups = resolvedOrders.map((order, idx) => renderOrder(order, idx));
+  const unchangedIdx = resolvedOrders.map((o, i) => i).filter(i => resolvedOrders[i].import_state === 'unchanged');
+  for (let i = 0; i < resolvedOrders.length; i++) {
+    if (resolvedOrders[i].import_state !== 'unchanged') html += groups[i];
+  }
+  if (unchangedIdx.length) {
+    html += `<details class="unchanged-section" id="unchanged-section">
+      <summary>${unchangedIdx.length} already imported, unchanged</summary>
+      ${unchangedIdx.map(i => groups[i]).join('')}
+    </details>`;
   }
 
   results.innerHTML = html;
@@ -462,6 +512,8 @@ function renderResolved() {
   loadAssignTargets();
   // Wire up commit button
   document.getElementById('commit-btn').addEventListener('click', commitOrders);
+  document.querySelectorAll('.order-group input.pick').forEach(c => c.addEventListener('change', syncCommitBtn));
+  syncCommitBtn();
   document.getElementById('cancel-btn').addEventListener('click', () => {
     resolvedOrders = null;
     results.innerHTML = '<div class="status-msg info">Cancelled. Paste new data to start over.</div>';
@@ -507,13 +559,15 @@ async function assignCardsToTarget(collectionIds) {
 
 async function commitOrders() {
   const btn = document.getElementById('commit-btn');
+  const checked = new Set(checkedIndices());
+  const restoreLabel = commitLabel();
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span>Adding...';
 
   try {
     const assignSel = document.getElementById('assign-target');
     const commitBody = {
-      orders: resolvedOrders,
+      orders: resolvedOrders.filter((o, i) => checked.has(i)),
       status: selectedStatus,
       source: 'order_import',
     };
@@ -527,8 +581,14 @@ async function commitOrders() {
     });
     const summary = await res.json();
 
-    let msg = `Added ${summary.cards_added} card(s)`;
-    msg += ` across ${summary.orders_created} order(s).`;
+    const left = resolvedOrders.filter((o, i) => !checked.has(i));
+    const leftImported = left.filter(o => o.import_state !== 'new').length;
+    const leftNew = left.length - leftImported;
+    let msg = `Added ${plural(summary.cards_added, 'card', 'cards')}`;
+    msg += ` across ${plural(summary.orders_created + summary.orders_updated, 'order', 'orders')}`;
+    if (leftImported) msg += `; ${leftImported} ${leftImported === 1 ? 'order already imported was' : 'orders already imported were'} left out`;
+    if (leftNew) msg += `; ${leftNew} ${leftNew === 1 ? 'new order was' : 'new orders were'} left out`;
+    msg += '.';
     if (summary.errors && summary.errors.length > 0) msg += ` ${summary.errors.length} error(s).`;
 
     let guidanceHtml = '';
@@ -540,7 +600,7 @@ async function commitOrders() {
   } catch (err) {
     results.innerHTML = `<div class="status-msg error">Commit failed: ${err.message}</div>`;
     btn.disabled = false;
-    btn.textContent = 'Add All to Collection';
+    btn.textContent = restoreLabel;
   }
 }
 </script>
