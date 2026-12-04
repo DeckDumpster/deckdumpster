@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 58
+SCHEMA_VERSION = 59
 
 
 class SchemaIntegrityError(Exception):
@@ -68,6 +68,49 @@ CREATE TABLE IF NOT EXISTS deck_groups (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- Cubes: a named container with a list of cards (by oracle_id, any printing fills a
+-- line), optionally generated once from a set rule that the cube then keeps as where
+-- its list came from.  A cube claims no copies.  The rule columns are all set or all
+-- NULL.  A line's preferred printing must be a printing of the line's card: the
+-- catalogue is ATTACHed in split-DB mode where foreign keys cannot see it, so
+-- CubeRepository checks that one before writing.
+CREATE TABLE IF NOT EXISTS cubes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE CHECK (name <> ''),
+    description TEXT,
+    rule_set_code TEXT,
+    rule_no_basics INTEGER CHECK (rule_no_basics IN (0, 1)),
+    rule_common INTEGER CHECK (rule_common >= 0),
+    rule_uncommon INTEGER CHECK (rule_uncommon >= 0),
+    rule_rare INTEGER CHECK (rule_rare >= 0),
+    rule_mythic INTEGER CHECK (rule_mythic >= 0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    CHECK ((rule_set_code IS NULL) = (rule_no_basics IS NULL)
+       AND (rule_set_code IS NULL) = (rule_common IS NULL)
+       AND (rule_set_code IS NULL) = (rule_uncommon IS NULL)
+       AND (rule_set_code IS NULL) = (rule_rare IS NULL)
+       AND (rule_set_code IS NULL) = (rule_mythic IS NULL))
+);
+CREATE TABLE IF NOT EXISTS cube_lines (
+    cube_id INTEGER NOT NULL REFERENCES cubes(id) ON DELETE CASCADE,
+    oracle_id TEXT NOT NULL REFERENCES cards(oracle_id),
+    qty INTEGER NOT NULL CHECK (qty >= 1),
+    printing_id TEXT REFERENCES printings(printing_id),
+    PRIMARY KEY (cube_id, oracle_id)
+);
+CREATE TABLE IF NOT EXISTS cube_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cube_id INTEGER NOT NULL REFERENCES cubes(id) ON DELETE CASCADE,
+    oracle_id TEXT NOT NULL,
+    changed_at TEXT NOT NULL,
+    qty_before INTEGER,
+    qty_after INTEGER,
+    printing_before TEXT,
+    printing_after TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cube_changes_cube ON cube_changes(cube_id, id);
 
 -- Decks (physical deck groupings)
 CREATE TABLE IF NOT EXISTS decks (
@@ -1190,6 +1233,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v56_to_v57(conn)
         if current < 58:
             _migrate_v57_to_v58(conn)
+        if current < 59:
+            _migrate_v58_to_v59(conn)
 
     # Record schema version
     conn.execute(
@@ -3263,6 +3308,15 @@ def _migrate_v48_to_v49(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE sets ADD COLUMN base_set_size INTEGER")
     if "total_set_size" not in columns:
         conn.execute("ALTER TABLE sets ADD COLUMN total_set_size INTEGER")
+
+
+def _migrate_v58_to_v59(conn: sqlite3.Connection):
+    """Add cubes: a container with a card list, a source rule and a change log."""
+    import re
+
+    block = re.search(r"-- Cubes: a named container.*?idx_cube_changes_cube[^\n]*\n",
+                      USER_SCHEMA_SQL, re.S)
+    conn.executescript(block.group(0))
 
 
 def _migrate_v57_to_v58(conn: sqlite3.Connection):

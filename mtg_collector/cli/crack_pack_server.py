@@ -1419,6 +1419,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._serve_page(page)
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("GET", path, params)
+        elif path.startswith("/api/cubes"):
+            self._cubes_route("GET", path)
         elif path == "/api/sets":
             self._api_sets()
         elif path == "/api/sets/index":
@@ -1847,6 +1849,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         # Deck POST routes
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("POST", path, {})
+        elif path.startswith("/api/cubes"):
+            self._cubes_route("POST", path)
         elif path == "/api/decks":
             data = self._read_json_body()
             if data is None:
@@ -2008,6 +2012,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._api_put_settings()
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("PUT", path, {})
+        elif path.startswith("/api/cubes"):
+            self._cubes_route("PUT", path)
         elif path.startswith("/api/deck-builder/") and path.endswith("/plan"):
             did = path[len("/api/deck-builder/"):-len("/plan")]
             if did.isdigit():
@@ -2076,7 +2082,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         path = parsed.path
         params = parse_qs(parsed.query)
 
-        if path.startswith("/api/deck-groups"):
+        if path.startswith("/api/cubes"):
+            self._cubes_route("DELETE", path)
+        elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("DELETE", path, params)
         elif path.startswith("/api/sealed/collection/"):
             entry_id = path[len("/api/sealed/collection/"):]
@@ -5137,6 +5145,78 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         repo = DeckRepository(conn)
         self._send_json(repo.list_all())
         conn.close()
+
+    def _cubes_route(self, method: str, path: str):
+        """/api/cubes[/:id[/list | /build | /lines/:oracle_id]] -- CRUDL plus the list ops."""
+        parts = path[len("/api/cubes"):].strip("/").split("/") if path != "/api/cubes" else [""]
+        cid = parts[0]
+        action = parts[1] if len(parts) > 1 else ""
+        oracle_id = parts[2] if len(parts) > 2 else ""
+        shape = (action, bool(oracle_id))
+        if cid and not cid.isdigit() or len(parts) > 3 or shape not in (
+                ("", False), ("list", False), ("build", False), ("lines", True)):
+            self._send_json({"error": "Not found"}, 404)
+            return
+        body = None
+        if method in ("POST", "PUT"):
+            body = self._read_json_body()
+            if body is None:
+                return
+        from mtg_collector.db.models import CubeRepository
+        conn = self._get_conn()
+        try:
+            repo = CubeRepository(conn)
+            try:
+                status, out = self._cubes_dispatch(
+                    repo, method, int(cid) if cid else None, action, oracle_id, body)
+            except ValueError as e:
+                conn.rollback()
+                self._send_json({"error": str(e)}, 400)
+                return
+            conn.commit()
+        finally:
+            conn.close()
+        self._send_json(out, status)
+
+    @staticmethod
+    def _cubes_dispatch(repo, method, cid, action, oracle_id, body):
+        not_allowed = (405, {"error": "Method not allowed"})
+        if cid is None:
+            if method == "GET":
+                return 200, repo.list_all()
+            if method == "POST":
+                return 201, repo.document(repo.add(body))
+            return not_allowed
+        if repo.get(cid) is None:
+            return 404, {"error": "Cube not found"}
+        if action == "list":
+            if method != "PUT" or not isinstance(body.get("lines"), list):
+                return (400, {"error": "PUT {lines: [...]} sets the whole list"}) \
+                    if method == "PUT" else not_allowed
+            repo.set_list(cid, body["lines"])
+        elif action == "build":
+            if method != "POST":
+                return not_allowed
+            for key in ("set_code", "no_basics", "qty"):
+                if key not in body:
+                    raise ValueError(f"{key} is required")
+            repo.build_from_rule(cid, body["set_code"], body["no_basics"], body["qty"])
+        elif action == "lines":
+            if method != "PUT":
+                return not_allowed
+            if not isinstance(body.get("qty"), int):
+                raise ValueError("qty is required")
+            repo.set_line(cid, oracle_id, body["qty"], body.get("printing_id"))
+        elif method == "GET":
+            return 200, repo.document(cid)
+        elif method == "PUT":
+            repo.update(cid, body)
+        elif method == "DELETE":
+            repo.delete(cid)
+            return 200, {"deleted": cid}
+        else:
+            return not_allowed
+        return 200, repo.document(cid)
 
     def _deck_groups_route(self, method: str, path: str, params: dict):
         """/api/deck-groups[/:id[/release]] -- full CRUDL plus release-all."""
