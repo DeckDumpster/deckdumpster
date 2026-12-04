@@ -210,6 +210,13 @@ def test_query_help_and_the_search_description_come_from_the_keyword_file(world)
             assert text in description, text
 
 
+def test_the_search_description_says_placement_fields_hold_for_every_copy(world):
+    tools = world.rpc("tools/list")["result"]["tools"]
+    description = next(t for t in tools if t["name"] == "search_cards")["description"]
+    assert "appear only when they hold for every copy in the row" in description
+    assert "is:unassigned" in description and "get_card" in description
+
+
 def _without_copies(card):
     return {k: v for k, v in card.items() if k != "copies"}
 
@@ -648,6 +655,44 @@ def test_every_reader_names_one_deck_per_copy(world):
     found = world.ok("search_cards", q="is:decked")["results"]
     rows = [r for r in found if r["printing_id"] == world.two["printing_id"]]
     assert sum(r["qty"] for r in rows) == 2
+
+
+def _rows_of(world, q):
+    return [r for r in world.ok("search_cards", q=q)["results"]
+            if r["printing_id"] == world.two["printing_id"]]
+
+
+def test_a_row_spanning_two_decks_names_neither(world):
+    first, second = world.deck("A"), world.deck("B")
+    world.add_copies(first, [world.two["copy_ids"][0]])
+    world.add_copies(second, [world.two["copy_ids"][1]])
+    rows = _rows_of(world, "is:decked")
+    assert sum(r["qty"] for r in rows) == 2
+    for r in rows:
+        if r["qty"] > 1:
+            assert "deck_id" not in r and "deck_name" not in r
+
+
+def test_a_row_part_decked_names_no_deck_and_unassigned_counts_the_free_copy(world):
+    world.add_copies(world.deck("A"), [world.two["copy_ids"][0]])
+    rows = _rows_of(world, "status:owned")
+    assert [(r["qty"], "deck_id" in r) for r in rows] == [(2, False)]
+    assert sum(r["qty"] for r in _rows_of(world, "is:unassigned")) == 1
+
+
+def test_a_row_wholly_in_one_deck_or_binder_still_names_it(world):
+    deck = world.deck("A")
+    world.add_copies(deck, world.two["copy_ids"][:2])
+    (row,) = _rows_of(world, "is:decked")
+    assert (row["qty"], row["deck_id"], row["deck_name"]) == (2, deck, "A")
+
+    binder = world.api("POST", "/api/binders", json={"name": "Shelf"})["id"]
+    for copy_id in world.one["copy_ids"][:1]:
+        mcp_world.execute(world.db, "UPDATE collection SET binder_id = ? WHERE id = ?",
+                          (binder, copy_id))
+    found = [r for r in world.ok("search_cards", q="is:bindered")["results"]
+             if r["printing_id"] == world.one["printing_id"]]
+    assert [(r["binder_id"], r["binder_name"]) for r in found] == [(binder, "Shelf")]
 
 
 def test_delete_deck_leaves_the_copy_in_the_collection(world):
