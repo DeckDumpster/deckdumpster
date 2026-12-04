@@ -3868,9 +3868,96 @@ class CubeRepository:
         cube = self.get(cube_id)
         if cube is None:
             return None
-        return {**cube, "lines": self.lines(cube_id), "packs": self.packs(cube_id),
-                "copies": self.copies(cube_id),
+        view = self.view(cube_id)
+        return {**cube, "lines": view["lines"], "packs": self.packs(cube_id),
+                "copies": self.copies(cube_id), "not_on_list": view["not_on_list"],
+                "buy_list": view["buy_list"],
                 "changes": self.changes(cube_id)}
+
+    def view(self, cube_id: int) -> Dict[str, Any]:
+        """Where the copies that could fill each list line stand, from one set-based
+        query over every copy of a listed card or held by the cube (never one query
+        per line).  Any printing of a card fills its line.  Per line of qty q:
+
+        * ``held``: owned copies the cube or one of its packs holds;
+        * ``on_order``: ``ordered`` copies the cube or its packs hold, or nothing holds;
+        * ``free``: copies the one hold rule (FREE_COPY_SQL) calls free;
+        * ``elsewhere``: owned copies another deck or cube holds, or a binder: listed,
+          never taken (a copy another cube's pack holds names that deck and its cube);
+        * ``counts``: held, on_order, free, elsewhere, short = max(0, q - held) and
+          to_buy = max(0, short - on_order - free).
+
+        ``not_on_list`` is the held copies that fill no line: all of a card the list
+        does not name, and a card's held copies past q (the highest copy ids).
+        ``buy_list`` is each line with to_buy > 0, at its preferred printing or None.
+        Reading moves no copy."""
+        rows = self.conn.execute(
+            f"""SELECT col.id AS copy_id, col.printing_id, col.finish, col.status,
+                       col.binder_id, p.oracle_id, cd.name AS card_name,
+                       ({FREE_COPY_SQL}) AS is_free,
+                       cc.cube_id AS direct_cube, cp.cube_id AS pack_cube,
+                       hd.id AS deck_id, hd.name AS deck_name,
+                       hcu.id AS cube_id, hcu.name AS cube_name,
+                       bd.name AS binder_name
+                  FROM collection col
+                  JOIN printings p ON p.printing_id = col.printing_id
+                  JOIN cards cd ON cd.oracle_id = p.oracle_id
+                  LEFT JOIN cube_copies cc ON cc.collection_id = col.id
+                  LEFT JOIN deck_cards hdc ON hdc.collection_id = col.id
+                  LEFT JOIN decks hd ON hd.id = hdc.deck_id
+                  LEFT JOIN cube_packs cp ON cp.deck_id = hd.id
+                  LEFT JOIN cubes hcu ON hcu.id = COALESCE(cc.cube_id, cp.cube_id)
+                  LEFT JOIN binders bd ON bd.id = col.binder_id
+                 WHERE col.status IN ('owned', 'ordered')
+                   AND (p.oracle_id IN (SELECT oracle_id FROM cube_lines WHERE cube_id = ?)
+                        OR cc.cube_id = ? OR cp.cube_id = ?)
+                 ORDER BY col.id""", (cube_id, cube_id, cube_id)).fetchall()
+        by_card: Dict[str, Dict[str, list]] = {}
+        names: Dict[str, str] = {}
+        for r in rows:
+            names[r["oracle_id"]] = r["card_name"]
+            bucket = by_card.setdefault(
+                r["oracle_id"], {"held": [], "on_order": [], "free": [], "elsewhere": []})
+            copy = {"copy_id": r["copy_id"], "printing_id": r["printing_id"],
+                    "finish": r["finish"]}
+            mine = cube_id in (r["direct_cube"], r["pack_cube"])
+            if mine and r["status"] == "owned":
+                bucket["held"].append({**copy, "pack_id": r["deck_id"] if r["pack_cube"] == cube_id else None})
+            elif r["status"] == "ordered":
+                if mine or (r["deck_id"] is None and r["cube_id"] is None):
+                    bucket["on_order"].append(copy)
+            elif r["is_free"]:
+                bucket["free"].append(copy)
+            elif r["cube_id"] is not None or r["deck_id"] is not None \
+                    or r["binder_id"] is not None:
+                holder = ({"kind": "deck", "id": r["deck_id"], "name": r["deck_name"],
+                           "cube_id": r["cube_id"], "cube_name": r["cube_name"]}
+                          if r["deck_id"] is not None
+                          else {"kind": "cube", "id": r["cube_id"], "name": r["cube_name"]}
+                          if r["cube_id"] is not None
+                          else {"kind": "binder", "id": r["binder_id"],
+                                "name": r["binder_name"]})
+                bucket["elsewhere"].append({**copy, "holder": holder})
+        lines, buy_list, not_on_list = [], [], []
+        for line in self.lines(cube_id):
+            b = by_card.pop(line["oracle_id"], {"held": [], "on_order": [], "free": [],
+                                                 "elsewhere": []})
+            q, held = line["qty"], len(b["held"])
+            short = max(0, q - held)
+            to_buy = max(0, short - len(b["on_order"]) - len(b["free"]))
+            lines.append({**line, **b, "counts": {
+                "held": held, "on_order": len(b["on_order"]), "free": len(b["free"]),
+                "elsewhere": len(b["elsewhere"]), "short": short, "to_buy": to_buy}})
+            not_on_list += [{**c, "oracle_id": line["oracle_id"], "name": line["name"]}
+                            for c in b["held"][q:]]
+            if to_buy:
+                buy_list.append({"oracle_id": line["oracle_id"], "name": line["name"],
+                                 "qty": to_buy, "printing_id": line["printing_id"]})
+        for oracle_id, b in by_card.items():
+            not_on_list += [{**c, "oracle_id": oracle_id, "name": names[oracle_id]}
+                            for c in b["held"]]
+        not_on_list.sort(key=lambda c: c["copy_id"])
+        return {"lines": lines, "not_on_list": not_on_list, "buy_list": buy_list}
 
     def copies(self, cube_id: int) -> List[Dict[str, Any]]:
         """The copies the cube holds, by copy id, each with the list line it fills

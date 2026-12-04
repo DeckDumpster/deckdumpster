@@ -1777,3 +1777,140 @@ def test_the_store_keeps_a_deck_a_pack_of_one_cube_and_no_pack_outlives_either_e
     assert [r[0] for r in mcp_world.query(world.db, "SELECT deck_id FROM cube_packs")] == [b]
     mcp_world.execute(world.db, "DELETE FROM cubes WHERE id = ?", (one,))
     assert mcp_world.query(world.db, "SELECT COUNT(*) FROM cube_packs")[0][0] == 0
+
+
+# --- a cube's view of each line (sp-w2a7a5) ----------------------------------------
+
+def _oracle(world, card):
+    return mcp_world.query(world.db, "SELECT oracle_id FROM printings WHERE printing_id = ?",
+                           (card["printing_id"],))[0][0]
+
+
+def _alt_printing(world, card, printing_id="vw-alt"):
+    """A second printing of the card, in a set of its own."""
+    mcp_world.execute(world.db, "INSERT OR IGNORE INTO sets (set_code, set_name) "
+                                "VALUES ('vw', 'View Set')")
+    mcp_world.execute(
+        world.db,
+        "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, "
+        "finishes) VALUES (?, ?, 'vw', '1', 'rare', '[\"nonfoil\"]')",
+        (printing_id, _oracle(world, card)))
+    return printing_id
+
+
+def _new_copy(world, printing_id, status="owned"):
+    mcp_world.execute(
+        world.db,
+        "INSERT INTO collection (printing_id, finish, acquired_at, source, status) "
+        "VALUES (?, 'nonfoil', 'now', 'test', ?)", (printing_id, status))
+    return mcp_world.query(world.db, "SELECT MAX(id) FROM collection")[0][0]
+
+
+def _counts(line):
+    return {k: line["counts"][k] for k in ("held", "on_order", "free", "elsewhere", "to_buy")}
+
+
+def _line(cube, oracle):
+    return next(ln for ln in cube["lines"] if ln["oracle_id"] == oracle)
+
+
+def _view_world(world):
+    """A cube listing card C twice (preferred: its own printing); one copy held in
+    another printing, one ordered, one free, one on another deck."""
+    oracle = _oracle(world, world.two)
+    alt = _alt_printing(world, world.two)
+    held, free = world.two["copy_ids"]
+    mcp_world.execute(world.db, "UPDATE collection SET printing_id = ? WHERE id = ?",
+                      (alt, held))
+    ordered = _new_copy(world, world.two["printing_id"], "ordered")
+    on_deck = _new_copy(world, world.two["printing_id"])
+    world.add_copies(world.deck("Other"), [on_deck])
+    cube = world.ok("create_cube", name="View")["cube"]["id"]
+    world.ok("set_cube_line", id=cube, oracle_id=oracle, qty=2,
+             printing_id=world.two["printing_id"])
+    world.ok("hold_cube_copies", id=cube, copy_ids=[held])
+    return cube, oracle, {"held": held, "free": free, "ordered": ordered, "deck": on_deck,
+                          "alt": alt}
+
+
+def test_a_line_shows_held_on_order_free_and_elsewhere_and_what_is_left_to_buy(world):
+    cube_id, oracle, c = _view_world(world)
+    before = world.snapshot()
+    cube = world.ok("get_cube", id=cube_id)["cube"]
+    line = _line(cube, oracle)
+    assert _counts(line) == {"held": 1, "on_order": 1, "free": 1, "elsewhere": 1, "to_buy": 0}
+    assert line["counts"]["short"] == 1
+    assert [(x["copy_id"], x["printing_id"], x["finish"], x["pack_id"])
+            for x in line["held"]] == [(c["held"], c["alt"], "nonfoil", None)]
+    assert [x["copy_id"] for x in line["on_order"]] == [c["ordered"]]
+    assert [x["copy_id"] for x in line["free"]] == [c["free"]]
+    assert [(x["copy_id"], x["holder"]["kind"], x["holder"]["name"])
+            for x in line["elsewhere"]] == [(c["deck"], "deck", "Other")]
+    assert cube["buy_list"] == [] and cube["not_on_list"] == []
+    assert world.snapshot() == before
+
+
+def test_the_cube_view_is_the_same_through_the_api(world):
+    cube_id, oracle, c = _view_world(world)
+    mcp_world.execute(world.db, "INSERT INTO binders (id, name, created_at, updated_at) "
+                                "VALUES (7, 'Shelf', 'now', 'now')")
+    binder_copy = _new_copy(world, world.two["printing_id"])
+    mcp_world.execute(world.db, "UPDATE collection SET binder_id = 7 WHERE id = ?",
+                      (binder_copy,))
+    via_mcp = world.ok("get_cube", id=cube_id)["cube"]
+    via_api = world.api("GET", f"/api/cubes/{cube_id}")
+    line = _line(via_api, oracle)
+    assert _counts(line) == {"held": 1, "on_order": 1, "free": 1, "elsewhere": 2, "to_buy": 0}
+    assert [x["holder"]["name"] for x in line["elsewhere"]] == ["Other", "Shelf"]
+    assert via_api["lines"] == via_mcp["lines"]
+    assert via_api["buy_list"] == via_mcp["buy_list"] and via_api["not_on_list"] == []
+
+
+def test_a_list_only_cube_shows_free_elsewhere_and_to_buy_and_buys_at_the_preferred_printing(world):
+    oracle = _oracle(world, world.two)
+    world.ok("set_deck_lines", id=world.deck(), lines=[world.line(world.one)])
+    cube_id = world.ok("create_cube", name="Listy")["cube"]["id"]
+    world.ok("set_cube_line", id=cube_id, oracle_id=oracle, qty=5,
+             printing_id=world.two["printing_id"])
+    world.ok("set_cube_line", id=cube_id, oracle_id=_oracle(world, world.one), qty=3)
+    cube = world.ok("get_cube", id=cube_id)["cube"]
+    assert _counts(_line(cube, oracle)) == {
+        "held": 0, "on_order": 0, "free": 2, "elsewhere": 0, "to_buy": 3}
+    assert _counts(_line(cube, _oracle(world, world.one))) == {
+        "held": 0, "on_order": 0, "free": 0, "elsewhere": 1, "to_buy": 3}
+    assert sorted((b["oracle_id"], b["qty"], b["printing_id"]) for b in cube["buy_list"]) == \
+        sorted([(oracle, 3, world.two["printing_id"]), (_oracle(world, world.one), 3, None)])
+    assert cube["copies"] == []
+
+
+def test_a_copy_a_pack_holds_is_held_by_the_cube_and_not_free_for_another_cube(world):
+    oracle = _oracle(world, world.two)
+    pack = world.deck("Pack")
+    world.ok("set_deck_lines", id=pack, lines=[world.line(world.two, 1)])
+    mine = world.ok("create_cube", name="Mine")["cube"]["id"]
+    theirs = world.ok("create_cube", name="Theirs")["cube"]["id"]
+    for cube in (mine, theirs):
+        world.ok("set_cube_line", id=cube, oracle_id=oracle, qty=2)
+    world.ok("add_cube_packs", id=mine, deck_ids=[pack])
+    line = _line(world.ok("get_cube", id=mine)["cube"], oracle)
+    assert _counts(line) == {"held": 1, "on_order": 0, "free": 1, "elsewhere": 0, "to_buy": 0}
+    assert line["held"][0]["pack_id"] == pack
+    other = _line(world.ok("get_cube", id=theirs)["cube"], oracle)
+    assert _counts(other) == {"held": 0, "on_order": 0, "free": 1, "elsewhere": 1, "to_buy": 1}
+    assert (other["elsewhere"][0]["holder"]["name"], other["elsewhere"][0]["holder"]["cube_name"]) \
+        == ("Pack", "Mine")
+
+
+def test_a_cut_line_and_a_copy_past_the_quantity_are_listed_as_not_on_the_list(world):
+    oracle = _oracle(world, world.two)
+    ids = _copy_ids(world.two)
+    cube_id = world.ok("create_cube", name="Extra")["cube"]["id"]
+    world.ok("set_cube_line", id=cube_id, oracle_id=oracle, qty=1)
+    world.ok("hold_cube_copies", id=cube_id, copy_ids=ids)
+    cube = world.ok("get_cube", id=cube_id)["cube"]
+    assert _counts(_line(cube, oracle))["held"] == 2
+    assert [(x["copy_id"], x["oracle_id"]) for x in cube["not_on_list"]] == [(ids[1], oracle)]
+    cut = world.ok("set_cube_line", id=cube_id, oracle_id=oracle, qty=0)["cube"]
+    assert cut["lines"] == []
+    assert [x["copy_id"] for x in cut["not_on_list"]] == ids
+    assert [c["copy_id"] for c in cut["copies"]] == ids
