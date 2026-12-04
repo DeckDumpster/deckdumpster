@@ -143,14 +143,18 @@ def compare_to_stored(resolved: ResolvedOrder, order_repo, conn) -> Dict:
             differences.append({**base, "kind": "missing_in_stored", "stored": 0, "pasted": p_qty})
         elif p_prices is None:
             differences.append({**base, "kind": "missing_in_paste", "stored": s_qty, "pasted": 0})
-        elif s_qty != p_qty:
-            differences.append({**base, "kind": "quantity", "stored": s_qty, "pasted": p_qty})
-        elif s_prices != p_prices:
-            differences.append({
-                **base, "kind": "price",
-                "stored": sorted(s_prices, key=lambda x: (x is None, x)),
-                "pasted": sorted(p_prices, key=lambda x: (x is None, x)),
-            })
+        else:
+            if s_qty != p_qty:
+                differences.append({**base, "kind": "quantity", "stored": s_qty, "pasted": p_qty})
+            # With equal counts compare the price multisets; with unequal
+            # counts only which prices appear can be compared.
+            price_differs = (s_prices != p_prices) if s_qty == p_qty else (set(s_prices) != set(p_prices))
+            if price_differs:
+                differences.append({
+                    **base, "kind": "price",
+                    "stored": sorted(s_prices, key=lambda x: (x is None, x)),
+                    "pasted": sorted(p_prices, key=lambda x: (x is None, x)),
+                })
 
     for f in TOTAL_FIELDS:
         sv, pv = _cents(getattr(stored, f)), _cents(getattr(parsed, f))

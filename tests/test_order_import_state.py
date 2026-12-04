@@ -148,3 +148,48 @@ def test_unresolved_item_takes_no_part_in_comparison(db_path):
     resolved = _resolve(db_path, [order])
     assert resolved[0]["import_state"] == "unchanged"
     assert any(i["error"] for i in resolved[0]["items"])
+
+
+def _count(db_path, sql, *args):
+    conn = sqlite3.connect(db_path)
+    v = conn.execute(sql, args).fetchone()[0]
+    conn.close()
+    return v
+
+
+def test_item_only_in_paste_is_added_on_stored_order_and_batch(db_path):
+    _store(db_path, [_order("ORD-A")])
+    pasted = _order("ORD-A", [_item(), _item(name="Other Card", cn="2", price=2.0)], total=3.5)
+    resolved = _resolve(db_path, [pasted])
+    diffs = [d for d in resolved[0]["differences"] if d["kind"] == "missing_in_stored"]
+    assert [(d["card_name"], d["stored"], d["pasted"]) for d in diffs] == [("Other Card", 0, 1)]
+    batch_before = _count(db_path, "SELECT card_count FROM batches WHERE name LIKE 'Order ORD-A%'")
+    summary = _commit(db_path, resolved)
+    assert (summary["cards_added"], summary["orders_updated"]) == (1, 1)
+    assert len(summary["collection_ids"]) == 1
+    assert _rows(db_path, "ORD-A", "p2") == 1
+    assert _count(
+        db_path,
+        "SELECT card_count FROM batches WHERE name LIKE 'Order ORD-A%'",
+    ) == batch_before + 1
+    assert _count(
+        db_path,
+        "SELECT batch_id FROM collection WHERE printing_id='p2'",
+    ) == _count(db_path, "SELECT id FROM batches WHERE name LIKE 'Order ORD-A%'")
+
+
+def test_item_only_in_stored_is_changed_but_adds_nothing(db_path):
+    _store(db_path, [_order("ORD-B", [_item(), _item(name="Other Card", cn="2", price=2.0)])])
+    pasted = _order("ORD-B", [_item()], total=3.5)
+    resolved = _resolve(db_path, [pasted])
+    assert resolved[0]["import_state"] == "changed"
+    assert "missing_in_paste" in [d["kind"] for d in resolved[0]["differences"]]
+    summary = _commit(db_path, resolved)
+    assert (summary["cards_added"], summary["orders_updated"], summary["orders_skipped"]) == (0, 0, 1)
+
+
+def test_quantity_and_price_differences_are_both_reported(db_path):
+    _store(db_path, [_order("ORD-QP")])
+    resolved = _resolve(db_path, [_order("ORD-QP", [_item(qty=2, price=2.0)], total=4.0)])
+    kinds = sorted(d["kind"] for d in resolved[0]["differences"] if d["kind"] != "total")
+    assert kinds == ["price", "quantity"]
