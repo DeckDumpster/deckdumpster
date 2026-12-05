@@ -7,6 +7,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from mtg_collector.db.collector_number import number_sortable
 from mtg_collector.db.schema import init_db
 from tests.legacy_handler import bare_handler
 
@@ -324,3 +325,69 @@ def test_a_foil_only_printing_is_priced_in_foil_and_so_is_a_foil_copy(db_path):
     assert cube["lines"][0]["price"] == 7.0
     call(db_path, "PUT", f"/api/cubes/{cid}/list", {"lines": []})
     assert call(db_path, "GET", f"/api/cubes/{cid}")[1]["not_on_list"][0]["price"] == 3.0
+
+
+@pytest.fixture
+def bolt_db(db_path):
+    conn = sqlite3.connect(db_path)
+    conn.execute("INSERT INTO sets (set_code, set_name) VALUES ('isd', 'Innistrad')")
+    conn.execute("INSERT INTO cards (oracle_id, name, type_line) VALUES ('bolt', 'Lightning Bolt', 'Instant')")
+    conn.execute("INSERT INTO cards (oracle_id, name, type_line) VALUES ('snap', 'Snapcaster Mage', 'Creature')")
+    # The lower collector number has the later printing_id, so only the collector-number
+    # order (not the id tiebreak) picks p-snap-z.
+    for pid, oid, st, cn in (("p-bolt", "bolt", "tst", "2"), ("p-snap-a", "snap", "isd", "78"),
+                             ("p-snap-z", "snap", "isd", "9")):
+        conn.execute(
+            "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, "
+            "number_sortable, rarity, finishes) VALUES (?, ?, ?, ?, ?, 'rare', '[\"nonfoil\"]')",
+            (pid, oid, st, cn, number_sortable(cn)))
+    conn.commit()
+    conn.close()
+    return db_path
+
+
+def test_a_pasted_list_replaces_the_list_with_the_printing_each_set_names(bolt_db):
+    cid = call(bolt_db, "POST", "/api/cubes", {"name": "P"})[1]["id"]
+    call(bolt_db, "PUT", f"/api/cubes/{cid}/lines/o1", {"qty": 1})
+
+    status, cube = call(bolt_db, "POST", f"/api/cubes/{cid}/paste",
+                        {"decklist": "2 Lightning Bolt\n\n1 Snapcaster Mage [ISD]"})
+
+    assert status == 200
+    assert {x["oracle_id"]: (x["qty"], x["printing_id"]) for x in cube["lines"]} == {
+        "bolt": (2, None), "snap": (1, "p-snap-z")}
+
+
+def test_a_paste_with_unknown_names_names_every_line_and_changes_nothing(bolt_db):
+    cid = call(bolt_db, "POST", "/api/cubes", {"name": "P"})[1]["id"]
+    call(bolt_db, "PUT", f"/api/cubes/{cid}/lines/o1", {"qty": 1})
+    before = _snapshot(bolt_db)
+
+    status, out = call(bolt_db, "POST", f"/api/cubes/{cid}/paste",
+                       {"decklist": "1 Nope One\n2 Lightning Bolt\n1 Nope Two"})
+
+    assert status == 400
+    assert out["details"] == ["Line 1: card not found: Nope One", "Line 3: card not found: Nope Two"]
+    assert _snapshot(bolt_db) == before
+
+
+def test_a_paste_names_a_set_the_card_was_not_printed_in(bolt_db):
+    cid = call(bolt_db, "POST", "/api/cubes", {"name": "P"})[1]["id"]
+    status, out = call(bolt_db, "POST", f"/api/cubes/{cid}/paste",
+                       {"decklist": "1 Lightning Bolt [ISD]\nbolt"})
+    assert status == 400 and len(out["details"]) == 2
+
+
+def test_the_card_search_finds_cards_by_name_owned_or_not(bolt_db):
+    def get(url):
+        handler = bare_handler()
+        handler.db_path = bolt_db
+        handler.path = url
+        out = []
+        handler._send_json = lambda obj, status=200: out.append((status, obj))
+        handler.do_GET()
+        return out[-1]
+
+    status, found = get("/api/cards/search?q=light+bol")
+    assert (status, [c["name"] for c in found]) == (200, ["Lightning Bolt"])
+    assert get("/api/cards/search?q=+")[0] == 400

@@ -57,6 +57,14 @@ CUBE = {
          "held": [], "on_order": [], "free": [], "elsewhere": [],
          "counts": {**COUNTS, "held": 142, "free": 0, "short": 0}},
     ],
+    "changes": [
+        {"id": 1, "oracle_id": "snap", "name": "Snapcaster Mage", "changed_at": "2026-12-01T10:00:00Z",
+         "qty_before": None, "qty_after": 1, "printing_before": None, "printing_after": None},
+        {"id": 2, "oracle_id": "bolt", "name": "Lightning Bolt", "changed_at": "2026-12-02T10:00:00Z",
+         "qty_before": 1, "qty_after": 2, "printing_before": None, "printing_after": "p-bolt"},
+        {"id": 3, "oracle_id": "elf", "name": "Llanowar Elves", "changed_at": "2026-12-03T10:00:00Z",
+         "qty_before": 1, "qty_after": None, "printing_before": None, "printing_after": None},
+    ],
     "not_on_list": [{**_show("bw", "Brain Weevil", "Creature — Insect", 3, "{3}", [], "common", 0.5),
                      "copy_id": 21, "printing_id": "p-bw", "finish": "nonfoil"}],
     "buy_list": [{"oracle_id": "bolt", "name": "Lightning Bolt", "qty": 2,
@@ -69,6 +77,14 @@ AFTER = {**CUBE, "lines": [{**CUBE["lines"][0], "free": [], "held": [
          "not_on_list": []}
 
 POSTS = []
+PUTS = []
+#: oracle_id -> printings, as /api/printings/by-oracle answers.
+PRINTINGS = {"snap": [{"printing_id": "p-snap-a", "set_code": "isd", "collector_number": "78", "set_name": "Innistrad"},
+                      {"printing_id": "p-snap-b", "set_code": "m10", "collector_number": "1", "set_name": "Magic 2010"}]}
+CARDS = [{"oracle_id": "bolt", "name": "Lightning Bolt", "mana_cost": "{R}", "type_line": "Instant"},
+         {"oracle_id": "light", "name": "Lightning Helix", "mana_cost": "{R}{W}", "type_line": "Instant"}]
+#: A path -> (status, body) the server refuses a write with.
+REFUSE = {}
 #: What PUT and DELETE on the cube answer: (status, body), set per test.
 WRITE_REPLY = {}
 #: What GET answers; a POST swaps in `AFTER` the way the server's state would move.
@@ -77,17 +93,29 @@ STATE = {}
 
 def _fulfill(route):
     path = urlparse(route.request.url).path
+    if path == "/api/cards/search":
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(CARDS))
+        return
+    if path.startswith("/api/printings/by-oracle/"):
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps(PRINTINGS[path.rsplit("/", 1)[1]]))
+        return
     if path.startswith("/api/cubes/7"):
-        if route.request.method in ("PUT", "DELETE"):
+        if route.request.method in ("PUT", "DELETE") and path == "/api/cubes/7":
             query = urlparse(route.request.url).query
             POSTS.append((route.request.method, path + (f"?{query}" if query else ""),
                           json.loads(route.request.post_data) if route.request.post_data else None))
             status, body = WRITE_REPLY["reply"]
             route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
             return
-        if route.request.method == "POST":
-            POSTS.append((path, json.loads(route.request.post_data)))
-            STATE["cube"] = AFTER
+        if route.request.method in ("POST", "PUT"):
+            (POSTS if route.request.method == "POST" else PUTS).append(
+                (path, json.loads(route.request.post_data)))
+            if path in REFUSE:
+                status, body = REFUSE[path]
+                route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
+                return
+            STATE["cube"] = STATE.get("after", AFTER)
         route.fulfill(status=200, content_type="application/json", body=json.dumps(STATE["cube"]))
         return
     if path == "/api/cubes":
@@ -122,6 +150,9 @@ def page(browser):
     p.on("pageerror", lambda e: errors.append(str(e)))
     p.route("**/*", _fulfill)
     POSTS.clear()
+    PUTS.clear()
+    REFUSE.clear()
+    STATE.pop("after", None)
     STATE["cube"] = CUBE
     WRITE_REPLY["reply"] = (200, CUBE)
     p.goto("https://cube.test/cubes/7")
@@ -338,6 +369,148 @@ def test_the_cubes_page_links_each_cube_with_its_counts(browser):
     assert p.locator(".row .counts").inner_text().split() == [
         "2", "lines", "0", "held", "2", "to", "buy"]
     ctx.close()
+
+
+def _without(oracle_id):
+    return {**CUBE, "lines": [x for x in CUBE["lines"] if x["oracle_id"] != oracle_id]}
+
+
+def test_picking_a_listed_card_from_the_autocomplete_raises_its_quantity_by_one(page):
+    page.locator("#add-card").fill("Light")
+    page.locator('.autocomplete-item[data-oracle-id="bolt"]').click()
+    page.wait_for_selector("#add-card-list", state="hidden")
+
+    assert PUTS == [("/api/cubes/7/lines/bolt", {"qty": 3, "printing_id": "p-bolt"})]
+
+
+def test_picking_an_unlisted_card_from_the_autocomplete_adds_it_with_one(page):
+    page.locator("#add-card").fill("Light")
+    page.locator('.autocomplete-item[data-oracle-id="light"]').click()
+    page.wait_for_selector("#add-card-list", state="hidden")
+
+    assert PUTS == [("/api/cubes/7/lines/light", {"qty": 1, "printing_id": None})]
+
+
+def test_plus_sets_the_quantity_one_higher(page):
+    page.locator('.line[data-oracle-id="snap"] .qty-plus').click()
+    page.wait_for_selector(".line")
+
+    assert PUTS == [("/api/cubes/7/lines/snap", {"qty": 2, "printing_id": "p-snap-b"})]
+
+
+def test_minus_at_one_cuts_the_line_and_the_row_is_gone_after_the_reread(page):
+    STATE["after"] = _without("snap")
+    page.locator('.line[data-oracle-id="snap"] .qty-minus').click()
+    page.wait_for_selector('.line[data-oracle-id="snap"]', state="detached")
+
+    assert PUTS == [("/api/cubes/7/lines/snap", {"qty": 0})]
+
+
+def test_minus_above_one_lowers_the_quantity_in_the_grid_view(page):
+    page.locator("#view-grid-btn").click()
+    page.locator('#grid-lines .grid-card[data-key="l:bolt"] .qty-minus').click()
+    page.wait_for_selector(".grid-card")
+
+    assert PUTS == [("/api/cubes/7/lines/bolt", {"qty": 1, "printing_id": "p-bolt"})]
+
+
+def test_choosing_a_printing_sends_it_and_no_preference_sends_null(page):
+    page.locator('.line[data-oracle-id="snap"] .printing-btn').click()
+    pick = page.locator('.line[data-oracle-id="snap"] select.printing')
+    pick.wait_for()
+    assert pick.locator("option").all_inner_texts()[0] == "No preference"
+    pick.select_option("p-snap-a")
+    page.wait_for_selector("select.printing", state="detached")
+    page.locator('.line[data-oracle-id="snap"] .printing-btn').click()
+    page.locator('.line[data-oracle-id="snap"] select.printing').select_option("")
+    page.wait_for_selector("select.printing", state="detached")
+
+    assert PUTS == [("/api/cubes/7/lines/snap", {"qty": 1, "printing_id": "p-snap-a"}),
+                    ("/api/cubes/7/lines/snap", {"qty": 1, "printing_id": None})]
+
+
+def test_the_paste_dialog_names_every_unmatched_line_and_leaves_the_list_alone(page):
+    REFUSE["/api/cubes/7/paste"] = (400, {"error": "Some lines could not be resolved",
+                                          "details": ["Line 1: card not found: Nope One",
+                                                      "Line 3: card not found: Nope Two"]})
+    page.locator("#paste-btn").click()
+    page.locator("#paste-text").fill("1 Nope One\n2 Lightning Bolt\n1 Nope Two")
+    page.locator("#paste-submit").click()
+    page.wait_for_selector("#paste-errors div")
+
+    shown = page.locator("#paste-errors").inner_text()
+    assert "Line 1: card not found: Nope One" in shown and "Line 3: card not found: Nope Two" in shown
+    assert POSTS == [("/api/cubes/7/paste", {"decklist": "1 Nope One\n2 Lightning Bolt\n1 Nope Two"})]
+    assert page.locator("#paste-dialog").evaluate("d => d.open")
+    assert sorted(_names(page, ".line")) == [
+        "Birds of Paradise", "Command Tower", "Lightning Bolt", "Snapcaster Mage"]
+
+
+def _fill_rule(page, set_code="m10"):
+    page.locator("#build-btn").click()
+    page.locator("#build-set").fill(set_code)
+    for rarity, n in (("common", 1), ("uncommon", 2), ("rare", 3), ("mythic", 4)):
+        page.locator(f"#build-{rarity}").fill(str(n))
+    page.locator("#build-no-basics").check()
+
+
+def test_the_rule_form_builds_only_after_the_replace_warning_is_confirmed(page):
+    warnings = []
+    answers = iter([False, True])
+
+    def on_dialog(d):
+        warnings.append(d.message)
+        d.accept() if next(answers) else d.dismiss()
+    page.on("dialog", on_dialog)
+    _fill_rule(page)
+
+    page.locator("#build-submit").click()
+    assert POSTS == [] and "replaces the whole list" in warnings[0]
+    page.locator("#build-submit").click()
+    page.wait_for_selector("#build-dialog", state="hidden")
+
+    assert POSTS == [("/api/cubes/7/build", {"set_code": "m10", "no_basics": True,
+                                             "qty": {"common": 1, "uncommon": 2, "rare": 3, "mythic": 4}})]
+
+
+def test_a_refused_build_shows_in_the_form(page):
+    REFUSE["/api/cubes/7/build"] = (400, {"error": "unknown set 'nope'"})
+    page.on("dialog", lambda d: d.accept())
+    _fill_rule(page, "nope")
+    page.locator("#build-submit").click()
+    page.wait_for_function("document.getElementById('build-error').innerText.includes('unknown set')")
+
+
+def test_the_rule_form_refuses_a_fractional_quantity_without_asking(page):
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d), d.dismiss()))
+    _fill_rule(page)
+    page.locator("#build-rare").fill("1.5")
+    page.locator("#build-submit").click()
+
+    assert "whole number" in page.locator("#build-error").inner_text()
+    assert asked == [] and POSTS == []
+
+
+def test_the_change_log_is_collapsed_until_opened_and_lists_newest_first(page):
+    assert page.locator("#change-log").evaluate("d => d.open") is False
+    assert not page.locator(".change-entry").first.is_visible()
+
+    page.locator("#change-log summary").click()
+
+    entries = page.locator(".change-entry").all_inner_texts()
+    assert len(entries) == 3
+    assert [e.split()[0] for e in entries] == ["cut", "changed", "added"]
+    assert "Llanowar Elves" in entries[0] and "1 → —" in entries[0] and "2026-12-03" in entries[0]
+    assert "1 → 2" in entries[1] and "— → p-bolt" in entries[1]
+    assert "— → 1" in entries[2]
+
+
+def test_the_edit_controls_fit_a_narrow_viewport(page):
+    page.locator("#paste-btn").click()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.locator("#paste-cancel").click()
+    page.locator("#view-grid-btn").click()
 
 
 def test_renaming_sends_the_name_and_description_and_the_new_name_shows_on_both_pages(page):
