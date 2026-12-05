@@ -474,7 +474,7 @@ def test_sorting_by_collector_number_reads_the_leading_digits_so_9_precedes_10_p
 def test_grouping_by_set_gives_a_header_per_set_code_with_counts_in_list_and_grid(page):
     _load(page, LINES_WITH_SETS())
     page.locator("#group").select_option("set")
-    expected = ["ISD (1)", "M10 (4)", "NO PRINTING (1)"]  # M10: snap 1 + bolt 2 + tower 1
+    expected = ["ISD (1)", "M10 (4)", "NO PRINTING (2)"]  # M10: snap 1 + bolt 2 + tower 1; the no-print line copies bolt qty 2
     assert _headers(page) == expected
 
     page.locator("#view-grid-btn").click()
