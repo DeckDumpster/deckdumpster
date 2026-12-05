@@ -301,3 +301,26 @@ def test_a_line_names_its_preferred_printing_for_image_and_price(db_path):
                    {"lines": [{"oracle_id": "o1", "qty": 1, "printing_id": "p1"}]})
     line = call(db_path, "GET", f"/api/cubes/{cid}")[1]["lines"][0]
     assert (line["image_uri"], line["price"], line["rarity"]) == ("img-p1", 1.5, "rare")
+
+
+def test_a_foil_only_printing_is_priced_in_foil_and_so_is_a_foil_copy(db_path):
+    conn = sqlite3.connect(db_path)
+    conn.execute("INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, "
+                 "finishes) VALUES ('pf', 'o1', 'tst', '2', 'rare', '[\"foil\"]')")
+    for cn, kind, price in [("2", "foil", 7.0), ("2", "normal", 1.0), ("1", "foil", 3.0),
+                            ("1", "normal", 1.5)]:
+        conn.execute("INSERT INTO latest_prices (set_code, collector_number, source, price_type, "
+                     "price, observed_at) VALUES ('tst', ?, 'tcgplayer', ?, ?, 'now')",
+                     (cn, kind, price))
+    conn.execute("INSERT INTO collection (printing_id, finish, status, acquired_at, source) "
+                 "VALUES ('p1', 'foil', 'owned', 'now', 'test')")
+    conn.commit()
+    conn.close()
+    cid = call(db_path, "POST", "/api/cubes", {"name": "C"})[1]["id"]
+    call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": [1]})
+    _, cube = call(db_path, "PUT", f"/api/cubes/{cid}/list",
+                   {"lines": [{"oracle_id": "o1", "qty": 1, "printing_id": "pf"}]})
+    cube = call(db_path, "GET", f"/api/cubes/{cid}")[1]
+    assert cube["lines"][0]["price"] == 7.0
+    call(db_path, "PUT", f"/api/cubes/{cid}/list", {"lines": []})
+    assert call(db_path, "GET", f"/api/cubes/{cid}")[1]["not_on_list"][0]["price"] == 3.0

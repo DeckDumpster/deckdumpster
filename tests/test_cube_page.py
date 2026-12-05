@@ -267,6 +267,55 @@ def test_the_grid_view_fits_a_narrow_viewport(page):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
+def test_the_short_and_held_status_filters_split_the_lines_on_short(page):
+    page.locator("#filter-status").select_option("short")
+    assert sorted(_names(page, ".line")) == ["Lightning Bolt", "Snapcaster Mage"]
+    page.locator("#filter-status").select_option("held")
+    assert sorted(_names(page, ".line")) == ["Birds of Paradise", "Command Tower"]
+
+
+def test_the_type_filter_leaves_one_group(page):
+    page.locator("#filter-type").select_option("Instants")
+
+    assert [h.split()[0] for h in page.locator(".type-group-header").all_inner_texts()] == ["INSTANTS"]
+
+
+def test_a_short_line_with_a_free_copy_offers_take_in_the_grid_view(page):
+    page.locator("#view-grid-btn").click()
+
+    page.locator('#grid-lines .grid-card[data-key="l:snap"] button.take').click()
+    page.wait_for_selector("button.take", state="detached")
+
+    assert POSTS == [("/api/cubes/7/hold", {"copy_ids": [12]})]
+
+
+def test_the_list_view_fits_a_narrow_viewport_with_the_basics_open(page):
+    page.locator(".basics-toggle").click()
+
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_the_grid_column_count_survives_a_reload(page):
+    page.locator("#view-grid-btn").click()
+    page.locator("#col-minus").click()
+
+    page.reload()
+    page.wait_for_selector(".grid-card")
+
+    assert page.locator("#col-count").inner_text() == "2"
+
+
+def test_the_type_categories_agree_with_the_servers(page):
+    type_lines = ["", "Creature — Elf", "Artifact Creature — Golem", "Legendary Planeswalker — Jace",
+                  "Instant", "Sorcery", "Enchantment — Aura", "Artifact", "Basic Land — Swamp",
+                  "Land Creature — Dryad", "Battle — Siege", "Kindred Instant"]
+    expected = [cps.CrackPackHandler._categorize_card_type(None, t) for t in type_lines]
+    assert page.evaluate("ts => ts.map(cardTypeGroup)", type_lines) == expected
+    assert page.evaluate("CARD_TYPE_ORDER") == [
+        "Creatures", "Planeswalkers", "Instants", "Sorceries", "Enchantments", "Artifacts",
+        "Lands", "Other"]
+
+
 def test_the_cubes_page_links_each_cube_with_its_counts(browser):
     ctx = browser.new_context(viewport={"width": 390, "height": 844})
     p = ctx.new_page()

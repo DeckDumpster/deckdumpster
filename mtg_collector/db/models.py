@@ -3991,12 +3991,10 @@ class CubeRepository:
         wanted = sorted({pid for pid in shown.values() if pid}
                         | {c["printing_id"] for c in not_on_list})
         facts = {r["printing_id"]: r for r in self.conn.execute(
-            """SELECT p.printing_id, p.rarity, p.image_uri, p.finishes, p.set_code,
-                      p.collector_number, p.layout,
-                      cd.type_line, cd.mana_cost, cd.cmc, cd.colors,
+            f"""SELECT p.printing_id, p.rarity, p.image_uri, p.set_code,
+                      p.collector_number, p.layout, ({PRINTING_IS_FOIL}) AS is_foil,
                       _n.price AS normal_price, _f.price AS foil_price
                  FROM printings p
-                 JOIN cards cd ON cd.oracle_id = p.oracle_id
                  LEFT JOIN latest_prices _n ON _n.set_code = p.set_code
                   AND _n.collector_number = p.collector_number
                   AND _n.source = 'tcgplayer' AND _n.price_type = 'normal'
@@ -4005,25 +4003,32 @@ class CubeRepository:
                   AND _f.source = 'tcgplayer' AND _f.price_type = 'foil'
                 WHERE p.printing_id IN (SELECT value FROM json_each(?))""",
             (json.dumps(wanted),))} if wanted else {}
+        oracle_ids = sorted({x["oracle_id"] for x in lines} | {c["oracle_id"] for c in not_on_list})
+        cards = {r["oracle_id"]: r for r in self.conn.execute(
+            """SELECT oracle_id, type_line, mana_cost, cmc, colors FROM cards
+                WHERE oracle_id IN (SELECT value FROM json_each(?))""",
+            (json.dumps(oracle_ids),))}
 
-        def display(printing_id, foil):
+        def display(oracle_id, printing_id, foil=None):
+            card = cards[oracle_id]
+            out = {"type_line": card["type_line"], "mana_cost": card["mana_cost"],
+                   "cmc": card["cmc"], "colors": parse_json_array(card["colors"]),
+                   "rarity": None, "image_uri": None, "price": None,
+                   "set_code": None, "collector_number": None, "layout": None}
+            # A card with no non-digital printing has no printing to show: its
+            # printing fields are absent, which the page draws as no image and no price.
             r = facts.get(printing_id)
-            if r is None:
-                return {"type_line": None, "mana_cost": None, "cmc": None, "colors": [],
-                        "rarity": None, "image_uri": None, "price": None,
-                        "set_code": None, "collector_number": None, "layout": None}
-            return {"type_line": r["type_line"], "mana_cost": r["mana_cost"], "cmc": r["cmc"],
-                    "colors": parse_json_array(r["colors"]), "rarity": r["rarity"],
-                    "image_uri": r["image_uri"], "set_code": r["set_code"],
-                    "collector_number": r["collector_number"], "layout": r["layout"],
-                    "price": r["foil_price" if foil else "normal_price"]}
+            if r is not None:
+                is_foil = r["is_foil"] if foil is None else foil
+                out.update(rarity=r["rarity"], image_uri=r["image_uri"], set_code=r["set_code"],
+                           collector_number=r["collector_number"], layout=r["layout"],
+                           price=r["foil_price" if is_foil else "normal_price"])
+            return out
 
         for line in lines:
-            pid = shown[line["oracle_id"]]
-            r = facts.get(pid)
-            line.update(display(pid, r is not None and "nonfoil" not in (r["finishes"] or "")))
+            line.update(display(line["oracle_id"], shown[line["oracle_id"]]))
         for c in not_on_list:
-            c.update(display(c["printing_id"], c["finish"] in ("foil", "etched")))
+            c.update(display(c["oracle_id"], c["printing_id"], c["finish"] in ("foil", "etched")))
 
     def copies(self, cube_id: int) -> List[Dict[str, Any]]:
         """The copies the cube holds, by copy id, each with the list line it fills
