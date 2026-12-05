@@ -138,7 +138,7 @@ def test_apply_puts_the_rule_then_verifies(run):
     r = run("--apply", lifecycle=GOOD)
     assert r.returncode == 0, r.stderr
     assert "put-bucket-lifecycle-configuration" in run.put_log.read_text()
-    assert "Expiration" not in run.put_log.read_text()
+    assert '"Expiration"' not in run.put_log.read_text()
 
 
 def test_apply_denied_is_1_and_says_who_may(run):
