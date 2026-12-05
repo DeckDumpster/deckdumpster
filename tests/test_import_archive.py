@@ -362,3 +362,37 @@ def test_a_manifest_image_the_archive_lacks_is_refused(home, tmp_path):
     with pytest.raises(archive.ArchiveError, match="does not hold it"):
         archive.import_archive(arc, "friend", "f@example.com")
     assert _tenants() == []
+
+
+def test_an_imported_tenant_has_active_lake_key_state_and_ships(home, tmp_path):
+    from mtg_collector.lake import keys, shipper
+
+    dbid = archive.import_archive(_build(tmp_path), "friend", "f@example.com")
+    reg = registry.open_registry()
+    try:
+        assert keys.state(reg, dbid) == "active"
+        lines = []
+        state = shipper.open_state(":memory:")
+        zone = shipper.Zone(str(tmp_path / "zone"))
+
+        def open_tenant(i):
+            from mtg_collector.db.connection import open_connection
+            return open_connection(str(paths.tenant_db_file(i)), str(paths.shared_file()))
+
+        rc = shipper.run_all(reg, state, zone, master=os.urandom(32), open_tenant=open_tenant,
+                             as_of="2026-12-05", out=lines.append)
+        assert rc == 0, lines
+        assert not any("KeyUnregistered" in x or "no lake key" in x for x in lines)
+    finally:
+        reg.close()
+
+
+def test_a_refused_import_leaves_no_active_key_state(home, tmp_path):
+    with pytest.raises(archive.ArchiveError, match="not in the archive"):
+        archive.import_archive(
+            _build(tmp_path, stray_path=f"{SRC_HOME}/source_images/missing.jpg"), "friend", "f@example.com")
+    reg = registry.open_registry()
+    try:
+        assert reg.execute("SELECT count(*) FROM lake_tenant_key WHERE state = 'active'").fetchone()[0] == 0
+    finally:
+        reg.close()
