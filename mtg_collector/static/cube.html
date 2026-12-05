@@ -7,7 +7,13 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cube - MTG Collection</title>
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/shared-card-table.css">
+<link rel="stylesheet" href="/static/shared-card-modal.css">
+<link rel="stylesheet" href="/static/card-list-view.css">
 <style>
+:root { --bg-primary: #1a1a2e; --bg-secondary: #16213e; --border-color: #0f3460; --accent: #e94560; --accent-hover: #c73651; --text-primary: #e0e0e0; --text-secondary: #888; --success: #4caf50; --link-color: #7ec8e3; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { background: #1a1a2e; color: #e0e0e0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; min-height: 100vh; overflow-wrap: anywhere; }
 header { background: #16213e; padding: 10px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-bottom: 2px solid #0f3460; }
@@ -28,6 +34,15 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .counts b { color: #e0e0e0; }
 .offer { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 0.85rem; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.cards-toolbar input, .cards-toolbar select { background: #16213e; color: #e0e0e0; border: 1px solid #0f3460; border-radius: 6px; padding: 5px 8px; font-size: 0.85rem; max-width: 100%; }
+.cards-toolbar .view-controls { display: flex; gap: 8px; align-items: center; }
+.type-group { margin-bottom: 14px; }
+.type-group-header { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border-color); margin-bottom: 6px; font-size: 0.85rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; }
+.row .price { min-width: 4.5em; text-align: right; }
+.basics-toggle { width: 100%; text-align: left; background: #16213e; border-color: #0f3460; }
+.tile-badges { position: absolute; left: 4px; bottom: 4px; right: 4px; display: flex; flex-wrap: wrap; gap: 2px; }
+.badge { background: rgba(0,0,0,0.8); color: #fff; border-radius: 4px; padding: 1px 5px; font-size: 0.7rem; }
+.grid-card .take, .grid-card .release { width: 100%; margin-top: 4px; padding: 3px 6px; font-size: 0.75rem; }
 #tcg-parts { font-size: 0.8rem; margin-bottom: 8px; }
 </style>
 </head>
@@ -39,6 +54,10 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   <a href="/cubes">All Cubes</a>
 </header>
 <main id="main"><p class="muted">Loading…</p></main>
+<script src="/static/shared.js"></script>
+<script src="/static/shared-card-table.js"></script>
+<script src="/static/shared-card-modal.js"></script>
+<script src="/static/card-list-view.js"></script>
 <script src="/static/buy-lists.js"></script>
 <script src="/static/cube.js"></script>
 </body>

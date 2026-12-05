@@ -19,28 +19,53 @@ STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 _CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 
 COUNTS = {"held": 0, "on_order": 0, "free": 1, "elsewhere": 0, "short": 1, "to_buy": 0}
+
+
+def _show(oracle_id, name, type_line, cmc, mana_cost, colors, rarity, price):
+    return {"oracle_id": oracle_id, "name": name, "type_line": type_line, "cmc": cmc,
+            "mana_cost": mana_cost, "colors": colors, "rarity": rarity, "price": price,
+            "image_uri": f"https://img.test/{oracle_id}.jpg", "set_code": "m10",
+            "collector_number": "1", "layout": "normal"}
+
+
 CUBE = {
-    "id": 7, "name": "Test Cube", "description": "d", "source_rule": None, "line_count": 2,
+    "id": 7, "name": "Test Cube", "description": "d", "source_rule": None, "line_count": 5,
     "packs": [{"id": 3, "name": "Pack A", "card_count": 15}],
     "lines": [
-        {"oracle_id": "snap", "name": "Snapcaster Mage", "qty": 1, "printing_id": "p-snap-b",
+        {**_show("snap", "Snapcaster Mage", "Creature — Human Wizard", 2, "{1}{U}", ["U"], "rare", 5.0),
+         "qty": 1, "printing_id": "p-snap-b",
          "held": [], "on_order": [], "elsewhere": [],
          "free": [{"copy_id": 11, "printing_id": "p-snap-a", "finish": "nonfoil"},
                   {"copy_id": 12, "printing_id": "p-snap-b", "finish": "nonfoil"}],
          "counts": COUNTS},
-        {"oracle_id": "bolt", "name": "Lightning Bolt", "qty": 2, "printing_id": "p-bolt",
+        {**_show("bolt", "Lightning Bolt", "Instant", 1, "{R}", ["R"], "common", 1.0),
+         "qty": 2, "printing_id": "p-bolt",
          "held": [], "on_order": [], "free": [], "elsewhere": [],
          "counts": {**COUNTS, "free": 0, "short": 2, "to_buy": 2}},
+        {**_show("birds", "Birds of Paradise", "Creature — Bird", 1, "{G}", ["G"], "rare", 20.0),
+         "qty": 1, "printing_id": "p-birds",
+         "held": [{"copy_id": 31, "printing_id": "p-birds", "finish": "nonfoil", "pack_id": None}],
+         "on_order": [], "free": [], "elsewhere": [],
+         "counts": {**COUNTS, "held": 1, "free": 0, "short": 0}},
+        {**_show("tower", "Command Tower", "Land", 0, "", [], "common", 3.0),
+         "qty": 1, "printing_id": "p-tower",
+         "held": [{"copy_id": 32, "printing_id": "p-tower", "finish": "nonfoil", "pack_id": None}],
+         "on_order": [], "free": [], "elsewhere": [],
+         "counts": {**COUNTS, "held": 1, "free": 0, "short": 0}},
+        {**_show("swamp", "Swamp", "Basic Land — Swamp", 0, "", [], "common", 0.1),
+         "qty": 142, "printing_id": "p-swamp",
+         "held": [], "on_order": [], "free": [], "elsewhere": [],
+         "counts": {**COUNTS, "held": 142, "free": 0, "short": 0}},
     ],
-    "not_on_list": [{"copy_id": 21, "printing_id": "p-bw", "finish": "nonfoil",
-                     "oracle_id": "bw", "name": "Brain Weevil"}],
+    "not_on_list": [{**_show("bw", "Brain Weevil", "Creature — Insect", 3, "{3}", [], "common", 0.5),
+                     "copy_id": 21, "printing_id": "p-bw", "finish": "nonfoil"}],
     "buy_list": [{"oracle_id": "bolt", "name": "Lightning Bolt", "qty": 2,
                   "printing_id": "p-bolt", "set_code": "m10"}],
 }
 
 AFTER = {**CUBE, "lines": [{**CUBE["lines"][0], "free": [], "held": [
     {"copy_id": 12, "printing_id": "p-snap-b", "finish": "nonfoil", "pack_id": None}],
-    "counts": {**COUNTS, "held": 1, "free": 1, "short": 0}}, CUBE["lines"][1]],
+    "counts": {**COUNTS, "held": 1, "free": 1, "short": 0}}, *CUBE["lines"][1:]],
          "not_on_list": []}
 
 POSTS = []
@@ -139,11 +164,114 @@ def test_buy_missing_for_card_kingdom_copies_one_line_per_copy_wanted(page):
     assert page.evaluate("window.__copied") == "1 Lightning Bolt\n1 Lightning Bolt"
 
 
+def _names(page, selector):
+    return page.locator(selector).evaluate_all(
+        "els => els.map(e => e.querySelector('.name').innerText.replace(/^\\d+× /, ''))")
+
+
+def test_the_list_view_groups_by_type_in_the_deck_builders_order_with_counts(page):
+    headers = [h.replace("\n", " ") for h in page.locator(".type-group-header").all_inner_texts()]
+    assert headers == ["CREATURES (2)", "INSTANTS (2)", "LANDS (1)"]
+    assert _names(page, '.type-group[data-type="Creatures"] .row') == ["Birds of Paradise", "Snapcaster Mage"]
+    assert page.locator('.type-group[data-type] .row[data-oracle-id="swamp"]').count() == 0
+
+
+def test_basic_lands_are_one_collapsed_row_that_expands_on_request(page):
+    toggle = page.locator(".basics-toggle")
+    assert toggle.inner_text() == "Basic lands (142)"
+    assert page.locator('.line[data-oracle-id="swamp"]').count() == 0
+
+    toggle.click()
+
+    assert page.locator('.line[data-oracle-id="swamp"]').count() == 1
+    assert page.locator('.type-group[data-type] .row[data-oracle-id="swamp"]').count() == 0
+
+
+def test_the_grid_view_shows_an_image_per_card_with_its_badges(page):
+    page.locator("#view-grid-btn").click()
+
+    assert page.locator("#grid-lines .grid-card img").count() == 4
+    assert page.locator("#col-count").inner_text() == "3"
+    bolt = page.locator('#grid-lines .grid-card[data-key="l:bolt"]')
+    assert "2×" in bolt.inner_text() and "to buy 2" in bolt.inner_text()
+    assert "1 not on list" in page.locator('#grid-extras .grid-card[data-key="e:21"]').inner_text()
+    page.locator("#col-plus").click()
+    assert page.locator("#col-count").inner_text() == "4"
+    assert page.evaluate("localStorage.getItem('cubeGridCols')") == "4"
+    page.locator(".basics-toggle").click()
+    assert page.locator('#grid-basics .grid-card[data-key="l:swamp"]').count() == 1
+
+
+def test_sorting_by_price_and_by_status_reorders_the_cards(page):
+    page.locator("#view-grid-btn").click()
+    page.locator("#sort").select_option("price")
+    assert page.locator("#grid-lines .grid-card").evaluate_all(
+        "els => els.map(e => e.dataset.key)") == ["l:birds", "l:snap", "l:tower", "l:bolt"]
+
+    page.locator("#sort").select_option("status")
+    assert page.locator("#grid-lines .grid-card").evaluate_all(
+        "els => els.map(e => e.dataset.key)")[0] == "l:bolt"
+
+
+def test_the_status_filter_to_buy_leaves_only_lightning_bolt(page):
+    page.locator("#filter-status").select_option("to-buy")
+
+    assert _names(page, ".line") == ["Lightning Bolt"]
+    assert page.locator(".extra").count() == 0
+
+
+def test_the_status_filter_not_on_list_leaves_only_the_extra_copies(page):
+    page.locator("#filter-status").select_option("not-on-list")
+
+    assert page.locator(".line").count() == 0
+    assert _names(page, ".extra") == ["Brain Weevil"]
+
+
+def test_name_and_colour_filters_narrow_the_list(page):
+    page.locator("#filter-text").fill("snap")
+    assert _names(page, ".line") == ["Snapcaster Mage"]
+    page.locator("#filter-text").fill("")
+    page.locator("#filter-color").select_option("C")
+    assert _names(page, ".line") == ["Command Tower"]
+
+
+def test_the_chosen_view_and_sort_survive_a_reload(page):
+    page.locator("#view-grid-btn").click()
+    page.locator("#sort").select_option("price")
+
+    page.reload()
+    page.wait_for_selector(".grid-card")
+
+    assert page.locator("#sort").input_value() == "price"
+    assert page.locator("#view-grid-btn.active").count() == 1
+
+
+def test_clicking_a_card_opens_the_card_modal(page):
+    page.locator('.line[data-oracle-id="bolt"] .name').click()
+
+    page.wait_for_selector(".card-modal-overlay.active")
+
+
+def test_hovering_a_card_shows_its_image(page):
+    page.set_viewport_size({"width": 1200, "height": 800})
+    page.locator('.line[data-oracle-id="bolt"]').hover()
+
+    assert page.locator(".hover-preview").get_attribute("src") == "https://img.test/bolt.jpg"
+    assert page.locator(".hover-preview").is_visible()
+
+
+def test_the_grid_view_fits_a_narrow_viewport(page):
+    page.locator("#view-grid-btn").click()
+    page.locator(".basics-toggle").click()
+
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
 def test_the_cubes_page_links_each_cube_with_its_counts(browser):
     ctx = browser.new_context(viewport={"width": 390, "height": 844})
     p = ctx.new_page()
     p.route("**/*", _fulfill)
-    STATE["cube"] = CUBE
+    STATE["cube"] = {**CUBE, "line_count": 2, "lines": CUBE["lines"][:2]}
     p.goto("https://cube.test/cubes")
     p.wait_for_selector(".row a.name")
 

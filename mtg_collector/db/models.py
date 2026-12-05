@@ -3975,9 +3975,9 @@ class CubeRepository:
         recently released non-digital printing (a printing and a set both not
         digital).  A not-on-list copy shows its own printing.  ``type_line``,
         ``mana_cost``, ``cmc`` and ``colors`` are the card's; ``rarity``,
-        ``image_uri`` and ``price`` (TCGplayer's, in the finish the printing or copy
+        ``image_uri``, ``set_code``, ``collector_number``, ``layout`` (what the card modal opens on) and ``price`` (TCGplayer's, in the finish the printing or copy
         has) are the printing's."""
-        bare = sorted({l["oracle_id"] for l in lines if not l["printing_id"]})
+        bare = sorted({line["oracle_id"] for line in lines if not line["printing_id"]})
         default = {r["oracle_id"]: r["printing_id"] for r in self.conn.execute(
             """SELECT oracle_id, printing_id FROM (
                    SELECT p.oracle_id, p.printing_id,
@@ -3987,11 +3987,12 @@ class CubeRepository:
                     WHERE p.oracle_id IN (SELECT value FROM json_each(?))
                       AND COALESCE(p.digital, 0) = 0 AND s.digital = 0)
                 WHERE rn = 1""", (json.dumps(bare),))} if bare else {}
-        shown = {l["oracle_id"]: l["printing_id"] or default.get(l["oracle_id"]) for l in lines}
+        shown = {line["oracle_id"]: line["printing_id"] or default.get(line["oracle_id"]) for line in lines}
         wanted = sorted({pid for pid in shown.values() if pid}
                         | {c["printing_id"] for c in not_on_list})
         facts = {r["printing_id"]: r for r in self.conn.execute(
-            """SELECT p.printing_id, p.rarity, p.image_uri, p.finishes,
+            """SELECT p.printing_id, p.rarity, p.image_uri, p.finishes, p.set_code,
+                      p.collector_number, p.layout,
                       cd.type_line, cd.mana_cost, cd.cmc, cd.colors,
                       _n.price AS normal_price, _f.price AS foil_price
                  FROM printings p
@@ -4009,16 +4010,18 @@ class CubeRepository:
             r = facts.get(printing_id)
             if r is None:
                 return {"type_line": None, "mana_cost": None, "cmc": None, "colors": [],
-                        "rarity": None, "image_uri": None, "price": None}
+                        "rarity": None, "image_uri": None, "price": None,
+                        "set_code": None, "collector_number": None, "layout": None}
             return {"type_line": r["type_line"], "mana_cost": r["mana_cost"], "cmc": r["cmc"],
                     "colors": parse_json_array(r["colors"]), "rarity": r["rarity"],
-                    "image_uri": r["image_uri"],
+                    "image_uri": r["image_uri"], "set_code": r["set_code"],
+                    "collector_number": r["collector_number"], "layout": r["layout"],
                     "price": r["foil_price" if foil else "normal_price"]}
 
-        for l in lines:
-            pid = shown[l["oracle_id"]]
+        for line in lines:
+            pid = shown[line["oracle_id"]]
             r = facts.get(pid)
-            l.update(display(pid, r is not None and "nonfoil" not in (r["finishes"] or "")))
+            line.update(display(pid, r is not None and "nonfoil" not in (r["finishes"] or "")))
         for c in not_on_list:
             c.update(display(c["printing_id"], c["finish"] in ("foil", "etched")))
 
