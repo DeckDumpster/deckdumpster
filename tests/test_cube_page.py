@@ -68,6 +68,24 @@ AFTER = {**CUBE, "lines": [{**CUBE["lines"][0], "free": [], "held": [
     "counts": {**COUNTS, "held": 1, "free": 1, "short": 0}}, *CUBE["lines"][1:]],
          "not_on_list": []}
 
+def _deck_card(cid, name, type_line, qty, pid):
+    return {"id": cid, "oracle_id": name.lower(), "name": name, "type_line": type_line,
+            "mana_cost": "", "printing_id": pid, "set_code": "m10", "collector_number": str(cid),
+            "image_uri": f"https://img.test/{pid}.jpg", "rarity": "common",
+            "deck_zone": "mainboard", "quantity": qty, "collection_ids": [cid]}
+
+
+_BEAR = _deck_card(1, "Grizzly Bears", "Creature — Bear", 1, "p-bear")
+_SWAMP = _deck_card(2, "Swamp", "Basic Land — Swamp", 20, "p-swamp")
+
+
+def _pack_deck(cube_id):
+    deck = {"id": 3, "name": "Pack A", "format": None, "state": "constructed",
+            "cube_id": cube_id, "cube_name": "Test Cube" if cube_id else None}
+    return {"deck": deck, "commander": None,
+            "groups": {"Creatures": [_BEAR], "Lands": [_SWAMP]}}, [_BEAR, _SWAMP]
+
+
 POSTS = []
 #: What PUT and DELETE on the cube answer: (status, body), set per test.
 WRITE_REPLY = {}
@@ -90,11 +108,17 @@ def _fulfill(route):
             STATE["cube"] = AFTER
         route.fulfill(status=200, content_type="application/json", body=json.dumps(STATE["cube"]))
         return
+    if path in ("/api/deck-builder/3", "/api/decks/3/cards"):
+        builder, cards = _pack_deck(STATE["deck_cube_id"])
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps(builder if "builder" in path else cards))
+        return
     if path == "/api/cubes":
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps([{"id": 7, "name": STATE["cube"]["name"], "line_count": 2}]))
         return
     file = (STATIC / "cube.html" if path.startswith("/cubes/")
+            else STATIC / "deck_builder.html" if path == "/decks/3"
             else STATIC / "cubes.html" if path == "/cubes" else None)
     if file is None and path.startswith("/static/"):
         file = STATIC / path.removeprefix("/static/")
@@ -409,3 +433,50 @@ def test_the_header_and_open_modals_fit_a_narrow_viewport(page):
     page.locator("#rename-modal [data-close]").click()
     page.locator("#delete-btn").click()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def _open_deck(browser, cube_id, view):
+    ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    p = ctx.new_page()
+    errors = []
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    p.route("**/*", _fulfill)
+    STATE["deck_cube_id"] = cube_id
+    p.add_init_script(f"localStorage.setItem('deckDetailView', '{view}')")
+    p.goto("https://cube.test/decks/3")
+    p.wait_for_selector(".type-group-header" if view == "list" else ".grid-card")
+    return ctx, p, errors
+
+
+def test_a_packs_basic_lands_form_one_collapsed_row_that_expands(browser):
+    ctx, p, errors = _open_deck(browser, 7, "list")
+    toggle = p.locator(".basics-toggle")
+    assert toggle.inner_text() == "Basic lands (20)"
+    assert p.locator('.card-row:has-text("Swamp")').count() == 0
+    assert "Lands" not in p.locator(".type-group-header").all_inner_texts()[0]
+
+    toggle.click()
+
+    assert p.locator('.card-row:has-text("Swamp") .qty-btn').count() == 2
+    ctx.close()
+    assert not errors, errors
+
+
+def test_a_packs_basic_lands_collapse_in_the_grid_too(browser):
+    ctx, p, errors = _open_deck(browser, 7, "grid")
+    assert p.locator(".basics-toggle").inner_text() == "Basic lands (20)"
+    assert p.locator('.grid-card:has-text("Swamp")').count() == 0
+
+    p.locator(".basics-toggle").click()
+
+    assert p.locator('.grid-card:has-text("Swamp")').count() == 1
+    ctx.close()
+    assert not errors, errors
+
+
+def test_a_deck_that_is_no_cubes_pack_keeps_its_swamps_in_lands(browser):
+    ctx, p, errors = _open_deck(browser, None, "list")
+    assert p.locator(".basics-toggle").count() == 0
+    assert p.locator('.card-row:has-text("Swamp")').count() == 1
+    ctx.close()
+    assert not errors, errors
