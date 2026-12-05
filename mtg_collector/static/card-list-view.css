@@ -221,6 +221,9 @@
 
 .view-controls { display: flex; align-items: center; gap: 8px; }
 
+.type-group {
+  margin-bottom: 16px;
+  break-inside: avoid;
 }
 
 .type-group-header {

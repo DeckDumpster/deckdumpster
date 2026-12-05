@@ -102,7 +102,7 @@ function cubeMatches(c, extra) {
 const cubeBadgeList = (c, extra) => extra ? ['1 not on list'] : [
   ...(c.counts.to_buy > 0 ? [`to buy ${c.counts.to_buy}`] : []),
   ...(c.counts.short > 0 ? [`short ${c.counts.short}`] : [])];
-const cubeBadgesHtml = (c, extra) => cubeBadgeList(c, extra).map(b => `<span class="badge">${cubeEsc(b)}</span>`).join('');
+const cubeBadgesHtml = (c, extra) => cubeBadgeList(c, extra).map(b => `<span class="line-badge">${cubeEsc(b)}</span>`).join('');
 
 const cubeTakeButton = l => (l.counts.short > 0 && l.free.length
   ? `<button class="take" data-copy-id="${copyToTake(l).copy_id}">Take</button>` : '');
@@ -163,7 +163,7 @@ function cubeFillGrids(grids) {
     const el = document.getElementById(id);
     renderCardGrid(el, tiles, cubeState.cols, {
       qtyHtml: t => `<span class="grid-qty">${t.extra ? 1 : t.qty}×</span>`,
-      badgesHtml: t => `<div class="tile-badges">${t.badges.map(b => `<span class="badge">${cubeEsc(b)}</span>`).join('')}</div>`,
+      badgesHtml: t => `<div class="tile-badges">${t.badges.map(b => `<span class="line-badge">${cubeEsc(b)}</span>`).join('')}</div>`,
       extraHtml: t => `<div class="card-row tile-controls">${t.extra ? cubeReleaseButton(t)
         : cubeSwapButton(t) + cubeQtyControls(t) + cubeTakeButton(t)}</div>`,
     });

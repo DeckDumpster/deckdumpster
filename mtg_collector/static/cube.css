@@ -3,7 +3,7 @@
 .cube-line .card-name { flex: 1 1 8em; }
 .cube-line .price { min-width: 4.5em; text-align: right; }
 .cube-badges { display: inline-flex; flex-wrap: wrap; gap: 2px; }
-.badge { background: rgba(0,0,0,0.8); color: #fff; border-radius: 4px; padding: 1px 5px; font-size: 0.7rem; }
+.line-badge { background: rgba(0,0,0,0.8); color: #fff; border-radius: 4px; padding: 1px 5px; font-size: 0.7rem; }
 .tile-badges { position: absolute; left: 4px; bottom: 4px; right: 4px; display: flex; flex-wrap: wrap; gap: 2px; }
 .card-row .take, .card-row .release { padding: 2px 8px; font-size: 0.75rem; }
 .tile-controls { justify-content: center; flex-wrap: wrap; }

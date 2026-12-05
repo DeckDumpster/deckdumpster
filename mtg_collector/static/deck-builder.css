@@ -129,9 +129,6 @@
   column-gap: 24px;
 }
 
-.type-group {
-  margin-bottom: 16px;
-  break-inside: avoid;
 /* Card grid */
 .deck-grid { padding: 0; }
 /* Completeness section */
