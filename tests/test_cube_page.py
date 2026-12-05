@@ -568,12 +568,99 @@ def test_the_cubes_page_links_each_cube_with_its_counts(browser):
     p.route("**/*", _fulfill)
     STATE["cube"] = {**CUBE, "line_count": 2, "card_count": 3, "lines": CUBE["lines"][:2]}
     p.goto("https://cube.test/cubes")
-    p.wait_for_selector(".row a.name")
+    p.wait_for_selector(".deck-card h3 a")
 
-    assert p.locator(".row a.name").get_attribute("href") == "/cubes/7"
-    assert p.locator(".row .counts").inner_text().split() == [
-        "3", "cards", "0", "held", "2", "to", "buy"]
-    assert p.locator(".row .packs").inner_text() == "Pack A"
+    assert p.locator(".deck-card h3 a").get_attribute("href") == "/cubes/7"
+    assert p.locator(".deck-card .stats").inner_text().split() == [
+        "3", "cards", "0", "held", "2", "to", "buy", "Pack", "A"]
+    assert p.locator(".deck-card .packs").inner_text() == "Pack A"
+    ctx.close()
+
+
+def _cubes_page(browser, width=390):
+    ctx = browser.new_context(viewport={"width": width, "height": 844})
+    p = ctx.new_page()
+    p.route("**/*", _fulfill)
+    STATE["cube"] = {**CUBE, "line_count": 2, "card_count": 3, "lines": CUBE["lines"][:2]}
+    p.goto("https://cube.test/cubes")
+    p.wait_for_selector(".deck-card h3 a")
+    return ctx, p
+
+
+def _fits(p):
+    return p.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_the_cubes_page_shows_one_deck_card_tile_per_cube_with_its_stats(browser):
+    ctx, p = _cubes_page(browser)
+
+    assert p.locator(".deck-card").count() == 1
+    assert p.locator(".deck-card h3 a").get_attribute("href") == "/cubes/7"
+    assert p.locator(".deck-card .meta").inner_text() == "d"
+    assert p.locator(".deck-card .stats").inner_text().split() == [
+        "3", "cards", "0", "held", "2", "to", "buy", "Pack", "A"]
+    ctx.close()
+
+
+def test_the_cubes_table_toggle_shows_the_same_cubes_and_survives_a_reload(browser):
+    ctx, p = _cubes_page(browser)
+    p.locator("#view-table-btn").click()
+    p.wait_for_selector(".deck-table")
+    p.reload()
+    p.wait_for_selector(".deck-table")
+
+    assert p.locator(".deck-card").count() == 0
+    assert p.locator(".deck-table tbody tr").count() == 1
+    assert p.locator(".deck-table tbody tr").inner_text().split() == [
+        "Test", "Cube", "d", "3", "0", "2", "Pack", "A"]
+    assert p.locator(".deck-table td a").get_attribute("href") == "/cubes/7"
+    assert _fits(p)
+    ctx.close()
+
+
+def test_new_cube_opens_the_create_form_in_the_shared_modal(browser):
+    ctx, p = _cubes_page(browser)
+    assert p.locator(".modal-backdrop.active").count() == 0
+    p.locator("#new-cube").click()
+
+    assert p.locator(".modal-backdrop.active .modal #new-cube-form").is_visible()
+    p.locator("#nc-mode-rule").check()
+    assert _fits(p)
+    ctx.close()
+
+
+def test_the_cubes_page_fits_a_phone_in_card_view(browser):
+    ctx, p = _cubes_page(browser)
+
+    assert _fits(p)
+    ctx.close()
+
+
+def test_the_cubes_page_holds_no_style_element_of_its_own():
+    assert "<style" not in (STATIC / "cubes.html").read_text()
+
+
+def test_the_decks_page_still_draws_deck_card_tiles_and_a_table_toggle(browser):
+    def serve(route):
+        path = urlparse(route.request.url).path
+        if path == "/decks":
+            body = (STATIC / "decks.html").read_text().replace(
+                "/*INIT_DATA*/", json.dumps([{"id": 4, "name": "Free Deck", "state": "idea"}]))
+            route.fulfill(status=200, content_type="text/html", body=body)
+        elif path == "/api/deck-groups":
+            route.fulfill(status=200, content_type="application/json", body="[]")
+        else:
+            _fulfill(route)
+
+    ctx = browser.new_context(viewport={"width": 1200, "height": 800})
+    p = ctx.new_page()
+    p.route("**/*", serve)
+    p.goto("https://cube.test/decks")
+    p.wait_for_selector(".deck-card h3 a")
+    assert p.locator(".deck-card h3 a").inner_text() == "Free Deck"
+    p.locator("#view-table-btn").click()
+    p.wait_for_selector(".deck-table")
+    assert p.locator(".deck-table td a").inner_text() == "Free Deck"
     ctx.close()
 
 
@@ -733,8 +820,8 @@ def test_renaming_sends_the_name_and_description_and_the_new_name_shows_on_both_
     assert POSTS == [("PUT", "/api/cubes/7", {"name": "New Name", "description": "d"})]
     assert not page.locator("#rename-modal.active").count()
     page.goto("https://cube.test/cubes")
-    page.wait_for_selector(".row a.name")
-    assert page.locator(".row a.name").inner_text() == "New Name"
+    page.wait_for_selector(".deck-card h3 a")
+    assert page.locator(".deck-card h3 a").inner_text() == "New Name"
 
 
 def test_a_refused_rename_shows_in_the_modal_which_stays_open(page):
@@ -927,7 +1014,7 @@ def cubes_page(browser):
     NEW["calls"].clear()
     NEW["build_status"] = 200
     p.goto("https://cube.test/cubes")
-    p.wait_for_selector(".row a.name")
+    p.wait_for_selector(".deck-card h3 a")
     p.locator("#new-cube").click()
     p.locator("#nc-name").fill("Fresh")
     p.locator("#nc-description").fill("my cube")
