@@ -14,12 +14,6 @@ variable "permissions_boundary_arn" {
   default     = "arn:aws:iam::189923011121:policy/terraform-deploy-boundary"
 }
 
-variable "tenant_zone_days" {
-  type        = number
-  description = "Days an object under tenant/ is kept (deploy/LAKE-SOP.md: 90)."
-  default     = 90
-}
-
 variable "tenant_files_noncurrent_days" {
   type        = number
   description = "Recovery window for tenant-files/: days a deleted or overwritten object's old version is kept."

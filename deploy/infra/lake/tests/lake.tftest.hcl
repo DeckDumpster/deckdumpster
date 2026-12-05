@@ -60,9 +60,10 @@ run "lifecycle_touches_only_tenant" {
   assert {
     condition = alltrue([
       for r in aws_s3_bucket_lifecycle_configuration.lake.rule :
-      r.filter[0].prefix == "tenant/" ? (length(r.expiration) == 1 && r.expiration[0].days == 90) : true
+      r.filter[0].prefix == "tenant/" ?
+      (length(r.expiration) == 0 && one(r.noncurrent_version_expiration).noncurrent_days == 1) : true
     ])
-    error_message = "tenant/ expires at 90 days"
+    error_message = "tenant/ has no current-object expiry and expires noncurrent versions"
   }
   assert {
     condition = one([

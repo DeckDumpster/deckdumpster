@@ -41,7 +41,7 @@ resource "aws_s3_bucket_versioning" "lake" {
   }
 }
 
-# There is deliberately no expiry on raw/ or lake/. tenant/ expires at 90 days; tenant-files/ expires only old versions (30 days) and never a current object.
+# There is deliberately no expiry on raw/ or lake/. tenant/ expires only noncurrent versions (1 day) and never a current object, so a tenant's holdings live until a purge removes them; tenant-files/ expires only old versions (30 days) and never a current object.
 resource "aws_s3_bucket_lifecycle_configuration" "lake" {
   bucket = aws_s3_bucket.lake.id
 
@@ -51,10 +51,6 @@ resource "aws_s3_bucket_lifecycle_configuration" "lake" {
 
     filter {
       prefix = "tenant/"
-    }
-
-    expiration {
-      days = var.tenant_zone_days
     }
 
     noncurrent_version_expiration {

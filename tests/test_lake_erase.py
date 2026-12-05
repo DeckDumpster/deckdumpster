@@ -104,3 +104,32 @@ def test_confirm_must_repeat_the_handle(world):
     with pytest.raises(SystemExit) as e:
         erase.main(["gone", "--confirm", "other", "--dest", "/tmp/none"])
     assert e.value.code == erase.EXIT_ERROR
+
+
+def test_cli_purge_empties_the_zone_partition_and_tombstones_the_key(world, monkeypatch, tmp_path):
+    reg, state, zone, gone, keep = world
+    registry.detach_tenant(reg, "gone")
+    monkeypatch.setenv("MTGC_LAKE_TENANT_URI", str(tmp_path / "zone"))
+    from mtg_collector.cli import tenant_cmd
+    import argparse
+
+    tenant_cmd.run_purge(argparse.Namespace(handle="gone", confirm="gone"))
+    assert zone.list(rs.tenant_prefix(gone)) == []
+    assert lake_keys.state(reg, gone) == "tombstoned"
+    assert zone.list(rs.tenant_prefix(keep))
+
+
+def test_cli_purge_fails_naming_the_command_when_the_zone_will_not_empty(world, monkeypatch, tmp_path, capsys):
+    reg, state, zone, gone, _ = world
+    registry.detach_tenant(reg, "gone")
+    monkeypatch.setenv("MTGC_LAKE_TENANT_URI", str(tmp_path / "zone"))
+    monkeypatch.setattr(shipper.Zone, "delete", lambda self, key: None)
+    from mtg_collector.cli import tenant_cmd
+    import argparse
+
+    with pytest.raises(SystemExit) as e:
+        tenant_cmd.run_purge(argparse.Namespace(handle="gone", confirm="gone"))
+    assert e.value.code == 1
+    assert "mtg-erase gone --confirm gone" in capsys.readouterr().err
+    row = reg.execute("SELECT * FROM user WHERE database_id = ?", (gone,)).fetchone()
+    assert registry.state(row) == "detached"
