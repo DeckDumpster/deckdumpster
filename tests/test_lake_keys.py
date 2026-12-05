@@ -170,9 +170,9 @@ def test_purge_tombstones_the_lake_key(reg, monkeypatch):
 def test_lake_key_state_is_not_the_byo_key_row(reg, monkeypatch):
     monkeypatch.setenv("MTGC_MASTER_KEY", keycrypt.generate_master_key())
     i = registry.create_tenant(reg, "alice")
+    keys.tombstone(reg, i, "revoked")
     registry.set_tenant_key(reg, "alice", "sk-ant-x")
-    assert keys.state(reg, i) is None
-    keys.register(reg, i)
+    assert keys.state(reg, i) == "tombstoned"
     assert registry.get_tenant_key(reg, i) == "sk-ant-x"
     assert reg.execute("SELECT count(*) FROM tenant_key").fetchone()[0] == 1
 

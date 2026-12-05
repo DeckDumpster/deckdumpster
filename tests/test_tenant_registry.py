@@ -320,3 +320,32 @@ def test_cli_migrate_requires_handle_or_all(home):
 def test_cli_error_is_nonzero(home):
     r = _mtg(home, "tenant", "detach", "nobody")
     assert r.returncode == 1 and "no active tenant" in r.stderr
+
+
+def test_create_registers_the_lake_key_in_the_same_act(reg):
+    from mtg_collector.lake import keys
+    i = registry.create_tenant(reg, "ryan")
+    assert keys.state(reg, i) == "active"
+
+
+def test_adopt_registers_the_lake_key_in_the_same_act(reg, tmp_path):
+    from mtg_collector.db.schema import init_db
+    from mtg_collector.lake import keys
+    src = tmp_path / "collection.sqlite"
+    c = sqlite3.connect(src)
+    init_db(c)
+    c.commit()
+    c.close()
+    i = registry.adopt_database(reg, "ryan", str(src))
+    assert keys.state(reg, i) == "active"
+
+
+def test_a_refused_adopt_leaves_no_key_state(reg, tmp_path):
+    src = tmp_path / "other.sqlite"
+    c = sqlite3.connect(src)
+    c.execute("CREATE TABLE t (a)")
+    c.commit()
+    c.close()
+    with pytest.raises(registry.RegistryError):
+        registry.adopt_database(reg, "ryan", str(src))
+    assert reg.execute("SELECT count(*) FROM lake_tenant_key").fetchone()[0] == 0
