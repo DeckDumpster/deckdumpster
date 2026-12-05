@@ -211,6 +211,7 @@ def create_tenant(conn, handle: str, *, init_files: bool = True) -> str:
             "INSERT INTO user (database_id, handle, created_at) VALUES (?, ?, ?)",
             (database_id, handle, now_iso()),
         )
+        lake_keys.register(conn, database_id)
         if init_files:
             try:
                 _init_tenant_file(database_id)
@@ -314,6 +315,7 @@ def adopt_database(conn, handle: str, source: str) -> str:
             "INSERT INTO user (database_id, handle, created_at) VALUES (?, ?, ?)",
             (database_id, handle, now_iso()),
         )
+        lake_keys.register(conn, database_id)
         try:
             src = sqlite3.connect("file:" + os.path.abspath(source) + "?mode=ro", uri=True)
             with closing(src):
