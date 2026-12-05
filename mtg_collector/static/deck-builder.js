@@ -14,6 +14,7 @@
   const COL_MIN = CARD_GRID_COL_MIN, COL_MAX = CARD_GRID_COL_MAX;
   let gridCols = loadGridCols('deckDetailGridCols');
   let deckCards = [];
+  let basicsOpen = false;
   let selectedCardIds = new Set();
   let pickerSelected = new Set();
   let cardModal = null;
@@ -451,6 +452,18 @@
       showSwapModal(deck.id, swapBtn.dataset.printingId, swapBtn.dataset.oracleId);
     });
 
+    // Basic lands row of a cube's pack (list and grid). Bound to elements this render
+    // rebuilt, so a reload never leaves a second listener on them.
+    for (const el of [typeGroupsEl, document.getElementById('deck-grid')]) {
+      el.addEventListener('click', (e) => {
+        if (!e.target.closest('.basics-toggle')) return;
+        basicsOpen = !basicsOpen;
+        const b = window._builderData;
+        document.getElementById('type-groups').innerHTML = renderGroups(b.groups, b.commander, b.deck);
+        if (currentView === 'grid') renderGrid();
+      });
+    }
+
     // Adjust card quantity (+/-)
     typeGroupsEl.addEventListener('click', async (e) => {
       const btn = e.target.closest('.qty-btn');
@@ -682,9 +695,21 @@
       container.innerHTML = '<div style="text-align:center; color:var(--text-secondary); padding:24px;">No cards in this zone</div>';
       return;
     }
-    renderCardGrid(container, cards, gridCols, {
-      qtyHtml: c => c.quantity && c.quantity > 1 ? `<span class="grid-qty">${c.quantity}x</span>` : '',
-    });
+    const opts = { qtyHtml: c => c.quantity && c.quantity > 1 ? `<span class="grid-qty">${c.quantity}x</span>` : '' };
+    const collapse = !!(window._builderData && window._builderData.deck.cube_id);
+    const basics = collapse ? cards.filter(isBasicLand) : [];
+    if (!basics.length) { renderCardGrid(container, cards, gridCols, opts); return; }
+    // A cube's pack: its basic lands are one row, collapsed until asked for.
+    container.style.display = '';
+    container.innerHTML = '<div id="grid-spells"></div>'
+      + `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + (c.quantity || 1), 0), basicsOpen)}</div>`
+      + (basicsOpen ? '<div id="grid-basics"></div>' : '');
+    for (const [id, set] of [['grid-spells', cards.filter(c => !isBasicLand(c))], ['grid-basics', basicsOpen ? basics : []]]) {
+      const el = document.getElementById(id);
+      if (!el || !set.length) continue;
+      renderCardGrid(el, set, gridCols, opts);
+      [...el.children].forEach((tile, i) => { tile.dataset.idx = cards.indexOf(set[i]); });
+    }
   }
 
   function renderGroups(groups, commander, deck) {
@@ -700,12 +725,28 @@
         </div>
       </div>`;
     }
+    // A cube's pack collapses its basic lands into one row; the group counts still hold them.
+    const collapse = !!(deck && deck.cube_id);
+    let basics = [];
     for (const [type, cards] of Object.entries(groups)) {
       let typeTotal = 0;
       for (const c of cards) typeTotal += (c.quantity || 1);
+      const shown = collapse ? cards.filter(c => !isBasicLand(c)) : cards;
+      if (collapse) basics = basics.concat(cards.filter(isBasicLand));
       html += `<div class="type-group">
         ${typeGroupHeaderHtml(type, typeTotal)}`;
-      for (const c of cards) {
+      for (const c of shown) html += deckRowHtml(c, showSwap);
+      html += '</div>';
+    }
+    if (basics.length) {
+      html += `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + (c.quantity || 1), 0), basicsOpen)}`;
+      if (basicsOpen) for (const c of basics) html += deckRowHtml(c, showSwap);
+      html += '</div>';
+    }
+    return html;
+  }
+
+  function deckRowHtml(c, showSwap) {
         const qty = c.quantity || 1;
         const zone = c.deck_zone || 'mainboard';
         const pid = c.printing_id || '';
@@ -718,15 +759,11 @@
           + `<span class="qty-count">${qty}</span>`
           + `<button class="qty-btn" data-delta="1" data-printing-id="${pid}" data-zone="${zone}" title="Add one">&plus;</button>`
           + `</span>` : '';
-        html += `<div class="card-row" data-image-uri="${esc(c.image_uri || '')}" data-card-name="${esc(c.name)}">
+        return `<div class="card-row" data-image-uri="${esc(c.image_uri || '')}" data-card-name="${esc(c.name)}">
           <span class="card-name"><a href="/card/${esc(c.set_code)}/${esc(c.collector_number)}">${esc(c.name)}</a></span>
           <span class="mana-icons">${renderMana(c.mana_cost)}</span>
           ${swapBtn}${qtyControls}
         </div>`;
-      }
-      html += '</div>';
-    }
-    return html;
   }
 
   // ── Edit Deck Modal ──

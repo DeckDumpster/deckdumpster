@@ -76,6 +76,24 @@ AFTER = {**CUBE, "lines": [{**CUBE["lines"][0], "free": [], "held": [
     "counts": {**COUNTS, "held": 1, "free": 1, "short": 0}}, *CUBE["lines"][1:]],
          "not_on_list": []}
 
+def _deck_card(cid, name, type_line, qty, pid):
+    return {"id": cid, "oracle_id": name.lower(), "name": name, "type_line": type_line,
+            "mana_cost": "", "printing_id": pid, "set_code": "m10", "collector_number": str(cid),
+            "image_uri": f"https://img.test/{pid}.jpg", "rarity": "common",
+            "deck_zone": "mainboard", "quantity": qty, "collection_ids": [cid]}
+
+
+_BEAR = _deck_card(1, "Grizzly Bears", "Creature — Bear", 1, "p-bear")
+_SWAMP = _deck_card(2, "Swamp", "Basic Land — Swamp", 20, "p-swamp")
+
+
+def _pack_deck(cube_id):
+    deck = {"id": 3, "name": "Pack A", "format": None, "state": "constructed",
+            "cube_id": cube_id, "cube_name": "Test Cube" if cube_id else None}
+    return {"deck": deck, "commander": None,
+            "groups": {"Creatures": [_BEAR], "Lands": [_SWAMP]}}, [_BEAR, _SWAMP]
+
+
 POSTS = []
 PUTS = []
 #: oracle_id -> printings, as /api/printings/by-oracle answers.
@@ -118,11 +136,23 @@ def _fulfill(route):
             STATE["cube"] = STATE.get("after", AFTER)
         route.fulfill(status=200, content_type="application/json", body=json.dumps(STATE["cube"]))
         return
+    if path in ("/api/deck-builder/3", "/api/decks/3/cards"):
+        builder, cards = _pack_deck(STATE["deck_cube_id"])
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps(builder if "builder" in path else cards))
+        return
+    if path == "/api/decks/3/cards/quantity":
+        route.fulfill(status=200, content_type="application/json", body="{}")
+        return
+    if path == "/api/decks/3/expected":
+        route.fulfill(status=200, content_type="application/json", body="[]")
+        return
     if path == "/api/cubes":
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps([{"id": 7, "name": STATE["cube"]["name"], "line_count": 2}]))
         return
     file = (STATIC / "cube.html" if path.startswith("/cubes/")
+            else STATIC / "deck_builder.html" if path == "/decks/3"
             else STATIC / "cubes.html" if path == "/cubes" else None)
     if file is None and path.startswith("/static/"):
         file = STATIC / path.removeprefix("/static/")
@@ -582,3 +612,67 @@ def test_the_header_and_open_modals_fit_a_narrow_viewport(page):
     page.locator("#rename-modal [data-close]").click()
     page.locator("#delete-btn").click()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def _open_deck(browser, cube_id, view):
+    ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    p = ctx.new_page()
+    errors = []
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    p.route("**/*", _fulfill)
+    STATE["deck_cube_id"] = cube_id
+    p.add_init_script(f"localStorage.setItem('deckDetailView', '{view}')")
+    p.goto("https://cube.test/decks/3")
+    p.wait_for_selector(".type-group-header" if view == "list" else ".grid-card")
+    return ctx, p, errors
+
+
+def test_a_packs_basic_lands_form_one_collapsed_row_that_expands(browser):
+    ctx, p, errors = _open_deck(browser, 7, "list")
+    toggle = p.locator("#type-groups .basics-toggle")
+    assert toggle.inner_text() == "Basic lands (20)"
+    assert p.locator('.card-row:has-text("Swamp")').count() == 0
+    assert ["CREATURES\n(1)", "LANDS\n(20)"] == p.locator(".type-group-header").all_inner_texts()
+
+    toggle.click()
+
+    assert p.locator('.card-row:has-text("Swamp") .qty-btn').count() == 2
+    assert p.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+
+    # A quantity change reloads the builder; the row must still toggle after it.
+    with p.expect_response(lambda r: urlparse(r.url).path == "/api/decks/3/cards"):
+        # Hovering the row swaps the preview image in, which shifts the layout under a
+        # real pointer at 390px; the click event is what the handler answers to.
+        p.locator('.card-row:has-text("Swamp") .qty-btn[data-delta="1"]').dispatch_event("click")
+    toggle.click()
+    p.wait_for_function("document.querySelectorAll('#type-groups .card-row').length === 1")
+    assert p.locator('.card-row:has-text("Swamp")').count() == 0
+    ctx.close()
+    assert not errors, errors
+
+
+def test_a_packs_basic_lands_collapse_in_the_grid_too(browser):
+    ctx, p, errors = _open_deck(browser, 7, "grid")
+    toggle = p.locator("#deck-grid .basics-toggle")
+    assert toggle.inner_text() == "Basic lands (20)"
+    assert p.locator('#deck-grid .grid-card:has-text("Swamp")').count() == 0
+
+    toggle.click()
+
+    assert p.locator('#deck-grid .grid-card:has-text("Swamp")').count() == 1
+    assert p.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+    # Each tile's idx still names its own card after the split into two grids.
+    names = p.evaluate("""[...document.querySelectorAll('#deck-grid .grid-card')].map(t =>
+        [t.textContent, window._deckCards.filter(c => (c.deck_zone || 'mainboard') === 'mainboard')[+t.dataset.idx].name])""")
+    assert len(names) == 2
+    assert all(n in text for text, n in names), names
+    ctx.close()
+    assert not errors, errors
+
+
+def test_a_deck_that_is_no_cubes_pack_keeps_its_swamps_in_lands(browser):
+    ctx, p, errors = _open_deck(browser, None, "list")
+    assert p.locator(".basics-toggle").count() == 0
+    assert p.locator('.card-row:has-text("Swamp")').count() == 1
+    ctx.close()
+    assert not errors, errors
