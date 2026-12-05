@@ -3889,7 +3889,8 @@ class CubeRepository:
 
         ``not_on_list`` is the held copies that fill no line: all of a card the list
         does not name, and a card's held copies past q (the highest copy ids).
-        ``buy_list`` is each line with to_buy > 0, at its preferred printing or None.
+        ``buy_list`` is each line with to_buy > 0, at its preferred printing (and that
+        printing's ``set_code``) or None.
         Reading moves no copy."""
         rows = self.conn.execute(
             f"""SELECT col.id AS copy_id, col.printing_id, col.finish, col.status,
@@ -3957,6 +3958,13 @@ class CubeRepository:
             not_on_list += [{**c, "oracle_id": oracle_id, "name": names[oracle_id]}
                             for c in b["held"]]
         not_on_list.sort(key=lambda c: c["copy_id"])
+        # The preferred printing's set, for a buy list a vendor reads by set.
+        wanted = sorted({e["printing_id"] for e in buy_list if e["printing_id"]})
+        sets = {r["printing_id"]: r["set_code"] for r in self.conn.execute(
+            f"SELECT printing_id, set_code FROM printings WHERE printing_id IN "
+            f"({','.join('?' * len(wanted))})", wanted)} if wanted else {}
+        for entry in buy_list:
+            entry["set_code"] = sets.get(entry["printing_id"])
         return {"lines": lines, "not_on_list": not_on_list, "buy_list": buy_list}
 
     def copies(self, cube_id: int) -> List[Dict[str, Any]]:

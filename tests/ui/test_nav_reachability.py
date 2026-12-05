@@ -100,6 +100,7 @@ PARAMETRIZED_SAMPLES = {
     "/card/": "/card/fdn/1",
     "/batches/": "/batches/1",
     "/orders/": "/orders/1",
+    "/cubes/": "/cubes/1",
 }
 
 
