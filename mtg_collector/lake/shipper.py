@@ -36,8 +36,8 @@ import json
 import os
 import re
 import sqlite3
-from datetime import date, timedelta
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 import pyarrow as pa
 import pyarrow.fs as pafs
