@@ -32,20 +32,30 @@ def shipped_columns(conn: sqlite3.Connection, source: str) -> list[str]:
     return _columns(conn, source)
 
 
-def emit(conn: sqlite3.Connection, source: str | None = None) -> int:
-    """Append an upsert for every current row of `source` (default: both).
+def emit(conn: sqlite3.Connection, source: str | None = None,
+         row_ids: list[int] | None = None) -> int:
+    """Append an upsert for every current row of `source` (default: both), or,
+    given `row_ids` (which needs a `source`), for those of its rows that still exist.
 
     Returns the number of outbox rows written.  Runs in one transaction.
     """
+    if row_ids is not None and source is None:
+        raise ValueError("row_ids names rows of one source")
     written = 0
     for src in [source] if source else SOURCES:
         if src not in SOURCES:
             raise ValueError(f"unknown holdings source {src!r}")
         cols = _columns(conn, src)
         obj = ", ".join(f"'{c}', {c}" for c in cols)
+        only = ""
+        if row_ids is not None:
+            conn.execute("CREATE TEMP TABLE IF NOT EXISTS emit_ids (id INTEGER PRIMARY KEY)")
+            conn.execute("DELETE FROM emit_ids")
+            conn.executemany("INSERT OR IGNORE INTO emit_ids VALUES (?)", [(i,) for i in row_ids])
+            only = " WHERE id IN (SELECT id FROM emit_ids)"
         cur = conn.execute(
             f"INSERT INTO holdings_outbox (source, row_id, op, payload) "
-            f"SELECT '{src}', id, 'upsert', json_object({obj}) FROM {src} ORDER BY id"
+            f"SELECT '{src}', id, 'upsert', json_object({obj}) FROM {src}{only} ORDER BY id"
         )
         written += cur.rowcount
     conn.commit()
