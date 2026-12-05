@@ -402,7 +402,11 @@ function cubeChangeLog(changes) {
 
 function renderCube(cube) {
   cubeDoc = cube;
-  const packs = cube.packs.map(p => `<a href="/decks/${p.id}">${cubeEsc(p.name)}</a>`).join(', ');
+  const packs = cube.packs.map(p => `<div class="card-row pack-tile" data-deck-id="${p.id}">
+      <span class="card-name"><a href="/decks/${p.id}">${cubeEsc(p.name)}</a></span>
+      <span class="mana-icons">${renderMana(p.color_identity.map(c => `{${c}}`).join(''))}</span>
+      <span class="muted">${p.card_count} cards</span>
+      <button class="edit-btn remove-pack" data-deck-id="${p.id}">Remove</button></div>`).join('');
   const rule = cube.source_rule
     ? `<p class="cube-note">Source rule: ${cubeEsc(cube.source_rule.set_code)}${cube.source_rule.no_basics ? ', no basics' : ''} — ${
         Object.entries(cube.source_rule.qty).map(([r, n]) => `${n} ${cubeEsc(r)}`).join(', ')}</p>` : '';
@@ -425,7 +429,14 @@ function renderCube(cube) {
       ${cube.description ? `<p class="cube-note">${cubeEsc(cube.description)}</p>` : ''}${rule}
       <p class="cube-note">${cube.buy_list.reduce((n, b) => n + b.qty, 0)} to buy</p>
       <div id="tcg-parts" class="muted" hidden></div>
-      <p class="cube-note">Packs: ${packs || 'none'}</p>
+      <h3 class="cube-section">Packs</h3>
+      <div class="cube-toolbar"><input id="new-pack-name" type="text" placeholder="New pack name"><button class="edit-btn" id="new-pack">New pack</button>
+        <button class="edit-btn" id="add-decks">Add decks</button></div>
+      <div id="add-decks-panel" hidden><div id="add-decks-list"></div>
+        <button class="edit-btn" id="add-decks-confirm">Add chosen</button></div>
+      <div id="pack-error" class="error"></div>
+      ${packs || '<p class="muted">No packs.</p>'}
+      <h3 class="cube-section">List</h3>
       <div class="form-group cube-add"><input id="add-card" type="text" placeholder="Add a card by name…" autocomplete="off">
         <div class="autocomplete-list" id="add-card-list" style="display:none"></div></div>
       <div id="edit-error" class="error"></div>
@@ -453,6 +464,7 @@ function renderCube(cube) {
   cubeEl('delete-btn').addEventListener('click', openDelete);
   wireCubeControls();
   wireCubeCards();
+  wirePacks();
   renderCards();
   cubeEl('buy-ck').addEventListener('click', () => copyAndOpen(buildCKList(buyCards(cube)), 'https://www.cardkingdom.com/builder'));
   cubeEl('buy-tcg').addEventListener('click', () => {
@@ -460,6 +472,45 @@ function renderCube(cube) {
     renderTcgParts(cubeEl('tcg-parts'), urls, tooLong);
     if (urls.length) window.open(urls[0], '_blank');
   });
+}
+
+async function packAction(fn) {
+  document.getElementById('pack-error').textContent = '';
+  try { await fn(); } catch (e) { document.getElementById('pack-error').textContent = e.message; }
+}
+
+function wirePacks() {
+  const base = `/api/cubes/${cubeMatch[1]}`;
+  document.getElementById('new-pack').addEventListener('click', () => packAction(async () => {
+    const name = document.getElementById('new-pack-name').value.trim();
+    if (!name) throw new Error('Name the new pack');
+    const deck = await cubeWrite('POST', '/api/decks', { name });
+    try {
+      await cubeWrite('POST', `${base}/add-packs`, { deck_ids: [deck.id] });
+    } catch (e) {
+      await cubeWrite('DELETE', `/api/decks/${deck.id}`);
+      throw e;
+    }
+    location.href = `/decks/${deck.id}`;
+  }));
+  document.getElementById('add-decks').addEventListener('click', () => packAction(async () => {
+    const free = (await cubeApi('/api/decks')).filter(d => d.cube_id == null);
+    document.getElementById('add-decks-list').innerHTML = free.length
+      ? free.map(d => `<label><input type="checkbox" value="${d.id}"> ${cubeEsc(d.name)}</label>`).join('<br>')
+      : '<p class="muted">Every deck is already a pack.</p>';
+    document.getElementById('add-decks-panel').hidden = false;
+  }));
+  document.getElementById('add-decks-confirm').addEventListener('click', () => packAction(async () => {
+    const ids = [...document.querySelectorAll('#add-decks-list input:checked')].map(i => parseInt(i.value));
+    if (!ids.length) throw new Error('Choose at least one deck');
+    await cubeWrite('POST', `${base}/add-packs`, { deck_ids: ids });
+    await loadCube();
+  }));
+  document.querySelectorAll('.remove-pack').forEach(b => b.addEventListener('click', () => packAction(async () => {
+    if (!confirm('Remove this pack from the cube? The deck and its copies stay.')) return;
+    await cubeWrite('POST', `${base}/remove-packs`, { deck_ids: [parseInt(b.dataset.deckId)] });
+    await loadCube();
+  })));
 }
 
 // The buy list as one card per copy wanted, which is what the builders count.
