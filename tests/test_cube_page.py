@@ -732,8 +732,9 @@ def test_a_refused_new_pack_deletes_the_deck_and_shows_the_refusal(page):
 
 def test_add_decks_lists_only_decks_that_are_no_cubes_pack_and_adds_the_chosen(page):
     page.locator("#add-decks").click()
+    page.wait_for_selector("#add-decks-list label")
     options = page.locator("#add-decks-list label")
-    assert options.all_inner_texts() == ["Free Deck", "Spare Deck"]
+    assert [t.strip() for t in options.all_inner_texts()] == ["Free Deck", "Spare Deck"]
 
     page.locator('#add-decks-list input[value="6"]').check()
     STATE["after"] = {**CUBE, "packs": CUBE["packs"] + [
