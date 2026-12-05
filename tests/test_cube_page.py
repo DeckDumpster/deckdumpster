@@ -546,14 +546,21 @@ def test_a_540_line_cube_renders_every_card_and_resorts_by_colour_and_regroups_b
     assert page.locator(row).count() == 540
     assert _headers(page) == [f"{c.upper()} (108)" for c in ["isd", "lci", "m10", "mh2", "znr"]]
     assert page.locator(".type-group-header").first.inner_text().startswith("ISD")
-    ranks = page.evaluate("""() => [...document.querySelectorAll('.type-group[data-type="M10"] [data-key], .type-group[data-type="M10"] .line')]
-        .map(e => cubeShown.get(e.dataset.key)).map(cardColorRank)""")
-    assert ranks == sorted(ranks) and len(ranks) == 108
+    keys = page.evaluate("""() => [...document.querySelectorAll('.type-group')].filter(g => g.querySelector('.type-group-header'))
+        .map(g => [...g.querySelectorAll('.card-row.line, .grid-card')].map(e => e.dataset.key))""")
+    by_set = {s: [] for s in ["isd", "lci", "m10", "mh2", "znr"]}
+    for c in sorted(_big_cube(), key=lambda c: (["W", "U", "B", "R", "G"].index(c["colors"][0]) if len(c["colors"]) == 1
+                                                 else 5 if c["colors"] else 6, c["name"])):
+        by_set[c["set_code"]].append("l:" + c["oracle_id"])
+    assert keys == list(by_set.values())
 
 
-def test_the_group_control_fits_a_narrow_viewport(page):
+def test_the_group_control_fits_a_narrow_viewport_grouped_by_set_in_the_grid(page):
+    page.locator("#group").select_option("set")
+    page.locator("#view-grid-btn").click()
+
+    assert page.locator("#group").is_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-
 
 def test_the_cubes_page_links_each_cube_with_its_counts(browser):
     ctx = browser.new_context(viewport={"width": 390, "height": 844})
