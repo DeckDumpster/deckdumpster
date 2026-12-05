@@ -243,3 +243,61 @@ def test_the_buy_list_names_the_preferred_printings_set(db_path):
     status, cube = call(db_path, "PUT", f"/api/cubes/{made['id']}/list",
                         {"lines": [{"oracle_id": "o1", "qty": 2, "printing_id": "p1"}]})
     assert [(b["qty"], b["printing_id"], b["set_code"]) for b in cube["buy_list"]] == [(2, "p1", "tst")]
+
+
+def _seed_display(db_path):
+    conn = sqlite3.connect(db_path)
+    conn.execute("INSERT INTO sets (set_code, set_name, released_at) VALUES ('old', 'Old', '2001-01-01')")
+    conn.execute("INSERT INTO sets (set_code, set_name, released_at) VALUES ('new', 'New', '2020-01-01')")
+    conn.execute("INSERT INTO sets (set_code, set_name, released_at, digital) "
+                 "VALUES ('dig', 'Digital', '2024-01-01', 1)")
+    conn.execute("UPDATE cards SET type_line='Creature — Elf', mana_cost='{1}{G}', cmc=2, "
+                 "colors='[\"G\"]' WHERE oracle_id='o1'")
+    conn.execute("INSERT INTO cards (oracle_id, name, type_line, mana_cost, cmc, colors) "
+                 "VALUES ('o2', 'Card 2', 'Instant', '{R}', 1, '[\"R\"]')")
+    conn.execute("UPDATE printings SET image_uri='img-p1' WHERE printing_id='p1'")
+    for pid, oid, code, cn, uri in [("p2", "o1", "new", "9", "img-p2"),
+                                    ("q1", "o2", "old", "5", "img-q-old"),
+                                    ("q2", "o2", "new", "6", "img-q-new"),
+                                    ("q3", "o2", "dig", "7", "img-q-dig")]:
+        conn.execute("INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, "
+                     "rarity, finishes, image_uri) VALUES (?, ?, ?, ?, 'common', '[\"nonfoil\"]', ?)",
+                     (pid, oid, code, cn, uri))
+    for code, cn, price in [("tst", "1", 1.5), ("new", "9", 9.0), ("new", "6", 0.25)]:
+        conn.execute("INSERT INTO latest_prices (set_code, collector_number, source, price_type, "
+                     "price, observed_at) VALUES (?, ?, 'tcgplayer', 'normal', ?, 'now')",
+                     (code, cn, price))
+    conn.execute("INSERT INTO collection (printing_id, finish, status, acquired_at, source) "
+                 "VALUES ('p2', 'nonfoil', 'owned', 'now', 'test')")
+    conn.commit()
+    copy_id = conn.execute("SELECT id FROM collection").fetchone()[0]
+    conn.close()
+    return copy_id
+
+
+def test_the_cube_document_carries_what_the_page_groups_sorts_and_pictures_by(db_path):
+    copy_id = _seed_display(db_path)
+    cid = call(db_path, "POST", "/api/cubes", {"name": "C"})[1]["id"]
+    call(db_path, "PUT", f"/api/cubes/{cid}/list", {"lines": [
+        {"oracle_id": "o1", "qty": 1, "printing_id": "p1"}, {"oracle_id": "o2", "qty": 1}]})
+    call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": [copy_id]})
+    # Take the held copy off the list so it shows as not on the list.
+    call(db_path, "PUT", f"/api/cubes/{cid}/list", {"lines": [{"oracle_id": "o2", "qty": 1}]})
+    _, cube = call(db_path, "GET", f"/api/cubes/{cid}")
+    line = cube["lines"][0]
+    assert (line["type_line"], line["mana_cost"], line["cmc"], line["colors"], line["rarity"],
+            line["image_uri"], line["price"]) == (
+        "Instant", "{R}", 1, ["R"], "common", "img-q-new", 0.25)
+    extra = cube["not_on_list"][0]
+    assert (extra["type_line"], extra["mana_cost"], extra["cmc"], extra["colors"], extra["rarity"],
+            extra["image_uri"], extra["price"]) == (
+        "Creature — Elf", "{1}{G}", 2, ["G"], "common", "img-p2", 9.0)
+
+
+def test_a_line_names_its_preferred_printing_for_image_and_price(db_path):
+    _seed_display(db_path)
+    cid = call(db_path, "POST", "/api/cubes", {"name": "C"})[1]["id"]
+    _, cube = call(db_path, "PUT", f"/api/cubes/{cid}/list",
+                   {"lines": [{"oracle_id": "o1", "qty": 1, "printing_id": "p1"}]})
+    line = call(db_path, "GET", f"/api/cubes/{cid}")[1]["lines"][0]
+    assert (line["image_uri"], line["price"], line["rarity"]) == ("img-p1", 1.5, "rare")
