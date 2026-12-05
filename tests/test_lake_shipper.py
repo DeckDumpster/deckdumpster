@@ -440,3 +440,46 @@ def test_a_recent_or_deleted_holding_is_not_refreshed(tenant, state, zone, night
     _age_parts(state, "2026-12-01T00:00:00Z")            # now only 4 days old
     code, lines = nightly("2026-12-05")
     assert f"refresh {A}: 0 holding(s) re-emitted (older than 60 days)" in lines
+
+
+def test_a_tenant_whose_refresh_fails_is_counted_and_the_others_still_ship(
+        tmp_path, monkeypatch, state, zone):
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path / "home"))
+    from mtg_collector.db import registry
+    from mtg_collector.lake import keys
+    reg = registry.open_registry()
+    tenants = {}
+    for h, i in (("aaa", A), ("bbb", B)):
+        reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES (?, ?, 'x')", (h, i))
+        keys.register(reg, i)
+        c = sqlite3.connect(":memory:")
+        init_db(c)
+        _card(c)
+        c.commit()
+        tenants[i] = c
+
+    class NoClose:
+        def __init__(self, c):
+            self.c = c
+
+        def __getattr__(self, n):
+            return getattr(self.c, n)
+
+        def close(self):
+            pass
+
+    real = shipper.refresh_stale
+
+    def refresh(tenant, st, database_id, **kw):
+        if database_id == A:
+            raise RuntimeError("boom")
+        return real(tenant, st, database_id, **kw)
+
+    monkeypatch.setattr(shipper, "refresh_stale", refresh)
+    lines = []
+    code = shipper.run_all(reg, state, zone, master=os.urandom(32), open_tenant=lambda i: NoClose(tenants[i]),
+                           as_of=DAY, out=lines.append)
+    assert code == shipper.EXIT_PARTIAL, lines
+    assert any(A in x and "FAILED" in x and "boom" in x for x in lines)
+    assert f"refresh {B}: 0 holding(s) re-emitted (older than 60 days)" in lines
+    assert any(B in x and "shipped 1 event(s)" in x for x in lines)
