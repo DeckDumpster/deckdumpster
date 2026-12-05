@@ -121,7 +121,8 @@ NEW = {"calls": [], "build_status": 200}
 def _fulfill_new_cube(route, path):
     req = route.request
     body = json.loads(req.post_data) if req.post_data else None
-    NEW["calls"].append((req.method, path, urlparse(req.url).query, body))
+    if req.method != "GET":
+        NEW["calls"].append((req.method, path, urlparse(req.url).query, body))
     if path == "/api/cubes":
         out, status = {**CUBE, "id": 9, "name": body["name"]}, 201
     elif path.endswith("/build"):
