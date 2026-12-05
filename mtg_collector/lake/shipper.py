@@ -37,6 +37,7 @@ import os
 import re
 import sqlite3
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 import pyarrow as pa
 import pyarrow.fs as pafs
@@ -278,6 +279,38 @@ def ship_tenant(tenant: sqlite3.Connection, state: sqlite3.Connection, zone: Zon
             return result
 
 
+REFRESH_MARGIN_DAYS = 30
+REFRESH_AGE_DAYS = rs.RETENTION_DAYS - REFRESH_MARGIN_DAYS
+
+
+def refresh_stale(tenant: sqlite3.Connection, state: sqlite3.Connection, database_id: str,
+                  *, as_of: str) -> int:
+    """Re-emit every current holding whose newest shipped event was put more than
+    REFRESH_AGE_DAYS before `as_of`, so the zone's expiry never takes the last event
+    of a holding that is still held.  Run before shipping; returns holdings re-emitted.
+    Deleted holdings are not re-emitted, and neither is one with an event still unshipped."""
+    cutoff = (date.fromisoformat(as_of) - timedelta(days=REFRESH_AGE_DAYS)).isoformat()
+    cur = cursor(state, database_id)
+    parts = state.execute(
+        "SELECT from_seq, to_seq, put_at FROM ship_part WHERE database_id = ?", (database_id,)).fetchall()
+
+    def stale(seq: int) -> bool:
+        if seq > cur:
+            return False
+        put = [p for lo, hi, p in parts if lo <= seq <= hi]
+        return bool(put) and max(put)[:10] < cutoff  # newest copy of the event decides; none is no evidence
+
+    newest = {(s, r): seq for s, r, seq in tenant.execute(
+        "SELECT source, row_id, MAX(seq) FROM holdings_outbox GROUP BY source, row_id")}
+    total = 0
+    for source in holdings_outbox.SOURCES:
+        live = {r[0] for r in tenant.execute(f"SELECT id FROM {source}")}
+        ids = [r for r in sorted(live) if (source, r) in newest and stale(newest[(source, r)])]
+        if ids:
+            total += holdings_outbox.emit(tenant, source, ids)
+    return total
+
+
 def resolve_gap(tenant: sqlite3.Connection, state: sqlite3.Connection, database_id: str) -> int:
     """Repair open gaps: append a delete for each zone row the table lacks and an
     upsert for each row it has, then step the cursor past the hole.
@@ -491,6 +524,9 @@ def run_all(registry_conn, state, zone, *, master: bytes, open_tenant, as_of: st
             tenant = open_tenant(database_id)
             try:
                 if do_ship:
+                    n = refresh_stale(tenant, state, database_id, as_of=as_of)
+                    out(f"refresh {database_id}: {n} holding(s) re-emitted "
+                        f"(older than {REFRESH_AGE_DAYS} days)")
                     r = ship_tenant(tenant, state, zone, database_id, key, as_of=as_of)
                     out(f"  [{database_id}] shipped {r.events} event(s) in {r.parts} part(s)")
                     if r.gap:
