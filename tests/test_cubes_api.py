@@ -7,6 +7,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from mtg_collector.db.collector_number import number_sortable
 from mtg_collector.db.schema import init_db
 from tests.legacy_handler import bare_handler
 
@@ -332,11 +333,14 @@ def bolt_db(db_path):
     conn.execute("INSERT INTO sets (set_code, set_name) VALUES ('isd', 'Innistrad')")
     conn.execute("INSERT INTO cards (oracle_id, name, type_line) VALUES ('bolt', 'Lightning Bolt', 'Instant')")
     conn.execute("INSERT INTO cards (oracle_id, name, type_line) VALUES ('snap', 'Snapcaster Mage', 'Creature')")
-    for pid, oid, st, cn in (("p-bolt", "bolt", "tst", "2"), ("p-snap-2", "snap", "isd", "78"),
-                             ("p-snap-1", "snap", "isd", "9")):
+    # The lower collector number has the later printing_id, so only the collector-number
+    # order (not the id tiebreak) picks p-snap-z.
+    for pid, oid, st, cn in (("p-bolt", "bolt", "tst", "2"), ("p-snap-a", "snap", "isd", "78"),
+                             ("p-snap-z", "snap", "isd", "9")):
         conn.execute(
-            "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes)"
-            " VALUES (?, ?, ?, ?, 'rare', '[\"nonfoil\"]')", (pid, oid, st, cn))
+            "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, "
+            "number_sortable, rarity, finishes) VALUES (?, ?, ?, ?, ?, 'rare', '[\"nonfoil\"]')",
+            (pid, oid, st, cn, number_sortable(cn)))
     conn.commit()
     conn.close()
     return db_path
@@ -351,7 +355,7 @@ def test_a_pasted_list_replaces_the_list_with_the_printing_each_set_names(bolt_d
 
     assert status == 200
     assert {x["oracle_id"]: (x["qty"], x["printing_id"]) for x in cube["lines"]} == {
-        "bolt": (2, None), "snap": (1, "p-snap-1")}
+        "bolt": (2, None), "snap": (1, "p-snap-z")}
 
 
 def test_a_paste_with_unknown_names_names_every_line_and_changes_nothing(bolt_db):
@@ -375,10 +379,15 @@ def test_a_paste_names_a_set_the_card_was_not_printed_in(bolt_db):
 
 
 def test_the_card_search_finds_cards_by_name_owned_or_not(bolt_db):
-    handler = bare_handler()
-    handler.db_path = bolt_db
-    out = []
-    handler._send_json = lambda obj, status=200: out.append((status, obj))
-    handler._api_cards_search({"q": ["light bol"]})
-    handler._api_cards_search({"q": [" "]})
-    assert [c["name"] for c in out[0][1]] == ["Lightning Bolt"] and out[1][0] == 400
+    def get(url):
+        handler = bare_handler()
+        handler.db_path = bolt_db
+        handler.path = url
+        out = []
+        handler._send_json = lambda obj, status=200: out.append((status, obj))
+        handler.do_GET()
+        return out[-1]
+
+    status, found = get("/api/cards/search?q=light+bol")
+    assert (status, [c["name"] for c in found]) == (200, ["Lightning Bolt"])
+    assert get("/api/cards/search?q=+")[0] == 400

@@ -21,7 +21,9 @@ async function cubeWrite(method, url, body, errorEl) {
     await loadCube();
     return true;
   }
-  const out = await res.json();
+  const text = await res.text();
+  let out;
+  try { out = JSON.parse(text); } catch { out = { error: `HTTP ${res.status}: ${text.slice(0, 200)}` }; }
   errorEl.innerHTML = [out.error, ...(out.details || [])].map(m => `<div>${cubeEsc(m)}</div>`).join('');
   return false;
 }
