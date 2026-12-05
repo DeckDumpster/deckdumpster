@@ -372,3 +372,13 @@ def test_a_paste_names_a_set_the_card_was_not_printed_in(bolt_db):
     status, out = call(bolt_db, "POST", f"/api/cubes/{cid}/paste",
                        {"decklist": "1 Lightning Bolt [ISD]\nbolt"})
     assert status == 400 and len(out["details"]) == 2
+
+
+def test_the_card_search_finds_cards_by_name_owned_or_not(bolt_db):
+    handler = bare_handler()
+    handler.db_path = bolt_db
+    out = []
+    handler._send_json = lambda obj, status=200: out.append((status, obj))
+    handler._api_cards_search({"q": ["light bol"]})
+    handler._api_cards_search({"q": [" "]})
+    assert [c["name"] for c in out[0][1]] == ["Lightning Bolt"] and out[1][0] == 400

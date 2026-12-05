@@ -1460,6 +1460,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._api_wishlist_list(params)
         elif path == "/api/cards/by-name":
             self._api_card_by_name(params)
+        elif path == "/api/cards/search":
+            self._api_cards_search(params)
         elif path == "/api/card/by-set-cn":
             self._api_card_by_set_cn(params)
         elif path.startswith("/api/card/"):
@@ -5156,7 +5158,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn.close()
 
     def _cubes_route(self, method: str, path: str, params: dict | None = None):
-        """/api/cubes[/:id[/list | /build | /hold | /release | /add-packs | /remove-packs
+        """/api/cubes[/:id[/list | /paste | /build | /hold | /release | /add-packs | /remove-packs
         | /lines/:oracle_id]] -- CRUDL plus the list ops.  DELETE takes packs=detach|delete."""
         parts = path[len("/api/cubes"):].strip("/").split("/") if path != "/api/cubes" else [""]
         cid = parts[0]
@@ -5166,7 +5168,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         if cid and not cid.isdigit() or len(parts) > 3 or shape not in (
                 ("", False), ("list", False), ("build", False), ("hold", False),
                 ("release", False), ("add-packs", False), ("remove-packs", False),
-                ("lines", True)):
+                ("paste", False), ("lines", True)):
             self._send_json({"error": "Not found"}, 404)
             return
         body = None
@@ -5174,7 +5176,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             body = self._read_json_body()
             if body is None:
                 return
-        from mtg_collector.db.models import CubeRepository
+        from mtg_collector.db.models import CubePasteError, CubeRepository
         conn = self._get_conn()
         try:
             repo = CubeRepository(conn)
@@ -5182,6 +5184,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 status, out = self._cubes_dispatch(
                     repo, method, int(cid) if cid else None, action, oracle_id, body,
                     (params or {}).get("packs", [None])[0])
+            except CubePasteError as e:
+                conn.rollback()
+                self._send_json({"error": "Some lines could not be resolved",
+                                 "details": e.details}, 400)
+                return
             except ValueError as e:
                 conn.rollback()
                 self._send_json({"error": str(e)}, 400)
@@ -5209,6 +5216,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 return (400, {"error": "PUT {lines: [...]} sets the whole list"}) \
                     if method == "PUT" else not_allowed
             repo.set_list(cid, body["lines"])
+        elif action == "paste":
+            if method != "POST":
+                return not_allowed
+            if not isinstance(body.get("decklist"), str):
+                raise ValueError("decklist is required")
+            repo.set_list_from_text(cid, body["decklist"])
         elif action == "build":
             if method != "POST":
                 return not_allowed
@@ -6466,6 +6479,27 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(result)
 
     # ===== Card lookup API handlers =====
+
+    def _api_cards_search(self, params: dict):
+        """Catalogue cards whose name contains every word of q, owned or not."""
+        words = params.get("q", [""])[0].split()
+        if not words:
+            self._send_json({"error": "q parameter is required"}, 400)
+            return
+        conn = self._get_conn()
+        try:
+            like = ["c.name LIKE ? ESCAPE '\\'"] * len(words)
+            args = ["%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+                    for w in words]
+            rows = conn.execute(
+                f"""SELECT c.oracle_id, c.name, c.mana_cost, c.type_line FROM cards c
+                     WHERE {' AND '.join(like)}
+                       AND EXISTS (SELECT 1 FROM printings p WHERE p.oracle_id = c.oracle_id)
+                     ORDER BY c.name LIKE ? DESC, c.name LIMIT 20""",
+                [*args, words[0] + "%"]).fetchall()
+        finally:
+            conn.close()
+        self._send_json([dict(r) for r in rows])
 
     def _api_card_by_name(self, params: dict):
         """Look up card(s) by name. Searches both oracle and printing names."""
