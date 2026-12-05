@@ -370,3 +370,73 @@ def test_a_delete_shipped_since_the_last_read_is_not_vanished(tenant, state, zon
     _rm_parts(zone, only=lambda k: "part-seq-1-2" in k)
     shipper.readback_tenant(zone, state, A, key)
     assert {r[1] for r in _holdings(state)} == {i}
+
+
+# --- nightly refresh (sp-i10rwc) --------------------------------------------
+
+def _walk_one(reg, state, zone, master, tenant, as_of, lines):
+    class NoClose:
+        def __getattr__(self, n):
+            return getattr(tenant, n)
+
+        def close(self):
+            pass
+
+    return shipper.run_all(reg, state, zone, master=master, open_tenant=lambda i: NoClose(),
+                           as_of=as_of, out=lines.append)
+
+
+@pytest.fixture
+def nightly(tmp_path, monkeypatch, tenant, state, zone):
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path / "home"))
+    from mtg_collector.db import registry
+    from mtg_collector.lake import keys
+    reg = registry.open_registry()
+    reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES ('aaa', ?, 'x')", (A,))
+    master = os.urandom(32)
+    keys.register(reg, A)
+    lines = []
+    return lambda as_of: (_walk_one(reg, state, zone, master, tenant, as_of, lines), lines)
+
+
+def _age_parts(state, put_at):
+    state.execute("UPDATE ship_part SET put_at = ?", (put_at,))
+
+
+def test_holdings_survive_expiry_of_their_first_parts_because_the_nightly_ship_refreshes_them(
+        tenant, state, zone, nightly):
+    _card(tenant)
+    _card(tenant, "p2")
+    tenant.execute("INSERT INTO sealed_collection (sealed_product_uuid, quantity, added_at) VALUES ('u', 2, 'd')")
+    tenant.commit()
+    assert nightly("2026-10-01")[0] == 0
+    _age_parts(state, "2026-10-01T00:00:00Z")
+    old = set(zone.list(rs.tenant_prefix(A)))
+    code, lines = nightly("2026-12-05")                 # 65 days on
+    assert code == 0, lines
+    assert f"refresh {A}: 3 holding(s) re-emitted (older than 60 days)" in lines
+    _rm_parts(zone, only=lambda k: k in old)            # the zone expires the first parts
+    code, lines = nightly("2026-12-06")
+    assert code == 0, lines
+    assert {r[0] for r in _holdings(state)} == {"collection", "sealed_collection"}
+    assert len(_holdings(state)) == 3
+
+
+def test_a_recent_or_deleted_holding_is_not_refreshed(tenant, state, zone, nightly):
+    _card(tenant)
+    gone = _card(tenant, "p2")
+    tenant.commit()
+    nightly("2026-10-01")
+    _age_parts(state, "2026-10-01T00:00:00Z")
+    tenant.execute("DELETE FROM collection WHERE id = ?", (gone,))
+    tenant.commit()
+    before = tenant.execute("SELECT COUNT(*) FROM holdings_outbox").fetchone()[0]
+    code, lines = nightly("2026-12-05")
+    assert f"refresh {A}: 1 holding(s) re-emitted (older than 60 days)" in lines
+    assert tenant.execute("SELECT COUNT(*) FROM holdings_outbox WHERE op = 'upsert' AND row_id = ?",
+                          (gone,)).fetchone()[0] == 1
+    after = tenant.execute("SELECT COUNT(*) FROM holdings_outbox").fetchone()[0]
+    assert after - before == 2                           # one upsert, plus the delete trigger's row
+    _age_parts(state, "2026-12-01T00:00:00Z")            # now only 4 days old
+    code, lines = nightly("2026-12-05")
+    assert f"refresh {A}: 0 holding(s) re-emitted (older than 60 days)" in lines
