@@ -30,7 +30,7 @@ def _show(oracle_id, name, type_line, cmc, mana_cost, colors, rarity, price):
 
 CUBE = {
     "id": 7, "name": "Test Cube", "description": "d", "source_rule": None, "line_count": 5,
-    "packs": [{"id": 3, "name": "Pack A", "card_count": 15}],
+    "packs": [{"id": 3, "name": "Pack A", "card_count": 15, "color_identity": ["U", "R"]}],
     "lines": [
         {**_show("snap", "Snapcaster Mage", "Creature — Human Wizard", 2, "{1}{U}", ["U"], "rare", 5.0),
          "qty": 1, "printing_id": "p-snap-b",
@@ -94,6 +94,11 @@ def _pack_deck(cube_id):
             "groups": {"Creatures": [_BEAR], "Lands": [_SWAMP]}}, [_BEAR, _SWAMP]
 
 
+
+DECKS = [{"id": 3, "name": "Pack A", "cube_id": 7, "cube_name": "Test Cube"},
+         {"id": 4, "name": "Free Deck", "cube_id": None, "cube_name": None},
+         {"id": 5, "name": "Other Pack", "cube_id": 8, "cube_name": "Other Cube"},
+         {"id": 6, "name": "Spare Deck", "cube_id": None, "cube_name": None}]
 POSTS = []
 PUTS = []
 #: oracle_id -> printings, as /api/printings/by-oracle answers.
@@ -117,6 +122,21 @@ def _fulfill(route):
     if path.startswith("/api/printings/by-oracle/"):
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps(PRINTINGS[path.rsplit("/", 1)[1]]))
+        return
+    if path == "/api/decks":
+        if route.request.method == "POST":
+            POSTS.append((path, json.loads(route.request.post_data)))
+            route.fulfill(status=201, content_type="application/json",
+                          body=json.dumps({"id": 9, "name": "Pack B"}))
+        else:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(DECKS))
+        return
+    if path.startswith("/api/decks/") and route.request.method == "DELETE":
+        POSTS.append((path, "DELETE"))
+        route.fulfill(status=200, content_type="application/json", body="{}")
+        return
+    if path.startswith("/api/decks/"):
+        route.fulfill(status=200, content_type="text/html", body="deck")
         return
     if path.startswith("/api/cubes/7"):
         if route.request.method in ("PUT", "DELETE") and path == "/api/cubes/7":
@@ -676,3 +696,60 @@ def test_a_deck_that_is_no_cubes_pack_keeps_its_swamps_in_lands(browser):
     assert p.locator('.card-row:has-text("Swamp")').count() == 1
     ctx.close()
     assert not errors, errors
+
+def test_a_pack_shows_as_a_tile_with_its_count_and_colours_linking_to_its_deck(page):
+    tile = page.locator(".pack-tile")
+
+    assert tile.count() == 1
+    assert tile.locator("a").get_attribute("href") == "/decks/3"
+    assert tile.locator("a").inner_text() == "Pack A"
+    assert "15 cards" in tile.inner_text()
+    assert tile.locator(".ms-u").count() == 1 and tile.locator(".ms-r").count() == 1
+
+
+def test_the_pack_tiles_fit_a_narrow_viewport(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_new_pack_creates_a_deck_makes_it_a_pack_and_opens_it(page):
+    page.locator("#new-pack-name").fill("Pack B")
+    page.locator("#new-pack").click()
+    page.wait_for_url("**/decks/9")
+
+    assert POSTS == [("/api/decks", {"name": "Pack B"}),
+                     ("/api/cubes/7/add-packs", {"deck_ids": [9]})]
+
+
+def test_a_refused_new_pack_deletes_the_deck_and_shows_the_refusal(page):
+    REFUSE["/api/cubes/7/add-packs"] = (400, {"error": "deck 9 is a pack of cube 'Other'"})
+    page.locator("#new-pack-name").fill("Pack B")
+    page.locator("#new-pack").click()
+    page.wait_for_function("document.getElementById('pack-error').innerText.includes('is a pack of cube')")
+
+    assert POSTS[-1] == ("/api/decks/9", "DELETE")
+    assert page.url.endswith("/cubes/7")
+
+
+def test_add_decks_lists_only_decks_that_are_no_cubes_pack_and_adds_the_chosen(page):
+    page.locator("#add-decks").click()
+    options = page.locator("#add-decks-list label")
+    assert options.all_inner_texts() == ["Free Deck", "Spare Deck"]
+
+    page.locator('#add-decks-list input[value="6"]').check()
+    STATE["after"] = {**CUBE, "packs": CUBE["packs"] + [
+        {"id": 6, "name": "Spare Deck", "card_count": 0, "color_identity": []}]}
+    page.locator("#add-decks-confirm").click()
+    page.wait_for_function("document.querySelectorAll('.pack-tile').length === 2")
+
+    assert POSTS == [("/api/cubes/7/add-packs", {"deck_ids": [6]})]
+
+
+def test_removing_a_pack_confirms_then_sends_remove_packs_and_drops_the_tile(page):
+    messages = []
+    page.on("dialog", lambda d: (messages.append(d.message), d.accept()))
+    STATE["after"] = {**CUBE, "packs": []}
+    page.locator(".pack-tile .remove-pack").click()
+    page.wait_for_selector(".pack-tile", state="detached")
+
+    assert POSTS == [("/api/cubes/7/remove-packs", {"deck_ids": [3]})]
+    assert "stay" in messages[0]
