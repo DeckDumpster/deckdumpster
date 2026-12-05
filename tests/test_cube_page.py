@@ -141,6 +141,9 @@ def _fulfill(route):
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps(builder if "builder" in path else cards))
         return
+    if path == "/api/decks/3/expected":
+        route.fulfill(status=200, content_type="application/json", body="[]")
+        return
     if path == "/api/cubes":
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps([{"id": 7, "name": STATE["cube"]["name"], "line_count": 2}]))
@@ -623,10 +626,10 @@ def _open_deck(browser, cube_id, view):
 
 def test_a_packs_basic_lands_form_one_collapsed_row_that_expands(browser):
     ctx, p, errors = _open_deck(browser, 7, "list")
-    toggle = p.locator(".basics-toggle")
+    toggle = p.locator("#type-groups .basics-toggle")
     assert toggle.inner_text() == "Basic lands (20)"
     assert p.locator('.card-row:has-text("Swamp")').count() == 0
-    assert "Lands (20)" in p.locator(".type-group-header").all_inner_texts()
+    assert ["CREATURES\n(1)", "LANDS\n(20)"] == p.locator(".type-group-header").all_inner_texts()
 
     toggle.click()
 
@@ -637,12 +640,13 @@ def test_a_packs_basic_lands_form_one_collapsed_row_that_expands(browser):
 
 def test_a_packs_basic_lands_collapse_in_the_grid_too(browser):
     ctx, p, errors = _open_deck(browser, 7, "grid")
-    assert p.locator(".basics-toggle").inner_text() == "Basic lands (20)"
-    assert p.locator('.grid-card:has-text("Swamp")').count() == 0
+    toggle = p.locator("#deck-grid .basics-toggle")
+    assert toggle.inner_text() == "Basic lands (20)"
+    assert p.locator('#deck-grid .grid-card:has-text("Swamp")').count() == 0
 
-    p.locator(".basics-toggle").click()
+    toggle.click()
 
-    assert p.locator('.grid-card:has-text("Swamp")').count() == 1
+    assert p.locator('#deck-grid .grid-card:has-text("Swamp")').count() == 1
     ctx.close()
     assert not errors, errors
 
