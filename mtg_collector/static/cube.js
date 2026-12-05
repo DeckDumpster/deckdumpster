@@ -11,6 +11,20 @@ async function cubeApi(url, body) {
   return res.json();
 }
 
+// The server's refusal as a sentence: {"error": "..."} when it is JSON, else the body.
+async function cubeRefusal(res) {
+  const text = await res.text();
+  try { return JSON.parse(text).error || text; } catch { return text; }
+}
+
+// A write the user asked for; a refusal is the Error message, shown beside the control.
+async function cubeWrite(method, url, body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' },
+                                 body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!res.ok) throw new Error(await cubeRefusal(res));
+  return res.json();
+}
+
 // The free copy to take for a line: the preferred printing's when one is free.
 function copyToTake(line) {
   return line.free.find(c => c.printing_id === line.printing_id) || line.free[0];
@@ -251,7 +265,8 @@ function renderCube(cube) {
   const rule = cube.source_rule
     ? `<p class="muted">Source rule: ${cubeEsc(cube.source_rule.set_code)}${cube.source_rule.no_basics ? ', no basics' : ''} — ${
         Object.entries(cube.source_rule.qty).map(([r, n]) => `${n} ${cubeEsc(r)}`).join(', ')}</p>` : '';
-  cubeMain.innerHTML = `<h2 style="margin-top:0">${cubeEsc(cube.name)}</h2>
+  cubeMain.innerHTML = `<div id="cube-head"><h2>${cubeEsc(cube.name)}</h2>
+    <button id="rename-btn">Rename</button><button id="delete-btn">Delete</button></div>
     ${cube.description ? `<p>${cubeEsc(cube.description)}</p>` : ''}${rule}
     <div class="toolbar"><button id="buy-ck" ${cube.buy_list.length ? '' : 'disabled'}>Buy missing: Card Kingdom</button>
       <button id="buy-tcg" ${cube.buy_list.length ? '' : 'disabled'}>Buy missing: TCGplayer</button>
@@ -259,6 +274,8 @@ function renderCube(cube) {
     <div id="tcg-parts" class="muted" hidden></div>
     <h2>Packs</h2>${packs || '<p class="muted">No packs.</p>'}
     <h2>List</h2>${cubeControls()}<div id="cube-cards"></div>`;
+  document.getElementById('rename-btn').addEventListener('click', openRename);
+  document.getElementById('delete-btn').addEventListener('click', openDelete);
   wireCubeControls();
   wireCubeCards();
   renderCards();
@@ -275,6 +292,44 @@ function renderCube(cube) {
 function buyCards(cube) {
   return cube.buy_list.flatMap(b => Array.from({ length: b.qty }, () => ({ name: b.name, set_code: b.set_code })));
 }
+
+const cubeEl = id => document.getElementById(id);
+const cubeModalOpen = (id, on) => cubeEl(id).classList.toggle('active', on);
+
+function openRename() {
+  cubeEl('rename-name').value = cubeDoc.name;
+  cubeEl('rename-desc').value = cubeDoc.description || '';
+  cubeEl('rename-error').textContent = '';
+  cubeModalOpen('rename-modal', true);
+}
+
+function openDelete() {
+  cubeEl('delete-packs-list').textContent = cubeDoc.packs.length
+    ? cubeDoc.packs.map(p => p.name).join(', ') : 'no decks (the cube has no packs)';
+  cubeEl('delete-error').textContent = '';
+  document.querySelector('input[name="del-packs"][value="detach"]').checked = true;
+  cubeModalOpen('delete-modal', true);
+}
+
+document.querySelectorAll('[data-close]').forEach(b =>
+  b.addEventListener('click', () => b.closest('.modal-backdrop').classList.remove('active')));
+
+cubeEl('rename-save').addEventListener('click', async () => {
+  try {
+    await cubeWrite('PUT', `/api/cubes/${cubeMatch[1]}`,
+      { name: cubeEl('rename-name').value, description: cubeEl('rename-desc').value.trim() });
+  } catch (e) { cubeEl('rename-error').textContent = e.message; return; }
+  cubeModalOpen('rename-modal', false);
+  await loadCube();
+});
+
+cubeEl('delete-confirm').addEventListener('click', async () => {
+  const packs = document.querySelector('input[name="del-packs"]:checked').value;
+  try {
+    await cubeWrite('DELETE', `/api/cubes/${cubeMatch[1]}?packs=${packs}`);
+  } catch (e) { cubeEl('delete-error').textContent = e.message; return; }
+  location.href = '/cubes';
+});
 
 async function act(action, button) {
   button.disabled = true;
