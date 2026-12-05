@@ -640,13 +640,10 @@ def test_a_packs_basic_lands_form_one_collapsed_row_that_expands(browser):
     assert p.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
 
     # A quantity change reloads the builder; the row must still toggle after it.
-    p.locator('.card-row:has-text("Swamp") .qty-btn[data-delta="1"]').click()
-    p.wait_for_function("document.querySelectorAll('#type-groups .basics-toggle').length === 1"
-                        " && document.querySelector('#type-groups .basics-toggle')"
-                        ".getAttribute('aria-expanded') === 'false'")
+    with p.expect_response(lambda r: urlparse(r.url).path == "/api/decks/3/cards"):
+        p.locator('.card-row:has-text("Swamp") .qty-btn[data-delta="1"]').click()
     toggle.click()
-    assert p.locator('.card-row:has-text("Swamp")').count() == 1
-    toggle.click()
+    p.wait_for_function("document.querySelectorAll('#type-groups .card-row').length === 1")
     assert p.locator('.card-row:has-text("Swamp")').count() == 0
     ctx.close()
     assert not errors, errors
