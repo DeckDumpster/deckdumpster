@@ -28,6 +28,11 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .counts b { color: #e0e0e0; }
 .offer { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 0.85rem; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+#new-cube-form { background: #16213e; border: 1px solid #0f3460; border-radius: 8px; padding: 10px 12px; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
+#new-cube-form[hidden], #nc-rule[hidden] { display: none; }
+#new-cube-form input:not([type=radio]):not([type=checkbox]) { width: 100%; max-width: 100%; padding: 4px 6px; background: #1a1a2e; color: #e0e0e0; border: 1px solid #0f3460; border-radius: 4px; }
+#nc-rule { display: flex; flex-direction: column; gap: 6px; }
+.row .packs { flex-basis: 100%; }
 #tcg-parts { font-size: 0.8rem; margin-bottom: 8px; }
 </style>
 </head>
@@ -38,7 +43,26 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   <a href="/collection">Collection</a>
   <a href="/decks">Decks</a>
 </header>
-<main id="main"><p class="muted">Loading…</p></main>
+<main id="main">
+<button id="new-cube" type="button">New cube</button>
+<form id="new-cube-form" hidden>
+  <label>Name <input id="nc-name" required></label>
+  <label>Description <input id="nc-description"></label>
+  <label><input type="radio" name="nc-mode" id="nc-mode-empty" checked> Empty list</label>
+  <label><input type="radio" name="nc-mode" id="nc-mode-rule"> Build from a set rule</label>
+  <div id="nc-rule" hidden>
+    <label>Set code <input id="nc-set"></label>
+    <label><input type="checkbox" id="nc-no-basics"> No basics</label>
+    <label>Common <input id="nc-qty-common" type="number" min="0" value="0"></label>
+    <label>Uncommon <input id="nc-qty-uncommon" type="number" min="0" value="0"></label>
+    <label>Rare <input id="nc-qty-rare" type="number" min="0" value="0"></label>
+    <label>Mythic <input id="nc-qty-mythic" type="number" min="0" value="0"></label>
+  </div>
+  <button id="nc-create" type="submit">Create</button>
+  <p id="nc-error" class="error"></p>
+</form>
+<div id="list"><p class="muted">Loading…</p></div>
+</main>
 <script src="/static/cubes.js"></script>
 </body>
 </html>
