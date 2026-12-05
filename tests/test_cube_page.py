@@ -131,12 +131,9 @@ def _fulfill(route):
         else:
             route.fulfill(status=200, content_type="application/json", body=json.dumps(DECKS))
         return
-    if path.startswith("/api/decks/") and route.request.method == "DELETE":
+    if path.startswith("/api/decks/") and path.count("/") == 3 and route.request.method == "DELETE":
         POSTS.append((path, "DELETE"))
         route.fulfill(status=200, content_type="application/json", body="{}")
-        return
-    if path.startswith("/api/decks/"):
-        route.fulfill(status=200, content_type="text/html", body="deck")
         return
     if path.startswith("/api/cubes/7"):
         if route.request.method in ("PUT", "DELETE") and path == "/api/cubes/7":
