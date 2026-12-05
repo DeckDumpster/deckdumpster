@@ -85,6 +85,8 @@ CARDS = [{"oracle_id": "bolt", "name": "Lightning Bolt", "mana_cost": "{R}", "ty
          {"oracle_id": "light", "name": "Lightning Helix", "mana_cost": "{R}{W}", "type_line": "Instant"}]
 #: A path -> (status, body) the server refuses a write with.
 REFUSE = {}
+#: What PUT and DELETE on the cube answer: (status, body), set per test.
+WRITE_REPLY = {}
 #: What GET answers; a POST swaps in `AFTER` the way the server's state would move.
 STATE = {}
 
@@ -99,6 +101,13 @@ def _fulfill(route):
                       body=json.dumps(PRINTINGS[path.rsplit("/", 1)[1]]))
         return
     if path.startswith("/api/cubes/7"):
+        if route.request.method in ("PUT", "DELETE") and path == "/api/cubes/7":
+            query = urlparse(route.request.url).query
+            POSTS.append((route.request.method, path + (f"?{query}" if query else ""),
+                          json.loads(route.request.post_data) if route.request.post_data else None))
+            status, body = WRITE_REPLY["reply"]
+            route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
+            return
         if route.request.method in ("POST", "PUT"):
             (POSTS if route.request.method == "POST" else PUTS).append(
                 (path, json.loads(route.request.post_data)))
@@ -111,7 +120,7 @@ def _fulfill(route):
         return
     if path == "/api/cubes":
         route.fulfill(status=200, content_type="application/json",
-                      body=json.dumps([{"id": 7, "name": "Test Cube", "line_count": 2}]))
+                      body=json.dumps([{"id": 7, "name": STATE["cube"]["name"], "line_count": 2}]))
         return
     file = (STATIC / "cube.html" if path.startswith("/cubes/")
             else STATIC / "cubes.html" if path == "/cubes" else None)
@@ -145,6 +154,7 @@ def page(browser):
     REFUSE.clear()
     STATE.pop("after", None)
     STATE["cube"] = CUBE
+    WRITE_REPLY["reply"] = (200, CUBE)
     p.goto("https://cube.test/cubes/7")
     p.wait_for_selector(".line")
     yield p
@@ -501,4 +511,74 @@ def test_the_edit_controls_fit_a_narrow_viewport(page):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.locator("#paste-cancel").click()
     page.locator("#view-grid-btn").click()
+
+
+def test_renaming_sends_the_name_and_description_and_the_new_name_shows_on_both_pages(page):
+    renamed = {**CUBE, "name": "New Name"}
+    WRITE_REPLY["reply"] = (200, renamed)
+    page.locator("#rename-btn").click()
+    assert page.locator("#rename-name").input_value() == "Test Cube"
+    assert page.locator("#rename-desc").input_value() == "d"
+    page.locator("#rename-name").fill("New Name")
+    STATE["cube"] = renamed
+
+    page.locator("#rename-save").click()
+    page.wait_for_function("document.querySelector('#cube-head h2').innerText === 'New Name'")
+
+    assert POSTS == [("PUT", "/api/cubes/7", {"name": "New Name", "description": "d"})]
+    assert not page.locator("#rename-modal.active").count()
+    page.goto("https://cube.test/cubes")
+    page.wait_for_selector(".row a.name")
+    assert page.locator(".row a.name").inner_text() == "New Name"
+
+
+def test_a_refused_rename_shows_in_the_modal_which_stays_open(page):
+    WRITE_REPLY["reply"] = (400, {"error": "cube 'X' already exists"})
+    page.locator("#rename-btn").click()
+    page.locator("#rename-name").fill("X")
+
+    page.locator("#rename-save").click()
+    page.wait_for_function("document.querySelector('#rename-error').innerText !== ''")
+
+    assert page.locator("#rename-error").inner_text() == "cube 'X' already exists"
+    assert page.locator("#rename-modal.active").count() == 1
+    assert page.locator("#cube-head h2").inner_text() == "Test Cube"
+
+
+def test_deleting_with_detach_packs_sends_it_and_lands_on_the_cubes_page(page):
+    WRITE_REPLY["reply"] = (200, {"deleted": 7})
+    page.locator("#delete-btn").click()
+    assert "Pack A" in page.locator("#delete-packs-list").inner_text()
+
+    page.locator("#delete-confirm").click()
+    page.wait_for_url("**/cubes")
+
+    assert POSTS == [("DELETE", "/api/cubes/7?packs=detach", None)]
+
+
+def test_deleting_with_delete_packs_sends_delete(page):
+    WRITE_REPLY["reply"] = (200, {"deleted": 7})
+    page.locator("#delete-btn").click()
+    page.locator('input[name="del-packs"][value="delete"]').check()
+
+    page.locator("#delete-confirm").click()
+    page.wait_for_url("**/cubes")
+
+    assert POSTS == [("DELETE", "/api/cubes/7?packs=delete", None)]
+
+
+def test_cancelling_the_delete_sends_nothing(page):
+    page.locator("#delete-btn").click()
+    page.locator("#delete-modal [data-close]").click()
+
+    assert page.locator("#delete-modal.active").count() == 0
+    assert POSTS == []
+    assert page.url.endswith("/cubes/7")
+
+
+def test_the_header_and_open_modals_fit_a_narrow_viewport(page):
+    page.locator("#rename-btn").click()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.locator("#rename-modal [data-close]").click()
+    page.locator("#delete-btn").click()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

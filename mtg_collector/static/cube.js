@@ -13,7 +13,7 @@ async function cubeApi(url, body, method = 'POST') {
 
 // A write the person made: the refusal is shown (never thrown past the click), and a
 // success re-reads the cube so the page shows what the server holds.
-async function cubeWrite(method, url, body, errorEl) {
+async function cubeSend(method, url, body, errorEl) {
   const res = await fetch(url, {
     method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
@@ -31,6 +31,20 @@ async function cubeWrite(method, url, body, errorEl) {
 const cubeEditError = () => document.getElementById('edit-error');
 const cubeLineUrl = oracleId => `/api/cubes/${cubeMatch[1]}/lines/${encodeURIComponent(oracleId)}`;
 const cubeLine = oracleId => cubeDoc.lines.find(l => l.oracle_id === oracleId);
+
+// The server's refusal as a sentence: {"error": "..."} when it is JSON, else the body.
+async function cubeRefusal(res) {
+  const text = await res.text();
+  try { return JSON.parse(text).error || text; } catch { return text; }
+}
+
+// A write the user asked for; a refusal is the Error message, shown beside the control.
+async function cubeWrite(method, url, body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' },
+                                 body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!res.ok) throw new Error(await cubeRefusal(res));
+  return res.json();
+}
 
 // The free copy to take for a line: the preferred printing's when one is free.
 function copyToTake(line) {
@@ -265,7 +279,7 @@ function wireCubeCards() {
     const pick = e.target.closest('select.printing');
     if (!pick) return;
     const line = cubeLine(pick.dataset.oracleId);
-    cubeWrite('PUT', cubeLineUrl(line.oracle_id),
+    cubeSend('PUT', cubeLineUrl(line.oracle_id),
               { qty: line.qty, printing_id: pick.value === '' ? null : pick.value }, cubeEditError());
   });
   cards.addEventListener('click', e => {
@@ -273,11 +287,11 @@ function wireCubeCards() {
     if (edit) {
       const line = cubeLine(edit.dataset.oracleId);
       if (e.target.closest('.qty-minus')) {
-        cubeWrite('PUT', cubeLineUrl(line.oracle_id),
+        cubeSend('PUT', cubeLineUrl(line.oracle_id),
                   line.qty > 1 ? { qty: line.qty - 1, printing_id: line.printing_id } : { qty: 0 },
                   cubeEditError());
       } else if (e.target.closest('.qty-plus')) {
-        cubeWrite('PUT', cubeLineUrl(line.oracle_id),
+        cubeSend('PUT', cubeLineUrl(line.oracle_id),
                   { qty: line.qty + 1, printing_id: line.printing_id }, cubeEditError());
       } else if (e.target.closest('.printing-btn')) {
         cubeOfferPrintings(edit, line);
@@ -329,7 +343,7 @@ function wireCubeAdd() {
     const item = e.target.closest('.autocomplete-item');
     if (!item) return;
     const line = cubeLine(item.dataset.oracleId);
-    cubeWrite('PUT', cubeLineUrl(item.dataset.oracleId),
+    cubeSend('PUT', cubeLineUrl(item.dataset.oracleId),
               { qty: line ? line.qty + 1 : 1, printing_id: line ? line.printing_id : null },
               cubeEditError());
   });
@@ -348,7 +362,7 @@ function wireCubePaste() {
   document.getElementById('paste-submit').addEventListener('click', async e => {
     e.preventDefault();
     errors.innerHTML = '';
-    await cubeWrite('POST', `/api/cubes/${cubeMatch[1]}/paste`,
+    await cubeSend('POST', `/api/cubes/${cubeMatch[1]}/paste`,
                     { decklist: document.getElementById('paste-text').value }, errors);
   });
 }
@@ -370,7 +384,7 @@ function wireCubeBuild(cube) {
     const set = document.getElementById('build-set').value.trim();
     if (!set) { error.textContent = 'a set code is required'; return; }
     if (!window.confirm(`Build the list from ${set.toUpperCase()}? This replaces the whole list.`)) return;
-    await cubeWrite('POST', `/api/cubes/${cubeMatch[1]}/build`,
+    await cubeSend('POST', `/api/cubes/${cubeMatch[1]}/build`,
                     { set_code: set, no_basics: document.getElementById('build-no-basics').checked, qty }, error);
   });
 }
@@ -397,7 +411,8 @@ function renderCube(cube) {
   const rule = cube.source_rule
     ? `<p class="muted">Source rule: ${cubeEsc(cube.source_rule.set_code)}${cube.source_rule.no_basics ? ', no basics' : ''} — ${
         Object.entries(cube.source_rule.qty).map(([r, n]) => `${n} ${cubeEsc(r)}`).join(', ')}</p>` : '';
-  cubeMain.innerHTML = `<h2 style="margin-top:0">${cubeEsc(cube.name)}</h2>
+  cubeMain.innerHTML = `<div id="cube-head"><h2>${cubeEsc(cube.name)}</h2>
+    <button id="rename-btn">Rename</button><button id="delete-btn">Delete</button></div>
     ${cube.description ? `<p>${cubeEsc(cube.description)}</p>` : ''}${rule}
     <div class="toolbar"><button id="buy-ck" ${cube.buy_list.length ? '' : 'disabled'}>Buy missing: Card Kingdom</button>
       <button id="buy-tcg" ${cube.buy_list.length ? '' : 'disabled'}>Buy missing: TCGplayer</button>
@@ -429,6 +444,8 @@ function renderCube(cube) {
   wireCubeAdd();
   wireCubePaste();
   wireCubeBuild(cube);
+  document.getElementById('rename-btn').addEventListener('click', openRename);
+  document.getElementById('delete-btn').addEventListener('click', openDelete);
   wireCubeControls();
   wireCubeCards();
   renderCards();
@@ -445,6 +462,44 @@ function renderCube(cube) {
 function buyCards(cube) {
   return cube.buy_list.flatMap(b => Array.from({ length: b.qty }, () => ({ name: b.name, set_code: b.set_code })));
 }
+
+const cubeEl = id => document.getElementById(id);
+const cubeModalOpen = (id, on) => cubeEl(id).classList.toggle('active', on);
+
+function openRename() {
+  cubeEl('rename-name').value = cubeDoc.name;
+  cubeEl('rename-desc').value = cubeDoc.description || '';
+  cubeEl('rename-error').textContent = '';
+  cubeModalOpen('rename-modal', true);
+}
+
+function openDelete() {
+  cubeEl('delete-packs-list').textContent = cubeDoc.packs.length
+    ? cubeDoc.packs.map(p => p.name).join(', ') : 'no decks (the cube has no packs)';
+  cubeEl('delete-error').textContent = '';
+  document.querySelector('input[name="del-packs"][value="detach"]').checked = true;
+  cubeModalOpen('delete-modal', true);
+}
+
+document.querySelectorAll('[data-close]').forEach(b =>
+  b.addEventListener('click', () => b.closest('.modal-backdrop').classList.remove('active')));
+
+cubeEl('rename-save').addEventListener('click', async () => {
+  try {
+    await cubeWrite('PUT', `/api/cubes/${cubeMatch[1]}`,
+      { name: cubeEl('rename-name').value, description: cubeEl('rename-desc').value.trim() });
+  } catch (e) { cubeEl('rename-error').textContent = e.message; return; }
+  cubeModalOpen('rename-modal', false);
+  await loadCube();
+});
+
+cubeEl('delete-confirm').addEventListener('click', async () => {
+  const packs = document.querySelector('input[name="del-packs"]:checked').value;
+  try {
+    await cubeWrite('DELETE', `/api/cubes/${cubeMatch[1]}?packs=${packs}`);
+  } catch (e) { cubeEl('delete-error').textContent = e.message; return; }
+  location.href = '/cubes';
+});
 
 async function act(action, button) {
   button.disabled = true;
