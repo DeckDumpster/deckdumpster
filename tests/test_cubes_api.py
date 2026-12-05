@@ -391,3 +391,29 @@ def test_the_card_search_finds_cards_by_name_owned_or_not(bolt_db):
     status, found = get("/api/cards/search?q=light+bol")
     assert (status, [c["name"] for c in found]) == (200, ["Lightning Bolt"])
     assert get("/api/cards/search?q=+")[0] == 400
+
+
+def test_a_pack_carries_the_colour_identity_of_its_cards_in_wubrg_order(db_path):
+    conn = sqlite3.connect(db_path)
+    ts = "2026-01-01T00:00:00Z"
+    conn.execute("UPDATE cards SET color_identity='[\"G\"]' WHERE oracle_id='o1'")
+    conn.execute("INSERT INTO cards (oracle_id, name, type_line, color_identity) "
+                 "VALUES ('o2', 'Card 2', 'Instant', '[\"B\"]')")
+    conn.execute("INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, "
+                 "rarity, finishes) VALUES ('p2', 'o2', 'tst', '2', 'common', '[\"nonfoil\"]')")
+    conn.execute("INSERT INTO decks (name, state_id, created_at, updated_at) "
+                 "VALUES ('Pack', 1, ?, ?)", (ts, ts))
+    conn.execute("INSERT INTO decks (name, state_id, created_at, updated_at) "
+                 "VALUES ('Empty', 1, ?, ?)", (ts, ts))
+    deck_id, empty_id = [r[0] for r in conn.execute("SELECT id FROM decks ORDER BY id")]
+    for pid in ("p1", "p2", "p1"):
+        conn.execute("INSERT INTO deck_cards (deck_id, printing_id) VALUES (?, ?)", (deck_id, pid))
+    conn.commit()
+    conn.close()
+    cid = call(db_path, "POST", "/api/cubes", {"name": "C"})[1]["id"]
+    call(db_path, "POST", f"/api/cubes/{cid}/add-packs", {"deck_ids": [deck_id, empty_id]})
+
+    packs = call(db_path, "GET", f"/api/cubes/{cid}")[1]["packs"]
+
+    assert [(p["id"], p["card_count"], p["color_identity"]) for p in packs] == [
+        (deck_id, 3, ["B", "G"]), (empty_id, 0, [])]
