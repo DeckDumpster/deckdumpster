@@ -3800,13 +3800,24 @@ class CubeRepository:
     # --- packs: decks the cube owns ---
 
     def packs(self, cube_id: int) -> List[Dict[str, Any]]:
-        """The cube's packs by deck id: id, name and card count (copies held)."""
+        """The cube's packs by deck id: id, name, card count (copies held) and colour
+        identity (the union of its cards', in WUBRG order), in one query."""
         rows = self.conn.execute(
             """SELECT d.id, d.name,
-                      (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) AS card_count
+                      (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) AS card_count,
+                      (SELECT group_concat(ci, '') FROM
+                         (SELECT DISTINCT j.value AS ci FROM deck_cards dc
+                            JOIN printings p ON p.printing_id = dc.printing_id
+                            JOIN cards c ON c.oracle_id = p.oracle_id
+                            JOIN json_each(c.color_identity) j
+                           WHERE dc.deck_id = d.id)) AS color_identity
                  FROM cube_packs cp JOIN decks d ON d.id = cp.deck_id
                 WHERE cp.cube_id = ? ORDER BY d.id""", (cube_id,)).fetchall()
-        return [dict(r) for r in rows]
+        packs = [dict(r) for r in rows]
+        for pack in packs:
+            have = pack["color_identity"] or ""
+            pack["color_identity"] = [c for c in "WUBRG" if c in have]
+        return packs
 
     def add_packs(self, cube_id: int, deck_ids: List[int]) -> None:
         """Make decks packs of the cube, all or nothing.  A deck that does not exist
