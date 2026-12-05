@@ -706,7 +706,7 @@
       + (basicsOpen ? '<div id="grid-basics"></div>' : '');
     for (const [id, set] of [['grid-spells', cards.filter(c => !isBasicLand(c))], ['grid-basics', basicsOpen ? basics : []]]) {
       const el = document.getElementById(id);
-      if (!el) continue;
+      if (!el || !set.length) continue;
       renderCardGrid(el, set, gridCols, opts);
       [...el.children].forEach((tile, i) => { tile.dataset.idx = cards.indexOf(set[i]); });
     }
