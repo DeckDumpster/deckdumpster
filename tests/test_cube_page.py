@@ -640,14 +640,8 @@ def test_a_packs_basic_lands_form_one_collapsed_row_that_expands(browser):
     assert p.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
 
     # A quantity change reloads the builder; the row must still toggle after it.
-    seen = []
-    p.on("request", lambda r: seen.append(r.method + " " + urlparse(r.url).path))
-    p.on("dialog", lambda d: (seen.append("dialog " + d.message), d.dismiss()))
-    try:
-        with p.expect_response(lambda r: urlparse(r.url).path == "/api/decks/3/cards", timeout=3000):
-            p.locator('.card-row:has-text("Swamp") .qty-btn[data-delta="1"]').click()
-    except Exception as e:
-        raise AssertionError(seen) from e
+    with p.expect_response(lambda r: urlparse(r.url).path == "/api/decks/3/cards"):
+        p.locator('.card-row:has-text("Swamp") .qty-btn[data-delta="1"]').click()
     toggle.click()
     p.wait_for_function("document.querySelectorAll('#type-groups .card-row').length === 1")
     assert p.locator('.card-row:has-text("Swamp")').count() == 0
