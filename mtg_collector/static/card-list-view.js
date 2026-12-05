@@ -79,19 +79,95 @@ function renderCardGrid(container, cards, cols, opts) {
   }).join('');
 }
 
-/* A floating image of the card under the pointer, for rows and tiles in `root` that
-   carry data-image-uri. */
-function attachHoverPreview(root, selector) {
-  const tip = document.createElement('img');
-  tip.className = 'hover-preview';
-  tip.hidden = true;
-  document.body.appendChild(tip);
-  root.addEventListener('mouseover', e => {
-    const el = e.target.closest(selector);
-    if (!el || !el.dataset.imageUri) { tip.hidden = true; return; }
-    tip.src = el.dataset.imageUri.replace('/large/', '/normal/');
-    tip.alt = el.dataset.cardName || '';
-    tip.hidden = false;
+/* ── The left-hand preview panel ── */
+function cardPreviewHtml(imageUri, name) {
+  const src = (imageUri || '').replace('/large/', '/normal/');
+  return `<div class="card-preview">
+    ${src ? `<img id="preview-img" src="${esc(src)}" alt="${esc(name)}">`
+          : `<div class="preview-placeholder" id="preview-placeholder">${esc(name)}</div>`}
+    <div class="preview-name" id="preview-name">${esc(name)}</div>
+  </div>`;
+}
+
+/* Show the hovered row's card in `panel`, and the default (image, name) again when the
+   pointer leaves `root`. A row names its card with data-image-uri and data-card-name. */
+function attachCardPreview(panel, root, defaultImageUri, defaultName, rowSelector) {
+  const defaultImg = (defaultImageUri || '').replace('/large/', '/normal/');
+  function show(imgUrl, name) {
+    const imgEl = panel.querySelector('#preview-img');
+    const phEl = panel.querySelector('#preview-placeholder');
+    if (imgUrl) {
+      const src = imgUrl.replace('/large/', '/normal/');
+      if (imgEl) imgEl.src = src;
+      else if (phEl) {
+        const img = document.createElement('img');
+        img.id = 'preview-img';
+        img.src = src;
+        phEl.replaceWith(img);
+      }
+    }
+    if (name) panel.querySelector('#preview-name').textContent = name;
+  }
+  root.addEventListener('mouseenter', e => {
+    const row = e.target.closest(rowSelector);
+    if (row) show(row.dataset.imageUri, row.dataset.cardName);
+  }, true);
+  root.addEventListener('mouseleave', () => {
+    const imgEl = panel.querySelector('#preview-img');
+    if (defaultImg && imgEl) imgEl.src = defaultImg;
+    else if (!defaultImg && imgEl) {
+      const ph = document.createElement('div');
+      ph.className = 'preview-placeholder';
+      ph.id = 'preview-placeholder';
+      ph.textContent = defaultName;
+      imgEl.replaceWith(ph);
+    }
+    panel.querySelector('#preview-name').textContent = defaultName;
   });
-  root.addEventListener('mouseleave', () => { tip.hidden = true; });
+}
+
+/* ── The list/grid toggle ── */
+function viewToggleHtml(view) {
+  return `<div class="view-toggle">
+    <button class="view-btn ${view === 'list' ? 'active' : ''}" id="view-list-btn" title="List view">
+      <svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="2" width="14" height="2" rx="0.5" fill="currentColor"/><rect x="1" y="7" width="14" height="2" rx="0.5" fill="currentColor"/><rect x="1" y="12" width="14" height="2" rx="0.5" fill="currentColor"/></svg>
+    </button>
+    <button class="view-btn ${view === 'grid' ? 'active' : ''}" id="view-grid-btn" title="Grid view">
+      <svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="1" width="6" height="6" rx="1" fill="currentColor"/><rect x="1" y="9" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/></svg>
+    </button>
+  </div>`;
+}
+
+/* ── The swap-printing modal ── */
+function swapModalHtml() {
+  return `<div class="modal-backdrop" id="swap-modal">
+    <div class="edit-modal" style="width:600px">
+      <h3>Swap Printing</h3>
+      <div id="swap-printings" class="swap-printings"></div>
+      <div class="form-actions">
+        <button class="secondary" id="btn-cancel-swap">Cancel</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* The options of that modal: one per printing, with its thumbnail and owned count.
+   `currentPid` is the printing in force; opts.noPreference adds an option (data-pid="")
+   that is current when `currentPid` is null. */
+function swapOptionsHtml(printings, currentPid, opts) {
+  const option = (pid, thumb, title, meta, isCurrent) =>
+    `<div class="swap-option${isCurrent ? ' current' : ''}" data-pid="${esc(pid)}">
+      ${thumb ? `<img src="${thumb}" class="swap-thumb" loading="lazy">` : '<div class="swap-thumb-placeholder"></div>'}
+      <div class="swap-info">
+        <div class="swap-set">${title}</div>
+        <div class="swap-meta">${meta}${isCurrent ? ' <span class="current-badge">Current</span>' : ''}</div>
+      </div></div>`;
+  const none = opts && opts.noPreference
+    ? option('', '', 'No preference', '', !currentPid) : '';
+  return none + printings.map(p => option(
+    p.printing_id, (p.image_uri || '').replace('/large/', '/small/'),
+    `${esc(p.set_name)} (${esc(p.set_code.toUpperCase())}) #${esc(p.collector_number)}`,
+    p.owned_count > 0 ? `<span class="owned-badge">Owned: ${p.owned_count}</span>`
+                      : '<span class="unowned-badge">Not owned</span>',
+    p.printing_id === currentPid)).join('');
 }

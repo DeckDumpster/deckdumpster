@@ -88,7 +88,7 @@ _SWAMP = _deck_card(2, "Swamp", "Basic Land — Swamp", 20, "p-swamp")
 
 
 def _pack_deck(cube_id):
-    deck = {"id": 3, "name": "Pack A", "format": None, "state": "constructed",
+    deck = {"id": 3, "name": "Pack A", "format": None, "state": STATE.get("deck_state", "constructed"),
             "cube_id": cube_id, "cube_name": "Test Cube" if cube_id else None}
     return {"deck": deck, "commander": None,
             "groups": {"Creatures": [_BEAR], "Lands": [_SWAMP]}}, [_BEAR, _SWAMP]
@@ -102,7 +102,8 @@ DECKS = [{"id": 3, "name": "Pack A", "cube_id": 7, "cube_name": "Test Cube"},
 POSTS = []
 PUTS = []
 #: oracle_id -> printings, as /api/printings/by-oracle answers.
-PRINTINGS = {"snap": [{"printing_id": "p-snap-a", "set_code": "isd", "collector_number": "78", "set_name": "Innistrad"},
+PRINTINGS = {"grizzly bears": [{"printing_id": "p-bear", "set_code": "m10", "collector_number": "1", "set_name": "Magic 2010", "owned_count": 1}],
+             "snap": [{"printing_id": "p-snap-a", "set_code": "isd", "collector_number": "78", "set_name": "Innistrad"},
                       {"printing_id": "p-snap-b", "set_code": "m10", "collector_number": "1", "set_name": "Magic 2010"}]}
 CARDS = [{"oracle_id": "bolt", "name": "Lightning Bolt", "mana_cost": "{R}", "type_line": "Instant"},
          {"oracle_id": "light", "name": "Lightning Helix", "mana_cost": "{R}{W}", "type_line": "Instant"}]
@@ -212,7 +213,7 @@ def page(browser):
 def test_a_short_line_with_a_free_copy_offers_take_of_the_preferred_printing(page):
     take = page.locator('.line[data-oracle-id="snap"] button.take')
     assert page.locator('.line[data-oracle-id="bolt"] button.take').count() == 0
-    assert "short 1" in page.locator('.line[data-oracle-id="snap"] .offer').inner_text()
+    assert "short 1" in page.locator('.line[data-oracle-id="snap"] .cube-badges').inner_text()
 
     take.click()
     page.wait_for_selector('.line[data-oracle-id="snap"] button.take', state="detached")
@@ -221,7 +222,7 @@ def test_a_short_line_with_a_free_copy_offers_take_of_the_preferred_printing(pag
 
 
 def test_a_not_on_list_copy_offers_release(page):
-    assert "1 extra, not on the list" in page.locator(".extra .offer").inner_text()
+    assert "1 not on list" in page.locator(".extra .cube-badges").inner_text()
 
     page.locator(".extra button.release").click()
     page.wait_for_selector(".extra", state="detached")
@@ -254,14 +255,14 @@ def test_buy_missing_for_card_kingdom_copies_one_line_per_copy_wanted(page):
 
 def _names(page, selector):
     return page.locator(selector).evaluate_all(
-        "els => els.map(e => e.querySelector('.name').innerText.replace(/^\\d+× /, ''))")
+        "els => els.map(e => e.querySelector('.card-name').innerText)")
 
 
 def test_the_list_view_groups_by_type_in_the_deck_builders_order_with_counts(page):
     headers = [h.replace("\n", " ") for h in page.locator(".type-group-header").all_inner_texts()]
     assert headers == ["CREATURES (2)", "INSTANTS (2)", "LANDS (1)"]
-    assert _names(page, '.type-group[data-type="Creatures"] .row') == ["Birds of Paradise", "Snapcaster Mage"]
-    assert page.locator('.type-group[data-type] .row[data-oracle-id="swamp"]').count() == 0
+    assert _names(page, '.type-group[data-type="Creatures"] .card-row') == ["Birds of Paradise", "Snapcaster Mage"]
+    assert page.locator('.type-group[data-type] .card-row[data-oracle-id="swamp"]').count() == 0
 
 
 def test_basic_lands_are_one_collapsed_row_that_expands_on_request(page):
@@ -272,7 +273,7 @@ def test_basic_lands_are_one_collapsed_row_that_expands_on_request(page):
     toggle.click()
 
     assert page.locator('.line[data-oracle-id="swamp"]').count() == 1
-    assert page.locator('.type-group[data-type] .row[data-oracle-id="swamp"]').count() == 0
+    assert page.locator('.type-group[data-type] .card-row[data-oracle-id="swamp"]').count() == 0
 
 
 def test_the_grid_view_shows_an_image_per_card_with_its_badges(page):
@@ -335,17 +336,21 @@ def test_the_chosen_view_and_sort_survive_a_reload(page):
 
 
 def test_clicking_a_card_opens_the_card_modal(page):
-    page.locator('.line[data-oracle-id="bolt"] .name').click()
+    page.locator('.line[data-oracle-id="bolt"] .price').click()
 
     page.wait_for_selector(".card-modal-overlay.active")
 
 
-def test_hovering_a_card_shows_its_image(page):
+def test_hovering_a_card_shows_its_image_in_the_preview_panel_and_leaving_resets_it(page):
     page.set_viewport_size({"width": 1200, "height": 800})
     page.locator('.line[data-oracle-id="bolt"]').hover()
 
-    assert page.locator(".hover-preview").get_attribute("src") == "https://img.test/bolt.jpg"
-    assert page.locator(".hover-preview").is_visible()
+    assert page.locator(".card-preview #preview-img").get_attribute("src") == "https://img.test/bolt.jpg"
+    assert page.locator("#preview-name").inner_text() == "Lightning Bolt"
+    page.mouse.move(5, 5)
+    assert page.locator("#preview-img").count() == 0
+    assert page.locator("#preview-name").inner_text() == "Test Cube"
+    assert page.locator(".hover-preview").count() == 0
 
 
 def test_the_grid_view_fits_a_narrow_viewport(page):
@@ -462,15 +467,14 @@ def test_minus_above_one_lowers_the_quantity_in_the_grid_view(page):
 
 
 def test_choosing_a_printing_sends_it_and_no_preference_sends_null(page):
-    page.locator('.line[data-oracle-id="snap"] .printing-btn').click()
-    pick = page.locator('.line[data-oracle-id="snap"] select.printing')
-    pick.wait_for()
-    assert pick.locator("option").all_inner_texts()[0] == "No preference"
-    pick.select_option("p-snap-a")
-    page.wait_for_selector("select.printing", state="detached")
-    page.locator('.line[data-oracle-id="snap"] .printing-btn').click()
-    page.locator('.line[data-oracle-id="snap"] select.printing').select_option("")
-    page.wait_for_selector("select.printing", state="detached")
+    page.locator('.line[data-oracle-id="snap"] .swap-btn').click()
+    page.wait_for_selector("#swap-modal.active .swap-option")
+    assert page.locator(".swap-option .swap-set").all_inner_texts()[0] == "No preference"
+    page.locator('.swap-option[data-pid="p-snap-a"]').click()
+    page.wait_for_selector("#swap-modal.active", state="detached")
+    page.locator('.line[data-oracle-id="snap"] .swap-btn').click()
+    page.locator('.swap-option[data-pid=""]').click()
+    page.wait_for_selector("#swap-modal.active", state="detached")
 
     assert PUTS == [("/api/cubes/7/lines/snap", {"qty": 1, "printing_id": "p-snap-a"}),
                     ("/api/cubes/7/lines/snap", {"qty": 1, "printing_id": None})]
@@ -488,7 +492,7 @@ def test_the_paste_dialog_names_every_unmatched_line_and_leaves_the_list_alone(p
     shown = page.locator("#paste-errors").inner_text()
     assert "Line 1: card not found: Nope One" in shown and "Line 3: card not found: Nope Two" in shown
     assert POSTS == [("/api/cubes/7/paste", {"decklist": "1 Nope One\n2 Lightning Bolt\n1 Nope Two"})]
-    assert page.locator("#paste-dialog").evaluate("d => d.open")
+    assert page.locator("#paste-modal.active").count() == 1
     assert sorted(_names(page, ".line")) == [
         "Birds of Paradise", "Command Tower", "Lightning Bolt", "Snapcaster Mage"]
 
@@ -514,7 +518,7 @@ def test_the_rule_form_builds_only_after_the_replace_warning_is_confirmed(page):
     page.locator("#build-submit").click()
     assert POSTS == [] and "replaces the whole list" in warnings[0]
     page.locator("#build-submit").click()
-    page.wait_for_selector("#build-dialog", state="hidden")
+    page.wait_for_selector("#build-modal", state="hidden")
 
     assert POSTS == [("/api/cubes/7/build", {"set_code": "m10", "no_basics": True,
                                              "qty": {"common": 1, "uncommon": 2, "rare": 3, "mythic": 4}})]
@@ -624,11 +628,18 @@ def test_cancelling_the_delete_sends_nothing(page):
 
 
 def test_the_header_and_open_modals_fit_a_narrow_viewport(page):
+    fits = "document.documentElement.scrollWidth <= window.innerWidth"
     page.locator("#rename-btn").click()
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert page.evaluate(fits)
     page.locator("#rename-modal [data-close]").click()
     page.locator("#delete-btn").click()
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert page.evaluate(fits)
+    page.locator("#delete-modal [data-close]").click()
+    page.locator("#build-btn").click()
+    assert page.evaluate(fits)
+    page.locator("#build-cancel").click()
+    page.locator("#paste-btn").click()
+    assert page.evaluate(fits)
 
 
 def _open_deck(browser, cube_id, view):
