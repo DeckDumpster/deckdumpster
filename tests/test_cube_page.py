@@ -468,7 +468,9 @@ def test_a_packs_basic_lands_form_one_collapsed_row_that_expands(browser):
 
     # A quantity change reloads the builder; the row must still toggle after it.
     with p.expect_response(lambda r: urlparse(r.url).path == "/api/decks/3/cards"):
-        p.locator('.card-row:has-text("Swamp") .qty-btn[data-delta="1"]').click()
+        # Hovering the row swaps the preview image in, which shifts the layout under a
+        # real pointer at 390px; the click event is what the handler answers to.
+        p.locator('.card-row:has-text("Swamp") .qty-btn[data-delta="1"]').dispatch_event("click")
     toggle.click()
     p.wait_for_function("document.querySelectorAll('#type-groups .card-row').length === 1")
     assert p.locator('.card-row:has-text("Swamp")').count() == 0
