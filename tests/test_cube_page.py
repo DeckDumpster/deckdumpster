@@ -115,8 +115,30 @@ WRITE_REPLY = {}
 STATE = {}
 
 
+#: Every (method, path, query, body) sent about the new cube 9, and what its build answers.
+NEW = {"calls": [], "build_status": 200}
+
+
+def _fulfill_new_cube(route, path):
+    req = route.request
+    body = json.loads(req.post_data) if req.post_data else None
+    if req.method != "GET":
+        NEW["calls"].append((req.method, path, urlparse(req.url).query, body))
+    if path == "/api/cubes":
+        out, status = {**CUBE, "id": 9, "name": body["name"]}, 201
+    elif path.endswith("/build"):
+        out, status = ({"error": "no such set"}, 400) if NEW["build_status"] == 400 else (CUBE, 200)
+    else:
+        out, status = {"deleted": 9}, 200
+    route.fulfill(status=status, content_type="application/json", body=json.dumps(out))
+
+
 def _fulfill(route):
     path = urlparse(route.request.url).path
+    if (route.request.method in ("POST", "DELETE") and path == "/api/cubes") \
+            or path.startswith("/api/cubes/9"):
+        _fulfill_new_cube(route, path)
+        return
     if path == "/api/cards/search":
         route.fulfill(status=200, content_type="application/json", body=json.dumps(CARDS))
         return
@@ -413,13 +435,14 @@ def test_the_cubes_page_links_each_cube_with_its_counts(browser):
     ctx = browser.new_context(viewport={"width": 390, "height": 844})
     p = ctx.new_page()
     p.route("**/*", _fulfill)
-    STATE["cube"] = {**CUBE, "line_count": 2, "lines": CUBE["lines"][:2]}
+    STATE["cube"] = {**CUBE, "line_count": 2, "card_count": 3, "lines": CUBE["lines"][:2]}
     p.goto("https://cube.test/cubes")
     p.wait_for_selector(".row a.name")
 
     assert p.locator(".row a.name").get_attribute("href") == "/cubes/7"
     assert p.locator(".row .counts").inner_text().split() == [
-        "2", "lines", "0", "held", "2", "to", "buy"]
+        "3", "cards", "0", "held", "2", "to", "buy"]
+    assert p.locator(".row .packs").inner_text() == "Pack A"
     ctx.close()
 
 
@@ -762,3 +785,64 @@ def test_removing_a_pack_confirms_then_sends_remove_packs_and_drops_the_tile(pag
 
     assert POSTS == [("/api/cubes/7/remove-packs", {"deck_ids": [3]})]
     assert "stay" in messages[0]
+
+
+@pytest.fixture
+def cubes_page(browser):
+    ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    p = ctx.new_page()
+    p.route("**/*", _fulfill)
+    STATE["cube"] = CUBE
+    NEW["calls"].clear()
+    NEW["build_status"] = 200
+    p.goto("https://cube.test/cubes")
+    p.wait_for_selector(".row a.name")
+    p.locator("#new-cube").click()
+    p.locator("#nc-name").fill("Fresh")
+    p.locator("#nc-description").fill("my cube")
+    yield p
+    ctx.close()
+
+
+def test_a_new_empty_cube_is_created_and_opened(cubes_page):
+    cubes_page.locator("#nc-create").click()
+    cubes_page.wait_for_url("**/cubes/9")
+
+    assert NEW["calls"] == [("POST", "/api/cubes", "",
+                             {"name": "Fresh", "description": "my cube"})]
+
+
+def test_a_new_cube_built_from_a_set_rule_sends_the_rule_then_opens(cubes_page):
+    cubes_page.locator("#nc-mode-rule").check()
+    cubes_page.locator("#nc-set").fill("m10")
+    cubes_page.locator("#nc-no-basics").check()
+    for r, n in (("common", "10"), ("uncommon", "3"), ("rare", "1"), ("mythic", "0")):
+        cubes_page.locator(f"#nc-qty-{r}").fill(n)
+    assert cubes_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    cubes_page.locator("#nc-create").click()
+    cubes_page.wait_for_url("**/cubes/9")
+
+    assert NEW["calls"][1] == ("POST", "/api/cubes/9/build", "", {
+        "set_code": "m10", "no_basics": True,
+        "qty": {"common": 10, "uncommon": 3, "rare": 1, "mythic": 0}})
+
+
+def test_a_refused_build_shows_its_error_and_deletes_the_new_cube(cubes_page):
+    NEW["build_status"] = 400
+    cubes_page.locator("#nc-mode-rule").check()
+    cubes_page.locator("#nc-set").fill("zzz")
+    cubes_page.locator("#nc-create").click()
+    cubes_page.wait_for_function("document.querySelector('#nc-error').textContent.includes('no such set')")
+
+    assert NEW["calls"][-1] == ("DELETE", "/api/cubes/9", "packs=detach", None)
+    assert cubes_page.url.endswith("/cubes")
+
+
+def test_an_emptied_quantity_is_refused_before_any_cube_is_created(cubes_page):
+    cubes_page.locator("#nc-mode-rule").check()
+    cubes_page.locator("#nc-set").fill("m10")
+    cubes_page.locator("#nc-qty-rare").fill("")
+    cubes_page.locator("#nc-create").click()
+    cubes_page.wait_for_function("document.querySelector('#nc-error').textContent.includes('whole number')")
+
+    assert NEW["calls"] == []
