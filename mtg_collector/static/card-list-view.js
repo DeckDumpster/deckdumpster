@@ -19,6 +19,66 @@ function cardTypeGroup(typeLine) {
   return 'Other';
 }
 
+/* ── Sorting and grouping a list of cards ──
+   A card here is a cube line or deck card: name, cmc, rarity, colors (list), type_line,
+   set_code and collector_number (null with no printing), price, counts. */
+const CARD_RARITY_RANK = { common: 0, uncommon: 1, rare: 2, mythic: 3 };
+const cardByName = (a, b) => a.name.localeCompare(b.name);
+const cardNum = (v, missing) => (v == null ? missing : v);
+// W U B R G single-coloured (0-4), then multicoloured, then colourless.
+function cardColorRank(c) {
+  const colors = c.colors || [];
+  if (colors.length === 0) return 6;
+  if (colors.length > 1) return 5;
+  return 'WUBRG'.indexOf(colors[0]);
+}
+// The numeric value of the leading digits, then the whole string: 9 < 10 < 10a.
+function cardNumberCompare(a, b) {
+  const lead = s => { const m = /^\d+/.exec(s); return m ? parseInt(m[0], 10) : Infinity; };
+  const x = a || '', y = b || '';
+  return lead(x) - lead(y) || (x < y ? -1 : x > y ? 1 : 0);
+}
+const cardBySetThenNumber = (a, b) => (a.set_code == null) - (b.set_code == null)
+  || (a.set_code || '').localeCompare(b.set_code || '')
+  || cardNumberCompare(a.collector_number, b.collector_number);
+
+const CARD_SORTS = [['mv', 'Mana value'], ['name', 'Name'], ['type', 'Type'], ['rarity', 'Rarity'],
+                    ['color', 'Colour'], ['set', 'Set'], ['cn', 'Collector number'],
+                    ['price', 'Price'], ['status', 'Status']];
+const CARD_COMPARE = {
+  name: cardByName,
+  mv: (a, b) => cardNum(a.cmc, 0) - cardNum(b.cmc, 0) || cardByName(a, b),
+  type: (a, b) => CARD_TYPE_ORDER.indexOf(cardTypeGroup(a.type_line))
+    - CARD_TYPE_ORDER.indexOf(cardTypeGroup(b.type_line)) || cardByName(a, b),
+  rarity: (a, b) => cardNum(CARD_RARITY_RANK[a.rarity], -1) - cardNum(CARD_RARITY_RANK[b.rarity], -1)
+    || cardByName(a, b),
+  color: (a, b) => cardColorRank(a) - cardColorRank(b) || cardByName(a, b),
+  set: (a, b) => cardBySetThenNumber(a, b) || cardByName(a, b),
+  cn: (a, b) => cardNumberCompare(a.collector_number, b.collector_number) || cardByName(a, b),
+  price: (a, b) => cardNum(b.price, -1) - cardNum(a.price, -1) || cardByName(a, b),
+  status: (a, b) => cardNum(b.counts && b.counts.to_buy, 0) - cardNum(a.counts && a.counts.to_buy, 0)
+    || cardNum(b.counts && b.counts.short, 0) - cardNum(a.counts && a.counts.short, 0) || cardByName(a, b),
+};
+
+const CARD_GROUPS = [['type', 'Group: type'], ['set', 'Group: set']];
+
+/* `cards` (already in the chosen order) as [{key, label, cards}] sections: by type in
+   CARD_TYPE_ORDER, or by set code A-Z with a "No printing" section last. Empty sections drop. */
+function cardSections(cards, groupKey) {
+  const by = new Map();
+  const add = (key, label, c) => {
+    if (!by.has(key)) by.set(key, { key, label, cards: [] });
+    by.get(key).cards.push(c);
+  };
+  if (groupKey === 'type') {
+    cards.forEach(c => { const t = cardTypeGroup(c.type_line); add(t, t, c); });
+    return CARD_TYPE_ORDER.filter(t => by.has(t)).map(t => by.get(t));
+  }
+  cards.forEach(c => c.set_code == null ? add('', 'No printing', c) : add(c.set_code, c.set_code.toUpperCase(), c));
+  const sets = [...by.values()].filter(s => s.key !== '').sort((a, b) => a.key.localeCompare(b.key));
+  return by.has('') ? [...sets, by.get('')] : sets;
+}
+
 // The basic lands a list collapses; the same test CubeRepository.build_from_rule applies.
 const isBasicLand = c => (c.type_line || '').startsWith('Basic') && (c.type_line || '').includes('Land');
 
