@@ -174,10 +174,6 @@
     let totalCards = 0;
     for (const g of Object.values(groups)) for (const c of g) totalCards += (c.quantity || 1);
 
-    const previewContent = previewImg
-      ? `<img id="preview-img" src="${esc(previewImg)}" alt="${esc(previewName)}">`
-      : `<div class="preview-placeholder" id="preview-placeholder">${esc(previewName)}</div>`;
-
     // Compute zone counts from flat card data
     const allCards = window._deckCards || [];
     const zoneCounts = { mainboard: 0, sideboard: 0, commander: 0 };
@@ -185,10 +181,7 @@
 
     root.innerHTML = `
       <div class="builder-layout">
-        <div class="card-preview">
-          ${previewContent}
-          <div class="preview-name" id="preview-name">${esc(previewName)}</div>
-        </div>
+        ${cardPreviewHtml(previewImg, previewName)}
         <div class="deck-list">
           <div class="deck-header">
             <h2>${esc(deck.name)}</h2>
@@ -213,14 +206,7 @@
               <div class="tab ${currentZone === 'commander' ? 'active' : ''}" data-zone="commander">Commander <span id="count-commander">(${zoneCounts.commander})</span></div>
             </div>
             <div class="view-controls">
-              <div class="view-toggle">
-                <button class="view-btn ${currentView === 'list' ? 'active' : ''}" id="view-list-btn" title="List view">
-                  <svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="2" width="14" height="2" rx="0.5" fill="currentColor"/><rect x="1" y="7" width="14" height="2" rx="0.5" fill="currentColor"/><rect x="1" y="12" width="14" height="2" rx="0.5" fill="currentColor"/></svg>
-                </button>
-                <button class="view-btn ${currentView === 'grid' ? 'active' : ''}" id="view-grid-btn" title="Grid view">
-                  <svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="1" width="6" height="6" rx="1" fill="currentColor"/><rect x="1" y="9" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/></svg>
-                </button>
-              </div>
+              ${viewToggleHtml(currentView)}
               ${gridColControlHtml(gridCols, currentView !== 'grid')}
             </div>
           </div>
@@ -361,16 +347,7 @@
         </div>
       </div>
 
-      <!-- Swap Printing Modal -->
-      <div class="modal-backdrop" id="swap-modal">
-        <div class="edit-modal" style="width:600px">
-          <h3>Swap Printing</h3>
-          <div id="swap-printings" class="swap-printings"></div>
-          <div class="form-actions">
-            <button class="secondary" id="btn-cancel-swap">Cancel</button>
-          </div>
-        </div>
-      </div>`;
+      ${swapModalHtml()}`;
 
     // Init card modal
     if (!cardModal) cardModal = createCardModal();
@@ -398,52 +375,9 @@
       if (gridCols < COL_MAX) { gridCols++; applyGridCols(); renderGrid(); }
     });
 
-    // Hover preview — look up elements fresh each time since they get swapped
-    const previewContainer = document.querySelector('.card-preview');
-    const defaultImg = previewImg;
-    const defaultName = previewName;
-
-    function setPreview(imgUrl, name) {
-      const imgEl = previewContainer.querySelector('#preview-img');
-      const phEl = previewContainer.querySelector('#preview-placeholder');
-      const nameEl = previewContainer.querySelector('#preview-name');
-      if (imgUrl) {
-        const src = imgUrl.replace('/large/', '/normal/');
-        if (imgEl) {
-          imgEl.src = src;
-        } else if (phEl) {
-          const img = document.createElement('img');
-          img.id = 'preview-img';
-          img.src = src;
-          phEl.replaceWith(img);
-        }
-      }
-      if (name && nameEl) nameEl.textContent = name;
-    }
-
-    function resetPreview() {
-      const imgEl = previewContainer.querySelector('#preview-img');
-      const nameEl = previewContainer.querySelector('#preview-name');
-      if (defaultImg && imgEl) {
-        imgEl.src = defaultImg;
-      } else if (!defaultImg && imgEl) {
-        const ph = document.createElement('div');
-        ph.className = 'preview-placeholder';
-        ph.id = 'preview-placeholder';
-        ph.textContent = defaultName;
-        imgEl.replaceWith(ph);
-      }
-      if (nameEl) nameEl.textContent = defaultName;
-    }
-
-    // List view: hover preview + remove + card link click
+    // List view: hover preview in the left panel
     const typeGroupsEl = document.getElementById('type-groups');
-    typeGroupsEl.addEventListener('mouseenter', (e) => {
-      const row = e.target.closest('.card-row');
-      if (!row) return;
-      setPreview(row.dataset.imageUri, row.dataset.cardName);
-    }, true);
-    typeGroupsEl.addEventListener('mouseleave', resetPreview);
+    attachCardPreview(document.querySelector('.card-preview'), typeGroupsEl, previewImg, previewName, '.card-row');
 
     // Swap printing (list view)
     typeGroupsEl.addEventListener('click', async (e) => {
@@ -995,20 +929,7 @@
     const res = await fetch('/api/printings/by-oracle/' + oracleId);
     const printings = await res.json();
 
-    container.innerHTML = printings.map(p => {
-      const isCurrent = p.printing_id === currentPrintingId;
-      const ownedBadge = p.owned_count > 0
-        ? `<span class="owned-badge">Owned: ${p.owned_count}</span>`
-        : `<span class="unowned-badge">Not owned</span>`;
-      const imgSrc = (p.image_uri || '').replace('/large/', '/small/');
-      return `<div class="swap-option${isCurrent ? ' current' : ''}" data-pid="${esc(p.printing_id)}">
-        ${imgSrc ? `<img src="${imgSrc}" class="swap-thumb" loading="lazy">` : '<div class="swap-thumb-placeholder"></div>'}
-        <div class="swap-info">
-          <div class="swap-set">${esc(p.set_name)} (${esc(p.set_code.toUpperCase())}) #${esc(p.collector_number)}</div>
-          <div class="swap-meta">${ownedBadge}${isCurrent ? ' <span class="current-badge">Current</span>' : ''}</div>
-        </div>
-      </div>`;
-    }).join('');
+    container.innerHTML = swapOptionsHtml(printings, currentPrintingId);
 
     container.onclick = async (e) => {
       const option = e.target.closest('.swap-option');

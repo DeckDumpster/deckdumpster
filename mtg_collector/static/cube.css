@@ -1,0 +1,27 @@
+/* cube.css — what only the cube page has; the rest is deck-builder.css / card-list-view.css. */
+.cube-line { flex-wrap: wrap; }
+.cube-line .card-name { flex: 1 1 8em; }
+.cube-line .price { min-width: 4.5em; text-align: right; }
+.cube-badges { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.badge { background: rgba(0,0,0,0.8); color: #fff; border-radius: 4px; padding: 1px 5px; font-size: 0.7rem; }
+.tile-badges { position: absolute; left: 4px; bottom: 4px; right: 4px; display: flex; flex-wrap: wrap; gap: 2px; }
+.card-row .take, .card-row .release { padding: 2px 8px; font-size: 0.75rem; }
+.tile-controls { justify-content: center; flex-wrap: wrap; }
+.tile-controls .qty-controls { margin-left: 0; }
+.cube-section { font-size: 1rem; color: var(--accent); margin: 18px 0 8px; }
+.cube-note { font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 8px; }
+.cube-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.cube-toolbar input, .cube-toolbar select { max-width: 100%; }
+.cube-add { position: relative; }
+.error { color: #ff6b6b; }
+.edit-modal .form-group input[type=checkbox], .edit-modal .form-group input[type=radio] { width: auto; }
+.edit-modal .error { margin-top: 8px; }
+.cube-counts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.85rem; color: #aaa; margin-top: 8px; }
+.cube-counts b { color: var(--text-primary); }
+#tcg-parts { font-size: 0.8rem; margin-bottom: 8px; }
+#change-log { margin: 18px 0; }
+#change-log summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+#change-log ul { list-style: none; margin-top: 8px; }
+#change-log li { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0; border-bottom: 1px solid var(--border-color); font-size: 0.85rem; }
+#cube-cards { overflow-wrap: anywhere; }
+.muted { color: var(--text-secondary); font-size: 0.85rem; }

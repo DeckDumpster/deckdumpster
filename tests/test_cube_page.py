@@ -195,7 +195,7 @@ def page(browser):
 def test_a_short_line_with_a_free_copy_offers_take_of_the_preferred_printing(page):
     take = page.locator('.line[data-oracle-id="snap"] button.take')
     assert page.locator('.line[data-oracle-id="bolt"] button.take').count() == 0
-    assert "short 1" in page.locator('.line[data-oracle-id="snap"] .offer').inner_text()
+    assert "short 1" in page.locator('.line[data-oracle-id="snap"] .cube-badges').inner_text()
 
     take.click()
     page.wait_for_selector('.line[data-oracle-id="snap"] button.take', state="detached")
@@ -204,7 +204,7 @@ def test_a_short_line_with_a_free_copy_offers_take_of_the_preferred_printing(pag
 
 
 def test_a_not_on_list_copy_offers_release(page):
-    assert "1 extra, not on the list" in page.locator(".extra .offer").inner_text()
+    assert "1 not on list" in page.locator(".extra .cube-badges").inner_text()
 
     page.locator(".extra button.release").click()
     page.wait_for_selector(".extra", state="detached")
@@ -237,14 +237,14 @@ def test_buy_missing_for_card_kingdom_copies_one_line_per_copy_wanted(page):
 
 def _names(page, selector):
     return page.locator(selector).evaluate_all(
-        "els => els.map(e => e.querySelector('.name').innerText.replace(/^\\d+× /, ''))")
+        "els => els.map(e => e.querySelector('.card-name').innerText)")
 
 
 def test_the_list_view_groups_by_type_in_the_deck_builders_order_with_counts(page):
     headers = [h.replace("\n", " ") for h in page.locator(".type-group-header").all_inner_texts()]
     assert headers == ["CREATURES (2)", "INSTANTS (2)", "LANDS (1)"]
-    assert _names(page, '.type-group[data-type="Creatures"] .row') == ["Birds of Paradise", "Snapcaster Mage"]
-    assert page.locator('.type-group[data-type] .row[data-oracle-id="swamp"]').count() == 0
+    assert _names(page, '.type-group[data-type="Creatures"] .card-row') == ["Birds of Paradise", "Snapcaster Mage"]
+    assert page.locator('.type-group[data-type] .card-row[data-oracle-id="swamp"]').count() == 0
 
 
 def test_basic_lands_are_one_collapsed_row_that_expands_on_request(page):
@@ -255,7 +255,7 @@ def test_basic_lands_are_one_collapsed_row_that_expands_on_request(page):
     toggle.click()
 
     assert page.locator('.line[data-oracle-id="swamp"]').count() == 1
-    assert page.locator('.type-group[data-type] .row[data-oracle-id="swamp"]').count() == 0
+    assert page.locator('.type-group[data-type] .card-row[data-oracle-id="swamp"]').count() == 0
 
 
 def test_the_grid_view_shows_an_image_per_card_with_its_badges(page):
@@ -318,17 +318,21 @@ def test_the_chosen_view_and_sort_survive_a_reload(page):
 
 
 def test_clicking_a_card_opens_the_card_modal(page):
-    page.locator('.line[data-oracle-id="bolt"] .name').click()
+    page.locator('.line[data-oracle-id="bolt"] .price').click()
 
     page.wait_for_selector(".card-modal-overlay.active")
 
 
-def test_hovering_a_card_shows_its_image(page):
+def test_hovering_a_card_shows_its_image_in_the_preview_panel_and_leaving_resets_it(page):
     page.set_viewport_size({"width": 1200, "height": 800})
     page.locator('.line[data-oracle-id="bolt"]').hover()
 
-    assert page.locator(".hover-preview").get_attribute("src") == "https://img.test/bolt.jpg"
-    assert page.locator(".hover-preview").is_visible()
+    assert page.locator(".card-preview #preview-img").get_attribute("src") == "https://img.test/bolt.jpg"
+    assert page.locator("#preview-name").inner_text() == "Lightning Bolt"
+    page.mouse.move(5, 5)
+    assert page.locator("#preview-img").count() == 0
+    assert page.locator("#preview-name").inner_text() == "Test Cube"
+    assert page.locator(".hover-preview").count() == 0
 
 
 def test_the_grid_view_fits_a_narrow_viewport(page):
@@ -445,15 +449,14 @@ def test_minus_above_one_lowers_the_quantity_in_the_grid_view(page):
 
 
 def test_choosing_a_printing_sends_it_and_no_preference_sends_null(page):
-    page.locator('.line[data-oracle-id="snap"] .printing-btn').click()
-    pick = page.locator('.line[data-oracle-id="snap"] select.printing')
-    pick.wait_for()
-    assert pick.locator("option").all_inner_texts()[0] == "No preference"
-    pick.select_option("p-snap-a")
-    page.wait_for_selector("select.printing", state="detached")
-    page.locator('.line[data-oracle-id="snap"] .printing-btn').click()
-    page.locator('.line[data-oracle-id="snap"] select.printing').select_option("")
-    page.wait_for_selector("select.printing", state="detached")
+    page.locator('.line[data-oracle-id="snap"] .swap-btn').click()
+    page.wait_for_selector("#swap-modal.active .swap-option")
+    assert page.locator(".swap-option .swap-set").all_inner_texts()[0] == "No preference"
+    page.locator('.swap-option[data-pid="p-snap-a"]').click()
+    page.wait_for_selector("#swap-modal.active", state="detached")
+    page.locator('.line[data-oracle-id="snap"] .swap-btn').click()
+    page.locator('.swap-option[data-pid=""]').click()
+    page.wait_for_selector("#swap-modal.active", state="detached")
 
     assert PUTS == [("/api/cubes/7/lines/snap", {"qty": 1, "printing_id": "p-snap-a"}),
                     ("/api/cubes/7/lines/snap", {"qty": 1, "printing_id": None})]
@@ -471,7 +474,7 @@ def test_the_paste_dialog_names_every_unmatched_line_and_leaves_the_list_alone(p
     shown = page.locator("#paste-errors").inner_text()
     assert "Line 1: card not found: Nope One" in shown and "Line 3: card not found: Nope Two" in shown
     assert POSTS == [("/api/cubes/7/paste", {"decklist": "1 Nope One\n2 Lightning Bolt\n1 Nope Two"})]
-    assert page.locator("#paste-dialog").evaluate("d => d.open")
+    assert page.locator("#paste-modal.active").count() == 1
     assert sorted(_names(page, ".line")) == [
         "Birds of Paradise", "Command Tower", "Lightning Bolt", "Snapcaster Mage"]
 
@@ -497,7 +500,7 @@ def test_the_rule_form_builds_only_after_the_replace_warning_is_confirmed(page):
     page.locator("#build-submit").click()
     assert POSTS == [] and "replaces the whole list" in warnings[0]
     page.locator("#build-submit").click()
-    page.wait_for_selector("#build-dialog", state="hidden")
+    page.wait_for_selector("#build-modal", state="hidden")
 
     assert POSTS == [("/api/cubes/7/build", {"set_code": "m10", "no_basics": True,
                                              "qty": {"common": 1, "uncommon": 2, "rare": 3, "mythic": 4}})]
@@ -612,6 +615,67 @@ def test_the_header_and_open_modals_fit_a_narrow_viewport(page):
     page.locator("#rename-modal [data-close]").click()
     page.locator("#delete-btn").click()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_the_cube_page_has_the_deck_pages_chrome_and_no_style_of_its_own(page):
+    assert page.locator(".site-header").count() == 1
+    assert page.locator(".builder-layout .card-preview").count() == 1
+    assert page.locator('link[href="/static/shared.css"]').count() == 1
+    assert page.locator("style").count() == 0
+    assert page.locator(".deck-header .card-count").inner_text() == "147"
+    for sel in ("#rename-btn", "#paste-btn", "#build-btn", "#buy-ck", "#buy-tcg"):
+        assert page.locator(f".header-actions {sel}.edit-btn").count() == 1
+    assert page.locator(".header-actions #delete-btn.delete-btn").count() == 1
+
+
+def test_list_lines_are_card_rows_in_type_groups_with_a_link_and_qty_controls(page):
+    row = page.locator('.type-group .card-row[data-oracle-id="snap"]')
+    assert row.locator(".card-name a").get_attribute("href") == "/card/m10/1"
+    assert row.locator(".qty-controls .qty-count").inner_text() == "1"
+    assert row.locator(".swap-btn").count() == 1
+
+
+def test_the_swap_modal_lists_the_routed_printings(page):
+    page.locator('.line[data-oracle-id="snap"] .swap-btn').click()
+    page.wait_for_selector("#swap-modal.active .swap-option")
+
+    sets = page.locator("#swap-modal .swap-set").all_inner_texts()
+    assert sets[1:] == ["Innistrad (ISD) #78", "Magic 2010 (M10) #1"]
+    assert page.locator('.swap-option[data-pid="p-snap-b"]').get_attribute("class").endswith("current")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_rename_opens_the_deck_pages_edit_modal(page):
+    page.locator("#rename-btn").click()
+
+    assert page.locator("#rename-modal.active .edit-modal").count() == 1
+
+
+def test_the_view_toggle_is_icons_without_text(page):
+    for btn in ("#view-list-btn", "#view-grid-btn"):
+        assert page.locator(f"{btn} svg").count() == 1
+        assert page.locator(btn).inner_text().strip() == ""
+
+
+def test_the_card_modal_carries_the_counts_the_row_leaves_out(page):
+    page.locator('.line[data-oracle-id="birds"] .price').click()
+    page.wait_for_selector(".card-modal-overlay.active .cube-counts")
+
+    assert "1 held" in page.locator(".card-modal-overlay .cube-counts").first.inner_text().replace("\n", " ")
+
+
+def test_the_deck_page_still_renders_its_preview_groups_rows_and_views(browser):
+    ctx, p, errors = _open_deck(browser, None, "list")
+    assert p.locator(".card-preview #preview-name").inner_text() == "Pack A"
+    assert [h.replace("\n", " ") for h in p.locator(".type-group-header").all_inner_texts()] == [
+        "CREATURES (1)", "LANDS (20)"]
+    assert p.locator(".card-row .qty-controls").count() == 2
+    p.locator("#view-grid-btn").click()
+    p.wait_for_selector(".grid-card")
+    p.locator("#view-list-btn").click()
+    p.wait_for_selector("#type-groups .card-row")
+    ctx.close()
+    assert not errors, errors
 
 
 def _open_deck(browser, cube_id, view):
