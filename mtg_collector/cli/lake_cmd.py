@@ -15,7 +15,7 @@ def register(subparsers):
     p = subparsers.add_parser("lake", help="Tenant zone: ship holdings, read back, check")
     sub = p.add_subparsers(dest="lake_command", metavar="<subcommand>")
 
-    s = sub.add_parser("ship", help="Ship the outbox, then read back. Exit 3 on a gap, 2 on a partial night")
+    s = sub.add_parser("ship", help="Ship the outbox, then read back. Exit 4 on vanished holdings, 3 on a gap, 2 on a partial night")
     s.add_argument("--dest", default=None, help="Zone URI (default: MTGC_LAKE_TENANT_URI)")
     s.add_argument("--tenant", default=None, help="One database_id (default: every active tenant)")
     s.add_argument("--no-readback", action="store_true")
@@ -131,7 +131,7 @@ def run_check(args):
                 t.close()
             bad |= not c.ok
             print(f"  [{i}] outbox={c.outbox} shipped={c.shipped} read_back={c.read_back} "
-                  f"pending={c.pending} fold={'equal' if c.folded_equal else 'DIFFERS'} "
+                  f"expired={c.expired} pending={c.pending} fold={'equal' if c.folded_equal else 'DIFFERS'} "
                   f"gaps={len(c.open_gaps)} {'OK' if c.ok else 'FAIL'}")
     return shipper.EXIT_ERROR if bad else 0
 

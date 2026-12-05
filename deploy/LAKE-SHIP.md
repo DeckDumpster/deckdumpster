@@ -8,9 +8,9 @@ modules the value job and the eraser use.
 | verb | does |
 |---|---|
 | `mtg lake backfill [--tenant ID]` | append every current row to the outbox, once per tenant (`--again` to repeat); rows that predate the triggers are not in it |
-| `mtg lake ship [--tenant ID] [--dest URI]` | ship past the cursor, then read back. **Exit 0** ok, **2** a tenant failed (others still ran), **3** a gap |
-| `mtg lake readback` | rebuild `zone_holdings` from the zone alone |
-| `mtg lake check` | the three-number check; exit 1 unless it passes |
+| `mtg lake ship [--tenant ID] [--dest URI]` | ship past the cursor, then read back. **Exit 0** ok, **2** a tenant failed (others still ran), **3** a gap, **4** holdings vanished (below) |
+| `mtg lake readback` | rebuild `zone_holdings` from the zone alone; same exits as ship (3, 4) |
+| `mtg lake check` | outbox = shipped = read back (expired parts excluded) and the fold equal; exit 1 unless it passes |
 | `mtg lake resolve-gap` | repair open gaps (run `readback` first) |
 
 State is `$MTGC_HOME/lake/zone.sqlite` (cursor, parts shipped, gaps, parts read,
@@ -29,6 +29,12 @@ re-reads, never loses data. Environment: `MTGC_LAKE_TENANT_URI` (zone URI),
   change was lost. The shipper ships the contiguous part, records the gap in
   `ship_gap`, and exits 3 every run until it is resolved. Read-back separately
   fails (`ZoneIncomplete`) if a shipped range is missing from the zone.
+- **Expiry is harmless only if superseded; vanishing is refused (exit 4).** The zone
+  expires parts after 90 days (`tenant-90d`), oldest first. A hole below every surviving
+  part passes read-back. A holding the previous read-back folded that is absent from the
+  new fold, with no delete shipped since, is refused: `zone_holdings` stays as the
+  previous read wrote it and the page names the tenant, the count of cards and sealed
+  lots, and the repair: `mtg lake backfill --tenant ID --again && mtg lake ship --tenant ID`.
 - **Resolving a gap**: `readback`, then `resolve-gap` appends a `delete` for every
   zone row the table no longer holds and an `upsert` for every row it does, steps
   the cursor past the hole, and the next `ship` carries the repair.

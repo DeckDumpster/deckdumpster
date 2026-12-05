@@ -51,6 +51,7 @@ EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_PARTIAL = 2
 EXIT_GAP = 3
+EXIT_VANISHED = 4
 
 BATCH = 5000
 
@@ -100,6 +101,22 @@ class ZoneError(Exception):
 
 class ZoneIncomplete(ZoneError):
     """Read-back found seq ranges that were shipped (or should exist) and are not in the zone."""
+
+
+class HoldingsVanished(ZoneError):
+    """Holdings the previous read-back folded are absent from the zone, with no delete shipped since."""
+
+    def __init__(self, database_id: str, by_source: dict[str, int]):
+        self.database_id, self.by_source = database_id, by_source
+        counts = ", ".join(f"{n} {_LABEL.get(s, s)}" for s, n in sorted(by_source.items()))
+        super().__init__(
+            f"{database_id}: {counts} held by the previous read-back are gone from the zone with no "
+            f"delete shipped since (parts lost or expired before being superseded); zone_holdings left "
+            f"as the previous read wrote it. Repair: mtg lake backfill --tenant {database_id} --again "
+            f"&& mtg lake ship --tenant {database_id}")
+
+
+_LABEL = {"collection": "card(s)", "sealed_collection": "sealed lot(s)"}
 
 
 def state_path():
@@ -173,10 +190,11 @@ class Check:
     pending: int
     folded_equal: bool
     open_gaps: list = field(default_factory=list)
+    expired: int = 0    # shipped events whose part has left the zone; the fold decides if that matters
 
     @property
     def ok(self) -> bool:
-        return (self.outbox == self.shipped == self.read_back
+        return (self.outbox == self.shipped and self.read_back == self.shipped - self.expired
                 and self.folded_equal and not self.open_gaps)
 
 
@@ -361,12 +379,17 @@ def readback_tenant(zone: Zone, state: sqlite3.Connection, database_id: str, lak
     top = max((hi for _, hi in covered), default=0)
     need = [[1, top]] if top else []
     missing = _subtract(need, _ranges_union(covered + skipped))
+    # The zone's lifecycle expires the oldest parts first, so a hole below every surviving
+    # part is expiry; whether it cost a holding is the vanished check's question.
+    lowest = min((lo for lo, _ in covered), default=0)
+    missing = [[a, b] for a, b in missing if b >= lowest]
     if missing:
         raise ZoneIncomplete(
             f"{database_id}: seq range(s) {', '.join(f'{a}-{b}' for a, b in missing)} "
             "are neither in the zone nor an accounted gap")
 
     folded = rs.resolve(sorted(events.values()))
+    _refuse_vanished(state, database_id, events, folded)
     now = now_iso()
     state.execute("BEGIN IMMEDIATE")
     state.execute("DELETE FROM zone_holdings WHERE database_id = ?", (database_id,))
@@ -387,6 +410,22 @@ def readback_tenant(zone: Zone, state: sqlite3.Connection, database_id: str, lak
         (database_id, len(events), now))
     state.execute("COMMIT")
     return ReadbackResult(database_id, len(parts), len(events), n_rows)
+
+
+def _refuse_vanished(state, database_id, events, folded) -> None:
+    """A holding the last read-back folded must still be folded, unless a delete for it
+    was shipped after that read."""
+    prev_top = state.execute(
+        "SELECT COALESCE(MAX(to_seq), 0) FROM zone_part WHERE database_id = ?", (database_id,)
+    ).fetchone()[0]
+    deleted = {(e[1], e[2]) for e in events.values() if e[3] == "delete" and e[0] > prev_top}
+    gone: dict[str, int] = {}
+    for source, row_id in state.execute(
+            "SELECT source, row_id FROM zone_holdings WHERE database_id = ?", (database_id,)):
+        if row_id not in folded.get(source, {}) and (source, row_id) not in deleted:
+            gone[source] = gone.get(source, 0) + 1
+    if gone:
+        raise HoldingsVanished(database_id, gone)
 
 
 def _subtract(need, have):
@@ -417,12 +456,16 @@ def check_tenant(tenant: sqlite3.Connection, state: sqlite3.Connection, database
     read_back = row[0] if row else 0
     expect = rs.resolve(tenant.execute(
         "SELECT seq, source, row_id, op, payload FROM holdings_outbox WHERE seq <= ?", (cur,)))
+    in_zone = _ranges_union(state.execute(
+        "SELECT from_seq, to_seq FROM zone_part WHERE database_id = ?", (database_id,)).fetchall())
+    expired = _size(_subtract(_ranges_union(state.execute(
+        "SELECT from_seq, to_seq FROM ship_part WHERE database_id = ?", (database_id,)).fetchall()), in_zone))
     got: dict[str, dict[int, dict]] = {}
     for source, row_id, payload in state.execute(
             "SELECT source, row_id, payload FROM zone_holdings WHERE database_id = ?", (database_id,)):
         got.setdefault(source, {})[row_id] = json.loads(payload)
     return Check(database_id, outbox, shipped, read_back, pending, expect == got,
-                 open_gaps(state, database_id))
+                 open_gaps(state, database_id), expired)
 
 
 # --- walking tenants -------------------------------------------------------
@@ -434,10 +477,10 @@ def active_ids(registry_conn) -> list[str]:
 
 def run_all(registry_conn, state, zone, *, master: bytes, open_tenant, as_of: str,
             ids=None, do_ship=True, do_readback=True, out=print) -> int:
-    """Ship then read back every active tenant.  Exit 3 on a gap, 2 if any tenant
+    """Ship then read back every active tenant.  Exit 4 if read-back refused vanished holdings, 3 on a gap, 2 if any tenant
     failed, else 0.  One tenant's failure never stops the others."""
     ids = ids or active_ids(registry_conn)
-    failed, gapped = [], []
+    failed, gapped, vanished = [], [], []
     for database_id in ids:
         try:
             try:
@@ -458,12 +501,17 @@ def run_all(registry_conn, state, zone, *, master: bytes, open_tenant, as_of: st
                     out(f"  [{database_id}] read back {b.events} event(s), {b.rows} holding(s)")
             finally:
                 tenant.close()
+        except HoldingsVanished as e:
+            vanished.append(database_id)
+            out(f"  [{database_id}] VANISHED: {e}")
         except ZoneIncomplete as e:
             gapped.append(database_id)
             out(f"  [{database_id}] GAP in zone: {e}")
         except Exception as e:
             failed.append(database_id)
             out(f"  [{database_id}] FAILED: {type(e).__name__}: {e}")
+    if vanished:
+        return EXIT_VANISHED
     if gapped:
         return EXIT_GAP
     if failed:
