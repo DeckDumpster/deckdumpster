@@ -43,6 +43,17 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .tile-badges { position: absolute; left: 4px; bottom: 4px; right: 4px; display: flex; flex-wrap: wrap; gap: 2px; }
 .badge { background: rgba(0,0,0,0.8); color: #fff; border-radius: 4px; padding: 1px 5px; font-size: 0.7rem; }
 .grid-card .take, .grid-card .release { width: 100%; margin-top: 4px; padding: 3px 6px; font-size: 0.75rem; }
+#cube-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#cube-head h2 { margin: 0; flex: 1 1 200px; }
+.modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+.modal-backdrop.active { display: flex; }
+.modal { background: #16213e; border: 1px solid #0f3460; border-radius: 10px; padding: 20px; width: 100%; max-width: 460px; max-height: 100%; overflow-y: auto; }
+.modal h3 { margin-bottom: 12px; }
+.modal input[type=text], .modal textarea { width: 100%; background: #1a1a2e; color: #e0e0e0; border: 1px solid #0f3460; border-radius: 6px; padding: 6px 8px; font: inherit; }
+.modal textarea { margin-top: 8px; }
+.modal label.opt { display: block; margin: 10px 0; }
+.modal .buttons { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+.modal .error { margin-top: 8px; }
 #tcg-parts { font-size: 0.8rem; margin-bottom: 8px; }
 </style>
 </head>
@@ -54,6 +65,24 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   <a href="/cubes">All Cubes</a>
 </header>
 <main id="main"><p class="muted">Loading…</p></main>
+<div class="modal-backdrop" id="rename-modal">
+  <div class="modal">
+    <h3>Rename cube</h3>
+    <input type="text" id="rename-name" aria-label="Name">
+    <textarea id="rename-desc" rows="2" placeholder="Description" aria-label="Description"></textarea>
+    <p class="error" id="rename-error"></p>
+    <div class="buttons"><button id="rename-save">Save</button><button data-close>Cancel</button></div>
+  </div>
+</div>
+<div class="modal-backdrop" id="delete-modal">
+  <div class="modal">
+    <h3>Delete cube</h3>
+    <label class="opt"><input type="radio" name="del-packs" value="detach" checked> Detach packs: the decks stay, with their copies</label>
+    <label class="opt"><input type="radio" name="del-packs" value="delete"> Delete packs: deletes <span id="delete-packs-list"></span></label>
+    <p class="error" id="delete-error"></p>
+    <div class="buttons"><button id="delete-confirm">Delete</button><button data-close>Cancel</button></div>
+  </div>
+</div>
 <script src="/static/shared.js"></script>
 <script src="/static/shared-card-table.js"></script>
 <script src="/static/shared-card-modal.js"></script>
