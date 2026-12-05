@@ -11,10 +11,12 @@ nothing about which steps the script runs: enumerating them here would recreate
 the second list that went stale in the first place.
 """
 
+import os
 import re
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 from tests.subprocess_run import DEFAULT_TIMEOUT
@@ -283,3 +285,93 @@ def test_every_provision_call_follows_the_org_spill_market():
             lines[n - 1].lstrip().startswith("#") or "#" in lines[n]
             for n in pinned
         ), "provision call must pass spill-market: ${{ vars.SPILL_MARKET }} or pin it with a comment"
+
+
+# --- commit-status posts survive a transient GitHub failure (sp-y3sed2) -------
+
+import http.server  # noqa: E402
+import threading  # noqa: E402
+
+
+def _step_run(job, name):
+    for step in _jobs()[job]["steps"]:
+        if step.get("name") == name:
+            return step["run"]
+    raise AssertionError(f"no step {name!r} in job {job!r}")
+
+
+class _StatusStub:
+    """Answers each POST with the next scripted code; records the bodies."""
+
+    def __init__(self, codes):
+        self.codes = list(codes)
+        self.bodies = []
+        stub = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length", 0))
+                stub.bodies.append(self.rfile.read(n).decode())
+                code = stub.codes[min(len(stub.bodies), len(stub.codes)) - 1]
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"message":"stub says %d"}' % code)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def __enter__(self):
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *a):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def _run_step(job, name, codes):
+    text = _step_run(job, name)
+    text = re.sub(r"\$\{\{\s*github\.repository\s*\}\}", "o/r", text)
+    text = re.sub(r"\$\{\{\s*github\.sha\s*\}\}", "abc123", text)
+    text = re.sub(r"\$\{\{\s*github\.run_id\s*\}\}", "7", text)
+    text = re.sub(r"\$\{\{\s*github\.event_name\s*\}\}", "push", text)
+    assert "${{" not in text, text
+    with _StatusStub(codes) as stub:
+        env = {
+            "PATH": os.environ["PATH"],
+            "GITHUB_API_URL": stub.url,
+            "GITHUB_SERVER_URL": "https://example.test",
+            "GH_TOKEN": "t",
+            "SHA": "abc123",
+            "STATE": "success",
+            "RUN_URL": "https://example.test/run",
+            "MESSAGE": "already tested",
+        }
+        r = subprocess.run(
+            ["bash", "-e", "-c", text],
+            env=env, capture_output=True, text=True, timeout=DEFAULT_TIMEOUT,
+        )
+    return r, stub.bodies
+
+
+GATE_REPORT = ("gate", "Report result as commit status (test)")
+SKIP_REPORT = ("decide", "Record the skip as the test status")
+
+
+@pytest.mark.parametrize("job,name", [GATE_REPORT, SKIP_REPORT])
+def test_a_status_post_answered_502_once_is_sent_again(job, name):
+    r, bodies = _run_step(job, name, [502, 201])
+    assert r.returncode == 0, r.stderr
+    assert len(bodies) == 2 and bodies[0] == bodies[1]
+
+
+@pytest.mark.parametrize("job,name", [GATE_REPORT, SKIP_REPORT])
+def test_a_status_post_answered_403_fails_after_one_post_with_the_body(job, name):
+    r, bodies = _run_step(job, name, [403])
+    assert r.returncode != 0
+    assert len(bodies) == 1
+    assert "stub says 403" in r.stdout + r.stderr
