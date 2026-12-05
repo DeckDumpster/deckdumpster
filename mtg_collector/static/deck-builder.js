@@ -11,9 +11,8 @@
   // State — declared before loadBuilder call to avoid temporal dead zone
   let currentZone = 'mainboard';
   let currentView = localStorage.getItem('deckDetailView') || 'list';
-  const COL_MIN = 2, COL_MAX = 10;
-  let gridCols = parseInt(localStorage.getItem('deckDetailGridCols'))
-    || (window.innerWidth < 600 ? 3 : 4);
+  const COL_MIN = CARD_GRID_COL_MIN, COL_MAX = CARD_GRID_COL_MAX;
+  let gridCols = loadGridCols('deckDetailGridCols');
   let deckCards = [];
   let selectedCardIds = new Set();
   let pickerSelected = new Set();
@@ -221,11 +220,7 @@
                   <svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="1" width="6" height="6" rx="1" fill="currentColor"/><rect x="1" y="9" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/></svg>
                 </button>
               </div>
-              <div class="col-controls" id="grid-size-wrap" style="${currentView === 'grid' ? '' : 'display:none'}">
-                <button class="col-btn" id="col-minus">&minus;</button>
-                <div class="col-count" id="col-count">${gridCols}</div>
-                <button class="col-btn" id="col-plus">+</button>
-              </div>
+              ${gridColControlHtml(gridCols, currentView !== 'grid')}
             </div>
           </div>
 
@@ -676,12 +671,7 @@
   }
 
   function applyGridCols() {
-    const el = document.getElementById('col-count');
-    if (el) el.textContent = gridCols;
-    const minBtn = document.getElementById('col-minus');
-    const maxBtn = document.getElementById('col-plus');
-    if (minBtn) minBtn.disabled = gridCols <= COL_MIN;
-    if (maxBtn) maxBtn.disabled = gridCols >= COL_MAX;
+    showGridCols(gridCols);
     localStorage.setItem('deckDetailGridCols', gridCols);
   }
 
@@ -692,24 +682,9 @@
       container.innerHTML = '<div style="text-align:center; color:var(--text-secondary); padding:24px;">No cards in this zone</div>';
       return;
     }
-    const gap = 8;
-    container.style.display = 'flex';
-    container.style.flexWrap = 'wrap';
-    container.style.gap = gap + 'px';
-    const cardWidthPct = `calc((100% - ${(gridCols - 1) * gap}px) / ${gridCols})`;
-
-    container.innerHTML = cards.map((c, idx) => {
-      const img = c.image_uri || '';
-      const imgSrc = img.replace('/large/', '/normal/');
-      const rarityColor = typeof getRarityColor === 'function' ? getRarityColor(c.rarity) : '#555';
-      const qty = c.quantity && c.quantity > 1 ? `<span class="grid-qty">${c.quantity}x</span>` : '';
-      return `<div class="grid-card" data-idx="${idx}" style="width:${cardWidthPct}">
-        <div class="grid-card-img" style="--rarity-color:${rarityColor}">
-          ${imgSrc ? `<img src="${imgSrc}" loading="lazy" alt="${esc(c.name)}">` : ''}
-        </div>
-        <div class="grid-card-name">${qty}${esc(c.name)}</div>
-      </div>`;
-    }).join('');
+    renderCardGrid(container, cards, gridCols, {
+      qtyHtml: c => c.quantity && c.quantity > 1 ? `<span class="grid-qty">${c.quantity}x</span>` : '',
+    });
   }
 
   function renderGroups(groups, commander, deck) {
@@ -729,7 +704,7 @@
       let typeTotal = 0;
       for (const c of cards) typeTotal += (c.quantity || 1);
       html += `<div class="type-group">
-        <div class="type-group-header">${esc(type)} <span class="group-count">(${typeTotal})</span></div>`;
+        ${typeGroupHeaderHtml(type, typeTotal)}`;
       for (const c of cards) {
         const qty = c.quantity || 1;
         const zone = c.deck_zone || 'mainboard';
