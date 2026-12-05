@@ -9,103 +9,43 @@
 <title>Cube - MTG Collection</title>
 <link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
 <link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/shared.css">
 <link rel="stylesheet" href="/static/shared-card-table.css">
 <link rel="stylesheet" href="/static/shared-card-modal.css">
 <link rel="stylesheet" href="/static/card-list-view.css">
-<style>
-:root { --bg-primary: #1a1a2e; --bg-secondary: #16213e; --border-color: #0f3460; --accent: #e94560; --accent-hover: #c73651; --text-primary: #e0e0e0; --text-secondary: #888; --success: #4caf50; --link-color: #7ec8e3; }
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body { background: #1a1a2e; color: #e0e0e0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; min-height: 100vh; overflow-wrap: anywhere; }
-header { background: #16213e; padding: 10px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-bottom: 2px solid #0f3460; }
-header h1 { font-size: 1.1rem; color: #e94560; }
-header a { color: #888; text-decoration: none; font-size: 0.8rem; }
-header a:hover { color: #e94560; }
-main { padding: 12px 16px; max-width: 960px; margin: 0 auto; }
-h2 { font-size: 1rem; color: #e94560; margin: 18px 0 8px; }
-a { color: #7fb4ff; }
-button { padding: 6px 14px; border: 1px solid #e94560; border-radius: 6px; background: #e94560; color: #fff; font-weight: 600; cursor: pointer; font-size: 0.85rem; }
-button:hover { background: #c73651; }
-button:disabled { opacity: 0.5; cursor: not-allowed; }
-.muted { color: #888; font-size: 0.85rem; }
-.error { color: #ff6b6b; }
-.row { background: #16213e; border: 1px solid #0f3460; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
-.row .name { font-weight: 600; flex: 1 1 200px; }
-.counts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.8rem; color: #aaa; }
-.counts b { color: #e0e0e0; }
-.offer { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 0.85rem; }
-.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-.cards-toolbar input, .cards-toolbar select { background: #16213e; color: #e0e0e0; border: 1px solid #0f3460; border-radius: 6px; padding: 5px 8px; font-size: 0.85rem; max-width: 100%; }
-.cards-toolbar .view-controls { display: flex; gap: 8px; align-items: center; }
-.type-group { margin-bottom: 14px; }
-.type-group-header { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border-color); margin-bottom: 6px; font-size: 0.85rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; }
-.row .price { min-width: 4.5em; text-align: right; }
-.basics-toggle { width: 100%; text-align: left; background: #16213e; border-color: #0f3460; }
-.tile-badges { position: absolute; left: 4px; bottom: 4px; right: 4px; display: flex; flex-wrap: wrap; gap: 2px; }
-.badge { background: rgba(0,0,0,0.8); color: #fff; border-radius: 4px; padding: 1px 5px; font-size: 0.7rem; }
-.grid-card .take, .grid-card .release { width: 100%; margin-top: 4px; padding: 3px 6px; font-size: 0.75rem; }
-.form-group { position: relative; }
-.autocomplete-list { position: absolute; top: 100%; left: 0; right: 0; background: #1a1a2e; border: 1px solid #0f3460; border-radius: 0 0 6px 6px; max-height: 250px; overflow-y: auto; z-index: 100; min-width: 220px; }
-.autocomplete-item { padding: 8px 14px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
-.autocomplete-item:hover { background: #0f3460; }
-.autocomplete-item .mana-icons { margin-left: auto; white-space: nowrap; }
-#add-card, #paste-text, dialog input[type=text], dialog input[type=number] { background: #16213e; color: #e0e0e0; border: 1px solid #0f3460; border-radius: 6px; padding: 5px 8px; font-size: 0.85rem; max-width: 100%; }
-.edit { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-.edit button, .edit select { padding: 2px 8px; font-size: 0.8rem; max-width: 100%; }
-.edit select { background: #16213e; color: #e0e0e0; border: 1px solid #0f3460; border-radius: 6px; }
-.grid-card .edit { display: flex; justify-content: center; margin-top: 4px; }
-button.secondary { background: transparent; color: #e0e0e0; border-color: #0f3460; }
-dialog { background: #1a1a2e; color: #e0e0e0; border: 1px solid #0f3460; border-radius: 8px; padding: 14px; width: min(520px, calc(100vw - 24px)); }
-dialog::backdrop { background: rgba(0,0,0,0.6); }
-dialog label { display: block; margin: 6px 0; font-size: 0.85rem; }
-dialog textarea { width: 100%; }
-#change-log { margin: 18px 0; }
-#change-log summary { cursor: pointer; color: #e94560; font-weight: 600; }
-#change-log ul { list-style: none; margin-top: 8px; }
-#change-log li { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0; border-bottom: 1px solid #0f3460; font-size: 0.85rem; }
-#cube-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-#cube-head h2 { margin: 0; flex: 1 1 200px; }
-.modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); align-items: center; justify-content: center; padding: 16px; z-index: 50; }
-.modal-backdrop.active { display: flex; }
-.modal { background: #16213e; border: 1px solid #0f3460; border-radius: 10px; padding: 20px; width: 100%; max-width: 460px; max-height: 100%; overflow-y: auto; }
-.modal h3 { margin-bottom: 12px; }
-.modal input[type=text], .modal textarea { width: 100%; background: #1a1a2e; color: #e0e0e0; border: 1px solid #0f3460; border-radius: 6px; padding: 6px 8px; font: inherit; }
-.modal textarea { margin-top: 8px; }
-.modal label.opt { display: block; margin: 10px 0; }
-.modal .buttons { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
-.modal .error { margin-top: 8px; }
-.pack-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
-.pack-tile { background: #16213e; border: 1px solid #0f3460; border-radius: 8px; padding: 12px 14px; }
-.pack-tile a { font-weight: 600; text-decoration: none; color: #e94560; }
-.pack-tile .meta { color: #888; font-size: 0.85rem; margin: 4px 0 8px; }
-#add-decks-panel { margin: 8px 0; }
-#add-decks-panel label { display: inline-block; margin: 2px 0; }
-#tcg-parts { font-size: 0.8rem; margin-bottom: 8px; }
-</style>
+<link rel="stylesheet" href="/static/deck-builder.css">
+<link rel="stylesheet" href="/static/cube.css">
 </head>
 <body>
-<header>
-  <h1>Cube</h1>
-  <a href="/">Home</a>
+
+<div class="site-header">
+  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
   <a href="/collection">Collection</a>
-  <a href="/cubes">All Cubes</a>
-</header>
-<main id="main"><p class="muted">Loading…</p></main>
+  <a href="/decks">Decks</a>
+  <a href="/cubes">Cubes</a>
+  <a href="/deck-builder">Build</a>
+  <a href="/binders">Binders</a>
+  <a href="/sealed">Sealed</a>
+</div>
+
+<div id="main"><div class="loading-state"><span class="spinner"></span> Loading...</div></div>
+
 <div class="modal-backdrop" id="rename-modal">
-  <div class="modal">
+  <div class="edit-modal">
     <h3>Rename cube</h3>
-    <input type="text" id="rename-name" aria-label="Name">
-    <textarea id="rename-desc" rows="2" placeholder="Description" aria-label="Description"></textarea>
+    <div class="form-group"><label for="rename-name">Name</label><input type="text" id="rename-name"></div>
+    <div class="form-group"><label for="rename-desc">Description</label><textarea id="rename-desc" rows="2"></textarea></div>
     <p class="error" id="rename-error"></p>
-    <div class="buttons"><button id="rename-save">Save</button><button data-close>Cancel</button></div>
+    <div class="form-actions"><button id="rename-save">Save</button><button class="secondary" data-close>Cancel</button></div>
   </div>
 </div>
 <div class="modal-backdrop" id="delete-modal">
-  <div class="modal">
+  <div class="edit-modal">
     <h3>Delete cube</h3>
-    <label class="opt"><input type="radio" name="del-packs" value="detach" checked> Detach packs: the decks stay, with their copies</label>
-    <label class="opt"><input type="radio" name="del-packs" value="delete"> Delete packs: deletes <span id="delete-packs-list"></span></label>
+    <div class="form-group"><label class="cube-check"><input type="radio" name="del-packs" value="detach" checked> Detach packs: the decks stay, with their copies</label></div>
+    <div class="form-group"><label class="cube-check"><input type="radio" name="del-packs" value="delete"> Delete packs: deletes <span id="delete-packs-list"></span></label></div>
     <p class="error" id="delete-error"></p>
-    <div class="buttons"><button id="delete-confirm">Delete</button><button data-close>Cancel</button></div>
+    <div class="form-actions"><button class="delete-btn" id="delete-confirm">Delete</button><button class="secondary" data-close>Cancel</button></div>
   </div>
 </div>
 <script src="/static/shared.js"></script>

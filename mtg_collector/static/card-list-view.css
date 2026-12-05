@@ -1,4 +1,4 @@
-/* The list/grid toggle, the column control and the card grid: shared by the deck builder and the cube page. */
+/* What the deck page and the cube page share: toggle, column control, grid, layout, rows, modals. */
 .view-toggle { display: flex; gap: 0; }
 .view-btn {
   background: var(--bg-secondary);
@@ -72,10 +72,328 @@
   margin-right: 2px;
 }
 
-
-.hover-preview {
-  position: fixed; right: 16px; top: 80px; width: 244px; border-radius: 12px;
-  pointer-events: none; z-index: 50; box-shadow: 0 4px 16px rgba(0,0,0,0.6);
+/* The page both lists share: layout, preview panel, header, rows, swap and edit modals. */
+/* Autocomplete dropdown */
+.autocomplete-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 0 0 6px 6px;
+  max-height: 250px;
+  overflow-y: auto;
+  z-index: 100;
 }
-.hover-preview[hidden] { display: none; }
-@media (max-width: 800px) { .hover-preview { display: none; } }
+
+.autocomplete-item {
+  padding: 8px 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.autocomplete-item:hover { background: var(--border-color); }
+
+.autocomplete-item .mana-icons {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* Builder layout — two columns */
+.builder-layout {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: 24px;
+  max-width: 1400px;
+  margin: 24px auto;
+  padding: 0 24px;
+}
+
+/* Left column — card preview */
+.card-preview {
+  position: sticky;
+  top: 80px;
+  align-self: start;
+}
+
+.card-preview img {
+  width: 100%;
+  border-radius: 12px;
+}
+
+.card-preview .preview-name {
+  text-align: center;
+  margin-top: 8px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.card-preview .preview-placeholder {
+  aspect-ratio: 488 / 680;
+  border-radius: 12px;
+  background: var(--bg-secondary);
+  border: 2px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-align: center;
+  padding: 24px;
+  line-height: 1.3;
+}
+
+/* Right column — deck list */
+.deck-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.deck-header h2 {
+  font-size: 1.2rem;
+}
+
+.deck-header .card-count {
+  background: var(--border-color);
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.deck-header .state-badge {
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 0.75rem;
+}
+.deck-header .state-idea { background: #5c4d8a; color: #d4c8f0; }
+.deck-header .state-ready { background: #2980b9; color: #d4e6f1; }
+.deck-header .state-constructed { background: #27ae60; color: #d5f5e3; }
+
+.deck-header .header-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+.deck-header .add-btn {
+  padding: 6px 14px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.deck-header .add-btn:hover { background: var(--accent-hover); }
+
+.deck-header .edit-btn {
+  padding: 6px 14px;
+  background: transparent;
+  color: #aaa;
+  border: 1px solid #555;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  transition: background 0.15s, color 0.15s;
+}
+.deck-header .edit-btn:hover { background: #333; color: #fff; }
+
+.deck-header .delete-btn {
+  padding: 6px 14px;
+  background: transparent;
+  color: #e94560;
+  border: 1px solid #e94560;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.deck-header .delete-btn:hover { background: #e94560; color: #fff; }
+
+.view-controls { display: flex; align-items: center; gap: 8px; }
+
+.type-group {
+  margin-bottom: 16px;
+  break-inside: avoid;
+}
+
+.type-group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-color);
+  margin-bottom: 4px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.type-group-header .group-count {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+/* Card rows */
+.card-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: default;
+  font-size: 0.9rem;
+}
+
+.card-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.card-row .card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-row .card-qty {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.card-row .card-name a {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.card-row .card-name a:hover {
+  color: var(--link-color);
+}
+
+.card-row .mana-icons {
+  white-space: nowrap;
+  font-size: 0.8rem;
+}
+
+.card-row .qty-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.card-row .qty-btn {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  cursor: pointer;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  font-size: 0.75rem;
+  line-height: 1;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.card-row .qty-btn:hover { color: var(--text-primary); border-color: var(--text-secondary); }
+.card-row .qty-btn[data-delta="-1"]:hover { color: var(--accent); border-color: var(--accent); }
+.card-row .qty-count {
+  font-size: 0.75rem;
+  min-width: 22px;
+  text-align: center;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.card-row .swap-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 2px 6px;
+  font-size: 0.8rem;
+  border-radius: 4px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.card-row:hover .swap-btn { opacity: 1; }
+.card-row .swap-btn:hover { color: var(--link-color, #6495ed); background: rgba(100, 149, 237, 0.15); }
+
+/* Swap printing modal */
+.swap-printings { max-height: 60vh; overflow-y: auto; }
+.swap-option {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px; border-radius: 8px; cursor: pointer;
+  border: 2px solid transparent;
+}
+.swap-option:hover { background: rgba(255,255,255,0.05); }
+.swap-option.current { border-color: var(--accent); opacity: 0.7; cursor: default; }
+.swap-thumb { width: 60px; border-radius: 4px; }
+.swap-thumb-placeholder { width: 60px; height: 84px; background: var(--bg-primary); border-radius: 4px; }
+.swap-info { flex: 1; }
+.swap-set { font-weight: 500; }
+.swap-meta { font-size: 0.8rem; margin-top: 4px; }
+.owned-badge { color: #2ecc71; }
+.unowned-badge { color: var(--text-secondary); }
+.current-badge {
+  background: var(--accent); color: #fff; padding: 1px 6px;
+  border-radius: 4px; font-size: 0.75rem; margin-left: 6px;
+}
+
+/* Modal backdrop */
+.modal-backdrop {
+  display: none;
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.6);
+  z-index: 200;
+  justify-content: center;
+  align-items: center;
+}
+.modal-backdrop.active { display: flex; }
+
+.edit-modal {
+  background: var(--bg-secondary);
+  border: 2px solid var(--border-color);
+  border-radius: 12px;
+  padding: 24px;
+  width: 500px;
+  max-width: 90vw;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+.edit-modal h3 { color: var(--accent); margin-bottom: 16px; }
+.edit-modal .form-group { margin-bottom: 12px; }
+.edit-modal .form-group label {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+.edit-modal .form-group input,
+.edit-modal .form-group select,
+.edit-modal .form-group textarea { width: 100%; }
+.edit-modal .form-actions { display: flex; gap: 8px; margin-top: 16px; }
+
+.basics-toggle { width: 100%; text-align: left; background: #16213e; border-color: #0f3460; }
+
+@media (max-width: 700px) {
+  .builder-layout { grid-template-columns: 1fr; }
+  .card-preview { position: static; max-width: 250px; margin: 0 auto; }
+  .deck-header .header-actions { flex-wrap: wrap; margin-left: 0; width: 100%; }
+  .deck-header .header-actions button { font-size: 0.78rem; padding: 5px 10px; }
+}
