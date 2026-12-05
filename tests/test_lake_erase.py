@@ -133,3 +133,4 @@ def test_cli_purge_fails_naming_the_command_when_the_zone_will_not_empty(world, 
     assert "mtg-erase gone --confirm gone" in capsys.readouterr().err
     row = reg.execute("SELECT * FROM user WHERE database_id = ?", (gone,)).fetchone()
     assert registry.state(row) == "detached"
+

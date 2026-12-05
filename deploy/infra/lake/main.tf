@@ -1,5 +1,5 @@
 # The lake bucket (deploy/LAKE-SOP.md): raw/ and lake/ are the catalog zone, kept indefinitely;
-# tenant/ is the tenant zone, 90 days. Replaces the SOP's console steps 1-3, following
+# tenant/ is the tenant zone: no current object expires. Replaces the SOP's console steps 1-3, following
 # dumpstar's infra/lake.tf. The CI account holds it (law-product-aws-resources-live-in-the-ci-account).
 data "aws_caller_identity" "current" {}
 

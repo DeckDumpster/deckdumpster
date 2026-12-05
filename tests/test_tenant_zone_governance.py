@@ -254,7 +254,8 @@ def test_prefixes_and_retention_have_not_drifted_across_their_homes():
                      (REPO / "deploy" / "infra" / "lake" / "variables.tf").read_text(), re.S)
     sop = (REPO / "deploy" / "LAKE-SOP.md").read_text()
     assert f'"Prefix":"{resolve.TENANT_PREFIX}"' in sop.replace(" ", "")
-    assert '"Expiration"' not in sop.replace(" ", "").split("```json")[1].split("```")[0].split("tenant-files")[0]
+    sop_rules = {r["ID"]: r for r in json.loads(re.search(r"```json\n(.*?)```", sop, re.S).group(1))["Rules"]}
+    assert sop_rules == {r["ID"]: r for r in GOOD["Rules"]}
 
 
 def test_lifecycle_json_passes_its_own_check(run):
