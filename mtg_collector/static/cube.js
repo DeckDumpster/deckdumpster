@@ -3,13 +3,34 @@ const cubeMatch = location.pathname.match(/^\/cubes\/(\d+)$/);
 const cubeMain = document.getElementById('main');
 const cubeEsc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-async function cubeApi(url, body) {
+async function cubeApi(url, body, method = 'POST') {
   const res = await fetch(url, body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status} ${await res.text()}`);
   return res.json();
 }
+
+// A write the person made: the refusal is shown (never thrown past the click), and a
+// success re-reads the cube so the page shows what the server holds.
+async function cubeSend(method, url, body, errorEl) {
+  const res = await fetch(url, {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (res.ok) {
+    await loadCube();
+    return true;
+  }
+  const text = await res.text();
+  let out;
+  try { out = JSON.parse(text); } catch { out = { error: `HTTP ${res.status}: ${text.slice(0, 200)}` }; }
+  errorEl.innerHTML = [out.error, ...(out.details || [])].map(m => `<div>${cubeEsc(m)}</div>`).join('');
+  return false;
+}
+
+const cubeEditError = () => document.getElementById('edit-error');
+const cubeLineUrl = oracleId => `/api/cubes/${cubeMatch[1]}/lines/${encodeURIComponent(oracleId)}`;
+const cubeLine = oracleId => cubeDoc.lines.find(l => l.oracle_id === oracleId);
 
 // The server's refusal as a sentence: {"error": "..."} when it is JSON, else the body.
 async function cubeRefusal(res) {
@@ -36,7 +57,7 @@ const cubeState = {
   view: localStorage.getItem(CUBE_VIEW_KEY) || 'list',
   sort: localStorage.getItem(CUBE_SORT_KEY) || 'mv',
   cols: loadGridCols(CUBE_COLS_KEY),
-  text: '', color: 'all', type: 'all', status: 'all', basicsOpen: false,
+  text: '', color: 'all', type: 'all', status: 'all', basicsOpen: false, logOpen: false,
 };
 let cubeDoc = null;
 //: What each row or tile on screen shows, by the key it carries.
@@ -88,6 +109,17 @@ function cubeExtraOffer(c) {
     <button class="release" data-copy-id="${c.copy_id}">Release</button></div>`;
 }
 
+// − and + set the quantity (− at 1 cuts the line); the printing button swaps itself for the
+// card's printings the first time it is asked.
+function cubeEditControls(l) {
+  return `<span class="edit" data-oracle-id="${cubeEsc(l.oracle_id)}">
+    <button class="qty-minus" title="One fewer" aria-label="One fewer ${cubeEsc(l.name)}">−</button>
+    <button class="qty-plus" title="One more" aria-label="One more ${cubeEsc(l.name)}">+</button>
+    <button class="printing-btn" title="Preferred printing">${cubeEsc(cubePrintingLabel(l))}</button></span>`;
+}
+
+const cubePrintingLabel = l => (l.printing_id ? `Printing: ${(l.set_code || '').toUpperCase()}` : 'Printing: any');
+
 function cubeRow(c, key, extra) {
   cubeShown.set(key, c);
   const price = c.price == null ? '' : formatPrice(c.price);
@@ -100,6 +132,7 @@ function cubeRow(c, key, extra) {
     <span class="type muted">${cubeEsc(c.type_line || '')}</span>
     <span class="rarity muted">${cubeEsc(c.rarity || '')}</span>
     <span class="price">${cubeEsc(price)}</span>
+    ${extra ? '' : cubeEditControls(c)}
     ${counts}${held ? `<div class="muted" style="flex-basis:100%">Held printings: ${cubeEsc(held)}</div>` : ''}${extra ? cubeExtraOffer(c) : cubeOffer(c)}</div>`;
 }
 
@@ -144,7 +177,7 @@ function cubeFillGrids(grids) {
       qtyHtml: t => `<span class="grid-qty">${t.extra ? 1 : t.qty}×</span>`,
       badgesHtml: t => `<div class="tile-badges">${t.badges.map(b => `<span class="badge">${cubeEsc(b)}</span>`).join('')}</div>`,
       extraHtml: t => t.extra ? `<button class="release" data-copy-id="${t.copy_id}">Release</button>`
-        : (t.counts.short > 0 && t.free.length
+        : cubeEditControls(t) + (t.counts.short > 0 && t.free.length
           ? `<button class="take" data-copy-id="${copyToTake(t).copy_id}">Take</button>` : ''),
     });
     [...el.children].forEach((tile, i) => {
@@ -242,7 +275,29 @@ let cubeModal = null;
 
 function wireCubeCards() {
   const cards = document.getElementById('cube-cards');
+  cards.addEventListener('change', e => {
+    const pick = e.target.closest('select.printing');
+    if (!pick) return;
+    const line = cubeLine(pick.dataset.oracleId);
+    cubeSend('PUT', cubeLineUrl(line.oracle_id),
+              { qty: line.qty, printing_id: pick.value === '' ? null : pick.value }, cubeEditError());
+  });
   cards.addEventListener('click', e => {
+    const edit = e.target.closest('.edit');
+    if (edit) {
+      const line = cubeLine(edit.dataset.oracleId);
+      if (e.target.closest('.qty-minus')) {
+        cubeSend('PUT', cubeLineUrl(line.oracle_id),
+                  line.qty > 1 ? { qty: line.qty - 1, printing_id: line.printing_id } : { qty: 0 },
+                  cubeEditError());
+      } else if (e.target.closest('.qty-plus')) {
+        cubeSend('PUT', cubeLineUrl(line.oracle_id),
+                  { qty: line.qty + 1, printing_id: line.printing_id }, cubeEditError());
+      } else if (e.target.closest('.printing-btn')) {
+        cubeOfferPrintings(edit, line);
+      }
+      return;
+    }
     if (e.target.closest('.take')) return act('hold', e.target.closest('.take'));
     if (e.target.closest('.release')) return act('release', e.target.closest('.release'));
     if (e.target.closest('.basics-toggle')) {
@@ -256,6 +311,97 @@ function wireCubeCards() {
     }
   });
   attachHoverPreview(cards, '[data-key]');
+}
+
+async function cubeOfferPrintings(edit, line) {
+  const printings = await cubeApi(`/api/printings/by-oracle/${encodeURIComponent(line.oracle_id)}`);
+  const option = (value, text) =>
+    `<option value="${cubeEsc(value)}" ${value === (line.printing_id || '') ? 'selected' : ''}>${cubeEsc(text)}</option>`;
+  edit.querySelector('.printing-btn').outerHTML = `<select class="printing" data-oracle-id="${cubeEsc(line.oracle_id)}" aria-label="Preferred printing of ${cubeEsc(line.name)}">
+    ${option('', 'No preference')}
+    ${printings.map(p => option(p.printing_id, `${p.set_code.toUpperCase()} #${p.collector_number} — ${p.set_name}`)).join('')}</select>`;
+}
+
+// ── Adding a card: a name search over the whole catalogue, owned or not ──
+function wireCubeAdd() {
+  const input = document.getElementById('add-card');
+  const list = document.getElementById('add-card-list');
+  let timer = null;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) { list.style.display = 'none'; return; }
+    timer = setTimeout(async () => {
+      const found = await cubeApi(`/api/cards/search?q=${encodeURIComponent(q)}`);
+      if (input.value.trim() !== q) return;
+      list.innerHTML = found.map(c => `<div class="autocomplete-item" data-oracle-id="${cubeEsc(c.oracle_id)}">
+        <span>${cubeEsc(c.name)}</span><span class="mana-icons">${renderMana(c.mana_cost)}</span></div>`).join('');
+      list.style.display = found.length ? 'block' : 'none';
+    }, 250);
+  });
+  list.addEventListener('click', e => {
+    const item = e.target.closest('.autocomplete-item');
+    if (!item) return;
+    const line = cubeLine(item.dataset.oracleId);
+    cubeSend('PUT', cubeLineUrl(item.dataset.oracleId),
+              { qty: line ? line.qty + 1 : 1, printing_id: line ? line.printing_id : null },
+              cubeEditError());
+  });
+}
+
+// ── Replacing the list: by paste, or by rule ──
+function cubeDialog(id, title, body) {
+  return `<dialog id="${id}"><form method="dialog"><h2 style="margin-top:0">${title}</h2>${body}</form></dialog>`;
+}
+
+function wireCubePaste() {
+  const dialog = document.getElementById('paste-dialog');
+  const errors = document.getElementById('paste-errors');
+  document.getElementById('paste-btn').addEventListener('click', () => { errors.innerHTML = ''; dialog.showModal(); });
+  document.getElementById('paste-cancel').addEventListener('click', () => dialog.close());
+  document.getElementById('paste-submit').addEventListener('click', async e => {
+    e.preventDefault();
+    errors.innerHTML = '';
+    await cubeSend('POST', `/api/cubes/${cubeMatch[1]}/paste`,
+                    { decklist: document.getElementById('paste-text').value }, errors);
+  });
+}
+
+function wireCubeBuild(cube) {
+  const dialog = document.getElementById('build-dialog');
+  const error = document.getElementById('build-error');
+  document.getElementById('build-btn').addEventListener('click', () => { error.textContent = ''; dialog.showModal(); });
+  document.getElementById('build-cancel').addEventListener('click', () => dialog.close());
+  document.getElementById('build-submit').addEventListener('click', async e => {
+    e.preventDefault();
+    error.textContent = '';
+    const qty = {};
+    for (const r of CUBE_RARITY_NAMES) {
+      const text = document.getElementById(`build-${r}`).value.trim();
+      if (!/^\d+$/.test(text)) { error.textContent = `${r} needs a whole number, 0 or more`; return; }
+      qty[r] = parseInt(text, 10);
+    }
+    const set = document.getElementById('build-set').value.trim();
+    if (!set) { error.textContent = 'a set code is required'; return; }
+    if (!window.confirm(`Build the list from ${set.toUpperCase()}? This replaces the whole list.`)) return;
+    await cubeSend('POST', `/api/cubes/${cubeMatch[1]}/build`,
+                    { set_code: set, no_basics: document.getElementById('build-no-basics').checked, qty }, error);
+  });
+}
+
+const CUBE_RARITY_NAMES = ['common', 'uncommon', 'rare', 'mythic'];
+
+// ── The change log: newest first, collapsed until asked for ──
+function cubeChangeLog(changes) {
+  const num = (a, b) => `${a == null ? '—' : a} → ${b == null ? '—' : b}`;
+  const kind = c => (c.qty_before == null ? 'added' : c.qty_after == null ? 'cut' : 'changed');
+  const entries = [...changes].sort((a, b) => b.id - a.id).map(c => `<li class="change-entry ${kind(c)}">
+      <b>${kind(c)}</b> ${cubeEsc(c.name == null ? c.oracle_id : c.name)}
+      <span>qty ${num(c.qty_before, c.qty_after)}</span>
+      <span>printing ${cubeEsc(c.printing_before == null ? '—' : c.printing_before)} → ${cubeEsc(c.printing_after == null ? '—' : c.printing_after)}</span>
+      <span class="muted">${cubeEsc(String(c.changed_at).slice(0, 10))}</span></li>`).join('');
+  return `<details id="change-log" ${cubeState.logOpen ? 'open' : ''}><summary>Change log (${changes.length})</summary>
+    ${entries ? `<ul>${entries}</ul>` : '<p class="muted">No changes yet.</p>'}</details>`;
 }
 
 function renderCube(cube) {
@@ -273,7 +419,31 @@ function renderCube(cube) {
       <span class="muted">${cube.buy_list.reduce((n, b) => n + b.qty, 0)} to buy</span></div>
     <div id="tcg-parts" class="muted" hidden></div>
     <h2>Packs</h2>${packs || '<p class="muted">No packs.</p>'}
-    <h2>List</h2>${cubeControls()}<div id="cube-cards"></div>`;
+    <h2>List</h2>
+    <div class="toolbar">
+      <div class="form-group"><input id="add-card" type="text" placeholder="Add a card by name…" autocomplete="off">
+        <div class="autocomplete-list" id="add-card-list" style="display:none"></div></div>
+      <button id="paste-btn">Paste list…</button><button id="build-btn">Build from a rule…</button>
+    </div>
+    <div id="edit-error" class="error"></div>
+    ${cubeControls()}<div id="cube-cards"></div>
+    ${cubeChangeLog(cube.changes)}
+    ${cubeDialog('paste-dialog', 'Replace the list from a pasted decklist', `
+      <p class="muted">One card per line, <code>2 Lightning Bolt</code> or <code>1 Snapcaster Mage [ISD]</code>. This replaces the whole list; nothing changes if any line cannot be matched.</p>
+      <textarea id="paste-text" rows="10"></textarea>
+      <div id="paste-errors" class="error"></div>
+      <div class="toolbar"><button id="paste-submit">Replace the list</button><button id="paste-cancel" type="button" class="secondary">Cancel</button></div>`)}
+    ${cubeDialog('build-dialog', 'Build the list from a rule', `
+      <p class="muted">This replaces the whole list with one line per card in the set.</p>
+      <label>Set code <input id="build-set" type="text" value="${cubeEsc(cube.source_rule ? cube.source_rule.set_code : '')}"></label>
+      <label><input id="build-no-basics" type="checkbox" ${cube.source_rule && cube.source_rule.no_basics ? 'checked' : ''}> No basics</label>
+      ${CUBE_RARITY_NAMES.map(r => `<label>${r} each <input id="build-${r}" type="number" min="0" step="1" value="${cube.source_rule ? cube.source_rule.qty[r] : 1}"></label>`).join('')}
+      <div id="build-error" class="error"></div>
+      <div class="toolbar"><button id="build-submit">Build</button><button id="build-cancel" type="button" class="secondary">Cancel</button></div>`)}`;
+  document.getElementById('change-log').addEventListener('toggle', e => { cubeState.logOpen = e.target.open; });
+  wireCubeAdd();
+  wireCubePaste();
+  wireCubeBuild(cube);
   document.getElementById('rename-btn').addEventListener('click', openRename);
   document.getElementById('delete-btn').addEventListener('click', openDelete);
   wireCubeControls();

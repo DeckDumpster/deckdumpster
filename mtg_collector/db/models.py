@@ -1,6 +1,7 @@
 """Database models and repositories."""
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -3717,6 +3718,14 @@ CUBE_RARITIES = ("common", "uncommon", "rare", "mythic")
 CUBE_PACK_MODES = ("detach", "delete")
 
 
+class CubePasteError(ValueError):
+    """A pasted decklist had lines that did not parse or match; `details` names each."""
+
+    def __init__(self, details: List[str]):
+        self.details = details
+        super().__init__("Some lines could not be resolved: " + "; ".join(details))
+
+
 class CubeRepository:
     """Cubes: a name, a description and a list of cards (oracle_id, qty, preferred
     printing) and holds owned copies directly (``cube_copies``), taken and released by
@@ -4210,6 +4219,48 @@ class CubeRepository:
 
     def _touch(self, cube_id, ts) -> None:
         self.conn.execute("UPDATE cubes SET updated_at = ? WHERE id = ?", (ts, cube_id))
+
+    def set_list_from_text(self, cube_id: int, text: str) -> None:
+        """Replace the list from a pasted decklist, `QTY NAME` or `QTY NAME [SET]` per line.
+
+        `[SET]` prefers the card's first printing in that set, in collector-number order (the
+        order build_from_rule uses); a line without it prefers none.  Every line that does not
+        parse or match is named in one CubePasteError and nothing is written."""
+        if not isinstance(text, str):
+            raise ValueError("decklist must be text")
+        cards = CardRepository(self.conn)
+        lines: List[Dict[str, Any]] = []
+        problems: List[str] = []
+        for n, raw in enumerate(text.splitlines(), 1):
+            raw = raw.strip()
+            if not raw:
+                continue
+            m = re.fullmatch(r"(\d+)\s+(.+?)(?:\s*\[([^\]]+)\])?", raw)
+            if m is None or int(m.group(1)) < 1:
+                problems.append(f"Line {n}: expected 'QTY NAME' or 'QTY NAME [SET]': {raw}")
+                continue
+            qty, name, set_code = int(m.group(1)), m.group(2).strip(), m.group(3)
+            found = cards.candidates_by_name(name)
+            if not found:
+                problems.append(f"Line {n}: card not found: {name}")
+                continue
+            if len({c.oracle_id for c in found}) > 1:
+                problems.append(f"Line {n}: more than one card is named {name}")
+                continue
+            printing_id = None
+            if set_code is not None:
+                row = self.conn.execute(
+                    "SELECT printing_id FROM printings WHERE oracle_id = ? AND set_code = ? "
+                    "ORDER BY number_sortable, printing_id LIMIT 1",
+                    (found[0].oracle_id, set_code.strip().lower())).fetchone()
+                if row is None:
+                    problems.append(f"Line {n}: {name} has no printing in set {set_code.strip()}")
+                    continue
+                printing_id = row["printing_id"]
+            lines.append({"oracle_id": found[0].oracle_id, "qty": qty, "printing_id": printing_id})
+        if problems:
+            raise CubePasteError(problems)
+        self.set_list(cube_id, lines)
 
     def build_from_rule(self, cube_id: int, set_code: str, no_basics: bool,
                         qty: Dict[str, int]) -> None:
