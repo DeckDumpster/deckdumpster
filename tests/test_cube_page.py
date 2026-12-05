@@ -141,6 +141,9 @@ def _fulfill(route):
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps(builder if "builder" in path else cards))
         return
+    if path == "/api/decks/3/cards/quantity":
+        route.fulfill(status=200, content_type="application/json", body="{}")
+        return
     if path == "/api/decks/3/expected":
         route.fulfill(status=200, content_type="application/json", body="[]")
         return
@@ -634,6 +637,17 @@ def test_a_packs_basic_lands_form_one_collapsed_row_that_expands(browser):
     toggle.click()
 
     assert p.locator('.card-row:has-text("Swamp") .qty-btn').count() == 2
+    assert p.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+
+    # A quantity change reloads the builder; the row must still toggle after it.
+    p.locator('.card-row:has-text("Swamp") .qty-btn[data-delta="1"]').click()
+    p.wait_for_function("document.querySelectorAll('#type-groups .basics-toggle').length === 1"
+                        " && document.querySelector('#type-groups .basics-toggle')"
+                        ".getAttribute('aria-expanded') === 'false'")
+    toggle.click()
+    assert p.locator('.card-row:has-text("Swamp")').count() == 1
+    toggle.click()
+    assert p.locator('.card-row:has-text("Swamp")').count() == 0
     ctx.close()
     assert not errors, errors
 
@@ -647,6 +661,7 @@ def test_a_packs_basic_lands_collapse_in_the_grid_too(browser):
     toggle.click()
 
     assert p.locator('#deck-grid .grid-card:has-text("Swamp")').count() == 1
+    assert p.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
     ctx.close()
     assert not errors, errors
 

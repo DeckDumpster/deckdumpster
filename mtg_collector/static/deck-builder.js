@@ -452,13 +452,17 @@
       showSwapModal(deck.id, swapBtn.dataset.printingId, swapBtn.dataset.oracleId);
     });
 
-    // Basic lands row of a cube's pack (list and grid)
-    root.addEventListener('click', (e) => {
-      if (!e.target.closest('.basics-toggle')) return;
-      basicsOpen = !basicsOpen;
-      document.getElementById('type-groups').innerHTML = renderGroups(data.groups, data.commander, deck);
-      if (currentView === 'grid') renderGrid();
-    });
+    // Basic lands row of a cube's pack (list and grid). Bound to elements this render
+    // rebuilt, so a reload never leaves a second listener on them.
+    for (const el of [typeGroupsEl, document.getElementById('deck-grid')]) {
+      el.addEventListener('click', (e) => {
+        if (!e.target.closest('.basics-toggle')) return;
+        basicsOpen = !basicsOpen;
+        const b = window._builderData;
+        document.getElementById('type-groups').innerHTML = renderGroups(b.groups, b.commander, b.deck);
+        if (currentView === 'grid') renderGrid();
+      });
+    }
 
     // Adjust card quantity (+/-)
     typeGroupsEl.addEventListener('click', async (e) => {
