@@ -434,9 +434,9 @@ def test_a_recent_or_deleted_holding_is_not_refreshed(tenant, state, zone, night
     code, lines = nightly("2026-12-05")
     assert f"refresh {A}: 1 holding(s) re-emitted (older than 60 days)" in lines
     assert tenant.execute("SELECT COUNT(*) FROM holdings_outbox WHERE op = 'upsert' AND row_id = ?",
-                          (gone,)).fetchone()[0] == 1
+                          (gone,)).fetchone()[0] == 1       # its original, not a refresh
     after = tenant.execute("SELECT COUNT(*) FROM holdings_outbox").fetchone()[0]
-    assert after - before == 2                           # one upsert, plus the delete trigger's row
+    assert after - before == 1                           # the live holding's upsert; none for the deleted one
     _age_parts(state, "2026-12-01T00:00:00Z")            # now only 4 days old
     code, lines = nightly("2026-12-05")
     assert f"refresh {A}: 0 holding(s) re-emitted (older than 60 days)" in lines

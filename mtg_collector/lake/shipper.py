@@ -298,7 +298,7 @@ def refresh_stale(tenant: sqlite3.Connection, state: sqlite3.Connection, databas
         if seq > cur:
             return False
         put = [p for lo, hi, p in parts if lo <= seq <= hi]
-        return not put or max(put)[:10] < cutoff     # newest copy of the event decides
+        return bool(put) and max(put)[:10] < cutoff  # newest copy of the event decides; none is no evidence
 
     newest = {(s, r): seq for s, r, seq in tenant.execute(
         "SELECT source, row_id, MAX(seq) FROM holdings_outbox GROUP BY source, row_id")}
