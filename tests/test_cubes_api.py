@@ -350,7 +350,7 @@ def test_a_pasted_list_replaces_the_list_with_the_printing_each_set_names(bolt_d
                         {"decklist": "2 Lightning Bolt\n\n1 Snapcaster Mage [ISD]"})
 
     assert status == 200
-    assert {l["oracle_id"]: (l["qty"], l["printing_id"]) for l in cube["lines"]} == {
+    assert {x["oracle_id"]: (x["qty"], x["printing_id"]) for x in cube["lines"]} == {
         "bolt": (2, None), "snap": (1, "p-snap-1")}
 
 

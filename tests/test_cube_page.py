@@ -362,7 +362,7 @@ def test_the_cubes_page_links_each_cube_with_its_counts(browser):
 
 
 def _without(oracle_id):
-    return {**CUBE, "lines": [l for l in CUBE["lines"] if l["oracle_id"] != oracle_id]}
+    return {**CUBE, "lines": [x for x in CUBE["lines"] if x["oracle_id"] != oracle_id]}
 
 
 def test_picking_a_listed_card_from_the_autocomplete_raises_its_quantity_by_one(page):
