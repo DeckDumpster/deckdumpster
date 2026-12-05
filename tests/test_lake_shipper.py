@@ -287,3 +287,86 @@ def test_put_never_creates_directories_on_an_object_store(tmp_path):
     z.fs = ObjectStore()
     z.put("a/b/part.bin", b"x")
     assert z.fs.written == {f"{z.root}/a/b/part.bin": b"x"}
+
+
+def _rm_parts(zone, only=None):
+    for k in zone.list(rs.tenant_prefix(A)):
+        if only is None or only(k):
+            os.remove(os.path.join(zone.root, k))
+
+
+def _holdings(state):
+    return sorted(state.execute("SELECT source, row_id, payload FROM zone_holdings").fetchall())
+
+
+def test_vanished_holdings_are_refused_and_zone_holdings_kept(tenant, state, zone, key):
+    _card(tenant)
+    _card(tenant, "p2")
+    tenant.execute("INSERT INTO sealed_collection (sealed_product_uuid, quantity, added_at) VALUES ('u', 2, 'd')")
+    _ship(tenant, state, zone, key)
+    shipper.readback_tenant(zone, state, A, key)
+    before = _holdings(state)
+    assert len(before) == 3
+    _rm_parts(zone)
+    with pytest.raises(shipper.HoldingsVanished) as e:
+        shipper.readback_tenant(zone, state, A, key)
+    assert e.value.by_source == {"collection": 2, "sealed_collection": 1}
+    assert f"mtg lake backfill --tenant {A}" in str(e.value)
+    assert _holdings(state) == before
+
+
+def test_run_all_exits_distinctly_on_vanished_holdings(tmp_path, monkeypatch, tenant, state, zone, key):
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path / "home"))
+    from mtg_collector.db import registry
+    from mtg_collector.lake import keys
+    reg = registry.open_registry()
+    reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES ('aaa', ?, 'x')", (A,))
+    master = os.urandom(32)
+    keys.register(reg, A)
+    _card(tenant)
+    tenant.commit()
+    lines = []
+
+    class NoClose:
+        def __getattr__(self, n):
+            return getattr(tenant, n)
+
+        def close(self):
+            pass
+
+    def run():
+        return shipper.run_all(reg, state, zone, master=master, open_tenant=lambda i: NoClose(),
+                               as_of=DAY, out=lines.append)
+
+    assert run() == 0, lines
+    before = _holdings(state)
+    _rm_parts(zone)
+    assert run() == shipper.EXIT_VANISHED == 4
+    assert any(A in x and "1 card(s)" in x for x in lines)
+    assert _holdings(state) == before
+
+
+def test_expired_superseded_parts_pass_readback_and_check(tenant, state, zone, key):
+    _card(tenant)
+    _card(tenant, "p2")
+    _ship(tenant, state, zone, key)
+    first = set(zone.list(rs.tenant_prefix(A)))
+    holdings_outbox.emit(tenant)
+    shipper.ship_tenant(tenant, state, zone, A, key, as_of="2026-10-15")
+    _rm_parts(zone, only=lambda k: k in first)
+    b = shipper.readback_tenant(zone, state, A, key)
+    assert b.rows == 2
+    c = shipper.check_tenant(tenant, state, A)
+    assert c.expired == 2 and c.ok
+
+
+def test_a_delete_shipped_since_the_last_read_is_not_vanished(tenant, state, zone, key):
+    i, j = _card(tenant), _card(tenant, "p2")
+    _ship(tenant, state, zone, key)
+    shipper.readback_tenant(zone, state, A, key)
+    tenant.execute("DELETE FROM collection WHERE id = ?", (j,))
+    holdings_outbox.emit(tenant)                      # re-states i after the delete of j
+    _ship(tenant, state, zone, key)
+    _rm_parts(zone, only=lambda k: "part-seq-1-2" in k)
+    shipper.readback_tenant(zone, state, A, key)
+    assert {r[1] for r in _holdings(state)} == {i}
