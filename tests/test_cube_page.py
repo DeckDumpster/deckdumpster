@@ -807,6 +807,7 @@ def test_a_new_cube_built_from_a_set_rule_sends_the_rule_then_opens(cubes_page):
     cubes_page.locator("#nc-no-basics").check()
     for r, n in (("common", "10"), ("uncommon", "3"), ("rare", "1"), ("mythic", "0")):
         cubes_page.locator(f"#nc-qty-{r}").fill(n)
+    assert cubes_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     cubes_page.locator("#nc-create").click()
     cubes_page.wait_for_url("**/cubes/9")
 
@@ -824,3 +825,13 @@ def test_a_refused_build_shows_its_error_and_deletes_the_new_cube(cubes_page):
 
     assert NEW["calls"][-1] == ("DELETE", "/api/cubes/9", "packs=detach", None)
     assert cubes_page.url.endswith("/cubes")
+
+
+def test_an_emptied_quantity_is_refused_before_any_cube_is_created(cubes_page):
+    cubes_page.locator("#nc-mode-rule").check()
+    cubes_page.locator("#nc-set").fill("m10")
+    cubes_page.locator("#nc-qty-rare").fill("")
+    cubes_page.locator("#nc-create").click()
+    cubes_page.wait_for_function("document.querySelector('#nc-error').textContent.includes('whole number')")
+
+    assert NEW["calls"] == []

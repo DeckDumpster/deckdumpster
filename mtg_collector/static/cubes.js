@@ -24,15 +24,21 @@
     err.textContent = '';
     btn.disabled = true;
     let created = null;
+    const ruleOn = document.getElementById('nc-mode-rule').checked;
+    const qty = {};
+    RARITIES.forEach(k => { qty[k] = Number(document.getElementById('nc-qty-' + k).value); });
+    if (ruleOn && RARITIES.some(k => !Number.isInteger(qty[k]) || document.getElementById('nc-qty-' + k).value === '')) {
+      err.textContent = 'each quantity must be a whole number';
+      btn.disabled = false;
+      return;
+    }
     try {
       const r = await json('POST', '/api/cubes', {
         name: document.getElementById('nc-name').value,
         description: document.getElementById('nc-description').value});
       if (!r.ok) throw await refusal(r, 'create');
       created = (await r.json()).id;
-      if (document.getElementById('nc-mode-rule').checked) {
-        const qty = {};
-        RARITIES.forEach(k => { qty[k] = parseInt(document.getElementById('nc-qty-' + k).value, 10); });
+      if (ruleOn) {
         const b = await json('POST', `/api/cubes/${created}/build`, {
           set_code: document.getElementById('nc-set').value,
           no_basics: document.getElementById('nc-no-basics').checked, qty});
