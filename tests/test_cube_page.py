@@ -775,6 +775,7 @@ def test_removing_a_pack_confirms_then_sends_remove_packs_and_drops_the_tile(pag
     assert POSTS == [("/api/cubes/7/remove-packs", {"deck_ids": [3]})]
     assert "stay" in messages[0]
 
+
 @pytest.fixture
 def cubes_page(browser):
     ctx = browser.new_context(viewport={"width": 390, "height": 844})
