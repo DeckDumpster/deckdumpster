@@ -55,34 +55,17 @@ function copyToTake(line) {
 }
 
 // ── What the page remembers, and what it filters by ──
-const CUBE_VIEW_KEY = 'cubeView', CUBE_SORT_KEY = 'cubeSort', CUBE_COLS_KEY = 'cubeGridCols';
+const CUBE_VIEW_KEY = 'cubeView', CUBE_SORT_KEY = 'cubeSort', CUBE_GROUP_KEY = 'cubeGroup', CUBE_COLS_KEY = 'cubeGridCols';
 const cubeState = {
   view: localStorage.getItem(CUBE_VIEW_KEY) || 'list',
   sort: localStorage.getItem(CUBE_SORT_KEY) || 'mv',
+  group: localStorage.getItem(CUBE_GROUP_KEY) || 'type',
   cols: loadGridCols(CUBE_COLS_KEY),
   text: '', color: 'all', type: 'all', status: 'all', basicsOpen: false, logOpen: false,
 };
 let cubeDoc = null;
 //: What each row or tile on screen shows, by the key it carries.
 let cubeShown = new Map();
-
-const CUBE_SORTS = [['mv', 'Mana value'], ['name', 'Name'], ['type', 'Type'], ['rarity', 'Rarity'],
-                    ['price', 'Price'], ['status', 'Status']];
-const CUBE_RARITY_RANK = { common: 0, uncommon: 1, rare: 2, mythic: 3 };
-const cubeByName = (a, b) => a.name.localeCompare(b.name);
-const cubeNum = (v, missing) => (v == null ? missing : v);
-const CUBE_COMPARE = {
-  name: cubeByName,
-  mv: (a, b) => cubeNum(a.cmc, 0) - cubeNum(b.cmc, 0) || cubeByName(a, b),
-  type: (a, b) => CARD_TYPE_ORDER.indexOf(cardTypeGroup(a.type_line))
-    - CARD_TYPE_ORDER.indexOf(cardTypeGroup(b.type_line)) || cubeByName(a, b),
-  rarity: (a, b) => cubeNum(CUBE_RARITY_RANK[a.rarity], -1) - cubeNum(CUBE_RARITY_RANK[b.rarity], -1)
-    || cubeByName(a, b),
-  price: (a, b) => cubeNum(b.price, -1) - cubeNum(a.price, -1) || cubeByName(a, b),
-  status: (a, b) => cubeNum(b.counts && b.counts.to_buy, 0) - cubeNum(a.counts && a.counts.to_buy, 0)
-    || cubeNum(b.counts && b.counts.short, 0) - cubeNum(a.counts && a.counts.short, 0) || cubeByName(a, b),
-};
-
 
 function cubeMatches(c, extra) {
   const f = cubeState;
@@ -134,13 +117,10 @@ function cubeRow(c, key, extra) {
 function cubeListView(lines, extras) {
   const basics = lines.filter(isBasicLand);
   const spells = lines.filter(l => !isBasicLand(l));
-  const groups = new Map(CARD_TYPE_ORDER.map(t => [t, []]));
-  spells.forEach(l => groups.get(cardTypeGroup(l.type_line)).push(l));
   let html = '';
-  for (const [type, cards] of groups) {
-    if (!cards.length) continue;
-    html += `<div class="type-group" data-type="${type}">${typeGroupHeaderHtml(type, cards.reduce((n, c) => n + c.qty, 0))}
-      ${cards.map(c => cubeRow(c, 'l:' + c.oracle_id, false)).join('')}</div>`;
+  for (const sec of cardSections(spells, cubeState.group)) {
+    html += `<div class="type-group" data-type="${cubeEsc(sec.label)}">${typeGroupHeaderHtml(sec.label, sec.cards.reduce((n, c) => n + c.qty, 0))}
+      ${sec.cards.map(c => cubeRow(c, 'l:' + c.oracle_id, false)).join('')}</div>`;
   }
   if (basics.length) {
     html += `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + c.qty, 0), cubeState.basicsOpen)}
@@ -176,7 +156,7 @@ function cubeFillGrids(grids) {
 }
 
 function renderCards() {
-  const sorted = (cards, extra) => cards.filter(c => cubeMatches(c, extra)).sort(CUBE_COMPARE[cubeState.sort]);
+  const sorted = (cards, extra) => cards.filter(c => cubeMatches(c, extra)).sort(CARD_COMPARE[cubeState.sort]);
   const lines = sorted(cubeDoc.lines, false);
   const extras = sorted(cubeDoc.not_on_list, true);
   cubeShown = new Map();
@@ -192,8 +172,14 @@ function renderCards() {
   const spells = lines.filter(l => !isBasicLand(l));
   const basics = lines.filter(isBasicLand);
   const tile = (c, extra) => cubeTile(c, (extra ? 'e:' : 'l:') + (extra ? c.copy_id : c.oracle_id), extra);
-  const grids = [['grid-lines', spells.map(c => tile(c, false))]];
-  let html = '<div class="deck-grid" id="grid-lines"></div>';
+  const grids = [];
+  let html = '<div id="grid-lines">';
+  cardSections(spells, cubeState.group).forEach((sec, i) => {
+    html += `<div class="type-group" data-type="${cubeEsc(sec.label)}">${typeGroupHeaderHtml(sec.label, sec.cards.reduce((n, c) => n + c.qty, 0))}
+      <div class="deck-grid" id="grid-sec-${i}"></div></div>`;
+    grids.push([`grid-sec-${i}`, sec.cards.map(c => tile(c, false))]);
+  });
+  html += '</div>';
   if (basics.length) {
     html += `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + c.qty, 0), cubeState.basicsOpen)}</div>`;
     if (cubeState.basicsOpen) {
@@ -213,7 +199,8 @@ function cubeControls() {
   return `<div class="zone-bar">
     <div class="cube-toolbar cards-toolbar">
       <input id="filter-text" type="search" placeholder="Filter by name" value="${cubeEsc(cubeState.text)}">
-      ${sel('sort', cubeState.sort, CUBE_SORTS)}
+      ${sel('sort', cubeState.sort, CARD_SORTS)}
+      ${sel('group', cubeState.group, CARD_GROUPS)}
       ${sel('filter-color', cubeState.color, [['all', 'Any colour'], ['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'], ['G', 'Green'], ['C', 'Colourless']])}
       ${sel('filter-type', cubeState.type, [['all', 'Any type'], ...CARD_TYPE_ORDER.map(t => [t, t])])}
       ${sel('filter-status', cubeState.status, [['all', 'All'], ['short', 'Short'], ['to-buy', 'To buy'], ['not-on-list', 'Not on list'], ['held', 'Held']])}
@@ -249,6 +236,11 @@ function wireCubeControls() {
   document.getElementById('sort').addEventListener('change', e => {
     cubeState.sort = e.target.value;
     localStorage.setItem(CUBE_SORT_KEY, cubeState.sort);
+    redraw();
+  });
+  document.getElementById('group').addEventListener('change', e => {
+    cubeState.group = e.target.value;
+    localStorage.setItem(CUBE_GROUP_KEY, cubeState.group);
     redraw();
   });
   for (const [id, field] of [['filter-color', 'color'], ['filter-type', 'type'], ['filter-status', 'status']]) {

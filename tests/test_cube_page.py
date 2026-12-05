@@ -295,11 +295,11 @@ def test_sorting_by_price_and_by_status_reorders_the_cards(page):
     page.locator("#view-grid-btn").click()
     page.locator("#sort").select_option("price")
     assert page.locator("#grid-lines .grid-card").evaluate_all(
-        "els => els.map(e => e.dataset.key)") == ["l:birds", "l:snap", "l:tower", "l:bolt"]
+        "els => els.map(e => e.dataset.key)") == ["l:birds", "l:snap", "l:bolt", "l:tower"]
 
     page.locator("#sort").select_option("status")
     assert page.locator("#grid-lines .grid-card").evaluate_all(
-        "els => els.map(e => e.dataset.key)")[0] == "l:bolt"
+        "els => els.map(e => e.dataset.key)") == ["l:snap", "l:birds", "l:bolt", "l:tower"]
 
 
 def test_the_status_filter_to_buy_leaves_only_lightning_bolt(page):
@@ -407,6 +407,130 @@ def test_the_type_categories_agree_with_the_servers(page):
     assert page.evaluate("CARD_TYPE_ORDER") == [
         "Creatures", "Planeswalkers", "Instants", "Sorceries", "Enchantments", "Artifacts",
         "Lands", "Other"]
+
+
+def _load(page, lines, not_on_list=None):
+    STATE["cube"] = {**CUBE, "lines": lines, "not_on_list": not_on_list or []}
+    page.reload()
+    page.wait_for_selector(".line, .grid-card")
+
+
+def _line(base, **changes):
+    return {**next(l for l in CUBE["lines"] if l["oracle_id"] == base), **changes}
+
+
+def _headers(page):
+    return [h.replace("\n", " ") for h in page.locator(".type-group-header").all_inner_texts()]
+
+
+def _keys(page):
+    return page.locator("#grid-lines .grid-card").evaluate_all("els => els.map(e => e.dataset.key)")
+
+
+def test_sorting_by_colour_runs_white_blue_black_red_green_then_colourless(page):
+    page.locator("#sort").select_option("color")
+    page.locator("#group").select_option("set")
+
+    assert _names(page, ".line") == ["Snapcaster Mage", "Lightning Bolt", "Birds of Paradise", "Command Tower"]
+    assert _names(page, ".extra") == ["Brain Weevil"]
+
+
+def test_sorting_by_colour_puts_multicolour_between_the_five_and_colourless(page):
+    _load(page, [_line("snap", colors=["U", "R"], name="Izzet"), _line("tower"),
+                 _line("birds"), _line("bolt")])
+    page.locator("#sort").select_option("color")
+    page.locator("#group").select_option("set")
+
+    assert _names(page, ".line") == ["Lightning Bolt", "Birds of Paradise", "Izzet", "Command Tower"]
+
+
+LINES_WITH_SETS = lambda: [
+    _line("snap", set_code="m10", collector_number="10a"),
+    _line("bolt", set_code="m10", collector_number="9"),
+    _line("birds", set_code="isd", collector_number="10"),
+    _line("tower", set_code="m10", collector_number="10", name="Ten Tower"),
+    _line("bolt", oracle_id="np", name="No Print", set_code=None, collector_number=None, printing_id=None),
+]
+
+
+def test_sorting_by_set_orders_set_codes_then_collector_numbers_with_no_printing_last(page):
+    _load(page, LINES_WITH_SETS())
+    page.locator("#sort").select_option("set")
+    page.locator("#group").select_option("set")
+
+    assert _names(page, ".line") == ["Birds of Paradise", "Lightning Bolt", "Ten Tower",
+                                     "Snapcaster Mage", "No Print"]
+
+
+def test_sorting_by_collector_number_reads_the_leading_digits_so_9_precedes_10_precedes_10a(page):
+    _load(page, LINES_WITH_SETS())
+    page.locator("#sort").select_option("cn")
+    page.locator("#group").select_option("set")
+
+    assert _names(page, '.type-group[data-type="M10"] .line') == [
+        "Lightning Bolt", "Ten Tower", "Snapcaster Mage"]
+
+
+def test_grouping_by_set_gives_a_header_per_set_code_with_counts_in_list_and_grid(page):
+    _load(page, LINES_WITH_SETS())
+    page.locator("#group").select_option("set")
+    expected = ["ISD (1)", "M10 (4)", "NO PRINTING (1)"]  # M10: snap 1 + bolt 2 + tower 1
+    assert _headers(page) == expected
+
+    page.locator("#view-grid-btn").click()
+    assert _headers(page) == expected
+    assert _keys(page)[0] == "l:birds"
+
+
+def test_grouping_by_type_in_the_grid_view_gives_the_type_headers(page):
+    page.locator("#view-grid-btn").click()
+
+    assert _headers(page) == ["CREATURES (2)", "INSTANTS (2)", "LANDS (1)"]
+
+
+def test_the_group_choice_survives_a_reload(page):
+    page.locator("#group").select_option("set")
+
+    page.reload()
+    page.wait_for_selector(".line")
+
+    assert page.locator("#group").input_value() == "set"
+    assert _headers(page) == ["M10 (5)"]
+    assert page.evaluate("localStorage.getItem('cubeGroup')") == "set"
+
+
+def _big_cube(n=540):
+    types = ["Creature — Elf", "Planeswalker — Jace", "Instant", "Sorcery", "Enchantment", "Artifact"]
+    rarities = ["common", "uncommon", "rare", "mythic"]
+    colours = [["W"], ["U"], ["B"], ["R"], ["G"], ["W", "U"], []]
+    sets = ["m10", "isd", "znr", "mh2", "lci"]
+    return [{**_line("bolt", oracle_id=f"o{i}", name=f"Card {i:03d}", type_line=types[i % 6],
+                     rarity=rarities[i % 4], colors=colours[i % 7], set_code=sets[i % 5],
+                     collector_number=str(i), printing_id=f"p{i}", qty=1, cmc=i % 8, price=float(i))}
+            for i in range(n)]
+
+
+@pytest.mark.parametrize("view", ["list", "grid"])
+def test_a_540_line_cube_renders_every_card_and_resorts_by_colour_and_regroups_by_set(page, view):
+    _load(page, _big_cube())
+    if view == "grid":
+        page.locator("#view-grid-btn").click()
+    row = ".line" if view == "list" else "#grid-lines .grid-card"
+    assert page.locator(row).count() == 540
+
+    page.locator("#sort").select_option("color")
+    page.locator("#group").select_option("set")
+
+    assert page.locator(row).count() == 540
+    assert _headers(page) == [f"{c.upper()} (108)" for c in ["isd", "lci", "m10", "mh2", "znr"]]
+    assert page.locator(".type-group-header").first.inner_text().startswith("ISD")
+    ranks = page.evaluate("""() => [...document.querySelectorAll('.type-group[data-type="M10"] [data-key], .type-group[data-type="M10"] .line')]
+        .map(e => cubeShown.get(e.dataset.key)).map(cardColorRank)""")
+    assert ranks == sorted(ranks) and len(ranks) == 108
+
+
+def test_the_group_control_fits_a_narrow_viewport(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_the_cubes_page_links_each_cube_with_its_counts(browser):
