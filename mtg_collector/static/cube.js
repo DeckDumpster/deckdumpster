@@ -308,7 +308,13 @@ async function cubeOfferPrintings(line) {
   const box = cubeEl('swap-printings');
   box.innerHTML = '<div class="loading-state"><span class="spinner"></span> Loading...</div>';
   modal.classList.add('active');
-  const printings = await cubeApi(`/api/printings/by-oracle/${encodeURIComponent(line.oracle_id)}`);
+  let printings;
+  try {
+    printings = await cubeApi(`/api/printings/by-oracle/${encodeURIComponent(line.oracle_id)}`);
+  } catch (e) {
+    box.innerHTML = `<p class="error">${cubeEsc(e.message)}</p>`;
+    throw e;
+  }
   box.innerHTML = swapOptionsHtml(printings, line.printing_id, { noPreference: true });
   box.onclick = async e => {
     const option = e.target.closest('.swap-option');

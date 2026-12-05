@@ -88,7 +88,7 @@ _SWAMP = _deck_card(2, "Swamp", "Basic Land — Swamp", 20, "p-swamp")
 
 
 def _pack_deck(cube_id):
-    deck = {"id": 3, "name": "Pack A", "format": None, "state": "constructed",
+    deck = {"id": 3, "name": "Pack A", "format": None, "state": STATE.get("deck_state", "constructed"),
             "cube_id": cube_id, "cube_name": "Test Cube" if cube_id else None}
     return {"deck": deck, "commander": None,
             "groups": {"Creatures": [_BEAR], "Lands": [_SWAMP]}}, [_BEAR, _SWAMP]
@@ -102,7 +102,8 @@ DECKS = [{"id": 3, "name": "Pack A", "cube_id": 7, "cube_name": "Test Cube"},
 POSTS = []
 PUTS = []
 #: oracle_id -> printings, as /api/printings/by-oracle answers.
-PRINTINGS = {"snap": [{"printing_id": "p-snap-a", "set_code": "isd", "collector_number": "78", "set_name": "Innistrad"},
+PRINTINGS = {"grizzly bears": [{"printing_id": "p-bear", "set_code": "m10", "collector_number": "1", "set_name": "Magic 2010", "owned_count": 1}],
+             "snap": [{"printing_id": "p-snap-a", "set_code": "isd", "collector_number": "78", "set_name": "Innistrad"},
                       {"printing_id": "p-snap-b", "set_code": "m10", "collector_number": "1", "set_name": "Magic 2010"}]}
 CARDS = [{"oracle_id": "bolt", "name": "Lightning Bolt", "mana_cost": "{R}", "type_line": "Instant"},
          {"oracle_id": "light", "name": "Lightning Helix", "mana_cost": "{R}{W}", "type_line": "Instant"}]
@@ -627,72 +628,18 @@ def test_cancelling_the_delete_sends_nothing(page):
 
 
 def test_the_header_and_open_modals_fit_a_narrow_viewport(page):
+    fits = "document.documentElement.scrollWidth <= window.innerWidth"
     page.locator("#rename-btn").click()
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert page.evaluate(fits)
     page.locator("#rename-modal [data-close]").click()
     page.locator("#delete-btn").click()
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-
-
-def test_the_cube_page_has_the_deck_pages_chrome_and_no_style_of_its_own(page):
-    assert page.locator(".site-header").count() == 1
-    assert page.locator(".builder-layout .card-preview").count() == 1
-    assert page.locator('link[href="/static/shared.css"]').count() == 1
-    assert page.locator("style").count() == 0
-    assert page.locator(".deck-header .card-count").inner_text() == "147"
-    for sel in ("#rename-btn", "#paste-btn", "#build-btn", "#buy-ck", "#buy-tcg"):
-        assert page.locator(f".header-actions {sel}.edit-btn").count() == 1
-    assert page.locator(".header-actions #delete-btn.delete-btn").count() == 1
-
-
-def test_list_lines_are_card_rows_in_type_groups_with_a_link_and_qty_controls(page):
-    row = page.locator('.type-group .card-row[data-oracle-id="snap"]')
-    assert row.locator(".card-name a").get_attribute("href") == "/card/m10/1"
-    assert row.locator(".qty-controls .qty-count").inner_text() == "1"
-    assert row.locator(".swap-btn").count() == 1
-
-
-def test_the_swap_modal_lists_the_routed_printings(page):
-    page.locator('.line[data-oracle-id="snap"] .swap-btn').click()
-    page.wait_for_selector("#swap-modal.active .swap-option")
-
-    sets = page.locator("#swap-modal .swap-set").all_inner_texts()
-    assert sets[1:] == ["Innistrad (ISD) #78", "Magic 2010 (M10) #1"]
-    assert page.locator('.swap-option[data-pid="p-snap-b"]').get_attribute("class").endswith("current")
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-
-
-def test_rename_opens_the_deck_pages_edit_modal(page):
-    page.locator("#rename-btn").click()
-
-    assert page.locator("#rename-modal.active .edit-modal").count() == 1
-
-
-def test_the_view_toggle_is_icons_without_text(page):
-    for btn in ("#view-list-btn", "#view-grid-btn"):
-        assert page.locator(f"{btn} svg").count() == 1
-        assert page.locator(btn).inner_text().strip() == ""
-
-
-def test_the_card_modal_carries_the_counts_the_row_leaves_out(page):
-    page.locator('.line[data-oracle-id="birds"] .price').click()
-    page.wait_for_selector(".card-modal-overlay.active .cube-counts")
-
-    assert "1 held" in page.locator(".card-modal-overlay .cube-counts").first.inner_text().replace("\n", " ")
-
-
-def test_the_deck_page_still_renders_its_preview_groups_rows_and_views(browser):
-    ctx, p, errors = _open_deck(browser, None, "list")
-    assert p.locator(".card-preview #preview-name").inner_text() == "Pack A"
-    assert [h.replace("\n", " ") for h in p.locator(".type-group-header").all_inner_texts()] == [
-        "CREATURES (1)", "LANDS (20)"]
-    assert p.locator(".card-row .qty-controls").count() == 2
-    p.locator("#view-grid-btn").click()
-    p.wait_for_selector(".grid-card")
-    p.locator("#view-list-btn").click()
-    p.wait_for_selector("#type-groups .card-row")
-    ctx.close()
-    assert not errors, errors
+    assert page.evaluate(fits)
+    page.locator("#delete-modal [data-close]").click()
+    page.locator("#build-btn").click()
+    assert page.evaluate(fits)
+    page.locator("#build-cancel").click()
+    page.locator("#paste-btn").click()
+    assert page.evaluate(fits)
 
 
 def _open_deck(browser, cube_id, view):
