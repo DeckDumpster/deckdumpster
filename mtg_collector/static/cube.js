@@ -59,8 +59,6 @@ const CUBE_COMPARE = {
     || cubeNum(b.counts && b.counts.short, 0) - cubeNum(a.counts && a.counts.short, 0) || cubeByName(a, b),
 };
 
-// The basic lands the list collapses; the same test CubeRepository.build_from_rule applies.
-const isBasicLand = c => (c.type_line || '').startsWith('Basic') && (c.type_line || '').includes('Land');
 
 function cubeMatches(c, extra) {
   const f = cubeState;
@@ -103,10 +101,6 @@ function cubeRow(c, key, extra) {
     ${counts}${held ? `<div class="muted" style="flex-basis:100%">Held printings: ${cubeEsc(held)}</div>` : ''}${extra ? cubeExtraOffer(c) : cubeOffer(c)}</div>`;
 }
 
-function cubeBasicsToggle(n) {
-  return `<button class="basics-toggle" aria-expanded="${cubeState.basicsOpen}">Basic lands (${n})</button>`;
-}
-
 function cubeListView(lines, extras) {
   const basics = lines.filter(isBasicLand);
   const spells = lines.filter(l => !isBasicLand(l));
@@ -119,7 +113,7 @@ function cubeListView(lines, extras) {
       ${cards.map(c => cubeRow(c, 'l:' + c.oracle_id, false)).join('')}</div>`;
   }
   if (basics.length) {
-    html += `<div class="type-group basics">${cubeBasicsToggle(basics.reduce((n, c) => n + c.qty, 0))}
+    html += `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + c.qty, 0), cubeState.basicsOpen)}
       ${cubeState.basicsOpen ? basics.map(c => cubeRow(c, 'l:' + c.oracle_id, false)).join('') : ''}</div>`;
   }
   return html + cubeExtrasSection(extras, () => extras.map(c => cubeRow(c, 'e:' + c.copy_id, true)).join(''));
@@ -175,7 +169,7 @@ function renderCards() {
   const grids = [['grid-lines', spells.map(c => tile(c, false))]];
   let html = '<div class="deck-grid" id="grid-lines"></div>';
   if (basics.length) {
-    html += `<div class="type-group basics">${cubeBasicsToggle(basics.reduce((n, c) => n + c.qty, 0))}</div>`;
+    html += `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + c.qty, 0), cubeState.basicsOpen)}</div>`;
     if (cubeState.basicsOpen) {
       html += '<div class="deck-grid" id="grid-basics"></div>';
       grids.push(['grid-basics', basics.map(c => tile(c, false))]);

@@ -453,7 +453,7 @@ def test_a_packs_basic_lands_form_one_collapsed_row_that_expands(browser):
     toggle = p.locator(".basics-toggle")
     assert toggle.inner_text() == "Basic lands (20)"
     assert p.locator('.card-row:has-text("Swamp")').count() == 0
-    assert "Lands" not in p.locator(".type-group-header").all_inner_texts()[0]
+    assert "Lands (20)" in p.locator(".type-group-header").all_inner_texts()
 
     toggle.click()
 

@@ -19,6 +19,13 @@ function cardTypeGroup(typeLine) {
   return 'Other';
 }
 
+// The basic lands a list collapses; the same test CubeRepository.build_from_rule applies.
+const isBasicLand = c => (c.type_line || '').startsWith('Basic') && (c.type_line || '').includes('Land');
+
+function basicsToggleHtml(n, open) {
+  return `<button class="basics-toggle" aria-expanded="${open}">Basic lands (${n})</button>`;
+}
+
 function typeGroupHeaderHtml(type, count) {
   return `<div class="type-group-header">${esc(type)} <span class="group-count">(${count})</span></div>`;
 }

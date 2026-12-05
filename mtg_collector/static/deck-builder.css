@@ -588,3 +588,5 @@
   .deck-header .header-actions { flex-wrap: wrap; margin-left: 0; width: 100%; }
   .deck-header .header-actions button { font-size: 0.78rem; padding: 5px 10px; }
 }
+
+.basics-toggle { width: 100%; text-align: left; background: #16213e; border-color: #0f3460; }
