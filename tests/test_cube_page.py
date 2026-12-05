@@ -488,6 +488,11 @@ def test_a_packs_basic_lands_collapse_in_the_grid_too(browser):
 
     assert p.locator('#deck-grid .grid-card:has-text("Swamp")').count() == 1
     assert p.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+    # Each tile's idx still names its own card after the split into two grids.
+    names = p.evaluate("""[...document.querySelectorAll('#deck-grid .grid-card')].map(t =>
+        [t.textContent, window._deckCards.filter(c => (c.deck_zone || 'mainboard') === 'mainboard')[+t.dataset.idx].name])""")
+    assert len(names) == 2
+    assert all(n in text for text, n in names), names
     ctx.close()
     assert not errors, errors
 
