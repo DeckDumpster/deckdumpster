@@ -13,6 +13,8 @@
   --link-color: #7ec8e3;
 }
 
+@import url("/static/site-header.css");
+
 /* Global reset */
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -23,31 +25,6 @@ body {
   min-height: 100vh;
 }
 
-/* Site header — uses .site-header to avoid colliding with existing pages' bare `header` selector */
-.site-header {
-  background: var(--bg-secondary);
-  padding: 16px 24px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  border-bottom: 2px solid var(--border-color);
-}
-
-.site-header h1 {
-  font-size: 1.3rem;
-  color: var(--accent);
-  margin-right: 16px;
-  white-space: nowrap;
-}
-
-.site-header a {
-  color: var(--text-primary);
-  text-decoration: none;
-  font-size: 0.9rem;
-}
-
-.site-header a:hover { color: var(--accent); }
 
 /* Form controls */
 input[type="text"], input[type="number"], input[type="date"], select, textarea {

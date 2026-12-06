@@ -7,6 +7,7 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crack-a-Pack</title>
+<link rel="stylesheet" href="/static/site-header.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -20,7 +21,7 @@ body {
   overflow: hidden;
 }
 
-header {
+.page-bar {
   background: #16213e;
   padding: 16px 24px;
   display: flex;
@@ -31,7 +32,7 @@ header {
   border-bottom: 2px solid #0f3460;
 }
 
-header h1 {
+.page-bar h2 {
   font-size: 1.3rem;
   color: #e94560;
   margin-right: 16px;
@@ -502,8 +503,17 @@ a.badge.link:hover { color: #fff; background: #555; border-color: #777; }
 </head>
 <body>
 
-<header>
-  <h1><a href="/" style="color:inherit;text-decoration:none">Crack-a-Pack</a></h1>
+<div class="site-header">
+  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
+  <a href="/collection">Collection</a>
+  <a href="/decks">Decks</a>
+  <a href="/cubes">Cubes</a>
+  <a href="/deck-builder">Build</a>
+  <a href="/binders">Binders</a>
+  <a href="/sealed">Sealed</a>
+</div>
+<div class="page-bar">
+  <h2>Crack-a-Pack</h2>
   <div class="controls">
     <div class="set-search-wrap">
       <input type="text" class="set-search-input" id="set-input" placeholder="Loading sets..." disabled autocomplete="off">
@@ -520,7 +530,7 @@ a.badge.link:hover { color: #fff; background: #555; border-color: #777; }
     <span class="prices-status" id="prices-status"></span>
     <span id="status-text"></span>
   </div>
-</header>
+</div>
 
 <div id="zoom-overlay"><img id="zoom-img" src="" alt=""></div>
 

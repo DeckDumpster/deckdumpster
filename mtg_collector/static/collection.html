@@ -12,6 +12,7 @@
 <script src="/static/vendor/chart.umd.min.js"></script>
 <script src="/static/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
 <link rel="stylesheet" href="/static/shared-card-table.css">
+<link rel="stylesheet" href="/static/site-header.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -22,7 +23,7 @@ body {
   min-height: 100vh;
 }
 
-header {
+.page-bar {
   background: #16213e;
   padding: 10px 24px;
   display: flex;
@@ -1332,7 +1333,7 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
 #sel-delete-btn:hover { background: #7a2a2a; color: #fff; }
 
 @media (max-width: 768px) {
-  header { padding: 10px 12px; }
+  .page-bar { padding: 10px 12px; }
   .header-row-search { gap: 8px; }
   .brand-logo { width: 40px; height: 40px; }
   #search-input { font-size: 1rem; padding: 10px 14px; }
@@ -1343,7 +1344,16 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
 </head>
 <body>
 
-<header>
+<div class="site-header">
+  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
+  <a href="/collection">Collection</a>
+  <a href="/decks">Decks</a>
+  <a href="/cubes">Cubes</a>
+  <a href="/deck-builder">Build</a>
+  <a href="/binders">Binders</a>
+  <a href="/sealed">Sealed</a>
+</div>
+<div class="page-bar">
   <div class="header-row header-row-search">
     <a href="/" class="brand-logo" title="Home" aria-label="Home">
       <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
@@ -1392,7 +1402,7 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
       <button class="cols-btn" id="cols-btn" title="Configure columns" aria-label="Configure columns"><svg viewBox="0 0 16 16"><path d="M1 1h4v4H1zm5 0h4v4H6zm5 0h4v4H11zM1 6h4v4H1zm5 0h4v4H6zm5 0h4v4H11zM1 11h4v4H1zm5 0h4v4H6zm5 0h4v4H11z"/></svg></button>
     </div>
   </div>
-</header>
+</div>
 
 <div class="selection-bar" id="selection-bar">
   <span class="sel-count" id="sel-count">0 selected</span>

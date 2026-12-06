@@ -8,11 +8,21 @@
 <link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Decks</title>
+<link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/list-page.css">
 </head>
 <body>
-<header>
-  <h1><a href="/">MTG</a> / Decks</h1>
+<div class="site-header">
+  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
+  <a href="/collection">Collection</a>
+  <a href="/decks">Decks</a>
+  <a href="/cubes">Cubes</a>
+  <a href="/deck-builder">Build</a>
+  <a href="/binders">Binders</a>
+  <a href="/sealed">Sealed</a>
+</div>
+<div class="page-bar">
+  <h2>Decks</h2>
   <div class="controls" id="list-controls">
     <select id="status-filter" onchange="renderDeckList()">
       <option value="">All states</option>
@@ -28,7 +38,7 @@
     <button class="secondary" onclick="createGroup()">New Group</button>
   </div>
   <span id="status"></span>
-</header>
+</div>
 
 <main>
   <!-- List View -->
