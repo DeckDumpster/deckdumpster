@@ -33,8 +33,12 @@ sys.path.insert(0, str(ROOT))
 
 def build_db(path: Path) -> None:
     from mtg_collector.db.models import (
-        CollectionEntry, CollectionRepository, CubeRepository, Deck, DeckRepository,
         STATE_NAME_TO_ID,
+        CollectionEntry,
+        CollectionRepository,
+        CubeRepository,
+        Deck,
+        DeckRepository,
     )
     from mtg_collector.db.schema import init_db
 
