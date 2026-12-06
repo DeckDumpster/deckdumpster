@@ -66,7 +66,7 @@ All intents below are new and avoid duplicating that coverage.
 #### collection_modal_backdrop_close
 - **Filename**: `collection_modal_backdrop_close`
 - **Description**: When I open a card detail modal and click the semi-transparent backdrop area outside the modal content, the modal closes and I return to the collection view.
-- **UX Sections**: Flow 4.5 step 9 (close via backdrop), Section 3.6 (`card-modal-overlay`)
+- **UX Sections**: Flow 4.5 step 9 (close via backdrop), Section 3.6 (`.card-modal-overlay`)
 - **Testability**: full
 - **Priority**: high
 

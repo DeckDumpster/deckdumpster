@@ -44,9 +44,9 @@ def steps(harness):
     harness.wait_for_attached(f'.sheet-card img[alt="{PRICED}"]', timeout=15_000)
     harness.click_by_selector(f'.sheet-card:has(img[alt="{PRICED}"])')
     # Wait for modal to appear.
-    harness.wait_for_visible("#card-modal-overlay.active", timeout=10_000)
+    harness.wait_for_visible(".card-modal-overlay.active", timeout=10_000)
     # Scroll down in the modal to see the price chart.
-    harness.page.evaluate("document.querySelector('#modal-details').scrollTop = 9999")
+    harness.page.evaluate("document.querySelector('.card-modal-details').scrollTop = 9999")
     harness.page.wait_for_timeout(500)
     # The price chart section should become visible.
     harness.wait_for_visible(".price-chart-section.visible", timeout=10_000)
@@ -54,8 +54,8 @@ def steps(harness):
     harness.screenshot("chart_visible")
 
     # Close the modal.
-    harness.click_by_selector("#modal-close")
-    harness.wait_for_hidden("#card-modal-overlay.active", timeout=5_000)
+    harness.click_by_selector(".card-modal-close")
+    harness.wait_for_hidden(".card-modal-overlay.active", timeout=5_000)
 
     # Now open a card with no price data to verify chart is hidden. Typing the
     # new term directly is deliberate: `fill` replaces the whole value and fires
@@ -74,8 +74,8 @@ def steps(harness):
     # moved on (de-bj7). Naming the card is what makes this a barrier.
     harness.wait_for_attached(f'.sheet-card img[alt="{UNPRICED}"]', timeout=5_000)
     harness.click_by_selector(f'.sheet-card:has(img[alt="{UNPRICED}"])')
-    harness.wait_for_visible("#card-modal-overlay.active", timeout=10_000)
+    harness.wait_for_visible(".card-modal-overlay.active", timeout=10_000)
     # Scroll down — chart section should not be visible.
-    harness.page.evaluate("document.querySelector('#modal-details').scrollTop = 9999")
+    harness.page.evaluate("document.querySelector('.card-modal-details').scrollTop = 9999")
     harness.wait_for_hidden(".price-chart-section.visible", timeout=2_000)
     harness.screenshot("final_state")

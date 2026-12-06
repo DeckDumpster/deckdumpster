@@ -17,7 +17,7 @@ def steps(harness):
     # Click the card in grid view.
     harness.click_by_selector(".sheet-card[data-idx]")
     # Wait for modal to appear.
-    harness.wait_for_visible("#card-modal-overlay.active", timeout=5_000)
+    harness.wait_for_visible(".card-modal-overlay.active", timeout=5_000)
     # Wait for the binder dropdown to appear (copies section loads async).
     harness.wait_for_visible("select.copy-add-to-binder", timeout=5_000)
     # Assign to Trade Binder using the dropdown.

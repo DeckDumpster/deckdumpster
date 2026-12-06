@@ -15,7 +15,7 @@ def steps(harness):
     # Click the first card in grid view to open the modal.
     harness.click_by_selector(".sheet-card[data-idx]")
     # Wait for modal to appear.
-    harness.wait_for_visible("#card-modal-overlay.active", timeout=5_000)
+    harness.wait_for_visible(".card-modal-overlay.active", timeout=5_000)
     # Click the "Full page" badge link in the modal.
     harness.click_by_text("Full page")
     # Should navigate to /card/:set/:cn.
