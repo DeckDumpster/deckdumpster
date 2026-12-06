@@ -1,0 +1,32 @@
+{
+  "copies": [
+    {"set": "fdn", "cn": "1", "finish": "nonfoil"},
+    {"set": "fdn", "cn": "2", "finish": "foil"},
+    {"set": "fdn", "cn": "3", "finish": "nonfoil"},
+    {"set": "fdn", "cn": "4", "finish": "nonfoil"},
+    {"set": "fdn", "cn": "5", "finish": "nonfoil"},
+    {"set": "fdn", "cn": "6", "finish": "nonfoil"},
+    {"set": "fdn", "cn": "7", "finish": "nonfoil"},
+    {"set": "fdn", "cn": "8", "finish": "nonfoil"},
+    {"set": "fdn", "cn": "9", "finish": "nonfoil"},
+    {"set": "fdn", "cn": "10", "finish": "nonfoil"}
+  ],
+  "deck": {
+    "name": "Sample Deck",
+    "description": "Fixture deck for page captures",
+    "format": "commander",
+    "state": "constructed",
+    "cards": ["fdn/1", "fdn/2", "fdn/3", "fdn/4", "fdn/5"]
+  },
+  "cube": {
+    "name": "Sample Cube",
+    "description": "Fixture cube for page captures",
+    "cards": [
+      {"card": "fdn/6", "qty": 1},
+      {"card": "fdn/7", "qty": 1},
+      {"card": "fdn/8", "qty": 2},
+      {"card": "fdn/11", "qty": 1},
+      {"card": "fdn/12", "qty": 1}
+    ]
+  }
+}

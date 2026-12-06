@@ -36,3 +36,10 @@ timeout = 1200
 argv = ["bash", "deploy/ci.sh"]
 env = { DECKDUMP_CI_TIERS = "ui" }
 timeout = 2400
+
+# `testenv shots deckdumpster <path>...`: viewport captures of pages served from the tree
+# over fixture data (scripts/shots_serve.py), in the test image, which holds the browser.
+[shots]
+image = "localhost/deckdumpster-test:115655f4ea5e460e"
+argv = ["python", "scripts/shots_serve.py"]
+widths = [390, 1280]
