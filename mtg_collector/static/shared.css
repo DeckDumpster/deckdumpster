@@ -1,6 +1,8 @@
 /* shared.css — Common styles for all pages.
    New pages should import this. Existing pages are untouched. */
 
+@import url("/static/site-header.css");
+
 :root {
   --bg-primary: #1a1a2e;
   --bg-secondary: #16213e;
@@ -12,8 +14,6 @@
   --success: #4caf50;
   --link-color: #7ec8e3;
 }
-
-@import url("/static/site-header.css");
 
 /* Global reset */
 * { margin: 0; padding: 0; box-sizing: border-box; }
