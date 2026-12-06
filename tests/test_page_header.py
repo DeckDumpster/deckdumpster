@@ -119,3 +119,13 @@ def test_every_site_header_carries_one_link_set(server):
         sets.add(tuple(re.findall(r'<a href="([^"]+)"', block)))
     assert len(sets) == 1, sets
     assert "/cubes" in next(iter(sets))
+
+
+def test_every_page_reaches_the_site_header_rules(server):
+    """Markup alone proves nothing: the rules must be linked, and an @import
+    counts only when it is the first rule of the stylesheet."""
+    shared = re.sub(r"/\*.*?\*/", "", (STATIC / "shared.css").read_text(), flags=re.S).strip()
+    assert shared.startswith('@import url("/static/site-header.css");')
+    for path in PATHS:
+        _, html = _get(server, path)
+        assert re.search(r'href="/static/(site-header|shared)\.css"', html), path
