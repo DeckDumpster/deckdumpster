@@ -4,7 +4,7 @@
 
 /**
  * Create and mount the card modal DOM structure.
- * Returns an object with { overlay, imgFront, imgBack, flip, flipBtn, details, show, hide }.
+ * Returns an object with { overlay, details, show, hide }.
  * Call once at page init, then use .show(card, opts) to display.
  */
 function createCardModal() {
@@ -32,7 +32,12 @@ function createCardModal() {
   const details = overlay.querySelector('.card-modal-details');
   const closeBtn = overlay.querySelector('.card-modal-close');
 
-  function hide() { overlay.classList.remove('active'); }
+  let currentOpts = {};
+
+  function hide() {
+    overlay.classList.remove('active');
+    if (currentOpts.onHide) currentOpts.onHide();
+  }
 
   overlay.addEventListener('click', (e) => { if (e.target === overlay) hide(); });
   closeBtn.addEventListener('click', hide);
@@ -43,10 +48,22 @@ function createCardModal() {
   /**
    * Show the card modal.
    * card: card data object (must have image_uri, name, layout, set_code, collector_number, etc.)
-   * opts.renderExtra: optional (card) => HTML string appended after the links section
+   * Every option is optional; a caller that passes none gets the plain modal.
+   * opts.renderExtra:    (card) => HTML appended after the links section
+   * opts.filterable:     put data-filter-type / data-filter-value on the name, type, set,
+   *                      rarity, finish and treatment values, for the page to read
+   * opts.renderInfo:     (card) => HTML replacing the "Card Info" section
+   * opts.renderSections: (card) => HTML placed between the treatments and the links
+   * opts.renderLinks:    (card) => HTML appended inside the links row
+   * opts.onRender:       (card, details) => runs after every render of the details,
+   *                      including the re-render on a DFC flip
+   * opts.onHide:         () => runs when the modal closes
    */
   function show(card, opts) {
     opts = opts || {};
+    currentOpts = opts;
+    const f = (type, value) => opts.filterable
+      ? ` filterable" data-filter-type="${type}" data-filter-value="${esc(String(value))}` : '';
 
     // Front image
     imgFront.src = card.image_uri || '';
@@ -77,14 +94,14 @@ function createCardModal() {
     // Tags
     const fe = parseJsonField(card.frame_effects);
     let tagsHtml = '';
-    if (card.finish === 'foil') tagsHtml += '<span class="foil-tag">Foil</span>';
-    if (card.finish === 'etched') tagsHtml += '<span class="foil-tag">Etched</span>';
-    if (card.border_color === 'borderless') tagsHtml += '<span class="treat-tag">Borderless</span>';
-    if (fe.includes('showcase')) tagsHtml += '<span class="treat-tag">Showcase</span>';
-    if (fe.includes('extendedart')) tagsHtml += '<span class="treat-tag">Extended Art</span>';
-    if (card.full_art) tagsHtml += '<span class="treat-tag">Full Art</span>';
+    if (card.finish === 'foil') tagsHtml += `<span class="foil-tag${f('finish', 'foil')}">Foil</span>`;
+    if (card.finish === 'etched') tagsHtml += `<span class="foil-tag${f('finish', 'etched')}">Etched</span>`;
+    if (card.border_color === 'borderless') tagsHtml += `<span class="treat-tag${f('badge', 'borderless')}">Borderless</span>`;
+    if (fe.includes('showcase')) tagsHtml += `<span class="treat-tag${f('badge', 'showcase')}">Showcase</span>`;
+    if (fe.includes('extendedart')) tagsHtml += `<span class="treat-tag${f('badge', 'extendedart')}">Extended Art</span>`;
+    if (card.full_art) tagsHtml += `<span class="treat-tag${f('badge', 'fullart')}">Full Art</span>`;
     if (fe.includes('inverted')) tagsHtml += '<span class="treat-tag">Inverted</span>';
-    if (card.promo) tagsHtml += '<span class="promo-tag">Promo</span>';
+    if (card.promo) tagsHtml += `<span class="promo-tag${f('badge', 'promo')}">Promo</span>`;
 
     // Set info
     const setCode = keyruneSetCode(card.set_code);
@@ -115,12 +132,20 @@ function createCardModal() {
 
       const faceMainType = faceType.split(' \u2014 ')[0] || '';
       const facePrimary = getPrimaryType(faceMainType);
-      const typeValueHtml = facePrimary ? faceType : faceType;
+      const typeValueHtml = facePrimary && opts.filterable
+        ? `<span class="${f('type', facePrimary).replace(/^ /, '')}">${esc(faceType)}</span>`
+        : faceType;
 
       const extraHtml = opts.renderExtra ? opts.renderExtra(card) : '';
+      const infoHtml = opts.renderInfo ? opts.renderInfo(card) : `
+        <div class="modal-section">
+          <span class="modal-section-title">Card Info</span>
+          <div class="modal-row"><span class="label">Condition</span><span class="value">${condition}</span></div>
+          <div class="modal-row"><span class="label">Finish</span><span class="value">${finish}</span></div>
+        </div>`;
 
       details.innerHTML = `
-        <h2>${esc(faceName)}</h2>
+        <h2${opts.filterable ? ` class="filterable" data-filter-type="name" data-filter-value="${esc(faceName)}"` : ''}>${esc(faceName)}</h2>
         ${manaHtml ? `<div class="modal-mana">${manaHtml}</div>` : ''}
         <div class="modal-section">
           <span class="modal-section-title">Type</span>
@@ -129,23 +154,22 @@ function createCardModal() {
         </div>
         <div class="modal-section">
           <span class="modal-section-title">Printing</span>
-          <div class="modal-row"><span class="label">Set</span><span class="value">${setIcon} ${esc(setName)} (${card.set_code.toUpperCase()})</span></div>
+          <div class="modal-row"><span class="label">Set</span><span class="value${f('set', card.set_code)}">${setIcon} ${esc(setName)} (${card.set_code.toUpperCase()})</span></div>
           <div class="modal-row"><span class="label">Number</span><span class="value">${card.collector_number || ''}</span></div>
-          <div class="modal-row"><span class="label">Rarity</span><span class="value">${rarity}</span></div>
+          <div class="modal-row"><span class="label">Rarity</span><span class="value${f('rarity', card.rarity || 'common')}">${rarity}</span></div>
         </div>
-        <div class="modal-section">
-          <span class="modal-section-title">Card Info</span>
-          <div class="modal-row"><span class="label">Condition</span><span class="value">${condition}</span></div>
-          <div class="modal-row"><span class="label">Finish</span><span class="value">${finish}</span></div>
-        </div>
+        ${infoHtml}
         ${tagsHtml ? `<div class="modal-section"><span class="modal-section-title">Treatments</span><div class="modal-tags">${tagsHtml}</div></div>` : ''}
+        ${opts.renderSections ? opts.renderSections(card) : ''}
         <div class="modal-links">
           <a class="badge link" href="${sfUrl}" target="_blank" rel="noopener">SF${tcgPrice !== '\u2014' ? ' ' + tcgPrice : ''}</a>
           <a class="badge link" href="${ckUrl}" target="_blank" rel="noopener">CK${ckPrice !== '\u2014' ? ' ' + ckPrice : ''}</a>
           <a class="badge link" href="/card/${card.set_code.toLowerCase()}/${card.collector_number}">Full page &rarr;</a>
+          ${opts.renderLinks ? opts.renderLinks(card) : ''}
         </div>
         ${extraHtml}
       `;
+      if (opts.onRender) opts.onRender(card, details);
     }
 
     renderDetails(0);
@@ -160,5 +184,5 @@ function createCardModal() {
     overlay.classList.add('active');
   }
 
-  return { overlay, show, hide };
+  return { overlay, details, show, hide };
 }

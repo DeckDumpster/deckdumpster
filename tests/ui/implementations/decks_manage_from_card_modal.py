@@ -15,7 +15,7 @@ def steps(harness):
     # Click the card in grid view.
     harness.click_by_selector(".sheet-card[data-idx]")
     # Wait for modal and copies to load.
-    harness.wait_for_visible("#card-modal-overlay.active", timeout=5_000)
+    harness.wait_for_visible(".card-modal-overlay.active", timeout=5_000)
     harness.wait_for_visible("select.copy-add-to-deck", timeout=5_000)
     # Assign to Bolt Tribal deck using the dropdown.
     harness.select_by_label("select.copy-add-to-deck", "Bolt Tribal")

@@ -17,16 +17,16 @@ def steps(harness):
     harness.click_by_selector("tr[data-idx] .card-cell")
 
     # Wait for modal to appear
-    harness.wait_for_visible("#card-modal-overlay.active", timeout=5_000)
+    harness.wait_for_visible(".card-modal-overlay.active", timeout=5_000)
 
     # Verify card modal is displayed
-    harness.assert_visible("#card-modal")
+    harness.assert_visible(".card-modal-overlay.active .card-modal")
     harness.screenshot("card_modal")
 
     # Close the modal
-    harness.click_by_selector("#modal-close")
+    harness.click_by_selector(".card-modal-close")
 
     # Verify modal is hidden
-    harness.wait_for_hidden("#card-modal-overlay.active")
+    harness.wait_for_hidden(".card-modal-overlay.active")
 
     harness.screenshot("final_state")
