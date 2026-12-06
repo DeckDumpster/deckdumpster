@@ -8,6 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Explore Sheets</title>
 <link rel="stylesheet" href="/static/shared-card-tile.css">
+<link rel="stylesheet" href="/static/site-header.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -18,7 +19,7 @@ body {
   min-height: 100vh;
 }
 
-header {
+.page-bar {
   background: #16213e;
   padding: 16px 24px;
   display: flex;
@@ -28,7 +29,7 @@ header {
   border-bottom: 2px solid #0f3460;
 }
 
-header h1 {
+.page-bar h2 {
   font-size: 1.3rem;
   color: #e94560;
   margin-right: 16px;
@@ -315,8 +316,17 @@ button.nav-secondary:hover { background: #e94560; border-color: #e94560; }
 </head>
 <body>
 
-<header>
-  <h1><a href="/" style="color:inherit;text-decoration:none">Explore Sheets</a></h1>
+<div class="site-header">
+  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
+  <a href="/collection">Collection</a>
+  <a href="/decks">Decks</a>
+  <a href="/cubes">Cubes</a>
+  <a href="/deck-builder">Build</a>
+  <a href="/binders">Binders</a>
+  <a href="/sealed">Sealed</a>
+</div>
+<div class="page-bar">
+  <h2>Explore Sheets</h2>
   <div class="controls">
     <div class="set-search-wrap">
       <input type="text" class="set-search-input" id="set-input" placeholder="Loading sets..." disabled autocomplete="off">
@@ -331,7 +341,7 @@ button.nav-secondary:hover { background: #e94560; border-color: #e94560; }
     </div>
   </div>
   <div id="status"></div>
-</header>
+</div>
 
 <div class="content" id="content">
   <div class="empty-state">Select a set and product to explore booster sheets</div>

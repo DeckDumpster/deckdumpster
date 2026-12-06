@@ -7,11 +7,21 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cubes - MTG Collection</title>
+<link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/list-page.css">
 </head>
 <body>
-<header>
-  <h1><a href="/">MTG</a> / Cubes</h1>
+<div class="site-header">
+  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
+  <a href="/collection">Collection</a>
+  <a href="/decks">Decks</a>
+  <a href="/cubes">Cubes</a>
+  <a href="/deck-builder">Build</a>
+  <a href="/binders">Binders</a>
+  <a href="/sealed">Sealed</a>
+</div>
+<div class="page-bar">
+  <h2>Cubes</h2>
   <div class="controls">
     <div class="view-toggle-group">
       <button class="secondary" id="view-grid-btn" title="Card view"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="6" height="6" rx="1"/><rect x="9" y="1" width="6" height="6" rx="1"/><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg></button>
@@ -19,7 +29,7 @@
     </div>
     <button id="new-cube" type="button">New Cube</button>
   </div>
-</header>
+</div>
 <main id="main">
   <div id="list"><div class="empty-state">Loading…</div></div>
 </main>

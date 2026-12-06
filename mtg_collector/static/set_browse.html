@@ -8,6 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Browse Set</title>
 <link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/shared-card-tile.css">
 <link rel="stylesheet" href="/static/shared-card-modal.css">
 <style>
@@ -20,11 +21,9 @@ body {
   min-height: 100vh;
 }
 
-/* One bar, worn by both: the site nav on top and this page's own header
-   under it. The values are shared.css's `.site-header` written out, because
-   this page styles bare `button` itself and shared.css's `button:hover`
-   repaints the column and finish steppers red through it. */
-header, .site-header {
+/* This page's own bar under the site header: breadcrumb, set title, meters,
+   controls. */
+.page-bar {
   background: #16213e;
   padding: 16px 24px;
   display: flex;
@@ -33,21 +32,6 @@ header, .site-header {
   flex-wrap: wrap;
   border-bottom: 2px solid #0f3460;
 }
-
-.site-header h1 {
-  font-size: 1.3rem;
-  color: #e94560;
-  margin-right: 16px;
-  white-space: nowrap;
-}
-
-.site-header a {
-  color: #e0e0e0;
-  text-decoration: none;
-  font-size: 0.9rem;
-}
-
-.site-header a:hover { color: #e94560; }
 
 /* Back to the set list — the parent of one binder page, and where you go
    after reconciling it. */
@@ -60,13 +44,13 @@ header, .site-header {
 
 .breadcrumb a:hover { text-decoration: underline; }
 
-header h1 {
+.page-bar h2 {
   font-size: 1.3rem;
   color: #e94560;
   white-space: nowrap;
 }
 
-header h1 .set-code {
+.page-bar h2 .set-code {
   color: #888;
   font-size: 0.9rem;
   font-weight: 400;
@@ -347,14 +331,14 @@ button.toggle.on {
   <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
   <a href="/collection">Collection</a>
   <a href="/decks">Decks</a>
+  <a href="/cubes">Cubes</a>
   <a href="/deck-builder">Build</a>
   <a href="/binders">Binders</a>
   <a href="/sealed">Sealed</a>
 </div>
-
-<header>
+<div class="page-bar">
   <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/sets">&larr; All sets</a></nav>
-  <h1><span id="set-name">Loading…</span><span class="set-code" id="set-code"></span></h1>
+  <h2><span id="set-name">Loading…</span><span class="set-code" id="set-code"></span></h2>
 
   <div class="meters">
     <div class="meter hidden" id="meter-base">
@@ -401,7 +385,7 @@ button.toggle.on {
   <a id="batch-link" href="/batches" hidden>Review this pass →</a>
 
   <div id="status"></div>
-</header>
+</div>
 
 <div class="content" id="content">
   <div class="empty-state">Loading…</div>
