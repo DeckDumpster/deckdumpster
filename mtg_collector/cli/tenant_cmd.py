@@ -181,7 +181,31 @@ def _reattach(conn, args):
 def _purge(conn, args):
     if args.confirm != args.handle:
         raise registry.RegistryError("--confirm must repeat the handle exactly")
-    database_id = registry.purge_tenant(conn, args.handle)
+    uri = os.environ.get("MTGC_LAKE_TENANT_URI")
+    if not uri:
+        # No zone is configured, so there is no partition to prove empty.
+        database_id = registry.purge_tenant(conn, args.handle)
+        print(f"purged {args.handle} ({database_id}); no tenant zone configured")
+        return
+    from contextlib import closing
+
+    from mtg_collector.lake import erase, shipper
+
+    database_id = registry.find_detached(conn, args.handle)["database_id"]
+    retry = f"mtg-erase {args.handle} --confirm {args.handle}"
+    try:
+        with closing(shipper.open_state()) as state:
+            code = erase.erase(conn, state, shipper.Zone(uri), args.handle)
+    except shipper.ZoneError as exc:
+        raise registry.RegistryError(
+            f"the tenant zone could not be reached ({exc}); nothing was purged. Finish with: {retry}")
+    if code == erase.EXIT_UNPROVEN:
+        raise registry.RegistryError(
+            f"objects remain under the zone partition of {database_id}; the tenant is not purged. "
+            f"Finish with: {retry}")
+    if code != erase.EXIT_OK:
+        raise registry.RegistryError(
+            f"the zone is empty but detach or purge of {args.handle} did not finish. Finish with: {retry}")
     print(f"purged {args.handle} ({database_id})")
 
 

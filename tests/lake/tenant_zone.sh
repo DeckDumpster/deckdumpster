@@ -138,10 +138,10 @@ echo "    bucket ${BUCKET}: catalog zone seeded under raw/ and lake/"
 echo "==> §1  Retention applied by the real deploy/setup-tenant-zone.sh"
 zone_script --apply >"${WORK}/apply.log" 2>&1 ||
 	die "setup-tenant-zone.sh --apply failed: $(cat "${WORK}/apply.log")"
-grep -q "expires after 90 days" "${WORK}/apply.log" ||
-	die "--apply did not report the 90-day rule: $(cat "${WORK}/apply.log")"
+grep -q "no current tenant/ object expires" "${WORK}/apply.log" ||
+	die "--apply did not report the no-expiry rule: $(cat "${WORK}/apply.log")"
 zone_script --check >/dev/null 2>&1 || die "--check disagreed with the rule --apply had just written"
-echo "    ok   tenant/ expires after 90 days, and the script verified its own write"
+echo "    ok   no current tenant/ object expires, and the script verified its own write"
 
 echo "==> §1b The script refuses rather than guessing a bucket"
 RC=0
@@ -181,7 +181,7 @@ expect_check_rc() { # expect_check_rc <want-rc> <phrase> <what>
 put_lifecycle '{"Rules":[{"ID":"whole-bucket","Status":"Enabled","Filter":{"Prefix":""},"Expiration":{"Days":90}}]}'
 expect_check_rc 1 "spans the whole bucket" "a whole-bucket rule (it would expire the catalog)"
 put_lifecycle '{"Rules":[{"ID":"too-long","Status":"Enabled","Filter":{"Prefix":"tenant/"},"Expiration":{"Days":365}}]}'
-expect_check_rc 1 "not 90" "365-day retention on tenant/"
+expect_check_rc 1 "expires current tenant/" "a 365-day expiry on tenant/"
 put_lifecycle '{"Rules":[{"ID":"tenant","Status":"Enabled","Filter":{"Prefix":"tenant/"},"Expiration":{"Days":90}},{"ID":"tidy-raw","Status":"Enabled","Filter":{"Prefix":"raw/"},"Expiration":{"Days":30}}]}'
 expect_check_rc 1 "reaches the catalog zone" "a second rule expiring raw/"
 delete_lifecycle

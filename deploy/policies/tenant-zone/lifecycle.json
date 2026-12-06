@@ -1,10 +1,9 @@
 {
   "Rules": [
     {
-      "ID": "tenant-90d",
+      "ID": "tenant-zone-retention",
       "Status": "Enabled",
       "Filter": {"Prefix": "tenant/"},
-      "Expiration": {"Days": 90},
       "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
       "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}
     },
