@@ -26,6 +26,7 @@ PAGE_ASSETS = (
     "/static/shared-card-tile.css",
     "/static/shared-card-modal.css",
     "/static/vendor/keyrune/keyrune.min.css",
+    "/static/site-header.css",
 )
 
 

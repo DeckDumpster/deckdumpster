@@ -8,6 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Set Value Analysis</title>
 <script src="/static/vendor/chart.umd.min.js"></script>
+<link rel="stylesheet" href="/static/site-header.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -16,7 +17,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   min-height: 100vh;
 }
-header {
+.page-bar {
   background: #16213e;
   padding: 16px 24px;
   display: flex;
@@ -24,12 +25,12 @@ header {
   gap: 16px;
   border-bottom: 1px solid #0f3460;
 }
-header a {
+.page-bar a {
   color: #e94560;
   text-decoration: none;
   font-size: 0.9rem;
 }
-header h1 {
+.page-bar h2 {
   font-size: 1.4rem;
   color: #e94560;
 }
@@ -325,10 +326,18 @@ header h1 {
 </style>
 </head>
 <body>
-<header>
-  <a href="/">&larr; Home</a>
-  <h1>Set Value Analysis</h1>
-</header>
+<div class="site-header">
+  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
+  <a href="/collection">Collection</a>
+  <a href="/decks">Decks</a>
+  <a href="/cubes">Cubes</a>
+  <a href="/deck-builder">Build</a>
+  <a href="/binders">Binders</a>
+  <a href="/sealed">Sealed</a>
+</div>
+<div class="page-bar">
+  <h2>Set Value Analysis</h2>
+</div>
 
 <div class="container">
   <!-- Controls -->
