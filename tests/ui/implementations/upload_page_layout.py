@@ -12,11 +12,11 @@ def steps(harness):
     harness.navigate("/upload")
 
     # Verify header navigation links
-    harness.assert_visible("header")
+    harness.assert_visible(".site-header")
     harness.assert_text_present("Upload")
-    harness.assert_visible("header a[href='/']")
-    harness.assert_visible("header a[href='/recent']")
-    harness.assert_visible("header a[href='/disambiguate']")
+    harness.assert_visible(".site-header a[href='/']")
+    harness.assert_visible(".page-bar a[href='/recent']")
+    harness.assert_visible(".page-bar a[href='/disambiguate']")
 
     # Verify camera placeholder and button
     harness.assert_visible("#camera-placeholder")

@@ -4,7 +4,7 @@ involves:
   - "drop zone #drop-zone with 'Drop or select a photo of card corners' text"
   - "results section #results-section (hidden initially)"
   - "messages div #messages (empty initially)"
-  - "header links: Home (/), Upload OCR (/upload), Collection (/collection), Batches (/batches)"
+  - "header links: site title DeckDumpster (/), Upload OCR (/upload), Collection (/collection), Batches (/batches)"
   - "New Session button in header"
 fixture_data: {}
 notes: >

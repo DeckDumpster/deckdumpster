@@ -22,6 +22,6 @@ def steps(harness):
     harness.assert_text_present("Add cards using rarity, collector number, and set code")
 
     # Verify Home link
-    harness.assert_visible("header a[href='/']")
+    harness.assert_visible(".site-header a[href='/']")
 
     harness.screenshot("final_state")

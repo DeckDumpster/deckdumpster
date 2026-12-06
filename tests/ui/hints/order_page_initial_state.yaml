@@ -6,7 +6,7 @@ involves:
   - "format dropdown #format-select with 5 options"
   - "parse button #parse-btn"
   - "results panel #results with info message"
-  - "home link in header"
+  - "site header title DeckDumpster links to / (.site-header a[href='/'])"
 fixture_data: {}
 notes: >
   Navigate to /ingestor-order. Wait for #order-text. Assert textarea has

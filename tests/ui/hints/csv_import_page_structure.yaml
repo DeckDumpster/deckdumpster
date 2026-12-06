@@ -1,7 +1,7 @@
 start_page: /import-csv
 involves:
   - "page title 'CSV Import' in header h1"
-  - "home link in header"
+  - "site header title DeckDumpster links to / (.site-header a[href='/'])"
   - "textarea #csv-text with placeholder"
   - "file drop zone #file-drop"
   - "format dropdown #format-select with 5 options"

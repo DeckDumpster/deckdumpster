@@ -17,6 +17,6 @@ def steps(harness):
 
     # Clicking the logo navigates to the homepage.
     harness.click_by_selector("a.brand-logo")
-    harness.wait_for_text("MTG Collection Tools")
+    harness.wait_for_visible("h2.page-header")
 
     harness.screenshot("final_state")

@@ -21,7 +21,7 @@ def steps(harness):
 
     # Read scroll position and header bounding rect from the live page.
     state = harness.page.evaluate("""() => {
-      const header = document.querySelector('header');
+      const header = document.querySelector('.page-bar');
       const rect = header.getBoundingClientRect();
       return { scrollY: window.scrollY, headerTop: rect.top, headerVisible: rect.bottom > 0 };
     }""")

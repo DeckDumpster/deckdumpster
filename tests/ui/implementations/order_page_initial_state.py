@@ -30,6 +30,6 @@ def steps(harness):
     harness.assert_text_present("Paste order data or upload files, then click Parse.")
 
     # Verify Home link
-    harness.assert_visible("header a[href='/']")
+    harness.assert_visible(".site-header a[href='/']")
 
     harness.screenshot("final_state")
