@@ -3,7 +3,7 @@
 # Govern the TENANT ZONE of the lake (lakehouse bead 10).
 #
 # The tenant zone is `tenant/` inside the lake's own bucket: holdings only,
-# always keyed by database_id, retained 90 days, reachable only by credentials
+# always keyed by database_id, kept while the tenant exists, reachable only by credentials
 # that reach nothing else.  It is a DIFFERENT OBJECT from the catalog zone
 # (`raw/`, `lake/`) that shares a bucket with it, and this script is what makes
 # the separation real rather than described.  deploy/LAKE-SOP.md is Ryan's
@@ -16,7 +16,7 @@
 # ── THREE OUTCOMES, THREE EXITS ─────────────────────────────────────────────
 #
 # "There is no retention rule" and "I am not allowed to look" are OPPOSITE
-# facts.  A check whose subject is a rule that DELETES TENANT DATA AFTER 90 DAYS
+# facts.  A check whose subject is a rule that DELETES TENANT DATA
 # must not print one sentence for both: an operator told "absent" about a rule
 # that is applied but unreadable re-applies or widens it.
 #
@@ -46,7 +46,8 @@
 #     bucket                          to reach the only irreplaceable data
 #   * a rule reaching `raw/` or    -> stops.  The catalog's retention is
 #     `lake/`, or with no prefix      indefinite by decision
-#   * 90 days changed              -> stops.  It is a product limit, not a tunable
+#   * a rule that expires current -> stops.  A tenant's holdings live as long as the
+#     tenant/ objects                 tenant does; only a purge removes them
 #
 # Touches no unit, no volume, no container and no tenant database.
 set -euo pipefail
@@ -58,7 +59,6 @@ POLICY_DIR="${SCRIPT_DIR}/policies/tenant-zone"
 # runtime); tests/test_tenant_zone_governance.py stops the copies drifting.
 TENANT_PREFIX="tenant/"
 CATALOG_PREFIXES="raw/ lake/"
-RETENTION_DAYS=90
 
 # The aws CLI as a whole command, so the gate can run a containerised one.
 # Every JSON document is passed INLINE rather than as file://.
@@ -127,7 +127,7 @@ env_value() { # env_value FILE VAR
 
 [ -n "$BUCKET" ] || die "no bucket: pass --bucket, or set MTGC_LAKE_S3_BUCKET in ${INSTANCE_ENV}.
 The tenant zone lives in the LAKE's bucket under the ${TENANT_PREFIX} prefix. Its name is host
-configuration and has no default — guessing one here would mean applying a 90-day delete rule
+configuration and has no default — guessing one here would mean applying a delete rule
 to a bucket nobody named."
 
 # The buckets this must never be pointed at: the nightly backup and Litestream.
@@ -282,13 +282,12 @@ check_lifecycle() {
 	fi
 
 	TENANT_PREFIX="$TENANT_PREFIX" CATALOG_PREFIXES="$CATALOG_PREFIXES" \
-		RETENTION_DAYS="$RETENTION_DAYS" python3 -c '
+		python3 -c '
 import json, os, sys
 
 doc = json.load(sys.stdin)
 tenant = os.environ["TENANT_PREFIX"]
 catalog = os.environ["CATALOG_PREFIXES"].split()
-want_days = int(os.environ["RETENTION_DAYS"])
 
 problems = []
 covering = []
@@ -327,12 +326,11 @@ for rule in doc.get("Rules", []):
         continue
 
     covering.append(rid)
-    days = (rule.get("Expiration") or {}).get("Days")
-    if days != want_days:
+    if rule.get("Expiration"):
         problems.append(
-            f"rule {rid!r} expires {tenant} after {days} days, not {want_days}. "
-            f"{want_days} days is a hard product limit, not a tunable: it IS the backfill "
-            f"window, and it is what bounds a missed deletion s blast radius"
+            f"rule {rid!r} expires current {tenant} objects ({rule.get("Expiration")}). A live "
+            f"tenant holdings must never expire; a purge removes them, and only their "
+            f"noncurrent versions expire"
         )
 
 # Absence and wrongness are different answers with different repairs, so they
@@ -341,9 +339,8 @@ for rule in doc.get("Rules", []):
 # that reaches the catalog, that is the more urgent fact and it wins.
 if not covering:
     print(
-        f"   !! ABSENT: no enabled rule expires {tenant!r}, so the tenant zone retains "
-        f"indefinitely — the catalog s policy applied to the one kind of data it was "
-        f"never meant for",
+        f"   !! ABSENT: no enabled rule covers {tenant!r}, so the noncurrent versions a "
+        f"purge leaves behind never expire",
         file=sys.stderr,
     )
 
@@ -353,7 +350,7 @@ if problems:
     sys.exit(1)
 if not covering:
     sys.exit(3)
-print(f"   ok   {tenant} expires after {want_days} days ({", ".join(covering)}); "
+print(f"   ok   no current {tenant} object expires ({", ".join(covering)}); "
       f"no rule reaches the catalog zone")
 ' <<<"$applied"
 }

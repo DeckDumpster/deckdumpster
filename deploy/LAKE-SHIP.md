@@ -30,7 +30,7 @@ re-reads, never loses data. Environment: `MTGC_LAKE_TENANT_URI` (zone URI),
   `ship_gap`, and exits 3 every run until it is resolved. Read-back separately
   fails (`ZoneIncomplete`) if a shipped range is missing from the zone.
 - **Expiry is harmless only if superseded; vanishing is refused (exit 4).** The zone
-  expires parts after 90 days (`tenant-90d`), oldest first. A hole below every surviving
+  never expires a current part, so a hole in it comes only from an old zone or a hand delete. A hole below every surviving
   part passes read-back. A holding the previous read-back folded that is absent from the
   new fold, with no delete shipped since, is refused: `zone_holdings` stays as the
   previous read wrote it and the page names the tenant, the count of cards and sealed

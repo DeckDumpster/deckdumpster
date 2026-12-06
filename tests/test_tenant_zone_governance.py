@@ -36,8 +36,10 @@ esac
 GOOD = json.loads((POLICIES / "lifecycle.json").read_text())
 
 
-def rule(prefix, days=90, status="Enabled", shape="filter"):
-    r = {"ID": "r", "Status": status, "Expiration": {"Days": days}}
+def rule(prefix, days=None, status="Enabled", shape="filter"):
+    r = {"ID": "r", "Status": status, "NoncurrentVersionExpiration": {"NoncurrentDays": 1}}
+    if days is not None:
+        r["Expiration"] = {"Days": days}
     if shape == "filter":
         r["Filter"] = {"Prefix": prefix}
     elif shape == "and":
@@ -74,17 +76,18 @@ def run(tmp_path):
 def test_correct_rule_is_0(run):
     r = run("--check", lifecycle=GOOD)
     assert r.returncode == 0, r.stderr
-    assert "90 days" in r.stdout
+    assert "no current tenant/ object expires" in r.stdout
 
 
 @pytest.mark.parametrize("doc", [
     rule(""),                                  # whole bucket: would expire the catalog
-    rule("tenant/", days=365),                 # wrong window
+    rule("tenant/", days=90),                  # expires current tenant/ objects
+    rule("tenant/", days=365),                 # at any number of days
     rule("raw/"),                              # reaches the catalog
     rule("lake/catalog/"),
     rule("", shape="legacy"),
     {"Rules": GOOD["Rules"] + rule("raw/")["Rules"]},   # both good rules plus a bad third
-], ids=["whole-bucket", "365-days", "raw", "lake", "legacy-empty", "good-plus-raw"])
+], ids=["whole-bucket", "90-days", "365-days", "raw", "lake", "legacy-empty", "good-plus-raw"])
 def test_wrong_rule_is_1(run, doc):
     r = run("--check", lifecycle=doc)
     assert r.returncode == 1, r.stdout + r.stderr
@@ -135,7 +138,7 @@ def test_apply_puts_the_rule_then_verifies(run):
     r = run("--apply", lifecycle=GOOD)
     assert r.returncode == 0, r.stderr
     assert "put-bucket-lifecycle-configuration" in run.put_log.read_text()
-    assert '"Days": 90' in run.put_log.read_text()
+    assert '"Expiration"' not in run.put_log.read_text()
 
 
 def test_apply_denied_is_1_and_says_who_may(run):
@@ -234,12 +237,13 @@ def test_prefixes_and_retention_have_not_drifted_across_their_homes():
     script = SCRIPT.read_text()
     assert re.search(r'^TENANT_PREFIX="%s"$' % re.escape(resolve.TENANT_PREFIX), script, re.M)
     assert re.search(r'^CATALOG_PREFIXES="%s"$' % " ".join(resolve.CATALOG_PREFIXES), script, re.M)
-    assert re.search(r"^RETENTION_DAYS=%d$" % resolve.RETENTION_DAYS, script, re.M)
+    assert "RETENTION_DAYS" not in script
     by_id = {r["ID"]: r for r in GOOD["Rules"]}
-    assert set(by_id) == {"tenant-90d", "tenant-files-recovery"}
-    r = by_id["tenant-90d"]
+    assert set(by_id) == {"tenant-zone-retention", "tenant-files-recovery"}
+    r = by_id["tenant-zone-retention"]
     assert r["Filter"]["Prefix"] == resolve.TENANT_PREFIX
-    assert r["Expiration"]["Days"] == resolve.RETENTION_DAYS
+    assert "Expiration" not in r
+    assert r["NoncurrentVersionExpiration"]["NoncurrentDays"] == 1
     f = by_id["tenant-files-recovery"]
     assert f["Filter"]["Prefix"] == "tenant-files/"
     assert "Expiration" not in f
@@ -250,7 +254,8 @@ def test_prefixes_and_retention_have_not_drifted_across_their_homes():
                      (REPO / "deploy" / "infra" / "lake" / "variables.tf").read_text(), re.S)
     sop = (REPO / "deploy" / "LAKE-SOP.md").read_text()
     assert f'"Prefix":"{resolve.TENANT_PREFIX}"' in sop.replace(" ", "")
-    assert f'"Days":{resolve.RETENTION_DAYS}' in sop.replace(" ", "")
+    sop_rules = {r["ID"]: r for r in json.loads(re.search(r"```json\n(.*?)```", sop, re.S).group(1))["Rules"]}
+    assert sop_rules == {r["ID"]: r for r in GOOD["Rules"]}
 
 
 def test_lifecycle_json_passes_its_own_check(run):

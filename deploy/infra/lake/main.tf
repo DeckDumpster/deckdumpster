@@ -1,5 +1,5 @@
 # The lake bucket (deploy/LAKE-SOP.md): raw/ and lake/ are the catalog zone, kept indefinitely;
-# tenant/ is the tenant zone, 90 days. Replaces the SOP's console steps 1-3, following
+# tenant/ is the tenant zone: no current object expires. Replaces the SOP's console steps 1-3, following
 # dumpstar's infra/lake.tf. The CI account holds it (law-product-aws-resources-live-in-the-ci-account).
 data "aws_caller_identity" "current" {}
 
@@ -41,7 +41,7 @@ resource "aws_s3_bucket_versioning" "lake" {
   }
 }
 
-# There is deliberately no expiry on raw/ or lake/. tenant/ expires at 90 days; tenant-files/ expires only old versions (30 days) and never a current object.
+# There is deliberately no expiry on raw/ or lake/. tenant/ expires only noncurrent versions (1 day) and never a current object, so a tenant's holdings live until a purge removes them; tenant-files/ expires only old versions (30 days) and never a current object.
 resource "aws_s3_bucket_lifecycle_configuration" "lake" {
   bucket = aws_s3_bucket.lake.id
 
@@ -51,10 +51,6 @@ resource "aws_s3_bucket_lifecycle_configuration" "lake" {
 
     filter {
       prefix = "tenant/"
-    }
-
-    expiration {
-      days = var.tenant_zone_days
     }
 
     noncurrent_version_expiration {

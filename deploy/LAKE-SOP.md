@@ -24,7 +24,7 @@ The console steps this page used to carry (bucket, the `mtgc-lake` and `mtgc-ten
 identities with their mirror Denies, the tenant-zone lifecycle, the profiles) are
 `deploy/infra/lake/` (law-infrastructure-is-terraform). Read the `.tf` files for the policies:
 
-- `mtgc-lake-<account>`: private, versioned, SSE-S3, TLS-only. `tenant/` expires at 90 days (noncurrent 1 day); `tenant-files/` expires only noncurrent
+- `mtgc-lake-<account>`: private, versioned, SSE-S3, TLS-only. `tenant/` expires only noncurrent versions (1 day), never a current object: a tenant's holdings stay until a purge removes them; `tenant-files/` expires only noncurrent
   versions, at 30 days; `raw/` and `lake/` have no rule.
 - user `mtgc-lake`: get/put under `raw/` and `lake/`, no delete (append-only), denied `tenant/`;
   secret `mtgc/lake`.
@@ -34,9 +34,8 @@ identities with their mirror Denies, the tenant-zone lifecycle, the profiles) ar
 The lifecycle Terraform applies, for reference (no rule may match `raw/` or `lake/`):
 
 ```json
-{"Rules":[{"ID":"tenant-90d","Status":"Enabled",
+{"Rules":[{"ID":"tenant-zone-retention","Status":"Enabled",
   "Filter":{"Prefix":"tenant/"},
-  "Expiration":{"Days":90},
   "NoncurrentVersionExpiration":{"NoncurrentDays":1},
   "AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}},
  {"ID":"tenant-files-recovery","Status":"Enabled",
