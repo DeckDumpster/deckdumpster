@@ -12,6 +12,7 @@
 <script src="/static/vendor/chart.umd.min.js"></script>
 <script src="/static/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
 <link rel="stylesheet" href="/static/shared-card-table.css">
+<link rel="stylesheet" href="/static/shared-card-modal.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -500,101 +501,7 @@ a.badge.link:hover { color: #fff; background: #555; border-color: #777; }
   text-align: center;
 }
 
-/* Card detail modal */
-#card-modal-overlay {
-  display: none;
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0,0,0,0.8);
-  z-index: 100;
-  justify-content: center;
-  align-items: center;
-}
-
-#card-modal-overlay.active { display: flex; }
-
-.card-modal {
-  position: relative;
-  background: #16213e;
-  border-radius: 16px;
-  box-shadow: 0 12px 40px rgba(0,0,0,0.8);
-  display: flex;
-  gap: 0;
-  max-height: 90vh;
-  max-width: 90vw;
-  overflow: hidden;
-}
-
-.card-modal-img {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  background: #0a0a1a;
-  padding: 16px;
-  perspective: 1200px;
-  position: relative;
-}
-
-.card-flip-container {
-  transform-style: preserve-3d;
-  transition: transform 0.6s;
-}
-
-.card-flip-container.flipped { transform: rotateY(180deg); }
-
-.card-flip-front, .card-flip-back {
-  backface-visibility: hidden;
-}
-
-.card-flip-back {
-  position: absolute;
-  top: 0; left: 0;
-  transform: rotateY(180deg);
-}
-
-.card-flip-front img, .card-flip-back img {
-  height: 72vh;
-  border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.6);
-  display: block;
-}
-
-.flip-btn {
-  position: absolute;
-  bottom: 24px;
-  right: 24px;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: rgba(0,0,0,0.7);
-  border: 1px solid #555;
-  color: #e0e0e0;
-  font-size: 1.2rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 5;
-  padding: 0;
-}
-
-.flip-btn:hover { background: rgba(233,69,96,0.8); border-color: #e94560; }
-
-.card-modal-details {
-  width: 320px;
-  padding: 24px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.card-modal-details h2 {
-  font-size: 1.2rem;
-  color: #fff;
-  margin: 0;
-  line-height: 1.3;
-}
+/* Card detail modal: shared-card-modal.css */
 
 .modal-section {
   display: flex;
@@ -683,12 +590,6 @@ a.lineage-link {
   z-index: 10;
 }
 .modal-close:hover { color: #fff; background: #e94560; border-color: #e94560; }
-
-@media (max-width: 768px) {
-  .card-modal { flex-direction: column; max-height: 95vh; }
-  .card-flip-front img, .card-flip-back img { height: auto; width: 70vw; }
-  .card-modal-details { width: auto; }
-}
 
 /* Result-stats modal */
 #stats-modal-overlay {
@@ -1419,20 +1320,6 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
   </div>
 </div>
 
-<div id="card-modal-overlay">
-  <div class="card-modal" id="card-modal">
-    <button class="modal-close" id="modal-close">&times;</button>
-    <div class="card-modal-img">
-      <div class="card-flip-container" id="modal-flip">
-        <div class="card-flip-front"><img id="modal-img-front" src="" alt=""></div>
-        <div class="card-flip-back"><img id="modal-img-back" src="" alt=""></div>
-      </div>
-      <button class="flip-btn" id="modal-flip-btn" title="Flip card">&#x21BB;</button>
-    </div>
-    <div class="card-modal-details" id="modal-details"></div>
-  </div>
-</div>
-
 <div id="stats-modal-overlay">
   <div class="stats-modal">
     <button class="modal-close" id="stats-modal-close">&times;</button>
@@ -1488,6 +1375,7 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
 </div>
 
 <script src="/static/shared-card-table.js"></script>
+<script src="/static/shared-card-modal.js"></script>
 <script src="/static/buy-lists.js"></script>
 <script>
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
@@ -1501,14 +1389,7 @@ const viewTableBtn = document.getElementById('view-table-btn');
 const viewGridBtn = document.getElementById('view-grid-btn');
 const main = document.getElementById('main');
 const statusEl = document.getElementById('status');
-const modalOverlay = document.getElementById('card-modal-overlay');
-const modalImgFront = document.getElementById('modal-img-front');
-const modalImgBack = document.getElementById('modal-img-back');
-const modalFlip = document.getElementById('modal-flip');
-const modalFlipBtn = document.getElementById('modal-flip-btn');
-const modalDetails = document.getElementById('modal-details');
 let _currentModalCard = null;
-const modalClose = document.getElementById('modal-close');
 const colConfigDropdown = document.getElementById('col-config-dropdown');
 const colDrawer = document.getElementById('col-drawer');
 const colDrawerBackdrop = document.getElementById('col-drawer-backdrop');
@@ -1880,22 +1761,16 @@ function _destroyPriceChart() { if (_priceChart) { _priceChart.destroy(); _price
 // chart for the WRONG card flashes back open (de-g0lc).
 let _priceChartToken = 0;
 
-modalOverlay.addEventListener('click', (e) => {
-  if (e.target === modalOverlay) { _destroyPriceChart(); modalOverlay.classList.remove('active'); }
-});
-modalClose.addEventListener('click', () => { _destroyPriceChart(); modalOverlay.classList.remove('active'); });
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { _destroyPriceChart(); modalOverlay.classList.remove('active'); }
-});
+// Mounted once. Its close paths (x, Escape, backdrop) all end in onHide.
+const cardModal = createCardModal();
 
 // Modal filter click handler (delegated, added once)
-modalDetails.addEventListener('click', (e) => {
+cardModal.details.addEventListener('click', (e) => {
   if (e.target.closest('a')) return;
   const filterEl = e.target.closest('[data-filter-type]');
   if (filterEl) {
     e.stopPropagation();
-    _destroyPriceChart();
-    modalOverlay.classList.remove('active');
+    cardModal.hide();
     applyFilterViaSearch(filterEl.dataset.filterType, filterEl.dataset.filterValue);
   }
 });
@@ -2445,125 +2320,42 @@ async function renderPriceChart(card) {
 
 function showCardModal(card) {
   _currentModalCard = card;
-  // Front image
-  modalImgFront.src = card.image_uri || '';
-  modalImgFront.alt = card.name;
-
-  // Back image
-  const isDfc = DFC_LAYOUTS.includes(card.layout);
-  const backSrc = isDfc ? (card.image_uri || '').replace('/front/', '/back/') : '/static/card_back.jpeg';
-  modalImgBack.src = backSrc;
-  modalImgBack.alt = isDfc ? 'Back face' : 'Card back';
-
-  // Reset flip state
-  modalFlip.classList.remove('flipped');
-
-  // Build modal details data for both faces
-  const modalState = { card, isDfc, showingBack: false };
-
   const CONDITION_LABELS = {
     'Near Mint': 'Near Mint', 'Lightly Played': 'Lightly Played',
     'Moderately Played': 'Moderately Played', 'Heavily Played': 'Heavily Played',
     'Damaged': 'Damaged',
   };
-  const condition = CONDITION_LABELS[card.condition] || card.condition || 'Near Mint';
-  const finish = card.finish ? card.finish.charAt(0).toUpperCase() + card.finish.slice(1) : 'Nonfoil';
-
-  // Prices
-  const tcgPrice = card.tcg_price ? formatPrice(card.tcg_price) : '—';
-  const ckPrice = card.ck_price ? formatPrice(card.ck_price) : '—';
-
-  // Links
-  const sfUrl = `https://scryfall.com/card/${card.set_code.toLowerCase()}/${card.collector_number}`;
-  const ckUrl = getCkUrl(card);
-
-  // Tags
-  const fe = parseJsonField(card.frame_effects);
-  let tagsHtml = '';
-  if (card.finish === 'foil') tagsHtml += '<span class="foil-tag filterable" data-filter-type="finish" data-filter-value="foil">Foil</span>';
-  if (card.finish === 'etched') tagsHtml += '<span class="foil-tag filterable" data-filter-type="finish" data-filter-value="etched">Etched</span>';
-  if (card.border_color === 'borderless') tagsHtml += '<span class="treat-tag filterable" data-filter-type="badge" data-filter-value="borderless">Borderless</span>';
-  if (fe.includes('showcase')) tagsHtml += '<span class="treat-tag filterable" data-filter-type="badge" data-filter-value="showcase">Showcase</span>';
-  if (fe.includes('extendedart')) tagsHtml += '<span class="treat-tag filterable" data-filter-type="badge" data-filter-value="extendedart">Extended Art</span>';
-  if (card.full_art) tagsHtml += '<span class="treat-tag filterable" data-filter-type="badge" data-filter-value="fullart">Full Art</span>';
-  if (fe.includes('inverted')) tagsHtml += '<span class="treat-tag">Inverted</span>';
-  if (card.promo) tagsHtml += '<span class="promo-tag filterable" data-filter-type="badge" data-filter-value="promo">Promo</span>';
-
-  // Set info
-  const setCode = card.set_code.toLowerCase();
-  const rarityClass = `ss-${card.rarity || 'common'}`;
-  const setIcon = `<i class="ss ss-${setCode} ${rarityClass} ss-grad"></i>`;
-  const setName = card.set_name || card.set_code.toUpperCase();
-  const rarity = card.rarity ? card.rarity.charAt(0).toUpperCase() + card.rarity.slice(1) : '';
-
-  // DFC face splitting
-  const names = card.name.split(' // ');
-  const types = (card.type_line || '').split(' // ');
-  const manas = (card.mana_cost || '').split(' // ');
-  const isArtSeries = card.layout === 'art_series';
-
-  function renderDetails(faceIdx) {
-    let faceName, faceType, faceMana;
-    if (isDfc && names.length > 1) {
-      faceName = names[faceIdx] || names[0];
-      faceType = isArtSeries ? 'Art Series' : (types[faceIdx] || types[0] || '');
-      faceMana = manas[faceIdx] || manas[0] || '';
-    } else {
-      faceName = isArtSeries ? names[0] : card.name;
-      faceType = isArtSeries ? 'Art Series' : (card.type_line || '');
-      faceMana = card.mana_cost || '';
-    }
-    const manaHtml = faceMana ? renderMana(faceMana) : '';
-    const cmcText = card.cmc != null ? card.cmc : '';
-
-    const faceMainType = faceType.split(' \u2014 ')[0] || '';
-    const facePrimary = getPrimaryType(faceMainType);
-    const typeValueHtml = facePrimary
-      ? `<span class="filterable" data-filter-type="type" data-filter-value="${facePrimary}">${faceType}</span>`
-      : faceType;
-
-    modalDetails.innerHTML = `
-      <h2 class="filterable" data-filter-type="name" data-filter-value="${faceName.replace(/"/g, '&quot;')}">${faceName}</h2>
-      ${card.oracle_name ? `<div style="font-size:0.85rem;color:#888;margin-top:2px">${card.oracle_name}</div>` : ''}
-      ${manaHtml ? `<div class="modal-mana">${manaHtml}</div>` : ''}
-      <div class="modal-section">
-        <span class="modal-section-title">Type</span>
-        <span class="value">${typeValueHtml}</span>
-        ${cmcText !== '' ? `<div class="modal-row"><span class="label">Mana Value</span><span class="value">${cmcText}</span></div>` : ''}
-      </div>
-      <div class="modal-section">
-        <span class="modal-section-title">Printing</span>
-        <div class="modal-row"><span class="label">Set</span><span class="value filterable" data-filter-type="set" data-filter-value="${card.set_code}">${setIcon} ${setName} (${card.set_code.toUpperCase()})</span></div>
-        <div class="modal-row"><span class="label">Number</span><span class="value">${card.collector_number || ''}</span></div>
-        <div class="modal-row"><span class="label">Rarity</span><span class="value filterable" data-filter-type="rarity" data-filter-value="${card.rarity || 'common'}">${rarity}</span></div>
-      </div>
-      <div class="modal-section">
+  cardModal.show(card, {
+    filterable: true,
+    onHide: _destroyPriceChart,
+    // The plain modal's "Card Info" is the one-copy view; this page shows the whole holding.
+    renderInfo: (c) => {
+      const condition = CONDITION_LABELS[c.condition] || c.condition || 'Near Mint';
+      const finish = c.finish ? c.finish.charAt(0).toUpperCase() + c.finish.slice(1) : 'Nonfoil';
+      return `<div class="modal-section">
         <span class="modal-section-title">Collection</span>
-        <div class="modal-row"><span class="label">Quantity</span><span class="value">${card.qty}</span></div>
+        <div class="modal-row"><span class="label">Quantity</span><span class="value">${c.qty}</span></div>
         <div class="modal-row"><span class="label">Condition</span><span class="value">${condition}</span></div>
-        <div class="modal-row"><span class="label">Finish</span><span class="value filterable" data-filter-type="finish" data-filter-value="${card.finish || 'nonfoil'}">${finish}</span></div>
+        <div class="modal-row"><span class="label">Finish</span><span class="value filterable" data-filter-type="finish" data-filter-value="${c.finish || 'nonfoil'}">${finish}</span></div>
         <div id="modal-copies-container" class="modal-copies"></div>
-      </div>
-      ${tagsHtml ? `<div class="modal-section"><span class="modal-section-title">Treatments</span><div class="modal-tags">${tagsHtml}</div></div>` : ''}
-      ${(() => {
-        const wl = getWishlistEntry(card);
-        if (!wl) return '';
-        const addedDate = wl.added_at ? new Date(wl.added_at).toLocaleDateString() : '';
-        return `<div class="modal-section"><span class="modal-section-title" style="color:#7ee8b0">Wishlist</span>
-          ${addedDate ? `<div class="modal-row"><span class="label">Added</span><span class="value">${addedDate}</span></div>` : ''}
-          ${wl.max_price ? `<div class="modal-row"><span class="label">Max Price</span><span class="value">${formatPrice(wl.max_price)}</span></div>` : ''}
-          ${wl.priority ? `<div class="modal-row"><span class="label">Priority</span><span class="value">${wl.priority}</span></div>` : ''}
-          ${wl.notes ? `<div class="modal-row"><span class="label">Notes</span><span class="value">${wl.notes}</span></div>` : ''}
-          ${wl.source ? `<div class="modal-row"><span class="label">Source</span><span class="value">${wl.source}</span></div>` : ''}
-        </div>`;
-      })()}
-      <div class="modal-links">
-        <a class="badge link" href="${sfUrl}" target="_blank" rel="noopener">SF${tcgPrice !== '—' ? ' ' + tcgPrice : ''}</a>
-        <a class="badge link" href="${ckUrl}" target="_blank" rel="noopener">CK${ckPrice !== '—' ? ' ' + ckPrice : ''}</a>
-        <a class="badge link" href="/card/${card.set_code.toLowerCase()}/${card.collector_number}">Full page &rarr;</a>
-        <button class="want-btn${getWishlistEntry(card) ? ' wanted' : ''}" id="modal-want-btn">${getWishlistEntry(card) ? 'Wanted' : 'Want'}</button>
-        <button class="add-collection-btn" id="modal-add-btn">Add</button>
-      </div>
+      </div>`;
+    },
+    renderSections: (c) => {
+      const wl = getWishlistEntry(c);
+      if (!wl) return '';
+      const addedDate = wl.added_at ? new Date(wl.added_at).toLocaleDateString() : '';
+      return `<div class="modal-section"><span class="modal-section-title" style="color:#7ee8b0">Wishlist</span>
+        ${addedDate ? `<div class="modal-row"><span class="label">Added</span><span class="value">${addedDate}</span></div>` : ''}
+        ${wl.max_price ? `<div class="modal-row"><span class="label">Max Price</span><span class="value">${formatPrice(wl.max_price)}</span></div>` : ''}
+        ${wl.priority ? `<div class="modal-row"><span class="label">Priority</span><span class="value">${wl.priority}</span></div>` : ''}
+        ${wl.notes ? `<div class="modal-row"><span class="label">Notes</span><span class="value">${wl.notes}</span></div>` : ''}
+        ${wl.source ? `<div class="modal-row"><span class="label">Source</span><span class="value">${wl.source}</span></div>` : ''}
+      </div>`;
+    },
+    renderLinks: (c) => `
+      <button class="want-btn${getWishlistEntry(c) ? ' wanted' : ''}" id="modal-want-btn">${getWishlistEntry(c) ? 'Wanted' : 'Want'}</button>
+      <button class="add-collection-btn" id="modal-add-btn">Add</button>`,
+    renderExtra: () => `
       <div id="add-collection-form-container"></div>
       <div id="copies-container"><div style="color:#888;font-size:0.85rem;padding:8px 0;">Loading copies...</div></div>
       <div class="price-chart-section" id="price-chart-section">
@@ -2578,80 +2370,69 @@ function showCardModal(card) {
           </div>
           <div class="price-chart-canvas-wrap"><canvas id="price-chart-canvas"></canvas></div>
         </div>
-      </div>
-    `;
-    // Load per-copy data
-    loadModalCopies(card);
-  }
-
-  renderDetails(0);
-  _destroyPriceChart();
-  renderPriceChart(card);
-
-  // Lazy-load copies for owned/ordered cards
-  if (card.qty > 0) {
-    const copiesParams = new URLSearchParams({ printing_id: card.printing_id });
-    if (card.finish) copiesParams.set('finish', card.finish);
-    if (card.condition) copiesParams.set('condition', card.condition);
-    fetch(`/api/collection/copies?${copiesParams}`)
-      .then(r => r.json())
-      .then(copies => {
-        const container = document.getElementById('modal-copies-container');
-        if (!container) return;
-        container.innerHTML = copies.map(copy => {
-          const statusClass = copy.status === 'ordered' ? 'ordered' : 'owned';
-          const statusLabel = copy.status === 'ordered' ? 'Ordered' : 'Owned';
-          const sellerName = copy.order_seller || copy.seller_name;
-          const seller = sellerName
-            ? ` &middot; <a href="/orders/${copy.order_id}" style="color:#e94560;font-size:0.8rem">${sellerName}</a>`
-            : '';
-          const price = copy.purchase_price ? ` &middot; ${formatPrice(copy.purchase_price)}` : '';
-          const source = copy.source && copy.source !== 'manual' ? ` &middot; ${copy.source}` : '';
-          const receiveBtn = copy.status === 'ordered'
-            ? `<button class="receive-btn" data-collection-id="${copy.id}">Receive</button>`
-            : '';
-          return `<div class="modal-copy-row">
-            <div class="modal-copy-info">
-              <span class="copy-status ${statusClass}">${statusLabel}</span>
-              <span>${copy.finish || ''}${seller}${price}${source}</span>
-            </div>
-            ${receiveBtn}
-          </div>`;
-        }).join('');
-        // Wire up receive buttons
-        container.querySelectorAll('.receive-btn').forEach(btn => {
-          btn.addEventListener('click', async () => {
-            btn.disabled = true;
-            btn.textContent = '...';
-            const cid = btn.dataset.collectionId;
-            const res = await fetch(`/api/collection/${cid}/receive`, { method: 'POST' });
-            const result = await res.json();
-            if (result.received) {
-              btn.textContent = 'Received';
-              btn.classList.add('received');
-              const statusEl = btn.closest('.modal-copy-row').querySelector('.copy-status');
-              if (statusEl) { statusEl.textContent = 'Owned'; statusEl.className = 'copy-status owned'; }
-              fetchCollection();
-            } else {
-              btn.textContent = 'Failed';
-            }
+      </div>`,
+    // Runs after every render, a DFC flip's included, which replaces the DOM these fill.
+    onRender: (c) => {
+      loadModalCopies(c);
+      _destroyPriceChart();
+      renderPriceChart(c);
+      // Lazy-load copies for owned/ordered cards
+      if (c.qty > 0) {
+      const copiesParams = new URLSearchParams({ printing_id: c.printing_id });
+      if (c.finish) copiesParams.set('finish', c.finish);
+      if (c.condition) copiesParams.set('condition', c.condition);
+      fetch(`/api/collection/copies?${copiesParams}`)
+        .then(r => r.json())
+        .then(copies => {
+          const container = document.getElementById('modal-copies-container');
+          if (!container) return;
+          container.innerHTML = copies.map(copy => {
+            const statusClass = copy.status === 'ordered' ? 'ordered' : 'owned';
+            const statusLabel = copy.status === 'ordered' ? 'Ordered' : 'Owned';
+            const sellerName = copy.order_seller || copy.seller_name;
+            const seller = sellerName
+              ? ` &middot; <a href="/orders/${copy.order_id}" style="color:#e94560;font-size:0.8rem">${sellerName}</a>`
+              : '';
+            const price = copy.purchase_price ? ` &middot; ${formatPrice(copy.purchase_price)}` : '';
+            const source = copy.source && copy.source !== 'manual' ? ` &middot; ${copy.source}` : '';
+            const receiveBtn = copy.status === 'ordered'
+              ? `<button class="receive-btn" data-collection-id="${copy.id}">Receive</button>`
+              : '';
+            return `<div class="modal-copy-row">
+              <div class="modal-copy-info">
+                <span class="copy-status ${statusClass}">${statusLabel}</span>
+                <span>${copy.finish || ''}${seller}${price}${source}</span>
+              </div>
+              ${receiveBtn}
+            </div>`;
+          }).join('');
+          // Wire up receive buttons
+          container.querySelectorAll('.receive-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              btn.disabled = true;
+              btn.textContent = '...';
+              const cid = btn.dataset.collectionId;
+              const res = await fetch(`/api/collection/${cid}/receive`, { method: 'POST' });
+              const result = await res.json();
+              if (result.received) {
+                btn.textContent = 'Received';
+                btn.classList.add('received');
+                const statusEl = btn.closest('.modal-copy-row').querySelector('.copy-status');
+                if (statusEl) { statusEl.textContent = 'Owned'; statusEl.className = 'copy-status owned'; }
+                fetchCollection();
+              } else {
+                btn.textContent = 'Failed';
+              }
+            });
           });
         });
-      });
-  }
-
-  // Flip button handler
-  modalFlipBtn.onclick = () => {
-    modalState.showingBack = !modalState.showingBack;
-    modalFlip.classList.toggle('flipped');
-    if (isDfc) renderDetails(modalState.showingBack ? 1 : 0);
-  };
-
-  modalOverlay.classList.add('active');
+      }
+    },
+  });
 }
 
 // Want button handler (attached once, reads _currentModalCard)
-modalDetails.addEventListener('click', async (e) => {
+cardModal.details.addEventListener('click', async (e) => {
   const btn = e.target.closest('#modal-want-btn');
   if (!btn) return;
   e.stopPropagation();
@@ -2688,7 +2469,7 @@ modalDetails.addEventListener('click', async (e) => {
 });
 
 // Add to collection button handler (attached once, reads _currentModalCard)
-modalDetails.addEventListener('click', async (e) => {
+cardModal.details.addEventListener('click', async (e) => {
   const btn = e.target.closest('#modal-add-btn');
   if (!btn) return;
   e.stopPropagation();
