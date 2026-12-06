@@ -118,3 +118,25 @@ def test_opening_a_collection_card_shows_the_shared_modal_with_its_collection_co
     assert overlay.locator("#modal-want-btn").count() == 1
     assert overlay.locator("#modal-add-btn").count() == 1
     page.wait_for_selector(".card-modal-overlay.active #copies-container .copy-section")
+
+
+def test_the_close_button_escape_and_the_backdrop_each_close_the_modal(page):
+    for close in (
+        lambda: page.locator(".card-modal-close").click(),
+        lambda: page.keyboard.press("Escape"),
+        lambda: page.locator(".card-modal-overlay").click(position={"x": 5, "y": 5}),
+    ):
+        page.locator(".collection-table tbody tr .card-name").first.click()
+        page.wait_for_selector(".card-modal-overlay.active")
+        close()
+        page.wait_for_selector(".card-modal-overlay.active", state="detached")
+
+
+def test_clicking_the_set_in_the_modal_closes_it_and_filters_the_search(page):
+    page.locator(".collection-table tbody tr .card-name").first.click()
+    page.wait_for_selector(".card-modal-overlay.active")
+
+    page.locator('.card-modal-overlay [data-filter-type="set"]').click()
+
+    page.wait_for_selector(".card-modal-overlay.active", state="detached")
+    assert page.locator("#search-input").input_value() == "s:m10"

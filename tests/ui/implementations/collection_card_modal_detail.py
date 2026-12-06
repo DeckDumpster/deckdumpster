@@ -20,7 +20,7 @@ def steps(harness):
     harness.wait_for_visible(".card-modal-overlay.active", timeout=5_000)
 
     # Verify card modal is displayed
-    harness.assert_visible("#card-modal")
+    harness.assert_visible(".card-modal-overlay.active .card-modal")
     harness.screenshot("card_modal")
 
     # Close the modal
