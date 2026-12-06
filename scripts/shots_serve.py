@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SEED = ROOT / "tests" / "fixtures" / "shots-seed.json"
 FIXTURE = ROOT / "tests" / "fixtures" / "test-data.sqlite"
 SERVER_WAIT_S = 120
+sys.path.insert(0, str(ROOT))
 
 
 def build_db(path: Path) -> None:
