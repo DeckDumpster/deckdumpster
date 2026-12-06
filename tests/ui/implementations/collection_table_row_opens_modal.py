@@ -15,12 +15,12 @@ def steps(harness):
     harness.click_by_selector("#vtbody tr[data-idx] .card-name")
 
     # Wait for modal to appear
-    harness.wait_for_visible("#card-modal-overlay.active", timeout=5_000)
-    harness.assert_visible("#card-modal")
+    harness.wait_for_visible(".card-modal-overlay.active", timeout=5_000)
+    harness.assert_visible(".card-modal-overlay.active .card-modal")
     harness.screenshot("modal_open")
 
     # Close the modal
     harness.press_key("Escape")
-    harness.wait_for_hidden("#card-modal-overlay.active")
+    harness.wait_for_hidden(".card-modal-overlay.active")
 
     harness.screenshot("final_state")

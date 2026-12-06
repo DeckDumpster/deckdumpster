@@ -5,3 +5,7 @@ involves:
 notes: >
   The collection defaults to table view. Click any card image
   in the first column to open the detail modal.
+  The modal is the shared card modal (.card-modal-overlay, appended to
+  the end of <body>); its X is .card-modal-close. Select it by class:
+  the page holds hidden × buttons (stats, wishlist) earlier in the DOM,
+  so a text match on "×" lands on one of those.
