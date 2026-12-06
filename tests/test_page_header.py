@@ -128,4 +128,4 @@ def test_every_page_reaches_the_site_header_rules(server):
     assert shared.startswith('@import url("/static/site-header.css");')
     for path in PATHS:
         _, html = _get(server, path)
-        assert re.search(r'href="/static/(site-header|shared)\.css"', html), path
+        assert re.search(r'href="/static/(site-header|shared)(\.[0-9a-f]+)?\.css"', html), path
