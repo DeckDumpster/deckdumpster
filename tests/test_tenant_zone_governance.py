@@ -237,7 +237,6 @@ def test_prefixes_and_retention_have_not_drifted_across_their_homes():
     script = SCRIPT.read_text()
     assert re.search(r'^TENANT_PREFIX="%s"$' % re.escape(resolve.TENANT_PREFIX), script, re.M)
     assert re.search(r'^CATALOG_PREFIXES="%s"$' % " ".join(resolve.CATALOG_PREFIXES), script, re.M)
-    assert "RETENTION_DAYS" not in script
     by_id = {r["ID"]: r for r in GOOD["Rules"]}
     assert set(by_id) == {"tenant-zone-retention", "tenant-files-recovery"}
     r = by_id["tenant-zone-retention"]

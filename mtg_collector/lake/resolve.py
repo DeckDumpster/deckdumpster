@@ -20,7 +20,6 @@ import re
 
 TENANT_PREFIX = "tenant/"
 CATALOG_PREFIXES = ("raw/", "lake/")
-RETENTION_DAYS = 90
 HOLDINGS_DATASET = "holdings"
 
 _ULID = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
