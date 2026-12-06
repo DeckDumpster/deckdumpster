@@ -101,13 +101,14 @@ def test_every_routed_page_opens_with_the_shared_site_header(server, path):
     assert scan.site_headers == 1, f"{path}: {scan.site_headers} .site-header elements"
     assert scan.home_link_in_site_header, f"{path}: no link to / inside .site-header"
     assert scan.header_elements == 0, f"{path}: a bare <header> bar"
-    styles = "".join(re.findall(r"<style>(.*?)</style>", html, re.S))
+    styles = re.sub(r"/\*.*?\*/", "", "".join(re.findall(r"<style>(.*?)</style>", html, re.S)), flags=re.S)
     assert not re.search(r"(^|[\s,}{])header\s*[{,]", styles), f"{path}: page-local `header {{` style"
 
 
 def test_no_stylesheet_styles_a_bare_header():
     for css in STATIC.glob("*.css"):
-        assert not re.search(r"(^|[\s,}{])header\s*[{,]", css.read_text()), css.name
+        rules = re.sub(r"/\*.*?\*/", "", css.read_text(), flags=re.S)
+        assert not re.search(r"(^|[\s,}{])header\s*[{,]", rules), css.name
 
 
 def test_every_site_header_carries_one_link_set(server):
