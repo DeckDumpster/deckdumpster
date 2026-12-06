@@ -10,7 +10,8 @@ def steps(harness):
     harness.navigate("/")
 
     # Verify page header
-    harness.assert_text_present("MTG Collection Tools")
+    harness.assert_text_present("DeckDumpster")
+    harness.assert_visible("h2.page-header")
 
     # Verify Collection group label and links
     harness.assert_text_present("Collection")

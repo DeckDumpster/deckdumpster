@@ -4,7 +4,7 @@
 #   issues: [200]
 
 description: >
-  When I navigate to the Recent Images page, the header contains links for
-  "Home" (/), "Upload" (/upload), and "Disambiguate" (/disambiguate). The
-  title "Recent Images" links to /. Clicking a navigation link navigates
+  When I navigate to the Recent Images page, the site header title DeckDumpster links
+  to /, and the page bar has links for "Upload" (/upload) and "Disambiguate" (/disambiguate) beside
+  the "Recent Images" title. Clicking a navigation link navigates
   to the correct page.

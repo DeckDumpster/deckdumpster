@@ -7,6 +7,7 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Batches - MTG Collection</title>
+<link rel="stylesheet" href="/static/site-header.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -15,7 +16,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   min-height: 100vh;
 }
-header {
+.page-bar {
   background: #16213e;
   padding: 10px 16px;
   display: flex;
@@ -23,9 +24,9 @@ header {
   gap: 12px;
   border-bottom: 2px solid #0f3460;
 }
-header h1 { font-size: 1.1rem; color: #e94560; }
-header a { color: #888; text-decoration: none; font-size: 0.8rem; }
-header a:hover { color: #e94560; }
+.page-bar h2 { font-size: 1.1rem; color: #e94560; }
+.page-bar a { color: #888; text-decoration: none; font-size: 0.8rem; }
+.page-bar a:hover { color: #e94560; }
 button {
   padding: 8px 16px;
   border: 1px solid #0f3460;
@@ -121,12 +122,20 @@ select:focus, input:focus { outline: 2px solid #e94560; }
 </head>
 <body>
 
-<header>
-  <h1>Batches</h1>
-  <a href="/">Home</a>
+<div class="site-header">
+  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
+  <a href="/collection">Collection</a>
+  <a href="/decks">Decks</a>
+  <a href="/cubes">Cubes</a>
+  <a href="/deck-builder">Build</a>
+  <a href="/binders">Binders</a>
+  <a href="/sealed">Sealed</a>
+</div>
+<div class="page-bar">
+  <h2>Batches</h2>
   <a href="/collection">Collection</a>
   <a href="/orders">Orders</a>
-</header>
+</div>
 
 <div class="filter-bar" id="type-filter">
   <span class="pill active" data-type="">All</span>

@@ -7,6 +7,7 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Order Detail - MTG Collection</title>
+<link rel="stylesheet" href="/static/site-header.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -17,7 +18,7 @@ body {
   display: flex;
   flex-direction: column;
 }
-header {
+.page-bar {
   display: flex;
   align-items: center;
   gap: 16px;
@@ -26,12 +27,12 @@ header {
   border-bottom: 1px solid #0f3460;
   flex-wrap: wrap;
 }
-header a { color: #e94560; text-decoration: none; font-weight: 600; }
-header a.nav-link { color: #888; font-weight: normal; font-size: 0.85rem; }
-header a.nav-link:hover { color: #e94560; }
-header h1 { font-size: 1.2rem; color: #e0e0e0; }
-header .header-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-header .pending-badge {
+.page-bar a { color: #e94560; text-decoration: none; font-weight: 600; }
+.page-bar a.nav-link { color: #888; font-weight: normal; font-size: 0.85rem; }
+.page-bar a.nav-link:hover { color: #e94560; }
+.page-bar h2 { font-size: 1.2rem; color: #e0e0e0; }
+.page-bar .header-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.page-bar .pending-badge {
   background: #f0a030;
   color: #1a1a2e;
   padding: 3px 10px;
@@ -39,7 +40,7 @@ header .pending-badge {
   font-size: 0.8rem;
   font-weight: 600;
 }
-header button.receive-all-btn {
+.page-bar button.receive-all-btn {
   background: #f0a030;
   border: 1px solid #f0a030;
   color: #1a1a2e;
@@ -49,9 +50,9 @@ header button.receive-all-btn {
   cursor: pointer;
   font-size: 0.9rem;
 }
-header button.receive-all-btn:hover { background: #e89520; }
-header button.receive-all-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-header button.receive-all-btn.received {
+.page-bar button.receive-all-btn:hover { background: #e89520; }
+.page-bar button.receive-all-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.page-bar button.receive-all-btn.received {
   background: #4caf50;
   border-color: #4caf50;
   color: #fff;
@@ -343,12 +344,20 @@ header button.receive-all-btn.received {
 </style>
 </head>
 <body>
-<header>
-  <a href="/">MTG Collection</a>
+<div class="site-header">
+  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
+  <a href="/collection">Collection</a>
+  <a href="/decks">Decks</a>
+  <a href="/cubes">Cubes</a>
+  <a href="/deck-builder">Build</a>
+  <a href="/binders">Binders</a>
+  <a href="/sealed">Sealed</a>
+</div>
+<div class="page-bar">
   <a href="/orders" class="nav-link">&larr; All Orders</a>
-  <h1 id="page-title">Order</h1>
+  <h2 id="page-title">Order</h2>
   <div class="header-actions" id="header-actions"></div>
-</header>
+</div>
 
 <div class="container">
   <div class="input-panel" id="meta-panel">

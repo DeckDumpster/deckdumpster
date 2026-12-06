@@ -13,7 +13,7 @@ def steps(harness):
 
     # Verify page title and Home link
     harness.assert_text_present("CSV Import")
-    harness.assert_visible("header a[href='/']")
+    harness.assert_visible(".site-header a[href='/']")
 
     # Verify textarea
     harness.assert_visible("#csv-text")
