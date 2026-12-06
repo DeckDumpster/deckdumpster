@@ -1,6 +1,6 @@
 start_page: /upload
 involves:
-  - "header with nav links Home (/), Recent (/recent), Disambiguate (/disambiguate)"
+  - "header with site title DeckDumpster (/), page-bar links Recent (/recent), Disambiguate (/disambiguate)"
   - "title 'Upload' linking to /"
   - "camera placeholder #camera-placeholder with Open Camera button #camera-btn"
   - "set hint input #set-hint with placeholder text"
@@ -10,7 +10,7 @@ involves:
   - "actions bar #actions (hidden when no images)"
 fixture_data: {}
 notes: >
-  Navigate to /upload. Verify header links (Home, Recent, Disambiguate).
+  Navigate to /upload. Verify header links (DeckDumpster, Recent, Disambiguate).
   Verify #camera-btn is visible inside #camera-placeholder. Verify #set-hint
   is visible with placeholder. Verify #drop-zone has "Or drop / select files"
   text. Verify #image-list is empty. Verify #actions is hidden. Fill

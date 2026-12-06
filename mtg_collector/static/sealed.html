@@ -7,6 +7,7 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sealed Collection</title>
+<link rel="stylesheet" href="/static/site-header.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -17,7 +18,7 @@ body {
   min-height: 100vh;
 }
 
-header {
+.page-bar {
   background: #16213e;
   padding: 16px 24px;
   display: flex;
@@ -27,15 +28,15 @@ header {
   border-bottom: 2px solid #0f3460;
 }
 
-header h1 {
+.page-bar h2 {
   font-size: 1.3rem;
   color: #e94560;
   margin-right: 16px;
   white-space: nowrap;
 }
 
-header h1 a { color: inherit; text-decoration: none; }
-header h1 a:hover { text-decoration: underline; }
+.page-bar h2 a { color: inherit; text-decoration: none; }
+.page-bar h2 a:hover { text-decoration: underline; }
 
 .controls {
   display: flex;
@@ -1068,8 +1069,17 @@ tr.selected { background: rgba(233, 69, 96, 0.12) !important; }
 </style>
 </head>
 <body>
-<header>
-  <h1><a href="/">Sealed Collection</a></h1>
+<div class="site-header">
+  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
+  <a href="/collection">Collection</a>
+  <a href="/decks">Decks</a>
+  <a href="/cubes">Cubes</a>
+  <a href="/deck-builder">Build</a>
+  <a href="/binders">Binders</a>
+  <a href="/sealed">Sealed</a>
+</div>
+<div class="page-bar">
+  <h2>Sealed Collection</h2>
   <div class="controls">
     <input type="text" id="search-input" placeholder="Search collection...">
     <button id="add-btn">+ Add</button>
@@ -1082,7 +1092,7 @@ tr.selected { background: rgba(233, 69, 96, 0.12) !important; }
     </div>
   </div>
   <div id="status">Loading... <span class="prices-status" id="prices-status"></span></div>
-</header>
+</div>
 
 <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 <div class="col-drawer-backdrop" id="col-drawer-backdrop"></div>

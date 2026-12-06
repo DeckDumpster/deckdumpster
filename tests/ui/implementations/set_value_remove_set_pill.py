@@ -26,7 +26,7 @@ def steps(harness):
 
     # Clear search input and click elsewhere to close any dropdown
     harness.fill_by_selector("#set-search", "")
-    harness.click_by_selector("h1")
+    harness.click_by_selector(".page-bar h2")
     harness.screenshot("two_pills")
 
     # Remove the first pill by clicking its x button

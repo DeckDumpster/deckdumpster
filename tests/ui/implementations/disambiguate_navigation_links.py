@@ -17,14 +17,14 @@ def steps(harness):
     harness.assert_text_present("Disambiguate")
 
     # Verify navigation links are present
-    harness.assert_text_present("Home")
+    harness.assert_text_present("DeckDumpster")
     harness.assert_text_present("Upload")
     harness.assert_text_present("Recent")
 
     # Verify nav link elements exist
-    harness.assert_visible("header a[href='/']")
-    harness.assert_visible("header a[href='/upload']")
-    harness.assert_visible("header a[href='/recent']")
+    harness.assert_visible(".site-header a[href='/']")
+    harness.assert_visible(".page-bar a[href='/upload']")
+    harness.assert_visible(".page-bar a[href='/recent']")
 
     # Verify empty state message
     harness.assert_text_present("No cards to disambiguate")

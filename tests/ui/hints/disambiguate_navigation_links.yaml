@@ -1,7 +1,7 @@
 start_page: /disambiguate
 involves:
-  - "header h1 with 'Disambiguate' title linking to /"
-  - "nav link 'Home' linking to /"
+  - "page bar h2 with 'Disambiguate' title"
+  - "site header title 'DeckDumpster' linking to /"
   - "nav link 'Upload' linking to /upload"
   - "nav link 'Recent' linking to /recent"
   - "empty state #empty-state with 'No cards to disambiguate'"
@@ -9,6 +9,6 @@ involves:
 fixture_data: {}
 notes: >
   Navigate to /disambiguate. Wait for #empty-state. Verify header contains
-  "Disambiguate" text. Verify "Home", "Upload", "Recent" link text is present.
+  "Disambiguate" text. Verify "DeckDumpster", "Upload", "Recent" link text is present.
   Verify "No cards to disambiguate" text. Verify "Upload some photos" link
   text is present.

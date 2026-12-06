@@ -22,12 +22,12 @@ def steps(harness):
     harness.assert_hidden("#results-section")
 
     # Verify header navigation links
-    harness.assert_visible("header")
+    harness.assert_visible(".site-header")
     harness.assert_text_present("Ingest Corners")
-    harness.assert_visible("header a[href='/']")
-    harness.assert_visible("header a[href='/upload']")
-    harness.assert_visible("header a[href='/collection']")
-    harness.assert_visible("header a[href='/batches']")
+    harness.assert_visible(".site-header a[href='/']")
+    harness.assert_visible(".page-bar a[href='/upload']")
+    harness.assert_visible(".page-bar a[href='/collection']")
+    harness.assert_visible(".page-bar a[href='/batches']")
 
     # Verify New Session button is present
     harness.assert_text_present("New Session")
