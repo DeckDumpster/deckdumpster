@@ -170,7 +170,7 @@ Available columns (from `ALL_COLUMNS`):
 - `ck_price` - Card Kingdom buylist price (default off)
 - `tcg_price` - TCGplayer price (default off)
 
-### 3.6 Card Detail Modal (`card-modal-overlay`)
+### 3.6 Card Detail Modal (`.card-modal-overlay`)
 
 Full-screen overlay modal showing card details. Opened by clicking any card row/tile.
 

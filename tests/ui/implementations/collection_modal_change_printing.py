@@ -17,7 +17,7 @@ def steps(harness):
     harness.wait_for_text("Unstoppable Slasher", timeout=5_000)
     harness.click_by_text("Unstoppable Slasher")
     # Wait for the card modal to open with copies loaded
-    harness.wait_for_visible("#card-modal-overlay")
+    harness.wait_for_visible(".card-modal-overlay")
     harness.wait_for_visible(".copy-section", timeout=5_000)
     # Verify 2 copies are shown initially
     harness.assert_element_count(".copy-section", 2)

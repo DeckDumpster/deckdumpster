@@ -17,7 +17,7 @@ def steps(harness):
     harness.wait_for_text("Beast-Kin Ranger", timeout=5_000)
     harness.click_by_text("Beast-Kin Ranger")
     # Modal opens and loads copies asynchronously.
-    harness.wait_for_visible("#card-modal-overlay")
+    harness.wait_for_visible(".card-modal-overlay")
     harness.wait_for_visible("#copies-container .copy-section", timeout=5_000)
     harness.assert_text_present("Nonfoil Near Mint")
     harness.screenshot("modal_open_nonfoil")
@@ -26,6 +26,6 @@ def steps(harness):
     harness.select_by_label(".change-finish-select", "Foil")
     # The same modal should now show the updated copy header.
     harness.wait_for_text("Foil Near Mint", timeout=5_000)
-    harness.assert_visible("#card-modal-overlay")
+    harness.assert_visible(".card-modal-overlay")
     harness.assert_text_absent("Nonfoil Near Mint")
     harness.screenshot("final_state")
