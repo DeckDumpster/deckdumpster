@@ -336,6 +336,66 @@ def test_choosing_a_cube_filters_the_collection_and_keeps_it_in_the_url(page):
     assert "cube" not in ASKED[-1]
 
 
+def test_bulk_add_to_deck_leaves_out_the_copies_a_cube_holds(page):
+    held, free = {**COPY, "id": 5, **HELD_BY_CUBE}, {**COPY, "id": 6}
+    page.route("**/api/collection/copies?*", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps([held, free])))
+    page.route("**/api/decks", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps([{"id": 3, "name": "Burn"}])))
+    posted = []
+
+    def assign(route):
+        posted.append(route.request.post_data_json)
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    page.route("**/api/decks/3/cards", assign)
+    page.locator("#more-menu-btn").click()
+    page.locator("#toggle-multiselect-btn").click()
+    page.locator(".collection-table tbody tr .row-sel-cb").check()
+    page.locator("#sel-deck-btn").click()
+    page.locator("#assign-deck-select").select_option("3")
+    with page.expect_request("**/api/decks/3/cards"):
+        page.evaluate("assignSelectedToDeck()")
+
+    assert posted[0]["collection_ids"] == [6]
+
+
+def test_a_saved_view_keeps_the_chosen_cube_and_applying_it_filters_again(page):
+    saved = []
+
+    def views(route):
+        if route.request.method == "POST":
+            saved.append(route.request.post_data_json)
+            out = {"id": 1}
+        else:
+            out = [{"id": 1, "name": v["name"]} for v in saved]
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(out))
+
+    page.route("**/api/views", views)
+    page.route("**/api/views/1", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(saved[0])))
+    page.on("dialog", lambda dialog: dialog.accept("Pauper only"))
+    select = page.locator("#cube-filter")
+    select.locator('option[value="8"]').wait_for(state="attached")
+    select.select_option("8")
+
+    page.locator("#more-menu-btn").click()
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/views")):
+        page.locator("text=Save Current Query as View").click()
+    page.locator('#view-select option[value="1"]').wait_for(state="attached")
+    assert json.loads(saved[0]["filters_json"])["cube"] == "8"
+
+    with page.expect_request("**/api/collection?*"):
+        select.select_option("")
+    ASKED.clear()
+    with page.expect_request("**/api/collection?*"):
+        page.locator("#view-select").select_option("1")
+
+    assert select.input_value() == "8"
+    page.wait_for_function("() => location.search.includes('cube=8')")
+    assert ASKED[-1]["cube"] == ["8"]
+
+
 @pytest.mark.parametrize("action,endpoint", [
     ("accReprocess(7)", "reset"),
     ("accDeleteCard(7, 'p-bolt')", "remove-card"),
