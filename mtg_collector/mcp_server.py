@@ -574,7 +574,7 @@ def _browse_commanders(tenant: _Tenant, args: dict) -> dict:
         return {"commanders": svc.browse_commanders(args)}
 
 
-def _create_commander_deck(tenant: _Tenant, args: dict) -> dict:
+def _start_commander_deck(tenant: _Tenant, args: dict) -> dict:
     with _deck_builder(tenant) as svc:
         return svc.create_deck(args["commander_oracle_id"])
 
@@ -643,7 +643,7 @@ def _find_printings_by_name(tenant: _Tenant, args: dict) -> dict:
         return {"printings": printings_by_name(conn, args["names"])}
 
 
-def _create_jumpstart_deck(tenant: _Tenant, args: dict) -> dict:
+def _insert_jumpstart_deck(tenant: _Tenant, args: dict) -> dict:
     from mtg_collector.services.jumpstart import JumpstartRefused, insert_deck
 
     with tenant.transaction() as conn:
@@ -1188,11 +1188,11 @@ TOOLS = (
         }),
         _browse_commanders),
     ToolSpec(
-        "create_commander_deck",
+        "start_commander_deck",
         "Create an idea Commander deck for a commander (oracle_id, see find_commanders), "
         "named after it, with the Command Zone template categories.",
         _object({"commander_oracle_id": _STRING}, ("commander_oracle_id",)),
-        _create_commander_deck),
+        _start_commander_deck),
     ToolSpec(
         "get_commander_deck",
         "What narrows a card search for a commander deck: color_identity (the "
@@ -1269,7 +1269,7 @@ TOOLS = (
         "that match no card are left out.",
         _object({"names": _STRING_LIST}, ("names",)), _find_printings_by_name),
     ToolSpec(
-        "create_jumpstart_deck",
+        "insert_jumpstart_deck",
         "Create an idea Jumpstart deck named '<theme> (Jumpstart)' planning the named "
         "cards, one Thriving land and basics for color (W, U, B, R, G, C for no lands, "
         "or a pair such as WU). A Thriving land the collection lacks is added to it. "
@@ -1281,7 +1281,7 @@ TOOLS = (
             "cards": _STRING_LIST,
             "basics": {"type": "integer", "minimum": 0, "maximum": 1000},
         }, ("color", "theme", "cards")),
-        _create_jumpstart_deck),
+        _insert_jumpstart_deck),
     ToolSpec(
         "remove_planned_cards",
         "Drop printings from an idea deck's planned cards (get_deck lists them). Held "

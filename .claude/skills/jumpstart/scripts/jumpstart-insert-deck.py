@@ -54,7 +54,7 @@ def main():
         seen.add(card_name)
 
     result = call(
-        "create_jumpstart_deck", color=args.color, theme=args.theme,
+        "insert_jumpstart_deck", color=args.color, theme=args.theme,
         description=args.description, cards=args.cards, basics=args.basics)
 
     deck_id = result["deck_id"]

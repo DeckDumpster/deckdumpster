@@ -32,7 +32,7 @@ if len(matches) > 1:
     sys.exit(0)
 
 match = matches[0]
-result = call("create_commander_deck", commander_oracle_id=match["oracle_id"])
+result = call("start_commander_deck", commander_oracle_id=match["oracle_id"])
 deck_name = result["name"]
 deck_id = result["deck_id"]
 ci = result["color_identity"]

@@ -35,7 +35,7 @@ def commander(world):
 
 
 def make_deck(world, commander):
-    return world.ok("create_commander_deck", commander_oracle_id=commander)["deck_id"]
+    return world.ok("start_commander_deck", commander_oracle_id=commander)["deck_id"]
 
 
 def without(result, *keys):
@@ -56,12 +56,12 @@ def test_browse_commanders_answers_as_the_browse_endpoint_does(world, commander)
         "GET", "/api/deck-builder/commanders/browse?colors=BG&cmc_max=5&sort=cmc")
 
 
-def test_create_commander_deck_makes_the_deck_the_endpoint_makes(world, commander):
-    made = world.ok("create_commander_deck", commander_oracle_id=commander)
+def test_start_commander_deck_makes_the_deck_the_endpoint_makes(world, commander):
+    made = world.ok("start_commander_deck", commander_oracle_id=commander)
     posted = world.api("POST", "/api/deck-builder", json={"commander_oracle_id": commander})
     assert without(made, "deck_id") == without(posted, "deck_id")
     assert made["name"] == COMMANDER
-    assert "not found" in world.refused("create_commander_deck", commander_oracle_id="nope")
+    assert "not found" in world.refused("start_commander_deck", commander_oracle_id="nope")
 
 
 def test_save_deck_plan_saves_what_the_plan_endpoint_saves(world, commander):
@@ -172,21 +172,21 @@ def jumpstart(theme):
     return {"color": "G", "theme": theme, "description": "d", "cards": [COMMANDER], "basics": 7}
 
 
-def test_create_jumpstart_deck_plans_what_the_insert_endpoint_plans(world):
-    made = world.ok("create_jumpstart_deck", **jumpstart("One"))
+def test_insert_jumpstart_deck_plans_what_the_insert_endpoint_plans(world):
+    made = world.ok("insert_jumpstart_deck", **jumpstart("One"))
     posted = world.api("POST", "/api/jumpstart/insert-deck", json=jumpstart("Two"))
     assert made["name"] == "One (Jumpstart)"
     assert made["cards"] == posted["cards"]
     before = world.snapshot()
-    assert "already exists" in world.refused("create_jumpstart_deck", **jumpstart("One"))
+    assert "already exists" in world.refused("insert_jumpstart_deck", **jumpstart("One"))
     assert "No non-digital printing" in world.refused(
-        "create_jumpstart_deck", **{**jumpstart("Three"), "cards": ["No Such Card"]})
+        "insert_jumpstart_deck", **{**jumpstart("Three"), "cards": ["No Such Card"]})
     assert world.snapshot() == before
 
 
 def test_remove_planned_cards_removes_what_the_remove_endpoint_removes(world):
-    one = world.ok("create_jumpstart_deck", **jumpstart("One"))
-    two = world.ok("create_jumpstart_deck", **jumpstart("Two"))
+    one = world.ok("insert_jumpstart_deck", **jumpstart("One"))
+    two = world.ok("insert_jumpstart_deck", **jumpstart("Two"))
     printing_id = one["cards"][0]["printing_id"]
     removed = world.ok("remove_planned_cards", id=one["deck_id"], printing_ids=[printing_id])
     posted = world.api("POST", f"/api/decks/{two['deck_id']}/expected-cards/remove",
