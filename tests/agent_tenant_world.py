@@ -25,7 +25,6 @@ from mtg_collector.services import agent
 from mtg_collector.tenancy import keycrypt, paths
 from mtg_collector.tenancy.fairpool import FairPool
 from tests import mcp_world
-from tests.fake_oidc import FakeProvider
 
 FRAGMENTS = [{"text": "Card", "bbox": {"x": 0, "y": 0, "w": 9, "h": 9}, "confidence": 0.9}]
 RECOGNISED = ("READY_FOR_DISAMBIGUATION", "DONE")
@@ -93,29 +92,9 @@ def image_status(db_file, image_id: int) -> str:
     return mcp_world.query(db_file, "SELECT status FROM ingest_images WHERE id=?", (image_id,))[0][0]
 
 
-@pytest.fixture(scope="module")
-def template(tmp_path_factory, db_pool, migrated_fixture_db):
-    home = tmp_path_factory.mktemp("agent-home")
-    copied = []
-
-    def copy(source, target):
-        copied.append(db_pool.copy(source, target))
-
-    ids, _ = mcp_world.build_home(home, migrated_fixture_db, copy)
-    yield home, ids
-    for target in copied:
-        db_pool.release(target)
-
-
-@pytest.fixture(scope="module")
-def provider():
-    with FakeProvider() as p:
-        yield p
-
-
 @pytest.fixture
 def world(tmp_path, monkeypatch, template, provider, copy_db):
-    template_home, ids = template
+    template_home, ids, _ = template
     app = mcp_world.build_app(tmp_path, monkeypatch, provider, template_home, copy_db)
     legacy = tmp_path / "legacy.sqlite"
     monkeypatch.setenv("MTGC_DB", str(legacy))

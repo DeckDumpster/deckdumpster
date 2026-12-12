@@ -19,10 +19,9 @@ from tests.agent_tenant_world import (  # noqa: F401  (fixtures)
     RECOGNISED,
     add_image,
     image_status,
-    provider,
-    template,
     world,
 )
+from tests.mcp_world import provider, template  # noqa: F401  (fixtures)
 
 
 @pytest.fixture(autouse=True)

@@ -10,11 +10,10 @@ from tests.agent_tenant_world import (  # noqa: F401  (fixtures)
     RECOGNISED,
     add_image,
     image_status,
-    provider,
     seed_ocr,
-    template,
     world,
 )
+from tests.mcp_world import provider, template  # noqa: F401  (fixtures)
 
 PHOTO = b"\xff\xd8not-really-a-jpeg"
 
