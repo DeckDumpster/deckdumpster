@@ -154,8 +154,9 @@ def _search_description() -> str:
     lines += [
         "",
         "A row counts every copy of one printing, finish, condition and status. Its "
-        "deck_id, deck_name, deck_zone, binder_id and binder_name appear only when they "
-        "hold for every copy in the row, so a row without them may still hold placed "
+        "deck_id, deck_name, deck_zone, binder_id, binder_name, cube_id and cube_name "
+        "appear only when they hold for every copy in the row, so a row without them may "
+        "still hold placed "
         "copies: is:unassigned counts the free ones (held by no deck or cube, in no binder), and get_card lists each copy's deck and cube.",
     ]
     lines += ["", f"Each result also carries the card's rules fields: {_RULES_FIELDS}."]

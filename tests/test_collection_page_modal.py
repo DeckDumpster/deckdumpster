@@ -13,7 +13,7 @@ import json
 import threading
 from functools import partial
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import sync_playwright
@@ -60,9 +60,17 @@ def test_the_served_collection_page_uses_the_shared_modal_and_has_none_of_its_ow
     assert 'id="card-modal-overlay"' not in body
 
 
+#: Query strings /api/collection was asked with, per test.
+ASKED = []
+
+CUBES = [{"id": 7, "name": "Vintage <Cube>"}, {"id": 8, "name": "Pauper"}]
+HELD_BY_CUBE = {"cube_id": 7, "cube_name": "Vintage <Cube>"}
+
+
 def _fulfill(route):
     path = urlparse(route.request.url).path
     if path == "/api/collection":
+        ASKED.append(parse_qs(urlparse(route.request.url).query))
         out = {"rows": [CARD], "total": 1, "total_qty": 1, "total_value": 0, "limit": 250, "offset": 0}
     elif path == "/api/collection/copies":
         out = [COPY]
@@ -74,6 +82,8 @@ def _fulfill(route):
         out = CARD
     elif path == "/api/settings":
         out = {}
+    elif path == "/api/cubes":
+        out = CUBES
     elif path.startswith("/api/") and path != "/api/price-history":
         out = []
     else:
@@ -240,3 +250,82 @@ def test_removing_a_held_card_from_an_order_shows_the_servers_refusal(page):
         page.locator('[title="Remove card"]').click()
 
     assert alerts == [refusal]
+
+
+def _hold(monkeypatch):
+    for target in (CARD, COPY):
+        for key, value in HELD_BY_CUBE.items():
+            monkeypatch.setitem(target, key, value)
+
+
+def test_a_cube_held_copy_names_its_cube_and_offers_release_instead_of_a_deck(page, monkeypatch):
+    _hold(monkeypatch)
+    posts = []
+
+    def release(route):
+        posts.append((route.request.url, route.request.post_data_json))
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    page.route("**/api/cubes/7/release", release)
+    page.locator(".collection-table tbody tr .card-name").first.click()
+    copies = page.locator(".card-modal-overlay.active #copies-container")
+    copies.locator(".copy-section").wait_for()
+
+    link = copies.locator('a[href="/cubes/7"]')
+    assert link.inner_text() == "Vintage <Cube>"
+    assert copies.locator(".copy-add-to-deck, .copy-add-to-binder").count() == 0
+
+    with page.expect_request("**/api/cubes/7/release"):
+        copies.locator(".copy-release-cube").click()
+
+    assert posts == [("https://collection.test/api/cubes/7/release", {"copy_ids": [5]})]
+
+
+def test_card_detail_names_the_holding_cube_and_releases_from_it(page, monkeypatch):
+    _hold(monkeypatch)
+    posts = []
+
+    def release(route):
+        posts.append(route.request.post_data_json)
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    page.route("**/api/cubes/7/release", release)
+    page.goto("https://collection.test/card/m10/146")
+    copies = page.locator("#copies-container")
+    copies.locator('a[href="/cubes/7"]').wait_for()
+
+    assert copies.locator('a[href="/cubes/7"]').inner_text() == "Vintage <Cube>"
+    assert copies.locator(".copy-add-to-deck, .copy-add-to-binder").count() == 0
+    with page.expect_request("**/api/cubes/7/release"):
+        copies.locator(".copy-release-cube").click()
+    assert posts == [{"copy_ids": [5]}]
+
+
+def test_a_collection_row_names_and_links_its_cube(page, monkeypatch):
+    _hold(monkeypatch)
+    page.goto("https://collection.test/collection")
+
+    link = page.locator('.collection-table tbody tr a[href="/cubes/7"]')
+    link.wait_for()
+
+    assert link.inner_text() == "Vintage <Cube>"
+
+
+def test_choosing_a_cube_filters_the_collection_and_keeps_it_in_the_url(page):
+    select = page.locator("#cube-filter")
+    select.locator('option[value="8"]').wait_for(state="attached")
+
+    ASKED.clear()
+    with page.expect_request("**/api/collection?*"):
+        select.select_option("8")
+    page.wait_for_function("() => location.search.includes('cube=8')")
+    assert ASKED[-1]["cube"] == ["8"]
+
+    page.reload()
+    page.wait_for_function("() => document.getElementById('cube-filter').value === '8'")
+    assert ASKED[-1]["cube"] == ["8"]
+
+    with page.expect_request("**/api/collection?*"):
+        page.locator("#cube-filter").select_option("")
+    page.wait_for_function("() => !location.search.includes('cube=')")
+    assert "cube" not in ASKED[-1]

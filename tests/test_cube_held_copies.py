@@ -1,0 +1,137 @@
+"""A copy a cube holds is named as held by it, and /api/collection can narrow to such copies.
+
+To run: uv run pytest tests/test_cube_held_copies.py -v
+"""
+
+import pytest
+from starlette.testclient import TestClient
+
+from mtg_collector.asgi_app import create_app
+from mtg_collector.db.connection import open_connection
+from mtg_collector.db.models import (
+    CollectionEntry,
+    CollectionRepository,
+    CubeRepository,
+)
+
+
+@pytest.fixture
+def world(fixture_copy, tmp_path):
+    """Two cubes, one holding two copies of a printing and the other one copy of
+    another; a third printing has a held and a free copy in one collection row."""
+    conn = open_connection(str(fixture_copy))
+    ids = [r[0] for r in conn.execute(
+        "SELECT printing_id FROM printings WHERE finishes LIKE '%nonfoil%' "
+        "AND printing_id NOT IN (SELECT printing_id FROM collection) "
+        "ORDER BY printing_id LIMIT 4")]
+    collection, cubes = CollectionRepository(conn), CubeRepository(conn)
+
+    def own(printing_id):
+        return collection.add(CollectionEntry(
+            id=None, printing_id=printing_id, finish="nonfoil", source="test"))
+
+    keeper = cubes.add({"name": "Keeper"})
+    other = cubes.add({"name": "Other"})
+    pair, solo, mixed, free = ids
+    held_pair = [own(pair), own(pair)]
+    held_solo = own(solo)
+    held_mixed, loose_mixed = own(mixed), own(mixed)
+    loose = own(free)
+    cubes.hold_copies(keeper, [*held_pair, held_mixed])
+    cubes.hold_copies(other, [held_solo])
+    conn.commit()
+    conn.close()
+
+    static = tmp_path / "static"
+    static.mkdir()
+    client = TestClient(create_app(None, static, str(fixture_copy)),
+                        raise_server_exceptions=False)
+    return {
+        "client": client, "keeper": keeper, "other": other,
+        "pair": pair, "solo": solo, "mixed": mixed, "free": free,
+        "held_pair": held_pair, "held_solo": held_solo,
+        "held_mixed": held_mixed, "loose_mixed": loose_mixed, "loose": loose,
+    }
+
+
+def _rows(world, query="", **params):
+    r = world["client"].get("/api/collection", params={"q": query, "limit": 1000, **params})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _by_printing(world, **params):
+    return {row["printing_id"]: row for row in _rows(world, **params)["rows"]
+            if row["printing_id"] in (world["pair"], world["solo"], world["mixed"], world["free"])}
+
+
+def test_a_collection_row_names_the_cube_that_holds_all_its_copies(world):
+    rows = _by_printing(world)
+
+    assert (rows[world["pair"]]["cube_id"], rows[world["pair"]]["cube_name"]) == (
+        world["keeper"], "Keeper")
+    assert rows[world["solo"]]["cube_name"] == "Other"
+    assert "cube_id" not in rows[world["free"]]
+    # One copy of the row is free, so the row is not the cube's.
+    assert "cube_id" not in rows[world["mixed"]]
+
+
+def test_each_row_of_the_per_copy_listing_names_its_own_cube(world):
+    rows = {r["collection_id"]: r for r in _rows(world, expand="copies")["rows"]}
+
+    assert rows[world["held_mixed"]]["cube_name"] == "Keeper"
+    assert "cube_id" not in rows[world["loose_mixed"]]
+
+
+def test_card_detail_copies_name_the_cube_that_holds_them(world):
+    r = world["client"].get("/api/collection/copies", params={"printing_id": world["mixed"]})
+
+    copies = {c["id"]: c for c in r.json()}
+    assert (copies[world["held_mixed"]]["cube_id"], copies[world["held_mixed"]]["cube_name"]) == (
+        world["keeper"], "Keeper")
+    assert copies[world["loose_mixed"]]["cube_id"] is None
+
+
+@pytest.mark.parametrize("expand", ["", "copies"])
+def test_the_cube_filter_keeps_only_cube_held_copies(world, expand):
+    params = {"expand": expand} if expand else {}
+    everything = _rows(world, **params)
+
+    held = _rows(world, cube="*", **params)
+
+    all_held = [*world["held_pair"], world["held_solo"], world["held_mixed"]]
+    assert held["total_qty"] == len(all_held) < everything["total_qty"]
+    if expand:
+        assert sorted(r["collection_id"] for r in held["rows"]) == sorted(all_held)
+    else:
+        assert {r["printing_id"]: r["qty"] for r in held["rows"]} == {
+            world["pair"]: 2, world["solo"]: 1, world["mixed"]: 1}
+
+
+def test_the_cube_filter_with_an_id_keeps_only_that_cubes_copies(world):
+    found = _rows(world, cube=str(world["other"]), expand="copies")
+
+    assert [r["collection_id"] for r in found["rows"]] == [world["held_solo"]]
+    assert found["total"] == 1
+
+
+def test_the_cube_filter_composes_with_the_search_query(world):
+    name = _by_printing(world)[world["solo"]]["name"]
+
+    found = _rows(world, f'!"{name}"', cube=str(world["keeper"]), expand="copies")
+
+    assert world["held_solo"] not in [r["collection_id"] for r in found["rows"]]
+
+
+def test_the_growth_chart_follows_the_cube_filter(world):
+    r = world["client"].get("/api/collection/growth", params={"cube": str(world["keeper"])})
+
+    assert r.status_code == 200
+    assert r.json()["counts"][-1] == 3
+
+
+@pytest.mark.parametrize("path", ["/api/collection", "/api/collection/growth"])
+def test_a_cube_filter_that_names_no_cube_is_a_400(world, path):
+    r = world["client"].get(path, params={"cube": "Keeper"})
+
+    assert r.status_code == 400 and "cube" in r.json()["error"]

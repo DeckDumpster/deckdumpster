@@ -1299,6 +1299,10 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
       </div>
     </div>
     <div class="col-controls" id="grid-size-wrap" style="display:none"><button class="col-btn" id="col-minus">&minus;</button><div class="col-count" id="col-count"></div><button class="col-btn" id="col-plus">+</button></div>
+    <select id="cube-filter" title="Filter by cube" aria-label="Filter by cube" style="max-width:9rem;padding:6px;background:#1a1a2e;border:1px solid #0f3460;color:#e0e0e0;border-radius:6px;font-size:0.85rem">
+      <option value="">Any location</option>
+      <option value="*">Held by a cube</option>
+    </select>
     <div class="header-row-right">
       <div id="status" role="button" tabindex="0" title="Show result stats"></div>
       <button class="cols-btn" id="cols-btn" title="Configure columns" aria-label="Configure columns"><svg viewBox="0 0 16 16"><path d="M1 1h4v4H1zm5 0h4v4H6zm5 0h4v4H11zM1 6h4v4H1zm5 0h4v4H6zm5 0h4v4H11zM1 11h4v4H1zm5 0h4v4H6zm5 0h4v4H11z"/></svg></button>
@@ -2662,6 +2666,18 @@ async function loadModalCopies(card) {
         refreshAfterAssign();
       });
     });
+    container.querySelectorAll('.copy-release-cube').forEach(link => {
+      link.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const r = await fetch(`/api/cubes/${link.dataset.cubeId}/release`, {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ copy_ids: [parseInt(link.dataset.copyId)] }),
+        });
+        const result = await r.json();
+        if (result.error) { alert(result.error); return; }
+        refreshAfterAssign();
+      });
+    });
     container.querySelectorAll('.copy-remove-deck').forEach(link => {
       link.addEventListener('click', async (e) => {
         e.preventDefault();
@@ -2863,7 +2879,12 @@ function renderCopySection(copy) {
   // Deck/binder assignment row
   let assignHtml = '';
   if (isActive) {
-    if (copy.deck_id) {
+    if (copy.cube_id) {
+      assignHtml = `<div class="modal-row"><span class="label">Cube</span><span class="value">
+        <a href="/cubes/${copy.cube_id}" style="color:#e94560">${esc(copy.cube_name)}</a>
+        <a href="#" class="copy-release-cube" data-copy-id="${copy.id}" data-cube-id="${copy.cube_id}" style="color:#e94560;margin-left:8px;font-size:0.8rem;">Release</a>
+      </span></div>`;
+    } else if (copy.deck_id) {
       const binderOpts = allBinders.map(b => `<option value="${b.id}">${b.name}</option>`).join('');
       assignHtml = `<div class="modal-row"><span class="label">Deck</span><span class="value">
         ${copy.deck_name || 'Deck #' + copy.deck_id}
@@ -2996,6 +3017,7 @@ function getFetchParams() {
   }
   const q = searchInput.value.trim();
   if (q) params.set('q', q);
+  if (cubeFilter) params.set('cube', cubeFilter);
   if (multiSelectMode) {
     params.set('expand', 'copies');
   }
@@ -3935,16 +3957,35 @@ document.getElementById('wl-clear-all').addEventListener('click', async () => {
 let allDecks = [];
 let allBinders = [];
 let allViews = [];
+let cubeFilter = '';  // '' (no filter), '*' (held by any cube) or a cube id
+const cubeFilterSelect = document.getElementById('cube-filter');
+
+function setCubeFilter(value) {
+  cubeFilter = value;
+  cubeFilterSelect.value = value;
+}
 
 async function loadContainerData() {
-  const [decksRes, bindersRes, viewsRes] = await Promise.all([
-    fetch('/api/decks'), fetch('/api/binders'), fetch('/api/views'),
+  const [decksRes, bindersRes, viewsRes, cubesRes] = await Promise.all([
+    fetch('/api/decks'), fetch('/api/binders'), fetch('/api/views'), fetch('/api/cubes'),
   ]);
   allDecks = await decksRes.json();
   allBinders = await bindersRes.json();
   allViews = await viewsRes.json();
   populateViewSelect();
+  populateCubeFilter(await cubesRes.json());
 }
+
+function populateCubeFilter(cubes) {
+  while (cubeFilterSelect.options.length > 2) cubeFilterSelect.remove(2);
+  cubes.forEach(c => cubeFilterSelect.add(new Option(c.name, c.id)));
+  cubeFilterSelect.value = cubeFilter;
+}
+
+cubeFilterSelect.addEventListener('change', () => {
+  cubeFilter = cubeFilterSelect.value;
+  fetchCollection();
+});
 
 function populateViewSelect() {
   const sel = document.getElementById('view-select');
@@ -3966,6 +4007,7 @@ document.getElementById('view-select').addEventListener('change', async function
     try {
       const f = typeof view.filters_json === 'string' ? JSON.parse(view.filters_json) : view.filters_json;
       searchInput.value = f.q || '';
+      setCubeFilter(f.cube || '');
       updateSearchClearVisibility();
       fetchCollection();
     } catch {}
@@ -3975,7 +4017,7 @@ document.getElementById('view-select').addEventListener('change', async function
 async function saveCurrentView() {
   const name = prompt('Name for this view:');
   if (!name) return;
-  const filters = { q: searchInput.value };
+  const filters = { q: searchInput.value, cube: cubeFilter };
   await fetch('/api/views', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -4031,7 +4073,7 @@ async function getSelectedCollectionIds() {
       const res = await fetch(`/api/collection/copies?printing_id=${card.printing_id}&finish=${card.finish}`);
       const copies = await res.json();
       for (const copy of copies) {
-        if (!copy.deck_id && !copy.binder_id) ids.push(copy.id);
+        if (!copy.deck_id && !copy.binder_id && !copy.cube_id) ids.push(copy.id);
       }
     }
   }
@@ -4095,6 +4137,7 @@ function serializeFiltersToURL() {
 
   const q = searchInput.value.trim();
   if (q) params.set('q', q);
+  if (cubeFilter) params.set('cube', cubeFilter);
 
   if (sortColumn !== 'name') params.set('sort', sortColumn);
   if (sortOrder !== 'asc') params.set('sort_dir', sortOrder);
@@ -4124,6 +4167,8 @@ function restoreFiltersFromURL() {
     searchInput.value = q;
     updateSearchClearVisibility();
   }
+
+  setCubeFilter(params.get('cube') || '');
 
   // Sort
   if (params.get('sort')) sortColumn = params.get('sort');

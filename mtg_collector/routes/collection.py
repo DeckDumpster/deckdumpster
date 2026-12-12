@@ -36,6 +36,7 @@ from mtg_collector.cli.crack_pack_server import (
     _parse_page_params,
 )
 from mtg_collector.db import page_cursor
+from mtg_collector.db.models import cube_hold_sql
 from mtg_collector.http_cache import (
     CACHE_API,
     compute_etag,
@@ -63,6 +64,29 @@ _SAME_BINDER = (
     "CASE WHEN COUNT(DISTINCT CASE WHEN c.binder_id IS NOT NULL THEN c.id END)"
     " = COUNT(DISTINCT c.id) AND MIN(c.binder_id) = MAX(c.binder_id)"
 )
+_SAME_CUBE = (
+    "CASE WHEN COUNT(DISTINCT hc.collection_id) = COUNT(DISTINCT c.id)"
+    " AND MIN(hc.cube_id) = MAX(hc.cube_id)"
+)
+# One alias to keep or drop for both: a copy has at most one cube_copies row, so
+# neither join can change a count.
+_CUBE_JOINS = (
+    "LEFT JOIN cube_copies hc ON hc.collection_id = c.id"
+    " LEFT JOIN cubes cu ON cu.id = hc.cube_id"
+)
+
+
+def _cube_filter(params: dict) -> tuple[str, list]:
+    """The `cube=` filter on the copy `c`: `*` for copies any cube holds, or a
+    cube id for that cube's. ("", []) without one; PageParamError otherwise."""
+    value = params.get("cube", [""])[0].strip()
+    if not value:
+        return "", []
+    if value == "*":
+        return f"EXISTS ({cube_hold_sql('c')})", []
+    if not value.isdigit():
+        raise PageParamError(f"cube must be * or a cube id, not {value!r}")
+    return f"EXISTS ({cube_hold_sql('c')} AND cc.cube_id = ?)", [int(value)]
 
 
 def collection_list(get_conn, params: dict):
@@ -82,6 +106,7 @@ def collection_list(get_conn, params: dict):
     try:
         limit, offset = _parse_page_params(params)
         known_total = _parse_known_total(params)
+        cube_sql, cube_params = _cube_filter(params)
     except PageParamError as e:
         return Json({"error": str(e)}, 400)
 
@@ -140,6 +165,10 @@ def collection_list(get_conn, params: dict):
             sql_params.extend([sc, cn])
         card_filter = f"({' OR '.join(pair_clauses)})"
         where_sql = f"{card_filter} AND ({where_sql})" if where_sql != "1=1" else card_filter
+
+    if cube_sql:
+        where_sql = f"({where_sql}) AND {cube_sql}"
+        sql_params.extend(cube_params)
 
     # The price column the client renders follows the price_sources
     # setting, so sorting, the totals below and the `price:` filter follow
@@ -406,6 +435,7 @@ def collection_list(get_conn, params: dict):
                 dc.deck_id, dc.zone as deck_zone, c.binder_id,
                 d.name as deck_name,
                 b.name as binder_name,
+                hc.cube_id, cu.name as cube_name,
                 {_ENRICH_COLUMNS}
         """
         def _body(joins: str, *, index_hint: str = "", agg_select: str = "") -> str:
@@ -423,6 +453,7 @@ def collection_list(get_conn, params: dict):
             {keep('dc', 'LEFT JOIN deck_cards dc ON dc.collection_id = c.id')}
             {keep('d', 'LEFT JOIN decks d ON dc.deck_id = d.id')}
             {keep('b', 'LEFT JOIN binders b ON c.binder_id = b.id')}
+            {keep('cu', _CUBE_JOINS)}
             {joins}
             WHERE ({where_sql}) /*SEEK_W*/
         """
@@ -472,6 +503,8 @@ def collection_list(get_conn, params: dict):
                 {_SAME_BINDER} THEN MIN(c.binder_id) END as binder_id,
                 {_SAME_DECK_AND_ZONE} THEN MIN(d.name) END as deck_name,
                 {_SAME_BINDER} THEN MIN(b.name) END as binder_name,
+                {_SAME_CUBE} THEN MIN(hc.cube_id) END as cube_id,
+                {_SAME_CUBE} THEN MIN(cu.name) END as cube_name,
                 {_ENRICH_COLUMNS}
         """
         # Every key column is read off `collection`, never off `printings`:
@@ -491,6 +524,7 @@ def collection_list(get_conn, params: dict):
             {keep('dc', 'LEFT JOIN deck_cards dc ON dc.collection_id = c.id')}
             {keep('d', 'LEFT JOIN decks d ON dc.deck_id = d.id')}
             {keep('b', 'LEFT JOIN binders b ON c.binder_id = b.id')}
+            {keep('cu', _CUBE_JOINS)}
             {joins}
             WHERE ({where_sql}) /*SEEK_W*/
             {_group_by("c.card_name", "c.printing_id", "c.finish", "c.condition", "c.status", "c.order_id")} /*SEEK_H*/
@@ -611,6 +645,9 @@ def collection_list(get_conn, params: dict):
         if "binder_id" in row.keys() and row["binder_id"]:
             card["binder_id"] = row["binder_id"]
             card["binder_name"] = row["binder_name"]
+        if "cube_id" in row.keys() and row["cube_id"]:
+            card["cube_id"] = row["cube_id"]
+            card["cube_name"] = row["cube_name"]
         # Order info
         order_id = row["order_id"] if "order_id" in row.keys() else None
         if order_id:
@@ -746,7 +783,7 @@ def collection_growth(get_conn, params: dict):
     read out of the materialized `collection_value_history` table, which is
     O(days) rather than O(price rows the collection has ever had).
 
-    The two are separate branches on "was a query supplied?", not a fast path
+    The two are separate branches on "was a filter supplied?" (`q` or `cube`), not a fast path
     that falls back — there is one table and a filter would need a different
     one, so a filtered request never consults it and never has a miss to
     recover from. The unfiltered branch rebuilds the table when it is stale
@@ -782,6 +819,10 @@ def collection_growth(get_conn, params: dict):
     q = params.get("q", [""])[0].strip()
     tz = params.get("tz", [""])[0] or None
     range_days = int(params.get("range", ["0"])[0] or 0)
+    try:
+        cube_sql, cube_params = _cube_filter(params)
+    except PageParamError as e:
+        return Json({"error": str(e)}, 400)
 
     where_sql = "1=1"
     sql_params: list = []
@@ -807,6 +848,10 @@ def collection_growth(get_conn, params: dict):
         else:
             where_sql = f"{growth.UNFILTERED_WHERE} AND ({where_sql})"
 
+    if cube_sql:
+        where_sql = f"({where_sql}) AND {cube_sql}"
+        sql_params.extend(cube_params)
+
     conn = get_conn()
     try:
         # Conditional joins (mirrors /api/collection's default template —
@@ -826,7 +871,7 @@ def collection_growth(get_conn, params: dict):
             )
         extra_joins_sql = "\n            ".join(extra_joins)
 
-        if q:
+        if q or cube_sql:
             result = growth.compute_series(
                 conn,
                 where_sql=where_sql,
