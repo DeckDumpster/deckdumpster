@@ -92,7 +92,7 @@ class Refusal(Exception):
 class _Tenant:
     """The calling tenant's database. Everything here blocks."""
 
-    def __init__(self, db_path: str, generator: PackGenerator | None):
+    def __init__(self, db_path: str, generator: PackGenerator | None = None):
         self.db_path = db_path
         #: The server's booster data: catalogue only, the same for every tenant.
         self.generator = generator
@@ -869,17 +869,19 @@ def _get_set_cards(tenant: _Tenant, args: dict) -> dict:
     from mtg_collector.cli.crack_pack_server import (
         PageParamError,
         SetNotCached,
+        parse_set_browse_request,
         set_browse_page,
     )
 
     # The query string the page would send, so one parser judges both.
     params = {key: [",".join(value) if key == "sections" else str(value)]
               for key, value in args.items() if key != "set_code"}
-    with tenant.transaction() as conn:
-        try:
-            return set_browse_page(conn, args["set_code"], params)
-        except (PageParamError, SetNotCached) as e:
-            raise Refusal(str(e)) from None
+    try:
+        request = parse_set_browse_request(args["set_code"], params)
+        with tenant.transaction() as conn:
+            return set_browse_page(conn, *request)
+    except (PageParamError, SetNotCached) as e:
+        raise Refusal(str(e)) from None
 
 
 def _booster_source(tenant: _Tenant, set_code: str, product: str) -> PackGenerator:

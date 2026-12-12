@@ -1374,18 +1374,20 @@ class SetNotCached(LookupError):
     """A set with no cached card list, so no binder to show."""
 
 
-def set_browse_page(conn, raw_set_code: str, params: dict) -> dict:
-    """What /api/set-browse and the MCP get_set_cards serve.
+def parse_set_browse_request(raw_set_code: str, params: dict) -> tuple:
+    """(set_code, limit, offset, view) for set_browse_page, or PageParamError.
 
-    ``params`` is the query string as ``parse_qs`` reads it. Raises
-    PageParamError for a value the view does not take, and SetNotCached.
+    ``params`` is the query string as ``parse_qs`` reads it. Apart from the
+    read so that a bad request is refused without opening a database.
     """
+    return (_parse_set_code(raw_set_code), *_parse_page_params(params),
+            _parse_set_browse_params(params))
+
+
+def set_browse_page(conn, set_code: str, limit: int, offset: int, view) -> dict:
+    """What /api/set-browse and the MCP get_set_cards serve, or SetNotCached."""
     from mtg_collector.db.models import SetRepository
     from mtg_collector.db.set_browse import browse_set
-
-    set_code = _parse_set_code(raw_set_code)
-    limit, offset = _parse_page_params(params)
-    view = _parse_set_browse_params(params)
 
     # A set with no cached card list has no binder to render, and inventing an
     # empty one would read as a set you own none of.
@@ -7477,13 +7479,16 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         """One set as a binder page: every printing, owned counts, prices."""
         from mtg_collector.db.schema import init_db
 
-        conn = self._get_conn()
         try:
-            init_db(conn)
-            payload = set_browse_page(conn, set_code, params)
+            request = parse_set_browse_request(set_code, params)
         except PageParamError as e:
             self._send_json({"error": str(e)}, 400)
             return
+
+        conn = self._get_conn()
+        try:
+            init_db(conn)
+            payload = set_browse_page(conn, *request)
         except SetNotCached as e:
             self._send_json({"error": str(e)}, 404)
             return
