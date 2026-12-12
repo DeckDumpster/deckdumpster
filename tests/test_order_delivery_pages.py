@@ -5,6 +5,9 @@ scripts they name run in Chromium with `/api/orders*` answered by `page.route`, 
 `test_cube_page.py` does. The clock is fixed, west of UTC, so "overdue" does not depend
 on when or where the test runs.
 
+A browser, because what is promised is what the person sees rendered and what their
+typing sends; the repository's page tests have no lower level that runs a page's script.
+
 To run: uv run pytest tests/test_order_delivery_pages.py -v
 """
 
@@ -50,6 +53,8 @@ class Server:
         self.status = "ordered"
         self.puts = []
         self.put_status = 200
+        self.hold_puts = False
+        self.held = []
 
     def answer(self, route):
         req = route.request
@@ -59,6 +64,9 @@ class Server:
             body = ORDERS
         elif path == "/api/orders/2" and req.method == "PUT":
             self.puts.append(json.loads(req.post_data))
+            if self.hold_puts:
+                self.held.append(route)
+                return
             code = self.put_status
             body = {"ok": True} if code == 200 else {"error": "database is locked"}
         elif path == "/api/orders/2":
@@ -156,10 +164,24 @@ def test_order_detail_edit_puts_only_the_changed_field_and_updates_overdue(page,
     page.press("#meta-delivery", "Tab")
     expect(page.locator("#delivery-save-status")).to_contain_text("Saved")
     expect(page.locator(".overdue-badge")).to_have_count(0)
-    page.fill("#meta-shipping-status", "")
-    page.press("#meta-shipping-status", "Tab")
-    page.wait_for_function("document.getElementById('meta-shipping-status').dataset.saved === ''")
+    with page.expect_response(lambda r: r.request.method == "PUT"):
+        page.fill("#meta-shipping-status", "")
+        page.press("#meta-shipping-status", "Tab")
     assert server.puts == [{"estimated_delivery": "June 30, 2026"}, {"shipping_status": None}]
+
+
+def test_order_detail_sends_a_second_save_only_after_the_first_answers(page, server):
+    # Each PUT rewrites every column of the order, so two in flight can undo one another.
+    server.hold_puts = True
+    page.goto(f"{ORIGIN}/orders/2")
+    page.fill("#meta-delivery", "June 30, 2026")
+    page.click("#save-meta-btn")
+    page.evaluate("1")  # lets any request the click started reach the route handler
+    assert server.puts == [{"estimated_delivery": "June 30, 2026"}]
+    server.hold_puts = False
+    with page.expect_response(lambda r: r.request.method == "PUT" and "seller_name" in r.request.post_data):
+        server.held.pop().fulfill(status=200, content_type="application/json", body='{"ok": true}')
+    assert len(server.puts) == 2
 
 
 def test_order_detail_shows_a_refused_edit_and_keeps_the_stored_overdue_mark(page, server):

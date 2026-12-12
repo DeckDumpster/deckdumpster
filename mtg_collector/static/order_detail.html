@@ -545,19 +545,27 @@ async function saveDeliveryField(el) {
   const status = document.getElementById('delivery-save-status');
   status.innerHTML = '';
   try {
-    const res = await fetch(`/api/orders/${orderId}`, {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ [field]: value }),
-    });
+    const res = await putOrder({ [field]: value });
     if (!res.ok) throw new Error((await res.json()).error);
     orderData[field] = value;
-    el.dataset.saved = value || '';
     status.innerHTML = '<div class="status-msg success">Saved</div>';
     renderHeaderActions();
   } catch (err) {
     status.innerHTML = `<div class="status-msg error">Not saved: ${esc(err.message)}</div>`;
   }
+}
+
+// The server rewrites every column on each PUT, so one is sent only after the last answered.
+let lastOrderSave = Promise.resolve();
+function putOrder(body) {
+  const sent = lastOrderSave.then(() => fetch(`/api/orders/${orderId}`, {
+    method: 'PUT',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  }));
+  // The caller reports a failed save; the next one still goes.
+  lastOrderSave = sent.catch(() => {});
+  return sent;
 }
 
 async function saveMeta() {
@@ -577,11 +585,7 @@ async function saveMeta() {
     total: parseFloat(document.getElementById('meta-total').value) || null,
   };
   try {
-    const res = await fetch(`/api/orders/${orderId}`, {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(body),
-    });
+    const res = await putOrder(body);
     if (!res.ok) throw new Error('Failed to save');
     status.innerHTML = '<div class="status-msg success">Saved</div>';
     setTimeout(() => { status.innerHTML = ''; }, 2000);
