@@ -1,8 +1,8 @@
 """
 Hand-written implementation for binders_list_view_populated.
 
-Verifies the binder list view renders both binders with metadata,
-then clicks into a binder detail view.
+Verifies the binder list renders both binders with metadata, then opens a
+binder's page and reads a row's status and price.
 """
 
 
@@ -22,12 +22,14 @@ def steps(harness):
 
     harness.screenshot("list_view")
 
-    # Click into Trade Binder detail
-    harness.click_by_text("Trade Binder")
+    # Open the Foil Collection's own page
+    harness.click_by_text("Foil Collection")
+    harness.wait_for_visible('#binder-name:text-is("Foil Collection")')
 
-    # Verify detail view loads
-    harness.wait_for_visible("#binder-name")
-    harness.assert_text_present("Trade Binder")
-    harness.assert_text_present("blue")
+    # A row shows the copy's status and price; the page bar shows the total
+    row = '.binder-line[data-card-name="Artist\'s Talent"]'
+    harness.assert_visible(f'{row} .copy-status:text-is("Owned")')
+    harness.assert_visible(f'{row} .price:text-is("$10.46")')
+    harness.assert_visible('#binder-value:text-is("$10.46")')
 
     harness.screenshot("final_state")

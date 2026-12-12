@@ -1,8 +1,8 @@
 """
 Hand-written implementation for binders_edit_binder.
 
-Opens Trade Binder, edits its name and color, and verifies the detail
-view updates in place.
+Opens the Trade Binder page, edits its name and color, and verifies the
+page updates in place.
 """
 
 
@@ -12,7 +12,7 @@ def steps(harness):
 
     # Click into Trade Binder detail
     harness.click_by_text("Trade Binder")
-    harness.wait_for_visible(".detail-view.active")
+    harness.wait_for_visible("#binder-head")
 
     # Click Edit
     harness.click_by_text("Edit")
@@ -32,8 +32,8 @@ def steps(harness):
     # Save
     harness.click_by_text("Save")
 
-    # Verify detail view updates
-    harness.wait_for_text("Updated Trade Binder")
-    harness.assert_text_present("green")
+    # Verify the page updates
+    harness.wait_for_visible('#binder-name:text-is("Updated Trade Binder")')
+    harness.assert_visible('#binder-meta dd:text-is("green")')
 
     harness.screenshot("final_state")

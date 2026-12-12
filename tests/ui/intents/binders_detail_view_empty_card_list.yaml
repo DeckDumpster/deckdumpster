@@ -1,4 +1,4 @@
-# Scenario: Newly created binder detail view shows empty card table
+# Scenario: Newly created binder's page shows an empty card list
 #
 # Related:
 #   issues: []
@@ -6,6 +6,6 @@
 
 description: >
   After creating a new binder (via the "New Binder" modal), I land on
-  its detail view. Since it has no cards, the card table displays a
-  single row with the message "No cards in this binder". The header
-  shows "Add Cards" and "Remove Selected" buttons.
+  its own page. Since it has no cards, the card list shows the message
+  "No cards in this binder". The page shows "Add Cards" and "Remove
+  Selected" buttons.
