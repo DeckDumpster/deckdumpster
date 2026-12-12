@@ -189,6 +189,7 @@ const ADD_CARD_ACTION = {label: 'Add Card', onclick: "document.getElementById('a
           <div class="deck-header">
             <h2>${esc(deck.name)}</h2>
             <span class="card-count">${totalCards}/${deckSize}</span>
+            <span class="total-value">${formatPrice(deck.total_value)}</span>
             <span class="state-badge state-${deck.state || 'idea'}">${({'idea':'Idea','ready':'Ready','constructed':'Constructed'})[deck.state] || deck.state || 'Idea'}</span>
             ${deck.deck_group ? `<a class="deck-group-link" id="deck-group-link" href="/deck-groups/${deck.deck_group_id}">${esc(deck.deck_group)}</a>` : ''}
             <div class="header-actions">
