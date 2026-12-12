@@ -888,7 +888,9 @@ def _get_set_cards(tenant: _Tenant, args: dict) -> dict:
     )
 
     # The query string the page would send, so one parser judges both.
-    params = {key: [",".join(value) if key == "sections" else str(value)]
+    # A JSON Schema integer may arrive as 1.0, which that parser would refuse as "1.0".
+    params = {key: [",".join(value) if key == "sections"
+                    else str(int(value) if key in ("limit", "offset") else value)]
               for key, value in args.items() if key != "set_code"}
     try:
         request = parse_set_browse_request(args["set_code"], params)
