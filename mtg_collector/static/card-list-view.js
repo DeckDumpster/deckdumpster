@@ -115,11 +115,11 @@ function showGridCols(cols) {
 
 /* Fill `container` with a grid of card images, `cols` to a row.
    opts.qtyHtml(card): the quantity before the name; opts.badgesHtml(card): over the image;
-   opts.extraHtml(card): under the name; opts.empty: what an empty grid says. */
+   opts.extraHtml(card): under the name. */
 function renderCardGrid(container, cards, cols, opts) {
   opts = opts || {};
   if (cards.length === 0) {
-    container.innerHTML = `<div style="text-align:center; color:var(--text-secondary); padding:24px;">${opts.empty || 'No cards'}</div>`;
+    container.innerHTML = emptyState('No cards yet.');
     return;
   }
   const gap = 8;

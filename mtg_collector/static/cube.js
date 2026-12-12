@@ -162,7 +162,9 @@ function renderCards() {
   cubeShown = new Map();
   const target = document.getElementById('cube-cards');
   if (!lines.length && !extras.length) {
-    target.innerHTML = '<p class="muted">No cards match.</p>';
+    target.innerHTML = cubeDoc.lines.length || cubeDoc.not_on_list.length
+      ? emptyState('No matching cards yet.', {label: 'Clear filters', onclick: 'clearCubeFilters()'})
+      : emptyState('No cards yet.', {label: 'Add a card', onclick: "document.getElementById('add-card').focus()"});
     return;
   }
   if (cubeState.view === 'list') {
@@ -191,6 +193,13 @@ function renderCards() {
   if (extras.length) grids.push(['grid-extras', extras.map(c => tile(c, true))]);
   target.innerHTML = html;
   cubeFillGrids(grids);
+}
+
+function clearCubeFilters() {
+  Object.assign(cubeState, {text: '', color: 'all', type: 'all', status: 'all'});
+  document.getElementById('filter-text').value = '';
+  for (const id of ['filter-color', 'filter-type', 'filter-status']) document.getElementById(id).value = 'all';
+  renderCards();
 }
 
 function cubeControls() {
@@ -395,7 +404,7 @@ function cubeChangeLog(changes) {
       <span>printing ${cubeEsc(c.printing_before == null ? '—' : c.printing_before)} → ${cubeEsc(c.printing_after == null ? '—' : c.printing_after)}</span>
       <span class="muted">${cubeEsc(String(c.changed_at).slice(0, 10))}</span></li>`).join('');
   return `<details id="change-log" ${cubeState.logOpen ? 'open' : ''}><summary>Change log (${changes.length})</summary>
-    ${entries ? `<ul>${entries}</ul>` : '<p class="muted">No changes yet.</p>'}</details>`;
+    ${entries ? `<ul>${entries}</ul>` : emptyState('No changes yet.')}</details>`;
 }
 
 function renderCube(cube) {
@@ -433,7 +442,7 @@ function renderCube(cube) {
       <div id="add-decks-panel" hidden><div id="add-decks-list"></div>
         <button class="edit-btn" id="add-decks-confirm">Add chosen</button></div>
       <div id="pack-error" class="error"></div>
-      ${packs || '<p class="muted">No packs.</p>'}
+      ${packs || emptyState('No packs yet.', {label: 'Name a new pack', onclick: "document.getElementById('new-pack-name').focus()"})}
       <h3 class="cube-section">List</h3>
       <div class="form-group cube-add"><input id="add-card" type="text" placeholder="Add a card by name…" autocomplete="off">
         <div class="autocomplete-list" id="add-card-list" style="display:none"></div></div>

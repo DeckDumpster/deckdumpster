@@ -1,3 +1,6 @@
+// What fills an empty deck, in either view.
+const ADD_CARD_ACTION = {label: 'Add Card', onclick: "document.getElementById('add-card-btn').click()"};
+
 /* deck-builder.js — Unified deck builder + detail page */
 (async function() {
   const root = document.getElementById('deck-builder-root');
@@ -626,7 +629,7 @@
     const container = document.getElementById('deck-grid');
     const cards = getZoneCards();
     if (cards.length === 0) {
-      container.innerHTML = '<div style="text-align:center; color:var(--text-secondary); padding:24px;">No cards in this zone</div>';
+      container.innerHTML = emptyState('No cards in this zone yet.', ADD_CARD_ACTION);
       return;
     }
     const opts = { qtyHtml: c => c.quantity && c.quantity > 1 ? `<span class="grid-qty">${c.quantity}x</span>` : '' };
@@ -648,6 +651,7 @@
 
   function renderGroups(groups, commander, deck) {
     const showSwap = deck && deck.state !== 'constructed';
+    if (!commander && !Object.keys(groups).length) return emptyState('No cards yet.', ADD_CARD_ACTION);
     let html = '';
     // Show commander first if present
     if (commander) {

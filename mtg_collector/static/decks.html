@@ -9,6 +9,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Decks</title>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <link rel="stylesheet" href="/static/list-page.css">
 </head>
 <body>
@@ -45,9 +46,7 @@
   <div id="list-view" class="list-view active">
     <div id="group-list"></div>
     <div id="deck-grid"></div>
-    <div id="empty-state" class="empty-state" style="display:none">
-      No decks yet. Click "New Deck" to create one.
-    </div>
+    <div id="empty-state" style="display:none"></div>
   </div>
 
 </main>
@@ -163,6 +162,7 @@
   </div>
 </div>
 
+<script src="/static/shared.js"></script>
 <script>
 function formatPrice(value) {
   const n = parseFloat(value);
@@ -262,9 +262,10 @@ function renderDeckList() {
     grid.innerHTML = '';
     empty.style.display = groups.length ? 'none' : '';
     if (groups.length) return;
-    empty.textContent = statusFilter
-      ? `No ${STATE_LABELS[statusFilter].toLowerCase()} decks.`
-      : 'No decks yet. Click "New Deck" to create one.';
+    empty.innerHTML = statusFilter
+      ? emptyState(`No ${STATE_LABELS[statusFilter].toLowerCase()} decks yet.`,
+          {label: 'Show all decks', onclick: "document.getElementById('status-filter').value = ''; renderDeckList()"})
+      : emptyState('No decks yet.', {label: 'New Deck', onclick: 'showCreateModal()'});
     return;
   }
   empty.style.display = 'none';

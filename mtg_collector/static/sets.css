@@ -1,5 +1,7 @@
 /* sets.css — the /sets index. Pairs with sets.js; loads after shared.css. */
 
+.sets-loading { text-align: center; padding: 48px 24px; color: #888; }
+
 .sets-controls {
   display: flex;
   align-items: center;

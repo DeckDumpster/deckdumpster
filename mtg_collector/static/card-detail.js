@@ -5,7 +5,7 @@
   const pathParts = window.location.pathname.split('/').filter(Boolean);
   // pathParts = ['card', 'set_code', 'collector_number']
   if (pathParts.length < 3 || pathParts[0] !== 'card') {
-    document.getElementById('loading-state').innerHTML = '<div class="empty-state">Invalid card URL. Expected /card/:set/:cn</div>';
+    document.getElementById('loading-state').innerHTML = emptyState('Invalid card URL. Expected /card/:set/:cn');
     return;
   }
   const setCode = pathParts[1].toLowerCase();
@@ -22,7 +22,7 @@
   if (!cardRes.ok) {
     const err = await cardRes.json().catch(() => ({}));
     document.getElementById('loading-state').innerHTML =
-      `<div class="empty-state">${esc(err.error || 'Card not found')}</div>`;
+      emptyState(err.error || 'Card not found');
     return;
   }
 

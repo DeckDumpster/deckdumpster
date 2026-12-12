@@ -8,6 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crack-a-Pack</title>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -488,13 +489,6 @@ a.badge.link:hover { color: #fff; background: #555; border-color: #777; }
 
 .pick-item .remove-pick:hover { color: #e94560; }
 
-.empty-state {
-  color: #555;
-  font-style: italic;
-  font-size: 0.85rem;
-  margin-top: 16px;
-}
-
 @media (max-width: 768px) {
   .main { flex-direction: column; }
   .picks-panel { width: 100%; border-left: none; border-top: 2px solid #0f3460; }
@@ -547,6 +541,7 @@ a.badge.link:hover { color: #fff; background: #555; border-color: #777; }
   </div>
 </div>
 
+<script src="/static/shared.js"></script>
 <script>
 function formatPrice(value) {
   const n = parseFloat(value);
@@ -630,9 +625,7 @@ async function loadPricesStatus() {
 
 // --- Border colors ---
 
-const RARITY_COLORS = {common: '#111', uncommon: '#6a6a6a', rare: '#c9a816', mythic: '#d4422a'};
 
-function getRarityColor(rarity) { return RARITY_COLORS[rarity] || '#111'; }
 function getSetColor(cardSetCode, packSetCode) {
   if (!packSetCode) return '#111';
   return cardSetCode.toUpperCase() !== packSetCode.toUpperCase() ? '#5c2d91' : '#111';
@@ -649,7 +642,7 @@ function renderPicks() {
   pickCount.textContent = `(${picks.length})`;
   pickList.innerHTML = '';
   if (picks.length === 0) {
-    pickList.innerHTML = '<li class="empty-state">Click cards to pick them</li>';
+    pickList.innerHTML = `<li>${emptyState('No picks yet. Click cards to pick them.')}</li>`;
     return;
   }
   picks.forEach((card, i) => {

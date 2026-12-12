@@ -9,6 +9,7 @@
 <title>Disambiguate - Card Ingest</title>
 <link href="/static/vendor/keyrune/keyrune.min.css" rel="stylesheet">
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -44,13 +45,6 @@ button:hover { background: #c73651; }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 button.secondary { background: #333; border-color: #555; }
 button.secondary:hover { background: #444; }
-
-.empty-state {
-  text-align: center;
-  padding: 80px 40px;
-  color: #555;
-}
-.empty-state h2 { color: #888; margin-bottom: 12px; }
 
 .status-summary {
   margin: 12px 16px 0;
@@ -283,15 +277,15 @@ button.secondary:hover { background: #444; }
   <span id="status-bar" style="margin-left:auto;font-size:0.85rem;color:#888;"></span>
 </div>
 
-<div id="empty-state" class="empty-state" style="display:none">
-  <h2>No cards to disambiguate</h2>
-  <p><a href="/upload" style="color:#e94560">Upload some photos</a> &mdash; cards are processed automatically</p>
-</div>
+<div id="empty-state" style="display:none"></div>
 
 <div class="status-summary" id="status-summary"></div>
 <div id="cards-container"></div>
 
+<script src="/static/shared.js"></script>
 <script>
+document.getElementById('empty-state').innerHTML =
+  emptyState('No cards to disambiguate yet.', {label: 'Upload some photos', href: '/upload'});
 let _settings = {};
 let confirmedCount = 0;
 let pendingCards = [];
@@ -610,10 +604,8 @@ function removeBlock(block) {
       document.getElementById('status-summary').textContent =
         `All done! Confirmed ${confirmedCount}.`;
       document.getElementById('empty-state').style.display = 'block';
-      document.querySelector('#empty-state h2').textContent = 'All done!';
-      document.querySelector('#empty-state p').innerHTML =
-        `Confirmed ${confirmedCount} card(s). ` +
-        `<a href="/collection" style="color:#e94560">View Collection</a>`;
+      document.getElementById('empty-state').innerHTML = emptyState(
+        `All done! Confirmed ${confirmedCount} card(s).`, {label: 'View Collection', href: '/collection'});
     } else {
       document.getElementById('status-summary').textContent =
         `${remaining.length} card(s) remaining`;

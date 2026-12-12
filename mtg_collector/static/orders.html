@@ -8,6 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Orders - MTG Collection</title>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -166,12 +167,6 @@ button.receive-btn.received { background: #4caf50; border-color: #4caf50; cursor
 }
 .order-card .actions a.view-link:hover { background: #444; color: #fff; }
 .order-card .actions button.receive-btn { flex: 1; }
-.empty-state {
-  text-align: center;
-  padding: 60px 24px;
-  color: #666;
-}
-
 #messages {
   padding: 0 12px;
 }
@@ -293,9 +288,10 @@ function render() {
 
   if (list.length === 0) {
     if (orders.length === 0) {
-      view.innerHTML = '<div class="empty-state">No orders yet. Import from TCGPlayer or Card Kingdom via <a href="/ingestor-order" style="color:#e94560">Import Order</a>.</div>';
+      view.innerHTML = emptyState('No orders yet.', {label: 'Import an order', href: '/ingestor-order'});
     } else {
-      view.innerHTML = `<div class="empty-state">No orders match the "${currentFilter}" filter.</div>`;
+      view.innerHTML = emptyState(`No ${currentFilter} orders yet.`,
+        {label: 'Show all orders', onclick: "document.querySelector('#status-filter .pill[data-status=all]').click()"});
     }
     return;
   }

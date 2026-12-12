@@ -8,6 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Binders</title>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -112,7 +113,6 @@ main { padding: 24px; }
 .picker-card:hover { background: rgba(233, 69, 96, 0.1); }
 .picker-card.selected { background: rgba(233, 69, 96, 0.2); }
 
-.empty-state { text-align: center; padding: 48px 24px; color: #888; font-size: 1.1rem; }
 .card-table input[type="checkbox"] { cursor: pointer; }
 
 /* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
@@ -154,9 +154,7 @@ main { padding: 24px; }
 <main>
   <div id="list-view" class="list-view active">
     <div id="binder-grid" class="binder-grid"></div>
-    <div id="empty-state" class="empty-state" style="display:none">
-      No binders yet. Click "New Binder" to create one.
-    </div>
+    <div id="empty-state" style="display:none"></div>
   </div>
 
   <div id="detail-view" class="detail-view">
@@ -240,12 +238,15 @@ main { padding: 24px; }
   </div>
 </div>
 
+<script src="/static/shared.js"></script>
 <script>
 function formatPrice(value) {
   const n = parseFloat(value);
   if (!Number.isFinite(n)) return '$0.00';
   return '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 }
+document.getElementById('empty-state').innerHTML =
+  emptyState('No binders yet.', {label: 'New Binder', onclick: 'showCreateModal()'});
 let binders = [];
 let currentBinder = null;
 let binderCards = [];
@@ -328,7 +329,7 @@ async function loadBinderCards() {
 function renderCards() {
   const tbody = document.getElementById('card-tbody');
   if (binderCards.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#888; padding:24px;">No cards in this binder</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7">${emptyState('No cards in this binder yet.', {label: 'Add Cards', onclick: 'showAddCardsModal()'})}</td></tr>`;
     return;
   }
   tbody.innerHTML = binderCards.map(c => `
