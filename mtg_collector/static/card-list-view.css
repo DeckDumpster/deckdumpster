@@ -220,6 +220,11 @@
 .deck-header .delete-btn:hover { background: #e94560; color: #fff; }
 
 .view-controls { display: flex; align-items: center; gap: 8px; }
+.cards-toolbar select { max-width: 100%; }
+.muted { color: var(--text-secondary); font-size: 0.85rem; }
+.cube-badges { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.line-badge { background: rgba(0,0,0,0.8); color: #fff; border-radius: 4px; padding: 1px 5px; font-size: 0.7rem; }
+.tile-badges { position: absolute; left: 4px; bottom: 4px; right: 4px; display: flex; flex-wrap: wrap; gap: 2px; }
 
 .type-group {
   margin-bottom: 16px;

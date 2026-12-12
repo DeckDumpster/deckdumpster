@@ -1,0 +1,219 @@
+"""The deck page filters its list by status, as the cube page does.
+
+The real `deck_builder.html` / `deck-builder.js` in Chromium, with `page.route`
+answering from the real handler over a database built here: a deck that plans
+Lightning Bolt and holds no copy of it, and holds a Grizzly Bears it does not plan.
+
+To run: uv run pytest tests/test_deck_status_filter.py -v
+"""
+
+import json
+import sqlite3
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+from mtg_collector.cli import crack_pack_server as cps
+from mtg_collector.db.models import (
+    DECK_STATE_CONSTRUCTED,
+    DECK_STATE_IDEA,
+    DeckRepository,
+)
+from mtg_collector.db.schema import init_db
+from mtg_collector.tenancy import SingleTenantResolver, bind
+from tests.legacy_handler import bare_handler
+
+STATIC = Path(cps.__file__).resolve().parent.parent / "static"
+_CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+NOW = "2025-01-01T00:00:00.000Z"
+_STATES = {"constructed": DECK_STATE_CONSTRUCTED, "idea": DECK_STATE_IDEA}
+
+
+def _card(conn, pid, name, type_line):
+    conn.execute(
+        "INSERT INTO cards (oracle_id, name, mana_cost, type_line, colors, color_identity) "
+        "VALUES (?, ?, '{R}', ?, '[\"R\"]', '[\"R\"]')", (f"o-{pid}", name, type_line))
+    conn.execute(
+        "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes) "
+        "VALUES (?, ?, 'tst', ?, 'common', '[\"nonfoil\"]')", (pid, f"o-{pid}", pid))
+
+
+def _own(conn, pid):
+    return conn.execute(
+        "INSERT INTO collection (printing_id, finish, acquired_at, source, status) "
+        "VALUES (?, 'nonfoil', ?, 'manual', 'owned')", (pid, NOW)).lastrowid
+
+
+def _build(path, state, planned):
+    """Deck 1 holds one Grizzly Bears; `planned` maps printing id to planned quantity."""
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    init_db(conn)
+    conn.execute("INSERT INTO sets (set_code, set_name) VALUES ('tst', 'Test Set')")
+    _card(conn, "bolt", "Lightning Bolt", "Instant")
+    _card(conn, "bears", "Grizzly Bears", "Creature")
+    _card(conn, "shock", "Shock", "Instant")
+    conn.execute("INSERT INTO decks (id, name, state_id, created_at, updated_at) "
+                 "VALUES (1, 'Burn', ?, ?, ?)", (_STATES[state], NOW, NOW))
+    repo = DeckRepository(conn)
+    repo.add_cards(1, [_own(conn, "bears")])
+    if planned:
+        repo.set_expected_cards(
+            1, [{"printing_id": p, "quantity": q, "finish": "nonfoil"} for p, q in planned.items()])
+    conn.commit()
+    conn.close()
+
+
+def _api(db_path, url, post=None):
+    """What the real handler answers for a deck read, or a quantity change."""
+    sent = {}
+    def get_conn():
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    parts = url.path.strip("/").split("/")
+    deck_id = int(parts[2])
+    with bind(SingleTenantResolver().resolve(None)):
+        handler = bare_handler()
+        handler._get_conn = get_conn
+        handler._send_json = lambda data, status=200: sent.update(data=data, status=status)
+        if parts[1] == "deck-builder":
+            handler._api_builder_get(deck_id)
+        elif post is not None:
+            handler._api_deck_adjust_quantity(deck_id, post)
+        elif parts[3] == "cards":
+            handler._api_deck_cards(deck_id, parse_qs(url.query))
+        elif parts[3] == "expected":
+            handler._api_deck_expected_get(deck_id)
+        else:
+            handler._api_deck_completeness(deck_id)
+    return sent["status"], json.dumps(sent["data"])
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def open_deck(browser, tmp_path):
+    contexts, errors = [], []
+
+    def open_(state="constructed", planned={"bolt": 1}, view="list"):
+        db = str(tmp_path / "deck.sqlite")
+        _build(db, state, planned)
+
+        def fulfill(route):
+            url = urlparse(route.request.url)
+            if url.path.startswith("/api/"):
+                post = route.request.post_data
+                status, body = _api(db, url, json.loads(post) if post else None)
+                route.fulfill(status=status, content_type="application/json", body=body)
+                return
+            file = (STATIC / "deck_builder.html" if url.path == "/decks/1"
+                    else STATIC / url.path.removeprefix("/static/"))
+            if not file.is_file():
+                route.fulfill(status=404, body="")
+                return
+            route.fulfill(status=200, body=file.read_bytes(),
+                          content_type=_CONTENT_TYPES.get(file.suffix, "application/octet-stream"))
+
+        ctx = browser.new_context(viewport={"width": 390, "height": 844})
+        contexts.append(ctx)
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route("**/*", fulfill)
+        page.add_init_script(f"localStorage.setItem('deckDetailView', '{view}')")
+        page.goto("https://deck.test/decks/1")
+        page.wait_for_selector("#filter-status")
+        return page
+
+    yield open_
+    for ctx in contexts:
+        ctx.close()
+    assert not errors, errors
+
+
+def _names(page, view="list"):
+    selector = "#type-groups .card-row .card-name" if view == "list" else "#deck-grid .grid-card-name"
+    return sorted(n.strip().removeprefix("0x") for n in page.locator(selector).all_inner_texts())
+
+
+def _choose(page, status):
+    page.locator("#filter-status").select_option(status)
+
+
+@pytest.mark.parametrize("state", ["constructed", "idea"])
+def test_short_leaves_the_planned_card_and_not_on_list_the_extra_copy(open_deck, state):
+    page = open_deck(state)
+    assert _names(page) == ["Grizzly Bears", "Lightning Bolt"]
+    _choose(page, "short")
+    assert _names(page) == ["Lightning Bolt"]
+    _choose(page, "not-on-list")
+    assert _names(page) == ["Grizzly Bears"]
+    _choose(page, "all")
+    assert _names(page) == ["Grizzly Bears", "Lightning Bolt"]
+
+
+def test_the_status_filter_offers_the_cube_pages_values_and_labels(open_deck):
+    page = open_deck()
+    assert page.locator("#filter-status option").evaluate_all(
+        "os => os.map(o => [o.value, o.textContent])") == [
+            ["all", "All"], ["short", "Short"], ["to-buy", "To buy"],
+            ["not-on-list", "Not on list"], ["held", "Held"]]
+
+
+def test_to_buy_leaves_out_a_short_line_with_a_free_copy_in_the_collection(open_deck, tmp_path):
+    page = open_deck(planned={"bolt": 1, "shock": 1})
+    conn = sqlite3.connect(tmp_path / "deck.sqlite")
+    _own(conn, "shock")
+    conn.commit()
+    conn.close()
+    page.reload()
+    page.wait_for_selector("#filter-status")
+    _choose(page, "to-buy")
+    assert _names(page) == ["Lightning Bolt"]
+    _choose(page, "short")
+    assert _names(page) == ["Lightning Bolt", "Shock"]
+
+
+def test_held_leaves_the_lines_the_deck_holds_in_full(open_deck):
+    page = open_deck(planned={"bolt": 1, "bears": 1})
+    _choose(page, "held")
+    assert _names(page) == ["Grizzly Bears"]
+
+
+def test_a_deck_with_no_plan_shows_every_copy_as_held_and_none_short(open_deck):
+    page = open_deck(planned=None)
+    _choose(page, "held")
+    assert _names(page) == ["Grizzly Bears"]
+    for status in ["short", "to-buy", "not-on-list"]:
+        _choose(page, status)
+        assert _names(page) == [], status
+        assert page.locator("#type-groups").inner_text() == "No cards match."
+
+
+def test_the_grid_view_narrows_the_same_way(open_deck):
+    page = open_deck(view="grid")
+    assert _names(page, "grid") == ["Grizzly Bears", "Lightning Bolt"]
+    _choose(page, "short")
+    assert _names(page, "grid") == ["Lightning Bolt"]
+    _choose(page, "not-on-list")
+    assert _names(page, "grid") == ["Grizzly Bears"]
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_the_choice_is_kept_when_the_deck_is_read_again(open_deck):
+    page = open_deck("idea")
+    _choose(page, "short")
+    with page.expect_response(lambda r: urlparse(r.url).path == "/api/deck-builder/1"):
+        page.locator('#type-groups .qty-btn[data-delta="1"]').dispatch_event("click")
+    page.wait_for_selector('#type-groups .qty-count:has-text("2")')
+    assert page.locator("#filter-status").input_value() == "short"
+    assert _names(page) == ["Lightning Bolt"]
