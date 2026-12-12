@@ -7,9 +7,9 @@ involves:
   - "delete button #sel-delete-btn"
   - "browser confirm dialog (auto-accepted by harness)"
 fixture_data:
-  search_term: "Graceful Takedown"
+  search_term: "Orazca Puzzle-Door"
 notes: >
-  Search for "Graceful Takedown" (unassigned card). Open the more menu
+  Search for "Orazca Puzzle-Door" (its one copy is held by no deck or cube). Open the more menu
   via #more-menu-btn and click #toggle-multiselect-btn. Check the card's
   checkbox. Click #sel-delete-btn. Confirm dialog is auto-accepted.
   Card is removed from the collection.
