@@ -2,7 +2,7 @@
 Hand-written implementation for binders_create_with_all_fields.
 
 Creates a new binder with all optional fields and verifies they appear
-in the detail view.
+on the new binder's page.
 """
 
 
@@ -26,8 +26,8 @@ def steps(harness):
     # Click Save
     harness.click_by_text("Save")
 
-    # Wait for detail view to load with the new binder
-    harness.wait_for_text("Rare Binder")
+    # Wait for the new binder's page
+    harness.wait_for_visible('#binder-name:text-is("Rare Binder")')
 
     # Verify all metadata fields are visible
     harness.assert_text_present("High-value rares")
