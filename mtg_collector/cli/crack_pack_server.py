@@ -1371,6 +1371,54 @@ def _parse_set_browse_params(params: dict):
     )
 
 
+class SetNotCached(LookupError):
+    """A set with no cached card list, so no binder to show."""
+
+
+def parse_set_browse_request(raw_set_code: str, params: dict) -> tuple:
+    """(set_code, limit, offset, view) for set_browse_page, or PageParamError.
+
+    ``params`` is the query string as ``parse_qs`` reads it. Apart from the
+    read so that a bad request is refused without opening a database.
+    """
+    return (_parse_set_code(raw_set_code), *_parse_page_params(params),
+            _parse_set_browse_params(params))
+
+
+def set_browse_page(conn, set_code: str, limit: int, offset: int, view) -> dict:
+    """What /api/set-browse and the MCP get_set_cards serve, or SetNotCached."""
+    from mtg_collector.db.models import SetRepository
+    from mtg_collector.db.set_browse import browse_set
+
+    # A set with no cached card list has no binder to render, and inventing an
+    # empty one would read as a set you own none of.
+    if not SetRepository(conn).is_cards_cached(set_code):
+        raise SetNotCached(f"Set '{set_code}' not cached (run `mtg cache all` to populate)")
+
+    row = conn.execute("SELECT value FROM settings WHERE key = 'price_sources'").fetchone()
+    first_source = (row["value"] if row else "tcg,ck").split(",")[0]
+    return browse_set(conn, set_code, view, limit=limit, offset=offset,
+                      display_source=first_source)
+
+
+NO_BOOSTER_DATA = "AllPrintings.json not loaded — run: mtg data fetch"
+
+
+def booster_pack(generator: PackGenerator, conn, set_code: str, product: str,
+                 seed: int | None = None) -> dict:
+    """What /api/generate and the MCP generate_booster serve."""
+    result = generator.generate_pack(set_code, product, seed=seed)
+    _bulk_attach_prices(conn, result["cards"])
+    return result
+
+
+def booster_sheets(generator: PackGenerator, conn, set_code: str, product: str) -> dict:
+    """What /api/sheets and the MCP get_booster_sheets serve."""
+    result = generator.get_sheet_data(set_code, product)
+    _bulk_attach_prices(conn, [c for sheet in result["sheets"].values() for c in sheet["cards"]])
+    return result
+
+
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
 
@@ -2318,7 +2366,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         Neither goes through MTGJSON booster data.
         """
         if not self.generator:
-            self._send_json({"error": "AllPrintings.json not loaded — run: mtg data fetch"}, 503)
+            self._send_json({"error": NO_BOOSTER_DATA}, 503)
             return
         sets = self.generator.list_sets()
         self._send_json([{"code": code, "name": name} for code, name in sets])
@@ -2473,7 +2521,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_products(self, set_code: str):
         if not self.generator:
-            self._send_json({"error": "AllPrintings.json not loaded — run: mtg data fetch"}, 503)
+            self._send_json({"error": NO_BOOSTER_DATA}, 503)
             return
         if not set_code:
             self._send_json({"error": "Missing 'set' parameter"}, 400)
@@ -2483,24 +2531,20 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_sheets(self, set_code: str, product: str):
         if not self.generator:
-            self._send_json({"error": "AllPrintings.json not loaded — run: mtg data fetch"}, 503)
+            self._send_json({"error": NO_BOOSTER_DATA}, 503)
             return
         if not set_code or not product:
             self._send_json({"error": "Missing 'set' or 'product' parameter"}, 400)
             return
-        result = self.generator.get_sheet_data(set_code, product)
-
-        # Batch-attach prices from SQLite (single query instead of per-card)
         conn = self._get_conn()
-        all_cards = [c for sheet in result["sheets"].values() for c in sheet["cards"]]
-        _bulk_attach_prices(conn, all_cards)
+        result = booster_sheets(self.generator, conn, set_code, product)
         conn.close()
 
         self._send_json(result)
 
     def _api_generate(self, data: dict):
         if not self.generator:
-            self._send_json({"error": "AllPrintings.json not loaded — run: mtg data fetch"}, 503)
+            self._send_json({"error": NO_BOOSTER_DATA}, 503)
             return
         set_code = data.get("set_code", "")
         product = data.get("product", "")
@@ -2510,11 +2554,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         seed = data.get("seed")
         if seed is not None:
             seed = int(seed)
-        result = self.generator.generate_pack(set_code, product, seed=seed)
-
-        # Batch-attach prices from local DB (single query)
         conn = self._get_conn()
-        _bulk_attach_prices(conn, result["cards"])
+        result = booster_pack(self.generator, conn, set_code, product, seed=seed)
         conn.close()
 
         self._send_json(result)
@@ -7360,14 +7401,10 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_set_browse(self, set_code: str, params: dict):
         """One set as a binder page: every printing, owned counts, prices."""
-        from mtg_collector.db.models import SetRepository
         from mtg_collector.db.schema import init_db
-        from mtg_collector.db.set_browse import browse_set
 
         try:
-            set_code = _parse_set_code(set_code)
-            limit, offset = _parse_page_params(params)
-            view = _parse_set_browse_params(params)
+            request = parse_set_browse_request(set_code, params)
         except PageParamError as e:
             self._send_json({"error": str(e)}, 400)
             return
@@ -7375,25 +7412,10 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         try:
             init_db(conn)
-
-            # A set with no cached card list has no binder to render, and
-            # inventing an empty one would read as a set you own none of.
-            if not SetRepository(conn).is_cards_cached(set_code):
-                self._send_json(
-                    {"error": f"Set '{set_code}' not cached (run `mtg cache all` to populate)"},
-                    404,
-                )
-                return
-
-            row = conn.execute(
-                "SELECT value FROM settings WHERE key = 'price_sources'"
-            ).fetchone()
-            first_source = (row["value"] if row else "tcg,ck").split(",")[0]
-
-            payload = browse_set(
-                conn, set_code, view,
-                limit=limit, offset=offset, display_source=first_source,
-            )
+            payload = set_browse_page(conn, *request)
+        except SetNotCached as e:
+            self._send_json({"error": str(e)}, 404)
+            return
         finally:
             conn.close()
 
