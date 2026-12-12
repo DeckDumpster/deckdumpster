@@ -22,7 +22,9 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
-         "receive_order", "delete_order"}
+         "receive_order", "delete_order", "search_sealed_products", "get_sealed_product",
+         "list_sealed", "get_sealed", "add_sealed", "update_sealed", "dispose_sealed",
+         "delete_sealed", "open_sealed"}
 INVALID_PARAMS = -32602
 
 
@@ -150,6 +152,11 @@ def test_initialize_and_tools_list_name_every_tool_with_an_object_schema(world):
     ("add_copy", {"printing_id": "x", "qty": 0}),
     ("add_copy", {"printing_id": "x", "condition": "Mint"}),
     ("swap_deck_copy", {"id": 1, "out_copy_id": 1}),
+    ("add_sealed", {}),
+    ("add_sealed", {"sealed_product_uuid": "x", "quantity": 0}),
+    ("add_sealed", {"sealed_product_uuid": "x", "condition": "Mint"}),
+    ("dispose_sealed", {"ids": [], "status": "sold"}),
+    ("dispose_sealed", {"ids": [1], "status": "lost"}),
 ])
 def test_an_unknown_tool_or_bad_arguments_is_a_json_rpc_error(world, name, arguments):
     body = world.rpc("tools/call", {"name": name, "arguments": arguments})
@@ -2273,3 +2280,139 @@ def test_the_orders_page_edit_is_partial_and_an_unknown_order_is_404(world):
     r = world.client.put("/api/orders/999", json={"notes": "x"},
                          headers={"Authorization": f"Bearer {world.tokens['alice']}"})
     assert r.status_code == 404, r.text
+
+
+# --- sealed ----------------------------------------------------------------------
+
+BUNDLE = "ec99d990-704c-5ad3-ae7f-f1dbc5fd5ceb"  # Bloomburrow Bundle: cards and sub-products
+
+
+def _add_sealed(world, **extra):
+    return world.ok("add_sealed", sealed_product_uuid=BUNDLE, **extra)["entry"]
+
+
+def _entry_status(world, entry_id):
+    return world.ok("get_sealed", id=entry_id)["entry"]["status"]
+
+
+def test_search_sealed_products_finds_a_product_and_get_sealed_product_has_its_contents(world):
+    found = world.ok("search_sealed_products", q="bloomburrow bundle")["products"]
+    assert BUNDLE in [p["uuid"] for p in found]
+    assert found == world.api("GET", "/api/sealed/products?q=bloomburrow+bundle")
+    by_set = world.ok("search_sealed_products", set_code="blb")["products"]
+    assert by_set == world.api("GET", "/api/sealed/products?set_code=blb")
+    got = world.ok("get_sealed_product", uuid=BUNDLE)
+    assert got["product"] == world.api("GET", f"/api/sealed/products/{BUNDLE}")
+    assert got["contents"] == world.api("GET", f"/api/sealed/products/{BUNDLE}/contents")
+    assert got["contents"]["openable"]
+    assert "give q or set_code" in world.refused("search_sealed_products")
+    assert "not found" in world.refused("get_sealed_product", uuid="nothing")
+
+
+def test_add_sealed_is_listed_with_the_totals_the_stats_route_reports(world):
+    entry = _add_sealed(world, quantity=2, purchase_price=20.0, notes="shelf")
+    listed = world.ok("list_sealed")
+    assert listed["entries"] == world.api("GET", "/api/sealed/collection")
+    assert [e["id"] for e in listed["entries"]] == [entry["id"]]
+    assert listed["totals"] == world.api("GET", "/api/sealed/collection/stats")
+    assert listed["totals"]["total_quantity"] == 2
+    assert listed["totals"]["total_cost"] == 40.0
+    assert world.ok("list_sealed", status="sold")["entries"] == []
+    assert world.ok("list_sealed", who="bobby")["entries"] == []
+    assert "not found" in world.refused("add_sealed", sealed_product_uuid="nothing")
+
+
+def test_update_sealed_changes_only_what_is_given(world):
+    entry = _add_sealed(world, purchase_price=20.0, seller_name="LGS", notes="shelf")
+    world.ok("update_sealed", id=entry["id"], quantity=3, condition="Damaged", notes=None)
+    got = world.ok("get_sealed", id=entry["id"])["entry"]
+    assert (got["quantity"], got["condition"], got["notes"]) == (3, "Damaged", None)
+    assert (got["purchase_price"], got["seller_name"]) == (20.0, "LGS")
+    assert "unknown key 'status'" in world.refused("update_sealed", id=entry["id"], status="sold")
+    assert "not found" in world.refused("update_sealed", id=999999, quantity=1)
+
+
+def test_dispose_sealed_leaves_what_the_pages_dispose_leaves(world):
+    mine, pages = _add_sealed(world, quantity=3), _add_sealed(world, quantity=3)
+    world.ok("dispose_sealed", ids=[mine["id"]], status="sold", sale_price=25.0, quantity=1)
+    world.api("POST", f"/api/sealed/collection/{pages['id']}/dispose",
+              json={"new_status": "sold", "sale_price": 25.0, "quantity": 1})
+    entries = world.ok("list_sealed")["entries"]
+    split = sorted((e["status"], e["quantity"], e["sale_price"]) for e in entries)
+    assert split == [("owned", 2, None)] * 2 + [("sold", 1, 25.0)] * 2
+    refusal = world.refused("dispose_sealed", ids=[mine["id"]], status="owned")
+    assert "Cannot transition from 'owned' to 'owned'" in refusal
+    assert "not found" in world.refused("dispose_sealed", ids=[999999], status="sold")
+
+
+def test_dispose_sealed_of_several_skips_the_ones_that_cannot_move(world):
+    first, second = _add_sealed(world), _add_sealed(world)
+    world.ok("dispose_sealed", ids=[second["id"]], status="gifted")
+    done = world.ok("dispose_sealed", ids=[first["id"], second["id"], 999999], status="listed")
+    assert done == {"disposed": [first["id"]], "skipped": [second["id"], 999999]}
+    assert _entry_status(world, first["id"]) == "listed"
+    assert _entry_status(world, second["id"]) == "gifted"
+    assert "one entry" in world.refused(
+        "dispose_sealed", ids=[first["id"], second["id"]], status="sold", quantity=1)
+    assert _entry_status(world, first["id"]) == "listed"
+
+
+def test_delete_sealed_removes_the_entry(world):
+    entry = _add_sealed(world)
+    assert world.ok("delete_sealed", id=entry["id"]) == {"deleted": entry["id"]}
+    assert world.ok("list_sealed")["entries"] == []
+    assert "not found" in world.refused("get_sealed", id=entry["id"])
+    assert "not found" in world.refused("delete_sealed", id=entry["id"])
+
+
+def _copies_of_batch(world, batch_id):
+    return Counter(mcp_world.query(
+        world.db, "SELECT printing_id, finish, condition, status, source FROM collection "
+                  "WHERE batch_id = ?", (batch_id,)))
+
+
+def _sealed_rows(world, after):
+    return Counter(mcp_world.query(
+        world.db, "SELECT sealed_product_uuid, quantity, status, source, notes "
+                  "FROM sealed_collection WHERE id > ?", (after,)))
+
+
+def test_open_sealed_adds_what_the_pages_open_adds(world):
+    first = _add_sealed(world)
+    mine = world.ok("open_sealed", sealed_product_uuid=BUNDLE, condition="Lightly Played")
+    assert mine["cards_added"] > 1 and mine["sealed_added"] > 0 and mine["errors"] == []
+    assert _entry_status(world, first["id"]) == "opened"
+    mine_sealed = _sealed_rows(world, first["id"])
+
+    second = _add_sealed(world)
+    pages = world.api("POST", "/api/sealed/open", json={
+        "sealed_product_uuid": BUNDLE, "condition": "Lightly Played"})
+    assert _copies_of_batch(world, mine["batch_id"]) == _copies_of_batch(world, pages["batch_id"])
+    assert sum(_copies_of_batch(world, mine["batch_id"]).values()) == mine["cards_added"]
+    assert mine_sealed == _sealed_rows(world, second["id"])
+
+
+def test_open_sealed_records_an_untracked_product_only_when_asked(world):
+    world.ok("open_sealed", sealed_product_uuid=BUNDLE)
+    assert [e for e in world.ok("list_sealed")["entries"]
+            if e["sealed_product_uuid"] == BUNDLE] == []
+    world.ok("open_sealed", sealed_product_uuid=BUNDLE, track_in_sealed=True,
+             purchase_price=30.0)
+    [tracked] = [e for e in world.ok("list_sealed")["entries"]
+                 if e["sealed_product_uuid"] == BUNDLE]
+    assert (tracked["status"], tracked["purchase_price"]) == ("opened", 30.0)
+
+
+@pytest.mark.parametrize("wrong", ["absent", "another_product", "not_owned"])
+def test_open_sealed_of_an_entry_that_is_not_that_owned_product_adds_nothing(world, wrong):
+    entry = _add_sealed(world)
+    uuid, entry_id = BUNDLE, entry["id"]
+    if wrong == "absent":
+        entry_id = 999999
+    elif wrong == "another_product":
+        uuid = "3c98d1d5-738b-5b9a-8f09-0d78e9085786"
+    else:
+        world.ok("dispose_sealed", ids=[entry_id], status="sold")
+    before = mcp_world.query(world.db, "SELECT COUNT(*) FROM collection")
+    world.refused("open_sealed", sealed_product_uuid=uuid, sealed_collection_id=entry_id)
+    assert mcp_world.query(world.db, "SELECT COUNT(*) FROM collection") == before
