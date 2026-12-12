@@ -2344,6 +2344,9 @@ def test_get_set_cards_takes_the_pages_view_and_paging(world):
     assert found == world.api(
         "GET", f"/api/set-browse/{code}?filter=have&sort=name&order=desc"
                "&sections=base,extended&limit=1&offset=1")
+    # 1.0 is a JSON Schema integer, so the schema lets it through to the page's parser.
+    assert found == world.ok("get_set_cards", set_code=code, filter="have", sort="name",
+                             order="desc", sections=["base", "extended"], limit=1.0, offset=1.0)
     assert "not cached" in world.refused("get_set_cards", set_code="zzz")
     assert "alphanumeric" in world.refused("get_set_cards", set_code="a/b")
 
