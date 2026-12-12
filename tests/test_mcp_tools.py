@@ -2437,4 +2437,4 @@ def test_the_sealed_routes_keep_their_status_codes_and_bodies(world):
     assert world.ok("get_sealed", id=added["id"])["entry"]["notes"] == "shelf"
     assert answer("PUT", "/api/sealed/collection/999999", json={}) == (
         404, {"error": "Not found"})
-    assert answer("DELETE", url) == (200, {"ok": True})
+    assert answer("DELETE", url + "?confirm=true") == (200, {"ok": True})
