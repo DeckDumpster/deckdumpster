@@ -324,6 +324,7 @@ main { padding: 24px; }
 .deck-table td a { color: #e94560; text-decoration: none; }
 .deck-table td a:hover { text-decoration: underline; }
 .deck-table .deck-mana { justify-content: flex-start; }
+.deck-table .location { color: #aaa; font-size: 0.85rem; }
 .deck-table .notes-col {
   color: #aaa;
   font-size: 0.85rem;

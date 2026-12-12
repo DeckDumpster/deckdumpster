@@ -129,6 +129,44 @@ def test_a_description_given_empty_is_cleared(db_path):
     assert call(db_path, "PUT", f"/api/cubes/{cid}", {"description": ""})[1]["description"] is None
 
 
+def test_a_storage_location_is_set_kept_and_cleared_over_the_api(db_path):
+    status, made = call(db_path, "POST", "/api/cubes", {"name": "C"})
+    cid = made["id"]
+    assert made["storage_location"] is None
+    status, cube = call(db_path, "PUT", f"/api/cubes/{cid}", {"storage_location": "shelf 2"})
+    assert (status, cube.get("storage_location")) == (200, "shelf 2"), cube
+    assert call(db_path, "GET", f"/api/cubes/{cid}")[1]["storage_location"] == "shelf 2"
+    assert call(db_path, "GET", "/api/cubes")[1][0]["storage_location"] == "shelf 2"
+    assert call(db_path, "PUT", f"/api/cubes/{cid}", {"name": "D"})[1]["storage_location"] == "shelf 2"
+    assert call(db_path, "PUT", f"/api/cubes/{cid}", {"storage_location": ""})[1]["storage_location"] is None
+    call(db_path, "PUT", f"/api/cubes/{cid}", {"storage_location": "shelf 2"})
+    assert call(db_path, "PUT", f"/api/cubes/{cid}", {"storage_location": None})[1]["storage_location"] is None
+
+
+def test_a_cube_can_be_made_with_a_storage_location(db_path):
+    status, made = call(db_path, "POST", "/api/cubes", {"name": "C", "storage_location": "closet"})
+    assert (status, made["storage_location"]) == (201, "closet")
+    status, made = call(db_path, "POST", "/api/cubes", {"name": "E", "storage_location": ""})
+    assert (status, made["storage_location"]) == (201, None)
+
+
+def test_the_v62_migration_gives_a_v61_database_cube_locations_and_leaves_cubes_alone(db_path):
+    conn = sqlite3.connect(db_path)
+    conn.execute("ALTER TABLE cubes DROP COLUMN storage_location")
+    conn.execute("INSERT INTO cubes (name, description, created_at, updated_at) "
+                 "VALUES ('c', 'd', 'x', 'y')")
+    before = conn.execute("SELECT * FROM cubes").fetchall()
+    conn.execute("DELETE FROM schema_version")
+    conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (61, 'x')")
+    conn.commit()
+    from mtg_collector.db.schema import SCHEMA_VERSION, get_current_version
+    init_db(conn)
+    assert get_current_version(conn) == SCHEMA_VERSION
+    assert "storage_location" in [r[1] for r in conn.execute("PRAGMA table_info(cubes)")]
+    assert conn.execute("SELECT * FROM cubes").fetchall() == [before[0] + (None,)]
+    conn.close()
+
+
 def test_the_v59_migration_adds_the_cube_tables_to_a_v58_database(db_path):
     conn = sqlite3.connect(db_path)
     for table in ("cube_changes", "cube_lines", "cubes"):

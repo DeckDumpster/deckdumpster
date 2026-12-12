@@ -395,7 +395,8 @@ function renderCube(cube) {
           <button class="delete-btn" id="delete-btn">Delete</button>
         </div>
       </div>
-      ${cube.description ? `<p class="cube-note">${cubeEsc(cube.description)}</p>` : ''}${rule}
+      ${cube.description ? `<p class="cube-note">${cubeEsc(cube.description)}</p>` : ''}
+      ${cube.storage_location ? `<p class="cube-note" id="cube-location">Location: ${cubeEsc(cube.storage_location)}</p>` : ''}${rule}
       <p class="cube-note">${cube.buy_list.reduce((n, b) => n + b.qty, 0)} to buy</p>
       <div id="tcg-parts" class="muted" hidden></div>
       <h3 class="cube-section">Packs</h3>
@@ -492,6 +493,7 @@ const cubeModalOpen = (id, on) => cubeEl(id).classList.toggle('active', on);
 function openRename() {
   cubeEl('rename-name').value = cubeDoc.name;
   cubeEl('rename-desc').value = cubeDoc.description || '';
+  cubeEl('rename-location').value = cubeDoc.storage_location || '';
   cubeEl('rename-error').textContent = '';
   cubeModalOpen('rename-modal', true);
 }
@@ -510,7 +512,8 @@ document.querySelectorAll('[data-close]').forEach(b =>
 cubeEl('rename-save').addEventListener('click', async () => {
   try {
     await cubeWrite('PUT', `/api/cubes/${cubeMatch[1]}`,
-      { name: cubeEl('rename-name').value, description: cubeEl('rename-desc').value.trim() });
+      { name: cubeEl('rename-name').value, description: cubeEl('rename-desc').value.trim(),
+        storage_location: cubeEl('rename-location').value.trim() });
   } catch (e) { cubeEl('rename-error').textContent = e.message; return; }
   cubeModalOpen('rename-modal', false);
   await loadCube();
