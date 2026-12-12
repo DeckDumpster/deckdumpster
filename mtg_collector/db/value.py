@@ -9,7 +9,11 @@ copies, which are the statuses that page lists by default. What was paid
 
 from typing import Optional
 
-from mtg_collector.db.enrich import COPY_IS_FOIL, display_price
+from mtg_collector.db.enrich import (
+    COPY_IS_FOIL,
+    display_price_sql,
+    enrich_price_joins,
+)
 
 
 def value_sql(conn, copy_ids: Optional[str] = None) -> str:
@@ -18,14 +22,13 @@ def value_sql(conn, copy_ids: Optional[str] = None) -> str:
     `copy_ids` is a SELECT of `collection.id`s and may be correlated with the
     query it is embedded in; None means every copy. It binds no parameters.
     """
-    _, price, joins = display_price(conn, COPY_IS_FOIL)
     where = f"c.id IN ({copy_ids}) AND " if copy_ids else ""
     # `+c.status` keeps the planner off idx_collection_status: with no
     # sqlite_stat1 it takes that index and walks every owned copy once per
     # container instead of seeking the container's own ids.
     return (
-        f"(SELECT ROUND(COALESCE(SUM({price}), 0), 2)"
+        f"(SELECT ROUND(COALESCE(SUM({display_price_sql(conn)}), 0), 2)"
         " FROM collection c JOIN printings p ON p.printing_id = c.printing_id "
-        + " ".join(joins)
+        + " ".join(enrich_price_joins(COPY_IS_FOIL))
         + f" WHERE {where}+c.status IN ('owned', 'ordered'))"
     )
