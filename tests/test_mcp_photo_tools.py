@@ -1,0 +1,455 @@
+"""Photo and corner ingest over /mcp (sp-dst7hh), through auth, tenant binding and transport.
+
+Recognition is replaced at the fake agent (``services/fake_agent.py``), OCR and the
+image store by in-memory doubles. Background recognition runs on a real ``FairPool``,
+and a test waits on the pool's own idle signal.
+"""
+
+import base64
+import contextlib
+import hashlib
+import sqlite3
+import threading
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from mtg_collector.cli import crack_pack_server as cps
+from mtg_collector.services import ocr
+from mtg_collector.tenancy import images
+from mtg_collector.tenancy.apikey import NO_KEY_MESSAGE
+from mtg_collector.tenancy.fairpool import FairPool
+from tests import mcp_world
+from tests.test_mcp_tools import provider, template, world  # noqa: F401 (fixtures)
+
+BRIMSTONE = Path(__file__).parent / "fixtures" / "sample-brimstone-mage.jpg"
+#: The fixture catalogue's one printing of the card in BRIMSTONE.
+BRIMSTONE_ROE = "1f65ebef-e159-4698-8852-650b7b6a08d3"
+IDLE_SECONDS = 30
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+def fragments(path):
+    return [{"text": "Brimstone Mage", "confidence": 0.97,
+             "bbox": {"x": 10.0, "y": 10.0, "w": 90.0, "h": 12.0}}]
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    """The image store, in memory: {(tenant, kind, name): bytes}."""
+    held: dict = {}
+
+    def put(tenant_id, kind, name, data, *, create_only=False):
+        if create_only and (tenant_id, kind, name) in held:
+            raise images.ImageExists(name)
+        held[(tenant_id, kind, name)] = (
+            bytes(data) if isinstance(data, (bytes, bytearray)) else Path(data).read_bytes())
+        return "etag"
+
+    @contextlib.contextmanager
+    def open_temp(tenant_id, kind, name):
+        if (tenant_id, kind, name) not in held:
+            raise images.ImageMissing(name)
+        local = tmp_path / f"open-{name}"
+        local.write_bytes(held[(tenant_id, kind, name)])
+        yield local
+
+    monkeypatch.setattr(images, "put", put)
+    monkeypatch.setattr(images, "open_temp", open_temp)
+    monkeypatch.setattr(images, "delete",
+                        lambda tenant_id, kind, name: held.pop((tenant_id, kind, name), None))
+    return held
+
+
+@pytest.fixture
+def pool(monkeypatch):
+    workers = FairPool(max_workers=2)
+    monkeypatch.setattr(cps, "_ingest_executor", workers)
+    yield workers
+    workers.shutdown(wait=False)
+
+
+@pytest.fixture
+def photos(world, store, pool, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("MTGC_FAKE_AGENT", "1")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(ocr, "run_ocr_with_boxes", fragments)
+    world.store = store
+    world.pool = pool
+    return world
+
+
+def idle(world):  # noqa: F811
+    assert world.pool.wait_idle(IDLE_SECONDS), "recognition never finished"
+
+
+def upload(world, name="brimstone.jpg", data=None, **arguments):  # noqa: F811
+    result = world.ok("upload_photo", filename=name,
+                      image=b64(BRIMSTONE.read_bytes() if data is None else data), **arguments)
+    return result["id"]
+
+
+def recognised(world, **arguments):  # noqa: F811
+    image_id = upload(world, **arguments)
+    idle(world)
+    return image_id
+
+
+def web_upload(world, name="brimstone.jpg"):  # noqa: F811
+    body = world.api("POST", "/api/ingest2/upload",
+                     files={"file": (name, BRIMSTONE.read_bytes(), "image/jpeg")})
+    return body["uploaded"][0]["id"]
+
+
+def web_process(world, image_id):  # noqa: F811
+    """What the Upload page does: stream recognition, leaving the card to disambiguate."""
+    r = world.client.get(f"/api/ingest2/process/{image_id}",
+                         headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert r.is_success and "event: matches_ready" in r.text, r.text
+
+
+def filed(world):  # noqa: F811
+    """Every copy that came from a photo, as the collection holds it."""
+    return mcp_world.query(
+        world.db,
+        """SELECT c.printing_id, c.finish, c.condition, c.status, c.source, il.card_index
+           FROM ingest_lineage il JOIN collection c ON c.id = il.collection_id
+           ORDER BY c.id""")
+
+
+# --- upload, list, get -----------------------------------------------------------
+
+def test_upload_photo_stores_the_image_in_the_callers_store_and_lists_it(photos):
+    image_id = recognised(photos)
+
+    listed = photos.ok("list_photos")["photos"]
+
+    assert [p["id"] for p in listed] == [image_id]
+    assert list(photos.store) == [(photos.ids["alice"], "ingest", "brimstone.jpg")]
+    assert photos.ok("list_photos", who="bobby") == {"photos": []}
+    assert "not found" in photos.refused("get_photo", who="bobby", id=image_id)
+
+
+def test_upload_photo_returns_while_recognition_is_still_running(photos, monkeypatch):
+    started, release = threading.Event(), threading.Event()
+
+    def held_ocr(path):
+        started.set()
+        assert release.wait(IDLE_SECONDS)
+        return fragments(path)
+
+    monkeypatch.setattr(ocr, "run_ocr_with_boxes", held_ocr)
+    image_id = upload(photos)
+    assert started.wait(IDLE_SECONDS)
+
+    assert photos.ok("get_photo", id=image_id)["status"] == "PROCESSING"
+    release.set()
+    idle(photos)
+    assert photos.ok("get_photo", id=image_id)["status"] == "DONE"
+
+
+def test_get_photo_shows_each_card_with_candidates_and_confidence(photos):
+    photo = photos.ok("get_photo", id=recognised(photos, set_hint="roe"))
+
+    assert photo["status"] == "DONE" and photo["set_hint"] == "roe"
+    [card] = photo["cards"]
+    assert card["card_idx"] == 0
+    assert card["name"] == "Brimstone Mage"
+    assert card["confidence"] == 0.97
+    assert card["state"] == "chosen" and card["printing_id"] == BRIMSTONE_ROE
+    assert [c["printing_id"] for c in card["candidates"]] == [BRIMSTONE_ROE]
+
+
+def test_upload_photo_takes_an_image_larger_than_the_sdks_default_request_limit(photos):
+    large = BRIMSTONE.read_bytes() + bytes(5 * 1024 * 1024)
+
+    image_id = upload(photos, data=large)
+    idle(photos)
+
+    assert photos.store[(photos.ids["alice"], "ingest", "brimstone.jpg")] == large
+    assert photos.ok("get_photo", id=image_id)["id"] == image_id
+
+
+@pytest.mark.parametrize("arguments,message", [
+    ({"filename": "a.gif", "image": b64(b"x")}, ".jpg"),
+    ({"filename": "a.jpg", "image": "not base64!"}, "base64"),
+    ({"filename": "../a.jpg", "image": b64(b"x")}, "plain"),
+])
+def test_upload_photo_refuses_what_it_cannot_store(photos, arguments, message):
+    assert message in photos.refused("upload_photo", **arguments)
+    assert photos.store == {}
+
+
+def test_upload_photo_refuses_a_name_already_held(photos):
+    recognised(photos)
+
+    text = photos.refused("upload_photo", filename="brimstone.jpg", image=b64(b"other"))
+
+    assert "brimstone.jpg" in text and "already" in text
+
+
+@pytest.mark.parametrize("tool,arguments", [
+    ("upload_photo", {"filename": "a.jpg", "image": b64(b"x")}),
+    ("detect_corners", {"filename": "a.jpg", "image": b64(b"x")}),
+])
+def test_a_tool_that_needs_the_key_refuses_as_the_page_does(photos, monkeypatch, tool, arguments):
+    monkeypatch.delenv("MTGC_FAKE_AGENT")
+
+    assert photos.refused(tool, **arguments) == NO_KEY_MESSAGE
+    assert photos.store == {}
+
+
+def test_reset_photo_without_a_key_deletes_nothing(photos, monkeypatch):
+    image_id = recognised(photos)
+    photos.ok("confirm_photo_cards", id=image_id)
+    before = filed(photos)
+    monkeypatch.delenv("MTGC_FAKE_AGENT")
+
+    assert photos.refused("reset_photo", id=image_id) == NO_KEY_MESSAGE
+    assert filed(photos) == before
+
+
+def test_a_web_upload_is_recognised_in_the_uploaders_own_database(photos):
+    image_id = web_upload(photos)
+    idle(photos)
+
+    assert photos.ok("get_photo", id=image_id)["status"] == "DONE"
+
+
+# --- review and confirm ----------------------------------------------------------
+
+def test_confirm_photo_cards_files_the_card_as_the_pages_add_to_collection_does(photos):
+    image_id = recognised(photos)
+    assert filed(photos) == []
+
+    result = photos.ok("confirm_photo_cards", id=image_id)
+
+    assert result["photo"]["status"] == "INGESTED"
+    [copy_id] = result["copy_ids"]
+    assert result["photo"]["cards"][0]["copy_id"] == copy_id
+    assert filed(photos) == [
+        (BRIMSTONE_ROE, "nonfoil", "Near Mint", "owned", "ocr_ingest", 0)]
+    assert photos.ok("confirm_photo_cards", id=image_id)["copy_ids"] == []
+    assert len(filed(photos)) == 1
+
+
+def test_confirm_photo_cards_records_the_callers_choice_and_finish(photos):
+    image_id = web_upload(photos)
+    idle(photos)
+
+    photos.ok("confirm_photo_cards", id=image_id,
+              cards=[{"card_idx": 0, "printing_id": BRIMSTONE_ROE, "finish": "foil"}])
+
+    assert [row[1] for row in filed(photos)] == ["foil"]
+
+
+def test_confirm_photo_cards_files_nothing_while_a_card_is_undecided(photos, monkeypatch):
+    monkeypatch.setattr(cps, "_ingest_executor", None)
+    image_id = web_upload(photos)
+    web_process(photos, image_id)
+
+    result = photos.ok("confirm_photo_cards", id=image_id)
+
+    assert result["copy_ids"] == []
+    assert result["photo"]["status"] == "READY_FOR_DISAMBIGUATION"
+    assert result["photo"]["cards"][0]["state"] == "pending"
+
+
+@pytest.mark.parametrize("card,message", [
+    ({"card_idx": 1, "printing_id": BRIMSTONE_ROE}, "card_idx"),
+    ({"card_idx": 0, "printing_id": "no-such"}, "no-such"),
+    ({"card_idx": 0, "printing_id": BRIMSTONE_ROE, "finish": "etched"}, "etched"),
+])
+def test_confirm_photo_cards_refuses_a_bad_choice_and_changes_nothing(photos, card, message):
+    image_id = recognised(photos)
+    before = photos.ok("get_photo", id=image_id)
+
+    assert message in photos.refused("confirm_photo_cards", id=image_id, cards=[card])
+    assert photos.ok("get_photo", id=image_id) == before
+    assert filed(photos) == []
+
+
+def test_correct_photo_card_changes_the_printing_before_it_is_filed(photos):
+    image_id = recognised(photos)
+    other = photos.one["printing_id"]
+
+    photo = photos.ok("correct_photo_card", id=image_id, card_idx=0, printing_id=other)
+
+    assert photo["cards"][0]["printing_id"] == other
+    assert photo["cards"][0]["candidates"][0]["printing_id"] == other
+    photos.ok("confirm_photo_cards", id=image_id)
+    assert [row[0] for row in filed(photos)] == [other]
+
+
+def test_correct_photo_card_replaces_the_copy_of_a_filed_card(photos):
+    image_id = recognised(photos)
+    photos.ok("confirm_photo_cards", id=image_id)
+    other = photos.one["printing_id"]
+
+    assert "correct_photo_card" in photos.refused(
+        "confirm_photo_cards", id=image_id, cards=[{"card_idx": 0, "printing_id": other}])
+    photos.ok("correct_photo_card", id=image_id, card_idx=0, printing_id=other)
+
+    assert [row[0] for row in filed(photos)] == [other]
+
+
+def test_skip_photo_card_leaves_the_card_out_of_the_collection(photos):
+    image_id = recognised(photos)
+
+    photo = photos.ok("skip_photo_card", id=image_id, card_idx=0)
+
+    assert photo["cards"][0]["state"] == "skipped"
+    photos.ok("confirm_photo_cards", id=image_id)
+    assert filed(photos) == []
+
+
+def test_skip_photo_card_refuses_a_filed_card(photos):
+    image_id = recognised(photos)
+    photos.ok("confirm_photo_cards", id=image_id)
+
+    assert "already in the collection" in photos.refused(
+        "skip_photo_card", id=image_id, card_idx=0)
+
+
+def test_list_photos_narrowed_to_disambiguation_is_the_pages_list(photos, monkeypatch):
+    monkeypatch.setattr(cps, "_ingest_executor", None)
+    image_id = web_upload(photos)
+    web_process(photos, image_id)
+
+    cards = photos.ok("list_photos", disambiguation=True)["cards"]
+
+    assert cards == photos.api("GET", "/api/ingest2/pending-disambiguation")
+    assert [(c["image_id"], c["card_idx"]) for c in cards] == [(image_id, 0)]
+
+
+# --- delete, reset, refinish -----------------------------------------------------
+
+def test_delete_photo_removes_the_row_and_the_image(photos):
+    image_id = recognised(photos)
+
+    assert photos.ok("delete_photo", id=image_id) == {"deleted": image_id}
+
+    assert photos.ok("list_photos") == {"photos": []}
+    assert photos.store == {}
+    assert "not found" in photos.refused("delete_photo", id=image_id)
+
+
+def test_reset_photo_removes_the_copies_and_recognises_the_image_again(photos):
+    image_id = recognised(photos)
+    photos.ok("confirm_photo_cards", id=image_id)
+
+    photos.ok("reset_photo", id=image_id)
+    idle(photos)
+
+    assert filed(photos) == []
+    assert photos.ok("get_photo", id=image_id)["status"] == "DONE"
+
+
+def test_refinish_photo_leaves_the_collection_as_the_pages_refinish_does(photos, tmp_path):
+    image_id = recognised(photos)
+    photos.ok("confirm_photo_cards", id=image_id)
+    confirmed = tmp_path / "confirmed.sqlite"
+    backup(photos.db, confirmed)
+
+    def state():
+        return [mcp_world.query(photos.db, sql) for sql in (
+            "SELECT * FROM collection ORDER BY id",
+            "SELECT * FROM ingest_lineage ORDER BY id",
+            "SELECT id, status, disambiguated, confirmed_finishes FROM ingest_images")]
+
+    photos.api("POST", "/api/ingest2/refinish", json={"image_id": image_id})
+    by_page = state()
+    backup(confirmed, photos.db)
+    assert filed(photos) != []
+
+    photos.ok("refinish_photo", id=image_id)
+
+    assert state() == by_page
+    assert filed(photos) == []
+
+
+def backup(source, target):
+    with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(target)) as dst:
+        src.backup(dst)
+
+
+@pytest.mark.parametrize("tool", ["reset_photo", "refinish_photo"])
+def test_rework_refuses_while_a_deck_holds_the_copy(photos, tool):
+    image_id = recognised(photos)
+    [copy_id] = photos.ok("confirm_photo_cards", id=image_id)["copy_ids"]
+    deck = photos.built_deck("Holder")
+    photos.add_copies(deck, [copy_id])
+
+    assert "Holder" in photos.refused(tool, id=image_id)
+    assert len(filed(photos)) == 1
+
+
+# --- corner ingest ---------------------------------------------------------------
+
+def detect(world, name="corners.jpg"):  # noqa: F811
+    return world.ok("detect_corners", filename=name, image=b64(BRIMSTONE.read_bytes()))
+
+
+def test_detect_corners_returns_what_the_page_gets(photos):
+    detected = detect(photos)
+
+    web = photos.api("POST", "/api/corners/detect",
+                     files={"file": ("corners.jpg", BRIMSTONE.read_bytes(), "image/jpeg")})
+
+    assert detected["cards"] == web["cards"]
+    assert [c["printing_id"] for c in detected["cards"]] == [BRIMSTONE_ROE]
+    assert detected["skipped"] == [] and detected["errors"] == []
+    assert detected["image_key"] != web["image_key"]
+
+
+def test_commit_corners_commits_the_detected_cards_as_one_batch(photos):
+    detected = detect(photos)
+    cards = detected["cards"] + [{**detected["cards"][0], "foil": True}]
+
+    result = photos.ok("commit_corners", image_key=detected["image_key"], cards=cards)
+
+    assert len(result["added"]) == 2
+    [batch] = photos.api("GET", "/api/batches")
+    assert (batch["id"], batch["batch_type"], batch["card_count"]) == (
+        result["batch_id"], "corner", 2)
+    assert batch["batch_uuid"] == result["batch_uuid"]
+    assert [(row[1], row[4]) for row in filed(photos)] == [
+        ("nonfoil", "corner_ingest"), ("foil", "corner_ingest")]
+    assert mcp_world.query(photos.db, "SELECT COUNT(*) FROM collection WHERE batch_id = ?",
+                           (result["batch_id"],)) == [(2,)]
+    source_md5 = hashlib.md5(BRIMSTONE.read_bytes()).hexdigest()
+    assert {r[0] for r in mcp_world.query(photos.db, "SELECT image_md5 FROM ingest_lineage")} \
+        == {source_md5}
+
+
+def test_commit_corners_joins_a_named_batch_and_assigns_the_deck(photos):
+    detected = detect(photos)
+    deck = photos.built_deck("Target")
+    arguments = {"image_key": detected["image_key"], "cards": detected["cards"],
+                 "batch_uuid": "b-1", "deck_id": deck, "deck_zone": "sideboard"}
+
+    first = photos.ok("commit_corners", **arguments)
+    second = photos.ok("commit_corners", image_key=detected["image_key"],
+                       cards=detected["cards"], batch_uuid="b-1")
+
+    assert first["batch_id"] == second["batch_id"]
+    assert mcp_world.query(photos.db, "SELECT zone FROM deck_cards WHERE deck_id = ?",
+                           (deck,)) == [("sideboard",)]
+
+
+@pytest.mark.parametrize("change,message", [
+    ({"cards": [{"printing_id": "no-such"}]}, "no-such"),
+    ({"image_key": "never-detected.jpg"}, "never-detected.jpg"),
+    ({"deck_id": 999}, "deck not found"),
+])
+def test_commit_corners_refuses_and_adds_nothing(photos, change, message):
+    detected = detect(photos)
+    arguments = {"image_key": detected["image_key"], "cards": detected["cards"], **change}
+
+    assert message in photos.refused("commit_corners", **arguments)
+    assert filed(photos) == []
+    assert photos.api("GET", "/api/batches") == []
