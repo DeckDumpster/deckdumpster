@@ -41,8 +41,6 @@ from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
     CUBE_PACK_MODES,
     DECK_STATE_CONSTRUCTED,
-    BatchRepository,
-    BinderRepository,
     CollectionEntry,
     CollectionRepository,
     CubeRepository,
@@ -51,14 +49,24 @@ from mtg_collector.db.models import (
     Order,
     OrderRepository,
     PrintingRepository,
-    SetRepository,
 )
-from mtg_collector.importers import IMPORTERS
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
+from mtg_collector.mcp_imports import (
+    CSV_FORMATS,
+    ORDER_FORMATS,
+    IngestError,
+    assign_batch_to_deck,
+    delete_batch,
+    get_batch,
+    import_ids,
+    import_list,
+    import_order,
+    list_batches,
+    update_batch,
+)
 from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
-from mtg_collector.services import ingest
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
-from mtg_collector.utils import CONDITIONS, now_iso
+from mtg_collector.utils import CONDITIONS
 
 SERVER_NAME = "deckdumpster"
 ZONES = ["mainboard", "sideboard", "commander"]
@@ -70,8 +78,6 @@ _ORDER_COPY_FIELDS = (
     "printing_id", "name", "set_code", "set_name", "collector_number", "rarity",
     "image_uri", "finish", "condition", "status", "purchase_price", "acquired_at",
 )
-_ORDER_FORMATS = ("auto", "tcg_html", "tcg_text", "ck_html", "ck_text")
-_SKIPPED = "left out by a correction"
 _SEARCH_EXAMPLES = (
     "t:creature c:g mv<=3 (green creatures with mana value 3 or less)",
     'o:"draw a card" r>=rare (rare or better cards that draw a card)',
@@ -863,221 +869,6 @@ def _delete_order(tenant: _Tenant, args: dict) -> dict:
     return {"deleted": order_id}
 
 
-def _printing_fields(conn, printing_id: str) -> dict:
-    """What a corrected line shows for the printing the caller chose."""
-    from mtg_collector.cli.crack_pack_server import card_detail
-
-    printing = PrintingRepository(conn).get(printing_id)
-    if printing is None:
-        raise Refusal(f"unknown printing_id {printing_id!r}")
-    return {
-        "printing_id": printing_id,
-        "name": card_detail(conn, printing_id)["name"],
-        "set_code": printing.set_code,
-        "set_name": SetRepository(conn).get(printing.set_code).set_name,
-        "collector_number": printing.collector_number,
-        "image_uri": printing.image_uri or "",
-    }
-
-
-def _correct_lines(conn, lines: list[dict], corrections: list[dict], name_key: str) -> None:
-    """Apply each {index, printing_id}: another printing for the line, or none."""
-    for correction in corrections:
-        index, printing_id = int(correction["index"]), correction["printing_id"]
-        if not 0 <= index < len(lines):
-            raise Refusal(f"no line {index}; the list has {len(lines)}")
-        line = lines[index]
-        if printing_id is None:
-            line.update(printing_id=None, resolved=False, error=_SKIPPED)
-            continue
-        fields = _printing_fields(conn, printing_id)
-        fields[name_key] = fields.pop("name")
-        line.update(fields, resolved=True, error=None)
-
-
-def _commit_target(conn, args: dict) -> dict:
-    """The page's assign_target and batch fields, from the tool's arguments."""
-    if "deck_id" in args and "binder_id" in args:
-        raise Refusal("give deck_id or binder_id, not both")
-    data = {k: args[k] for k in ("product_type", "batch_set_code") if k in args}
-    if "deck_id" in args:
-        _require_deck(DeckRepository(conn), int(args["deck_id"]))
-        data["assign_target"] = f"deck:{int(args['deck_id'])}"
-    if "binder_id" in args:
-        if BinderRepository(conn).get(int(args["binder_id"])) is None:
-            raise Refusal("binder not found")
-        data["assign_target"] = f"binder:{int(args['binder_id'])}"
-    return data
-
-
-@contextlib.contextmanager
-def _ingest_transaction(tenant: _Tenant):
-    """The step's refusals are the tool's; either way nothing is kept."""
-    with tenant.transaction() as conn:
-        try:
-            yield conn
-        except ingest.IngestError as e:
-            raise Refusal(str(e)) from None
-
-
-def _resolved_cards(lines: list[dict]) -> list[dict]:
-    cards = [line for line in lines if line["resolved"]]
-    if not cards:
-        raise Refusal("nothing to commit: no line resolved")
-    return cards
-
-
-def _import_list(tenant: _Tenant, args: dict) -> dict:
-    with _ingest_transaction(tenant) as conn:
-        parsed = ingest.parse_csv(args["text"], args.get("format", "auto"))
-        lines = ingest.resolve_csv(conn, parsed)["resolved"]
-        _correct_lines(conn, lines, args.get("corrections", []), "name")
-        result = {"format": parsed["format"], "lines": lines}
-        if args.get("commit"):
-            result["committed"] = ingest.commit_csv(conn, {
-                **_commit_target(conn, args),
-                "format": parsed["format"],
-                "cards": _resolved_cards(lines),
-                "batch_name": args.get("batch_name") or f"CSV import {now_iso()[:10]}",
-            })
-        return result
-
-
-def _import_ids(tenant: _Tenant, args: dict) -> dict:
-    with _ingest_transaction(tenant) as conn:
-        found = ingest.resolve_ids(conn, {"entries": args["lines"]})
-        lines = sorted(
-            [{**line, "resolved": True, "error": None} for line in found["resolved"]]
-            + [{**line, "resolved": False, "printing_id": None} for line in found["failed"]],
-            key=lambda line: line["index"])
-        _correct_lines(conn, lines, args.get("corrections", []), "card_name")
-        result = {"lines": lines}
-        if args.get("commit"):
-            result["committed"] = ingest.commit_ids(conn, {
-                **_commit_target(conn, args),
-                "cards": _resolved_cards(lines),
-                "condition": args.get("condition", "Near Mint"),
-                "batch_name": args.get("batch_name") or f"Manual ID import {now_iso()[:10]}",
-            })
-        return result
-
-
-def _import_order(tenant: _Tenant, args: dict) -> dict:
-    try:
-        orders = ingest.parse_orders({"text": args["text"], "format": args.get("format", "auto")})
-    except ValueError as e:
-        raise Refusal(f"Failed to parse order: {e}") from None
-    if not any(order["items"] for order in orders):
-        raise Refusal("no order found in the text")
-    skipped_orders = {int(i) for i in args.get("skip_orders", [])}
-    corrections = args.get("corrections", [])
-    for index in sorted(skipped_orders | {int(c["order"]) for c in corrections}):
-        if not 0 <= index < len(orders):
-            raise Refusal(f"no order {index}; the text has {len(orders)}")
-
-    with _ingest_transaction(tenant) as conn:
-        left_out = set()
-
-        def correct(resolved):
-            for correction in corrections:
-                o, i = int(correction["order"]), int(correction["index"])
-                items = resolved[o].items
-                if not 0 <= i < len(items):
-                    raise Refusal(f"no line {i} in order {o}; it has {len(items)}")
-                item = items[i]
-                if correction["printing_id"] is None:
-                    left_out.add((o, i))
-                    item.printing_id, item.error = None, _SKIPPED
-                    continue
-                fields = _printing_fields(conn, correction["printing_id"])
-                left_out.discard((o, i))
-                item.printing_id, item.error = fields["printing_id"], None
-                item.card_name, item.image_uri = fields["name"], fields["image_uri"]
-                item.set_code = fields["set_code"]
-                item.collector_number = fields["collector_number"]
-
-        resolved = ingest.resolve_order_data(conn, orders, correct)
-        shown = [
-            {**order, "order": o,
-             "items": [{**item, "index": i} for i, item in enumerate(order["items"])]}
-            for o, order in enumerate(resolved)
-        ]
-        result = {"orders": shown}
-        if args.get("commit"):
-            wanted = []
-            for o, order in enumerate(resolved):
-                items = [item for i, item in enumerate(order["items"]) if (o, i) not in left_out]
-                # An order whose every line is left out is left out with them.
-                if o not in skipped_orders and (items or not order["items"]):
-                    wanted.append({**order, "items": items})
-            if not wanted:
-                raise Refusal("nothing to commit: every order is left out")
-            result["committed"] = ingest.commit_order_data(conn, {
-                **_commit_target(conn, args), "orders": wanted,
-                "status": args.get("status", "ordered")})
-        return result
-
-
-def _batch_document(conn, batch_id: int) -> dict:
-    """The batch and its cards, each with its state and where it is."""
-    repo = BatchRepository(conn)
-    batch = ingest.require_batch(repo, batch_id)
-    copies = CollectionRepository(conn)
-    where = {}
-    cards = repo.get_cards(batch_id)
-    for printing_id in dict.fromkeys(card["printing_id"] for card in cards):
-        where.update({c["copy_id"]: c for c in copies.copies_of(printing_id)})
-    return {
-        "batch": batch,
-        "cards": [
-            {**where[card["id"]],
-             **{k: card[k] for k in
-                ("printing_id", "name", "set_code", "collector_number", "rarity")}}
-            for card in cards
-        ],
-    }
-
-
-def _list_batches(tenant: _Tenant, args: dict) -> dict:
-    with tenant.transaction() as conn:
-        return {"batches": BatchRepository(conn).list_all(batch_type=args.get("type"))}
-
-
-def _get_batch(tenant: _Tenant, args: dict) -> dict:
-    with _ingest_transaction(tenant) as conn:
-        return _batch_document(conn, int(args["id"]))
-
-
-def _prepare_update_batch(args: dict) -> dict:
-    return _refuse_unknown_keys(
-        args, "update_batch", ("id", "name", "product_type", "set_code", "notes"))
-
-
-def _update_batch(tenant: _Tenant, args: dict) -> dict:
-    batch_id = int(args["id"])
-    data = _patch(args)
-    if "name" in data and not (data["name"] or "").strip():
-        raise Refusal("name is required")
-    with _ingest_transaction(tenant) as conn:
-        ingest.update_batch(conn, batch_id, data)
-        return _batch_document(conn, batch_id)
-
-
-def _assign_batch_to_deck(tenant: _Tenant, args: dict) -> dict:
-    batch_id = int(args["id"])
-    with _ingest_transaction(tenant) as conn:
-        assigned = ingest.assign_batch_to_deck(
-            conn, batch_id, int(args["deck_id"]), args.get("zone", "mainboard"))
-        return {"assigned": assigned, **_batch_document(conn, batch_id)}
-
-
-def _delete_batch(tenant: _Tenant, args: dict) -> dict:
-    batch_id = int(args["id"])
-    with _ingest_transaction(tenant) as conn:
-        result = ingest.delete_batch(conn, batch_id)
-        return {"deleted": batch_id, "deleted_cards": result["deleted_cards"]}
-
-
 _NULLABLE_STRING = {"type": ["string", "null"]}
 _NULLABLE_NUMBER = {"type": ["number", "null"]}
 
@@ -1106,35 +897,6 @@ _ORDER_LINES_HELP = (
     "(stored as the purchase price); condition defaults to Near Mint, and finish to the "
     "printing's only finish (a printing with several needs finish given). Any bad line "
     "refuses the whole call and nothing is added."
-)
-
-_CORRECTION = {"index": {"type": "integer", "minimum": 0}, "printing_id": _NULLABLE_STRING}
-_CORRECTIONS = {"type": "array", "items": _object(_CORRECTION, ("index", "printing_id"))}
-
-_COMMIT_PROPERTIES = {
-    "commit": {"type": "boolean", "default": False},
-    "deck_id": _ID,
-    "binder_id": _ID,
-}
-
-_BATCH_PROPERTIES = {
-    **_COMMIT_PROPERTIES,
-    "batch_name": _STRING,
-    "product_type": _STRING,
-    "batch_set_code": _STRING,
-}
-
-_IMPORT_HELP = (
-    "Without commit: true nothing is stored: each line comes back with what it resolved "
-    "to, resolved and error, so it can be checked. To correct, edit the input or pass "
-    "corrections, each naming a line's index and the printing_id it should be, or null "
-    "to leave it out; then call again with commit: true. Lines that resolve to nothing "
-    "are not added. deck_id or binder_id (not both) puts the new copies there."
-)
-
-_BATCH_IMPORT_HELP = (
-    "A commit files the copies in one batch (batch_name, default dated; see "
-    "list_batches) and reports it under committed.batch_id."
 )
 
 _LINE = _object(
@@ -1480,6 +1242,61 @@ TOOLS = (
         "ordered: receive_order or delete_copy them first. Copies that have arrived stay "
         "in the collection, no longer under an order.",
         _object({"id": _ID}, ("id",)), _delete_order),
+)
+
+# --- imports and their batches (the steps: mtg_collector/mcp_imports.py) -------
+
+
+def _ingesting(step: Callable[..., dict]) -> Callable[[_Tenant, dict], dict]:
+    """A handler running step in one transaction; its refusals are the tool's."""
+    def handler(tenant: _Tenant, args: dict) -> dict:
+        with tenant.transaction() as conn:
+            try:
+                return step(conn, args)
+            except IngestError as e:
+                raise Refusal(str(e)) from None
+    return handler
+
+
+def _prepare_update_batch(args: dict) -> dict:
+    return _refuse_unknown_keys(
+        args, "update_batch", ("id", "name", "product_type", "set_code", "notes"))
+
+
+def _update_batch(tenant: _Tenant, args: dict) -> dict:
+    return _ingesting(update_batch)(tenant, {"id": args["id"], **_patch(args)})
+
+
+_CORRECTION = {"index": {"type": "integer", "minimum": 0}, "printing_id": _NULLABLE_STRING}
+_CORRECTIONS = {"type": "array", "items": _object(_CORRECTION, ("index", "printing_id"))}
+
+_COMMIT_PROPERTIES = {
+    "commit": {"type": "boolean", "default": False},
+    "deck_id": _ID,
+    "binder_id": _ID,
+}
+
+_BATCH_PROPERTIES = {
+    **_COMMIT_PROPERTIES,
+    "batch_name": _STRING,
+    "product_type": _STRING,
+    "batch_set_code": _STRING,
+}
+
+_IMPORT_HELP = (
+    "Without commit: true nothing is stored: each line comes back with what it resolved "
+    "to, resolved and error, so it can be checked. To correct, edit the input or pass "
+    "corrections, each naming a line's index and the printing_id it should be, or null "
+    "to leave it out; then call again with commit: true. Lines that resolve to nothing "
+    "are not added. deck_id or binder_id (not both) puts the new copies there."
+)
+
+_BATCH_IMPORT_HELP = (
+    "A commit files the copies in one batch (batch_name, default dated; see "
+    "list_batches) and reports it under committed.batch_id."
+)
+
+TOOLS += (
     ToolSpec(
         "import_list",
         "Import a CSV export of another collection site (moxfield, archidekt, deckbox) or a "
@@ -1487,9 +1304,9 @@ TOOLS = (
         "import page does; format defaults to auto-detect. "
         f"{_IMPORT_HELP} {_BATCH_IMPORT_HELP}",
         _object({"text": _STRING,
-                 "format": {**_STRING, "enum": ["auto", *IMPORTERS]},
+                 "format": {**_STRING, "enum": list(CSV_FORMATS)},
                  "corrections": _CORRECTIONS, **_BATCH_PROPERTIES}, ("text",)),
-        _import_list),
+        _ingesting(import_list)),
     ToolSpec(
         "import_order",
         "Import a seller's order text (TCGPlayer or Card Kingdom, HTML or plain text), as "
@@ -1504,14 +1321,14 @@ TOOLS = (
         "copies it lacks. committed.order_ids names the orders that gained copies. "
         "deck_id or binder_id (not both) puts the new copies there.",
         _object({"text": _STRING,
-                 "format": {**_STRING, "enum": list(_ORDER_FORMATS)},
+                 "format": {**_STRING, "enum": list(ORDER_FORMATS)},
                  "corrections": {"type": "array", "items": _object(
                      {"order": {"type": "integer", "minimum": 0}, **_CORRECTION},
                      ("order", "index", "printing_id"))},
                  "skip_orders": {"type": "array", "items": {"type": "integer", "minimum": 0}},
                  "status": {**_STRING, "enum": ["ordered", "owned"]},
                  **_COMMIT_PROPERTIES}, ("text",)),
-        _import_order),
+        _ingesting(import_order)),
     ToolSpec(
         "import_ids",
         "Add cards typed by set code and collector number, as the Manual ID page does. Each "
@@ -1525,19 +1342,19 @@ TOOLS = (
                      ("set_code", "collector_number"))},
                  "condition": {**_STRING, "enum": list(CONDITIONS)},
                  "corrections": _CORRECTIONS, **_BATCH_PROPERTIES}, ("lines",)),
-        _import_ids),
+        _ingesting(import_ids)),
     ToolSpec(
         "list_batches",
         "The import batches, newest first, as the Batches page lists them: id, name, "
         "batch_type, card_count, deck and the rest. Order batches appear only with "
         "type: order.",
-        _object({"type": _STRING}), _list_batches),
+        _object({"type": _STRING}), _ingesting(list_batches)),
     ToolSpec(
         "get_batch",
         "One batch and its cards, each with copy_id, printing_id, name, set_code, "
         "collector_number, finish, condition, status, and the deck, binder or cube "
         "holding it.",
-        _object({"id": _ID}, ("id",)), _get_batch),
+        _object({"id": _ID}, ("id",)), _ingesting(get_batch)),
     ToolSpec(
         "update_batch",
         "Rename a batch or change its product_type, set_code or notes. Partial: an absent "
@@ -1554,14 +1371,14 @@ TOOLS = (
         _object({"id": _ID, "deck_id": _ID,
                  "zone": {**_STRING, "enum": ZONES, "default": "mainboard"}},
                 ("id", "deck_id")),
-        _assign_batch_to_deck),
+        _ingesting(assign_batch_to_deck)),
     ToolSpec(
         "delete_batch",
         "Undo an import: delete the batch and the copies it added. Refused, naming them, "
         "once any has moved (no longer owned, or on a deck, cube or binder; release_deck "
         "first). An order's batch holds no import to undo: delete_copy its copies, then "
         "delete_order, and delete_batch then removes the emptied batch.",
-        _object({"id": _ID}, ("id",)), _delete_batch),
+        _object({"id": _ID}, ("id",)), _ingesting(delete_batch)),
 )
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}
