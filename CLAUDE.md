@@ -411,6 +411,10 @@ assigns copies (`DeckRepository.assign_copies`, keeping the ones still named), w
 expected cards, and rolls back if any line is short; `swap_deck_copy` (`DeckRepository.swap_copy`) exchanges one held copy for another of the same card in one transaction, giving the other constructed deck that held it the out copy. A session manager serves one
 event loop, so each uvicorn listener's lifespan makes its own — which is why `_new_listener`
 runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
+The CSV, order and set-and-number imports and the batch actions have one function per step
+in `services/ingest.py`, which the `/api` routes and the tools (`import_list`,
+`import_order`, `import_ids`, `*_batch`) both call. Deleting a batch takes back its copies
+(`csv_import`, `manual_id`, `deck_acquire`, `jumpstart_crack`), refused once any has moved.
 Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same

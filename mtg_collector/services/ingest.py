@@ -1,0 +1,555 @@
+"""The steps of the CSV, order and set-and-number imports, and of managing their batches.
+
+Each is one function that both the ``/api`` route and the ``/mcp`` tool call, so a
+line resolves the same way on both. A step takes the connection and the payload the
+page sends, and answers what the page is served. ``IngestError`` is its refusal.
+"""
+
+import json
+import os
+import tempfile
+import uuid
+from dataclasses import asdict
+
+from mtg_collector.cli.ingest_ids import RARITY_MAP, lookup_card
+from mtg_collector.db.models import (
+    Batch,
+    BatchRepository,
+    BinderRepository,
+    CardRepository,
+    CollectionEntry,
+    CollectionRepository,
+    DeckRepository,
+    OrderRepository,
+    PrintingRepository,
+    SealedCollectionRepository,
+    SetRepository,
+)
+from mtg_collector.importers import detect_format, get_importer
+from mtg_collector.services.order_parser import ParsedOrder, ParsedOrderItem, parse_order
+from mtg_collector.services.order_resolver import (
+    ResolvedItem,
+    ResolvedOrder,
+    commit_orders,
+    compare_to_stored,
+    resolve_orders,
+)
+from mtg_collector.utils import normalize_condition, normalize_finish
+
+#: Batches whose cards can be taken back out by deleting the batch.
+_REVERSIBLE_BATCH_TYPES = ("csv_import", "manual_id", "deck_acquire")
+
+_ORDER_FIELDS = (
+    "order_number", "source", "seller_name", "order_date", "subtotal", "shipping", "tax",
+    "total", "shipping_status", "estimated_delivery",
+)
+_ITEM_FIELDS = (
+    "card_name", "set_hint", "condition", "foil", "quantity", "price", "treatment",
+    "rarity_hint", "collector_number",
+)
+
+
+class IngestError(Exception):
+    """A step refused: the message and the HTTP status it answers with."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def _create_batch(conn, data: dict, batch_type: str) -> int | None:
+    """The batch a commit files its copies under, when the caller names one."""
+    name = data.get("batch_name")
+    if not name:
+        return None
+    return BatchRepository(conn).create(Batch(
+        id=None,
+        batch_uuid=str(uuid.uuid4()),
+        name=name,
+        batch_type=batch_type,
+        product_type=data.get("product_type"),
+        set_code=data.get("batch_set_code"),
+    ))
+
+
+def _complete_batch(conn, batch_id: int | None, collection_ids: list[int]) -> None:
+    if batch_id and collection_ids:
+        repo = BatchRepository(conn)
+        repo.increment_card_count(batch_id, len(collection_ids))
+        repo.complete(batch_id)
+
+
+def _assign_target(conn, data: dict, collection_ids: list[int], zone: str = "mainboard") -> None:
+    """Put newly added copies on the deck or binder ``assign_target`` names."""
+    target = data.get("assign_target", "")
+    if not target or not collection_ids:
+        return
+    if target.startswith("deck:"):
+        DeckRepository(conn).add_cards(int(target.split(":")[1]), collection_ids, zone=zone)
+    elif target.startswith("binder:"):
+        BinderRepository(conn).add_cards(int(target.split(":")[1]), collection_ids)
+    conn.commit()
+
+
+# --- CSV ----------------------------------------------------------------------
+
+def parse_csv(text: str, fmt: str) -> dict:
+    """CSV or deck-list text as rows, each with the fields a card is looked up by."""
+    text = text.strip()
+    if not text:
+        raise IngestError("No CSV text provided")
+
+    # Write to temp file for existing importer to parse
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".csv", delete=False, encoding="utf-8"
+    ) as tmp:
+        tmp.write(text)
+        tmp_path = tmp.name
+
+    try:
+        if fmt == "auto":
+            try:
+                fmt = detect_format(tmp_path)
+            except ValueError as e:
+                raise IngestError(str(e)) from None
+
+        importer = get_importer(fmt)
+        parsed_rows = []
+        for row in importer.parse_file(tmp_path):
+            name, set_code, cn, qty = importer.row_to_lookup(row)
+            parsed_rows.append({
+                "name": name,
+                "set_code": set_code,
+                "collector_number": cn,
+                "quantity": qty,
+                "raw": row,
+            })
+    except IngestError:
+        raise
+    except Exception as e:
+        raise IngestError(f"Failed to parse CSV: {e}") from None
+    finally:
+        os.unlink(tmp_path)
+
+    return {"format": fmt, "rows": parsed_rows, "total_rows": len(parsed_rows)}
+
+
+def resolve_csv(conn, data: dict) -> dict:
+    """Match each parsed row to a printing in the local database."""
+    fmt = data.get("format")
+    rows = data.get("rows", [])
+    if not fmt or not rows:
+        raise IngestError("Missing format or rows")
+
+    importer = get_importer(fmt)
+    card_repo = CardRepository(conn)
+    set_repo = SetRepository(conn)
+    printing_repo = PrintingRepository(conn)
+
+    resolved = []
+    for idx, row in enumerate(rows):
+        name = row.get("name")
+        set_code = row.get("set_code")
+        cn = row.get("collector_number")
+        qty = row.get("quantity", 1)
+
+        printing_id = importer._resolve_card(card_repo, printing_repo, name, set_code, cn)
+        if printing_id:
+            printing = printing_repo.get(printing_id)
+            card = card_repo.get(printing.oracle_id) if printing else None
+            s = set_repo.get(printing.set_code) if printing else None
+            resolved.append({
+                "index": idx,
+                "name": card.name if card else name,
+                "set_code": printing.set_code if printing else set_code,
+                "set_name": s.set_name if s else "",
+                "collector_number": printing.collector_number if printing else cn,
+                "quantity": qty,
+                "printing_id": printing_id,
+                "image_uri": printing.image_uri or "" if printing else "",
+                "resolved": True,
+                "error": None,
+                "raw": row.get("raw", {}),
+            })
+        else:
+            resolved.append({
+                "index": idx,
+                "name": name,
+                "set_code": set_code,
+                "collector_number": cn,
+                "quantity": qty,
+                "printing_id": None,
+                "image_uri": "",
+                "resolved": False,
+                "error": f"Could not find: {name} ({set_code or 'any set'})",
+                "raw": row.get("raw", {}),
+            })
+
+    found = sum(line["resolved"] for line in resolved)
+    return {
+        "resolved": resolved,
+        "summary": {"total": len(resolved), "resolved": found, "failed": len(resolved) - found},
+    }
+
+
+def commit_csv(conn, data: dict) -> dict:
+    """Add the resolved rows to the collection, as one batch when it is named."""
+    fmt = data.get("format")
+    cards = data.get("cards", [])
+    if not fmt or not cards:
+        raise IngestError("Missing format or cards")
+
+    importer = get_importer(fmt)
+    collection_repo = CollectionRepository(conn)
+    batch_id = _create_batch(conn, data, "csv_import")
+
+    errors = []
+    collection_ids = []
+    for card in cards:
+        printing_id = card.get("printing_id")
+        if not printing_id:
+            continue
+        try:
+            entry = importer.row_to_entry(card.get("raw", {}), printing_id)
+            entry.batch_id = batch_id
+            for _ in range(card.get("quantity", 1)):
+                collection_ids.append(collection_repo.add(entry))
+        except Exception as e:
+            errors.append(f"Error adding {card.get('name', '?')}: {e}")
+
+    _complete_batch(conn, batch_id, collection_ids)
+    conn.commit()
+    _assign_target(conn, data, collection_ids)
+    added = len(collection_ids)
+    return {"cards_added": added, "cards_skipped": len(cards) - added, "errors": errors,
+            "batch_id": batch_id}
+
+
+# --- orders -------------------------------------------------------------------
+
+def parse_orders(data: dict) -> list[dict]:
+    """A seller's order text as one dict per order, each with its items."""
+    fmt = data.get("format")
+    if fmt == "auto":
+        fmt = None
+    orders = []
+    for order in parse_order(data.get("text", ""), fmt):
+        orders.append({
+            **{k: getattr(order, k) for k in _ORDER_FIELDS},
+            "items": [{k: asdict(item)[k] for k in _ITEM_FIELDS} for item in order.items],
+        })
+    return orders
+
+
+def _parsed_order(data: dict) -> ParsedOrder:
+    return ParsedOrder(**{
+        **{k: data.get(k) for k in _ORDER_FIELDS},
+        "source": data.get("source", "tcgplayer"),
+    })
+
+
+def _parsed_item(data: dict, card_name: str) -> ParsedOrderItem:
+    return ParsedOrderItem(
+        card_name=card_name,
+        set_hint=data.get("set_hint"),
+        condition=data.get("condition", "Near Mint"),
+        foil=data.get("foil", False),
+        quantity=data.get("quantity", 1),
+        price=data.get("price"),
+        treatment=data.get("treatment"),
+        rarity_hint=data.get("rarity_hint"),
+        collector_number=data.get("collector_number"),
+    )
+
+
+def resolve_order_data(conn, orders: list[dict], correct=None) -> list[dict]:
+    """Match parsed orders to printings, and say which are already stored.
+
+    ``correct`` changes the resolved orders before they are compared.
+    """
+    parsed = []
+    for data in orders:
+        order = _parsed_order(data)
+        order.items = [_parsed_item(i, i["card_name"]) for i in data.get("items", [])]
+        parsed.append(order)
+
+    resolved = resolve_orders(
+        parsed, CardRepository(conn), SetRepository(conn), PrintingRepository(conn))
+    if correct is not None:
+        correct(resolved)
+
+    order_repo = OrderRepository(conn)
+    result = []
+    for ro in resolved:
+        comparison = compare_to_stored(ro, order_repo, conn)
+        result.append({
+            **{k: getattr(ro.parsed, k) for k in _ORDER_FIELDS},
+            "import_state": comparison["import_state"],
+            "differences": comparison["differences"],
+            "items": [
+                {
+                    "card_name": item.card_name or item.parsed.card_name,
+                    "parsed_name": item.parsed.card_name,
+                    "set_hint": item.parsed.set_hint,
+                    "set_code": item.set_code,
+                    "collector_number": item.collector_number,
+                    "printing_id": item.printing_id,
+                    "image_uri": item.image_uri,
+                    "condition": item.parsed.condition,
+                    "foil": item.parsed.foil,
+                    "quantity": item.parsed.quantity,
+                    "price": item.parsed.price,
+                    "treatment": item.parsed.treatment,
+                    "rarity_hint": item.parsed.rarity_hint,
+                    "error": item.error,
+                    "resolved": item.printing_id is not None,
+                }
+                for item in ro.items
+            ],
+        })
+    return result
+
+
+def commit_order_data(conn, data: dict) -> dict:
+    """Store resolved orders and their copies, and assign the copies if asked."""
+    resolved = []
+    for od in data.get("orders", []):
+        order = ResolvedOrder(parsed=_parsed_order(od))
+        order.items = [
+            ResolvedItem(
+                parsed=_parsed_item(i, i.get("parsed_name", i["card_name"])),
+                printing_id=i.get("printing_id"),
+                card_name=i.get("card_name"),
+                set_code=i.get("set_code"),
+                collector_number=i.get("collector_number"),
+                image_uri=i.get("image_uri"),
+                error=i.get("error"),
+            )
+            for i in od.get("items", [])
+        ]
+        resolved.append(order)
+
+    summary = commit_orders(
+        resolved, OrderRepository(conn), CollectionRepository(conn), conn,
+        status=data.get("status", "ordered"), source=data.get("source", "order_import"),
+        batch_repo=BatchRepository(conn),
+    )
+    _assign_target(conn, data, summary["collection_ids"],
+                   zone=data.get("assign_zone", "mainboard"))
+    return summary
+
+
+# --- set and collector number -------------------------------------------------
+
+def resolve_ids(conn, data: dict) -> dict:
+    """Match typed set and collector numbers to printings.
+
+    A rarity letter picks the promo or token set; a line without one is looked up
+    in the set as typed.
+    """
+    entries = data.get("entries", [])
+    if not entries:
+        raise IngestError("No entries provided")
+
+    set_repo = SetRepository(conn)
+    printing_repo = PrintingRepository(conn)
+
+    set_map = {}
+    set_errors = []
+    for e in entries:
+        raw = e.get("set_code", "").strip()
+        if raw.lower() not in set_map:
+            normalized = set_repo.normalize_code(raw)
+            if not normalized:
+                set_errors.append({"set_code": raw, "error": f"Unknown set code '{raw}'"})
+            set_map[raw.lower()] = normalized
+
+    resolved = []
+    failed = []
+    for idx, e in enumerate(entries):
+        rarity_code = e.get("rarity", "").upper()
+        if rarity_code and rarity_code not in RARITY_MAP:
+            failed.append({"index": idx, **e, "error": f"Invalid rarity code '{rarity_code}'"})
+            continue
+
+        raw_set = e.get("set_code", "").strip()
+        set_code = set_map.get(raw_set.lower())
+        if not set_code:
+            failed.append({"index": idx, **e, "error": f"Unknown set code '{raw_set}'"})
+            continue
+
+        cn_raw = e.get("collector_number", "").strip()
+        cn_stripped = cn_raw.lstrip("0") or "0"
+        rarity = RARITY_MAP.get(rarity_code)
+
+        card_data = lookup_card(set_code, cn_raw, cn_stripped, rarity, printing_repo)
+        if not card_data:
+            failed.append({"index": idx, "rarity_code": rarity_code, "collector_number": cn_raw,
+                           "set_code": raw_set, "foil": e.get("foil", False),
+                           "error": "Card not found (run `mtg cache all` to populate)"})
+            continue
+
+        actual_rarity = card_data.get("rarity", "")
+        image_uris = card_data.get("image_uris") or {}
+        if not image_uris and card_data.get("card_faces"):
+            image_uris = card_data["card_faces"][0].get("image_uris", {})
+
+        resolved.append({
+            "index": idx,
+            "rarity_code": rarity_code,
+            "rarity": rarity,
+            "collector_number": card_data.get("collector_number", cn_raw),
+            "set_code": set_code,
+            "set_name": card_data.get("set_name", ""),
+            "foil": e.get("foil", False),
+            "printing_id": card_data["id"],
+            "card_name": card_data.get("name", "Unknown"),
+            "image_uri": image_uris.get("normal", image_uris.get("small", "")),
+            "actual_rarity": actual_rarity,
+            "rarity_mismatch": rarity not in (None, "promo", "token") and actual_rarity != rarity,
+        })
+
+    return {"resolved": resolved, "failed": failed, "set_errors": set_errors}
+
+
+def commit_ids(conn, data: dict) -> dict:
+    """Add the resolved cards to the collection, as one batch when it is named."""
+    cards = data.get("cards", [])
+    condition = normalize_condition(data.get("condition", "Near Mint"))
+    source = data.get("source", "manual_id")
+
+    collection_repo = CollectionRepository(conn)
+    printing_repo = PrintingRepository(conn)
+    batch_id = _create_batch(conn, data, "manual_id")
+
+    collection_ids = []
+    for card in cards:
+        printing_id = card.get("printing_id")
+        if not printing_id or not printing_repo.get(printing_id):
+            continue
+        finish = normalize_finish("foil" if card.get("foil") else "nonfoil")
+        collection_ids.append(collection_repo.add(CollectionEntry(
+            id=None, printing_id=printing_id, finish=finish, condition=condition,
+            source=source, batch_id=batch_id)))
+
+    _complete_batch(conn, batch_id, collection_ids)
+    conn.commit()
+    _assign_target(conn, data, collection_ids)
+    added = len(collection_ids)
+    return {"added": added, "failed": len(cards) - added, "batch_id": batch_id}
+
+
+# --- batches ------------------------------------------------------------------
+
+def require_batch(repo: BatchRepository, batch_id: int) -> dict:
+    batch = repo.get(batch_id)
+    if not batch:
+        raise IngestError("Batch not found", 404)
+    return batch
+
+
+def update_batch(conn, batch_id: int, data: dict) -> bool:
+    """Change a batch's name, product type, set code or notes; an absent key is kept."""
+    repo = BatchRepository(conn)
+    require_batch(repo, batch_id)
+    changes = {k: data[k] for k in ("name", "product_type", "set_code", "notes") if k in data}
+    updated = repo.update(batch_id, **changes)
+    conn.commit()
+    return updated
+
+
+def assign_batch_to_deck(conn, batch_id: int, deck_id, zone: str) -> int:
+    """Put all of a batch's cards on a deck. Returns how many."""
+    if not deck_id:
+        raise IngestError("deck_id required")
+    batch_repo = BatchRepository(conn)
+    deck_repo = DeckRepository(conn)
+    require_batch(batch_repo, batch_id)
+    collection_ids = [c["id"] for c in batch_repo.get_cards(batch_id)]
+    if not collection_ids:
+        raise IngestError("No cards in batch")
+    if deck_repo.get(int(deck_id)) is None:
+        raise IngestError("deck not found", 404)
+    try:
+        deck_repo.add_cards(int(deck_id), collection_ids, zone=zone)
+    except ValueError as e:
+        raise IngestError(str(e), 409) from None
+    batch_repo.set_deck(batch_id, int(deck_id), zone)
+    conn.commit()
+    return len(collection_ids)
+
+
+def delete_batch(conn, batch_id: int) -> dict:
+    """Undo a batch: delete it and the cards it added.
+
+    Refused once any of its cards has moved, and for the kinds of batch that are
+    not one reversible act of adding cards.
+    """
+    repo = BatchRepository(conn)
+    batch = require_batch(repo, batch_id)
+    batch_type = batch["batch_type"]
+    try:
+        if batch_type in _REVERSIBLE_BATCH_TYPES:
+            result = repo.reverse_batch(batch_id)
+        elif batch_type == "jumpstart_crack":
+            result = _reverse_jumpstart_crack(conn, batch)
+        else:
+            why = ("; an order's copies are deleted one by one, then the order"
+                   if batch_type == "order" else "")
+            raise IngestError(f"Cannot reverse batch of type '{batch_type}'{why}")
+    except ValueError as e:
+        raise IngestError(str(e), 409) from None
+    conn.commit()
+    return result
+
+
+def _reverse_jumpstart_crack(conn, batch: dict) -> dict:
+    """Reverse a jumpstart_crack batch: restore sealed entry and delete cards.
+
+    Raises ValueError naming moved cards if any card has been assigned to a
+    deck or binder, or is no longer owned. No changes are made on ValueError.
+    Returns {"deleted_cards": N, "batch_id": id}.
+    """
+    batch_id = batch["id"]
+
+    rows = conn.execute(
+        """SELECT c.id, c.status, c.binder_id,
+                  COALESCE(c.card_name, 'card #' || c.id) AS name,
+                  (SELECT 1 FROM deck_cards dc
+                   WHERE dc.collection_id = c.id LIMIT 1) AS in_deck,
+                  (SELECT 1 FROM cube_copies cc
+                   WHERE cc.collection_id = c.id) AS in_cube
+           FROM collection c WHERE c.batch_id = ?""",
+        (batch_id,),
+    ).fetchall()
+
+    moved = [
+        r["name"]
+        for r in rows
+        if r["status"] != "owned" or r["binder_id"] is not None or r["in_deck"]
+        or r["in_cube"]
+    ]
+    if moved:
+        names = ", ".join(moved[:10])
+        suffix = f" (and {len(moved) - 10} more)" if len(moved) > 10 else ""
+        raise ValueError(
+            f"Cannot undo: {len(moved)} card(s) have moved — {names}{suffix}"
+        )
+
+    notes = batch.get("notes") or ""
+    sealed_collection_id = None
+    try:
+        sealed_collection_id = json.loads(notes).get("sealed_collection_id")
+    except (ValueError, TypeError):
+        pass
+
+    if sealed_collection_id is not None:
+        sealed_repo = SealedCollectionRepository(conn)
+        sealed_entry = sealed_repo.get(int(sealed_collection_id))
+        if sealed_entry and sealed_entry.status == "opened":
+            sealed_repo.dispose(int(sealed_collection_id), "owned")
+
+    result = CollectionRepository(conn).bulk_delete([r["id"] for r in rows])
+    conn.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
+
+    return {"deleted_cards": len(result["deleted"]), "batch_id": batch_id}

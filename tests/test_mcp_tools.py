@@ -2309,7 +2309,7 @@ def _imported(world, **arguments):
     return world.ok("import_list", text=CSV, commit=True, **arguments)["committed"]["batch_id"]
 
 
-def _copy_ids(batch):
+def _batch_copy_ids(batch):
     return sorted(c["copy_id"] for c in batch["cards"])
 
 
@@ -2421,9 +2421,15 @@ def test_import_order_corrects_a_line_and_leaves_an_order_out(world):
     [line] = preview["orders"][0]["items"]
     assert (line["printing_id"], line["card_name"], line["error"]) == (
         other, world.other["name"], None)
-    done = world.ok("import_order", text=ORDER_TEXT, commit=True,
-                    corrections=[{"order": 0, "index": 0, "printing_id": None}])
-    assert (done["committed"]["cards_added"], done["committed"]["errors"]) == (0, [])
+    assert "nothing to commit" in world.refused(
+        "import_order", text=ORDER_TEXT, commit=True,
+        corrections=[{"order": 0, "index": 0, "printing_id": None}])
+    assert world.ok("list_orders") == {"orders": []}
+    done = world.ok("import_order", text=ORDER_TEXT, commit=True, status="owned",
+                    corrections=[{"order": 0, "index": 0, "printing_id": other}])
+    [order_id] = done["committed"]["order_ids"]
+    assert [(c["printing_id"], c["status"])
+            for c in world.ok("get_order", id=order_id)["copies"]] == [(other, "owned")] * 2
     assert "nothing to commit" in world.refused(
         "import_order", text=ORDER_TEXT, commit=True, skip_orders=[0])
     assert "no order 3" in world.refused("import_order", text=ORDER_TEXT, skip_orders=[3])
@@ -2480,7 +2486,7 @@ def test_update_batch_changes_only_the_keys_given(world):
 
 def test_assign_and_delete_batch_behave_as_the_batch_endpoints_do(world):
     batch = _imported(world)
-    copies = _copy_ids(world.ok("get_batch", id=batch))
+    copies = _batch_copy_ids(world.ok("get_batch", id=batch))
     deck = world.built_deck()
     done = world.ok("assign_batch_to_deck", id=batch, deck_id=deck, zone="sideboard")
     assert (done["assigned"], done["batch"]["deck_id"], done["batch"]["deck_zone"]) == (

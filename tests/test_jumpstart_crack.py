@@ -358,7 +358,7 @@ class TestJumpstartCrackUndo:
         batch = batch_repo.get(batch_id)
         assert batch is not None
 
-        # Re-implement the reverse logic (mirrors _reverse_jumpstart_crack_batch)
+        # Re-implement the reverse logic (mirrors services.ingest._reverse_jumpstart_crack)
         rows = db.execute(
             "SELECT id FROM collection WHERE batch_id = ?", (batch_id,)
         ).fetchall()
