@@ -284,3 +284,31 @@ def test_every_import_puts_its_new_copies_on_the_deck_or_binder_named(
            "binder_id": "SELECT binder_id FROM collection WHERE id > ?"}[target]
     held = mcp_world.query(world.db, sql, (start,))
     assert held and set(held) == {(holder,)}
+
+
+def test_delete_batch_takes_back_the_copies_typed_by_set_and_number(world):
+    start = _last_copy(world)
+    batch = world.ok("import_ids", commit=True,
+                     lines=[{"set_code": "tmp", "collector_number": "57"}])
+    batch_id = batch["committed"]["batch_id"]
+    assert world.ok("delete_batch", id=batch_id) == {"deleted": batch_id, "deleted_cards": 1}
+    assert _added_since(world, start) == []
+
+
+def _ck_invoice(quantity):
+    """A Card Kingdom invoice page, which carries an order number."""
+    return ('<h1>My Account / Order #161969019</h1><table class="orderContents"><tr>'
+            f"<td>Counterspell</td><td>NM</td><td>{quantity}</td><td>$1.00</td></tr></table>")
+
+
+def test_import_order_names_a_stored_order_only_when_it_gains_copies(world):
+    first = world.ok("import_order", text=_ck_invoice(1), commit=True)["committed"]
+    [order_id] = first["order_ids"]
+
+    more = world.ok("import_order", text=_ck_invoice(3), commit=True)["committed"]
+    assert (more["orders_created"], more["orders_updated"], more["cards_added"],
+            more["order_ids"]) == (0, 1, 2, [order_id])
+
+    same = world.ok("import_order", text=_ck_invoice(3), commit=True)["committed"]
+    assert (same["orders_skipped"], same["cards_added"], same["order_ids"]) == (1, 0, [])
+    assert len(world.ok("get_order", id=order_id)["copies"]) == 3
