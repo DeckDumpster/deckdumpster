@@ -28,6 +28,12 @@ from starlette.responses import JSONResponse, Response
 
 METADATA_PATH = "/.well-known/oauth-protected-resource"
 
+# The agent skills' OAuth client (skill_client.py): Pocket ID registers no clients, so it
+# reads this document from the URL the client presents as its id.
+SKILL_CLIENT_PATH = "/oauth/skill-client.json"
+SKILL_CALLBACK_PORT = 47823
+SKILL_REDIRECT_URI = f"http://127.0.0.1:{SKILL_CALLBACK_PORT}/callback"
+
 # Nothing configures logging, so only WARNING and above reaches stderr: the audit lines
 # are logged there. They never carry a token, an email or a subject.
 log = logging.getLogger(__name__)
@@ -76,6 +82,7 @@ class McpAuth:
         inserted = METADATA_PATH + self.resource_path
         self.metadata_url = f"{resource.scheme}://{resource.netloc}{inserted}"
         self.metadata_paths = (inserted, METADATA_PATH)
+        self.skill_client_id = f"{resource.scheme}://{resource.netloc}{SKILL_CLIENT_PATH}"
 
     def on_resource(self, path: str) -> bool:
         return path == self.resource_path or path.startswith(self.resource_path + "/")
@@ -85,6 +92,16 @@ class McpAuth:
         return JSONResponse(
             {"resource": cfg.mcp_resource, "authorization_servers": [cfg.issuer]},
             headers={"Cache-Control": "no-store"})
+
+    def skill_client(self) -> Response:
+        return JSONResponse({
+            "client_id": self.skill_client_id,
+            "client_name": "DeckDumpster agent skills",
+            "redirect_uris": [SKILL_REDIRECT_URI],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "none",
+        })
 
     def check(self, authorization: str | None) -> BearerUser | Refusal:
         """Judge an Authorization header. Blocks: it may fetch keys or read the registry."""

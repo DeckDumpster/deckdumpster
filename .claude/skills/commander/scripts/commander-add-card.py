@@ -9,9 +9,9 @@ Mass Disruption, Plan Cards) and/or custom sub-plan names defined during plan cr
 """
 import sys
 
-from api_client import DeckBuilderClient, parse_host_arg
+from mtg_collector.skill_client import call
 
-base_url, argv = parse_host_arg(sys.argv)
+argv = sys.argv
 
 if len(argv) < 3:
     print("Usage: commander-add-card.py <deck_id> <collection_id> --categories <name> ...")
@@ -33,11 +33,8 @@ if not categories:
     print("Error: --categories requires at least one category name.")
     sys.exit(1)
 
-client = DeckBuilderClient(base_url)
-result = client.post(f"/api/deck-builder/{deck_id}/cards", {
-    "collection_id": collection_id,
-    "categories": categories,
-})
+result = call("add_commander_card", id=deck_id, collection_id=collection_id,
+              categories=categories)
 
 # --- Card confirmation ---
 print(f"Added: {result['name']} [{', '.join(result.get('categories', []))}]")

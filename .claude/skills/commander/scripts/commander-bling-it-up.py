@@ -19,9 +19,9 @@ Ties broken by: foil > nonfoil, then collection_id DESC (newer).
 """
 import sys
 
-from api_client import DeckBuilderClient, parse_host_arg
+from mtg_collector.skill_client import call
 
-base_url, argv = parse_host_arg(sys.argv)
+argv = sys.argv
 
 if len(argv) < 2:
     print("Usage: commander-bling-it-up.py <deck_id> [--dry-run]")
@@ -30,8 +30,7 @@ if len(argv) < 2:
 deck_id = int(argv[1])
 dry_run = "--dry-run" in argv
 
-client = DeckBuilderClient(base_url)
-result = client.post(f"/api/deck-builder/{deck_id}/bling", {"dry_run": dry_run})
+result = call("bling_deck", id=deck_id, dry_run=dry_run)
 
 swaps = result.get("swaps", [])
 if not swaps:
@@ -46,6 +45,6 @@ for s in swaps:
     print(f"    → {s['new_set']} ({s['new_finish']}, score {s['new_score']}) [{tags}]")
 
 if dry_run:
-    print(f"\n[dry-run] No changes made. Run without --dry-run to apply.")
+    print("\n[dry-run] No changes made. Run without --dry-run to apply.")
 elif result.get("applied"):
     print(f"\nApplied {len(swaps)} bling upgrade{'s' if len(swaps) != 1 else ''}.")

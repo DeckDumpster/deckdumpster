@@ -9,39 +9,32 @@ Usage:
 import argparse
 import sys
 
-from api_client import DeckBuilderClient, parse_host_arg
+from mtg_collector.skill_client import call, call_each
 
 
 def main():
-    base_url, argv = parse_host_arg(sys.argv)
 
     parser = argparse.ArgumentParser(
         description="Remove cards from a hypothetical Jumpstart deck"
     )
     parser.add_argument("cards", nargs="+", help="Card names to remove")
     parser.add_argument("--deck", required=True, type=int, help="Deck ID")
-    args = parser.parse_args(argv[1:])
+    args = parser.parse_args(sys.argv[1:])
 
-    client = DeckBuilderClient(base_url)
-
-    # Fetch current deck cards to map names → printing_ids
-    deck_cards = client.get(f"/api/decks/{args.deck}/cards")
-    name_to_pid = {}
-    for c in deck_cards:
-        name_to_pid[c["name"]] = c["printing_id"]
-
-    removed = []
-    not_found = []
-    for name in args.cards:
-        pid = name_to_pid.get(name)
-        if not pid:
-            not_found.append(name)
-            continue
-        client.post(
-            f"/api/decks/{args.deck}/expected-cards/remove",
-            {"printing_id": pid},
-        )
-        removed.append(name)
+    # get_deck also lists held copies, so a name can carry printings that are not
+    # planned: drop every one, and believe what the server says it removed.
+    lines = call("get_deck", id=args.deck)["lines"]
+    printings = {}
+    for line in lines:
+        printings.setdefault(line["name"], []).append(line["printing_id"])
+    named = [name for name in args.cards if name in printings]
+    results = call_each("remove_planned_cards", [
+        {"id": args.deck, "printing_ids": printings[name]} for name in named
+    ]) if named else []
+    removed = [name for name, result in zip(named, results) if result["removed"]]
+    not_found = [name for name in args.cards if name not in removed]
+    if results:
+        lines = results[-1]["lines"]
 
     if removed:
         print(f"Removed {len(removed)} cards from deck {args.deck}:")
@@ -54,10 +47,7 @@ def main():
             print(f"  ? {name}")
 
     # Show remaining count
-    remaining = client.get(f"/api/decks/{args.deck}/cards")
-    non_land = [c for c in remaining if "Land" not in (c.get("type_line") or "")
-                or "Basic" not in (c.get("type_line") or "")]
-    print(f"\nDeck now has {len(remaining)} cards total")
+    print(f"\nDeck now has {sum(line['qty'] for line in lines)} cards total")
 
 
 if __name__ == "__main__":
