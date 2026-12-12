@@ -3869,7 +3869,7 @@ class CubePasteError(ValueError):
 
 
 class CubeRepository:
-    """Cubes: a name, a description and a list of cards (oracle_id, qty, preferred
+    """Cubes: a name, a description, a storage location and a list of cards (oracle_id, qty, preferred
     printing) and holds owned copies directly (``cube_copies``), taken and released by
     copy id and never moved by an edit to the list.  Every change to the list lands in
     ``cube_changes``, one row per line added, cut or altered.
@@ -3900,25 +3900,30 @@ class CubeRepository:
         self._name_free(name)
         ts = now_iso()
         return self.conn.execute(
-            "INSERT INTO cubes (name, description, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (name, data.get("description"), ts, ts),
+            "INSERT INTO cubes (name, description, storage_location, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (name, data.get("description"), data.get("storage_location") or None, ts, ts),
         ).lastrowid
 
     def update(self, cube_id: int, data: Dict[str, Any]) -> bool:
-        """Partial: an absent key is left alone; "" or null clears the description."""
+        """Partial: an absent key is left alone; "" or null clears the description
+        or the storage location."""
         cube = self.get(cube_id)
         if cube is None:
             return False
-        unknown = set(data) - {"name", "description"}
+        unknown = set(data) - {"name", "description", "storage_location"}
         if unknown:
-            raise ValueError(f"unknown key {sorted(unknown)[0]!r}; update takes name, description")
-        if data.get("description") == "":
-            data = {**data, "description": None}
+            raise ValueError(f"unknown key {sorted(unknown)[0]!r}; "
+                             "update takes name, description, storage_location")
+        data = {key: None if value == "" and key != "name" else value
+                for key, value in data.items()}
         name = self._name(data["name"]) if "name" in data else cube["name"]
         self._name_free(name, cube_id)
         self.conn.execute(
-            "UPDATE cubes SET name = ?, description = ?, updated_at = ? WHERE id = ?",
-            (name, data.get("description", cube["description"]), now_iso(), cube_id),
+            "UPDATE cubes SET name = ?, description = ?, storage_location = ?, updated_at = ? "
+            "WHERE id = ?",
+            (name, data.get("description", cube["description"]),
+             data.get("storage_location", cube["storage_location"]), now_iso(), cube_id),
         )
         return True
 

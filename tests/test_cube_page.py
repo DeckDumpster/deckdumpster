@@ -817,11 +817,38 @@ def test_renaming_sends_the_name_and_description_and_the_new_name_shows_on_both_
     page.locator("#rename-save").click()
     page.wait_for_function("document.querySelector('#cube-head h2').innerText === 'New Name'")
 
-    assert POSTS == [("PUT", "/api/cubes/7", {"name": "New Name", "description": "d"})]
+    assert POSTS == [("PUT", "/api/cubes/7",
+                      {"name": "New Name", "description": "d", "storage_location": ""})]
     assert not page.locator("#rename-modal.active").count()
     page.goto("https://cube.test/cubes")
     page.wait_for_selector(".deck-card h3 a")
     assert page.locator(".deck-card h3 a").inner_text() == "New Name"
+
+
+def test_a_location_saved_in_the_edit_modal_shows_on_the_cube_page_and_the_cubes_list(page):
+    stored = {**CUBE, "storage_location": "shelf 2, left side"}
+    WRITE_REPLY["reply"] = (200, stored)
+    page.locator("#rename-btn").click()
+    assert page.locator("#rename-location").input_value() == ""
+    page.locator("#rename-location").fill("  shelf 2, left side ")
+    STATE["cube"] = stored
+
+    page.locator("#rename-save").click()
+    page.wait_for_selector("#cube-location")
+
+    assert POSTS == [("PUT", "/api/cubes/7", {
+        "name": "Test Cube", "description": "d", "storage_location": "shelf 2, left side"})]
+    assert page.locator("#cube-location").inner_text() == "Location: shelf 2, left side"
+    page.locator("#rename-btn").click()
+    assert page.locator("#rename-location").input_value() == "shelf 2, left side"
+
+    page.goto("https://cube.test/cubes")
+    page.wait_for_selector(".deck-card h3 a")
+    assert page.locator(".deck-card .meta .location").inner_text() == "shelf 2, left side"
+    page.locator("#view-table-btn").click()
+    page.wait_for_selector(".deck-table")
+    assert page.locator(".deck-table tbody tr .location").inner_text() == "shelf 2, left side"
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_a_refused_rename_shows_in_the_modal_which_stays_open(page):

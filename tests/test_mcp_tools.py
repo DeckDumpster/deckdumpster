@@ -1653,6 +1653,21 @@ def test_a_cube_is_listed_edited_cut_renamed_and_deleted_with_every_change_logge
     assert "not found" in world.refused("get_cube", id=cube_id)
 
 
+def test_a_cubes_storage_location_is_set_read_and_cleared(world):
+    made = world.ok("create_cube", name="Mine", storage_location="closet")["cube"]
+    assert made["storage_location"] == "closet"
+    moved = world.ok("update_cube", id=made["id"], storage_location="shelf 2")["cube"]
+    assert moved["storage_location"] == "shelf 2"
+    assert world.ok("get_cube", id=made["id"])["cube"]["storage_location"] == "shelf 2"
+    assert [c["storage_location"] for c in world.ok("list_cubes")["cubes"]] == ["shelf 2"]
+    renamed = world.ok("update_cube", id=made["id"], name="Ours")["cube"]
+    assert renamed["storage_location"] == "shelf 2"
+    for cleared in ("", None):
+        world.ok("update_cube", id=made["id"], storage_location="shelf 2")
+        out = world.ok("update_cube", id=made["id"], storage_location=cleared)["cube"]
+        assert out["storage_location"] is None
+
+
 def test_build_cube_list_writes_one_line_per_non_basic_card_at_its_rarity(world):
     _cube_set(world)
     cube_id = world.ok("create_cube", name="Zcb")["cube"]["id"]
