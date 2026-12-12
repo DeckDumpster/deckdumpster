@@ -194,7 +194,7 @@ def test_a_batch_with_a_copy_a_cube_holds_is_not_reversed(db_path):
     copy = conn.execute("SELECT id FROM collection").fetchone()[0]
     cubes.hold_copies(cube, [copy])
     with pytest.raises(ValueError):
-        BatchRepository(conn).reverse_acquire_batch(1)
+        BatchRepository(conn).reverse_batch(1)
     assert conn.execute("SELECT COUNT(*) FROM collection").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM cube_copies").fetchone()[0] == 1
 

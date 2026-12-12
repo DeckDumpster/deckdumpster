@@ -18,6 +18,8 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "get_deck", "create_deck", "set_deck_lines", "release_deck", "delete_deck",
          "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
          "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy",
+         "import_list", "import_order", "import_ids", "list_batches", "get_batch",
+         "update_batch", "assign_batch_to_deck", "delete_batch",
          "swap_deck_copy", "delete_copy", "list_cubes", "get_cube", "create_cube",
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
