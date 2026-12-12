@@ -122,8 +122,9 @@ def test_the_commander_search_row_carries_the_cards_owned_count(db):
 # -- a picked printing is one of the image's candidates ---------------------------------
 
 
+@pytest.mark.parametrize("matches", [[[{"printing_id": "bolt-isd"}]], []])
 @pytest.mark.parametrize("endpoint", ["confirm", "correct"])
-def test_a_printing_picked_in_the_field_is_saved_among_the_images_candidates(db, endpoint):
+def test_a_printing_picked_in_the_field_is_saved_among_the_images_candidates(db, endpoint, matches):
     """The field's search saves nothing on a keystroke, and Recent resolves a confirmed
     card out of the image's candidates, so the pick itself has to put it there."""
     conn = sqlite3.connect(db)
@@ -131,7 +132,7 @@ def test_a_printing_picked_in_the_field_is_saved_among_the_images_candidates(db,
         "INSERT INTO ingest_images (filename, stored_name, md5, status, disambiguated,"
         " scryfall_matches, created_at, updated_at)"
         " VALUES ('x.jpg', 'x.jpg', 'abc', 'DONE', ?, ?, 'then', 'then')",
-        (json.dumps([None]), json.dumps([[{"printing_id": "bolt-isd"}]]))).lastrowid
+        (json.dumps([None]), json.dumps(matches))).lastrowid
     conn.commit()
     conn.close()
 
@@ -139,7 +140,8 @@ def test_a_printing_picked_in_the_field_is_saved_among_the_images_candidates(db,
          {"image_id": image_id, "card_idx": 0, "printing_id": "bolt-m10", "finish": "nonfoil"})
 
     conn = sqlite3.connect(db)
-    (matches,) = conn.execute(
+    (saved,) = conn.execute(
         "SELECT scryfall_matches FROM ingest_images WHERE id = ?", (image_id,)).fetchone()
     conn.close()
-    assert [c["printing_id"] for c in json.loads(matches)[0]] == ["bolt-m10", "bolt-isd"]
+    listed = [c["printing_id"] for c in (matches[0] if matches else [])]
+    assert [c["printing_id"] for c in json.loads(saved)[0]] == ["bolt-m10", *listed]

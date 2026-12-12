@@ -212,11 +212,18 @@ async function searchOwnedCards(text) {
   if (q.length < 2) return [];
   const data = await binderApi(`/api/collection?q=${encodeURIComponent(q)}&status=owned&limit=${PICKER_PAGE_SIZE}&offset=0`);
   if (!data.rows.length) return { rows: [], note: 'No matching cards found' };
-  return {
-    rows: data.rows.map(c => ({
-      key: `${c.printing_id}|${c.finish}`, label: c.name, image: c.image_uri,
+  // The collection splits a printing and finish by condition and order; a pick is both.
+  const picks = new Map();
+  for (const c of data.rows) {
+    const key = `${c.printing_id}|${c.finish}`;
+    if (picks.has(key)) picks.get(key).owned += c.qty;
+    else picks.set(key, {
+      key, label: c.name, image: c.image_uri,
       set: `${c.set_code.toUpperCase()} #${c.collector_number} · ${c.finish}`, owned: c.qty,
-    })),
+    });
+  }
+  return {
+    rows: [...picks.values()],
     note: data.total > data.rows.length
       ? `Showing ${data.rows.length.toLocaleString()} of ${data.total.toLocaleString()} matches — narrow the search to see the rest`
       : null,

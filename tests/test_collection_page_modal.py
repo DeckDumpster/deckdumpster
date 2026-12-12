@@ -610,6 +610,24 @@ def test_recent_confirms_the_printing_and_finish_picked_from_the_card_field(page
     assert (sent[0]["printing_id"], sent[0]["finish"]) == ("p-bolt", "foil")
 
 
+def test_tabbing_through_recents_prefilled_replace_field_picks_nothing(page):
+    """A pick there replaces the filed copy, so a name the page filled in opens nothing."""
+    sent = []
+    page.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
+    page.goto("https://collection.test/recent")
+    page.evaluate("""() => {
+      document.body.insertAdjacentHTML('afterbegin',
+        '<input id="acc-search-input-7" value="bolt"><input id="acc-set-input-7">');
+      accWireSearch(7);
+    }""")
+    page.locator("#acc-search-input-7").focus()
+    page.wait_for_timeout(200)
+
+    page.keyboard.press("Tab")
+
+    assert sent == []
+
+
 def test_disambiguate_selects_the_printing_picked_from_the_card_field(page):
     page.goto("https://collection.test/disambiguate")
     page.locator(".search-input").fill("bolt")

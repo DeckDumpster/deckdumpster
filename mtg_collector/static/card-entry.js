@@ -1,7 +1,8 @@
 /* card-entry.js — the one card-name field and its dropdown (sp-0xolvf).
  *
  * cardEntry(input, {search, onPick, listId}) gives `input` the field every page shares.
- * `search(text, input)` runs on every keystroke and on focus, and returns (or resolves
+ * `search(text, input)` runs on every keystroke, and on focus unless the text is the
+ * input's prefilled value, and returns (or resolves
  * to) the rows, or `{rows, note}` where the note is a line that cannot be picked. A row is
  * `{label, hint?, cat?}`, or, for a card, `{label, image, set, owned}`; `key` names it in
  * the markup. `onPick(row)` gets the row the person chose.
@@ -119,7 +120,12 @@ function cardEntry(input, {search, onPick, listId}) {
   }
 
   input.addEventListener('input', refresh);
-  input.addEventListener('focus', () => { clearTimeout(blurTimer); refresh(); });
+  input.addEventListener('focus', () => {
+    clearTimeout(blurTimer);
+    // A value the page filled in is not a search the person asked for: focusing it
+    // opens nothing, so tabbing past it cannot pick.
+    if (!input.value || input.value !== input.defaultValue) refresh();
+  });
   input.addEventListener('blur', () => { blurTimer = setTimeout(hide, 150); });
 
   input.addEventListener('keydown', (e) => {

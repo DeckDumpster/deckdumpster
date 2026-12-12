@@ -1429,8 +1429,9 @@ def _cached_printing(conn, printing_id):
 
 def _keep_chosen_candidate(matches, card_idx, printing):
     """The chosen printing stays among the card's candidates, where the pages look it up."""
-    if card_idx >= len(matches):
-        return
+    # A card recognition found nothing for has no slot until a printing is picked.
+    while len(matches) <= card_idx:
+        matches.append([])
     held = {c.get("printing_id") or c.get("scryfall_id") for c in matches[card_idx]}
     card_data = printing.get_card_data()
     if printing.printing_id not in held and card_data:
