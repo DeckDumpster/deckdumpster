@@ -1,0 +1,24 @@
+/* The card-entry field's dropdown (card-entry.js). Every page shows the same one. */
+.card-entry { position: relative; }
+.ac-dropdown {
+  display: none; position: absolute; top: 100%; left: 0; right: 0;
+  background: #16213e; border: 1px solid #0f3460; border-top: none;
+  border-radius: 0 0 6px 6px; max-height: 260px; overflow-y: auto;
+  z-index: 100; box-shadow: 0 4px 12px rgba(0,0,0,0.4); text-align: left;
+}
+.ac-dropdown.open { display: block; }
+.ac-item {
+  padding: 6px 12px; cursor: pointer; font-size: 0.85rem;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.ac-item:hover, .ac-item.active { background: #0f3460; }
+.ac-item .ac-label { color: #e0e0e0; }
+.ac-item .ac-hint { color: #888; font-size: 0.75rem; margin-left: 12px; white-space: nowrap; }
+.ac-item .ac-cat { color: #e94560; font-size: 0.7rem; text-transform: uppercase; margin-left: 8px; }
+.ac-item.ac-card { justify-content: flex-start; gap: 8px; }
+.ac-img { width: 30px; height: 42px; flex: none; object-fit: cover; border-radius: 3px; }
+.ac-text { display: flex; flex-direction: column; min-width: 0; }
+.ac-card .ac-label, .ac-set { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-meta { display: flex; flex-wrap: wrap; column-gap: 8px; color: #888; font-size: 0.75rem; min-width: 0; }
+.ac-owned { white-space: nowrap; }
+.ac-note { padding: 6px 12px; color: #888; font-size: 0.8rem; }
