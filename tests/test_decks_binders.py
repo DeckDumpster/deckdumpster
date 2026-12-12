@@ -477,19 +477,19 @@ class TestDeckRepository:
         after = {d["id"]: d for d in deck_repo.list_all()}[deck_id]["card_count"]
         assert after == before - 1
 
-    def test_bulk_delete_drops_deck_rows(self, seeded_db):
+    def test_bulk_delete_skips_copies_a_deck_holds(self, seeded_db):
         db, card_ids = seeded_db
         deck_repo = DeckRepository(db)
         deck_id = deck_repo.add(Deck(id=None, name="D", state_id=DECK_STATE_CONSTRUCTED))
-        deck_repo.add_cards(deck_id, card_ids)
+        deck_repo.add_cards(deck_id, card_ids[:2])
         db.commit()
 
-        result = CollectionRepository(db).bulk_delete(card_ids[:2])
+        result = CollectionRepository(db).bulk_delete(card_ids[:3])
         db.commit()
 
-        assert result["deleted"] == card_ids[:2]
+        assert (result["deleted"], result["skipped"]) == (card_ids[2:3], card_ids[:2])
         rows = db.execute("SELECT collection_id FROM deck_cards WHERE deck_id = ?", (deck_id,)).fetchall()
-        assert [r[0] for r in rows] == [card_ids[2]]
+        assert [r[0] for r in rows] == card_ids[:2]
 
     def test_wipe_user_data_leaves_no_deck_rows(self, seeded_db):
         from mtg_collector.cli.demo_data import wipe_user_data

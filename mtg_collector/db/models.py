@@ -1086,12 +1086,44 @@ class CollectionRepository:
         )
         return [dict(row) for row in cursor]
 
-    # Valid status transitions for dispose()
+    # The one rule for a copy's status changes and deletion: what each status
+    # may change to, in the order a page offers them. Every path that changes or
+    # deletes a copy on a caller's behalf decides by this, and pages are told the
+    # answer with each copy (get_copies) rather than holding their own.
     VALID_TRANSITIONS = {
-        'owned': {'sold', 'traded', 'gifted', 'lost', 'listed'},
-        'listed': {'sold', 'owned'},
-        'lost': {'owned'},
+        'owned': ('listed', 'sold', 'traded', 'gifted', 'lost', 'removed', 'ordered'),
+        'ordered': ('owned',),
+        'listed': ('owned', 'sold'),
+        'sold': ('owned',),
+        'traded': ('owned',),
+        'gifted': ('owned',),
+        'lost': ('owned',),
+        'removed': ('owned',),
     }
+    DELETABLE_STATUSES = ('owned', 'ordered')
+
+    def _holder_refusal(self, copy_id: int) -> Optional[str]:
+        """Why the deck or cube holding a copy forbids touching it, or None."""
+        decks = DeckRepository(self.conn)
+        deck = decks.holder_of(copy_id)
+        if deck is not None:
+            return (f"copy {copy_id} is reserved by deck {deck['name']!r} (id {deck['id']}); "
+                    "release it from the deck first")
+        cube = decks.cube_holder_of(copy_id)
+        if cube is not None:
+            return (f"copy {copy_id} is held by cube {cube['name']!r} (id {cube['id']}); "
+                    "release it from the cube first")
+        return None
+
+    def _delete_refusal(self, entry: CollectionEntry) -> Optional[str]:
+        """Why a copy may not be deleted, or None."""
+        held = self._holder_refusal(entry.id)
+        if held is not None:
+            return held
+        if entry.status not in self.DELETABLE_STATUSES:
+            return (f"Cannot delete entry with status '{entry.status}' — "
+                    "only 'owned' or 'ordered' entries can be deleted")
+        return None
 
     def get_copies(
         self,
@@ -1143,6 +1175,8 @@ class CollectionRepository:
             copy = dict(row)
             # Attach status history
             copy['status_history'] = self.get_status_history(copy['id'])
+            copy['allowed_statuses'] = list(self.VALID_TRANSITIONS[copy['status']])
+            copy['deletable'] = copy['status'] in self.DELETABLE_STATUSES
             copies.append(copy)
         return copies
 
@@ -1179,27 +1213,30 @@ class CollectionRepository:
             copies.append(copy)
         return copies
 
-    def dispose(
+    def change_status(
         self,
         entry_id: int,
         new_status: str,
         sale_price: Optional[float] = None,
         note: Optional[str] = None,
     ) -> bool:
-        """Transition a card to a disposition status (sold, traded, gifted, lost, listed).
+        """Change a copy's status, as VALID_TRANSITIONS and its holder allow.
 
-        Validates that the transition is allowed, then updates via the existing
-        update() method which handles status_log.
+        The status it already has is accepted and logs nothing. ``note`` is the
+        status_log entry's note. Raises ValueError with the refusal.
         """
         entry = self.get(entry_id)
         if not entry:
             raise ValueError(f"Collection entry {entry_id} not found")
 
-        allowed = self.VALID_TRANSITIONS.get(entry.status)
-        if not allowed or new_status not in allowed:
-            raise ValueError(
-                f"Cannot transition from '{entry.status}' to '{new_status}'"
-            )
+        if new_status != entry.status:
+            held = self._holder_refusal(entry_id)
+            if held is not None:
+                raise ValueError(held)
+            if new_status not in self.VALID_TRANSITIONS[entry.status]:
+                raise ValueError(
+                    f"Cannot transition from '{entry.status}' to '{new_status}'"
+                )
 
         entry.status = new_status
         if sale_price is not None:
@@ -1209,16 +1246,14 @@ class CollectionRepository:
     def delete_with_lineage(self, entry_id: int) -> bool:
         """Delete a collection entry and its ingest_lineage rows.
 
-        Only allows deletion of entries with status 'owned' or 'ordered'.
+        Raises ValueError with the refusal if the delete rule forbids it.
         """
         entry = self.get(entry_id)
         if not entry:
             raise ValueError(f"Collection entry {entry_id} not found")
-        if entry.status not in ('owned', 'ordered'):
-            raise ValueError(
-                f"Cannot delete entry with status '{entry.status}' — "
-                "only 'owned' or 'ordered' entries can be deleted"
-            )
+        refusal = self._delete_refusal(entry)
+        if refusal is not None:
+            raise ValueError(refusal)
 
         self.conn.execute(
             "DELETE FROM ingest_lineage WHERE collection_id = ?", (entry_id,)
@@ -1229,13 +1264,14 @@ class CollectionRepository:
     def bulk_delete(self, ids: List[int]) -> Dict[str, List[int]]:
         """Delete multiple collection entries with lineage cleanup.
 
-        Returns dict with 'deleted' and 'skipped' ID lists.
+        Skips each one the delete rule forbids. Returns dict with 'deleted' and
+        'skipped' ID lists.
         """
         deleted = []
         skipped = []
         for entry_id in ids:
             entry = self.get(entry_id)
-            if not entry or entry.status not in ('owned', 'ordered'):
+            if not entry or self._delete_refusal(entry) is not None:
                 skipped.append(entry_id)
                 continue
             self.conn.execute(

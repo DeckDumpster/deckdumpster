@@ -1169,6 +1169,7 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
 .disposition-badge.gifted { background: #1a3a5c; color: #7eb8e8; }
 .disposition-badge.lost { background: #5c1a1a; color: #e87e7e; }
 .disposition-badge.listed { background: #3a1a5c; color: #b87ee8; }
+.disposition-badge.removed { background: #3a3a3a; color: #bbb; }
 .dispose-controls {
   display: flex;
   flex-wrap: wrap;
@@ -1387,6 +1388,7 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
 <script src="/static/shared-card-table.js"></script>
 <script src="/static/shared-card-modal.js"></script>
 <script src="/static/buy-lists.js"></script>
+<script src="/static/copy-status.js"></script>
 <script>
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 function formatPrice(value) {
@@ -1692,9 +1694,7 @@ document.getElementById('sel-delete-btn').addEventListener('click', async () => 
         const res = await fetch(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`);
         const copies = await res.json();
         for (const copy of copies) {
-          if (copy.status === 'owned' || copy.status === 'ordered') {
-            allIds.push(copy.id);
-          }
+          if (copy.deletable) allIds.push(copy.id);
         }
       } catch {}
     }
@@ -2557,62 +2557,10 @@ async function loadModalCopies(card) {
     }
     container.innerHTML = `<div class="modal-section"><span class="modal-section-title">Copies (${copies.length})</span></div>` +
       copies.map(copy => renderCopySection(copy)).join('');
-    // Wire up dispose/delete handlers
-    container.querySelectorAll('.dispose-select').forEach(sel => {
-      sel.addEventListener('change', () => {
-        const btn = sel.closest('.copy-section').querySelector('.dispose-btn');
-        if (btn) btn.disabled = !sel.value;
-      });
+    wireCopyStatusControls(container, () => {
+      loadModalCopies(card);
+      fetchCollection();
     });
-    container.querySelectorAll('.dispose-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const id = parseInt(btn.dataset.id);
-        const row = btn.closest('.copy-section');
-        const sel = row.querySelector('.dispose-select');
-        const priceInput = row.querySelector('.dispose-price');
-        const noteInput = row.querySelector('.dispose-note');
-        const newStatus = sel.value;
-        if (!newStatus) return;
-        btn.disabled = true;
-        btn.textContent = 'Saving...';
-        const body = { new_status: newStatus };
-        if (priceInput && priceInput.value) body.sale_price = parseFloat(priceInput.value);
-        if (noteInput && noteInput.value) body.note = noteInput.value;
-        const r = await fetch(`/api/collection/${id}/dispose`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
-        if (r.ok) {
-          loadModalCopies(card);
-          fetchCollection();
-        } else {
-          const err = await r.json();
-          alert(err.error || 'Dispose failed');
-          btn.disabled = false;
-          btn.textContent = 'Dispose';
-        }
-      });
-    });
-    container.querySelectorAll('.delete-copy-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const id = parseInt(btn.dataset.id);
-        if (!confirm(`Delete copy #${id}? This cannot be undone.`)) return;
-        btn.disabled = true;
-        btn.textContent = 'Deleting...';
-        const r = await fetch(`/api/collection/${id}?confirm=true`, { method: 'DELETE' });
-        if (r.ok) {
-          loadModalCopies(card);
-          fetchCollection();
-        } else {
-          const err = await r.json();
-          alert(err.error || 'Delete failed');
-          btn.disabled = false;
-          btn.textContent = 'Delete';
-        }
-      });
-    });
-    // --- Reprocess / Refinish handlers ---
     container.querySelectorAll('.reprocess-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
         const imageId = parseInt(btn.dataset.imageId);
@@ -2863,7 +2811,6 @@ async function loadModalCopies(card) {
 function renderCopySection(copy) {
   const date = copy.acquired_at ? new Date(copy.acquired_at).toLocaleDateString() : '';
   const isActive = copy.status === 'owned' || copy.status === 'listed';
-  const isDeleteable = copy.status === 'owned' || copy.status === 'ordered';
 
   let statusBadge = '';
   if (!isActive) {
@@ -2947,38 +2894,6 @@ function renderCopySection(copy) {
   const condLabel = copy.condition || 'Near Mint';
   const finLabel = copy.finish ? copy.finish.charAt(0).toUpperCase() + copy.finish.slice(1) : '';
 
-  let controlsHtml = '';
-  if (isActive) {
-    controlsHtml = `<div class="dispose-controls">
-      <select class="dispose-select">
-        <option value="">Dispose...</option>
-        <option value="sold">Sold</option>
-        <option value="traded">Traded</option>
-        <option value="gifted">Gifted</option>
-        <option value="lost">Lost</option>
-        ${copy.status === 'owned' ? '<option value="listed">Listed</option>' : ''}
-        ${copy.status === 'listed' ? '<option value="owned">Unlist</option>' : ''}
-      </select>
-      <input type="number" step="0.01" placeholder="Price" class="dispose-price">
-      <input type="text" placeholder="Note" class="dispose-note">
-      <button class="dispose-btn" data-id="${copy.id}" disabled>Dispose</button>
-      ${isDeleteable ? `<button class="delete-copy-btn" data-id="${copy.id}">Delete</button>` : ''}
-    </div>`;
-  } else if (copy.status === 'lost') {
-    controlsHtml = `<div class="dispose-controls">
-      <select class="dispose-select">
-        <option value="">Dispose...</option>
-        <option value="owned">Found</option>
-      </select>
-      <input type="text" placeholder="Note" class="dispose-note">
-      <button class="dispose-btn" data-id="${copy.id}" disabled>Dispose</button>
-    </div>`;
-  } else if (isDeleteable) {
-    controlsHtml = `<div class="dispose-controls">
-      <button class="delete-copy-btn" data-id="${copy.id}">Delete</button>
-    </div>`;
-  }
-
   return `<div class="copy-section">
     <div class="copy-header">
       <span>${finLabel} ${condLabel} — ${copy.source || ''} ${date ? '(' + date + ')' : ''}</span>
@@ -2986,7 +2901,7 @@ function renderCopySection(copy) {
     </div>
     ${statusBadge ? `<div style="margin-bottom:6px;">${statusBadge}</div>` : ''}
     ${orderHtml}${priceHtml}${lineageHtml}${changePrintingHtml}${changeFinishHtml}${assignHtml}
-    ${controlsHtml}
+    ${copyStatusControls(copy)}
   </div>`;
 }
 
