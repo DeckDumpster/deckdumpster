@@ -1366,6 +1366,11 @@ class CollectionRepository:
 class OrderRepository:
     """CRUD operations for orders table."""
 
+    #: What a caller may set on an order; id and created_at are the store's.
+    EDITABLE_FIELDS = (
+        "order_number", "source", "seller_name", "order_date", "subtotal",
+        "shipping", "tax", "total", "shipping_status", "estimated_delivery", "notes")
+
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
@@ -1446,11 +1451,27 @@ class OrderRepository:
             JOIN cards card ON p.oracle_id = card.oracle_id
             JOIN sets s ON p.set_code = s.set_code
             WHERE c.order_id = ?
-            ORDER BY card.name
+            ORDER BY card.name, c.id
             """,
             (order_id,),
         )
         return [dict(row) for row in cursor]
+
+    def add_card(self, order_id: int, printing_id: str, finish: str,
+                 condition: str, purchase_price: Optional[float]) -> int:
+        """Add one ``ordered`` copy to an order. Returns the copy's id.
+
+        Checked here rather than by foreign key: a split database enforces none.
+        Raises LookupError for an unknown order, ValueError for an unknown printing.
+        """
+        if self.get(order_id) is None:
+            raise LookupError("order not found")
+        if PrintingRepository(self.conn).get(printing_id) is None:
+            raise ValueError(f"unknown printing_id {printing_id!r}")
+        return CollectionRepository(self.conn).add(CollectionEntry(
+            id=None, printing_id=printing_id, finish=finish, condition=condition,
+            purchase_price=purchase_price, source="order_import", status="ordered",
+            order_id=order_id))
 
     def receive_order(self, order_id: int, card_ids: Optional[List[int]] = None) -> int:
         """Batch flip ordered cards in this order to owned. Returns count.
@@ -1507,6 +1528,43 @@ class OrderRepository:
             ),
         )
         return cursor.rowcount > 0
+
+    def update_fields(self, order_id: int, changes: Dict[str, Any]) -> bool:
+        """Partial update: the EDITABLE_FIELDS present in ``changes`` are written.
+
+        Returns False for an unknown order.
+        """
+        order = self.get(order_id)
+        if order is None:
+            return False
+        for name in self.EDITABLE_FIELDS:
+            if name in changes:
+                setattr(order, name, changes[name])
+        return self.update(order)
+
+    def delete(self, order_id: int) -> bool:
+        """Delete an order none of whose copies is still ``ordered``.
+
+        Copies that have arrived stay in the collection, no longer under an
+        order. Returns False for an unknown order; raises ValueError while
+        copies are still on their way.
+        """
+        if self.get(order_id) is None:
+            return False
+        pending = self.conn.execute(
+            "SELECT COUNT(*) FROM collection WHERE order_id = ? AND status = 'ordered'",
+            (order_id,),
+        ).fetchone()[0]
+        if pending:
+            noun = "copy" if pending == 1 else "copies"
+            raise ValueError(
+                f"order {order_id} has {pending} {noun} still ordered; "
+                "receive or delete them first")
+        for table in ("collection", "batches"):
+            self.conn.execute(
+                f"UPDATE {table} SET order_id = NULL WHERE order_id = ?", (order_id,))
+        self.conn.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+        return True
 
     def _row_to_order(self, row: sqlite3.Row) -> Order:
         return Order(
