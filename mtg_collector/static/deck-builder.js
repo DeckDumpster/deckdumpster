@@ -13,8 +13,9 @@
   let currentView = localStorage.getItem('deckDetailView') || 'list';
   const COL_MIN = CARD_GRID_COL_MIN, COL_MAX = CARD_GRID_COL_MAX;
   let gridCols = loadGridCols('deckDetailGridCols');
-  let deckCards = [];
   let basicsOpen = false;
+  let statusFilter = 'all';
+  let gridShown = [];
   let selectedCardIds = new Set();
   let pickerSelected = new Set();
   let cardModal = null;
@@ -205,13 +206,14 @@
               <div class="tab ${currentZone === 'sideboard' ? 'active' : ''}" data-zone="sideboard">Sideboard <span id="count-sideboard">(${zoneCounts.sideboard})</span></div>
               <div class="tab ${currentZone === 'commander' ? 'active' : ''}" data-zone="commander">Commander <span id="count-commander">(${zoneCounts.commander})</span></div>
             </div>
+            <div class="cards-toolbar">${cardStatusSelectHtml(statusFilter)}</div>
             <div class="view-controls">
               ${viewToggleHtml(currentView)}
               ${gridColControlHtml(gridCols, currentView !== 'grid')}
             </div>
           </div>
 
-          <div id="type-groups" style="${currentView === 'list' ? '' : 'display:none'}">${renderGroups(groups, commander, deck)}</div>
+          <div id="type-groups" style="${currentView === 'list' ? '' : 'display:none'}">${renderList()}</div>
           <div class="deck-grid" id="deck-grid" style="${currentView === 'grid' ? '' : 'display:none'}"></div>
 
           <div class="completeness-section" id="completeness-section" style="display:none">
@@ -357,6 +359,12 @@
       tab.addEventListener('click', () => switchZone(tab.dataset.zone));
     });
 
+    // Wire up the status filter
+    document.getElementById('filter-status').addEventListener('change', e => {
+      statusFilter = e.target.value;
+      redrawCards();
+    });
+
     // Wire up view toggle
     document.getElementById('view-list-btn').addEventListener('click', () => {
       currentView = 'list';
@@ -392,9 +400,7 @@
       el.addEventListener('click', (e) => {
         if (!e.target.closest('.basics-toggle')) return;
         basicsOpen = !basicsOpen;
-        const b = window._builderData;
-        document.getElementById('type-groups').innerHTML = renderGroups(b.groups, b.commander, b.deck);
-        if (currentView === 'grid') renderGrid();
+        redrawCards();
       });
     }
 
@@ -420,8 +426,7 @@
       const card = e.target.closest('.grid-card');
       if (!card) return;
       const idx = parseInt(card.dataset.idx);
-      const zoneCards = getZoneCards();
-      if (zoneCards[idx]) cardModal.show(zoneCards[idx]);
+      if (gridShown[idx]) cardModal.show(gridShown[idx]);
     });
 
     // Add card button
@@ -590,14 +595,93 @@
     loadCompleteness(deck);
   }
 
-  function getZoneCards() {
-    const allCards = window._deckCards || [];
-    return allCards.filter(c => c.deck_zone === currentZone);
+  function updateDeckCards() {
+    if (currentView === 'grid') renderGrid();
   }
 
-  function updateDeckCards() {
-    deckCards = getZoneCards();
-    if (currentView === 'grid') renderGrid();
+  function redrawCards() {
+    document.getElementById('type-groups').innerHTML = renderList();
+    updateDeckCards();
+  }
+
+  // ── What the list shows: the deck's cards, narrowed by the status filter ──
+
+  // `rows` are the lines and `extras` the held copies not on the plan.  A deck with no
+  // plan has only what it holds, all of it Held.  A planned deck adds what the server
+  // says of each line (data.plan): a constructed deck lists its copies plus a row of 0
+  // for a line it holds none of, another deck its planned lines.
+  function deckView() {
+    const { plan, deck } = window._builderData;
+    const cards = window._deckCards || [];
+    const shown = (list, extra) => list.filter(c => cardStatusMatches(c, statusFilter, extra));
+    if (!plan) {
+      return { rows: shown(cards.map(c => ({ ...c, counts: { short: 0, to_buy: 0 } })), false), extras: [] };
+    }
+    const lineKey = (c, zone) => c.oracle_id + '|' + zone;
+    const lines = new Map(plan.lines.map(l => [lineKey(l, l.zone), l]));
+    // One row per printing and zone, counting its copies.
+    const byPrinting = list => {
+      const rows = new Map();
+      for (const c of list) {
+        const key = c.printing_id + '|' + c.deck_zone;
+        if (rows.has(key)) rows.get(key).quantity += c.quantity || 1;
+        else rows.set(key, { ...c, quantity: c.quantity || 1 });
+      }
+      return [...rows.values()];
+    };
+    let listed = cards, off = plan.not_on_list.map(c => ({ ...c, deck_zone: c.zone, quantity: 1 }));
+    const constructed = deck.state === 'constructed';
+    if (constructed) {
+      // Its cards are its copies, ordered ones included; one past its line's quantity
+      // or with no line is not on the list.  A row with no collection entry is no copy.
+      const extraIds = new Set(plan.not_on_list.map(c => c.copy_id));
+      const copies = cards.filter(c => c.id != null);
+      const isOff = c => extraIds.has(c.id) || !lines.has(lineKey(c, c.deck_zone));
+      listed = copies.filter(c => !isOff(c));
+      off = copies.filter(isOff);
+    }
+    let rows = byPrinting(listed);
+    if (constructed) {
+      const filled = new Set(rows.map(c => lineKey(c, c.deck_zone)));
+      rows = rows.concat(plan.lines.filter(l => !filled.has(lineKey(l, l.zone)))
+        .map(l => ({ ...l, deck_zone: l.zone, quantity: 0 }))).sort(cardByName);
+    }
+    // Every printing's row of a line matches the filter by the line's counts, and
+    // one of them says them.
+    const said = new Set();
+    rows = rows.map(c => {
+      const key = lineKey(c, c.deck_zone);
+      const counts = lines.get(key).counts;
+      const badges = said.has(key) ? [] : cardBadgeList({ counts }, false);
+      said.add(key);
+      return { ...c, counts, badges };
+    });
+    const extras = byPrinting(off).map(c => ({ ...c, badges: cardBadgeList(c, true) }));
+    return { rows: shown(rows, false), extras: shown(extras, true) };
+  }
+
+  function renderList() {
+    const { groups, commander, deck, plan } = window._builderData;
+    const { rows, extras } = deckView();
+    const commanderShown = commander && (statusFilter === 'all' || rows.some(c => c.oracle_id === commander.oracle_id));
+    let shownGroups = groups;
+    if (plan) {
+      shownGroups = {};
+      for (const type of CARD_TYPE_ORDER) {
+        const cards = rows.filter(c => cardTypeGroup(c.type_line) === type);
+        if (cards.length) shownGroups[type] = cards;
+      }
+    } else if (!rows.length && statusFilter !== 'all') {
+      shownGroups = {};
+    }
+    let html = renderGroups(shownGroups, commanderShown ? commander : null, deck);
+    if (extras.length) {
+      const controls = deck.state === 'constructed';
+      html += `<div class="type-group extras">${typeGroupHeaderHtml('Held, not on the list', extras.reduce((n, c) => n + c.quantity, 0))}
+        ${extras.map(c => deckRowHtml(c, false, controls)).join('')}</div>`;
+    }
+    if (!html && statusFilter !== 'all') html = '<p class="muted">No cards match.</p>';
+    return html;
   }
 
   function switchZone(zone) {
@@ -624,23 +708,36 @@
 
   function renderGrid() {
     const container = document.getElementById('deck-grid');
-    const cards = getZoneCards();
+    const { plan, deck } = window._builderData;
+    const view = deckView();
+    const inZone = list => list.filter(c => c.deck_zone === currentZone);
+    const lines = inZone(view.rows), extras = inZone(view.extras);
+    const cards = lines.concat(extras);
+    gridShown = cards;
     if (cards.length === 0) {
-      container.innerHTML = '<div style="text-align:center; color:var(--text-secondary); padding:24px;">No cards in this zone</div>';
+      container.style.display = '';
+      container.innerHTML = `<div style="text-align:center; color:var(--text-secondary); padding:24px;">${statusFilter === 'all' ? 'No cards in this zone' : 'No cards match.'}</div>`;
       return;
     }
-    const opts = { qtyHtml: c => c.quantity && c.quantity > 1 ? `<span class="grid-qty">${c.quantity}x</span>` : '' };
-    const collapse = !!(window._builderData && window._builderData.deck.cube_id);
-    const basics = collapse ? cards.filter(isBasicLand) : [];
-    if (!basics.length) { renderCardGrid(container, cards, gridCols, opts); return; }
-    // A cube's pack: its basic lands are one row, collapsed until asked for.
+    const opts = { qtyHtml: c => (c.quantity ?? 1) !== 1 ? `<span class="grid-qty">${c.quantity}x</span>` : '' };
+    if (plan) {
+      opts.badgesHtml = c => `<div class="tile-badges">${lineBadgesHtml(c.badges)}</div>`;
+    }
+    const collapse = !!deck.cube_id;
+    const basics = collapse ? lines.filter(isBasicLand) : [];
+    if (!basics.length && !extras.length) { renderCardGrid(container, cards, gridCols, opts); return; }
+    // A cube's pack: its basic lands are one row, collapsed until asked for.  Copies
+    // not on the list follow under their own heading.
     container.style.display = '';
+    const spells = lines.filter(c => !basics.includes(c));
+    const sections = [['grid-spells', spells], ['grid-basics', basicsOpen ? basics : []], ['grid-extras', extras]];
     container.innerHTML = '<div id="grid-spells"></div>'
-      + `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + (c.quantity || 1), 0), basicsOpen)}</div>`
-      + (basicsOpen ? '<div id="grid-basics"></div>' : '');
-    for (const [id, set] of [['grid-spells', cards.filter(c => !isBasicLand(c))], ['grid-basics', basicsOpen ? basics : []]]) {
+      + (basics.length ? `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + c.quantity, 0), basicsOpen)}</div>` : '')
+      + (basics.length && basicsOpen ? '<div id="grid-basics"></div>' : '')
+      + (extras.length ? `<div class="type-group extras">${typeGroupHeaderHtml('Held, not on the list', extras.reduce((n, c) => n + c.quantity, 0))}<div id="grid-extras"></div></div>` : '');
+    for (const [id, set] of sections) {
+      if (!set.length) continue;
       const el = document.getElementById(id);
-      if (!el || !set.length) continue;
       renderCardGrid(el, set, gridCols, opts);
       [...el.children].forEach((tile, i) => { tile.dataset.idx = cards.indexOf(set[i]); });
     }
@@ -664,7 +761,7 @@
     let basics = [];
     for (const [type, cards] of Object.entries(groups)) {
       let typeTotal = 0;
-      for (const c of cards) typeTotal += (c.quantity || 1);
+      for (const c of cards) typeTotal += (c.quantity ?? 1);
       const shown = collapse ? cards.filter(c => !isBasicLand(c)) : cards;
       if (collapse) basics = basics.concat(cards.filter(isBasicLand));
       html += `<div class="type-group">
@@ -673,31 +770,33 @@
       html += '</div>';
     }
     if (basics.length) {
-      html += `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + (c.quantity || 1), 0), basicsOpen)}`;
+      html += `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + (c.quantity ?? 1), 0), basicsOpen)}`;
       if (basicsOpen) for (const c of basics) html += deckRowHtml(c, showSwap);
       html += '</div>';
     }
     return html;
   }
 
-  function deckRowHtml(c, showSwap) {
-        const qty = c.quantity || 1;
-        const zone = c.deck_zone || 'mainboard';
-        const pid = c.printing_id || '';
-        let swapBtn = '';
-        if (showSwap && pid && c.oracle_id) {
-          swapBtn = `<button class="swap-btn" data-printing-id="${pid}" data-oracle-id="${c.oracle_id}" title="Swap printing">&#x21c4;</button>`;
-        }
-        const qtyControls = pid ? `<span class="qty-controls">`
-          + `<button class="qty-btn" data-delta="-1" data-printing-id="${pid}" data-zone="${zone}" title="Remove one">&minus;</button>`
-          + `<span class="qty-count">${qty}</span>`
-          + `<button class="qty-btn" data-delta="1" data-printing-id="${pid}" data-zone="${zone}" title="Add one">&plus;</button>`
-          + `</span>` : '';
-        return `<div class="card-row" data-image-uri="${esc(c.image_uri || '')}" data-card-name="${esc(c.name)}">
-          <span class="card-name"><a href="/card/${esc(c.set_code)}/${esc(c.collector_number)}">${esc(c.name)}</a></span>
-          <span class="mana-icons">${renderMana(c.mana_cost)}</span>
-          ${swapBtn}${qtyControls}
-        </div>`;
+  // A row of a planned deck (one with counts and a plan) says what its line lacks.
+  function deckRowHtml(c, showSwap, controls = true) {
+    const qty = c.quantity ?? 1;
+    const zone = c.deck_zone || 'mainboard';
+    const pid = c.printing_id || '';
+    let swapBtn = '';
+    if (showSwap && pid && c.oracle_id) {
+      swapBtn = `<button class="swap-btn" data-printing-id="${pid}" data-oracle-id="${c.oracle_id}" title="Swap printing">&#x21c4;</button>`;
+    }
+    const qtyControls = pid && controls ? `<span class="qty-controls">`
+      + `<button class="qty-btn" data-delta="-1" data-printing-id="${pid}" data-zone="${zone}" title="Remove one" ${qty ? '' : 'disabled'}>&minus;</button>`
+      + `<span class="qty-count">${qty}</span>`
+      + `<button class="qty-btn" data-delta="1" data-printing-id="${pid}" data-zone="${zone}" title="Add one">&plus;</button>`
+      + `</span>` : '';
+    const badges = c.badges?.length ? `<span class="cube-badges">${lineBadgesHtml(c.badges)}</span>` : '';
+    return `<div class="card-row${badges ? ' badged-line' : ''}" data-image-uri="${esc(c.image_uri || '')}" data-card-name="${esc(c.name)}">
+      <span class="card-name"><a href="/card/${esc(c.set_code)}/${esc(c.collector_number)}">${esc(c.name)}</a></span>
+      <span class="mana-icons">${renderMana(c.mana_cost)}</span>
+      ${badges}${swapBtn}${qtyControls}
+    </div>`;
   }
 
   // ── Edit Deck Modal ──
@@ -968,8 +1067,7 @@
       return;
     }
     closeModal('expected-modal');
-    const deck = window._builderData.deck;
-    loadCompleteness(deck);
+    await loadBuilder(deckId);
   }
 
   // ── Completeness ──
