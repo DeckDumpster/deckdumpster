@@ -74,6 +74,9 @@ def _fulfill(route):
         out = CARD
     elif path == "/api/settings":
         out = {}
+    elif path == "/api/ingest2/usage-stats":
+        out = {"usage": {m: {"input": 0, "output": 0} for m in ("haiku", "sonnet", "opus")},
+               "estimated_cost_usd": 0}
     elif path.startswith("/api/") and path != "/api/price-history":
         out = []
     else:
