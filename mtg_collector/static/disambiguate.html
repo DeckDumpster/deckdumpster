@@ -9,6 +9,7 @@
 <title>Disambiguate - Card Ingest</title>
 <link href="/static/vendor/keyrune/keyrune.min.css" rel="stylesheet">
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/card-entry.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -146,8 +147,9 @@ button.secondary:hover { background: #444; }
   padding: 6px 12px;
   border-bottom: 1px solid #0f3460;
 }
+.search-row .card-entry { flex: 1; min-width: 0; }
 .search-row input {
-  flex: 1;
+  width: 100%;
   padding: 5px 8px;
   border-radius: 4px;
   border: 1px solid #0f3460;
@@ -291,6 +293,7 @@ button.secondary:hover { background: #444; }
 <div class="status-summary" id="status-summary"></div>
 <div id="cards-container"></div>
 
+<script src="/static/card-entry.js"></script>
 <script>
 let _settings = {};
 let confirmedCount = 0;
@@ -424,8 +427,16 @@ function buildCardBlock(pc, idx) {
   // Event listeners
   block.querySelector('.confirm-btn').addEventListener('click', () => confirmCard(idx));
   block.querySelector('.search-btn').addEventListener('click', () => searchCard(idx));
-  block.querySelector('.search-input').addEventListener('keydown', e => {
-    if (e.key === 'Enter') searchCard(idx);
+  const searchInput = block.querySelector('.search-input');
+  cardEntry(searchInput, {
+    search: text => searchPrintings(text),
+    onPick: row => {
+      renderCandidates(idx, [row.card]);
+      block.querySelector('.candidate-row').click();
+    },
+  });
+  searchInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.defaultPrevented) searchCard(idx);
   });
 
   return block;
@@ -584,19 +595,14 @@ async function searchCard(idx) {
   const imageId = parseInt(block.dataset.imageId);
   const cardIdx = parseInt(block.dataset.cardIdx);
 
-  const resp = await fetch('/api/ingest2/search-card', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ image_id: imageId, card_idx: cardIdx, query }),
-  });
-  const data = await resp.json();
+  const candidates = await findPrintings(query, {imageId, cardIdx});
 
   btn.disabled = false;
   btn.textContent = 'Search';
 
   block._selectedCandidate = null;
   block.querySelector('.confirm-btn').disabled = true;
-  renderCandidates(idx, data.candidates || []);
+  renderCandidates(idx, candidates);
 }
 
 function removeBlock(block) {

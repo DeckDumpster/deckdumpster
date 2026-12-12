@@ -31,6 +31,7 @@ PAGES = {
     "/recent": [],
     "/binders": [],
     "/deck-builder": ["deck-builder.js"],
+    "/disambiguate": [],
 }
 
 #: What a page's own dropdown was made of before the field was shared.

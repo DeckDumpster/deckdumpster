@@ -76,6 +76,9 @@ def _fulfill(route):
         out = {}
     elif path == "/api/ingest2/search-card":
         out = {"candidates": [{**CARD, "finishes": ["nonfoil", "foil"], "owned": 2}]}
+    elif path == "/api/ingest2/pending-disambiguation":
+        out = [{"image_id": 7, "card_idx": 0, "image_filename": "x.jpg", "card_info": {},
+                "candidates": []}]
     elif path == "/api/ingest2/usage-stats":
         out = {"usage": {m: {"input": 0, "output": 0} for m in ("haiku", "sonnet", "opus")},
                "estimated_cost_usd": 0}
@@ -94,6 +97,8 @@ def _fulfill(route):
         file = STATIC / "card_detail.html"
     elif path == "/recent":
         file = STATIC / "recent.html"
+    elif path == "/disambiguate":
+        file = STATIC / "disambiguate.html"
     elif path.startswith("/static/"):
         file = STATIC / path.removeprefix("/static/")
     else:
@@ -329,3 +334,13 @@ def test_recent_confirms_the_printing_and_finish_picked_from_the_card_field(page
         page.locator(".ac-item", has_text="foil").last.click()
 
     assert (sent[0]["printing_id"], sent[0]["finish"]) == ("p-bolt", "foil")
+
+
+def test_disambiguate_selects_the_printing_picked_from_the_card_field(page):
+    page.goto("https://collection.test/disambiguate")
+    page.locator(".search-input").fill("bolt")
+
+    page.locator(".ac-item", has_text="Lightning Bolt").click()
+
+    assert page.locator('.candidate-row.selected[data-printing-id="p-bolt"]').count() == 1
+    assert page.locator(".confirm-btn").is_enabled()
