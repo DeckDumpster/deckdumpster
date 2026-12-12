@@ -45,6 +45,9 @@ from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
     CUBE_PACK_MODES,
     DECK_STATE_CONSTRUCTED,
+    Binder,
+    BinderNotFound,
+    BinderRepository,
     CollectionEntry,
     CollectionRepository,
     CubeRepository,
@@ -847,6 +850,93 @@ def _validate_deck(tenant: _Tenant, args: dict) -> dict:
     return result
 
 
+_BINDER_FIELDS = ("name", "description", "color", "binder_type", "storage_location")
+
+_BINDER_PROPERTIES = {
+    "name": _STRING,
+    **{name: {"type": ["string", "null"]} for name in _BINDER_FIELDS if name != "name"},
+}
+
+_BINDER_COPIES = _object(
+    {"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
+    ("id", "copy_ids"))
+
+
+@contextlib.contextmanager
+def _binder_transaction(tenant: _Tenant):
+    """The repository's refusals are the tool's; either way nothing is kept."""
+    with tenant.transaction() as conn:
+        try:
+            yield BinderRepository(conn)
+        except (BinderNotFound, ValueError) as e:
+            raise Refusal(str(e)) from None
+
+
+def _binder_document(repo: BinderRepository, binder_id: int) -> dict:
+    """The binder and its copies, as the Binders page shows them."""
+    binder = repo.get(binder_id)
+    if binder is None:
+        raise BinderNotFound()
+    copies = [{"copy_id": c.pop("id"), **c} for c in repo.get_cards(binder_id)]
+    return {"binder": binder, "copies": copies}
+
+
+def _list_binders(tenant: _Tenant, args: dict) -> dict:
+    with _binder_transaction(tenant) as repo:
+        return {"binders": repo.list_all()}
+
+
+def _get_binder(tenant: _Tenant, args: dict) -> dict:
+    with _binder_transaction(tenant) as repo:
+        return _binder_document(repo, int(args["id"]))
+
+
+def _create_binder(tenant: _Tenant, args: dict) -> dict:
+    with _binder_transaction(tenant) as repo:
+        binder = Binder(id=None, **{k: args.get(k) for k in _BINDER_FIELDS})
+        return _binder_document(repo, repo.add(binder))
+
+
+def _prepare_update_binder(args: dict) -> dict:
+    return _refuse_unknown_keys(args, "update_binder", ("id", *_BINDER_FIELDS))
+
+
+def _update_binder(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        repo.update(binder_id, _patch(args))
+        return _binder_document(repo, binder_id)
+
+
+def _delete_binder(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        if not repo.delete(binder_id):
+            raise BinderNotFound()
+        return {"deleted": binder_id}
+
+
+def _add_binder_copies(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        repo.add_cards(binder_id, args["copy_ids"])
+        return _binder_document(repo, binder_id)
+
+
+def _remove_binder_copies(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        repo.remove_cards(binder_id, args["copy_ids"])
+        return _binder_document(repo, binder_id)
+
+
+def _move_binder_copies(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        repo.move_cards(args["copy_ids"], binder_id, binder_copies_only=True)
+        return _binder_document(repo, binder_id)
+
+
 def _unknown_group(group) -> Refusal:
     return Refusal(f"not found: deck group {group}")
 
@@ -1516,6 +1606,52 @@ TOOLS = (
         "How many copies are owned, reserved by decks and free to reserve, and how many "
         "decks and deck groups there are.",
         _object(), _collection_summary),
+    ToolSpec(
+        "list_binders",
+        "Every binder by name, as the Binders page lists them: its fields, card_count and "
+        "total_value.",
+        _object(), _list_binders),
+    ToolSpec(
+        "get_binder",
+        "One binder: its fields, card_count and total_value under binder, and under copies "
+        "every copy in it, each with copy_id, finish, condition and the printing and card "
+        "data.",
+        _object({"id": _ID}, ("id",)), _get_binder),
+    ToolSpec(
+        "create_binder", "Create an empty binder. Returns what get_binder returns.",
+        _object(_BINDER_PROPERTIES, ("name",)), _create_binder),
+    ToolSpec(
+        "update_binder",
+        "Rename a binder or change its description, color, binder_type or "
+        "storage_location. Partial: an absent key is left unchanged, and null (or an empty "
+        "string) clears any field but name. Its copies are untouched. Returns what "
+        "get_binder returns.",
+        _object({"id": _ID, **_BINDER_PROPERTIES}, ("id",)),
+        _update_binder, _prepare_update_binder),
+    ToolSpec(
+        "delete_binder",
+        "Delete a binder. Its copies stay in the collection, in no binder.",
+        _object({"id": _ID}, ("id",)), _delete_binder),
+    ToolSpec(
+        "add_binder_copies",
+        "Put copies into a binder, by copy id (get_card lists them). Each must be in no "
+        "binder and held by no deck or cube; otherwise the whole call is refused and "
+        "nothing changes. To move a copy from another binder use move_binder_copies. "
+        "Returns what get_binder returns.",
+        _BINDER_COPIES, _add_binder_copies),
+    ToolSpec(
+        "remove_binder_copies",
+        "Take copies out of a binder, by copy id; they stay in the collection. Each must "
+        "be in this binder, else the whole call is refused. Returns what get_binder "
+        "returns.",
+        _BINDER_COPIES, _remove_binder_copies),
+    ToolSpec(
+        "move_binder_copies",
+        "Move copies from the binders they are in to the binder id, in one call. Each must "
+        "be in a binder (add_binder_copies takes one that is not), else the whole call is "
+        "refused. Deck and cube membership is unchanged. Returns what get_binder returns "
+        "for the target.",
+        _BINDER_COPIES, _move_binder_copies),
     ToolSpec(
         "list_decks",
         "Every deck in the collection, or with group only the decks of the group of that "
