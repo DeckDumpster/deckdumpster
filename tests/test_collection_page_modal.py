@@ -64,6 +64,10 @@ def _fulfill(route):
         out = {"rows": [CARD], "total": 1, "total_qty": 1, "total_value": 0, "limit": 250, "offset": 0}
     elif path == "/api/collection/copies":
         out = [COPY]
+    elif path == "/api/orders/1":
+        out = {"id": 1}
+    elif path == "/api/orders/1/cards":
+        out = [{**CARD, "id": 5, "status": "owned", "condition": "Near Mint"}]
     elif path == "/api/card/by-set-cn":
         out = CARD
     elif path == "/api/settings":
@@ -77,6 +81,8 @@ def _fulfill(route):
         return
     if path == "/collection":
         file = STATIC / "collection.html"
+    elif path == "/orders/1":
+        file = STATIC / "order_detail.html"
     elif path.startswith("/card/"):
         file = STATIC / "card_detail.html"
     elif path.startswith("/static/"):
@@ -201,3 +207,35 @@ def test_card_detail_offers_a_removed_copy_back_and_shows_the_servers_refusal(pa
         page.locator("#copies-container .dispose-btn").click()
 
     assert "reserved by deck 'Burn'" in alerts[0]
+
+
+def test_the_card_modals_copy_summary_names_a_sold_copys_status(page, monkeypatch):
+    monkeypatch.setitem(COPY, "status", "sold")
+    monkeypatch.setitem(COPY, "allowed_statuses", ["owned"])
+
+    page.locator(".collection-table tbody tr .card-name").first.click()
+
+    status = page.locator(".card-modal-overlay.active #modal-copies-container .copy-status")
+    status.wait_for()
+    assert status.inner_text() == "Sold"
+
+
+def test_removing_a_held_card_from_an_order_shows_the_servers_refusal(page):
+    refusal = "copy 5 is held by cube 'Keeper' (id 1); release it from the cube first"
+    alerts = []
+
+    def answer(dialog):
+        if dialog.type == "alert":
+            alerts.append(dialog.message)
+        dialog.accept()
+
+    page.route("**/api/collection/5?confirm=true", lambda route: route.fulfill(
+        status=400, content_type="application/json", body=json.dumps({"error": refusal})))
+    page.on("dialog", answer)
+    page.goto("https://collection.test/orders/1")
+
+    remove = page.locator('[title="Remove card"]')
+    with page.expect_response("**/api/orders/1/cards"):
+        remove.click()
+
+    assert alerts == [refusal]

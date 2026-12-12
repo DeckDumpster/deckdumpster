@@ -16,19 +16,17 @@
   }
 
   window.copyStatusControls = function (copy) {
-    const allowed = copy.allowed_statuses || [];
+    const allowed = copy.allowed_statuses;
     const price = allowed.includes('sold')
       ? '<input type="number" step="0.01" placeholder="Price" class="dispose-price">'
       : '';
-    const change = allowed.length
-      ? `<select class="dispose-select">
+    const change = `<select class="dispose-select">
           <option value="">Dispose...</option>
           ${allowed.map(to => `<option value="${to}">${label(copy.status, to)}</option>`).join('')}
         </select>
         ${price}
         <input type="text" placeholder="Note" class="dispose-note">
-        <button class="dispose-btn" data-id="${copy.id}" disabled>Dispose</button>`
-      : '';
+        <button class="dispose-btn" data-id="${copy.id}" disabled>Dispose</button>`;
     const remove = copy.deletable
       ? `<button class="delete-copy-btn" data-id="${copy.id}">Delete</button>`
       : '';
