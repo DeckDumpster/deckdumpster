@@ -667,7 +667,7 @@ async function analyze() {
   allCards = await resp.json();
 
   document.getElementById('loading').classList.remove('visible');
-  document.getElementById('filter-bar').style.display = 'flex';
+  document.getElementById('filter-bar').style.display = '';
   document.getElementById('summary').style.display = 'flex';
   document.getElementById('chart-wrap').style.display = 'block';
   document.getElementById('top-cards').style.display = 'block';
