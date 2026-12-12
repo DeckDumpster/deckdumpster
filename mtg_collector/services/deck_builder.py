@@ -548,6 +548,13 @@ class DeckBuilderService:
 
         card = dict(card_row)
 
+        # Before the copy moves: assigning afterwards would refuse with it already in.
+        if categories:
+            known = {sp["name"] for sp in json.loads(deck.get("sub_plans") or "[]")}
+            unknown = set(categories) - known
+            if unknown:
+                raise ValueError(f"Unknown category(s): {', '.join(sorted(unknown))}")
+
         # Singleton check (basic lands exempt)
         if card["name"] not in self.BASIC_LAND_NAMES:
             existing = self.conn.execute(
