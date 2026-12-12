@@ -40,6 +40,14 @@ body {
   font-size: 0.8rem;
   font-weight: 600;
 }
+.page-bar .overdue-badge {
+  background: #e94560;
+  color: #fff;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
 .page-bar button.receive-all-btn {
   background: #f0a030;
   border: 1px solid #f0a030;
@@ -378,12 +386,9 @@ body {
   </div>
 </div>
 
+<script src="/static/shared.js"></script>
+<script src="/static/order-delivery.js"></script>
 <script>
-function formatPrice(value) {
-  const n = parseFloat(value);
-  if (!Number.isFinite(n)) return '$0.00';
-  return '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-}
 // URL shape: /orders/:id
 const pathMatch = location.pathname.match(/^\/orders\/(\d+)$/);
 const orderId = pathMatch ? pathMatch[1] : null;
@@ -438,6 +443,9 @@ function renderHeaderActions() {
   } else {
     el.innerHTML = '';
   }
+  if (isOverdue(orderData.estimated_delivery, pending)) {
+    el.insertAdjacentHTML('afterbegin', '<span class="overdue-badge">Overdue</span>');
+  }
 }
 
 async function receiveAll() {
@@ -484,6 +492,19 @@ function renderMeta() {
         <option value="other" ${orderData.source === 'other' ? 'selected' : ''}>Other</option>
       </select>
     </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Shipping Status</label>
+        <input type="text" id="meta-shipping-status" data-order-field="shipping_status"
+               value="${esc(orderData.shipping_status || '')}">
+      </div>
+      <div class="form-group">
+        <label>Expected Delivery</label>
+        <input type="text" id="meta-delivery" data-order-field="estimated_delivery"
+               value="${esc(orderData.estimated_delivery || '')}">
+      </div>
+    </div>
+    <div id="delivery-save-status"></div>
     <div class="form-group">
       <label>Notes</label>
       <textarea id="meta-notes" rows="3">${esc(orderData.notes || '')}</textarea>
@@ -512,6 +533,31 @@ function renderMeta() {
     <div id="meta-save-status"></div>
   `;
   document.getElementById('save-meta-btn').addEventListener('click', saveMeta);
+  p.querySelectorAll('input[data-order-field]').forEach(el => {
+    el.addEventListener('change', () => saveDeliveryField(el));
+  });
+}
+
+// Shipping status and expected delivery save on change, each on its own.
+async function saveDeliveryField(el) {
+  const field = el.dataset.orderField;
+  const value = el.value.trim() || null;
+  const status = document.getElementById('delivery-save-status');
+  status.innerHTML = '';
+  try {
+    const res = await fetch(`/api/orders/${orderId}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ [field]: value }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error);
+    orderData[field] = value;
+    el.dataset.saved = value || '';
+    status.innerHTML = '<div class="status-msg success">Saved</div>';
+    renderHeaderActions();
+  } catch (err) {
+    status.innerHTML = `<div class="status-msg error">Not saved: ${esc(err.message)}</div>`;
+  }
 }
 
 async function saveMeta() {
