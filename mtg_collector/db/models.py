@@ -1142,6 +1142,7 @@ class CollectionRepository:
                 dc.deck_id, c.binder_id, dc.zone AS deck_zone,
                 d.name AS deck_name,
                 b.name AS binder_name,
+                cu.id AS cube_id, cu.name AS cube_name,
                 o.order_number, o.source AS order_source, o.seller_name,
                 o.order_date,
                 il.image_md5, il.image_path, il.card_index,
@@ -1152,6 +1153,8 @@ class CollectionRepository:
             LEFT JOIN deck_cards dc ON dc.collection_id = c.id
             LEFT JOIN decks d ON dc.deck_id = d.id
             LEFT JOIN binders b ON c.binder_id = b.id
+            LEFT JOIN cube_copies cc ON cc.collection_id = c.id
+            LEFT JOIN cubes cu ON cu.id = cc.cube_id
             LEFT JOIN ingest_lineage il ON il.collection_id = c.id
             LEFT JOIN ingest_images ii ON il.image_md5 = ii.md5
             LEFT JOIN printings p ON c.printing_id = p.printing_id
