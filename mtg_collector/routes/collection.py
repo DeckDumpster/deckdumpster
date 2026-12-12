@@ -847,8 +847,8 @@ def collection_growth(get_conn, params: dict):
 def offered_finish(conn, printing_id: str, finish: str | None) -> str:
     """The finish a copy of a printing gets: the one asked for, or its only one.
 
-    Raises ValueError with the refusal. Shared by the /mcp tools that add or
-    correct a copy and PUT /api/collection/<id>.
+    Raises ValueError with the refusal. Shared by POST /api/collection and the
+    /mcp `add_copy` tool, so both refuse in the same words.
     """
     from mtg_collector.db.models import PrintingRepository
 
