@@ -15,7 +15,7 @@ All positional arguments are card names for the non-land spell slots.
 import argparse
 import sys
 
-from api_client import DeckBuilderClient, parse_host_arg
+from mtg_collector.skill_client import call
 
 COLOR_NAMES = {"W": "White", "U": "Blue", "B": "Black", "R": "Red", "G": "Green",
                "C": "Colorless"}
@@ -32,7 +32,6 @@ BASIC_NAMES = {
 
 
 def main():
-    base_url, argv = parse_host_arg(sys.argv)
 
     parser = argparse.ArgumentParser(
         description="Insert a Jumpstart pack as a idea deck"
@@ -44,7 +43,7 @@ def main():
     parser.add_argument("--description", required=True, help="Pack description/synergies")
     parser.add_argument("--basics", type=int, default=7,
                         help="Number of basic lands (default: 7)")
-    args = parser.parse_args(argv[1:])
+    args = parser.parse_args(sys.argv[1:])
 
     # Check for duplicate card names
     seen = set()
@@ -54,14 +53,9 @@ def main():
             sys.exit(1)
         seen.add(card_name)
 
-    client = DeckBuilderClient(base_url)
-    result = client.post("/api/jumpstart/insert-deck", {
-        "color": args.color,
-        "theme": args.theme,
-        "description": args.description,
-        "cards": args.cards,
-        "basics": args.basics,
-    })
+    result = call(
+        "insert_jumpstart_deck", color=args.color, theme=args.theme,
+        description=args.description, cards=args.cards, basics=args.basics)
 
     deck_id = result["deck_id"]
     deck_name = result["name"]

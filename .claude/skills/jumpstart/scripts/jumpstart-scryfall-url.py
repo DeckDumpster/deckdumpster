@@ -10,13 +10,12 @@ import sys
 import urllib.parse
 import urllib.request
 
-from api_client import DeckBuilderClient, parse_host_arg
+from mtg_collector.skill_client import call
 
 
 def main():
-    base_url, argv = parse_host_arg(sys.argv)
 
-    # Manual arg parsing since argparse doesn't play well with parse_host_arg
+    argv = sys.argv
     open_browser = "--open" in argv
     card_names = [a for a in argv[1:] if a != "--open"]
 
@@ -24,8 +23,7 @@ def main():
         print("Usage: jumpstart-scryfall-url.py [--open] <card names...>", file=sys.stderr)
         sys.exit(1)
 
-    client = DeckBuilderClient(base_url)
-    result = client.post("/api/jumpstart/printings-by-name", {"names": card_names})
+    result = call("find_printings_by_name", names=card_names)["printings"]
 
     terms = []
     for name in card_names:

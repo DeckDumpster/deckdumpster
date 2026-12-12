@@ -4,6 +4,7 @@ import json
 import re
 import sqlite3
 
+from mtg_collector.db.card_entry import owned_copies
 from mtg_collector.db.models import (
     DECK_STATE_CONSTRUCTED,
     DECK_STATE_IDEA,
@@ -104,6 +105,16 @@ class DeckTemplate:
         return result
 
 
+def parse_basic_counts(data: dict) -> dict[str, int]:
+    """``{"plains": N, ...}`` as ``add_basics`` takes it; zero and absent are dropped."""
+    names = ("Plains", "Island", "Swamp", "Mountain", "Forest")
+    counts = {name: int(data[name.lower()]) for name in names if data.get(name.lower())}
+    counts = {name: n for name, n in counts.items() if n > 0}
+    if not counts:
+        raise ValueError("Specify at least one basic land count")
+    return counts
+
+
 class DeckBuilderService:
     """Orchestrates commander deck building operations."""
 
@@ -119,10 +130,12 @@ class DeckBuilderService:
         self.template = DeckTemplate()
 
     def find_commanders(self, query: str) -> list[dict]:
-        """Search owned legendary creatures matching query, deduplicated by oracle_id."""
+        """Autocomplete owned commanders by name; under two characters finds none."""
+        q = query.strip()
+        if len(q) < 2:
+            return []
         rows = self.conn.execute(
-            """SELECT c.oracle_id, c.name, c.mana_cost, c.color_identity,
-                      c.oracle_text, c.type_line, c.cmc,
+            """SELECT DISTINCT c.oracle_id, c.name, c.mana_cost, c.color_identity,
                       p.printing_id, p.image_uri, p.set_code, p.collector_number
                FROM cards c
                JOIN printings p ON p.oracle_id = c.oracle_id
@@ -132,18 +145,16 @@ class DeckBuilderService:
                AND c.name LIKE ?
                AND col.status = 'owned'
                ORDER BY c.name
-               LIMIT 50""",
-            (f"%{query}%",),
+               LIMIT 20""",
+            (f"%{q}%",),
         ).fetchall()
-        seen = set()
-        results = []
+        results = {}
         for r in rows:
-            if r["oracle_id"] not in seen:
-                seen.add(r["oracle_id"])
-                results.append(dict(r))
-            if len(results) >= 20:
-                break
-        return results
+            results.setdefault(r["oracle_id"], dict(r))
+        owned = owned_copies(self.conn, list(results))
+        for oracle_id, result in results.items():
+            result["owned"] = sum(owned[oracle_id].values())
+        return list(results.values())
 
     def create_deck(self, oracle_id: str) -> dict:
         """Create an idea commander deck for the given commander."""
@@ -548,6 +559,13 @@ class DeckBuilderService:
 
         card = dict(card_row)
 
+        # Before the copy moves: assigning afterwards would refuse with it already in.
+        if categories:
+            known = {sp["name"] for sp in json.loads(deck.get("sub_plans") or "[]")}
+            unknown = set(categories) - known
+            if unknown:
+                raise ValueError(f"Unknown category(s): {', '.join(sorted(unknown))}")
+
         # Singleton check (basic lands exempt)
         if card["name"] not in self.BASIC_LAND_NAMES:
             existing = self.conn.execute(
@@ -689,6 +707,47 @@ class DeckBuilderService:
         rows = self.conn.execute(sql, params).fetchall()
         return [dict(r) for r in rows]
 
+    def _commander_colors(self, deck: dict) -> list[str]:
+        if not deck["commander_oracle_id"]:
+            return []
+        row = self.conn.execute(
+            "SELECT color_identity FROM cards WHERE oracle_id = ?",
+            (deck["commander_oracle_id"],),
+        ).fetchone()
+        if not row or not row["color_identity"]:
+            return []
+        raw = row["color_identity"]
+        return json.loads(raw) if isinstance(raw, str) else raw
+
+    def _held_oracle_ids(self, deck_id: int) -> set[str]:
+        return {c["oracle_id"] for c in self.repo.get_cards(deck_id) if c.get("oracle_id")}
+
+    def _edhrec_rates(self, commander_oracle_id: str | None) -> dict[str, dict]:
+        """EDHREC inclusion and synergy by card oracle_id, when the data is there."""
+        table = self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='edhrec_recommendations'"
+        ).fetchone()
+        if not table or not commander_oracle_id:
+            return {}
+        rows = self.conn.execute(
+            "SELECT card_oracle_id, inclusion_rate, synergy_score"
+            " FROM edhrec_recommendations WHERE commander_oracle_id = ?",
+            (commander_oracle_id,),
+        ).fetchall()
+        return {r["card_oracle_id"]: dict(r) for r in rows}
+
+    def search_context(self, deck_id: int) -> dict:
+        """What narrows a search for one commander deck: the commander's colour
+        identity, the cards the deck holds, and EDHREC's figures for the commander."""
+        deck = self.repo.get(deck_id)
+        if not deck:
+            raise ValueError(f"Deck not found: {deck_id}")
+        return {
+            "color_identity": self._commander_colors(deck),
+            "held_oracle_ids": sorted(self._held_oracle_ids(deck_id)),
+            "edhrec": self._edhrec_rates(deck["commander_oracle_id"]),
+        }
+
     def sql_search(self, deck_id: int, where_clause: str) -> list[dict]:
         """Search owned cards using a raw SQL WHERE clause.
 
@@ -705,32 +764,12 @@ class DeckBuilderService:
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
 
-        # Commander color identity
-        cmd_colors = []
-        if deck["commander_oracle_id"]:
-            row = self.conn.execute(
-                "SELECT color_identity FROM cards WHERE oracle_id = ?",
-                (deck["commander_oracle_id"],),
-            ).fetchone()
-            if row and row["color_identity"]:
-                ci_raw = row["color_identity"]
-                cmd_colors = json.loads(ci_raw) if isinstance(ci_raw, str) else ci_raw
+        cmd_colors = self._commander_colors(deck)
 
         # Cards already in deck
-        in_deck_oracle = {c["oracle_id"] for c in self.repo.get_cards(deck_id)
-                          if c.get("oracle_id")}
+        in_deck_oracle = self._held_oracle_ids(deck_id)
 
-        # EDHREC data
-        edhrec_map = {}
-        table_check = self.conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='edhrec_recommendations'"
-        ).fetchone()
-        if table_check and deck["commander_oracle_id"]:
-            erecs = self.conn.execute(
-                "SELECT card_oracle_id, inclusion_rate, synergy_score FROM edhrec_recommendations WHERE commander_oracle_id = ?",
-                (deck["commander_oracle_id"],),
-            ).fetchall()
-            edhrec_map = {r["card_oracle_id"]: dict(r) for r in erecs}
+        edhrec_map = self._edhrec_rates(deck["commander_oracle_id"])
 
         sql = f"""SELECT col.id, col.printing_id, col.finish, col.condition,
                          p.set_code, p.collector_number, p.rarity, p.image_uri,
@@ -786,6 +825,8 @@ class DeckBuilderService:
         deck = self.repo.get(deck_id)
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
+        if "Lands" not in {sp["name"] for sp in json.loads(deck.get("sub_plans") or "[]")}:
+            raise ValueError("Deck has no Lands category; add one as a sub-plan first")
 
         preferred_set = deck.get("origin_set_code")
         existing = {r["collection_id"] for r in self.conn.execute(

@@ -1,6 +1,6 @@
 [
   {"canonical":"type","aliases":["t","type"],"operators":[":","=","!="],"help":"Type line (creature, legendary, subtypes)"},
-  {"canonical":"oracle","aliases":["o","oracle"],"operators":[":","=","!="],"help":"Oracle text contains"},
+  {"canonical":"oracle","aliases":["o","oracle"],"operators":[":","=","!="],"help":"Oracle text contains; % stands for any run of characters (o:\"destroy%creature\")"},
   {"canonical":"color","aliases":["c","color","colours"],"operators":[":","=","!=","<",">","<=",">="],"help":"Color (r/w/u/b/g, guild/shard names, colorless, multicolor)"},
   {"canonical":"color_identity","aliases":["id","identity","ci"],"operators":[":","=","!=","<",">","<=",">="],"help":"Color identity"},
   {"canonical":"mana_value","aliases":["mv","manavalue","cmc"],"operators":[":","=","!=","<",">","<=",">="],"help":"Mana value (converted mana cost)"},
@@ -33,6 +33,7 @@
   {"canonical":"set_type","aliases":["st"],"operators":[":","="],"help":"Set type (st:expansion, st:masters)"},
   {"canonical":"watermark","aliases":["wm","watermark"],"operators":[":","="],"help":"Watermark name"},
   {"canonical":"fulloracle","aliases":["fo","fulloracle"],"operators":[":","=","!="],"help":"Full oracle text contains (searches the same text as oracle)"},
+  {"canonical":"oracle_length","aliases":["olen"],"operators":[":","=","!=","<",">","<=",">="],"help":"Length of the oracle text in characters (olen>120)"},
   {"canonical":"restricted","aliases":["restricted"],"operators":[":","="],"help":"Restricted in a format (restricted:vintage)"},
   {"canonical":"block","aliases":["b","block"],"operators":[":"],"help":"Block: accepted but not supported, matches nothing"},
   {"canonical":"date","aliases":["date"],"operators":[":"],"help":"Release date: accepted but not supported, matches nothing (use year)"},
