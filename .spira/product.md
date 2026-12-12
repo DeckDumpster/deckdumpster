@@ -31,21 +31,21 @@ Each is a sentence of the purpose, stated so a change can be judged against it.
 - **HTTP API.** The same sign-in as the MCP server. It covers everything the pages do, including what the MCP tools lack: photo ingest, imports, orders, binders, sealed, wishlist, value history. (`mtg_collector/mcp_server.py`)
 - **The CLI is not a surface.** The code is still in the repository and the server lives beside it; a change is not judged by what it does for the CLI. (`mtg_collector/mcp_server.py`)
 - All page files are under `mtg_collector/static/`; the page table is `mtg_collector/cli/page_routes.py`.
-- **Home** (`mtg_collector/static/index.html`): menu. MCP tool under it: n/a.
-- **Collection** (`mtg_collector/static/collection.html`): search every copy, copy modal, wishlist panel. MCP tool under it: partly: search, add, status.
-- **Card detail** (`mtg_collector/static/card_detail.html`): one printing: copies, add, dispose, move, history. MCP tool under it: partly.
-- **Sets, Set browse** (`mtg_collector/static/sets.html`, `mtg_collector/static/set_browse.html`): completion; one set as a binder page, tap to add or remove. MCP tool under it: add only.
-- **Set value** (`mtg_collector/static/set_value.html`): value spread across sets. MCP tool under it: none.
-- **Decks, Deck, Deck builder, Deck group** (`mtg_collector/static/decks.html`, `mtg_collector/static/deck_builder.html`, `mtg_collector/static/deck_group.html`): deck lists and building. MCP tool under it: yes.
-- **Cubes, Cube** (`mtg_collector/static/cubes.html`, `mtg_collector/static/cube.html`): cube lists, packs, buy list. MCP tool under it: yes.
-- **Binders** (`mtg_collector/static/binders.html`): binder list with detail in place. MCP tool under it: none.
-- **Sealed** (`mtg_collector/static/sealed.html`): sealed products, open a pack. MCP tool under it: none.
-- **Orders, Order detail** (`mtg_collector/static/orders.html`, `mtg_collector/static/order_detail.html`): orders and receiving. MCP tool under it: none.
-- **Upload, Recent, Disambiguate, Corner ingest** (`mtg_collector/static/upload.html`, `mtg_collector/static/recent.html`, `mtg_collector/static/disambiguate.html`, `mtg_collector/static/ingest_corners.html`): photo ingest. MCP tool under it: none.
-- **Manual ID ingest, Order ingest, CSV import, Batches** (`mtg_collector/static/ingest_ids.html`, `mtg_collector/static/ingest_order.html`, `mtg_collector/static/import_csv.html`, `mtg_collector/static/batches.html`, `mtg_collector/static/batch_detail.html`): typed and bulk ingest. MCP tool under it: none.
-- **Crack-a-pack, Explore sheets** (`mtg_collector/static/crack_pack.html`, `mtg_collector/static/explore_sheets.html`): virtual boosters and booster structure. MCP tool under it: none.
-- **Search help** (`mtg_collector/static/search-help.html`): query syntax. MCP tool under it: yes (`query_help`).
-- Tools with no page over them: `validate_deck`, `swap_deck_copy`, `collection_summary`, `check_cube`, the `mtg-set-cube` commands. The wishlist has no page of its own. `mtg_collector/static/process.html` is served by no route.
+- **Home** (`mtg_collector/static/index.html`, `/`): menu. MCP tool under it: n/a.
+- **Collection** (`mtg_collector/static/collection.html`, `/collection`): search every copy, copy modal, wishlist panel. MCP tool under it: partly: search, add, status.
+- **Card detail** (`mtg_collector/static/card_detail.html`, `/card/fdn/1`): one printing: copies, add, dispose, move, history. MCP tool under it: partly.
+- **Sets, Set browse** (`mtg_collector/static/sets.html`, `mtg_collector/static/set_browse.html`, `/sets`, `/sets/fdn`): completion; one set as a binder page, tap to add or remove. MCP tool under it: add only.
+- **Set value** (`mtg_collector/static/set_value.html`, `/set-value`): value spread across sets. MCP tool under it: none.
+- **Decks, Deck, Deck builder, Deck group** (`mtg_collector/static/decks.html`, `mtg_collector/static/deck_builder.html`, `mtg_collector/static/deck_group.html`, `/decks`, `/decks/1`, `/deck-builder`, `/deck-groups/1`): deck lists and building. MCP tool under it: yes.
+- **Cubes, Cube** (`mtg_collector/static/cubes.html`, `mtg_collector/static/cube.html`, `/cubes`, `/cubes/1`): cube lists, packs, buy list. MCP tool under it: yes.
+- **Binders** (`mtg_collector/static/binders.html`, `/binders`): binder list with detail in place. MCP tool under it: none.
+- **Sealed** (`mtg_collector/static/sealed.html`, `/sealed`): sealed products, open a pack. MCP tool under it: none.
+- **Orders, Order detail** (`mtg_collector/static/orders.html`, `mtg_collector/static/order_detail.html`, `/orders`, `/orders/1`): orders and receiving. MCP tool under it: none.
+- **Upload, Recent, Disambiguate, Corner ingest** (`mtg_collector/static/upload.html`, `mtg_collector/static/recent.html`, `mtg_collector/static/disambiguate.html`, `mtg_collector/static/ingest_corners.html`, `/upload`, `/recent`, `/disambiguate`, `/ingest-corners`): photo ingest. MCP tool under it: none.
+- **Manual ID ingest, Order ingest, CSV import, Batches** (`mtg_collector/static/ingest_ids.html`, `mtg_collector/static/ingest_order.html`, `mtg_collector/static/import_csv.html`, `mtg_collector/static/batches.html`, `mtg_collector/static/batch_detail.html`, `/ingestor-ids`, `/ingestor-order`, `/import-csv`, `/batches`, `/batches/1`): typed and bulk ingest. MCP tool under it: none.
+- **Crack-a-pack, Explore sheets** (`mtg_collector/static/crack_pack.html`, `mtg_collector/static/explore_sheets.html`, `/crack`, `/sheets`): virtual boosters and booster structure. MCP tool under it: none.
+- **Search help** (`mtg_collector/static/search-help.html`, `/search-help`): query syntax. MCP tool under it: yes (`query_help`).
+- Tools with no page over them: `validate_deck`, `swap_deck_copy`, `collection_summary`, `check_cube`, the `mtg-set-cube` commands. The wishlist has no page of its own. (`mtg_collector/mcp_server.py`)
 - The similarly-intentioned pages that promise 5 binds. (`mtg_collector/cli/page_routes.py`)
 - **Page family, list of containers** (`mtg_collector/cli/page_routes.py`): Decks, Cubes, Binders, Deck group. Promise 5 binds the pages of one family.
 - **Page family, one container** (`mtg_collector/cli/page_routes.py`): Deck, Cube, binder detail. Promise 5 binds the pages of one family.
