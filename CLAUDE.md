@@ -413,6 +413,10 @@ event loop, so each uvicorn listener's lifespan makes its own — which is why `
 runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
 Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
+The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:
+a binder has a name, and `add_cards` / `remove_cards` / `move_cards` change every copy named or
+none. `move_binder_copies` moves only copies already in a binder, so it never changes a deck; the
+page's "Move to Binder" (`/cards/move`) also takes a copy off its deck.
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
 path `POST /api/collection` uses (insert plus wishlist fulfilment).
 The order tools and the `/api/orders` routes share `OrderRepository`: `add_card` (one

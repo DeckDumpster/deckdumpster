@@ -22,7 +22,9 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
-         "receive_order", "delete_order"}
+         "receive_order", "delete_order", "list_binders", "get_binder", "create_binder",
+         "update_binder", "delete_binder", "add_binder_copies", "remove_binder_copies",
+         "move_binder_copies"}
 INVALID_PARAMS = -32602
 
 
@@ -2273,3 +2275,153 @@ def test_the_orders_page_edit_is_partial_and_an_unknown_order_is_404(world):
     r = world.client.put("/api/orders/999", json={"notes": "x"},
                          headers={"Authorization": f"Bearer {world.tokens['alice']}"})
     assert r.status_code == 404, r.text
+
+
+# --- binders -------------------------------------------------------------------
+
+@pytest.mark.parametrize("resource", ["deck", "group", "cube", "order", "binder"])
+def test_every_writable_resource_has_create_read_list_update_and_delete(resource):
+    assert {f"create_{resource}", f"get_{resource}", f"list_{resource}s",
+            f"update_{resource}", f"delete_{resource}"} <= TOOLS
+
+
+def _binder(world, name="Shelf", copy_ids=(), **fields):
+    binder = world.ok("create_binder", name=name, **fields)["binder"]["id"]
+    if copy_ids:
+        world.ok("add_binder_copies", id=binder, copy_ids=list(copy_ids))
+    return binder
+
+
+def _binder_copy_ids(world, binder):
+    return sorted(c["copy_id"] for c in world.ok("get_binder", id=binder)["copies"])
+
+
+def _binder_state(world):
+    return [mcp_world.query(world.db, sql) for sql in (
+        "SELECT * FROM binders ORDER BY id",
+        "SELECT id, binder_id FROM collection ORDER BY id",
+        "SELECT * FROM deck_cards ORDER BY id",
+        "SELECT * FROM movement_log ORDER BY id")]
+
+
+def test_a_created_binder_holds_its_copies_and_is_listed_with_their_count(world):
+    fields = {"name": "Trades", "description": "spares", "color": "blue",
+              "binder_type": "9-pocket", "storage_location": "shelf 2"}
+    binder = world.ok("create_binder", **fields)["binder"]["id"]
+    added = world.ok("add_binder_copies", id=binder, copy_ids=world.two["copy_ids"])
+    got = world.ok("get_binder", id=binder)
+    assert added == got
+    assert {k: got["binder"][k] for k in fields} == fields
+    assert got["binder"]["card_count"] == 2
+    assert [(c["copy_id"], c["name"]) for c in got["copies"]] == [
+        (i, world.two["name"]) for i in world.two["copy_ids"]]
+    listed = world.ok("list_binders")["binders"]
+    assert [(b["id"], b["name"], b["card_count"]) for b in listed] == [(binder, "Trades", 2)]
+    assert listed == world.api("GET", "/api/binders")
+
+
+def test_move_binder_copies_puts_both_copies_in_the_other_binder(world):
+    a = _binder(world, "A", world.two["copy_ids"])
+    b = _binder(world, "B")
+    moved = world.ok("move_binder_copies", id=b, copy_ids=world.two["copy_ids"])
+    assert moved["binder"]["id"] == b
+    assert _binder_copy_ids(world, a) == []
+    assert [(c["binder_id"], c["binder_name"]) for c in _copies(world, world.two)] == [
+        (b, "B"), (b, "B")]
+
+
+def test_update_binder_renames_and_keeps_the_id_and_copies(world):
+    binder = _binder(world, "Old", world.two["copy_ids"], description="d", color="red")
+    updated = world.ok("update_binder", id=binder, name="New", color="")["binder"]
+    assert (updated["id"], updated["name"], updated["description"], updated["color"]) == (
+        binder, "New", "d", None)
+    assert _binder_copy_ids(world, binder) == world.two["copy_ids"]
+
+
+def test_delete_binder_leaves_its_copies_in_no_binder(world):
+    binder = _binder(world, "Gone", world.two["copy_ids"])
+    assert world.ok("delete_binder", id=binder) == {"deleted": binder}
+    assert world.ok("list_binders") == {"binders": []}
+    assert [(c["status"], c["binder_id"]) for c in _copies(world, world.two)] == [
+        ("owned", None), ("owned", None)]
+
+
+def test_remove_binder_copies_takes_out_only_the_copies_named(world):
+    first, second = world.two["copy_ids"]
+    binder = _binder(world, copy_ids=world.two["copy_ids"])
+    got = world.ok("remove_binder_copies", id=binder, copy_ids=[first])
+    assert [c["copy_id"] for c in got["copies"]] == [second]
+    assert [c["binder_id"] for c in _copies(world, world.two)] == [None, binder]
+
+
+@pytest.mark.parametrize("tool", ["add_binder_copies", "move_binder_copies"])
+def test_a_copy_a_deck_holds_stays_on_the_deck_and_out_of_the_binder(world, tool):
+    deck = world.deck("Held")
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
+    binder = _binder(world)
+    before = _binder_state(world)
+    world.refused(tool, id=binder, copy_ids=world.one["copy_ids"])
+    assert _binder_state(world) == before
+
+
+def test_moving_a_cube_held_binder_copy_keeps_it_in_the_cube(world):
+    copy_id = world.one["copy_ids"][0]
+    cube = world.ok("create_cube", name="C")["cube"]["id"]
+    world.ok("hold_cube_copies", id=cube, copy_ids=[copy_id])
+    a, b = _binder(world, "A"), _binder(world, "B")
+    mcp_world.execute(world.db, "UPDATE collection SET binder_id = ? WHERE id = ?", (a, copy_id))
+    world.ok("move_binder_copies", id=b, copy_ids=[copy_id])
+    (copy,) = _copies(world, world.one)
+    assert (copy["binder_id"], copy["cube_id"]) == (b, cube)
+
+
+@pytest.mark.parametrize("tool", [
+    "add_binder_copies", "remove_binder_copies", "move_binder_copies"])
+def test_one_bad_copy_refuses_the_whole_call_and_changes_nothing(world, tool):
+    first, second = world.two["copy_ids"]
+    a = _binder(world, "A", [first])
+    b = _binder(world, "B")
+    target, good = {"add_binder_copies": (b, second), "remove_binder_copies": (a, first),
+                    "move_binder_copies": (b, first)}[tool]
+    before = _binder_state(world)
+    assert "999" in world.refused(tool, id=target, copy_ids=[good, 999])
+    assert _binder_state(world) == before
+
+
+@pytest.mark.parametrize("tool,extra", [
+    ("get_binder", {}), ("update_binder", {"name": "X"}), ("delete_binder", {}),
+    ("add_binder_copies", {"copy_ids": [1]}), ("remove_binder_copies", {"copy_ids": [1]}),
+    ("move_binder_copies", {"copy_ids": [1]})])
+def test_an_unknown_or_another_tenants_binder_is_not_found(world, tool, extra):
+    binder = _binder(world)
+    assert "not found" in world.refused(tool, id=999, **extra)
+    assert "not found" in world.refused(tool, who="bobby", id=binder, **extra)
+
+
+@pytest.mark.parametrize("tool,arguments", [
+    ("create_binder", {"name": "  "}), ("update_binder", {"name": ""}),
+    ("update_binder", {"nope": "x"})])
+def test_a_binder_is_never_left_unnamed_and_takes_no_unknown_key(world, tool, arguments):
+    binder = _binder(world)
+    before = _binder_state(world)
+    if tool == "update_binder":
+        arguments = {"id": binder, **arguments}
+    world.refused(tool, **arguments)
+    assert _binder_state(world) == before
+
+
+@pytest.mark.parametrize("method,url,body,status", [
+    ("POST", "/api/binders", {"name": " "}, 400),
+    ("PUT", "/api/binders/{binder}", {"name": ""}, 400),
+    ("POST", "/api/binders/999/cards", {"collection_ids": [1]}, 404),
+    ("DELETE", "/api/binders/{binder}/cards", {"collection_ids": [1]}, 409),
+    ("POST", "/api/binders/{binder}/cards/move", {"collection_ids": [999]}, 409),
+])
+def test_the_binder_routes_refuse_what_the_binder_tools_refuse(world, method, url, body, status):
+    binder = _binder(world)
+    before = _binder_state(world)
+    r = world.client.request(
+        method, url.format(binder=binder), json=body,
+        headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert r.status_code == status, r.text
+    assert _binder_state(world) == before
