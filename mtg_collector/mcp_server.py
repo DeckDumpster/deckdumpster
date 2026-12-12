@@ -947,10 +947,14 @@ def _list_photos(tenant: _Tenant, args: dict) -> dict:
         return {"photos": recent_ingest_images(conn)}
 
 
-def _review_card(conn, photo: dict, card_idx: int) -> dict:
-    """The photo's card a review call names, once recognition has produced it."""
+def _require_recognised(photo: dict) -> None:
     if photo["status"] in ("READY_FOR_OCR", "PROCESSING", "ERROR"):
         raise Refusal(f"photo {photo['id']} is not recognised (status {photo['status']})")
+
+
+def _review_card(conn, photo: dict, card_idx: int) -> dict:
+    """The photo's card a review call names, once recognition has produced it."""
+    _require_recognised(photo)
     if card_idx >= len(photo["cards"]):
         raise Refusal(
             f"photo {photo['id']} has no card_idx {card_idx}; it has "
@@ -976,8 +980,7 @@ def _confirm_photo_cards(tenant: _Tenant, args: dict) -> dict:
     image_id = int(args["id"])
     with _ingest_transaction(tenant) as conn:
         photo = photo_view(conn, image_id)
-        if photo["status"] in ("READY_FOR_OCR", "PROCESSING", "ERROR"):
-            raise Refusal(f"photo {image_id} is not recognised (status {photo['status']})")
+        _require_recognised(photo)
         # Every choice is judged before any is written: the steps commit as they go.
         choices = {}
         for choice in args.get("cards", []):

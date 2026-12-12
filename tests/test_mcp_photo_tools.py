@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from mtg_collector.cli import crack_pack_server as cps
-from mtg_collector.services import ocr
+from mtg_collector.services import fake_agent, ocr
 from mtg_collector.tenancy import images
 from mtg_collector.tenancy.apikey import NO_KEY_MESSAGE
 from mtg_collector.tenancy.fairpool import FairPool
@@ -164,6 +164,18 @@ def test_get_photo_shows_each_card_with_candidates_and_confidence(photos):
     assert [c["printing_id"] for c in card["candidates"]] == [BRIMSTONE_ROE]
 
 
+def test_get_photo_lists_only_the_cards_that_can_be_decided(photos, monkeypatch):
+    md5 = hashlib.md5(BRIMSTONE.read_bytes()).hexdigest()
+    response = fake_agent.RESPONSES[md5]
+    stray = {"name": "Stray", "printing_ids": [], "fragment_indices": []}
+    monkeypatch.setitem(fake_agent.RESPONSES, md5,
+                        {**response, "cards": [*response["cards"], stray]})
+
+    photo = photos.ok("get_photo", id=recognised(photos))
+
+    assert [c["name"] for c in photo["cards"]] == ["Brimstone Mage"]
+
+
 def test_upload_photo_takes_an_image_larger_than_the_sdks_default_request_limit(photos):
     large = BRIMSTONE.read_bytes() + bytes(5 * 1024 * 1024)
 
@@ -217,7 +229,8 @@ def test_a_web_upload_is_recognised_in_the_uploaders_own_database(photos):
     image_id = web_upload(photos)
     idle(photos)
 
-    assert photos.ok("get_photo", id=image_id)["status"] == "DONE"
+    assert mcp_world.query(photos.db, "SELECT status FROM ingest_images WHERE id = ?",
+                           (image_id,)) == [("DONE",)]
 
 
 # --- review and confirm ----------------------------------------------------------

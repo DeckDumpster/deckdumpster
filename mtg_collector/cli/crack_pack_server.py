@@ -1367,8 +1367,9 @@ def photo_view(conn, image_id) -> dict:
     }
 
     cards = []
-    for idx, card in enumerate(claude_cards):
-        choice = disambiguated[idx] if idx < len(disambiguated) else None
+    # A card is a slot the pages can decide; recognition may report more than it opens.
+    for idx, choice in enumerate(disambiguated):
+        card = claude_cards[idx] if idx < len(claude_cards) else {}
         copy = filed.get(idx)
         printing_id, finish = None, None
         if copy is not None:

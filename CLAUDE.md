@@ -424,6 +424,14 @@ refuses a number already recorded for that seller, the order import's identity r
 (`mtg_collector/mcp_digest.py`; its field list is part of the contract). A refusal whose
 wording the contract fixes, where the schema would speak first, goes in a tool's `prepare`.
 
+Photo and corner ingest tools run the same module functions as the `/api/ingest2/*` and
+`/api/corners/*` routes (`add_ingest_image`, `confirm_card`, `file_ingest_images`,
+`detect_card_corners`, ... in `crack_pack_server.py`), so a change to a step goes there, once.
+`confirm_photo_cards` is the pages' confirm followed by Add to Collection. Recognition is
+queued against the caller's tenant database (`submit_recognition`) and no tool waits for it.
+An image travels as base64, so `/mcp` raises the SDK's 4 MiB request limit
+(`MAX_REQUEST_BYTES`). `tests/test_mcp_photo_tools.py` is the gate.
+
 ### Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
 `tenancy/upgrade.py` moves a pre-tenancy `collection.sqlite` onto a ULID tenant. The legacy
 file is **never written**: the catalogue is copied to `$MTGC_HOME/shared.sqlite` (kept if
