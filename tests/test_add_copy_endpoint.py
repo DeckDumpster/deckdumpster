@@ -96,6 +96,21 @@ def test_the_quantity_chosen_is_the_number_of_copies_and_of_batch_slots(db_path)
     assert _rows(db_path, "SELECT card_count FROM batches") == [(3,)]
 
 
+def test_every_wishlist_row_the_copies_fulfil_is_reported(db_path):
+    conn = sqlite3.connect(db_path)
+    conn.executemany(
+        "INSERT INTO wishlist (oracle_id, printing_id, added_at) VALUES ('oracle-1', ?, ?)",
+        [(TWO, NOW), (None, NOW)])
+    conn.commit()
+    conn.close()
+
+    status, body = _add(db_path, printing_id=TWO, finish="foil", qty=2)
+
+    assert status == 200, body
+    assert body["fulfilled_wishlist_ids"] == [1, 2]
+    assert _rows(db_path, "SELECT COUNT(*) FROM wishlist WHERE fulfilled_at IS NULL") == [(0,)]
+
+
 @pytest.mark.parametrize("qty", [0, 1001, 1.5, "2", True])
 def test_a_quantity_that_is_not_a_count_is_refused(db_path, qty):
     status, body = _add(db_path, printing_id=TWO, finish="foil", qty=qty)

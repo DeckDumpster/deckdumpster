@@ -23,6 +23,32 @@ function conditionSelectHtml(id, selected) {
   return `<select id="${id}" aria-label="Condition">${options}</select>`;
 }
 
+/* The control for a page that shows what is already held: the condition, and a
+   -/count/+ stepper per finish.  owned is [{finish, qty}], one per finish the
+   printing exists in.  The page handles #binder-condition and .binder-step
+   (data-finish, data-delta) and fills #binder-error. */
+function addCopySteppersHtml(owned, condition) {
+  const rows = owned.map(o => `
+      <div class="binder-finish">
+        <span class="label">${esc(finishLabel(o.finish))}</span>
+        <div class="binder-stepper">
+          <button type="button" class="binder-step" data-finish="${esc(o.finish)}"
+                  data-delta="-1"${o.qty ? '' : ' disabled'}>&minus;</button>
+          <span class="binder-count" data-finish="${esc(o.finish)}">${o.qty}</span>
+          <button type="button" class="binder-step" data-finish="${esc(o.finish)}"
+                  data-delta="1">+</button>
+        </div>
+      </div>`).join('');
+
+  return `
+    <div class="modal-section binder-controls">
+      <span class="modal-section-title">Add to collection</span>
+      ${conditionSelectHtml('binder-condition', condition)}
+      ${rows}
+      <div class="binder-error" id="binder-error"></div>
+    </div>`;
+}
+
 /* POST one add. Returns {ok: true, result} or {ok: false, message}. */
 async function postAddCopy(body) {
   try {

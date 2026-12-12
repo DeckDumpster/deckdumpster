@@ -252,9 +252,10 @@ class TestTheModalIsTheSharedOneExtended:
         """Driven by `card.owned`, which carries an entry per finish the
         printing exists in -- including the empty ones, which are the pockets
         this page exists to fill."""
-        js = _static("set_browse.html")
+        assert "addCopySteppersHtml(card.owned, _condition)" in _static("set_browse.html")
+        js = _static("shared-add-copy.js")
 
-        rows = js.split("const rows = card.owned.map", 1)[1].split(".join('');", 1)[0]
+        rows = js.split("const rows = owned.map", 1)[1].split(".join('');", 1)[0]
         assert 'data-delta="-1"' in rows
         assert 'data-delta="1"' in rows
         assert 'class="binder-count"' in rows

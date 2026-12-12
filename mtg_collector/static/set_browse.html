@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/shared-card-tile.css">
 <link rel="stylesheet" href="/static/shared-card-modal.css">
+<link rel="stylesheet" href="/static/shared-add-copy.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -252,55 +253,6 @@ button.toggle.on {
 /* Rendered into the shared card modal through its renderExtra hook — this page
    is that hook's first user, deck_builder.html (the other caller) passes none
    and so is untouched by everything below. */
-
-.binder-controls { border-top: 1px solid #0f3460; }
-
-.binder-controls select {
-  width: 100%;
-  margin-bottom: 4px;
-}
-
-.binder-finish {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 0.85rem;
-}
-.binder-finish .label { color: #888; }
-
-.binder-stepper { display: flex; align-items: center; }
-
-.binder-step {
-  width: 28px; height: 28px;
-  border: 1px solid #0f3460;
-  background: #1a1a2e;
-  color: #888;
-  font-size: 1rem;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  user-select: none;
-  padding: 0;
-}
-.binder-step:first-child { border-radius: 6px 0 0 6px; }
-.binder-step:last-child { border-radius: 0 6px 6px 0; }
-.binder-step:hover { border-color: #e94560; color: #e0e0e0; }
-.binder-step:disabled { opacity: 0.3; cursor: not-allowed; }
-
-.binder-count {
-  min-width: 30px; height: 28px;
-  border: 1px solid #0f3460; border-left: none; border-right: none;
-  background: #16213e;
-  color: #e0e0e0;
-  font-size: 0.8rem;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-variant-numeric: tabular-nums;
-}
 
 /* A step the server rejected, said in the modal it was clicked in — the tile
    behind it may well be off screen. */
@@ -748,20 +700,6 @@ function openModal(card) {
    shared modal already renders "Full page →", SF and CK above this block, and a
    second copy of each would be two links to the same page. */
 function renderBinderControls(card) {
-  // One row per finish the printing exists in — including the ones held in no
-  // copy, because an empty pocket is the one this page exists to fill.
-  const rows = card.owned.map(o => `
-      <div class="binder-finish">
-        <span class="label">${esc(finishLabel(o.finish))}</span>
-        <div class="binder-stepper">
-          <button type="button" class="binder-step" data-finish="${esc(o.finish)}"
-                  data-delta="-1"${o.qty ? '' : ' disabled'}>&minus;</button>
-          <span class="binder-count" data-finish="${esc(o.finish)}">${o.qty}</span>
-          <button type="button" class="binder-step" data-finish="${esc(o.finish)}"
-                  data-delta="1">+</button>
-        </div>
-      </div>`).join('');
-
   // The third treatment axis: `finishes` says a foil exists, promo_types says
   // what kind of foil it is. A badge, never a pip — you cannot own "surge".
   const kinds = parseJsonField(card.foil_kinds);
@@ -772,13 +710,9 @@ function renderBinderControls(card) {
       + `</div></div>`
     : '';
 
-  return kindsHtml + `
-    <div class="modal-section binder-controls">
-      <span class="modal-section-title">Add to collection</span>
-      ${conditionSelectHtml('binder-condition', _condition)}
-      ${rows}
-      <div class="binder-error" id="binder-error"></div>
-    </div>`;
+  // `owned` has a row per finish the printing exists in — including the ones
+  // held in no copy, because an empty pocket is the one this page exists to fill.
+  return kindsHtml + addCopySteppersHtml(card.owned, _condition);
 }
 
 /* Sticky, and sticky beyond this card: the pips consume it too. */

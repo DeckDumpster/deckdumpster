@@ -330,6 +330,27 @@ def test_a_one_finish_printing_is_preselected_with_near_mint(page, monkeypatch, 
     assert (body["finish"], body["condition"], body["qty"]) == ("etched", "Near Mint", 1)
 
 
+def test_an_add_takes_every_wishlist_entry_it_fulfilled_off_the_collection_page(page):
+    wishlist = [
+        {"id": 1, "oracle_id": "bolt", "printing_id": "p-bolt", "name": "Lightning Bolt"},
+        {"id": 2, "oracle_id": "bolt", "printing_id": None, "name": "Lightning Bolt"},
+    ]
+    page.route("**/api/wishlist*", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(wishlist)))
+    page.route("**/api/collection", lambda route: route.fallback()
+               if route.request.method != "POST" else route.fulfill(
+                   status=200, content_type="application/json", body=json.dumps(
+                       {"id": 9, "fulfilled_wishlist_id": 1, "fulfilled_wishlist_ids": [1, 2]})))
+    _open_add_form(page, "collection")
+    count = page.locator("#wishlist-toggle-btn")
+    assert count.text_content() == "Wishlist (2)"
+
+    page.locator("#add-confirm-btn").click()
+    page.wait_for_selector(".add-collection-form", state="detached")
+
+    assert count.text_content() == "Wishlist (0)"
+
+
 _BADGE = """() => {
   document.getElementById('grid').innerHTML = '<div class="img-card done">'
     + '<span class="finish-badge" data-img-id="7" data-scryfall-id="p-bolt" data-finish="foil">F</span></div>';

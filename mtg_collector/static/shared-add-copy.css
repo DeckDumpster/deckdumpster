@@ -1,4 +1,5 @@
-/* shared-add-copy.css — the add form shared-add-copy.js builds. */
+/* shared-add-copy.css — the controls shared-add-copy.js builds: the add form
+   and the binder's condition select with a stepper per finish. */
 .add-collection-form {
   display: flex;
   gap: 6px;
@@ -30,3 +31,52 @@
   color: #7ee8b0;
 }
 .add-collection-form button:hover { background: #2a8c5a; }
+
+.binder-controls { border-top: 1px solid #0f3460; }
+
+.binder-controls select {
+  width: 100%;
+  margin-bottom: 4px;
+}
+
+.binder-finish {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.85rem;
+}
+.binder-finish .label { color: #888; }
+
+.binder-stepper { display: flex; align-items: center; }
+
+.binder-step {
+  width: 28px; height: 28px;
+  border: 1px solid #0f3460;
+  background: #1a1a2e;
+  color: #888;
+  font-size: 1rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  padding: 0;
+}
+.binder-step:first-child { border-radius: 6px 0 0 6px; }
+.binder-step:last-child { border-radius: 0 6px 6px 0; }
+.binder-step:hover { border-color: #e94560; color: #e0e0e0; }
+.binder-step:disabled { opacity: 0.3; cursor: not-allowed; }
+
+.binder-count {
+  min-width: 30px; height: 28px;
+  border: 1px solid #0f3460; border-left: none; border-right: none;
+  background: #16213e;
+  color: #e0e0e0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}

@@ -626,7 +626,8 @@ Both `/decks/:id` and `/deck-builder/:id` serve `deck_builder.html` with `deck-b
 ### Adding a copy by hand
 `static/shared-add-copy.js` is the one add control: finish (from the printing's `finishes`,
 preselected only when there is one), condition and quantity, posted to `POST /api/collection`.
-A page that adds a copy loads it rather than building a form. The endpoint and the /mcp
+It comes as a form (Collection, Card detail) and as a stepper per finish for a page that shows
+what is held (Set browse). A page that adds a copy loads it rather than building its own. The endpoint and the /mcp
 `add_copy` tool share one finish rule, `routes/collection.py::offered_finish`.
 
 ### Rarity / set border gradients
