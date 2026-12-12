@@ -415,6 +415,11 @@ Every card object (`search_cards` rows included) carries `oracle_text`, `power`/
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
 path `POST /api/collection` uses (insert plus wishlist fulfilment).
+`update_copy`, `get_copy_history`, `receive_copy` and `get_price_history` share
+`update_copy_entry`, `copy_history`, `receive_card` and `price_history` with the card page's
+routes. `add_deck_copies` / `remove_deck_copies` / `move_deck_copies` place named copies
+through `DeckRepository.add_cards` / `remove_cards` / `move_cards`, whose refusals (unknown
+deck or copy, cube-held) are the HTTP routes' 409s too.
 The order tools and the `/api/orders` routes share `OrderRepository`: `add_card` (one
 `ordered` copy, filed under the order's batch; it checks order and printing itself, since a
 split database enforces no foreign key), `update_fields` and `receive_order`. `delete_order` is refused while a copy

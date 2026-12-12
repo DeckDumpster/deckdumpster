@@ -22,7 +22,9 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
-         "receive_order", "delete_order"}
+         "receive_order", "delete_order", "update_copy", "get_copy_history",
+         "get_price_history", "receive_copy", "add_deck_copies", "remove_deck_copies",
+         "move_deck_copies"}
 INVALID_PARAMS = -32602
 
 
@@ -150,6 +152,15 @@ def test_initialize_and_tools_list_name_every_tool_with_an_object_schema(world):
     ("add_copy", {"printing_id": "x", "qty": 0}),
     ("add_copy", {"printing_id": "x", "condition": "Mint"}),
     ("swap_deck_copy", {"id": 1, "out_copy_id": 1}),
+    ("update_copy", {"copy_id": 1, "condition": "Mint"}),
+    ("update_copy", {"copy_id": 1, "status": "sold"}),
+    ("get_copy_history", {}),
+    ("get_price_history", {"set": "abc"}),
+    ("receive_copy", {}),
+    ("add_deck_copies", {"id": 1, "copy_ids": []}),
+    ("add_deck_copies", {"id": 1, "copy_ids": [1], "zone": "maybe"}),
+    ("remove_deck_copies", {"id": 1}),
+    ("move_deck_copies", {"copy_ids": [1]}),
 ])
 def test_an_unknown_tool_or_bad_arguments_is_a_json_rpc_error(world, name, arguments):
     body = world.rpc("tools/call", {"name": name, "arguments": arguments})
@@ -2273,3 +2284,163 @@ def test_the_orders_page_edit_is_partial_and_an_unknown_order_is_404(world):
     r = world.client.put("/api/orders/999", json={"notes": "x"},
                          headers={"Authorization": f"Bearer {world.tokens['alice']}"})
     assert r.status_code == 404, r.text
+
+
+# --- one copy, as Card detail and Collection's modal work on it (sp-dbs2ws) --------
+
+def _copy(world, card, copy_id):
+    (copy,) = [c for c in _copies(world, card) if c["copy_id"] == copy_id]
+    return copy
+
+
+def test_update_copy_changes_condition_and_price_and_get_card_shows_both(world):
+    copy_id = world.one["copy_ids"][0]
+    done = world.ok("update_copy", copy_id=copy_id, condition="Lightly Played",
+                    purchase_price=3.5)
+    seen = _copy(world, world.one, copy_id)
+    assert done["copy"] == seen
+    assert (seen["condition"], seen["purchase_price"]) == ("Lightly Played", 3.5)
+    world.ok("update_copy", copy_id=copy_id, purchase_price=None)
+    seen = _copy(world, world.one, copy_id)
+    assert (seen["condition"], seen["purchase_price"]) == ("Lightly Played", None)
+
+
+def test_update_copy_moves_a_copy_to_another_printing(world):
+    card = _nonfoil_only(world)
+    copy_id = world.one["copy_ids"][0]
+    world.ok("update_copy", copy_id=copy_id, printing_id=card["printing_id"])
+    assert _copy(world, card, copy_id)["finish"] == "nonfoil"
+
+
+@pytest.mark.parametrize("change,message", [
+    ({"finish": "etched"}, "finish 'etched' is not offered by printing"),
+    ({"printing_id": "no-such"}, "unknown printing_id 'no-such'"),
+])
+def test_update_copy_and_the_page_refuse_alike_and_change_nothing(world, change, message):
+    card = _nonfoil_only(world)
+    (copy_id,) = world.ok("add_copy", **card)["copy_ids"]
+    before = _copy(world, card, copy_id)
+    text = world.refused("update_copy", copy_id=copy_id, condition="Damaged", **change)
+    assert message in text
+    r = _page(world, "PUT", f"/api/collection/{copy_id}", json=change)
+    assert (r.status_code, r.json()) == (400, {"error": text})
+    assert _copy(world, card, copy_id) == before
+
+
+def test_update_copy_refuses_a_finish_the_new_printing_lacks(world):
+    card = _nonfoil_only(world)
+    copy_id = world.one["copy_ids"][0]
+    assert "not offered" in world.refused(
+        "update_copy", copy_id=copy_id, printing_id=card["printing_id"], finish="foil")
+    assert _copies(world, card) == []
+
+
+def test_the_page_refuses_a_condition_that_is_not_one(world):
+    copy_id = world.one["copy_ids"][0]
+    r = _page(world, "PUT", f"/api/collection/{copy_id}", json={"condition": "Mint"})
+    assert r.status_code == 400 and "invalid condition" in r.json()["error"]
+
+
+def test_get_copy_history_is_what_the_page_reads(world):
+    copy_id = world.one["copy_ids"][0]
+    world.add_copies(world.built_deck(), [copy_id])
+    deck = world.ok("list_decks")["decks"][0]["id"]
+    world.api("DELETE", f"/api/decks/{deck}/cards", json={"collection_ids": [copy_id]})
+    world.ok("set_copy_status", copy_id=copy_id, status="lost")
+    history = world.ok("get_copy_history", copy_id=copy_id)
+    assert history == world.api("GET", f"/api/collection/{copy_id}/history")
+    assert history["status_history"][-1]["to_status"] == "lost"
+    assert len(history["movement_history"]) == 2
+
+
+def test_get_price_history_is_what_the_page_reads(world):
+    ((set_code, number),) = mcp_world.query(
+        world.db, "SELECT set_code, collector_number FROM printings WHERE printing_id = ?",
+        (world.one["printing_id"],))
+    for price, day in ((1.0, "2031-01-01"), (2.0, "2031-01-02")):
+        mcp_world.execute(
+            world.db, "INSERT INTO prices (set_code, collector_number, source, price_type, "
+                      "price, observed_at) VALUES (?, ?, 'tcgplayer', 'normal', ?, ?)",
+            (set_code, number, price, day))
+    history = world.ok("get_price_history", set=set_code.upper(), collector_number=number)
+    assert history == world.api("GET", f"/api/price-history/{set_code}/{number}")
+    assert history["tcgplayer_normal"][-1] == {"date": "2031-01-02", "price": 2.0}
+    assert world.ok("get_price_history", set="zzz", collector_number="1") == {}
+
+
+def test_receive_copy_makes_an_ordered_copy_owned(world):
+    copy_id = world.one["copy_ids"][0]
+    world.ok("set_copy_status", copy_id=copy_id, status="ordered")
+    done = world.ok("receive_copy", copy_id=copy_id)
+    assert (done["received"], done["copy"]["status"]) == (1, "owned")
+    again = world.ok("receive_copy", copy_id=copy_id)
+    assert (again["received"], again["copy"]["status"]) == (0, "owned")
+
+
+@pytest.mark.parametrize("tool,extra", [
+    ("update_copy", {"condition": "Damaged"}), ("get_copy_history", {}), ("receive_copy", {}),
+])
+def test_the_copy_tools_find_no_unknown_copy(world, tool, extra):
+    assert world.refused(tool, copy_id=99999, **extra) == "copy not found"
+    assert world.refused(tool, who="bobby", copy_id=world.one["copy_ids"][0],
+                         **extra) == "copy not found"
+
+
+def _held_ids(world, deck):
+    return {c["copy_id"]: line["zone"]
+            for line in world.ok("get_deck", id=deck)["lines"] for c in line["copies"]}
+
+
+def test_a_named_copy_is_added_to_a_deck_moved_to_another_and_removed(world):
+    first, second = world.built_deck("First"), world.deck("Second")
+    copy_id = world.two["copy_ids"][1]
+    added = world.ok("add_deck_copies", id=first, copy_ids=[copy_id], zone="sideboard")
+    assert [c["copy_id"] for li in added["lines"] for c in li["copies"]] == [copy_id]
+    assert _held_ids(world, first) == {copy_id: "sideboard"}
+
+    world.ok("move_deck_copies", id=second, copy_ids=[copy_id])
+    assert _held_ids(world, first) == {}
+    assert _held_ids(world, second) == {copy_id: "mainboard"}
+
+    assert world.ok("remove_deck_copies", id=second, copy_ids=[copy_id])["removed"] == 1
+    assert _held_ids(world, second) == {}
+    assert _copy(world, world.two, copy_id)["reserved"] is False
+
+
+def test_move_deck_copies_takes_a_copy_out_of_its_binder(world):
+    copy_id = world.one["copy_ids"][0]
+    binder = world.api("POST", "/api/binders", json={"name": "Shelf"})["id"]
+    mcp_world.execute(world.db, "UPDATE collection SET binder_id = ? WHERE id = ?",
+                      (binder, copy_id))
+    deck = world.deck()
+    assert "already assigned" in world.refused("add_deck_copies", id=deck, copy_ids=[copy_id])
+    world.ok("move_deck_copies", id=deck, copy_ids=[copy_id])
+    assert _copy(world, world.one, copy_id)["binder_id"] is None
+
+
+@pytest.mark.parametrize("tool,route", [
+    ("add_deck_copies", "cards"), ("move_deck_copies", "cards/move"),
+])
+def test_a_cubes_copy_an_unknown_copy_and_an_unknown_deck_are_refused(world, tool, route):
+    _hold_by_cube(world)
+    held, free = world.one["copy_ids"][0], world.two["copy_ids"][0]
+    deck = world.built_deck()
+    before = world.snapshot()
+
+    def refused(deck_id, ids):
+        text = world.refused(tool, id=deck_id, copy_ids=ids)
+        r = _page(world, "POST", f"/api/decks/{deck_id}/{route}",
+                  json={"collection_ids": ids})
+        assert (r.status_code, r.json()) == (409, {"error": text})
+        return text
+
+    assert "copy is held by a cube" in refused(deck, [free, held])
+    assert "copy not found" in refused(deck, [free, 99999])
+    assert refused(99999, [free]) == "deck not found"
+    assert world.snapshot() == before
+
+
+def test_remove_deck_copies_refuses_an_unknown_deck_and_passes_over_copies_not_in_it(world):
+    copy_id = world.one["copy_ids"][0]
+    assert world.refused("remove_deck_copies", id=99999, copy_ids=[copy_id]) == "deck not found"
+    assert world.ok("remove_deck_copies", id=world.deck(), copy_ids=[copy_id])["removed"] == 0
