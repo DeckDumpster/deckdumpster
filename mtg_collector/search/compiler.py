@@ -370,8 +370,36 @@ def _compile_comparison(node: ComparisonNode, ctx: CompiledQuery) -> tuple[str, 
             return "(b.name IS NULL OR b.name != ? COLLATE NOCASE)", [val]
         return "1=1", []
 
+    # --- Collection-specific: cube ---
+    if kw == "cube":
+        return _compile_cube(op, val)
+
     # Fallback: unsupported keyword, match nothing
     return "1=0 /* unsupported keyword */", []
+
+
+def _compile_cube(op: str, val: str) -> tuple[str, list]:
+    """Compile cube:X over the copy ``c``. ``*`` is any cube, a whole number a
+    cube's id, anything else a cube's name."""
+    negate = "NOT " if op == "!=" else ""
+    if val == "*":
+        return f"{negate}EXISTS ({_cube_hold()})", []
+    if op not in (":", "=", "!="):
+        return "1=1", []
+    if val.isdigit():
+        return f"{negate}EXISTS ({_cube_hold()} AND cc.cube_id = ?)", [int(val)]
+    match, name = ("LIKE", f"%{val}%") if op == ":" else ("=", val)
+    return (
+        f"{negate}EXISTS ({_cube_hold()} AND cc.cube_id IN"
+        f" (SELECT id FROM cubes WHERE name {match} ? COLLATE NOCASE))"
+    ), [name]
+
+
+def _cube_hold() -> str:
+    """The store's rule for "a cube holds the copy ``c``"."""
+    from mtg_collector.db.models import cube_hold_sql
+
+    return cube_hold_sql("c")
 
 
 # ---------------------------------------------------------------------------
@@ -693,6 +721,7 @@ _IS_FLAG_MAP = {
     "unassigned": None,  # handled dynamically (needs deck join)
     "decked": None,      # handled dynamically (needs deck join)
     "bindered": None,    # handled dynamically
+    "cubed": None,       # handled dynamically
     "wanted": None,      # handled dynamically (needs wishlist join)
 }
 
@@ -715,15 +744,16 @@ def _compile_is_flag(val: str, ctx: CompiledQuery | None = None) -> tuple[str, l
     if lower == "unassigned":
         if ctx:
             ctx.needs_deck_join = True
-        from mtg_collector.db.models import cube_hold_sql
         return ("dc.deck_id IS NULL AND c.binder_id IS NULL AND NOT EXISTS "
-                f"({cube_hold_sql('c')})"), []
+                f"({_cube_hold()})"), []
     if lower == "decked":
         if ctx:
             ctx.needs_deck_join = True
         return "dc.deck_id IS NOT NULL", []
     if lower == "bindered":
         return "c.binder_id IS NOT NULL", []
+    if lower == "cubed":
+        return f"EXISTS ({_cube_hold()})", []
     if lower == "wanted":
         if ctx:
             ctx.needs_wishlist_join = True

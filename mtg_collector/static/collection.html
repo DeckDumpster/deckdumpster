@@ -3017,7 +3017,6 @@ function getFetchParams() {
   }
   const q = searchInput.value.trim();
   if (q) params.set('q', q);
-  if (cubeFilter) params.set('cube', cubeFilter);
   if (multiSelectMode) {
     params.set('expand', 'copies');
   }
@@ -3126,6 +3125,7 @@ async function fetchCollection() {
   allCards = [];
   loadedRows = 0;
   currentQuery = getFetchParams();
+  showCubeOfQuery();
 
   const res = await fetch(`/api/collection?${currentQuery}&limit=${PAGE_SIZE}&offset=0`);
   const data = await res.json();
@@ -3551,6 +3551,7 @@ const AC_KEYWORDS = [
   {k:'price', label:'price', hint:'Market price',    cat:'collection'},
   {k:'deck:', label:'deck:', hint:'In deck',         cat:'collection'},
   {k:'binder:', label:'binder:', hint:'In binder',   cat:'collection'},
+  {k:'cube:', label:'cube:', hint:'Held by cube',    cat:'collection'},
   {k:'order:', label:'order:', hint:'Sort by',        cat:'modifier'},
   {k:'direction:', label:'direction:', hint:'Sort direction', cat:'modifier'},
 ];
@@ -3577,7 +3578,7 @@ const AC_KEYWORD_SPECS = {
   t:         {ops: [':','=','!='], kind: 'enum',
               values: ['creature','instant','sorcery','enchantment','artifact','planeswalker','land','battle','legendary','token','elf','goblin','human','merfolk','dragon','wizard','angel','demon']},
   is:        {ops: [':'], kind: 'enum',
-              values: ['foil','nonfoil','etched','fullart','borderless','showcase','extendedart','promo','reprint','reserved','firstprint','commander','vanilla','split','transform','mdfc','adventure','saga','unassigned','decked','bindered','wanted','unowned']},
+              values: ['foil','nonfoil','etched','fullart','borderless','showcase','extendedart','promo','reprint','reserved','firstprint','commander','vanilla','split','transform','mdfc','adventure','saga','unassigned','decked','bindered','cubed','wanted','unowned']},
   has:       {ops: [':'], kind: 'enum',
               values: ['watermark','flavor','power','toughness','loyalty']},
   f:         {ops: [':'], kind: 'enum',
@@ -3609,6 +3610,8 @@ const AC_KEYWORD_SPECS = {
               extra: [{value: '*', label: '*', hint: 'Any deck'}]},
   binder:    {ops: [':','=','!='], kind: 'dynamic', source: 'binder',
               extra: [{value: '*', label: '*', hint: 'Any binder'}]},
+  cube:      {ops: [':','=','!='], kind: 'dynamic', source: 'cube',
+              extra: [{value: '*', label: '*', hint: 'Any cube'}]},
 };
 
 const AC_OP_SPLIT_RE = /^(-?[a-zA-Z_][a-zA-Z0-9_]*)(!=|<=|>=|<|>|=|:)(.*)$/;
@@ -3959,12 +3962,51 @@ document.getElementById('wl-clear-all').addEventListener('click', async () => {
 let allDecks = [];
 let allBinders = [];
 let allViews = [];
-let cubeFilter = '';  // '' (no filter), '*' (held by any cube) or a cube id
+// The cube select is a view of the query bar: it shows the query's cube term and
+// writes one into it, so what it does can be typed, shared and asked by a tool.
 const cubeFilterSelect = document.getElementById('cube-filter');
+const SHOWN_CUBE_TERM = /^(?:is:cubed|cube:\*|cube:(\d+))$/i;
+// Every term the select replaces, a cube named by hand included.
+const CUBE_TERM = /^(?:is:cubed|cube[:=].*)$/i;
 
-function setCubeFilter(value) {
-  cubeFilter = value;
-  cubeFilterSelect.value = value;
+// The query's top-level words: a quoted string or a parenthesized group stays whole.
+function topLevelTerms(q) {
+  const terms = [];
+  let term = '', depth = 0, quoted = false;
+  for (const ch of q) {
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === '(') depth++;
+    else if (!quoted && ch === ')') depth--;
+    if (/\s/.test(ch) && !quoted && !depth) {
+      if (term) terms.push(term);
+      term = '';
+    } else term += ch;
+  }
+  if (term) terms.push(term);
+  return terms;
+}
+
+const hasTopLevelOr = terms => terms.some(t => t.toLowerCase() === 'or');
+
+// The select's value for a query: a cube id, '*' for any cube, or ''. A term
+// under a top-level `or` does not narrow the whole result, so it shows as ''.
+function cubeInQuery(q) {
+  const terms = topLevelTerms(q);
+  if (hasTopLevelOr(terms)) return '';
+  const found = terms.map(t => t.match(SHOWN_CUBE_TERM)).find(Boolean);
+  return found ? found[1] || '*' : '';
+}
+
+function queryWithCube(q, value) {
+  let terms = topLevelTerms(q);
+  if (!hasTopLevelOr(terms)) terms = terms.filter(t => !CUBE_TERM.test(t));
+  else if (value) terms = [`(${q.trim()})`];
+  if (value) terms.push(value === '*' ? 'is:cubed' : `cube:${value}`);
+  return terms.join(' ');
+}
+
+function showCubeOfQuery() {
+  cubeFilterSelect.value = cubeInQuery(searchInput.value);
 }
 
 async function loadContainerData() {
@@ -3981,11 +4023,12 @@ async function loadContainerData() {
 function populateCubeFilter(cubes) {
   while (cubeFilterSelect.options.length > 2) cubeFilterSelect.remove(2);
   cubes.forEach(c => cubeFilterSelect.add(new Option(c.name, c.id)));
-  cubeFilterSelect.value = cubeFilter;
+  showCubeOfQuery();
 }
 
 cubeFilterSelect.addEventListener('change', () => {
-  cubeFilter = cubeFilterSelect.value;
+  searchInput.value = queryWithCube(searchInput.value, cubeFilterSelect.value);
+  updateSearchClearVisibility();
   fetchCollection();
 });
 
@@ -4009,7 +4052,6 @@ document.getElementById('view-select').addEventListener('change', async function
     try {
       const f = typeof view.filters_json === 'string' ? JSON.parse(view.filters_json) : view.filters_json;
       searchInput.value = f.q || '';
-      setCubeFilter(f.cube || '');
       updateSearchClearVisibility();
       fetchCollection();
     } catch {}
@@ -4019,7 +4061,7 @@ document.getElementById('view-select').addEventListener('change', async function
 async function saveCurrentView() {
   const name = prompt('Name for this view:');
   if (!name) return;
-  const filters = { q: searchInput.value, cube: cubeFilter };
+  const filters = { q: searchInput.value };
   await fetch('/api/views', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -4139,7 +4181,6 @@ function serializeFiltersToURL() {
 
   const q = searchInput.value.trim();
   if (q) params.set('q', q);
-  if (cubeFilter) params.set('cube', cubeFilter);
 
   if (sortColumn !== 'name') params.set('sort', sortColumn);
   if (sortOrder !== 'asc') params.set('sort_dir', sortOrder);
@@ -4169,8 +4210,6 @@ function restoreFiltersFromURL() {
     searchInput.value = q;
     updateSearchClearVisibility();
   }
-
-  setCubeFilter(params.get('cube') || '');
 
   // Sort
   if (params.get('sort')) sortColumn = params.get('sort');

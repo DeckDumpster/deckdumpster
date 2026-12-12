@@ -2467,6 +2467,16 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 value = f'"{name}"' if " " in name else name
                 suggestions.append({"value": value, "label": name, "hint": "Binder"})
 
+        elif key == "cube":
+            for row in conn.execute(
+                "SELECT name FROM cubes WHERE name LIKE ? COLLATE NOCASE "
+                "ORDER BY name LIMIT ?",
+                (f"%{prefix}%", limit),
+            ):
+                name = row["name"]
+                value = f'"{name}"' if " " in name else name
+                suggestions.append({"value": value, "label": name, "hint": "Cube"})
+
         conn.close()
         self._send_json(suggestions[:limit])
 

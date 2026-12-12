@@ -1,4 +1,4 @@
-"""A copy a cube holds is named as held by it, and /api/collection can narrow to such copies.
+"""A copy a cube holds is named as held by it, and the search query can narrow to such copies.
 
 To run: uv run pytest tests/test_cube_held_copies.py -v
 """
@@ -93,11 +93,12 @@ def test_card_detail_copies_name_the_cube_that_holds_them(world):
 
 
 @pytest.mark.parametrize("expand", ["", "copies"])
-def test_the_cube_filter_keeps_only_cube_held_copies(world, expand):
+@pytest.mark.parametrize("term", ["is:cubed", "cube:*"])
+def test_the_cubed_terms_keep_only_cube_held_copies(world, expand, term):
     params = {"expand": expand} if expand else {}
     everything = _rows(world, **params)
 
-    held = _rows(world, cube="*", **params)
+    held = _rows(world, term, **params)
 
     all_held = [*world["held_pair"], world["held_solo"], world["held_mixed"]]
     assert held["total_qty"] == len(all_held) < everything["total_qty"]
@@ -108,30 +109,38 @@ def test_the_cube_filter_keeps_only_cube_held_copies(world, expand):
             world["pair"]: 2, world["solo"]: 1, world["mixed"]: 1}
 
 
-def test_the_cube_filter_with_an_id_keeps_only_that_cubes_copies(world):
-    found = _rows(world, cube=str(world["other"]), expand="copies")
-
-    assert [r["collection_id"] for r in found["rows"]] == [world["held_solo"]]
-    assert found["total"] == 1
+def _copy_ids(world, query):
+    return sorted(r["collection_id"] for r in _rows(world, query, expand="copies")["rows"])
 
 
-def test_the_cube_filter_composes_with_the_search_query(world):
-    name = _by_printing(world)[world["solo"]]["name"]
+@pytest.mark.parametrize("term", [
+    "cube:{other}", "cube={other}", "cube:oth", "cube=other", 'cube:"Other"',
+])
+def test_a_cube_term_keeps_only_that_cubes_copies(world, term):
+    assert _copy_ids(world, term.format(**world)) == [world["held_solo"]]
 
-    found = _rows(world, f'!"{name}"', cube=str(world["keeper"]), expand="copies")
 
-    assert world["held_solo"] not in [r["collection_id"] for r in found["rows"]]
+def test_an_exact_cube_name_term_does_not_match_a_part_of_it(world):
+    assert _copy_ids(world, "cube=oth") == []
 
 
-def test_the_growth_chart_follows_the_cube_filter(world):
-    r = world["client"].get("/api/collection/growth", params={"cube": str(world["keeper"])})
+@pytest.mark.parametrize("term", ["-is:cubed", "not:cubed", "cube!=*"])
+def test_the_negated_cube_terms_leave_out_every_held_copy(world, term):
+    ids = _copy_ids(world, term)
+
+    assert world["loose"] in ids and world["loose_mixed"] in ids
+    assert not set(ids) & {*world["held_pair"], world["held_solo"], world["held_mixed"]}
+
+
+def test_a_negated_cube_name_leaves_out_only_that_cubes_copies(world):
+    ids = _copy_ids(world, "cube!=Other")
+
+    assert world["held_solo"] not in ids
+    assert world["held_mixed"] in ids and world["loose"] in ids
+
+
+def test_the_growth_chart_follows_a_cube_term(world):
+    r = world["client"].get("/api/collection/growth", params={"q": f"cube:{world['keeper']}"})
 
     assert r.status_code == 200
     assert r.json()["counts"][-1] == 3
-
-
-@pytest.mark.parametrize("path", ["/api/collection", "/api/collection/growth"])
-def test_a_cube_filter_that_names_no_cube_is_a_400(world, path):
-    r = world["client"].get(path, params={"cube": "Keeper"})
-
-    assert r.status_code == 400 and "cube" in r.json()["error"]

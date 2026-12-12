@@ -1119,6 +1119,15 @@ def test_get_card_names_the_cube_that_holds_a_copy(world):
     assert held["cube_id"] == world.ok("list_cubes")["cubes"][0]["id"]
 
 
+def test_search_cards_narrows_to_cube_held_copies(world):
+    _hold_by_cube(world)
+
+    for term in ("is:cubed", "cube:Keeper"):
+        (row,) = world.ok("search_cards", q=term)["results"]
+        assert (row["printing_id"], row["qty"], row["cube_name"]) == (
+            world.one["printing_id"], 1, "Keeper"), term
+
+
 def test_set_copy_status_lost_leaves_the_searches_and_owned_brings_it_back(world):
     copy = world.one["copy_ids"][0]
     name = world.one["name"]

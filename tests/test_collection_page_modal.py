@@ -316,24 +316,57 @@ def test_a_collection_row_names_and_links_its_cube(page, monkeypatch):
     assert link.inner_text() == "Vintage <Cube>"
 
 
-def test_choosing_a_cube_filters_the_collection_and_keeps_it_in_the_url(page):
+def _cube_select(page):
     select = page.locator("#cube-filter")
     select.locator('option[value="8"]').wait_for(state="attached")
+    return select
 
-    ASKED.clear()
-    with page.expect_request("**/api/collection?*"):
-        select.select_option("8")
-    page.wait_for_function("() => location.search.includes('cube=8')")
-    assert ASKED[-1]["cube"] == ["8"]
+
+def _asked_for(page, act):
+    """The `q` of the /api/collection request that ``act`` sets off."""
+    with page.expect_request("**/api/collection?*") as asked:
+        act()
+    return parse_qs(urlparse(asked.value.url).query).get("q", [""])[0]
+
+
+def test_choosing_a_cube_writes_its_term_into_the_query_and_the_url(page):
+    select = _cube_select(page)
+    bar = page.locator("#search-input")
+
+    assert _asked_for(page, lambda: select.select_option("8")) == "cube:8"
+    assert bar.input_value() == "cube:8"
+    page.wait_for_function("() => new URLSearchParams(location.search).get('q') === 'cube:8'")
 
     page.reload()
     page.wait_for_function("() => document.getElementById('cube-filter').value === '8'")
-    assert ASKED[-1]["cube"] == ["8"]
+    assert ASKED[-1]["q"] == ["cube:8"]
 
-    with page.expect_request("**/api/collection?*"):
-        page.locator("#cube-filter").select_option("")
-    page.wait_for_function("() => !location.search.includes('cube=')")
-    assert "cube" not in ASKED[-1]
+    assert _asked_for(page, lambda: _cube_select(page).select_option("*")) == "is:cubed"
+    assert _asked_for(page, lambda: page.locator("#cube-filter").select_option("")) == ""
+    assert bar.input_value() == ""
+
+
+@pytest.mark.parametrize("typed,chosen", [
+    ('t:instant o:"deals (3) damage"', 't:instant o:"deals (3) damage" cube:8'),
+    ("t:instant cube:7", "t:instant cube:8"),
+    ('cube="Vintage cube" t:instant', "t:instant cube:8"),
+    ("t:elf or t:goblin", "(t:elf or t:goblin) cube:8"),
+])
+def test_choosing_a_cube_keeps_the_rest_of_the_typed_query(page, typed, chosen):
+    select = _cube_select(page)
+    _asked_for(page, lambda: page.locator("#search-input").fill(typed))
+
+    assert _asked_for(page, lambda: select.select_option("8")) == chosen
+
+
+def test_the_cube_select_shows_the_cube_term_typed_into_the_query(page):
+    select = _cube_select(page)
+    bar = page.locator("#search-input")
+
+    for typed, shown in (("cube:8 t:elf", "8"), ("is:cubed", "*"), ("-is:cubed", ""),
+                         ("cube:8 or t:elf", ""), ("t:elf", "")):
+        _asked_for(page, lambda: bar.fill(typed))
+        assert select.input_value() == shown, typed
 
 
 def test_a_value_no_suggestion_matches_is_typed_without_a_page_error(page):
@@ -391,17 +424,12 @@ def test_a_saved_view_keeps_the_chosen_cube_and_applying_it_filters_again(page):
     with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/views")):
         page.locator("text=Save Current Query as View").click()
     page.locator('#view-select option[value="1"]').wait_for(state="attached")
-    assert json.loads(saved[0]["filters_json"])["cube"] == "8"
+    assert json.loads(saved[0]["filters_json"]) == {"q": "cube:8"}
 
-    with page.expect_request("**/api/collection?*"):
-        select.select_option("")
-    ASKED.clear()
-    with page.expect_request("**/api/collection?*"):
-        page.locator("#view-select").select_option("1")
+    _asked_for(page, lambda: select.select_option(""))
 
+    assert _asked_for(page, lambda: page.locator("#view-select").select_option("1")) == "cube:8"
     assert select.input_value() == "8"
-    page.wait_for_function("() => location.search.includes('cube=8')")
-    assert ASKED[-1]["cube"] == ["8"]
 
 
 @pytest.mark.parametrize("action,endpoint", [
