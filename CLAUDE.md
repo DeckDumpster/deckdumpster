@@ -234,7 +234,7 @@ Default DB location: `~/.mtgc/collection.sqlite` (override: `--db` or `MTGC_DB`)
 
 ### Conventions
 
-- Collection status lifecycle: `owned` → `ordered` → `listed` → `sold` / `traded` / `gifted` / `lost` / `removed`.
+- Collection statuses: `owned`, `ordered`, `listed`, `sold`, `traded`, `gifted`, `lost`, `removed`. Which may change to which, and when a copy may be deleted, is one rule in `db/models.py` (`CollectionRepository.VALID_TRANSITIONS`, `change_status`, `delete_with_lineage`): the dispose and delete endpoints, bulk delete, `set_copy_status` and `delete_copy` all decide by it, and a copy a deck or cube holds is refused by all of them. Pages are told what a copy may become by `/api/collection/copies` and render it with `static/copy-status.js`; no page holds its own table.
 - RARITY_MAP: `C` common, `U` uncommon, `R` rare, `M` mythic, `P` promo, `L` land (= common), `T` token.
 - `colors`, `finishes`, `promo_types` columns store JSON arrays as TEXT — use `json.loads()`, never SQL array ops.
 - `acquired_at` is stored as a full ISO 8601 UTC string (`2024-03-15T12:34:56.789Z`); the `added:` search keyword compares on the 19-char prefix in the user's local timezone.

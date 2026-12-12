@@ -281,7 +281,6 @@
   function renderCopySection(copy) {
     const date = copy.acquired_at ? new Date(copy.acquired_at).toLocaleDateString() : '';
     const isActive = copy.status === 'owned' || copy.status === 'listed';
-    const isDeleteable = copy.status === 'owned' || copy.status === 'ordered';
 
     let statusBadge = '';
     if (!isActive) {
@@ -371,38 +370,6 @@
       ? `<button class="receive-btn" data-collection-id="${copy.id}" style="padding:2px 8px;font-size:0.8rem;background:#1a5c3a;border:1px solid #2a8c5a;color:#7ee8b0;border-radius:4px;cursor:pointer;font-weight:600;">Receive</button>`
       : '';
 
-    let controlsHtml = '';
-    if (isActive) {
-      controlsHtml = `<div class="dispose-controls">
-        <select class="dispose-select">
-          <option value="">Dispose...</option>
-          <option value="sold">Sold</option>
-          <option value="traded">Traded</option>
-          <option value="gifted">Gifted</option>
-          <option value="lost">Lost</option>
-          ${copy.status === 'owned' ? '<option value="listed">Listed</option>' : ''}
-          ${copy.status === 'listed' ? '<option value="owned">Unlist</option>' : ''}
-        </select>
-        <input type="number" step="0.01" placeholder="Price" class="dispose-price">
-        <input type="text" placeholder="Note" class="dispose-note">
-        <button class="dispose-btn" data-id="${copy.id}" disabled>Dispose</button>
-        ${isDeleteable ? `<button class="delete-copy-btn" data-id="${copy.id}">Delete</button>` : ''}
-      </div>`;
-    } else if (copy.status === 'lost') {
-      controlsHtml = `<div class="dispose-controls">
-        <select class="dispose-select">
-          <option value="">Dispose...</option>
-          <option value="owned">Found</option>
-        </select>
-        <input type="text" placeholder="Note" class="dispose-note">
-        <button class="dispose-btn" data-id="${copy.id}" disabled>Dispose</button>
-      </div>`;
-    } else if (isDeleteable) {
-      controlsHtml = `<div class="dispose-controls">
-        <button class="delete-copy-btn" data-id="${copy.id}">Delete</button>
-      </div>`;
-    }
-
     return `<div class="copy-section" data-copy-id="${copy.id}">
       <div class="copy-header">
         <span>${esc(finLabel)} ${esc(condLabel)} — ${esc(copy.source || '')} ${date ? '(' + date + ')' : ''} ${receiveHtml}</span>
@@ -410,7 +377,7 @@
       </div>
       ${statusBadge ? `<div style="margin-bottom:6px;">${statusBadge}</div>` : ''}
       ${orderHtml}${priceHtml}${lineageHtml}${changePrintingHtml}${changeFinishHtml}${assignHtml}
-      ${controlsHtml}
+      ${copyStatusControls(copy)}
       <button class="history-toggle" data-copy-id="${copy.id}">History &#x25BE;</button>
       <div class="history-container" id="history-${copy.id}"></div>
     </div>`;
@@ -436,61 +403,7 @@
       });
     });
 
-    // Dispose
-    container.querySelectorAll('.dispose-select').forEach(sel => {
-      sel.addEventListener('change', () => {
-        const btn = sel.closest('.copy-section').querySelector('.dispose-btn');
-        if (btn) btn.disabled = !sel.value;
-      });
-    });
-    container.querySelectorAll('.dispose-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const id = parseInt(btn.dataset.id);
-        const row = btn.closest('.copy-section');
-        const sel = row.querySelector('.dispose-select');
-        const priceInput = row.querySelector('.dispose-price');
-        const noteInput = row.querySelector('.dispose-note');
-        const newStatus = sel.value;
-        if (!newStatus) return;
-        btn.disabled = true;
-        btn.textContent = 'Saving...';
-        const body = { new_status: newStatus };
-        if (priceInput && priceInput.value) body.sale_price = parseFloat(priceInput.value);
-        if (noteInput && noteInput.value) body.note = noteInput.value;
-        const r = await fetch(`/api/collection/${id}/dispose`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
-        if (r.ok) {
-          loadCopies();
-        } else {
-          const err = await r.json();
-          alert(err.error || 'Dispose failed');
-          btn.disabled = false;
-          btn.textContent = 'Dispose';
-        }
-      });
-    });
-
-    // Delete
-    container.querySelectorAll('.delete-copy-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const id = parseInt(btn.dataset.id);
-        if (!confirm(`Delete copy #${id}? This cannot be undone.`)) return;
-        btn.disabled = true;
-        btn.textContent = 'Deleting...';
-        const r = await fetch(`/api/collection/${id}?confirm=true`, { method: 'DELETE' });
-        if (r.ok) {
-          loadCopies();
-        } else {
-          const err = await r.json();
-          alert(err.error || 'Delete failed');
-          btn.disabled = false;
-          btn.textContent = 'Delete';
-        }
-      });
-    });
+    wireCopyStatusControls(container, loadCopies);
 
     // Reprocess
     container.querySelectorAll('.reprocess-btn').forEach(btn => {

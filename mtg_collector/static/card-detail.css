@@ -228,6 +228,7 @@
 .disposition-badge.gifted { background: #1a3a5c; color: #7eb8e8; }
 .disposition-badge.lost { background: #5c1a1a; color: #e87e7e; }
 .disposition-badge.listed { background: #3a1a5c; color: #b87ee8; }
+.disposition-badge.removed { background: #3a3a3a; color: #bbb; }
 
 .dispose-controls {
   display: flex;

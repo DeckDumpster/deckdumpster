@@ -615,7 +615,8 @@ async function inlineUpdate(el) {
 async function removeCard(cardId) {
   if (!confirm('Remove this card from the order?')) return;
   try {
-    await fetch(`/api/collection/${cardId}?confirm=true`, { method: 'DELETE' });
+    const r = await fetch(`/api/collection/${cardId}?confirm=true`, { method: 'DELETE' });
+    if (!r.ok) alert((await r.json()).error);
     await refreshCards();
   } catch (err) {
     console.error('Failed to remove card:', err);

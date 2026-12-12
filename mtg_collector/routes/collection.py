@@ -1080,7 +1080,7 @@ def collection_add(get_conn, data: dict):
 
 
 def collection_dispose(get_conn, entry_id: int, data: dict):
-    """Transition a collection entry to a disposition status."""
+    """Change a collection entry's status."""
     from mtg_collector.db.models import CollectionRepository
     from mtg_collector.db.schema import init_db
 
@@ -1094,7 +1094,7 @@ def collection_dispose(get_conn, entry_id: int, data: dict):
 
         repo = CollectionRepository(conn)
         try:
-            repo.dispose(
+            repo.change_status(
                 entry_id,
                 new_status,
                 sale_price=data.get("sale_price"),

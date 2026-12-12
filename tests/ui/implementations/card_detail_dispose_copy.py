@@ -6,8 +6,8 @@ Disposes of an owned copy by selecting "Sold" with price and note.
 
 
 def steps(harness):
-    # start_page: /card/woe/171 — auto-navigated by test runner.
-    harness.wait_for_text("Graceful Takedown")
+    # start_page: /card/lci/68 — auto-navigated by test runner.
+    harness.wait_for_text("Orazca Puzzle-Door")
     # Wait for copies to load.
     harness.wait_for_visible(".copy-section", timeout=5_000)
     # Select "Sold" from the dispose dropdown.

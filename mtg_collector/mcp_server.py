@@ -65,6 +65,11 @@ _SEARCH_EXAMPLES = (
 )
 
 
+_STATUS_RULE = "; ".join(
+    f"{source} to {', '.join(targets)}"
+    for source, targets in CollectionRepository.VALID_TRANSITIONS.items())
+
+
 _RULES_FIELDS = (
     "oracle_text, power and toughness (absent when the card has none), keywords, and "
     "min_rarity (the lowest rarity of any printing of the card, common < uncommon < rare "
@@ -206,27 +211,37 @@ def _get_card(tenant: _Tenant, args: dict) -> dict:
         return {**card, "copies": CollectionRepository(conn).copies_of(printing_id)}
 
 
+def _copy_repo(conn, copy_id: int) -> tuple[CollectionRepository, CollectionEntry]:
+    repo = CollectionRepository(conn)
+    entry = repo.get(copy_id)
+    if entry is None:
+        raise Refusal("copy not found")
+    return repo, entry
+
+
 def _set_copy_status(tenant: _Tenant, args: dict) -> dict:
     copy_id = int(args["copy_id"])
     with tenant.transaction() as conn:
-        repo = CollectionRepository(conn)
-        entry = repo.get(copy_id)
-        if entry is None:
-            raise Refusal("copy not found")
-        holder = DeckRepository(conn).holder_of(copy_id)
-        if holder is not None:
-            raise Refusal(
-                f"copy {copy_id} is reserved by deck {holder['name']!r} (id {holder['id']}); "
-                "release it from the deck first")
-        cube = DeckRepository(conn).cube_holder_of(copy_id)
-        if cube is not None:
-            raise Refusal(
-                f"copy {copy_id} is held by cube {cube['name']!r} (id {cube['id']}); "
-                "release it from the cube first")
-        entry.status = args["status"]
-        repo.update(entry, status_note="set over /mcp")
+        repo, entry = _copy_repo(conn, copy_id)
+        try:
+            repo.change_status(
+                copy_id, args["status"], sale_price=args.get("sale_price"),
+                note=args.get("note", "set over /mcp"))
+        except ValueError as e:
+            raise Refusal(str(e)) from None
         return {"copy": next(c for c in repo.copies_of(entry.printing_id)
                              if c["copy_id"] == copy_id)}
+
+
+def _delete_copy(tenant: _Tenant, args: dict) -> dict:
+    copy_id = int(args["copy_id"])
+    with tenant.transaction() as conn:
+        repo, _ = _copy_repo(conn, copy_id)
+        try:
+            repo.delete_with_lineage(copy_id)
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+        return {"deleted": copy_id}
 
 
 def _add_copy(tenant: _Tenant, args: dict) -> dict:
@@ -765,14 +780,25 @@ TOOLS = (
         _get_card),
     ToolSpec(
         "set_copy_status",
-        "Set one copy's collection status (see get_card for copy_ids). A copy that leaves "
-        "owned drops out of search_cards' default view and is:unassigned, and shows under "
-        "status:<new>; lost or any other status can be set back to owned. Every change is "
-        "logged. A copy a constructed deck reserves is refused, naming the deck, until "
-        "release_deck or set_deck_lines frees it.",
-        _object({"copy_id": _ID, "status": {**_STRING, "enum": list(STATUS_ORDER)}},
+        "Set one copy's collection status (see get_card for copy_ids). The changes allowed "
+        f"are: {_STATUS_RULE}. Setting the status a copy already has is accepted and logs "
+        "nothing; any other change is refused. A copy that leaves owned drops out of "
+        "search_cards' default view and is:unassigned, and shows under status:<new>. "
+        "sale_price is stored on the copy and note is the history entry's note (\"set over "
+        "/mcp\" without one). Every change is logged. A copy a deck or cube holds is refused, "
+        "naming the holder, until it is released.",
+        _object({"copy_id": _ID, "status": {**_STRING, "enum": list(STATUS_ORDER)},
+                 "sale_price": {"type": "number"}, "note": _STRING},
                 ("copy_id", "status")),
         _set_copy_status),
+    ToolSpec(
+        "delete_copy",
+        "Delete one copy from the collection for good, with its ingest lineage, as the "
+        "website's delete does. Only an owned or ordered copy that no deck or cube holds "
+        "can be deleted; to record that a copy was sold, traded, lost or the like, use "
+        "set_copy_status.",
+        _object({"copy_id": _ID}, ("copy_id",)),
+        _delete_copy),
     ToolSpec(
         "add_copy",
         "Add owned copies of a printing to the caller's collection, the way the website's "

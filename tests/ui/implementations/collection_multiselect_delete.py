@@ -2,8 +2,9 @@
 Hand-written implementation for collection_multiselect_delete.
 
 Enters multi-select mode, selects an unassigned card, and deletes it.
-Uses Graceful Takedown which is unassigned. The browser confirm dialog
-is auto-accepted by the harness.
+Uses Orazca Puzzle-Door, whose one copy no deck or cube holds (a held copy
+is refused deletion). The browser confirm dialog is auto-accepted by the
+harness.
 """
 
 
@@ -11,7 +12,7 @@ def steps(harness):
     # Navigate and search for an unassigned card
     harness.navigate("/collection")
     harness.wait_for_visible(".collection-table", timeout=15000)
-    harness.fill_by_placeholder("Search (e.g. t:creature c:r mv>=3)", "Graceful Takedown")
+    harness.fill_by_placeholder("Search (e.g. t:creature c:r mv>=3)", "Orazca Puzzle-Door")
     harness.wait_for_visible("tr[data-idx]")
 
     # Open more menu and enable multi-select

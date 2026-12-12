@@ -18,7 +18,7 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "get_deck", "create_deck", "set_deck_lines", "release_deck", "delete_deck",
          "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
          "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy",
-         "swap_deck_copy", "list_cubes", "get_cube", "create_cube",
+         "swap_deck_copy", "delete_copy", "list_cubes", "get_cube", "create_cube",
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs"}
 INVALID_PARAMS = -32602
@@ -143,6 +143,8 @@ def test_initialize_and_tools_list_name_every_tool_with_an_object_schema(world):
     ("get_card", {"printing_id": "x", "set": "abc", "collector_number": "1"}),
     ("set_copy_status", {"copy_id": 1, "status": "misplaced"}),
     ("set_copy_status", {"copy_id": 1}),
+    ("set_copy_status", {"copy_id": 1, "status": "sold", "sale_price": "4"}),
+    ("delete_copy", {}),
     ("add_copy", {"printing_id": "x", "qty": 0}),
     ("add_copy", {"printing_id": "x", "condition": "Mint"}),
     ("swap_deck_copy", {"id": 1, "out_copy_id": 1}),
@@ -1172,6 +1174,157 @@ def test_another_tenants_copy_and_an_unknown_copy_are_not_found(world):
             "set_copy_status", who=who, copy_id=cid, status="lost")
     assert _copies(world, world.one)[0]["status"] == "owned"
     assert world.ok("set_copy_status", copy_id=copy, status="lost")["copy"]["status"] == "lost"
+
+
+# --- one rule for status and deletion (sp-9vdre3) ---------------------------------
+
+def _page(world, method, url, **kwargs):
+    return world.client.request(
+        method, url, headers={"Authorization": f"Bearer {world.tokens['alice']}"}, **kwargs)
+
+
+def _dispose(world, copy_id, new_status, **body):
+    return _page(world, "POST", f"/api/collection/{copy_id}/dispose",
+                 json={"new_status": new_status, **body})
+
+
+def _status(world, copy_id):
+    ((status,),) = mcp_world.query(
+        world.db, "SELECT status FROM collection WHERE id = ?", (copy_id,))
+    return status
+
+
+def _exists(world, copy_id):
+    return bool(mcp_world.query(world.db, "SELECT 1 FROM collection WHERE id = ?", (copy_id,)))
+
+
+def _hold_by_deck(world):
+    deck = world.deck("Holder")
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
+    return "reserved by deck", "Holder"
+
+
+def _hold_by_cube(world):
+    cube = world.ok("create_cube", name="Keeper")["cube"]["id"]
+    world.ok("set_cube_line", id=cube, oracle_id=_oracle(world, world.one), qty=1)
+    world.ok("hold_cube_copies", id=cube, copy_ids=world.one["copy_ids"][:1])
+    return "held by cube", "Keeper"
+
+
+HOLDERS = [_hold_by_deck, _hold_by_cube]
+
+
+def test_set_copy_status_refuses_a_change_the_rule_forbids(world):
+    copy = world.one["copy_ids"][0]
+    world.ok("set_copy_status", copy_id=copy, status="sold")
+    log = _log(world, copy)
+    assert world.refused("set_copy_status", copy_id=copy, status="traded") == (
+        "Cannot transition from 'sold' to 'traded'")
+    assert _dispose(world, copy, "traded").json() == {
+        "error": "Cannot transition from 'sold' to 'traded'"}
+    assert _status(world, copy) == "sold" and _log(world, copy) == log
+
+
+def test_set_copy_status_records_the_sale_price_and_the_note(world):
+    copy = world.one["copy_ids"][0]
+    result = world.ok("set_copy_status", copy_id=copy, status="sold", sale_price=4.25,
+                      note="sold at FNM")
+    assert result["copy"]["status"] == "sold"
+    assert mcp_world.query(
+        world.db, "SELECT sale_price FROM collection WHERE id = ?", (copy,)) == [(4.25,)]
+    assert mcp_world.query(
+        world.db, "SELECT from_status, to_status, note FROM status_log "
+                  "WHERE collection_id = ? ORDER BY id DESC LIMIT 1", (copy,)) == [
+        ("owned", "sold", "sold at FNM")]
+
+
+def test_set_copy_status_takes_a_new_copy_from_owned_to_ordered(world):
+    """mtg-set-cube records what it bought this way."""
+    (copy,) = world.ok("add_copy", printing_id=_nonfoil_only(world)["printing_id"])["copy_ids"]
+    assert world.ok("set_copy_status", copy_id=copy, status="ordered")[
+        "copy"]["status"] == "ordered"
+
+
+@pytest.mark.parametrize("disposed", ["sold", "traded", "gifted", "lost", "removed"])
+def test_the_page_disposes_of_a_copy_and_undoes_it(world, disposed):
+    copy = world.one["copy_ids"][0]
+    for status in (disposed, "owned"):
+        assert _dispose(world, copy, status).json() == {"ok": True}
+    assert _log(world, copy)[-2:] == [("owned", disposed), (disposed, "owned")]
+    assert _status(world, copy) == "owned"
+
+
+@pytest.mark.parametrize("hold", HOLDERS)
+def test_a_held_copy_is_refused_by_the_page_and_the_tools_naming_its_holder(world, hold):
+    copy = world.one["copy_ids"][0]
+    message, holder = hold(world)
+    log = _log(world, copy)
+    refusals = [
+        _dispose(world, copy, "sold").json()["error"],
+        world.refused("set_copy_status", copy_id=copy, status="sold"),
+        _page(world, "DELETE", f"/api/collection/{copy}?confirm=true").json()["error"],
+        world.refused("delete_copy", copy_id=copy),
+    ]
+    assert len(set(refusals)) == 1, refusals
+    assert message in refusals[0] and holder in refusals[0]
+    assert _status(world, copy) == "owned" and _log(world, copy) == log
+
+
+@pytest.mark.parametrize("hold", HOLDERS)
+def test_bulk_delete_skips_a_held_copy(world, hold):
+    held, free = world.one["copy_ids"][0], world.two["copy_ids"][0]
+    hold(world)
+    result = _page(world, "POST", "/api/collection/bulk-delete",
+                   json={"ids": [held, free]}).json()
+    assert (result["skipped_ids"], result["deleted_ids"]) == ([held], [free])
+    assert _exists(world, held) and not _exists(world, free)
+
+
+def test_delete_copy_removes_an_unheld_copy_and_its_lineage(world):
+    copy = world.one["copy_ids"][0]
+    mcp_world.execute(
+        world.db, "INSERT INTO ingest_lineage (collection_id, image_md5, image_path, "
+                  "card_index, created_at) VALUES (?, 'm', 'p.jpg', 0, '2026-01-01')", (copy,))
+    assert world.ok("delete_copy", copy_id=copy) == {"deleted": copy}
+    assert not _exists(world, copy)
+    assert mcp_world.query(
+        world.db, "SELECT 1 FROM ingest_lineage WHERE collection_id = ?", (copy,)) == []
+
+
+def test_delete_copy_refuses_a_sold_copy_as_the_page_does(world):
+    copy = world.one["copy_ids"][0]
+    world.ok("set_copy_status", copy_id=copy, status="sold")
+    refused = world.refused("delete_copy", copy_id=copy)
+    assert refused == _page(
+        world, "DELETE", f"/api/collection/{copy}?confirm=true").json()["error"]
+    assert "only 'owned' or 'ordered'" in refused and _exists(world, copy)
+
+
+def test_delete_copy_finds_no_other_tenants_copy_and_no_unknown_one(world):
+    copy = world.one["copy_ids"][0]
+    for who, cid in (("bobby", copy), ("alice", 999999)):
+        assert "copy not found" in world.refused("delete_copy", who=who, copy_id=cid)
+    assert _exists(world, copy)
+
+
+@pytest.mark.parametrize("status,allowed", [
+    ("sold", ["owned"]), ("removed", ["owned"]), ("listed", ["owned", "sold"])])
+def test_the_page_is_told_what_each_copy_may_change_to(world, status, allowed):
+    copy = world.one["copy_ids"][0]
+    world.ok("set_copy_status", copy_id=copy, status=status)
+    served = world.api(
+        "GET", f"/api/collection/copies?printing_id={world.one['printing_id']}")
+    (row,) = [c for c in served if c["id"] == copy]
+    assert row["allowed_statuses"] == allowed and row["status_allows_delete"] is False
+
+
+def test_the_page_is_told_an_owned_copy_may_be_deleted_or_disposed(world):
+    served = world.api(
+        "GET", f"/api/collection/copies?printing_id={world.one['printing_id']}")
+    (row,) = served
+    assert row["status_allows_delete"] is True
+    assert row["allowed_statuses"] == [
+        "listed", "sold", "traded", "gifted", "lost", "removed", "ordered"]
 
 
 # --- add_copy (sp-3kk7gh) -------------------------------------------------------
