@@ -334,7 +334,12 @@
     // Deck/binder assignment row
     let assignHtml = '';
     if (isActive) {
-      if (copy.deck_id) {
+      if (copy.cube_id) {
+        assignHtml = `<div class="detail-row"><span class="label">Cube</span><span class="value">
+          <a href="/cubes/${copy.cube_id}" style="color:#e94560">${esc(copy.cube_name)}</a>
+          <a href="#" class="copy-release-cube" data-copy-id="${copy.id}" data-cube-id="${copy.cube_id}" style="color:#e94560;margin-left:8px;font-size:0.8rem;">Release</a>
+        </span></div>`;
+      } else if (copy.deck_id) {
         const binderOpts = allBinders.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
         assignHtml = `<div class="detail-row"><span class="label">Deck</span><span class="value">
           ${esc(copy.deck_name || 'Deck #' + copy.deck_id)}
@@ -505,6 +510,20 @@
         });
         const result = await r.json();
         if (result.error) { alert(result.error); sel.value = ''; return; }
+        refreshAfterAction();
+      });
+    });
+
+    // Release from cube
+    container.querySelectorAll('.copy-release-cube').forEach(link => {
+      link.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const r = await fetch(`/api/cubes/${link.dataset.cubeId}/release`, {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ copy_ids: [parseInt(link.dataset.copyId)] }),
+        });
+        const result = await r.json();
+        if (result.error) { alert(result.error); return; }
         refreshAfterAction();
       });
     });
