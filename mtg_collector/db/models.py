@@ -3531,6 +3531,14 @@ class BinderRepository:
             "UPDATE collection SET binder_id = NULL WHERE binder_id = ?",
             (binder_id,),
         )
+        # movement_log references binders with no ON DELETE action, so where
+        # foreign keys are enforced (a single-file database) its rows must let go
+        # of the binder before it can be deleted. A split tenant database does
+        # not enforce them, and its history keeps the id.
+        if self.conn.execute("PRAGMA foreign_keys").fetchone()[0]:
+            for column in ("from_binder_id", "to_binder_id"):
+                self.conn.execute(
+                    f"UPDATE movement_log SET {column} = NULL WHERE {column} = ?", (binder_id,))
         cursor = self.conn.execute("DELETE FROM binders WHERE id = ?", (binder_id,))
         return cursor.rowcount > 0
 
