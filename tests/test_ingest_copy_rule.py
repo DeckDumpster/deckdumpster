@@ -14,7 +14,7 @@ from starlette.testclient import TestClient
 
 from mtg_collector import mcp_server
 from mtg_collector.asgi_app import create_app
-from mtg_collector.cli import ingest_requeue
+from mtg_collector.cli import delete, ingest_requeue
 from mtg_collector.db.models import CollectionRepository, OrderRepository
 from mtg_collector.db.schema import init_db
 from mtg_collector.tenancy import images
@@ -202,3 +202,19 @@ def test_correcting_a_batch_filed_card_gives_the_replaced_copys_slot_back(client
     assert r.status_code == 200, r.text
     assert rows(db_path, "SELECT id, finish FROM collection") == [(r.json()["entry_id"], "foil")]
     assert rows(db_path, "SELECT card_count FROM batches") == [(0,)]
+
+
+@pytest.mark.parametrize("arrange,message", [
+    (deck_holding, "is reserved by deck 'D'"),
+    (sold, "Cannot delete entry with status 'sold'"),
+])
+def test_mtg_delete_refuses_what_the_copy_rule_forbids(client, db_path, capsys, arrange, message):
+    _, ids = arrange(client, db_path)
+    before = snapshot(db_path)
+
+    with pytest.raises(SystemExit) as exit_:
+        delete.run(argparse.Namespace(db_path=db_path, id=ids[0], yes=True))
+
+    assert exit_.value.code == 1
+    assert message in capsys.readouterr().out
+    assert snapshot(db_path) == before
