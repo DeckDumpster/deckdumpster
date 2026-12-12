@@ -10,6 +10,8 @@ import sqlite3
 import pytest
 
 from mtg_collector.db.schema import init_db
+from mtg_collector.mcp_server import TOOLS
+from mtg_collector.routes.collection import MAX_ADD_QTY
 from tests.legacy_handler import bare_handler
 
 NOW = "2025-01-01T00:00:00.000Z"
@@ -109,6 +111,12 @@ def test_every_wishlist_row_the_copies_fulfil_is_reported(db_path):
     assert status == 200, body
     assert body["fulfilled_wishlist_ids"] == [1, 2]
     assert _rows(db_path, "SELECT COUNT(*) FROM wishlist WHERE fulfilled_at IS NULL") == [(0,)]
+
+
+def test_the_page_and_the_tool_allow_the_same_quantity():
+    (tool,) = [t for t in TOOLS if t.name == "add_copy"]
+
+    assert tool.input_schema["properties"]["qty"]["maximum"] == MAX_ADD_QTY
 
 
 @pytest.mark.parametrize("qty", [0, 1001, 1.5, "2", True])

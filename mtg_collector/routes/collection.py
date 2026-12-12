@@ -947,6 +947,10 @@ def collection_receive(get_conn, collection_id: int):
     return Json({"received": 1 if ok else 0})
 
 
+# The most copies one add may make; the /mcp `add_copy` schema states the same.
+MAX_ADD_QTY = 1000
+
+
 def offered_finish(conn, printing_id: str, finish: str | None) -> str:
     """The finish a new copy of a printing gets: the one asked for, or its only one.
 
@@ -1031,7 +1035,6 @@ def collection_add(get_conn, data: dict):
     binder of Lightly Played cards as Near Mint would mislabel the lot.
     """
     from mtg_collector.db.models import (
-        MAX_ADD_QTY,
         Batch,
         BatchRepository,
         CollectionEntry,

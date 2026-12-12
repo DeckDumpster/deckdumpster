@@ -779,10 +779,6 @@ def _release_batch_slot(conn: sqlite3.Connection, entry_id: int) -> None:
     )
 
 
-# The most copies one add may make, on the website and through the /mcp tool.
-MAX_ADD_QTY = 1000
-
-
 class CollectionRepository:
     """CRUD operations for collection table."""
 

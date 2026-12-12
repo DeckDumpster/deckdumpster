@@ -41,7 +41,6 @@ from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
     CUBE_PACK_MODES,
     DECK_STATE_CONSTRUCTED,
-    MAX_ADD_QTY,
     CollectionEntry,
     CollectionRepository,
     CubeRepository,
@@ -942,7 +941,7 @@ TOOLS = (
         "lists them.",
         _object({"printing_id": _STRING, "finish": _STRING,
                  "condition": {**_STRING, "enum": list(CONDITIONS)},
-                 "qty": {"type": "integer", "minimum": 1, "maximum": MAX_ADD_QTY}},
+                 "qty": {"type": "integer", "minimum": 1, "maximum": 1000}},
                 ("printing_id",)),
         _add_copy),
     ToolSpec(
