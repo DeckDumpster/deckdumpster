@@ -231,13 +231,12 @@ def test_removing_a_held_card_from_an_order_shows_the_servers_refusal(page):
             alerts.append(dialog.message)
         dialog.accept()
 
-    page.route("**/api/collection/5?confirm=true", lambda route: route.fulfill(
+    page.route("**/api/collection/5*", lambda route: route.fulfill(
         status=400, content_type="application/json", body=json.dumps({"error": refusal})))
     page.on("dialog", answer)
     page.goto("https://collection.test/orders/1")
 
-    remove = page.locator('[title="Remove card"]')
-    with page.expect_response("**/api/orders/1/cards"):
-        remove.click()
+    with page.expect_event("dialog", lambda d: d.type == "alert"):
+        page.locator('[title="Remove card"]').click()
 
     assert alerts == [refusal]
