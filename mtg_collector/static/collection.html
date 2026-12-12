@@ -1694,7 +1694,7 @@ document.getElementById('sel-delete-btn').addEventListener('click', async () => 
         const res = await fetch(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`);
         const copies = await res.json();
         for (const copy of copies) {
-          if (copy.deletable) allIds.push(copy.id);
+          if (copy.status_allows_delete) allIds.push(copy.id);
         }
       } catch {}
     }

@@ -1,6 +1,6 @@
 /* copy-status.js — one copy's status and delete controls, shared by Card detail
    and Collection's card modal. What a copy may become (allowed_statuses) and
-   whether it may be deleted (deletable) come with the copy from
+   whether its status allows deleting it (status_allows_delete) come with the copy from
    /api/collection/copies; this file holds no rule of its own. */
 
 (function () {
@@ -27,7 +27,7 @@
         ${price}
         <input type="text" placeholder="Note" class="dispose-note">
         <button class="dispose-btn" data-id="${copy.id}" disabled>Dispose</button>`;
-    const remove = copy.deletable
+    const remove = copy.status_allows_delete
       ? `<button class="delete-copy-btn" data-id="${copy.id}">Delete</button>`
       : '';
     return `<div class="dispose-controls">${change}${remove}</div>`;

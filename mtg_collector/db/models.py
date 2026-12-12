@@ -1176,7 +1176,7 @@ class CollectionRepository:
             # Attach status history
             copy['status_history'] = self.get_status_history(copy['id'])
             copy['allowed_statuses'] = list(self.VALID_TRANSITIONS[copy['status']])
-            copy['deletable'] = copy['status'] in self.DELETABLE_STATUSES
+            copy['status_allows_delete'] = copy['status'] in self.DELETABLE_STATUSES
             copies.append(copy)
         return copies
 

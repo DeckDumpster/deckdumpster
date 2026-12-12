@@ -1315,7 +1315,16 @@ def test_the_page_is_told_what_each_copy_may_change_to(world, status, allowed):
     served = world.api(
         "GET", f"/api/collection/copies?printing_id={world.one['printing_id']}")
     (row,) = [c for c in served if c["id"] == copy]
-    assert row["allowed_statuses"] == allowed and row["deletable"] is False
+    assert row["allowed_statuses"] == allowed and row["status_allows_delete"] is False
+
+
+def test_the_page_is_told_an_owned_copy_may_be_deleted_or_disposed(world):
+    served = world.api(
+        "GET", f"/api/collection/copies?printing_id={world.one['printing_id']}")
+    (row,) = served
+    assert row["status_allows_delete"] is True
+    assert row["allowed_statuses"] == [
+        "listed", "sold", "traded", "gifted", "lost", "removed", "ordered"]
 
 
 # --- add_copy (sp-3kk7gh) -------------------------------------------------------

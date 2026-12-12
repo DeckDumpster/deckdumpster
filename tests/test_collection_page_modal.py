@@ -34,7 +34,7 @@ CARD = {
 COPY = {"id": 5, "printing_id": "p-bolt", "status": "owned", "finish": "nonfoil",
         "condition": "Near Mint", "source": "manual",
         "allowed_statuses": ["listed", "sold", "traded", "gifted", "lost", "removed", "ordered"],
-        "deletable": True}
+        "status_allows_delete": True}
 
 
 def test_the_served_collection_page_uses_the_shared_modal_and_has_none_of_its_own(tmp_path):
@@ -164,7 +164,7 @@ def _offered(page):
 def test_a_sold_copy_offers_going_back_to_owned_in_the_card_modal(page, monkeypatch):
     monkeypatch.setitem(COPY, "status", "sold")
     monkeypatch.setitem(COPY, "allowed_statuses", ["owned"])
-    monkeypatch.setitem(COPY, "deletable", False)
+    monkeypatch.setitem(COPY, "status_allows_delete", False)
 
     page.locator(".collection-table tbody tr .card-name").first.click()
 
@@ -175,7 +175,7 @@ def test_a_sold_copy_offers_going_back_to_owned_in_the_card_modal(page, monkeypa
 def test_the_card_modal_offers_exactly_what_the_server_says_a_copy_may_become(page, monkeypatch):
     monkeypatch.setitem(COPY, "status", "listed")
     monkeypatch.setitem(COPY, "allowed_statuses", ["owned", "sold"])
-    monkeypatch.setitem(COPY, "deletable", False)
+    monkeypatch.setitem(COPY, "status_allows_delete", False)
 
     page.locator(".collection-table tbody tr .card-name").first.click()
 
@@ -185,7 +185,7 @@ def test_the_card_modal_offers_exactly_what_the_server_says_a_copy_may_become(pa
 def test_card_detail_offers_a_removed_copy_back_and_shows_the_servers_refusal(page, monkeypatch):
     monkeypatch.setitem(COPY, "status", "removed")
     monkeypatch.setitem(COPY, "allowed_statuses", ["owned"])
-    monkeypatch.setitem(COPY, "deletable", False)
+    monkeypatch.setitem(COPY, "status_allows_delete", False)
     alerts = []
 
     def refuse(route):
