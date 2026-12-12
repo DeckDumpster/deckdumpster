@@ -159,7 +159,7 @@ a user can reach.
 | `/collection` | The main collection browser (search, filter, modal, grid/table) |
 | `/card/:set/:cn` | Standalone card detail page (printings, copies, price chart, history) |
 | `/decks`, `/decks/:id`, `/deck-builder/:id` | Deck list + unified detail/builder page |
-| `/binders` | Binder list and detail |
+| `/binders`, `/binders/:id` | Binder list, and the page of one binder |
 | `/sealed` | Sealed product inventory and open-pack flow |
 | `/orders`, `/orders/:id` | Order list + per-order detail |
 | `/crack` | Virtual booster pack cracker |
@@ -242,7 +242,7 @@ Default DB location: `~/.mtgc/collection.sqlite` (override: `--db` or `MTGC_DB`)
 ## Key patterns
 
 ### Collection page filtering
-All filtering is one Scryfall-style query bar (`?q=...`). Standard Scryfall keywords (`c`, `id`, `t`, `o`, `m`, `mv`, `pow`, `tou`, `loy`, `r`, `s`, `cn`, `a`, `ft`, `kw`, `f`, `year`, `layout`, `produces`, `is:`, `has:`) plus collection-only extensions (`status:`, `added:`, `price:`, `deck:`, `binder:`, `order:`, `direction:`, `is:unassigned` / `is:decked` / `is:bindered` / `is:wanted` / `is:unowned`). Default when no `status:` is present: `status:owned OR status:ordered`. `is:unowned` flips the query to a LEFT JOIN against `printings` so unowned cards appear (lets users add a card from the modal). Operators `:`, `=`, `!=`, `>`, `>=`, `<`, `<=` are accepted on numeric/date keywords; the autocomplete suggests both keywords and per-keyword values, with corpus-driven suggestions (artist names, set codes, year/month buckets present in the user's collection) served by `/api/search-suggest`. `added:` resolves dates in the browser's local timezone (the page sends `Intl.DateTimeFormat().resolvedOptions().timeZone` on every `/api/collection` request).
+All filtering is one Scryfall-style query bar (`?q=...`); the cube select beside it writes a `cube:` or `is:cubed` term into that bar. Standard Scryfall keywords (`c`, `id`, `t`, `o`, `m`, `mv`, `pow`, `tou`, `loy`, `r`, `s`, `cn`, `a`, `ft`, `kw`, `f`, `year`, `layout`, `produces`, `is:`, `has:`) plus collection-only extensions (`status:`, `added:`, `price:`, `deck:`, `binder:`, `cube:`, `order:`, `direction:`, `is:unassigned` / `is:decked` / `is:bindered` / `is:cubed` / `is:wanted` / `is:unowned`). Default when no `status:` is present: `status:owned OR status:ordered`. `is:unowned` flips the query to a LEFT JOIN against `printings` so unowned cards appear (lets users add a card from the modal). Operators `:`, `=`, `!=`, `>`, `>=`, `<`, `<=` are accepted on numeric/date keywords; the autocomplete suggests both keywords and per-keyword values, with corpus-driven suggestions (artist names, set codes, year/month buckets present in the user's collection) served by `/api/search-suggest`. `added:` resolves dates in the browser's local timezone (the page sends `Intl.DateTimeFormat().resolvedOptions().timeZone` on every `/api/collection` request).
 
 Search compiler lives in `mtg_collector/search/`: `grammar.py` (tokeniser), `transformer.py` (parser → AST), `compiler.py` (AST → SQL), `keywords.py` (canonical name registry), `dates.py` (timezone-aware date parsing).
 
@@ -481,6 +481,13 @@ list, the deck page and the card detail page link one double-faced card to one p
 The query must alias `printings` as `p`, and `collection` as `c` when it uses
 `COPY_IS_FOIL`.
 
+### Container totals
+
+Every `total_value` of a deck, cube, binder, deck group and `CollectionRepository.stats` is
+`value_sql` (`mtg_collector/db/value.py`): the price Collection's Price column shows, in each
+copy's finish, over owned and ordered copies. Never `purchase_price`. A cube's copies are its
+own and its packs'.
+
 ### Binder browse (`/api/set-browse/:set_code`)
 
 One set laid out as a binder page. `mtg_collector/db/set_browse.py` holds the query;
@@ -621,7 +628,7 @@ Both `/decks/:id` and `/deck-builder/:id` serve `deck_builder.html` with `deck-b
 `/sealed` lists products from `sealed_products` (imported by the chain's `mtgc-prices` link from MTGJSON) and the user's own sealed inventory from `sealed_collection`. Opening a product calls `/api/sealed/open`, which uses pre-resolved `sealed_product_cards` rows to insert real `collection` entries (no Scryfall lookup at runtime). Sealed prices are a separate time series (`sealed_prices` + `latest_sealed_prices` view) so booster-box prices don't collide with single-card prices.
 
 ### Shared CSS/JS foundation
-`shared.css` and `shared.js` in `mtg_collector/static/`. New pages should import these; legacy pages still inline their helpers. `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
+`shared.css` and `shared.js` in `mtg_collector/static/`. New pages should import these; legacy pages still inline their helpers. `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `emptyState` (the one empty state, styled in `shared.css`, which every page can link; element styles are in `base.css`), `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
 
 ### Rarity / set border gradients
 Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. `crack_pack.html` additionally exposes `getSetColor`, `buildCardBadges`, `buildBadges` for pack rendering.

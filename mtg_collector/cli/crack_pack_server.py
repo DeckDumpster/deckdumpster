@@ -22,10 +22,14 @@ from mtg_collector.db.card_entry import owned_copies, shown_printing
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.connection import get_db_path, open_catalog_connection, open_connection
 from mtg_collector.db.enrich import (
+    CK_PRICE_SQL,
     COPY_IS_FOIL,
+    TCG_PRICE_SQL,
     enrich_columns,
     enrich_joins,
     enrich_price_joins,
+    first_price_source,
+    price_sql,
 )
 from mtg_collector.http_cache import (
     CACHE_API,
@@ -1139,21 +1143,17 @@ _ENRICH_COLUMNS = enrich_columns(COPY_IS_FOIL)
 # shows, so it is also what `sort=price` orders by, what the status-line totals
 # are summed from, and what the `price:` search keyword filters on.  One number
 # on screen, one number every control acts on.
-_CK_PRICE_SQL = "COALESCE(_ck_buy.price, _ck_retail.price)"
-_TCG_PRICE_SQL = "_tcg.price"
+_CK_PRICE_SQL = CK_PRICE_SQL
+_TCG_PRICE_SQL = TCG_PRICE_SQL
 _CK_PRICE_JOINS = _ENRICH_JOINS[:2]
 _TCG_PRICE_JOINS = _ENRICH_JOINS[2:3]
 
 
 def _display_price(conn) -> tuple[str, str, list[str]]:
     """(first source, the price expression, the joins that expression needs)."""
-    row = conn.execute(
-        "SELECT value FROM settings WHERE key = 'price_sources'"
-    ).fetchone()
-    first_source = (row["value"] if row else "tcg,ck").split(",")[0]
-    if first_source == "ck":
-        return first_source, _CK_PRICE_SQL, list(_CK_PRICE_JOINS)
-    return first_source, _TCG_PRICE_SQL, list(_TCG_PRICE_JOINS)
+    first_source = first_price_source(conn)
+    joins = _CK_PRICE_JOINS if first_source == "ck" else _TCG_PRICE_JOINS
+    return first_source, price_sql(first_source), list(joins)
 
 
 #: The count body's whole SELECT list.  It reads no column, which is why the
@@ -2469,6 +2469,19 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 name = row["name"] or ""
                 value = f'"{name}"' if " " in name else name
                 suggestions.append({"value": value, "label": name, "hint": "Binder"})
+
+        elif key == "cube":
+            for row in conn.execute(
+                "SELECT id, name FROM cubes WHERE name LIKE ? COLLATE NOCASE "
+                "ORDER BY name LIMIT ?",
+                (f"%{prefix}%", limit),
+            ):
+                name = row["name"]
+                # A cube term reads a bare number as an id.
+                value = f'"{name}"' if " " in name else name
+                if name.isdecimal():
+                    value = str(row["id"])
+                suggestions.append({"value": value, "label": name, "hint": "Cube"})
 
         conn.close()
         self._send_json(suggestions[:limit])
@@ -6256,11 +6269,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         for t in type_order:
             if t in groups:
                 ordered_groups[t] = list(groups[t].values())
+        plan = repo.plan_status(deck_id)
         conn.close()
         self._send_json({
             "deck": deck,
             "commander": commander,
             "groups": ordered_groups,
+            "plan": plan,
         })
 
     def _api_builder_search(self, deck_id: int, params: dict):
@@ -7118,7 +7133,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         from mtg_collector.db.models import BinderRepository
         repo = BinderRepository(conn)
-        cards = repo.get_cards(binder_id)
+        cards = self._finish_deck_cards(repo.get_cards(binder_id))
         conn.close()
         self._send_json(cards)
 

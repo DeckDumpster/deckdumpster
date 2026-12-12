@@ -60,7 +60,7 @@ out as a fixed grid or make adding one copy cheap.
 | Element | Type | Target | Notes |
 |---------|------|--------|-------|
 | "DeckDumpster" (header h1) | `<a>` | `/` | `.site-header` from `shared.css` |
-| Collection / Decks / Build / Binders / Sealed | `<a>` | `/collection`, `/decks`, `/deck-builder`, `/binders`, `/sealed` | The standard shared header links. There is **no** "Sets" entry in this header |
+| Collection / Decks / Cubes / Build / Binders / Sealed / Orders / Sets | `<a>` | `/collection`, `/decks`, `/cubes`, `/deck-builder`, `/binders`, `/sealed`, `/orders`, `/sets` | The standard shared header links |
 | Set tile | `<a class="set-tile">` | `/sets/{set_code}` | The whole tile is the link — symbol, name, sub-line and meters are all inside the anchor |
 | Jump rail row | `<button class="rail-row">` | same page | Expands the group and scrolls to it. Not a link — there is no hash in the URL and nothing to restore |
 
@@ -593,7 +593,7 @@ Contract points the page relies on:
 | **Meter complete** | Fill switches from accent to the success colour at 100% |
 | **No base size** | The "Set" meter is absent entirely; only "All" renders |
 | **Filtering** | Non-matching tiles and emptied groups get `hidden`; group counts show the visible number; `#sets-count` reads `"{shown} of {N} sets"` |
-| **No match** | Every group hidden and `#sets-no-match` visible: "No set matches that filter." |
+| **No match** | Every group hidden and `#sets-no-match` visible: "No matching sets yet." |
 | **Nothing cached** | "No sets are cached yet — run: mtg cache all"; count reads "0 sets" |
 | **Load error** | Body replaced by the server's `error` message, or `"Could not load sets (HTTP {status})"` |
 

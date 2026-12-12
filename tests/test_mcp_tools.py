@@ -1114,6 +1114,22 @@ def test_get_card_lists_the_callers_copies_with_their_deck_and_binder(world):
     assert again[other["copy_id"]]["binder_name"] == "Shelf"
 
 
+def test_get_card_names_the_cube_that_holds_a_copy(world):
+    _hold_by_cube(world)
+    held = {c["copy_id"]: c for c in _copies(world, world.one)}[world.one["copy_ids"][0]]
+    assert (held["cube_name"], held["deck_id"], held["reserved"]) == ("Keeper", None, True)
+    assert held["cube_id"] == world.ok("list_cubes")["cubes"][0]["id"]
+
+
+def test_search_cards_narrows_to_cube_held_copies(world):
+    _hold_by_cube(world)
+
+    for term in ("is:cubed", "cube:Keeper"):
+        (row,) = world.ok("search_cards", q=term)["results"]
+        assert (row["printing_id"], row["qty"], row["cube_name"]) == (
+            world.one["printing_id"], 1, "Keeper"), term
+
+
 def test_set_copy_status_lost_leaves_the_searches_and_owned_brings_it_back(world):
     copy = world.one["copy_ids"][0]
     name = world.one["name"]
@@ -1651,6 +1667,21 @@ def test_a_cube_is_listed_edited_cut_renamed_and_deleted_with_every_change_logge
     assert world.ok("delete_cube", id=cube_id, packs="detach") == {"deleted": cube_id}
     assert world.ok("list_cubes") == {"cubes": []}
     assert "not found" in world.refused("get_cube", id=cube_id)
+
+
+def test_a_cubes_storage_location_is_set_read_and_cleared(world):
+    made = world.ok("create_cube", name="Mine", storage_location="closet")["cube"]
+    assert made["storage_location"] == "closet"
+    moved = world.ok("update_cube", id=made["id"], storage_location="shelf 2")["cube"]
+    assert moved["storage_location"] == "shelf 2"
+    assert world.ok("get_cube", id=made["id"])["cube"]["storage_location"] == "shelf 2"
+    assert [c["storage_location"] for c in world.ok("list_cubes")["cubes"]] == ["shelf 2"]
+    renamed = world.ok("update_cube", id=made["id"], name="Ours")["cube"]
+    assert renamed["storage_location"] == "shelf 2"
+    for cleared in ("", None):
+        world.ok("update_cube", id=made["id"], storage_location="shelf 2")
+        out = world.ok("update_cube", id=made["id"], storage_location=cleared)["cube"]
+        assert out["storage_location"] is None
 
 
 def test_build_cube_list_writes_one_line_per_non_basic_card_at_its_rarity(world):

@@ -8,6 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Batches - MTG Collection</title>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -109,12 +110,6 @@ select:focus, input:focus { outline: 2px solid #e94560; }
   vertical-align: middle;
 }
 .batch-card .batch-meta { color: #888; font-size: 0.8rem; margin-top: 2px; }
-.empty-state {
-  text-align: center;
-  padding: 60px 24px;
-  color: #666;
-}
-
 @media (max-width: 768px) {
   .batch-grid { grid-template-columns: 1fr; }
 }
@@ -130,6 +125,8 @@ select:focus, input:focus { outline: 2px solid #e94560; }
   <a href="/deck-builder">Build</a>
   <a href="/binders">Binders</a>
   <a href="/sealed">Sealed</a>
+  <a href="/orders">Orders</a>
+  <a href="/sets">Sets</a>
 </div>
 <div class="page-bar">
   <h2>Batches</h2>
@@ -148,6 +145,7 @@ select:focus, input:focus { outline: 2px solid #e94560; }
 <div id="list-view"></div>
 <div id="messages"></div>
 
+<script src="/static/shared.js"></script>
 <script>
 let batches = [];
 let currentFilter = '';
@@ -189,7 +187,10 @@ function renderList() {
   const view = document.getElementById('list-view');
 
   if (batches.length === 0) {
-    view.innerHTML = '<div class="empty-state">No batches yet. Import cards via CSV, corners, or manual ID to create batches.</div>';
+    view.innerHTML = currentFilter
+      ? emptyState(`No ${document.querySelector('#type-filter .pill.active').textContent} batches yet.`,
+          {label: 'Show all batches', onclick: "document.querySelector('#type-filter .pill').click()"})
+      : emptyState('No batches yet.', {label: 'Import a CSV', href: '/import-csv'});
     return;
   }
 

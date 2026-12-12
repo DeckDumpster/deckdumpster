@@ -13,7 +13,7 @@ import json
 import threading
 from functools import partial
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -60,9 +60,17 @@ def test_the_served_collection_page_uses_the_shared_modal_and_has_none_of_its_ow
     assert 'id="card-modal-overlay"' not in body
 
 
+#: Query strings /api/collection was asked with, per test.
+ASKED = []
+
+CUBES = [{"id": 7, "name": "Vintage <Cube>"}, {"id": 8, "name": "Pauper"}]
+HELD_BY_CUBE = {"cube_id": 7, "cube_name": "Vintage <Cube>"}
+
+
 def _fulfill(route):
     path = urlparse(route.request.url).path
     if path == "/api/collection":
+        ASKED.append(parse_qs(urlparse(route.request.url).query))
         out = {"rows": [CARD], "total": 1, "total_qty": 1, "total_value": 0, "limit": 250, "offset": 0}
     elif path == "/api/collection/copies":
         out = [COPY]
@@ -79,6 +87,8 @@ def _fulfill(route):
     elif path == "/api/ingest2/pending-disambiguation":
         out = [{"image_id": 7, "card_idx": 0, "image_filename": "x.jpg", "card_info": {},
                 "candidates": []}]
+    elif path == "/api/cubes":
+        out = CUBES
     elif path == "/api/ingest2/usage-stats":
         out = {"usage": {m: {"input": 0, "output": 0} for m in ("haiku", "sonnet", "opus")},
                "estimated_cost_usd": 0}
@@ -252,6 +262,190 @@ def test_removing_a_held_card_from_an_order_shows_the_servers_refusal(page):
         page.locator('[title="Remove card"]').click()
 
     assert alerts == [refusal]
+
+
+def _hold(monkeypatch):
+    for target in (CARD, COPY):
+        for key, value in HELD_BY_CUBE.items():
+            monkeypatch.setitem(target, key, value)
+
+
+def test_a_cube_held_copy_names_its_cube_and_offers_release_instead_of_a_deck(page, monkeypatch):
+    _hold(monkeypatch)
+    posts = []
+
+    def release(route):
+        posts.append((route.request.url, route.request.post_data_json))
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    page.route("**/api/cubes/7/release", release)
+    page.locator(".collection-table tbody tr .card-name").first.click()
+    copies = page.locator(".card-modal-overlay.active #copies-container")
+    copies.locator(".copy-section").wait_for()
+
+    link = copies.locator('a[href="/cubes/7"]')
+    assert link.inner_text() == "Vintage <Cube>"
+    assert copies.locator(".copy-add-to-deck, .copy-add-to-binder").count() == 0
+
+    with page.expect_request("**/api/cubes/7/release"):
+        copies.locator(".copy-release-cube").click()
+
+    assert posts == [("https://collection.test/api/cubes/7/release", {"copy_ids": [5]})]
+
+
+def test_card_detail_names_the_holding_cube_and_releases_from_it(page, monkeypatch):
+    _hold(monkeypatch)
+    posts = []
+
+    def release(route):
+        posts.append(route.request.post_data_json)
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    page.route("**/api/cubes/7/release", release)
+    page.goto("https://collection.test/card/m10/146")
+    copies = page.locator("#copies-container")
+    copies.locator('a[href="/cubes/7"]').wait_for()
+
+    assert copies.locator('a[href="/cubes/7"]').inner_text() == "Vintage <Cube>"
+    assert copies.locator(".copy-add-to-deck, .copy-add-to-binder").count() == 0
+    with page.expect_request("**/api/cubes/7/release"):
+        copies.locator(".copy-release-cube").click()
+    assert posts == [{"copy_ids": [5]}]
+
+
+def test_a_collection_row_names_and_links_its_cube(page, monkeypatch):
+    _hold(monkeypatch)
+    page.goto("https://collection.test/collection")
+
+    link = page.locator('.collection-table tbody tr a[href="/cubes/7"]')
+    link.wait_for()
+
+    assert link.inner_text() == "Vintage <Cube>"
+
+
+def _cube_select(page):
+    select = page.locator("#cube-filter")
+    select.locator('option[value="8"]').wait_for(state="attached")
+    return select
+
+
+def _asked_for(page, act):
+    """The `q` of the /api/collection request that ``act`` sets off."""
+    with page.expect_request("**/api/collection?*") as asked:
+        act()
+    return parse_qs(urlparse(asked.value.url).query).get("q", [""])[0]
+
+
+def test_choosing_a_cube_writes_its_term_into_the_query_and_the_url(page):
+    select = _cube_select(page)
+    bar = page.locator("#search-input")
+
+    assert _asked_for(page, lambda: select.select_option("8")) == "cube:8"
+    assert bar.input_value() == "cube:8"
+    page.wait_for_function("() => new URLSearchParams(location.search).get('q') === 'cube:8'")
+
+    page.reload()
+    page.wait_for_function("() => document.getElementById('cube-filter').value === '8'")
+    assert ASKED[-1]["q"] == ["cube:8"]
+
+    assert _asked_for(page, lambda: _cube_select(page).select_option("*")) == "is:cubed"
+    assert _asked_for(page, lambda: page.locator("#cube-filter").select_option("")) == ""
+    assert bar.input_value() == ""
+
+
+@pytest.mark.parametrize("typed,chosen", [
+    ('t:instant o:"deals (3) damage"', 't:instant o:"deals (3) damage" cube:8'),
+    ("t:instant cube:7", "t:instant cube:8"),
+    ('cube="Vintage cube" t:instant', "t:instant cube:8"),
+    ("t:elf or t:goblin", "(t:elf or t:goblin) cube:8"),
+])
+def test_choosing_a_cube_keeps_the_rest_of_the_typed_query(page, typed, chosen):
+    select = _cube_select(page)
+    _asked_for(page, lambda: page.locator("#search-input").fill(typed))
+
+    assert _asked_for(page, lambda: select.select_option("8")) == chosen
+
+
+def test_the_cube_select_shows_the_cube_term_typed_into_the_query(page):
+    select = _cube_select(page)
+    bar = page.locator("#search-input")
+
+    for typed, shown in (("cube:8 t:elf", "8"), ("is:cubed", "*"), ("-is:cubed", ""),
+                         ('cube:"Vintage <Cube>"', "7"), ("cube:paup", "8"), ("cube=Pauper", "8"),
+                         ("cube:*", "*"), ("cube:8 or t:elf", ""), ("t:elf", "")):
+        _asked_for(page, lambda: bar.fill(typed))
+        assert select.input_value() == shown, typed
+
+
+def test_a_cube_name_that_picks_out_no_one_cube_can_still_be_cleared(page):
+    select = _cube_select(page)
+    _asked_for(page, lambda: page.locator("#search-input").fill("t:elf cube:u"))
+
+    assert select.input_value() == ""
+    assert _asked_for(page, lambda: select.select_option("")) == "t:elf"
+
+
+def test_a_value_no_suggestion_matches_is_typed_without_a_page_error(page):
+    bar = page.locator("#search-input")
+    bar.fill("deck:zzz")
+    # Coming back to the bar asks for the same token's suggestions again.
+    bar.blur()
+    bar.focus()
+
+
+def test_bulk_add_to_deck_leaves_out_the_copies_a_cube_holds(page):
+    held, free = {**COPY, "id": 5, **HELD_BY_CUBE}, {**COPY, "id": 6}
+    page.route("**/api/collection/copies?*", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps([held, free])))
+    page.route("**/api/decks", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps([{"id": 3, "name": "Burn"}])))
+    posted = []
+
+    def assign(route):
+        posted.append(route.request.post_data_json)
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    page.route("**/api/decks/3/cards", assign)
+    page.locator("#more-menu-btn").click()
+    page.locator("#toggle-multiselect-btn").click()
+    page.locator(".collection-table tbody tr .row-sel-cb").check()
+    page.locator("#sel-deck-btn").click()
+    page.locator("#assign-deck-select").select_option("3")
+    with page.expect_request("**/api/decks/3/cards"):
+        page.evaluate("assignSelectedToDeck()")
+
+    assert posted[0]["collection_ids"] == [6]
+
+
+def test_a_saved_view_keeps_the_chosen_cube_and_applying_it_filters_again(page):
+    saved = []
+
+    def views(route):
+        if route.request.method == "POST":
+            saved.append(route.request.post_data_json)
+            out = {"id": 1}
+        else:
+            out = [{"id": 1, "name": v["name"]} for v in saved]
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(out))
+
+    page.route("**/api/views", views)
+    page.route("**/api/views/1", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(saved[0])))
+    page.on("dialog", lambda dialog: dialog.accept("Pauper only"))
+    select = page.locator("#cube-filter")
+    select.locator('option[value="8"]').wait_for(state="attached")
+    select.select_option("8")
+
+    page.locator("#more-menu-btn").click()
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/views")):
+        page.locator("text=Save Current Query as View").click()
+    page.locator('#view-select option[value="1"]').wait_for(state="attached")
+    assert json.loads(saved[0]["filters_json"]) == {"q": "cube:8"}
+
+    _asked_for(page, lambda: select.select_option(""))
+
+    assert _asked_for(page, lambda: page.locator("#view-select").select_option("1")) == "cube:8"
+    assert select.input_value() == "8"
 
 
 @pytest.mark.parametrize("action,endpoint", [

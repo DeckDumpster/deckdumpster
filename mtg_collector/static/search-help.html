@@ -7,6 +7,7 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Search Syntax Help</title>
+<link rel="stylesheet" href="/static/base.css">
 <link rel="stylesheet" href="/static/shared.css">
 <style>
 .container {
@@ -178,6 +179,8 @@ code {
   <a href="/deck-builder">Build</a>
   <a href="/binders">Binders</a>
   <a href="/sealed">Sealed</a>
+  <a href="/orders">Orders</a>
+  <a href="/sets">Sets</a>
 </div>
 
 <div class="container">
@@ -435,6 +438,14 @@ They filter based on your personal collection data.</p>
       <td><code>binder!=*</code></td>
       <td>Cards not in any binder</td>
     </tr>
+    <tr>
+      <td><code>cube:"Legacy"</code> / <code>cube:3</code></td>
+      <td>Copies held by the cube with "Legacy" in its name, or by the cube with id 3</td>
+    </tr>
+    <tr>
+      <td><code>cube:*</code> / <code>cube!=*</code></td>
+      <td>Copies held by any cube, or by none</td>
+    </tr>
   </tbody>
 </table>
 
@@ -456,6 +467,10 @@ They filter based on your personal collection data.</p>
     <tr>
       <td><code>is:bindered</code></td>
       <td>Cards in any binder (same as <code>binder:*</code>)</td>
+    </tr>
+    <tr>
+      <td><code>is:cubed</code></td>
+      <td>Copies held by a cube (same as <code>cube:*</code>)</td>
     </tr>
     <tr>
       <td><code>is:wanted</code></td>

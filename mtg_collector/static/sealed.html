@@ -8,6 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sealed Collection</title>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -325,14 +326,6 @@ button.secondary.active { background: #0f3460; border-color: #e94560; }
   color: #4caf50;
   font-size: 0.75rem;
   font-weight: 600;
-}
-
-.empty-state {
-  color: #555;
-  font-style: italic;
-  font-size: 0.9rem;
-  padding: 32px;
-  text-align: center;
 }
 
 /* Sort bar */
@@ -1077,6 +1070,8 @@ tr.selected { background: rgba(233, 69, 96, 0.12) !important; }
   <a href="/deck-builder">Build</a>
   <a href="/binders">Binders</a>
   <a href="/sealed">Sealed</a>
+  <a href="/orders">Orders</a>
+  <a href="/sets">Sets</a>
 </div>
 <div class="page-bar">
   <h2>Sealed Collection</h2>
@@ -1136,7 +1131,6 @@ tr.selected { background: rgba(233, 69, 96, 0.12) !important; }
 
 <div class="layout">
   <div class="main" id="main">
-    <div class="empty-state">Loading...</div>
   </div>
 </div>
 
@@ -1200,6 +1194,7 @@ tr.selected { background: rgba(233, 69, 96, 0.12) !important; }
   <button class="bulk-action deselect" id="bulk-deselect-btn">Deselect All</button>
 </div>
 
+<script src="/static/shared.js"></script>
 <script>
 function formatPrice(value) {
   const n = parseFloat(value);
@@ -1267,6 +1262,7 @@ const VALID_TRANSITIONS = {
 // ─── DOM refs ────────────────────────────────────────────────────────────────
 const statusEl = document.getElementById('status');
 const mainEl = document.getElementById('main');
+mainEl.innerHTML = emptyState('Loading…');
 const searchInput = document.getElementById('search-input');
 const filterBtn = document.getElementById('filter-btn');
 const sidebar = document.getElementById('sidebar');
@@ -1738,9 +1734,10 @@ function handleSortClick(colKey) {
 function render() {
   if (aggregatedProducts.length === 0) {
     if (allEntries.length === 0) {
-      mainEl.innerHTML = '<div class="empty-state">No sealed products in your collection yet. Click "+ Add" to get started.</div>';
+      mainEl.innerHTML = emptyState('No sealed products yet.', {label: '+ Add', onclick: "document.getElementById('add-btn').click()"});
     } else {
-      mainEl.innerHTML = '<div class="empty-state">No entries match your filters.</div>';
+      mainEl.innerHTML = emptyState('No matching sealed products yet.',
+        {label: 'Clear filters', onclick: "document.getElementById('clear-filters-btn').click()"});
     }
     return;
   }

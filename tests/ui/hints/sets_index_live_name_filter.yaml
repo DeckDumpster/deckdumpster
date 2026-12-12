@@ -4,7 +4,7 @@ involves:
   - "span#sets-count — '18 sets' unfiltered, 'N of 18 sets' while filtering"
   - "a.set-tile gains the hidden attribute when it does not match"
   - "section.set-group gains hidden when all its tiles do; its span.group-count is rewritten to the visible number"
-  - "div#sets-no-match — 'No set matches that filter.', hidden until nothing matches"
+  - "div#sets-no-match — 'No matching sets yet.', hidden until nothing matches"
 fixture_data:
   foundations_matches: "2 — Foundations (fdn, core) and Foundations Jumpstart (j25, draft_innovation)"
   fin_matches: "1 — Final Fantasy (fin, expansion), matched on the set code"

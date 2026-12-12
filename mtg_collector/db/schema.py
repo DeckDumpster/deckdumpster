@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 61
+SCHEMA_VERSION = 62
 
 
 class SchemaIntegrityError(Exception):
@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS cubes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE CHECK (name <> ''),
     description TEXT,
+    storage_location TEXT,
     rule_set_code TEXT,
     rule_no_basics INTEGER CHECK (rule_no_basics IN (0, 1)),
     rule_common INTEGER CHECK (rule_common >= 0),
@@ -1306,6 +1307,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v59_to_v60(conn)
         if current < 61:
             _migrate_v60_to_v61(conn)
+        if current < 62:
+            _migrate_v61_to_v62(conn)
 
     # Record schema version
     conn.execute(
@@ -3379,6 +3382,13 @@ def _migrate_v48_to_v49(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE sets ADD COLUMN base_set_size INTEGER")
     if "total_set_size" not in columns:
         conn.execute("ALTER TABLE sets ADD COLUMN total_set_size INTEGER")
+
+
+def _migrate_v61_to_v62(conn: sqlite3.Connection):
+    """Give a cube the storage_location a deck and a binder have.  A database
+    migrated through v59 in this same run already has it, from CUBES_SQL."""
+    if "storage_location" not in {row[1] for row in conn.execute("PRAGMA table_info(cubes)")}:
+        conn.execute("ALTER TABLE cubes ADD COLUMN storage_location TEXT")
 
 
 def _migrate_v60_to_v61(conn: sqlite3.Connection):

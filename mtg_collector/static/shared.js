@@ -1,5 +1,4 @@
-/* shared.js — Common utility functions for all pages.
-   New pages should import this. Existing pages are untouched. */
+/* shared.js — Common utility functions for all pages. */
 
 /** Format a numeric value as USD with thousands separators (e.g. 3667.51 → "$3,667.51").
     Returns "$0.00" for null/undefined/NaN inputs. */
@@ -15,6 +14,20 @@ function esc(s) {
   const d = document.createElement('div');
   d.textContent = String(s);
   return d.innerHTML;
+}
+
+/** The one empty state: a sentence saying what is absent, then the action that fills it.
+    action is {label, href} for a link or {label, onclick} for a button; omit it only
+    where no action fills the state (loading, errors). */
+function emptyState(sentence, action) {
+  const attr = s => esc(s).replace(/"/g, '&quot;');
+  let control = '';
+  if (action) {
+    control = action.href
+      ? `<a class="empty-state-action" href="${attr(action.href)}">${esc(action.label)}</a>`
+      : `<button type="button" class="empty-state-action" onclick="${attr(action.onclick)}">${esc(action.label)}</button>`;
+  }
+  return `<div class="empty-state"><p>${esc(sentence)}</p>${control}</div>`;
 }
 
 /** Safely parse a JSON field (stored as TEXT in SQLite). Returns [] on failure. */

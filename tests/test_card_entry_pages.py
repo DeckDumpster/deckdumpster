@@ -29,7 +29,7 @@ PAGES = {
     "/cubes/1": ["cube.js"],
     "/orders/1": [],
     "/recent": [],
-    "/binders": [],
+    "/binders/1": ["binder.js"],
     "/deck-builder": ["deck-builder.js"],
     "/disambiguate": [],
 }

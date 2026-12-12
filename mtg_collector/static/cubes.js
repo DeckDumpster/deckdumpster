@@ -10,6 +10,8 @@
     return new Error(msg);
   };
 
+  document.getElementById('list').innerHTML = emptyState('Loading…');
+
   const RARITIES = ['common', 'uncommon', 'rare', 'mythic'];
   const form = document.getElementById('new-cube-form');
   const rule = document.getElementById('nc-rule');
@@ -68,25 +70,27 @@
   }));
   const list = document.getElementById('list');
   const rows = docs.map(d => ({
-    id: d.id, name: d.name, description: d.description || '', cards: d.card_count,
+    id: d.id, name: d.name, description: d.description || '', location: d.storage_location || '',
+    cards: d.card_count,
     held: d.lines.reduce((n, l) => n + l.counts.held, 0),
     toBuy: d.lines.reduce((n, l) => n + l.counts.to_buy, 0),
+    value: d.total_value,
     packs: d.packs.length ? d.packs.map(p => p.name).join(', ') : 'no packs'}));
 
   const renderTiles = () => `<div class="deck-grid">${rows.map(c => `<div class="deck-card">
       <h3><a href="/cubes/${c.id}">${esc(c.name)}</a></h3>
-      <div class="meta"><span>${esc(c.description)}</span></div>
-      <div class="stats"><span><b>${c.cards}</b> cards</span><span><b>${c.held}</b> held</span><span><b>${c.toBuy}</b> to buy</span><span class="packs">${esc(c.packs)}</span></div>
+      <div class="meta">${c.location ? `<span class="location">${esc(c.location)}</span>` : ''}<span>${esc(c.description)}</span></div>
+      <div class="stats"><span><b>${c.cards}</b> cards</span><span><b>${c.held}</b> held</span><span><b>${c.toBuy}</b> to buy</span><span><b>${formatPrice(c.value)}</b></span><span class="packs">${esc(c.packs)}</span></div>
     </div>`).join('')}</div>`;
-  const renderTable = () => `<table class="deck-table"><thead><tr><th>Name</th><th>Description</th><th>Cards</th><th>Held</th><th>To buy</th><th>Packs</th></tr></thead><tbody>${
-    rows.map(c => `<tr><td><a href="/cubes/${c.id}">${esc(c.name)}</a></td><td>${esc(c.description)}</td><td>${c.cards}</td><td>${c.held}</td><td>${c.toBuy}</td><td>${esc(c.packs)}</td></tr>`).join('')
+  const renderTable = () => `<table class="deck-table"><thead><tr><th>Name</th><th>Description</th><th>Cards</th><th>Held</th><th>To buy</th><th>Value</th><th>Packs</th></tr></thead><tbody>${
+    rows.map(c => `<tr><td><a href="/cubes/${c.id}">${esc(c.name)}</a>${c.location ? `<div class="location">${esc(c.location)}</div>` : ''}</td><td>${esc(c.description)}</td><td>${c.cards}</td><td>${c.held}</td><td>${c.toBuy}</td><td>${formatPrice(c.value)}</td><td>${esc(c.packs)}</td></tr>`).join('')
   }</tbody></table>`;
 
   const setView = mode => {
     localStorage.setItem('cubes-view', mode);
     document.getElementById('view-grid-btn').classList.toggle('active', mode === 'grid');
     document.getElementById('view-table-btn').classList.toggle('active', mode === 'table');
-    if (!rows.length) { list.innerHTML = '<div class="empty-state">No cubes yet. Click "New Cube" to create one.</div>'; return; }
+    if (!rows.length) { list.innerHTML = emptyState('No cubes yet.', {label: 'New Cube', onclick: "document.getElementById('new-cube').click()"}); return; }
     list.innerHTML = mode === 'table' ? renderTable() : renderTiles();
   };
   document.getElementById('view-grid-btn').addEventListener('click', () => setView('grid'));

@@ -30,6 +30,7 @@ def _show(oracle_id, name, type_line, cmc, mana_cost, colors, rarity, price):
 
 CUBE = {
     "id": 7, "name": "Test Cube", "description": "d", "source_rule": None, "line_count": 5,
+    "total_value": 1234.5,
     "packs": [{"id": 3, "name": "Pack A", "card_count": 15, "color_identity": ["U", "R"]}],
     "lines": [
         {**_show("snap", "Snapcaster Mage", "Creature — Human Wizard", 2, "{1}{U}", ["U"], "rare", 5.0),
@@ -89,7 +90,7 @@ _SWAMP = _deck_card(2, "Swamp", "Basic Land — Swamp", 20, "p-swamp")
 
 def _pack_deck(cube_id):
     deck = {"id": 3, "name": "Pack A", "format": None, "state": STATE.get("deck_state", "constructed"),
-            "cube_id": cube_id, "cube_name": "Test Cube" if cube_id else None}
+            "cube_id": cube_id, "cube_name": "Test Cube" if cube_id else None, "total_value": 2345.6}
     return {"deck": deck, "commander": None,
             "groups": {"Creatures": [_BEAR], "Lands": [_SWAMP]}}, [_BEAR, _SWAMP]
 
@@ -574,7 +575,7 @@ def test_the_cubes_page_links_each_cube_with_its_counts(browser):
 
     assert p.locator(".deck-card h3 a").get_attribute("href") == "/cubes/7"
     assert p.locator(".deck-card .stats").inner_text().split() == [
-        "3", "cards", "0", "held", "2", "to", "buy", "Pack", "A"]
+        "3", "cards", "0", "held", "2", "to", "buy", "$1,234.50", "Pack", "A"]
     assert p.locator(".deck-card .packs").inner_text() == "Pack A"
     ctx.close()
 
@@ -600,7 +601,7 @@ def test_the_cubes_page_shows_one_deck_card_tile_per_cube_with_its_stats(browser
     assert p.locator(".deck-card h3 a").get_attribute("href") == "/cubes/7"
     assert p.locator(".deck-card .meta").inner_text() == "d"
     assert p.locator(".deck-card .stats").inner_text().split() == [
-        "3", "cards", "0", "held", "2", "to", "buy", "Pack", "A"]
+        "3", "cards", "0", "held", "2", "to", "buy", "$1,234.50", "Pack", "A"]
     ctx.close()
 
 
@@ -614,7 +615,7 @@ def test_the_cubes_table_toggle_shows_the_same_cubes_and_survives_a_reload(brows
     assert p.locator(".deck-card").count() == 0
     assert p.locator(".deck-table tbody tr").count() == 1
     assert p.locator(".deck-table tbody tr").inner_text().split() == [
-        "Test", "Cube", "d", "3", "0", "2", "Pack", "A"]
+        "Test", "Cube", "d", "3", "0", "2", "$1,234.50", "Pack", "A"]
     assert p.locator(".deck-table td a").get_attribute("href") == "/cubes/7"
     assert _fits(p)
     ctx.close()
@@ -647,7 +648,8 @@ def test_the_decks_page_still_draws_deck_card_tiles_and_a_table_toggle(browser):
         path = urlparse(route.request.url).path
         if path == "/decks":
             body = (STATIC / "decks.html").read_text().replace(
-                "/*INIT_DATA*/", json.dumps([{"id": 4, "name": "Free Deck", "state": "idea"}]))
+                "/*INIT_DATA*/",
+                json.dumps([{"id": 4, "name": "Free Deck", "state": "idea", "total_value": 3456.7}]))
             route.fulfill(status=200, content_type="text/html", body=body)
         elif path == "/api/deck-groups":
             route.fulfill(status=200, content_type="application/json", body="[]")
@@ -660,9 +662,11 @@ def test_the_decks_page_still_draws_deck_card_tiles_and_a_table_toggle(browser):
     p.goto("https://cube.test/decks")
     p.wait_for_selector(".deck-card h3 a")
     assert p.locator(".deck-card h3 a").inner_text() == "Free Deck"
+    assert "$3,456.70" in p.locator(".deck-card .stats").inner_text()
     p.locator("#view-table-btn").click()
     p.wait_for_selector(".deck-table")
     assert p.locator(".deck-table td a").inner_text() == "Free Deck"
+    assert "$3,456.70" in p.locator(".deck-table tbody tr").inner_text()
     ctx.close()
 
 
@@ -819,11 +823,38 @@ def test_renaming_sends_the_name_and_description_and_the_new_name_shows_on_both_
     page.locator("#rename-save").click()
     page.wait_for_function("document.querySelector('#cube-head h2').innerText === 'New Name'")
 
-    assert POSTS == [("PUT", "/api/cubes/7", {"name": "New Name", "description": "d"})]
+    assert POSTS == [("PUT", "/api/cubes/7",
+                      {"name": "New Name", "description": "d", "storage_location": ""})]
     assert not page.locator("#rename-modal.active").count()
     page.goto("https://cube.test/cubes")
     page.wait_for_selector(".deck-card h3 a")
     assert page.locator(".deck-card h3 a").inner_text() == "New Name"
+
+
+def test_a_location_saved_in_the_edit_modal_shows_on_the_cube_page_and_the_cubes_list(page):
+    stored = {**CUBE, "storage_location": "shelf 2, left side"}
+    WRITE_REPLY["reply"] = (200, stored)
+    page.locator("#rename-btn").click()
+    assert page.locator("#rename-location").input_value() == ""
+    page.locator("#rename-location").fill("  shelf 2, left side ")
+    STATE["cube"] = stored
+
+    page.locator("#rename-save").click()
+    page.wait_for_selector("#cube-location")
+
+    assert POSTS == [("PUT", "/api/cubes/7", {
+        "name": "Test Cube", "description": "d", "storage_location": "shelf 2, left side"})]
+    assert page.locator("#cube-location").inner_text() == "Location: shelf 2, left side"
+    page.locator("#rename-btn").click()
+    assert page.locator("#rename-location").input_value() == "shelf 2, left side"
+
+    page.goto("https://cube.test/cubes")
+    page.wait_for_selector(".deck-card h3 a")
+    assert page.locator(".deck-card .meta .location").inner_text() == "shelf 2, left side"
+    page.locator("#view-table-btn").click()
+    page.wait_for_selector(".deck-table")
+    assert page.locator(".deck-table tbody tr .location").inner_text() == "shelf 2, left side"
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_a_refused_rename_shows_in_the_modal_which_stays_open(page):
@@ -1066,3 +1097,82 @@ def test_an_emptied_quantity_is_refused_before_any_cube_is_created(cubes_page):
     cubes_page.wait_for_function("document.querySelector('#nc-error').textContent.includes('whole number')")
 
     assert NEW["calls"] == []
+
+
+def test_clearing_filters_that_hide_every_card_shows_the_list_again(page):
+    page.fill("#filter-text", "no such card")
+    page.locator("#cube-cards .empty-state-action").click()
+    page.wait_for_selector("#cube-cards .line")
+    assert page.input_value("#filter-text") == ""
+
+
+def test_the_cube_page_header_shows_the_cubes_total_value(page):
+    assert page.locator("#cube-head .total-value").inner_text() == "$1,234.50"
+
+
+def test_the_deck_page_header_shows_the_decks_total_value(browser):
+    ctx = browser.new_context(viewport={"width": 1200, "height": 800})
+    p = ctx.new_page()
+    p.route("**/*", _fulfill)
+    STATE["deck_cube_id"] = None
+    STATE["cube"] = CUBE
+    p.goto("https://cube.test/decks/3")
+    p.wait_for_selector(".deck-header")
+
+    assert p.locator(".deck-header .total-value").inner_text() == "$2,345.60"
+    ctx.close()
+
+
+@pytest.mark.parametrize("page_file,path,api,body,selector", [
+    ("binders.html", "/binders", "/api/binders",
+     [{"id": 1, "name": "B", "card_count": 2, "total_value": 4567.8}], ".binder-card .stats"),
+    ("deck_group.html", "/deck-groups/1", "/api/deck-groups/1",
+     {"id": 1, "name": "G", "card_count": 2, "total_value": 4567.8, "decks": []}, "#totals"),
+])
+def test_binders_and_deck_groups_show_totals_through_the_shared_formatter(
+        browser, page_file, path, api, body, selector):
+    def serve(route):
+        requested = urlparse(route.request.url).path
+        if requested == path:
+            route.fulfill(status=200, content_type="text/html", body=(STATIC / page_file).read_bytes())
+        elif requested == api:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+        else:
+            _fulfill(route)
+
+    ctx = browser.new_context()
+    p = ctx.new_page()
+    p.route("**/*", serve)
+    p.goto(f"https://cube.test{path}")
+    p.wait_for_selector(f"{selector} span")
+
+    assert "$4,567.80" in p.locator(selector).inner_text()
+    assert "function formatPrice" not in (STATIC / page_file).read_text()
+    ctx.close()
+
+
+def test_the_decks_table_sorts_by_value_as_money_not_as_text(browser):
+    # Name order, value order and the order of the values as text all differ.
+    decks = [{"id": i, "name": name, "state": "idea", "total_value": value}
+             for i, (name, value) in enumerate([("A", 100), ("B", 9), ("C", 25)])]
+
+    def serve(route):
+        path = urlparse(route.request.url).path
+        if path == "/decks":
+            body = (STATIC / "decks.html").read_text().replace("/*INIT_DATA*/", json.dumps(decks))
+            route.fulfill(status=200, content_type="text/html", body=body)
+        elif path == "/api/deck-groups":
+            route.fulfill(status=200, content_type="application/json", body="[]")
+        else:
+            _fulfill(route)
+
+    ctx = browser.new_context(viewport={"width": 1200, "height": 800})
+    p = ctx.new_page()
+    p.route("**/*", serve)
+    p.goto("https://cube.test/decks")
+    p.locator("#view-table-btn").click()
+    p.locator('.deck-table th[data-col="value"]').click()
+    assert p.locator(".deck-table td a").all_inner_texts() == ["B", "C", "A"]
+    p.locator('.deck-table th[data-col="value"]').click()
+    assert p.locator(".deck-table td a").all_inner_texts() == ["A", "C", "B"]
+    ctx.close()

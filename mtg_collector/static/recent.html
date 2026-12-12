@@ -9,6 +9,7 @@
 <title>Recent Images - Card Ingest</title>
 <link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <link rel="stylesheet" href="/static/card-entry.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -312,13 +313,6 @@ body {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.empty-state {
-  text-align: center;
-  padding: 60px 24px;
-  color: #555;
-}
-.empty-state h2 { color: #888; margin-bottom: 8px; }
-
 /* Error tooltip */
 .img-card .error-tooltip {
   display: none;
@@ -567,6 +561,8 @@ body {
   <a href="/deck-builder">Build</a>
   <a href="/binders">Binders</a>
   <a href="/sealed">Sealed</a>
+  <a href="/orders">Orders</a>
+  <a href="/sets">Sets</a>
 </div>
 <div class="page-bar">
   <h2>Recent Images</h2>
@@ -594,13 +590,13 @@ body {
 
 <div class="summary" id="summary"></div>
 <div id="grid"></div>
-<div id="empty" class="empty-state" style="display:none">
-  <h2>No recent images</h2>
-  <p><a href="/upload" style="color:#e94560">Upload some photos</a></p>
-</div>
+<div id="empty" style="display:none"></div>
 
+<script src="/static/shared.js"></script>
 <script src="/static/card-entry.js"></script>
 <script>
+document.getElementById('empty').innerHTML =
+  emptyState('No recent images yet.', {label: 'Upload some photos', href: '/upload'});
 const activePolls = new Map(); // image_id (number) → intervalId
 let discoveryTimer = null;
 let viewMode = localStorage.getItem('recent-view-mode') || 'table';
