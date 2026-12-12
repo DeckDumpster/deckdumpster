@@ -66,14 +66,6 @@ def _cents(value):
     return None if value is None else round(float(value), 2)
 
 
-def _find_stored_order(order_repo, parsed: ParsedOrder):
-    """The stored order with this order_number + seller_name, or None."""
-    for o in order_repo.get_by_number(parsed.order_number):
-        if o.seller_name == parsed.seller_name:
-            return o
-    return None
-
-
 def compare_to_stored(resolved: ResolvedOrder, order_repo, conn) -> Dict:
     """Classify a pasted order against the stored order of the same key.
 
@@ -84,7 +76,7 @@ def compare_to_stored(resolved: ResolvedOrder, order_repo, conn) -> Dict:
     estimated_delivery are not compared.
     """
     parsed = resolved.parsed
-    stored = _find_stored_order(order_repo, parsed)
+    stored = order_repo.find(parsed.order_number, parsed.seller_name)
     if stored is None:
         return {"import_state": "new", "differences": [], "order_id": None, "lacking": []}
 
@@ -344,11 +336,7 @@ def _add_missing_copies(comparison, order_repo, collection_repo, conn, status, s
     if not comparison["lacking"]:
         return 0
     order_id = comparison["order_id"]
-    batch_row = conn.execute(
-        "SELECT id FROM batches WHERE order_id = ? AND batch_type = 'order' ORDER BY id LIMIT 1",
-        (order_id,),
-    ).fetchone()
-    batch_id = batch_row[0] if batch_row else None
+    batch_id = order_repo.batch_id_of(order_id)
     added = 0
     for item, count in comparison["lacking"]:
         for _ in range(count):
@@ -387,8 +375,6 @@ def commit_orders(
 
     Returns summary dict with counts.
     """
-    import uuid as _uuid
-
     summary = {
         "orders_created": 0,
         "orders_skipped": 0,
@@ -433,19 +419,7 @@ def commit_orders(
         order_id = order_repo.add(order)
         summary["orders_created"] += 1
 
-        # Create batch for this order
-        batch_id = None
-        if batch_repo:
-            from mtg_collector.db.models import Batch
-            number = parsed.order_number or "?"
-            seller = parsed.seller_name or "Unknown"
-            batch_id = batch_repo.create(Batch(
-                id=None,
-                batch_uuid=str(_uuid.uuid4()),
-                name=f"Order {number} ({seller})",
-                batch_type="order",
-                order_id=order_id,
-            ))
+        batch_id = order_repo.add_batch(order_id, order) if batch_repo else None
 
         batch_card_count = 0
         for item in resolved.items:

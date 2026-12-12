@@ -2208,16 +2208,13 @@ def test_delete_order_keeps_the_copies_that_arrived(world):
     world.ok("receive_order", id=order_id, copy_ids=ids[:1])
     for copy_id in ids[1:]:
         world.ok("delete_copy", copy_id=copy_id)
-    # The website's order import files a batch under the order too.
-    mcp_world.execute(
-        world.db, "INSERT INTO batches (batch_uuid, batch_type, order_id, created_at) "
-                  "VALUES ('u', 'order', ?, 'now')", (order_id,))
     assert world.ok("delete_order", id=order_id) == {"deleted": order_id}
     assert world.ok("list_orders") == {"orders": []}
     assert mcp_world.query(
         world.db, "SELECT status, order_id FROM collection WHERE id = ?",
         (ids[0],)) == [("owned", None)]
-    assert mcp_world.query(world.db, "SELECT order_id FROM batches") == [(None,)]
+    # The order's batch survives it, holding the copy that arrived.
+    assert mcp_world.query(world.db, "SELECT order_id, card_count FROM batches") == [(None, 1)]
 
 
 ORDER_BY_ID = [
@@ -2250,3 +2247,29 @@ def test_another_tenants_order_is_unknown(world, name, extra):
 def test_bad_order_arguments_are_a_json_rpc_error(world, name, arguments):
     body = world.rpc("tools/call", {"name": name, "arguments": arguments})
     assert body["error"]["code"] == INVALID_PARAMS, body
+
+
+def _order_batches(world, order_id):
+    """Each batch of an order: its stored count, and the copies actually filed under it."""
+    return mcp_world.query(
+        world.db, "SELECT b.card_count, (SELECT COUNT(*) FROM collection c WHERE "
+                  "c.batch_id = b.id) FROM batches b WHERE b.order_id = ? "
+                  "AND b.batch_type = 'order'", (order_id,))
+
+
+def test_a_tool_made_order_files_its_copies_in_the_orders_batch(world):
+    order_id = _order(world, order_number="A-1", seller_name="Shop")["order"]["id"]
+    assert _order_batches(world, order_id) == [(3, 3)]
+    world.ok("add_order_copies", id=order_id, lines=[_order_line(world.other)])
+    assert _order_batches(world, order_id) == [(4, 4)]
+    assert "Order A-1 (Shop)" in [b["name"] for b in world.api("GET", "/api/batches?type=order")]
+
+
+def test_the_orders_page_edit_is_partial_and_an_unknown_order_is_404(world):
+    order_id = _order(world, seller_name="Shop")["order"]["id"]
+    before = world.ok("get_order", id=order_id)["order"]
+    world.api("PUT", f"/api/orders/{order_id}", json={"notes": "late"})
+    assert world.ok("get_order", id=order_id)["order"] == {**before, "notes": "late"}
+    r = world.client.put("/api/orders/999", json={"notes": "x"},
+                         headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert r.status_code == 404, r.text

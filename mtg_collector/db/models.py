@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -1374,6 +1375,35 @@ class OrderRepository:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
+    def find(self, order_number: Optional[str], seller_name: Optional[str]) -> Optional[Order]:
+        """The stored order with this number and seller: the identity of an order.
+
+        An order with no number matches nothing.
+        """
+        for order in self.get_by_number(order_number):
+            if order.seller_name == seller_name:
+                return order
+        return None
+
+    def add_batch(self, order_id: int, order: Order) -> int:
+        """File a new order's batch, which its copies are grouped under."""
+        return BatchRepository(self.conn).create(Batch(
+            id=None,
+            batch_uuid=str(uuid.uuid4()),
+            name=f"Order {order.order_number or '?'} ({order.seller_name or 'Unknown'})",
+            batch_type="order",
+            order_id=order_id,
+        ))
+
+    def batch_id_of(self, order_id: int) -> Optional[int]:
+        """The order's batch, or None for an order recorded without one."""
+        row = self.conn.execute(
+            "SELECT id FROM batches WHERE order_id = ? AND batch_type = 'order' "
+            "ORDER BY id LIMIT 1",
+            (order_id,),
+        ).fetchone()
+        return None if row is None else row["id"]
+
     def add(self, order: Order) -> int:
         """Add a new order. Returns the new ID."""
         if order.created_at is None:
@@ -1459,7 +1489,7 @@ class OrderRepository:
 
     def add_card(self, order_id: int, printing_id: str, finish: str,
                  condition: str, purchase_price: Optional[float]) -> int:
-        """Add one ``ordered`` copy to an order. Returns the copy's id.
+        """Add one ``ordered`` copy to an order, and to its batch. Returns the copy's id.
 
         Checked here rather than by foreign key: a split database enforces none.
         Raises LookupError for an unknown order, ValueError for an unknown printing.
@@ -1468,10 +1498,14 @@ class OrderRepository:
             raise LookupError("order not found")
         if PrintingRepository(self.conn).get(printing_id) is None:
             raise ValueError(f"unknown printing_id {printing_id!r}")
-        return CollectionRepository(self.conn).add(CollectionEntry(
+        batch_id = self.batch_id_of(order_id)
+        copy_id = CollectionRepository(self.conn).add(CollectionEntry(
             id=None, printing_id=printing_id, finish=finish, condition=condition,
             purchase_price=purchase_price, source="order_import", status="ordered",
-            order_id=order_id))
+            order_id=order_id, batch_id=batch_id))
+        if batch_id is not None:
+            BatchRepository(self.conn).increment_card_count(batch_id, 1)
+        return copy_id
 
     def receive_order(self, order_id: int, card_ids: Optional[List[int]] = None) -> int:
         """Batch flip ordered cards in this order to owned. Returns count.

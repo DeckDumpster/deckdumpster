@@ -798,15 +798,14 @@ def _get_order(tenant: _Tenant, args: dict) -> dict:
 def _create_order(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
         repo = OrderRepository(conn)
-        number = args.get("order_number")
-        # The order import's rule: one order per number and seller.
-        for existing in repo.get_by_number(number) if number else []:
-            if existing.seller_name == args.get("seller_name"):
-                raise Refusal(
-                    f"order number {number!r} from this seller is already order "
-                    f"{existing.id}; add copies to it with add_order_copies")
-        order_id = repo.add(Order(
-            id=None, **{k: args.get(k) for k in OrderRepository.EDITABLE_FIELDS}))
+        order = Order(id=None, **{k: args.get(k) for k in OrderRepository.EDITABLE_FIELDS})
+        existing = repo.find(order.order_number, order.seller_name)
+        if existing is not None:
+            raise Refusal(
+                f"order number {order.order_number!r} from this seller is already order "
+                f"{existing.id}; add copies to it with add_order_copies")
+        order_id = repo.add(order)
+        repo.add_batch(order_id, order)
         _add_lines(conn, order_id, args["lines"])
         return _order_document(repo, order_id)
 
