@@ -593,7 +593,7 @@ Contract points the page relies on:
 | **Meter complete** | Fill switches from accent to the success colour at 100% |
 | **No base size** | The "Set" meter is absent entirely; only "All" renders |
 | **Filtering** | Non-matching tiles and emptied groups get `hidden`; group counts show the visible number; `#sets-count` reads `"{shown} of {N} sets"` |
-| **No match** | Every group hidden and `#sets-no-match` visible: "No set matches that filter." |
+| **No match** | Every group hidden and `#sets-no-match` visible: "No matching sets yet." |
 | **Nothing cached** | "No sets are cached yet — run: mtg cache all"; count reads "0 sets" |
 | **Load error** | Body replaced by the server's `error` message, or `"Could not load sets (HTTP {status})"` |
 
