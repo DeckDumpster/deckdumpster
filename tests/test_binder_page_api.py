@@ -109,3 +109,14 @@ def test_the_total_is_the_shown_prices_of_the_copies_you_still_have(db_path, sou
     assert {cid: rows[cid]["price"] for cid in prices} == prices
     assert get(db_path, "_api_binder_get", 1)["total_value"] == total
     assert get(db_path, "_api_binders_list")[0]["total_value"] == total
+
+
+def test_a_binder_that_has_held_cards_can_be_deleted(db_path):
+    conn = sqlite3.connect(db_path)
+    conn.execute("INSERT INTO movement_log (collection_id, to_binder_id, changed_at)"
+                 " VALUES (4, 1, ?)", (NOW,))
+    conn.commit()
+    conn.close()
+
+    assert get(db_path, "_api_binder_delete", 1) == {"ok": True}
+    assert get(db_path, "_api_binders_list") == []

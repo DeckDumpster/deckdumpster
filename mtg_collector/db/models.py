@@ -3400,6 +3400,10 @@ class BinderRepository:
             "UPDATE collection SET binder_id = NULL WHERE binder_id = ?",
             (binder_id,),
         )
+        # As deck deletion does: movement_log keeps its rows but may not point
+        # at a binder that no longer exists.
+        self.conn.execute("UPDATE movement_log SET from_binder_id = NULL WHERE from_binder_id = ?", (binder_id,))
+        self.conn.execute("UPDATE movement_log SET to_binder_id = NULL WHERE to_binder_id = ?", (binder_id,))
         cursor = self.conn.execute("DELETE FROM binders WHERE id = ?", (binder_id,))
         return cursor.rowcount > 0
 
