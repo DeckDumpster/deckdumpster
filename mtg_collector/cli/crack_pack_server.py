@@ -2469,12 +2469,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         elif key == "cube":
             for row in conn.execute(
-                "SELECT name FROM cubes WHERE name LIKE ? COLLATE NOCASE "
+                "SELECT id, name FROM cubes WHERE name LIKE ? COLLATE NOCASE "
                 "ORDER BY name LIMIT ?",
                 (f"%{prefix}%", limit),
             ):
                 name = row["name"]
+                # A cube term reads a bare number as an id.
                 value = f'"{name}"' if " " in name else name
+                if name.isdecimal():
+                    value = str(row["id"])
                 suggestions.append({"value": value, "label": name, "hint": "Cube"})
 
         conn.close()

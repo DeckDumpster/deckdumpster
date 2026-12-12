@@ -3965,9 +3965,8 @@ let allViews = [];
 // The cube select is a view of the query bar: it shows the query's cube term and
 // writes one into it, so what it does can be typed, shared and asked by a tool.
 const cubeFilterSelect = document.getElementById('cube-filter');
-const SHOWN_CUBE_TERM = /^(?:is:cubed|cube:\*|cube:(\d+))$/i;
 // Every term the select replaces, a cube named by hand included.
-const CUBE_TERM = /^(?:is:cubed|cube[:=].*)$/i;
+const CUBE_TERM = /^(?:is:cubed|cube([:=])(.*))$/i;
 
 // The query's top-level words: a quoted string or a parenthesized group stays whole.
 function topLevelTerms(q) {
@@ -3988,13 +3987,24 @@ function topLevelTerms(q) {
 
 const hasTopLevelOr = terms => terms.some(t => t.toLowerCase() === 'or');
 
-// The select's value for a query: a cube id, '*' for any cube, or ''. A term
-// under a top-level `or` does not narrow the whole result, so it shows as ''.
+// The select's value for a query: '' for no cube term, '*' for any cube, else the
+// one cube the term picks out. A term under a top-level `or` does not narrow the
+// whole result, so it counts as no term.
 function cubeInQuery(q) {
   const terms = topLevelTerms(q);
   if (hasTopLevelOr(terms)) return '';
-  const found = terms.map(t => t.match(SHOWN_CUBE_TERM)).find(Boolean);
-  return found ? found[1] || '*' : '';
+  const found = terms.map(t => t.match(CUBE_TERM)).find(Boolean);
+  if (!found) return '';
+  const [, op, raw = '*'] = found;
+  if (raw === '*' || /^\d+$/.test(raw)) return raw;
+  const name = raw.replace(/^"(.*)"$/, '$1').toLowerCase();
+  const named = [...cubeFilterSelect.options].slice(2).filter(o => {
+    const text = o.text.toLowerCase();
+    return op === '=' ? text === name : text.includes(name);
+  });
+  // Not one cube: a value no option has leaves the select blank, so that every
+  // choice, "All copies" included, is a change that replaces the term.
+  return named.length === 1 ? named[0].value : 'unlisted';
 }
 
 function queryWithCube(q, value) {

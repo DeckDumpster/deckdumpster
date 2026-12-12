@@ -386,8 +386,10 @@ def _compile_cube(op: str, val: str) -> tuple[str, list]:
         return f"{negate}EXISTS ({_cube_hold()})", []
     if op not in (":", "=", "!="):
         return "1=1", []
-    if val.isdigit():
-        return f"{negate}EXISTS ({_cube_hold()} AND cc.cube_id = ?)", [int(val)]
+    if val.isdecimal():
+        # Bound as text: the integer column converts it, and a number too big
+        # to be an id matches nothing instead of overflowing the binding.
+        return f"{negate}EXISTS ({_cube_hold()} AND cc.cube_id = ?)", [val]
     match, name = ("LIKE", f"%{val}%") if op == ":" else ("=", val)
     return (
         f"{negate}EXISTS ({_cube_hold()} AND cc.cube_id IN"

@@ -364,9 +364,18 @@ def test_the_cube_select_shows_the_cube_term_typed_into_the_query(page):
     bar = page.locator("#search-input")
 
     for typed, shown in (("cube:8 t:elf", "8"), ("is:cubed", "*"), ("-is:cubed", ""),
-                         ("cube:8 or t:elf", ""), ("t:elf", "")):
+                         ('cube:"Vintage <Cube>"', "7"), ("cube:paup", "8"), ("cube=Pauper", "8"),
+                         ("cube:*", "*"), ("cube:8 or t:elf", ""), ("t:elf", "")):
         _asked_for(page, lambda: bar.fill(typed))
         assert select.input_value() == shown, typed
+
+
+def test_a_cube_name_that_picks_out_no_one_cube_can_still_be_cleared(page):
+    select = _cube_select(page)
+    _asked_for(page, lambda: page.locator("#search-input").fill("t:elf cube:u"))
+
+    assert select.input_value() == ""
+    assert _asked_for(page, lambda: select.select_option("")) == "t:elf"
 
 
 def test_a_value_no_suggestion_matches_is_typed_without_a_page_error(page):

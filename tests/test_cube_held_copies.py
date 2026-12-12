@@ -47,7 +47,7 @@ def world(fixture_copy, tmp_path):
     client = TestClient(create_app(None, static, str(fixture_copy)),
                         raise_server_exceptions=False)
     return {
-        "client": client, "keeper": keeper, "other": other,
+        "client": client, "db": fixture_copy, "keeper": keeper, "other": other,
         "pair": pair, "solo": solo, "mixed": mixed, "free": free,
         "held_pair": held_pair, "held_solo": held_solo,
         "held_mixed": held_mixed, "loose_mixed": loose_mixed, "loose": loose,
@@ -74,6 +74,17 @@ def test_a_collection_row_names_the_cube_that_holds_all_its_copies(world):
     assert "cube_id" not in rows[world["free"]]
     # One copy of the row is free, so the row is not the cube's.
     assert "cube_id" not in rows[world["mixed"]]
+
+
+def test_a_row_split_between_two_cubes_names_neither(world):
+    conn = open_connection(str(world["db"]))
+    CubeRepository(conn).hold_copies(world["other"], [world["loose_mixed"]])
+    conn.commit()
+    conn.close()
+
+    row = _by_printing(world)[world["mixed"]]
+
+    assert row["qty"] == 2 and "cube_id" not in row
 
 
 def test_each_row_of_the_per_copy_listing_names_its_own_cube(world):
@@ -144,3 +155,30 @@ def test_the_growth_chart_follows_a_cube_term(world):
 
     assert r.status_code == 200
     assert r.json()["counts"][-1] == 3
+
+
+def _add_cube(world, name):
+    conn = open_connection(str(world["db"]))
+    cube_id = CubeRepository(conn).add({"name": name})
+    conn.commit()
+    conn.close()
+    return cube_id
+
+
+def test_cube_suggestions_are_values_the_term_resolves_to_that_cube(world):
+    spaced = _add_cube(world, "Keeper Two")
+    numbered = _add_cube(world, "2024")
+
+    def suggested(prefix):
+        r = world["client"].get("/api/search-suggest", params={"key": "cube", "prefix": prefix})
+        return [(s["label"], s["value"]) for s in r.json()]
+
+    assert suggested("keep") == [("Keeper", "Keeper"), ("Keeper Two", '"Keeper Two"')]
+    # A bare number in a cube term is an id, so a numbered cube is offered by its id.
+    assert suggested("202") == [("2024", str(numbered))]
+    assert spaced != numbered
+
+
+@pytest.mark.parametrize("term", ["cube:\u00b2", "cube:99999999999999999999"])
+def test_a_cube_term_that_is_no_usable_number_matches_nothing(world, term):
+    assert _copy_ids(world, term) == []
