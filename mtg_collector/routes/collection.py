@@ -889,7 +889,15 @@ def update_copy_entry(conn, entry, data: dict) -> None:
                 f"expected one of: {', '.join(CONDITIONS)}")
         entry.condition = data["condition"]
     if "finish" in data:
+        if data["finish"] is None:
+            raise ValueError("finish cannot be cleared")
         entry.finish = offered_finish(conn, entry.printing_id, data["finish"])
+    elif "printing_id" in data:
+        # The page's "Change printing" sends no finish. As on add, a printing
+        # with one finish has that one; otherwise the copy's must be offered.
+        only = PrintingRepository(conn).get(entry.printing_id).finishes
+        entry.finish = offered_finish(
+            conn, entry.printing_id, only[0] if len(only) == 1 else entry.finish)
     if "purchase_price" in data:
         entry.purchase_price = data["purchase_price"]
     CollectionRepository(conn).update(entry)

@@ -5746,6 +5746,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             count = repo.remove_cards(deck_id, collection_ids)
             conn.commit()
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 409)
+            return
         finally:
             conn.close()
         self._send_json({"ok": True, "count": count})
@@ -6397,6 +6400,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             repo = DeckRepository(conn)
             count = repo.remove_cards(deck_id, [collection_id])
             conn.commit()
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 409)
+            return
         finally:
             conn.close()
         self._send_json({"ok": True, "removed": count})

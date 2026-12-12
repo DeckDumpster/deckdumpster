@@ -1006,7 +1006,9 @@ TOOLS = (
         "Correct one copy, as the card page does: its printing_id, finish, condition and "
         "purchase_price. Partial: an absent key is left unchanged, and purchase_price null "
         "clears it. finish must be one the printing (the new one, when printing_id is also "
-        "given) offers. Returns the copy as get_card lists it.",
+        "given) offers. A new printing_id with no finish gives the copy that printing's "
+        "only finish, or keeps the copy's finish when the printing offers it, and is "
+        "refused otherwise. Returns the copy as get_card lists it.",
         _object({"copy_id": _ID, "printing_id": _STRING, "finish": _STRING,
                  "condition": {**_STRING, "enum": list(CONDITIONS)},
                  "purchase_price": {"type": ["number", "null"]}},
