@@ -39,9 +39,9 @@ from starlette.responses import Response
 
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
-    MAX_ADD_QTY,
     CUBE_PACK_MODES,
     DECK_STATE_CONSTRUCTED,
+    MAX_ADD_QTY,
     CollectionEntry,
     CollectionRepository,
     CubeRepository,
