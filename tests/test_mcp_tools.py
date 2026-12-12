@@ -2438,3 +2438,57 @@ def test_the_sealed_routes_keep_their_status_codes_and_bodies(world):
     assert answer("PUT", "/api/sealed/collection/999999", json={}) == (
         404, {"error": "Not found"})
     assert answer("DELETE", url + "?confirm=true") == (200, {"ok": True})
+
+
+JUMPSTART_PACK = "4498a9bc-294c-5036-91e5-031880296db8"  # Foundations Jumpstart Booster Pack
+
+
+def test_get_sealed_product_names_a_jumpstart_boosters_themes(world):
+    got = world.ok("get_sealed_product", uuid=JUMPSTART_PACK)
+    assert got["jumpstart_themes"] == world.api(
+        "GET", "/api/precons/decks?set_code=j25&kind=jumpstart")
+    assert "jumpstart_themes" not in world.ok("get_sealed_product", uuid=BUNDLE)
+
+
+def test_open_sealed_cracks_a_jumpstart_booster_as_the_page_does(world):
+    mine, pages = (world.ok("add_sealed", sealed_product_uuid=JUMPSTART_PACK)["entry"]
+                   for _ in range(2))
+    cracked = world.ok(
+        "open_sealed", sealed_product_uuid=JUMPSTART_PACK, sealed_collection_id=mine["id"],
+        deck_name="Angels (1)", condition="Lightly Played")
+    theirs = world.api("POST", "/api/sealed/jumpstart-crack", json={
+        "sealed_collection_id": pages["id"], "deck_name": "Angels (1)", "set_code": "j25",
+        "condition": "Lightly Played"})
+    assert (cracked["theme"], cracked["cards_added"]) == ("Angels", theirs["cards_added"])
+    assert _copies_of_batch(world, cracked["batch_id"]) == _copies_of_batch(
+        world, theirs["batch_id"])
+    assert _entry_status(world, mine["id"]) == _entry_status(world, pages["id"]) == "opened"
+    assert "not an owned entry" in world.refused(
+        "open_sealed", sealed_product_uuid=JUMPSTART_PACK, sealed_collection_id=mine["id"],
+        deck_name="Angels (1)")
+
+
+def test_open_sealed_of_a_theme_needs_the_entry_and_a_known_theme(world):
+    entry = world.ok("add_sealed", sealed_product_uuid=JUMPSTART_PACK)["entry"]
+    assert "sealed_collection_id" in world.refused(
+        "open_sealed", sealed_product_uuid=JUMPSTART_PACK, deck_name="Angels (1)")
+    assert "No Jumpstart deck" in world.refused(
+        "open_sealed", sealed_product_uuid=JUMPSTART_PACK, sealed_collection_id=entry["id"],
+        deck_name="Nothing")
+    assert _entry_status(world, entry["id"]) == "owned"
+
+
+def test_search_sealed_products_narrows_by_category_before_the_limit(world):
+    found = world.ok("search_sealed_products", q="jumpstart", category="booster_pack", limit=1)
+    assert [p["uuid"] for p in found["products"]] == [JUMPSTART_PACK]
+
+
+def test_update_sealed_clears_the_optional_fields_only(world):
+    entry = _add_sealed(world, purchase_price=20.0, notes="shelf")
+    world.ok("update_sealed", id=entry["id"], purchase_price=None, notes="")
+    got = world.ok("get_sealed", id=entry["id"])["entry"]
+    assert (got["purchase_price"], got["notes"]) == (None, None)
+    for field in ("quantity", "condition"):
+        body = world.rpc("tools/call", {"name": "update_sealed",
+                                        "arguments": {"id": entry["id"], field: None}})
+        assert body["error"]["code"] == INVALID_PARAMS, field

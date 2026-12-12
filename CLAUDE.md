@@ -416,7 +416,8 @@ Every card object (`search_cards` rows included) carries `oracle_text`, `power`/
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
 path `POST /api/collection` uses (insert plus wishlist fulfilment).
 The sealed tools and the `/api/sealed` routes share `services/sealed.py` (catalogue, list,
-add, update, open); dispose and delete are `SealedCollectionRepository`'s. Opening refuses a
+add, update, open, Jumpstart crack and themes); dispose and delete are
+`SealedCollectionRepository`'s. `open_sealed` cracks a theme when given `deck_name`. Opening refuses a
 `sealed_collection_id` that is not an owned entry of the product.
 The order tools and the `/api/orders` routes share `OrderRepository`: `add_card` (one
 `ordered` copy, filed under the order's batch; it checks order and printing itself, since a

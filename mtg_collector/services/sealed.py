@@ -30,12 +30,17 @@ EDITABLE_FIELDS = (
 )
 
 
-class SealedRefused(ValueError):
-    """The answer is no; ``status`` is the HTTP route's code for it."""
+#: The mtgjson_decks types that are Jumpstart themes; every other deck is a precon.
+JUMPSTART_TYPES = ("Jumpstart",)
 
-    def __init__(self, message: str, status: int = 400):
+
+class SealedRefused(ValueError):
+    """The answer is no; the HTTP route sends ``status``, with ``extra`` in the body."""
+
+    def __init__(self, message: str, status: int = 400, **extra):
         super().__init__(message)
         self.status = status
+        self.extra = extra
 
 
 def image_url(tcgplayer_product_id: str | None) -> str | None:
@@ -51,6 +56,27 @@ def _require_product(conn: sqlite3.Connection, product_uuid: str | None) -> Seal
     if not product:
         raise SealedRefused(f"Sealed product '{product_uuid}' not found", 404)
     return product
+
+
+def _require_owned_entry(
+    conn: sqlite3.Connection, entry_id: int, product: SealedProduct,
+) -> None:
+    entry = SealedCollectionRepository(conn).get(entry_id)
+    if not entry:
+        raise SealedRefused(f"Sealed collection entry {entry_id} not found", 404)
+    if entry.sealed_product_uuid != product.uuid or entry.status != "owned":
+        raise SealedRefused(
+            f"Sealed collection entry {entry_id} is not an owned entry of this product")
+
+
+def crack_entry(conn: sqlite3.Connection, data: dict) -> dict:
+    """``crack_jumpstart`` for a caller who names the product instead of its set."""
+    product = _require_product(conn, data.get("sealed_product_uuid"))
+    entry_id = data.get("sealed_collection_id")
+    if not entry_id:
+        raise SealedRefused("a theme opens one entry: give sealed_collection_id")
+    _require_owned_entry(conn, int(entry_id), product)
+    return crack_jumpstart(conn, {**data, "set_code": product.set_code})
 
 
 def _product_view(conn: sqlite3.Connection, product: SealedProduct) -> dict:
@@ -80,7 +106,8 @@ def search_products(
     """Catalogue products by name, else by set; neither lists nothing."""
     repo = SealedProductRepository(conn)
     if q:
-        products = repo.search_by_name(q, limit=limit)
+        # A category narrows the matches, so it is applied before the limit (-1: none).
+        products = repo.search_by_name(q, limit=-1 if category else limit)
     elif set_code:
         products = repo.list_by_set(set_code.lower())
     else:
@@ -207,6 +234,194 @@ def update_entry(conn: sqlite3.Connection, entry_id: int, data: dict) -> None:
     repo.update(entry)
 
 
+def jumpstart_themes(conn: sqlite3.Connection, set_code: str) -> list[dict]:
+    """A set's Jumpstart themes, each with its variations' deck names.
+
+    A variation of a theme with several carries ``distinct``: what it holds that
+    at least one sibling does not.
+    """
+    placeholders = ",".join("?" * len(JUMPSTART_TYPES))
+    rows = conn.execute(
+        f"""SELECT name, base_name, variation, type, main_count, deck_data
+            FROM mtgjson_decks
+            WHERE set_code = ? AND type IN ({placeholders})
+            ORDER BY base_name, variation, name""",
+        (set_code.lower(), *JUMPSTART_TYPES),
+    ).fetchall()
+
+    # Group siblings under the same base_name.
+    groups: dict = {}
+    order: list = []
+    for r in rows:
+        key = r["base_name"]
+        if key not in groups:
+            groups[key] = {
+                "base_name": key,
+                "type": r["type"],
+                "variations": [],
+            }
+            order.append(key)
+        groups[key]["variations"].append({
+            "name": r["name"],
+            "variation": r["variation"],
+            "main_count": r["main_count"],
+            "_deck_data": r["deck_data"],
+        })
+
+    # Resolve distinct cards for groups that have more than one variation.
+    # "distinct" for a variation = cards present here but absent from at least
+    # one sibling, compared as (name, aggregated-count) pairs.
+    multi_groups = [g for g in groups.values() if len(g["variations"]) > 1]
+    all_uuids: set = set()
+    for g in multi_groups:
+        for v in g["variations"]:
+            for entry in json.loads(v["_deck_data"]).get("mainBoard", []):
+                all_uuids.add(entry["uuid"])
+
+    uuid_to_name: dict = {}
+    if all_uuids:
+        ph = ",".join("?" * len(all_uuids))
+        uuid_to_name = {
+            r["uuid"]: r["name"]
+            for r in conn.execute(
+                f"""SELECT m.uuid, c.name
+                    FROM mtgjson_uuid_map m
+                    JOIN printings p ON p.set_code = m.set_code
+                                    AND p.collector_number = m.collector_number
+                    JOIN cards c ON c.oracle_id = p.oracle_id
+                    WHERE m.uuid IN ({ph})""",
+                list(all_uuids),
+            ).fetchall()
+        }
+
+    for g in multi_groups:
+        # Build aggregated (name → count) for each variation's mainboard.
+        var_cards: list[dict] = []
+        for v in g["variations"]:
+            counts: dict = {}
+            for entry in json.loads(v["_deck_data"]).get("mainBoard", []):
+                name = uuid_to_name.get(entry["uuid"])
+                if name:
+                    counts[name] = counts.get(name, 0) + entry.get("count", 1)
+            var_cards.append(counts)
+
+        # Common = (name, count) pairs identical across ALL variations.
+        common: frozenset = frozenset(var_cards[0].items())
+        for vc in var_cards[1:]:
+            common &= frozenset(vc.items())
+
+        for i, v in enumerate(g["variations"]):
+            my_items = frozenset(var_cards[i].items())
+            distinct_pairs = my_items - common
+            labels: list = []
+            for name, count in sorted(distinct_pairs):
+                # Show count only when the card appears in every sibling —
+                # then quantity is the sole distinction ("6× Island" vs "7× Island").
+                # When absent from some sibling, presence/absence is the signal.
+                if all(name in var_cards[j] for j in range(len(var_cards)) if j != i):
+                    labels.append(f"{count}× {name}")
+                else:
+                    labels.append(name)
+            v["distinct"] = labels
+            del v["_deck_data"]
+
+    # Strip the temp key from single-variation groups too.
+    for g in groups.values():
+        if len(g["variations"]) == 1:
+            del g["variations"][0]["_deck_data"]
+
+    return [groups[k] for k in order]
+
+
+def crack_jumpstart(conn: sqlite3.Connection, data: dict) -> dict:
+    """Open a Jumpstart booster entry as the theme ``deck_name``: all its cards or none."""
+    entry_id = data.get("sealed_collection_id")
+    deck_name = data.get("deck_name")
+    set_code = (data.get("set_code") or "").lower().strip()
+    if not entry_id or not deck_name or not set_code:
+        raise SealedRefused("sealed_collection_id, deck_name, and set_code are required")
+
+    sealed_repo = SealedCollectionRepository(conn)
+    entry = sealed_repo.get(int(entry_id))
+    if not entry:
+        raise SealedRefused(f"Sealed collection entry {entry_id} not found", 404)
+    if entry.status != "owned":
+        raise SealedRefused(f"Sealed entry is not 'owned' (status: {entry.status})")
+
+    row = conn.execute(
+        "SELECT name, base_name, variation, deck_data FROM mtgjson_decks "
+        "WHERE set_code = ? AND name = ?",
+        (set_code, deck_name),
+    ).fetchone()
+    if not row:
+        raise SealedRefused(f"No Jumpstart deck '{deck_name}' in set {set_code}", 404)
+
+    cards = [
+        (c["uuid"], c.get("count", 1))
+        for c in json.loads(row["deck_data"]).get("mainBoard", [])
+    ]
+    if not cards:
+        raise SealedRefused(f"Deck '{deck_name}' has no mainboard cards")
+
+    placeholders = ",".join("?" * len(cards))
+    resolved = {
+        r["uuid"]: r for r in conn.execute(
+            f"""SELECT m.uuid, p.printing_id, p.finishes
+                FROM mtgjson_uuid_map m
+                JOIN printings p ON p.set_code = m.set_code
+                                AND p.collector_number = m.collector_number
+                WHERE m.uuid IN ({placeholders})""",
+            [card_uuid for card_uuid, _ in cards],
+        ).fetchall()
+    }
+    unresolved = [card_uuid for card_uuid, _ in cards if card_uuid not in resolved]
+    if unresolved:
+        raise SealedRefused(
+            f"Cannot crack: {len(unresolved)} UUID(s) unresolvable — "
+            "run 'mtg cache all' to refresh the card catalogue",
+            unresolved=unresolved)
+
+    batch_repo = BatchRepository(conn)
+    batch_id = batch_repo.create(Batch(
+        id=None,
+        batch_uuid=str(uuid.uuid4()),
+        name=f"Cracked: {row['base_name']} ({set_code.upper()})",
+        batch_type="jumpstart_crack",
+        set_code=set_code,
+        notes=json.dumps({"sealed_collection_id": int(entry_id)}),
+    ))
+
+    collection_repo = CollectionRepository(conn)
+    cards_added = 0
+    for card_uuid, count in cards:
+        printing_id = resolved[card_uuid]["printing_id"]
+        finishes = resolved[card_uuid]["finishes"]
+        finishes = json.loads(finishes) if isinstance(finishes, str) else list(finishes or [])
+        if not finishes:
+            raise SealedRefused(f"Printing {printing_id} has an empty finishes array — data defect")
+        finish = "nonfoil" if "nonfoil" in finishes else finishes[0]
+        for _ in range(count):
+            collection_repo.add(CollectionEntry(
+                id=None,
+                printing_id=printing_id,
+                finish=finish,
+                condition=data.get("condition", "Near Mint"),
+                source="jumpstart_crack",
+                batch_id=batch_id,
+            ))
+            cards_added += 1
+
+    batch_repo.increment_card_count(batch_id, cards_added)
+    batch_repo.complete(batch_id)
+    sealed_repo.dispose(int(entry_id), "opened")
+    return {
+        "batch_id": batch_id,
+        "cards_added": cards_added,
+        "theme": row["base_name"],
+        "variation": row["variation"],
+    }
+
+
 def open_product(conn: sqlite3.Connection, data: dict) -> dict:
     """Add a product's cards and sealed sub-products, and mark the opened entry.
 
@@ -226,12 +441,7 @@ def open_product(conn: sqlite3.Connection, data: dict) -> dict:
     sealed_repo = SealedCollectionRepository(conn)
     entry_id = data.get("sealed_collection_id")
     if entry_id:
-        named = sealed_repo.get(int(entry_id))
-        if not named:
-            raise SealedRefused(f"Sealed collection entry {entry_id} not found", 404)
-        if named.sealed_product_uuid != product.uuid or named.status != "owned":
-            raise SealedRefused(
-                f"Sealed collection entry {entry_id} is not an owned entry of this product")
+        _require_owned_entry(conn, int(entry_id), product)
 
     condition = data.get("condition", "Near Mint")
     deck_id = data.get("deck_id")

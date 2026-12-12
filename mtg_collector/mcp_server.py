@@ -884,8 +884,12 @@ def _search_sealed_products(tenant: _Tenant, args: dict) -> dict:
 
 def _get_sealed_product(tenant: _Tenant, args: dict) -> dict:
     with _sealed_transaction(tenant) as conn:
-        return {"product": sealed.product_detail(conn, args["uuid"]),
-                "contents": sealed.product_contents(conn, args["uuid"])}
+        found = {"product": sealed.product_detail(conn, args["uuid"]),
+                 "contents": sealed.product_contents(conn, args["uuid"])}
+        if found["product"]["subtype"] == "jumpstart":
+            found["jumpstart_themes"] = sealed.jumpstart_themes(
+                conn, found["product"]["set_code"])
+        return found
 
 
 def _list_sealed(tenant: _Tenant, args: dict) -> dict:
@@ -941,8 +945,9 @@ def _delete_sealed(tenant: _Tenant, args: dict) -> dict:
 
 
 def _open_sealed(tenant: _Tenant, args: dict) -> dict:
+    action = sealed.crack_entry if "deck_name" in args else sealed.open_product
     with _sealed_transaction(tenant) as conn:
-        return sealed.open_product(conn, args)
+        return action(conn, args)
 
 
 _NULLABLE_STRING = {"type": ["string", "null"]}
@@ -1341,7 +1346,9 @@ TOOLS = (
     ToolSpec(
         "get_sealed_product",
         "One catalogue product by uuid, and under contents what opening it gives: cards, "
-        "sealed_sub_products, other_items, and openable (false when no card is known).",
+        "sealed_sub_products, other_items, and openable (false when no card is known). A "
+        "Jumpstart product also has jumpstart_themes: each theme's variations, whose name "
+        "open_sealed takes as deck_name.",
         _object({"uuid": _STRING}, ("uuid",)), _get_sealed_product),
     ToolSpec(
         "list_sealed",
@@ -1364,8 +1371,9 @@ TOOLS = (
     ToolSpec(
         "update_sealed",
         "Change a sealed entry's fields. Partial: an absent key is left unchanged, and null "
-        "(or an empty string) clears it. Status changes only by dispose_sealed. Returns what "
-        "get_sealed returns.",
+        "clears purchase_price, purchase_date, source, seller_name or notes (an empty string "
+        "too, for the text ones); quantity and condition cannot be cleared. Status changes "
+        "only by dispose_sealed. Returns what get_sealed returns.",
         _object({"id": _ID, **_SEALED_PURCHASE}, ("id",)),
         _update_sealed, _prepare_update_sealed),
     ToolSpec(
@@ -1391,10 +1399,14 @@ TOOLS = (
         "owned entry that is opened; without it, an owned entry of the product is used if "
         "there is one, and otherwise none is recorded unless track_in_sealed is true (then "
         "with purchase_price and purchase_date). condition is the cards', default Near Mint. "
-        "Returns batch_id, cards_added, sealed_added and errors.",
+        "Returns batch_id, cards_added, sealed_added and errors. A Jumpstart booster is "
+        "opened by theme instead: give deck_name (from get_sealed_product) and "
+        "sealed_collection_id; every card of the theme is added or none, and batch_id, "
+        "cards_added, theme and variation are returned.",
         _object({"sealed_product_uuid": _STRING, "sealed_collection_id": _ID,
                  "condition": _SEALED_CONDITION, "track_in_sealed": {"type": "boolean"},
-                 "purchase_price": {"type": "number"}, "purchase_date": _STRING},
+                 "purchase_price": {"type": "number"}, "purchase_date": _STRING,
+                 "deck_name": _STRING},
                 ("sealed_product_uuid",)),
         _open_sealed),
 )

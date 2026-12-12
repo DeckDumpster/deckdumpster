@@ -38,6 +38,7 @@ from mtg_collector.http_cache import (
     parse_range,
 )
 from mtg_collector.services.pack_generator import PackGenerator, ck_url_for
+from mtg_collector.services.sealed import JUMPSTART_TYPES
 from mtg_collector.static_assets import hasher_for
 from mtg_collector.tenancy import current_tenant
 from mtg_collector.tenancy import images as image_store
@@ -5355,7 +5356,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     # NOT IN _JUMPSTART_TYPES.  type IS NULL is required because data_cmd.py
     # writes deck.get("type"), which is None when the field is absent, and a
     # bare NOT IN evaluates to NULL for those rows, silently dropping them.
-    _JUMPSTART_TYPES = ("Jumpstart",)
+    _JUMPSTART_TYPES = JUMPSTART_TYPES
 
     def _precon_kind_predicate(self, kind: str, col: str = "type") -> tuple:
         """Return (WHERE predicate SQL, bind params) for a deck-kind filter."""
@@ -5399,6 +5400,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "set_code is required"}, 400)
             return
         kind = params.get("kind", ["precon"])[0]
+        if kind == "jumpstart":
+            from mtg_collector.services import sealed
+
+            conn = self._get_conn()
+            groups = sealed.jumpstart_themes(conn, set_code)
+            conn.close()
+            self._send_json(groups)
+            return
         predicate, bind_params = self._precon_kind_predicate(kind)
         conn = self._get_conn()
         rows = conn.execute(
@@ -5410,101 +5419,16 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             (set_code.lower(), *bind_params),
         ).fetchall()
 
-        if kind == "jumpstart":
-            # Group siblings under the same base_name.
-            groups: dict = {}
-            order: list = []
-            for r in rows:
-                key = r["base_name"]
-                if key not in groups:
-                    groups[key] = {
-                        "base_name": key,
-                        "type": r["type"],
-                        "variations": [],
-                    }
-                    order.append(key)
-                groups[key]["variations"].append({
-                    "name": r["name"],
-                    "variation": r["variation"],
-                    "main_count": r["main_count"],
-                    "_deck_data": r["deck_data"],
-                })
-
-            # Resolve distinct cards for groups that have more than one variation.
-            # "distinct" for a variation = cards present here but absent from at least
-            # one sibling, compared as (name, aggregated-count) pairs.
-            multi_groups = [g for g in groups.values() if len(g["variations"]) > 1]
-            all_uuids: set = set()
-            for g in multi_groups:
-                for v in g["variations"]:
-                    for entry in json.loads(v["_deck_data"]).get("mainBoard", []):
-                        all_uuids.add(entry["uuid"])
-
-            uuid_to_name: dict = {}
-            if all_uuids:
-                ph = ",".join("?" * len(all_uuids))
-                uuid_to_name = {
-                    r["uuid"]: r["name"]
-                    for r in conn.execute(
-                        f"""SELECT m.uuid, c.name
-                            FROM mtgjson_uuid_map m
-                            JOIN printings p ON p.set_code = m.set_code
-                                            AND p.collector_number = m.collector_number
-                            JOIN cards c ON c.oracle_id = p.oracle_id
-                            WHERE m.uuid IN ({ph})""",
-                        list(all_uuids),
-                    ).fetchall()
-                }
-            conn.close()
-
-            for g in multi_groups:
-                # Build aggregated (name → count) for each variation's mainboard.
-                var_cards: list[dict] = []
-                for v in g["variations"]:
-                    counts: dict = {}
-                    for entry in json.loads(v["_deck_data"]).get("mainBoard", []):
-                        name = uuid_to_name.get(entry["uuid"])
-                        if name:
-                            counts[name] = counts.get(name, 0) + entry.get("count", 1)
-                    var_cards.append(counts)
-
-                # Common = (name, count) pairs identical across ALL variations.
-                common: frozenset = frozenset(var_cards[0].items())
-                for vc in var_cards[1:]:
-                    common &= frozenset(vc.items())
-
-                for i, v in enumerate(g["variations"]):
-                    my_items = frozenset(var_cards[i].items())
-                    distinct_pairs = my_items - common
-                    labels: list = []
-                    for name, count in sorted(distinct_pairs):
-                        # Show count only when the card appears in every sibling —
-                        # then quantity is the sole distinction ("6× Island" vs "7× Island").
-                        # When absent from some sibling, presence/absence is the signal.
-                        if all(name in var_cards[j] for j in range(len(var_cards)) if j != i):
-                            labels.append(f"{count}× {name}")
-                        else:
-                            labels.append(name)
-                    v["distinct"] = labels
-                    del v["_deck_data"]
-
-            # Strip the temp key from single-variation groups too.
-            for g in groups.values():
-                if len(g["variations"]) == 1:
-                    del g["variations"][0]["_deck_data"]
-
-            self._send_json([groups[k] for k in order])
-        else:
-            conn.close()
-            self._send_json([
-                {
-                    "name": r["name"],
-                    "type": r["type"],
-                    "main_count": r["main_count"],
-                    "release_date": r["release_date"],
-                }
-                for r in rows
-            ])
+        conn.close()
+        self._send_json([
+            {
+                "name": r["name"],
+                "type": r["type"],
+                "main_count": r["main_count"],
+                "release_date": r["release_date"],
+            }
+            for r in rows
+        ])
 
     def _api_precons_import(self, data: dict):
         """Create a new deck from a known MTGJSON decklist.
@@ -7556,169 +7480,20 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             result = action(conn)
             conn.commit()
         except SealedRefused as e:
-            self._send_json({"error": str(e)}, e.status)
+            self._send_json({"error": str(e), **e.extra}, e.status)
             return
         finally:
             conn.close()
         self._send_json(result)
 
     def _api_sealed_jumpstart_crack(self, data: dict):
-        """Crack a Jumpstart booster: name the theme, add its 20 cards, mark sealed entry opened.
+        """Crack a Jumpstart booster: name the theme, add its cards, mark the entry opened.
 
         Body: {sealed_collection_id, deck_name, set_code, condition?}
-
-        Refuses if any UUID in the deck is unresolvable (no partial adds).
-        Decrements the sealed entry using the existing dispose() flow.
         """
-        import json as _json
-        import uuid as _uuid
+        from mtg_collector.services import sealed
 
-        from mtg_collector.db.models import (
-            Batch,
-            BatchRepository,
-            CollectionEntry,
-            CollectionRepository,
-            SealedCollectionRepository,
-        )
-        from mtg_collector.db.schema import init_db
-
-        sealed_collection_id = data.get("sealed_collection_id")
-        deck_name = data.get("deck_name")
-        set_code = (data.get("set_code") or "").lower().strip()
-
-        if not sealed_collection_id or not deck_name or not set_code:
-            self._send_json(
-                {"error": "sealed_collection_id, deck_name, and set_code are required"},
-                400,
-            )
-            return
-
-        condition = data.get("condition", "Near Mint")
-
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-
-            sealed_repo = SealedCollectionRepository(conn)
-            sealed_entry = sealed_repo.get(int(sealed_collection_id))
-            if not sealed_entry:
-                self._send_json(
-                    {"error": f"Sealed collection entry {sealed_collection_id} not found"},
-                    404,
-                )
-                return
-            if sealed_entry.status != "owned":
-                self._send_json(
-                    {"error": f"Sealed entry is not 'owned' (status: {sealed_entry.status})"},
-                    400,
-                )
-                return
-
-            row = conn.execute(
-                "SELECT name, base_name, variation, deck_data FROM mtgjson_decks "
-                "WHERE set_code = ? AND name = ?",
-                (set_code, deck_name),
-            ).fetchone()
-            if not row:
-                self._send_json(
-                    {"error": f"No Jumpstart deck '{deck_name}' in set {set_code}"},
-                    404,
-                )
-                return
-
-            zones = _json.loads(row["deck_data"])
-            entries = [
-                (c["uuid"], c.get("count", 1), c.get("isFoil", False))
-                for c in zones.get("mainBoard", [])
-            ]
-            if not entries:
-                self._send_json({"error": f"Deck '{deck_name}' has no mainboard cards"}, 400)
-                return
-
-            placeholders = ",".join("?" * len(entries))
-            resolved_rows = conn.execute(
-                f"""SELECT m.uuid, p.printing_id, p.finishes
-                    FROM mtgjson_uuid_map m
-                    JOIN printings p ON p.set_code = m.set_code
-                                    AND p.collector_number = m.collector_number
-                    WHERE m.uuid IN ({placeholders})""",
-                [e[0] for e in entries],
-            ).fetchall()
-            uuid_to_info = {
-                r["uuid"]: {"printing_id": r["printing_id"], "finishes": r["finishes"]}
-                for r in resolved_rows
-            }
-
-            unresolved = [e[0] for e in entries if e[0] not in uuid_to_info]
-            if unresolved:
-                self._send_json(
-                    {
-                        "error": f"Cannot crack: {len(unresolved)} UUID(s) unresolvable — "
-                                 "run 'mtg cache all' to refresh the card catalogue",
-                        "unresolved": unresolved,
-                    },
-                    400,
-                )
-                return
-
-            batch_repo = BatchRepository(conn)
-            batch = Batch(
-                id=None,
-                batch_uuid=str(_uuid.uuid4()),
-                name=f"Cracked: {row['base_name']} ({set_code.upper()})",
-                batch_type="jumpstart_crack",
-                set_code=set_code,
-                notes=_json.dumps({"sealed_collection_id": int(sealed_collection_id)}),
-            )
-            batch_id = batch_repo.create(batch)
-
-            collection_repo = CollectionRepository(conn)
-            cards_added = 0
-
-            for uuid_val, count, _is_foil in entries:
-                info = uuid_to_info[uuid_val]
-                printing_id = info["printing_id"]
-                finishes_raw = info["finishes"]
-                finishes = (
-                    _json.loads(finishes_raw)
-                    if isinstance(finishes_raw, str)
-                    else list(finishes_raw or [])
-                )
-                if not finishes:
-                    raise ValueError(
-                        f"Printing {printing_id} has an empty finishes array — data defect"
-                    )
-                finish = "nonfoil" if "nonfoil" in finishes else finishes[0]
-                for _ in range(count):
-                    entry = CollectionEntry(
-                        id=None,
-                        printing_id=printing_id,
-                        finish=finish,
-                        condition=condition,
-                        source="jumpstart_crack",
-                        batch_id=batch_id,
-                    )
-                    collection_repo.add(entry)
-                    cards_added += 1
-
-            batch_repo.increment_card_count(batch_id, cards_added)
-            batch_repo.complete(batch_id)
-
-            sealed_repo.dispose(int(sealed_collection_id), "opened")
-
-            conn.commit()
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 400)
-            return
-        finally:
-            conn.close()
-
-        self._send_json({
-            "batch_id": batch_id,
-            "cards_added": cards_added,
-            "theme": row["base_name"],
-            "variation": row["variation"],
-        })
+        self._send_sealed(lambda conn: sealed.crack_jumpstart(conn, data))
 
     def _reverse_jumpstart_crack_batch(self, conn, batch: dict) -> dict:
         """Reverse a jumpstart_crack batch: restore sealed entry and delete cards.
@@ -7922,6 +7697,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         """Look up a sealed product by TCGPlayer product ID or URL."""
         from mtg_collector.db.models import SealedProductRepository
         from mtg_collector.db.schema import init_db
+        from mtg_collector.services.sealed import image_url
 
         raw = data.get("product_id") or data.get("url") or ""
         # Extract numeric product ID from URL or raw input
@@ -7944,10 +7720,6 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._send_json({"error": f"No sealed product with TCGPlayer ID {tcg_id}"}, 404)
             return
 
-        image_url = None
-        if product.tcgplayer_product_id:
-            image_url = f"https://tcgplayer-cdn.tcgplayer.com/product/{product.tcgplayer_product_id}_200w.jpg"
-
         set_name = None
         row = conn.execute("SELECT set_name FROM sets WHERE set_code = ?", (product.set_code,)).fetchone()
         if row:
@@ -7964,7 +7736,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             "tcgplayer_product_id": product.tcgplayer_product_id,
             "card_count": product.card_count,
             "release_date": product.release_date,
-            "image_url": image_url,
+            "image_url": image_url(product.tcgplayer_product_id),
             "purchase_url_tcgplayer": product.purchase_url_tcgplayer,
             "purchase_url_cardkingdom": product.purchase_url_cardkingdom,
         })
