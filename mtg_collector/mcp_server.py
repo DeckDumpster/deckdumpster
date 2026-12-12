@@ -41,7 +41,6 @@ from mcp_types import (
 from mcp_types import Tool as McpTool
 from starlette.responses import Response
 
-from mtg_collector.access import multitenant_enabled
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
     CUBE_PACK_MODES,
@@ -58,7 +57,6 @@ from mtg_collector.db.models import (
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
 from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
-from mtg_collector.tenancy.context import current_tenant
 from mtg_collector.utils import CONDITIONS
 
 SERVER_NAME = "deckdumpster"
@@ -106,6 +104,9 @@ class _Tenant:
     @property
     def tenant_id(self) -> str | None:
         """What images and recognition keys are filed under; None single-tenant."""
+        from mtg_collector.access import multitenant_enabled
+        from mtg_collector.tenancy.context import current_tenant
+
         return current_tenant().value if multitenant_enabled() else None
 
     def database(self):
