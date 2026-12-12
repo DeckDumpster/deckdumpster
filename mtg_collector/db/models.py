@@ -1723,6 +1723,7 @@ class WishlistRepository:
         oracle_id: Optional[str] = None,
         name: Optional[str] = None,
         limit: Optional[int] = None,
+        entry_id: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
         """List wishlist entries with card info joined."""
         query = """
@@ -1737,6 +1738,10 @@ class WishlistRepository:
             WHERE 1=1
         """
         params = []
+
+        if entry_id is not None:
+            query += " AND w.id = ?"
+            params.append(entry_id)
 
         if fulfilled is not None:
             if fulfilled:
@@ -1760,6 +1765,10 @@ class WishlistRepository:
 
         cursor = self.conn.execute(query, params)
         return [dict(row) for row in cursor]
+
+    def view(self, entry_id: int) -> Optional[Dict[str, Any]]:
+        """One entry as list_all shows it."""
+        return next(iter(self.list_all(entry_id=entry_id)), None)
 
     def count(self, fulfilled: Optional[bool] = None) -> int:
         """Count wishlist entries."""

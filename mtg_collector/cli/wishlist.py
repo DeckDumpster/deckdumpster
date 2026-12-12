@@ -1,13 +1,11 @@
 """Wishlist command: mtg wishlist"""
 
 from mtg_collector.db import (
-    CardRepository,
-    PrintingRepository,
     WishlistRepository,
     get_connection,
     init_db,
 )
-from mtg_collector.utils import now_iso
+from mtg_collector.routes.wishlist import WishlistRefused, add_entry
 
 
 def register(subparsers):
@@ -57,7 +55,7 @@ def run(args):
     wishlist_repo = WishlistRepository(conn)
 
     if args.wishlist_action == "add":
-        _add(args, conn, wishlist_repo)
+        _add(args, conn)
     elif args.wishlist_action == "list":
         _list(args, wishlist_repo)
     elif args.wishlist_action == "remove":
@@ -66,51 +64,26 @@ def run(args):
         _fulfill(args, conn, wishlist_repo)
 
 
-def _add(args, conn, wishlist_repo):
+def _add(args, conn):
     """Add a card to the wishlist."""
-    from mtg_collector.db.models import WishlistEntry
-
-    card_repo = CardRepository(conn)
-    printing_repo = PrintingRepository(conn)
-
-    card = card_repo.get_by_name(args.name) or card_repo.search_by_name(args.name)
-    if not card:
-        print(f"No card found matching '{args.name}' (run `mtg cache all` to populate)")
+    data = {
+        "name": args.name,
+        "set_code": args.set_code,
+        "collector_number": args.cn,
+        "max_price": args.max_price,
+        "priority": args.priority,
+        "notes": args.notes,
+    }
+    try:
+        entry = add_entry(conn, data, "manual")
+    except WishlistRefused as e:
+        print(e)
         return
-
-    oracle_id = card.oracle_id
-    printing_id = None
-    set_info = ""
-
-    if args.set_code:
-        # Find a specific printing in that set
-        printings = printing_repo.get_by_oracle_id(oracle_id)
-        set_code = args.set_code.lower()
-        for p in printings:
-            if p.set_code == set_code:
-                if args.cn and p.collector_number != args.cn:
-                    continue
-                printing_id = p.printing_id
-                set_info = f" ({p.set_code.upper()} #{p.collector_number})"
-                break
-        if not printing_id:
-            print(f"No printing found for '{args.name}' in set '{args.set_code}'")
-            return
-
-    entry = WishlistEntry(
-        id=None,
-        oracle_id=oracle_id,
-        printing_id=printing_id,
-        max_price=args.max_price,
-        priority=args.priority,
-        notes=args.notes,
-        added_at=now_iso(),
-        source="manual",
-    )
-    new_id = wishlist_repo.add(entry)
     conn.commit()
 
-    print(f"Added to wishlist: #{new_id} {card.name}{set_info}")
+    set_info = (f" ({entry['set_code'].upper()} #{entry['collector_number']})"
+                if entry["printing_id"] else "")
+    print(f"Added to wishlist: #{entry['id']} {entry['name']}{set_info}")
 
 
 def _list(args, wishlist_repo):
