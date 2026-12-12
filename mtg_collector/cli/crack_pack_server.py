@@ -3972,17 +3972,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         try:
             init_db(conn)
-            repo = OrderRepository(conn)
-            order = repo.get(order_id)
-            if order is None:
+            if not OrderRepository(conn).update_fields(order_id, data):
                 self._send_json({"error": "Not found"}, 404)
                 return
-            for field in ("order_number", "source", "seller_name", "order_date",
-                          "subtotal", "shipping", "tax", "total",
-                          "shipping_status", "estimated_delivery", "notes"):
-                if field in data:
-                    setattr(order, field, data[field])
-            repo.update(order)
             conn.commit()
         finally:
             conn.close()
@@ -3994,9 +3986,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_order_add_card(self, order_id: int):
         """Add a new card to an existing order."""
-        from mtg_collector.db.models import CollectionEntry, CollectionRepository
+        from mtg_collector.db.models import OrderRepository
         from mtg_collector.db.schema import init_db
-        from mtg_collector.utils import now_iso
         data = self._read_json_body()
         if data is None:
             return
@@ -4007,19 +3998,16 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         try:
             init_db(conn)
-            entry = CollectionEntry(
-                id=None,
-                printing_id=printing_id,
-                finish=data.get("finish", "nonfoil"),
-                condition=data.get("condition", "Near Mint"),
-                purchase_price=data.get("purchase_price"),
-                acquired_at=now_iso(),
-                source="order_import",
-                status="ordered",
-                order_id=order_id,
-            )
-            repo = CollectionRepository(conn)
-            new_id = repo.add(entry)
+            try:
+                new_id = OrderRepository(conn).add_card(
+                    order_id, printing_id, data.get("finish", "nonfoil"),
+                    data.get("condition", "Near Mint"), data.get("purchase_price"))
+            except LookupError as e:
+                self._send_json({"error": str(e)}, 404)
+                return
+            except ValueError as e:
+                self._send_json({"error": str(e)}, 400)
+                return
             conn.commit()
         finally:
             conn.close()
