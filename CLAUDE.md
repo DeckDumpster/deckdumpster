@@ -315,6 +315,12 @@ properties of the group). Measured on 110,018 printings / 15,045 owned copies
 384 ms by OFFSET, 11 ms by cursor; flat at ~11 ms at every depth. `tests/test_collection_cursor.py`
 walks all sorts x both directions x all three templates, ties and NULLs included.
 
+### Binder writes
+The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:
+a binder has a name, and `add_cards` / `remove_cards` / `move_cards` change every copy named or
+none. `move_binder_copies` moves only copies already in a binder, so it never changes a deck; the
+page's "Move to Binder" (`/cards/move`) also takes a copy off its deck.
+
 ### Set sizes
 
 `sets.base_set_size` and `sets.total_set_size` are stored, never derived, and populated at
@@ -480,12 +486,6 @@ uuid first, the way `PackGenerator.get_ck_url()` does. That is what makes the co
 list, the deck page and the card detail page link one double-faced card to one product.
 The query must alias `printings` as `p`, and `collection` as `c` when it uses
 `COPY_IS_FOIL`.
-
-### Binder writes
-The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:
-a binder has a name, and `add_cards` / `remove_cards` / `move_cards` change every copy named or
-none. `move_binder_copies` moves only copies already in a binder, so it never changes a deck; the
-page's "Move to Binder" (`/cards/move`) also takes a copy off its deck.
 
 ### Binder browse (`/api/set-browse/:set_code`)
 
