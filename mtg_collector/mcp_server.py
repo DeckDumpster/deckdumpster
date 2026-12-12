@@ -39,6 +39,7 @@ from starlette.responses import Response
 
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
+    MAX_ADD_QTY,
     CUBE_PACK_MODES,
     DECK_STATE_CONSTRUCTED,
     CollectionEntry,
@@ -53,7 +54,7 @@ from mtg_collector.db.models import (
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
 from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
-from mtg_collector.utils import CONDITIONS, MAX_ADD_QTY
+from mtg_collector.utils import CONDITIONS
 
 SERVER_NAME = "deckdumpster"
 ZONES = ["mainboard", "sideboard", "commander"]

@@ -291,6 +291,8 @@ def _open_add_form(page, where):
         page.goto("https://collection.test/card/m10/146")
         page.locator("#add-btn").click()
     else:
+        # The rows were fetched before the test set the card's finishes.
+        page.reload()
         page.locator(".collection-table tbody tr .card-name").first.click()
         page.locator("#modal-add-btn").click()
 

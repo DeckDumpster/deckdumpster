@@ -1031,12 +1031,13 @@ def collection_add(get_conn, data: dict):
     binder of Lightly Played cards as Near Mint would mislabel the lot.
     """
     from mtg_collector.db.models import (
+        MAX_ADD_QTY,
         Batch,
         BatchRepository,
         CollectionEntry,
     )
     from mtg_collector.db.schema import init_db
-    from mtg_collector.utils import CONDITIONS, MAX_ADD_QTY
+    from mtg_collector.utils import CONDITIONS
 
     printing_id = data.get("printing_id", "").strip()
     if not printing_id:
