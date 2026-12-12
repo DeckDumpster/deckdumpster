@@ -413,9 +413,6 @@ event loop, so each uvicorn listener's lifespan makes its own — which is why `
 runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
 Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
-The wishlist tools and `/api/wishlist` share `WishlistRepository` and
-`db/wishlist_writes.py` (`add_entry`, `update_entry`; `PUT /api/wishlist/<id>` is the web's update);
-a named set or number with no such printing is refused, never saved as "any printing".
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
 path `POST /api/collection` uses (insert plus wishlist fulfilment).
 The order tools and the `/api/orders` routes share `OrderRepository`: `add_card` (one
@@ -426,6 +423,9 @@ refuses a number already recorded for that seller, the order import's identity r
 `get_deck` (and `create_deck`) also return each line's card and a `lines_digest`
 (`mtg_collector/mcp_digest.py`; its field list is part of the contract). A refusal whose
 wording the contract fixes, where the schema would speak first, goes in a tool's `prepare`.
+The wishlist tools and `/api/wishlist` share `WishlistRepository` and
+`db/wishlist_writes.py` (`add_entry`, `update_entry`; `PUT /api/wishlist/<id>` is the web's update);
+a named set or number with no such printing is refused, never saved as "any printing".
 
 ### Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
 `tenancy/upgrade.py` moves a pre-tenancy `collection.sqlite` onto a ULID tenant. The legacy
