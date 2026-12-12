@@ -203,6 +203,17 @@ def test_an_empty_deck_offers_to_add_a_card(browser_page):
         browser_page.request.delete(f"/api/decks/{deck.json()['id']}")
 
 
+def test_an_empty_binder_offers_to_add_a_card(browser_page):
+    binder = browser_page.request.post("/api/binders", data={"name": "Empty binder"})
+    assert binder.ok
+    try:
+        browser_page.goto(f"/binders/{binder.json()['id']}")
+        _act(browser_page, "No cards in this binder yet.")
+        browser_page.wait_for_selector("#add-cards-modal.active")
+    finally:
+        browser_page.request.delete(f"/api/binders/{binder.json()['id']}")
+
+
 def test_clearing_set_filters_drops_them_from_the_address(browser_page):
     body = {"rows": [], "set": {"set_code": "fdn", "set_name": "Foundations"}, "sections": {}}
     browser_page.route("**/api/set-browse/**", lambda route: route.fulfill(json=body))
