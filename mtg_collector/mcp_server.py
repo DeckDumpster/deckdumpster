@@ -251,13 +251,12 @@ def _delete_copy(tenant: _Tenant, args: dict) -> dict:
 
 
 def _offered_finish(conn, printing_id: str, finish: str | None) -> str:
-    """The website add's finish rule, refused as a tool refuses."""
     from mtg_collector.routes.collection import offered_finish
 
     try:
         return offered_finish(conn, printing_id, finish)
     except ValueError as e:
-        raise Refusal(str(e)) from e
+        raise Refusal(str(e)) from None
 
 
 def _add_copy(tenant: _Tenant, args: dict) -> dict:

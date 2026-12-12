@@ -844,6 +844,31 @@ def collection_growth(get_conn, params: dict):
     return Json(result)
 
 
+def offered_finish(conn, printing_id: str, finish: str | None) -> str:
+    """The finish a copy of a printing gets: the one asked for, or its only one.
+
+    Raises ValueError with the refusal. Shared by the /mcp tools that add or
+    correct a copy and PUT /api/collection/<id>.
+    """
+    from mtg_collector.db.models import PrintingRepository
+
+    printing = PrintingRepository(conn).get(printing_id)
+    if printing is None:
+        raise ValueError(f"unknown printing_id {printing_id!r}")
+    finishes = printing.finishes
+    if finish is None:
+        if len(finishes) != 1:
+            raise ValueError(
+                f"printing {printing_id!r} offers several finishes; say which with finish: "
+                f"{finishes}")
+        return finishes[0]
+    if finish not in finishes:
+        raise ValueError(
+            f"finish {finish!r} is not offered by printing {printing_id!r}; "
+            f"available: {finishes}")
+    return finish
+
+
 def collection_update(get_conn, entry_id: int, data: dict):
     """Update a collection entry (partial update)."""
     from mtg_collector.db.models import CollectionRepository
@@ -949,31 +974,6 @@ def collection_receive(get_conn, collection_id: int):
 
 # The most copies one add may make; the /mcp `add_copy` schema states the same.
 MAX_ADD_QTY = 1000
-
-
-def offered_finish(conn, printing_id: str, finish: str | None) -> str:
-    """The finish a new copy of a printing gets: the one asked for, or its only one.
-
-    Shared by POST /api/collection and the /mcp tools, so both refuse in the
-    same words.  Raises ValueError.
-    """
-    from mtg_collector.db.models import PrintingRepository
-
-    printing = PrintingRepository(conn).get(printing_id)
-    if printing is None:
-        raise ValueError(f"unknown printing_id {printing_id!r}")
-    finishes = printing.finishes
-    if finish is None:
-        if len(finishes) != 1:
-            raise ValueError(
-                f"printing {printing_id!r} offers several finishes; say which with finish: "
-                f"{finishes}")
-        return finishes[0]
-    if finish not in finishes:
-        raise ValueError(
-            f"finish {finish!r} is not offered by printing {printing_id!r}; "
-            f"available: {finishes}")
-    return finish
 
 
 def add_copy_entry(conn, entry) -> dict:
