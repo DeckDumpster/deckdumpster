@@ -629,18 +629,34 @@
       }
       return [...rows.values()];
     };
+    let listed = cards, off = plan.not_on_list.map(c => ({ ...c, deck_zone: c.zone, quantity: 1 }));
     const constructed = deck.state === 'constructed';
-    const extraIds = new Set(plan.not_on_list.map(c => c.copy_id));
-    // A constructed deck's row without a collection entry is no copy it holds.
-    let rows = byPrinting(constructed ? cards.filter(c => c.id != null && !extraIds.has(c.id)) : cards)
-      .map(c => ({ ...c, counts: lines.get(lineKey(c, c.deck_zone))?.counts }))
-      .filter(c => c.counts);
     if (constructed) {
-      rows = rows.concat(plan.lines.filter(l => !l.held.length)
-        .map(l => ({ ...l, deck_zone: l.zone, quantity: 0 })));
-      rows.sort(cardByName);
+      // Its cards are its copies, ordered ones included; one past its line's quantity
+      // or with no line is not on the list.  A row with no collection entry is no copy.
+      const extraIds = new Set(plan.not_on_list.map(c => c.copy_id));
+      const copies = cards.filter(c => c.id != null);
+      const isOff = c => extraIds.has(c.id) || !lines.has(lineKey(c, c.deck_zone));
+      listed = copies.filter(c => !isOff(c));
+      off = copies.filter(isOff);
     }
-    const extras = byPrinting(plan.not_on_list.map(c => ({ ...c, deck_zone: c.zone, quantity: 1 })));
+    let rows = byPrinting(listed);
+    if (constructed) {
+      const filled = new Set(rows.map(c => lineKey(c, c.deck_zone)));
+      rows = rows.concat(plan.lines.filter(l => !filled.has(lineKey(l, l.zone)))
+        .map(l => ({ ...l, deck_zone: l.zone, quantity: 0 }))).sort(cardByName);
+    }
+    // Every printing's row of a line matches the filter by the line's counts, and
+    // one of them says them.
+    const said = new Set();
+    rows = rows.map(c => {
+      const key = lineKey(c, c.deck_zone);
+      const counts = lines.get(key).counts;
+      const badges = said.has(key) ? [] : cardBadgeList({ counts }, false);
+      said.add(key);
+      return { ...c, counts, badges };
+    });
+    const extras = byPrinting(off).map(c => ({ ...c, badges: cardBadgeList(c, true) }));
     return { rows: shown(rows, false), extras: shown(extras, true) };
   }
 
@@ -662,7 +678,7 @@
     if (extras.length) {
       const controls = deck.state === 'constructed';
       html += `<div class="type-group extras">${typeGroupHeaderHtml('Held, not on the list', extras.reduce((n, c) => n + c.quantity, 0))}
-        ${extras.map(c => deckRowHtml(c, false, controls, true)).join('')}</div>`;
+        ${extras.map(c => deckRowHtml(c, false, controls)).join('')}</div>`;
     }
     if (!html && statusFilter !== 'all') html = '<p class="muted">No cards match.</p>';
     return html;
@@ -705,7 +721,7 @@
     }
     const opts = { qtyHtml: c => (c.quantity ?? 1) !== 1 ? `<span class="grid-qty">${c.quantity}x</span>` : '' };
     if (plan) {
-      opts.badgesHtml = c => `<div class="tile-badges">${lineBadgesHtml(cardBadgeList(c, extras.includes(c)))}</div>`;
+      opts.badgesHtml = c => `<div class="tile-badges">${lineBadgesHtml(c.badges)}</div>`;
     }
     const collapse = !!deck.cube_id;
     const basics = collapse ? lines.filter(isBasicLand) : [];
@@ -762,7 +778,7 @@
   }
 
   // A row of a planned deck (one with counts and a plan) says what its line lacks.
-  function deckRowHtml(c, showSwap, controls = true, extra = false) {
+  function deckRowHtml(c, showSwap, controls = true) {
     const qty = c.quantity ?? 1;
     const zone = c.deck_zone || 'mainboard';
     const pid = c.printing_id || '';
@@ -775,8 +791,7 @@
       + `<span class="qty-count">${qty}</span>`
       + `<button class="qty-btn" data-delta="1" data-printing-id="${pid}" data-zone="${zone}" title="Add one">&plus;</button>`
       + `</span>` : '';
-    const badges = window._builderData.plan
-      ? `<span class="cube-badges">${lineBadgesHtml(cardBadgeList(c, extra))}</span>` : '';
+    const badges = c.badges?.length ? `<span class="cube-badges">${lineBadgesHtml(c.badges)}</span>` : '';
     return `<div class="card-row${badges ? ' badged-line' : ''}" data-image-uri="${esc(c.image_uri || '')}" data-card-name="${esc(c.name)}">
       <span class="card-name"><a href="/card/${esc(c.set_code)}/${esc(c.collector_number)}">${esc(c.name)}</a></span>
       <span class="mana-icons">${renderMana(c.mana_cost)}</span>

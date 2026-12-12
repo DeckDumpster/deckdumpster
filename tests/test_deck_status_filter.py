@@ -46,8 +46,9 @@ def _own(conn, pid):
         "VALUES (?, 'nonfoil', ?, 'manual', 'owned')", (pid, NOW)).lastrowid
 
 
-def _build(path, state, planned):
-    """Deck 1 holds one Grizzly Bears; `planned` maps printing id to planned quantity."""
+def _build(path, state, planned, pack):
+    """Deck 1 holds one Grizzly Bears; `planned` maps printing id to planned quantity.
+    A `pack` is a cube's, and holds a Swamp too."""
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     init_db(conn)
@@ -59,6 +60,14 @@ def _build(path, state, planned):
                  "VALUES (1, 'Burn', ?, ?, ?)", (_STATES[state], NOW, NOW))
     repo = DeckRepository(conn)
     repo.add_cards(1, [_own(conn, "bears")])
+    # A second printing of Lightning Bolt, for a line planned as two.
+    conn.execute("INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes) "
+                 "VALUES ('bolt2', 'o-bolt', 'tst', 'bolt2', 'common', '[\"nonfoil\"]')")
+    if pack:
+        _card(conn, "swamp", "Swamp", "Basic Land — Swamp")
+        repo.add_cards(1, [_own(conn, "swamp")])
+        conn.execute("INSERT INTO cubes (id, name, created_at, updated_at) VALUES (1, 'C', ?, ?)", (NOW, NOW))
+        conn.execute("INSERT INTO cube_packs (deck_id, cube_id) VALUES (1, 1)")
     if planned:
         repo.set_expected_cards(
             1, [{"printing_id": p, "quantity": q, "finish": "nonfoil"} for p, q in planned.items()])
@@ -82,6 +91,8 @@ def _api(db_path, url, post=None):
         handler._send_json = lambda data, status=200: sent.update(data=data, status=status)
         if parts[1] == "deck-builder":
             handler._api_builder_get(deck_id)
+        elif post is not None and parts[3] == "expected":
+            handler._api_deck_expected_set(deck_id, post)
         elif post is not None:
             handler._api_deck_adjust_quantity(deck_id, post)
         elif parts[3] == "cards":
@@ -105,9 +116,9 @@ def browser():
 def open_deck(browser, tmp_path):
     contexts, errors = [], []
 
-    def open_(state="constructed", planned={"bolt": 1}, view="list"):
+    def open_(state="constructed", planned={"bolt": 1}, view="list", pack=False):
         db = str(tmp_path / "deck.sqlite")
-        _build(db, state, planned)
+        _build(db, state, planned, pack)
 
         def fulfill(route):
             url = urlparse(route.request.url)
@@ -217,3 +228,60 @@ def test_the_choice_is_kept_when_the_deck_is_read_again(open_deck):
     page.wait_for_selector('#type-groups .qty-count:has-text("2")')
     assert page.locator("#filter-status").input_value() == "short"
     assert _names(page) == ["Lightning Bolt"]
+
+
+def _order(tmp_path, pid):
+    """An ordered copy of a printing, assigned to the deck as an order commit does."""
+    conn = sqlite3.connect(tmp_path / "deck.sqlite")
+    conn.row_factory = sqlite3.Row
+    copy_id = _own(conn, pid)
+    conn.execute("UPDATE collection SET status = 'ordered' WHERE id = ?", (copy_id,))
+    DeckRepository(conn).add_cards(1, [copy_id])
+    conn.commit()
+    conn.close()
+
+
+@pytest.mark.parametrize("planned, under_all, not_on_list", [
+    ({"bolt": 1}, ["Grizzly Bears", "Lightning Bolt", "Shock"], ["Grizzly Bears", "Shock"]),
+    ({"bolt": 1, "shock": 1}, ["Grizzly Bears", "Lightning Bolt", "Shock"], ["Grizzly Bears"]),
+])
+def test_an_ordered_copy_is_listed_once_on_or_off_the_plan(open_deck, tmp_path, planned, under_all, not_on_list):
+    page = open_deck(planned=planned)
+    _order(tmp_path, "shock")
+    page.reload()
+    page.wait_for_selector("#filter-status")
+    assert _names(page) == under_all
+    _choose(page, "not-on-list")
+    assert _names(page) == not_on_list
+
+
+def test_a_line_planned_as_two_printings_says_its_shortfall_once(open_deck):
+    page = open_deck("idea", planned={"bolt": 1, "bolt2": 1})
+    _choose(page, "short")
+    assert _names(page) == ["Lightning Bolt", "Lightning Bolt"]
+    assert page.locator("#type-groups .line-badge").all_inner_texts() == ["to buy 2", "short 2"]
+
+
+def test_a_clicked_tile_opens_its_own_card_after_filtering_and_sectioning(open_deck):
+    page = open_deck(view="grid", planned={"bolt": 1, "swamp": 1}, pack=True)
+    page.locator("#deck-grid .basics-toggle").click()
+    assert _names(page, "grid") == ["Grizzly Bears", "Lightning Bolt", "Swamp"]
+    for status, name in [("all", "Grizzly Bears"), ("all", "Swamp"), ("held", "Swamp"), ("short", "Lightning Bolt"),
+                         ("not-on-list", "Grizzly Bears")]:
+        _choose(page, status)
+        page.locator(f'#deck-grid .grid-card:has-text("{name}") .grid-card-img').click()
+        modal = page.locator(".card-modal-overlay")
+        modal.wait_for()
+        assert name in modal.inner_text(), (status, name)
+        page.keyboard.press("Escape")
+        modal.wait_for(state="hidden")
+
+
+def test_an_imported_list_is_filtered_at_once(open_deck):
+    page = open_deck(planned=None)
+    page.locator("#btn-import-expected").click()
+    page.locator("#f-expected-list").fill("1 Shock (TST) shock")
+    page.locator("#btn-import-expected-confirm").click()
+    page.wait_for_selector("#type-groups .line-badge")
+    _choose(page, "short")
+    assert _names(page) == ["Shock"]
