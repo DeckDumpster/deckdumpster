@@ -237,6 +237,7 @@ def _page_urls(ids):
         "/batches/": f"/batches/{ids['batch']}",
         "/orders/": f"/orders/{ids['order']}",
         "/cubes/": f"/cubes/{ids['cube']}",
+        "/binders/": f"/binders/{ids['binder']}",
     }
     return [samples[r.path] if r.parametrized else r.path for r in PAGE_ROUTES]
 

@@ -1,0 +1,17 @@
+/* binder.css — what only the binder page has; the rest is deck-builder.css / card-list-view.css. */
+.deck-list { min-width: 0; }
+.deck-header h2 { overflow-wrap: anywhere; min-width: 0; }
+.binder-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.binder-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; font-size: 0.85rem; margin-bottom: 12px; overflow-wrap: anywhere; }
+.binder-meta dt { color: var(--text-secondary); }
+.binder-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.binder-toolbar select { max-width: 100%; }
+.binder-line { flex-wrap: wrap; }
+.binder-line .card-name { flex: 1 1 8em; }
+.binder-line .set-cell, .binder-line .condition, .binder-line .copy-status, .binder-line .holder { font-size: 0.8rem; color: var(--text-secondary); }
+.binder-line .price { min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.binder-line a, .tile-controls a { color: var(--link-color); }
+.binder-line .card-name a { color: var(--text-primary); }
+.tile-controls { justify-content: center; flex-wrap: wrap; font-size: 0.75rem; gap: 4px; }
+.error { color: #ff6b6b; }
+#binder-cards { overflow-wrap: anywhere; }

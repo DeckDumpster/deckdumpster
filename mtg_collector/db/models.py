@@ -11,8 +11,10 @@ from mtg_collector.db.collector_number import number_sortable
 from mtg_collector.db.enrich import (
     COPY_IS_FOIL,
     PRINTING_IS_FOIL,
+    display_price_sql,
     enrich_columns,
     enrich_joins,
+    enrich_price_joins,
 )
 from mtg_collector.db.natural_sort import natural_key, sort_by_name
 from mtg_collector.utils import now_iso, parse_json_array, to_json_array
@@ -23,6 +25,7 @@ from mtg_collector.utils import now_iso, parse_json_array, to_json_array
 _JOIN_SEP = "\n            "
 _COPY_ENRICH_JOINS = _JOIN_SEP.join(enrich_joins(COPY_IS_FOIL))
 _COPY_ENRICH_COLUMNS = enrich_columns(COPY_IS_FOIL)
+_COPY_PRICE_JOINS = _JOIN_SEP.join(enrich_price_joins(COPY_IS_FOIL))
 _PRINTING_ENRICH_JOINS = _JOIN_SEP.join(enrich_joins(PRINTING_IS_FOIL))
 _PRINTING_ENRICH_COLUMNS = enrich_columns(PRINTING_IS_FOIL)
 
@@ -1142,6 +1145,7 @@ class CollectionRepository:
                 dc.deck_id, c.binder_id, dc.zone AS deck_zone,
                 d.name AS deck_name,
                 b.name AS binder_name,
+                cu.id AS cube_id, cu.name AS cube_name,
                 o.order_number, o.source AS order_source, o.seller_name,
                 o.order_date,
                 il.image_md5, il.image_path, il.card_index,
@@ -1152,6 +1156,8 @@ class CollectionRepository:
             LEFT JOIN deck_cards dc ON dc.collection_id = c.id
             LEFT JOIN decks d ON dc.deck_id = d.id
             LEFT JOIN binders b ON c.binder_id = b.id
+            LEFT JOIN cube_copies cc ON cc.collection_id = c.id
+            LEFT JOIN cubes cu ON cu.id = cc.cube_id
             LEFT JOIN ingest_lineage il ON il.collection_id = c.id
             LEFT JOIN ingest_images ii ON il.image_md5 = ii.md5
             LEFT JOIN printings p ON c.printing_id = p.printing_id
@@ -3454,17 +3460,23 @@ class BinderRepository:
         )
         return cursor.lastrowid
 
-    def get(self, binder_id: int) -> Optional[Dict[str, Any]]:
-        row = self.conn.execute(
-            """SELECT b.*,
+    def _select_sql(self, where: str) -> str:
+        """Binders with their copy count and value.  The value is the sum of the
+        price each copy still held (owned or ordered) shows on the binder page."""
+        return f"""SELECT b.*,
                       COUNT(c.id) as card_count,
-                      COALESCE(SUM(c.purchase_price), 0) as total_value
+                      COALESCE(SUM(CASE WHEN c.status IN ('owned', 'ordered')
+                                        THEN {display_price_sql(self.conn)} END), 0)
+                          as total_value
                FROM binders b
                LEFT JOIN collection c ON c.binder_id = b.id
-               WHERE b.id = ?
-               GROUP BY b.id""",
-            (binder_id,),
-        ).fetchone()
+               LEFT JOIN printings p ON p.printing_id = c.printing_id
+               {_COPY_PRICE_JOINS}
+               {where}
+               GROUP BY b.id"""
+
+    def get(self, binder_id: int) -> Optional[Dict[str, Any]]:
+        row = self.conn.execute(self._select_sql("WHERE b.id = ?"), (binder_id,)).fetchone()
         return dict(row) if row else None
 
     def update(self, binder_id: int, data: Dict[str, Any]) -> bool:
@@ -3497,37 +3509,44 @@ class BinderRepository:
             "UPDATE collection SET binder_id = NULL WHERE binder_id = ?",
             (binder_id,),
         )
+        # As deck deletion does: movement_log keeps its rows but may not point
+        # at a binder that no longer exists.
+        self.conn.execute("UPDATE movement_log SET from_binder_id = NULL WHERE from_binder_id = ?", (binder_id,))
+        self.conn.execute("UPDATE movement_log SET to_binder_id = NULL WHERE to_binder_id = ?", (binder_id,))
         cursor = self.conn.execute("DELETE FROM binders WHERE id = ?", (binder_id,))
         return cursor.rowcount > 0
 
     def list_all(self) -> List[Dict[str, Any]]:
-        cursor = self.conn.execute(
-            """SELECT b.*,
-                      COUNT(c.id) as card_count,
-                      COALESCE(SUM(c.purchase_price), 0) as total_value
-               FROM binders b
-               LEFT JOIN collection c ON c.binder_id = b.id
-               GROUP BY b.id
-               ORDER BY b.name"""
-        )
+        cursor = self.conn.execute(self._select_sql("") + " ORDER BY b.name")
         return sort_by_name([dict(row) for row in cursor])
 
     def get_cards(self, binder_id: int) -> List[Dict[str, Any]]:
+        """The binder's copies, each with its status, price and the deck or cube
+        that also holds it (a copy is in at most one of each)."""
         cursor = self.conn.execute(
-            """SELECT c.id, c.printing_id, c.finish, c.condition, c.language,
-                      c.purchase_price, c.acquired_at,
+            f"""SELECT c.id, c.printing_id, c.finish, c.condition, c.language,
+                      c.purchase_price, c.acquired_at, c.status,
                       p.set_code, p.collector_number, p.rarity, p.artist,
                       p.image_uri, p.frame_effects, p.border_color, p.full_art,
-                      p.promo, p.promo_types, p.finishes,
+                      p.promo, p.promo_types, p.finishes, p.layout,
                       card.name, card.type_line, card.mana_cost, card.cmc,
                       card.colors, card.color_identity, p.oracle_id,
-                      s.set_name
+                      s.set_name,
+                      dk.deck_id, d.name AS deck_name,
+                      cc.cube_id, cu.name AS cube_name,
+                      {display_price_sql(self.conn)} AS price,
+                      {_COPY_ENRICH_COLUMNS}
                FROM collection c
                JOIN printings p ON c.printing_id = p.printing_id
                JOIN cards card ON p.oracle_id = card.oracle_id
                JOIN sets s ON p.set_code = s.set_code
+               LEFT JOIN deck_cards dk ON dk.collection_id = c.id
+               LEFT JOIN decks d ON d.id = dk.deck_id
+               LEFT JOIN cube_copies cc ON cc.collection_id = c.id
+               LEFT JOIN cubes cu ON cu.id = cc.cube_id
+               {_COPY_ENRICH_JOINS}
                WHERE c.binder_id = ?
-               ORDER BY card.name""",
+               ORDER BY card.name, c.id""",
             (binder_id,),
         )
         return [dict(row) for row in cursor]
