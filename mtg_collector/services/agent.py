@@ -11,8 +11,13 @@ from functools import lru_cache
 import anthropic
 import httpx
 
-from mtg_collector.db.connection import get_db_path, get_shared_db_path, open_connection
+from mtg_collector.db.connection import (
+    get_shared_db_path,
+    open_connection,
+    shared_is_attached,
+)
 from mtg_collector.services.claude import ClaudeVision
+from mtg_collector.tenancy.connection import database_of
 
 AGENT_MODEL_HAIKU = "claude-haiku-4-5-20251001"
 AGENT_MODEL_SONNET = "claude-sonnet-4-6"
@@ -294,10 +299,12 @@ def _install_accent_insensitive_like(conn: sqlite3.Connection) -> None:
 
 def _build_tools(conn: sqlite3.Connection) -> list[dict]:
     """Build tool definitions with schema DDL read from the live database."""
+    # A tenant file holds no catalogue: when one is attached, its DDL is there.
+    schema = "shared" if shared_is_attached(conn) else "main"
     ddl_parts = []
     for table in _AGENT_TABLES:
         row = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
+            f"SELECT sql FROM {schema}.sqlite_master WHERE type='table' AND name=?", (table,)
         ).fetchone()
         if row:
             ddl_parts.append(row[0] + ";")
@@ -490,6 +497,7 @@ def run_agent(
     trace_out: list[str] | None = None,
     set_hint: str | None = None,
     api_key: str | None = None,
+    tenant_id: str | None = None,
 ) -> tuple[list[dict], list[str], dict]:
     """Run the tool-using agent to identify MTG cards from an image.
 
@@ -504,6 +512,8 @@ def run_agent(
                    is raised.
         set_hint: Optional set code or name provided by the user. When present,
                   the agent should strongly prefer printings from this set.
+        tenant_id: Whose photo this is; query_local_db reads that tenant's
+                   database. None only in single-tenant mode.
 
     Returns:
         (cards, trace, usage) where cards is a list of card dicts, trace is the
@@ -519,7 +529,7 @@ def run_agent(
         api_key=api_key,
         timeout=httpx.Timeout(600.0, connect=10.0),
     )
-    conn = open_connection(get_db_path(), get_shared_db_path(), wal=False)
+    conn = open_connection(database_of(tenant_id), get_shared_db_path(), wal=False)
     _install_accent_insensitive_like(conn)
     tools = _build_tools(conn)
 

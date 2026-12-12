@@ -42,7 +42,7 @@ from mtg_collector.static_assets import hasher_for
 from mtg_collector.tenancy import current_tenant
 from mtg_collector.tenancy import images as image_store
 from mtg_collector.tenancy import paths as tenant_paths
-from mtg_collector.tenancy.connection import tenant_connection
+from mtg_collector.tenancy.connection import require_tenant, tenant_connection, tenant_db_path
 from mtg_collector.tenancy.fairpool import FairPool
 
 
@@ -762,7 +762,8 @@ def _process_image_local(conn, image_id, img, log_fn, image_path, tenant_id=None
                     raise
         return real_agent(image_path, ocr_fragments=ocr_fragments,
                           status_callback=status_callback, trace_out=trace_out,
-                          set_hint=set_hint, api_key=tenant_api_key(tenant_id))
+                          set_hint=set_hint, api_key=tenant_api_key(tenant_id),
+                          tenant_id=tenant_id)
     from mtg_collector.tenancy.apikey import tenant_api_key
     from mtg_collector.utils import now_iso
 
@@ -977,6 +978,7 @@ def _process_image_background(db_path, image_id, tenant_id=None):
     from mtg_collector.utils import now_iso
 
     _log_ingest(f"[bg:{image_id}] Background worker started")
+    require_tenant(tenant_id)
 
     conn = open_connection(db_path, _shared_db_path, wal=False)
     init_db(conn)
@@ -3028,7 +3030,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
             # Submit for background processing (requires API key or fake agent)
             if _ingest_executor is not None and _can_process(self.tenant_id):
-                _ingest_executor.submit(self.tenant_id, _process_image_background, self.db_path, image_id, self.tenant_id)
+                _ingest_executor.submit(
+                    self.tenant_id, _process_image_background, tenant_db_path(self.db_path),
+                    image_id, self.tenant_id)
 
         conn.close()
         self._send_json({"uploaded": uploaded, "collisions": collisions})
@@ -3738,7 +3742,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         # Submit for background processing (requires API key or fake agent)
         if _ingest_executor is not None and _can_process(self.tenant_id):
-            _ingest_executor.submit(self.tenant_id, _process_image_background, self.db_path, image_id, self.tenant_id)
+            _ingest_executor.submit(
+                self.tenant_id, _process_image_background, tenant_db_path(self.db_path),
+                image_id, self.tenant_id)
 
         self._send_json({"ok": True, "processing": _can_process(self.tenant_id)})
 
