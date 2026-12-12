@@ -13,7 +13,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from mtg_collector.db.models import CollectionRepository
+from mtg_collector.db.models import CollectionRepository, CubeRepository
 from tests.legacy_handler import bare_handler
 
 NOW = "2025-01-01T00:00:00.000Z"
@@ -159,4 +159,23 @@ def test_the_whole_collection_total_matches_the_collection_page(world):
     conn.row_factory = sqlite3.Row
     assert CollectionRepository(conn).stats()["total_value"] == want
     assert collection_list(lambda: conn, {}).obj["total_value"] == want
+    conn.close()
+
+
+def test_the_cube_list_seeks_each_cubes_own_copies(world):
+    """Without ANALYZE, a bare `status IN` term makes SQLite walk every owned
+    copy once per cube, which the values above cannot tell apart."""
+    db, _, _ = world
+    conn = sqlite3.connect(db)
+    conn.row_factory = sqlite3.Row
+    statements = []
+    conn.set_trace_callback(statements.append)
+    CubeRepository(conn).list_all()
+    conn.set_trace_callback(None)
+    [query] = [s for s in statements if "FROM cubes cu" in s]
+
+    plan = [r["detail"] for r in conn.execute("EXPLAIN QUERY PLAN " + query)]
+
+    assert [step for step in plan if step.split()[1:2] == ["c"]] == [
+        "SEARCH c USING INTEGER PRIMARY KEY (rowid=?)"]
     conn.close()
