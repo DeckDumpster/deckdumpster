@@ -77,7 +77,8 @@ def add_entry(conn, data: dict, source: str) -> dict:
 def update_entry(conn, entry_id: int, changes: dict) -> dict | None:
     """Write the fields present in ``changes``; None for an unknown entry.
 
-    ``printing_id`` null means any printing of the entry's card.
+    ``printing_id`` null means any printing of the entry's card, and empty notes
+    are cleared.
     """
     repo = WishlistRepository(conn)
     entry = repo.get(entry_id)
@@ -89,6 +90,8 @@ def update_entry(conn, entry_id: int, changes: dict) -> dict | None:
         if key not in UPDATABLE_FIELDS:
             raise WishlistRefused(
                 f"unknown key '{key}'; an update takes {', '.join(UPDATABLE_FIELDS)}")
+    if changes.get("notes") == "":
+        changes = {**changes, "notes": None}
     _check_values(changes)
     printing_id = changes.get("printing_id")
     if printing_id is not None:

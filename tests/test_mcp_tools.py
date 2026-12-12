@@ -2366,6 +2366,30 @@ def test_the_web_updates_an_entry_as_the_tool_does(world):
     assert world.ok("get_wishlist_entry", id=entry["id"])["entry"] == changed
 
 
+def test_the_web_bulk_add_returns_what_the_list_then_shows(world):
+    body = world.api("POST", "/api/wishlist/bulk", json={"cards": [
+        _wanted(world, world.two, max_price=2, notes="bulk"), {"name": world.one["name"]}]})
+    assert body["errors"] == []
+    assert _by_id(body["added"]) == _by_id(world.api("GET", "/api/wishlist"))
+    assert [(e["printing_id"], e["max_price"], e["notes"]) for e in body["added"]] == [
+        (world.two["printing_id"], 2, "bulk"), (None, None, None)]
+
+
+@pytest.mark.parametrize("by_tool", [True, False])
+def test_empty_notes_clear_and_an_empty_printing_id_is_refused(world, by_tool):
+    entry = _wish(world, notes="old")
+    url = f"/api/wishlist/{entry['id']}"
+    if by_tool:
+        world.ok("update_wishlist_entry", id=entry["id"], notes="")
+        assert "unknown printing_id" in world.refused(
+            "update_wishlist_entry", id=entry["id"], printing_id="")
+    else:
+        world.api("PUT", url, json={"notes": ""})
+        assert _http(world, "PUT", url, json={"printing_id": ""}).status_code == 400
+    after = world.api("GET", url)
+    assert (after["notes"], after["printing_id"]) == (None, entry["printing_id"])
+
+
 @pytest.mark.parametrize("change,why", [
     ({"printing_id": "no-such"}, "unknown printing_id"),
     ({"printing_id": "{other}"}, "another card"),

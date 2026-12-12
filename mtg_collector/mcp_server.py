@@ -901,9 +901,10 @@ def _prepare_update_wishlist_entry(args: dict) -> dict:
 def _update_wishlist_entry(tenant: _Tenant, args: dict) -> dict:
     from mtg_collector.routes.wishlist import WishlistRefused, update_entry
 
+    changes = {key: value for key, value in args.items() if key != "id"}
     with tenant.transaction() as conn:
         try:
-            entry = update_entry(conn, int(args["id"]), _patch(args))
+            entry = update_entry(conn, int(args["id"]), changes)
         except WishlistRefused as e:
             raise Refusal(str(e)) from None
         if entry is None:
