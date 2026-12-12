@@ -415,6 +415,7 @@ function renderCube(cube) {
       <div class="deck-header" id="cube-head">
         <h2>${cubeEsc(cube.name)}</h2>
         <span class="card-count">${cube.lines.reduce((n, l) => n + l.qty, 0)}</span>
+        <span class="total-value">${formatPrice(cube.total_value)}</span>
         <div class="header-actions">
           <button class="edit-btn" id="paste-btn">Paste list…</button>
           <button class="edit-btn" id="build-btn">Build from a rule…</button>

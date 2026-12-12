@@ -33,7 +33,7 @@ The query must alias `printings` as `p`, and `collection` as `c` if it uses
 `COPY_IS_FOIL`.
 """
 
-from typing import List
+from typing import List, Tuple
 
 from mtg_collector.db.mtgjson_faces import front_face_uuid_sql
 
@@ -95,6 +95,22 @@ CK_URL_JOIN = (
 def enrich_joins(is_foil: str) -> List[str]:
     """Prices and the Card Kingdom link, for a query that renders both."""
     return enrich_price_joins(is_foil) + [CK_URL_JOIN]
+
+
+def display_price(conn, is_foil: str) -> Tuple[str, str, List[str]]:
+    """(first source, the price expression, the joins that expression needs).
+
+    The one price a list renders: the first entry of the `price_sources`
+    setting decides whether that is Card Kingdom's or TCGplayer's.
+    """
+    row = conn.execute(
+        "SELECT value FROM settings WHERE key = 'price_sources'"
+    ).fetchone()
+    first_source = (row[0] if row else "tcg,ck").split(",")[0]
+    joins = enrich_price_joins(is_foil)
+    if first_source == "ck":
+        return first_source, CK_PRICE_SQL, joins[:2]
+    return first_source, TCG_PRICE_SQL, joins[2:]
 
 
 def enrich_columns(is_foil: str) -> str:
