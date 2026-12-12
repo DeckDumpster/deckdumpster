@@ -1064,3 +1064,10 @@ def test_an_emptied_quantity_is_refused_before_any_cube_is_created(cubes_page):
     cubes_page.wait_for_function("document.querySelector('#nc-error').textContent.includes('whole number')")
 
     assert NEW["calls"] == []
+
+
+def test_clearing_filters_that_hide_every_card_shows_the_list_again(page):
+    page.fill("#filter-text", "no such card")
+    page.locator("#cube-cards .empty-state-action").click()
+    page.wait_for_selector("#cube-cards .line")
+    assert page.input_value("#filter-text") == ""

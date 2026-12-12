@@ -1260,6 +1260,7 @@ const VALID_TRANSITIONS = {
 // ─── DOM refs ────────────────────────────────────────────────────────────────
 const statusEl = document.getElementById('status');
 const mainEl = document.getElementById('main');
+mainEl.innerHTML = emptyState('Loading…');
 const searchInput = document.getElementById('search-input');
 const filterBtn = document.getElementById('filter-btn');
 const sidebar = document.getElementById('sidebar');

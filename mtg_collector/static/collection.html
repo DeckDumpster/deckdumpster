@@ -1319,9 +1319,7 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
   <div class="pill-group" id="col-config-dropdown"></div>
 </aside>
 <div class="layout">
-  <div class="main" id="main">
-    
-  </div>
+  <div class="main" id="main"></div>
 </div>
 
 <div id="stats-modal-overlay">
@@ -1395,6 +1393,7 @@ const viewTableBtn = document.getElementById('view-table-btn');
 const viewGridBtn = document.getElementById('view-grid-btn');
 const main = document.getElementById('main');
 const statusEl = document.getElementById('status');
+main.innerHTML = emptyState('Loading collection…');
 let _currentModalCard = null;
 const colConfigDropdown = document.getElementById('col-config-dropdown');
 const colDrawer = document.getElementById('col-drawer');

@@ -58,14 +58,20 @@ def test_a_page_that_renders_an_empty_state_has_the_helper_and_the_rules(server,
 
 
 @pytest.fixture(scope="module")
-def helper_page():
+def browser():
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
-        page = browser.new_page()
-        page.set_content("<div id='out'></div>")
-        page.add_script_tag(path=str(STATIC / "shared.js"))
-        yield page
-        browser.close()
+        chromium = pw.chromium.launch()
+        yield chromium
+        chromium.close()
+
+
+@pytest.fixture(scope="module")
+def helper_page(browser):
+    page = browser.new_page()
+    page.set_content("<div id='out'></div>")
+    page.add_script_tag(path=str(STATIC / "shared.js"))
+    yield page
+    page.close()
 
 
 def _render(page, *args):
@@ -110,3 +116,98 @@ def test_the_helper_escapes_what_it_is_given(helper_page):
     assert got["parts"] == [
         {"tag": "P", "text": "No <b>sets</b> yet.", "cls": "", "href": None, "onclick": None}
     ]
+
+
+@pytest.fixture
+def browser_page(browser, server):  # noqa: F811
+    """A page on the real server, which holds an empty collection; a script error fails the test."""
+    context = browser.new_context(base_url="http://%s:%d" % server.server_address)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    yield page
+    context.close()
+    assert errors == []
+
+
+def _act(page, sentence):
+    state = page.locator(".empty-state", has_text=sentence)
+    state.locator(".empty-state-action").click()
+
+
+@pytest.mark.parametrize("path, sentence, opened", [
+    ("/binders", "No binders yet.", "#binder-modal.active"),
+    ("/decks", "No decks yet.", "#deck-modal.active"),
+    ("/sealed", "No sealed products yet.", "#add-search-input"),
+])
+def test_the_action_opens_what_fills_the_page(browser_page, path, sentence, opened):
+    browser_page.goto(path)
+    _act(browser_page, sentence)
+    browser_page.wait_for_selector(opened)
+
+
+def test_the_set_value_action_focuses_the_set_search(browser_page):
+    browser_page.goto("/set-value")
+    _act(browser_page, "No analysis yet.")
+    assert browser_page.evaluate("document.activeElement.id") == "set-search"
+
+
+def test_clearing_a_collection_search_drops_the_query(browser_page):
+    browser_page.goto("/collection?q=zzzz")
+    _act(browser_page, "No matching cards yet.")
+    browser_page.wait_for_selector(".empty-state:has-text('No cards yet.')")
+    assert browser_page.input_value("#search-input") == ""
+
+
+def test_a_filtered_order_list_offers_every_order_back(browser_page):
+    order = {"id": 1, "seller_name": "S", "ordered_count": 0, "card_count": 1}
+    browser_page.route("**/api/orders", lambda route: route.fulfill(json=[order]))
+    browser_page.goto("/orders")
+    browser_page.click("#status-filter .pill[data-status=pending]")
+    _act(browser_page, "No pending orders yet.")
+    browser_page.wait_for_selector(".order-grid")
+
+
+def test_a_filtered_batch_list_offers_every_batch_back(browser_page):
+    batch = {"id": 1, "batch_type": "corner", "card_count": 1}
+    browser_page.route(
+        "**/api/batches*",
+        lambda route: route.fulfill(json=[] if "type=" in route.request.url else [batch]),
+    )
+    browser_page.goto("/batches")
+    browser_page.click("#type-filter .pill[data-type=ocr]")
+    _act(browser_page, "No OCR batches yet.")
+    browser_page.wait_for_selector(".batch-card")
+
+
+def test_a_filtered_deck_list_offers_every_deck_back(browser_page):
+    deck = browser_page.request.post("/api/decks", data={"name": "Only deck"})
+    assert deck.ok
+    try:
+        browser_page.goto("/decks")
+        browser_page.select_option("#status-filter", "ready")
+        _act(browser_page, "No ready decks yet.")
+        browser_page.wait_for_selector("text=Only deck")
+    finally:
+        browser_page.request.delete(f"/api/decks/{deck.json()['id']}")
+
+
+def test_an_empty_deck_offers_to_add_a_card(browser_page):
+    deck = browser_page.request.post("/api/decks", data={"name": "Empty deck"})
+    assert deck.ok
+    try:
+        browser_page.goto(f"/decks/{deck.json()['id']}")
+        browser_page.locator(".empty-state-action").filter(visible=True).click()
+        browser_page.wait_for_selector("#add-cards-modal.active")
+    finally:
+        browser_page.request.delete(f"/api/decks/{deck.json()['id']}")
+
+
+def test_clearing_set_filters_drops_them_from_the_address(browser_page):
+    body = {"rows": [], "set": {"set_code": "fdn", "set_name": "Foundations"}, "sections": {}}
+    browser_page.route("**/api/set-browse/**", lambda route: route.fulfill(json=body))
+    browser_page.goto("/sets/fdn?q=zzzz")
+    with browser_page.expect_request(lambda r: "/api/set-browse/" in r.url and "q=zzzz" not in r.url):
+        _act(browser_page, "No matching printings yet.")
+    assert "q=" not in browser_page.url
+    assert browser_page.input_value("#q") == ""

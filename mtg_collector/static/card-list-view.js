@@ -118,10 +118,6 @@ function showGridCols(cols) {
    opts.extraHtml(card): under the name. */
 function renderCardGrid(container, cards, cols, opts) {
   opts = opts || {};
-  if (cards.length === 0) {
-    container.innerHTML = emptyState('No cards yet.');
-    return;
-  }
   const gap = 8;
   container.style.display = 'flex';
   container.style.flexWrap = 'wrap';

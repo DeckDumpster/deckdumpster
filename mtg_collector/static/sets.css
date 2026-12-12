@@ -76,7 +76,7 @@
   gap: 1px;
 }
 
-/* shared.css styles every <button> as a filled accent button, so each of those
+/* base.css styles every <button> as a filled accent button, so each of those
    properties is unset here rather than inherited into a 24-row wall of red. */
 .rail-row {
   width: 100%;

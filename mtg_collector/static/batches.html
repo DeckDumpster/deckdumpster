@@ -185,7 +185,10 @@ function renderList() {
   const view = document.getElementById('list-view');
 
   if (batches.length === 0) {
-    view.innerHTML = emptyState('No batches yet.', {label: 'Import a CSV', href: '/import-csv'});
+    view.innerHTML = currentFilter
+      ? emptyState(`No ${document.querySelector('#type-filter .pill.active').textContent} batches yet.`,
+          {label: 'Show all batches', onclick: "document.querySelector('#type-filter .pill').click()"})
+      : emptyState('No batches yet.', {label: 'Import a CSV', href: '/import-csv'});
     return;
   }
 
