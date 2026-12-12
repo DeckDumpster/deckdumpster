@@ -400,6 +400,49 @@ def test_refinish_photo_leaves_the_collection_as_the_pages_refinish_does(photos,
     assert filed(photos) == []
 
 
+def stored_rows(world):  # noqa: F811
+    return mcp_world.query(
+        world.db, "SELECT id, status, disambiguated, confirmed_finishes FROM ingest_images")
+
+
+def test_refinish_photo_refuses_a_photo_with_an_undecided_card(photos, monkeypatch):
+    monkeypatch.setattr(cps, "_ingest_executor", None)
+    image_id = web_upload(photos)
+    web_process(photos, image_id)
+    before = stored_rows(photos)
+
+    assert "no filed card" in photos.refused("refinish_photo", id=image_id)
+    assert stored_rows(photos) == before
+
+
+def test_refinish_photo_refuses_a_photo_still_to_be_recognised(photos, monkeypatch):
+    monkeypatch.setattr(cps, "_ingest_executor", None)
+    image_id = web_upload(photos)
+    before = stored_rows(photos)
+
+    assert "no filed card" in photos.refused("refinish_photo", id=image_id)
+    assert stored_rows(photos) == before
+
+
+def test_the_same_photo_sent_again_does_not_claim_the_first_ones_copy(photos):
+    first = recognised(photos)
+    photos.ok("confirm_photo_cards", id=first)
+
+    again = recognised(photos, name="again.jpg")
+
+    [card] = photos.ok("get_photo", id=again)["cards"]
+    assert (card["state"], card["copy_id"]) == ("already_ingested", None)
+    assert "no filed card" in photos.refused("refinish_photo", id=again)
+    assert len(filed(photos)) == 1
+    choice = {"card_idx": 0, "printing_id": BRIMSTONE_ROE}
+    for tool, arguments in (("confirm_photo_cards", {"cards": [choice]}),
+                            ("correct_photo_card", choice),
+                            ("skip_photo_card", {"card_idx": 0})):
+        assert "earlier upload" in photos.refused(tool, id=again, **arguments)
+    assert photos.ok("confirm_photo_cards", id=again)["copy_ids"] == []
+    assert len(filed(photos)) == 1
+
+
 def backup(source, target):
     with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(target)) as dst:
         src.backup(dst)

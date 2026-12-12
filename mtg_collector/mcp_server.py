@@ -860,7 +860,12 @@ def _review_card(conn, photo: dict, card_idx: int) -> dict:
         raise Refusal(
             f"photo {photo['id']} has no card_idx {card_idx}; it has "
             f"{len(photo['cards'])} card(s), numbered from 0")
-    return photo["cards"][card_idx]
+    card = photo["cards"][card_idx]
+    if card["state"] == "already_ingested":
+        raise Refusal(
+            f"card_idx {card_idx} was filed from an earlier upload of this image; "
+            "change it on that photo")
+    return card
 
 
 def _chosen_finish(conn, printing_id: str, finish: str | None) -> str:
@@ -954,6 +959,10 @@ def _refinish_photo(tenant: _Tenant, args: dict) -> dict:
 
     image_id = int(args["id"])
     with _ingest_transaction(tenant) as conn:
+        # Card detail offers Refinish from a filed copy only. On any other photo it
+        # would mark an undecided or unrecognised one DONE.
+        if not any(c["state"] == "filed" for c in photo_view(conn, image_id)["cards"]):
+            raise Refusal(f"photo {image_id} has no filed card to refinish")
         refinish_image(conn, image_id)
         return photo_view(conn, image_id)
 
@@ -1289,7 +1298,8 @@ TOOLS = (
         "Take a photo's copies out of the collection so their finishes can be chosen again, "
         "as Card detail's Refinish does. This REMOVES every copy the photo added; "
         "recognition is kept, and confirm_photo_cards adds them again. Refused, changing "
-        "nothing, while a deck or cube holds one of them. Returns what get_photo returns.",
+        "nothing, for a photo with no filed card, or while a deck or cube holds one of "
+        "the copies. Returns what get_photo returns.",
         _object({"id": _ID}, ("id",)), _refinish_photo),
     ToolSpec(
         "detect_corners",

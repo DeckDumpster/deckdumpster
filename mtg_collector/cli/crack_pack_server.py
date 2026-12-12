@@ -1374,11 +1374,15 @@ def photo_view(conn, image_id) -> dict:
         card = claude_cards[idx] if idx < len(claude_cards) else {}
         copy = filed.get(idx)
         printing_id, finish = None, None
-        if copy is not None:
+        # Copies are looked up by the image's bytes, so a second upload of them
+        # would find the first one's.
+        if choice == "already_ingested":
+            state, copy = choice, None
+        elif copy is not None:
             state, printing_id, finish = "filed", copy["printing_id"], copy["finish"]
         elif choice is None:
             state = "pending"
-        elif choice in ("skipped", "already_ingested"):
+        elif choice == "skipped":
             state = choice
         else:
             state, printing_id = "chosen", choice
