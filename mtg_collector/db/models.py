@@ -1189,7 +1189,7 @@ class CollectionRepository:
         that row's deck."""
         rows = self.conn.execute(
             f"""SELECT col.id AS copy_id, col.finish, col.condition, col.status,
-                       col.binder_id, b.name AS binder_name,
+                       col.purchase_price, col.binder_id, b.name AS binder_name,
                        ({_RESERVED_COPY_SQL}) AS reserved,
                        (SELECT dc.deck_id FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id
                          WHERE dc.collection_id = col.id
@@ -2847,10 +2847,28 @@ class DeckRepository:
         )
         return cursor.rowcount
 
+    def _check_placeable(self, deck_id: int, collection_ids: List[int]) -> None:
+        """Raise ValueError unless the deck and every copy exist and no cube
+        holds one of the copies."""
+        if self.conn.execute("SELECT 1 FROM decks WHERE id = ?", (deck_id,)).fetchone() is None:
+            raise ValueError("deck not found")
+        placeholders = ",".join("?" * len(collection_ids))
+        found = {r["id"] for r in self.conn.execute(
+            f"SELECT id FROM collection WHERE id IN ({placeholders})", collection_ids)}
+        unknown = [i for i in collection_ids if i not in found]
+        if unknown:
+            raise ValueError(f"copy not found: {unknown}")
+        held = [r["collection_id"] for r in self.conn.execute(
+            f"SELECT collection_id FROM cube_copies "
+            f"WHERE collection_id IN ({placeholders})", collection_ids)]
+        if held:
+            raise ValueError(f"copy is held by a cube: {held}")
+
     def add_cards(self, deck_id: int, collection_ids: List[int],
                   zone: str = "mainboard") -> int:
         if not collection_ids:
             return 0
+        self._check_placeable(deck_id, collection_ids)
         placeholders = ",".join("?" * len(collection_ids))
         # A copy is in at most one deck, whatever the deck's state
         deck_conflicts = self.conn.execute(
@@ -2864,14 +2882,8 @@ class DeckRepository:
             f"WHERE id IN ({placeholders}) AND binder_id IS NOT NULL",
             collection_ids,
         ).fetchall()
-        cube_conflicts = self.conn.execute(
-            f"SELECT collection_id FROM cube_copies "
-            f"WHERE collection_id IN ({placeholders})",
-            collection_ids,
-        ).fetchall()
         conflict_ids = ([r["collection_id"] for r in deck_conflicts]
-                        + [r["id"] for r in binder_conflicts]
-                        + [r["collection_id"] for r in cube_conflicts])
+                        + [r["id"] for r in binder_conflicts])
         if conflict_ids:
             raise ValueError(f"Cards already assigned to a deck, cube or binder: {conflict_ids}")
         # Get printing_ids for the collection entries
@@ -2914,6 +2926,7 @@ class DeckRepository:
                    zone: str = "mainboard") -> int:
         if not collection_ids:
             return 0
+        self._check_placeable(target_deck_id, collection_ids)
         placeholders = ",".join("?" * len(collection_ids))
         # Read current state before moving
         rows = self.conn.execute(
