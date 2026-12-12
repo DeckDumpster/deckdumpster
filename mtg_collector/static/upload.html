@@ -185,6 +185,14 @@ button.danger:hover { background: #b71c1c; }
   margin-right: 6px;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
+@media (max-width: 600px) {
+  .page-bar { padding: 10px 12px; flex-wrap: wrap; }
+  #camera-view .camera-controls { flex-wrap: wrap; }
+  #camera-view .camera-controls button { padding: 10px 18px; font-size: 1.1rem; }
+  .actions { flex-wrap: wrap; }
+}
 </style>
 </head>
 <body>

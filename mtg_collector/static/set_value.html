@@ -323,6 +323,21 @@ body {
   padding: 60px;
   color: #888;
 }
+
+/* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
+@media (max-width: 600px) {
+  .page-bar { padding: 12px; }
+  .container { padding: 12px; }
+  .filter-bar { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 10px; }
+  .check-row { flex-wrap: wrap; }
+  .summary { gap: 12px 16px; }
+  .chart-wrap { height: 360px; padding: 8px; }
+  .top-cards table { font-size: 0.75rem; }
+  .top-cards th, .top-cards td { padding: 6px 2px; }
+  .top-cards td:nth-child(2) { overflow-wrap: anywhere; }
+  .top-cards th { font-size: 0.6rem; text-transform: none; }
+  .treatment-tag { margin-right: 0; }
+}
 </style>
 </head>
 <body>
@@ -652,7 +667,7 @@ async function analyze() {
   allCards = await resp.json();
 
   document.getElementById('loading').classList.remove('visible');
-  document.getElementById('filter-bar').style.display = 'flex';
+  document.getElementById('filter-bar').style.display = '';
   document.getElementById('summary').style.display = 'flex';
   document.getElementById('chart-wrap').style.display = 'block';
   document.getElementById('top-cards').style.display = 'block';
