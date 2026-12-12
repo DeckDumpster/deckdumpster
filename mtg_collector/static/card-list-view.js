@@ -1,6 +1,6 @@
 /* card-list-view.js — what the deck builder, the cube page and the binder page share of a card list:
-   the type categories and their group header, the card grid with its column control,
-   and the hover preview.  Depends on: shared.js (esc, getRarityColor). */
+   the type categories and their group header, the status filter and badges, the card
+   grid with its column control, and the hover preview.  Depends on: shared.js (esc, getRarityColor). */
 
 const CARD_GRID_COL_MIN = 2, CARD_GRID_COL_MAX = 10;
 
@@ -19,9 +19,35 @@ function cardTypeGroup(typeLine) {
   return 'Other';
 }
 
+/* ── The status filter ──
+   A card here carries counts {short, to_buy}: what its line still lacks, and how much
+   of that no copy on order or free can fill.  `extra` is a held copy not on the list. */
+const CARD_STATUSES = [['all', 'All'], ['short', 'Short'], ['to-buy', 'To buy'],
+                       ['not-on-list', 'Not on list'], ['held', 'Held']];
+
+function cardStatusSelectHtml(value) {
+  return `<select id="filter-status">${CARD_STATUSES.map(([v, t]) =>
+    `<option value="${v}" ${v === value ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+}
+
+function cardStatusMatches(card, status, extra) {
+  if (status === 'not-on-list') return extra;
+  if (extra) return status === 'all';
+  if (status === 'short') return card.counts.short > 0;
+  if (status === 'to-buy') return card.counts.to_buy > 0;
+  if (status === 'held') return card.counts.short === 0;
+  return true;
+}
+
+// What a line says about itself on one line.
+const cardBadgeList = (card, extra) => extra ? ['1 not on list'] : [
+  ...(card.counts.to_buy > 0 ? [`to buy ${card.counts.to_buy}`] : []),
+  ...(card.counts.short > 0 ? [`short ${card.counts.short}`] : [])];
+const lineBadgesHtml = badges => badges.map(b => `<span class="line-badge">${esc(b)}</span>`).join('');
+
 /* ── Sorting and grouping a list of cards ──
    A card here is a cube line or deck card: name, cmc, rarity, colors (list), type_line,
-   set_code and collector_number (null with no printing), price, and counts (cube)
+   set_code and collector_number (null with no printing), price, and counts (cube, deck)
    or status (a binder's copy). */
 const CARD_RARITY_RANK = { common: 0, uncommon: 1, rare: 2, mythic: 3 };
 const cardByName = (a, b) => a.name.localeCompare(b.name);
