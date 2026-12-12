@@ -106,6 +106,11 @@ def test_every_routed_page_opens_with_the_shared_site_header(server, path):
     assert not re.search(r"(^|[\s,}{])header\s*[{,]", styles), f"{path}: page-local `header {{` style"
 
 
+def test_every_sample_url_is_under_a_parametrized_route():
+    """A sample for a route that is not there is never visited, so it would pass unseen."""
+    assert set(SAMPLES) == {r.path for r in PAGE_ROUTES if r.parametrized}
+
+
 def test_no_stylesheet_styles_a_bare_header():
     for css in STATIC.glob("*.css"):
         rules = re.sub(r"/\*.*?\*/", "", css.read_text(), flags=re.S)
