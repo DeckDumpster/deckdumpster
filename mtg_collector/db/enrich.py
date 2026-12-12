@@ -64,9 +64,14 @@ def first_price_source(conn) -> str:
     return (row["value"] if row else "tcg,ck").split(",")[0]
 
 
+def price_sql(source: str) -> str:
+    """The price of `source` ('ck', else TCGplayer) over `enrich_price_joins`."""
+    return CK_PRICE_SQL if source == "ck" else TCG_PRICE_SQL
+
+
 def display_price_sql(conn) -> str:
     """The shown price over `enrich_price_joins`, per the `price_sources` setting."""
-    return CK_PRICE_SQL if first_price_source(conn) == "ck" else TCG_PRICE_SQL
+    return price_sql(first_price_source(conn))
 
 
 def enrich_price_joins(is_foil: str) -> List[str]:

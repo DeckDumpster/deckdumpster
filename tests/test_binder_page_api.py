@@ -11,6 +11,7 @@ from os import unlink
 
 import pytest
 
+from mtg_collector.db.models import CollectionRepository
 from mtg_collector.db.schema import init_db
 from tests.legacy_handler import bare_handler
 
@@ -120,3 +121,14 @@ def test_a_binder_that_has_held_cards_can_be_deleted(db_path):
 
     assert get(db_path, "_api_binder_delete", 1) == {"ok": True}
     assert get(db_path, "_api_binders_list") == []
+
+
+def test_a_copy_a_cube_holds_names_it_to_the_picker(db_path):
+    """The picker leaves held copies out; without the holder a cube's copy
+    would be filed and the whole add refused."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    copies = {c["id"]: c["cube_id"] for c in CollectionRepository(conn).get_copies("p2")}
+    conn.close()
+
+    assert copies == {2: 6}

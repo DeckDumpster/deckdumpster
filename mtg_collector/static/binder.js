@@ -93,8 +93,6 @@ function renderCards() {
 }
 
 function renderBinder() {
-  const options = (value, list) => list.map(([v, t]) =>
-    `<option value="${v}" ${v === value ? 'selected' : ''}>${t}</option>`).join('');
   const meta = [['Color', binder.color], ['Type', binder.binder_type],
                 ['Location', binder.storage_location], ['Notes', binder.description]]
     .filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
@@ -115,8 +113,7 @@ function renderBinder() {
       <dl class="binder-meta" id="binder-meta">${meta}</dl>
       <div class="zone-bar">
         <div class="binder-toolbar">
-          <select id="sort" aria-label="Sort">${options(binderState.sort, CARD_SORTS)}</select>
-          <select id="group" aria-label="Grouping">${options(binderState.group, CARD_GROUPS)}</select>
+          ${cardSortSelectsHtml(binderState)}
         </div>
         <div class="view-controls">
           ${viewToggleHtml(binderState.view)}
@@ -146,32 +143,8 @@ function selectedIds() {
 }
 
 function wireBinder() {
-  const setView = v => {
-    binderState.view = v;
-    localStorage.setItem(BINDER_VIEW_KEY, v);
-    binderEl('view-list-btn').classList.toggle('active', v === 'list');
-    binderEl('view-grid-btn').classList.toggle('active', v === 'grid');
-    binderEl('grid-size-wrap').style.display = v === 'grid' ? '' : 'none';
-    renderCards();
-  };
-  const setCols = n => {
-    binderState.cols = n;
-    localStorage.setItem(BINDER_COLS_KEY, n);
-    showGridCols(n);
-    renderCards();
-  };
-  binderEl('view-list-btn').addEventListener('click', () => setView('list'));
-  binderEl('view-grid-btn').addEventListener('click', () => setView('grid'));
-  binderEl('col-minus').addEventListener('click', () => { if (binderState.cols > CARD_GRID_COL_MIN) setCols(binderState.cols - 1); });
-  binderEl('col-plus').addEventListener('click', () => { if (binderState.cols < CARD_GRID_COL_MAX) setCols(binderState.cols + 1); });
-  showGridCols(binderState.cols);
-  for (const [id, field, key] of [['sort', 'sort', BINDER_SORT_KEY], ['group', 'group', BINDER_GROUP_KEY]]) {
-    binderEl(id).addEventListener('change', e => {
-      binderState[field] = e.target.value;
-      localStorage.setItem(key, e.target.value);
-      renderCards();
-    });
-  }
+  wireCardListControls(binderState,
+    { view: BINDER_VIEW_KEY, cols: BINDER_COLS_KEY, sort: BINDER_SORT_KEY, group: BINDER_GROUP_KEY }, renderCards);
   binderEl('select-all').addEventListener('change', e => {
     binderCards.forEach(c => e.target.checked ? selected.add(c.id) : selected.delete(c.id));
     renderCards();
@@ -183,7 +156,12 @@ function wireBinder() {
   binderEl('move-selected').addEventListener('click', () => binderWrite('card-error', async () => {
     const target = binderEl('move-target').value;
     if (!target) throw new Error('Choose a binder to move to');
-    await binderApi(`/api/binders/${target}/cards/move`, 'POST', { collection_ids: selectedIds() });
+    const ids = selectedIds();
+    // The move endpoint takes a copy out of its deck, so say which before it does.
+    const inDecks = binderCards.filter(c => c.deck_id && ids.includes(c.id))
+      .map(c => `${c.name} (deck "${c.deck_name}")`);
+    if (inDecks.length && !confirm(`Moving takes these out of their deck:\n${inDecks.join('\n')}`)) return;
+    await binderApi(`/api/binders/${target}/cards/move`, 'POST', { collection_ids: ids });
     selected.clear();
   }));
   binderEl('add-cards').addEventListener('click', openPicker);
@@ -260,7 +238,7 @@ async function addPicked() {
     for (const key of pickerSelected) {
       const [printingId, finish] = key.split('|');
       const copies = await binderApi(`/api/collection/copies?printing_id=${printingId}&finish=${finish}&status=owned`);
-      ids.push(...copies.filter(c => !c.deck_id && !c.binder_id).map(c => c.id));
+      ids.push(...copies.filter(c => !c.deck_id && !c.cube_id && !c.binder_id).map(c => c.id));
     }
     if (!ids.length) throw new Error('No unassigned copies found');
     await binderApi(`/api/binders/${binderId}/cards`, 'POST', { collection_ids: ids });

@@ -39,6 +39,9 @@ BINDER = {"id": 1, "name": "Trade Binder", "color": "blue", "binder_type": "9-po
           "storage_location": None, "description": None, "card_count": 3, "total_value": 8.75}
 OTHER = {**BINDER, "id": 2, "name": "Foil Collection", "card_count": 0, "total_value": 0}
 WRITES = []
+#: /api/collection/copies answers: one copy held by a cube, one free.
+PICKED = [{"id": 8, "deck_id": None, "cube_id": 6, "binder_id": None},
+          {"id": 9, "deck_id": None, "cube_id": None, "binder_id": None}]
 
 
 def _fulfill(route):
@@ -49,7 +52,8 @@ def _fulfill(route):
         route.fulfill(status=200, content_type="application/json", body='{"ok": true, "count": 1}')
         return
     answers = {"/api/binders": [BINDER, OTHER], "/api/binders/1": BINDER,
-               "/api/binders/1/cards": COPIES}
+               "/api/binders/1/cards": COPIES, "/api/collection/copies": PICKED,
+               "/api/collection": {"total": 1, "rows": [{**_copy(8, "Ornithopter"), "qty": 2}]}}
     if path in answers:
         route.fulfill(status=200, content_type="application/json", body=json.dumps(answers[path]))
         return
@@ -122,12 +126,56 @@ def test_removing_selected_copies_sends_their_ids_to_this_binder(page):
 
 
 def test_moving_selected_copies_sends_their_ids_to_the_chosen_binder(page):
-    _row(page, 1).locator(".binder-select").check()
+    _row(page, 3).locator(".binder-select").check()
     page.select_option("#move-target", "2")
     page.click("#move-selected")
     page.wait_for_function("!document.querySelector('.binder-select:checked')")
 
-    assert WRITES == [("POST", "/api/binders/2/cards/move", {"collection_ids": [1]})]
+    assert WRITES == [("POST", "/api/binders/2/cards/move", {"collection_ids": [3]})]
+
+
+@pytest.mark.parametrize("accept,writes", [
+    (False, []),
+    (True, [("POST", "/api/binders/2/cards/move", {"collection_ids": [1]})]),
+])
+def test_moving_a_copy_a_deck_holds_asks_first_and_names_the_deck(page, accept, writes):
+    asked = []
+
+    def answer(dialog):
+        asked.append(dialog.message)
+        dialog.accept() if accept else dialog.dismiss()
+
+    page.on("dialog", answer)
+    _row(page, 1).locator(".binder-select").check()
+    page.select_option("#move-target", "2")
+    page.click("#move-selected")
+    if accept:
+        page.wait_for_function("!document.querySelector('.binder-select:checked')")
+
+    assert 'Grizzly Bears (deck "Burn")' in asked[0]
+    assert WRITES == writes
+
+
+def test_adding_a_pick_files_only_its_free_copies(page):
+    page.click("#add-cards")
+    page.fill("#picker-search", "orni")
+    page.click(".picker-card")
+    page.click("#add-picked")
+    page.wait_for_selector("#add-cards-modal.active", state="detached")
+
+    assert WRITES == [("POST", "/api/binders/1/cards", {"collection_ids": [9]})]
+
+
+@pytest.mark.parametrize("view,target", [("list", '.binder-line[data-key="1"] .mana-icons'),
+                                         ("grid", '.grid-card[data-key="1"] .grid-card-name')])
+def test_a_row_or_tile_opens_the_shared_card_modal(page, view, target):
+    page.click(f"#view-{view}-btn")
+
+    page.click(target)
+
+    modal = page.locator(".card-modal-overlay.active")
+    assert modal.locator("h2").inner_text() == "Grizzly Bears"
+    assert page.locator(".card-modal-overlay.active .modal-links").is_visible()
 
 
 @pytest.mark.parametrize("view", ["list", "grid"])
