@@ -54,6 +54,7 @@ function buildInlineTags(card, opts) {
   if (card.promo) html += '<span class="card-tag promo-tag" title="Promo">P</span>';
   if (opts.isWanted && !card.owned && opts.isWanted(card)) html += '<span class="card-tag wanted-tag" title="Wanted">W</span>';
   if (card.status === 'ordered') html += '<span class="card-tag ordered-tag" title="Ordered">ORD</span>';
+  if (card.cube_id) html += `<a class="card-tag cube-tag" href="/cubes/${card.cube_id}" title="Held by cube" onclick="event.stopPropagation()">${esc(card.cube_name)}</a>`;
   return html;
 }
 

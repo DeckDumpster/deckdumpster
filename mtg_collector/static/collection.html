@@ -1299,6 +1299,10 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
       </div>
     </div>
     <div class="col-controls" id="grid-size-wrap" style="display:none"><button class="col-btn" id="col-minus">&minus;</button><div class="col-count" id="col-count"></div><button class="col-btn" id="col-plus">+</button></div>
+    <select id="cube-filter" title="Filter by cube" aria-label="Filter by cube" style="max-width:9rem;padding:6px;background:#1a1a2e;border:1px solid #0f3460;color:#e0e0e0;border-radius:6px;font-size:0.85rem">
+      <option value="">All copies</option>
+      <option value="*">Held by a cube</option>
+    </select>
     <div class="header-row-right">
       <div id="status" role="button" tabindex="0" title="Show result stats"></div>
       <button class="cols-btn" id="cols-btn" title="Configure columns" aria-label="Configure columns"><svg viewBox="0 0 16 16"><path d="M1 1h4v4H1zm5 0h4v4H6zm5 0h4v4H11zM1 6h4v4H1zm5 0h4v4H6zm5 0h4v4H11zM1 11h4v4H1zm5 0h4v4H6zm5 0h4v4H11z"/></svg></button>
@@ -2662,6 +2666,18 @@ async function loadModalCopies(card) {
         refreshAfterAssign();
       });
     });
+    container.querySelectorAll('.copy-release-cube').forEach(link => {
+      link.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const r = await fetch(`/api/cubes/${link.dataset.cubeId}/release`, {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ copy_ids: [parseInt(link.dataset.copyId)] }),
+        });
+        const result = await r.json();
+        if (result.error) { alert(result.error); return; }
+        refreshAfterAssign();
+      });
+    });
     container.querySelectorAll('.copy-remove-deck').forEach(link => {
       link.addEventListener('click', async (e) => {
         e.preventDefault();
@@ -2863,7 +2879,12 @@ function renderCopySection(copy) {
   // Deck/binder assignment row
   let assignHtml = '';
   if (isActive) {
-    if (copy.deck_id) {
+    if (copy.cube_id) {
+      assignHtml = `<div class="modal-row"><span class="label">Cube</span><span class="value">
+        <a href="/cubes/${copy.cube_id}" style="color:#e94560">${esc(copy.cube_name)}</a>
+        <a href="#" class="copy-release-cube" data-copy-id="${copy.id}" data-cube-id="${copy.cube_id}" style="color:#e94560;margin-left:8px;font-size:0.8rem;">Release</a>
+      </span></div>`;
+    } else if (copy.deck_id) {
       const binderOpts = allBinders.map(b => `<option value="${b.id}">${b.name}</option>`).join('');
       assignHtml = `<div class="modal-row"><span class="label">Deck</span><span class="value">
         ${copy.deck_name || 'Deck #' + copy.deck_id}
@@ -3104,6 +3125,7 @@ async function fetchCollection() {
   allCards = [];
   loadedRows = 0;
   currentQuery = getFetchParams();
+  showCubeOfQuery();
 
   const res = await fetch(`/api/collection?${currentQuery}&limit=${PAGE_SIZE}&offset=0`);
   const data = await res.json();
@@ -3529,6 +3551,7 @@ const AC_KEYWORDS = [
   {k:'price', label:'price', hint:'Market price',    cat:'collection'},
   {k:'deck:', label:'deck:', hint:'In deck',         cat:'collection'},
   {k:'binder:', label:'binder:', hint:'In binder',   cat:'collection'},
+  {k:'cube:', label:'cube:', hint:'Held by cube',    cat:'collection'},
   {k:'order:', label:'order:', hint:'Sort by',        cat:'modifier'},
   {k:'direction:', label:'direction:', hint:'Sort direction', cat:'modifier'},
 ];
@@ -3555,7 +3578,7 @@ const AC_KEYWORD_SPECS = {
   t:         {ops: [':','=','!='], kind: 'enum',
               values: ['creature','instant','sorcery','enchantment','artifact','planeswalker','land','battle','legendary','token','elf','goblin','human','merfolk','dragon','wizard','angel','demon']},
   is:        {ops: [':'], kind: 'enum',
-              values: ['foil','nonfoil','etched','fullart','borderless','showcase','extendedart','promo','reprint','reserved','firstprint','commander','vanilla','split','transform','mdfc','adventure','saga','unassigned','decked','bindered','wanted','unowned']},
+              values: ['foil','nonfoil','etched','fullart','borderless','showcase','extendedart','promo','reprint','reserved','firstprint','commander','vanilla','split','transform','mdfc','adventure','saga','unassigned','decked','bindered','cubed','wanted','unowned']},
   has:       {ops: [':'], kind: 'enum',
               values: ['watermark','flavor','power','toughness','loyalty']},
   f:         {ops: [':'], kind: 'enum',
@@ -3587,6 +3610,8 @@ const AC_KEYWORD_SPECS = {
               extra: [{value: '*', label: '*', hint: 'Any deck'}]},
   binder:    {ops: [':','=','!='], kind: 'dynamic', source: 'binder',
               extra: [{value: '*', label: '*', hint: 'Any binder'}]},
+  cube:      {ops: [':','=','!='], kind: 'dynamic', source: 'cube',
+              extra: [{value: '*', label: '*', hint: 'Any cube'}]},
 };
 
 const AC_OP_SPLIT_RE = /^(-?[a-zA-Z_][a-zA-Z0-9_]*)(!=|<=|>=|<|>|=|:)(.*)$/;
@@ -3699,7 +3724,9 @@ function _acAppendValueSuggestions(spec, rawKw, op, valPart) {
   // Dynamic: serve from cache synchronously if available; else fetch + re-render.
   const cacheKey = `${spec.source}::${valPart}`;
   const cached = acDynamicCache[cacheKey];
-  if (cached && cached.length) {
+  // An empty array is an answer (or a fetch in flight), not a miss: asking again
+  // would call back synchronously and recurse.
+  if (cached) {
     _acRenderDynamic(cached, spec, prefix, valPart);
   } else {
     acFetchDynamic(spec.source, valPart, (data) => {
@@ -3935,16 +3962,85 @@ document.getElementById('wl-clear-all').addEventListener('click', async () => {
 let allDecks = [];
 let allBinders = [];
 let allViews = [];
+// The cube select is a view of the query bar: it shows the query's cube term and
+// writes one into it, so what it does can be typed, shared and asked by a tool.
+const cubeFilterSelect = document.getElementById('cube-filter');
+// Every term the select replaces, a cube named by hand included.
+const CUBE_TERM = /^(?:is:cubed|cube([:=])(.*))$/i;
+
+// The query's top-level words: a quoted string or a parenthesized group stays whole.
+function topLevelTerms(q) {
+  const terms = [];
+  let term = '', depth = 0, quoted = false;
+  for (const ch of q) {
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === '(') depth++;
+    else if (!quoted && ch === ')') depth--;
+    if (/\s/.test(ch) && !quoted && !depth) {
+      if (term) terms.push(term);
+      term = '';
+    } else term += ch;
+  }
+  if (term) terms.push(term);
+  return terms;
+}
+
+const hasTopLevelOr = terms => terms.some(t => t.toLowerCase() === 'or');
+
+// The select's value for a query: '' for no cube term, '*' for any cube, else the
+// one cube the term picks out. A term under a top-level `or` does not narrow the
+// whole result, so it counts as no term.
+function cubeInQuery(q) {
+  const terms = topLevelTerms(q);
+  if (hasTopLevelOr(terms)) return '';
+  const found = terms.map(t => t.match(CUBE_TERM)).find(Boolean);
+  if (!found) return '';
+  const [, op, raw = '*'] = found;
+  if (raw === '*' || /^\d+$/.test(raw)) return raw;
+  const name = raw.replace(/^"(.*)"$/, '$1').toLowerCase();
+  const named = [...cubeFilterSelect.options].slice(2).filter(o => {
+    const text = o.text.toLowerCase();
+    return op === '=' ? text === name : text.includes(name);
+  });
+  // Not one cube: a value no option has leaves the select blank, so that every
+  // choice, "All copies" included, is a change that replaces the term.
+  return named.length === 1 ? named[0].value : 'unlisted';
+}
+
+function queryWithCube(q, value) {
+  let terms = topLevelTerms(q);
+  if (!hasTopLevelOr(terms)) terms = terms.filter(t => !CUBE_TERM.test(t));
+  else if (value) terms = [`(${q.trim()})`];
+  if (value) terms.push(value === '*' ? 'is:cubed' : `cube:${value}`);
+  return terms.join(' ');
+}
+
+function showCubeOfQuery() {
+  cubeFilterSelect.value = cubeInQuery(searchInput.value);
+}
 
 async function loadContainerData() {
-  const [decksRes, bindersRes, viewsRes] = await Promise.all([
-    fetch('/api/decks'), fetch('/api/binders'), fetch('/api/views'),
+  const [decksRes, bindersRes, viewsRes, cubesRes] = await Promise.all([
+    fetch('/api/decks'), fetch('/api/binders'), fetch('/api/views'), fetch('/api/cubes'),
   ]);
   allDecks = await decksRes.json();
   allBinders = await bindersRes.json();
   allViews = await viewsRes.json();
   populateViewSelect();
+  populateCubeFilter(await cubesRes.json());
 }
+
+function populateCubeFilter(cubes) {
+  while (cubeFilterSelect.options.length > 2) cubeFilterSelect.remove(2);
+  cubes.forEach(c => cubeFilterSelect.add(new Option(c.name, c.id)));
+  showCubeOfQuery();
+}
+
+cubeFilterSelect.addEventListener('change', () => {
+  searchInput.value = queryWithCube(searchInput.value, cubeFilterSelect.value);
+  updateSearchClearVisibility();
+  fetchCollection();
+});
 
 function populateViewSelect() {
   const sel = document.getElementById('view-select');
@@ -4031,7 +4127,7 @@ async function getSelectedCollectionIds() {
       const res = await fetch(`/api/collection/copies?printing_id=${card.printing_id}&finish=${card.finish}`);
       const copies = await res.json();
       for (const copy of copies) {
-        if (!copy.deck_id && !copy.binder_id) ids.push(copy.id);
+        if (!copy.deck_id && !copy.binder_id && !copy.cube_id) ids.push(copy.id);
       }
     }
   }

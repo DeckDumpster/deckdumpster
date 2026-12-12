@@ -147,7 +147,7 @@ _EXACT_NAMES = [
 ]
 
 
-_COLLECTION_IS_FLAGS = {"unassigned", "decked", "bindered", "wanted"}
+_COLLECTION_IS_FLAGS = {"unassigned", "decked", "bindered", "cubed", "wanted"}
 
 
 class QueryGenerator:
