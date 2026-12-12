@@ -120,16 +120,18 @@ def test_materialize_takes_a_held_copy_before_a_free_copy_of_the_planned_printin
     assert _held(conn, deck_id) == {held}
 
 
-def test_materialize_keeps_a_held_copy_still_on_order(card):
+@pytest.mark.parametrize("status", ["ordered", "sold", "lost"])
+def test_materialize_releases_a_held_copy_that_is_not_owned(card, status):
     conn, (printing, _) = card
-    ordered = CollectionRepository(conn).add(CollectionEntry(
-        id=None, printing_id=printing, finish="nonfoil", status="ordered"))
-    repo, deck_id = _plan(conn, printing, 1, [ordered])
+    held = CollectionRepository(conn).add(CollectionEntry(
+        id=None, printing_id=printing, finish="nonfoil", status=status))
+    repo, deck_id = _plan(conn, printing, 1, [held])
 
     result = repo.materialize_deck(deck_id)
 
-    assert _held(conn, deck_id) == {ordered}
-    assert result["total_missing"] == 0
+    assert _held(conn, deck_id) == set()
+    assert result["total_missing"] == 1
+    assert result["total_matched"] == 0
 
 
 def test_materialize_releases_a_held_copy_no_line_wants(card):

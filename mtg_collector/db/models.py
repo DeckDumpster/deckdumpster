@@ -3194,47 +3194,40 @@ class DeckRepository:
     def materialize_deck(self, deck_id: int) -> Dict:
         """Convert an idea/ready deck to constructed by assigning collection entries.
 
-        Copies the deck already holds fill its expected cards first, then free
-        owned copies; each prefers the expected printing, then FIFO.  Held copies
-        no line wants are released.
+        A line takes only copies free as this deck sees them (_FREE_FOR_DECK_SQL):
+        those it already holds first, then others, each preferring the expected
+        printing, then FIFO.  Held copies no line takes are released.
         Returns {matched: [...], missing: [...], total_matched, total_missing}.
         """
         expected = self.get_expected_cards(deck_id)
         held = self._held_zones(deck_id)
-        held_copies = self.conn.execute(
-            "SELECT DISTINCT col.id, col.printing_id, col.finish, p.oracle_id "
-            "FROM deck_cards dc JOIN collection col ON col.id = dc.collection_id "
-            "JOIN printings p ON col.printing_id = p.printing_id "
-            "WHERE dc.deck_id = ? ORDER BY col.id",
-            (deck_id,),
-        ).fetchall()
-
         # NULL finish means old/unresolved data — treat as nonfoil (the default).
         finishes = [e["finish"] if e["finish"] is not None else "nonfoil" for e in expected]
-        found: List[List[int]] = [[] for _ in expected]
         # Nothing is written until every line has chosen, so the queries cannot
         # see what an earlier line took.
+        candidates = [self.conn.execute(
+            "SELECT col.id, col.printing_id FROM collection col "
+            "JOIN printings p ON col.printing_id = p.printing_id "
+            f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_FOR_DECK_SQL} "
+            "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id",
+            (exp["oracle_id"], finish, deck_id, exp["printing_id"]),
+        ).fetchall() for exp, finish in zip(expected, finishes)]
+        found: List[List[int]] = [[] for _ in expected]
         claimed: set = set()
 
         # Held copies first: every line takes those of its printing in its zone,
         # then of its printing, before any line takes a held substitute.
         for own_printing, own_zone in ((True, True), (True, False), (False, True), (False, False)):
-            for exp, finish, found_ids in zip(expected, finishes, found):
+            for exp, rows, found_ids in zip(expected, candidates, found):
                 self._claim(found_ids, [
-                    c["id"] for c in held_copies
-                    if c["oracle_id"] == exp["oracle_id"] and c["finish"] == finish
-                    and (not own_printing or c["printing_id"] == exp["printing_id"])
-                    and (not own_zone or exp["zone"] in held[c["id"]])
+                    r["id"] for r in rows
+                    if r["id"] in held
+                    and (not own_printing or r["printing_id"] == exp["printing_id"])
+                    and (not own_zone or exp["zone"] in held[r["id"]])
                 ], exp["quantity"], claimed)
 
-        for exp, finish, found_ids in zip(expected, finishes, found):
-            self._claim(found_ids, [r["id"] for r in self.conn.execute(
-                "SELECT col.id FROM collection col "
-                "JOIN printings p ON col.printing_id = p.printing_id "
-                f"WHERE p.oracle_id = ? AND col.finish = ? AND {FREE_COPY_SQL} "
-                "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id",
-                (exp["oracle_id"], finish, exp["printing_id"]),
-            )], exp["quantity"], claimed)
+        for exp, rows, found_ids in zip(expected, candidates, found):
+            self._claim(found_ids, [r["id"] for r in rows], exp["quantity"], claimed)
 
         matched = []
         missing = []
