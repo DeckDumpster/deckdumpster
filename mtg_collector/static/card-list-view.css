@@ -221,6 +221,8 @@
 
 .view-controls { display: flex; align-items: center; gap: 8px; }
 .cards-toolbar select { max-width: 100%; }
+.cube-line, .badged-line { flex-wrap: wrap; }
+.card-row.cube-line .card-name, .card-row.badged-line .card-name { flex: 1 1 8em; }
 .muted { color: var(--text-secondary); font-size: 0.85rem; }
 .cube-badges { display: inline-flex; flex-wrap: wrap; gap: 2px; }
 .line-badge { background: rgba(0,0,0,0.8); color: #fff; border-radius: 4px; padding: 1px 5px; font-size: 0.7rem; }

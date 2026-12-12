@@ -1,6 +1,4 @@
 /* cube.css — what only the cube page has; the rest is deck-builder.css / card-list-view.css. */
-.cube-line { flex-wrap: wrap; }
-.cube-line .card-name { flex: 1 1 8em; }
 .cube-line .price { min-width: 4.5em; text-align: right; }
 .card-row .take, .card-row .release { padding: 2px 8px; font-size: 0.75rem; }
 .tile-controls { justify-content: center; flex-wrap: wrap; }

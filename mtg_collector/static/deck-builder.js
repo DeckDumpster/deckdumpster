@@ -777,7 +777,7 @@
       + `</span>` : '';
     const badges = window._builderData.plan
       ? `<span class="cube-badges">${lineBadgesHtml(cardBadgeList(c, extra))}</span>` : '';
-    return `<div class="card-row" data-image-uri="${esc(c.image_uri || '')}" data-card-name="${esc(c.name)}">
+    return `<div class="card-row${badges ? ' badged-line' : ''}" data-image-uri="${esc(c.image_uri || '')}" data-card-name="${esc(c.name)}">
       <span class="card-name"><a href="/card/${esc(c.set_code)}/${esc(c.collector_number)}">${esc(c.name)}</a></span>
       <span class="mana-icons">${renderMana(c.mana_cost)}</span>
       ${badges}${swapBtn}${qtyControls}
