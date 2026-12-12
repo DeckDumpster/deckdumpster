@@ -159,6 +159,8 @@ def test_moving_a_copy_a_deck_holds_asks_first_and_names_the_deck(page, accept, 
 def test_adding_a_pick_files_only_its_free_copies(page):
     page.click("#add-cards")
     page.fill("#picker-search", "orni")
+    page.wait_for_selector("#picker-dropdown .ac-item")
+    assert _fits(page)
     page.click("#picker-dropdown .ac-item")
     page.click("#add-picked")
     page.wait_for_selector("#add-cards-modal.active", state="detached")
