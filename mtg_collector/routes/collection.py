@@ -862,6 +862,65 @@ def collection_growth(get_conn, params: dict):
     return Json(result)
 
 
+def offered_finish(conn, printing_id: str, finish: str | None) -> str:
+    """The finish a copy of a printing gets: the one asked for, or its only one.
+
+    Raises ValueError with the refusal. Shared by the /mcp tools that add or
+    correct a copy and PUT /api/collection/<id>.
+    """
+    from mtg_collector.db.models import PrintingRepository
+
+    printing = PrintingRepository(conn).get(printing_id)
+    if printing is None:
+        raise ValueError(f"unknown printing_id {printing_id!r}")
+    finishes = printing.finishes
+    if finish is None:
+        if len(finishes) != 1:
+            raise ValueError(
+                f"printing {printing_id!r} offers several finishes; say which with finish: "
+                f"{finishes}")
+        return finishes[0]
+    if finish not in finishes:
+        raise ValueError(
+            f"finish {finish!r} is not offered by printing {printing_id!r}; "
+            f"available: {finishes}")
+    return finish
+
+
+def update_copy_entry(conn, entry, data: dict) -> None:
+    """Correct a copy's printing, condition, finish and purchase price. Does not commit.
+
+    Partial: only the keys in ``data`` change. Raises ValueError with the
+    refusal. Shared by PUT /api/collection/<id> and the /mcp `update_copy` tool.
+    """
+    from mtg_collector.db.models import CollectionRepository, PrintingRepository
+    from mtg_collector.utils import CONDITIONS
+
+    if "printing_id" in data:
+        if PrintingRepository(conn).get(data["printing_id"]) is None:
+            raise ValueError(f"unknown printing_id {data['printing_id']!r}")
+        entry.printing_id = data["printing_id"]
+    if "condition" in data:
+        if data["condition"] not in CONDITIONS:
+            raise ValueError(
+                f"invalid condition {data['condition']!r}; "
+                f"expected one of: {', '.join(CONDITIONS)}")
+        entry.condition = data["condition"]
+    if "finish" in data:
+        if data["finish"] is None:
+            raise ValueError("finish cannot be cleared")
+        entry.finish = offered_finish(conn, entry.printing_id, data["finish"])
+    elif "printing_id" in data:
+        # The page's "Change printing" sends no finish. As on add, a printing
+        # with one finish has that one; otherwise the copy's must be offered.
+        only = PrintingRepository(conn).get(entry.printing_id).finishes
+        entry.finish = offered_finish(
+            conn, entry.printing_id, only[0] if len(only) == 1 else entry.finish)
+    if "purchase_price" in data:
+        entry.purchase_price = data["purchase_price"]
+    CollectionRepository(conn).update(entry)
+
+
 def collection_update(get_conn, entry_id: int, data: dict):
     """Update a collection entry (partial update)."""
     from mtg_collector.db.models import CollectionRepository
@@ -869,32 +928,25 @@ def collection_update(get_conn, entry_id: int, data: dict):
     conn = get_conn()
     try:
         init_db(conn)
-        repo = CollectionRepository(conn)
-        entry = repo.get(entry_id)
+        entry = CollectionRepository(conn).get(entry_id)
         if entry is None:
             return Json({"error": "Not found"}, 404)
-        if "printing_id" in data:
-            entry.printing_id = data["printing_id"]
-        if "condition" in data:
-            entry.condition = data["condition"]
-        if "finish" in data:
-            entry.finish = data["finish"]
-        if "purchase_price" in data:
-            entry.purchase_price = data["purchase_price"]
-        repo.update(entry)
+        try:
+            update_copy_entry(conn, entry, data)
+        except ValueError as e:
+            return Json({"error": str(e)}, 400)
         conn.commit()
     finally:
         conn.close()
     return Json({"ok": True})
 
 
-def collection_history(get_conn, collection_id: int):
-    """Return combined status + movement history for a collection entry."""
+def copy_history(conn, collection_id: int) -> dict:
+    """A copy's status history, movement history, and the two merged by time.
+
+    Shared by GET /api/collection/<id>/history and the /mcp `get_copy_history` tool.
+    """
     from mtg_collector.db.models import CollectionRepository
-    from mtg_collector.db.schema import init_db
-    conn = get_conn()
-    init_db(conn)
-    repo = CollectionRepository(conn)
 
     # Status history
     status_rows = conn.execute(
@@ -911,7 +963,7 @@ def collection_history(get_conn, collection_id: int):
     # Movement history
     movement_history = [
         dict(row, type="movement")
-        for row in repo.get_movement_history(collection_id)
+        for row in CollectionRepository(conn).get_movement_history(collection_id)
     ]
 
     # Combined chronological
@@ -920,12 +972,21 @@ def collection_history(get_conn, collection_id: int):
         key=lambda x: (x["changed_at"], x["id"]),
     )
 
-    conn.close()
-    return Json({
+    return {
         "status_history": status_history,
         "movement_history": movement_history,
         "combined": combined,
-    })
+    }
+
+
+def collection_history(get_conn, collection_id: int):
+    """Return combined status + movement history for a collection entry."""
+    from mtg_collector.db.schema import init_db
+    conn = get_conn()
+    init_db(conn)
+    history = copy_history(conn, collection_id)
+    conn.close()
+    return Json(history)
 
 
 def collection_copies(get_conn, params: dict):
