@@ -1,6 +1,7 @@
 """The v1 tool contract on /mcp (sp-oargj8), through auth, tenant binding and transport."""
 
 import json
+import shutil
 from collections import Counter
 from contextlib import closing
 
@@ -2305,12 +2306,12 @@ def test_list_sets_names_every_set_and_product_a_booster_can_be_opened_from(worl
     assert fdn["products"] == sorted(world.api("GET", "/api/products?set=fdn"))
 
 
-def test_set_completion_and_owned_counts_are_the_callers_own(world, copy_db, migrated_fixture_db):
+def test_set_completion_and_owned_counts_are_the_callers_own(world, migrated_fixture_db):
     code = _set_of(world, world.two)
     # bobby gets the same catalogue and no copies.
     for sibling in paths.tenant_sqlite_siblings(world.ids["bobby"]):
         sibling.unlink(missing_ok=True)
-    copy_db(migrated_fixture_db, paths.tenant_db_file(world.ids["bobby"]))
+    shutil.copyfile(migrated_fixture_db, paths.tenant_db_file(world.ids["bobby"]))
 
     row = next(s for s in world.ok("list_sets", who="bobby")["sets"] if s["set_code"] == code)
     assert row["owned_all"] == 0 and row["total_all"] > 0
