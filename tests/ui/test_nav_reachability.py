@@ -234,8 +234,12 @@ def test_a_link_the_markup_has_and_a_media_query_hides_does_not_count(browser, b
     assert "/sets" not in narrow
 
 
+#: Whether the rendered page is wider than the window it is in.
+_SCROLLS_SIDEWAYS = "document.documentElement.scrollWidth > window.innerWidth"
+
+
 def _home_links(browser, base_url, viewport):
-    """Whether each routed page renders a visible link to `/`, keyed by path.
+    """For each routed page: (has a visible link to `/`, scrolls sideways).
 
     One context and one page for the whole sweep: these are ~25 navigations per
     viewport and a fresh context each time is the bulk of the cost. Nothing here
@@ -258,7 +262,10 @@ def _home_links(browser, base_url, viewport):
             page.wait_for_selector(
                 "body", state="attached", timeout=budget_ms(ROUND_TRIP_BUDGET_MS)
             )
-            found[path] = page.eval_on_selector_all("a[href]", _HAS_VISIBLE_HOME_LINK)
+            found[path] = (
+                page.eval_on_selector_all("a[href]", _HAS_VISIBLE_HOME_LINK),
+                page.evaluate(_SCROLLS_SIDEWAYS),
+            )
         return found
     finally:
         context.close()
@@ -278,7 +285,7 @@ def test_every_routed_page_links_back_to_the_homepage(home_links):
     """
     viewport, found = home_links
 
-    stranded = sorted(path for path, has_link in found.items() if not has_link)
+    stranded = sorted(path for path, (has_link, _) in found.items() if not has_link)
 
     assert not stranded, (
         f"pages rendering no visible link to / at the {viewport} viewport "
@@ -286,6 +293,20 @@ def test_every_routed_page_links_back_to_the_homepage(home_links):
         "header (`.site-header`, as /sets and /card/:set/:cn have it), or — if "
         "it is genuinely a page nobody should leave forwards — add it to "
         "HOME_LINK_EXEMPT in this file with the reason."
+    )
+
+
+def test_no_routed_page_scrolls_sideways_on_a_phone(home_links):
+    """law-no-horizontal-scroll-on-mobile, over the same default-deny sweep."""
+    viewport, found = home_links
+    if viewport != "narrow":
+        pytest.skip("only the phone-width viewport is held to this")
+
+    overflowing = sorted(path for path, (_, scrolls) in found.items() if scrolls)
+
+    assert not overflowing, (
+        f"pages wider than the {viewport} viewport {VIEWPORTS[viewport]}: "
+        f"{overflowing}. Wrap or fit the row, tile or table that sticks out."
     )
 
 

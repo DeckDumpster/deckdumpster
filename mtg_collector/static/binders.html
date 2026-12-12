@@ -114,6 +114,18 @@ main { padding: 24px; }
 
 .empty-state { text-align: center; padding: 48px 24px; color: #888; font-size: 1.1rem; }
 .card-table input[type="checkbox"] { cursor: pointer; }
+
+/* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
+@media (max-width: 600px) {
+  .page-bar { padding: 12px; }
+  main { padding: 12px; }
+  .detail-header .info { min-width: 0; flex-basis: 100%; overflow-wrap: anywhere; }
+  .binder-card { overflow-wrap: anywhere; }
+  .card-table { font-size: 0.75rem; }
+  .card-table th, .card-table td { padding: 6px 3px; }
+  .card-table td:nth-child(2) { overflow-wrap: anywhere; }
+  .card-table th { font-size: 0.65rem; text-transform: none; letter-spacing: 0; }
+}
 </style>
 </head>
 <body>

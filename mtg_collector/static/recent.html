@@ -547,6 +547,13 @@ body {
   font-weight: 600;
   font-size: 0.8rem;
 }
+
+/* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
+@media (max-width: 600px) {
+  .page-bar { padding: 10px 12px; flex-wrap: wrap; }
+  .right-controls { width: 100%; margin-left: 0; flex-wrap: wrap; }
+  #assign-target { flex: 1; min-width: 0; }
+}
 </style>
 </head>
 <body>
