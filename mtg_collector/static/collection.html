@@ -2398,7 +2398,7 @@ function showCardModal(card) {
           if (!container) return;
           container.innerHTML = copies.map(copy => {
             const statusClass = copy.status === 'ordered' ? 'ordered' : 'owned';
-            const statusLabel = copy.status === 'ordered' ? 'Ordered' : 'Owned';
+            const statusLabel = copy.status.charAt(0).toUpperCase() + copy.status.slice(1);
             const sellerName = copy.order_seller || copy.seller_name;
             const seller = sellerName
               ? ` &middot; <a href="/orders/${copy.order_id}" style="color:#e94560;font-size:0.8rem">${sellerName}</a>`
