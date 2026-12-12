@@ -32,7 +32,9 @@ CARD = {
     "frame_effects": "[]", "colors": '["R"]', "finishes": '["nonfoil"]',
 }
 COPY = {"id": 5, "printing_id": "p-bolt", "status": "owned", "finish": "nonfoil",
-        "condition": "Near Mint", "source": "manual"}
+        "condition": "Near Mint", "source": "manual",
+        "allowed_statuses": ["listed", "sold", "traded", "gifted", "lost", "removed", "ordered"],
+        "status_allows_delete": True}
 
 
 def test_the_served_collection_page_uses_the_shared_modal_and_has_none_of_its_own(tmp_path):
@@ -64,6 +66,12 @@ def _fulfill(route):
         out = {"rows": [CARD], "total": 1, "total_qty": 1, "total_value": 0, "limit": 250, "offset": 0}
     elif path == "/api/collection/copies":
         out = [COPY]
+    elif path == "/api/orders/1":
+        out = {"id": 1}
+    elif path == "/api/orders/1/cards":
+        out = [{**CARD, "id": 5, "status": "owned", "condition": "Near Mint"}]
+    elif path == "/api/card/by-set-cn":
+        out = CARD
     elif path == "/api/settings":
         out = {}
     elif path.startswith("/api/") and path != "/api/price-history":
@@ -75,6 +83,10 @@ def _fulfill(route):
         return
     if path == "/collection":
         file = STATIC / "collection.html"
+    elif path == "/orders/1":
+        file = STATIC / "order_detail.html"
+    elif path.startswith("/card/"):
+        file = STATIC / "card_detail.html"
     elif path.startswith("/static/"):
         file = STATIC / path.removeprefix("/static/")
     else:
@@ -140,3 +152,91 @@ def test_clicking_the_set_in_the_modal_closes_it_and_filters_the_search(page):
 
     page.wait_for_selector(".card-modal-overlay.active", state="detached")
     assert page.locator("#search-input").input_value() == "s:m10"
+
+
+def _offered(page):
+    select = page.locator(".card-modal-overlay.active #copies-container .dispose-select")
+    select.wait_for()
+    return select.locator("option").evaluate_all(
+        "opts => opts.map(o => o.value).filter(Boolean)")
+
+
+def test_a_sold_copy_offers_going_back_to_owned_in_the_card_modal(page, monkeypatch):
+    monkeypatch.setitem(COPY, "status", "sold")
+    monkeypatch.setitem(COPY, "allowed_statuses", ["owned"])
+    monkeypatch.setitem(COPY, "status_allows_delete", False)
+
+    page.locator(".collection-table tbody tr .card-name").first.click()
+
+    assert _offered(page) == ["owned"]
+    assert page.locator(".card-modal-overlay.active .delete-copy-btn").count() == 0
+
+
+def test_the_card_modal_offers_exactly_what_the_server_says_a_copy_may_become(page, monkeypatch):
+    monkeypatch.setitem(COPY, "status", "listed")
+    monkeypatch.setitem(COPY, "allowed_statuses", ["owned", "sold"])
+    monkeypatch.setitem(COPY, "status_allows_delete", False)
+
+    page.locator(".collection-table tbody tr .card-name").first.click()
+
+    assert _offered(page) == ["owned", "sold"]
+
+
+def test_card_detail_offers_a_removed_copy_back_and_shows_the_servers_refusal(page, monkeypatch):
+    monkeypatch.setitem(COPY, "status", "removed")
+    monkeypatch.setitem(COPY, "allowed_statuses", ["owned"])
+    monkeypatch.setitem(COPY, "status_allows_delete", False)
+    alerts = []
+
+    def refuse(route):
+        route.fulfill(status=400, content_type="application/json", body=json.dumps(
+            {"error": "copy 5 is reserved by deck 'Burn' (id 1); release it from the deck first"}))
+
+    def dismiss(dialog):
+        alerts.append(dialog.message)
+        dialog.dismiss()
+
+    page.route("**/api/collection/5/dispose", refuse)
+    page.on("dialog", dismiss)
+    page.goto("https://collection.test/card/m10/146")
+    select = page.locator("#copies-container .dispose-select")
+    select.wait_for()
+    assert select.locator("option").evaluate_all(
+        "opts => opts.map(o => o.value).filter(Boolean)") == ["owned"]
+
+    select.select_option("owned")
+    with page.expect_event("dialog"):
+        page.locator("#copies-container .dispose-btn").click()
+
+    assert "reserved by deck 'Burn'" in alerts[0]
+
+
+def test_the_card_modals_copy_summary_names_a_sold_copys_status(page, monkeypatch):
+    monkeypatch.setitem(COPY, "status", "sold")
+    monkeypatch.setitem(COPY, "allowed_statuses", ["owned"])
+
+    page.locator(".collection-table tbody tr .card-name").first.click()
+
+    status = page.locator(".card-modal-overlay.active #modal-copies-container .copy-status")
+    status.wait_for()
+    assert status.inner_text() == "Sold"
+
+
+def test_removing_a_held_card_from_an_order_shows_the_servers_refusal(page):
+    refusal = "copy 5 is held by cube 'Keeper' (id 1); release it from the cube first"
+    alerts = []
+
+    def answer(dialog):
+        if dialog.type == "alert":
+            alerts.append(dialog.message)
+        dialog.accept()
+
+    page.route("**/api/collection/5*", lambda route: route.fulfill(
+        status=400, content_type="application/json", body=json.dumps({"error": refusal})))
+    page.on("dialog", answer)
+    page.goto("https://collection.test/orders/1")
+
+    with page.expect_event("dialog", lambda d: d.type == "alert"):
+        page.locator('[title="Remove card"]').click()
+
+    assert alerts == [refusal]
