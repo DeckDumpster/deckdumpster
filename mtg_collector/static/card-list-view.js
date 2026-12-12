@@ -1,4 +1,4 @@
-/* card-list-view.js — what the deck builder and the cube page share of a card list:
+/* card-list-view.js — what the deck builder, the cube page and the binder page share of a card list:
    the type categories and their group header, the card grid with its column control,
    and the hover preview.  Depends on: shared.js (esc, getRarityColor). */
 
@@ -21,7 +21,8 @@ function cardTypeGroup(typeLine) {
 
 /* ── Sorting and grouping a list of cards ──
    A card here is a cube line or deck card: name, cmc, rarity, colors (list), type_line,
-   set_code and collector_number (null with no printing), price, counts. */
+   set_code and collector_number (null with no printing), price, and counts (cube)
+   or status (a binder's copy). */
 const CARD_RARITY_RANK = { common: 0, uncommon: 1, rare: 2, mythic: 3 };
 const cardByName = (a, b) => a.name.localeCompare(b.name);
 const cardNum = (v, missing) => (v == null ? missing : v);
@@ -57,7 +58,8 @@ const CARD_COMPARE = {
   cn: (a, b) => cardNumberCompare(a.collector_number, b.collector_number) || cardByName(a, b),
   price: (a, b) => cardNum(b.price, -1) - cardNum(a.price, -1) || cardByName(a, b),
   status: (a, b) => cardNum(b.counts && b.counts.to_buy, 0) - cardNum(a.counts && a.counts.to_buy, 0)
-    || cardNum(b.counts && b.counts.short, 0) - cardNum(a.counts && a.counts.short, 0) || cardByName(a, b),
+    || cardNum(b.counts && b.counts.short, 0) - cardNum(a.counts && a.counts.short, 0)
+    || (a.status || '').localeCompare(b.status || '') || cardByName(a, b),
 };
 
 const CARD_GROUPS = [['type', 'Group: type'], ['set', 'Group: set']];

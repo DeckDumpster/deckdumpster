@@ -31,6 +31,7 @@ SAMPLES = {
     "/batches/": "/batches/1",
     "/orders/": "/orders/1",
     "/cubes/": "/cubes/1",
+    "/binders/": "/binders/1",
 }
 PATHS = [SAMPLES[r.path] if r.parametrized else r.path for r in PAGE_ROUTES]
 

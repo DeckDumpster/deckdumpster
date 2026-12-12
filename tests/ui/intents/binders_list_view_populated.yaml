@@ -9,4 +9,5 @@ description: >
   Binder" and "Foil Collection") rendered as a card grid. Each binder
   card displays the name, card count (6 each), and any metadata that
   was set (color, binder type badge). Clicking a binder card takes me
-  to its detail view.
+  to that binder's page, where each card row shows its status and price
+  and the page bar shows the binder's total value.

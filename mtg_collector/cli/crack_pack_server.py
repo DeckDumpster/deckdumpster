@@ -25,6 +25,7 @@ from mtg_collector.db.enrich import (
     enrich_columns,
     enrich_joins,
     enrich_price_joins,
+    first_price_source,
 )
 from mtg_collector.http_cache import (
     CACHE_API,
@@ -1145,10 +1146,7 @@ _TCG_PRICE_JOINS = _ENRICH_JOINS[2:3]
 
 def _display_price(conn) -> tuple[str, str, list[str]]:
     """(first source, the price expression, the joins that expression needs)."""
-    row = conn.execute(
-        "SELECT value FROM settings WHERE key = 'price_sources'"
-    ).fetchone()
-    first_source = (row["value"] if row else "tcg,ck").split(",")[0]
+    first_source = first_price_source(conn)
     if first_source == "ck":
         return first_source, _CK_PRICE_SQL, list(_CK_PRICE_JOINS)
     return first_source, _TCG_PRICE_SQL, list(_TCG_PRICE_JOINS)
@@ -7085,7 +7083,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         from mtg_collector.db.models import BinderRepository
         repo = BinderRepository(conn)
-        cards = repo.get_cards(binder_id)
+        cards = self._finish_deck_cards(repo.get_cards(binder_id))
         conn.close()
         self._send_json(cards)
 
