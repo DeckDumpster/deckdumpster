@@ -2251,6 +2251,14 @@ _FREE_FOR_DECK_SQL = (
 )
 
 
+def _claim(found: List[int], candidates: List[int], quantity: int, claimed: set) -> None:
+    """Fill ``found`` up to ``quantity`` from candidates no line has claimed."""
+    for copy_id in candidates:
+        if len(found) < quantity and copy_id not in claimed:
+            found.append(copy_id)
+            claimed.add(copy_id)
+
+
 class DeckRepository:
     """CRUD operations for decks table."""
 
@@ -3032,13 +3040,7 @@ class DeckRepository:
         # A write that changes nothing: it takes the write lock, so the copies
         # chosen below cannot be taken meanwhile.
         self.conn.execute("UPDATE decks SET id = id WHERE 0")
-        held: Dict[int, List[str]] = {}
-        for row in self.conn.execute(
-            "SELECT collection_id, zone FROM deck_cards "
-            "WHERE deck_id = ? AND collection_id IS NOT NULL",
-            (deck_id,),
-        ):
-            held.setdefault(row["collection_id"], []).append(row["zone"])
+        held = self._held_zones(deck_id)
 
         wanted = []
         for line in lines:
@@ -3059,10 +3061,7 @@ class DeckRepository:
         claimed: set = set()
 
         def take(line, found, candidates):
-            for copy_id in candidates:
-                if len(found) < line["quantity"] and copy_id not in claimed:
-                    found.append(copy_id)
-                    claimed.add(copy_id)
+            _claim(found, candidates, line["quantity"], claimed)
 
         for line, _, free, found in wanted:
             take(line, found, [
@@ -3094,6 +3093,17 @@ class DeckRepository:
         zones = {copy_id: line["zone"] for line, _, _, found in wanted for copy_id in found}
         self._construct_holding(deck_id, held, zones)
         return {"missing": []}
+
+    def _held_zones(self, deck_id: int) -> Dict[int, List[str]]:
+        """The copies a deck holds, each with its rows' zones."""
+        held: Dict[int, List[str]] = {}
+        for row in self.conn.execute(
+            "SELECT collection_id, zone FROM deck_cards "
+            "WHERE deck_id = ? AND collection_id IS NOT NULL",
+            (deck_id,),
+        ):
+            held.setdefault(row["collection_id"], []).append(row["zone"])
+        return held
 
     def _construct_holding(self, deck_id: int, held: Dict[int, List[str]],
                            zones: Dict[int, str]) -> None:
@@ -3190,16 +3200,14 @@ class DeckRepository:
         Returns {matched: [...], missing: [...], total_matched, total_missing}.
         """
         expected = self.get_expected_cards(deck_id)
-        held: Dict[int, List[str]] = {}
-        held_rows = self.conn.execute(
-            "SELECT col.id, col.printing_id, col.finish, p.oracle_id, dc.zone "
+        held = self._held_zones(deck_id)
+        held_copies = self.conn.execute(
+            "SELECT DISTINCT col.id, col.printing_id, col.finish, p.oracle_id "
             "FROM deck_cards dc JOIN collection col ON col.id = dc.collection_id "
             "JOIN printings p ON col.printing_id = p.printing_id "
             "WHERE dc.deck_id = ? ORDER BY col.id",
             (deck_id,),
         ).fetchall()
-        for row in held_rows:
-            held.setdefault(row["id"], []).append(row["zone"])
 
         # NULL finish means old/unresolved data — treat as nonfoil (the default).
         finishes = [e["finish"] if e["finish"] is not None else "nonfoil" for e in expected]
@@ -3208,28 +3216,25 @@ class DeckRepository:
         # see what an earlier line took.
         claimed: set = set()
 
-        def take(i, copy_ids):
-            for copy_id in copy_ids:
-                if len(found[i]) < expected[i]["quantity"] and copy_id not in claimed:
-                    found[i].append(copy_id)
-                    claimed.add(copy_id)
+        # Held copies first: every line takes those of its printing in its zone,
+        # then of its printing, before any line takes a held substitute.
+        for own_printing, own_zone in ((True, True), (True, False), (False, True), (False, False)):
+            for exp, finish, found_ids in zip(expected, finishes, found):
+                _claim(found_ids, [
+                    c["id"] for c in held_copies
+                    if c["oracle_id"] == exp["oracle_id"] and c["finish"] == finish
+                    and (not own_printing or c["printing_id"] == exp["printing_id"])
+                    and (not own_zone or exp["zone"] in held[c["id"]])
+                ], exp["quantity"], claimed)
 
-        # Every line takes the held copies of its own printing before any line
-        # takes a held substitute, those in its zone first.
-        for own_printing in (True, False):
-            for i, exp in enumerate(expected):
-                take(i, [r["id"] for r in sorted(held_rows, key=lambda r: r["zone"] != exp["zone"])
-                         if r["oracle_id"] == exp["oracle_id"] and r["finish"] == finishes[i]
-                         and (r["printing_id"] == exp["printing_id"]) == own_printing])
-
-        for i, exp in enumerate(expected):
-            take(i, [r["id"] for r in self.conn.execute(
+        for exp, finish, found_ids in zip(expected, finishes, found):
+            _claim(found_ids, [r["id"] for r in self.conn.execute(
                 "SELECT col.id FROM collection col "
                 "JOIN printings p ON col.printing_id = p.printing_id "
                 f"WHERE p.oracle_id = ? AND col.finish = ? AND {FREE_COPY_SQL} "
                 "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id",
-                (exp["oracle_id"], finishes[i], exp["printing_id"]),
-            )])
+                (exp["oracle_id"], finish, exp["printing_id"]),
+            )], exp["quantity"], claimed)
 
         matched = []
         missing = []
