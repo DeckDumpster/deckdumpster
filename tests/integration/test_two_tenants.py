@@ -129,6 +129,7 @@ def ids(alice, alice_group, alice_cube):
         "order": _first_id(alice, "/api/orders"),
         "batch": _first_id(alice, "/api/batches"),
         "view": _first_id(alice, "/api/views"),
+        "wishlist": _first_id(alice, "/api/wishlist"),
         "copy": _ok(alice, "/api/collection/copies?printing_id="
                     + _ok(alice, "/api/collection?limit=1")["rows"][0]["printing_id"])[0]["id"],
     }
@@ -144,6 +145,7 @@ BY_ID = {
     "order": "/api/orders/{order}",
     "batch-cards": "/api/batches/{batch}/cards",
     "view": "/api/views/{view}",
+    "wishlist-entry": "/api/wishlist/{wishlist}",
 }
 
 CHILD_LISTS = {
