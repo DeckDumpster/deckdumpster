@@ -1,5 +1,7 @@
 """Delete command: mtg delete <id>"""
 
+import sys
+
 from mtg_collector.db import CollectionRepository, get_connection, init_db
 
 
@@ -57,8 +59,11 @@ def run(args):
             print("Cancelled.")
             return
 
-    conn.execute("DELETE FROM ingest_lineage WHERE collection_id = ?", (args.id,))
-    deleted = collection_repo.delete(args.id)
+    try:
+        deleted = collection_repo.delete_with_lineage(args.id)
+    except ValueError as e:
+        print(e)
+        sys.exit(1)
     conn.commit()
 
     if deleted:

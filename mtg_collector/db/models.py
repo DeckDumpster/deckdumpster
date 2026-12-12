@@ -1243,11 +1243,8 @@ class CollectionRepository:
             entry.sale_price = sale_price
         return self.update(entry, status_note=note)
 
-    def delete_with_lineage(self, entry_id: int) -> bool:
-        """Delete a collection entry and its ingest_lineage rows.
-
-        Raises ValueError with the refusal if the delete rule forbids it.
-        """
+    def check_deletable(self, entry_id: int) -> None:
+        """Raise ValueError with the refusal if a copy may not be deleted."""
         entry = self.get(entry_id)
         if not entry:
             raise ValueError(f"Collection entry {entry_id} not found")
@@ -1255,11 +1252,28 @@ class CollectionRepository:
         if refusal is not None:
             raise ValueError(refusal)
 
+    def delete_with_lineage(self, entry_id: int) -> bool:
+        """Delete a collection entry and its ingest_lineage rows.
+
+        Raises ValueError with the refusal if the delete rule forbids it.
+        """
+        self.check_deletable(entry_id)
         self.conn.execute(
             "DELETE FROM ingest_lineage WHERE collection_id = ?", (entry_id,)
         )
         _release_batch_slot(self.conn, entry_id)
         return self.delete(entry_id)
+
+    def delete_all_with_lineage(self, ids: List[int]) -> int:
+        """Delete every one of these copies, or none. Returns how many.
+
+        Raises ValueError with the first refusal before anything is written.
+        """
+        for entry_id in ids:
+            self.check_deletable(entry_id)
+        for entry_id in ids:
+            self.delete_with_lineage(entry_id)
+        return len(ids)
 
     def bulk_delete(self, ids: List[int]) -> Dict[str, List[int]]:
         """Delete multiple collection entries with lineage cleanup.
