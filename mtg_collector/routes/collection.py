@@ -844,6 +844,31 @@ def collection_growth(get_conn, params: dict):
     return Json(result)
 
 
+def offered_finish(conn, printing_id: str, finish: str | None) -> str:
+    """The finish a copy of a printing gets: the one asked for, or its only one.
+
+    Raises ValueError with the refusal. Shared by POST /api/collection and the
+    /mcp `add_copy` tool, so both refuse in the same words.
+    """
+    from mtg_collector.db.models import PrintingRepository
+
+    printing = PrintingRepository(conn).get(printing_id)
+    if printing is None:
+        raise ValueError(f"unknown printing_id {printing_id!r}")
+    finishes = printing.finishes
+    if finish is None:
+        if len(finishes) != 1:
+            raise ValueError(
+                f"printing {printing_id!r} offers several finishes; say which with finish: "
+                f"{finishes}")
+        return finishes[0]
+    if finish not in finishes:
+        raise ValueError(
+            f"finish {finish!r} is not offered by printing {printing_id!r}; "
+            f"available: {finishes}")
+    return finish
+
+
 def collection_update(get_conn, entry_id: int, data: dict):
     """Update a collection entry (partial update)."""
     from mtg_collector.db.models import CollectionRepository
@@ -947,6 +972,10 @@ def collection_receive(get_conn, collection_id: int):
     return Json({"received": 1 if ok else 0})
 
 
+# The most copies one add may make; the /mcp `add_copy` schema states the same.
+MAX_ADD_QTY = 1000
+
+
 def add_copy_entry(conn, entry) -> dict:
     """Insert one copy and fulfil one matching wishlist row. Does not commit.
 
@@ -988,7 +1017,11 @@ def add_copy_entry(conn, entry) -> dict:
 
 
 def collection_add(get_conn, data: dict):
-    """Add a card to the collection manually.
+    """Add copies of a printing to the collection manually.
+
+    `finish` must be one the printing offers, and may be left out only when it
+    offers one (`offered_finish`).  `qty` (default 1) adds that many identical
+    copies in one transaction; `id` is the first of them.
 
     An optional `batch` descriptor — `{batch_uuid, batch_type, name,
     set_code}` — files the new copy under a batch, creating that batch on
@@ -1013,7 +1046,10 @@ def collection_add(get_conn, data: dict):
     if not printing_id:
         return Json({"error": "printing_id is required"}, 400)
 
-    finish = data.get("finish", "nonfoil")
+    finish = data.get("finish")
+    qty = data.get("qty", 1)
+    if type(qty) is not int or not 1 <= qty <= MAX_ADD_QTY:
+        return Json({"error": f"qty must be a whole number from 1 to {MAX_ADD_QTY}"}, 400)
     condition = data.get("condition") or "Near Mint"
     if condition not in CONDITIONS:
         return Json({"error": f"Unknown condition: {condition}"}, 400)
@@ -1040,6 +1076,11 @@ def collection_add(get_conn, data: dict):
     try:
         init_db(conn)
 
+        try:
+            finish = offered_finish(conn, printing_id, finish)
+        except ValueError as e:
+            return Json({"error": str(e)}, 400)
+
         batch_id = None
         batch_repo = BatchRepository(conn)
         if batch_spec is not None:
@@ -1051,29 +1092,31 @@ def collection_add(get_conn, data: dict):
                 set_code=batch_spec.get("set_code"),
             ))
 
-        entry = CollectionEntry(
-            id=None,
-            printing_id=printing_id,
-            finish=finish,
-            condition=condition,
-            acquired_at=acquired_at,
-            purchase_price=purchase_price,
-            source=source,
-            batch_id=batch_id,
-        )
-        added = add_copy_entry(conn, entry)
-        new_id = added["id"]
-        fulfilled_wishlist_id = added.get("fulfilled_wishlist_id")
+        added = [
+            add_copy_entry(conn, CollectionEntry(
+                id=None,
+                printing_id=printing_id,
+                finish=finish,
+                condition=condition,
+                acquired_at=acquired_at,
+                purchase_price=purchase_price,
+                source=source,
+                batch_id=batch_id,
+            ))
+            for _ in range(qty)
+        ]
         if batch_id is not None:
-            batch_repo.increment_card_count(batch_id, 1)
+            batch_repo.increment_card_count(batch_id, qty)
 
         conn.commit()
     finally:
         conn.close()
 
-    result = {"id": new_id}
-    if fulfilled_wishlist_id is not None:
-        result["fulfilled_wishlist_id"] = fulfilled_wishlist_id
+    result = {"id": added[0]["id"]}
+    fulfilled = [a["fulfilled_wishlist_id"] for a in added if "fulfilled_wishlist_id" in a]
+    if fulfilled:
+        result["fulfilled_wishlist_id"] = fulfilled[0]
+        result["fulfilled_wishlist_ids"] = fulfilled
     if batch_id is not None:
         result["batch_id"] = batch_id
     return Json(result)

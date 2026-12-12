@@ -1,0 +1,82 @@
+/* shared-add-copy.css — the controls shared-add-copy.js builds: the add form
+   and the binder's condition select with a stepper per finish. */
+.add-collection-form {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 6px;
+}
+.add-collection-form input,
+.add-collection-form select {
+  padding: 3px 6px;
+  border-radius: 3px;
+  border: 1px solid #555;
+  background: #222;
+  color: #ddd;
+  font-size: 0.75rem;
+}
+.add-collection-form input[type="date"] { width: 120px; }
+.add-collection-form input[type="number"] { width: 70px; }
+.add-collection-form input#add-qty { width: 50px; }
+.add-collection-form input[type="text"] { width: 100px; }
+.add-collection-form button {
+  padding: 3px 10px;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #2a8c5a;
+  background: #1a5c3a;
+  color: #7ee8b0;
+}
+.add-collection-form button:hover { background: #2a8c5a; }
+
+.binder-controls { border-top: 1px solid #0f3460; }
+
+.binder-controls select {
+  width: 100%;
+  margin-bottom: 4px;
+}
+
+.binder-finish {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.85rem;
+}
+.binder-finish .label { color: #888; }
+
+.binder-stepper { display: flex; align-items: center; }
+
+.binder-step {
+  width: 28px; height: 28px;
+  border: 1px solid #0f3460;
+  background: #1a1a2e;
+  color: #888;
+  font-size: 1rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  padding: 0;
+}
+.binder-step:first-child { border-radius: 6px 0 0 6px; }
+.binder-step:last-child { border-radius: 0 6px 6px 0; }
+.binder-step:hover { border-color: #e94560; color: #e0e0e0; }
+.binder-step:disabled { opacity: 0.3; cursor: not-allowed; }
+
+.binder-count {
+  min-width: 30px; height: 28px;
+  border: 1px solid #0f3460; border-left: none; border-right: none;
+  background: #16213e;
+  color: #e0e0e0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}

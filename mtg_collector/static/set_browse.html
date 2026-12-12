@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/shared-card-tile.css">
 <link rel="stylesheet" href="/static/shared-card-modal.css">
+<link rel="stylesheet" href="/static/shared-add-copy.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -253,55 +254,6 @@ button.toggle.on {
    is that hook's first user, deck_builder.html (the other caller) passes none
    and so is untouched by everything below. */
 
-.binder-controls { border-top: 1px solid #0f3460; }
-
-.binder-controls select {
-  width: 100%;
-  margin-bottom: 4px;
-}
-
-.binder-finish {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 0.85rem;
-}
-.binder-finish .label { color: #888; }
-
-.binder-stepper { display: flex; align-items: center; }
-
-.binder-step {
-  width: 28px; height: 28px;
-  border: 1px solid #0f3460;
-  background: #1a1a2e;
-  color: #888;
-  font-size: 1rem;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  user-select: none;
-  padding: 0;
-}
-.binder-step:first-child { border-radius: 6px 0 0 6px; }
-.binder-step:last-child { border-radius: 0 6px 6px 0; }
-.binder-step:hover { border-color: #e94560; color: #e0e0e0; }
-.binder-step:disabled { opacity: 0.3; cursor: not-allowed; }
-
-.binder-count {
-  min-width: 30px; height: 28px;
-  border: 1px solid #0f3460; border-left: none; border-right: none;
-  background: #16213e;
-  color: #e0e0e0;
-  font-size: 0.8rem;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-variant-numeric: tabular-nums;
-}
-
 /* A step the server rejected, said in the modal it was clicked in — the tile
    behind it may well be off screen. */
 .binder-error {
@@ -404,6 +356,7 @@ button.toggle.on {
 <script src="/static/shared-card-table.js"></script>
 <script src="/static/shared-card-tile.js"></script>
 <script src="/static/shared-card-modal.js"></script>
+<script src="/static/shared-add-copy.js"></script>
 <script>
 /* /sets/:set_code — one set laid out as a binder page.
 
@@ -457,13 +410,7 @@ let _completion = {};
    thing is Lightly Played, or the whole thing is Near Mint — so re-picking it
    per card is the tax that makes a reconciliation pass not worth doing.
    Page-scope on purpose: a reload is a new pass and starts at Near Mint. */
-const CONDITIONS = ['Near Mint', 'Lightly Played', 'Moderately Played',
-                    'Heavily Played', 'Damaged'];
-let _condition = CONDITIONS[0];
-
-/* Full words here, where there is room for them; the pips under the art use
-   the abbreviations in shared-card-tile.js because a tile has none. */
-const FINISH_NAMES = {nonfoil: 'Nonfoil', foil: 'Foil', etched: 'Etched'};
+let _condition = ADD_COPY_CONDITIONS[0];
 
 const modal = createCardModal();
 
@@ -753,24 +700,6 @@ function openModal(card) {
    shared modal already renders "Full page →", SF and CK above this block, and a
    second copy of each would be two links to the same page. */
 function renderBinderControls(card) {
-  const options = CONDITIONS.map(c =>
-    `<option value="${esc(c)}"${c === _condition ? ' selected' : ''}>${esc(c)}</option>`
-  ).join('');
-
-  // One row per finish the printing exists in — including the ones held in no
-  // copy, because an empty pocket is the one this page exists to fill.
-  const rows = card.owned.map(o => `
-      <div class="binder-finish">
-        <span class="label">${esc(FINISH_NAMES[o.finish] || o.finish)}</span>
-        <div class="binder-stepper">
-          <button type="button" class="binder-step" data-finish="${esc(o.finish)}"
-                  data-delta="-1"${o.qty ? '' : ' disabled'}>&minus;</button>
-          <span class="binder-count" data-finish="${esc(o.finish)}">${o.qty}</span>
-          <button type="button" class="binder-step" data-finish="${esc(o.finish)}"
-                  data-delta="1">+</button>
-        </div>
-      </div>`).join('');
-
   // The third treatment axis: `finishes` says a foil exists, promo_types says
   // what kind of foil it is. A badge, never a pip — you cannot own "surge".
   const kinds = parseJsonField(card.foil_kinds);
@@ -781,13 +710,9 @@ function renderBinderControls(card) {
       + `</div></div>`
     : '';
 
-  return kindsHtml + `
-    <div class="modal-section binder-controls">
-      <span class="modal-section-title">Add to collection</span>
-      <select id="binder-condition" aria-label="Condition">${options}</select>
-      ${rows}
-      <div class="binder-error" id="binder-error"></div>
-    </div>`;
+  // `owned` has a row per finish the printing exists in — including the ones
+  // held in no copy, because an empty pocket is the one this page exists to fill.
+  return kindsHtml + addCopySteppersHtml(card.owned, _condition);
 }
 
 /* Sticky, and sticky beyond this card: the pips consume it too. */
@@ -926,24 +851,14 @@ function applyDelta(card, entry, delta) {
 }
 
 async function postAdd(card, finish) {
-  try {
-    const res = await fetch('/api/collection', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        printing_id: card.printing_id,
-        finish,
-        condition: _condition,
-        source: 'binder',
-        batch: sessionBatch(),
-      }),
-    });
-    const body = await res.json();
-    if (!res.ok) return {ok: false, message: body.error || `HTTP ${res.status}`};
-    return {ok: true, batch_id: body.batch_id};
-  } catch (err) {
-    return {ok: false, message: 'Network error'};
-  }
+  const added = await postAddCopy({
+    printing_id: card.printing_id,
+    finish,
+    condition: _condition,
+    source: 'binder',
+    batch: sessionBatch(),
+  });
+  return added.ok ? {ok: true, batch_id: added.result.batch_id} : added;
 }
 
 /* The minus step. There is no "remove one copy of this printing" endpoint and

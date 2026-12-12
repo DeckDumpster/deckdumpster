@@ -1174,6 +1174,10 @@ def test_collection_add_abort_does_not_lock_db(single_db_path):
     collection row in an open write transaction, so the leaked connection pins
     the WAL write lock.
     """
+    conn = sqlite3.connect(single_db_path)
+    conn.execute("UPDATE printings SET finishes = '[\"nonfoil\"]' WHERE printing_id = 'print-1'")
+    conn.commit()
+    conn.close()
     _install_abort_trigger(
         single_db_path, "collection_add_boom", "INSERT", "status_log")
     handler = _make_handler(single_db_path)
