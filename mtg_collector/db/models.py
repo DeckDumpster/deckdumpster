@@ -2251,14 +2251,6 @@ _FREE_FOR_DECK_SQL = (
 )
 
 
-def _claim(found: List[int], candidates: List[int], quantity: int, claimed: set) -> None:
-    """Fill ``found`` up to ``quantity`` from candidates no line has claimed."""
-    for copy_id in candidates:
-        if len(found) < quantity and copy_id not in claimed:
-            found.append(copy_id)
-            claimed.add(copy_id)
-
-
 class DeckRepository:
     """CRUD operations for decks table."""
 
@@ -3061,7 +3053,7 @@ class DeckRepository:
         claimed: set = set()
 
         def take(line, found, candidates):
-            _claim(found, candidates, line["quantity"], claimed)
+            self._claim(found, candidates, line["quantity"], claimed)
 
         for line, _, free, found in wanted:
             take(line, found, [
@@ -3104,6 +3096,14 @@ class DeckRepository:
         ):
             held.setdefault(row["collection_id"], []).append(row["zone"])
         return held
+
+    @staticmethod
+    def _claim(found: List[int], candidates: List[int], quantity: int, claimed: set) -> None:
+        """Fill ``found`` up to ``quantity`` from candidates no line has claimed."""
+        for copy_id in candidates:
+            if len(found) < quantity and copy_id not in claimed:
+                found.append(copy_id)
+                claimed.add(copy_id)
 
     def _construct_holding(self, deck_id: int, held: Dict[int, List[str]],
                            zones: Dict[int, str]) -> None:
@@ -3220,7 +3220,7 @@ class DeckRepository:
         # then of its printing, before any line takes a held substitute.
         for own_printing, own_zone in ((True, True), (True, False), (False, True), (False, False)):
             for exp, finish, found_ids in zip(expected, finishes, found):
-                _claim(found_ids, [
+                self._claim(found_ids, [
                     c["id"] for c in held_copies
                     if c["oracle_id"] == exp["oracle_id"] and c["finish"] == finish
                     and (not own_printing or c["printing_id"] == exp["printing_id"])
@@ -3228,7 +3228,7 @@ class DeckRepository:
                 ], exp["quantity"], claimed)
 
         for exp, finish, found_ids in zip(expected, finishes, found):
-            _claim(found_ids, [r["id"] for r in self.conn.execute(
+            self._claim(found_ids, [r["id"] for r in self.conn.execute(
                 "SELECT col.id FROM collection col "
                 "JOIN printings p ON col.printing_id = p.printing_id "
                 f"WHERE p.oracle_id = ? AND col.finish = ? AND {FREE_COPY_SQL} "
