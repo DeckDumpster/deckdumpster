@@ -1113,3 +1113,30 @@ def test_binders_and_deck_groups_show_totals_through_the_shared_formatter(
     assert "$4,567.80" in p.locator(selector).inner_text()
     assert "function formatPrice" not in (STATIC / page_file).read_text()
     ctx.close()
+
+
+def test_the_decks_table_sorts_by_value_as_money_not_as_text(browser):
+    # Name order, value order and the order of the values as text all differ.
+    decks = [{"id": i, "name": name, "state": "idea", "total_value": value}
+             for i, (name, value) in enumerate([("A", 100), ("B", 9), ("C", 25)])]
+
+    def serve(route):
+        path = urlparse(route.request.url).path
+        if path == "/decks":
+            body = (STATIC / "decks.html").read_text().replace("/*INIT_DATA*/", json.dumps(decks))
+            route.fulfill(status=200, content_type="text/html", body=body)
+        elif path == "/api/deck-groups":
+            route.fulfill(status=200, content_type="application/json", body="[]")
+        else:
+            _fulfill(route)
+
+    ctx = browser.new_context(viewport={"width": 1200, "height": 800})
+    p = ctx.new_page()
+    p.route("**/*", serve)
+    p.goto("https://cube.test/decks")
+    p.locator("#view-table-btn").click()
+    p.locator('.deck-table th[data-col="value"]').click()
+    assert p.locator(".deck-table td a").all_inner_texts() == ["B", "C", "A"]
+    p.locator('.deck-table th[data-col="value"]').click()
+    assert p.locator(".deck-table td a").all_inner_texts() == ["A", "C", "B"]
+    ctx.close()
