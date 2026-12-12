@@ -269,7 +269,7 @@ class TestAcquireExpectedCards:
         repo = DeckRepository(db)
         repo.acquire_expected_cards(deck_a_id)
         db.commit()
-        result2 = repo.acquire_expected_cards(deck_a_id)
+        repo.acquire_expected_cards(deck_a_id)
         db.commit()
         total = db.execute("SELECT COUNT(*) FROM collection").fetchone()[0]
         assert total == 6  # 3 + 3
