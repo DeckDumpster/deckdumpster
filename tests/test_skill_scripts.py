@@ -166,14 +166,17 @@ def test_commander_save_plan_saves_the_plan(signed_in, commander, run):
 
 def test_commander_search_shows_free_copies_in_color_and_not_held(signed_in, commander, run):
     deck = make_deck(signed_in, commander)
-    (held,), _ = own(signed_in, "Forest")
+    (held,), _ = own(signed_in, "Abyssal Specter")
     signed_in.add_copies(deck, [held])
-    (swamp,), _ = own(signed_in, "Swamp")
+    (placed, free), _ = own(signed_in, "Advocate of the Beast", qty=2)
+    signed_in.add_copies(signed_in.deck("Elsewhere"), [placed])
     own(signed_in, "Island")  # outside black-green
+    assert placed < free
 
-    out = run("commander-search", deck, 't:"basic%land"')
+    out = run("commander-search", deck, "abyssal or advocate or island")
 
-    assert "Swamp" in out and f"collection_id: {swamp}\n" in out
+    assert f"collection_id: {free}\n" in out and f"collection_id: {placed}\n" not in out
+    assert "Abyssal Specter" not in out
     assert "Island" not in out
     assert "No cards found" in run("commander-search", deck, "o:nothingsaysthis")
     assert "oracle" in run("commander-search", "--syntax")

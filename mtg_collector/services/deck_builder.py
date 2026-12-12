@@ -821,6 +821,8 @@ class DeckBuilderService:
         deck = self.repo.get(deck_id)
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
+        if "Lands" not in {sp["name"] for sp in json.loads(deck.get("sub_plans") or "[]")}:
+            raise ValueError("Deck has no Lands category; add one as a sub-plan first")
 
         preferred_set = deck.get("origin_set_code")
         existing = {r["collection_id"] for r in self.conn.execute(

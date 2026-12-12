@@ -106,6 +106,14 @@ def test_add_basic_lands_answers_as_the_add_basics_endpoint_does(world, commande
     assert "at least one" in world.refused("add_basic_lands", id=one)
 
 
+def test_add_basic_lands_refuses_a_deck_with_no_lands_category(world, commander):
+    deck = world.deck("Plain", format="commander")
+    own(world, "Forest", qty=2)
+    before = world.snapshot()
+    assert "no Lands category" in world.refused("add_basic_lands", id=deck, forest=2)
+    assert world.snapshot() == before
+
+
 def test_bling_deck_lists_the_swaps_the_endpoint_lists(world, commander):
     deck = make_deck(world, commander)
     (plain,), _ = own(world, "Forest")
