@@ -32,7 +32,9 @@ CARD = {
     "frame_effects": "[]", "colors": '["R"]', "finishes": '["nonfoil"]',
 }
 COPY = {"id": 5, "printing_id": "p-bolt", "status": "owned", "finish": "nonfoil",
-        "condition": "Near Mint", "source": "manual"}
+        "condition": "Near Mint", "source": "manual",
+        "allowed_statuses": ["listed", "sold", "traded", "gifted", "lost", "removed", "ordered"],
+        "deletable": True}
 
 
 def test_the_served_collection_page_uses_the_shared_modal_and_has_none_of_its_own(tmp_path):
