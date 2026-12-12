@@ -221,6 +221,18 @@ def open_product(conn: sqlite3.Connection, data: dict) -> dict:
     if not resolvable:
         raise SealedRefused("No resolvable cards in this product")
 
+    # Checked before anything is written: a wrong id would leave the cards added
+    # with no entry marked, or another product's entry marked opened.
+    sealed_repo = SealedCollectionRepository(conn)
+    entry_id = data.get("sealed_collection_id")
+    if entry_id:
+        named = sealed_repo.get(int(entry_id))
+        if not named:
+            raise SealedRefused(f"Sealed collection entry {entry_id} not found", 404)
+        if named.sealed_product_uuid != product.uuid or named.status != "owned":
+            raise SealedRefused(
+                f"Sealed collection entry {entry_id} is not an owned entry of this product")
+
     condition = data.get("condition", "Near Mint")
     deck_id = data.get("deck_id")
 
@@ -259,7 +271,6 @@ def open_product(conn: sqlite3.Connection, data: dict) -> dict:
     batch_repo.complete(batch_id)
 
     products = SealedProductRepository(conn)
-    sealed_repo = SealedCollectionRepository(conn)
     sealed_added = 0
     for sealed_ref in _contents_of(product).get("sealed", []):
         sub_uuid = sealed_ref.get("uuid")
@@ -288,16 +299,14 @@ def _mark_opened(
     repo: SealedCollectionRepository, product: SealedProduct, condition: str, data: dict,
 ) -> None:
     entry_id = data.get("sealed_collection_id")
-    existing = None
     if entry_id:
         existing = repo.get(int(entry_id))
     else:
         owned = [e for e in repo.list_all(status="owned")
                  if e["sealed_product_uuid"] == product.uuid]
-        if owned:
-            existing = repo.get(owned[0]["id"])
+        existing = repo.get(owned[0]["id"]) if owned else None
 
-    if existing and existing.status == "owned":
+    if existing:
         # One unit is opened: it splits off when the entry holds more.
         repo.dispose(existing.id, "opened", quantity=1)
     elif data.get("track_in_sealed"):
