@@ -2416,3 +2416,25 @@ def test_open_sealed_of_an_entry_that_is_not_that_owned_product_adds_nothing(wor
     before = mcp_world.query(world.db, "SELECT COUNT(*) FROM collection")
     world.refused("open_sealed", sealed_product_uuid=uuid, sealed_collection_id=entry_id)
     assert mcp_world.query(world.db, "SELECT COUNT(*) FROM collection") == before
+
+
+def test_the_sealed_routes_keep_their_status_codes_and_bodies(world):
+    def answer(method, url, **kwargs):
+        r = world.client.request(
+            method, url, headers={"Authorization": f"Bearer {world.tokens['alice']}"}, **kwargs)
+        return r.status_code, r.json()
+
+    assert answer("POST", "/api/sealed/collection", json={}) == (
+        400, {"error": "sealed_product_uuid required"})
+    assert answer("GET", "/api/sealed/products/nothing") == (
+        404, {"error": "Sealed product 'nothing' not found"})
+    status, added = answer("POST", "/api/sealed/collection",
+                           json={"sealed_product_uuid": BUNDLE, "quantity": 2})
+    assert (status, added["quantity"], added["status"]) == (200, 2, "owned")
+    url = f"/api/sealed/collection/{added['id']}"
+    assert answer("PUT", url, json={"notes": "shelf"}) == (200, {"ok": True})
+    assert _entry_status(world, added["id"]) == "owned"
+    assert world.ok("get_sealed", id=added["id"])["entry"]["notes"] == "shelf"
+    assert answer("PUT", "/api/sealed/collection/999999", json={}) == (
+        404, {"error": "Not found"})
+    assert answer("DELETE", url) == (200, {"ok": True})

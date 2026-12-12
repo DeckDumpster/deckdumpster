@@ -415,6 +415,9 @@ Every card object (`search_cards` rows included) carries `oracle_text`, `power`/
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
 path `POST /api/collection` uses (insert plus wishlist fulfilment).
+The sealed tools and the `/api/sealed` routes share `services/sealed.py` (catalogue, list,
+add, update, open); dispose and delete are `SealedCollectionRepository`'s. Opening refuses a
+`sealed_collection_id` that is not an owned entry of the product.
 The order tools and the `/api/orders` routes share `OrderRepository`: `add_card` (one
 `ordered` copy, filed under the order's batch; it checks order and printing itself, since a
 split database enforces no foreign key), `update_fields` and `receive_order`. `delete_order` is refused while a copy
