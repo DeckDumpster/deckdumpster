@@ -2633,6 +2633,18 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             return None
         return dict(row)
 
+    def _ingest2_add_candidate(self, img, card_idx, printing):
+        """The image's candidates with `printing` among this card's: the card field picks
+        printings no saved search listed, and Recent resolves a pick out of them."""
+        matches = json.loads(img["scryfall_matches"]) if img.get("scryfall_matches") else []
+        while len(matches) <= card_idx:
+            matches.append([])
+        listed = {c.get("printing_id") or c.get("scryfall_id") for c in matches[card_idx]}
+        card_data = printing.get_card_data()
+        if printing.printing_id not in listed and card_data:
+            matches[card_idx] = _format_candidates([card_data]) + matches[card_idx]
+        return matches
+
     def _ingest2_update_image(self, conn, image_id, **updates):
         """Update columns on an ingest_images row."""
         from mtg_collector.utils import now_iso
@@ -3280,7 +3292,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             confirmed_finishes.append(None)
         confirmed_finishes[card_idx] = finish
 
-        self._ingest2_update_image(conn, image_id, disambiguated=json.dumps(disambiguated), confirmed_finishes=json.dumps(confirmed_finishes))
+        self._ingest2_update_image(
+            conn, image_id,
+            disambiguated=json.dumps(disambiguated),
+            confirmed_finishes=json.dumps(confirmed_finishes),
+            scryfall_matches=json.dumps(self._ingest2_add_candidate(img, card_idx, printing)),
+        )
 
         # Check if all cards done
         if all(d is not None for d in disambiguated):
@@ -3532,6 +3549,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         md5 = img["md5"]
 
+        printing = PrintingRepository(conn).get(printing_id)
+        if not printing:
+            conn.close()
+            self._send_json({"error": f"Printing {printing_id} not in local cache"}, 404)
+            return
+
         # Update disambiguated + confirmed_finishes on the image record
         disambiguated = json.loads(img["disambiguated"]) if img.get("disambiguated") else []
         if card_idx < len(disambiguated):
@@ -3543,7 +3566,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             confirmed_finishes[card_idx] = finish
 
         # Ensure corrected card is in scryfall_matches so recent detail can display it
-        scryfall_matches = json.loads(img["scryfall_matches"]) if img.get("scryfall_matches") else []
+        scryfall_matches = self._ingest2_add_candidate(img, card_idx, printing)
 
         # Find existing ingest_lineage entry for this image+card_idx
         lineage = conn.execute(
@@ -3552,22 +3575,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         ).fetchone()
 
         entry_id = None
-        name = "???"
-        set_code = ""
+        card_data = printing.get_card_data()
+        name = card_data.get("name", "???") if card_data else "???"
+        set_code = printing.set_code
 
         if lineage:
             # Has collection entry — swap it
             old_collection_id = lineage["collection_id"]
-            printing_repo = PrintingRepository(conn)
             collection_repo = CollectionRepository(conn)
-
-            printing = printing_repo.get(printing_id)
-            if not printing:
-                conn.close()
-                self._send_json({"error": f"Printing {printing_id} not in local cache"}, 404)
-                return
-
-            card_data = printing.get_card_data()
 
             try:
                 collection_repo.check_deletable(old_collection_id)
@@ -3591,23 +3606,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             )
             collection_repo.delete_with_lineage(old_collection_id)
 
-            if card_idx < len(scryfall_matches):
-                existing_ids = {c.get("printing_id") or c.get("scryfall_id") for c in scryfall_matches[card_idx]}
-                if printing_id not in existing_ids:
-                    formatted = _format_candidates([card_data]) if card_data else []
-                    scryfall_matches[card_idx] = formatted + scryfall_matches[card_idx]
-
-            name = card_data.get("name", "???") if card_data else "???"
-            set_code = printing.set_code
             _log_ingest(f"Corrected: {name} ({set_code.upper()}) -> collection ID {entry_id} (replaced {old_collection_id})")
-        else:
-            # No collection entry yet — just update image metadata
-            # Resolve name for response
-            if card_idx < len(scryfall_matches) and scryfall_matches[card_idx]:
-                match = next((c for c in scryfall_matches[card_idx] if (c.get("printing_id") or c.get("scryfall_id")) == printing_id), None)
-                if match:
-                    name = match.get("name", "???")
-                    set_code = match.get("set_code", "")
 
         self._ingest2_update_image(
             conn, image_id,

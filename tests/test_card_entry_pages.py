@@ -117,3 +117,29 @@ def test_the_printing_search_counts_the_owned_copies_of_each_printing(db):
 def test_the_commander_search_row_carries_the_cards_owned_count(db):
     (geist,) = _ask(db, "GET", "/api/deck-builder/commanders?q=geist")
     assert (geist["set_code"], geist["image_uri"], geist["owned"]) == ("isd", "/geist-isd.jpg", 1)
+
+
+# -- a picked printing is one of the image's candidates ---------------------------------
+
+
+@pytest.mark.parametrize("endpoint", ["confirm", "correct"])
+def test_a_printing_picked_in_the_field_is_saved_among_the_images_candidates(db, endpoint):
+    """The field's search saves nothing on a keystroke, and Recent resolves a confirmed
+    card out of the image's candidates, so the pick itself has to put it there."""
+    conn = sqlite3.connect(db)
+    image_id = conn.execute(
+        "INSERT INTO ingest_images (filename, stored_name, md5, status, disambiguated,"
+        " scryfall_matches, created_at, updated_at)"
+        " VALUES ('x.jpg', 'x.jpg', 'abc', 'DONE', ?, ?, 'then', 'then')",
+        (json.dumps([None]), json.dumps([[{"printing_id": "bolt-isd"}]]))).lastrowid
+    conn.commit()
+    conn.close()
+
+    _ask(db, "POST", f"/api/ingest2/{endpoint}",
+         {"image_id": image_id, "card_idx": 0, "printing_id": "bolt-m10", "finish": "nonfoil"})
+
+    conn = sqlite3.connect(db)
+    (matches,) = conn.execute(
+        "SELECT scryfall_matches FROM ingest_images WHERE id = ?", (image_id,)).fetchone()
+    conn.close()
+    assert [c["printing_id"] for c in json.loads(matches)[0]] == ["bolt-m10", "bolt-isd"]
