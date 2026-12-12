@@ -1559,8 +1559,8 @@ TOOLS = (
         "delete_batch",
         "Undo an import: delete the batch and the copies it added. Refused, naming them, "
         "once any has moved (no longer owned, or on a deck, cube or binder; release_deck "
-        "first). An order's batch is not deleted this way: delete_copy its copies, then "
-        "delete_order.",
+        "first). An order's batch holds no import to undo: delete_copy its copies, then "
+        "delete_order, and delete_batch then removes the emptied batch.",
         _object({"id": _ID}, ("id",)), _delete_batch),
 )
 

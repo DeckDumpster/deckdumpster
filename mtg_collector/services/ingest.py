@@ -488,13 +488,16 @@ def delete_batch(conn, batch_id: int) -> dict:
     repo = BatchRepository(conn)
     batch = require_batch(repo, batch_id)
     batch_type = batch["batch_type"]
+    # What an order leaves behind once it and its copies are deleted.
+    left_over = (batch_type == "order" and batch["order_id"] is None
+                 and not repo.get_cards(batch_id))
     try:
-        if batch_type in _REVERSIBLE_BATCH_TYPES:
+        if batch_type in _REVERSIBLE_BATCH_TYPES or left_over:
             result = repo.reverse_batch(batch_id)
         elif batch_type == "jumpstart_crack":
             result = _reverse_jumpstart_crack(conn, batch)
         else:
-            why = ("; an order's copies are deleted one by one, then the order"
+            why = ("; delete an order's copies, then the order, then the emptied batch"
                    if batch_type == "order" else "")
             raise IngestError(f"Cannot reverse batch of type '{batch_type}'{why}")
     except ValueError as e:

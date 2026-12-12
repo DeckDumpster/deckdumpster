@@ -2523,3 +2523,35 @@ def test_another_tenants_batch_is_unknown(world, name, extra):
     assert world.ok("list_batches", who="bobby") == {"batches": []}
     assert "Batch not found" in world.refused(name, who="bobby", id=batch, **extra)
     assert len(world.ok("get_batch", id=batch)["cards"]) == 3  # control
+
+
+def test_an_order_batch_can_be_deleted_once_its_order_and_copies_are_gone(world):
+    world.ok("import_order", text=ORDER_TEXT, commit=True)
+    [batch] = world.ok("list_batches", type="order")["batches"]
+    copies = _batch_copy_ids(world.ok("get_batch", id=batch["id"]))
+    for copy_id in copies:
+        world.ok("delete_copy", copy_id=copy_id)
+    assert "order's" in world.refused("delete_batch", id=batch["id"])  # the order is still there
+    world.ok("delete_order", id=batch["order_id"])
+    assert world.ok("delete_batch", id=batch["id"]) == {
+        "deleted": batch["id"], "deleted_cards": 0}
+    assert world.ok("list_batches", type="order") == {"batches": []}
+
+
+@pytest.mark.parametrize("tool,arguments", [
+    ("import_list", {"text": CSV}),
+    ("import_order", {"text": ORDER_TEXT}),
+    ("import_ids", {"lines": [{"set_code": "tmp", "collector_number": "57"}]}),
+])
+@pytest.mark.parametrize("target", ["deck_id", "binder_id"])
+def test_every_import_puts_its_new_copies_on_the_deck_or_binder_named(
+        world, tool, arguments, target):
+    holder = (world.built_deck() if target == "deck_id"
+              else world.api("POST", "/api/binders", json={"name": "Box"})["id"])
+    start = _last_copy(world)
+    world.ok(tool, commit=True, **arguments, **{target: holder})
+    sql = {"deck_id": "SELECT (SELECT deck_id FROM deck_cards WHERE collection_id = c.id) "
+                      "FROM collection c WHERE c.id > ?",
+           "binder_id": "SELECT binder_id FROM collection WHERE id > ?"}[target]
+    held = mcp_world.query(world.db, sql, (start,))
+    assert held and set(held) == {(holder,)}
