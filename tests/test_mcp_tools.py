@@ -2279,10 +2279,10 @@ def test_the_orders_page_edit_is_partial_and_an_unknown_order_is_404(world):
 
 # --- binders -------------------------------------------------------------------
 
-@pytest.mark.parametrize("resource", ["deck", "group", "cube", "order", "binder"])
-def test_every_writable_resource_has_create_read_list_update_and_delete(resource):
-    assert {f"create_{resource}", f"get_{resource}", f"list_{resource}s",
-            f"update_{resource}", f"delete_{resource}"} <= TOOLS
+def test_every_resource_a_tool_creates_can_be_read_listed_updated_and_deleted():
+    resources = [name.removeprefix("create_") for name in TOOLS if name.startswith("create_")]
+    assert {f"{verb}_{r}" for r in resources for verb in ("get", "update", "delete")} <= TOOLS
+    assert {f"list_{r}s" for r in resources} <= TOOLS
 
 
 def _binder(world, name="Shelf", copy_ids=(), **fields):
@@ -2344,6 +2344,11 @@ def test_delete_binder_leaves_its_copies_in_no_binder(world):
     assert world.ok("list_binders") == {"binders": []}
     assert [(c["status"], c["binder_id"]) for c in _copies(world, world.two)] == [
         ("owned", None), ("owned", None)]
+    # A single-file database enforces the movement_log references, so its history
+    # keeps the rows and lets go of the id.
+    assert mcp_world.query(
+        world.db, "SELECT from_binder_id, to_binder_id, note FROM movement_log "
+                  "ORDER BY id") == [(None, None, None)] * 2 + [(None, None, "binder deleted")] * 2
 
 
 def test_remove_binder_copies_takes_out_only_the_copies_named(world):
