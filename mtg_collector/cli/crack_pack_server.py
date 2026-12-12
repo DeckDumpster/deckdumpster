@@ -1665,18 +1665,13 @@ def file_ingest_images(conn, image_id=None, assign_target="") -> tuple[int, list
 
 
 def _read_corners(image_path, tenant_id):
-    """Read the corners in a photo, through the fake agent when it is configured."""
+    """Read the corners in a photo: the fake agent when it is configured, else Claude."""
     from mtg_collector.services import fake_agent
     from mtg_collector.services.claude import ClaudeVision
     from mtg_collector.tenancy.apikey import tenant_api_key
 
     if _has_fake_agent():
-        try:
-            return fake_agent.read_card_corners(image_path)
-        except ValueError:
-            if not _has_api_key(tenant_id):
-                raise
-            _log_ingest("Fake agent miss, falling back to real agent")
+        return fake_agent.read_card_corners(image_path)
     return ClaudeVision(api_key=tenant_api_key(tenant_id)).read_card_corners(image_path)
 
 

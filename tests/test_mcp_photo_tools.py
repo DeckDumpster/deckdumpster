@@ -260,6 +260,20 @@ def test_confirm_photo_cards_records_the_callers_choice_and_finish(photos):
     assert [row[1] for row in filed(photos)] == ["foil"]
 
 
+def test_a_confirmed_printing_outside_the_candidates_joins_them(photos, monkeypatch):
+    monkeypatch.setattr(cps, "_ingest_executor", None)
+    image_id = web_upload(photos)
+    web_process(photos, image_id)
+    other = photos.one["printing_id"]
+
+    result = photos.ok("confirm_photo_cards", id=image_id,
+                       cards=[{"card_idx": 0, "printing_id": other}])
+
+    assert [c["printing_id"] for c in result["photo"]["cards"][0]["candidates"]] == [
+        other, BRIMSTONE_ROE]
+    assert [row[0] for row in filed(photos)] == [other]
+
+
 def test_confirm_photo_cards_files_nothing_while_a_card_is_undecided(photos, monkeypatch):
     monkeypatch.setattr(cps, "_ingest_executor", None)
     image_id = web_upload(photos)
