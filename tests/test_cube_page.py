@@ -105,8 +105,10 @@ PUTS = []
 PRINTINGS = {"grizzly bears": [{"printing_id": "p-bear", "set_code": "m10", "collector_number": "1", "set_name": "Magic 2010", "owned_count": 1}],
              "snap": [{"printing_id": "p-snap-a", "set_code": "isd", "collector_number": "78", "set_name": "Innistrad"},
                       {"printing_id": "p-snap-b", "set_code": "m10", "collector_number": "1", "set_name": "Magic 2010"}]}
-CARDS = [{"oracle_id": "bolt", "name": "Lightning Bolt", "mana_cost": "{R}", "type_line": "Instant"},
-         {"oracle_id": "light", "name": "Lightning Helix", "mana_cost": "{R}{W}", "type_line": "Instant"}]
+CARDS = [{"oracle_id": "bolt", "name": "Lightning Bolt", "mana_cost": "{R}", "type_line": "Instant",
+          "set_code": "m10", "collector_number": "146", "image_uri": "https://img.test/bolt.jpg", "owned": 2},
+         {"oracle_id": "light", "name": "Lightning Helix", "mana_cost": "{R}{W}", "type_line": "Instant",
+          "set_code": "rav", "collector_number": "213", "image_uri": "https://img.test/light.jpg", "owned": 0}]
 #: A path -> (status, body) the server refuses a write with.
 REFUSE = {}
 #: What PUT and DELETE on the cube answer: (status, body), set per test.
@@ -670,7 +672,7 @@ def _without(oracle_id):
 
 def test_picking_a_listed_card_from_the_autocomplete_raises_its_quantity_by_one(page):
     page.locator("#add-card").fill("Light")
-    page.locator('.autocomplete-item[data-oracle-id="bolt"]').click()
+    page.locator('#add-card-list .ac-item[data-key="bolt"]').click()
     page.wait_for_selector("#add-card-list", state="hidden")
 
     assert PUTS == [("/api/cubes/7/lines/bolt", {"qty": 3, "printing_id": "p-bolt"})]
@@ -678,7 +680,7 @@ def test_picking_a_listed_card_from_the_autocomplete_raises_its_quantity_by_one(
 
 def test_picking_an_unlisted_card_from_the_autocomplete_adds_it_with_one(page):
     page.locator("#add-card").fill("Light")
-    page.locator('.autocomplete-item[data-oracle-id="light"]').click()
+    page.locator('#add-card-list .ac-item[data-key="light"]').click()
     page.wait_for_selector("#add-card-list", state="hidden")
 
     assert PUTS == [("/api/cubes/7/lines/light", {"qty": 1, "printing_id": None})]

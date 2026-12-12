@@ -22,9 +22,9 @@ def steps(harness):
     # Type a search query (must be a card in the fixture DB) and wait for debounce + API
     harness.fill_by_selector("#search-input", "Beast-Kin Ranger")
     # Wait for search results.
-    harness.wait_for_visible(".search-candidate", timeout=5_000)
+    harness.wait_for_visible("#search-dropdown .ac-item", timeout=5_000)
     # Click the first search result.
-    harness.click_by_selector(".search-candidate")
+    harness.click_by_selector("#search-dropdown .ac-item")
     # Overlay closes and card list refreshes.
     harness.wait_for_hidden("#search-overlay.active", timeout=5_000)
     harness.wait_for_visible(".card-row", timeout=5_000)

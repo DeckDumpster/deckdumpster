@@ -34,7 +34,6 @@
         <div class="form-group">
           <label>Commander</label>
           <input type="text" id="cmd-input" placeholder="Search your collection..." autocomplete="off">
-          <div class="autocomplete-list" id="cmd-autocomplete" style="display:none"></div>
         </div>
         <div class="form-group">
           <label>Deck State</label>
@@ -48,42 +47,30 @@
       </div>`;
 
     const input = document.getElementById('cmd-input');
-    const acList = document.getElementById('cmd-autocomplete');
     const createBtn = document.getElementById('create-btn');
     let selectedCommander = null;
-    let debounceTimer = null;
 
     input.addEventListener('input', () => {
-      clearTimeout(debounceTimer);
       selectedCommander = null;
       createBtn.disabled = true;
-      const q = input.value.trim();
-      if (q.length < 2) { acList.style.display = 'none'; return; }
-      debounceTimer = setTimeout(() => fetchCommanders(q), 250);
     });
 
-    async function fetchCommanders(q) {
-      const res = await fetch('/api/deck-builder/commanders?q=' + encodeURIComponent(q));
-      const data = await res.json();
-      if (!data.length) { acList.style.display = 'none'; return; }
-      acList.innerHTML = data.map(c => `
-        <div class="autocomplete-item" data-oracle='${esc(JSON.stringify(c))}'>
-          <span>${esc(c.name)}</span>
-          <span class="mana-icons">${renderMana(c.mana_cost)}</span>
-        </div>`).join('');
-      acList.style.display = 'block';
-      acList.querySelectorAll('.autocomplete-item').forEach(el => {
-        el.addEventListener('click', () => {
-          selectedCommander = JSON.parse(el.dataset.oracle);
-          input.value = selectedCommander.name;
-          acList.style.display = 'none';
-          createBtn.disabled = false;
-        });
-      });
-    }
-
-    document.addEventListener('click', (e) => {
-      if (!e.target.closest('.form-group')) acList.style.display = 'none';
+    cardEntry(input, {
+      listId: 'cmd-autocomplete',
+      search: async text => {
+        const q = text.trim();
+        if (q.length < 2) return [];
+        const res = await fetch('/api/deck-builder/commanders?q=' + encodeURIComponent(q));
+        return (await res.json()).map(c => ({
+          key: c.oracle_id, label: c.name, image: c.image_uri,
+          set: `${c.set_code.toUpperCase()} #${c.collector_number}`, owned: c.owned, card: c,
+        }));
+      },
+      onPick: row => {
+        selectedCommander = row.card;
+        input.value = selectedCommander.name;
+        createBtn.disabled = false;
+      },
     });
 
     createBtn.addEventListener('click', async () => {

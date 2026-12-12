@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from mtg_collector.access import multitenant_enabled
 from mtg_collector.cli.page_routes import PageRoute, match_page_route
+from mtg_collector.db.card_entry import owned_copies, shown_printing
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.connection import get_db_path, open_catalog_connection, open_connection
 from mtg_collector.db.enrich import (
@@ -579,6 +580,8 @@ def _local_name_search(conn, name, set_code=None, limit=20):
                 continue
             data = p.get_card_data()
             if data:
+                # A reversible card's payload keeps oracle_id on its faces only.
+                data["oracle_id"] = card.oracle_id
                 results.append(data)
     return results
 
@@ -3652,6 +3655,10 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         results = _local_name_search(conn, query, set_code=resolved_set)
         formatted = _format_candidates(results)
+        owned = owned_copies(conn, list({r["oracle_id"] for r in results}))
+        per_printing = {pid: n for copies in owned.values() for pid, n in copies.items()}
+        for candidate in formatted:
+            candidate["owned"] = per_printing.get(candidate["printing_id"], 0)
 
         # Update scryfall_matches in DB if image_id provided
         if image_id is not None and card_idx is not None:
@@ -6108,6 +6115,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                LIMIT 20""",
             (f"%{q}%",),
         ).fetchall()
+        owned = owned_copies(conn, list({r["oracle_id"] for r in rows}))
         conn.close()
         seen = set()
         results = []
@@ -6124,6 +6132,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 "image_uri": r["image_uri"],
                 "set_code": r["set_code"],
                 "collector_number": r["collector_number"],
+                "owned": sum(owned[r["oracle_id"]].values()),
             })
         self._send_json(results)
 
@@ -6509,9 +6518,22 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                        AND EXISTS (SELECT 1 FROM printings p WHERE p.oracle_id = c.oracle_id)
                      ORDER BY c.name LIKE ? DESC, c.name LIMIT 20""",
                 [*args, words[0] + "%"]).fetchall()
+            owned = owned_copies(conn, [r["oracle_id"] for r in rows])
+            found = []
+            for r in rows:
+                copies = owned[r["oracle_id"]]
+                shown = shown_printing(conn, r["oracle_id"], copies)
+                found.append({
+                    **dict(r),
+                    "printing_id": shown["printing_id"],
+                    "set_code": shown["set_code"],
+                    "collector_number": shown["collector_number"],
+                    "image_uri": shown["image_uri"],
+                    "owned": sum(copies.values()),
+                })
         finally:
             conn.close()
-        self._send_json([dict(r) for r in rows])
+        self._send_json(found)
 
     def _api_card_by_name(self, params: dict):
         """Look up card(s) by name. Searches both oracle and printing names."""

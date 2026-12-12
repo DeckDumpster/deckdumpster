@@ -320,28 +320,23 @@ async function cubeOfferPrintings(line) {
 
 // ── Adding a card: a name search over the whole catalogue, owned or not ──
 function wireCubeAdd() {
-  const input = document.getElementById('add-card');
-  const list = document.getElementById('add-card-list');
-  let timer = null;
-  input.addEventListener('input', () => {
-    clearTimeout(timer);
-    const q = input.value.trim();
-    if (q.length < 2) { list.style.display = 'none'; return; }
-    timer = setTimeout(async () => {
+  cardEntry(document.getElementById('add-card'), {
+    listId: 'add-card-list',
+    search: async text => {
+      const q = text.trim();
+      if (q.length < 2) return [];
       const found = await cubeApi(`/api/cards/search?q=${encodeURIComponent(q)}`);
-      if (input.value.trim() !== q) return;
-      list.innerHTML = found.map(c => `<div class="autocomplete-item" data-oracle-id="${cubeEsc(c.oracle_id)}">
-        <span>${cubeEsc(c.name)}</span><span class="mana-icons">${renderMana(c.mana_cost)}</span></div>`).join('');
-      list.style.display = found.length ? 'block' : 'none';
-    }, 250);
-  });
-  list.addEventListener('click', e => {
-    const item = e.target.closest('.autocomplete-item');
-    if (!item) return;
-    const line = cubeLine(item.dataset.oracleId);
-    cubeSend('PUT', cubeLineUrl(item.dataset.oracleId),
-              { qty: line ? line.qty + 1 : 1, printing_id: line ? line.printing_id : null },
-              cubeEditError());
+      return found.map(c => ({
+        key: c.oracle_id, label: c.name, image: c.image_uri,
+        set: `${c.set_code.toUpperCase()} #${c.collector_number}`, owned: c.owned,
+      }));
+    },
+    onPick: row => {
+      const line = cubeLine(row.key);
+      cubeSend('PUT', cubeLineUrl(row.key),
+               { qty: line ? line.qty + 1 : 1, printing_id: line ? line.printing_id : null },
+               cubeEditError());
+    },
   });
 }
 
@@ -435,8 +430,7 @@ function renderCube(cube) {
       <div id="pack-error" class="error"></div>
       ${packs || '<p class="muted">No packs.</p>'}
       <h3 class="cube-section">List</h3>
-      <div class="form-group cube-add"><input id="add-card" type="text" placeholder="Add a card by name…" autocomplete="off">
-        <div class="autocomplete-list" id="add-card-list" style="display:none"></div></div>
+      <div class="form-group cube-add"><input id="add-card" type="text" placeholder="Add a card by name…" autocomplete="off"></div>
       <div id="edit-error" class="error"></div>
       ${cubeControls()}<div id="cube-cards"></div>
       ${cubeChangeLog(cube.changes)}

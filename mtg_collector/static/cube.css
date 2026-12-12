@@ -12,7 +12,6 @@
 .cube-note { font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 8px; }
 .cube-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .cube-toolbar input, .cube-toolbar select { max-width: 100%; }
-.cube-add { position: relative; }
 .error { color: #ff6b6b; }
 .edit-modal .form-group input[type=checkbox], .edit-modal .form-group input[type=radio] { width: auto; }
 .edit-modal .error { margin-top: 8px; }

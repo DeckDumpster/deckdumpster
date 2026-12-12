@@ -9,6 +9,7 @@
 <title>Recent Images - Card Ingest</title>
 <link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/card-entry.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -398,7 +399,7 @@ body {
   flex-direction: column;
   gap: 8px;
   flex-shrink: 0;
-  min-width: 160px;
+  min-width: 260px;  /* wide enough for the card field's rows */
 }
 .acc-sidebar .card-title {
   font-weight: 600;
@@ -598,6 +599,7 @@ body {
   <p><a href="/upload" style="color:#e94560">Upload some photos</a></p>
 </div>
 
+<script src="/static/card-entry.js"></script>
 <script>
 const activePolls = new Map(); // image_id (number) → intervalId
 let discoveryTimer = null;
@@ -969,18 +971,7 @@ function renderAccordionContent(imgId, detail) {
     html += `</div></div>`;
     accordionPanel.innerHTML = html;
 
-    const searchInput = document.getElementById(`acc-search-input-${imgId}`);
-    if (searchInput) {
-      searchInput.addEventListener('keydown', e => {
-        if (e.key === 'Enter') accSearchCard(imgId);
-      });
-    }
-    const setInput0 = document.getElementById(`acc-set-input-${imgId}`);
-    if (setInput0) {
-      setInput0.addEventListener('keydown', e => {
-        if (e.key === 'Enter') accSearchCard(imgId);
-      });
-    }
+    accWireSearch(imgId);
 
     const traceEl = buildAccTraceEl(detail);
     if (traceEl) accordionPanel.appendChild(traceEl);
@@ -1033,19 +1024,7 @@ function renderAccordionContent(imgId, detail) {
     return;
   }
 
-  // Wire up enter key on search
-  const searchInput = document.getElementById(`acc-search-input-${imgId}`);
-  if (searchInput) {
-    searchInput.addEventListener('keydown', e => {
-      if (e.key === 'Enter') accSearchCard(imgId);
-    });
-  }
-  const setInput = document.getElementById(`acc-set-input-${imgId}`);
-  if (setInput) {
-    setInput.addEventListener('keydown', e => {
-      if (e.key === 'Enter') accSearchCard(imgId);
-    });
-  }
+  accWireSearch(imgId);
 
   // Render candidates
   const highlightSid = isPending ? null : sid;
@@ -1142,29 +1121,41 @@ async function accDeleteCard(imgId, sid) {
   await accRefresh(imgId);
 }
 
+// The "Replace with" field: the shared card entry over every printing, narrowed by the set
+// field. Enter in either field with nothing picked lists the matches as the image's tiles.
+function accWireSearch(imgId) {
+  const input = document.getElementById(`acc-search-input-${imgId}`);
+  const setInput = document.getElementById(`acc-set-input-${imgId}`);
+  if (!input) return;
+  cardEntry(input, {
+    search: text => searchPrintings(text, {setCode: setInput.value.trim(), byFinish: true}),
+    onPick: row => accPickSearched(imgId, row.card),
+  });
+  for (const el of [input, setInput]) {
+    el.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.defaultPrevented) accSearchCard(imgId);
+    });
+  }
+}
+
+async function accPickSearched(imgId, c) {
+  const detail = detailCache.get(imgId);
+  const searchIsPending = detail && (detail.disambiguated || [])[0] == null;
+  const endpoint = searchIsPending ? '/api/ingest2/confirm' : '/api/ingest2/correct';
+  if (!await postIngest(endpoint, { image_id: imgId, card_idx: 0, printing_id: c.printing_id, finish: c._finish || 'nonfoil' })) return;
+  await accRefresh(imgId);
+}
+
 async function accSearchCard(imgId) {
   const input = document.getElementById(`acc-search-input-${imgId}`);
   const query = (input ? input.value : '').trim();
   if (!query) return;
   const setInput = document.getElementById(`acc-set-input-${imgId}`);
-  const setVal = (setInput ? setInput.value : '').trim();
-  const payload = { image_id: imgId, card_idx: 0, query };
-  if (setVal) payload.set_code = setVal;
-  const resp = await fetch('/api/ingest2/search-card', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(payload),
-  });
-  const data = await resp.json();
+  const setCode = setInput ? setInput.value.trim() : '';
+  const candidates = await findPrintings(query, {setCode, imageId: imgId, cardIdx: 0});
   const containerEl = document.getElementById(`acc-candidates-${imgId}`);
   if (containerEl) {
-    const detail = detailCache.get(imgId);
-    const searchIsPending = detail && (detail.disambiguated || [])[0] == null;
-    renderAccCandidates(containerEl, data.candidates || [], null, async (c) => {
-      const endpoint = searchIsPending ? '/api/ingest2/confirm' : '/api/ingest2/correct';
-      if (!await postIngest(endpoint, { image_id: imgId, card_idx: 0, printing_id: c.printing_id, finish: c._finish || 'nonfoil' })) return;
-      await accRefresh(imgId);
-    });
+    renderAccCandidates(containerEl, candidates, null, c => accPickSearched(imgId, c));
   }
 }
 

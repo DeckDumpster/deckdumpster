@@ -74,6 +74,8 @@ def _fulfill(route):
         out = CARD
     elif path == "/api/settings":
         out = {}
+    elif path == "/api/ingest2/search-card":
+        out = {"candidates": [{**CARD, "finishes": ["nonfoil", "foil"], "owned": 2}]}
     elif path == "/api/ingest2/usage-stats":
         out = {"usage": {m: {"input": 0, "output": 0} for m in ("haiku", "sonnet", "opus")},
                "estimated_cost_usd": 0}
@@ -305,3 +307,25 @@ def test_recent_shows_the_servers_refusal_of_a_card_correction(page, script):
         page.evaluate(script)
 
     assert alerts == [refusal]
+
+
+def test_recent_confirms_the_printing_and_finish_picked_from_the_card_field(page):
+    sent = []
+
+    def confirm(route):
+        sent.append(json.loads(route.request.post_data))
+        route.fulfill(status=200, content_type="application/json", body='{"ok": true}')
+
+    page.route("**/api/ingest2/correct", confirm)
+    page.goto("https://collection.test/recent")
+    page.evaluate("""() => {
+      document.body.insertAdjacentHTML('afterbegin',
+        '<input id="acc-search-input-7"><input id="acc-set-input-7">');
+      accWireSearch(7);
+    }""")
+    page.locator("#acc-search-input-7").fill("bolt")
+
+    with page.expect_request("**/api/ingest2/correct"):
+        page.locator(".ac-item", has_text="foil").last.click()
+
+    assert (sent[0]["printing_id"], sent[0]["finish"]) == ("p-bolt", "foil")
