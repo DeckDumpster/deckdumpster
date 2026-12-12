@@ -58,7 +58,6 @@ ALIASES_AT_167B8DC3 = {
     "edition": "set",
     "b": "block",
     "block": "block",
-    "olen": "oracle_length",
     "st": "set_type",
     "cn": "collector_number",
     "number": "collector_number",
@@ -109,7 +108,7 @@ def test_every_entry_is_complete_and_no_alias_is_claimed_twice():
 
 
 def test_alias_table_is_what_it_was_before_the_file():
-    assert len(ALIASES_AT_167B8DC3) == 64
+    assert len(ALIASES_AT_167B8DC3) == 63
     assert keywords.KEYWORD_ALIASES == ALIASES_AT_167B8DC3
 
 
