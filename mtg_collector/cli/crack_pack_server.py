@@ -2343,6 +2343,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._api_collection(params)
         elif path == "/api/wishlist":
             self._api_wishlist_list(params)
+        elif path.startswith("/api/wishlist/") and path[len("/api/wishlist/"):].isdigit():
+            self._api_wishlist_get(int(path[len("/api/wishlist/"):]))
         elif path == "/api/cards/by-name":
             self._api_card_by_name(params)
         elif path == "/api/cards/search":
@@ -2897,6 +2899,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         if path == "/api/settings":
             self._api_put_settings()
+        elif path.startswith("/api/wishlist/") and path[len("/api/wishlist/"):].isdigit():
+            data = self._read_json_body()
+            if data is None:
+                return
+            self._api_wishlist_update(int(path[len("/api/wishlist/"):]), data)
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("PUT", path, {})
         elif path.startswith("/api/cubes"):
@@ -6909,76 +6916,45 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn.close()
         self._send_json(entries)
 
-    def _api_wishlist_add(self, data: dict):
-        """Add a wishlist entry."""
-        from mtg_collector.db.models import (
-            CardRepository,
-            PrintingRepository,
-            WishlistEntry,
-            WishlistRepository,
-        )
+    def _api_wishlist_get(self, wid: int):
+        """One wishlist entry."""
+        from mtg_collector.db.models import WishlistRepository
         from mtg_collector.db.schema import init_db
-        from mtg_collector.utils import now_iso
-
-        name = data.get("name", "").strip()
-        if not name:
-            self._send_json({"error": "name is required"}, 400)
-            return
 
         conn = self._get_conn()
         try:
             init_db(conn)
-
-            card_repo = CardRepository(conn)
-            printing_repo = PrintingRepository(conn)
-
-            card = card_repo.get_by_name(name) or card_repo.search_by_name(name)
-            if not card:
-                self._send_json({"error": f"No card found matching '{name}' (run `mtg cache all` to populate)"}, 404)
-                return
-
-            oracle_id = card.oracle_id
-            set_code = data.get("set_code")
-            printing_id = None
-
-            if set_code:
-                cn = data.get("collector_number")
-                printings = printing_repo.get_by_oracle_id(oracle_id)
-                for p in printings:
-                    if p.set_code == set_code.lower():
-                        if cn and p.collector_number != cn:
-                            continue
-                        printing_id = p.printing_id
-                        break
-
-            repo = WishlistRepository(conn)
-            entry = WishlistEntry(
-                id=None,
-                oracle_id=oracle_id,
-                printing_id=printing_id,
-                max_price=data.get("max_price"),
-                priority=data.get("priority", 0),
-                notes=data.get("notes"),
-                added_at=now_iso(),
-                source="server",
-            )
-            new_id = repo.add(entry)
-            conn.commit()
+            entry = WishlistRepository(conn).view(wid)
         finally:
             conn.close()
 
-        self._send_json({"id": new_id, "name": card.name, "oracle_id": oracle_id, "printing_id": printing_id})
+        if entry is None:
+            self._send_json({"error": "Not found"}, 404)
+        else:
+            self._send_json(entry)
+
+    def _api_wishlist_add(self, data: dict):
+        """Add a wishlist entry."""
+        from mtg_collector.db.schema import init_db
+        from mtg_collector.db.wishlist_writes import WishlistRefused, add_entry
+
+        conn = self._get_conn()
+        try:
+            init_db(conn)
+            entry = add_entry(conn, data, "server")
+            conn.commit()
+        except WishlistRefused as e:
+            self._send_json({"error": str(e)}, e.status)
+            return
+        finally:
+            conn.close()
+
+        self._send_json(entry)
 
     def _api_wishlist_bulk_add(self, data: dict):
         """Bulk-add cards to the wishlist."""
-        from mtg_collector.db.models import (
-            CardRepository,
-            PrintingRepository,
-            WishlistEntry,
-            WishlistRepository,
-        )
         from mtg_collector.db.schema import init_db
-        from mtg_collector.utils import now_iso
+        from mtg_collector.db.wishlist_writes import add_entry
 
         cards = data.get("cards", [])
         if not cards:
@@ -6989,45 +6965,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             init_db(conn)
 
-            card_repo = CardRepository(conn)
-            printing_repo = PrintingRepository(conn)
-            wishlist_repo = WishlistRepository(conn)
-
             added = []
             errors = []
 
             for item in cards:
                 name = (item.get("name") or "").strip()
-                if not name:
-                    errors.append({"name": name, "error": "name is required"})
-                    continue
-                set_code = item.get("set_code")
-                cn = item.get("collector_number")
                 try:
-                    card = card_repo.get_by_name(name) or card_repo.search_by_name(name)
-                    if not card:
-                        errors.append({"name": name, "error": f"No card found matching '{name}'"})
-                        continue
-                    oracle_id = card.oracle_id
-                    printing_id = None
-                    if set_code:
-                        printings = printing_repo.get_by_oracle_id(oracle_id)
-                        for p in printings:
-                            if p.set_code == set_code.lower():
-                                if cn and p.collector_number != cn:
-                                    continue
-                                printing_id = p.printing_id
-                                break
-                    entry = WishlistEntry(
-                        id=None,
-                        oracle_id=oracle_id,
-                        printing_id=printing_id,
-                        priority=item.get("priority", 0),
-                        added_at=now_iso(),
-                        source="server",
-                    )
-                    new_id = wishlist_repo.add(entry)
-                    added.append({"id": new_id, "name": card.name, "oracle_id": oracle_id, "printing_id": printing_id})
+                    added.append(add_entry(conn, item, "server"))
                 except Exception as exc:
                     errors.append({"name": name, "error": str(exc)})
 
@@ -7035,6 +6979,27 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         finally:
             conn.close()
         self._send_json({"added": added, "errors": errors})
+
+    def _api_wishlist_update(self, wid: int, data: dict):
+        """Change a wishlist entry (partial update)."""
+        from mtg_collector.db.schema import init_db
+        from mtg_collector.db.wishlist_writes import WishlistRefused, update_entry
+
+        conn = self._get_conn()
+        try:
+            init_db(conn)
+            entry = update_entry(conn, wid, data)
+            conn.commit()
+        except WishlistRefused as e:
+            self._send_json({"error": str(e)}, e.status)
+            return
+        finally:
+            conn.close()
+
+        if entry is None:
+            self._send_json({"error": "Not found"}, 404)
+        else:
+            self._send_json(entry)
 
     def _api_wishlist_delete(self, wid: int):
         """Delete a wishlist entry."""
