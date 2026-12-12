@@ -880,7 +880,7 @@ def _get_wishlist_entry(tenant: _Tenant, args: dict) -> dict:
 
 
 def _add_wishlist(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.routes.wishlist import WishlistRefused, add_entry
+    from mtg_collector.db.wishlist_writes import WishlistRefused, add_entry
 
     added = []
     with tenant.transaction() as conn:
@@ -893,13 +893,13 @@ def _add_wishlist(tenant: _Tenant, args: dict) -> dict:
 
 
 def _prepare_update_wishlist_entry(args: dict) -> dict:
-    from mtg_collector.routes.wishlist import UPDATABLE_FIELDS
+    from mtg_collector.db.wishlist_writes import UPDATABLE_FIELDS
 
     return _refuse_unknown_keys(args, "update_wishlist_entry", ("id", *UPDATABLE_FIELDS))
 
 
 def _update_wishlist_entry(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.routes.wishlist import WishlistRefused, update_entry
+    from mtg_collector.db.wishlist_writes import WishlistRefused, update_entry
 
     changes = {key: value for key, value in args.items() if key != "id"}
     with tenant.transaction() as conn:

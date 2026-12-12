@@ -5,7 +5,7 @@ from mtg_collector.db import (
     get_connection,
     init_db,
 )
-from mtg_collector.routes.wishlist import WishlistRefused, add_entry
+from mtg_collector.db.wishlist_writes import WishlistRefused, add_entry
 
 
 def register(subparsers):

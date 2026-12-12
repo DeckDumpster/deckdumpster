@@ -7295,7 +7295,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     def _api_wishlist_add(self, data: dict):
         """Add a wishlist entry."""
         from mtg_collector.db.schema import init_db
-        from mtg_collector.routes.wishlist import WishlistRefused, add_entry
+        from mtg_collector.db.wishlist_writes import WishlistRefused, add_entry
 
         conn = self._get_conn()
         try:
@@ -7313,7 +7313,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     def _api_wishlist_bulk_add(self, data: dict):
         """Bulk-add cards to the wishlist."""
         from mtg_collector.db.schema import init_db
-        from mtg_collector.routes.wishlist import add_entry
+        from mtg_collector.db.wishlist_writes import add_entry
 
         cards = data.get("cards", [])
         if not cards:
@@ -7342,7 +7342,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     def _api_wishlist_update(self, wid: int, data: dict):
         """Change a wishlist entry (partial update)."""
         from mtg_collector.db.schema import init_db
-        from mtg_collector.routes.wishlist import WishlistRefused, update_entry
+        from mtg_collector.db.wishlist_writes import WishlistRefused, update_entry
 
         conn = self._get_conn()
         try:

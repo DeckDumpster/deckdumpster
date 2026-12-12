@@ -414,7 +414,7 @@ runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
 Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
 The wishlist tools and `/api/wishlist` share `WishlistRepository` and
-`routes/wishlist.py` (`add_entry`, `update_entry`; `PUT /api/wishlist/<id>` is the web's update);
+`db/wishlist_writes.py` (`add_entry`, `update_entry`; `PUT /api/wishlist/<id>` is the web's update);
 a named set or number with no such printing is refused, never saved as "any printing".
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
 path `POST /api/collection` uses (insert plus wishlist fulfilment).
