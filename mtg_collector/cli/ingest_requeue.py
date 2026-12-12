@@ -53,7 +53,11 @@ def run(args):
         print(f"Requeuing {len(rows)} image(s):")
         for row in rows:
             print(f"  #{row['id']}  {row['filename']}  (was: {row['status']})")
-            removed = _reset_ingest_image(conn, row['id'], row['md5'], now)
+            try:
+                removed = _reset_ingest_image(conn, row['id'], row['md5'], now)
+            except ValueError as e:
+                print(f"    Not reset: {e}")
+                continue
             if removed:
                 print(f"    Removed {removed} previously ingested collection entry(ies).")
 

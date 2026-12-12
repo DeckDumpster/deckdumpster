@@ -1125,17 +1125,24 @@ function updateSummaryFromGrid() {
     .then(images => updateSummary(images));
 }
 
+// Posts an ingest correction; a refusal is shown in the server's own words.
+async function postIngest(endpoint, body) {
+  const r = await fetch(endpoint, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) alert((await r.json()).error);
+  return r.ok;
+}
+
 async function accDeleteCard(imgId, sid) {
   const isConfirmed = sid && sid !== 'null' && sid !== 'skipped' && sid !== 'already_ingested';
   const msg = isConfirmed
     ? 'Remove this card from the image and your collection?'
     : 'Remove this card slot from the image?';
   if (!confirm(msg)) return;
-  await fetch('/api/ingest2/remove-card', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ image_id: imgId, card_idx: 0 }),
-  });
+  if (!await postIngest('/api/ingest2/remove-card', { image_id: imgId, card_idx: 0 })) return;
   await accRefresh(imgId);
 }
 
@@ -1171,11 +1178,7 @@ async function accSearchCard(imgId) {
 
 async function accReprocess(imgId) {
   if (!confirm('Reset this image and reprocess from scratch?\n\nAny cards already added from this image will be removed.')) return;
-  await fetch('/api/ingest2/reset', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ image_id: imgId }),
-  });
+  if (!await postIngest('/api/ingest2/reset', { image_id: imgId })) return;
   invalidateDetailCache(imgId);
   accordionPanel.classList.remove('open');
   const card = document.querySelector(`#grid .img-card.selected`);

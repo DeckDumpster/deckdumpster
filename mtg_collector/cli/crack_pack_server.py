@@ -893,6 +893,20 @@ def _process_image_local(conn, image_id, img, log_fn, image_path, tenant_id=None
 
 
 
+def _delete_image_copies(conn, md5):
+    """Delete every copy filed from an image, or none, under the copy rule.
+
+    Returns the number deleted. Raises ValueError with the refusal.
+    """
+    from mtg_collector.db.models import CollectionRepository
+
+    rows = conn.execute(
+        "SELECT DISTINCT collection_id FROM ingest_lineage WHERE image_md5=?", (md5,)
+    ).fetchall()
+    return CollectionRepository(conn).delete_all_with_lineage(
+        [r["collection_id"] for r in rows])
+
+
 def _reset_ingest_image(conn, image_id, md5, now):
     """Clear all artifacts for an ingest_images row and reset it to READY_FOR_OCR.
 
@@ -900,18 +914,10 @@ def _reset_ingest_image(conn, image_id, md5, now):
     entries and lineage records, and nulls all processing columns.
 
     Returns the number of collection entries removed.
+    Raises ValueError, having written nothing, if any copy may not be deleted.
     Does NOT commit — caller is responsible.
     """
-    lineage_rows = conn.execute(
-        "SELECT collection_id FROM ingest_lineage WHERE image_md5=?", (md5,)
-    ).fetchall()
-    removed = 0
-    if lineage_rows:
-        collection_ids = [r["collection_id"] for r in lineage_rows]
-        placeholders = ",".join("?" * len(collection_ids))
-        conn.execute("DELETE FROM ingest_lineage WHERE image_md5=?", (md5,))
-        conn.execute(f"DELETE FROM collection WHERE id IN ({placeholders})", collection_ids)
-        removed = len(collection_ids)
+    removed = _delete_image_copies(conn, md5)
 
     conn.execute("DELETE FROM ingest_cache WHERE image_md5=?", (md5,))
 
@@ -943,19 +949,12 @@ def _refinish_ingest_image(conn, image_id, md5):
     Preserves all Agent identification (disambiguated, claude_result, etc.).
     Clears all confirmed_finishes entries. Sets image status to DONE.
 
+    Raises ValueError, having written nothing, if any copy may not be deleted.
     Does NOT commit — caller is responsible.
     """
     from mtg_collector.utils import now_iso
 
-    # Delete all lineage + collection entries for this image
-    lineage_rows = conn.execute(
-        "SELECT collection_id FROM ingest_lineage WHERE image_md5=?", (md5,)
-    ).fetchall()
-    if lineage_rows:
-        collection_ids = [r["collection_id"] for r in lineage_rows]
-        placeholders = ",".join("?" * len(collection_ids))
-        conn.execute("DELETE FROM ingest_lineage WHERE image_md5=?", (md5,))
-        conn.execute(f"DELETE FROM collection WHERE id IN ({placeholders})", collection_ids)
+    _delete_image_copies(conn, md5)
 
     # Clear all confirmed_finishes
     img = conn.execute(
@@ -3389,6 +3388,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_ingest2_remove_card(self):
         """Remove a card slot from an image. If confirmed, also remove from collection."""
+        from mtg_collector.db.models import CollectionRepository
+
         data = self._read_json_body()
         if data is None:
             return
@@ -3423,8 +3424,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 (md5, card_idx),
             ).fetchone()
             if lineage:
+                try:
+                    CollectionRepository(conn).delete_with_lineage(lineage["collection_id"])
+                except ValueError as e:
+                    conn.close()
+                    self._send_json({"error": str(e)}, 400)
+                    return
+                # The slot goes, so no other row may keep its index.
                 conn.execute("DELETE FROM ingest_lineage WHERE image_md5 = ? AND card_index = ?", (md5, card_idx))
-                conn.execute("DELETE FROM collection WHERE id = ?", (lineage["collection_id"],))
                 removed_collection = True
 
         # Remove from all parallel arrays
@@ -3711,7 +3718,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Image not found"}, 404)
             return
 
-        _reset_ingest_image(conn, image_id, img["md5"], now_iso())
+        try:
+            _reset_ingest_image(conn, image_id, img["md5"], now_iso())
+        except ValueError as e:
+            conn.close()
+            self._send_json({"error": str(e)}, 400)
+            return
         conn.commit()
         conn.close()
 
@@ -3738,7 +3750,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Image not found"}, 404)
             return
 
-        _refinish_ingest_image(conn, image_id, img["md5"])
+        try:
+            _refinish_ingest_image(conn, image_id, img["md5"])
+        except ValueError as e:
+            conn.close()
+            self._send_json({"error": str(e)}, 400)
+            return
         conn.commit()
         conn.close()
 

@@ -87,6 +87,8 @@ def _fulfill(route):
         file = STATIC / "order_detail.html"
     elif path.startswith("/card/"):
         file = STATIC / "card_detail.html"
+    elif path == "/recent":
+        file = STATIC / "recent.html"
     elif path.startswith("/static/"):
         file = STATIC / path.removeprefix("/static/")
     else:
@@ -238,5 +240,29 @@ def test_removing_a_held_card_from_an_order_shows_the_servers_refusal(page):
 
     with page.expect_event("dialog", lambda d: d.type == "alert"):
         page.locator('[title="Remove card"]').click()
+
+    assert alerts == [refusal]
+
+
+@pytest.mark.parametrize("action,endpoint", [
+    ("accReprocess(7)", "reset"),
+    ("accDeleteCard(7, 'p-bolt')", "remove-card"),
+])
+def test_recent_shows_the_servers_refusal_of_an_ingest_correction(page, action, endpoint):
+    refusal = "copy 5 is reserved by deck 'Burn' (id 1); release it from the deck first"
+    alerts = []
+
+    def answer(dialog):
+        if dialog.type == "alert":
+            alerts.append(dialog.message)
+        dialog.accept()
+
+    page.route(f"**/api/ingest2/{endpoint}", lambda route: route.fulfill(
+        status=400, content_type="application/json", body=json.dumps({"error": refusal})))
+    page.on("dialog", answer)
+    page.goto("https://collection.test/recent")
+
+    with page.expect_event("dialog", lambda d: d.type == "alert"):
+        page.evaluate(f"void {action}")
 
     assert alerts == [refusal]
