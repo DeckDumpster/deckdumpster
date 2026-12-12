@@ -336,6 +336,14 @@ def test_choosing_a_cube_filters_the_collection_and_keeps_it_in_the_url(page):
     assert "cube" not in ASKED[-1]
 
 
+def test_a_value_no_suggestion_matches_is_typed_without_a_page_error(page):
+    bar = page.locator("#search-input")
+    bar.fill("deck:zzz")
+    # Coming back to the bar asks for the same token's suggestions again.
+    bar.blur()
+    bar.focus()
+
+
 def test_bulk_add_to_deck_leaves_out_the_copies_a_cube_holds(page):
     held, free = {**COPY, "id": 5, **HELD_BY_CUBE}, {**COPY, "id": 6}
     page.route("**/api/collection/copies?*", lambda route: route.fulfill(

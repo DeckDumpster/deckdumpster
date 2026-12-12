@@ -3721,7 +3721,9 @@ function _acAppendValueSuggestions(spec, rawKw, op, valPart) {
   // Dynamic: serve from cache synchronously if available; else fetch + re-render.
   const cacheKey = `${spec.source}::${valPart}`;
   const cached = acDynamicCache[cacheKey];
-  if (cached && cached.length) {
+  // An empty array is an answer (or a fetch in flight), not a miss: asking again
+  // would call back synchronously and recurse.
+  if (cached) {
     _acRenderDynamic(cached, spec, prefix, valPart);
   } else {
     acFetchDynamic(spec.source, valPart, (data) => {
