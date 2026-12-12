@@ -57,7 +57,6 @@ from mtg_collector.db.models import (
 )
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
 from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
-from mtg_collector.tenancy import images as image_store
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
 from mtg_collector.tenancy.context import current_tenant
 from mtg_collector.utils import CONDITIONS
@@ -773,106 +772,6 @@ def _build_cube_list(tenant: _Tenant, args: dict) -> dict:
         return _cube_document(repo, cube_id)
 
 
-def _require_order(repo: OrderRepository, order_id: int) -> None:
-    if repo.get(order_id) is None:
-        raise Refusal("order not found")
-
-
-def _order_document(repo: OrderRepository, order_id: int) -> dict:
-    """The order and its copies, as the Order detail page shows them."""
-    order = repo.get(order_id)
-    if order is None:
-        raise Refusal("order not found")
-    return {
-        "order": asdict(order),
-        "copies": [
-            {"copy_id": c["id"], **{k: c[k] for k in _ORDER_COPY_FIELDS}}
-            for c in repo.get_order_cards(order_id)
-        ],
-    }
-
-
-def _add_lines(conn, order_id: int, lines: list[dict]) -> None:
-    repo = OrderRepository(conn)
-    for line in lines:
-        finish = _offered_finish(conn, line["printing_id"], line.get("finish"))
-        for _ in range(int(line.get("qty", 1))):
-            repo.add_card(
-                order_id, line["printing_id"], finish,
-                line.get("condition", "Near Mint"), line.get("price"))
-
-
-def _list_orders(tenant: _Tenant, args: dict) -> dict:
-    with tenant.transaction() as conn:
-        return {"orders": OrderRepository(conn).list_all()}
-
-
-def _get_order(tenant: _Tenant, args: dict) -> dict:
-    with tenant.transaction() as conn:
-        return _order_document(OrderRepository(conn), int(args["id"]))
-
-
-def _create_order(tenant: _Tenant, args: dict) -> dict:
-    with tenant.transaction() as conn:
-        repo = OrderRepository(conn)
-        order = Order(id=None, **{k: args.get(k) for k in OrderRepository.EDITABLE_FIELDS})
-        existing = repo.find(order.order_number, order.seller_name)
-        if existing is not None:
-            raise Refusal(
-                f"order number {order.order_number!r} from this seller is already order "
-                f"{existing.id}; add copies to it with add_order_copies")
-        order_id = repo.add(order)
-        repo.add_batch(order_id, order)
-        _add_lines(conn, order_id, args["lines"])
-        return _order_document(repo, order_id)
-
-
-def _prepare_update_order(args: dict) -> dict:
-    return _refuse_unknown_keys(
-        args, "update_order", ("id", *OrderRepository.EDITABLE_FIELDS))
-
-
-def _update_order(tenant: _Tenant, args: dict) -> dict:
-    order_id = int(args["id"])
-    with tenant.transaction() as conn:
-        repo = OrderRepository(conn)
-        _require_order(repo, order_id)
-        repo.update_fields(order_id, _patch(args))
-        return _order_document(repo, order_id)
-
-
-def _add_order_copies(tenant: _Tenant, args: dict) -> dict:
-    order_id = int(args["id"])
-    with tenant.transaction() as conn:
-        repo = OrderRepository(conn)
-        _require_order(repo, order_id)
-        _add_lines(conn, order_id, args["lines"])
-        return _order_document(repo, order_id)
-
-
-def _receive_order(tenant: _Tenant, args: dict) -> dict:
-    order_id = int(args["id"])
-    copy_ids = args.get("copy_ids")
-    if copy_ids is not None:
-        copy_ids = [int(i) for i in copy_ids]
-    with tenant.transaction() as conn:
-        repo = OrderRepository(conn)
-        _require_order(repo, order_id)
-        received = repo.receive_order(order_id, card_ids=copy_ids)
-        return {"received": received, **_order_document(repo, order_id)}
-
-
-def _delete_order(tenant: _Tenant, args: dict) -> dict:
-    order_id = int(args["id"])
-    with tenant.transaction() as conn:
-        try:
-            if not OrderRepository(conn).delete(order_id):
-                raise Refusal("order not found")
-        except ValueError as e:
-            raise Refusal(str(e)) from None
-    return {"deleted": order_id}
-
-
 @contextlib.contextmanager
 def _ingest_transaction(tenant: _Tenant):
     """A transaction whose refusals, from an ingest step, are the tool's."""
@@ -914,6 +813,7 @@ def _require_recognition(tenant: _Tenant, what: str) -> None:
 
 def _upload_photo(tenant: _Tenant, args: dict) -> dict:
     from mtg_collector.cli.crack_pack_server import add_ingest_image
+    from mtg_collector.tenancy import images as image_store
 
     _require_recognition(tenant, "card identification")
     name, data = _photo_bytes(args)
@@ -1091,6 +991,106 @@ def _commit_corners(tenant: _Tenant, args: dict) -> dict:
     return {**result, "batch_uuid": batch_uuid}
 
 
+def _require_order(repo: OrderRepository, order_id: int) -> None:
+    if repo.get(order_id) is None:
+        raise Refusal("order not found")
+
+
+def _order_document(repo: OrderRepository, order_id: int) -> dict:
+    """The order and its copies, as the Order detail page shows them."""
+    order = repo.get(order_id)
+    if order is None:
+        raise Refusal("order not found")
+    return {
+        "order": asdict(order),
+        "copies": [
+            {"copy_id": c["id"], **{k: c[k] for k in _ORDER_COPY_FIELDS}}
+            for c in repo.get_order_cards(order_id)
+        ],
+    }
+
+
+def _add_lines(conn, order_id: int, lines: list[dict]) -> None:
+    repo = OrderRepository(conn)
+    for line in lines:
+        finish = _offered_finish(conn, line["printing_id"], line.get("finish"))
+        for _ in range(int(line.get("qty", 1))):
+            repo.add_card(
+                order_id, line["printing_id"], finish,
+                line.get("condition", "Near Mint"), line.get("price"))
+
+
+def _list_orders(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        return {"orders": OrderRepository(conn).list_all()}
+
+
+def _get_order(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        return _order_document(OrderRepository(conn), int(args["id"]))
+
+
+def _create_order(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        repo = OrderRepository(conn)
+        order = Order(id=None, **{k: args.get(k) for k in OrderRepository.EDITABLE_FIELDS})
+        existing = repo.find(order.order_number, order.seller_name)
+        if existing is not None:
+            raise Refusal(
+                f"order number {order.order_number!r} from this seller is already order "
+                f"{existing.id}; add copies to it with add_order_copies")
+        order_id = repo.add(order)
+        repo.add_batch(order_id, order)
+        _add_lines(conn, order_id, args["lines"])
+        return _order_document(repo, order_id)
+
+
+def _prepare_update_order(args: dict) -> dict:
+    return _refuse_unknown_keys(
+        args, "update_order", ("id", *OrderRepository.EDITABLE_FIELDS))
+
+
+def _update_order(tenant: _Tenant, args: dict) -> dict:
+    order_id = int(args["id"])
+    with tenant.transaction() as conn:
+        repo = OrderRepository(conn)
+        _require_order(repo, order_id)
+        repo.update_fields(order_id, _patch(args))
+        return _order_document(repo, order_id)
+
+
+def _add_order_copies(tenant: _Tenant, args: dict) -> dict:
+    order_id = int(args["id"])
+    with tenant.transaction() as conn:
+        repo = OrderRepository(conn)
+        _require_order(repo, order_id)
+        _add_lines(conn, order_id, args["lines"])
+        return _order_document(repo, order_id)
+
+
+def _receive_order(tenant: _Tenant, args: dict) -> dict:
+    order_id = int(args["id"])
+    copy_ids = args.get("copy_ids")
+    if copy_ids is not None:
+        copy_ids = [int(i) for i in copy_ids]
+    with tenant.transaction() as conn:
+        repo = OrderRepository(conn)
+        _require_order(repo, order_id)
+        received = repo.receive_order(order_id, card_ids=copy_ids)
+        return {"received": received, **_order_document(repo, order_id)}
+
+
+def _delete_order(tenant: _Tenant, args: dict) -> dict:
+    order_id = int(args["id"])
+    with tenant.transaction() as conn:
+        try:
+            if not OrderRepository(conn).delete(order_id):
+                raise Refusal("order not found")
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+    return {"deleted": order_id}
+
+
 _NULLABLE_STRING = {"type": ["string", "null"]}
 _NULLABLE_NUMBER = {"type": ["number", "null"]}
 
@@ -1217,6 +1217,104 @@ TOOLS = (
         "it and refuses a file whose lines or cards were altered in copying. A multi-face "
         "card's oracle_text is its faces' texts joined by a line holding //.",
         _DECK_ID, _get_deck),
+    ToolSpec(
+        "upload_photo",
+        "Send one photo of cards to be recognised, as the Upload page does: image is the "
+        "file's bytes in base64 and filename its name (.jpg, .jpeg, .png or .webp), which "
+        "must not already be stored. set_hint is a set code or name the cards are from. "
+        "Returns the photo's id at once; recognition runs in the background, and get_photo "
+        "reports it.",
+        _object({"filename": _STRING, "image": _STRING, "set_hint": _STRING},
+                ("filename", "image")),
+        _upload_photo),
+    ToolSpec(
+        "get_photo",
+        "One photo: its status (READY_FOR_OCR or PROCESSING while being recognised, ERROR "
+        "with error, READY_FOR_DISAMBIGUATION while a card is undecided, DONE when every "
+        "card is decided, INGESTED once in the collection) and its recognised cards. Each "
+        "card has card_idx, name, ocr_name, confidence (how sure OCR was of the least "
+        "certain text it read, 0 to 1), notes, state (pending, chosen, skipped, filed, or "
+        "already_ingested when the same image was filed before), printing_id and finish, "
+        "copy_id once filed, and candidates, most likely first.",
+        _object({"id": _ID}, ("id",)), _get_photo),
+    ToolSpec(
+        "list_photos",
+        "Photos not yet in the collection, newest first, as the Recent page lists them "
+        "(under photos). With disambiguation true, instead every undecided card across "
+        "all photos, as the Disambiguate page lists them (under cards: image_id, card_idx, "
+        "card_info, candidates).",
+        _object({"disambiguation": {"type": "boolean"}}), _list_photos),
+    ToolSpec(
+        "confirm_photo_cards",
+        "Add a recognised photo's cards to the collection. cards records your choice for "
+        "any of them first (card_idx, printing_id from its candidates or search_cards, and "
+        "finish, by default nonfoil when the printing has it); a card recognition already "
+        "chose needs none. The photo is filed once no card is undecided: copy_ids are the "
+        "copies added (none while a card is pending, and none for a photo already filed), "
+        "and photo is what get_photo returns. A filed card is changed with "
+        "correct_photo_card, not here.",
+        _object(
+            {"id": _ID, "cards": {"type": "array", "items": _object(
+                {"card_idx": _CARD_IDX, "printing_id": _STRING, "finish": _STRING},
+                ("card_idx", "printing_id"))}},
+            ("id",)),
+        _confirm_photo_cards),
+    ToolSpec(
+        "correct_photo_card",
+        "Change the printing or finish of one recognised card. Before the photo is filed "
+        "this changes what confirm_photo_cards will add; for a filed card it replaces the "
+        "copy, and is refused while a deck or cube holds it. Returns what get_photo "
+        "returns.",
+        _object({"id": _ID, "card_idx": _CARD_IDX, "printing_id": _STRING, "finish": _STRING},
+                ("id", "card_idx", "printing_id")),
+        _correct_photo_card),
+    ToolSpec(
+        "skip_photo_card",
+        "Leave one recognised card out of the collection. Returns what get_photo returns.",
+        _object({"id": _ID, "card_idx": _CARD_IDX}, ("id", "card_idx")),
+        _skip_photo_card),
+    ToolSpec(
+        "delete_photo",
+        "Delete a photo and its image. Copies already in the collection stay.",
+        _object({"id": _ID}, ("id",)), _delete_photo),
+    ToolSpec(
+        "reset_photo",
+        "Recognise a photo again from the start, as Card detail's Reprocess does. This "
+        "DELETES every copy the photo added to the collection. Refused, changing nothing, "
+        "while a deck or cube holds one of them. Returns what get_photo returns.",
+        _object({"id": _ID}, ("id",)), _reset_photo),
+    ToolSpec(
+        "refinish_photo",
+        "Take a photo's copies out of the collection so their finishes can be chosen again, "
+        "as Card detail's Refinish does. This REMOVES every copy the photo added; "
+        "recognition is kept, and confirm_photo_cards adds them again. Refused, changing "
+        "nothing, while a deck or cube holds one of them. Returns what get_photo returns.",
+        _object({"id": _ID}, ("id",)), _refinish_photo),
+    ToolSpec(
+        "detect_corners",
+        "Read a photo of card corners (rarity, number and set, bottom left), as Corner "
+        "ingest does: image is the file's bytes in base64 and filename its name. Returns "
+        "cards, each resolved to a printing_id with foil and condition, skipped readings, "
+        "errors, and the image_key to give commit_corners. Nothing is added yet.",
+        _object({"filename": _STRING, "image": _STRING}, ("filename", "image")),
+        _detect_corners),
+    ToolSpec(
+        "commit_corners",
+        "Add reviewed corner cards to the collection as one batch. image_key is from "
+        "detect_corners; each card needs printing_id and may set foil and condition "
+        "(detect_corners' card objects can be passed as they are). batch_uuid adds to "
+        "that batch, and without one a new batch is made; deck_id puts the copies in a "
+        "deck, in deck_zone. Returns added, batch_id and batch_uuid.",
+        _object(
+            {"image_key": _STRING,
+             "cards": {"type": "array", "minItems": 1, "items": {
+                 "type": "object", "required": ["printing_id"],
+                 "properties": {"printing_id": _STRING, "foil": {"type": "boolean"},
+                                "condition": {**_STRING, "enum": list(CONDITIONS)}}}},
+             "batch_uuid": _STRING, "deck_id": _ID,
+             "deck_zone": {**_STRING, "enum": ZONES}},
+            ("image_key", "cards")),
+        _commit_corners),
     ToolSpec(
         "create_deck", "Create an empty deck. deck_group names an existing group.",
         _object(
@@ -1464,104 +1562,6 @@ TOOLS = (
         "ordered: receive_order or delete_copy them first. Copies that have arrived stay "
         "in the collection, no longer under an order.",
         _object({"id": _ID}, ("id",)), _delete_order),
-    ToolSpec(
-        "upload_photo",
-        "Send one photo of cards to be recognised, as the Upload page does: image is the "
-        "file's bytes in base64 and filename its name (.jpg, .jpeg, .png or .webp), which "
-        "must not already be stored. set_hint is a set code or name the cards are from. "
-        "Returns the photo's id at once; recognition runs in the background, and get_photo "
-        "reports it.",
-        _object({"filename": _STRING, "image": _STRING, "set_hint": _STRING},
-                ("filename", "image")),
-        _upload_photo),
-    ToolSpec(
-        "get_photo",
-        "One photo: its status (READY_FOR_OCR or PROCESSING while being recognised, ERROR "
-        "with error, READY_FOR_DISAMBIGUATION while a card is undecided, DONE when every "
-        "card is decided, INGESTED once in the collection) and its recognised cards. Each "
-        "card has card_idx, name, ocr_name, confidence (how sure OCR was of the least "
-        "certain text it read, 0 to 1), notes, state (pending, chosen, skipped, filed, or "
-        "already_ingested when the same image was filed before), printing_id and finish, "
-        "copy_id once filed, and candidates, most likely first.",
-        _object({"id": _ID}, ("id",)), _get_photo),
-    ToolSpec(
-        "list_photos",
-        "Photos not yet in the collection, newest first, as the Recent page lists them "
-        "(under photos). With disambiguation true, instead every undecided card across "
-        "all photos, as the Disambiguate page lists them (under cards: image_id, card_idx, "
-        "card_info, candidates).",
-        _object({"disambiguation": {"type": "boolean"}}), _list_photos),
-    ToolSpec(
-        "confirm_photo_cards",
-        "Add a recognised photo's cards to the collection. cards records your choice for "
-        "any of them first (card_idx, printing_id from its candidates or search_cards, and "
-        "finish, by default nonfoil when the printing has it); a card recognition already "
-        "chose needs none. The photo is filed once no card is undecided: copy_ids are the "
-        "copies added (none while a card is pending, and none for a photo already filed), "
-        "and photo is what get_photo returns. A filed card is changed with "
-        "correct_photo_card, not here.",
-        _object(
-            {"id": _ID, "cards": {"type": "array", "items": _object(
-                {"card_idx": _CARD_IDX, "printing_id": _STRING, "finish": _STRING},
-                ("card_idx", "printing_id"))}},
-            ("id",)),
-        _confirm_photo_cards),
-    ToolSpec(
-        "correct_photo_card",
-        "Change the printing or finish of one recognised card. Before the photo is filed "
-        "this changes what confirm_photo_cards will add; for a filed card it replaces the "
-        "copy, and is refused while a deck or cube holds it. Returns what get_photo "
-        "returns.",
-        _object({"id": _ID, "card_idx": _CARD_IDX, "printing_id": _STRING, "finish": _STRING},
-                ("id", "card_idx", "printing_id")),
-        _correct_photo_card),
-    ToolSpec(
-        "skip_photo_card",
-        "Leave one recognised card out of the collection. Returns what get_photo returns.",
-        _object({"id": _ID, "card_idx": _CARD_IDX}, ("id", "card_idx")),
-        _skip_photo_card),
-    ToolSpec(
-        "delete_photo",
-        "Delete a photo and its image. Copies already in the collection stay.",
-        _object({"id": _ID}, ("id",)), _delete_photo),
-    ToolSpec(
-        "reset_photo",
-        "Recognise a photo again from the start, as Card detail's Reprocess does. This "
-        "DELETES every copy the photo added to the collection. Refused, changing nothing, "
-        "while a deck or cube holds one of them. Returns what get_photo returns.",
-        _object({"id": _ID}, ("id",)), _reset_photo),
-    ToolSpec(
-        "refinish_photo",
-        "Take a photo's copies out of the collection so their finishes can be chosen again, "
-        "as Card detail's Refinish does. This REMOVES every copy the photo added; "
-        "recognition is kept, and confirm_photo_cards adds them again. Refused, changing "
-        "nothing, while a deck or cube holds one of them. Returns what get_photo returns.",
-        _object({"id": _ID}, ("id",)), _refinish_photo),
-    ToolSpec(
-        "detect_corners",
-        "Read a photo of card corners (rarity, number and set, bottom left), as Corner "
-        "ingest does: image is the file's bytes in base64 and filename its name. Returns "
-        "cards, each resolved to a printing_id with foil and condition, skipped readings, "
-        "errors, and the image_key to give commit_corners. Nothing is added yet.",
-        _object({"filename": _STRING, "image": _STRING}, ("filename", "image")),
-        _detect_corners),
-    ToolSpec(
-        "commit_corners",
-        "Add reviewed corner cards to the collection as one batch. image_key is from "
-        "detect_corners; each card needs printing_id and may set foil and condition "
-        "(detect_corners' card objects can be passed as they are). batch_uuid adds to "
-        "that batch, and without one a new batch is made; deck_id puts the copies in a "
-        "deck, in deck_zone. Returns added, batch_id and batch_uuid.",
-        _object(
-            {"image_key": _STRING,
-             "cards": {"type": "array", "minItems": 1, "items": {
-                 "type": "object", "required": ["printing_id"],
-                 "properties": {"printing_id": _STRING, "foil": {"type": "boolean"},
-                                "condition": {**_STRING, "enum": list(CONDITIONS)}}}},
-             "batch_uuid": _STRING, "deck_id": _ID,
-             "deck_zone": {**_STRING, "enum": ZONES}},
-            ("image_key", "cards")),
-        _commit_corners),
 )
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}

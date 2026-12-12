@@ -20,11 +20,12 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy",
          "swap_deck_copy", "delete_copy", "list_cubes", "get_cube", "create_cube",
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
+         "upload_photo", "get_photo", "list_photos", "confirm_photo_cards", "correct_photo_card",
+         "skip_photo_card", "delete_photo", "reset_photo", "refinish_photo", "detect_corners",
+         "commit_corners",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
-         "receive_order", "delete_order", "upload_photo", "get_photo", "list_photos",
-         "confirm_photo_cards", "correct_photo_card", "skip_photo_card", "delete_photo",
-         "reset_photo", "refinish_photo", "detect_corners", "commit_corners"}
+         "receive_order", "delete_order"}
 INVALID_PARAMS = -32602
 
 
