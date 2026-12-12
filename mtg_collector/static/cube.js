@@ -199,8 +199,7 @@ function cubeControls() {
   return `<div class="zone-bar">
     <div class="cube-toolbar cards-toolbar">
       <input id="filter-text" type="search" placeholder="Filter by name" value="${cubeEsc(cubeState.text)}">
-      ${sel('sort', cubeState.sort, CARD_SORTS)}
-      ${sel('group', cubeState.group, CARD_GROUPS)}
+      ${cardSortSelectsHtml(cubeState)}
       ${sel('filter-color', cubeState.color, [['all', 'Any colour'], ['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'], ['G', 'Green'], ['C', 'Colourless']])}
       ${sel('filter-type', cubeState.type, [['all', 'Any type'], ...CARD_TYPE_ORDER.map(t => [t, t])])}
       ${sel('filter-status', cubeState.status, [['all', 'All'], ['short', 'Short'], ['to-buy', 'To buy'], ['not-on-list', 'Not on list'], ['held', 'Held']])}
@@ -214,35 +213,8 @@ function cubeControls() {
 
 function wireCubeControls() {
   const redraw = () => renderCards();
-  const setView = v => {
-    cubeState.view = v;
-    localStorage.setItem(CUBE_VIEW_KEY, v);
-    document.getElementById('view-list-btn').classList.toggle('active', v === 'list');
-    document.getElementById('view-grid-btn').classList.toggle('active', v === 'grid');
-    document.getElementById('grid-size-wrap').style.display = v === 'grid' ? '' : 'none';
-    redraw();
-  };
-  const setCols = n => {
-    cubeState.cols = n;
-    localStorage.setItem(CUBE_COLS_KEY, n);
-    showGridCols(n);
-    redraw();
-  };
-  document.getElementById('view-list-btn').addEventListener('click', () => setView('list'));
-  document.getElementById('view-grid-btn').addEventListener('click', () => setView('grid'));
-  document.getElementById('col-minus').addEventListener('click', () => { if (cubeState.cols > CARD_GRID_COL_MIN) setCols(cubeState.cols - 1); });
-  document.getElementById('col-plus').addEventListener('click', () => { if (cubeState.cols < CARD_GRID_COL_MAX) setCols(cubeState.cols + 1); });
-  showGridCols(cubeState.cols);
-  document.getElementById('sort').addEventListener('change', e => {
-    cubeState.sort = e.target.value;
-    localStorage.setItem(CUBE_SORT_KEY, cubeState.sort);
-    redraw();
-  });
-  document.getElementById('group').addEventListener('change', e => {
-    cubeState.group = e.target.value;
-    localStorage.setItem(CUBE_GROUP_KEY, cubeState.group);
-    redraw();
-  });
+  wireCardListControls(cubeState,
+    { view: CUBE_VIEW_KEY, cols: CUBE_COLS_KEY, sort: CUBE_SORT_KEY, group: CUBE_GROUP_KEY }, redraw);
   for (const [id, field] of [['filter-color', 'color'], ['filter-type', 'type'], ['filter-status', 'status']]) {
     document.getElementById(id).addEventListener('change', e => { cubeState[field] = e.target.value; redraw(); });
   }
@@ -415,6 +387,7 @@ function renderCube(cube) {
       <div class="deck-header" id="cube-head">
         <h2>${cubeEsc(cube.name)}</h2>
         <span class="card-count">${cube.lines.reduce((n, l) => n + l.qty, 0)}</span>
+        <span class="total-value">${formatPrice(cube.total_value)}</span>
         <div class="header-actions">
           <button class="edit-btn" id="paste-btn">Paste list…</button>
           <button class="edit-btn" id="build-btn">Build from a rule…</button>
