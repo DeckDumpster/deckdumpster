@@ -2365,7 +2365,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         Neither goes through MTGJSON booster data.
         """
         if not self.generator:
-            self._send_json({"error": "AllPrintings.json not loaded — run: mtg data fetch"}, 503)
+            self._send_json({"error": NO_BOOSTER_DATA}, 503)
             return
         sets = self.generator.list_sets()
         self._send_json([{"code": code, "name": name} for code, name in sets])
@@ -2520,7 +2520,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_products(self, set_code: str):
         if not self.generator:
-            self._send_json({"error": "AllPrintings.json not loaded — run: mtg data fetch"}, 503)
+            self._send_json({"error": NO_BOOSTER_DATA}, 503)
             return
         if not set_code:
             self._send_json({"error": "Missing 'set' parameter"}, 400)
@@ -2530,7 +2530,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_sheets(self, set_code: str, product: str):
         if not self.generator:
-            self._send_json({"error": "AllPrintings.json not loaded — run: mtg data fetch"}, 503)
+            self._send_json({"error": NO_BOOSTER_DATA}, 503)
             return
         if not set_code or not product:
             self._send_json({"error": "Missing 'set' or 'product' parameter"}, 400)
@@ -2543,7 +2543,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_generate(self, data: dict):
         if not self.generator:
-            self._send_json({"error": "AllPrintings.json not loaded — run: mtg data fetch"}, 503)
+            self._send_json({"error": NO_BOOSTER_DATA}, 503)
             return
         set_code = data.get("set_code", "")
         product = data.get("product", "")

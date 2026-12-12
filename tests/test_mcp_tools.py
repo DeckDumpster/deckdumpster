@@ -155,6 +155,7 @@ def test_initialize_and_tools_list_name_every_tool_with_an_object_schema(world):
     ("swap_deck_copy", {"id": 1, "out_copy_id": 1}),
     ("get_set_cards", {}),
     ("get_set_cards", {"set_code": "fdn", "sections": ["tokens"]}),
+    ("get_set_cards", {"set_code": "fdn", "offset": 2**70}),
     ("generate_booster", {"set_code": "fdn"}),
     ("get_booster_sheets", {"product": "play"}),
 ])
@@ -2294,7 +2295,28 @@ def test_list_sets_reports_the_sets_pages_counts(world):
     code = _set_of(world, world.two)
     row = next(s for s in sets if s["set_code"] == code)
     assert row["owned_all"] >= 1 and row["total_all"] > row["owned_all"]
-    assert code in {s["code"] for s in world.api("GET", "/api/sets")}
+
+
+def test_list_sets_names_every_set_and_product_a_booster_can_be_opened_from(world):
+    booster_sets = world.ok("list_sets")["booster_sets"]
+    assert [{"code": s["code"], "name": s["name"]} for s in booster_sets] \
+        == world.api("GET", "/api/sets")
+    fdn = next(s for s in booster_sets if s["code"] == "fdn")
+    assert fdn["products"] == sorted(world.api("GET", "/api/products?set=fdn"))
+
+
+def test_set_completion_and_owned_counts_are_the_callers_own(world, copy_db, migrated_fixture_db):
+    code = _set_of(world, world.two)
+    # bobby gets the same catalogue and no copies.
+    for sibling in paths.tenant_sqlite_siblings(world.ids["bobby"]):
+        sibling.unlink(missing_ok=True)
+    copy_db(migrated_fixture_db, paths.tenant_db_file(world.ids["bobby"]))
+
+    row = next(s for s in world.ok("list_sets", who="bobby")["sets"] if s["set_code"] == code)
+    assert row["owned_all"] == 0 and row["total_all"] > 0
+    found = world.ok("get_set_cards", who="bobby", set_code=code, limit=1000)
+    assert found["owned_all"] == 0
+    assert found["rows"] and all(card["qty"] == 0 for card in found["rows"])
 
 
 def test_get_set_cards_serves_set_browse_with_owned_counts_per_finish(world):
@@ -2348,4 +2370,5 @@ def test_get_booster_sheets_returns_what_the_sheets_page_reads(world):
 @pytest.mark.parametrize("tool", ["generate_booster", "get_booster_sheets"])
 def test_a_booster_that_does_not_exist_is_refused_naming_what_does(world, tool):
     assert "play" in world.refused(tool, set_code="fdn", product="jumbo")
-    assert "no booster data" in world.refused(tool, set_code="zzz", product="play")
+    unknown = world.refused(tool, set_code="zzz", product="play")
+    assert "no booster data" in unknown and "booster_sets" in unknown

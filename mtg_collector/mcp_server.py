@@ -860,9 +860,21 @@ def _delete_order(tenant: _Tenant, args: dict) -> dict:
     return {"deleted": order_id}
 
 
+def _generator(tenant: _Tenant) -> PackGenerator:
+    from mtg_collector.cli.crack_pack_server import NO_BOOSTER_DATA
+
+    if tenant.generator is None:
+        raise Refusal(NO_BOOSTER_DATA)
+    return tenant.generator
+
+
 def _list_sets(tenant: _Tenant, args: dict) -> dict:
+    generator = _generator(tenant)
+    products = generator.products_by_set()
+    booster_sets = [{"code": code, "name": name, "products": products[code]}
+                    for code, name in generator.list_sets()]
     with tenant.transaction() as conn:
-        return {"sets": set_index.set_index(conn)}
+        return {"sets": set_index.set_index(conn), "booster_sets": booster_sets}
 
 
 def _get_set_cards(tenant: _Tenant, args: dict) -> dict:
@@ -886,19 +898,16 @@ def _get_set_cards(tenant: _Tenant, args: dict) -> dict:
 
 def _booster_source(tenant: _Tenant, set_code: str, product: str) -> PackGenerator:
     """The generator, once it is known to have this set and product."""
-    from mtg_collector.cli.crack_pack_server import NO_BOOSTER_DATA
-
-    if tenant.generator is None:
-        raise Refusal(NO_BOOSTER_DATA)
+    generator = _generator(tenant)
     try:
-        products = tenant.generator.list_products(set_code)
+        products = generator.list_products(set_code)
     except ValueError as e:
-        raise Refusal(str(e)) from None
+        raise Refusal(f"{e}; list_sets names the sets that have it under booster_sets") from None
     if product.lower() not in products:
         raise Refusal(
             f"set '{set_code.lower()}' has no booster product '{product}'; "
             f"it has: {', '.join(sorted(products))}")
-    return tenant.generator
+    return generator
 
 
 def _generate_booster(tenant: _Tenant, args: dict) -> dict:
@@ -929,8 +938,8 @@ def _get_booster_sheets(tenant: _Tenant, args: dict) -> dict:
 _BOOSTER_PROPERTIES = {"set_code": _STRING, "product": _STRING}
 
 _BOOSTER_HELP = (
-    "product is a booster kind of that set, such as play or collector; a product the set "
-    "lacks is refused with the ones it has."
+    "list_sets' booster_sets names the sets and each one's products (such as play or "
+    "collector)."
 )
 
 _NULLABLE_STRING = {"type": ["string", "null"]}
@@ -1312,7 +1321,9 @@ TOOLS = (
         "them: set_code, set_name, set_type, released_at, digital, base_set_size, "
         "total_set_size, and the caller's completion as printings owned of printings in "
         "the set: owned_all of total_all, and owned_base of total_base for the base set "
-        "(null when the set's base size is unknown).",
+        "(null when the set's base size is unknown). booster_sets lists the sets a booster "
+        "can be opened from (code, name, products), for generate_booster and "
+        "get_booster_sheets.",
         _object(), _list_sets),
     ToolSpec(
         "get_set_cards",
@@ -1329,7 +1340,8 @@ TOOLS = (
              "order": {**_STRING, "enum": ["asc", "desc"]},
              "sections": {"type": "array", "minItems": 1,
                           "items": {**_STRING, "enum": list(set_browse.SECTIONS)}},
-             "limit": {"type": "integer"}, "offset": {"type": "integer"}},
+             "limit": {"type": "integer"},
+             "offset": {"type": "integer", "minimum": 0, "maximum": _SQLITE_INT_MAX}},
             ("set_code",)),
         _get_set_cards),
     ToolSpec(
