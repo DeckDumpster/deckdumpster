@@ -48,6 +48,9 @@ CONDITIONS = (
     "Damaged",
 )
 
+# The most copies one add may make, on the website and through the /mcp tool.
+MAX_ADD_QTY = 1000
+
 
 def normalize_condition(condition: str) -> str:
     """Normalize condition strings to standard format."""

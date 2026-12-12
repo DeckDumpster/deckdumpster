@@ -53,7 +53,7 @@ from mtg_collector.db.models import (
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
 from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
-from mtg_collector.utils import CONDITIONS
+from mtg_collector.utils import CONDITIONS, MAX_ADD_QTY
 
 SERVER_NAME = "deckdumpster"
 ZONES = ["mainboard", "sideboard", "commander"]
@@ -251,22 +251,13 @@ def _delete_copy(tenant: _Tenant, args: dict) -> dict:
 
 
 def _offered_finish(conn, printing_id: str, finish: str | None) -> str:
-    """The finish a new copy of a printing gets: the one asked for, or its only one."""
-    printing = PrintingRepository(conn).get(printing_id)
-    if printing is None:
-        raise Refusal(f"unknown printing_id {printing_id!r}")
-    finishes = printing.finishes
-    if finish is None:
-        if len(finishes) != 1:
-            raise Refusal(
-                f"printing {printing_id!r} offers several finishes; say which with finish: "
-                f"{finishes}")
-        return finishes[0]
-    if finish not in finishes:
-        raise Refusal(
-            f"finish {finish!r} is not offered by printing {printing_id!r}; "
-            f"available: {finishes}")
-    return finish
+    """The website add's finish rule, refused as a tool refuses."""
+    from mtg_collector.routes.collection import offered_finish
+
+    try:
+        return offered_finish(conn, printing_id, finish)
+    except ValueError as e:
+        raise Refusal(str(e)) from e
 
 
 def _add_copy(tenant: _Tenant, args: dict) -> dict:
@@ -950,7 +941,7 @@ TOOLS = (
         "lists them.",
         _object({"printing_id": _STRING, "finish": _STRING,
                  "condition": {**_STRING, "enum": list(CONDITIONS)},
-                 "qty": {"type": "integer", "minimum": 1, "maximum": 1000}},
+                 "qty": {"type": "integer", "minimum": 1, "maximum": MAX_ADD_QTY}},
                 ("printing_id",)),
         _add_copy),
     ToolSpec(

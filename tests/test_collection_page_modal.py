@@ -271,6 +271,63 @@ def test_recent_shows_the_servers_refusal_of_an_ingest_correction(page, action, 
     assert alerts == [refusal]
 
 
+def _capture_adds(page):
+    """Record what each POST to the add endpoint carries; answer it as added."""
+    posted = []
+
+    def add(route):
+        if route.request.method != "POST":
+            route.fallback()
+            return
+        posted.append(route.request.post_data_json)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"id": 9}))
+
+    page.route("**/api/collection", add)
+    return posted
+
+
+def _open_add_form(page, where):
+    if where == "card detail":
+        page.goto("https://collection.test/card/m10/146")
+        page.locator("#add-btn").click()
+    else:
+        page.locator(".collection-table tbody tr .card-name").first.click()
+        page.locator("#modal-add-btn").click()
+
+
+ADD_FORMS = ["card detail", "collection"]
+
+
+@pytest.mark.parametrize("where", ADD_FORMS)
+def test_an_add_posts_the_finish_condition_and_quantity_chosen(page, monkeypatch, where):
+    monkeypatch.setitem(CARD, "finishes", '["nonfoil", "foil"]')
+    posted = _capture_adds(page)
+    _open_add_form(page, where)
+
+    assert page.locator("#add-finish").input_value() == ""
+    page.locator("#add-finish").select_option("foil")
+    page.locator("#add-condition").select_option("Lightly Played")
+    page.locator("#add-qty").fill("2")
+    page.locator("#add-confirm-btn").click()
+    page.wait_for_selector(".add-collection-form", state="detached")
+
+    (body,) = posted
+    assert (body["finish"], body["condition"], body["qty"]) == ("foil", "Lightly Played", 2)
+
+
+@pytest.mark.parametrize("where", ADD_FORMS)
+def test_a_one_finish_printing_is_preselected_with_near_mint(page, monkeypatch, where):
+    monkeypatch.setitem(CARD, "finishes", '["etched"]')
+    posted = _capture_adds(page)
+    _open_add_form(page, where)
+
+    page.locator("#add-confirm-btn").click()
+    page.wait_for_selector(".add-collection-form", state="detached")
+
+    (body,) = posted
+    assert (body["finish"], body["condition"], body["qty"]) == ("etched", "Near Mint", 1)
+
+
 _BADGE = """() => {
   document.getElementById('grid').innerHTML = '<div class="img-card done">'
     + '<span class="finish-badge" data-img-id="7" data-scryfall-id="p-bolt" data-finish="foil">F</span></div>';

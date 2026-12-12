@@ -216,7 +216,7 @@ class TestThePageSendsTheStickyCondition:
         beside the page's other state, never reset when a card is opened."""
         js = _static("set_browse.html")
 
-        assert "let _condition = CONDITIONS[0];" in js
+        assert "let _condition = ADD_COPY_CONDITIONS[0];" in js
         assert js.count("_condition =") == 2  # the declaration, and the select
         assert "if (e.target.id === 'binder-condition') _condition = e.target.value;" in js
 
@@ -231,9 +231,9 @@ class TestThePageSendsTheStickyCondition:
     def test_the_offered_conditions_are_the_ones_the_schema_accepts(self):
         """Offering a sixth would produce a 400 on click; offering five of six
         would make one unreachable from the binder."""
-        js = _static("set_browse.html")
+        js = _static("shared-add-copy.js")
 
-        listed = js.split("const CONDITIONS = [", 1)[1].split("];", 1)[0]
+        listed = js.split("const ADD_COPY_CONDITIONS = [", 1)[1].split("];", 1)[0]
         assert [c for c in CONDITIONS if f"'{c}'" in listed] == list(CONDITIONS)
 
 

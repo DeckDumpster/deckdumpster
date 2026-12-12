@@ -404,6 +404,7 @@ button.toggle.on {
 <script src="/static/shared-card-table.js"></script>
 <script src="/static/shared-card-tile.js"></script>
 <script src="/static/shared-card-modal.js"></script>
+<script src="/static/shared-add-copy.js"></script>
 <script>
 /* /sets/:set_code — one set laid out as a binder page.
 
@@ -457,13 +458,7 @@ let _completion = {};
    thing is Lightly Played, or the whole thing is Near Mint — so re-picking it
    per card is the tax that makes a reconciliation pass not worth doing.
    Page-scope on purpose: a reload is a new pass and starts at Near Mint. */
-const CONDITIONS = ['Near Mint', 'Lightly Played', 'Moderately Played',
-                    'Heavily Played', 'Damaged'];
-let _condition = CONDITIONS[0];
-
-/* Full words here, where there is room for them; the pips under the art use
-   the abbreviations in shared-card-tile.js because a tile has none. */
-const FINISH_NAMES = {nonfoil: 'Nonfoil', foil: 'Foil', etched: 'Etched'};
+let _condition = ADD_COPY_CONDITIONS[0];
 
 const modal = createCardModal();
 
@@ -753,15 +748,11 @@ function openModal(card) {
    shared modal already renders "Full page →", SF and CK above this block, and a
    second copy of each would be two links to the same page. */
 function renderBinderControls(card) {
-  const options = CONDITIONS.map(c =>
-    `<option value="${esc(c)}"${c === _condition ? ' selected' : ''}>${esc(c)}</option>`
-  ).join('');
-
   // One row per finish the printing exists in — including the ones held in no
   // copy, because an empty pocket is the one this page exists to fill.
   const rows = card.owned.map(o => `
       <div class="binder-finish">
-        <span class="label">${esc(FINISH_NAMES[o.finish] || o.finish)}</span>
+        <span class="label">${esc(finishLabel(o.finish))}</span>
         <div class="binder-stepper">
           <button type="button" class="binder-step" data-finish="${esc(o.finish)}"
                   data-delta="-1"${o.qty ? '' : ' disabled'}>&minus;</button>
@@ -784,7 +775,7 @@ function renderBinderControls(card) {
   return kindsHtml + `
     <div class="modal-section binder-controls">
       <span class="modal-section-title">Add to collection</span>
-      <select id="binder-condition" aria-label="Condition">${options}</select>
+      ${conditionSelectHtml('binder-condition', _condition)}
       ${rows}
       <div class="binder-error" id="binder-error"></div>
     </div>`;
@@ -926,24 +917,14 @@ function applyDelta(card, entry, delta) {
 }
 
 async function postAdd(card, finish) {
-  try {
-    const res = await fetch('/api/collection', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        printing_id: card.printing_id,
-        finish,
-        condition: _condition,
-        source: 'binder',
-        batch: sessionBatch(),
-      }),
-    });
-    const body = await res.json();
-    if (!res.ok) return {ok: false, message: body.error || `HTTP ${res.status}`};
-    return {ok: true, batch_id: body.batch_id};
-  } catch (err) {
-    return {ok: false, message: 'Network error'};
-  }
+  const added = await postAddCopy({
+    printing_id: card.printing_id,
+    finish,
+    condition: _condition,
+    source: 'binder',
+    batch: sessionBatch(),
+  });
+  return added.ok ? {ok: true, batch_id: added.result.batch_id} : added;
 }
 
 /* The minus step. There is no "remove one copy of this printing" endpoint and
