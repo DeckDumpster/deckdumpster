@@ -1,15 +1,15 @@
 start_page: /binders
 involves:
-  - "New Binder button in list-controls"
+  - "New Binder button in the Binders page bar"
   - "binder-modal with #f-name input"
   - "Save button creates binder via POST /api/binders"
-  - "after create, showBinder(result.id) shows detail view"
-  - "card-tbody renders 'No cards in this binder' when binderCards is empty"
-  - "detail-controls div with 'Add Cards' and 'Remove Selected' buttons"
+  - "after create, the browser goes to /binders/<id>"
+  - "#binder-cards shows 'No cards in this binder yet.' when the binder is empty"
+  - "#add-cards and #remove-selected buttons on the binder page"
 fixture_data:
   new_binder_name: "Empty Test Binder"
 notes: >
   1. Click "New Binder". 2. Fill name with "Empty Test Binder".
-  3. Click "Save". 4. Verify detail view loads. 5. Verify "No cards
+  3. Click "Save". 4. Verify the binder page loads. 5. Verify "No cards
   in this binder" message is present. 6. Verify "Add Cards" and
-  "Remove Selected" buttons are visible in the header.
+  "Remove Selected" buttons are visible.

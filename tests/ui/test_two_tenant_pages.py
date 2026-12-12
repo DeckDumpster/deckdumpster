@@ -36,6 +36,7 @@ def _urls(ids):
         "/batches/": f"/batches/{ids['batch']}",
         "/orders/": f"/orders/{ids['order']}",
         "/cubes/": f"/cubes/{ids['cube']}",
+        "/binders/": f"/binders/{ids['binder']}",
     }
 
 
@@ -81,6 +82,7 @@ def alice_data(two_tenants):
             "deck": ok("/api/decks")[0]["id"],
             "group": group["id"],
             "cube": cube["id"],
+            "binder": binder["id"],
             # the demo corner batch whose cards carry a source photo (sp-temy10)
             "batch": next(b["id"] for b in ok("/api/batches") if ok(f"/api/batches/{b['id']}/cards")["photos"]),
             "order": ok("/api/orders")[0]["id"],
