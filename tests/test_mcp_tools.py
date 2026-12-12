@@ -12,7 +12,7 @@ from mtg_collector.mcp_digest import lines_digest
 from mtg_collector.search.keywords import load_keywords
 from mtg_collector.tenancy import paths
 from tests import mcp_world
-from tests.fake_oidc import FakeProvider
+from tests.mcp_world import provider, template  # noqa: F401  (fixtures)
 
 TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_decks",
          "get_deck", "create_deck", "set_deck_lines", "release_deck", "delete_deck",
@@ -20,30 +20,13 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy",
          "swap_deck_copy", "delete_copy", "list_cubes", "get_cube", "create_cube",
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
+         "upload_photo", "get_photo", "list_photos", "confirm_photo_cards", "correct_photo_card",
+         "skip_photo_card", "delete_photo", "reset_photo", "refinish_photo", "detect_corners",
+         "commit_corners",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
          "receive_order", "delete_order"}
 INVALID_PARAMS = -32602
-
-
-@pytest.fixture(scope="module")
-def template(tmp_path_factory, db_pool, migrated_fixture_db):
-    home = tmp_path_factory.mktemp("mcp-home")
-    copied = []
-
-    def copy(source, target):
-        copied.append(db_pool.copy(source, target))
-
-    ids, held = mcp_world.build_home(home, migrated_fixture_db, copy)
-    yield home, ids, held
-    for target in copied:
-        db_pool.release(target)
-
-
-@pytest.fixture(scope="module")
-def provider():
-    with FakeProvider() as p:
-        yield p
 
 
 class World:

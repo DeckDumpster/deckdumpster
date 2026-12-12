@@ -382,7 +382,9 @@ provisioned on lookup). Unset, the one configured tenant serves everything, as b
 In multi mode a tenant's photo ingest runs on **that tenant's** Anthropic key, from the
 registry (`mtg tenant set-key`, `tenancy/apikey.py`), and never on `ANTHROPIC_API_KEY` —
 a tenant with no key gets a 503 naming the fix and its pending images are not queued;
-everything else works. Single-tenant mode still reads the environment key. The OCR pool is
+everything else works. Single-tenant mode still reads the environment key. The agent's
+`query_local_db` reads that tenant's own file (`tenancy/connection.py:database_of`), never
+`MTGC_DB`, and recognition with no tenant id is refused in multi mode. The OCR pool is
 `tenancy/fairpool.py`: 4 workers, at most one in-flight job per tenant, round-robin across
 tenants, a job's exception stays that job's. There is no usage table or cap by design.
 
@@ -400,6 +402,15 @@ in the registry's `subject_binding` and a bearer is named from that. An unlearne
 403 `unknown_subject` telling the person to sign in once at `/auth/login`; renewing a session
 teaches nothing. Where nothing states groups the registry decides; single-tenant mode refuses.
 `tests/test_mcp_auth.py` is the gate.
+
+### Photo and corner ingest over `/mcp`
+Photo and corner ingest tools run the same module functions as the `/api/ingest2/*` and
+`/api/corners/*` routes (`add_ingest_image`, `confirm_card`, `file_ingest_images`,
+`detect_card_corners`, ... in `crack_pack_server.py`), so a change to a step goes there, once.
+`confirm_photo_cards` is the pages' confirm followed by Add to Collection. Recognition is
+queued against the caller's tenant database (`submit_recognition`) and no tool waits for it.
+An image travels as base64, so `/mcp` raises the SDK's 4 MiB request limit
+(`MAX_REQUEST_BYTES`). `tests/test_mcp_photo_tools.py` is the gate.
 
 ### `/mcp` tools
 `mtg_collector/mcp_server.py` serves dumpster-kit's v1 tool contract with the SDK's low-level
