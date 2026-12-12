@@ -1,5 +1,7 @@
 """Edit command: mtg edit <id>"""
 
+import sys
+
 from mtg_collector.db import CollectionRepository, get_connection, init_db
 from mtg_collector.utils import normalize_condition, normalize_finish
 
@@ -51,6 +53,18 @@ def run(args):
         print(f"No collection entry found with ID: {args.id}")
         return
 
+    # The status goes first, by the one rule, so a refusal leaves nothing
+    # written; the other fields are then edited on the copy as it now stands.
+    if args.status:
+        try:
+            collection_repo.change_status(
+                args.id, args.status, sale_price=args.sale_price, note=args.status_note
+            )
+        except ValueError as e:
+            print(e)
+            sys.exit(1)
+        entry = collection_repo.get(args.id)
+
     changes = []
 
     if args.finish:
@@ -82,7 +96,6 @@ def run(args):
         changes.append("tags=...")
 
     if args.status:
-        entry.status = args.status
         changes.append(f"status={entry.status}")
 
     if args.sale_price is not None:
@@ -113,7 +126,7 @@ def run(args):
         print("No changes specified. Use --help to see available options.")
         return
 
-    collection_repo.update(entry, status_note=getattr(args, 'status_note', None))
+    collection_repo.update(entry)
     conn.commit()
 
     print(f"Updated entry #{args.id}: {', '.join(changes)}")

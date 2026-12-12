@@ -1,5 +1,6 @@
 """The v1 tool contract on /mcp (sp-oargj8), through auth, tenant binding and transport."""
 
+import argparse
 import json
 from collections import Counter
 from contextlib import closing
@@ -7,7 +8,8 @@ from contextlib import closing
 import pytest
 from starlette.testclient import TestClient
 
-from mtg_collector.db.connection import open_connection
+from mtg_collector.cli import edit
+from mtg_collector.db.connection import close_connection, open_connection
 from mtg_collector.mcp_digest import lines_digest
 from mtg_collector.search.keywords import load_keywords
 from mtg_collector.tenancy import paths
@@ -1285,6 +1287,62 @@ def test_a_held_copy_is_refused_by_the_page_and_the_tools_naming_its_holder(worl
     assert len(set(refusals)) == 1, refusals
     assert message in refusals[0] and holder in refusals[0]
     assert _status(world, copy) == "owned" and _log(world, copy) == log
+
+
+def _mtg_edit(world, *argv):
+    """``mtg edit`` against alice's database, parsed by the command's own parser."""
+    parser = argparse.ArgumentParser()
+    edit.register(parser.add_subparsers())
+    args = parser.parse_args(["edit", *map(str, argv)])
+    args.db_path = world.db
+    try:
+        args.func(args)
+    finally:
+        close_connection()
+
+
+def _written(world, copy_id):
+    """Everything an edit could write about a copy."""
+    return (mcp_world.query(world.db, "SELECT * FROM collection WHERE id = ?", (copy_id,)),
+            mcp_world.query(world.db, "SELECT * FROM status_log WHERE collection_id = ? "
+                                      "ORDER BY id", (copy_id,)))
+
+
+@pytest.mark.parametrize("hold", HOLDERS)
+def test_mtg_edit_refuses_a_held_copy_and_writes_nothing(world, hold, capsys):
+    copy = world.one["copy_ids"][0]
+    hold(world)
+    refusal = world.refused("set_copy_status", copy_id=copy, status="sold")
+    before = _written(world, copy)
+    with pytest.raises(SystemExit) as exit_:
+        _mtg_edit(world, copy, "--status", "sold", "--notes", "x")
+    assert exit_.value.code
+    assert refusal in capsys.readouterr().out
+    assert _written(world, copy) == before
+
+
+def test_mtg_edit_refuses_a_change_the_rule_forbids(world, capsys):
+    copy = world.one["copy_ids"][0]
+    world.ok("set_copy_status", copy_id=copy, status="sold")
+    before = _written(world, copy)
+    with pytest.raises(SystemExit) as exit_:
+        _mtg_edit(world, copy, "--status", "traded")
+    assert exit_.value.code
+    assert "Cannot transition from 'sold' to 'traded'" in capsys.readouterr().out
+    assert _written(world, copy) == before
+
+
+def test_mtg_edit_makes_an_allowed_change_with_its_sale_price_and_note(world):
+    copy = world.one["copy_ids"][0]
+    _mtg_edit(world, copy, "--status", "sold", "--sale-price", "4.25",
+              "--status-note", "sold at FNM")
+    assert mcp_world.query(
+        world.db, "SELECT status, sale_price FROM collection WHERE id = ?", (copy,)) == [
+        ("sold", 4.25)]
+    assert mcp_world.query(
+        world.db, "SELECT from_status, to_status, note FROM status_log "
+                  "WHERE collection_id = ? ORDER BY id DESC LIMIT 1", (copy,)) == [
+        ("owned", "sold", "sold at FNM")]
 
 
 @pytest.mark.parametrize("hold", HOLDERS)
