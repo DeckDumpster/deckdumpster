@@ -1,13 +1,13 @@
 start_page: /binders
 involves:
-  - "binder-card for 'Trade Binder' in list view"
-  - "Add Cards button in detail-controls"
+  - "binder-card link for 'Trade Binder' on /binders, leading to /binders/1"
+  - "#add-cards button in the binder page bar"
   - "add-cards-modal with picker-search input (placeholder 'Search by name...')"
   - "initial text 'Type to search your collection...'"
-  - "picker-cards div populated by searchPickerCards() via /api/collection?q=pr&status=owned"
+  - "picker-cards div populated by searchPicker() via /api/collection?q=pr&status=owned"
   - "picker-card divs are clickable, toggle 'selected' class"
-  - "Add Selected button calls addSelectedPickerCards()"
-  - "after add, binder detail refreshes with updated card count and card table"
+  - "Add Selected button calls addPicked()"
+  - "after add, the binder page re-reads: card count and .binder-line rows"
 fixture_data:
   binder: "Trade Binder (id 1) with 6 cards"
   search_term: "pr"
@@ -17,4 +17,4 @@ notes: >
   modal with picker-search input. 4. Type "pr" in the search field.
   5. Wait for picker results to load. 6. Click on "Preacher of the
   Schism" picker-card. 7. Click "Add Selected". 8. Verify modal closes
-  and card appears in the binder table.
+  and card appears in the card list.
