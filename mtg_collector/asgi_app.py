@@ -267,7 +267,7 @@ async def _health(request: Request):
 def create_app(generator, static_dir: Path, db_path: str, resolver=None,
                multi: bool = False, oidc=None) -> FastAPI:
     """The app: tenant middleware in front, the legacy adapter behind every path."""
-    mcp = McpEndpoint(db_path)
+    mcp = McpEndpoint(db_path, generator)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):

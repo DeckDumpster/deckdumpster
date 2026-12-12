@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import shutil
 from collections import Counter
 from contextlib import closing
 
@@ -12,6 +13,7 @@ from mtg_collector.cli import edit
 from mtg_collector.db.connection import close_connection, open_connection
 from mtg_collector.mcp_digest import lines_digest
 from mtg_collector.search.keywords import load_keywords
+from mtg_collector.services.pack_generator import PackGenerator
 from mtg_collector.tenancy import paths
 from tests import mcp_world
 from tests.mcp_world import provider, template  # noqa: F401  (fixtures)
@@ -29,7 +31,8 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "commit_corners",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
-         "receive_order", "delete_order", "search_sealed_products", "get_sealed_product",
+         "receive_order", "delete_order", "list_sets", "get_set_cards", "generate_booster",
+         "get_booster_sheets", "search_sealed_products", "get_sealed_product",
          "list_sealed", "get_sealed", "add_sealed", "update_sealed", "dispose_sealed",
          "delete_sealed", "open_sealed"}
 INVALID_PARAMS = -32602
@@ -99,9 +102,10 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch, template, provider, copy_db):
+def world(tmp_path, monkeypatch, template, provider, copy_db, migrated_fixture_db):
     template_home, ids, held = template
-    app = mcp_world.build_app(tmp_path, monkeypatch, provider, template_home, copy_db)
+    app = mcp_world.build_app(tmp_path, monkeypatch, provider, template_home, copy_db,
+                              generator=PackGenerator(str(migrated_fixture_db)))
     with TestClient(app, base_url="https://magic.test", follow_redirects=False) as client:
         yield World(client, provider, ids, held)
 
@@ -139,6 +143,11 @@ def test_initialize_and_tools_list_name_every_tool_with_an_object_schema(world):
     ("add_copy", {"printing_id": "x", "qty": 0}),
     ("add_copy", {"printing_id": "x", "condition": "Mint"}),
     ("swap_deck_copy", {"id": 1, "out_copy_id": 1}),
+    ("get_set_cards", {}),
+    ("get_set_cards", {"set_code": "fdn", "sections": ["tokens"]}),
+    ("get_set_cards", {"set_code": "fdn", "offset": 2**70}),
+    ("generate_booster", {"set_code": "fdn"}),
+    ("get_booster_sheets", {"product": "play"}),
     ("add_sealed", {}),
     ("add_sealed", {"sealed_product_uuid": "x", "quantity": 0}),
     ("add_sealed", {"sealed_product_uuid": "x", "condition": "Mint"}),
@@ -2493,6 +2502,100 @@ def test_the_orders_page_edit_is_partial_and_an_unknown_order_is_404(world):
     r = world.client.put("/api/orders/999", json={"notes": "x"},
                          headers={"Authorization": f"Bearer {world.tokens['alice']}"})
     assert r.status_code == 404, r.text
+
+
+# --- sets, set browse, boosters --------------------------------------------------
+
+def _set_of(world, card):
+    return world.ok("get_card", printing_id=card["printing_id"])["set_code"]
+
+
+def test_list_sets_reports_the_sets_pages_counts(world):
+    sets = world.ok("list_sets")["sets"]
+    assert sets == world.api("GET", "/api/sets/index")
+    code = _set_of(world, world.two)
+    row = next(s for s in sets if s["set_code"] == code)
+    assert row["owned_all"] >= 1 and row["total_all"] > row["owned_all"]
+
+
+def test_list_sets_names_every_set_and_product_a_booster_can_be_opened_from(world):
+    booster_sets = world.ok("list_sets")["booster_sets"]
+    assert [{"code": s["code"], "name": s["name"]} for s in booster_sets] \
+        == world.api("GET", "/api/sets")
+    fdn = next(s for s in booster_sets if s["code"] == "fdn")
+    assert fdn["products"] == sorted(world.api("GET", "/api/products?set=fdn"))
+
+
+def test_set_completion_and_owned_counts_are_the_callers_own(world, migrated_fixture_db):
+    code = _set_of(world, world.two)
+    # bobby gets the same catalogue and no copies.
+    for sibling in paths.tenant_sqlite_siblings(world.ids["bobby"]):
+        sibling.unlink(missing_ok=True)
+    shutil.copyfile(migrated_fixture_db, paths.tenant_db_file(world.ids["bobby"]))
+
+    row = next(s for s in world.ok("list_sets", who="bobby")["sets"] if s["set_code"] == code)
+    assert row["owned_all"] == 0 and row["total_all"] > 0
+    found = world.ok("get_set_cards", who="bobby", set_code=code, limit=1000)
+    assert found["owned_all"] == 0
+    assert found["rows"] and all(card["qty"] == 0 for card in found["rows"])
+
+
+def test_get_set_cards_serves_set_browse_with_owned_counts_per_finish(world):
+    code = _set_of(world, world.two)
+    found = world.ok("get_set_cards", set_code=code.upper(), limit=1000)
+    assert found == world.api("GET", f"/api/set-browse/{code}?limit=1000")
+    card = next(c for c in found["rows"] if c["printing_id"] == world.two["printing_id"])
+    assert card["qty"] == 2 and {"finish": "nonfoil", "qty": 2} in card["owned"]
+    row = next(s for s in world.ok("list_sets")["sets"] if s["set_code"] == code)
+    assert (row["owned_all"], row["total_all"]) == (found["owned_all"], found["total_all"])
+
+
+def test_get_set_cards_takes_the_pages_view_and_paging(world):
+    code = _set_of(world, world.two)
+    found = world.ok("get_set_cards", set_code=code, filter="have", sort="name",
+                     order="desc", sections=["base", "extended"], limit=1, offset=1)
+    assert found == world.api(
+        "GET", f"/api/set-browse/{code}?filter=have&sort=name&order=desc"
+               "&sections=base,extended&limit=1&offset=1")
+    # 1.0 is a JSON Schema integer, so the schema lets it through to the page's parser.
+    assert found == world.ok("get_set_cards", set_code=code, filter="have", sort="name",
+                             order="desc", sections=["base", "extended"], limit=1.0, offset=1.0)
+    assert "not cached" in world.refused("get_set_cards", set_code="zzz")
+    assert "alphanumeric" in world.refused("get_set_cards", set_code="a/b")
+
+
+def test_generate_booster_returns_a_whole_pack_with_the_callers_owned_counts(world):
+    pack = world.ok("generate_booster", set_code="FDN", product="play", seed=7)
+    variants = world.ok("get_booster_sheets", set_code="fdn", product="play")["variants"]
+    variant = next(v for v in variants if v["index"] == pack["variant_index"])
+    assert len(pack["cards"]) == sum(variant["contents"].values())
+    assert all(card["owned_qty"] == 0 for card in pack["cards"])
+
+    drawn = pack["cards"][0]["printing_id"]
+    finish = world.ok("get_card", printing_id=drawn)["finishes"]
+    world.ok("add_copy", printing_id=drawn, finish=json.loads(finish)[0], qty=2)
+    again = world.ok("generate_booster", set_code="fdn", product="play", seed=7)
+    assert [c["owned_qty"] for c in again["cards"] if c["printing_id"] == drawn][0] == 2
+    without = [{k: v for k, v in c.items() if k != "owned_qty"} for c in again["cards"]]
+    http = world.api("POST", "/api/generate",
+                     json={"set_code": "fdn", "product": "play", "seed": 7})
+    assert without == http["cards"]
+    theirs = world.ok("generate_booster", who="bobby", set_code="fdn", product="play", seed=7)
+    assert all(card["owned_qty"] == 0 for card in theirs["cards"])
+
+
+def test_get_booster_sheets_returns_what_the_sheets_page_reads(world):
+    sheets = world.ok("get_booster_sheets", set_code="fdn", product="play")
+    served = world.api("GET", "/api/sheets?set=fdn&product=play")
+    # The sheets are gathered from a set, so their key order is not part of either answer.
+    assert sheets == served and sheets["sheets"] and sheets["variants"]
+
+
+@pytest.mark.parametrize("tool", ["generate_booster", "get_booster_sheets"])
+def test_a_booster_that_does_not_exist_is_refused_naming_what_does(world, tool):
+    assert "play" in world.refused(tool, set_code="fdn", product="jumbo")
+    unknown = world.refused(tool, set_code="zzz", product="play")
+    assert "no booster data" in unknown and "booster_sets" in unknown
 
 
 # --- sealed ----------------------------------------------------------------------
