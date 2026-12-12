@@ -312,6 +312,15 @@ button.nav-secondary:hover { background: #e94560; border-color: #e94560; }
   box-shadow: 0 12px 40px rgba(0,0,0,0.8);
 }
 
+
+/* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
+@media (max-width: 600px) {
+  .page-bar { padding: 12px; gap: 10px; }
+  .set-search-wrap, .set-search-input { width: 100%; }
+  #status { margin-left: 0; }
+  .section-header { flex-wrap: wrap; padding: 10px 12px; }
+  .variants-table th, .variants-table td { padding: 6px 4px; }
+}
 </style>
 </head>
 <body>

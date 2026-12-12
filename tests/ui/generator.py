@@ -43,7 +43,6 @@ _PAGE_TO_HTML = {
     "/decks": "decks.html",
     "/import-csv": "import_csv.html",
     "/binders": "binders.html",
-    "/process": "process.html",
     "/upload": "upload.html",
     "/card/": "card_detail.html",
 }
