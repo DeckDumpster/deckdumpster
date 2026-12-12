@@ -10,6 +10,7 @@ from starlette.testclient import TestClient
 from mtg_collector.db.connection import open_connection
 from mtg_collector.mcp_digest import lines_digest
 from mtg_collector.search.keywords import load_keywords
+from mtg_collector.services.pack_generator import PackGenerator
 from mtg_collector.tenancy import paths
 from tests import mcp_world
 from tests.fake_oidc import FakeProvider
@@ -22,7 +23,8 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
-         "receive_order", "delete_order"}
+         "receive_order", "delete_order", "list_sets", "get_set_cards", "generate_booster",
+         "get_booster_sheets"}
 INVALID_PARAMS = -32602
 
 
@@ -110,9 +112,10 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch, template, provider, copy_db):
+def world(tmp_path, monkeypatch, template, provider, copy_db, migrated_fixture_db):
     template_home, ids, held = template
-    app = mcp_world.build_app(tmp_path, monkeypatch, provider, template_home, copy_db)
+    app = mcp_world.build_app(tmp_path, monkeypatch, provider, template_home, copy_db,
+                              generator=PackGenerator(str(migrated_fixture_db)))
     with TestClient(app, base_url="https://magic.test", follow_redirects=False) as client:
         yield World(client, provider, ids, held)
 
@@ -150,6 +153,10 @@ def test_initialize_and_tools_list_name_every_tool_with_an_object_schema(world):
     ("add_copy", {"printing_id": "x", "qty": 0}),
     ("add_copy", {"printing_id": "x", "condition": "Mint"}),
     ("swap_deck_copy", {"id": 1, "out_copy_id": 1}),
+    ("get_set_cards", {}),
+    ("get_set_cards", {"set_code": "fdn", "sections": ["tokens"]}),
+    ("generate_booster", {"set_code": "fdn"}),
+    ("get_booster_sheets", {"product": "play"}),
 ])
 def test_an_unknown_tool_or_bad_arguments_is_a_json_rpc_error(world, name, arguments):
     body = world.rpc("tools/call", {"name": name, "arguments": arguments})
@@ -2273,3 +2280,72 @@ def test_the_orders_page_edit_is_partial_and_an_unknown_order_is_404(world):
     r = world.client.put("/api/orders/999", json={"notes": "x"},
                          headers={"Authorization": f"Bearer {world.tokens['alice']}"})
     assert r.status_code == 404, r.text
+
+
+# --- sets, set browse, boosters --------------------------------------------------
+
+def _set_of(world, card):
+    return world.ok("get_card", printing_id=card["printing_id"])["set_code"]
+
+
+def test_list_sets_reports_the_sets_pages_counts(world):
+    sets = world.ok("list_sets")["sets"]
+    assert sets == world.api("GET", "/api/sets/index")
+    code = _set_of(world, world.two)
+    row = next(s for s in sets if s["set_code"] == code)
+    assert row["owned_all"] >= 1 and row["total_all"] > row["owned_all"]
+    assert code in {s["code"] for s in world.api("GET", "/api/sets")}
+
+
+def test_get_set_cards_serves_set_browse_with_owned_counts_per_finish(world):
+    code = _set_of(world, world.two)
+    found = world.ok("get_set_cards", set_code=code.upper(), limit=1000)
+    assert found == world.api("GET", f"/api/set-browse/{code}?limit=1000")
+    card = next(c for c in found["rows"] if c["printing_id"] == world.two["printing_id"])
+    assert card["qty"] == 2 and {"finish": "nonfoil", "qty": 2} in card["owned"]
+    row = next(s for s in world.ok("list_sets")["sets"] if s["set_code"] == code)
+    assert (row["owned_all"], row["total_all"]) == (found["owned_all"], found["total_all"])
+
+
+def test_get_set_cards_takes_the_pages_view_and_paging(world):
+    code = _set_of(world, world.two)
+    found = world.ok("get_set_cards", set_code=code, filter="have", sort="name",
+                     order="desc", sections=["base", "extended"], limit=1, offset=1)
+    assert found == world.api(
+        "GET", f"/api/set-browse/{code}?filter=have&sort=name&order=desc"
+               "&sections=base,extended&limit=1&offset=1")
+    assert "not cached" in world.refused("get_set_cards", set_code="zzz")
+    assert "alphanumeric" in world.refused("get_set_cards", set_code="a/b")
+
+
+def test_generate_booster_returns_a_whole_pack_with_the_callers_owned_counts(world):
+    pack = world.ok("generate_booster", set_code="FDN", product="play", seed=7)
+    variants = world.ok("get_booster_sheets", set_code="fdn", product="play")["variants"]
+    variant = next(v for v in variants if v["index"] == pack["variant_index"])
+    assert len(pack["cards"]) == sum(variant["contents"].values())
+    assert all(card["owned_qty"] == 0 for card in pack["cards"])
+
+    drawn = pack["cards"][0]["printing_id"]
+    finish = world.ok("get_card", printing_id=drawn)["finishes"]
+    world.ok("add_copy", printing_id=drawn, finish=json.loads(finish)[0], qty=2)
+    again = world.ok("generate_booster", set_code="fdn", product="play", seed=7)
+    assert [c["owned_qty"] for c in again["cards"] if c["printing_id"] == drawn][0] == 2
+    without = [{k: v for k, v in c.items() if k != "owned_qty"} for c in again["cards"]]
+    http = world.api("POST", "/api/generate",
+                     json={"set_code": "fdn", "product": "play", "seed": 7})
+    assert without == http["cards"]
+    theirs = world.ok("generate_booster", who="bobby", set_code="fdn", product="play", seed=7)
+    assert all(card["owned_qty"] == 0 for card in theirs["cards"])
+
+
+def test_get_booster_sheets_returns_what_the_sheets_page_reads(world):
+    sheets = world.ok("get_booster_sheets", set_code="fdn", product="play")
+    served = world.api("GET", "/api/sheets?set=fdn&product=play")
+    # The sheets are gathered from a set, so their key order is not part of either answer.
+    assert sheets == served and sheets["sheets"] and sheets["variants"]
+
+
+@pytest.mark.parametrize("tool", ["generate_booster", "get_booster_sheets"])
+def test_a_booster_that_does_not_exist_is_refused_naming_what_does(world, tool):
+    assert "play" in world.refused(tool, set_code="fdn", product="jumbo")
+    assert "no booster data" in world.refused(tool, set_code="zzz", product="play")

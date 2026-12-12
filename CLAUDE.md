@@ -413,6 +413,9 @@ event loop, so each uvicorn listener's lifespan makes its own — which is why `
 runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
 Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
+`list_sets`, `get_set_cards`, `generate_booster` and `get_booster_sheets` are the read side of the
+Sets, set, /crack and /sheets pages: `set_index`, `set_browse_page`, `booster_pack` and
+`booster_sheets` serve both, and the booster tools use the server's own `PackGenerator`.
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
 path `POST /api/collection` uses (insert plus wishlist fulfilment).
 The order tools and the `/api/orders` routes share `OrderRepository`: `add_card` (one

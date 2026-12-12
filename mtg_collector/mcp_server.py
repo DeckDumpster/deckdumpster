@@ -37,6 +37,7 @@ from mcp_types import (
 from mcp_types import Tool as McpTool
 from starlette.responses import Response
 
+from mtg_collector.db import set_browse, set_index
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
     CUBE_PACK_MODES,
@@ -52,6 +53,7 @@ from mtg_collector.db.models import (
 )
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
 from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
+from mtg_collector.services.pack_generator import PackGenerator
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
 from mtg_collector.utils import CONDITIONS
 
@@ -90,8 +92,10 @@ class Refusal(Exception):
 class _Tenant:
     """The calling tenant's database. Everything here blocks."""
 
-    def __init__(self, db_path: str):
+    def __init__(self, db_path: str, generator: PackGenerator | None):
         self.db_path = db_path
+        #: The server's booster data: catalogue only, the same for every tenant.
+        self.generator = generator
 
     def database(self):
         from mtg_collector.cli import crack_pack_server as cps
@@ -856,6 +860,77 @@ def _delete_order(tenant: _Tenant, args: dict) -> dict:
     return {"deleted": order_id}
 
 
+def _list_sets(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        return {"sets": set_index.set_index(conn)}
+
+
+def _get_set_cards(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import (
+        PageParamError,
+        SetNotCached,
+        set_browse_page,
+    )
+
+    # The query string the page would send, so one parser judges both.
+    params = {key: [",".join(value) if key == "sections" else str(value)]
+              for key, value in args.items() if key != "set_code"}
+    with tenant.transaction() as conn:
+        try:
+            return set_browse_page(conn, args["set_code"], params)
+        except (PageParamError, SetNotCached) as e:
+            raise Refusal(str(e)) from None
+
+
+def _booster_source(tenant: _Tenant, set_code: str, product: str) -> PackGenerator:
+    """The generator, once it is known to have this set and product."""
+    from mtg_collector.cli.crack_pack_server import NO_BOOSTER_DATA
+
+    if tenant.generator is None:
+        raise Refusal(NO_BOOSTER_DATA)
+    try:
+        products = tenant.generator.list_products(set_code)
+    except ValueError as e:
+        raise Refusal(str(e)) from None
+    if product.lower() not in products:
+        raise Refusal(
+            f"set '{set_code.lower()}' has no booster product '{product}'; "
+            f"it has: {', '.join(sorted(products))}")
+    return tenant.generator
+
+
+def _generate_booster(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import booster_pack
+
+    set_code, product = args["set_code"], args["product"]
+    with tenant.transaction() as conn:
+        generator = _booster_source(tenant, set_code, product)
+        seed = args.get("seed")
+        pack = booster_pack(generator, conn, set_code, product,
+                            seed=None if seed is None else int(seed))
+        owned = set_browse.owned_by_finish(
+            conn, list({card["printing_id"] for card in pack["cards"]}))
+        for card in pack["cards"]:
+            card["owned_qty"] = sum(owned.get(card["printing_id"], {}).values())
+        return pack
+
+
+def _get_booster_sheets(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import booster_sheets
+
+    set_code, product = args["set_code"], args["product"]
+    with tenant.transaction() as conn:
+        generator = _booster_source(tenant, set_code, product)
+        return booster_sheets(generator, conn, set_code, product)
+
+
+_BOOSTER_PROPERTIES = {"set_code": _STRING, "product": _STRING}
+
+_BOOSTER_HELP = (
+    "product is a booster kind of that set, such as play or collector; a product the set "
+    "lacks is refused with the ones it has."
+)
+
 _NULLABLE_STRING = {"type": ["string", "null"]}
 _NULLABLE_NUMBER = {"type": ["number", "null"]}
 
@@ -1229,6 +1304,49 @@ TOOLS = (
         "ordered: receive_order or delete_copy them first. Copies that have arrived stay "
         "in the collection, no longer under an order.",
         _object({"id": _ID}, ("id",)), _delete_order),
+    ToolSpec(
+        "list_sets",
+        "Every set whose cards are known, newest release first, as the Sets page shows "
+        "them: set_code, set_name, set_type, released_at, digital, base_set_size, "
+        "total_set_size, and the caller's completion as printings owned of printings in "
+        "the set: owned_all of total_all, and owned_base of total_base for the base set "
+        "(null when the set's base size is unknown).",
+        _object(), _list_sets),
+    ToolSpec(
+        "get_set_cards",
+        "One set's printings as the set's binder page shows them, one row per printing, "
+        "each with owned (the caller's owned copies per finish), qty (their sum), section "
+        "and prices; total counts the rows the view matches. filter have or need keeps "
+        "printings owned or not owned, q matches the card name, and sections defaults to "
+        "all. limit defaults to 250; page with offset. At offset 0 the set and the "
+        "completion counts of list_sets come too.",
+        _object(
+            {"set_code": _STRING, "q": _STRING,
+             "filter": {**_STRING, "enum": list(set_browse.FILTERS)},
+             "sort": {**_STRING, "enum": list(set_browse.SORT_KEYS)},
+             "order": {**_STRING, "enum": ["asc", "desc"]},
+             "sections": {"type": "array", "minItems": 1,
+                          "items": {**_STRING, "enum": list(set_browse.SECTIONS)}},
+             "limit": {"type": "integer"}, "offset": {"type": "integer"}},
+            ("set_code",)),
+        _get_set_cards),
+    ToolSpec(
+        "generate_booster",
+        "Open a virtual booster pack; nothing is added to the collection (add_copy does "
+        f"that). {_BOOSTER_HELP} Returns the pack's cards with prices and owned_qty (the "
+        "caller's owned copies of that printing, any finish), and the seed, which opens "
+        "the same pack again when passed back.",
+        _object({**_BOOSTER_PROPERTIES,
+                 "seed": {"type": "integer", "minimum": 0, "maximum": _SQLITE_INT_MAX}},
+                ("set_code", "product")),
+        _generate_booster),
+    ToolSpec(
+        "get_booster_sheets",
+        "How a booster product is built: variants (each with its probability and how many "
+        "cards it draws from each sheet) and sheets (each card with its weight, pull_rate "
+        f"and prices). {_BOOSTER_HELP}",
+        _object(_BOOSTER_PROPERTIES, ("set_code", "product")),
+        _get_booster_sheets),
 )
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}
@@ -1251,8 +1369,8 @@ def _result(value: Any) -> CallToolResult:
         content=[TextContent(type="text", text=json.dumps(value))], structured_content=value)
 
 
-def build_server(db_path: str) -> Server:
-    tenant = _Tenant(db_path)
+def build_server(db_path: str, generator: PackGenerator | None) -> Server:
+    tenant = _Tenant(db_path, generator)
 
     async def list_tools(ctx, params) -> ListToolsResult:
         return ListToolsResult(tools=[
@@ -1284,8 +1402,8 @@ class McpEndpoint:
     each listener has its own loop and lifespan, so ``run`` makes one per lifespan.
     """
 
-    def __init__(self, db_path: str):
-        self._server = build_server(db_path)
+    def __init__(self, db_path: str, generator: PackGenerator | None):
+        self._server = build_server(db_path, generator)
         self._apps: dict[asyncio.AbstractEventLoop, StreamableHTTPASGIApp] = {}
 
     @contextlib.asynccontextmanager
