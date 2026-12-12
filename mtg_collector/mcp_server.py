@@ -856,6 +856,116 @@ def _delete_order(tenant: _Tenant, args: dict) -> dict:
     return {"deleted": order_id}
 
 
+@contextlib.contextmanager
+def _deck_builder(tenant: _Tenant):
+    """The commander deck service; its refusals are the tool's."""
+    from mtg_collector.services.deck_builder import DeckBuilderService
+
+    with tenant.transaction() as conn:
+        try:
+            yield DeckBuilderService(conn)
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+
+
+def _find_commanders(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return {"commanders": svc.find_commanders(args["q"])}
+
+
+def _browse_commanders(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return {"commanders": svc.browse_commanders(args)}
+
+
+def _create_commander_deck(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return svc.create_deck(args["commander_oracle_id"])
+
+
+def _get_commander_deck(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return svc.search_context(int(args["id"]))
+
+
+def _save_deck_plan(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with _deck_builder(tenant) as svc:
+        _require_deck(svc.repo, deck_id)
+        if "plan" in args:
+            svc.save_plan(deck_id, args["plan"])
+        if "sub_plans" in args:
+            svc.save_sub_plans(deck_id, args["sub_plans"])
+        return {"ok": True}
+
+
+def _add_commander_card(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return svc.add_card(int(args["id"]), int(args["collection_id"]), args["categories"])
+
+
+def _add_basic_lands(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.services.deck_builder import parse_basic_counts
+
+    with _deck_builder(tenant) as svc:
+        return svc.add_basics(int(args["id"]), parse_basic_counts(args))
+
+
+def _bling_deck(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with _deck_builder(tenant) as svc:
+        _require_deck(svc.repo, deck_id)
+        return svc.bling_upgrade(deck_id, dry_run=args.get("dry_run", False))
+
+
+def _analyze_mana(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return svc.mana_analysis(int(args["id"]))
+
+
+def _find_cards_by_name(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.services.card_lookup import cards_by_name
+
+    name = args["name"].strip()
+    if not name:
+        raise Refusal("name is required")
+    with tenant.transaction() as conn:
+        return {"cards": cards_by_name(conn, name)}
+
+
+def _find_jumpstart_cards(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.services.jumpstart import find_cards
+
+    with tenant.transaction() as conn:
+        return {"cards": find_cards(conn, args)}
+
+
+def _find_printings_by_name(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.services.jumpstart import printings_by_name
+
+    with tenant.transaction() as conn:
+        return {"printings": printings_by_name(conn, args["names"])}
+
+
+def _create_jumpstart_deck(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.services.jumpstart import JumpstartRefused, insert_deck
+
+    with tenant.transaction() as conn:
+        try:
+            return insert_deck(conn, args)
+        except JumpstartRefused as e:
+            raise Refusal(str(e)) from None
+
+
+def _remove_planned_cards(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with tenant.transaction() as conn:
+        repo = DeckRepository(conn)
+        _require_deck(repo, deck_id)
+        removed = repo.remove_expected_cards(deck_id, args["printing_ids"])
+        return {"removed": removed, **_deck_view(repo, deck_id)}
+
+
 _NULLABLE_STRING = {"type": ["string", "null"]}
 _NULLABLE_NUMBER = {"type": ["number", "null"]}
 
@@ -895,6 +1005,10 @@ _LINE = _object(
     },
     ("printing_id", "qty"),
 )
+
+_BASIC_COUNT = {"type": "integer", "minimum": 0, "maximum": 1000}
+
+_STRING_LIST = {"type": "array", "items": _STRING, "minItems": 1, "maxItems": 200}
 
 _CUBE_LINE = _object(
     {"oracle_id": _STRING, "qty": {"type": "integer", "minimum": 1, "maximum": 1000},
@@ -1229,6 +1343,133 @@ TOOLS = (
         "ordered: receive_order or delete_copy them first. Copies that have arrived stay "
         "in the collection, no longer under an order.",
         _object({"id": _ID}, ("id",)), _delete_order),
+    ToolSpec(
+        "find_commanders",
+        "Autocomplete the caller's owned legendary creatures (and cards that can be a "
+        "commander) by part of a name, at most 20, one per card; under two characters "
+        "finds none.",
+        _object({"q": _STRING}, ("q",)), _find_commanders),
+    ToolSpec(
+        "browse_commanders",
+        "Browse owned commanders with filters. colors is an exact color identity (WUB); "
+        "set_before and set_after are years; sort is name (default), cmc, set-date or "
+        "colors; limit defaults to 25.",
+        _object({
+            "colors": _STRING,
+            "colors_min": {"type": "integer"},
+            "colors_max": {"type": "integer"},
+            "cmc_max": {"type": "integer"},
+            "set_before": {"type": "integer"},
+            "set_after": {"type": "integer"},
+            "type": _STRING,
+            "text": _STRING,
+            "name": _STRING,
+            "sort": {**_STRING, "enum": ["name", "cmc", "set-date", "colors"]},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
+        }),
+        _browse_commanders),
+    ToolSpec(
+        "create_commander_deck",
+        "Create an idea Commander deck for a commander (oracle_id, see find_commanders), "
+        "named after it, with the Command Zone template categories.",
+        _object({"commander_oracle_id": _STRING}, ("commander_oracle_id",)),
+        _create_commander_deck),
+    ToolSpec(
+        "get_commander_deck",
+        "What narrows a card search for a commander deck: color_identity (the "
+        "commander's), held_oracle_ids (the cards the deck holds) and edhrec "
+        "(inclusion_rate and synergy_score by oracle_id, when the data exists).",
+        _DECK_ID, _get_commander_deck),
+    ToolSpec(
+        "save_deck_plan",
+        "Save a commander deck's plan text and its sub-plan categories (each with name, "
+        "target and optionally search_hint). Sub-plans given replace the earlier ones; "
+        "the template categories stay.",
+        _object({
+            "id": _ID,
+            "plan": _STRING,
+            "sub_plans": {"type": "array", "items": _object(
+                {"name": _STRING, "target": {"type": "integer"}, "search_hint": _STRING},
+                ("name", "target"))},
+        }, ("id",)),
+        _save_deck_plan),
+    ToolSpec(
+        "add_commander_card",
+        "Put one copy (copy_id from get_card) in a commander deck and file it under "
+        "categories, template roles or sub-plan names. Refused for a second copy of a "
+        "card (basic lands exempt), a card outside the commander's color identity, a "
+        "copy already placed, or an unknown category. Returns the card's roles, the "
+        "deck's card count and its audit.",
+        _object({"id": _ID, "collection_id": _ID, "categories": _STRING_LIST},
+                ("id", "collection_id", "categories")),
+        _add_commander_card),
+    ToolSpec(
+        "add_basic_lands",
+        "Fill a deck with owned basic lands that no deck or cube holds, full art first, "
+        "under the Lands category. Returns how many of each were added.",
+        _object({"id": _ID, **{name: _BASIC_COUNT for name in
+                               ("plains", "island", "swamp", "mountain", "forest")}},
+                ("id",)),
+        _add_basic_lands),
+    ToolSpec(
+        "bling_deck",
+        "Swap each card in a deck for the blingiest free owned printing of the same "
+        "card (borderless, full art, showcase, extended art, serialized, foil, promo). "
+        "dry_run lists the swaps without making them.",
+        _object({"id": _ID, "dry_run": {"type": "boolean"}}, ("id",)), _bling_deck),
+    ToolSpec(
+        "analyze_mana",
+        "A commander deck's colored pip counts and weights, mana curve, warnings, "
+        "recommended land count and basic land split.",
+        _DECK_ID, _analyze_mana),
+    ToolSpec(
+        "find_cards_by_name",
+        "Card rules by name: the card called name (oracle or printing name), else every "
+        "card whose name contains it, owned or not, each with a preferred printing.",
+        _object({"name": _STRING}, ("name",)), _find_cards_by_name),
+    ToolSpec(
+        "find_jumpstart_cards",
+        "One row per card matching a Jumpstart slot: mana value, color (exactly one), "
+        "rarity of the printing, card type, and a theme word matched in rules text, type "
+        "line or name. owned keeps to the collection. limit defaults to 50.",
+        _object({
+            "cmc": {"type": "number"},
+            "mv_min": {"type": "number"},
+            "mv_max": {"type": "number"},
+            "color": _STRING,
+            "rarity": _STRING,
+            "type": _STRING,
+            "theme": _STRING,
+            "owned": {"type": "boolean"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
+        }),
+        _find_jumpstart_cards),
+    ToolSpec(
+        "find_printings_by_name",
+        "Each card name's set_code and collector_number, an owned printing first; names "
+        "that match no card are left out.",
+        _object({"names": _STRING_LIST}, ("names",)), _find_printings_by_name),
+    ToolSpec(
+        "create_jumpstart_deck",
+        "Create an idea Jumpstart deck named '<theme> (Jumpstart)' planning the named "
+        "cards, one Thriving land and basics for color (W, U, B, R, G, C for no lands, "
+        "or a pair such as WU). A Thriving land the collection lacks is added to it. "
+        "Refused when the deck name is taken or a card has no printing.",
+        _object({
+            "color": _STRING,
+            "theme": _STRING,
+            "description": _STRING,
+            "cards": _STRING_LIST,
+            "basics": {"type": "integer", "minimum": 0, "maximum": 1000},
+        }, ("color", "theme", "cards")),
+        _create_jumpstart_deck),
+    ToolSpec(
+        "remove_planned_cards",
+        "Drop printings from an idea deck's planned cards (get_deck lists them). Held "
+        "copies are untouched. Returns removed, the number of planned lines dropped, "
+        "and what get_deck returns without the card objects.",
+        _object({"id": _ID, "printing_ids": _STRING_LIST}, ("id", "printing_ids")),
+        _remove_planned_cards),
 )
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}
@@ -1247,8 +1488,10 @@ def _check_arguments(name: str, arguments: dict) -> None:
 
 
 def _result(value: Any) -> CallToolResult:
+    text = json.dumps(value)
+    # Re-read, so a service's integer keys are the strings a client sees either way.
     return CallToolResult(
-        content=[TextContent(type="text", text=json.dumps(value))], structured_content=value)
+        content=[TextContent(type="text", text=text)], structured_content=json.loads(text))
 
 
 def build_server(db_path: str) -> Server:

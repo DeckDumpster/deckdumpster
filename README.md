@@ -55,6 +55,12 @@ claude mcp add --transport http deckdumpster https://magic.dumpster.cards/mcp
 
 Then run `/mcp` in Claude Code and choose Authenticate.
 
+The `commander` and `jumpstart` skills' scripts call the same server with their own sign-in:
+
+```bash
+uv run python -m mtg_collector.skill_client login https://magic.dumpster.cards/mcp
+```
+
 ## Search syntax (quick reference)
 
 Standard Scryfall keywords: `c`/`color`, `id`/`identity`, `t`/`type`, `o`/`oracle`, `m`/`mana`, `mv`/`cmc`, `pow`, `tou`, `loy`, `r`/`rarity`, `s`/`set`, `b`/`block`, `cn`/`number`, `a`/`artist`, `ft`/`flavor`, `kw`/`keyword`, `f`/`format`, `banned`, `restricted`, `year`, `layout`, `produces`, `is:`, `has:`, `unique:`.

@@ -22,7 +22,11 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
-         "receive_order", "delete_order"}
+         "receive_order", "delete_order", "find_commanders", "browse_commanders",
+         "create_commander_deck", "get_commander_deck", "save_deck_plan",
+         "add_commander_card", "add_basic_lands", "bling_deck", "analyze_mana",
+         "find_cards_by_name", "find_jumpstart_cards", "find_printings_by_name",
+         "create_jumpstart_deck", "remove_planned_cards"}
 INVALID_PARAMS = -32602
 
 

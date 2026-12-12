@@ -16,7 +16,7 @@ At least one filter is required. Use -o to filter to owned cards.
 import argparse
 import sys
 
-from api_client import DeckBuilderClient, parse_host_arg
+from mtg_collector.skill_client import call
 
 
 def count_effects(oracle_text):
@@ -49,7 +49,6 @@ def count_effects(oracle_text):
 
 
 def main():
-    base_url, argv = parse_host_arg(sys.argv)
 
     parser = argparse.ArgumentParser(
         description="Find cards matching a card shape with quality signals"
@@ -63,7 +62,7 @@ def main():
     parser.add_argument("-o", "--owned", action="store_true", help="Only show cards in your collection")
     parser.add_argument("--theme", help="Theme keyword to filter by (oracle text, type line, or name)")
     parser.add_argument("--limit", type=int, default=50, help="Max results (default 50)")
-    args = parser.parse_args(argv[1:])
+    args = parser.parse_args(sys.argv[1:])
 
     if not any([args.rarity, args.type, args.cmc is not None, args.color, args.mv_min is not None, args.mv_max is not None]):
         parser.error("Provide at least one filter (-m, -c, -r, or -t)")
@@ -88,8 +87,7 @@ def main():
         body["theme"] = args.theme
     body["limit"] = args.limit
 
-    client = DeckBuilderClient(base_url)
-    rows = client.post("/api/jumpstart/find-card", body)
+    rows = call("find_jumpstart_cards", **body)["cards"]
 
     # Build filter description
     filters = []

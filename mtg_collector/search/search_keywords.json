@@ -1,6 +1,6 @@
 [
   {"canonical":"type","aliases":["t","type"],"operators":[":","=","!="],"help":"Type line (creature, legendary, subtypes)"},
-  {"canonical":"oracle","aliases":["o","oracle"],"operators":[":","=","!="],"help":"Oracle text contains"},
+  {"canonical":"oracle","aliases":["o","oracle"],"operators":[":","=","!="],"help":"Oracle text contains; % stands for any run of characters (o:\"destroy%creature\")"},
   {"canonical":"color","aliases":["c","color","colours"],"operators":[":","=","!=","<",">","<=",">="],"help":"Color (r/w/u/b/g, guild/shard names, colorless, multicolor)"},
   {"canonical":"color_identity","aliases":["id","identity","ci"],"operators":[":","=","!=","<",">","<=",">="],"help":"Color identity"},
   {"canonical":"mana_value","aliases":["mv","manavalue","cmc"],"operators":[":","=","!=","<",">","<=",">="],"help":"Mana value (converted mana cost)"},

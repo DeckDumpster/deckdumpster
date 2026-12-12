@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print sample SQL WHERE clauses for commander deck building categories.
+"""Print sample search queries for commander-search.py, by deck building category.
 
 Usage:
   commander-sample-queries.py --<category>
@@ -14,6 +14,7 @@ Examples:
   commander-sample-queries.py --sacrifice
   commander-sample-queries.py --list
 """
+import shlex
 import sys
 
 CATEGORIES = {
@@ -23,16 +24,16 @@ CATEGORIES = {
         "queries": [
             # Mana rocks + dorks (Sol Ring, signets, Llanowar Elves, Birds of Paradise)
             ("Mana rocks and dorks",
-             "(c.type_line LIKE '%Artifact%' OR c.type_line LIKE '%Creature%') AND c.oracle_text LIKE '%{T}:%Add%' AND c.cmc <= 4"),
+             '(t:artifact or t:creature) o:"{T}:%Add" mv<=4'),
             # Land ramp + rituals + burst mana
             ("Land ramp and rituals",
-             "(c.oracle_text LIKE '%search your library for%land%onto the battlefield%' OR (c.oracle_text LIKE '%Add {%{%{%' AND c.type_line NOT LIKE '%Land%' AND c.cmc <= 2)) AND c.cmc <= 4"),
+             '(o:"search your library for%land%onto the battlefield" or (o:"Add {%{%{" -t:land mv<=2)) mv<=4'),
             # Cost reducers (Urza's Incubator, Herald's Horn) — narrowed to "you cast"
             ("Cost reducers",
-             "c.oracle_text LIKE '%you cast cost%less%' AND c.cmc <= 4"),
+             'o:"you cast cost%less" mv<=4'),
             # Treasure generators + sacrifice for mana (Dockside, Smothering Tithe, Ashnod's Altar)
             ("Treasure and sacrifice-for-mana",
-             "(c.oracle_text LIKE '%create%Treasure%' OR c.oracle_text LIKE '%Sacrifice a %:%Add%') AND c.cmc <= 4"),
+             '(o:"create%Treasure" or o:"Sacrifice a %:%Add") mv<=4'),
         ],
     },
     "card-advantage": {
@@ -40,16 +41,16 @@ CATEGORIES = {
         "queries": [
             # Draw spells, enchantments, cantrips (Sign in Blood, Phyrexian Arena, Opt)
             ("Draw spells and engines",
-             "(c.oracle_text LIKE '%draw%card%' AND (c.type_line LIKE '%Sorcery%' OR c.type_line LIKE '%Instant%' OR c.type_line LIKE '%Enchantment%')) AND c.cmc <= 4"),
+             'o:"draw%card" (t:sorcery or t:instant or t:enchantment) mv<=4'),
             # Creatures that draw (Beast Whisperer, Toski, Midnight Reaper)
             ("Creatures that draw",
-             "c.type_line LIKE '%Creature%' AND c.oracle_text LIKE '%draw%card%' AND c.cmc <= 5"),
+             't:creature o:"draw%card" mv<=5'),
             # Impulse draw + looting + equipment draw
             ("Impulse draw, looting, equipment draw",
-             "(c.oracle_text LIKE '%exile%top%' AND c.oracle_text LIKE '%you may play%') OR (c.oracle_text LIKE '%draw%' AND c.oracle_text LIKE '%discard%' AND c.cmc <= 3) OR (c.type_line LIKE '%Equipment%' AND c.oracle_text LIKE '%draw%')"),
+             '(o:"exile%top" o:"you may play") or (o:draw o:discard mv<=3) or (t:equipment o:draw)'),
             # Surveil / scry
             ("Surveil and scry",
-             "c.oracle_text LIKE '%surveil%' AND c.cmc <= 3"),
+             'o:surveil mv<=3'),
         ],
     },
     "targeted-disruption": {
@@ -57,16 +58,16 @@ CATEGORIES = {
         "queries": [
             # Creature removal — destroy, exile, edict (StP, Go for the Throat, Diabolic Edict)
             ("Creature removal (destroy, exile, edict)",
-             "(c.oracle_text LIKE '%destroy target%creature%' OR c.oracle_text LIKE '%exile target%creature%' OR c.oracle_text LIKE '%sacrifices a creature%') AND c.cmc <= 4"),
+             '(o:"destroy target%creature" or o:"exile target%creature" or o:"sacrifices a creature") mv<=4'),
             # Flexible removal + artifact/enchantment removal (Chaos Warp, Beast Within, Naturalize)
             ("Permanent removal (any type)",
-             "(c.oracle_text LIKE '%destroy target permanent%' OR c.oracle_text LIKE '%exile target%permanent%' OR c.oracle_text LIKE '%destroy target%artifact%' OR c.oracle_text LIKE '%destroy target%enchantment%') AND c.cmc <= 4"),
+             '(o:"destroy target permanent" or o:"exile target%permanent" or o:"destroy target%artifact" or o:"destroy target%enchantment") mv<=4'),
             # Burn removal — exclude lands (Lightning Bolt)
             ("Burn (damage to target)",
-             "c.oracle_text LIKE '%deals%damage to%target%' AND c.type_line NOT LIKE '%Land%' AND c.cmc <= 3"),
+             'o:"deals%damage to%target" -t:land mv<=3'),
             # Counterspells + bounce
             ("Counterspells and bounce",
-             "(c.oracle_text LIKE '%counter target spell%' OR c.oracle_text LIKE '%return target%to%owner%hand%') AND c.cmc <= 3"),
+             '(o:"counter target spell" or o:"return target%to%owner%hand") mv<=3'),
         ],
     },
     "mass-disruption": {
@@ -74,13 +75,13 @@ CATEGORIES = {
         "queries": [
             # Destroy/exile all creatures + damage-based wipes (Wrath, Damnation, Blasphemous Act)
             ("Board wipes (destroy, exile, damage)",
-             "(c.oracle_text LIKE '%destroy all creature%' OR c.oracle_text LIKE '%damage to each creature%' OR c.oracle_text LIKE '%exile all creature%') AND c.cmc <= 9"),
+             '(o:"destroy all creature" or o:"damage to each creature" or o:"exile all creature") mv<=9'),
             # -X/-X wipes + overload wipes (Toxic Deluge, Cyclonic Rift)
             ("Mass -X/-X and overload wipes",
-             "c.oracle_text LIKE '%all creatures get -%' OR c.oracle_text LIKE '%each creature gets -%' OR (c.oracle_text LIKE '%Overload%' AND (c.oracle_text LIKE '%destroy%' OR c.oracle_text LIKE '%return%'))"),
+             'o:"all creatures get -" or o:"each creature gets -" or (o:Overload (o:destroy or o:return))'),
             # Sacrifice-based wipes (Grave Pact, Dictate of Erebos)
             ("Opponents sacrifice when yours die",
-             "c.oracle_text LIKE '%creature you control dies%' AND c.oracle_text LIKE '%sacrifices a creature%'"),
+             'o:"creature you control dies" o:"sacrifices a creature"'),
         ],
     },
     "lands": {
@@ -88,10 +89,10 @@ CATEGORIES = {
         "queries": [
             # Dual lands + fetch lands (all nonbasic color-fixing)
             ("Duals and fetches",
-             "c.type_line LIKE '%Land%' AND ((c.oracle_text LIKE '%Add {%' AND c.oracle_text LIKE '%or%{%') OR c.oracle_text LIKE '%Sacrifice this land%Search%')"),
+             't:land ((o:"Add {" o:"or%{") or o:"Sacrifice this land%Search")'),
             # Utility lands (non-mana abilities, long oracle text to exclude simple duals)
             ("Utility lands",
-             "c.type_line LIKE '%Land%' AND c.oracle_text LIKE '%{T}%' AND LENGTH(c.oracle_text) > 120 AND c.cmc = 0"),
+             't:land mv=0 o:"{T}" -o:"as this land enters, you may pay" -o:"search your library"'),
         ],
     },
 
@@ -101,19 +102,19 @@ CATEGORIES = {
         "queries": [
             # Free sacrifice outlets (Viscera Seer, Carrion Feeder)
             ("Free sacrifice outlets",
-             "c.oracle_text LIKE '%Sacrifice a creature:%' AND c.cmc <= 3"),
+             'o:"Sacrifice a creature:" mv<=3'),
             # Death payoffs (Blood Artist, Zulaport Cutthroat)
             ("Death triggers (when creature dies)",
-             "c.oracle_text LIKE '%creature%dies%' AND c.oracle_text LIKE '%each opponent%' AND c.cmc <= 4"),
+             'o:"creature%dies" o:"each opponent" mv<=4'),
             # Opponents sacrifice (Grave Pact, Dictate of Erebos)
             ("Force opponents to sacrifice",
-             "c.oracle_text LIKE '%each opponent sacrifices%'"),
+             'o:"each opponent sacrifices"'),
             # Sacrifice fodder that replaces itself
             ("Dies → create token",
-             "c.oracle_text LIKE '%When%dies%create%token%' AND c.cmc <= 3"),
+             'o:"When%dies%create%token" mv<=3'),
             # Recursive creatures (Bloodghast, Reassembling Skeleton)
             ("Recursive creatures (return from graveyard)",
-             "c.type_line LIKE '%Creature%' AND c.oracle_text LIKE '%return%from your graveyard to the battlefield%' AND c.cmc <= 3"),
+             't:creature o:"return%from your graveyard to the battlefield" mv<=3'),
         ],
     },
     "reanimation": {
@@ -121,25 +122,25 @@ CATEGORIES = {
         "queries": [
             # Reanimate to battlefield (Animate Dead, Reanimate, Victimize)
             ("Reanimate to battlefield",
-             "c.oracle_text LIKE '%return target creature%from%graveyard to the battlefield%'"),
+             'o:"return target creature%from%graveyard to the battlefield"'),
             # Reanimate to battlefield (put onto)
             ("Put creature from graveyard onto battlefield",
-             "c.oracle_text LIKE '%creature card from%graveyard%onto the battlefield%'"),
+             'o:"creature card from%graveyard%onto the battlefield"'),
             # Aura-based reanimation (Animate Dead, Dance of the Dead, Necromancy)
             ("Aura reanimation (enchant creature in graveyard)",
-             "c.oracle_text LIKE '%enchant creature card in a graveyard%'"),
+             'o:"enchant creature card in a graveyard"'),
             # Mass reanimation (Living Death, Rise of the Dark Realms)
             ("Mass reanimation",
-             "c.oracle_text LIKE '%return all creature%from%graveyard%' OR c.oracle_text LIKE '%each%creature card%graveyard%battlefield%'"),
+             'o:"return all creature%from%graveyard" or o:"each%creature card%graveyard%battlefield"'),
             # Return to hand (Disentomb, Cadaver Imp)
             ("Return creature to hand",
-             "c.oracle_text LIKE '%return target creature card from your graveyard to your hand%'"),
+             'o:"return target creature card from your graveyard to your hand"'),
             # Self-recurring creatures
             ("Self-recurring creatures",
-             "c.type_line LIKE '%Creature%' AND c.oracle_text LIKE '%Return%from your graveyard%' AND c.oracle_text LIKE '%to the battlefield%'"),
+             't:creature o:"Return%from your graveyard" o:"to the battlefield"'),
             # Graveyard filling (Buried Alive, Entomb)
             ("Graveyard fillers (tutor to graveyard)",
-             "c.oracle_text LIKE '%search your library%put%into%graveyard%'"),
+             'o:"search your library%put%into%graveyard"'),
         ],
     },
     "tokens": {
@@ -147,19 +148,19 @@ CATEGORIES = {
         "queries": [
             # Token generators (repeatable)
             ("Repeatable token generation",
-             "c.oracle_text LIKE '%create%token%' AND c.oracle_text LIKE '%beginning of%' AND c.cmc <= 5"),
+             'o:"create%token" o:"beginning of" mv<=5'),
             # Token doublers (Anointed Procession, Parallel Lives)
             ("Token doublers",
-             "c.oracle_text LIKE '%create%twice that many%' OR c.oracle_text LIKE '%creates twice%'"),
+             'o:"create%twice that many" or o:"creates twice"'),
             # Mass token generation
             ("Mass token generation",
-             "c.oracle_text LIKE '%create%token%' AND c.type_line LIKE '%Sorcery%' AND c.cmc <= 5"),
+             'o:"create%token" t:sorcery mv<=5'),
             # Anthems (pump all your creatures)
             ("Anthem effects (+X/+X to all)",
-             "c.oracle_text LIKE '%creatures you control get +%'"),
+             'o:"creatures you control get +"'),
             # Populate / copy tokens
             ("Copy or populate tokens",
-             "c.oracle_text LIKE '%Populate%' OR c.oracle_text LIKE '%create a token that%s a copy%'"),
+             'o:Populate or o:"create a token that%s a copy"'),
         ],
     },
     "counters": {
@@ -167,22 +168,22 @@ CATEGORIES = {
         "queries": [
             # +1/+1 counter placement
             ("Put +1/+1 counters",
-             "c.oracle_text LIKE '%put%+1/+1 counter%' AND c.cmc <= 4"),
+             'o:"put%+1/+1 counter" mv<=4'),
             # Enters with counters
             ("Enters with +1/+1 counters",
-             "c.oracle_text LIKE '%enters%with%+1/+1 counter%' AND c.cmc <= 4"),
+             'o:"enters%with%+1/+1 counter" mv<=4'),
             # Counter doubling (Doubling Season, Hardened Scales)
             ("Counter doublers / extra counters",
-             "c.oracle_text LIKE '%additional +1/+1 counter%' OR c.oracle_text LIKE '%twice that many%counter%'"),
+             'o:"additional +1/+1 counter" or o:"twice that many%counter"'),
             # Proliferate
             ("Proliferate",
-             "c.oracle_text LIKE '%proliferate%'"),
+             'o:proliferate'),
             # Counter payoffs (when counters are placed)
             ("Counter payoffs",
-             "c.oracle_text LIKE '%whenever%+1/+1 counter%' AND c.cmc <= 5"),
+             'o:"whenever%+1/+1 counter" mv<=5'),
             # Counter manipulation (The Ozolith, moving/preserving counters)
             ("Counter manipulation (move, preserve)",
-             "c.oracle_text LIKE '%move%counter%' AND c.oracle_text LIKE '%counter%on%'"),
+             'o:"move%counter" o:"counter%on"'),
         ],
     },
     "discard": {
@@ -190,19 +191,19 @@ CATEGORIES = {
         "queries": [
             # Discard enablers (your own hand)
             ("Discard enablers (you discard)",
-             "c.oracle_text LIKE '%discard a card%' AND c.oracle_text NOT LIKE '%opponent%discard%' AND c.cmc <= 3"),
+             'o:"discard a card" -o:"opponent%discard" mv<=3'),
             # Madness cards (cast from discard)
             ("Madness cards",
-             "c.oracle_text LIKE '%Madness%'"),
+             'o:Madness'),
             # Discard payoffs (when you discard)
             ("Discard payoffs (whenever you discard)",
-             "c.oracle_text LIKE '%whenever you discard%' OR c.oracle_text LIKE '%whenever%player%discards%'"),
+             'o:"whenever you discard" or o:"whenever%player%discards"'),
             # Make opponents discard
             ("Force opponent discard",
-             "c.oracle_text LIKE '%opponent%discard%' AND c.cmc <= 4"),
+             'o:"opponent%discard" mv<=4'),
             # Graveyard value (cards that want to be in graveyard)
             ("Cards with graveyard value (flashback, unearth, escape)",
-             "c.oracle_text LIKE '%Flashback%' OR c.oracle_text LIKE '%Unearth%' OR c.oracle_text LIKE '%Escape%'"),
+             'o:Flashback or o:Unearth or o:Escape'),
         ],
     },
     "etb": {
@@ -210,16 +211,16 @@ CATEGORIES = {
         "queries": [
             # ETB creatures (when enters)
             ("ETB creatures (MV 3 or less)",
-             "c.type_line LIKE '%Creature%' AND c.oracle_text LIKE '%When%enters%' AND c.cmc <= 3"),
+             't:creature o:"When%enters" mv<=3'),
             # ETB creatures (higher CMC, bigger effects)
             ("ETB creatures (MV 4-6)",
-             "c.type_line LIKE '%Creature%' AND c.oracle_text LIKE '%When%enters%' AND c.cmc BETWEEN 4 AND 6"),
+             't:creature o:"When%enters" mv>=4 mv<=6'),
             # Blink / flicker (Conjurer's Closet, Thassa)
             ("Blink / flicker effects",
-             "c.oracle_text LIKE '%exile%then return%to the battlefield%' OR c.oracle_text LIKE '%exile%return%under%control%'"),
+             'o:"exile%then return%to the battlefield" or o:"exile%return%under%control"'),
             # Panharmonicon effects
             ("ETB doublers",
-             "c.oracle_text LIKE '%entering%causes a triggered ability%trigger%additional time%' OR c.oracle_text LIKE '%enter%trigger%additional%'"),
+             'o:"entering%causes a triggered ability%trigger%additional time" or o:"enter%trigger%additional"'),
         ],
     },
     "voltron": {
@@ -227,19 +228,19 @@ CATEGORIES = {
         "queries": [
             # Equipment
             ("Equipment (CMC 3 or less)",
-             "c.type_line LIKE '%Equipment%' AND c.cmc <= 3"),
+             't:equipment mv<=3'),
             # Powerful equipment
             ("Equipment (power boosting)",
-             "c.type_line LIKE '%Equipment%' AND c.oracle_text LIKE '%+%/+%'"),
+             't:equipment o:"+%/+"'),
             # Auras that boost
             ("Auras (power boosting)",
-             "c.type_line LIKE '%Aura%' AND c.oracle_text LIKE '%+%/+%' AND c.oracle_text LIKE '%Enchant creature%'"),
+             't:aura o:"+%/+" o:"Enchant creature"'),
             # Protection / evasion
             ("Evasion (unblockable, trample, flying)",
-             "c.oracle_text LIKE '%can''t be blocked%' OR (c.oracle_text LIKE '%Enchant creature%' AND c.oracle_text LIKE '%flying%')"),
+             'o:"can\'t be blocked" or (o:"Enchant creature" o:flying)'),
             # Equipment tutors
             ("Equipment/aura tutors",
-             "c.oracle_text LIKE '%search your library for%Equipment%' OR c.oracle_text LIKE '%search your library for%Aura%'"),
+             'o:"search your library for%Equipment" or o:"search your library for%Aura"'),
         ],
     },
     "tribal": {
@@ -247,16 +248,16 @@ CATEGORIES = {
         "queries": [
             # Lord effects (other X get +1/+1)
             ("Lords (+1/+1 to creature type)",
-             "c.oracle_text LIKE '%you control get +%' AND c.type_line LIKE '%Creature%'"),
+             'o:"you control get +" t:creature'),
             # Tribal cost reduction
             ("Tribal cost reduction",
-             "c.oracle_text LIKE '%cost%less to cast%' AND c.type_line LIKE '%Creature%'"),
+             'o:"cost%less to cast" t:creature'),
             # Tribal card draw
             ("Tribal card draw",
-             "c.oracle_text LIKE '%Whenever%you control enters%draw%' OR c.oracle_text LIKE '%Whenever you cast a%spell%draw%'"),
+             'o:"Whenever%you control enters%draw" or o:"Whenever you cast a%spell%draw"'),
             # Changelings (all creature types)
             ("Changelings",
-             "c.oracle_text LIKE '%Changeling%' AND c.type_line LIKE '%Creature%'"),
+             'o:Changeling t:creature'),
         ],
     },
 }
@@ -276,7 +277,7 @@ if arg == "list":
 
 if arg not in CATEGORIES:
     print(f"Unknown category: {arg}")
-    print(f"Run with --list to see available categories.")
+    print("Run with --list to see available categories.")
     sys.exit(1)
 
 cat = CATEGORIES[arg]
@@ -285,4 +286,4 @@ print(f"{cat['description']}\n")
 
 for label, query in cat["queries"]:
     print(f"  {label}:")
-    print(f"    \"{query}\"\n")
+    print(f"    {shlex.quote(query)}\n")

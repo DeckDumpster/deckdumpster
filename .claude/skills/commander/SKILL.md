@@ -15,7 +15,7 @@ Build a Magic: The Gathering Commander deck from the user's collection using the
 - **Singleton**: Only one copy of each card (basic lands exempt)
 - **Color Identity**: Every card must match the commander's color identity
 - **Commander**: A legendary creature (or card with "can be your commander")
-- All cards must come from the user's collection (local DB only, no internet)
+- All cards must come from the user's collection
 
 ## Command Zone 2025 Template
 
@@ -44,18 +44,19 @@ CMC 4: 12 (utility, modal choices)
 CMC 5: 7 (high-impact cards)
 CMC 6+: 10 (powerful effects: game-ending threats, board wipes, repeatable card advantage)
 
+## Connecting
+
+The scripts act as you, on your own collection, through the site's `/mcp` server. Sign in once on your website (if you never have), then from the repository:
+
+```bash
+uv run python -m mtg_collector.skill_client login https://<your-site>/mcp
+```
+
+A browser opens to sign in; the sign-in is kept in `~/.config/deckdumpster/mcp.json` (mode 0600) and renewed as it expires. A script that says to sign in again wants that command re-run.
+
 ## Tools
 
 All tools are invoked via `uv run python .claude/skills/commander/scripts/<tool>.py <args>`.
-
-### Remote execution
-
-All scripts support `--host <url>` to run against a remote MTGC instance (e.g. a deployed container). The URL can also be set via the `MTGC_HOST` environment variable. Default: `https://localhost:8081`.
-
-```bash
-# Run against a remote instance
-uv run python .claude/skills/commander/scripts/commander-find.py --host https://localhost:9443 --colors RG
-```
 
 ### commander-find.py `[options]`
 Browse owned legendary creatures for commander selection. Run with `--help` for all filter flags (colors, CMC, set year, type, oracle text, sort).
@@ -73,19 +74,19 @@ Save the deck plan/theme and sub-plan categories. Sub-plans JSON format:
 - `search_hint`: optional, for reference only
 
 ### commander-sample-queries.py `--<category>` | `--list`
-Print sample SQL WHERE clauses for a card category. This is a **growing query library** — it covers template roles (ramp, card-advantage, targeted-disruption, mass-disruption, lands) and common sub-plan themes (sacrifice, reanimation, tokens, counters, discard, etb, voltron, tribal). Use the output as starting points for `commander-search.py`.
+Print sample search queries for a card category. This is a **growing query library** — it covers template roles (ramp, card-advantage, targeted-disruption, mass-disruption, lands) and common sub-plan themes (sacrifice, reanimation, tokens, counters, discard, etb, voltron, tribal). Use the output as starting points for `commander-search.py`.
 
 ### commander-mana-analysis.py `<deck_id>`
 Mana base sizing tool. Run after all spells are added, before adding lands. Shows colored pip counts, color weight percentages, mana curve, and recommends total land count and basic land split based on pip ratios, average CMC, and ramp count.
 
-### commander-search.py `<deck_id> "<sql_where_clause>"` | `--schema`
-Search owned cards using a SQL WHERE clause. The query runs against `cards c`, `printings p`, and `collection col` (already joined). Cards already in the deck are excluded, and color identity is filtered to match the commander. EDHREC inclusion rates are shown when data exists.
+### commander-search.py `<deck_id> "<query>"` | `--syntax`
+Search owned cards with the site's search syntax. Cards already in the deck are excluded, color identity is filtered to match the commander, and EDHREC inclusion rates are shown when data exists. In `o:` and `t:`, `%` stands for any run of characters.
 
-Run `--schema` to see all available columns. Examples:
+Run `--syntax` to see every search term. Examples:
 ```
-commander-search.py 62 "c.oracle_text LIKE '%destroy target%' AND c.cmc <= 3"
-commander-search.py 62 "c.type_line LIKE '%Creature%' AND c.oracle_text LIKE '%enters%' AND c.cmc <= 3"
-commander-search.py 62 "p.rarity IN ('rare', 'mythic') AND c.cmc <= 4"
+commander-search.py 62 'o:"destroy target" mv<=3'
+commander-search.py 62 't:creature o:enters mv<=3'
+commander-search.py 62 '(r:rare or r:mythic) mv<=4'
 ```
 
 ### commander-add-card.py `<deck_id> <collection_id> --categories "<name>" ...`
