@@ -382,7 +382,9 @@ provisioned on lookup). Unset, the one configured tenant serves everything, as b
 In multi mode a tenant's photo ingest runs on **that tenant's** Anthropic key, from the
 registry (`mtg tenant set-key`, `tenancy/apikey.py`), and never on `ANTHROPIC_API_KEY` —
 a tenant with no key gets a 503 naming the fix and its pending images are not queued;
-everything else works. Single-tenant mode still reads the environment key. The OCR pool is
+everything else works. Single-tenant mode still reads the environment key. The agent's
+`query_local_db` reads that tenant's own file (`tenancy/connection.py:database_of`), never
+`MTGC_DB`, and recognition with no tenant id is refused in multi mode. The OCR pool is
 `tenancy/fairpool.py`: 4 workers, at most one in-flight job per tenant, round-robin across
 tenants, a job's exception stays that job's. There is no usage table or cap by design.
 
