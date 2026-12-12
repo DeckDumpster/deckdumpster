@@ -1,6 +1,6 @@
 """How the agent skills' scripts reach ``/mcp``: as the user, with the user's own sign-in.
 
-    uv run python -m mtg_collector.skill_client login https://<your-site>/mcp
+    uv run python -m mtg_collector.skill_client login --url https://<your-site>/mcp
 
 signs in once in a browser and keeps the tokens in ``~/.config/deckdumpster/mcp.json``
 (mode 0600); the scripts call tools with them and refresh them as they expire. No address
@@ -38,7 +38,12 @@ from mtg_collector.mcp_auth import (
     SKILL_REDIRECT_URI,
 )
 
-_LOGIN_HINT = "uv run python -m mtg_collector.skill_client login https://<your-site>/mcp"
+_LOGIN_HINT = (
+    "uv run python -m mtg_collector.skill_client login --url https://<your-site>/mcp")
+#: How long a person has to finish signing in before the login gives up.
+SIGN_IN_DEADLINE_S = 300
+#: A call to the site that takes longer than this has failed.
+CALL_DEADLINE_S = 5
 
 
 class LoginRequired(Exception):
@@ -110,7 +115,7 @@ def _auth(store: _Store, redirect_handler, callback_handler) -> OAuthClientProvi
 
 
 def _http_client(auth: httpx2.Auth) -> httpx2.AsyncClient:
-    return httpx2.AsyncClient(auth=auth, timeout=httpx2.Timeout(30, read=300))
+    return httpx2.AsyncClient(auth=auth, timeout=httpx2.Timeout(CALL_DEADLINE_S))
 
 
 async def _session_calls(provider, url: str, tool: str, argument_sets: list[dict]) -> list:
@@ -175,6 +180,8 @@ def _browser_callback():
     answer = {}
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = CALL_DEADLINE_S  # a connection that sends nothing is dropped
+
         def do_GET(self):
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             if "code" in query or "error" in query:
@@ -188,16 +195,21 @@ def _browser_callback():
             pass
 
     server = HTTPServer(("127.0.0.1", SKILL_CALLBACK_PORT), Handler)
+    server.timeout = 0.1  # handle_request returns, so the deadline can cancel the wait
 
     async def redirect(authorization_url: str) -> None:
         print(f"Open this address to sign in:\n\n  {authorization_url}\n", flush=True)
         webbrowser.open(authorization_url)
 
     async def callback() -> AuthorizationCodeResult:
-        while not answer:
-            await anyio.to_thread.run_sync(server.handle_request)
+        try:
+            with anyio.fail_after(SIGN_IN_DEADLINE_S):
+                while not answer:
+                    await anyio.to_thread.run_sync(server.handle_request)
+        except TimeoutError:
+            raise LoginRequired(f"Nobody signed in. Run: {_LOGIN_HINT}") from None
         if "error" in answer:
-            raise SystemExit(f"Sign-in refused: {answer['error']}")
+            raise LoginRequired(f"Sign-in refused: {answer['error']}")
         return AuthorizationCodeResult(
             code=answer["code"], state=answer.get("state"), iss=answer.get("iss"))
 
@@ -228,9 +240,9 @@ def login(url: str, redirect_handler=None, callback_handler=None) -> None:
 
 
 def main(argv: list[str]) -> None:
-    if len(argv) != 3 or argv[1] != "login":
+    if len(argv) != 4 or argv[1:3] != ["login", "--url"]:
         raise SystemExit(f"Usage: {_LOGIN_HINT}")
-    login(argv[2])
+    login(argv[3])
     print(f"Signed in. The sign-in is kept in {config_path()}.")
 
 

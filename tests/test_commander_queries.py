@@ -7,6 +7,7 @@ from a fixture of ~300 cards with real Scryfall oracle text.
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -55,6 +56,9 @@ def db():
     conn.commit()
     yield conn
     conn.close()
+
+
+_CATALOG = _FIXTURE.parent / "test-data.sqlite"
 
 
 def _run_query(db, query: str) -> set[str]:
@@ -275,6 +279,14 @@ class TestLands:
             "Nykthos, Shrine to Nyx",
         }
         assert expected <= result
+
+    def test_utility_lands_leave_out_basics_and_plain_duals(self):
+        _, where = CATEGORIES["lands"]["queries"][1]
+        with closing(sqlite3.connect(f"file:{_CATALOG}?mode=ro", uri=True)) as catalog:
+            result = _run_query(catalog, where)
+        assert "Cryptic Caves" not in result  # 106 characters of rules text
+        assert not {"Forest", "Plains", "Dismal Backwater", "Blossoming Sands"} & result
+        assert result
 
 
 # ===========================================================================

@@ -78,7 +78,7 @@ The user names a specific card, sees a cool rare, or notices a cluster of cards 
 The scripts act as you, on your own collection, through the site's `/mcp` server. Sign in once on your website (if you never have), then from the repository:
 
 ```bash
-uv run python -m mtg_collector.skill_client login https://<your-site>/mcp
+uv run python -m mtg_collector.skill_client login --url https://<your-site>/mcp
 ```
 
 A browser opens to sign in; the sign-in is kept in `~/.config/deckdumpster/mcp.json` (mode 0600) and renewed as it expires. A script that says to sign in again wants that command re-run.

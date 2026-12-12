@@ -58,7 +58,7 @@ Then run `/mcp` in Claude Code and choose Authenticate.
 The `commander` and `jumpstart` skills' scripts call the same server with their own sign-in:
 
 ```bash
-uv run python -m mtg_collector.skill_client login https://magic.dumpster.cards/mcp
+uv run python -m mtg_collector.skill_client login --url https://magic.dumpster.cards/mcp
 ```
 
 ## Search syntax (quick reference)

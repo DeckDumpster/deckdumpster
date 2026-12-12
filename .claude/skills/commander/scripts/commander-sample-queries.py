@@ -92,7 +92,7 @@ CATEGORIES = {
              't:land ((o:"Add {" o:"or%{") or o:"Sacrifice this land%Search")'),
             # Utility lands (non-mana abilities, long oracle text to exclude simple duals)
             ("Utility lands",
-             't:land mv=0 o:"{T}" -o:"as this land enters, you may pay" -o:"search your library"'),
+             't:land mv=0 o:"{T}" olen>120'),
         ],
     },
 

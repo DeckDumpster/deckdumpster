@@ -9,7 +9,7 @@ Usage:
 import argparse
 import sys
 
-from mtg_collector.skill_client import call
+from mtg_collector.skill_client import call, call_each
 
 
 def main():
@@ -21,15 +21,20 @@ def main():
     parser.add_argument("--deck", required=True, type=int, help="Deck ID")
     args = parser.parse_args(sys.argv[1:])
 
-    # Planned cards by name, to their printing_ids
+    # get_deck also lists held copies, so a name can carry printings that are not
+    # planned: drop every one, and believe what the server says it removed.
     lines = call("get_deck", id=args.deck)["lines"]
-    name_to_pid = {line["name"]: line["printing_id"] for line in lines}
-
-    removed = [name for name in args.cards if name in name_to_pid]
-    not_found = [name for name in args.cards if name not in name_to_pid]
-    if removed:
-        lines = call("remove_planned_cards", id=args.deck,
-                     printing_ids=[name_to_pid[name] for name in removed])["lines"]
+    printings = {}
+    for line in lines:
+        printings.setdefault(line["name"], []).append(line["printing_id"])
+    named = [name for name in args.cards if name in printings]
+    results = call_each("remove_planned_cards", [
+        {"id": args.deck, "printing_ids": printings[name]} for name in named
+    ]) if named else []
+    removed = [name for name, result in zip(named, results) if result["removed"]]
+    not_found = [name for name in args.cards if name not in removed]
+    if results:
+        lines = results[-1]["lines"]
 
     if removed:
         print(f"Removed {len(removed)} cards from deck {args.deck}:")
