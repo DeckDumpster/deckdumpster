@@ -252,22 +252,12 @@ def _delete_copy(tenant: _Tenant, args: dict) -> dict:
 
 
 def _offered_finish(conn, printing_id: str, finish: str | None) -> str:
-    """The finish a new copy of a printing gets: the one asked for, or its only one."""
-    printing = PrintingRepository(conn).get(printing_id)
-    if printing is None:
-        raise Refusal(f"unknown printing_id {printing_id!r}")
-    finishes = printing.finishes
-    if finish is None:
-        if len(finishes) != 1:
-            raise Refusal(
-                f"printing {printing_id!r} offers several finishes; say which with finish: "
-                f"{finishes}")
-        return finishes[0]
-    if finish not in finishes:
-        raise Refusal(
-            f"finish {finish!r} is not offered by printing {printing_id!r}; "
-            f"available: {finishes}")
-    return finish
+    from mtg_collector.routes.collection import offered_finish
+
+    try:
+        return offered_finish(conn, printing_id, finish)
+    except ValueError as e:
+        raise Refusal(str(e)) from None
 
 
 def _add_copy(tenant: _Tenant, args: dict) -> dict:
