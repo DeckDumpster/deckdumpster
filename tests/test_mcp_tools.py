@@ -22,7 +22,8 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
-         "receive_order", "delete_order"}
+         "receive_order", "delete_order", "import_list", "import_order", "import_ids",
+         "list_batches", "get_batch", "update_batch", "assign_batch_to_deck", "delete_batch"}
 INVALID_PARAMS = -32602
 
 
@@ -2273,3 +2274,246 @@ def test_the_orders_page_edit_is_partial_and_an_unknown_order_is_404(world):
     r = world.client.put("/api/orders/999", json={"notes": "x"},
                          headers={"Authorization": f"Bearer {world.tokens['alice']}"})
     assert r.status_code == 404, r.text
+
+
+# --- imports and their batches (sp-1scwns) -------------------------------------
+
+#: A Moxfield export: two cards of the catalogue and one that is not in it.
+CSV = """Count,Name,Edition,Collector Number,Foil,Condition,Purchase Price
+1,Counterspell,TMP,57,,Lightly Played,$1.25
+2,Llanowar Elves,FDN,227,foil,Near Mint,
+1,No Such Card,FDN,9999,,Near Mint,
+"""
+#: tests/test_order_parser.py::TestCkTextParsing::test_with_set's text.
+ORDER_TEXT = "2x Counterspell [Foundations] - Lightly Played"
+
+
+def _printing(world, set_code, number):
+    return mcp_world.query(
+        world.db, "SELECT printing_id FROM printings WHERE set_code = ? AND "
+                  "collector_number = ?", (set_code, number))[0][0]
+
+
+def _last_copy(world):
+    return mcp_world.query(world.db, "SELECT COALESCE(MAX(id), 0) FROM collection")[0][0]
+
+
+def _added_since(world, copy_id):
+    return sorted(mcp_world.query(
+        world.db, "SELECT printing_id, finish, condition, purchase_price, source, status "
+                  "FROM collection WHERE id > ?", (copy_id,)), key=repr)
+
+
+def _imported(world, **arguments):
+    """The batch a committed CSV import made."""
+    return world.ok("import_list", text=CSV, commit=True, **arguments)["committed"]["batch_id"]
+
+
+def _copy_ids(batch):
+    return sorted(c["copy_id"] for c in batch["cards"])
+
+
+def test_import_list_previews_each_line_and_adds_nothing(world):
+    before = world.snapshot(), _last_copy(world)
+    preview = world.ok("import_list", text=CSV)
+    assert preview["format"] == "moxfield"
+    assert [(line["index"], line["resolved"], line["printing_id"], line["quantity"])
+            for line in preview["lines"]] == [
+        (0, True, _printing(world, "tmp", "57"), 1),
+        (1, True, _printing(world, "fdn", "227"), 2),
+        (2, False, None, 1)]
+    assert "No Such Card" in preview["lines"][2]["error"]
+    assert "committed" not in preview
+    assert (world.snapshot(), _last_copy(world)) == before
+    assert world.ok("list_batches") == {"batches": []}
+
+
+def test_import_list_commit_adds_what_the_csv_page_adds_as_one_batch(world):
+    start = _last_copy(world)
+    parsed = world.api("POST", "/api/import/parse", json={"text": CSV, "format": "auto"})
+    resolved = world.api("POST", "/api/import/resolve",
+                         json={"format": parsed["format"], "rows": parsed["rows"]})
+    world.api("POST", "/api/import/commit", json={
+        "format": parsed["format"],
+        "cards": [c for c in resolved["resolved"] if c["resolved"]]})
+    by_the_page = _added_since(world, start)
+
+    start = _last_copy(world)
+    done = world.ok("import_list", text=CSV, commit=True, batch_name="Box one")
+    assert done["committed"]["cards_added"] == 3
+    assert _added_since(world, start) == by_the_page and len(by_the_page) == 3
+    [batch] = world.ok("list_batches")["batches"]
+    assert (batch["id"], batch["name"], batch["batch_type"], batch["card_count"]) == (
+        done["committed"]["batch_id"], "Box one", "csv_import", 3)
+    assert world.ok("list_batches", type="manual_id") == {"batches": []}
+    shown = world.ok("get_batch", id=batch["id"])
+    assert len(shown["cards"]) == 3
+    assert {(c["name"], c["status"], c["deck_id"], c["binder_id"]) for c in shown["cards"]} == {
+        ("Counterspell", "owned", None, None), ("Llanowar Elves", "owned", None, None)}
+
+
+def test_import_list_takes_corrections_before_committing(world):
+    other = world.other["printing_id"]
+    corrections = [{"index": 0, "printing_id": None}, {"index": 2, "printing_id": other}]
+    preview = world.ok("import_list", text=CSV, corrections=corrections)
+    assert [(line["resolved"], line["printing_id"]) for line in preview["lines"]] == [
+        (False, None), (True, _printing(world, "fdn", "227")), (True, other)]
+    assert preview["lines"][2]["name"] == world.other["name"]
+    start = _last_copy(world)
+    done = world.ok("import_list", text=CSV, commit=True, corrections=corrections)
+    assert done["committed"]["cards_added"] == 3
+    assert sorted(row[0] for row in _added_since(world, start)) == sorted(
+        [_printing(world, "fdn", "227")] * 2 + [other])
+
+
+@pytest.mark.parametrize("arguments,message", [
+    ({"text": "   "}, "No CSV text provided"),
+    ({"text": "just some words"}, "auto-detect"),
+    ({"text": CSV, "corrections": [{"index": 7, "printing_id": None}]}, "no line 7"),
+    ({"text": CSV, "corrections": [{"index": 0, "printing_id": "nope"}]},
+     "unknown printing_id"),
+    ({"text": CSV, "commit": True, "deck_id": 999}, "deck not found"),
+    ({"text": CSV, "commit": True, "binder_id": 999}, "binder not found"),
+    ({"text": CSV, "commit": True, "deck_id": 1, "binder_id": 1}, "not both"),
+    ({"text": "Count,Name,Edition,Collector Number\n1,No Such Card,FDN,9999\n",
+      "commit": True}, "no line resolved"),
+])
+def test_a_refused_import_adds_nothing(world, arguments, message):
+    before = _last_copy(world)
+    assert message in world.refused("import_list", **arguments)
+    assert _last_copy(world) == before
+    assert world.ok("list_batches") == {"batches": []}
+
+
+def test_import_list_commits_onto_a_deck(world):
+    deck = world.built_deck()
+    batch = _imported(world, deck_id=deck)
+    assert {c["deck_id"] for c in world.ok("get_batch", id=batch)["cards"]} == {deck}
+
+
+def test_import_order_previews_then_commits_one_order_of_ordered_copies(world):
+    preview = world.ok("import_order", text=ORDER_TEXT)
+    [order] = preview["orders"]
+    [line] = order["items"]
+    assert (order["order"], order["import_state"], line["index"], line["quantity"]) == (
+        0, "new", 0, 2)
+    assert line["printing_id"] == _printing(world, "tmp", "57")
+    assert "No printing of Counterspell" in line["error"]
+    assert world.ok("list_orders") == {"orders": []}
+
+    done = world.ok("import_order", text=ORDER_TEXT, commit=True)
+    assert (done["committed"]["orders_created"], done["committed"]["cards_added"]) == (1, 2)
+    [stored] = world.ok("list_orders")["orders"]
+    assert done["committed"]["order_ids"] == [stored["id"]]
+    copies = world.ok("get_order", id=stored["id"])["copies"]
+    assert [(c["printing_id"], c["status"], c["condition"]) for c in copies] == [
+        (line["printing_id"], "ordered", "Lightly Played")] * 2
+    [batch] = world.ok("list_batches", type="order")["batches"]
+    assert (batch["order_id"], batch["card_count"]) == (stored["id"], 2)
+    assert "order's" in world.refused("delete_batch", id=batch["id"])
+    assert len(world.ok("get_order", id=stored["id"])["copies"]) == 2
+
+
+def test_import_order_corrects_a_line_and_leaves_an_order_out(world):
+    other = world.other["printing_id"]
+    preview = world.ok("import_order", text=ORDER_TEXT,
+                       corrections=[{"order": 0, "index": 0, "printing_id": other}])
+    [line] = preview["orders"][0]["items"]
+    assert (line["printing_id"], line["card_name"], line["error"]) == (
+        other, world.other["name"], None)
+    done = world.ok("import_order", text=ORDER_TEXT, commit=True,
+                    corrections=[{"order": 0, "index": 0, "printing_id": None}])
+    assert (done["committed"]["cards_added"], done["committed"]["errors"]) == (0, [])
+    assert "nothing to commit" in world.refused(
+        "import_order", text=ORDER_TEXT, commit=True, skip_orders=[0])
+    assert "no order 3" in world.refused("import_order", text=ORDER_TEXT, skip_orders=[3])
+
+
+def test_import_order_refuses_text_with_no_order_in_it(world):
+    assert "no order" in world.refused("import_order", text="hello there")
+
+
+def test_import_ids_adds_the_two_printings_typed(world):
+    lines = [{"set_code": "tmp", "collector_number": "57"},
+             {"set_code": "FDN", "collector_number": "0227", "foil": True}]
+    preview = world.ok("import_ids", lines=lines)
+    expected = [_printing(world, "tmp", "57"), _printing(world, "fdn", "227")]
+    assert [(line["index"], line["printing_id"], line["resolved"])
+            for line in preview["lines"]] == [(0, expected[0], True), (1, expected[1], True)]
+    assert world.ok("list_batches") == {"batches": []}
+
+    start = _last_copy(world)
+    done = world.ok("import_ids", lines=lines, commit=True, condition="Damaged")
+    assert (done["committed"]["added"], done["committed"]["failed"]) == (2, 0)
+    assert _added_since(world, start) == sorted([
+        (expected[0], "nonfoil", "Damaged", None, "manual_id", "owned"),
+        (expected[1], "foil", "Damaged", None, "manual_id", "owned")], key=repr)
+    batch = world.ok("get_batch", id=done["committed"]["batch_id"])["batch"]
+    assert (batch["batch_type"], batch["card_count"]) == ("manual_id", 2)
+
+
+def test_import_ids_shows_a_line_that_names_no_card_and_takes_its_correction(world):
+    lines = [{"set_code": "zzz", "collector_number": "1"},
+             {"set_code": "tmp", "collector_number": "57", "rarity": "c"}]
+    preview = world.ok("import_ids", lines=lines)
+    assert [line["resolved"] for line in preview["lines"]] == [False, True]
+    assert "Unknown set code" in preview["lines"][0]["error"]
+    done = world.ok("import_ids", lines=lines, commit=True,
+                    corrections=[{"index": 0, "printing_id": world.other["printing_id"]}])
+    assert done["committed"]["added"] == 2
+
+
+def test_update_batch_changes_only_the_keys_given(world):
+    batch = _imported(world, batch_name="Box one", product_type="bundle")
+    shown = world.ok("update_batch", id=batch, name="Box two", notes="from a friend")["batch"]
+    assert (shown["name"], shown["product_type"], shown["notes"]) == (
+        "Box two", "bundle", "from a friend")
+    assert world.ok("update_batch", id=batch, notes=None)["batch"]["name"] == "Box two"
+    by_the_page = world.api("POST", f"/api/batches/{batch}/update", json={"set_code": "fdn"})
+    assert by_the_page == {"ok": True, "updated": True}
+    shown = world.ok("get_batch", id=batch)["batch"]
+    assert (shown["name"], shown["product_type"], shown["set_code"], shown["notes"]) == (
+        "Box two", "bundle", "fdn", None)
+    assert "name is required" in world.refused("update_batch", id=batch, name=None)
+    assert "unknown key" in world.refused("update_batch", id=batch, batch_type="corner")
+
+
+def test_assign_and_delete_batch_behave_as_the_batch_endpoints_do(world):
+    batch = _imported(world)
+    copies = _copy_ids(world.ok("get_batch", id=batch))
+    deck = world.built_deck()
+    done = world.ok("assign_batch_to_deck", id=batch, deck_id=deck, zone="sideboard")
+    assert (done["assigned"], done["batch"]["deck_id"], done["batch"]["deck_zone"]) == (
+        3, deck, "sideboard")
+    assert {c["deck_id"] for c in done["cards"]} == {deck}
+    assert "already assigned" in world.refused("assign_batch_to_deck", id=batch, deck_id=deck)
+    assert "deck not found" in world.refused("assign_batch_to_deck", id=batch, deck_id=999)
+
+    refusal = world.refused("delete_batch", id=batch)
+    r = world.client.delete(f"/api/batches/{batch}",
+                            headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert (r.status_code, r.json()["error"]) == (409, refusal)
+
+    world.ok("release_deck", id=deck)
+    assert world.ok("delete_batch", id=batch) == {"deleted": batch, "deleted_cards": 3}
+    assert world.ok("list_batches") == {"batches": []}
+    assert mcp_world.query(
+        world.db, f"SELECT COUNT(*) FROM collection WHERE id IN ({','.join('?' * 3)})",
+        copies) == [(0,)]
+
+
+def test_the_batch_page_reverses_an_import_batch_too(world):
+    batch = _imported(world)
+    assert world.api("DELETE", f"/api/batches/{batch}") == {
+        "deleted_cards": 3, "batch_id": batch}
+
+
+@pytest.mark.parametrize("name,extra", [
+    ("get_batch", {}), ("update_batch", {"name": "x"}), ("delete_batch", {}),
+    ("assign_batch_to_deck", {"deck_id": 1}),
+])
+def test_another_tenants_batch_is_unknown(world, name, extra):
+    batch = _imported(world)
+    assert world.ok("list_batches", who="bobby") == {"batches": []}
+    assert "Batch not found" in world.refused(name, who="bobby", id=batch, **extra)
+    assert len(world.ok("get_batch", id=batch)["cards"]) == 3  # control
