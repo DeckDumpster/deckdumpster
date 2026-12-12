@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import traceback
+import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -1685,10 +1686,10 @@ def detect_card_corners(connect, tenant_id, original_name, file_content) -> dict
     from mtg_collector.db.schema import init_db
 
     require_recognition(tenant_id, "corner detection")
-    # Save to ingest images dir with timestamped name
+    # Timestamped for a reader, and unique: two photos in one second are two objects.
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     ext = Path(original_name).suffix.lower()
-    stored_name = f"corners_{ts}{ext}"
+    stored_name = f"corners_{ts}_{uuid.uuid4().hex[:8]}{ext}"
     image_store.put(tenant_id, "ingest", stored_name, file_content)
     image_key = stored_name
 
