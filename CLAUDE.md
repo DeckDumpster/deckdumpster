@@ -159,7 +159,7 @@ a user can reach.
 | `/collection` | The main collection browser (search, filter, modal, grid/table) |
 | `/card/:set/:cn` | Standalone card detail page (printings, copies, price chart, history) |
 | `/decks`, `/decks/:id`, `/deck-builder/:id` | Deck list + unified detail/builder page |
-| `/binders` | Binder list and detail |
+| `/binders`, `/binders/:id` | Binder list, and the page of one binder |
 | `/sealed` | Sealed product inventory and open-pack flow |
 | `/orders`, `/orders/:id` | Order list + per-order detail |
 | `/crack` | Virtual booster pack cracker |

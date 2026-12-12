@@ -5,6 +5,6 @@
 #   pull_requests: []
 
 description: >
-  From a binder's detail view with cards present, I check one card
+  From a binder's page with cards present, I check one card
   using its per-row checkbox, then click "Remove Selected". The card
-  disappears from the table and the binder's card count decreases by 1.
+  disappears from the list and the binder's card count decreases by 1.
