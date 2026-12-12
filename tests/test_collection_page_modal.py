@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from tests.legacy_handler import BoundCrackPackHandler
@@ -344,3 +344,18 @@ def test_disambiguate_selects_the_printing_picked_from_the_card_field(page):
 
     assert page.locator('.candidate-row.selected[data-printing-id="p-bolt"]').count() == 1
     assert page.locator(".confirm-btn").is_enabled()
+
+
+def test_a_query_suggestion_already_known_is_offered_while_the_rest_are_still_loading(page):
+    asked = []
+    page.route("**/api/search-suggest*", lambda route: asked.append(route))
+    page.locator("#search-input").fill("deck:")
+    expect(page.locator("#ac-dropdown .ac-hint")).to_have_text(["Any deck"])
+
+    page.press("#search-input", "Tab")
+    expect(page.locator("#search-input")).to_have_value("deck:* ")
+
+    page.locator("#search-input").fill("binder:")
+    expect(page.locator("#ac-dropdown .ac-hint")).to_have_text(["Any binder"])
+    asked[-1].fulfill(status=200, content_type="application/json", body='[{"value": "trades"}]')
+    expect(page.locator("#ac-dropdown .ac-label")).to_have_text(["*", "trades"])

@@ -3572,13 +3572,21 @@ const AC_KEYWORD_SPECS = {
 const AC_OP_SPLIT_RE = /^(-?[a-zA-Z_][a-zA-Z0-9_]*)(!=|<=|>=|<|>|=|:)(.*)$/;
 const AC_OP_RANK = [':', '>=', '<=', '>', '<', '=', '!='];
 
-// Per-source dynamic suggestions: source::prefix -> promise of the array.
+// Per-source dynamic suggestions, source::prefix -> array, empty until the answer
+// arrives. The field is re-run then, so what is already known shows at once.
 const acDynamicCache = {};
-function acFetchDynamic(source, prefix) {
+function acDynamic(source, prefix) {
   const key = `${source}::${prefix}`;
-  acDynamicCache[key] ||= fetch(`/api/search-suggest?key=${encodeURIComponent(source)}&prefix=${encodeURIComponent(prefix)}`)
-    .then(r => r.ok ? r.json() : [])
-    .catch(() => []);
+  if (!acDynamicCache[key]) {
+    acDynamicCache[key] = [];
+    fetch(`/api/search-suggest?key=${encodeURIComponent(source)}&prefix=${encodeURIComponent(prefix)}`)
+      .then(r => r.ok ? r.json() : [])
+      .catch(() => [])
+      .then(data => {
+        acDynamicCache[key] = data;
+        if (data.length && document.activeElement === searchInput) searchField.refresh();
+      });
+  }
   return acDynamicCache[key];
 }
 
@@ -3593,7 +3601,7 @@ function acGetCurrentToken() {
 }
 
 // What the query bar suggests for the token at the cursor.
-async function acSearch() {
+function acSearch() {
   const {token} = acGetCurrentToken();
   if (!token) return [];
 
@@ -3611,7 +3619,7 @@ async function acSearch() {
     const kwLookup = negated ? rawKw.substring(1).toLowerCase() : rawKw.toLowerCase();
     const spec = AC_KEYWORD_SPECS[kwLookup];
     if (spec && spec.ops.includes(op)) {
-      await _acAppendValueSuggestions(items, spec, rawKw, op, valPart);
+      _acAppendValueSuggestions(items, spec, rawKw, op, valPart);
     }
   } else if (AC_KEYWORD_SPECS[lower] || AC_KEYWORD_SPECS[lower.replace(/^-/, '')]) {
     // User typed an exact keyword with no operator yet — suggest operators.
@@ -3648,7 +3656,7 @@ function _acOpHint(op) {
   return '';
 }
 
-async function _acAppendValueSuggestions(items, spec, rawKw, op, valPart) {
+function _acAppendValueSuggestions(items, spec, rawKw, op, valPart) {
   const valLower = valPart.toLowerCase();
   const prefix = rawKw + op;
 
@@ -3672,7 +3680,7 @@ async function _acAppendValueSuggestions(items, spec, rawKw, op, valPart) {
 
   if (spec.kind !== 'dynamic') return;
 
-  for (const item of await acFetchDynamic(spec.source, valPart)) {
+  for (const item of acDynamic(spec.source, valPart)) {
     if (item.value === valPart) continue;
     items.push({text: prefix + item.value, label: item.label || item.value,
                 hint: item.hint || '', cat: ''});
