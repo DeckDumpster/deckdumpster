@@ -13,6 +13,7 @@ import tempfile
 import pytest
 
 from mtg_collector.db.models import (
+    DECK_STATE_CONSTRUCTED,
     BatchRepository,
     Card,
     CardRepository,
@@ -447,3 +448,100 @@ class TestReverseAcquireBatch:
         batch = batch_repo.get(batch_id)
         assert batch["batch_type"] == "corner"
         # The handler checks this and short-circuits before calling reverse_acquire_batch.
+
+
+@pytest.fixture
+def card(fixture_copy):
+    """The fixture DB, and two nonfoil printings of one card it holds no copy of."""
+    conn = sqlite3.connect(fixture_copy)
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        """SELECT p.printing_id, p.oracle_id FROM printings p
+           WHERE p.finishes LIKE '%"nonfoil"%' AND p.oracle_id NOT IN (
+               SELECT q.oracle_id FROM collection col
+               JOIN printings q ON q.printing_id = col.printing_id)
+           ORDER BY p.oracle_id, p.printing_id"""
+    ).fetchall()
+    by_card = {}
+    for row in rows:
+        by_card.setdefault(row["oracle_id"], []).append(row["printing_id"])
+    printings = next(ids for ids in by_card.values() if len(ids) > 1)
+    yield conn, printings[:2]
+    conn.close()
+
+
+def _own(conn, printing_id):
+    return CollectionRepository(conn).add(
+        CollectionEntry(id=None, printing_id=printing_id, finish="nonfoil"))
+
+
+def _plan(conn, printing_id, quantity, held):
+    repo = DeckRepository(conn)
+    deck_id = repo.add(Deck(id=None, name="Idea"))
+    repo.set_expected_cards(deck_id, [
+        {"printing_id": printing_id, "zone": "mainboard", "quantity": quantity},
+    ])
+    repo.add_cards(deck_id, held)
+    return repo, deck_id
+
+
+def _held(conn, deck_id):
+    return {r[0] for r in conn.execute(
+        "SELECT collection_id FROM deck_cards WHERE deck_id = ?", (deck_id,))}
+
+
+def test_materialize_keeps_a_copy_the_deck_already_holds(card):
+    conn, (printing, _) = card
+    copy_id = _own(conn, printing)
+    repo, deck_id = _plan(conn, printing, 1, [copy_id])
+
+    result = repo.materialize_deck(deck_id)
+
+    assert repo.get(deck_id)["state_id"] == DECK_STATE_CONSTRUCTED
+    assert _held(conn, deck_id) == {copy_id}
+    assert result["total_missing"] == 0
+    assert result["total_matched"] == 1
+
+
+def test_materialize_counts_a_held_copy_and_a_free_copy_once_each(card):
+    conn, (printing, _) = card
+    held, free = _own(conn, printing), _own(conn, printing)
+    repo, deck_id = _plan(conn, printing, 2, [held])
+
+    result = repo.materialize_deck(deck_id)
+
+    assert _held(conn, deck_id) == {held, free}
+    assert result["total_missing"] == 0
+
+
+def test_materialize_takes_a_held_copy_before_a_free_copy_of_the_planned_printing(card):
+    conn, (planned, other) = card
+    held = _own(conn, other)
+    _own(conn, planned)
+    repo, deck_id = _plan(conn, planned, 1, [held])
+
+    repo.materialize_deck(deck_id)
+
+    assert _held(conn, deck_id) == {held}
+
+
+def test_materialize_keeps_a_held_copy_still_on_order(card):
+    conn, (printing, _) = card
+    ordered = CollectionRepository(conn).add(CollectionEntry(
+        id=None, printing_id=printing, finish="nonfoil", status="ordered"))
+    repo, deck_id = _plan(conn, printing, 1, [ordered])
+
+    result = repo.materialize_deck(deck_id)
+
+    assert _held(conn, deck_id) == {ordered}
+    assert result["total_missing"] == 0
+
+
+def test_materialize_releases_a_held_copy_no_line_wants(card):
+    conn, (printing, _) = card
+    wanted, extra = _own(conn, printing), _own(conn, printing)
+    repo, deck_id = _plan(conn, printing, 1, [wanted, extra])
+
+    repo.materialize_deck(deck_id)
+
+    assert _held(conn, deck_id) == {wanted}

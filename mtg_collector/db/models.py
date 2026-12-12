@@ -3092,6 +3092,16 @@ class DeckRepository:
             return {"missing": missing}
 
         zones = {copy_id: line["zone"] for line, _, _, found in wanted for copy_id in found}
+        self._construct_holding(deck_id, held, zones)
+        return {"missing": []}
+
+    def _construct_holding(self, deck_id: int, held: Dict[int, List[str]],
+                           zones: Dict[int, str]) -> None:
+        """Make a deck constructed, holding exactly ``zones`` (copy id -> zone).
+
+        ``held`` is what it holds now (copy id -> its rows' zones); only the
+        changes are written and logged.
+        """
         kept = {i for i, zone in zones.items() if held.get(i) == [zone]}
         self.remove_cards(deck_id, [i for i in held if i not in kept])
         # A row whose collection entry was deleted names no copy.
@@ -3102,7 +3112,6 @@ class DeckRepository:
             self.add_cards(
                 deck_id, [i for i, z in zones.items() if z == zone and i not in kept], zone=zone)
         self.update(deck_id, {"state_id": DECK_STATE_CONSTRUCTED})
-        return {"missing": []}
 
     def swap_copy(self, deck_id: int, out_copy: int, in_copy: int) -> None:
         """Put ``in_copy`` in ``out_copy``'s place on a constructed deck, in its zone.
@@ -3173,45 +3182,70 @@ class DeckRepository:
             self.conn.execute("UPDATE decks SET updated_at = ? WHERE id = ?", (ts, deck))
 
     def materialize_deck(self, deck_id: int) -> Dict:
-        """Convert an idea/ready deck to constructed by assigning owned, unassigned collection entries.
+        """Convert an idea/ready deck to constructed by assigning collection entries.
 
-        For each expected card, prefers the same printing, then FIFO.
+        Copies the deck already holds fill its expected cards first, then free
+        owned copies; each prefers the expected printing, then FIFO.  Held copies
+        no line wants are released.
         Returns {matched: [...], missing: [...], total_matched, total_missing}.
         """
         expected = self.get_expected_cards(deck_id)
-        matched = []
-        missing = []
-        # Group collection_ids by zone for batch add_cards calls
-        zone_ids: Dict[str, List[int]] = {}
-        # Nothing is written until every line has chosen, so the query cannot
+        held: Dict[int, List[str]] = {}
+        held_rows = self.conn.execute(
+            "SELECT col.id, col.printing_id, col.finish, p.oracle_id, dc.zone "
+            "FROM deck_cards dc JOIN collection col ON col.id = dc.collection_id "
+            "JOIN printings p ON col.printing_id = p.printing_id "
+            "WHERE dc.deck_id = ? ORDER BY col.id",
+            (deck_id,),
+        ).fetchall()
+        for row in held_rows:
+            held.setdefault(row["id"], []).append(row["zone"])
+
+        # NULL finish means old/unresolved data — treat as nonfoil (the default).
+        finishes = [e["finish"] if e["finish"] is not None else "nonfoil" for e in expected]
+        found: List[List[int]] = [[] for _ in expected]
+        # Nothing is written until every line has chosen, so the queries cannot
         # see what an earlier line took.
         claimed: set = set()
 
-        for exp in expected:
-            # NULL finish means old/unresolved data — treat as nonfoil (the default).
-            exp_finish = exp["finish"] if exp["finish"] is not None else "nonfoil"
-            rows = self.conn.execute(
-                "SELECT col.id, col.printing_id FROM collection col "
+        def take(i, copy_ids):
+            for copy_id in copy_ids:
+                if len(found[i]) < expected[i]["quantity"] and copy_id not in claimed:
+                    found[i].append(copy_id)
+                    claimed.add(copy_id)
+
+        # Every line takes the held copies of its own printing before any line
+        # takes a held substitute, those in its zone first.
+        for own_printing in (True, False):
+            for i, exp in enumerate(expected):
+                take(i, [r["id"] for r in sorted(held_rows, key=lambda r: r["zone"] != exp["zone"])
+                         if r["oracle_id"] == exp["oracle_id"] and r["finish"] == finishes[i]
+                         and (r["printing_id"] == exp["printing_id"]) == own_printing])
+
+        for i, exp in enumerate(expected):
+            take(i, [r["id"] for r in self.conn.execute(
+                "SELECT col.id FROM collection col "
                 "JOIN printings p ON col.printing_id = p.printing_id "
                 f"WHERE p.oracle_id = ? AND col.finish = ? AND {FREE_COPY_SQL} "
                 "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id",
-                (exp["oracle_id"], exp_finish, exp["printing_id"]),
-            ).fetchall()
+                (exp["oracle_id"], finishes[i], exp["printing_id"]),
+            )])
 
-            found_ids = [r["id"] for r in rows if r["id"] not in claimed][:exp["quantity"]]
-            claimed.update(found_ids)
-            zone = exp["zone"]
+        matched = []
+        missing = []
+        zones: Dict[int, str] = {}
+        for exp, found_ids in zip(expected, found):
             entry = {
                 "name": exp["name"],
                 "oracle_id": exp["oracle_id"],
                 "printing_id": exp["printing_id"],
-                "zone": zone,
+                "zone": exp["zone"],
                 "expected": exp["quantity"],
                 "found": len(found_ids),
             }
 
             if found_ids:
-                zone_ids.setdefault(zone, []).extend(found_ids)
+                zones.update({copy_id: exp["zone"] for copy_id in found_ids})
                 matched.append(entry)
             if len(found_ids) < exp["quantity"]:
                 entry_missing = dict(entry)
@@ -3220,25 +3254,15 @@ class DeckRepository:
             elif not found_ids:
                 missing.append(entry)
 
-        # Clear any existing deck_cards for this deck before re-assigning
-        self.conn.execute(
-            "DELETE FROM deck_cards WHERE deck_id = ?",
-            (deck_id,),
-        )
+        self._construct_holding(deck_id, held, zones)
 
-        for zone, ids in zone_ids.items():
-            self.add_cards(deck_id, ids, zone=zone)
-
-        self.update(deck_id, {"state_id": DECK_STATE_CONSTRUCTED})
-
-        total_matched = sum(len(ids) for ids in zone_ids.values())
         total_missing = sum(
             e["expected"] - e["found"] for e in missing
         )
         return {
             "matched": matched,
             "missing": missing,
-            "total_matched": total_matched,
+            "total_matched": len(zones),
             "total_missing": total_missing,
         }
 
