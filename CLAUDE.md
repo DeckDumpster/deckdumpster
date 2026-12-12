@@ -442,6 +442,13 @@ refuses a number already recorded for that seller, the order import's identity r
 (`mtg_collector/mcp_digest.py`; its field list is part of the contract). A refusal whose
 wording the contract fixes, where the schema would speak first, goes in a tool's `prepare`.
 
+The `commander` and `jumpstart` skills' scripts are MCP clients too
+(`mtg_collector/skill_client.py`): a sign-in of their own, kept in
+`~/.config/deckdumpster/mcp.json`. Pocket ID registers no clients, so the site serves their
+OAuth client ID metadata document at `/oauth/skill-client.json` (public, beside the
+protected-resource metadata). A script's capability is a tool, never an HTTP call.
+`tests/test_skill_scripts.py` runs every such script against the MCP test world.
+
 ### Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
 `tenancy/upgrade.py` moves a pre-tenancy `collection.sqlite` onto a ULID tenant. The legacy
 file is **never written**: the catalogue is copied to `$MTGC_HOME/shared.sqlite` (kept if

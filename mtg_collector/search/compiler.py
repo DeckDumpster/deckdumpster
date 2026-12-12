@@ -203,6 +203,10 @@ def _compile_comparison(node: ComparisonNode, ctx: CompiledQuery) -> tuple[str, 
     if kw == "fulloracle":
         return _compile_text_like("card.oracle_text", op, val)
 
+    # --- Oracle text length ---
+    if kw == "oracle_length":
+        return _compile_numeric("LENGTH(card.oracle_text)", op, val)
+
     # --- Mana value / CMC ---
     if kw == "mana_value":
         return _compile_numeric("card.cmc", op, val)

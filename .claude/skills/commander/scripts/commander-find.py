@@ -27,9 +27,7 @@ Examples:
 import json
 import sys
 
-from api_client import DeckBuilderClient, parse_host_arg
-
-base_url, argv = parse_host_arg(sys.argv)
+from mtg_collector.skill_client import call
 
 
 def parse_args(argv):
@@ -73,12 +71,11 @@ def parse_args(argv):
     return args
 
 
-args = parse_args(argv)
+args = parse_args(sys.argv)
 
-client = DeckBuilderClient(base_url)
-# Convert args dict to query params (only non-empty values)
-params = {k: v for k, v in args.items() if v}
-rows = client.get("/api/deck-builder/commanders/browse", params)
+INTEGERS = ("colors_min", "colors_max", "cmc_max", "set_before", "set_after", "limit")
+params = {k: int(v) if k in INTEGERS else v for k, v in args.items() if v}
+rows = call("browse_commanders", **params)["commanders"]
 
 if not rows:
     print("No commanders found matching those filters.")

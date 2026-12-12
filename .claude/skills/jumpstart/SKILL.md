@@ -73,29 +73,37 @@ The user names a specific card, sees a cool rare, or notices a cluster of cards 
 
 **7. Generate a Scryfall URL** so the user can visually verify the final list.
 
+## Connecting
+
+The scripts act as you, on your own collection, through the site's `/mcp` server. Sign in once on your website (if you never have), then from the repository:
+
+```bash
+uv run python -m mtg_collector.skill_client login --url https://<your-site>/mcp
+```
+
+A browser opens to sign in; the sign-in is kept in `~/.config/deckdumpster/mcp.json` (mode 0600) and renewed as it expires. A script that says to sign in again wants that command re-run.
+
 ## Tools
 
 All tools are invoked via `uv run python .claude/skills/jumpstart/scripts/<tool>.py <args>`.
 
-**Host configuration:** Scripts read the server URL from `.claude/skills/jumpstart/host` (one URL per line). Override with `--host <url>` flag or `MTGC_HOST` env var. Priority: `--host` flag > `MTGC_HOST` env > `host` file > default (`https://localhost:8081`).
-
 **IMPORTANT — one command per tool call.** Do NOT chain multiple script invocations with `&&`, `;`, or subshells. Each script call should be a separate Bash tool invocation. Chaining causes permission prompts for every sub-command.
 
-### jumpstart-search.py `"<sql_where_clause>"`
-Search owned cards using raw SQL WHERE clauses. The core exploration tool — use it to find candidates, scout what's available in a color, check creature type density, find rares, etc. Use `--schema` to see available columns. All color/hybrid filtering is done via the WHERE clause directly.
+### jumpstart-search.py `"<query>"`
+Search owned cards with the site's search syntax. The core exploration tool — use it to find candidates, scout what's available in a color, check creature type density, find rares, etc. In `o:` and `t:`, `%` stands for any run of characters. Use `--syntax` to see every term.
 
 ```bash
-# Mono-green creatures
-jumpstart-search.py "c.type_line LIKE '%Elf%' AND c.colors = '[\"G\"]'"
+# Mono-green elves
+jumpstart-search.py 't:elf c=g'
 
 # Cards castable with only green mana (mono-green + G hybrids + colorless)
-jumpstart-search.py "c.mana_cost NOT LIKE '%{W}%' AND c.mana_cost NOT LIKE '%{U}%' AND c.mana_cost NOT LIKE '%{B}%' AND c.mana_cost NOT LIKE '%{R}%' AND c.cmc <= 3"
+jumpstart-search.py '-m:{W} -m:{U} -m:{B} -m:{R} mv<=3'
 
 # Rarity search
-jumpstart-search.py "p.rarity IN ('rare', 'mythic') AND c.cmc <= 5 AND c.colors = '[\"G\"]'"
+jumpstart-search.py '(r:rare or r:mythic) mv<=5 c=g'
 
-# See available columns
-jumpstart-search.py --schema
+# See every term
+jumpstart-search.py --syntax
 ```
 
 ### jumpstart-card-oracle.py `"<card name>"`
