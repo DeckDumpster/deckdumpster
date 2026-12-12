@@ -269,3 +269,39 @@ def test_recent_shows_the_servers_refusal_of_an_ingest_correction(page, action, 
         page.evaluate(f"void {action}")
 
     assert alerts == [refusal]
+
+
+_BADGE = """() => {
+  document.getElementById('grid').innerHTML = '<div class="img-card done">'
+    + '<span class="finish-badge" data-img-id="7" data-scryfall-id="p-bolt" data-finish="foil">F</span></div>';
+  document.querySelector('#grid .finish-badge').click();
+}"""
+
+_SEARCH_PICK = """async () => {
+  document.body.insertAdjacentHTML('beforeend',
+    '<input id="acc-search-input-7" value="bolt"><div id="acc-candidates-7"></div>');
+  await accSearchCard(7);
+  document.querySelector('#acc-candidates-7 .acc-candidate').click();
+}"""
+
+
+@pytest.mark.parametrize("script", [_BADGE, _SEARCH_PICK], ids=["finish-badge", "search-pick"])
+def test_recent_shows_the_servers_refusal_of_a_card_correction(page, script):
+    refusal = "copy 5 is held by cube 'Keeper' (id 1); release it from the cube first"
+    alerts = []
+
+    def answer(dialog):
+        alerts.append(dialog.message)
+        dialog.accept()
+
+    page.route("**/api/ingest2/search-card", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"candidates": [CARD]})))
+    page.route("**/api/ingest2/correct", lambda route: route.fulfill(
+        status=400, content_type="application/json", body=json.dumps({"error": refusal})))
+    page.on("dialog", answer)
+    page.goto("https://collection.test/recent")
+
+    with page.expect_event("dialog"):
+        page.evaluate(script)
+
+    assert alerts == [refusal]
