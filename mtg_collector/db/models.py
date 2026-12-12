@@ -2847,11 +2847,14 @@ class DeckRepository:
         )
         return cursor.rowcount
 
+    def _check_deck(self, deck_id: int) -> None:
+        if self.conn.execute("SELECT 1 FROM decks WHERE id = ?", (deck_id,)).fetchone() is None:
+            raise ValueError("deck not found")
+
     def _check_placeable(self, deck_id: int, collection_ids: List[int]) -> None:
         """Raise ValueError unless the deck and every copy exist and no cube
         holds one of the copies."""
-        if self.conn.execute("SELECT 1 FROM decks WHERE id = ?", (deck_id,)).fetchone() is None:
-            raise ValueError("deck not found")
+        self._check_deck(deck_id)
         placeholders = ",".join("?" * len(collection_ids))
         found = {r["id"] for r in self.conn.execute(
             f"SELECT id FROM collection WHERE id IN ({placeholders})", collection_ids)}
@@ -2905,6 +2908,7 @@ class DeckRepository:
     def remove_cards(self, deck_id: int, collection_ids: List[int]) -> int:
         if not collection_ids:
             return 0
+        self._check_deck(deck_id)
         placeholders = ",".join("?" * len(collection_ids))
         # Read current zones before deleting
         rows = self.conn.execute(

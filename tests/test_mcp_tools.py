@@ -2847,4 +2847,34 @@ def test_a_cubes_copy_an_unknown_copy_and_an_unknown_deck_are_refused(world, too
 def test_remove_deck_copies_refuses_an_unknown_deck_and_passes_over_copies_not_in_it(world):
     copy_id = world.one["copy_ids"][0]
     assert world.refused("remove_deck_copies", id=99999, copy_ids=[copy_id]) == "deck not found"
+    r = _page(world, "DELETE", "/api/decks/99999/cards", json={"collection_ids": [copy_id]})
+    assert (r.status_code, r.json()) == (409, {"error": "deck not found"})
     assert world.ok("remove_deck_copies", id=world.deck(), copy_ids=[copy_id])["removed"] == 0
+
+
+def test_a_move_to_a_one_finish_printing_takes_that_finish(world):
+    card = _nonfoil_only(world)
+    copy_id = world.one["copy_ids"][0]
+    mcp_world.execute(world.db, "UPDATE collection SET finish = 'foil' WHERE id = ?", (copy_id,))
+    world.api("PUT", f"/api/collection/{copy_id}", json={"printing_id": card["printing_id"]})
+    assert _copy(world, card, copy_id)["finish"] == "nonfoil"
+
+
+def test_a_move_to_a_printing_without_the_copys_finish_is_refused(world):
+    many, finishes = _several(world)
+    copy_id = world.one["copy_ids"][0]
+    unoffered = min({"nonfoil", "foil", "etched"} - set(finishes))
+    mcp_world.execute(world.db, "UPDATE collection SET finish = ? WHERE id = ?",
+                      (unoffered, copy_id))
+    text = world.refused("update_copy", copy_id=copy_id, **many)
+    assert f"finish '{unoffered}' is not offered" in text
+    r = _page(world, "PUT", f"/api/collection/{copy_id}", json=many)
+    assert (r.status_code, r.json()) == (400, {"error": text})
+    assert _copy(world, world.one, copy_id)["finish"] == unoffered
+
+
+def test_the_page_cannot_clear_a_copys_finish(world):
+    copy_id = world.one["copy_ids"][0]
+    r = _page(world, "PUT", f"/api/collection/{copy_id}", json={"finish": None})
+    assert r.status_code == 400, r.text
+    assert _copy(world, world.one, copy_id)["finish"] == "nonfoil"
