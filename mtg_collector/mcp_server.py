@@ -17,7 +17,7 @@ import contextlib
 import json
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 import anyio
@@ -46,6 +46,8 @@ from mtg_collector.db.models import (
     CubeRepository,
     DeckGroupRepository,
     DeckRepository,
+    Order,
+    OrderRepository,
     PrintingRepository,
 )
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
@@ -59,6 +61,10 @@ MAX_CARD_BATCH = 500
 #: The tool's ``decks`` values, and the repository's name for each.
 _GROUP_DELETE_MODES = {"ungroup": "ungroup", "delete": "delete_decks"}
 _SQLITE_INT_MAX = 2**63 - 1
+_ORDER_COPY_FIELDS = (
+    "printing_id", "name", "set_code", "set_name", "collector_number", "rarity",
+    "image_uri", "finish", "condition", "status", "purchase_price", "acquired_at",
+)
 _SEARCH_EXAMPLES = (
     "t:creature c:g mv<=3 (green creatures with mana value 3 or less)",
     'o:"draw a card" r>=rare (rare or better cards that draw a card)',
@@ -245,25 +251,31 @@ def _delete_copy(tenant: _Tenant, args: dict) -> dict:
         return {"deleted": copy_id}
 
 
+def _offered_finish(conn, printing_id: str, finish: str | None) -> str:
+    """The finish a new copy of a printing gets: the one asked for, or its only one."""
+    printing = PrintingRepository(conn).get(printing_id)
+    if printing is None:
+        raise Refusal(f"unknown printing_id {printing_id!r}")
+    finishes = printing.finishes
+    if finish is None:
+        if len(finishes) != 1:
+            raise Refusal(
+                f"printing {printing_id!r} offers several finishes; say which with finish: "
+                f"{finishes}")
+        return finishes[0]
+    if finish not in finishes:
+        raise Refusal(
+            f"finish {finish!r} is not offered by printing {printing_id!r}; "
+            f"available: {finishes}")
+    return finish
+
+
 def _add_copy(tenant: _Tenant, args: dict) -> dict:
     from mtg_collector.routes.collection import add_copy_entry
 
     pid = args["printing_id"]
     with tenant.transaction() as conn:
-        printing = PrintingRepository(conn).get(pid)
-        if printing is None:
-            raise Refusal(f"unknown printing_id {pid!r}")
-        finishes = printing.finishes
-        finish = args.get("finish")
-        if finish is None:
-            if len(finishes) != 1:
-                raise Refusal(
-                    f"printing {pid!r} offers several finishes; say which with finish: "
-                    f"{finishes}")
-            finish = finishes[0]
-        elif finish not in finishes:
-            raise Refusal(
-                f"finish {finish!r} is not offered by printing {pid!r}; available: {finishes}")
+        finish = _offered_finish(conn, pid, args.get("finish"))
         condition = args.get("condition", "Near Mint")
         new_ids = [
             add_copy_entry(conn, CollectionEntry(
@@ -745,7 +757,135 @@ def _build_cube_list(tenant: _Tenant, args: dict) -> dict:
         return _cube_document(repo, cube_id)
 
 
+def _require_order(repo: OrderRepository, order_id: int) -> None:
+    if repo.get(order_id) is None:
+        raise Refusal("order not found")
+
+
+def _order_document(repo: OrderRepository, order_id: int) -> dict:
+    """The order and its copies, as the Order detail page shows them."""
+    order = repo.get(order_id)
+    if order is None:
+        raise Refusal("order not found")
+    return {
+        "order": asdict(order),
+        "copies": [
+            {"copy_id": c["id"], **{k: c[k] for k in _ORDER_COPY_FIELDS}}
+            for c in repo.get_order_cards(order_id)
+        ],
+    }
+
+
+def _add_lines(conn, order_id: int, lines: list[dict]) -> None:
+    repo = OrderRepository(conn)
+    for line in lines:
+        finish = _offered_finish(conn, line["printing_id"], line.get("finish"))
+        for _ in range(int(line.get("qty", 1))):
+            repo.add_card(
+                order_id, line["printing_id"], finish,
+                line.get("condition", "Near Mint"), line.get("price"))
+
+
+def _list_orders(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        return {"orders": OrderRepository(conn).list_all()}
+
+
+def _get_order(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        return _order_document(OrderRepository(conn), int(args["id"]))
+
+
+def _create_order(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        repo = OrderRepository(conn)
+        order = Order(id=None, **{k: args.get(k) for k in OrderRepository.EDITABLE_FIELDS})
+        existing = repo.find(order.order_number, order.seller_name)
+        if existing is not None:
+            raise Refusal(
+                f"order number {order.order_number!r} from this seller is already order "
+                f"{existing.id}; add copies to it with add_order_copies")
+        order_id = repo.add(order)
+        repo.add_batch(order_id, order)
+        _add_lines(conn, order_id, args["lines"])
+        return _order_document(repo, order_id)
+
+
+def _prepare_update_order(args: dict) -> dict:
+    return _refuse_unknown_keys(
+        args, "update_order", ("id", *OrderRepository.EDITABLE_FIELDS))
+
+
+def _update_order(tenant: _Tenant, args: dict) -> dict:
+    order_id = int(args["id"])
+    with tenant.transaction() as conn:
+        repo = OrderRepository(conn)
+        _require_order(repo, order_id)
+        repo.update_fields(order_id, _patch(args))
+        return _order_document(repo, order_id)
+
+
+def _add_order_copies(tenant: _Tenant, args: dict) -> dict:
+    order_id = int(args["id"])
+    with tenant.transaction() as conn:
+        repo = OrderRepository(conn)
+        _require_order(repo, order_id)
+        _add_lines(conn, order_id, args["lines"])
+        return _order_document(repo, order_id)
+
+
+def _receive_order(tenant: _Tenant, args: dict) -> dict:
+    order_id = int(args["id"])
+    copy_ids = args.get("copy_ids")
+    if copy_ids is not None:
+        copy_ids = [int(i) for i in copy_ids]
+    with tenant.transaction() as conn:
+        repo = OrderRepository(conn)
+        _require_order(repo, order_id)
+        received = repo.receive_order(order_id, card_ids=copy_ids)
+        return {"received": received, **_order_document(repo, order_id)}
+
+
+def _delete_order(tenant: _Tenant, args: dict) -> dict:
+    order_id = int(args["id"])
+    with tenant.transaction() as conn:
+        try:
+            if not OrderRepository(conn).delete(order_id):
+                raise Refusal("order not found")
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+    return {"deleted": order_id}
+
+
 _NULLABLE_STRING = {"type": ["string", "null"]}
+_NULLABLE_NUMBER = {"type": ["number", "null"]}
+
+_ORDER_PROPERTIES = {
+    **{name: _NULLABLE_STRING for name in OrderRepository.EDITABLE_FIELDS},
+    **{name: _NULLABLE_NUMBER for name in ("subtotal", "shipping", "tax", "total")},
+}
+
+_ORDER_LINES = {
+    "type": "array",
+    "minItems": 1,
+    "items": _object(
+        {
+            "printing_id": _STRING,
+            "finish": _STRING,
+            "condition": {**_STRING, "enum": list(CONDITIONS)},
+            "qty": {"type": "integer", "minimum": 1, "maximum": 1000},
+            "price": _NULLABLE_NUMBER,
+        },
+        ("printing_id",),
+    ),
+}
+
+_ORDER_LINES_HELP = (
+    "Each line adds qty (default 1) ordered copies of a printing_id, at price each "
+    "(stored as the purchase price); condition defaults to Near Mint, and finish to the "
+    "printing's only finish (a printing with several needs finish given). Any bad line "
+    "refuses the whole call and nothing is added."
+)
 
 _LINE = _object(
     {
@@ -1046,6 +1186,50 @@ TOOLS = (
         _object({"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
                 ("id", "copy_ids")),
         _release_cube_copies),
+    ToolSpec(
+        "list_orders",
+        "Every order, newest first, as the Orders page lists them: its fields, card_count "
+        "and ordered_count (how many of its copies have not arrived).",
+        _object(), _list_orders),
+    ToolSpec(
+        "get_order",
+        "One order: its fields under order, and under copies every copy on it, each with "
+        f"copy_id, {', '.join(_ORDER_COPY_FIELDS)}.",
+        _object({"id": _ID}, ("id",)), _get_order),
+    ToolSpec(
+        "create_order",
+        "Record an order and its copies, which are ordered until receive_order. "
+        f"{_ORDER_LINES_HELP} An order_number already recorded for the same seller_name "
+        "is refused. Returns what get_order returns.",
+        _object({**_ORDER_PROPERTIES, "lines": _ORDER_LINES}, ("lines",)),
+        _create_order),
+    ToolSpec(
+        "update_order",
+        "Change an order's fields. Partial: an absent key is left unchanged, and null (or "
+        "an empty string, for a text field) clears it. The copies are untouched. Returns "
+        "what get_order returns.",
+        _object({"id": _ID, **_ORDER_PROPERTIES}, ("id",)),
+        _update_order, _prepare_update_order),
+    ToolSpec(
+        "add_order_copies",
+        f"Add copies to an order. {_ORDER_LINES_HELP} Returns what get_order returns.",
+        _object({"id": _ID, "lines": _ORDER_LINES}, ("id", "lines")),
+        _add_order_copies),
+    ToolSpec(
+        "receive_order",
+        "Mark an order's ordered copies as arrived: they become owned. Without copy_ids, "
+        "all of them; with copy_ids, only those (an id that is not an ordered copy of "
+        "this order is passed over). Returns received, the number that changed, and what "
+        "get_order returns.",
+        _object({"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
+                ("id",)),
+        _receive_order),
+    ToolSpec(
+        "delete_order",
+        "Delete an order. Refused, naming the count, while any of its copies is still "
+        "ordered: receive_order or delete_copy them first. Copies that have arrived stay "
+        "in the collection, no longer under an order.",
+        _object({"id": _ID}, ("id",)), _delete_order),
 )
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}
