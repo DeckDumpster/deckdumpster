@@ -172,3 +172,33 @@ def test_a_held_ordered_copy_is_still_received(client, db_path, receive):
 
     assert rows(db_path, "SELECT status FROM collection") == [("owned",)]
     assert rows(db_path, "SELECT collection_id FROM deck_cards") == [(ids[0],)]
+
+
+def swap(client, image_id):
+    return client.post("/api/ingest2/correct", json={
+        "image_id": image_id, "card_idx": 0, "printing_id": "p1", "finish": "foil"})
+
+
+@pytest.mark.parametrize("arrange,message", [
+    (deck_holding, "is reserved by deck 'D'"),
+    (cube_holding, "is held by cube 'C'"),
+    (sold, "Cannot delete entry with status 'sold'"),
+])
+def test_correcting_a_card_whose_copy_may_not_go_changes_nothing(client, db_path, arrange, message):
+    image_id, _ = arrange(client, db_path)
+    before = snapshot(db_path)
+
+    r = swap(client, image_id)
+
+    assert r.status_code == 400 and message in r.json()["error"], r.text
+    assert snapshot(db_path) == before
+
+
+def test_correcting_a_batch_filed_card_gives_the_replaced_copys_slot_back(client, db_path):
+    image_id, ids = file_photo(client, db_path, batch_uuid="u1")
+
+    r = swap(client, image_id)
+
+    assert r.status_code == 200, r.text
+    assert rows(db_path, "SELECT id, finish FROM collection") == [(r.json()["entry_id"], "foil")]
+    assert rows(db_path, "SELECT card_count FROM batches") == [(0,)]

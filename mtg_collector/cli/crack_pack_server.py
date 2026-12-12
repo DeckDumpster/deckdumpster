@@ -3566,6 +3566,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
             card_data = printing.get_card_data()
 
+            try:
+                collection_repo.check_deletable(old_collection_id)
+            except ValueError as e:
+                conn.close()
+                self._send_json({"error": str(e)}, 400)
+                return
+
             entry = CollectionEntry(
                 id=None,
                 printing_id=printing_id,
@@ -3579,7 +3586,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 "UPDATE ingest_lineage SET collection_id = ? WHERE image_md5 = ? AND card_index = ?",
                 (entry_id, md5, card_idx),
             )
-            collection_repo.delete(old_collection_id)
+            collection_repo.delete_with_lineage(old_collection_id)
 
             if card_idx < len(scryfall_matches):
                 existing_ids = {c.get("printing_id") or c.get("scryfall_id") for c in scryfall_matches[card_idx]}

@@ -1055,11 +1055,7 @@ function renderAccordionContent(imgId, detail) {
 
   const onSelect = async (c) => {
     const endpoint = isPending ? '/api/ingest2/confirm' : '/api/ingest2/correct';
-    await fetch(endpoint, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ image_id: imgId, card_idx: 0, printing_id: c.printing_id, finish: c._finish || 'nonfoil' }),
-    });
+    if (!await postIngest(endpoint, { image_id: imgId, card_idx: 0, printing_id: c.printing_id, finish: c._finish || 'nonfoil' })) return;
     await accRefresh(imgId);
   };
 
@@ -1166,11 +1162,7 @@ async function accSearchCard(imgId) {
     const searchIsPending = detail && (detail.disambiguated || [])[0] == null;
     renderAccCandidates(containerEl, data.candidates || [], null, async (c) => {
       const endpoint = searchIsPending ? '/api/ingest2/confirm' : '/api/ingest2/correct';
-      await fetch(endpoint, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ image_id: imgId, card_idx: 0, printing_id: c.printing_id, finish: c._finish || 'nonfoil' }),
-      });
+      if (!await postIngest(endpoint, { image_id: imgId, card_idx: 0, printing_id: c.printing_id, finish: c._finish || 'nonfoil' })) return;
       await accRefresh(imgId);
     });
   }
@@ -1622,11 +1614,7 @@ document.getElementById('grid').addEventListener('click', async (e) => {
   const isDone = card && card.classList.contains('done');
   const endpoint = isDone ? '/api/ingest2/correct' : '/api/ingest2/confirm';
 
-  await fetch(endpoint, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ image_id: imgId, card_idx: 0, printing_id: scryfallId, finish }),
-  });
+  if (!await postIngest(endpoint, { image_id: imgId, card_idx: 0, printing_id: scryfallId, finish })) return;
 
   // Refresh the single card
   const resp = await fetch(`/api/ingest2/recent?id=${imgId}`);
