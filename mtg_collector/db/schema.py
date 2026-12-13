@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 62
+SCHEMA_VERSION = 63
 
 
 class SchemaIntegrityError(Exception):
@@ -175,7 +175,8 @@ CREATE TABLE IF NOT EXISTS binders (
     binder_type TEXT,
     storage_location TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    slots_per_page INTEGER NOT NULL DEFAULT 9 CHECK(slots_per_page > 0)
 );
 
 -- Collection views (saved filter criteria)
@@ -219,7 +220,11 @@ CREATE TABLE IF NOT EXISTS collection (
     -- no index on `printings` can order it, and reading the name across the
     -- join costs a temp B-tree over the whole result before LIMIT takes 250.
     -- See idx_collection_card_name below.
-    card_name TEXT
+    card_name TEXT,
+    -- Where the copy sits inside its binder; both NULL when nobody has said.
+    -- Cleared by collection_position_follows_binder when binder_id changes.
+    binder_page INTEGER CHECK(binder_page > 0),
+    binder_slot INTEGER CHECK(binder_slot > 0)
 );
 CREATE INDEX IF NOT EXISTS idx_collection_binder ON collection(binder_id);
 CREATE INDEX IF NOT EXISTS idx_collection_batch ON collection(batch_id);
@@ -920,6 +925,20 @@ END;
 
 USER_SCHEMA_SQL = USER_SCHEMA_SQL + DECK_CARDS_FOLLOW_COLLECTION_DELETE_SQL
 
+# A position belongs to the binder it was given in.  A trigger, so that every
+# writer of binder_id (binder moves, deck moves and swaps, binder deletion) drops
+# it without having to remember to; setting the binder a copy is already in keeps it.
+POSITION_FOLLOWS_BINDER_SQL = """
+CREATE TRIGGER IF NOT EXISTS collection_position_follows_binder
+AFTER UPDATE OF binder_id ON collection
+WHEN NEW.binder_id IS NOT OLD.binder_id
+BEGIN
+    UPDATE collection SET binder_page = NULL, binder_slot = NULL WHERE id = NEW.id;
+END;
+"""
+
+USER_SCHEMA_SQL = USER_SCHEMA_SQL + POSITION_FOLLOWS_BINDER_SQL
+
 # Holdings outbox (lakehouse K4).  Written by the triggers below in the same
 # transaction as the mutation, so a rolled-back mutation leaves no row and a
 # committed one cannot miss.  It ships holdings only -- collection and
@@ -1309,6 +1328,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v60_to_v61(conn)
         if current < 62:
             _migrate_v61_to_v62(conn)
+        if current < 63:
+            _migrate_v62_to_v63(conn)
 
     # Record schema version
     conn.execute(
@@ -3382,6 +3403,19 @@ def _migrate_v48_to_v49(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE sets ADD COLUMN base_set_size INTEGER")
     if "total_set_size" not in columns:
         conn.execute("ALTER TABLE sets ADD COLUMN total_set_size INTEGER")
+
+
+def _migrate_v62_to_v63(conn: sqlite3.Connection):
+    """Give a copy a page and slot within its binder, and a binder its page
+    size.  Copies already there have no position."""
+    for table, column, ddl in (
+        ("binders", "slots_per_page", "INTEGER NOT NULL DEFAULT 9 CHECK(slots_per_page > 0)"),
+        ("collection", "binder_page", "INTEGER CHECK(binder_page > 0)"),
+        ("collection", "binder_slot", "INTEGER CHECK(binder_slot > 0)"),
+    ):
+        if column not in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+    conn.executescript(POSITION_FOLLOWS_BINDER_SQL)
 
 
 def _migrate_v61_to_v62(conn: sqlite3.Connection):

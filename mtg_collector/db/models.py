@@ -184,6 +184,7 @@ class Binder:
     storage_location: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+    slots_per_page: Optional[int] = None  # None: the schema's default
 
 
 @dataclass
@@ -3676,6 +3677,11 @@ class BinderRepository:
         if not str(name or "").strip():
             raise ValueError("name is required")
 
+    @staticmethod
+    def _require_count(value, what: str) -> None:
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{what} must be a whole number of 1 or more")
+
     def _copies(self, binder_id: int, collection_ids: List[int]) -> Dict[int, Optional[int]]:
         """The binder each named copy is in, once the binder and every copy exist."""
         if self.get(binder_id) is None:
@@ -3700,6 +3706,8 @@ class BinderRepository:
             (binder.name, binder.description, binder.color,
              binder.binder_type, binder.storage_location, ts, ts),
         )
+        if binder.slots_per_page is not None:
+            self.update(cursor.lastrowid, {"slots_per_page": binder.slots_per_page})
         return cursor.lastrowid
 
     def _select_sql(self, where: str) -> str:
@@ -3720,9 +3728,17 @@ class BinderRepository:
     def update(self, binder_id: int, data: Dict[str, Any]) -> bool:
         if "name" in data:
             self._require_name(data["name"])
+        if "slots_per_page" in data:
+            self._require_count(data["slots_per_page"], "slots_per_page")
+            highest = self.conn.execute(
+                "SELECT MAX(binder_slot) FROM collection WHERE binder_id = ?", (binder_id,)
+            ).fetchone()[0]
+            if highest is not None and highest > data["slots_per_page"]:
+                raise ValueError(f"a copy is in slot {highest}; move it before making the page smaller")
         fields = []
         params = []
-        allowed = ("name", "description", "color", "binder_type", "storage_location")
+        allowed = ("name", "description", "color", "binder_type", "storage_location",
+                   "slots_per_page")
         for key in allowed:
             if key in data:
                 fields.append(f"{key} = ?")
@@ -3761,8 +3777,9 @@ class BinderRepository:
         return sort_by_name([dict(row) for row in cursor])
 
     def get_cards(self, binder_id: int) -> List[Dict[str, Any]]:
-        """The binder's copies, each with its status, price and the deck or cube
-        that also holds it (a copy is in at most one of each)."""
+        """The binder's copies in page and slot order, those with no position
+        last by name, each with its status, price and the deck or cube that also
+        holds it (a copy is in at most one of each)."""
         cursor = self.conn.execute(
             f"""SELECT c.id, c.printing_id, c.finish, c.condition, c.language,
                       c.purchase_price, c.acquired_at, c.status,
@@ -3772,6 +3789,7 @@ class BinderRepository:
                       card.name, card.type_line, card.mana_cost, card.cmc,
                       card.colors, card.color_identity, p.oracle_id,
                       s.set_name,
+                      c.binder_page AS page, c.binder_slot AS slot,
                       dk.deck_id, d.name AS deck_name,
                       cc.cube_id, cu.name AS cube_name,
                       {display_price_sql(self.conn)} AS price,
@@ -3786,10 +3804,25 @@ class BinderRepository:
                LEFT JOIN cubes cu ON cu.id = cc.cube_id
                {_COPY_ENRICH_JOINS}
                WHERE c.binder_id = ?
-               ORDER BY card.name, c.id""",
+               ORDER BY c.binder_page IS NULL, c.binder_page, c.binder_slot, card.name, c.id""",
             (binder_id,),
         )
         return [dict(row) for row in cursor]
+
+    def set_position(self, binder_id: int, collection_id: int,
+                     page: Optional[int], slot: Optional[int]) -> None:
+        """Say where in the binder a copy sits; both None says nobody knows."""
+        if self._copies(binder_id, [collection_id])[int(collection_id)] != binder_id:
+            raise ValueError(f"Cards not in this binder: [{collection_id}]")
+        if page is not None or slot is not None:
+            self._require_count(page, "page")
+            self._require_count(slot, "slot")
+            size = self.get(binder_id)["slots_per_page"]
+            if slot > size:
+                raise ValueError(f"slot {slot} is past the binder's {size} slots per page")
+        self.conn.execute(
+            "UPDATE collection SET binder_page = ?, binder_slot = ? WHERE id = ?",
+            (page, slot, collection_id))
 
     def add_cards(self, binder_id: int, collection_ids: List[int]) -> int:
         if not collection_ids:
