@@ -1499,6 +1499,14 @@ const ALL_COLUMNS = [
 
 const DEFAULT_COLS = ALL_COLUMNS.filter(c => c.defaultOn).map(c => c.key);
 let enabledCols = JSON.parse(localStorage.getItem('collectionCols') || 'null') || DEFAULT_COLS;
+// A choice saved before Status and Location existed never turned them off.
+if (!localStorage.getItem('collectionColsHaveWhere')) {
+  if (localStorage.getItem('collectionCols')) {
+    enabledCols = [...new Set([...enabledCols, 'status', 'location'])];
+    localStorage.setItem('collectionCols', JSON.stringify(enabledCols));
+  }
+  localStorage.setItem('collectionColsHaveWhere', '1');
+}
 
 function getVisibleColumns() {
   return ALL_COLUMNS.filter(c => enabledCols.includes(c.key));

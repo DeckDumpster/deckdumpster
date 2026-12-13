@@ -600,6 +600,21 @@ def test_the_column_picker_offers_status_and_location_on_by_default(page):
         assert page.locator(f"#cc-{key}").is_checked()
 
 
+def test_a_column_choice_saved_before_status_and_location_existed_gains_them_once(page):
+    page.evaluate("""localStorage.clear();
+        localStorage.setItem('collectionCols', JSON.stringify(['name', 'price']))""")
+    page.reload()
+    page.wait_for_selector(".collection-table tbody tr .card-name")
+    headers = page.locator(".collection-table thead th[data-col]")
+    assert [h.get_attribute("data-col") for h in headers.all()] == ["name", "price", "status", "location"]
+
+    _toggle(page, "location")
+    page.reload()
+    page.wait_for_selector(".collection-table tbody tr .card-name")
+
+    assert [h.get_attribute("data-col") for h in headers.all()] == ["name", "price", "status"]
+
+
 def _on_a_phone(page):
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload()
