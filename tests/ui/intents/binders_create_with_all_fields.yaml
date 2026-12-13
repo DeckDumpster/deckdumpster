@@ -9,5 +9,5 @@ description: >
   with title "New Binder" and all fields empty. I fill in the name
   ("Rare Binder"), description ("High-value rares"), color ("red"),
   binder type ("4-Pocket"), and storage location ("top shelf"). I click
-  Save. The modal closes and I land on the detail view for the newly
-  created binder. The detail view shows all five metadata fields I entered.
+  Save. I land on the page of the newly
+  created binder, which shows all five fields I entered.

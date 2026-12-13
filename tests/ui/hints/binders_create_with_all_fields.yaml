@@ -1,12 +1,12 @@
 start_page: /binders
 involves:
-  - "New Binder button in list-controls"
+  - "New Binder button in the Binders page bar"
   - "binder-modal backdrop with modal form"
-  - "modal-title h3 showing 'New Binder'"
+  - "modal h3 showing 'New Binder'"
   - "form fields: #f-name, #f-description (textarea), #f-color, #f-type (select), #f-location"
-  - "Save button calls saveBinder()"
-  - "after create, showBinder(result.id) is called to show detail view"
-  - "detail view shows binder-name h2 and meta-grid with all metadata"
+  - "Save button calls createBinder()"
+  - "after create, the browser goes to /binders/<id>"
+  - "binder page shows #binder-name and the #binder-meta list with all fields"
 fixture_data:
   new_binder:
     name: "Rare Binder"
@@ -18,7 +18,7 @@ notes: >
   1. Click "New Binder". 2. Fill #f-name with "Rare Binder". 3. Fill
   #f-description with "High-value rares". 4. Fill #f-color with "red".
   5. Select "4-Pocket" in #f-type. 6. Fill #f-location with "top shelf".
-  7. Click "Save". 8. Verify detail view shows all five fields. The
+  7. Click "Save". 8. Verify the binder page shows all five fields. The
   #f-name placeholder is "My Trade Binder", #f-color placeholder is
   "e.g. blue, black ultra pro", #f-location placeholder is
   "e.g. bookshelf, top row".
