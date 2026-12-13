@@ -209,24 +209,25 @@ class TestThePageSendsTheStickyCondition:
     Mint."""
 
     def test_the_add_carries_the_condition(self):
-        assert "condition: _condition," in _static("set_browse.html")
+        assert "condition: _condition," in _static("shared-pip-add.js")
 
     def test_it_is_page_scope_not_per_card(self):
         """One variable for the whole visit is the entire feature: declared
-        beside the page's other state, never reset when a card is opened."""
-        js = _static("set_browse.html")
+        beside the adder's other state, never reset when a card is opened."""
+        js = _static("shared-pip-add.js")
 
         assert "let _condition = ADD_COPY_CONDITIONS[0];" in js
         assert js.count("_condition =") == 2  # the declaration, and the select
         assert "if (e.target.id === 'binder-condition') _condition = e.target.value;" in js
 
     def test_the_pips_and_the_steppers_use_the_same_call(self):
-        """A pip is `changeCopies(card, finish, +1)` and the modal's + is the
-        same call, so there is one place the condition can be attached."""
-        js = _static("set_browse.html")
+        """A pip is `change(card, finish, +1)` and the modal's + is the same
+        call, so there is one place the condition can be attached."""
+        js = _static("shared-pip-add.js")
 
-        assert "changeCopies(tile._card, pip.dataset.finish, +1)" in js
-        assert "changeCopies(_modalCard, btn.dataset.finish, Number(btn.dataset.delta))" in js
+        assert "add: (card, finish) => change(card, finish, +1)" in js
+        assert "change(_modalCard, btn.dataset.finish, Number(btn.dataset.delta))" in js
+        assert "adder.add(tile._card, pip.dataset.finish)" in _static("set_browse.html")
 
     def test_the_offered_conditions_are_the_ones_the_schema_accepts(self):
         """Offering a sixth would produce a 400 on click; offering five of six
@@ -239,20 +240,21 @@ class TestThePageSendsTheStickyCondition:
 
 class TestTheModalIsTheSharedOneExtended:
     def test_it_is_opened_through_renderextra(self):
-        assert "{renderExtra: renderBinderControls}" in _static("set_browse.html")
+        assert "{renderExtra: controls}" in _static("shared-pip-add.js")
 
     def test_the_binder_does_not_fork_the_modal(self):
         """`createCardModal()` is called, never reimplemented."""
-        js = _static("set_browse.html")
+        js = _static("shared-pip-add.js")
 
         assert "createCardModal()" in js
         assert "card-modal-overlay" not in js
+        assert "card-modal-overlay" not in _static("set_browse.html")
 
     def test_one_stepper_row_per_finish(self):
         """Driven by `card.owned`, which carries an entry per finish the
         printing exists in -- including the empty ones, which are the pockets
         this page exists to fill."""
-        assert "addCopySteppersHtml(card.owned, _condition)" in _static("set_browse.html")
+        assert "addCopySteppersHtml(card.owned, _condition)" in _static("shared-pip-add.js")
         js = _static("shared-add-copy.js")
 
         rows = js.split("const rows = owned.map", 1)[1].split(".join('');", 1)[0]
@@ -264,7 +266,7 @@ class TestTheModalIsTheSharedOneExtended:
         """The third treatment axis, and a badge rather than a pip: `finishes`
         says a foil exists, `promo_types` says what kind it is, and you cannot
         own "surge"."""
-        js = _static("set_browse.html")
+        js = _static("shared-pip-add.js")
 
         assert "parseJsonField(card.foil_kinds)" in js
         assert "badge foil-kind" in js
@@ -273,7 +275,7 @@ class TestTheModalIsTheSharedOneExtended:
     def test_the_minus_step_names_the_copy_it_removes(self):
         """There is no "remove one copy of this printing" endpoint: a copy is a
         row with its own condition, price and history."""
-        js = _static("set_browse.html")
+        js = _static("shared-pip-add.js")
 
         assert "/api/collection/copies?" in js
         assert "copies[0].id" in js

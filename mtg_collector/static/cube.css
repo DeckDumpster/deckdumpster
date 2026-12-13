@@ -18,3 +18,5 @@
 #change-log ul { list-style: none; margin-top: 8px; }
 #change-log li { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0; border-bottom: 1px solid var(--border-color); font-size: 0.85rem; }
 #cube-cards { overflow-wrap: anywhere; }
+
+#add-copy-form:not(:empty) { margin-top: 8px; }

@@ -7,6 +7,9 @@ To run: uv run pytest tests/test_cube_page.py -v
 """
 
 import json
+import sqlite3
+import threading
+from functools import partial
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
@@ -14,6 +17,8 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
+from mtg_collector.db.schema import init_db
+from tests.legacy_handler import BoundCrackPackHandler
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 _CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -103,7 +108,9 @@ DECKS = [{"id": 3, "name": "Pack A", "cube_id": 7, "cube_name": "Test Cube"},
 POSTS = []
 PUTS = []
 #: oracle_id -> printings, as /api/printings/by-oracle answers.
-PRINTINGS = {"grizzly bears": [{"printing_id": "p-bear", "set_code": "m10", "collector_number": "1", "set_name": "Magic 2010", "owned_count": 1}],
+PRINTINGS = {"bolt": [{"printing_id": "p-bolt", "set_code": "m10", "collector_number": "1",
+                       "set_name": "Magic 2010", "owned_count": 0, "finishes": '["nonfoil", "foil"]'}],
+             "grizzly bears": [{"printing_id": "p-bear", "set_code": "m10", "collector_number": "1", "set_name": "Magic 2010", "owned_count": 1}],
              "snap": [{"printing_id": "p-snap-a", "set_code": "isd", "collector_number": "78", "set_name": "Innistrad"},
                       {"printing_id": "p-snap-b", "set_code": "m10", "collector_number": "1", "set_name": "Magic 2010"}]}
 CARDS = [{"oracle_id": "bolt", "name": "Lightning Bolt", "mana_cost": "{R}", "type_line": "Instant",
@@ -141,6 +148,11 @@ def _fulfill(route):
     if (route.request.method in ("POST", "DELETE") and path == "/api/cubes") \
             or path.startswith("/api/cubes/9"):
         _fulfill_new_cube(route, path)
+        return
+    if path == "/api/collection" and route.request.method == "POST":
+        POSTS.append((path, json.loads(route.request.post_data)))
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"id": 90, "ids": [90]}))
         return
     if path == "/api/cards/search":
         route.fulfill(status=200, content_type="application/json", body=json.dumps(CARDS))
@@ -1176,3 +1188,140 @@ def test_the_decks_table_sorts_by_value_as_money_not_as_text(browser):
     p.locator('.deck-table th[data-col="value"]').click()
     assert p.locator(".deck-table td a").all_inner_texts() == ["A", "C", "B"]
     ctx.close()
+
+
+# ── "Add a copy" from the name box, over the real server ──
+
+
+@pytest.fixture
+def real_cube(tmp_path, browser):
+    """The real handler over a database owning one Bolt, and a cube that lists none."""
+    db = str(tmp_path / "c.sqlite")
+    conn = sqlite3.connect(db)
+    init_db(conn)
+    conn.execute("INSERT INTO sets (set_code, set_name) VALUES ('tst', 'Test Set')")
+    conn.execute("INSERT INTO cards (oracle_id, name, type_line, mana_cost) "
+                 "VALUES ('bolt', 'Lightning Bolt', 'Instant', '{R}')")
+    conn.execute("INSERT INTO printings (printing_id, oracle_id, set_code, collector_number,"
+                 " rarity, finishes) VALUES ('p-bolt', 'bolt', 'tst', '1', 'common', ?)",
+                 ('["nonfoil", "foil"]',))
+    conn.execute("INSERT INTO cards (oracle_id, name, type_line, mana_cost) "
+                 "VALUES ('helix', 'Lightning Helix', 'Instant', '{R}{W}')")
+    for number, printing_id in ((2, "p-helix-a"), (3, "p-helix-b")):
+        conn.execute("INSERT INTO printings (printing_id, oracle_id, set_code, collector_number,"
+                     " rarity, finishes) VALUES (?, 'helix', 'tst', ?, 'common', '[\"nonfoil\"]')",
+                     (printing_id, str(number)))
+    conn.execute("INSERT INTO collection (printing_id, finish, status, acquired_at, source)"
+                 " VALUES ('p-bolt', 'nonfoil', 'owned', '2026-01-01T00:00:00Z', 'test')")
+    conn.commit()
+    conn.close()
+    handler = partial(BoundCrackPackHandler, None, STATIC, db)
+    httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d" % httpd.server_address[1]
+    ctx = browser.new_context()
+    p = ctx.new_page()
+    errors = []
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    made = p.request.post(f"{base}/api/cubes", data={"name": "Real"}).json()
+    cube_url = f"{base}/api/cubes/{made['id']}"
+
+    def open_cube():
+        p.goto(f"{base}/cubes/{made['id']}")
+        p.wait_for_selector("#add-card")
+        return p
+
+    yield p, open_cube, lambda: p.request.get(cube_url).json(), cube_url
+    assert not errors, errors
+    ctx.close()
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def _add_a_copy(page):
+    page.locator("#add-card").fill("Light")
+    item = page.locator('#add-card-list .ac-item[data-key="bolt"]')
+    owned = item.locator(".ac-owned").inner_text()
+    item.locator("button.add-copy").click()
+    page.select_option("#add-finish", "foil")
+    page.select_option("#add-condition", "Lightly Played")
+    page.click("#add-confirm-btn")
+    page.wait_for_selector("#add-copy-modal", state="hidden")
+    return owned
+
+
+def _held(cube):
+    [line] = cube["lines"]
+    return line["qty"], line["counts"]["held"], [c["copy_id"] for c in cube["copies"]]
+
+
+@pytest.mark.parametrize("listed", [False, True], ids=["not on the list", "on the list"])
+def test_add_a_copy_from_the_name_box_makes_it_and_the_cube_holds_it(real_cube, listed):
+    page, open_cube, cube, cube_url = real_cube
+    if listed:
+        page.request.put(f"{cube_url}/lines/bolt", data={"qty": 1})
+    open_cube()
+
+    assert _add_a_copy(page) == "1 owned"
+
+    page.wait_for_selector('.line[data-oracle-id="bolt"]')
+    qty, held, copy_ids = _held(cube())
+    assert (qty, held, len(copy_ids)) == (1, 1, 1)
+    [copy] = cube()["copies"]
+    added = page.request.get(f"{cube_url.split('/api/')[0]}/api/collection/copies"
+                             f"?printing_id=p-bolt&finish=foil&status=owned").json()
+    assert [(c["id"], c["condition"]) for c in added] == [(copy["copy_id"], "Lightly Played")]
+
+
+def _pick_from_name_box(page, oracle_id):
+    page.locator("#add-card").fill("Light")
+    page.locator(f'#add-card-list .ac-item[data-key="{oracle_id}"] button.add-copy').click()
+
+
+def _confirm_add(page):
+    page.click("#add-confirm-btn")
+    page.wait_for_selector("#add-copy-modal", state="hidden")
+    page.wait_for_selector(".line")
+
+
+def test_adding_two_copies_holds_both_and_lists_the_card_twice(real_cube):
+    page, open_cube, cube, _ = real_cube
+    open_cube()
+    _pick_from_name_box(page, "bolt")
+    page.select_option("#add-finish", "foil")
+    page.fill("#add-qty", "2")
+
+    _confirm_add(page)
+
+    qty, held, copy_ids = _held(cube())
+    assert (qty, held, len(copy_ids)) == (2, 2, 2)
+
+
+@pytest.mark.parametrize("preferred", [None, "p-helix-b"], ids=["no preference", "line prefers b"])
+def test_the_printing_chosen_is_the_one_added_and_held(real_cube, preferred):
+    page, open_cube, cube, cube_url = real_cube
+    if preferred:
+        page.request.put(f"{cube_url}/lines/helix", data={"qty": 1, "printing_id": preferred})
+    open_cube()
+    _pick_from_name_box(page, "helix")
+    page.wait_for_selector(".swap-option")
+    if preferred:
+        assert page.locator(".swap-option.current").get_attribute("data-pid") == preferred
+        other = "p-helix-a"
+    else:
+        assert page.locator("#add-confirm-btn").count() == 0
+        other = "p-helix-b"
+    page.locator(f'.swap-option[data-pid="{other}"]').click()
+
+    _confirm_add(page)
+
+    assert [c["printing_id"] for c in cube()["copies"]] == [other]
+
+
+def test_a_refused_hold_leaves_the_copy_added_and_says_why(page):
+    REFUSE["/api/cubes/7/hold"] = (400, {"error": "copy 90 is held by Other Cube"})
+
+    _add_a_copy(page)
+
+    page.wait_for_selector("#edit-error:has-text('held by Other Cube')")
+    assert [path for path, _ in POSTS] == ["/api/collection", "/api/cubes/7/hold"]

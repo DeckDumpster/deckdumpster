@@ -31,7 +31,7 @@ window.rows = [
 window.field = cardEntry(document.getElementById('q'), {
   listId: 'list',
   search: (text) => { calls.push(text); return window.answer(text); },
-  onPick: (row) => picked.push(row.key),
+  onPick: (row, action) => picked.push(action ? `${row.key}:${action}` : row.key),
 });
 window.answer = () => window.rows;
 document.getElementById('q').addEventListener('keydown', (e) => {
@@ -183,3 +183,13 @@ def test_a_failed_search_says_why_and_leaves_no_earlier_row_to_pick(page):
     expect(page.locator("#list")).to_have_text("Search failed: database is locked")
     page.press("#q", "Tab")
     assert _picked(page) == []
+
+
+def test_a_rows_button_returns_the_row_with_that_action_and_the_row_itself_none(page):
+    page.evaluate("""() => { window.answer = () => [{...window.rows[0],
+        actions: [{id: 'list', label: 'Add to list'}, {id: 'copy', label: 'Add a copy'}]}]; }""")
+    page.fill("#q", "al")
+    page.get_by_role("button", name="Add a copy").click()
+    page.fill("#q", "alp")
+    page.locator("#list .ac-label").click()
+    assert _picked(page) == ["a:copy", "a"]

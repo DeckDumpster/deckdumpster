@@ -66,7 +66,8 @@ async function postAddCopy(body) {
 }
 
 /* Open the add form for `card` in `container`, or close it if it is open.
-   card needs printing_id and finishes; onAdded(result) runs after a success. */
+   card needs printing_id and finishes; onAdded(result, body) runs after a
+   success, with what the server answered and what was posted. */
 function toggleAddCopyForm(container, card, {onAdded}) {
   if (container.querySelector('.add-collection-form')) {
     container.innerHTML = '';
@@ -112,6 +113,6 @@ function toggleAddCopyForm(container, card, {onAdded}) {
       return;
     }
     container.innerHTML = '';
-    onAdded(added.result);
+    onAdded(added.result, body);
   });
 }

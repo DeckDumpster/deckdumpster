@@ -29,6 +29,7 @@ PAGE_ASSETS = (
     "/static/site-header.css",
     "/static/shared.css",
     "/static/shared-add-copy.js",
+    "/static/shared-pip-add.js",
     "/static/shared-add-copy.css",
 )
 

@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from mtg_collector.access import multitenant_enabled
 from mtg_collector.cli.page_routes import PageRoute, match_page_route
+from mtg_collector.db.browse_cards import attach_browse_fields
 from mtg_collector.db.card_entry import owned_copies, shown_printing
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.connection import get_db_path, open_catalog_connection, open_connection
@@ -3382,6 +3383,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         all_cards = [c for sheet in result["sheets"].values() for c in sheet["cards"]]
         _bulk_attach_prices(conn, all_cards)
+        attach_browse_fields(conn, all_cards)
         conn.close()
 
         self._send_json(result)
@@ -3403,6 +3405,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         # Batch-attach prices from local DB (single query)
         conn = self._get_conn()
         _bulk_attach_prices(conn, result["cards"])
+        attach_browse_fields(conn, result["cards"])
         conn.close()
 
         self._send_json(result)
@@ -5413,7 +5416,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         rows = conn.execute(
             """SELECT p.printing_id, p.oracle_id, p.set_code,
-                      p.collector_number, p.rarity, p.image_uri,
+                      p.collector_number, p.rarity, p.image_uri, p.finishes,
                       s.set_name,
                       (SELECT COUNT(*) FROM collection c
                        WHERE c.printing_id = p.printing_id

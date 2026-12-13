@@ -5,7 +5,8 @@
  * input's prefilled value, and returns (or resolves
  * to) the rows, or `{rows, note}` where the note is a line that cannot be picked. A row is
  * `{label, hint?, cat?}`, or, for a card, `{label, image, set, owned}`; `key` names it in
- * the markup. `onPick(row)` gets the row the person chose.
+ * the markup. A row's `actions` (`[{id, label}]`) are buttons on it. `onPick(row, action)` gets the
+ * row the person chose, and the button's id when they pressed one.
  *
  * Arrow keys move, Tab and Enter accept (Tab takes the first when nothing is highlighted;
  * Enter with nothing highlighted is left to the page), Escape and leaving the field close,
@@ -85,6 +86,18 @@ function cardEntry(input, {search, onPick, listId}) {
     const text = span('ac-text', '');
     text.append(span('ac-label', row.label), meta);
     el.append(text);
+    if (row.actions) {
+      const actions = span('ac-actions', '');
+      for (const {id, label} of row.actions) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `ac-action ${id}`;
+        button.dataset.action = id;
+        button.textContent = label;
+        actions.append(button);
+      }
+      el.append(actions);
+    }
     return el;
   }
 
@@ -119,10 +132,10 @@ function cardEntry(input, {search, onPick, listId}) {
     render(failure ? {rows: [], note: `Search failed: ${failure.message}`} : result);
   }
 
-  function pick(index) {
+  function pick(index, action) {
     const row = rows[index];
     hide();
-    onPick(row);
+    onPick(row, action);
   }
 
   input.addEventListener('input', refresh);
@@ -157,7 +170,7 @@ function cardEntry(input, {search, onPick, listId}) {
   list.addEventListener('mousedown', (e) => {
     e.preventDefault();  // keep the field focused
     const item = e.target.closest('.ac-item');
-    if (item) pick(Number(item.dataset.i));
+    if (item) pick(Number(item.dataset.i), e.target.closest('.ac-action')?.dataset.action);
   });
 
   return {refresh, hide};

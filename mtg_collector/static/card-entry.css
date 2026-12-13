@@ -21,4 +21,10 @@
 .ac-card .ac-label, .ac-set { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ac-meta { display: flex; flex-wrap: wrap; column-gap: 8px; color: #888; font-size: 0.75rem; min-width: 0; }
 .ac-owned { white-space: nowrap; }
+.ac-actions { display: flex; flex: none; flex-direction: column; gap: 4px; margin-left: auto; }
+.ac-action {
+  padding: 2px 8px; border: 1px solid #0f3460; border-radius: 4px; background: #1a1a2e;
+  color: #e0e0e0; font-size: 0.75rem; white-space: nowrap; cursor: pointer;
+}
+.ac-action:hover { border-color: #e94560; }
 .ac-note { padding: 6px 12px; color: #888; font-size: 0.8rem; }
