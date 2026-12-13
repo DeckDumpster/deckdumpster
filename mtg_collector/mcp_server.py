@@ -48,6 +48,9 @@ from mtg_collector.db.models import (
     Binder,
     BinderNotFound,
     BinderRepository,
+    Box,
+    BoxNotFound,
+    BoxRepository,
     CollectionEntry,
     CollectionRepository,
     CubeRepository,
@@ -57,6 +60,7 @@ from mtg_collector.db.models import (
     OrderRepository,
     PrintingRepository,
     SealedCollectionRepository,
+    move_copies,
 )
 from mtg_collector.db.set_value import set_value_cards
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
@@ -197,11 +201,11 @@ def _search_description() -> str:
     lines += [
         "",
         "A row counts every copy of one printing, finish, condition and status. Its "
-        "deck_id, deck_name, deck_zone, binder_id, binder_name, cube_id and cube_name "
+        "deck_id, deck_name, deck_zone, binder_id, binder_name, box_id, box_name, cube_id and cube_name "
         "appear only when they hold for every copy in the row, so a row without them may "
         "still hold placed "
-        "copies: is:unassigned counts the free ones (held by no deck or cube, in no binder), and get_card lists each copy's deck and cube.",
-        "A row's location is the deck, cube, binder or order (while in the mail) that "
+        "copies: is:unassigned counts the free ones (held by no deck or cube, in no binder or box), and get_card lists each copy's deck and cube.",
+        "A row's location is the deck, cube, binder, box or order (while in the mail) that "
         "holds its copies, as {kind, id, name}: kind unassigned when nothing holds them, "
         "mixed when they are not all in one place, and null when there is no copy. Its "
         "status is mixed when the copies' statuses differ.",
@@ -1066,6 +1070,96 @@ def _delete_group(tenant: _Tenant, args: dict) -> dict:
         return {"deleted": group_id, **done}
 
 
+_BOX_COPY_FIELDS = (
+    "printing_id", "name", "set_code", "set_name", "collector_number", "finish",
+    "condition", "status",
+)
+
+
+@contextlib.contextmanager
+def _box_transaction(tenant: _Tenant):
+    """The repository's refusals are the tool's; either way nothing is kept."""
+    with tenant.transaction() as conn:
+        try:
+            yield BoxRepository(conn)
+        except BoxNotFound as e:
+            raise Refusal(f"not found: {e}") from None
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+
+
+def _box_document(repo: BoxRepository, box_id: int) -> dict:
+    box = repo.get(box_id)
+    if box is None:
+        raise BoxNotFound(box_id)
+    copies = [{"copy_id": c["id"], **{k: c[k] for k in _BOX_COPY_FIELDS}}
+              for c in repo.get_cards(box_id)]
+    return {"box": box, "copies": copies}
+
+
+def _list_boxes(tenant: _Tenant, args: dict) -> dict:
+    with _box_transaction(tenant) as repo:
+        return {"boxes": repo.list_all()}
+
+
+def _get_box(tenant: _Tenant, args: dict) -> dict:
+    with _box_transaction(tenant) as repo:
+        return _box_document(repo, int(args["id"]))
+
+
+def _create_box(tenant: _Tenant, args: dict) -> dict:
+    with _box_transaction(tenant) as repo:
+        box_id = repo.add(Box(id=None, name=args["name"],
+                              description=args.get("description")))
+        return _box_document(repo, box_id)
+
+
+def _prepare_update_box(args: dict) -> dict:
+    return _refuse_unknown_keys(args, "update_box", ("id", "name", "description"))
+
+
+def _update_box(tenant: _Tenant, args: dict) -> dict:
+    box_id = int(args["id"])
+    with _box_transaction(tenant) as repo:
+        if not repo.update(box_id, _patch(args)):
+            raise BoxNotFound(box_id)
+        return _box_document(repo, box_id)
+
+
+def _delete_box(tenant: _Tenant, args: dict) -> dict:
+    box_id = int(args["id"])
+    with _box_transaction(tenant) as repo:
+        if not repo.delete(box_id):
+            raise BoxNotFound(box_id)
+        return {"deleted": box_id}
+
+
+def _add_box_copies(tenant: _Tenant, args: dict) -> dict:
+    box_id = int(args["id"])
+    with _box_transaction(tenant) as repo:
+        repo.add_cards(box_id, [int(i) for i in args["copy_ids"]])
+        return _box_document(repo, box_id)
+
+
+def _remove_box_copies(tenant: _Tenant, args: dict) -> dict:
+    box_id = int(args["id"])
+    with _box_transaction(tenant) as repo:
+        repo.remove_cards(box_id, [int(i) for i in args["copy_ids"]])
+        return _box_document(repo, box_id)
+
+
+def _move_box_copies(tenant: _Tenant, args: dict) -> dict:
+    targets = {k: int(args[k]) for k in ("box_id", "binder_id") if k in args}
+    if len(targets) != 1:
+        raise Refusal("give exactly one of box_id or binder_id")
+    with tenant.transaction() as conn:
+        try:
+            moved = move_copies(conn, [int(i) for i in args["copy_ids"]], **targets)
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+        return {"moved": moved, **targets}
+
+
 def _unknown_cube(cube_id) -> Refusal:
     return Refusal(f"not found: cube {cube_id}")
 
@@ -1687,7 +1781,8 @@ TOOLS = (
         f"collector_number together. The card's rules fields are {_RULES_FIELDS}. Also "
         "copies: the caller's copies of this printing, each with copy_id, finish, "
         "condition, status, purchase_price, deck_id and deck_name (null when on no deck), binder_id and "
-        "binder_name (null when in no binder), cube_id and cube_name (null when no cube "
+        "binder_name (null when in no binder), box_id and box_name (null when in no box), "
+        "cube_id and cube_name (null when no cube "
         "holds it), and reserved (true when a constructed deck or a cube holds it).",
         _object({"printing_id": _STRING, "set": _STRING, "collector_number": _STRING}),
         _get_card),
@@ -1720,7 +1815,7 @@ TOOLS = (
     ToolSpec(
         "get_copy_history",
         "One copy's history: status_history (each status change), movement_history (each "
-        "move between decks and binders), and combined, the two in time order.",
+        "move between decks, binders and boxes), and combined, the two in time order.",
         _object({"copy_id": _ID}, ("copy_id",)), _get_copy_history),
     ToolSpec(
         "get_price_history",
@@ -1749,7 +1844,7 @@ TOOLS = (
         "add does. qty defaults to 1 and condition to Near Mint. finish defaults to the "
         "printing's only finish; a printing with several needs finish given, and a finish "
         "the printing lacks is refused with the finishes it has named. The new copies are "
-        "owned and on no deck or binder, so search_cards is:unassigned finds them and "
+        "owned and on no deck, binder or box, so search_cards is:unassigned finds them and "
         "set_deck_lines can reserve them. Returns copy_ids and the new copies; get_card "
         "lists them.",
         _object({"printing_id": _STRING, "finish": _STRING,
@@ -1769,7 +1864,7 @@ TOOLS = (
     ToolSpec(
         "get_value",
         "The market value of the whole collection (scope collection), or of one deck, "
-        "cube, binder or deck group (scope and its id), as its page shows it: total_value "
+        "cube, binder, box or deck group (scope and its id), as its page shows it: total_value "
         "in USD from the preferred price source, in each copy's finish, and copy_count, "
         "the owned and ordered copies it covers (one with no price adds nothing). Never "
         "what was paid.",
@@ -1833,8 +1928,9 @@ TOOLS = (
     ToolSpec(
         "add_binder_copies",
         "Put copies into a binder, by copy id (get_card lists them). Each must be in no "
-        "binder and held by no deck or cube; otherwise the whole call is refused and "
-        "nothing changes. To move a copy from another binder use move_binder_copies. "
+        "binder or box and held by no deck or cube; otherwise the whole call is refused and "
+        "nothing changes. To move a copy from another binder use move_binder_copies, and "
+        "one from a box move_box_copies with binder_id. "
         "Returns what get_binder returns.",
         _BINDER_COPIES, _add_binder_copies),
     ToolSpec(
@@ -1846,7 +1942,8 @@ TOOLS = (
     ToolSpec(
         "move_binder_copies",
         "Move copies from the binders they are in to the binder id, in one call. Each must "
-        "be in a binder (add_binder_copies takes one that is not), else the whole call is "
+        "be in a binder (add_binder_copies takes one that is in no binder or box; "
+        "move_box_copies with binder_id takes a boxed one), else the whole call is "
         "refused. Deck and cube membership is unchanged. Returns what get_binder returns "
         "for the target.",
         _BINDER_COPIES, _move_binder_copies),
@@ -2004,7 +2101,7 @@ TOOLS = (
         "Exchange one copy a deck holds for another copy of the same card (get_card lists "
         "copy ids), in one call: in_copy_id takes out_copy_id's place, in the same zone. "
         "When another deck held in_copy_id, that deck gets out_copy_id in its place; "
-        "otherwise out_copy_id is freed. A copy in a binder leaves its binder. Refused, "
+        "otherwise out_copy_id is freed. A copy in a binder or box leaves it. Refused, "
         "changing nothing, when a copy is unknown, the copies are different cards, "
         "out_copy_id is not in the deck, or in_copy_id is not owned or already in the deck. "
         "Returns what get_deck returns; the line comes back under in_copy_id's printing "
@@ -2016,7 +2113,7 @@ TOOLS = (
         "add_deck_copies",
         "Put named copies (get_card lists copy ids) in a deck, in zone (default "
         "mainboard). All or nothing: refused when a copy is unknown, held by a cube, "
-        "already in a deck or in a binder (move_deck_copies takes it from either). "
+        "already in a deck, binder or box (move_deck_copies takes it from any of them). "
         "Returns what get_deck returns, without the card objects.",
         _object({"id": _ID, "copy_ids": _COPY_IDS, "zone": _ZONE}, ("id", "copy_ids")),
         _add_deck_copies),
@@ -2030,7 +2127,7 @@ TOOLS = (
     ToolSpec(
         "move_deck_copies",
         "Move named copies into the deck id, in zone (default mainboard), out of "
-        "whatever deck or binder holds each. All or nothing: refused when a copy is "
+        "whatever deck, binder or box holds each. All or nothing: refused when a copy is "
         "unknown or held by a cube. Returns the deck with its lines.",
         _object({"id": _ID, "copy_ids": _COPY_IDS, "zone": _ZONE}, ("id", "copy_ids")),
         _move_deck_copies),
@@ -2233,7 +2330,7 @@ TOOLS = (
         "One cube: its description, storage_location, source rule, its lines (card oracle_id and name, qty, "
         "preferred printing_id or null; and per line where the copies that could fill it "
         "stand, any printing filling it: held, on_order, free and elsewhere (copy lists, "
-        "elsewhere with each copy's holder deck, cube or binder) and counts {held, on_order, "
+        "elsewhere with each copy's holder deck, cube, binder or box) and counts {held, on_order, "
         "free, elsewhere, short, to_buy}), not_on_list (held copies filling no line: cards "
         "off the list and copies past a line's qty), buy_list (lines with to_buy > 0 "
         "with qty to buy and preferred printing_id or null), its packs (deck id, name, card count), the copies it "
@@ -2364,7 +2461,7 @@ TOOLS = (
         _build_cube_list),
     ToolSpec(
         "hold_cube_copies",
-        "Take owned copies for a cube, by copy id. Each must be owned, in no binder and "
+        "Take owned copies for a cube, by copy id. Each must be owned, in no binder or box and "
         "held by no deck or cube; otherwise the whole call is refused, naming each copy "
         "and why, and nothing changes. A held copy is reserved: no deck can take it. "
         "Editing the cube's list never moves a copy. Returns what get_cube returns.",
@@ -2378,6 +2475,52 @@ TOOLS = (
         _object({"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
                 ("id", "copy_ids")),
         _release_cube_copies),
+    ToolSpec(
+        "list_boxes",
+        "The user's boxes, each with its description, card_count and total_value. A copy "
+        "is in at most one binder or box.",
+        _object(), _list_boxes),
+    ToolSpec(
+        "get_box",
+        "One box and the copies in it, each with copy_id, "
+        f"{', '.join(_BOX_COPY_FIELDS)}.",
+        _DECK_ID, _get_box),
+    ToolSpec(
+        "create_box", "Create an empty box. Returns what get_box returns.",
+        _object({"name": _STRING, "description": _STRING}, ("name",)), _create_box),
+    ToolSpec(
+        "update_box",
+        "Rename a box or change its description. Partial: an absent key is left "
+        "unchanged, and null (or an empty string) clears the description. A box keeps a "
+        "name. Returns what get_box returns.",
+        _object({"id": _ID, "name": _STRING, "description": _NULLABLE_STRING}, ("id",)),
+        _update_box, _prepare_update_box),
+    ToolSpec(
+        "delete_box", "Delete a box. Its copies stay in the collection, in no box.",
+        _DECK_ID, _delete_box),
+    ToolSpec(
+        "add_box_copies",
+        "Put copies in a box, by copy id (get_card lists them). Each must be in no deck, "
+        "cube, binder or box; otherwise the whole call is refused and nothing changes "
+        "(move_box_copies takes a copy from where it is). Returns what get_box returns.",
+        _object({"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
+                ("id", "copy_ids")),
+        _add_box_copies),
+    ToolSpec(
+        "remove_box_copies",
+        "Take copies out of a box, by copy id; they stay in the collection. Each must be "
+        "in this box, else the whole call is refused. Returns what get_box returns.",
+        _object({"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
+                ("id", "copy_ids")),
+        _remove_box_copies),
+    ToolSpec(
+        "move_box_copies",
+        "Move copies, by copy id, into a box or a binder (give exactly one of box_id and "
+        "binder_id), out of whatever deck, binder or box they are in. A copy a cube holds "
+        "refuses the whole call. Returns moved, the number of copies, and the target.",
+        _object({"copy_ids": {"type": "array", "items": _ID, "minItems": 1},
+                 "box_id": _ID, "binder_id": _ID}, ("copy_ids",)),
+        _move_box_copies),
     ToolSpec(
         "list_orders",
         "Every order, newest first, as the Orders page lists them: its fields, card_count "
@@ -2606,7 +2749,7 @@ TOOLS += (
     ToolSpec(
         "get_batch",
         "One batch and its cards, each with copy_id, printing_id, name, set_code, "
-        "collector_number, finish, condition, status, and the deck, binder or cube "
+        "collector_number, finish, condition, status, and the deck, cube, binder or box "
         "holding it.",
         _object({"id": _ID}, ("id",)), _ingesting(get_batch)),
     ToolSpec(
@@ -2620,7 +2763,7 @@ TOOLS += (
     ToolSpec(
         "assign_batch_to_deck",
         "Put all of a batch's cards on a deck, in zone (default mainboard). Refused, "
-        "changing nothing, when any of them is already on a deck, cube or binder. Returns "
+        "changing nothing, when any of them is already on a deck, cube, binder or box. Returns "
         "assigned and what get_batch returns.",
         _object({"id": _ID, "deck_id": _ID,
                  "zone": {**_STRING, "enum": ZONES, "default": "mainboard"}},
@@ -2629,8 +2772,8 @@ TOOLS += (
     ToolSpec(
         "delete_batch",
         "Undo an import: delete the batch and the copies it added. Refused, naming them, "
-        "once any has moved (no longer owned, or on a deck, cube or binder; release_deck "
-        "first). An order's batch holds no import to undo: delete_copy its copies, then "
+        "once any has moved (no longer owned, or on a deck, cube, binder or box; release_deck "
+        "or remove_box_copies first). An order's batch holds no import to undo: delete_copy its copies, then "
         "delete_order, and delete_batch then removes the emptied batch.",
         _object({"id": _ID}, ("id",)), _ingesting(delete_batch)),
 )

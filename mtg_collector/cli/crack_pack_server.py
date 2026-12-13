@@ -2283,6 +2283,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._serve_page(page)
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("GET", path, params)
+        elif path == "/api/boxes" or path.startswith("/api/boxes/"):
+            self._boxes_route("GET", path)
         elif path.startswith("/api/cubes"):
             self._cubes_route("GET", path)
         elif path == "/api/sets":
@@ -2717,6 +2719,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         # Deck POST routes
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("POST", path, {})
+        elif path == "/api/boxes" or path.startswith("/api/boxes/"):
+            self._boxes_route("POST", path)
         elif path.startswith("/api/cubes"):
             self._cubes_route("POST", path)
         elif path == "/api/decks":
@@ -2885,6 +2889,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._api_wishlist_update(int(path[len("/api/wishlist/"):]), data)
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("PUT", path, {})
+        elif path == "/api/boxes" or path.startswith("/api/boxes/"):
+            self._boxes_route("PUT", path)
         elif path.startswith("/api/cubes"):
             self._cubes_route("PUT", path)
         elif path.startswith("/api/deck-builder/") and path.endswith("/plan"):
@@ -2961,7 +2967,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         path = parsed.path
         params = parse_qs(parsed.query)
 
-        if path.startswith("/api/cubes"):
+        if path == "/api/boxes" or path.startswith("/api/boxes/"):
+            self._boxes_route("DELETE", path)
+        elif path.startswith("/api/cubes"):
             self._cubes_route("DELETE", path, params)
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("DELETE", path, params)
@@ -5699,7 +5707,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 (search, search, search),
             ).fetchall()
         else:
-            # Physical: only cards not already in a constructed deck or binder
+            # Physical: only cards not already in a constructed deck, binder or box
             rows = conn.execute(
                 f"""SELECT col.id, col.printing_id, col.finish, col.condition,
                           p.set_code, p.collector_number, p.rarity, p.image_uri,
@@ -6169,6 +6177,84 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_binder_move_cards(self, binder_id: int, data: dict):
         self._binder_copy_call(data, lambda repo, ids: repo.move_cards(ids, binder_id))
+
+    # ===== Box API handlers =====
+
+    def _boxes_route(self, method: str, path: str):
+        """/api/boxes[/:id[/cards[/move]]] -- CRUDL plus the copies in a box.  A move
+        targets the box named; POST /api/binders/:id/cards/move targets a binder."""
+        parts = path[len("/api/boxes"):].strip("/").split("/")
+        bid, rest = parts[0], tuple(parts[1:])
+        if bid and not bid.isdigit() or rest not in ((), ("cards",), ("cards", "move")):
+            self._send_json({"error": "Not found"}, 404)
+            return
+        body = None
+        if method in ("POST", "PUT") or (method == "DELETE" and rest):
+            body = self._read_json_body()
+            if body is None:
+                return
+        from mtg_collector.db.models import BoxNotFound, BoxRepository
+        conn = self._get_conn()
+        try:
+            try:
+                status, out = self._boxes_dispatch(
+                    BoxRepository(conn), method, int(bid) if bid else None, rest, body)
+            except BoxNotFound:
+                status, out = 404, {"error": "Box not found"}
+            except ValueError as e:
+                # A refused placement is a conflict; a refused field is a bad request.
+                status, out = (409 if rest else 400), {"error": str(e)}
+            if status < 300:
+                conn.commit()
+            else:
+                conn.rollback()
+        finally:
+            conn.close()
+        self._send_json(out, status)
+
+    @staticmethod
+    def _boxes_dispatch(repo, method, bid, rest, body):
+        from mtg_collector.db.models import Box, BoxNotFound
+
+        not_allowed = (405, {"error": "Method not allowed"})
+        if body is not None and not isinstance(body, dict):
+            return 400, {"error": "the body must be a JSON object"}
+        if bid is None:
+            if method == "GET":
+                return 200, repo.list_all()
+            if method == "POST":
+                new_id = repo.add(Box(id=None, name=body.get("name"),
+                                      description=body.get("description")))
+                return 201, repo.get(new_id)
+            return not_allowed
+        box = repo.get(bid)
+        if box is None:
+            raise BoxNotFound(bid)
+        if not rest:
+            if method == "GET":
+                return 200, box
+            if method == "PUT":
+                repo.update(bid, body)
+                return 200, repo.get(bid)
+            if method == "DELETE":
+                repo.delete(bid)
+                return 200, {"ok": True}
+            return not_allowed
+        if method == "GET" and rest == ("cards",):
+            return 200, CrackPackHandler._finish_deck_cards(repo.get_cards(bid))
+        if method not in ("POST", "DELETE") or (method == "DELETE" and rest != ("cards",)):
+            return not_allowed
+        ids = body.get("collection_ids")
+        if not isinstance(ids, list) or not ids or not all(
+                isinstance(i, int) and not isinstance(i, bool) for i in ids):
+            return 400, {"error": "collection_ids must be a list of copy ids"}
+        if method == "DELETE":
+            count = repo.remove_cards(bid, ids)
+        elif rest == ("cards",):
+            count = repo.add_cards(bid, ids)
+        else:
+            count = repo.move_cards(ids, bid)
+        return 200, {"ok": True, "count": count}
 
     # ===== Collection View API handlers =====
 

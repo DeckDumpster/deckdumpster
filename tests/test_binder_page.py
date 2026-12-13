@@ -41,9 +41,10 @@ BINDER = {"id": 1, "name": "Trade Binder", "color": "blue", "binder_type": "9-po
           "slots_per_page": 9}
 OTHER = {**BINDER, "id": 2, "name": "Foil Collection", "card_count": 0, "total_value": 0}
 WRITES = []
-#: /api/collection/copies answers: one copy held by a cube, one free.
-PICKED = [{"id": 8, "deck_id": None, "cube_id": 6, "binder_id": None},
-          {"id": 9, "deck_id": None, "cube_id": None, "binder_id": None}]
+#: /api/collection/copies answers: one copy held by a cube, one in a box, one free.
+PICKED = [{"id": 8, "deck_id": None, "cube_id": 6, "binder_id": None, "box_id": None},
+          {"id": 7, "deck_id": None, "cube_id": None, "binder_id": None, "box_id": 3},
+          {"id": 9, "deck_id": None, "cube_id": None, "binder_id": None, "box_id": None}]
 
 
 def _fulfill(route):
