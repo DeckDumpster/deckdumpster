@@ -3626,13 +3626,45 @@ class DeckGroupRepository:
         return {"decks": len(decks), "decks_deleted": deleted}
 
 
+class BinderNotFound(LookupError):
+    """No binder has the id asked for."""
+
+    def __init__(self):
+        super().__init__("Binder not found")
+
+
 class BinderRepository:
-    """CRUD operations for binders table."""
+    """CRUD operations for binders table.
+
+    The /api/binders routes and the binder tools both act through here, so the
+    rules of each action live here: a binder has a name, and a call that moves
+    copies either moves every one it names or raises having written nothing.
+    """
 
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
+    @staticmethod
+    def _require_name(name) -> None:
+        if not str(name or "").strip():
+            raise ValueError("name is required")
+
+    def _copies(self, binder_id: int, collection_ids: List[int]) -> Dict[int, Optional[int]]:
+        """The binder each named copy is in, once the binder and every copy exist."""
+        if self.get(binder_id) is None:
+            raise BinderNotFound()
+        ids = list(dict.fromkeys(int(i) for i in collection_ids))
+        placeholders = ",".join("?" * len(ids))
+        found = dict(self.conn.execute(
+            f"SELECT id, binder_id FROM collection WHERE id IN ({placeholders})", ids,
+        ).fetchall())
+        unknown = [i for i in ids if i not in found]
+        if unknown:
+            raise ValueError(f"copy not found: {unknown}")
+        return {i: found[i] for i in ids}
+
     def add(self, binder: Binder) -> int:
+        self._require_name(binder.name)
         ts = now_iso()
         cursor = self.conn.execute(
             """INSERT INTO binders (name, description, color, binder_type,
@@ -3659,6 +3691,8 @@ class BinderRepository:
         return dict(row) if row else None
 
     def update(self, binder_id: int, data: Dict[str, Any]) -> bool:
+        if "name" in data:
+            self._require_name(data["name"])
         fields = []
         params = []
         allowed = ("name", "description", "color", "binder_type", "storage_location")
@@ -3733,6 +3767,7 @@ class BinderRepository:
     def add_cards(self, binder_id: int, collection_ids: List[int]) -> int:
         if not collection_ids:
             return 0
+        collection_ids = list(self._copies(binder_id, collection_ids))
         placeholders = ",".join("?" * len(collection_ids))
         # A copy is in at most one deck, whatever the deck's state
         deck_conflicts = self.conn.execute(
@@ -3767,6 +3802,11 @@ class BinderRepository:
     def remove_cards(self, binder_id: int, collection_ids: List[int]) -> int:
         if not collection_ids:
             return 0
+        copies = self._copies(binder_id, collection_ids)
+        elsewhere = [i for i, held_in in copies.items() if held_in != binder_id]
+        if elsewhere:
+            raise ValueError(f"Cards not in this binder: {elsewhere}")
+        collection_ids = list(copies)
         placeholders = ",".join("?" * len(collection_ids))
         cursor = self.conn.execute(
             f"UPDATE collection SET binder_id = NULL "
@@ -3777,9 +3817,21 @@ class BinderRepository:
             _log_movement(self.conn, cid, None, None, binder_id, None, None, None)
         return cursor.rowcount
 
-    def move_cards(self, collection_ids: List[int], target_binder_id: int) -> int:
+    def move_cards(self, collection_ids: List[int], target_binder_id: int,
+                   binder_copies_only: bool = False) -> int:
+        """Put copies in a binder, taking each off any deck it is on.
+
+        With ``binder_copies_only`` a copy in no binder is refused, so the move
+        is binder to binder and no deck or cube membership changes.
+        """
         if not collection_ids:
             return 0
+        copies = self._copies(target_binder_id, collection_ids)
+        if binder_copies_only:
+            loose = [i for i, held_in in copies.items() if held_in is None]
+            if loose:
+                raise ValueError(f"Cards not in any binder: {loose}")
+        collection_ids = list(copies)
         placeholders = ",".join("?" * len(collection_ids))
         # Read current state before moving
         rows = self.conn.execute(

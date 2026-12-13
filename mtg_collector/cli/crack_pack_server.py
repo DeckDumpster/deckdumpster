@@ -6131,15 +6131,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(binder)
 
     def _api_binder_create(self, data: dict):
-        name = data.get("name")
-        if not name:
-            self._send_json({"error": "name is required"}, 400)
-            return
         conn = self._get_conn()
         from mtg_collector.db.models import Binder, BinderRepository
         repo = BinderRepository(conn)
         binder = Binder(
-            id=None, name=name, description=data.get("description"),
+            id=None, name=data.get("name"), description=data.get("description"),
             color=data.get("color"), binder_type=data.get("binder_type"),
             storage_location=data.get("storage_location"),
         )
@@ -6147,6 +6143,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             binder_id = repo.add(binder)
             conn.commit()
             result = repo.get(binder_id)
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 400)
+            return
         finally:
             conn.close()
         self._send_json(result, 201)
@@ -6162,6 +6161,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             repo.update(binder_id, data)
             conn.commit()
             result = repo.get(binder_id)
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 400)
+            return
         finally:
             conn.close()
         self._send_json(result)
@@ -6187,17 +6189,20 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn.close()
         self._send_json(cards)
 
-    def _api_binder_add_cards(self, binder_id: int, data: dict):
+    def _binder_copy_call(self, data: dict, act):
+        """Run ``act(repo, collection_ids)`` and answer with the number it changed."""
         collection_ids = data.get("collection_ids", [])
         if not collection_ids:
             self._send_json({"error": "collection_ids is required"}, 400)
             return
         conn = self._get_conn()
-        from mtg_collector.db.models import BinderRepository
-        repo = BinderRepository(conn)
+        from mtg_collector.db.models import BinderNotFound, BinderRepository
         try:
-            count = repo.add_cards(binder_id, collection_ids)
+            count = act(BinderRepository(conn), collection_ids)
             conn.commit()
+        except BinderNotFound as e:
+            self._send_json({"error": str(e)}, 404)
+            return
         except ValueError as e:
             self._send_json({"error": str(e)}, 409)
             return
@@ -6205,35 +6210,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             conn.close()
         self._send_json({"ok": True, "count": count})
 
+    def _api_binder_add_cards(self, binder_id: int, data: dict):
+        self._binder_copy_call(data, lambda repo, ids: repo.add_cards(binder_id, ids))
+
     def _api_binder_remove_cards(self, binder_id: int, data: dict):
-        collection_ids = data.get("collection_ids", [])
-        if not collection_ids:
-            self._send_json({"error": "collection_ids is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import BinderRepository
-        repo = BinderRepository(conn)
-        try:
-            count = repo.remove_cards(binder_id, collection_ids)
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "count": count})
+        self._binder_copy_call(data, lambda repo, ids: repo.remove_cards(binder_id, ids))
 
     def _api_binder_move_cards(self, binder_id: int, data: dict):
-        collection_ids = data.get("collection_ids", [])
-        if not collection_ids:
-            self._send_json({"error": "collection_ids is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import BinderRepository
-        repo = BinderRepository(conn)
-        try:
-            count = repo.move_cards(collection_ids, binder_id)
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "count": count})
+        self._binder_copy_call(data, lambda repo, ids: repo.move_cards(ids, binder_id))
 
     # ===== Collection View API handlers =====
 
