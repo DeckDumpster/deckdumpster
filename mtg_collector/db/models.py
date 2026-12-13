@@ -3041,13 +3041,7 @@ class DeckRepository:
                 "JOIN cards c ON p.oracle_id = c.oracle_id WHERE p.printing_id = ?",
                 (line["printing_id"],),
             ).fetchone()
-            free = self.conn.execute(
-                "SELECT col.id, col.printing_id FROM collection col "
-                "JOIN printings p ON col.printing_id = p.printing_id "
-                f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_FOR_DECK_SQL} "
-                "ORDER BY col.id",
-                (card["oracle_id"], line["finish"], deck_id),
-            ).fetchall()
+            free = self._free_for_deck(deck_id, card["oracle_id"], line["finish"])
             wanted.append((line, card, free, []))
 
         claimed: set = set()
@@ -3085,6 +3079,16 @@ class DeckRepository:
         zones = {copy_id: line["zone"] for line, _, _, found in wanted for copy_id in found}
         self._construct_holding(deck_id, held, zones)
         return {"missing": []}
+
+    def _free_for_deck(self, deck_id: int, oracle_id: str, finish: str) -> List[sqlite3.Row]:
+        """A card's copies in one finish that are free as this deck sees them, FIFO."""
+        return self.conn.execute(
+            "SELECT col.id, col.printing_id FROM collection col "
+            "JOIN printings p ON col.printing_id = p.printing_id "
+            f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_FOR_DECK_SQL} "
+            "ORDER BY col.id",
+            (oracle_id, finish, deck_id),
+        ).fetchall()
 
     def _held_zones(self, deck_id: int) -> Dict[int, List[str]]:
         """The copies a deck holds, each with its rows' zones."""
@@ -3199,19 +3203,20 @@ class DeckRepository:
         printing, then FIFO.  Held copies no line takes are released.
         Returns {matched: [...], missing: [...], total_matched, total_missing}.
         """
+        # Takes the write lock, as assign_copies does: a kept copy is not written
+        # again, so what the deck holds must not change under it.
+        self.conn.execute("UPDATE decks SET id = id WHERE 0")
         expected = self.get_expected_cards(deck_id)
         held = self._held_zones(deck_id)
         # NULL finish means old/unresolved data — treat as nonfoil (the default).
         finishes = [e["finish"] if e["finish"] is not None else "nonfoil" for e in expected]
         # Nothing is written until every line has chosen, so the queries cannot
         # see what an earlier line took.
-        candidates = [self.conn.execute(
-            "SELECT col.id, col.printing_id FROM collection col "
-            "JOIN printings p ON col.printing_id = p.printing_id "
-            f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_FOR_DECK_SQL} "
-            "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id",
-            (exp["oracle_id"], finish, deck_id, exp["printing_id"]),
-        ).fetchall() for exp, finish in zip(expected, finishes)]
+        # The expected printing first; the sort is stable, so FIFO within that.
+        candidates = [sorted(
+            self._free_for_deck(deck_id, exp["oracle_id"], finish),
+            key=lambda r: r["printing_id"] != exp["printing_id"],
+        ) for exp, finish in zip(expected, finishes)]
         found: List[List[int]] = [[] for _ in expected]
         claimed: set = set()
 

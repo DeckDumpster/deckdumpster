@@ -134,6 +134,42 @@ def test_materialize_releases_a_held_copy_that_is_not_owned(card, status):
     assert result["total_matched"] == 0
 
 
+def test_materialize_logs_the_copy_it_releases_and_not_the_one_it_keeps(card):
+    conn, (printing, _) = card
+    kept, released = _own(conn, printing), _own(conn, printing)
+    repo, deck_id = _plan(conn, printing, 1, [kept, released])
+    before = conn.execute("SELECT COALESCE(MAX(id), 0) FROM movement_log").fetchone()[0]
+
+    repo.materialize_deck(deck_id)
+
+    assert [tuple(r) for r in conn.execute(
+        "SELECT collection_id, from_deck_id, to_deck_id FROM movement_log WHERE id > ?",
+        (before,))] == [(released, deck_id, None)]
+
+
+def test_materialize_holds_the_write_lock_before_it_reads_what_the_deck_holds(card, fixture_copy):
+    conn, (printing, _) = card
+    repo, deck_id = _plan(conn, printing, 1, [_own(conn, printing)])
+    conn.commit()
+    other = sqlite3.connect(fixture_copy, timeout=0, isolation_level=None)
+    writes = []
+
+    def try_to_write(statement):
+        if not writes and "FROM deck_cards" in statement:
+            try:
+                other.execute("BEGIN IMMEDIATE")
+                other.execute("ROLLBACK")
+                writes.append("allowed")
+            except sqlite3.OperationalError:
+                writes.append("refused")
+
+    conn.set_trace_callback(try_to_write)
+    repo.materialize_deck(deck_id)
+    other.close()
+
+    assert writes == ["refused"]
+
+
 def test_materialize_releases_a_held_copy_no_line_wants(card):
     conn, (printing, _) = card
     wanted, extra = _own(conn, printing), _own(conn, printing)
