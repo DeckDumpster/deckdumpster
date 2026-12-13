@@ -3995,11 +3995,11 @@ class BatchRepository:
             (now_iso(), batch_id),
         )
 
-    def reverse_acquire_batch(self, batch_id: int) -> Dict[str, Any]:
-        """Remove all collection entries from a deck_acquire batch and delete the batch.
+    def reverse_batch(self, batch_id: int) -> Dict[str, Any]:
+        """Remove all collection entries a batch added and delete the batch.
 
-        Assumes the caller has already verified the batch exists and is of type
-        deck_acquire. Raises ValueError naming all moved cards if any card has
+        Assumes the caller has already verified the batch exists and is of a type
+        whose cards are its own to delete. Raises ValueError naming all moved cards if any card has
         been assigned to a deck, put in a binder, or is no longer owned.
         No rows are deleted when ValueError is raised.
 

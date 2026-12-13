@@ -51,6 +51,19 @@ from mtg_collector.db.models import (
     PrintingRepository,
 )
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
+from mtg_collector.mcp_imports import (
+    CSV_FORMATS,
+    ORDER_FORMATS,
+    IngestError,
+    assign_batch_to_deck,
+    delete_batch,
+    get_batch,
+    import_ids,
+    import_list,
+    import_order,
+    list_batches,
+    update_batch,
+)
 from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
 from mtg_collector.utils import CONDITIONS
@@ -1230,6 +1243,143 @@ TOOLS = (
         "ordered: receive_order or delete_copy them first. Copies that have arrived stay "
         "in the collection, no longer under an order.",
         _object({"id": _ID}, ("id",)), _delete_order),
+)
+
+# --- imports and their batches (the steps: mtg_collector/mcp_imports.py) -------
+
+
+def _ingesting(step: Callable[..., dict]) -> Callable[[_Tenant, dict], dict]:
+    """A handler running step in one transaction; its refusals are the tool's."""
+    def handler(tenant: _Tenant, args: dict) -> dict:
+        with tenant.transaction() as conn:
+            try:
+                return step(conn, args)
+            except IngestError as e:
+                raise Refusal(str(e)) from None
+    return handler
+
+
+def _prepare_update_batch(args: dict) -> dict:
+    return _refuse_unknown_keys(
+        args, "update_batch", ("id", "name", "product_type", "set_code", "notes"))
+
+
+def _update_batch(tenant: _Tenant, args: dict) -> dict:
+    return _ingesting(update_batch)(tenant, {"id": args["id"], **_patch(args)})
+
+
+_CORRECTION = {"index": {"type": "integer", "minimum": 0}, "printing_id": _NULLABLE_STRING}
+_CORRECTIONS = {"type": "array", "items": _object(_CORRECTION, ("index", "printing_id"))}
+
+_COMMIT_PROPERTIES = {
+    "commit": {"type": "boolean", "default": False},
+    "deck_id": _ID,
+    "binder_id": _ID,
+}
+
+_BATCH_PROPERTIES = {
+    **_COMMIT_PROPERTIES,
+    "batch_name": _STRING,
+    "product_type": _STRING,
+    "batch_set_code": _STRING,
+}
+
+_IMPORT_HELP = (
+    "Without commit: true nothing is stored: each line comes back with what it resolved "
+    "to, resolved and error, so it can be checked. To correct, edit the input or pass "
+    "corrections, each naming a line's index and the printing_id it should be, or null "
+    "to leave it out; then call again with commit: true. Lines that resolve to nothing "
+    "are not added. deck_id or binder_id (not both) puts the new copies there."
+)
+
+_BATCH_IMPORT_HELP = (
+    "A commit files the copies in one batch (batch_name, default dated; see "
+    "list_batches) and reports it under committed.batch_id."
+)
+
+TOOLS += (
+    ToolSpec(
+        "import_list",
+        "Import a CSV export of another collection site (moxfield, archidekt, deckbox) or a "
+        "text deck list (decklist: '<qty> <name> (<SET>) <number> [*F*]'), as the CSV "
+        "import page does; format defaults to auto-detect. "
+        f"{_IMPORT_HELP} {_BATCH_IMPORT_HELP}",
+        _object({"text": _STRING,
+                 "format": {**_STRING, "enum": list(CSV_FORMATS)},
+                 "corrections": _CORRECTIONS, **_BATCH_PROPERTIES}, ("text",)),
+        _ingesting(import_list)),
+    ToolSpec(
+        "import_order",
+        "Import a seller's order text (TCGPlayer or Card Kingdom, HTML or plain text), as "
+        "the Order ingest page does; format defaults to auto-detect. Without commit: true "
+        "nothing is stored: each order comes back with its index (order), import_state (new, "
+        "unchanged or changed against the stored order of the same number and seller, with "
+        "differences) and items, each with its index, what it resolved to and error. To "
+        "correct, edit the text, pass corrections (order, index, and the printing_id the "
+        "line should be, or null to leave it out) or skip_orders, then call again with "
+        "commit: true. A commit creates each new order with its copies, ordered unless "
+        "status says owned, in the order's batch; an order already stored gains only the "
+        "copies it lacks. committed.order_ids names the orders that gained copies. "
+        "deck_id or binder_id (not both) puts the new copies there.",
+        _object({"text": _STRING,
+                 "format": {**_STRING, "enum": list(ORDER_FORMATS)},
+                 "corrections": {"type": "array", "items": _object(
+                     {"order": {"type": "integer", "minimum": 0}, **_CORRECTION},
+                     ("order", "index", "printing_id"))},
+                 "skip_orders": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+                 "status": {**_STRING, "enum": ["ordered", "owned"]},
+                 **_COMMIT_PROPERTIES}, ("text",)),
+        _ingesting(import_order)),
+    ToolSpec(
+        "import_ids",
+        "Add cards typed by set code and collector number, as the Manual ID page does. Each "
+        "line may say foil, and the printed rarity letter (C, U, R, M, P, L, T), which "
+        "looks promos (P) and tokens (T) up in their own sets. condition applies to every "
+        f"line and defaults to Near Mint. {_IMPORT_HELP} {_BATCH_IMPORT_HELP}",
+        _object({"lines": {"type": "array", "minItems": 1, "items": _object(
+                     {"set_code": {**_STRING, "minLength": 1},
+                      "collector_number": {**_STRING, "minLength": 1},
+                      "foil": {"type": "boolean"}, "rarity": _STRING},
+                     ("set_code", "collector_number"))},
+                 "condition": {**_STRING, "enum": list(CONDITIONS)},
+                 "corrections": _CORRECTIONS, **_BATCH_PROPERTIES}, ("lines",)),
+        _ingesting(import_ids)),
+    ToolSpec(
+        "list_batches",
+        "The import batches, newest first, as the Batches page lists them: id, name, "
+        "batch_type, card_count, deck and the rest. Order batches appear only with "
+        "type: order.",
+        _object({"type": _STRING}), _ingesting(list_batches)),
+    ToolSpec(
+        "get_batch",
+        "One batch and its cards, each with copy_id, printing_id, name, set_code, "
+        "collector_number, finish, condition, status, and the deck, binder or cube "
+        "holding it.",
+        _object({"id": _ID}, ("id",)), _ingesting(get_batch)),
+    ToolSpec(
+        "update_batch",
+        "Rename a batch or change its product_type, set_code or notes. Partial: an absent "
+        "key is left unchanged, and null (or an empty string) clears it (a name cannot be "
+        "cleared). Returns what get_batch returns.",
+        _object({"id": _ID, "name": _NULLABLE_STRING, "product_type": _NULLABLE_STRING,
+                 "set_code": _NULLABLE_STRING, "notes": _NULLABLE_STRING}, ("id",)),
+        _update_batch, _prepare_update_batch),
+    ToolSpec(
+        "assign_batch_to_deck",
+        "Put all of a batch's cards on a deck, in zone (default mainboard). Refused, "
+        "changing nothing, when any of them is already on a deck, cube or binder. Returns "
+        "assigned and what get_batch returns.",
+        _object({"id": _ID, "deck_id": _ID,
+                 "zone": {**_STRING, "enum": ZONES, "default": "mainboard"}},
+                ("id", "deck_id")),
+        _ingesting(assign_batch_to_deck)),
+    ToolSpec(
+        "delete_batch",
+        "Undo an import: delete the batch and the copies it added. Refused, naming them, "
+        "once any has moved (no longer owned, or on a deck, cube or binder; release_deck "
+        "first). An order's batch holds no import to undo: delete_copy its copies, then "
+        "delete_order, and delete_batch then removes the emptied batch.",
+        _object({"id": _ID}, ("id",)), _ingesting(delete_batch)),
 )
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}
