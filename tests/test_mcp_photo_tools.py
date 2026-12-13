@@ -21,8 +21,13 @@ from mtg_collector.tenancy import images
 from mtg_collector.tenancy.apikey import NO_KEY_MESSAGE
 from mtg_collector.tenancy.fairpool import FairPool
 from tests import mcp_world
-from tests.mcp_world import provider, template  # noqa: F401 (fixtures)
-from tests.test_mcp_tools import world  # noqa: F401 (fixture)
+from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
+
+EXPECTED_TOOLS = {
+    "upload_photo", "get_photo", "list_photos", "confirm_photo_cards", "correct_photo_card",
+    "skip_photo_card", "delete_photo", "reset_photo", "refinish_photo", "detect_corners",
+    "commit_corners",
+}
 
 BRIMSTONE = Path(__file__).parent / "fixtures" / "sample-brimstone-mage.jpg"
 #: The fixture catalogue's one printing of the card in BRIMSTONE.

@@ -3,12 +3,18 @@
 To run: uv run pytest tests/test_mcp_value.py -v
 """
 
+# The fixtures are imported from their module, which ruff reads as redefinitions.
+# ruff: noqa: F811
+
 import pytest
 
 from tests import mcp_world
-from tests.mcp_world import provider, template  # noqa: F401  (fixtures)
+from tests.mcp_world import INVALID_PARAMS, provider, template, world  # noqa: F401  (fixtures)
 from tests.test_container_value import seed_containers
-from tests.test_mcp_tools import INVALID_PARAMS, world  # noqa: F401  (fixture)
+
+EXPECTED_TOOLS = {
+    "get_value", "get_value_history", "get_set_values", "get_price_history",
+}
 
 #: Where the pages read each container's total.
 ROUTES = {"deck": "/api/decks/{}", "cube": "/api/cubes/{}",
@@ -131,3 +137,18 @@ def test_get_value_totals_a_box_as_its_page_does(seeded):
     assert shown > 0
     assert world.ok("get_value", scope="box", id=box) == {
         "scope": "box", "id": box, "total_value": shown, "copy_count": len(loose)}
+
+
+def test_get_price_history_is_what_the_page_reads(world):
+    ((set_code, number),) = mcp_world.query(
+        world.db, "SELECT set_code, collector_number FROM printings WHERE printing_id = ?",
+        (world.one["printing_id"],))
+    for price, day in ((1.0, "2031-01-01"), (2.0, "2031-01-02")):
+        mcp_world.execute(
+            world.db, "INSERT INTO prices (set_code, collector_number, source, price_type, "
+                      "price, observed_at) VALUES (?, ?, 'tcgplayer', 'normal', ?, ?)",
+            (set_code, number, price, day))
+    history = world.ok("get_price_history", set=set_code.upper(), collector_number=number)
+    assert history == world.api("GET", f"/api/price-history/{set_code}/{number}")
+    assert history["tcgplayer_normal"][-1] == {"date": "2031-01-02", "price": 2.0}
+    assert world.ok("get_price_history", set="zzz", collector_number="1") == {}

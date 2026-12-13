@@ -1,11 +1,17 @@
 """The import and batch tools on /mcp (sp-1scwns), through the same door as the rest."""
 
+# The fixtures are imported from their module, which ruff reads as redefinitions.
+# ruff: noqa: F811
+
 import pytest
 
-from tests import mcp_world, test_mcp_tools
+from tests import mcp_world
+from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
 
-# The same app, signed in the same way: that module's fixtures.
-provider, template, world = test_mcp_tools.provider, test_mcp_tools.template, test_mcp_tools.world
+EXPECTED_TOOLS = {
+    "import_list", "import_order", "import_ids", "list_batches", "get_batch", "update_batch",
+    "assign_batch_to_deck", "delete_batch",
+}
 
 #: A Moxfield export: two cards of the catalogue and one that is not in it.
 CSV = """Count,Name,Edition,Collector Number,Foil,Condition,Purchase Price

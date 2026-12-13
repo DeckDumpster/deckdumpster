@@ -10,7 +10,7 @@ import sqlite3
 import pytest
 
 from mtg_collector.db.schema import init_db
-from mtg_collector.mcp_server import TOOLS
+from mtg_collector.mcp_tools.copies import TOOLS
 from mtg_collector.routes.collection import MAX_ADD_QTY
 from tests.legacy_handler import bare_handler
 

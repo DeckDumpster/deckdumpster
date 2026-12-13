@@ -6,7 +6,14 @@
 import pytest
 
 from tests import mcp_world
-from tests.test_mcp_tools import provider, template, world  # noqa: F401 — fixtures
+from tests.mcp_world import provider, template, world  # noqa: F401 — fixtures
+
+EXPECTED_TOOLS = {
+    "find_commanders", "browse_commanders", "start_commander_deck", "get_commander_deck",
+    "save_deck_plan", "add_commander_card", "add_basic_lands", "bling_deck", "analyze_mana",
+    "find_cards_by_name", "find_jumpstart_cards", "find_printings_by_name",
+    "insert_jumpstart_deck", "remove_planned_cards",
+}
 
 COMMANDER = "Greta, Sweettooth Scourge"  # black-green, in the fixture catalogue
 
