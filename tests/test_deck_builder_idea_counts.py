@@ -23,6 +23,7 @@ COMMANDER = "Greta, Sweettooth Scourge"  # black-green, cmc 3
 ELVES = "Llanowar Elves"  # {G}, cmc 1
 COOKIE = "Tough Cookie"  # {1}{G}, cmc 2
 PIE = "Bake into a Pie"  # {2}{B}{B}, cmc 4
+CULTIVATOR = "Corpseberry Cultivator"  # {1}{B/G}{B/G}, cmc 3
 
 
 @pytest.fixture
@@ -108,13 +109,34 @@ def test_each_planned_copy_counts_once(conn):
     assert mana["generic_total"] == 0
 
 
+def test_generic_and_hybrid_costs_count_each_planned_copy(conn):
+    deck_id = idea_deck(conn)
+    DeckRepository(conn).set_expected_cards(
+        deck_id,
+        [{"printing_id": printing(conn, CULTIVATOR), "zone": "mainboard", "quantity": 3}])
+    conn.commit()
+
+    mana = DeckBuilderService(conn).mana_analysis(deck_id)
+
+    assert mana["generic_total"] == 3
+    assert {c: p["count"] for c, p in mana["pip_counts"].items()} == {"B": 6, "G": 6}
+
+
 def test_a_planned_card_is_not_doubled_when_its_copy_is_added(conn):
     svc = DeckBuilderService(conn)
     deck_id = idea_deck(conn)
     DeckRepository(conn).set_expected_cards(
         deck_id, [{"printing_id": printing(conn, ELVES), "zone": "mainboard", "quantity": 1}])
     conn.commit()
-    [elves] = own(conn, ELVES)
+    # A copy of another printing: the plan is matched by card, not printing.
+    other = conn.execute(
+        "SELECT printing_id FROM printings WHERE oracle_id = ? AND printing_id != ?"
+        " ORDER BY printing_id LIMIT 1",
+        (oracle_id(conn, ELVES), printing(conn, ELVES)),
+    ).fetchone()[0]
+    elves = CollectionRepository(conn).add(
+        CollectionEntry(id=None, printing_id=other, finish="nonfoil"))
+    conn.commit()
 
     svc.add_card(deck_id, elves, ["Ramp"])
 
