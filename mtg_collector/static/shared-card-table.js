@@ -110,6 +110,16 @@ function prepareCardHelpers(card, opts) {
   return { imgSrc, nameHtml, manaHtml, setCode, setName, setIcon, tags };
 }
 
+const HOLDER_PATHS = { deck: '/decks/', cube: '/cubes/', binder: '/binders/', order: '/orders/' };
+
+/** Where a row's copies are: a link to the one holder, "Unassigned", or "mixed". */
+function buildLocation(location) {
+  if (!location) return '\u2014';
+  const path = HOLDER_PATHS[location.kind];
+  const name = esc(location.name);
+  return path ? `<a class="location-link" href="${path}${location.id}">${name}</a>` : name;
+}
+
 /**
  * Render cell content for a given column key.
  * opts.priceSources: passed through to buildPriceBadges.
@@ -139,6 +149,12 @@ function renderCellContent(colKey, card, helpers, opts) {
     case 'collector_number': return (card.collector_number || '').padStart(4, '0');
     case 'price': return buildPriceBadges(card, { priceSources: opts.priceSources });
     case 'condition': return CONDITION_ABBREV[card.condition] || card.condition || '';
+    case 'status': {
+      const st = card.status;
+      if (!st) return '\u2014';
+      return st === 'mixed' ? st : st.charAt(0).toUpperCase() + st.slice(1);
+    }
+    case 'location': return buildLocation(card.location);
     case 'date_added': {
       const dateStr = formatDate(card.acquired_at);
       if (!dateStr) return '';

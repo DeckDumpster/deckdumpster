@@ -180,6 +180,10 @@ def _search_description() -> str:
         "appear only when they hold for every copy in the row, so a row without them may "
         "still hold placed "
         "copies: is:unassigned counts the free ones (held by no deck or cube, in no binder), and get_card lists each copy's deck and cube.",
+        "A row's location is the deck, cube, binder or order (while in the mail) that "
+        "holds its copies, as {kind, id, name}: kind unassigned when nothing holds them, "
+        "mixed when they are not all in one place, and null when there is no copy. Its "
+        "status is mixed when the copies' statuses differ.",
     ]
     lines += ["", f"Each result also carries the card's rules fields: {_RULES_FIELDS}."]
     return "\n".join(lines)

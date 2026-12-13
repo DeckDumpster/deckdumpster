@@ -499,3 +499,88 @@ def test_recent_shows_the_servers_refusal_of_a_card_correction(page, script):
         page.evaluate(script)
 
     assert alerts == [refusal]
+
+
+# ── Status and Location columns ──
+
+
+def _turn_on(page, *keys):
+    page.locator("#cols-btn").click()
+    for key in keys:
+        page.locator(f"#cc-{key}").check()
+    page.keyboard.press("Escape")
+
+
+def test_the_column_picker_offers_status_and_location_off_by_default(page):
+    page.locator("#cols-btn").click()
+
+    for key, label in (("status", "Status"), ("location", "Location")):
+        assert page.locator(f'label[for="cc-{key}"]').inner_text() == label
+        assert not page.locator(f"#cc-{key}").is_checked()
+
+
+@pytest.mark.parametrize("location, href", [
+    ({"kind": "deck", "id": 3, "name": "Burn"}, "/decks/3"),
+    ({"kind": "cube", "id": 7, "name": "Vintage <Cube>"}, "/cubes/7"),
+    ({"kind": "binder", "id": 2, "name": 'The "Good" Binder'}, "/binders/2"),
+    ({"kind": "order", "id": 1, "name": "Card Shop #A-1"}, "/orders/1"),
+    ({"kind": "unassigned", "id": None, "name": "Unassigned"}, None),
+    ({"kind": "mixed", "id": None, "name": "mixed"}, None),
+], ids=lambda v: v["kind"] if isinstance(v, dict) else "")
+def test_a_location_cell_links_to_the_holder(page, monkeypatch, location, href):
+    monkeypatch.setitem(CARD, "location", location)
+    monkeypatch.setitem(CARD, "status", "owned")
+    page.reload()
+    _turn_on(page, "status", "location")
+
+    cell = page.locator('#vtbody td[data-col="location"]')
+    assert cell.inner_text() == location["name"]
+    assert page.locator('#vtbody td[data-col="status"]').inner_text() == "Owned"
+    links = cell.locator("a")
+    assert [a.get_attribute("href") for a in links.all()] == ([href] if href else [])
+
+
+def test_choosing_the_location_header_sorts_on_the_server(page):
+    _turn_on(page, "location")
+    ASKED.clear()
+
+    with page.expect_response(lambda r: "sort=location" in r.url):
+        page.locator('.collection-table th[data-col="location"]').click()
+
+    assert ASKED[-1]["sort"] == ["location"]
+
+
+def test_a_change_in_the_modal_updates_the_row_where_the_reader_is(page):
+    placed = {"name": "Unassigned", "kind": "unassigned", "id": None}
+
+    def rows(route):
+        query = parse_qs(urlparse(route.request.url).query)
+        offset = int(query["offset"][0])
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "rows": [{**CARD, "location": dict(placed)}
+                     for _ in range(offset, min(offset + 250, 600))],
+            "total": 600, "total_qty": 600, "total_value": 0,
+            "limit": 250, "offset": offset,
+        }))
+
+    page.route("**/api/collection?*", rows)
+    page.reload()
+    page.wait_for_selector(".collection-table tbody tr .card-name")
+    _turn_on(page, "location")
+    # Past the first window, so the row on screen came from a later one.
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight * 0.6)")
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('#vtbody tr[data-idx]:not([data-pending])')]"
+        ".some(tr => +tr.dataset.idx > 300)")
+    page.locator('#vtbody tr[data-idx="360"] .card-name').click()
+    select = page.locator(".card-modal-overlay.active #copies-container .dispose-select")
+    select.select_option("listed")
+    before = page.evaluate("window.scrollY")
+    placed.update(name="Trade binder", kind="binder", id=2)
+
+    page.locator(".card-modal-overlay.active #copies-container .dispose-btn").click()
+
+    page.wait_for_function(
+        "() => document.querySelector('#vtbody tr[data-idx=\"360\"] td[data-col=\"location\"]')"
+        "?.innerText === 'Trade binder'")
+    assert page.evaluate("window.scrollY") == before
