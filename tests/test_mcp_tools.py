@@ -2807,6 +2807,57 @@ def test_add_order_copies_adds_ordered_copies_to_the_order(world):
     assert set(_statuses(world, order_id).values()) == {"ordered"}
 
 
+def _cube_wanting(world, card, qty=3):
+    cube_id = world.ok("create_cube", name="Buying")["cube"]["id"]
+    oracle = _oracle(world, card)
+    world.ok("set_cube_line", id=cube_id, oracle_id=oracle, qty=qty)
+    return cube_id, oracle
+
+
+def _order_rows(world):
+    return [mcp_world.query(world.db, f"SELECT * FROM {t} ORDER BY 1")
+            for t in ("orders", "batches", "collection", "cube_copies")]
+
+
+def _assert_cube_holds_on_order(world, cube_id, oracle, ids):
+    cube = world.ok("get_cube", id=cube_id)["cube"]
+    assert sorted(c["copy_id"] for c in cube["copies"]) == sorted(ids)
+    line = _line(cube, oracle)
+    assert line["counts"]["held_on_order"] == len(ids)
+    assert sorted(c["copy_id"] for c in line["held_on_order"]) == sorted(ids)
+    assert {_status(world, i) for i in ids} == {"ordered"}
+
+
+def test_create_order_with_a_cube_has_the_cube_hold_every_copy_it_creates(world):
+    cube_id, oracle = _cube_wanting(world, world.two)
+    created = world.ok("create_order", cube_id=cube_id,
+                       lines=[_order_line(world.two, qty=2)])
+    ids = [c["copy_id"] for c in created["copies"]]
+    assert len(ids) == 2
+    _assert_cube_holds_on_order(world, cube_id, oracle, ids)
+
+
+def test_add_order_copies_with_a_cube_has_the_cube_hold_only_the_new_copies(world):
+    cube_id, oracle = _cube_wanting(world, world.two)
+    order = _order(world)
+    order_id = order["order"]["id"]
+    before = {c["copy_id"] for c in order["copies"]}
+    result = world.ok("add_order_copies", id=order_id, cube_id=cube_id,
+                      lines=[_order_line(world.two, qty=2)])
+    added = [c["copy_id"] for c in result["copies"] if c["copy_id"] not in before]
+    assert len(added) == 2
+    _assert_cube_holds_on_order(world, cube_id, oracle, added)
+
+
+@pytest.mark.parametrize("name", ["create_order", "add_order_copies"])
+def test_an_order_for_an_unknown_cube_is_refused_and_writes_nothing(world, name):
+    extra = {"id": _order(world)["order"]["id"]} if name == "add_order_copies" else {}
+    before = _order_rows(world)
+    message = world.refused(name, cube_id=999, lines=[_order_line(world.one)], **extra)
+    assert "cube 999" in message
+    assert _order_rows(world) == before
+
+
 def test_the_orders_page_add_card_and_add_order_copies_make_the_same_copy(world):
     order_id = _order(world)["order"]["id"]
     printing = world.other["printing_id"]
