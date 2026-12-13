@@ -428,7 +428,9 @@ assigns copies (`DeckRepository.assign_copies`, keeping the ones still named), w
 expected cards, and rolls back if any line is short; `swap_deck_copy` (`DeckRepository.swap_copy`) exchanges one held copy for another of the same card in one transaction, giving the other constructed deck that held it the out copy. A session manager serves one
 event loop, so each uvicorn listener's lifespan makes its own — which is why `_new_listener`
 runs with `lifespan="on"`. `tests/test_mcp_tools.py` (protocol and conformance) and the
-`tests/test_mcp_<group>.py` files are the gate.
+`tests/test_mcp_<group>.py` files are the gate. A group's test file is named for its module,
+except deck building (`test_mcp_skill_tools.py`), values (`test_mcp_value.py`) and ingest
+(`test_mcp_import_tools.py`, `test_mcp_photo_tools.py`).
 The CSV, order and set-and-number imports and the batch actions have one function per step
 in `services/ingest.py`, which the `/api` routes and the tools (`import_list`,
 `import_order`, `import_ids`, `*_batch`) both call. Deleting a batch takes back its copies
