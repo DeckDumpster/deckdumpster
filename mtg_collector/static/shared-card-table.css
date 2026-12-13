@@ -81,6 +81,13 @@
   color: #7ee8b0;
 }
 
+.card-tag.cube-tag {
+  background: #0f3460;
+  border: 1px solid #2a5c9c;
+  color: #9cc8f8;
+  text-decoration: none;
+}
+
 .card-tag.ordered-tag {
   background: #5c3a1a;
   border: 1px solid #8c5a2a;
