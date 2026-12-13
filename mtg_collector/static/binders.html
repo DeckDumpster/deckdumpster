@@ -8,6 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Binders</title>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -91,8 +92,6 @@ main { padding: 24px; }
 .modal .form-group input, .modal .form-group select, .modal .form-group textarea { width: 100%; }
 .modal .form-actions { display: flex; gap: 8px; margin-top: 16px; }
 
-.empty-state { text-align: center; padding: 48px 24px; color: #888; font-size: 1.1rem; }
-
 /* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
 @media (max-width: 600px) {
   .page-bar { padding: 12px; }
@@ -122,9 +121,7 @@ main { padding: 24px; }
 
 <main>
   <div id="binder-grid" class="binder-grid"></div>
-  <div id="empty-state" class="empty-state" style="display:none">
-    No binders yet. Click "New Binder" to create one.
-  </div>
+  <div id="empty-state" style="display:none"></div>
 </main>
 
 <!-- Create Modal -->
@@ -142,6 +139,8 @@ main { padding: 24px; }
 <script src="/static/shared.js"></script>
 <script src="/static/binder-form.js"></script>
 <script>
+document.getElementById('empty-state').innerHTML =
+  emptyState('No binders yet.', {label: 'New Binder', onclick: 'showCreateModal()'});
 async function loadBinders() {
   const res = await fetch('/api/binders');
   const binders = await res.json();

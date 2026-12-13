@@ -27,7 +27,7 @@ def steps(harness):
     harness.assert_visible("#analyze-btn")
 
     # Verify empty state message is displayed
-    harness.assert_text_present("Select one or more sets and click Analyze")
+    harness.assert_text_present("No analysis yet.")
 
     # Verify results sections are hidden
     harness.assert_hidden("#filter-bar")

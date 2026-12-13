@@ -10,6 +10,8 @@
     return new Error(msg);
   };
 
+  document.getElementById('list').innerHTML = emptyState('Loading…');
+
   const RARITIES = ['common', 'uncommon', 'rare', 'mythic'];
   const form = document.getElementById('new-cube-form');
   const rule = document.getElementById('nc-rule');
@@ -88,7 +90,7 @@
     localStorage.setItem('cubes-view', mode);
     document.getElementById('view-grid-btn').classList.toggle('active', mode === 'grid');
     document.getElementById('view-table-btn').classList.toggle('active', mode === 'table');
-    if (!rows.length) { list.innerHTML = '<div class="empty-state">No cubes yet. Click "New Cube" to create one.</div>'; return; }
+    if (!rows.length) { list.innerHTML = emptyState('No cubes yet.', {label: 'New Cube', onclick: "document.getElementById('new-cube').click()"}); return; }
     list.innerHTML = mode === 'table' ? renderTable() : renderTiles();
   };
   document.getElementById('view-grid-btn').addEventListener('click', () => setView('grid'));
