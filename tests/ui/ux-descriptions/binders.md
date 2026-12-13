@@ -77,9 +77,9 @@ Table columns: Checkbox, Name, Set (code + collector number), Mana, Type, Finish
 
 | Element | ID | Type | Placeholder | Notes |
 |---------|-----|------|-------------|-------|
-| Search input | `#picker-search` | `<input type="text">` | "Search by name..." | Fires `searchPickerCards()` on every keystroke (`oninput`) |
-| Card picker list | `#picker-cards` | `<div class="picker-cards">` | Initial: "Type to search your collection..." | Scrollable list, max-height 300px |
-| Individual picker card | `.picker-card` (dynamic) | `<div>` | N/A | Click toggles selection (`.selected` class); shows name, set code, collector number, finish, quantity |
+| Search input | `#picker-search` | `<input type="text">` | "Search by name..." | The shared card entry field (`card-entry.js`) |
+| Results dropdown | `#picker-dropdown` | `.ac-dropdown` | N/A | One `.ac-item` per owned printing and finish: image, name, set, owned count |
+| Picked cards | `#picker-cards` | `<div class="picker-cards">` | Initial: "Pick cards from the search above." | One `.picker-card` per pick; click removes it |
 | "Add Selected" button | (no ID) button in `.form-actions` | `<button>` | Calls `addSelectedPickerCards()` | N/A |
 | "Cancel" button | (no ID) button.secondary in `.form-actions` | `<button class="secondary">` | Calls `closeModal('add-cards-modal')` | N/A |
 
@@ -141,13 +141,13 @@ Each binder card displays: name (h3), binder type badge, color, storage location
 ### Flow 6: Add Cards to a Binder
 
 1. From the detail view, user clicks "Add Cards" button in the header.
-2. The Add Cards modal opens with a search input and an empty picker list showing "Type to search your collection..."
+2. The Add Cards modal opens with a search input and an empty list showing "Pick cards from the search above."
 3. User types a search term (minimum 2 characters).
-4. On each keystroke, `searchPickerCards()` fires, calling `GET /api/collection?q=<query>&status=owned`.
-5. Matching cards appear in a scrollable list showing: name, set code + collector number, finish, and quantity owned.
-6. If fewer than 2 characters are typed, the picker shows "Type at least 2 characters..."
-7. If no results match, the picker shows "No matching cards found".
-8. User clicks individual cards to toggle their selection (highlighted with `.selected` class).
+4. `GET /api/collection?q=<query>&status=owned` fills the dropdown under the field.
+5. Each row shows the card's image, name, set code + collector number, finish, and owned count.
+6. Under 2 characters nothing drops down.
+7. If no results match, the dropdown says "No matching cards found".
+8. User picks rows (click, or arrows and Enter/Tab); each joins the list of picked cards, and clicking a picked card removes it.
 9. User clicks "Add Selected".
 10. For each selected card, the system fetches `GET /api/collection/copies?printing_id=X&finish=Y` to find individual copies.
 11. Only unassigned copies (no `deck_id` and no `binder_id`) are collected.
@@ -204,14 +204,13 @@ Each binder card displays: name (h3), binder type badge, color, storage location
 - `#modal-title` text changes between "New Binder" and "Edit Binder" accordingly.
 
 ### Picker Search (Debounce-Free)
-- The card picker search fires on every `oninput` event with no debouncing.
+- The card entry field searches on every keystroke and on focus; an older answer is dropped.
 - Requires a minimum of 2 characters before issuing a fetch.
-- Results render as clickable divs; toggling selection adds/removes keys from the `pickerSelected` Set.
-- Selection keys are `printingId|finish` composite strings.
+- Picks are kept in the `pickerSelected` Map, keyed `printingId|finish`.
 
 ### Card Selection State
 - `selectedCardIds` (Set) tracks selected card IDs in the detail view table.
-- `pickerSelected` (Set) tracks selected cards in the Add Cards picker.
+- `pickerSelected` (Map) tracks picked cards in the Add Cards picker.
 - Both are managed in-memory; state is lost on view transitions.
 
 ### Data Refresh After Mutations

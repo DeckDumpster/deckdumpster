@@ -175,8 +175,9 @@ def test_order_detail_sends_a_second_save_only_after_the_first_answers(page, ser
     server.hold_puts = True
     page.goto(f"{ORIGIN}/orders/2")
     page.fill("#meta-delivery", "June 30, 2026")
-    page.click("#save-meta-btn")
-    page.evaluate("1")  # lets any request the click started reach the route handler
+    with page.expect_request(lambda r: r.method == "PUT"):
+        page.click("#save-meta-btn")
+    page.evaluate("1")  # a round trip, so the route handler has been dispatched
     assert server.puts == [{"estimated_delivery": "June 30, 2026"}]
     server.hold_puts = False
     with page.expect_response(lambda r: r.request.method == "PUT" and "seller_name" in r.request.post_data):

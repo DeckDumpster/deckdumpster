@@ -4,6 +4,7 @@ import json
 import re
 import sqlite3
 
+from mtg_collector.db.card_entry import owned_copies
 from mtg_collector.db.models import (
     DECK_STATE_CONSTRUCTED,
     DECK_STATE_IDEA,
@@ -150,6 +151,9 @@ class DeckBuilderService:
         results = {}
         for r in rows:
             results.setdefault(r["oracle_id"], dict(r))
+        owned = owned_copies(self.conn, list(results))
+        for oracle_id, result in results.items():
+            result["owned"] = sum(owned[oracle_id].values())
         return list(results.values())
 
     def create_deck(self, oracle_id: str) -> dict:

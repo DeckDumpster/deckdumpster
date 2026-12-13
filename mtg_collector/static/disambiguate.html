@@ -10,6 +10,7 @@
 <link href="/static/vendor/keyrune/keyrune.min.css" rel="stylesheet">
 <link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/shared.css">
+<link rel="stylesheet" href="/static/card-entry.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -58,7 +59,6 @@ button.secondary:hover { background: #444; }
   background: #16213e;
   border: 1px solid #0f3460;
   border-radius: 8px;
-  overflow: hidden;
   transition: opacity 0.3s;
 }
 .card-block.resolved {
@@ -76,6 +76,7 @@ button.secondary:hover { background: #444; }
   padding: 10px 12px;
   background: #0d1117;
   border-bottom: 1px solid #0f3460;
+  border-radius: 7px 7px 0 0;
 }
 .card-header .crop-thumb {
   width: 280px;
@@ -140,8 +141,9 @@ button.secondary:hover { background: #444; }
   padding: 6px 12px;
   border-bottom: 1px solid #0f3460;
 }
+.search-row .card-entry { flex: 1; min-width: 0; }
 .search-row input {
-  flex: 1;
+  width: 100%;
   padding: 5px 8px;
   border-radius: 4px;
   border: 1px solid #0f3460;
@@ -285,6 +287,7 @@ button.secondary:hover { background: #444; }
 <div id="cards-container"></div>
 
 <script src="/static/shared.js"></script>
+<script src="/static/card-entry.js"></script>
 <script>
 document.getElementById('empty-state').innerHTML =
   emptyState('No cards to disambiguate yet.', {label: 'Upload some photos', href: '/upload'});
@@ -420,8 +423,16 @@ function buildCardBlock(pc, idx) {
   // Event listeners
   block.querySelector('.confirm-btn').addEventListener('click', () => confirmCard(idx));
   block.querySelector('.search-btn').addEventListener('click', () => searchCard(idx));
-  block.querySelector('.search-input').addEventListener('keydown', e => {
-    if (e.key === 'Enter') searchCard(idx);
+  const searchInput = block.querySelector('.search-input');
+  cardEntry(searchInput, {
+    search: text => searchPrintings(text),
+    onPick: row => {
+      renderCandidates(idx, [row.card]);
+      block.querySelector('.candidate-row').click();
+    },
+  });
+  searchInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.defaultPrevented) searchCard(idx);
   });
 
   return block;
@@ -580,19 +591,20 @@ async function searchCard(idx) {
   const imageId = parseInt(block.dataset.imageId);
   const cardIdx = parseInt(block.dataset.cardIdx);
 
-  const resp = await fetch('/api/ingest2/search-card', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ image_id: imageId, card_idx: cardIdx, query }),
-  });
-  const data = await resp.json();
-
-  btn.disabled = false;
-  btn.textContent = 'Search';
+  let candidates;
+  try {
+    candidates = await findPrintings(query, {imageId, cardIdx});
+  } catch (e) {
+    alert(`Search failed: ${e.message}`);
+    return;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Search';
+  }
 
   block._selectedCandidate = null;
   block.querySelector('.confirm-btn').disabled = true;
-  renderCandidates(idx, data.candidates || []);
+  renderCandidates(idx, candidates);
 }
 
 function removeBlock(block) {

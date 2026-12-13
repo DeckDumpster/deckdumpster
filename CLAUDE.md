@@ -685,6 +685,12 @@ Both `/decks/:id` and `/deck-builder/:id` serve `deck_builder.html` with `deck-b
 ### Shared CSS/JS foundation
 `shared.css` and `shared.js` in `mtg_collector/static/`. New pages should import these; legacy pages still inline their helpers. `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `emptyState` (the one empty state, styled in `shared.css`, which every page can link; element styles are in `base.css`), `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
 
+### Card entry
+`static/card-entry.js` (with `card-entry.css`) is the one field that takes a card by name:
+`cardEntry(input, {search, onPick})` owns the dropdown, its keys and its mouse pick. A page
+passes the search (Collection's query suggestions, `searchPrintings`, or its own rows) and
+writes no dropdown of its own; `tests/test_card_entry_pages.py` fails a page that does.
+
 ### Adding a copy by hand
 `static/shared-add-copy.js` is the one add control: finish (from the printing's `finishes`,
 preselected only when there is one), condition and quantity, posted to `POST /api/collection`.
