@@ -13,6 +13,11 @@ let binder = null;
 let binderCards = [];
 let otherBinders = [];
 const selected = new Set();
+// Page and slot as typed but not yet saved, by copy id, so a redraw keeps them.
+const drafts = new Map();
+// Set while the list is rebuilt: removing the focused field fires focusout too.
+let redrawing = false;
+const BINDER_SORTS = [...CARD_SORTS, ['position', 'Page and slot']];
 const pickerSelected = new Set();
 let cardModal = null;
 // The server's default page limit: one page of matches is what the picker lists.
@@ -53,6 +58,50 @@ const priceHtml = c => `<span class="price">${c.price == null ? '' : formatPrice
 const statusHtml = c => `<span class="copy-status">${STATUS_LABEL(c.status)}</span>`;
 const selectHtml = c => `<input type="checkbox" class="binder-select" data-id="${c.id}" aria-label="Select ${esc(c.name)}" ${selected.has(c.id) ? 'checked' : ''}>`;
 
+function positionHtml(c) {
+  const draft = drafts.get(c.id) || { page: c.page ?? '', slot: c.slot ?? '' };
+  const input = (field, label, max) => `<label>${label} <input type="number" class="position-${field}" inputmode="numeric"
+    min="1" ${max ? `max="${max}"` : ''} value="${esc(String(draft[field]))}" aria-label="${label} of ${esc(c.name)}"></label>`;
+  return `<span class="position" data-id="${c.id}">${input('page', 'Page')}${input('slot', 'Slot', binder.slots_per_page)}</span>`;
+}
+
+// Save one copy's page and slot once the person has left the pair of fields.
+async function savePosition(cell) {
+  const id = Number(cell.dataset.id);
+  const draft = drafts.get(id);
+  if (!draft) return;
+  const card = binderCards.find(c => c.id === id);
+  const number = v => v === '' ? null : Number(v);
+  const page = number(draft.page), slot = number(draft.slot);
+  binderEl('card-error').textContent = '';
+  if ((page === null) !== (slot === null)) {
+    binderEl('card-error').textContent = 'Enter both a page and a slot, or clear both';
+    return;
+  }
+  // Nothing to save, so nothing to redraw: focus has not settled yet.
+  if (page === card.page && slot === card.slot) {
+    drafts.delete(id);
+    return;
+  }
+  try {
+    await binderApi(`/api/binders/${binderId}/cards/${id}`, 'PUT', { page, slot });
+  } catch (e) {
+    binderEl('card-error').textContent = e.message;
+    return;
+  }
+  Object.assign(card, { page, slot });
+  // A later edit of the same pair is saved by its own leaving.
+  if (drafts.get(id) === draft) drafts.delete(id);
+  redrawKeepingFocus();
+}
+
+function redrawKeepingFocus() {
+  const at = document.activeElement;
+  const cell = at && at.closest('#binder-cards .position');
+  renderCards();
+  if (cell) binderEl('binder-cards').querySelector(`.position[data-id="${cell.dataset.id}"] .${at.className}`)?.focus();
+}
+
 function binderRow(c) {
   const helpers = prepareCardHelpers(c, { showThumbnail: false });
   return `<div class="card-row binder-line" data-key="${c.id}" data-image-uri="${esc(c.image_uri || '')}" data-card-name="${esc(c.name)}">
@@ -61,18 +110,30 @@ function binderRow(c) {
     <span class="mana-icons">${renderMana(c.mana_cost)}</span>
     ${renderCellContent('set', c, helpers)}
     <span class="condition">${esc(renderCellContent('condition', c, helpers))}</span>
-    ${statusHtml(c)}${holderHtml(c)}${priceHtml(c)}</div>`;
+    ${positionHtml(c)}${statusHtml(c)}${holderHtml(c)}${priceHtml(c)}</div>`;
 }
 
 function renderCards() {
+  redrawing = true;
+  try {
+    drawCards();
+  } finally {
+    redrawing = false;
+  }
+}
+
+function drawCards() {
   const cards = [...binderCards].sort(CARD_COMPARE[binderState.sort]);
   const target = binderEl('binder-cards');
   if (!cards.length) {
     target.innerHTML = '<p class="empty-state">No cards in this binder</p>';
     return;
   }
-  const sections = cardSections(cards, binderState.group);
-  const sectionHtml = (sec, body) => `<div class="type-group">${typeGroupHeaderHtml(sec.label, sec.cards.length)}${body}</div>`;
+  // Page order runs across every type and set, so it is shown as one list.
+  const inPageOrder = binderState.sort === 'position';
+  binderEl('group').disabled = inPageOrder;
+  const sections = inPageOrder ? [{ cards }] : cardSections(cards, binderState.group);
+  const sectionHtml = (sec, body) => `<div class="type-group">${sec.label ? typeGroupHeaderHtml(sec.label, sec.cards.length) : ''}${body}</div>`;
   if (binderState.view === 'list') {
     target.innerHTML = sections.map(sec => sectionHtml(sec, sec.cards.map(binderRow).join(''))).join('');
     return;
@@ -81,7 +142,7 @@ function renderCards() {
   sections.forEach((sec, i) => {
     const grid = binderEl(`grid-sec-${i}`);
     renderCardGrid(grid, sec.cards, binderState.cols, {
-      extraHtml: c => `<div class="card-row tile-controls">${selectHtml(c)}${statusHtml(c)}${holderHtml(c)}${priceHtml(c)}</div>`,
+      extraHtml: c => `<div class="card-row tile-controls">${selectHtml(c)}${positionHtml(c)}${statusHtml(c)}${holderHtml(c)}${priceHtml(c)}</div>`,
     });
     [...grid.children].forEach((tile, j) => {
       const c = sec.cards[j];
@@ -97,6 +158,7 @@ function renderBinder() {
                 ['Location', binder.storage_location], ['Notes', binder.description]]
     .filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
   document.title = `${binder.name} - Binder`;
+  redrawing = true;
   binderEl('main').innerHTML = `<div class="builder-layout">
     ${cardPreviewHtml(null, binder.name)}
     <div class="deck-list">
@@ -113,7 +175,7 @@ function renderBinder() {
       <dl class="binder-meta" id="binder-meta">${meta}</dl>
       <div class="zone-bar">
         <div class="binder-toolbar">
-          ${cardSortSelectsHtml(binderState)}
+          ${cardSortSelectsHtml(binderState, BINDER_SORTS)}
         </div>
         <div class="view-controls">
           ${viewToggleHtml(binderState.view)}
@@ -184,11 +246,26 @@ function wireBinder() {
       if (box.checked) selected.add(id); else selected.delete(id);
       return;
     }
-    if (e.target.closest('a')) return;
+    if (e.target.closest('a, .position')) return;
     const el = e.target.closest('[data-key]');
     if (!el) return;
     if (!cardModal) cardModal = createCardModal();
     cardModal.show(binderCards.find(c => c.id === Number(el.dataset.key)));
+  });
+  cards.addEventListener('input', e => {
+    const cell = e.target.closest('.position');
+    if (!cell) return;
+    drafts.set(Number(cell.dataset.id), {
+      page: cell.querySelector('.position-page').value, slot: cell.querySelector('.position-slot').value,
+    });
+  });
+  cards.addEventListener('focusout', e => {
+    const cell = e.target.closest('.position');
+    // A redraw removes the focused field, which is not the person leaving it.
+    if (cell && !redrawing && !cell.contains(e.relatedTarget)) savePosition(cell);
+  });
+  cards.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.closest('.position')) e.target.blur();
   });
   attachCardPreview(document.querySelector('.card-preview'), cards, null, binder.name, '[data-key]');
 }

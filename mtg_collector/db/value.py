@@ -22,13 +22,25 @@ def value_sql(conn, copy_ids: Optional[str] = None) -> str:
     `copy_ids` is a SELECT of `collection.id`s and may be correlated with the
     query it is embedded in; None means every copy. It binds no parameters.
     """
+    return (
+        f"(SELECT ROUND(COALESCE(SUM({display_price_sql(conn)}), 0), 2)"
+        f" {_FROM} "
+        + " ".join(enrich_price_joins(COPY_IS_FOIL))
+        + f" {_covered(copy_ids)})"
+    )
+
+
+def count_sql(copy_ids: Optional[str] = None) -> str:
+    """A scalar subquery: how many copies `value_sql(conn, copy_ids)` totals."""
+    return f"(SELECT COUNT(*) {_FROM} {_covered(copy_ids)})"
+
+
+_FROM = "FROM collection c JOIN printings p ON p.printing_id = c.printing_id"
+
+
+def _covered(copy_ids: Optional[str]) -> str:
     where = f"c.id IN ({copy_ids}) AND " if copy_ids else ""
     # `+c.status` keeps the planner off idx_collection_status: with no
     # sqlite_stat1 it takes that index and walks every owned copy once per
     # container instead of seeking the container's own ids.
-    return (
-        f"(SELECT ROUND(COALESCE(SUM({display_price_sql(conn)}), 0), 2)"
-        " FROM collection c JOIN printings p ON p.printing_id = c.printing_id "
-        + " ".join(enrich_price_joins(COPY_IS_FOIL))
-        + f" WHERE {where}+c.status IN ('owned', 'ordered'))"
-    )
+    return f"WHERE {where}+c.status IN ('owned', 'ordered')"

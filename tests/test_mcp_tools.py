@@ -20,7 +20,7 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "get_deck", "create_deck", "set_deck_lines", "release_deck", "delete_deck",
          "list_binders", "get_binder", "create_binder", "update_binder", "delete_binder",
          "add_binder_copies", "remove_binder_copies", "move_binder_copies",
-         "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
+         "set_binder_position", "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
          "list_wishlist", "get_wishlist_entry", "add_wishlist", "update_wishlist_entry",
          "fulfill_wishlist_entry", "delete_wishlist_entry",
          "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy",
@@ -36,6 +36,7 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "skip_photo_card", "delete_photo", "reset_photo", "refinish_photo", "detect_corners",
          "commit_corners",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
+         "get_value", "get_value_history", "get_set_values",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
          "receive_order", "delete_order"}
 INVALID_PARAMS = -32602
@@ -274,9 +275,10 @@ def test_get_card_refuses_an_unknown_card(world, arguments):
 # --- decks -----------------------------------------------------------------------
 
 def test_collection_summary_counts_owned_reserved_and_free_copies(world):
+    value = world.api("GET", "/api/collection")["total_value"]
     assert world.ok("collection_summary") == {
         "owned_copies": 4, "reserved_copies": 0, "available_copies": 4,
-        "decks": 0, "deck_groups": 0}
+        "decks": 0, "deck_groups": 0, "total_value": value}
     deck = world.deck()
     world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
     mcp_world.execute(world.db, "INSERT INTO binders (id, name, created_at, updated_at) "
@@ -285,7 +287,7 @@ def test_collection_summary_counts_owned_reserved_and_free_copies(world):
                       (world.other["copy_ids"][0],))
     assert world.ok("collection_summary") == {
         "owned_copies": 4, "reserved_copies": 1, "available_copies": 2,
-        "decks": 1, "deck_groups": 0}
+        "decks": 1, "deck_groups": 0, "total_value": value}
 
 
 def test_create_deck_returns_the_deck_and_list_decks_lists_it(world):
@@ -891,6 +893,113 @@ def test_remove_binder_copies_takes_out_only_the_copies_named(world):
     got = world.ok("remove_binder_copies", id=binder, copy_ids=[first])
     assert [c["copy_id"] for c in got["copies"]] == [second]
     assert [c["binder_id"] for c in _copies(world, world.two)] == [None, binder]
+
+
+def _positions(world, binder):
+    return [(c["id"], c["page"], c["slot"])
+            for c in world.api("GET", f"/api/binders/{binder}/cards")]
+
+
+def _position(world, binder, copy_id, page, slot):
+    return world.api("PUT", f"/api/binders/{binder}/cards/{copy_id}",
+                     json={"page": page, "slot": slot})
+
+
+def test_the_binder_card_list_returns_positions_sorted_by_page_then_slot(world):
+    a, b = world.two["copy_ids"]
+    c, = world.one["copy_ids"]
+    d, = world.other["copy_ids"]
+    binder = _binder(world, copy_ids=[a, b, c, d])
+    _position(world, binder, a, 2, 1)
+    _position(world, binder, c, 1, 9)
+    _position(world, binder, d, 1, 2)
+    assert _positions(world, binder) == [(d, 1, 2), (c, 1, 9), (a, 2, 1), (b, None, None)]
+    _position(world, binder, d, None, None)
+    assert _positions(world, binder)[0] == (c, 1, 9)
+    assert dict((i, (p, s)) for i, p, s in _positions(world, binder))[d] == (None, None)
+
+
+@pytest.mark.parametrize("move", ["api_move", "tool_move", "remove", "delete", "to_deck"])
+def test_a_copy_that_leaves_its_binder_has_no_position(world, move):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world, "A", [copy])
+    other = _binder(world, "B")
+    _position(world, binder, copy, 3, 4)
+    if move == "api_move":
+        world.api("POST", f"/api/binders/{other}/cards/move", json={"collection_ids": [copy]})
+    elif move == "tool_move":
+        world.ok("move_binder_copies", id=other, copy_ids=[copy])
+    elif move == "remove":
+        world.ok("remove_binder_copies", id=binder, copy_ids=[copy])
+    elif move == "delete":
+        world.ok("delete_binder", id=binder)
+    else:
+        deck = world.built_deck()
+        world.api("POST", "/api/decks/%d/cards/move" % deck, json={"collection_ids": [copy]})
+    assert mcp_world.query(
+        world.db, "SELECT binder_page, binder_slot FROM collection WHERE id = ?",
+        (copy,)) == [(None, None)]
+
+
+def test_moving_a_copy_to_the_binder_it_is_in_keeps_its_position(world):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world, copy_ids=[copy])
+    _position(world, binder, copy, 3, 4)
+    world.ok("move_binder_copies", id=binder, copy_ids=[copy])
+    assert _positions(world, binder) == [(copy, 3, 4)]
+
+
+def test_the_binder_endpoints_take_slots_per_page_on_create_and_update(world):
+    made = world.api("POST", "/api/binders", json={"name": "A", "slots_per_page": 4})
+    assert made["slots_per_page"] == 4
+    url = f"/api/binders/{made['id']}"
+    assert world.api("PUT", url, json={"slots_per_page": 16})["slots_per_page"] == 16
+    headers = {"Authorization": f"Bearer {world.tokens['alice']}"}
+    for bad in (0, None, "4"):
+        assert world.client.put(url, json={"slots_per_page": bad}, headers=headers).status_code == 400
+    assert world.client.post("/api/binders", json={"name": "B", "slots_per_page": 0},
+                             headers=headers).status_code == 400
+    assert [b["slots_per_page"] for b in world.api("GET", "/api/binders")] == [16]
+
+
+def test_set_binder_position_sets_reads_and_clears_a_position(world):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world, copy_ids=[copy])
+    got = world.ok("set_binder_position", id=binder, copy_id=copy, page=2, slot=5)
+    assert got == world.ok("get_binder", id=binder)
+    assert [(c["copy_id"], c["page"], c["slot"]) for c in got["copies"]] == [(copy, 2, 5)]
+    cleared = world.ok("set_binder_position", id=binder, copy_id=copy, page=None, slot=None)
+    assert [(c["page"], c["slot"]) for c in cleared["copies"]] == [(None, None)]
+
+
+@pytest.mark.parametrize("page,slot", [(1, None), (None, 1), (0, 1), (1, 0), (1, 10),
+                                       (1.5, 1), ("1", 1), (True, 1)])
+def test_a_position_that_is_not_a_slot_of_the_binder_is_refused(world, page, slot):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world, copy_ids=[copy])
+    r = world.client.put(f"/api/binders/{binder}/cards/{copy}", json={"page": page, "slot": slot},
+                         headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert r.status_code == 400, r.text
+    assert _positions(world, binder) == [(copy, None, None)]
+
+
+def test_a_position_is_refused_for_a_copy_that_is_not_in_the_binder(world):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world)
+    assert "not in this binder" in world.refused(
+        "set_binder_position", id=binder, copy_id=copy, page=1, slot=1)
+
+
+def test_slots_per_page_is_the_binders_own_setting(world):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world, "Big", [copy], slots_per_page=12)
+    assert world.ok("get_binder", id=binder)["binder"]["slots_per_page"] == 12
+    assert _binder(world, "Plain") and world.ok("list_binders")["binders"][1]["slots_per_page"] == 9
+    world.ok("set_binder_position", id=binder, copy_id=copy, page=1, slot=12)
+    # Shrinking the page under a filled slot would leave a position the binder has not got.
+    world.refused("update_binder", id=binder, slots_per_page=4)
+    assert world.ok("get_binder", id=binder)["binder"]["slots_per_page"] == 12
+    assert world.ok("update_binder", id=binder, slots_per_page=18)["binder"]["slots_per_page"] == 18
 
 
 @pytest.mark.parametrize("tool", ["add_binder_copies", "move_binder_copies"])
