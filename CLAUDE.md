@@ -551,6 +551,10 @@ The binder tools and the `/api/binders` routes share `BinderRepository`, which h
 a binder has a name, and `add_cards` / `remove_cards` / `move_cards` change every copy named or
 none. `move_binder_copies` moves only copies already in a binder, so it never changes a deck; the
 page's "Move to Binder" (`/cards/move`) also takes a copy off its deck.
+A copy's position is `collection.binder_page` / `binder_slot` (both NULL when unsaid), set by
+`set_position` (`PUT /api/binders/<id>/cards/<copy_id>`, `set_binder_position`) against the
+binder's own `slots_per_page`. The `collection_position_follows_binder` trigger clears it when
+`binder_id` changes, so a new writer of that column needs no code of its own.
 
 ### HTTP response semantics — one door, policy keyed on the response
 
