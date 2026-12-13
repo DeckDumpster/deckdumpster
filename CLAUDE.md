@@ -160,6 +160,7 @@ a user can reach.
 | `/card/:set/:cn` | Standalone card detail page (printings, copies, price chart, history) |
 | `/decks`, `/decks/:id`, `/deck-builder/:id` | Deck list + unified detail/builder page |
 | `/binders`, `/binders/:id` | Binder list, and the page of one binder |
+| `/boxes`, `/boxes/:id` | Box list, and the page of one box |
 | `/sealed` | Sealed product inventory and open-pack flow |
 | `/orders`, `/orders/:id` | Order list + per-order detail |
 | `/crack` | Virtual booster pack cracker |
@@ -572,10 +573,15 @@ the set, not the view. Both count printings, never copies.
 `filter` or `sections` is a 400 via `PageParamError`, never a silent clamp or fallback.
 
 ### Lists of containers
-Decks, Cubes, Binders and a deck group's decks are one list: `static/container-list.js` owns
+Decks, Cubes, Binders, Boxes and a deck group's decks are one list: `static/container-list.js` owns
 tiles, table, view toggle, sort control, the Value and Last changed columns and the New button,
 and keeps view and sort in localStorage. A page passes where an entry leads and its own columns;
 what a list of decks shows is `static/deck-list.js`. A new column is also a sort field.
+
+### Binder and box pages
+`/binders/:id` and `/boxes/:id` are one page, `static/container-page.js` (rows, add, remove, move to
+either kind, edit, delete). `binder.js` and `box.js` pass what differs: the form, the headed facts,
+and the binder's page and slot.
 
 ### Binder writes
 The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:

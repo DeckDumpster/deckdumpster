@@ -837,6 +837,7 @@ def test_a_wide_screen_leaves_status_and_location_to_their_columns(page, monkeyp
     ({"kind": "deck", "id": 3, "name": "Burn"}, "/decks/3"),
     ({"kind": "cube", "id": 7, "name": "Vintage <Cube>"}, "/cubes/7"),
     ({"kind": "binder", "id": 2, "name": 'The "Good" Binder'}, "/binders/2"),
+    ({"kind": "box", "id": 5, "name": "Shoebox"}, "/boxes/5"),
     ({"kind": "order", "id": 1, "name": "Card Shop #A-1"}, "/orders/1"),
     ({"kind": "unassigned", "id": None, "name": "Unassigned"}, None),
     ({"kind": "mixed", "id": None, "name": "mixed"}, None),

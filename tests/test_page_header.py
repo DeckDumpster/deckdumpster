@@ -32,6 +32,7 @@ SAMPLES = {
     "/orders/": "/orders/1",
     "/cubes/": "/cubes/1",
     "/binders/": "/binders/1",
+    "/boxes/": "/boxes/1",
 }
 PATHS = [SAMPLES[r.path] if r.parametrized else r.path for r in PAGE_ROUTES]
 
@@ -124,7 +125,7 @@ def test_every_site_header_carries_one_link_set(server):
         block = re.search(r'<div class="site-header">(.*?)</div>', html, re.S).group(1)
         sets.add(tuple(re.findall(r'<a href="([^"]+)"', block)))
     assert len(sets) == 1, sets
-    assert {"/cubes", "/orders", "/sets"} <= set(next(iter(sets)))
+    assert {"/boxes", "/cubes", "/orders", "/sets"} <= set(next(iter(sets)))
 
 
 def test_every_page_reaches_the_site_header_rules(server):

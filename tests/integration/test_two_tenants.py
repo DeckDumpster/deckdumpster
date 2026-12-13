@@ -244,6 +244,7 @@ def _page_urls(ids):
         "/orders/": f"/orders/{ids['order']}",
         "/cubes/": f"/cubes/{ids['cube']}",
         "/binders/": f"/binders/{ids['binder']}",
+        "/boxes/": f"/boxes/{ids['box']}",
     }
     return [samples[r.path] if r.parametrized else r.path for r in PAGE_ROUTES]
 
@@ -255,7 +256,9 @@ def secrets(alice):
     assert status == 201, deck
     status, binder = alice.json("POST", "/api/binders", {"name": "ntly-secret-binder"})
     assert status == 201, binder
-    return ["ntly-secret-deck", "ntly-secret-binder"]
+    status, box = alice.json("POST", "/api/boxes", {"name": "ntly-secret-box"})
+    assert status == 201, box
+    return ["ntly-secret-deck", "ntly-secret-binder", "ntly-secret-box"]
 
 
 def test_every_page_renders_for_both_tenants_and_leaks_nothing(alice, bobby, ids, secrets):

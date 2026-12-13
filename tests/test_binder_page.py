@@ -1,6 +1,6 @@
 """The binder page: the binder's copies on the shared card list, with add, remove and move.
 
-The real `binder.html` / `binder.js` in Chromium with the binder API answered by
+The real `binder.html` / `binder.js` / `container-page.js` in Chromium with the binder API answered by
 `page.route`, as `test_cube_page.py` does.
 
 To run: uv run pytest tests/test_binder_page.py -v
@@ -54,7 +54,7 @@ def _fulfill(route):
         WRITES.append((req.method, path, json.loads(req.post_data)))
         route.fulfill(status=200, content_type="application/json", body='{"ok": true, "count": 1}')
         return
-    answers = {"/api/binders": [BINDER, OTHER], "/api/binders/1": BINDER,
+    answers = {"/api/binders": [BINDER, OTHER], "/api/binders/1": BINDER, "/api/boxes": [],
                "/api/binders/1/cards": COPIES, "/api/collection/copies": PICKED,
                "/api/collection": {"total": 1, "rows": [{**_copy(8, "Ornithopter"), "qty": 2}]}}
     if path in answers:

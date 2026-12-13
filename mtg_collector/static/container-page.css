@@ -1,0 +1,21 @@
+/* container-page.css — what only the binder and box pages have; the rest is deck-builder.css / card-list-view.css. */
+.deck-list { min-width: 0; }
+.deck-header h2 { overflow-wrap: anywhere; min-width: 0; }
+.container-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.container-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; font-size: 0.85rem; margin-bottom: 12px; overflow-wrap: anywhere; }
+.container-meta dt { color: var(--text-secondary); }
+.container-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.container-toolbar select { max-width: 100%; }
+.copy-line { flex-wrap: wrap; }
+.copy-line .card-name { flex: 1 1 8em; }
+.copy-line .set-cell, .copy-line .condition, .copy-line .copy-status, .copy-line .holder { font-size: 0.8rem; color: var(--text-secondary); }
+.position { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.8rem; color: var(--text-secondary); }
+.position input { width: 4em; }
+.copy-line .price { min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.copy-line a, .tile-controls a { color: var(--link-color); }
+.copy-line .card-name a { color: var(--text-primary); }
+.tile-controls { justify-content: center; flex-wrap: wrap; font-size: 0.75rem; gap: 4px; }
+.error { color: #ff6b6b; }
+.copy-list { overflow-wrap: anywhere; }
+/* Room under the search field for its dropdown, which the modal would otherwise clip. */
+#add-cards-modal .picker-cards { min-height: 260px; }

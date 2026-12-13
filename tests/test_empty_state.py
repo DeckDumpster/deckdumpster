@@ -137,6 +137,7 @@ def _act(page, sentence):
 
 @pytest.mark.parametrize("path, sentence, opened", [
     ("/binders", "No binders yet.", "#binder-modal.active"),
+    ("/boxes", "No boxes yet.", "#box-modal.active"),
     ("/decks", "No decks yet.", "#deck-modal.active"),
     ("/sealed", "No sealed products yet.", "#add-search-input"),
 ])
@@ -285,3 +286,14 @@ def test_the_booster_sheet_action_focuses_the_set_search(browser_page):
     browser_page.evaluate("document.activeElement.blur()")
     _act(browser_page, "No booster sheets yet.")
     assert browser_page.evaluate("document.activeElement.id") == "set-input"
+
+
+def test_an_empty_box_offers_to_add_a_card(browser_page):
+    box = browser_page.request.post("/api/boxes", data={"name": "Empty box"})
+    assert box.ok
+    try:
+        browser_page.goto(f"/boxes/{box.json()['id']}")
+        _act(browser_page, "No cards in this box yet.")
+        browser_page.wait_for_selector("#add-cards-modal.active")
+    finally:
+        browser_page.request.delete(f"/api/boxes/{box.json()['id']}")
