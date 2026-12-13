@@ -3231,6 +3231,7 @@ def test_the_box_tools_create_fill_move_and_delete(world):
 
     filled = world.ok("add_box_copies", id=box, copy_ids=[first, second])
     assert sorted(c["copy_id"] for c in filled["copies"]) == [first, second]
+    assert [c["status"] for c in filled["copies"]] == ["owned", "owned"]
     assert world.ok("get_box", id=box)["box"]["card_count"] == 2
     out = world.ok("remove_box_copies", id=box, copy_ids=[second])
     assert [c["copy_id"] for c in out["copies"]] == [first]
