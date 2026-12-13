@@ -232,8 +232,11 @@ class DeckBuilderService:
         return matched
 
     def _get_cards_with_text(self, deck_id: int) -> list[dict]:
-        """Get deck cards including oracle_text (needed for role classification)."""
-        from mtg_collector.db.models import DECK_STATE_CONSTRUCTED
+        """The cards the audit and mana analysis count, each with a ``quantity``.
+
+        A constructed deck counts the rows of what it holds, any other deck the
+        lines of its planned list.
+        """
         deck = self.repo.get(deck_id)
         if deck and deck["state_id"] != DECK_STATE_CONSTRUCTED:
             rows = self.conn.execute(
@@ -254,7 +257,8 @@ class DeckBuilderService:
             """SELECT col.id, dc.printing_id, col.finish, dc.zone AS deck_zone,
                       p.set_code, p.collector_number, p.rarity, p.image_uri,
                       c.name, c.type_line, c.mana_cost, c.cmc,
-                      c.colors, c.color_identity, c.oracle_text, p.oracle_id
+                      c.colors, c.color_identity, c.oracle_text, p.oracle_id,
+                      1 AS quantity
                FROM deck_cards dc
                JOIN printings p ON dc.printing_id = p.printing_id
                JOIN cards c ON p.oracle_id = c.oracle_id
@@ -293,10 +297,10 @@ class DeckBuilderService:
             type_line = (card.get("type_line") or "").lower()
             if "land" in type_line and "creature" not in type_line:
                 continue
-            nonland_count += 1
+            nonland_count += card["quantity"]
             cmc = int(card.get("cmc") or 0)
             bucket = min(cmc, 7)  # 7+ grouped
-            curve[bucket] = curve.get(bucket, 0) + 1
+            curve[bucket] = curve.get(bucket, 0) + card["quantity"]
 
         # EDHREC recommendations (if table exists)
         edhrec_recs = []
@@ -306,7 +310,8 @@ class DeckBuilderService:
         # Category tracking (template roles + sub-plans, all explicit assignments)
         template_status = {}
         sub_plan_status = []
-        cards_by_id = {c["id"]: c for c in cards}
+        # Assignments name copies, so they are matched against the held ones.
+        held_by_id = {c["id"]: c for c in self.repo.get_cards(deck_id)}
         sub_plans_raw = deck.get("sub_plans")
         template_names = set(DeckTemplate.TARGETS.keys())
 
@@ -314,8 +319,8 @@ class DeckBuilderService:
             all_categories = json.loads(sub_plans_raw)
             for cat in all_categories:
                 assigned_ids = cat.get("cards", [])
-                matched_names = [cards_by_id[cid]["name"]
-                                 for cid in assigned_ids if cid in cards_by_id]
+                matched_names = [held_by_id[cid]["name"]
+                                 for cid in assigned_ids if cid in held_by_id]
                 count = len(matched_names)
                 target = cat.get("target", 0)
                 gap = target - count
@@ -368,7 +373,7 @@ class DeckBuilderService:
             "plan": deck.get("plan"),
             "commander": cmd_name,
             "color_identity": cmd_ci,
-            "card_count": len(cards),
+            "card_count": sum(c["quantity"] for c in cards),
             "nonland_count": nonland_count,
             "template": template_comparison,
             "sub_plans": sub_plan_status,
@@ -533,6 +538,47 @@ class DeckBuilderService:
 
         return results
 
+    def hold_copy(self, deck_id: int, collection_id: int,
+                  zone: str = "mainboard") -> int:
+        """Put a copy in the deck; a deck that is not constructed also plans it.
+
+        Returns how many copies were added. The caller commits.
+        """
+        added = self.repo.add_cards(deck_id, [collection_id], zone)
+        if added and self.repo.get(deck_id)["state_id"] != DECK_STATE_CONSTRUCTED:
+            self._plan_held_card(deck_id, collection_id, zone)
+        return added
+
+    def _plan_held_card(self, deck_id: int, collection_id: int, zone: str) -> None:
+        """Raise the plan until it lists every copy of this card the deck holds."""
+        copy = self.conn.execute(
+            """SELECT col.printing_id, col.finish, p.oracle_id
+               FROM collection col JOIN printings p ON col.printing_id = p.printing_id
+               WHERE col.id = ?""",
+            (collection_id,),
+        ).fetchone()
+        short = self.conn.execute(
+            """SELECT
+                 (SELECT COUNT(*) FROM deck_cards dc
+                  JOIN printings p ON dc.printing_id = p.printing_id
+                  WHERE dc.deck_id = :deck AND p.oracle_id = :oracle
+                    AND dc.collection_id IS NOT NULL)
+               - (SELECT COALESCE(SUM(e.quantity), 0) FROM deck_expected_cards e
+                  JOIN printings p ON e.printing_id = p.printing_id
+                  WHERE e.deck_id = :deck AND p.oracle_id = :oracle)""",
+            {"deck": deck_id, "oracle": copy["oracle_id"]},
+        ).fetchone()[0]
+        if short <= 0:
+            return
+        # A printing has one line per zone, so a line in another finish takes it.
+        self.conn.execute(
+            """INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT (deck_id, printing_id, zone)
+               DO UPDATE SET quantity = quantity + excluded.quantity""",
+            (deck_id, copy["printing_id"], zone, short, copy["finish"]),
+        )
+
     def add_card(self, deck_id: int, collection_id: int,
                  categories: list[str] | None = None) -> dict:
         """Add a card to the deck. Validates singleton and color identity."""
@@ -590,8 +636,7 @@ class DeckBuilderService:
                             f"not within commander identity ({cmd_ci})"
                         )
 
-        # Add card to deck
-        self.repo.add_cards(deck_id, [collection_id], "mainboard")
+        self.hold_copy(deck_id, collection_id)
         self.conn.commit()
 
         # Assign to categories (template roles and/or sub-plans)
@@ -1044,27 +1089,7 @@ class DeckBuilderService:
                 cmd_ci = json.loads(row["color_identity"]) if isinstance(row["color_identity"], str) else row["color_identity"]
                 cmd_cmc = int(row["cmc"] or 0)
 
-        from mtg_collector.db.models import DECK_STATE_CONSTRUCTED
-        if deck["state_id"] != DECK_STATE_CONSTRUCTED:
-            cards = self.conn.execute(
-                """SELECT c.name, c.mana_cost, c.cmc, c.type_line
-                   FROM deck_expected_cards e
-                   JOIN printings p ON e.printing_id = p.printing_id
-                   JOIN cards c ON p.oracle_id = c.oracle_id
-                   WHERE e.deck_id = ?
-                   ORDER BY c.cmc, c.name""",
-                (deck_id,),
-            ).fetchall()
-        else:
-            cards = self.conn.execute(
-                """SELECT c.name, c.mana_cost, c.cmc, c.type_line
-                   FROM deck_cards dc
-                   JOIN printings p ON dc.printing_id = p.printing_id
-                   JOIN cards c ON p.oracle_id = c.oracle_id
-                   WHERE dc.deck_id = ?
-                   ORDER BY c.cmc, c.name""",
-                (deck_id,),
-            ).fetchall()
+        cards = self._get_cards_with_text(deck_id)
 
         color_symbols = {"W": "White", "U": "Blue", "B": "Black", "R": "Red", "G": "Green"}
         pip_counts = {c: 0 for c in color_symbols}
@@ -1077,28 +1102,29 @@ class DeckBuilderService:
             type_line = (card["type_line"] or "").lower()
             is_land = "land" in type_line and "creature" not in type_line
 
+            quantity = card["quantity"]
             if is_land:
-                land_count += 1
+                land_count += quantity
                 continue
 
-            spell_count += 1
+            spell_count += quantity
             mana_cost = card["mana_cost"] or ""
             cmc = int(card["cmc"] or 0)
             bucket = min(cmc, 7)
-            curve[bucket] = curve.get(bucket, 0) + 1
+            curve[bucket] = curve.get(bucket, 0) + quantity
 
             symbols = re.findall(r"\{([^}]+)\}", mana_cost)
             for sym in symbols:
                 if sym in color_symbols:
-                    pip_counts[sym] += 1
+                    pip_counts[sym] += quantity
                 elif "/" in sym:
                     for part in sym.split("/"):
                         if part in color_symbols:
-                            pip_counts[part] += 1
+                            pip_counts[part] += quantity
                 elif sym == "X":
                     pass
                 elif sym.isdigit():
-                    generic_total += int(sym)
+                    generic_total += int(sym) * quantity
 
         total_colored_pips = sum(pip_counts.values())
         active_colors = {c: n for c, n in pip_counts.items() if n > 0}
