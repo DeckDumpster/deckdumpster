@@ -264,6 +264,10 @@ def test_a_line_with_copies_in_the_mail_says_so_and_is_not_filed_as_held(page):
     _load(page, [*CUBE["lines"][:2], birds])
 
     assert "on order 2" in page.locator('.line[data-oracle-id="birds"] .cube-badges').inner_text()
+    page.locator('.line[data-oracle-id="birds"] .price').click()
+    page.wait_for_selector(".card-modal-overlay.active .cube-counts")
+    assert "2 on order" in page.locator(".card-modal-overlay .cube-counts").first.inner_text()
+    page.keyboard.press("Escape")
     page.locator("#filter-status").select_option("held")
     assert _names(page, ".line") == []
 
