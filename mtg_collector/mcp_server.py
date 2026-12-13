@@ -13,11 +13,15 @@ answered as a JSON-RPC error; its high-level server answers with a tool result.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import json
 import os
+import uuid
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 
 import anyio
@@ -72,6 +76,10 @@ from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
 from mtg_collector.utils import CONDITIONS
 
 SERVER_NAME = "deckdumpster"
+#: The SDK stops a request at 4 MiB, which refuses ordinary phone photos. The
+#: Upload page has no limit of its own; Cloudflare, in front of the site, stops a
+#: request at 100 MB, so this is the same bound.
+MAX_REQUEST_BYTES = 100 * 1024 * 1024
 ZONES = ["mainboard", "sideboard", "commander"]
 MAX_CARD_BATCH = 500
 #: The tool's ``decks`` values, and the repository's name for each.
@@ -108,6 +116,14 @@ class _Tenant:
 
     def __init__(self, db_path: str):
         self.db_path = db_path
+
+    @property
+    def tenant_id(self) -> str | None:
+        """What images and recognition keys are filed under; None single-tenant."""
+        from mtg_collector.access import multitenant_enabled
+        from mtg_collector.tenancy.context import current_tenant
+
+        return current_tenant().value if multitenant_enabled() else None
 
     def database(self):
         from mtg_collector.cli import crack_pack_server as cps
@@ -152,6 +168,7 @@ def _object(properties: dict | None = None, required: tuple = ()) -> dict:
 _STRING = {"type": "string"}
 _ID = {"type": "integer", "minimum": 1, "maximum": _SQLITE_INT_MAX}
 _DECK_ID = _object({"id": _ID}, ("id",))
+_CARD_IDX = {"type": "integer", "minimum": 0, "maximum": _SQLITE_INT_MAX}
 
 
 def _search_description() -> str:
@@ -1045,6 +1062,234 @@ def _build_cube_list(tenant: _Tenant, args: dict) -> dict:
         return _cube_document(repo, cube_id)
 
 
+@contextlib.contextmanager
+def _ingest_transaction(tenant: _Tenant):
+    """A transaction whose refusals, from an ingest step, are the tool's."""
+    from mtg_collector.cli.crack_pack_server import IngestRefused
+
+    with tenant.transaction() as conn:
+        try:
+            yield conn
+        except IngestRefused as e:
+            raise Refusal(str(e)) from None
+
+
+def _photo_bytes(args: dict) -> tuple[str, bytes]:
+    """The filename and bytes of the image a call carries."""
+    from mtg_collector.cli.crack_pack_server import IMAGE_EXTENSIONS
+
+    name = args["filename"]
+    if "/" in name or "\\" in name or "\0" in name:
+        raise Refusal(f"filename must be a plain filename, not {name!r}")
+    if Path(name).suffix.lower() not in IMAGE_EXTENSIONS:
+        raise Refusal(f"filename must end in {', '.join(IMAGE_EXTENSIONS)}")
+    try:
+        data = base64.b64decode(args["image"], validate=True)
+    except (binascii.Error, ValueError):
+        raise Refusal("image is not valid base64") from None
+    if not data:
+        raise Refusal("image is empty")
+    return name, data
+
+
+def _require_recognition(tenant: _Tenant, what: str) -> None:
+    from mtg_collector.cli.crack_pack_server import IngestRefused, require_recognition
+
+    try:
+        require_recognition(tenant.tenant_id, what)
+    except IngestRefused as e:
+        raise Refusal(str(e)) from None
+
+
+def _upload_photo(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import add_ingest_image
+    from mtg_collector.tenancy import images as image_store
+
+    _require_recognition(tenant, "card identification")
+    name, data = _photo_bytes(args)
+    set_hint = (args.get("set_hint") or "").strip() or None
+    with _ingest_transaction(tenant) as conn:
+        try:
+            added = add_ingest_image(
+                conn, tenant.db_path, tenant.tenant_id, name, data, set_hint)
+        except image_store.ImageExists:
+            raise Refusal(
+                f"an image named {name!r} is already stored; use another filename") from None
+    return {"id": added["id"]}
+
+
+def _get_photo(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import photo_view
+
+    with _ingest_transaction(tenant) as conn:
+        return photo_view(conn, int(args["id"]))
+
+
+def _list_photos(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import (
+        pending_disambiguation,
+        recent_ingest_images,
+    )
+
+    with _ingest_transaction(tenant) as conn:
+        if args.get("disambiguation"):
+            return {"cards": pending_disambiguation(conn)}
+        return {"photos": recent_ingest_images(conn)}
+
+
+def _require_recognised(photo: dict) -> None:
+    if photo["status"] in ("READY_FOR_OCR", "PROCESSING", "ERROR"):
+        raise Refusal(f"photo {photo['id']} is not recognised (status {photo['status']})")
+
+
+def _review_card(conn, photo: dict, card_idx: int) -> dict:
+    """The photo's card a review call names, once recognition has produced it."""
+    _require_recognised(photo)
+    if card_idx >= len(photo["cards"]):
+        raise Refusal(
+            f"photo {photo['id']} has no card_idx {card_idx}; it has "
+            f"{len(photo['cards'])} card(s), numbered from 0")
+    card = photo["cards"][card_idx]
+    if card["state"] == "already_ingested":
+        raise Refusal(
+            f"card_idx {card_idx} was filed from an earlier upload of this image; "
+            "change it on that photo")
+    return card
+
+
+def _chosen_finish(conn, printing_id: str, finish: str | None) -> str:
+    """The finish asked for, else the one recognition would pick: nonfoil if offered."""
+    printing = PrintingRepository(conn).get(printing_id)
+    if finish is None and printing is not None and len(printing.finishes) > 1:
+        finish = "nonfoil" if "nonfoil" in printing.finishes else printing.finishes[0]
+    return _offered_finish(conn, printing_id, finish)
+
+
+def _confirm_photo_cards(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import (
+        confirm_card,
+        file_ingest_images,
+        photo_view,
+    )
+
+    image_id = int(args["id"])
+    with _ingest_transaction(tenant) as conn:
+        photo = photo_view(conn, image_id)
+        _require_recognised(photo)
+        # Every choice is judged before any is written: the steps commit as they go.
+        choices = {}
+        for choice in args.get("cards", []):
+            card_idx = int(choice["card_idx"])
+            card = _review_card(conn, photo, card_idx)
+            if card_idx in choices:
+                raise Refusal(f"card_idx {card_idx} is given twice")
+            printing_id = choice["printing_id"]
+            finish = _chosen_finish(conn, printing_id, choice.get("finish"))
+            if card["copy_id"] is not None:
+                if (printing_id, finish) != (card["printing_id"], card["finish"]):
+                    raise Refusal(
+                        f"card_idx {card_idx} is already in the collection as copy "
+                        f"{card['copy_id']}; change it with correct_photo_card")
+                continue
+            choices[card_idx] = (printing_id, finish)
+        for card_idx, (printing_id, finish) in choices.items():
+            confirm_card(conn, image_id, card_idx, printing_id, finish)
+        _, copy_ids = file_ingest_images(conn, image_id)
+        return {"copy_ids": copy_ids, "photo": photo_view(conn, image_id)}
+
+
+def _correct_photo_card(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import correct_card, photo_view
+
+    image_id, card_idx = int(args["id"]), int(args["card_idx"])
+    with _ingest_transaction(tenant) as conn:
+        _review_card(conn, photo_view(conn, image_id), card_idx)
+        finish = _chosen_finish(conn, args["printing_id"], args.get("finish"))
+        correct_card(conn, image_id, card_idx, args["printing_id"], finish)
+        return photo_view(conn, image_id)
+
+
+def _skip_photo_card(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import photo_view, skip_card
+
+    image_id, card_idx = int(args["id"]), int(args["card_idx"])
+    with _ingest_transaction(tenant) as conn:
+        card = _review_card(conn, photo_view(conn, image_id), card_idx)
+        if card["copy_id"] is not None:
+            raise Refusal(
+                f"card_idx {card_idx} is already in the collection as copy {card['copy_id']}; "
+                "change it with correct_photo_card or remove it with delete_copy")
+        skip_card(conn, image_id, card_idx)
+        return photo_view(conn, image_id)
+
+
+def _delete_photo(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import delete_image
+
+    image_id = int(args["id"])
+    with _ingest_transaction(tenant) as conn:
+        delete_image(conn, tenant.tenant_id, image_id)
+    return {"deleted": image_id}
+
+
+def _reset_photo(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import photo_view, reset_image
+
+    # Refused before the copies are removed: without a key nothing would re-identify them.
+    _require_recognition(tenant, "card identification")
+    image_id = int(args["id"])
+    with _ingest_transaction(tenant) as conn:
+        reset_image(conn, tenant.db_path, tenant.tenant_id, image_id)
+        return photo_view(conn, image_id)
+
+
+def _refinish_photo(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import photo_view, refinish_image
+
+    image_id = int(args["id"])
+    with _ingest_transaction(tenant) as conn:
+        # Card detail offers Refinish from a filed copy only. On any other photo it
+        # would mark an undecided or unrecognised one DONE.
+        if not any(c["state"] == "filed" for c in photo_view(conn, image_id)["cards"]):
+            raise Refusal(f"photo {image_id} has no filed card to refinish")
+        refinish_image(conn, image_id)
+        return photo_view(conn, image_id)
+
+
+def _detect_corners(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import IngestRefused, detect_card_corners
+
+    _require_recognition(tenant, "corner detection")
+    name, data = _photo_bytes(args)
+    opened = []
+
+    def connect():
+        opened.append(tenant.database())
+        return opened[-1]
+
+    try:
+        return detect_card_corners(connect, tenant.tenant_id, name, data)
+    except IngestRefused as e:
+        raise Refusal(str(e)) from None
+    finally:
+        for conn in opened:
+            conn.close()
+
+
+def _commit_corners(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import commit_corner_cards
+
+    # The page always sends one: a commit is always one batch.
+    batch_uuid = args.get("batch_uuid") or str(uuid.uuid4())
+    with _ingest_transaction(tenant) as conn:
+        printings = PrintingRepository(conn)
+        for card in args["cards"]:
+            if printings.get(card["printing_id"]) is None:
+                raise Refusal(f"unknown printing_id {card['printing_id']!r}")
+        result = commit_corner_cards(conn, tenant.tenant_id, {**args, "batch_uuid": batch_uuid})
+    return {**result, "batch_uuid": batch_uuid}
+
+
 def _require_order(repo: OrderRepository, order_id: int) -> None:
     if repo.get(order_id) is None:
         raise Refusal("order not found")
@@ -1317,6 +1562,105 @@ TOOLS = (
         "it and refuses a file whose lines or cards were altered in copying. A multi-face "
         "card's oracle_text is its faces' texts joined by a line holding //.",
         _DECK_ID, _get_deck),
+    ToolSpec(
+        "upload_photo",
+        "Send one photo of cards to be recognised, as the Upload page does: image is the "
+        "file's bytes in base64 and filename its name (.jpg, .jpeg, .png or .webp), which "
+        "must not already be stored. set_hint is a set code or name the cards are from. "
+        "Returns the photo's id at once; recognition runs in the background, and get_photo "
+        "reports it.",
+        _object({"filename": _STRING, "image": _STRING, "set_hint": _STRING},
+                ("filename", "image")),
+        _upload_photo),
+    ToolSpec(
+        "get_photo",
+        "One photo: its status (READY_FOR_OCR or PROCESSING while being recognised, ERROR "
+        "with error, READY_FOR_DISAMBIGUATION while a card is undecided, DONE when every "
+        "card is decided, INGESTED once in the collection) and its recognised cards. Each "
+        "card has card_idx, name, ocr_name, confidence (how sure OCR was of the least "
+        "certain text it read, 0 to 1), notes, state (pending, chosen, skipped, filed, or "
+        "already_ingested when the same image was filed before), printing_id and finish, "
+        "copy_id once filed, and candidates, most likely first.",
+        _object({"id": _ID}, ("id",)), _get_photo),
+    ToolSpec(
+        "list_photos",
+        "Photos not yet in the collection, newest first, as the Recent page lists them "
+        "(under photos). With disambiguation true, instead every undecided card across "
+        "all photos, as the Disambiguate page lists them (under cards: image_id, card_idx, "
+        "card_info, candidates).",
+        _object({"disambiguation": {"type": "boolean"}}), _list_photos),
+    ToolSpec(
+        "confirm_photo_cards",
+        "Add a recognised photo's cards to the collection. cards records your choice for "
+        "any of them first (card_idx, printing_id from its candidates or search_cards, and "
+        "finish, by default nonfoil when the printing has it); a card recognition already "
+        "chose needs none. The photo is filed once no card is undecided: copy_ids are the "
+        "copies added (none while a card is pending, and none for a photo already filed), "
+        "and photo is what get_photo returns. A filed card is changed with "
+        "correct_photo_card, not here.",
+        _object(
+            {"id": _ID, "cards": {"type": "array", "items": _object(
+                {"card_idx": _CARD_IDX, "printing_id": _STRING, "finish": _STRING},
+                ("card_idx", "printing_id"))}},
+            ("id",)),
+        _confirm_photo_cards),
+    ToolSpec(
+        "correct_photo_card",
+        "Change the printing or finish of one recognised card. Before the photo is filed "
+        "this changes what confirm_photo_cards will add; for a filed card it replaces the "
+        "copy, and is refused while a deck or cube holds it. Returns what get_photo "
+        "returns.",
+        _object({"id": _ID, "card_idx": _CARD_IDX, "printing_id": _STRING, "finish": _STRING},
+                ("id", "card_idx", "printing_id")),
+        _correct_photo_card),
+    ToolSpec(
+        "skip_photo_card",
+        "Leave one recognised card out of the collection. Returns what get_photo returns.",
+        _object({"id": _ID, "card_idx": _CARD_IDX}, ("id", "card_idx")),
+        _skip_photo_card),
+    ToolSpec(
+        "delete_photo",
+        "Delete a photo and its image. Copies already in the collection stay.",
+        _object({"id": _ID}, ("id",)), _delete_photo),
+    ToolSpec(
+        "reset_photo",
+        "Recognise a photo again from the start, as Card detail's Reprocess does. This "
+        "DELETES every copy the photo added to the collection. Refused, changing nothing, "
+        "while a deck or cube holds one of them. Returns what get_photo returns.",
+        _object({"id": _ID}, ("id",)), _reset_photo),
+    ToolSpec(
+        "refinish_photo",
+        "Take a photo's copies out of the collection so their finishes can be chosen again, "
+        "as Card detail's Refinish does. This REMOVES every copy the photo added; "
+        "recognition is kept, and confirm_photo_cards adds them again. Refused, changing "
+        "nothing, for a photo with no filed card, or while a deck or cube holds one of "
+        "the copies. Returns what get_photo returns.",
+        _object({"id": _ID}, ("id",)), _refinish_photo),
+    ToolSpec(
+        "detect_corners",
+        "Read a photo of card corners (rarity, number and set, bottom left), as Corner "
+        "ingest does: image is the file's bytes in base64 and filename its name. Returns "
+        "cards, each resolved to a printing_id with foil and condition, skipped readings, "
+        "errors, and the image_key to give commit_corners. Nothing is added yet.",
+        _object({"filename": _STRING, "image": _STRING}, ("filename", "image")),
+        _detect_corners),
+    ToolSpec(
+        "commit_corners",
+        "Add reviewed corner cards to the collection as one batch. image_key is from "
+        "detect_corners; each card needs printing_id and may set foil and condition "
+        "(detect_corners' card objects can be passed as they are). batch_uuid adds to "
+        "that batch, and without one a new batch is made; deck_id puts the copies in a "
+        "deck, in deck_zone. Returns added, batch_id and batch_uuid.",
+        _object(
+            {"image_key": _STRING,
+             "cards": {"type": "array", "minItems": 1, "items": {
+                 "type": "object", "required": ["printing_id"],
+                 "properties": {"printing_id": _STRING, "foil": {"type": "boolean"},
+                                "condition": {**_STRING, "enum": list(CONDITIONS)}}}},
+             "batch_uuid": _STRING, "deck_id": _ID,
+             "deck_zone": {**_STRING, "enum": ZONES}},
+            ("image_key", "cards")),
+        _commit_corners),
     ToolSpec(
         "create_deck", "Create an empty deck. deck_group names an existing group.",
         _object(
@@ -1947,7 +2291,9 @@ class McpEndpoint:
 
     @contextlib.asynccontextmanager
     async def run(self):
-        manager = StreamableHTTPSessionManager(self._server, json_response=True, stateless=True)
+        manager = StreamableHTTPSessionManager(
+            self._server, json_response=True, stateless=True,
+            max_request_body_size=MAX_REQUEST_BYTES)
         loop = asyncio.get_running_loop()
         async with manager.run():
             self._apps[loop] = StreamableHTTPASGIApp(manager)

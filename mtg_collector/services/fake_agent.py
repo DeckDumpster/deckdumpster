@@ -86,6 +86,26 @@ RESPONSES = {
 }
 
 
+#: Corner detections, as ``ClaudeVision.read_card_corners`` returns them.
+CORNER_RESPONSES = {
+    "d6e51a55cb0d624587ae3ea8ddb6d360": [  # Brimstone Mage
+        {"rarity": "U", "collector_number": "0137", "set": "ROE", "foil": False},
+    ],
+}
+
+
+def read_card_corners(image_path: str) -> tuple[list[dict], list[dict]]:
+    """Return a hardcoded corner reading for the given image, as (detections, skipped).
+
+    Raises ValueError if no reading is registered for the image's MD5.
+    """
+    md5 = hashlib.md5(Path(image_path).read_bytes()).hexdigest()
+    data = CORNER_RESPONSES.get(md5)
+    if data is None:
+        raise ValueError(f"No fake corner data for MD5={md5}")
+    return [dict(d) for d in data], []
+
+
 def run_agent(
     image_path: str,
     ocr_fragments: list[dict],
