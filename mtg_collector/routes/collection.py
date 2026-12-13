@@ -1039,7 +1039,7 @@ def collection_add(get_conn, data: dict):
 
     `finish` must be one the printing offers, and may be left out only when it
     offers one (`offered_finish`).  `qty` (default 1) adds that many identical
-    copies in one transaction; `id` is the first of them.
+    copies in one transaction; `ids` are theirs and `id` is the first.
 
     An optional `batch` descriptor — `{batch_uuid, batch_type, name,
     set_code}` — files the new copy under a batch, creating that batch on
@@ -1130,7 +1130,7 @@ def collection_add(get_conn, data: dict):
     finally:
         conn.close()
 
-    result = {"id": added[0]["id"]}
+    result = {"id": added[0]["id"], "ids": [a["id"] for a in added]}
     fulfilled = [a["fulfilled_wishlist_id"] for a in added if "fulfilled_wishlist_id" in a]
     if fulfilled:
         result["fulfilled_wishlist_id"] = fulfilled[0]

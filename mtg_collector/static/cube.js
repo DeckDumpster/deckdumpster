@@ -289,6 +289,54 @@ async function cubeOfferPrintings(line) {
 }
 
 // ── Adding a card: a name search over the whole catalogue, owned or not ──
+// Each result adds a line to the list, or a copy of the card that the cube then holds.
+document.body.insertAdjacentHTML('beforeend', `<div class="modal-backdrop" id="add-copy-modal"><div class="edit-modal">
+  <h3 id="add-copy-title"></h3><div id="add-copy-printings" class="swap-printings"></div><div id="add-copy-form"></div>
+  <div class="form-actions"><button class="secondary" data-close>Cancel</button></div></div></div>`);
+
+// Which printing was added is the person's choice; the line's own printing starts chosen.
+async function cubeAddCopy(oracleId, name) {
+  const box = cubeEl('add-copy-printings');
+  const form = cubeEl('add-copy-form');
+  cubeEl('add-copy-title').textContent = `Add a copy of ${name}`;
+  form.innerHTML = '';
+  box.innerHTML = '<div class="loading-state"><span class="spinner"></span> Loading...</div>';
+  cubeEl('add-copy-modal').classList.add('active');
+  let printings;
+  try {
+    printings = await cubeApi(`/api/printings/by-oracle/${encodeURIComponent(oracleId)}`);
+  } catch (e) {
+    box.innerHTML = `<p class="error">${cubeEsc(e.message)}</p>`;
+    throw e;
+  }
+  const choose = printing => {
+    box.innerHTML = swapOptionsHtml(printings, printing ? printing.printing_id : null);
+    form.innerHTML = '';
+    if (!printing) return;
+    toggleAddCopyForm(form, printing, { onAdded: (result, body) => {
+      cubeEl('add-copy-modal').classList.remove('active');
+      cubeHoldAdded(oracleId, result.ids, body.qty);
+    } });
+  };
+  box.onclick = e => {
+    const option = e.target.closest('.swap-option');
+    if (option) choose(printings.find(p => p.printing_id === option.dataset.pid));
+  };
+  const line = cubeLine(oracleId);
+  choose(printings.length === 1 ? printings[0]
+    : printings.find(p => line && p.printing_id === line.printing_id));
+}
+
+// The copies exist by now, so a refusal here is shown and nothing is undone.
+async function cubeHoldAdded(oracleId, copyIds, qty) {
+  const refusals = [];
+  const attempt = write => write.catch(e => refusals.push(e.message));
+  await attempt(cubeWrite('POST', `/api/cubes/${cubeMatch[1]}/hold`, { copy_ids: copyIds }));
+  if (!cubeLine(oracleId)) await attempt(cubeWrite('PUT', cubeLineUrl(oracleId), { qty, printing_id: null }));
+  await loadCube();
+  cubeEditError().innerHTML = refusals.map(m => `<div>${cubeEsc(m)}</div>`).join('');
+}
+
 function wireCubeAdd() {
   const input = document.getElementById('add-card');
   const list = document.getElementById('add-card-list');
@@ -300,14 +348,21 @@ function wireCubeAdd() {
     timer = setTimeout(async () => {
       const found = await cubeApi(`/api/cards/search?q=${encodeURIComponent(q)}`);
       if (input.value.trim() !== q) return;
-      list.innerHTML = found.map(c => `<div class="autocomplete-item" data-oracle-id="${cubeEsc(c.oracle_id)}">
-        <span>${cubeEsc(c.name)}</span><span class="mana-icons">${renderMana(c.mana_cost)}</span></div>`).join('');
+      list.innerHTML = found.map(c => `<div class="autocomplete-item add-result" data-oracle-id="${cubeEsc(c.oracle_id)}" data-name="${cubeEsc(c.name)}">
+        <div class="add-card-info"><span>${cubeEsc(c.name)}</span> <span class="mana-icons">${renderMana(c.mana_cost)}</span>
+          <div class="owned-count">Owned: ${c.owned_count}</div></div>
+        <div class="add-actions"><button type="button" class="edit-btn">Add to list</button>
+          <button type="button" class="edit-btn add-copy">Add a copy</button></div></div>`).join('');
       list.style.display = found.length ? 'block' : 'none';
     }, 250);
   });
   list.addEventListener('click', e => {
     const item = e.target.closest('.autocomplete-item');
     if (!item) return;
+    if (e.target.closest('.add-copy')) {
+      list.style.display = 'none';
+      return cubeAddCopy(item.dataset.oracleId, item.dataset.name);
+    }
     const line = cubeLine(item.dataset.oracleId);
     cubeSend('PUT', cubeLineUrl(item.dataset.oracleId),
               { qty: line ? line.qty + 1 : 1, printing_id: line ? line.printing_id : null },

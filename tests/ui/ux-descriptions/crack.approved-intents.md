@@ -25,7 +25,7 @@ is `crack_pack_initial_empty_state`.
 
 - `crack_pack_clear_all_picks` -- Open a pack, pick several cards, click "Clear All". Verify picks panel returns to empty state ("Click cards to pick them"), count shows "(0)", and all PICKED overlays in the grid are removed. Tests bulk pick management.
 
-- `crack_pack_zoom_card` -- Open a pack in normal mode, click a zoom badge. Verify the full-screen overlay appears with a large card image. Click the overlay to dismiss. Verify the zoom click did NOT toggle the card's pick state. Tests overlay open/close and event isolation.
+- `crack_pack_zoom_card` -- Open a pack in normal mode, click a card's magnifying glass. Verify the card modal appears with a large card image. Close it. Verify the click did NOT toggle the card's pick state. Tests modal open/close and event isolation.
 
 - `crack_pack_url_hash_share` -- Open a pack, capture the URL hash, reload the page with that hash, and verify the same pack is deterministically regenerated with matching cards. This is a high-value regression test for the sharing feature. Subsumes the proposed `crack_pack_url_hash_partial_reveal` -- partial reveal can be checked as a sub-step within this single intent.
 

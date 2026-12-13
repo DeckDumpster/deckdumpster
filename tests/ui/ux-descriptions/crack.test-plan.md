@@ -59,10 +59,10 @@ These cover core user flows and interactions not yet tested by existing intents.
 
 #### 2.6 `crack_pack_zoom_card.yaml`
 
-- **Description:** I can click the magnifying glass zoom badge on any face-up card to open a full-screen dark overlay showing a large card image (up to 85vh x 90vw). Clicking anywhere on the overlay closes it. The zoom badge click does not trigger pick toggling (event isolation via `stopPropagation`).
+- **Description:** I can click the magnifying glass on any face-up card to open the card modal showing a large card image and the add steppers. The click does not toggle the pick.
 - **Priority:** High
-- **UX flows/states covered:** Flow 11 (Zoom Into a Card), Interactive Elements (Zoom badge, Zoom overlay, Zoom image), Visual States (Zoom Overlay Active)
-- **Testability notes:** Fully testable. Verify `#zoom-overlay` gains class `active` when a zoom badge is clicked, `#zoom-img` src matches the card's image, and the overlay loses `active` class on click. Also verify that clicking zoom on a face-down card has no effect.
+- **UX flows/states covered:** Flow 11 (View a Card and Add It), Interactive Elements (Finish pips, View button, Card modal), Visual States (Card Modal Open)
+- **Testability notes:** Fully testable. Click `.tile-view`, verify `.card-modal-overlay` gains class `active`, close with `.card-modal-close`. A face-down card shows no button.
 
 #### 2.7 `crack_pack_url_hash_share.yaml`
 
@@ -126,10 +126,10 @@ These cover secondary flows, persistence, and deeper verification of already-par
 
 #### 2.15 `crack_pack_card_badges.yaml`
 
-- **Description:** Cards in an opened pack display contextual badges below the image: a zoom magnifying glass, Scryfall (SF) link with optional TCGplayer price, Card Kingdom (CK) link with optional price (when CK data available), and treatment badges (BL/SC/EA/FA) based on card properties. Badge visibility depends on card data and the `price_sources` setting.
+- **Description:** Cards in an opened pack display Scryfall (SF) link with optional TCGplayer price, Card Kingdom (CK) link with optional price (when CK data available), and treatment badges (BL/SC/EA/FA) over the art, based on card properties, with the finish pips below. Badge visibility depends on card data and the `price_sources` setting.
 - **Priority:** Medium
-- **UX flows/states covered:** Interactive Elements (SF badge, CK badge, Treatment badges, Zoom badge), Data Dependencies (Card Data Fields -- `border_color`, `frame_effects`, `is_full_art`, `tcg_price`, `ck_price`)
-- **Testability notes:** Limited. Treatment badges (BL, SC, EA, FA) require the generated pack to contain cards with those specific properties, which depends on pack randomness and fixture data. SF/CK badges depend on price data availability. A pre-identified seed that produces known card treatments would improve reliability. The zoom badge is always present and fully testable.
+- **UX flows/states covered:** Interactive Elements (SF badge, CK badge, Treatment badges, Finish pips, View button), Data Dependencies (Card Data Fields -- `border_color`, `frame_effects`, `is_full_art`, `tcg_price`, `ck_price`)
+- **Testability notes:** Limited. Treatment badges (BL, SC, EA, FA) require the generated pack to contain cards with those specific properties, which depends on pack randomness and fixture data. SF/CK badges depend on price data availability. A pre-identified seed that produces known card treatments would improve reliability. The finish pips and view button are always present and fully testable.
 
 #### 2.16 `crack_pack_url_hash_partial_reveal.yaml`
 
@@ -161,7 +161,7 @@ These cover edge cases, visual polish, and features with limited testability.
 - **Description:** When a pack contains foil cards, those cards display a rainbow color wash overlay (`::before` pseudo-element with repeating-linear-gradient) and an animated light streak (`::after` with `foil-streak` keyframes, 3s cycle). These effects are visible only when the card is face-up.
 - **Priority:** Low
 - **UX flows/states covered:** Dynamic Behavior (Foil Animation), Interactive Elements (Card front -- `foil` class)
-- **Testability notes:** **Limited testability.** Foil effects are CSS pseudo-element animations only verifiable via screenshot/Vision comparison. Requires a pack containing at least one foil card, which depends on randomness and fixture data. The `foil` class on `.card-front` is DOM-observable, but the visual effect itself needs Vision. A known seed producing a foil card would be needed.
+- **Testability notes:** **Limited testability.** Foil effects are CSS pseudo-element animations only verifiable via screenshot/Vision comparison. Requires a pack containing at least one foil card, which depends on randomness and fixture data. The `foil` class on `.sheet-card-img-wrap` is DOM-observable, but the visual effect itself needs Vision. A known seed producing a foil card would be needed.
 
 #### 2.20 `crack_pack_header_home_link.yaml`
 
@@ -183,7 +183,7 @@ These cover edge cases, visual polish, and features with limited testability.
 | Pack opening (surprise) | 1 | 0 | 1 |
 | Card reveal (individual) | 0 | 1 | 1 |
 | Pick management | 1 | 4 | 5 |
-| Zoom overlay | 0 | 1 | 1 |
+| Card modal | 0 | 1 | 1 |
 | Grid column controls | 0 | 1 | 1 |
 | CK prices | 0 | 1 | 1 |
 | URL hash sharing | 0 | 2 | 2 |
@@ -215,7 +215,7 @@ Maps each section of the UX description to the intents that cover it. Existing i
 | Flow 8 | Unpick a Card | `[P] crack_pack_unpick_card` |
 | Flow 9 | Remove a Pick from the Panel | `[P] crack_pack_remove_pick_from_panel` |
 | Flow 10 | Clear All Picks | `[P] crack_pack_clear_all_picks` |
-| Flow 11 | Zoom Into a Card | `[P] crack_pack_zoom_card` |
+| Flow 11 | View a Card and Add It | `[P] crack_pack_zoom_card` |
 | Flow 12 | Adjust Grid Column Count | `[P] crack_pack_grid_columns` |
 | Flow 13 | Update Card Kingdom Prices | `[P] crack_pack_ck_prices_update` |
 | Flow 14 | Share/Restore via URL Hash | `[P] crack_pack_url_hash_share`, `[P] crack_pack_url_hash_partial_reveal` |
@@ -242,13 +242,12 @@ Maps each section of the UX description to the intents that cover it. Existing i
 | Pack grid | `pack-grid` | `[E] crack_pack_normal_mode`, `[P] crack_pack_grid_columns` |
 | Card slots | `.card-slot` | `[E] crack_pack_normal_mode`, `[E] crack_pack_surprise_mode`, `[E] crack_pack_pick_cards` |
 | Card flip animation | `.face-down` toggle | `[E] crack_pack_surprise_mode`, `[P] crack_pack_reveal_individual_cards` |
-| Foil effects | `.card-front.foil` | `[P] crack_pack_foil_visual_effects` |
-| Zoom badge | `.badge.zoom-badge` | `[P] crack_pack_zoom_card` |
+| Foil effects | `.sheet-card-img-wrap.foil` | `[P] crack_pack_foil_visual_effects` |
+| View button | `.tile-view` | `[P] crack_pack_zoom_card` |
 | SF badge | `a.badge.link` (SF) | `[P] crack_pack_card_badges` |
 | CK badge | `a.badge.link` (CK) | `[P] crack_pack_card_badges` |
 | Treatment badges | `.badge.treatment` | `[P] crack_pack_card_badges` |
-| Zoom overlay | `zoom-overlay` | `[P] crack_pack_zoom_card` |
-| Zoom image | `zoom-img` | `[P] crack_pack_zoom_card` |
+| Card modal | `.card-modal-overlay` | `[P] crack_pack_zoom_card` |
 | Pick count | `pick-count` | `[E] crack_pack_pick_cards`, `[P] crack_pack_clear_all_picks`, `[P] crack_pack_unpick_card` |
 | Clear All button | `clear-picks` | `[P] crack_pack_clear_all_picks` |
 | Pick list | `pick-list` | `[E] crack_pack_pick_cards`, `[P] crack_pack_clear_all_picks` |
@@ -269,7 +268,7 @@ Maps each section of the UX description to the intents that cover it. Existing i
 | Pack Open -- Partially Revealed | `[P] crack_pack_reveal_individual_cards`, `[P] crack_pack_url_hash_partial_reveal` |
 | Card Picked State | `[E] crack_pack_pick_cards` |
 | Picks Panel -- With Picks | `[E] crack_pack_pick_cards`, `[P] crack_pack_picks_persistence` |
-| Zoom Overlay Active | `[P] crack_pack_zoom_card` |
+| Card Modal Open | `[P] crack_pack_zoom_card` |
 | CK Prices Loading State | `[P] crack_pack_ck_prices_update` |
 | CK Prices Error State | `[P] crack_pack_ck_prices_update` |
 | Dropdown Open State | `[P] crack_pack_set_search_filter` |
@@ -300,7 +299,7 @@ Maps each section of the UX description to the intents that cover it. Existing i
 | Proposed Intent | Limitation | Mitigation |
 |-----------------|------------|------------|
 | `crack_pack_ck_prices_update` | Price download POSTs to `/api/fetch-prices` which depends on external network access to Card Kingdom. Test containers typically lack outbound network. The "CK: downloading..." transient state may be too brief for screenshot capture. | Verify only the initial status text, the click interaction (loading class applied), and the text change to "CK: downloading...". Do not assert on success/error outcomes. Alternatively, mock the endpoint at the test level. |
-| `crack_pack_foil_visual_effects` | Foil rainbow wash and light streak are CSS pseudo-element animations only verifiable via Claude Vision screenshot comparison. Requires a pack containing foil cards, which depends on random seed and fixture data. | Pre-identify a seed that produces at least one foil card in the test fixture. Assert the `foil` class on `.card-front` as a DOM check, then use Vision for the visual effect. |
+| `crack_pack_foil_visual_effects` | Foil rainbow wash and light streak are CSS pseudo-element animations only verifiable via Claude Vision screenshot comparison. Requires a pack containing foil cards, which depends on random seed and fixture data. | Pre-identify a seed that produces at least one foil card in the test fixture. Assert the `foil` class on `.sheet-card-img-wrap` as a DOM check, then use Vision for the visual effect. |
 | `crack_pack_card_badges` | Treatment badges (BL, SC, EA, FA) require generated packs containing cards with `border_color: "borderless"`, `frame_effects: ["showcase"]`/`["extendedart"]`, or `is_full_art: true`. Depends on fixture data and pack randomness. | Pre-identify seeds that produce cards with known treatments in the test fixture. SF/CK price badges depend on price data being loaded. |
 | `crack_pack_picks_persistence` | Verifying localStorage persistence requires a page reload within the test. If the harness does not support `page.reload()` or navigation, this intent cannot be fully tested. | Confirm harness supports page reload before implementing. If not, defer or mark as manual-only. |
 | **Mobile / Responsive** (not proposed) | Requires viewport resize to <=768px, layout reflow verification (vertical stack vs side-by-side), picks panel repositioning (top border vs left border). Vision-based layout assertions unreliable for subtle CSS changes. | Out of scope for intent-based tests. Could be covered by dedicated responsive screenshot comparisons if needed. |

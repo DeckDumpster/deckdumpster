@@ -19,3 +19,11 @@
 #change-log ul { list-style: none; margin-top: 8px; }
 #change-log li { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0; border-bottom: 1px solid var(--border-color); font-size: 0.85rem; }
 #cube-cards { overflow-wrap: anywhere; }
+
+/* A name-box result: the card and what you own of it, then what to add, the
+   buttons in their own column so a click on the card is never one of them. */
+.add-result { display: flex; align-items: center; gap: 8px; }
+.add-card-info { flex: 1; min-width: 0; }
+.add-result .owned-count { font-size: 0.8rem; color: #888; }
+.add-actions { display: flex; flex-direction: column; gap: 4px; }
+#add-copy-form:not(:empty) { margin-top: 8px; }

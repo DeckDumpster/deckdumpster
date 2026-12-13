@@ -86,9 +86,9 @@ No existing intents cover the Explore Sheets page. All proposed intents below ar
 ### 8. sheets_card_zoom_overlay
 
 - **Filename**: `sheets_card_zoom_overlay`
-- **Description**: When I click a card image in the sheet grid, a full-screen zoom overlay appears with an enlarged version of the card. I can click anywhere on the overlay to dismiss it and return to the normal view.
-- **Reference**: Section 3 (zoom overlay, zoom image), Section 4 Flow 3 (steps 5-6), Section 5 (Zoom Overlay), Section 7 (Zoom Overlay Active)
-- **Testability**: Fully testable. Expand a sheet, click a `.sheet-card`, assert `#zoom-overlay` has class `active`, assert `#zoom-img` src is set, click the overlay, assert `active` class removed.
+- **Description**: When I click a card image in the sheet grid, the card modal appears with an enlarged version of the card and the add steppers. I can close it and return to the normal view.
+- **Reference**: Section 3 (card modal), Section 4 Flow 3 (steps 5-6), Section 5 (Card Modal), Section 7 (Card Modal Open)
+- **Testability**: Fully testable. Expand a sheet, click a `.sheet-card`, assert `.card-modal-overlay` has class `active` and holds `.binder-step`, click `.card-modal-close`, assert `active` is removed.
 - **Priority**: high
 
 ---
@@ -238,7 +238,7 @@ No existing intents cover the Explore Sheets page. All proposed intents below ar
 | 3. Header -- status text | sheets_initial_load_state, sheets_variants_section_display |
 | 3. Content -- section headers | sheets_section_collapse_expand, sheets_variants_section_display |
 | 3. Content -- card images | sheets_card_grid_and_badges, sheets_card_zoom_overlay |
-| 3. Content -- zoom overlay | sheets_card_zoom_overlay |
+| 3. Content -- card modal | sheets_card_zoom_overlay |
 | 3. Content -- badges | sheets_card_grid_and_badges, sheets_external_price_links |
 | 4. Flow 1 -- Browse Sheets | sheets_set_search_and_select, sheets_variants_section_display |
 | 4. Flow 2 -- Switch Product | sheets_product_radio_selection |
@@ -252,7 +252,7 @@ No existing intents cover the Explore Sheets page. All proposed intents below ar
 | 5. On Product Change | sheets_product_radio_selection, sheets_url_hash_updates_on_interaction |
 | 5. Collapsible Sections | sheets_section_collapse_expand |
 | 5. Card Grid Column Count | sheets_grid_column_adjustment |
-| 5. Zoom Overlay | sheets_card_zoom_overlay |
+| 5. Card Modal | sheets_card_zoom_overlay |
 | 5. Card Badges | sheets_card_grid_and_badges, sheets_external_price_links |
 | 5. Foil Visual Treatment | sheets_foil_card_treatment |
 | 5. Card Border Colors | sheets_card_grid_and_badges, sheets_guest_card_border_color |
@@ -266,7 +266,7 @@ No existing intents cover the Explore Sheets page. All proposed intents below ar
 | 7. Sheets Loading | sheets_set_search_and_select |
 | 7. Sheets Loaded | sheets_variants_section_display |
 | 7. Sheet Section Expanded | sheets_section_collapse_expand, sheets_card_grid_and_badges |
-| 7. Zoom Overlay Active | sheets_card_zoom_overlay |
+| 7. Card Modal Open | sheets_card_zoom_overlay |
 | 7. Error State | sheets_error_state_display |
 | 7. No Products Available | sheets_no_products_available |
 | 7. Deep-Linked State | sheets_deep_link_url_hash |

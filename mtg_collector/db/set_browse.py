@@ -345,16 +345,20 @@ def _owned_by_finish(conn: sqlite3.Connection, printing_ids: List[str]) -> dict:
     return out
 
 
-def _row_to_card(row: sqlite3.Row, owned_finishes: dict) -> dict:
-    """One printing, shaped for shared-card-tile.js.
+def finish_counts(finishes: List[str], held: dict) -> list:
+    """The tile's pip row: [{finish, qty}] per finish the printing exists in.
 
-    `owned` carries an entry per finish the printing exists in -- including the
-    empty ones, because that is the pip row the grid draws -- plus any finish
-    actually held that the catalogue does not list, so `qty` always equals the
-    sum of the entries.
+    Empty finishes are included, because an unfilled pip is the one to add, and
+    so is any finish held that the catalogue does not list, so the entries
+    always sum to the copies held.
     """
+    listed = list(finishes) + [f for f in held if f not in finishes]
+    return [{"finish": f, "qty": held.get(f, 0)} for f in listed]
+
+
+def _row_to_card(row: sqlite3.Row, owned_finishes: dict) -> dict:
+    """One printing, shaped for shared-card-tile.js."""
     finishes = json.loads(row["finishes"]) if row["finishes"] else []
-    listed = list(finishes) + [f for f in owned_finishes if f not in finishes]
     return {
         "printing_id": row["printing_id"],
         "set_code": row["set_code"],
@@ -374,7 +378,7 @@ def _row_to_card(row: sqlite3.Row, owned_finishes: dict) -> dict:
         "promo": bool(row["promo"]),
         "finishes": finishes,
         "foil_kinds": foil_kinds(row["promo_types"]),
-        "owned": [{"finish": f, "qty": owned_finishes.get(f, 0)} for f in listed],
+        "owned": finish_counts(finishes, owned_finishes),
         "qty": row["qty"],
         "wishlist_id": row["wishlist_id"],
         "wishlist_priority": row["wishlist_priority"],
