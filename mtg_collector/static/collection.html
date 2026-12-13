@@ -3195,6 +3195,9 @@ async function refreshRows() {
   lastSelectedIdx = null;
   updateSelectionBar();
   updateStatusText();
+  // The repaint below redraws the rows, not the header's select-all box.
+  const allCb = main.querySelector('.sel-all-cb');
+  if (allCb) allCb.checked = false;
 
   if (currentView === 'table' && repaintVisible && totalMatches) {
     repaintVisible();

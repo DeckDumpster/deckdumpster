@@ -585,3 +585,32 @@ def test_a_change_in_the_modal_updates_the_row_where_the_reader_is(page):
         "() => document.querySelector('#vtbody tr[data-idx=\"360\"] td[data-col=\"location\"]')"
         "?.innerText === 'Trade binder'")
     assert page.evaluate("window.scrollY") == before
+
+
+def test_a_change_that_takes_a_row_out_of_the_result_removes_it_and_its_selection(page):
+    held = {"total": 5}
+
+    def rows(route):
+        query = parse_qs(urlparse(route.request.url).query)
+        offset = int(query["offset"][0])
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "rows": [CARD] * max(0, held["total"] - offset),
+            "total": held["total"], "total_qty": held["total"], "total_value": 0,
+            "limit": 250, "offset": offset,
+        }))
+
+    page.route("**/api/collection?*", rows)
+    page.locator("#more-menu-btn").click()
+    page.locator("#toggle-multiselect-btn").click()
+    page.wait_for_selector("#vtbody tr[data-idx='4'] .card-name")
+    page.locator(".sel-all-cb").check()
+    page.locator("#vtbody tr[data-idx='4'] .card-name").click()
+    page.locator(".card-modal-overlay.active #copies-container .dispose-select").select_option("sold")
+    held["total"] = 4
+
+    page.locator(".card-modal-overlay.active #copies-container .dispose-btn").click()
+
+    page.wait_for_selector("#vtbody tr[data-idx='4']", state="detached")
+    assert page.locator("#vtbody tr[data-idx]").count() == 4
+    assert page.locator("#vtbody tr[data-pending]").count() == 0
+    assert not page.locator(".sel-all-cb").is_checked()
