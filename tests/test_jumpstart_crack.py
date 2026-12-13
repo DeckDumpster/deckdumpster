@@ -28,6 +28,7 @@ from mtg_collector.db.models import (
     SetRepository,
 )
 from mtg_collector.db.schema import init_db
+from mtg_collector.services import ingest
 
 
 @pytest.fixture
@@ -349,54 +350,17 @@ class TestJumpstartCrack:
 # ── Undo operation ─────────────────────────────────────────────────────────────
 
 class TestJumpstartCrackUndo:
-    def test_undo_removes_all_collection_rows(self, seeded):
+    def test_deleting_the_batch_removes_its_cards_and_returns_the_booster(self, seeded):
         db, sealed_id, _ = seeded
-        result = crack(db, sealed_id, "Angels (1)")
-        batch_id = result["batch_id"]
+        # The endpoint opens the whole entry, so hold one booster rather than two.
+        db.execute("UPDATE sealed_collection SET quantity = 1 WHERE id = ?", (sealed_id,))
+        batch_id = crack(db, sealed_id, "Angels (1)")["batch_id"]
 
-        batch_repo = BatchRepository(db)
-        batch = batch_repo.get(batch_id)
-        assert batch is not None
+        assert ingest.delete_batch(db, batch_id) == {"deleted_cards": 9, "batch_id": batch_id}
 
-        # Re-implement the reverse logic (mirrors _reverse_jumpstart_crack_batch)
-        rows = db.execute(
-            "SELECT id FROM collection WHERE batch_id = ?", (batch_id,)
-        ).fetchall()
-        assert len(rows) == 9
-
-        # Use the repo helper via the sealed flow
-        from mtg_collector.db.models import SealedCollectionRepository, CollectionRepository
-        sealed_repo = SealedCollectionRepository(db)
-        # Find the opened entry
-        opened = db.execute(
-            "SELECT id FROM sealed_collection WHERE status = 'opened'"
-        ).fetchone()
-        sealed_repo.dispose(opened["id"], "owned")
-
-        coll_repo = CollectionRepository(db)
-        coll_repo.bulk_delete([r["id"] for r in rows])
-        db.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
-        db.commit()
-
-        remaining = db.execute(
-            "SELECT COUNT(*) FROM collection WHERE batch_id = ?", (batch_id,)
-        ).fetchone()[0]
-        assert remaining == 0
-
-    def test_undo_restores_sealed_entry_to_owned(self, seeded):
-        db, sealed_id, _ = seeded
-        crack(db, sealed_id, "Angels (1)")
-
-        from mtg_collector.db.models import SealedCollectionRepository
-        sealed_repo = SealedCollectionRepository(db)
-        opened = db.execute(
-            "SELECT id FROM sealed_collection WHERE status = 'opened'"
-        ).fetchone()
-        sealed_repo.dispose(opened["id"], "owned")
-        db.commit()
-
-        entry = sealed_repo.get(opened["id"])
-        assert entry.status == "owned"
+        assert db.execute("SELECT COUNT(*) FROM collection").fetchone()[0] == 0
+        assert BatchRepository(db).get(batch_id) is None
+        assert SealedCollectionRepository(db).get(sealed_id).status == "owned"
 
     def test_undo_refused_when_card_in_deck(self, seeded):
         db, sealed_id, _ = seeded

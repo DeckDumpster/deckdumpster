@@ -60,7 +60,7 @@ out as a fixed grid or make adding one copy cheap.
 | Element | Type | Target | Notes |
 |---------|------|--------|-------|
 | "DeckDumpster" (header h1) | `<a>` | `/` | `.site-header` from `shared.css` |
-| Collection / Decks / Build / Binders / Sealed | `<a>` | `/collection`, `/decks`, `/deck-builder`, `/binders`, `/sealed` | The standard shared header links. There is **no** "Sets" entry in this header |
+| Collection / Decks / Cubes / Build / Binders / Sealed / Orders / Sets | `<a>` | `/collection`, `/decks`, `/cubes`, `/deck-builder`, `/binders`, `/sealed`, `/orders`, `/sets` | The standard shared header links |
 | Set tile | `<a class="set-tile">` | `/sets/{set_code}` | The whole tile is the link — symbol, name, sub-line and meters are all inside the anchor |
 | Jump rail row | `<button class="rail-row">` | same page | Expands the group and scrolls to it. Not a link — there is no hash in the URL and nothing to restore |
 

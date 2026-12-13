@@ -20,6 +20,8 @@
   <a href="/deck-builder">Build</a>
   <a href="/binders">Binders</a>
   <a href="/sealed">Sealed</a>
+  <a href="/orders">Orders</a>
+  <a href="/sets">Sets</a>
 </div>
 <div class="page-bar">
   <h2>Decks</h2>
@@ -163,12 +165,8 @@
   </div>
 </div>
 
+<script src="/static/shared.js"></script>
 <script>
-function formatPrice(value) {
-  const n = parseFloat(value);
-  if (!Number.isFinite(n)) return '$0.00';
-  return '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-}
 let decks = /*INIT_DATA*/;
 let viewMode = localStorage.getItem('decks-view') || 'grid';
 let sortCol = 'name';
@@ -205,7 +203,7 @@ function renderGroups(statusFilter) {
     return `<details class="deck-group" data-group="${g.id}">
       <summary>
         <span class="group-name">${esc(g.name)}</span>
-        <span class="group-meta">${g.deck_count} decks · ${g.card_count} cards${g.total_value ? ' · ' + formatPrice(g.total_value) : ''}</span>
+        <span class="group-meta">${g.deck_count} decks · ${g.card_count} cards · ${formatPrice(g.total_value)}</span>
         <a href="/deck-groups/${g.id}">Open group</a>
       </summary>
       <div class="deck-grid">${members.map(d => renderDeckCard(d)).join('')}</div>
@@ -292,6 +290,7 @@ function sortDecks(list) {
       case 'colors': va = a.deck_colors || ''; vb = b.deck_colors || ''; break;
       case 'format': va = (a.format || '').toLowerCase(); vb = (b.format || '').toLowerCase(); break;
       case 'cards': va = getCardCount(a); vb = getCardCount(b); break;
+      case 'value': va = a.total_value; vb = b.total_value; break;
       case 'notes': va = getNotes(a).toLowerCase(); vb = getNotes(b).toLowerCase(); break;
       default: va = ''; vb = '';
     }
@@ -318,6 +317,7 @@ function renderTable(filtered) {
     { key: 'colors', label: 'Colors' },
     { key: 'format', label: 'Format' },
     { key: 'cards', label: 'Cards' },
+    { key: 'value', label: 'Value' },
     { key: 'notes', label: 'Notes' },
   ];
 
@@ -349,6 +349,7 @@ function renderTable(filtered) {
         <td>${d.deck_colors ? `<span class="deck-mana">${renderDeckColors(d)}</span>` : ''}</td>
         <td>${esc(fmt)}</td>
         <td>${getCardCount(d)}</td>
+        <td>${formatPrice(d.total_value)}</td>
         <td class="notes-col" title="${esc(d.plan || d.description || '')}">${esc(getNotes(d))}</td>
       </tr>`;
     }
@@ -435,7 +436,7 @@ function renderDeckCard(d) {
       </div>
       <div class="stats">
         <span>${cardCount} cards</span>
-        ${d.total_value ? `<span>${formatPrice(d.total_value)}</span>` : ''}
+        <span>${formatPrice(d.total_value)}</span>
       </div>
       <div class="deck-links">
         <a href="/decks/${d.id}">View</a>

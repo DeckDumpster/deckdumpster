@@ -12,18 +12,16 @@ def steps(harness):
 
     # Click into Foil Collection detail
     harness.click_by_text("Foil Collection")
-    harness.wait_for_visible(".detail-view.active")
+    harness.wait_for_visible("#binder-head")
 
     # Click Delete Binder (confirm dialog auto-accepted)
     harness.click_by_text("Delete Binder")
 
-    # Verify we return to list view
-    harness.wait_for_visible(".list-view.active")
-
-    # Verify only one binder card remains (the hidden detail-view h2
-    # still contains "Foil Collection" text, so we count visible cards
-    # instead of using assert_text_absent).
+    # Verify we return to the list page, with one binder left
+    harness.wait_for_visible("#binder-grid")
+    harness.wait_for_visible(".binder-card")
     harness.assert_element_count(".binder-card", 1)
+    harness.assert_text_absent("Foil Collection")
 
     # Verify Trade Binder remains
     harness.assert_text_present("Trade Binder")

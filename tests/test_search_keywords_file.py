@@ -107,9 +107,10 @@ def test_every_entry_is_complete_and_no_alias_is_claimed_twice():
     assert len(aliases) == len(set(aliases))
 
 
-def test_alias_table_is_what_it_was_before_the_file():
+def test_alias_table_is_what_it_was_before_the_file_plus_the_terms_added_since():
     assert len(ALIASES_AT_167B8DC3) == 63
-    assert keywords.KEYWORD_ALIASES == ALIASES_AT_167B8DC3
+    added = {"cube": "cube", "olen": "oracle_length"}
+    assert keywords.KEYWORD_ALIASES == {**ALIASES_AT_167B8DC3, **added}
 
 
 def test_the_most_useful_terms_come_first():

@@ -19,6 +19,10 @@ The Card Detail page provides a full-screen, two-column view of a single Magic: 
 | "Decks" | `<a>` in `.site-header` | `/decks` | Top nav link |
 | "Binders" | `<a>` in `.site-header` | `/binders` | Top nav link |
 | "Sealed" | `<a>` in `.site-header` | `/sealed` | Top nav link |
+| "Cubes" | `<a>` in `.site-header` | `/cubes` | Top nav link |
+| "Build" | `<a>` in `.site-header` | `/deck-builder` | Top nav link |
+| "Orders" | `<a>` in `.site-header` | `/orders` | Top nav link |
+| "Sets" | `<a>` in `.site-header` | `/sets` | Top nav link |
 | "SF" badge | `<a>` with class `badge link` | `https://scryfall.com/card/:set/:cn` | Opens in new tab (`target="_blank"`) |
 | "CK" badge | `<a>` with class `badge link` | Card Kingdom URL (via `getCkUrl()`) | Opens in new tab (`target="_blank"`) |
 

@@ -10,6 +10,8 @@ usefulness order.
   `mtg_collector/search/keywords.py` at commit `167b8dc3`.
 - `operators`: what each term does in `mtg_collector/search/compiler.py`. An
   operator the compiler ignores or turns into match-everything is not listed.
+- `olen` (`oracle_length`) is not from that literal: sp-7af91j added it, for the
+  commander skill's utility-land search.
 - `help`: the wording of `mtg_collector/static/search-help.html`. Terms that
   page does not describe are described from the compiler.
 

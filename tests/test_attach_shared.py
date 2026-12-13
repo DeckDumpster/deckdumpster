@@ -451,17 +451,24 @@ def test_deck_add_cards_integrity_error_does_not_lock_db(single_db_path):
 
 
 def test_binder_add_cards_integrity_error_does_not_lock_db(single_db_path):
-    """Sibling of the deck handler — same except-ValueError-only shape.
+    """Sibling of the deck handler — an IntegrityError the handler does not
+    answer must propagate without leaking the connection.
 
-    BinderRepository.add_cards writes a movement_log row whose binder column is
-    a foreign key; a non-existent binder_id raises IntegrityError once FK
-    enforcement is on (default mode), which must not leak the connection.
+    A non-existent binder no longer reaches the movement_log foreign key: the
+    repository refuses it first as BinderNotFound, answered 404. So the
+    IntegrityError is raised from the repository directly.
     """
     handler = _make_handler(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
-        with pytest.raises(sqlite3.IntegrityError):
-            handler._api_binder_add_cards(999999, {"collection_ids": [1]})
+        handler._api_binder_add_cards(999999, {"collection_ids": [1]})
+        assert handler._responses == [(404, {"error": "Binder not found"})]
+        handler._responses.clear()
+
+        with patch("mtg_collector.db.models.BinderRepository.add_cards",
+                   side_effect=sqlite3.IntegrityError("FOREIGN KEY constraint failed")):
+            with pytest.raises(sqlite3.IntegrityError):
+                handler._api_binder_add_cards(1, {"collection_ids": [1]})
         assert handler._responses == []
 
         conn2 = sqlite3.connect(single_db_path, timeout=1)
@@ -1174,6 +1181,10 @@ def test_collection_add_abort_does_not_lock_db(single_db_path):
     collection row in an open write transaction, so the leaked connection pins
     the WAL write lock.
     """
+    conn = sqlite3.connect(single_db_path)
+    conn.execute("UPDATE printings SET finishes = '[\"nonfoil\"]' WHERE printing_id = 'print-1'")
+    conn.commit()
+    conn.close()
     _install_abort_trigger(
         single_db_path, "collection_add_boom", "INSERT", "status_log")
     handler = _make_handler(single_db_path)

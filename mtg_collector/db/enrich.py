@@ -58,6 +58,22 @@ CK_PRICE_SQL = "COALESCE(_ck_buy.price, _ck_retail.price)"
 TCG_PRICE_SQL = "_tcg.price"
 
 
+def first_price_source(conn) -> str:
+    """The source the `price_sources` setting lists first: the one price a page shows."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'price_sources'").fetchone()
+    return (row["value"] if row else "tcg,ck").split(",")[0]
+
+
+def price_sql(source: str) -> str:
+    """The price of `source` ('ck', else TCGplayer) over `enrich_price_joins`."""
+    return CK_PRICE_SQL if source == "ck" else TCG_PRICE_SQL
+
+
+def display_price_sql(conn) -> str:
+    """The shown price over `enrich_price_joins`, per the `price_sources` setting."""
+    return price_sql(first_price_source(conn))
+
+
 def enrich_price_joins(is_foil: str) -> List[str]:
     """The price joins alone -- everything a display price can be built from.
 
