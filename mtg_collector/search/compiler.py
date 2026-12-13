@@ -750,7 +750,7 @@ def _compile_is_flag(val: str, ctx: CompiledQuery | None = None) -> tuple[str, l
     if lower == "unassigned":
         if ctx:
             ctx.needs_deck_join = True
-        return ("dc.deck_id IS NULL AND c.binder_id IS NULL AND NOT EXISTS "
+        return ("dc.deck_id IS NULL AND c.binder_id IS NULL AND c.box_id IS NULL AND NOT EXISTS "
                 f"({_cube_hold()})"), []
     if lower == "decked":
         if ctx:
@@ -903,7 +903,7 @@ def _build_full_sql(compiled: CompiledQuery, mode: str = "collection",
                 c.id AS collection_id, c.finish, c.condition, c.language,
                 c.purchase_price, c.acquired_at, c.source, c.status,
                 c.notes, c.tags, c.tradelist, c.sale_price,
-                c.binder_id, c.batch_id, c.order_id,
+                c.binder_id, c.box_id, c.batch_id, c.order_id,
                 COUNT(DISTINCT c.id) AS qty
             FROM collection c
             JOIN printings p ON c.printing_id = p.printing_id
@@ -935,7 +935,7 @@ def _build_full_sql(compiled: CompiledQuery, mode: str = "collection",
                 NULL AS language, NULL AS purchase_price, NULL AS acquired_at,
                 NULL AS source, NULL AS status, NULL AS notes, NULL AS tags,
                 NULL AS tradelist, NULL AS sale_price,
-                NULL AS binder_id, NULL AS batch_id, NULL AS order_id,
+                NULL AS binder_id, NULL AS box_id, NULL AS batch_id, NULL AS order_id,
                 0 AS qty
             FROM printings p
             JOIN cards card ON p.oracle_id = card.oracle_id

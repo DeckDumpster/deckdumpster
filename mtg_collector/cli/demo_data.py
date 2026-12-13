@@ -29,6 +29,8 @@ from mtg_collector.db.models import (
     BatchRepository,
     Binder,
     BinderRepository,
+    Box,
+    BoxRepository,
     CollectionEntry,
     CollectionRepository,
     CollectionView,
@@ -451,6 +453,7 @@ def wipe_user_data(conn: sqlite3.Connection):
     conn.execute("DELETE FROM wishlist")
     conn.execute("DELETE FROM decks")
     conn.execute("DELETE FROM binders")
+    conn.execute("DELETE FROM boxes")
     conn.execute("DELETE FROM collection_views")
     conn.execute("DELETE FROM sealed_collection")
     conn.execute("DELETE FROM ingest_images")
@@ -621,6 +624,9 @@ def load_demo_data(conn: sqlite3.Connection) -> bool:
         if card_ids:
             deck_repo.add_cards(deck_id, card_ids, zone=deck_def.get("zone", "mainboard"))
         decks_created += 1
+
+    # One empty box, so the box pages and tools have something to show
+    BoxRepository(conn).add(Box(id=None, name="Bulk Box", description="Spares"))
 
     # Create demo binders and assign cards
     binder_repo = BinderRepository(conn)
