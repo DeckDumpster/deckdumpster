@@ -709,6 +709,10 @@ a.lineage-link {
 .collection-table td[data-col="condition"] { width: 50px; text-align: center; }
 .collection-table th[data-col="date_added"],
 .collection-table td[data-col="date_added"] { width: 100px; }
+.collection-table th[data-col="status"],
+.collection-table td[data-col="status"] { width: 80px; }
+.collection-table th[data-col="location"],
+.collection-table td[data-col="location"] { width: 160px; }
 .collection-table th[data-col="ck_price"],
 .collection-table td[data-col="ck_price"] { width: 90px; }
 .collection-table th[data-col="tcg_price"],
@@ -740,6 +744,11 @@ a.lineage-link {
   /* Drop the overflow:hidden too, so content sizes the cell rather than
      getting clipped invisibly. */
   .collection-table td { overflow: visible; }
+  /* Said under the card name instead (.card-where), so they add no width. */
+  .collection-table th[data-col="status"],
+  .collection-table td[data-col="status"],
+  .collection-table th[data-col="location"],
+  .collection-table td[data-col="location"] { display: none; }
 }
 
 /* Sort arrow */
@@ -1481,6 +1490,8 @@ const ALL_COLUMNS = [
   { key: 'collector_number', label: '#', sort: 'collector_number', defaultOn: true },
   { key: 'price', label: 'Price', sort: 'price', defaultOn: true },
   { key: 'condition', label: 'Cond.', sort: 'name', defaultOn: false },
+  { key: 'status', label: 'Status', sort: 'status', defaultOn: true },
+  { key: 'location', label: 'Location', sort: 'location', defaultOn: true },
   { key: 'date_added', label: 'Added', sort: 'date_added', defaultOn: false },
   { key: 'ck_price', label: 'CK Buy $', sort: 'ck_price', defaultOn: false },
   { key: 'tcg_price', label: 'TCG $', sort: 'tcg_price', defaultOn: false },
@@ -1488,6 +1499,14 @@ const ALL_COLUMNS = [
 
 const DEFAULT_COLS = ALL_COLUMNS.filter(c => c.defaultOn).map(c => c.key);
 let enabledCols = JSON.parse(localStorage.getItem('collectionCols') || 'null') || DEFAULT_COLS;
+// A choice saved before Status and Location existed never turned them off.
+if (!localStorage.getItem('collectionColsHaveWhere')) {
+  if (localStorage.getItem('collectionCols')) {
+    enabledCols = [...new Set([...enabledCols, 'status', 'location'])];
+    localStorage.setItem('collectionCols', JSON.stringify(enabledCols));
+  }
+  localStorage.setItem('collectionColsHaveWhere', '1');
+}
 
 function getVisibleColumns() {
   return ALL_COLUMNS.filter(c => enabledCols.includes(c.key));
@@ -2408,7 +2427,7 @@ function showCardModal(card) {
                 btn.classList.add('received');
                 const statusEl = btn.closest('.modal-copy-row').querySelector('.copy-status');
                 if (statusEl) { statusEl.textContent = 'Owned'; statusEl.className = 'copy-status owned'; }
-                fetchCollection();
+                refreshRows();
               } else {
                 btn.textContent = 'Failed';
               }
@@ -2480,7 +2499,7 @@ cardModal.details.addEventListener('click', async (e) => {
       renderWishlistPanel();
     }
     loadModalCopies(card);
-    fetchCollection();
+    refreshRows();
   }});
 });
 
@@ -2499,7 +2518,7 @@ async function loadModalCopies(card) {
       copies.map(copy => renderCopySection(copy)).join('');
     wireCopyStatusControls(container, () => {
       loadModalCopies(card);
-      fetchCollection();
+      refreshRows();
     });
     container.querySelectorAll('.reprocess-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -2520,7 +2539,7 @@ async function loadModalCopies(card) {
         });
         if (r.ok) {
           loadModalCopies(card);
-          fetchCollection();
+          refreshRows();
         } else {
           const err = await r.json();
           alert(err.error || 'Reprocess failed');
@@ -2547,7 +2566,7 @@ async function loadModalCopies(card) {
         });
         if (r.ok) {
           loadModalCopies(card);
-          fetchCollection();
+          refreshRows();
         } else {
           const err = await r.json();
           alert(err.error || 'Refinish failed');
@@ -2557,7 +2576,7 @@ async function loadModalCopies(card) {
       });
     });
     // --- Deck/binder assignment handlers ---
-    const refreshAfterAssign = () => { loadModalCopies(card); loadContainerData(); fetchCollection(); };
+    const refreshAfterAssign = () => { loadModalCopies(card); loadContainerData(); refreshRows(); };
     container.querySelectorAll('.copy-add-to-deck').forEach(sel => {
       sel.addEventListener('change', async () => {
         if (!sel.value) return;
@@ -2697,7 +2716,7 @@ async function loadModalCopies(card) {
         });
         if (r.ok) {
           await loadModalCopies(card);
-          fetchCollection();
+          refreshRows();
         } else {
           const err = await r.json().catch(() => ({}));
           alert(err.error || 'Change finish failed');
@@ -2746,7 +2765,7 @@ async function loadModalCopies(card) {
           });
           if (r.ok) {
             loadModalCopies(card);
-            fetchCollection();
+            refreshRows();
           } else {
             const err = await r.json();
             alert(err.error || 'Change printing failed');
@@ -3094,6 +3113,48 @@ async function fetchCollection() {
   serializeFiltersToURL();
 }
 
+// A copy changed in the open modal: re-read the rows on screen, keeping the
+// query, the sort and the scroll position. The server decides what the rows
+// are now -- a status change can split a row or take it out of the result.
+async function refreshRows() {
+  const generation = ++fetchGeneration;
+  const shown = [...main.querySelectorAll('[data-idx]')].map(el => pageIndexOf(+el.dataset.idx));
+  const pages = [...new Set([0, ...shown])];
+  const datas = await Promise.all(pages.map(async (p) => {
+    const res = await fetch(`/api/collection?${currentQuery}&limit=${PAGE_SIZE}&offset=${p * PAGE_SIZE}`);
+    return res.json();
+  }));
+  if (generation !== fetchGeneration) return;
+  const failed = datas.find(d => d.error);
+  if (failed) { searchErrorEl.textContent = failed.error; return; }
+
+  totalMatches = datas[0].total;
+  resultTotalQty = datas[0].total_qty;
+  resultTotalValue = datas[0].total_value;
+  pageState.clear();
+  allCards = new Array(totalMatches);
+  loadedRows = 0;
+  pages.forEach((p, i) => {
+    storePage(datas[i].rows, p * PAGE_SIZE);
+    pageState.set(p, 'loaded');
+  });
+  selectedCards.clear();
+  lastSelectedIdx = null;
+  updateSelectionBar();
+  updateStatusText();
+  // The repaint below redraws the rows, not the header's select-all box.
+  const allCb = main.querySelector('.sel-all-cb');
+  if (allCb) allCb.checked = false;
+
+  if (currentView === 'table' && repaintVisible && totalMatches) {
+    repaintVisible();
+  } else {
+    const { scrollX, scrollY } = window;
+    render();
+    window.scrollTo(scrollX, scrollY);
+  }
+}
+
 // --- Render ---
 function render() {
   if (_tableScrollCleanup && currentView !== 'table') {
@@ -3122,9 +3183,13 @@ function renderTable() {
   // Sized to the whole result: the spacers reserve height for rows whose page
   // has not been fetched, so the scrollbar reflects the result rather than the
   // part of it in memory, and scroll position stays put as pages arrive.
-  const totalRows = totalMatches;
+  let totalRows = totalMatches;
   const colCount = visCols.length + (multiSelectMode ? 1 : 0);
-  const _cellOpts = { priceSources: _settings.price_sources };
+  const _cellOpts = {
+    priceSources: _settings.price_sources,
+    // A phone shows only the first columns, so these repeat under the name.
+    underName: visCols.map(c => c.key).filter(k => k === 'status' || k === 'location'),
+  };
 
   let theadHtml = '<tr>';
   if (multiSelectMode) {
@@ -3254,7 +3319,7 @@ function renderTable() {
 
   // An arriving page has to replace the pending rows already on screen, and
   // the range has not moved, so force the rebuild the range guard would skip.
-  repaintVisible = () => { renderedRange = [-1, -1]; renderVisibleRows(); };
+  repaintVisible = () => { totalRows = totalMatches; renderedRange = [-1, -1]; renderVisibleRows(); };
 
   let ticking = false;
   function onScroll() {
