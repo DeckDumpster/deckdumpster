@@ -108,9 +108,15 @@ function cardEntry(input, {search, onPick, listId}) {
     const mine = ++run;
     stale = true;
     highlight(-1);
-    const result = await search(input.value, input);
+    let result, failure;
+    try {
+      result = await search(input.value, input);
+    } catch (e) {
+      failure = e;
+    }
     if (mine !== run || document.activeElement !== input) return;
-    render(result);
+    // A failed search replaces the earlier text's rows, which must not stay pickable.
+    render(failure ? {rows: [], note: `Search failed: ${failure.message}`} : result);
   }
 
   function pick(index) {

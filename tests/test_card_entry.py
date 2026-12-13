@@ -174,3 +174,12 @@ def test_a_note_is_shown_with_or_without_rows_and_is_never_picked(page):
     page.press("#q", "Enter")
     page.locator("#list .ac-note").click()
     assert _picked(page) == []
+
+
+def test_a_failed_search_says_why_and_leaves_no_earlier_row_to_pick(page):
+    _open(page)
+    page.evaluate("() => { window.answer = () => Promise.reject(new Error('database is locked')); }")
+    page.fill("#q", "alx")
+    expect(page.locator("#list")).to_have_text("Search failed: database is locked")
+    page.press("#q", "Tab")
+    assert _picked(page) == []

@@ -1148,7 +1148,13 @@ async function accSearchCard(imgId) {
   if (!query) return;
   const setInput = document.getElementById(`acc-set-input-${imgId}`);
   const setCode = setInput ? setInput.value.trim() : '';
-  const candidates = await findPrintings(query, {setCode, imageId: imgId, cardIdx: 0});
+  let candidates;
+  try {
+    candidates = await findPrintings(query, {setCode, imageId: imgId, cardIdx: 0});
+  } catch (e) {
+    alert(`Search failed: ${e.message}`);
+    return;
+  }
   const containerEl = document.getElementById(`acc-candidates-${imgId}`);
   if (containerEl) {
     renderAccCandidates(containerEl, candidates, null, c => accPickSearched(imgId, c));

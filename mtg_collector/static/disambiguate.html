@@ -59,7 +59,6 @@ button.secondary:hover { background: #444; }
   background: #16213e;
   border: 1px solid #0f3460;
   border-radius: 8px;
-  overflow: hidden;
   transition: opacity 0.3s;
 }
 .card-block.resolved {
@@ -77,6 +76,7 @@ button.secondary:hover { background: #444; }
   padding: 10px 12px;
   background: #0d1117;
   border-bottom: 1px solid #0f3460;
+  border-radius: 7px 7px 0 0;
 }
 .card-header .crop-thumb {
   width: 280px;
@@ -591,10 +591,16 @@ async function searchCard(idx) {
   const imageId = parseInt(block.dataset.imageId);
   const cardIdx = parseInt(block.dataset.cardIdx);
 
-  const candidates = await findPrintings(query, {imageId, cardIdx});
-
-  btn.disabled = false;
-  btn.textContent = 'Search';
+  let candidates;
+  try {
+    candidates = await findPrintings(query, {imageId, cardIdx});
+  } catch (e) {
+    alert(`Search failed: ${e.message}`);
+    return;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Search';
+  }
 
   block._selectedCandidate = null;
   block.querySelector('.confirm-btn').disabled = true;
