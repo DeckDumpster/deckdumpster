@@ -13,9 +13,9 @@ Sub-plans JSON format: [{"name": "Reanimation", "target": 12, "search_hint": "re
 import json
 import sys
 
-from api_client import DeckBuilderClient, parse_host_arg
+from mtg_collector.skill_client import call
 
-base_url, argv = parse_host_arg(sys.argv)
+argv = sys.argv
 
 if len(argv) < 3:
     print("Usage: commander-save-plan.py <deck_id> <plan text> [--sub-plans '<json>']")
@@ -31,15 +31,14 @@ if "--sub-plans" in argv:
     if idx + 1 < len(argv):
         sub_plans = json.loads(argv[idx + 1])
 
-client = DeckBuilderClient(base_url)
 body = {"plan": plan}
 if sub_plans:
     body["sub_plans"] = sub_plans
 
-client.put(f"/api/deck-builder/{deck_id}/plan", body)
+call("save_deck_plan", id=deck_id, **body)
 
 print(f"Plan saved for deck {deck_id}: {plan}")
 if sub_plans:
-    print(f"\nSub-plan categories:")
+    print("\nSub-plan categories:")
     for sp in sub_plans:
         print(f"  - {sp['name']}: {sp['target']} cards (search: \"{sp.get('search_hint', '')}\")")

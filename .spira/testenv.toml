@@ -18,12 +18,12 @@ timeout = 1800
 default = ["lint", "unit"]
 
 [tier.lint]
-image = "localhost/deckdumpster-test:115655f4ea5e460e"
+image = "localhost/deckdumpster-test:41cb706fb5bff468"
 argv = ["sh", "-c", "uv run ruff check mtg_collector/"]
 timeout = 300
 
 [tier.unit]
-image = "localhost/deckdumpster-test:115655f4ea5e460e"
+image = "localhost/deckdumpster-test:41cb706fb5bff468"
 argv = ["sh", "-c", "uv run pytest tests/ -n 8 --dist loadgroup --ignore=tests/integration --ignore=tests/ui"]
 timeout = 1800
 
@@ -40,6 +40,6 @@ timeout = 2400
 # `testenv shots deckdumpster <path>...`: viewport captures of pages served from the tree
 # over fixture data (scripts/shots_serve.py), in the test image, which holds the browser.
 [shots]
-image = "localhost/deckdumpster-test:115655f4ea5e460e"
+image = "localhost/deckdumpster-test:41cb706fb5bff468"
 argv = ["python", "scripts/shots_serve.py"]
 widths = [390, 1280]

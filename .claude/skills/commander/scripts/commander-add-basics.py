@@ -9,9 +9,9 @@ Prefers full-art printings, then the set matching the commander's set.
 """
 import sys
 
-from api_client import DeckBuilderClient, parse_host_arg
+from mtg_collector.skill_client import call
 
-base_url, argv = parse_host_arg(sys.argv)
+argv = sys.argv
 
 BASIC_NAMES = {"plains", "island", "forest", "mountain", "swamp"}
 
@@ -36,8 +36,7 @@ if not counts:
     print("Error: specify at least one basic land count (e.g. --plains 8)")
     sys.exit(1)
 
-client = DeckBuilderClient(base_url)
-result = client.post(f"/api/deck-builder/{deck_id}/add-basics", counts)
+result = call("add_basic_lands", id=deck_id, **counts)
 
 for name, info in result.get("basics", {}).items():
     full_art_str = f" ({info['full_art']} full-art)" if info.get("full_art") else ""
