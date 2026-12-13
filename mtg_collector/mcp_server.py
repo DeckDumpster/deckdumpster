@@ -1864,7 +1864,7 @@ TOOLS = (
     ToolSpec(
         "get_value",
         "The market value of the whole collection (scope collection), or of one deck, "
-        "cube, binder or deck group (scope and its id), as its page shows it: total_value "
+        "cube, binder, box or deck group (scope and its id), as its page shows it: total_value "
         "in USD from the preferred price source, in each copy's finish, and copy_count, "
         "the owned and ordered copies it covers (one with no price adds nothing). Never "
         "what was paid.",
