@@ -95,6 +95,9 @@ main { padding: 24px; }
 .deck-card h3 a { color: inherit; text-decoration: none; }
 .deck-card h3 a:visited { color: inherit; }
 .deck-card h3 a:hover { text-decoration: underline; }
+/* The whole tile is the name's link; the View link stays above it. */
+.deck-card { position: relative; }
+.deck-card h3 a::after { content: ''; position: absolute; inset: 0; }
 
 .deck-card .meta {
   font-size: 0.85rem;
@@ -137,6 +140,7 @@ main { padding: 24px; }
   display: flex;
   gap: 12px;
 }
+.deck-links a { position: relative; z-index: 1; }
 .deck-links a {
   font-size: 0.8rem;
   color: #e94560;

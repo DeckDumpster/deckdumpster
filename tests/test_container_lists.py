@@ -283,3 +283,13 @@ def test_every_list_page_loads_the_one_shared_list_and_formats_no_prices_itself(
     served = html + "".join(_get(server, s) for s in scripts if "/shared." not in s)
     assert "function formatPrice" not in served
     assert "formatPrice =" not in served
+
+
+@pytest.mark.parametrize("path, landing", [
+    ("/binders", "/binders/1"), ("/cubes", "/cubes/1"), ("/decks", "/decks/1"),
+    ("/deck-groups/1", "/decks/1"),
+])
+def test_clicking_anywhere_on_a_tile_opens_its_container(open_list, path, landing):
+    p = open_list(path)
+    p.locator(".deck-card .stats").first.click()
+    p.wait_for_url(f"**{landing}")
