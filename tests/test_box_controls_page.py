@@ -66,7 +66,7 @@ def page(browser, db_path):  # noqa: F811
     p = ctx.new_page()
     errors = []
     p.on("pageerror", lambda e: errors.append(str(e)))
-    p.route("**/*", fulfill)
+    ctx.route("**/*", fulfill)
     yield p
     assert not errors, errors
     ctx.close()
@@ -192,3 +192,16 @@ def test_the_deck_picker_offers_no_boxed_copy(page, db_path):  # noqa: F811
     offered = page.locator("#picker-cards .picker-card").evaluate_all(
         "rows => rows.map(r => r.dataset.key)")
     assert sorted(offered) == ["1", "3"]
+
+
+def test_card_detail_does_not_pass_off_an_unread_box_list_as_no_boxes(page):
+    """A second tab on the same fake server, with the box list failing: the page says so."""
+    errors = []
+    other = page.context.new_page()
+    other.on("pageerror", lambda e: errors.append(str(e)))
+    other.route("**/api/boxes", lambda route: route.fulfill(status=500, body="boom"))
+
+    with other.expect_event("pageerror"):
+        other.goto(f"{ORIGIN}/card/tst/1")
+
+    assert "/api/boxes: HTTP 500" in errors[0]
