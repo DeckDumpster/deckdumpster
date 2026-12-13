@@ -27,6 +27,8 @@ PAGE_ASSETS = (
     "/static/shared-card-modal.css",
     "/static/vendor/keyrune/keyrune.min.css",
     "/static/site-header.css",
+    "/static/shared-add-copy.js",
+    "/static/shared-add-copy.css",
 )
 
 
