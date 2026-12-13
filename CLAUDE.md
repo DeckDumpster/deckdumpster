@@ -442,6 +442,11 @@ The wishlist tools and `/api/wishlist` share `WishlistRepository` and
 `db/wishlist_writes.py` (`add_entry`, `update_entry`; `PUT /api/wishlist/<id>` is the web's update);
 a named set or number with no such printing is refused, never saved as "any printing".
 
+`get_value` (`services/value.py`) answers for the collection or one container with that
+container repository's own `total_value`; `copy_count` is over the repository's
+`copy_ids_sql`, the same copies. `get_value_history` is `collection_growth` unfiltered, and
+`get_set_values` shares `db/set_value.py` with `/api/set-value-data`. No tool reports what
+was paid as a value.
 The `commander` and `jumpstart` skills' scripts are MCP clients too
 (`mtg_collector/skill_client.py`): a sign-in of their own, kept in
 `~/.config/deckdumpster/mcp.json`. Pocket ID registers no clients, so the site serves their
