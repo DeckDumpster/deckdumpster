@@ -520,7 +520,7 @@ The query must alias `printings` as `p`, and `collection` as `c` when it uses
 
 ### Container totals
 
-Every `total_value` of a deck, cube, binder, deck group and `CollectionRepository.stats` is
+Every `total_value` of a deck, cube, binder, box, deck group and `CollectionRepository.stats` is
 `value_sql` (`mtg_collector/db/value.py`): the price Collection's Price column shows, in each
 copy's finish, over owned and ordered copies. Never `purchase_price`. A cube's copies are its
 own and its packs'.
