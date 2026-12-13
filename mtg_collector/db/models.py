@@ -1133,7 +1133,7 @@ class CollectionRepository:
         status to say it will never arrive, so deleting it is that record."""
         lost_in_the_mail = (entry.status == "ordered"
                             and DeckRepository(self.conn).holder_of(entry.id) is None)
-        held = None if lost_in_the_mail else self._holder_refusal(entry.id)
+        held = self._holder_refusal(entry.id)
         if held is not None:
             return held
         if entry.status not in self.DELETABLE_STATUSES:
