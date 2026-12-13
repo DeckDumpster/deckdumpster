@@ -442,6 +442,11 @@ The wishlist tools and `/api/wishlist` share `WishlistRepository` and
 `db/wishlist_writes.py` (`add_entry`, `update_entry`; `PUT /api/wishlist/<id>` is the web's update);
 a named set or number with no such printing is refused, never saved as "any printing".
 
+`get_value` (`services/value.py`) answers for the collection or one container with that
+container repository's own `total_value`; `copy_count` is over the repository's
+`copy_ids_sql`, the same copies. `get_value_history` is `collection_growth` unfiltered, and
+`get_set_values` shares `db/set_value.py` with `/api/set-value-data`. No tool reports what
+was paid as a value.
 The `commander` and `jumpstart` skills' scripts are MCP clients too
 (`mtg_collector/skill_client.py`): a sign-in of their own, kept in
 `~/.config/deckdumpster/mcp.json`. Pocket ID registers no clients, so the site serves their
@@ -560,6 +565,10 @@ The binder tools and the `/api/binders` routes share `BinderRepository`, which h
 a binder has a name, and `add_cards` / `remove_cards` / `move_cards` change every copy named or
 none. `move_binder_copies` moves only copies already in a binder, so it never changes a deck; the
 page's "Move to Binder" (`/cards/move`) also takes a copy off its deck.
+A copy's position is `collection.binder_page` / `binder_slot` (both NULL when unsaid), set by
+`set_position` (`PUT /api/binders/<id>/cards/<copy_id>`, `set_binder_position`) against the
+binder's own `slots_per_page`. The `collection_position_follows_binder` trigger clears it when
+`binder_id` changes, so a new writer of that column needs no code of its own.
 
 ### HTTP response semantics — one door, policy keyed on the response
 

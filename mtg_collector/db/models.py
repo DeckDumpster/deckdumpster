@@ -184,6 +184,7 @@ class Binder:
     storage_location: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+    slots_per_page: Optional[int] = None  # None: the schema's default
 
 
 @dataclass
@@ -2436,9 +2437,14 @@ class DeckRepository:
             "WHERE cc.collection_id = ?", (copy_id,)).fetchone()
         return None if row is None else dict(row)
 
+    @staticmethod
+    def copy_ids_sql(deck_id: str) -> str:
+        """SELECT of the copies the deck `deck_id` (a SQL expression) holds."""
+        return f"SELECT collection_id FROM deck_cards WHERE deck_id = {deck_id}"
+
     def _total_value_sql(self) -> str:
         """The `total_value` column of a query over decks aliased `d`."""
-        return value_sql(self.conn, "SELECT collection_id FROM deck_cards WHERE deck_id = d.id")
+        return value_sql(self.conn, self.copy_ids_sql("d.id"))
 
     def get(self, deck_id: int) -> Optional[Dict[str, Any]]:
         row = self.conn.execute(
@@ -3551,11 +3557,15 @@ class DeckGroupRepository:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
+    @staticmethod
+    def copy_ids_sql(group_name: str) -> str:
+        """SELECT of the copies the decks of the group named `group_name` (a SQL
+        expression: decks name their group) hold."""
+        return ("SELECT dc.collection_id FROM decks d JOIN deck_cards dc ON dc.deck_id = d.id"
+                f" WHERE d.deck_group = {group_name}")
+
     def _select(self) -> str:
-        total_value = value_sql(
-            self.conn,
-            "SELECT dc.collection_id FROM decks d JOIN deck_cards dc ON dc.deck_id = d.id"
-            " WHERE d.deck_group = g.name")
+        total_value = value_sql(self.conn, self.copy_ids_sql("g.name"))
         return f"""SELECT g.*,
                     (SELECT COUNT(*) FROM decks d WHERE d.deck_group = g.name) AS deck_count,
                     (SELECT COUNT(*) FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id
@@ -3676,6 +3686,11 @@ class BinderRepository:
         if not str(name or "").strip():
             raise ValueError("name is required")
 
+    @staticmethod
+    def _require_count(value, what: str) -> None:
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{what} must be a whole number of 1 or more")
+
     def _copies(self, binder_id: int, collection_ids: List[int]) -> Dict[int, Optional[int]]:
         """The binder each named copy is in, once the binder and every copy exist."""
         if self.get(binder_id) is None:
@@ -3700,11 +3715,18 @@ class BinderRepository:
             (binder.name, binder.description, binder.color,
              binder.binder_type, binder.storage_location, ts, ts),
         )
+        if binder.slots_per_page is not None:
+            self.update(cursor.lastrowid, {"slots_per_page": binder.slots_per_page})
         return cursor.lastrowid
+
+    @staticmethod
+    def copy_ids_sql(binder_id: str) -> str:
+        """SELECT of the copies in the binder `binder_id` (a SQL expression)."""
+        return f"SELECT id FROM collection WHERE binder_id = {binder_id}"
 
     def _select_sql(self, where: str) -> str:
         """Binders with their copy count and value."""
-        total_value = value_sql(self.conn, "SELECT id FROM collection WHERE binder_id = b.id")
+        total_value = value_sql(self.conn, self.copy_ids_sql("b.id"))
         return f"""SELECT b.*,
                       COUNT(c.id) as card_count,
                       {total_value} as total_value
@@ -3720,9 +3742,17 @@ class BinderRepository:
     def update(self, binder_id: int, data: Dict[str, Any]) -> bool:
         if "name" in data:
             self._require_name(data["name"])
+        if "slots_per_page" in data:
+            self._require_count(data["slots_per_page"], "slots_per_page")
+            highest = self.conn.execute(
+                "SELECT MAX(binder_slot) FROM collection WHERE binder_id = ?", (binder_id,)
+            ).fetchone()[0]
+            if highest is not None and highest > data["slots_per_page"]:
+                raise ValueError(f"a copy is in slot {highest}; move it before making the page smaller")
         fields = []
         params = []
-        allowed = ("name", "description", "color", "binder_type", "storage_location")
+        allowed = ("name", "description", "color", "binder_type", "storage_location",
+                   "slots_per_page")
         for key in allowed:
             if key in data:
                 fields.append(f"{key} = ?")
@@ -3761,8 +3791,9 @@ class BinderRepository:
         return sort_by_name([dict(row) for row in cursor])
 
     def get_cards(self, binder_id: int) -> List[Dict[str, Any]]:
-        """The binder's copies, each with its status, price and the deck or cube
-        that also holds it (a copy is in at most one of each)."""
+        """The binder's copies in page and slot order, those with no position
+        last by name, each with its status, price and the deck or cube that also
+        holds it (a copy is in at most one of each)."""
         cursor = self.conn.execute(
             f"""SELECT c.id, c.printing_id, c.finish, c.condition, c.language,
                       c.purchase_price, c.acquired_at, c.status,
@@ -3772,6 +3803,7 @@ class BinderRepository:
                       card.name, card.type_line, card.mana_cost, card.cmc,
                       card.colors, card.color_identity, p.oracle_id,
                       s.set_name,
+                      c.binder_page AS page, c.binder_slot AS slot,
                       dk.deck_id, d.name AS deck_name,
                       cc.cube_id, cu.name AS cube_name,
                       {display_price_sql(self.conn)} AS price,
@@ -3786,10 +3818,25 @@ class BinderRepository:
                LEFT JOIN cubes cu ON cu.id = cc.cube_id
                {_COPY_ENRICH_JOINS}
                WHERE c.binder_id = ?
-               ORDER BY card.name, c.id""",
+               ORDER BY c.binder_page IS NULL, c.binder_page, c.binder_slot, card.name, c.id""",
             (binder_id,),
         )
         return [dict(row) for row in cursor]
+
+    def set_position(self, binder_id: int, collection_id: int,
+                     page: Optional[int], slot: Optional[int]) -> None:
+        """Say where in the binder a copy sits; both None says nobody knows."""
+        if self._copies(binder_id, [collection_id])[int(collection_id)] != binder_id:
+            raise ValueError(f"Cards not in this binder: [{collection_id}]")
+        if page is not None or slot is not None:
+            self._require_count(page, "page")
+            self._require_count(slot, "slot")
+            size = self.get(binder_id)["slots_per_page"]
+            if slot > size:
+                raise ValueError(f"slot {slot} is past the binder's {size} slots per page")
+        self.conn.execute(
+            "UPDATE collection SET binder_page = ?, binder_slot = ? WHERE id = ?",
+            (page, slot, collection_id))
 
     def add_cards(self, binder_id: int, collection_ids: List[int]) -> int:
         if not collection_ids:
@@ -4283,13 +4330,16 @@ class CubeRepository:
             self.conn.execute("DELETE FROM cube_packs WHERE deck_id = ?", (deck_id,))
         self._touch(cube_id, now_iso())
 
+    @staticmethod
+    def copy_ids_sql(cube_id: str) -> str:
+        """SELECT of the copies the cube `cube_id` (a SQL expression) holds: its
+        own and its packs'."""
+        return (f"SELECT collection_id FROM cube_copies WHERE cube_id = {cube_id}"
+                " UNION ALL SELECT dc.collection_id FROM cube_packs cp"
+                f" JOIN deck_cards dc ON dc.deck_id = cp.deck_id WHERE cp.cube_id = {cube_id}")
+
     def _select(self) -> str:
-        # The copies a cube holds are its own and its packs'.
-        total_value = value_sql(
-            self.conn,
-            "SELECT collection_id FROM cube_copies WHERE cube_id = cu.id"
-            " UNION ALL SELECT dc.collection_id FROM cube_packs cp"
-            " JOIN deck_cards dc ON dc.deck_id = cp.deck_id WHERE cp.cube_id = cu.id")
+        total_value = value_sql(self.conn, self.copy_ids_sql("cu.id"))
         return f"""SELECT cu.*,
                    (SELECT COUNT(*) FROM cube_lines l WHERE l.cube_id = cu.id) AS line_count,
                    (SELECT COALESCE(SUM(l.qty), 0) FROM cube_lines l

@@ -31,6 +31,7 @@ from mtg_collector.db.enrich import (
     first_price_source,
     price_sql,
 )
+from mtg_collector.db.set_value import set_value_cards
 from mtg_collector.http_cache import (
     CACHE_API,
     CACHE_DOCUMENT,
@@ -2903,12 +2904,18 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/binders/"):
-            bid = path[len("/api/binders/"):]
-            if bid.isdigit():
+            bid, _, rest = path[len("/api/binders/"):].partition("/")
+            copy_id = rest[len("cards/"):] if rest.startswith("cards/") else ""
+            if bid.isdigit() and not rest:
                 data = self._read_json_body()
                 if data is None:
                     return
                 self._api_binder_update(int(bid), data)
+            elif bid.isdigit() and copy_id.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_binder_set_position(int(bid), int(copy_id), data)
             else:
                 self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/views/"):
@@ -4609,51 +4616,10 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         if not sets:
             self._send_json({"error": "Missing 'sets'"}, 400)
             return
-        source = data.get("source", "tcgplayer")
-        price_type = data.get("price_type", "normal")
-        # CK prices are stored as buylist_normal/buylist_foil
-        db_price_type = f"buylist_{price_type}" if source == "cardkingdom" else price_type
-        placeholders = ",".join("?" for _ in sets)
-        params = [source, db_price_type] + [s.lower() for s in sets]
         conn = self._get_conn()
-        rows = conn.execute(
-            f"""SELECT c.name, p.set_code, s.set_name, p.collector_number,
-                       p.rarity, c.colors, lp.price,
-                       p.finishes, p.frame_effects, p.border_color,
-                       p.full_art, p.promo, p.promo_types,
-                       (SELECT COUNT(*) FROM collection col
-                        WHERE col.printing_id = p.printing_id) AS owned
-                FROM printings p
-                JOIN cards c ON p.oracle_id = c.oracle_id
-                JOIN sets s ON p.set_code = s.set_code
-                LEFT JOIN latest_prices lp
-                    ON lp.set_code = p.set_code
-                    AND lp.collector_number = p.collector_number
-                    AND lp.source = ? AND lp.price_type = ?
-                WHERE p.set_code IN ({placeholders})
-                ORDER BY p.set_code, lp.price DESC""",
-            params,
-        ).fetchall()
+        result = set_value_cards(
+            conn, sets, data.get("source", "tcgplayer"), data.get("price_type", "normal"))
         conn.close()
-        result = [
-            {
-                "name": r["name"],
-                "set_code": r["set_code"],
-                "set_name": r["set_name"],
-                "collector_number": r["collector_number"],
-                "rarity": r["rarity"],
-                "colors": r["colors"],
-                "price": float(r["price"]) if r["price"] is not None else None,
-                "finishes": r["finishes"],
-                "frame_effects": r["frame_effects"],
-                "border_color": r["border_color"],
-                "full_art": r["full_art"],
-                "promo": r["promo"],
-                "promo_types": r["promo_types"],
-                "owned": r["owned"],
-            }
-            for r in rows
-        ]
         self._send_json(result)
 
     def _read_json_body(self):
@@ -6138,6 +6104,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             id=None, name=data.get("name"), description=data.get("description"),
             color=data.get("color"), binder_type=data.get("binder_type"),
             storage_location=data.get("storage_location"),
+            slots_per_page=data.get("slots_per_page"),
         )
         try:
             binder_id = repo.add(binder)
@@ -6188,6 +6155,26 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         cards = self._finish_deck_cards(repo.get_cards(binder_id))
         conn.close()
         self._send_json(cards)
+
+    def _api_binder_set_position(self, binder_id: int, collection_id: int, data: dict):
+        if "page" not in data or "slot" not in data:
+            self._send_json({"error": "page and slot are required"}, 400)
+            return
+        conn = self._get_conn()
+        from mtg_collector.db.models import BinderNotFound, BinderRepository
+        try:
+            BinderRepository(conn).set_position(binder_id, collection_id,
+                                                data["page"], data["slot"])
+            conn.commit()
+        except BinderNotFound as e:
+            self._send_json({"error": str(e)}, 404)
+            return
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 400)
+            return
+        finally:
+            conn.close()
+        self._send_json({"ok": True})
 
     def _binder_copy_call(self, data: dict, act):
         """Run ``act(repo, collection_ids)`` and answer with the number it changed."""

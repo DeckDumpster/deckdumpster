@@ -57,6 +57,7 @@ from mtg_collector.db.models import (
     OrderRepository,
     PrintingRepository,
 )
+from mtg_collector.db.set_value import set_value_cards
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
 from mtg_collector.mcp_imports import (
     CSV_FORMATS,
@@ -72,6 +73,7 @@ from mtg_collector.mcp_imports import (
     update_batch,
 )
 from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
+from mtg_collector.services.value import CONTAINERS, collection_value, container_value
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
 from mtg_collector.utils import CONDITIONS
 
@@ -362,7 +364,43 @@ def _collection_summary(tenant: _Tenant, args: dict) -> dict:
             "available_copies": counts["available"],
             "decks": len(decks.list_all()),
             "deck_groups": len(DeckGroupRepository(conn).list_all()),
+            "total_value": collection_value(conn)["total_value"],
         }
+
+
+_VALUE_SCOPES = ["collection", *CONTAINERS]
+
+
+def _check_get_value(args: dict) -> str | None:
+    """An id names a container; the whole collection has none."""
+    if (args["scope"] == "collection") != ("id" not in args):
+        return "give an id with every scope but collection, and none with collection"
+    return None
+
+
+def _get_value(tenant: _Tenant, args: dict) -> dict:
+    scope = args["scope"]
+    with tenant.transaction() as conn:
+        if scope == "collection":
+            return {"scope": scope, **collection_value(conn)}
+        container_id = int(args["id"])
+        value = container_value(conn, scope, container_id)
+        if value is None:
+            raise Refusal(f"not found: {scope.replace('_', ' ')} {container_id}")
+        return {"scope": scope, "id": container_id, **value}
+
+
+def _get_value_history(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.routes.collection import collection_growth
+
+    params = {"range": [str(int(args["range"]))]} if "range" in args else {}
+    return collection_growth(tenant.database, params).obj
+
+
+def _get_set_values(tenant: _Tenant, args: dict) -> dict:
+    pricing = {key: args[key] for key in ("source", "price_type") if key in args}
+    with tenant.transaction() as conn:
+        return {"cards": set_value_cards(conn, args["sets"], **pricing)}
 
 
 def _unknown_wish() -> Refusal:
@@ -773,12 +811,16 @@ def _validate_deck(tenant: _Tenant, args: dict) -> dict:
     return result
 
 
-_BINDER_FIELDS = ("name", "description", "color", "binder_type", "storage_location")
+_BINDER_TEXT_FIELDS = ("name", "description", "color", "binder_type", "storage_location")
+_BINDER_FIELDS = (*_BINDER_TEXT_FIELDS, "slots_per_page")
 
 _BINDER_PROPERTIES = {
     "name": _STRING,
-    **{name: {"type": ["string", "null"]} for name in _BINDER_FIELDS if name != "name"},
+    **{name: {"type": ["string", "null"]} for name in _BINDER_TEXT_FIELDS if name != "name"},
+    "slots_per_page": {"type": "integer", "minimum": 1},
 }
+
+_POSITION = {"type": ["integer", "null"], "minimum": 1}
 
 _BINDER_COPIES = _object(
     {"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
@@ -837,6 +879,13 @@ def _delete_binder(tenant: _Tenant, args: dict) -> dict:
         if not repo.delete(binder_id):
             raise BinderNotFound()
         return {"deleted": binder_id}
+
+
+def _set_binder_position(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        repo.set_position(binder_id, int(args["copy_id"]), args["page"], args["slot"])
+        return _binder_document(repo, binder_id)
 
 
 def _add_binder_copies(tenant: _Tenant, args: dict) -> dict:
@@ -1492,9 +1541,37 @@ TOOLS = (
         _object(), _query_help),
     ToolSpec(
         "collection_summary",
-        "How many copies are owned, reserved by decks and free to reserve, and how many "
-        "decks and deck groups there are.",
+        "How many copies are owned, reserved by decks and free to reserve, how many "
+        "decks and deck groups there are, and the collection's total_value (market value, "
+        "as get_value gives it).",
         _object(), _collection_summary),
+    ToolSpec(
+        "get_value",
+        "The market value of the whole collection (scope collection), or of one deck, "
+        "cube, binder or deck group (scope and its id), as its page shows it: total_value "
+        "in USD from the preferred price source, in each copy's finish, and copy_count, "
+        "the owned and ordered copies it covers (one with no price adds nothing). Never "
+        "what was paid.",
+        _object({"scope": {**_STRING, "enum": _VALUE_SCOPES}, "id": _ID}, ("scope",)),
+        _get_value),
+    ToolSpec(
+        "get_value_history",
+        "The collection's recorded value day by day, owned and ordered copies: parallel "
+        "dates, counts, tcg_values and ck_values, and earliest, the first acquisition "
+        "date. range limits it to the last that many days; 0 or absent is all of it.",
+        _object({"range": {"type": "integer", "minimum": 0, "maximum": 36500}}),
+        _get_value_history),
+    ToolSpec(
+        "get_set_values",
+        "Every printing of the named sets (set codes) with its price and how many copies "
+        "of it there are (owned), as the Set value page reads them: by set, dearest first. "
+        "source is tcgplayer (default) or cardkingdom; price_type is normal (default) or "
+        "foil; price is null where there is none.",
+        _object({"sets": _STRING_LIST,
+                 "source": {**_STRING, "enum": ["tcgplayer", "cardkingdom"]},
+                 "price_type": {**_STRING, "enum": ["normal", "foil"]}},
+                ("sets",)),
+        _get_set_values),
     ToolSpec(
         "list_binders",
         "Every binder by name, as the Binders page lists them: its fields, card_count and "
@@ -1503,17 +1580,20 @@ TOOLS = (
     ToolSpec(
         "get_binder",
         "One binder: its fields, card_count and total_value under binder, and under copies "
-        "every copy in it, each with copy_id, finish, condition and the printing and card "
-        "data.",
+        "every copy in it in page and slot order (copies with no position last), each with "
+        "copy_id, page, slot, finish, condition and the printing and card data.",
         _object({"id": _ID}, ("id",)), _get_binder),
     ToolSpec(
-        "create_binder", "Create an empty binder. Returns what get_binder returns.",
+        "create_binder",
+        "Create an empty binder. slots_per_page is how many pockets a page has. Returns "
+        "what get_binder returns.",
         _object(_BINDER_PROPERTIES, ("name",)), _create_binder),
     ToolSpec(
         "update_binder",
-        "Rename a binder or change its description, color, binder_type or "
-        "storage_location. Partial: an absent key is left unchanged, and null (or an empty "
-        "string) clears any field but name. Its copies are untouched. Returns what "
+        "Rename a binder or change its description, color, binder_type, "
+        "storage_location or slots_per_page. Partial: an absent key is left unchanged, and "
+        "null (or an empty string) clears any text field but name. Its copies are "
+        "untouched; slots_per_page cannot go below a slot a copy is in. Returns what "
         "get_binder returns.",
         _object({"id": _ID, **_BINDER_PROPERTIES}, ("id",)),
         _update_binder, _prepare_update_binder),
@@ -1521,6 +1601,14 @@ TOOLS = (
         "delete_binder",
         "Delete a binder. Its copies stay in the collection, in no binder.",
         _object({"id": _ID}, ("id",)), _delete_binder),
+    ToolSpec(
+        "set_binder_position",
+        "Set the page and slot of one copy in the binder id, or clear both with null. "
+        "slot is 1 to the binder's slots_per_page; several copies may share one. A copy "
+        "that leaves the binder loses its position. Returns what get_binder returns.",
+        _object({"id": _ID, "copy_id": _ID, "page": _POSITION, "slot": _POSITION},
+                ("id", "copy_id", "page", "slot")),
+        _set_binder_position),
     ToolSpec(
         "add_binder_copies",
         "Put copies into a binder, by copy id (get_card lists them). Each must be in no "
@@ -2232,7 +2320,8 @@ TOOLS += (
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}
 _VALIDATORS = {tool.name: Draft202012Validator(tool.input_schema) for tool in TOOLS}
-_EXTRA_CHECKS: dict[str, Callable[[dict], str | None]] = {"get_card": _check_get_card}
+_EXTRA_CHECKS: dict[str, Callable[[dict], str | None]] = {
+    "get_card": _check_get_card, "get_value": _check_get_value}
 
 
 def _check_arguments(name: str, arguments: dict) -> None:
