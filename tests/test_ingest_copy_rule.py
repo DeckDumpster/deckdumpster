@@ -17,6 +17,7 @@ from mtg_collector.asgi_app import create_app
 from mtg_collector.cli import delete, ingest_requeue
 from mtg_collector.db.models import CollectionRepository, OrderRepository
 from mtg_collector.db.schema import init_db
+from mtg_collector.mcp_tools import copies
 from mtg_collector.tenancy import images
 
 ENDPOINTS = ["reset", "refinish", "remove-card"]
@@ -90,7 +91,7 @@ def cube_holding(client, db_path):
 
 def sold(client, db_path):
     image_id, ids = file_photo(client, db_path)
-    mcp_server._set_copy_status(mcp_server._Tenant(db_path), {"copy_id": ids[0], "status": "sold"})
+    copies._set_copy_status(mcp_server._Tenant(db_path), {"copy_id": ids[0], "status": "sold"})
     return image_id, ids
 
 

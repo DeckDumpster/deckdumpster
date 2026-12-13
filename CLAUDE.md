@@ -418,13 +418,19 @@ An image travels as base64, so `/mcp` raises the SDK's 4 MiB request limit
 ### `/mcp` tools
 `mtg_collector/mcp_server.py` serves dumpster-kit's v1 tool contract with the SDK's low-level
 server (its high-level one answers an unknown tool with a result, which the contract refuses),
-stateless, one JSON reply per POST; GET is a 405. It holds no SQL: a tool calls what an `/api`
+stateless, one JSON reply per POST; GET is a 405. Each tool group is a module of
+`mtg_collector/mcp_tools/` exporting its `TOOLS`; `mcp_server.py` holds what groups share and
+refuses two tools of one name. A new tool edits only its group's module and that group's test
+file, whose `EXPECTED_TOOLS` names it. No tool module holds SQL: a tool calls what an `/api`
 route calls, or a repository method. A constructed deck's lines are its `deck_cards` copies
 (one per printing, finish and zone), any other deck's are its expected cards; `set_deck_lines`
 assigns copies (`DeckRepository.assign_copies`, keeping the ones still named), writes no
 expected cards, and rolls back if any line is short; `swap_deck_copy` (`DeckRepository.swap_copy`) exchanges one held copy for another of the same card in one transaction, giving the other constructed deck that held it the out copy. A session manager serves one
 event loop, so each uvicorn listener's lifespan makes its own — which is why `_new_listener`
-runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
+runs with `lifespan="on"`. `tests/test_mcp_tools.py` (protocol and conformance) and the
+`tests/test_mcp_<group>.py` files are the gate. A group's test file is named for its module,
+except deck building (`test_mcp_skill_tools.py`), values (`test_mcp_value.py`) and ingest
+(`test_mcp_import_tools.py`, `test_mcp_photo_tools.py`).
 The CSV, order and set-and-number imports and the batch actions have one function per step
 in `services/ingest.py`, which the `/api` routes and the tools (`import_list`,
 `import_order`, `import_ids`, `*_batch`) both call. Deleting a batch takes back its copies
