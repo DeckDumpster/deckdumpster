@@ -156,7 +156,7 @@ async function loadBinders() {
       </div>
       <div class="stats">
         <span>${b.card_count} cards</span>
-        ${b.total_value ? `<span>${formatPrice(b.total_value)}</span>` : ''}
+        <span>${formatPrice(b.total_value)}</span>
       </div>
     </a>
   `).join('');
