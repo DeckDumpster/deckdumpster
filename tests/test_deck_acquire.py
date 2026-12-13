@@ -1,6 +1,6 @@
 """
 Tests for POST /api/decks/:id/acquire (DeckRepository.acquire_expected_cards)
-and DELETE /api/batches/:id (BatchRepository.reverse_acquire_batch).
+and DELETE /api/batches/:id (BatchRepository.reverse_batch).
 
 Unit tier: no container, no network.
 To run: uv run pytest tests/test_deck_acquire.py -v
@@ -495,7 +495,7 @@ class TestReverseAcquireBatch:
         batch_id = result["batch_id"]
 
         batch_repo = BatchRepository(db)
-        rev = batch_repo.reverse_acquire_batch(batch_id)
+        rev = batch_repo.reverse_batch(batch_id)
         db.commit()
 
         assert rev["deleted_cards"] == 3
@@ -513,7 +513,7 @@ class TestReverseAcquireBatch:
         batch_id = result["batch_id"]
 
         batch_repo = BatchRepository(db)
-        batch_repo.reverse_acquire_batch(batch_id)
+        batch_repo.reverse_batch(batch_id)
         db.commit()
 
         batch = batch_repo.get(batch_id)
@@ -527,7 +527,7 @@ class TestReverseAcquireBatch:
         batch_id = result["batch_id"]
 
         batch_repo = BatchRepository(db)
-        batch_repo.reverse_acquire_batch(batch_id)
+        batch_repo.reverse_batch(batch_id)
         db.commit()
 
         orphans = db.execute(
@@ -551,7 +551,7 @@ class TestReverseAcquireBatch:
         # reverse should refuse
         batch_repo = BatchRepository(db)
         with pytest.raises(ValueError) as exc_info:
-            batch_repo.reverse_acquire_batch(batch_id)
+            batch_repo.reverse_batch(batch_id)
 
         assert "have moved" in str(exc_info.value)
         # named at least one card
@@ -576,7 +576,7 @@ class TestReverseAcquireBatch:
 
         batch_repo = BatchRepository(db)
         with pytest.raises(ValueError):
-            batch_repo.reverse_acquire_batch(batch_id)
+            batch_repo.reverse_batch(batch_id)
 
         batch = batch_repo.get(batch_id)
         assert batch is not None, "batch row must survive a refused reversal"
@@ -590,7 +590,7 @@ class TestReverseAcquireBatch:
         batch_id = result["batch_id"]
 
         batch_repo = BatchRepository(db)
-        batch_repo.reverse_acquire_batch(batch_id)
+        batch_repo.reverse_batch(batch_id)
         db.commit()
 
         # batch is gone — handler does the 404 check; repo returns None on get
@@ -614,4 +614,4 @@ class TestReverseAcquireBatch:
         # for deck_acquire, so verify the handler-level guard by calling get:
         batch = batch_repo.get(batch_id)
         assert batch["batch_type"] == "corner"
-        # The handler checks this and short-circuits before calling reverse_acquire_batch.
+        # The handler checks this and short-circuits before calling reverse_batch.
