@@ -5652,11 +5652,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         for t in type_order:
             if t in groups:
                 ordered_groups[t] = list(groups[t].values())
+        plan = repo.plan_status(deck_id)
         conn.close()
         self._send_json({
             "deck": deck,
             "commander": commander,
             "groups": ordered_groups,
+            "plan": plan,
         })
 
     def _api_builder_search(self, deck_id: int, params: dict):

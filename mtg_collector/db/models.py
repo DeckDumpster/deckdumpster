@@ -2253,6 +2253,139 @@ _FREE_FOR_DECK_SQL = (
 )
 
 
+def _empty_copies() -> Dict[str, list]:
+    return {"held": [], "on_order": [], "free": [], "elsewhere": []}
+
+
+def _short_and_to_buy(qty: int, held: int, supply: int):
+    """What a line of ``qty`` with ``held`` copies lacks, and how much of that no copy
+    on order or free (``supply`` of them) can fill.  The one rule of Short and To buy."""
+    short = max(0, qty - held)
+    return short, max(0, short - supply)
+
+
+def _sorted_copies(conn: sqlite3.Connection, scope: str, params: tuple, mine, extra):
+    """Every owned or ordered copy in ``scope`` (SQL over col, p, cc, cp), sorted by
+    card into where it stands for one holder, in one query.  ``mine(row)`` says the
+    holder holds the copy; ``extra(row)`` adds to a held copy's facts.
+
+    * ``held``: owned copies the holder holds;
+    * ``on_order``: ``ordered`` copies it holds, or nothing holds;
+    * ``free``: copies the one hold rule (FREE_COPY_SQL) calls free;
+    * ``elsewhere``: owned copies another deck or cube holds, or a binder.
+
+    Returns ({oracle_id: buckets}, {oracle_id: card name})."""
+    rows = conn.execute(
+        f"""SELECT col.id AS copy_id, col.printing_id, col.finish, col.status,
+                   col.binder_id, p.oracle_id, cd.name AS card_name,
+                   ({FREE_COPY_SQL}) AS is_free,
+                   cc.cube_id AS direct_cube, cp.cube_id AS pack_cube,
+                   hd.id AS deck_id, hd.name AS deck_name, hdc.zone AS deck_zone,
+                   hcu.id AS cube_id, hcu.name AS cube_name,
+                   bd.name AS binder_name
+              FROM collection col
+              JOIN printings p ON p.printing_id = col.printing_id
+              JOIN cards cd ON cd.oracle_id = p.oracle_id
+              LEFT JOIN cube_copies cc ON cc.collection_id = col.id
+              LEFT JOIN deck_cards hdc ON hdc.collection_id = col.id
+              LEFT JOIN decks hd ON hd.id = hdc.deck_id
+              LEFT JOIN cube_packs cp ON cp.deck_id = hd.id
+              LEFT JOIN cubes hcu ON hcu.id = COALESCE(cc.cube_id, cp.cube_id)
+              LEFT JOIN binders bd ON bd.id = col.binder_id
+             WHERE col.status IN ('owned', 'ordered') AND ({scope})
+             ORDER BY col.id""", params).fetchall()
+    by_card: Dict[str, Dict[str, list]] = {}
+    names: Dict[str, str] = {}
+    for r in rows:
+        names[r["oracle_id"]] = r["card_name"]
+        bucket = by_card.setdefault(r["oracle_id"], _empty_copies())
+        copy = {"copy_id": r["copy_id"], "printing_id": r["printing_id"],
+                "finish": r["finish"]}
+        held_here = mine(r)
+        if held_here and r["status"] == "owned":
+            bucket["held"].append({**copy, **extra(r)})
+        elif r["status"] == "ordered":
+            if held_here or (r["deck_id"] is None and r["cube_id"] is None):
+                bucket["on_order"].append(copy)
+        elif r["is_free"]:
+            bucket["free"].append(copy)
+        elif r["cube_id"] is not None or r["deck_id"] is not None \
+                or r["binder_id"] is not None:
+            holder = ({"kind": "deck", "id": r["deck_id"], "name": r["deck_name"],
+                       "cube_id": r["cube_id"], "cube_name": r["cube_name"]}
+                      if r["deck_id"] is not None
+                      else {"kind": "cube", "id": r["cube_id"], "name": r["cube_name"]}
+                      if r["cube_id"] is not None
+                      else {"kind": "binder", "id": r["binder_id"],
+                            "name": r["binder_name"]})
+            bucket["elsewhere"].append({**copy, "holder": holder})
+    return by_card, names
+
+
+def _add_display(conn: sqlite3.Connection, lines: List[Dict[str, Any]],
+                 not_on_list: List[Dict[str, Any]]) -> None:
+    """What the page groups, sorts and pictures a card by, from two set-based reads.
+
+    A line shows its preferred printing; one with none shows its card's most
+    recently released non-digital printing (a printing and a set both not
+    digital).  A not-on-list copy shows its own printing.  ``type_line``,
+    ``mana_cost``, ``cmc`` and ``colors`` are the card's; ``rarity``,
+    ``image_uri``, ``set_code``, ``collector_number``, ``layout`` (what the card modal opens on) and ``price`` (TCGplayer's, in the finish the printing or copy
+    has) are the printing's."""
+    bare = sorted({line["oracle_id"] for line in lines if not line["printing_id"]})
+    default = {r["oracle_id"]: r["printing_id"] for r in conn.execute(
+        """SELECT oracle_id, printing_id FROM (
+               SELECT p.oracle_id, p.printing_id,
+                      ROW_NUMBER() OVER (PARTITION BY p.oracle_id
+                                         ORDER BY s.released_at DESC, p.printing_id) AS rn
+                 FROM printings p JOIN sets s ON s.set_code = p.set_code
+                WHERE p.oracle_id IN (SELECT value FROM json_each(?))
+                  AND COALESCE(p.digital, 0) = 0 AND s.digital = 0)
+            WHERE rn = 1""", (json.dumps(bare),))} if bare else {}
+    shown = {line["oracle_id"]: line["printing_id"] or default.get(line["oracle_id"]) for line in lines}
+    wanted = sorted({pid for pid in shown.values() if pid}
+                    | {c["printing_id"] for c in not_on_list})
+    facts = {r["printing_id"]: r for r in conn.execute(
+        f"""SELECT p.printing_id, p.rarity, p.image_uri, p.set_code,
+                  p.collector_number, p.layout, ({PRINTING_IS_FOIL}) AS is_foil,
+                  _n.price AS normal_price, _f.price AS foil_price
+             FROM printings p
+             LEFT JOIN latest_prices _n ON _n.set_code = p.set_code
+              AND _n.collector_number = p.collector_number
+              AND _n.source = 'tcgplayer' AND _n.price_type = 'normal'
+             LEFT JOIN latest_prices _f ON _f.set_code = p.set_code
+              AND _f.collector_number = p.collector_number
+              AND _f.source = 'tcgplayer' AND _f.price_type = 'foil'
+            WHERE p.printing_id IN (SELECT value FROM json_each(?))""",
+        (json.dumps(wanted),))} if wanted else {}
+    oracle_ids = sorted({x["oracle_id"] for x in lines} | {c["oracle_id"] for c in not_on_list})
+    cards = {r["oracle_id"]: r for r in conn.execute(
+        """SELECT oracle_id, type_line, mana_cost, cmc, colors FROM cards
+            WHERE oracle_id IN (SELECT value FROM json_each(?))""",
+        (json.dumps(oracle_ids),))}
+
+    def display(oracle_id, printing_id, foil=None):
+        card = cards[oracle_id]
+        out = {"type_line": card["type_line"], "mana_cost": card["mana_cost"],
+               "cmc": card["cmc"], "colors": parse_json_array(card["colors"]),
+               "rarity": None, "image_uri": None, "price": None,
+               "set_code": None, "collector_number": None, "layout": None}
+        # A card with no non-digital printing has no printing to show: its
+        # printing fields are absent, which the page draws as no image and no price.
+        r = facts.get(printing_id)
+        if r is not None:
+            is_foil = r["is_foil"] if foil is None else foil
+            out.update(rarity=r["rarity"], image_uri=r["image_uri"], set_code=r["set_code"],
+                       collector_number=r["collector_number"], layout=r["layout"],
+                       price=r["foil_price" if is_foil else "normal_price"])
+        return out
+
+    for line in lines:
+        line.update(display(line["oracle_id"], shown[line["oracle_id"]]))
+    for c in not_on_list:
+        c.update(display(c["oracle_id"], c["printing_id"], c["finish"] in ("foil", "etched")))
+
+
 class DeckRepository:
     """CRUD operations for decks table."""
 
@@ -2900,6 +3033,55 @@ class DeckRepository:
                 {"name": r["name"], "printing_id": r["printing_id"], "legality": legality}
             )
         return {"checked": True, "format": label, "valid": not problems, "problems": problems}
+
+    def plan_status(self, deck_id: int) -> Optional[Dict[str, Any]]:
+        """Where the deck's planned list stands against the copies it holds, by the
+        cube's rules (``_sorted_copies``).  None for a deck with no plan.
+
+        ``lines`` is one per card and zone (printings of a card summed), with
+        ``qty``, the held ``held`` copies and ``counts`` {held, short, to_buy}.
+        Cards planned in two zones share the copies on order and free.
+        ``not_on_list`` is the held copies past their line's qty, or with no line.
+        Reading moves no copy."""
+        lines: Dict[tuple, Dict[str, Any]] = {}
+        for card in self.get_expected_cards(deck_id):
+            line = lines.setdefault((card["oracle_id"], card["zone"]), {
+                "oracle_id": card["oracle_id"], "name": card["name"], "zone": card["zone"],
+                "printing_id": card["printing_id"], "qty": 0})
+            line["qty"] += card["quantity"]
+        if not lines:
+            return None
+        by_card, names = _sorted_copies(
+            self.conn,
+            "p.oracle_id IN (SELECT ep.oracle_id FROM deck_expected_cards e"
+            " JOIN printings ep ON ep.printing_id = e.printing_id WHERE e.deck_id = ?)"
+            " OR hdc.deck_id = ?",
+            (deck_id, deck_id),
+            lambda r: r["deck_id"] == deck_id,
+            lambda r: {"zone": r["deck_zone"]})
+        supply = {o: len(b["on_order"]) + len(b["free"]) for o, b in by_card.items()}
+        held: Dict[tuple, list] = {}
+        for oracle_id, b in by_card.items():
+            for c in b["held"]:
+                held.setdefault((oracle_id, c["zone"]), []).append(c)
+        not_on_list = []
+        for key, line in lines.items():
+            copies = held.pop(key, [])
+            q, oracle_id = line["qty"], line["oracle_id"]
+            short, to_buy = _short_and_to_buy(q, len(copies), supply.get(oracle_id, 0))
+            if oracle_id in supply:
+                supply[oracle_id] -= short - to_buy
+            line["held"] = copies[:q]
+            line["counts"] = {"held": len(copies), "short": short, "to_buy": to_buy}
+            not_on_list += [{**c, "oracle_id": oracle_id, "name": line["name"]}
+                            for c in copies[q:]]
+        for (oracle_id, _), copies in held.items():
+            not_on_list += [{**c, "oracle_id": oracle_id, "name": names[oracle_id]}
+                            for c in copies]
+        not_on_list.sort(key=lambda c: c["copy_id"])
+        result = list(lines.values())
+        _add_display(self.conn, result, not_on_list)
+        return {"lines": result, "not_on_list": not_on_list}
 
     def get_expected_cards_as_cards(self, deck_id: int) -> List[Dict]:
         """Return expected cards with full printing data, shaped like get_cards() output.
@@ -4096,62 +4278,20 @@ class CubeRepository:
         ``buy_list`` is each line with to_buy > 0, at its preferred printing (and that
         printing's ``set_code``) or None.
         Reading moves no copy."""
-        rows = self.conn.execute(
-            f"""SELECT col.id AS copy_id, col.printing_id, col.finish, col.status,
-                       col.binder_id, p.oracle_id, cd.name AS card_name,
-                       ({FREE_COPY_SQL}) AS is_free,
-                       cc.cube_id AS direct_cube, cp.cube_id AS pack_cube,
-                       hd.id AS deck_id, hd.name AS deck_name,
-                       hcu.id AS cube_id, hcu.name AS cube_name,
-                       bd.name AS binder_name
-                  FROM collection col
-                  JOIN printings p ON p.printing_id = col.printing_id
-                  JOIN cards cd ON cd.oracle_id = p.oracle_id
-                  LEFT JOIN cube_copies cc ON cc.collection_id = col.id
-                  LEFT JOIN deck_cards hdc ON hdc.collection_id = col.id
-                  LEFT JOIN decks hd ON hd.id = hdc.deck_id
-                  LEFT JOIN cube_packs cp ON cp.deck_id = hd.id
-                  LEFT JOIN cubes hcu ON hcu.id = COALESCE(cc.cube_id, cp.cube_id)
-                  LEFT JOIN binders bd ON bd.id = col.binder_id
-                 WHERE col.status IN ('owned', 'ordered')
-                   AND (p.oracle_id IN (SELECT oracle_id FROM cube_lines WHERE cube_id = ?)
-                        OR cc.cube_id = ? OR cp.cube_id = ?)
-                 ORDER BY col.id""", (cube_id, cube_id, cube_id)).fetchall()
-        by_card: Dict[str, Dict[str, list]] = {}
-        names: Dict[str, str] = {}
-        for r in rows:
-            names[r["oracle_id"]] = r["card_name"]
-            bucket = by_card.setdefault(
-                r["oracle_id"], {"held": [], "on_order": [], "free": [], "elsewhere": []})
-            copy = {"copy_id": r["copy_id"], "printing_id": r["printing_id"],
-                    "finish": r["finish"]}
-            mine = cube_id in (r["direct_cube"], r["pack_cube"])
-            if mine and r["status"] == "owned":
-                bucket["held"].append({**copy, "pack_id": r["deck_id"] if r["pack_cube"] == cube_id else None})
-            elif r["status"] == "ordered":
-                if mine or (r["deck_id"] is None and r["cube_id"] is None):
-                    bucket["on_order"].append(copy)
-            elif r["is_free"]:
-                bucket["free"].append(copy)
-            elif r["cube_id"] is not None or r["deck_id"] is not None \
-                    or r["binder_id"] is not None:
-                holder = ({"kind": "deck", "id": r["deck_id"], "name": r["deck_name"],
-                           "cube_id": r["cube_id"], "cube_name": r["cube_name"]}
-                          if r["deck_id"] is not None
-                          else {"kind": "cube", "id": r["cube_id"], "name": r["cube_name"]}
-                          if r["cube_id"] is not None
-                          else {"kind": "binder", "id": r["binder_id"],
-                                "name": r["binder_name"]})
-                bucket["elsewhere"].append({**copy, "holder": holder})
+        by_card, names = _sorted_copies(
+            self.conn,
+            "p.oracle_id IN (SELECT oracle_id FROM cube_lines WHERE cube_id = ?)"
+            " OR cc.cube_id = ? OR cp.cube_id = ?",
+            (cube_id, cube_id, cube_id),
+            lambda r: cube_id in (r["direct_cube"], r["pack_cube"]),
+            lambda r: {"pack_id": r["deck_id"] if r["pack_cube"] == cube_id else None})
         lines, buy_list, not_on_list = [], [], []
         for line in self.lines(cube_id):
-            b = by_card.pop(line["oracle_id"], {"held": [], "on_order": [], "free": [],
-                                                 "elsewhere": []})
-            q, held = line["qty"], len(b["held"])
-            short = max(0, q - held)
-            to_buy = max(0, short - len(b["on_order"]) - len(b["free"]))
+            b = by_card.pop(line["oracle_id"], None) or _empty_copies()
+            q = line["qty"]
+            short, to_buy = _short_and_to_buy(q, len(b["held"]), len(b["on_order"]) + len(b["free"]))
             lines.append({**line, **b, "counts": {
-                "held": held, "on_order": len(b["on_order"]), "free": len(b["free"]),
+                "held": len(b["held"]), "on_order": len(b["on_order"]), "free": len(b["free"]),
                 "elsewhere": len(b["elsewhere"]), "short": short, "to_buy": to_buy}})
             not_on_list += [{**c, "oracle_id": line["oracle_id"], "name": line["name"]}
                             for c in b["held"][q:]]
@@ -4169,70 +4309,8 @@ class CubeRepository:
             f"({','.join('?' * len(wanted))})", wanted)} if wanted else {}
         for entry in buy_list:
             entry["set_code"] = sets.get(entry["printing_id"])
-        self._add_display(lines, not_on_list)
+        _add_display(self.conn, lines, not_on_list)
         return {"lines": lines, "not_on_list": not_on_list, "buy_list": buy_list}
-
-    def _add_display(self, lines: List[Dict[str, Any]], not_on_list: List[Dict[str, Any]]) -> None:
-        """What the page groups, sorts and pictures a card by, from two set-based reads.
-
-        A line shows its preferred printing; one with none shows its card's most
-        recently released non-digital printing (a printing and a set both not
-        digital).  A not-on-list copy shows its own printing.  ``type_line``,
-        ``mana_cost``, ``cmc`` and ``colors`` are the card's; ``rarity``,
-        ``image_uri``, ``set_code``, ``collector_number``, ``layout`` (what the card modal opens on) and ``price`` (TCGplayer's, in the finish the printing or copy
-        has) are the printing's."""
-        bare = sorted({line["oracle_id"] for line in lines if not line["printing_id"]})
-        default = {r["oracle_id"]: r["printing_id"] for r in self.conn.execute(
-            """SELECT oracle_id, printing_id FROM (
-                   SELECT p.oracle_id, p.printing_id,
-                          ROW_NUMBER() OVER (PARTITION BY p.oracle_id
-                                             ORDER BY s.released_at DESC, p.printing_id) AS rn
-                     FROM printings p JOIN sets s ON s.set_code = p.set_code
-                    WHERE p.oracle_id IN (SELECT value FROM json_each(?))
-                      AND COALESCE(p.digital, 0) = 0 AND s.digital = 0)
-                WHERE rn = 1""", (json.dumps(bare),))} if bare else {}
-        shown = {line["oracle_id"]: line["printing_id"] or default.get(line["oracle_id"]) for line in lines}
-        wanted = sorted({pid for pid in shown.values() if pid}
-                        | {c["printing_id"] for c in not_on_list})
-        facts = {r["printing_id"]: r for r in self.conn.execute(
-            f"""SELECT p.printing_id, p.rarity, p.image_uri, p.set_code,
-                      p.collector_number, p.layout, ({PRINTING_IS_FOIL}) AS is_foil,
-                      _n.price AS normal_price, _f.price AS foil_price
-                 FROM printings p
-                 LEFT JOIN latest_prices _n ON _n.set_code = p.set_code
-                  AND _n.collector_number = p.collector_number
-                  AND _n.source = 'tcgplayer' AND _n.price_type = 'normal'
-                 LEFT JOIN latest_prices _f ON _f.set_code = p.set_code
-                  AND _f.collector_number = p.collector_number
-                  AND _f.source = 'tcgplayer' AND _f.price_type = 'foil'
-                WHERE p.printing_id IN (SELECT value FROM json_each(?))""",
-            (json.dumps(wanted),))} if wanted else {}
-        oracle_ids = sorted({x["oracle_id"] for x in lines} | {c["oracle_id"] for c in not_on_list})
-        cards = {r["oracle_id"]: r for r in self.conn.execute(
-            """SELECT oracle_id, type_line, mana_cost, cmc, colors FROM cards
-                WHERE oracle_id IN (SELECT value FROM json_each(?))""",
-            (json.dumps(oracle_ids),))}
-
-        def display(oracle_id, printing_id, foil=None):
-            card = cards[oracle_id]
-            out = {"type_line": card["type_line"], "mana_cost": card["mana_cost"],
-                   "cmc": card["cmc"], "colors": parse_json_array(card["colors"]),
-                   "rarity": None, "image_uri": None, "price": None,
-                   "set_code": None, "collector_number": None, "layout": None}
-            # A card with no non-digital printing has no printing to show: its
-            # printing fields are absent, which the page draws as no image and no price.
-            r = facts.get(printing_id)
-            if r is not None:
-                is_foil = r["is_foil"] if foil is None else foil
-                out.update(rarity=r["rarity"], image_uri=r["image_uri"], set_code=r["set_code"],
-                           collector_number=r["collector_number"], layout=r["layout"],
-                           price=r["foil_price" if is_foil else "normal_price"])
-            return out
-
-        for line in lines:
-            line.update(display(line["oracle_id"], shown[line["oracle_id"]]))
-        for c in not_on_list:
-            c.update(display(c["oracle_id"], c["printing_id"], c["finish"] in ("foil", "etched")))
 
     def copies(self, cube_id: int) -> List[Dict[str, Any]]:
         """The copies the cube holds, by copy id, each with the list line it fills
