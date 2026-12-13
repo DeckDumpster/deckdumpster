@@ -42,13 +42,12 @@ def _priced_printings(conn, n):
     return rows
 
 
-@pytest.fixture
-def world(fixture_copy):
+def seed_containers(db_path):
     """Six copies split across a deck, a binder and a cube (directly and by a pack).
 
-    Returns (db path, {name: id}, {source: [price of each copy]}).
+    Returns ({name: id}, {source: [price of each copy]}).
     """
-    conn = sqlite3.connect(fixture_copy)
+    conn = sqlite3.connect(db_path)
     printings = _priced_printings(conn, len(COPIES))
     ids = []
     prices = {"tcg": [], "ck": []}
@@ -85,6 +84,13 @@ def world(fixture_copy):
     conn.close()
     names = {"deck": deck, "pack": pack, "empty": empty, "cube": cube,
              "binder": binder, "group": group}
+    return names, prices
+
+
+@pytest.fixture
+def world(fixture_copy):
+    """(db path, {name: id}, {source: [price of each copy]})."""
+    names, prices = seed_containers(fixture_copy)
     return str(fixture_copy), names, prices
 
 

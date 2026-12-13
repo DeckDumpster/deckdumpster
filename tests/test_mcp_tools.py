@@ -33,6 +33,7 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "find_printings_by_name", "insert_jumpstart_deck", "remove_planned_cards",
          "update_cube", "delete_cube", "set_cube_list", "set_cube_line", "build_cube_list",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
+         "get_value", "get_value_history", "get_set_values",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
          "receive_order", "delete_order"}
 INVALID_PARAMS = -32602
@@ -271,9 +272,10 @@ def test_get_card_refuses_an_unknown_card(world, arguments):
 # --- decks -----------------------------------------------------------------------
 
 def test_collection_summary_counts_owned_reserved_and_free_copies(world):
+    value = world.api("GET", "/api/collection")["total_value"]
     assert world.ok("collection_summary") == {
         "owned_copies": 4, "reserved_copies": 0, "available_copies": 4,
-        "decks": 0, "deck_groups": 0}
+        "decks": 0, "deck_groups": 0, "total_value": value}
     deck = world.deck()
     world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
     mcp_world.execute(world.db, "INSERT INTO binders (id, name, created_at, updated_at) "
@@ -282,7 +284,7 @@ def test_collection_summary_counts_owned_reserved_and_free_copies(world):
                       (world.other["copy_ids"][0],))
     assert world.ok("collection_summary") == {
         "owned_copies": 4, "reserved_copies": 1, "available_copies": 2,
-        "decks": 1, "deck_groups": 0}
+        "decks": 1, "deck_groups": 0, "total_value": value}
 
 
 def test_create_deck_returns_the_deck_and_list_decks_lists_it(world):

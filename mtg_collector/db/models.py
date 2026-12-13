@@ -2436,9 +2436,14 @@ class DeckRepository:
             "WHERE cc.collection_id = ?", (copy_id,)).fetchone()
         return None if row is None else dict(row)
 
+    @staticmethod
+    def copy_ids_sql(deck_id: str) -> str:
+        """SELECT of the copies the deck `deck_id` (a SQL expression) holds."""
+        return f"SELECT collection_id FROM deck_cards WHERE deck_id = {deck_id}"
+
     def _total_value_sql(self) -> str:
         """The `total_value` column of a query over decks aliased `d`."""
-        return value_sql(self.conn, "SELECT collection_id FROM deck_cards WHERE deck_id = d.id")
+        return value_sql(self.conn, self.copy_ids_sql("d.id"))
 
     def get(self, deck_id: int) -> Optional[Dict[str, Any]]:
         row = self.conn.execute(
@@ -3551,11 +3556,15 @@ class DeckGroupRepository:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
+    @staticmethod
+    def copy_ids_sql(group_name: str) -> str:
+        """SELECT of the copies the decks of the group named `group_name` (a SQL
+        expression: decks name their group) hold."""
+        return ("SELECT dc.collection_id FROM decks d JOIN deck_cards dc ON dc.deck_id = d.id"
+                f" WHERE d.deck_group = {group_name}")
+
     def _select(self) -> str:
-        total_value = value_sql(
-            self.conn,
-            "SELECT dc.collection_id FROM decks d JOIN deck_cards dc ON dc.deck_id = d.id"
-            " WHERE d.deck_group = g.name")
+        total_value = value_sql(self.conn, self.copy_ids_sql("g.name"))
         return f"""SELECT g.*,
                     (SELECT COUNT(*) FROM decks d WHERE d.deck_group = g.name) AS deck_count,
                     (SELECT COUNT(*) FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id
@@ -3702,9 +3711,14 @@ class BinderRepository:
         )
         return cursor.lastrowid
 
+    @staticmethod
+    def copy_ids_sql(binder_id: str) -> str:
+        """SELECT of the copies in the binder `binder_id` (a SQL expression)."""
+        return f"SELECT id FROM collection WHERE binder_id = {binder_id}"
+
     def _select_sql(self, where: str) -> str:
         """Binders with their copy count and value."""
-        total_value = value_sql(self.conn, "SELECT id FROM collection WHERE binder_id = b.id")
+        total_value = value_sql(self.conn, self.copy_ids_sql("b.id"))
         return f"""SELECT b.*,
                       COUNT(c.id) as card_count,
                       {total_value} as total_value
@@ -4283,13 +4297,16 @@ class CubeRepository:
             self.conn.execute("DELETE FROM cube_packs WHERE deck_id = ?", (deck_id,))
         self._touch(cube_id, now_iso())
 
+    @staticmethod
+    def copy_ids_sql(cube_id: str) -> str:
+        """SELECT of the copies the cube `cube_id` (a SQL expression) holds: its
+        own and its packs'."""
+        return (f"SELECT collection_id FROM cube_copies WHERE cube_id = {cube_id}"
+                " UNION ALL SELECT dc.collection_id FROM cube_packs cp"
+                f" JOIN deck_cards dc ON dc.deck_id = cp.deck_id WHERE cp.cube_id = {cube_id}")
+
     def _select(self) -> str:
-        # The copies a cube holds are its own and its packs'.
-        total_value = value_sql(
-            self.conn,
-            "SELECT collection_id FROM cube_copies WHERE cube_id = cu.id"
-            " UNION ALL SELECT dc.collection_id FROM cube_packs cp"
-            " JOIN deck_cards dc ON dc.deck_id = cp.deck_id WHERE cp.cube_id = cu.id")
+        total_value = value_sql(self.conn, self.copy_ids_sql("cu.id"))
         return f"""SELECT cu.*,
                    (SELECT COUNT(*) FROM cube_lines l WHERE l.cube_id = cu.id) AS line_count,
                    (SELECT COALESCE(SUM(l.qty), 0) FROM cube_lines l

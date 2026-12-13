@@ -53,6 +53,7 @@ from mtg_collector.db.models import (
     OrderRepository,
     PrintingRepository,
 )
+from mtg_collector.db.set_value import set_value_cards
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
 from mtg_collector.mcp_imports import (
     CSV_FORMATS,
@@ -68,6 +69,7 @@ from mtg_collector.mcp_imports import (
     update_batch,
 )
 from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
+from mtg_collector.services.value import CONTAINERS, collection_value, container_value
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
 from mtg_collector.utils import CONDITIONS
 
@@ -355,7 +357,43 @@ def _collection_summary(tenant: _Tenant, args: dict) -> dict:
             "available_copies": counts["available"],
             "decks": len(decks.list_all()),
             "deck_groups": len(DeckGroupRepository(conn).list_all()),
+            "total_value": collection_value(conn)["total_value"],
         }
+
+
+_VALUE_SCOPES = ["collection", *CONTAINERS]
+
+
+def _check_get_value(args: dict) -> str | None:
+    """An id names a container; the whole collection has none."""
+    if (args["scope"] == "collection") != ("id" not in args):
+        return "give an id with every scope but collection, and none with collection"
+    return None
+
+
+def _get_value(tenant: _Tenant, args: dict) -> dict:
+    scope = args["scope"]
+    with tenant.transaction() as conn:
+        if scope == "collection":
+            return {"scope": scope, **collection_value(conn)}
+        container_id = int(args["id"])
+        value = container_value(conn, scope, container_id)
+        if value is None:
+            raise Refusal(f"not found: {scope.replace('_', ' ')} {container_id}")
+        return {"scope": scope, "id": container_id, **value}
+
+
+def _get_value_history(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.routes.collection import collection_growth
+
+    params = {"range": [str(int(args["range"]))]} if "range" in args else {}
+    return collection_growth(tenant.database, params).obj
+
+
+def _get_set_values(tenant: _Tenant, args: dict) -> dict:
+    pricing = {key: args[key] for key in ("source", "price_type") if key in args}
+    with tenant.transaction() as conn:
+        return {"cards": set_value_cards(conn, args["sets"], **pricing)}
 
 
 def _unknown_wish() -> Refusal:
@@ -1257,9 +1295,37 @@ TOOLS = (
         _object(), _query_help),
     ToolSpec(
         "collection_summary",
-        "How many copies are owned, reserved by decks and free to reserve, and how many "
-        "decks and deck groups there are.",
+        "How many copies are owned, reserved by decks and free to reserve, how many "
+        "decks and deck groups there are, and the collection's total_value (market value, "
+        "as get_value gives it).",
         _object(), _collection_summary),
+    ToolSpec(
+        "get_value",
+        "The market value of the whole collection (scope collection), or of one deck, "
+        "cube, binder or deck group (scope and its id), as its page shows it: total_value "
+        "in USD from the preferred price source, in each copy's finish, and copy_count, "
+        "the owned and ordered copies it covers (one with no price adds nothing). Never "
+        "what was paid.",
+        _object({"scope": {**_STRING, "enum": _VALUE_SCOPES}, "id": _ID}, ("scope",)),
+        _get_value),
+    ToolSpec(
+        "get_value_history",
+        "The collection's recorded value day by day, owned and ordered copies: parallel "
+        "dates, counts, tcg_values and ck_values, and earliest, the first acquisition "
+        "date. range limits it to the last that many days; 0 or absent is all of it.",
+        _object({"range": {"type": "integer", "minimum": 0, "maximum": 36500}}),
+        _get_value_history),
+    ToolSpec(
+        "get_set_values",
+        "Every printing of the named sets (set codes) with its price and how many copies "
+        "of it there are (owned), as the Set value page reads them: by set, dearest first. "
+        "source is tcgplayer (default) or cardkingdom; price_type is normal (default) or "
+        "foil; price is null where there is none.",
+        _object({"sets": _STRING_LIST,
+                 "source": {**_STRING, "enum": ["tcgplayer", "cardkingdom"]},
+                 "price_type": {**_STRING, "enum": ["normal", "foil"]}},
+                ("sets",)),
+        _get_set_values),
     ToolSpec(
         "list_binders",
         "Every binder by name, as the Binders page lists them: its fields, card_count and "
@@ -1898,7 +1964,8 @@ TOOLS += (
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}
 _VALIDATORS = {tool.name: Draft202012Validator(tool.input_schema) for tool in TOOLS}
-_EXTRA_CHECKS: dict[str, Callable[[dict], str | None]] = {"get_card": _check_get_card}
+_EXTRA_CHECKS: dict[str, Callable[[dict], str | None]] = {
+    "get_card": _check_get_card, "get_value": _check_get_value}
 
 
 def _check_arguments(name: str, arguments: dict) -> None:
