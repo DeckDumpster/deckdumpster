@@ -13,6 +13,7 @@ import tempfile
 import pytest
 
 from mtg_collector.db.models import (
+    DECK_STATE_CONSTRUCTED,
     BatchRepository,
     Card,
     CardRepository,
@@ -38,6 +39,173 @@ def db():
     yield conn
     conn.close()
     os.unlink(db_path)
+
+
+@pytest.fixture
+def card(fixture_copy):
+    """The fixture DB, and two nonfoil printings of one card it holds no copy of."""
+    conn = sqlite3.connect(fixture_copy)
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        """SELECT p.printing_id, p.oracle_id FROM printings p
+           WHERE p.finishes LIKE '%"nonfoil"%' AND p.oracle_id NOT IN (
+               SELECT q.oracle_id FROM collection col
+               JOIN printings q ON q.printing_id = col.printing_id)
+           ORDER BY p.oracle_id, p.printing_id"""
+    ).fetchall()
+    by_card = {}
+    for row in rows:
+        by_card.setdefault(row["oracle_id"], []).append(row["printing_id"])
+    printings = next(ids for ids in by_card.values() if len(ids) > 1)
+    yield conn, printings[:2]
+    conn.close()
+
+
+def _own(conn, printing_id):
+    return CollectionRepository(conn).add(
+        CollectionEntry(id=None, printing_id=printing_id, finish="nonfoil"))
+
+
+def _plan(conn, printing_id, quantity, held):
+    return _plan_lines(conn, [(printing_id, "mainboard", quantity)], held)
+
+
+def _plan_lines(conn, lines, held, held_zone="mainboard"):
+    repo = DeckRepository(conn)
+    deck_id = repo.add(Deck(id=None, name="Idea"))
+    repo.set_expected_cards(deck_id, [
+        {"printing_id": p, "zone": zone, "quantity": quantity} for p, zone, quantity in lines
+    ])
+    repo.add_cards(deck_id, held, zone=held_zone)
+    return repo, deck_id
+
+
+def _held(conn, deck_id):
+    return {r[0] for r in conn.execute(
+        "SELECT collection_id FROM deck_cards WHERE deck_id = ?", (deck_id,))}
+
+
+def test_materialize_keeps_a_copy_the_deck_already_holds(card):
+    conn, (printing, _) = card
+    copy_id = _own(conn, printing)
+    repo, deck_id = _plan(conn, printing, 1, [copy_id])
+
+    result = repo.materialize_deck(deck_id)
+
+    assert repo.get(deck_id)["state_id"] == DECK_STATE_CONSTRUCTED
+    assert _held(conn, deck_id) == {copy_id}
+    assert result["total_missing"] == 0
+    assert result["total_matched"] == 1
+
+
+def test_materialize_counts_a_held_copy_and_a_free_copy_once_each(card):
+    conn, (printing, _) = card
+    held, free = _own(conn, printing), _own(conn, printing)
+    repo, deck_id = _plan(conn, printing, 2, [held])
+
+    result = repo.materialize_deck(deck_id)
+
+    assert _held(conn, deck_id) == {held, free}
+    assert result["total_missing"] == 0
+
+
+def test_materialize_takes_a_held_copy_before_a_free_copy_of_the_planned_printing(card):
+    conn, (planned, other) = card
+    held = _own(conn, other)
+    _own(conn, planned)
+    repo, deck_id = _plan(conn, planned, 1, [held])
+
+    repo.materialize_deck(deck_id)
+
+    assert _held(conn, deck_id) == {held}
+
+
+@pytest.mark.parametrize("status", ["ordered", "sold", "lost"])
+def test_materialize_releases_a_held_copy_that_is_not_owned(card, status):
+    conn, (printing, _) = card
+    held = CollectionRepository(conn).add(CollectionEntry(
+        id=None, printing_id=printing, finish="nonfoil", status=status))
+    repo, deck_id = _plan(conn, printing, 1, [held])
+
+    result = repo.materialize_deck(deck_id)
+
+    assert _held(conn, deck_id) == set()
+    assert result["total_missing"] == 1
+    assert result["total_matched"] == 0
+
+
+def test_materialize_logs_the_copy_it_releases_and_not_the_one_it_keeps(card):
+    conn, (printing, _) = card
+    kept, released = _own(conn, printing), _own(conn, printing)
+    repo, deck_id = _plan(conn, printing, 1, [kept, released])
+    before = conn.execute("SELECT COALESCE(MAX(id), 0) FROM movement_log").fetchone()[0]
+
+    repo.materialize_deck(deck_id)
+
+    assert [tuple(r) for r in conn.execute(
+        "SELECT collection_id, from_deck_id, to_deck_id FROM movement_log WHERE id > ?",
+        (before,))] == [(released, deck_id, None)]
+
+
+def test_materialize_holds_the_write_lock_before_it_reads_what_the_deck_holds(card, fixture_copy):
+    conn, (printing, _) = card
+    repo, deck_id = _plan(conn, printing, 1, [_own(conn, printing)])
+    conn.commit()
+    other = sqlite3.connect(fixture_copy, timeout=0, isolation_level=None)
+    writes = []
+
+    def try_to_write(statement):
+        if not writes and "FROM deck_cards" in statement:
+            try:
+                other.execute("BEGIN IMMEDIATE")
+                other.execute("ROLLBACK")
+                writes.append("allowed")
+            except sqlite3.OperationalError:
+                writes.append("refused")
+
+    conn.set_trace_callback(try_to_write)
+    repo.materialize_deck(deck_id)
+    other.close()
+
+    assert writes == ["refused"]
+
+
+def test_materialize_releases_a_held_copy_no_line_wants(card):
+    conn, (printing, _) = card
+    wanted, extra = _own(conn, printing), _own(conn, printing)
+    repo, deck_id = _plan(conn, printing, 1, [wanted, extra])
+
+    repo.materialize_deck(deck_id)
+
+    assert _held(conn, deck_id) == {wanted}
+
+
+def test_materialize_leaves_each_held_copy_on_the_line_of_its_printing(card):
+    conn, (first, second) = card
+    of_second, of_first = _own(conn, second), _own(conn, first)
+    repo, deck_id = _plan_lines(
+        conn, [(first, "mainboard", 1), (second, "sideboard", 1)], [of_second, of_first])
+
+    repo.materialize_deck(deck_id)
+
+    assert dict(conn.execute(
+        "SELECT collection_id, zone FROM deck_cards WHERE deck_id = ?", (deck_id,)
+    ).fetchall()) == {of_first: "mainboard", of_second: "sideboard"}
+
+
+def test_materialize_leaves_a_held_copy_in_its_zone(card):
+    conn, (printing, _) = card
+    held = _own(conn, printing)
+    free = _own(conn, printing)
+    repo, deck_id = _plan_lines(
+        conn, [(printing, "mainboard", 1), (printing, "sideboard", 1)], [held], "sideboard")
+
+    repo.materialize_deck(deck_id)
+
+    assert dict(conn.execute(
+        "SELECT collection_id, zone FROM deck_cards WHERE deck_id = ?", (deck_id,)
+    ).fetchall()) == {held: "sideboard", free: "mainboard"}
+
 
 
 @pytest.fixture
@@ -139,7 +307,7 @@ class TestAcquireExpectedCards:
         repo = DeckRepository(db)
         repo.acquire_expected_cards(deck_a_id)
         db.commit()
-        result2 = repo.acquire_expected_cards(deck_a_id)
+        repo.acquire_expected_cards(deck_a_id)
         db.commit()
         total = db.execute("SELECT COUNT(*) FROM collection").fetchone()[0]
         assert total == 6  # 3 + 3
