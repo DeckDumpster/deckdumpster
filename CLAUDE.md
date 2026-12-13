@@ -430,6 +430,10 @@ Every card object (`search_cards` rows included) carries `oracle_text`, `power`/
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
 path `POST /api/collection` uses (insert plus wishlist fulfilment).
+The sealed tools and the `/api/sealed` routes share `services/sealed.py` (catalogue, list,
+add, update, open, Jumpstart crack and themes); dispose and delete are
+`SealedCollectionRepository`'s. `open_sealed` cracks a theme when given `deck_name`. Opening refuses a
+`sealed_collection_id` that is not an owned entry of the product.
 `update_copy`, `get_copy_history`, `receive_copy` and `get_price_history` share
 `update_copy_entry`, `copy_history`, `receive_card` and `price_history` with the card page's
 routes. `add_deck_copies` / `remove_deck_copies` / `move_deck_copies` place named copies

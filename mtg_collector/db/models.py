@@ -2044,6 +2044,7 @@ class SealedCollectionRepository:
         category: Optional[str] = None,
         subtype: Optional[str] = None,
         status: Optional[str] = None,
+        entry_id: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
         """List sealed collection entries with product info and latest prices."""
         query = """
@@ -2065,6 +2066,9 @@ class SealedCollectionRepository:
         """
         params: List[Any] = []
 
+        if entry_id is not None:
+            query += " AND sc.id = ?"
+            params.append(entry_id)
         if set_code:
             query += " AND sp.set_code = ?"
             params.append(set_code.lower())
