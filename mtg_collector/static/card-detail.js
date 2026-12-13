@@ -17,8 +17,9 @@
     fetch('/api/settings').catch(() => ({ ok: false })),
     fetch('/api/decks').catch(() => ({ ok: false })),
     fetch('/api/binders').catch(() => ({ ok: false })),
-    fetch('/api/boxes').catch(() => ({ ok: false })),
+    fetch('/api/boxes'),
   ]);
+  if (!boxesRes.ok) throw new Error('/api/boxes: HTTP ' + boxesRes.status);
 
   if (!cardRes.ok) {
     const err = await cardRes.json().catch(() => ({}));
@@ -31,7 +32,7 @@
   const _settings = settingsRes.ok ? await settingsRes.json() : {};
   let allDecks = decksRes.ok ? await decksRes.json() : [];
   let allBinders = bindersRes.ok ? await bindersRes.json() : [];
-  let allBoxes = boxesRes.ok ? await boxesRes.json() : [];
+  let allBoxes = await boxesRes.json();
 
   document.title = `${card.name} — DeckDumpster`;
 
@@ -236,11 +237,12 @@
     const [dr, br, xr] = await Promise.all([
       fetch('/api/decks').catch(() => ({ ok: false })),
       fetch('/api/binders').catch(() => ({ ok: false })),
-      fetch('/api/boxes').catch(() => ({ ok: false })),
+      fetch('/api/boxes'),
     ]);
+    if (!xr.ok) throw new Error('/api/boxes: HTTP ' + xr.status);
     if (dr.ok) allDecks = await dr.json();
     if (br.ok) allBinders = await br.json();
-    if (xr.ok) allBoxes = await xr.json();
+    allBoxes = await xr.json();
   }
 
   // --- Render a single copy section ---
