@@ -507,8 +507,9 @@ def test_recent_shows_the_servers_refusal_of_a_card_correction(page, script):
 def _turn_on(page, *keys):
     page.locator("#cols-btn").click()
     for key in keys:
-        page.locator(f"#cc-{key}").check()
-    page.keyboard.press("Escape")
+        page.locator(f'label[for="cc-{key}"]').click()
+    # The drawer's backdrop, away from the drawer on the right, closes it.
+    page.locator("#col-drawer-backdrop").click(position={"x": 5, "y": 5})
 
 
 def test_the_column_picker_offers_status_and_location_off_by_default(page):
