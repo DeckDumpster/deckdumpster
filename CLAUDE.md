@@ -430,6 +430,11 @@ Every card object (`search_cards` rows included) carries `oracle_text`, `power`/
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
 path `POST /api/collection` uses (insert plus wishlist fulfilment).
+`update_copy`, `get_copy_history`, `receive_copy` and `get_price_history` share
+`update_copy_entry`, `copy_history`, `receive_card` and `price_history` with the card page's
+routes. `add_deck_copies` / `remove_deck_copies` / `move_deck_copies` place named copies
+through `DeckRepository.add_cards` / `remove_cards` / `move_cards`, whose refusals (unknown
+deck or copy, cube-held) are the HTTP routes' 409s too.
 The order tools and the `/api/orders` routes share `OrderRepository`: `add_card` (one
 `ordered` copy, filed under the order's batch; it checks order and printing itself, since a
 split database enforces no foreign key), `update_fields` and `receive_order`. `delete_order` is refused while a copy
@@ -560,6 +565,12 @@ the set, not the view. Both count printings, never copies.
 `limit` defaults to 250 and caps at `COLLECTION_LIMIT_MAX`; a bad `limit`, `sort`, `order`,
 `filter` or `sections` is a 400 via `PageParamError`, never a silent clamp or fallback.
 
+### Lists of containers
+Decks, Cubes, Binders and a deck group's decks are one list: `static/container-list.js` owns
+tiles, table, view toggle, sort control, the Value and Last changed columns and the New button,
+and keeps view and sort in localStorage. A page passes where an entry leads and its own columns;
+what a list of decks shows is `static/deck-list.js`. A new column is also a sort field.
+
 ### Binder writes
 The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:
 a binder has a name, and `add_cards` / `remove_cards` / `move_cards` change every copy named or
@@ -668,7 +679,7 @@ Both `/decks/:id` and `/deck-builder/:id` serve `deck_builder.html` with `deck-b
 `/sealed` lists products from `sealed_products` (imported by the chain's `mtgc-prices` link from MTGJSON) and the user's own sealed inventory from `sealed_collection`. Opening a product calls `/api/sealed/open`, which uses pre-resolved `sealed_product_cards` rows to insert real `collection` entries (no Scryfall lookup at runtime). Sealed prices are a separate time series (`sealed_prices` + `latest_sealed_prices` view) so booster-box prices don't collide with single-card prices.
 
 ### Shared CSS/JS foundation
-`shared.css` and `shared.js` in `mtg_collector/static/`. New pages should import these; legacy pages still inline their helpers. `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
+`shared.css` and `shared.js` in `mtg_collector/static/`. New pages should import these; legacy pages still inline their helpers. `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `emptyState` (the one empty state, styled in `shared.css`, which every page can link; element styles are in `base.css`), `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
 
 ### Adding a copy by hand
 `static/shared-add-copy.js` is the one add control: finish (from the printing's `finishes`,

@@ -62,6 +62,26 @@ def _latest_price(conn, set_code: str, collector_number: str, source: str, price
     return str(row[0]) if row else None
 
 
+def price_history(conn, set_code: str, collector_number: str) -> dict[str, list]:
+    """A printing's price series, oldest first, under one "<source>_<type>" key each.
+
+    Shared by GET /api/price-history/<set>/<cn> and the /mcp `get_price_history` tool.
+    """
+    rows = conn.execute(
+        "SELECT source, price_type, price, observed_at FROM prices "
+        "WHERE set_code = ? AND collector_number = ? ORDER BY observed_at",
+        (set_code.lower(), collector_number),
+    ).fetchall()
+    result: dict[str, list] = {}
+    for row in rows:
+        key = f"{row['source']}_{row['price_type']}"
+        result.setdefault(key, []).append({
+            "date": row["observed_at"],
+            "price": row["price"],
+        })
+    return result
+
+
 def card_detail(conn, printing_id: str) -> dict | None:
     """Full card data for one printing: what /api/card and the MCP get_card serve."""
     row = conn.execute(
@@ -3435,21 +3455,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     def _api_price_history(self, set_code: str, collector_number: str):
         """Return full price time series for a card."""
         conn = self._get_conn()
-        rows = conn.execute(
-            "SELECT source, price_type, price, observed_at FROM prices "
-            "WHERE set_code = ? AND collector_number = ? ORDER BY observed_at",
-            (set_code.lower(), collector_number),
-        ).fetchall()
+        history = price_history(conn, set_code, collector_number)
         conn.close()
-
-        result: dict[str, list] = {}
-        for row in rows:
-            key = f"{row['source']}_{row['price_type']}"
-            result.setdefault(key, []).append({
-                "date": row["observed_at"],
-                "price": row["price"],
-            })
-        self._send_json(result)
+        self._send_json(history)
 
     def _api_get_settings(self):
         from mtg_collector.db.schema import init_db
@@ -5211,6 +5219,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             count = repo.remove_cards(deck_id, collection_ids)
             conn.commit()
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 409)
+            return
         finally:
             conn.close()
         self._send_json({"ok": True, "count": count})
@@ -5249,6 +5260,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             count = repo.move_cards(collection_ids, deck_id, zone=zone)
             conn.commit()
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 409)
+            return
         finally:
             conn.close()
         self._send_json({"ok": True, "count": count})
@@ -5831,6 +5845,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             repo = DeckRepository(conn)
             count = repo.remove_cards(deck_id, [collection_id])
             conn.commit()
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 409)
+            return
         finally:
             conn.close()
         self._send_json({"ok": True, "removed": count})

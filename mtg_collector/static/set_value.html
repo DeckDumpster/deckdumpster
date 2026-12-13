@@ -9,6 +9,7 @@
 <title>Set Value Analysis</title>
 <script src="/static/vendor/chart.umd.min.js"></script>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -317,13 +318,6 @@ body {
 }
 .loading.visible { display: block; }
 
-/* Empty state */
-.empty-state {
-  text-align: center;
-  padding: 60px;
-  color: #888;
-}
-
 /* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
 @media (max-width: 600px) {
   .page-bar { padding: 12px; }
@@ -450,7 +444,7 @@ body {
   <div class="loading" id="loading">Loading card data...</div>
 
   <!-- Empty state -->
-  <div class="empty-state" id="empty-state">Select one or more sets and click Analyze to view value distribution.</div>
+  <div id="empty-state"></div>
 
   <!-- Top cards -->
   <div class="top-cards" id="top-cards" style="display:none;">
@@ -462,7 +456,10 @@ body {
   </div>
 </div>
 
+<script src="/static/shared.js"></script>
 <script>
+document.getElementById('empty-state').innerHTML = emptyState('No analysis yet.',
+  {label: 'Choose sets', onclick: "document.getElementById('set-search').focus()"});
 function formatPrice(value) {
   const n = parseFloat(value);
   if (!Number.isFinite(n)) return '$0.00';
@@ -487,7 +484,7 @@ const BINS = [
   { label: '$50+',       min: 50,   max: Infinity },
 ];
 
-const RARITY_COLORS = {
+const CHART_RARITY_COLORS = {
   common:   '#888888',
   uncommon: '#c0c0c0',
   rare:     '#e6c300',
@@ -784,7 +781,7 @@ function buildChart() {
       datasets.push({
         label: rarity.charAt(0).toUpperCase() + rarity.slice(1),
         data: binCards(cards),
-        backgroundColor: RARITY_COLORS[rarity],
+        backgroundColor: CHART_RARITY_COLORS[rarity],
         _splitKey: rarity,
       });
     }

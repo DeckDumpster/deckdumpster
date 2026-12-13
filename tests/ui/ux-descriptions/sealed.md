@@ -185,7 +185,7 @@ Each status pill is a hidden checkbox + label pair with IDs like `#status-owned`
 1. User types in the `#search-input` field
 2. After 200ms debounce, client-side filter runs against product `name` field (case-insensitive substring match)
 3. Grid/table re-renders with matching products only
-4. Empty state shows "No entries match your filters." if no results
+4. Empty state shows "No matching sealed products yet." with a "Clear filters" button if no results
 
 ### Flow 3: Filter by Sidebar
 
@@ -426,8 +426,8 @@ After each successful data modification (add, edit, dispose, delete, open, price
 | State | Condition | Display |
 |-------|-----------|---------|
 | Loading | Initial page load before data arrives | Main area shows: "Loading..." (italic, centered, gray) |
-| Empty collection | `allEntries.length === 0` after data loads | Main area shows: "No sealed products in your collection yet. Click '+ Add' to get started." |
-| No filter matches | Filters active but no entries match | Main area shows: "No entries match your filters." |
+| Empty collection | `allEntries.length === 0` after data loads | Main area shows: "No sealed products yet." with a "+ Add" button |
+| No filter matches | Filters active but no entries match | Main area shows: "No matching sealed products yet." with a "Clear filters" button |
 | Grid view (populated) | `viewMode === 'grid'` with products | Sort bar + card grid. Cards show: image (or "no image" placeholder), quantity badge (if >1), status badge, set name, category, market price, cost. |
 | Table view (populated) | `viewMode === 'table'` with products | Sortable table with configurable columns. Column config icon in first header cell. |
 
