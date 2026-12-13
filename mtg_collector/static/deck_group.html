@@ -55,21 +55,7 @@ main { max-width: 1100px; margin: 0 auto; }
   <div class="modal">
     <h3>New Deck</h3>
     <form id="new-deck-form">
-      <div class="form-group"><label for="f-name">Name *</label><input type="text" id="f-name" required></div>
-      <div class="form-group"><label for="f-format">Format</label>
-        <select id="f-format">
-          <option value="">-- None --</option>
-          <option value="commander">Commander / EDH</option>
-          <option value="jumpstart">Jumpstart</option>
-          <option value="standard">Standard</option>
-          <option value="modern">Modern</option>
-          <option value="pioneer">Pioneer</option>
-          <option value="legacy">Legacy</option>
-          <option value="vintage">Vintage</option>
-          <option value="pauper">Pauper</option>
-        </select>
-      </div>
-      <div class="form-group"><label for="f-description">Description</label><textarea id="f-description" rows="2"></textarea></div>
+      <div id="deck-fields"></div>
       <p id="deck-error" class="form-error"></p>
       <div class="form-actions"><button id="deck-save" type="submit">Create</button><button data-close type="button" class="secondary">Cancel</button></div>
     </form>
@@ -130,6 +116,8 @@ function renderDecks() {
         {label: 'New Deck', onclick: "document.getElementById('new-deck').click()"});
 }
 
+document.getElementById('deck-fields').innerHTML = blankDeckFieldsHtml();
+
 const deckList = containerList({
   ...DECK_LIST,
   key: 'deck-group',
@@ -146,9 +134,7 @@ document.getElementById('new-deck-form').addEventListener('submit', async e => {
   e.preventDefault();
   try {
     const deck = await api('POST', '/api/decks', {
-      name: document.getElementById('f-name').value.trim(),
-      format: document.getElementById('f-format').value || null,
-      description: document.getElementById('f-description').value.trim() || null,
+      ...blankDeckRead(),
       deck_group: group.name,
     });
     location.href = '/decks/' + deck.id;

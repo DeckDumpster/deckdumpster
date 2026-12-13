@@ -5,6 +5,9 @@
 // Rows carry `id`, `name`, `card_count`, `total_value` and `updated_at`. A column is
 // {key, label, sort(row), cell(row), cls}; `before`, `mid` and `after` place a page's
 // own columns around Cards and Value. Every column is also a sort field.
+// A column that shows one of a row's fields as it is.
+const fieldColumn = (key, label, field) => ({key, label, sort: r => r[field], cell: r => esc(r[field])});
+
 function containerList({
   key, href, controls, onChange, newButton,
   cards = r => r.card_count,
@@ -108,5 +111,6 @@ function containerList({
     html: rows => view === 'table' ? table(sorted(rows))
       : `<div class="deck-grid">${sorted(rows).map(tile).join('')}</div>`,
     get sort() { return {...sort}; },
+    get view() { return view; },
   };
 }

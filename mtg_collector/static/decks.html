@@ -60,30 +60,7 @@
     </div>
 
     <!-- Blank mode -->
-    <div class="mode-section active" id="mode-blank">
-      <div class="form-group">
-        <label>Name *</label>
-        <input type="text" id="f-name" placeholder="My Commander Deck">
-      </div>
-      <div class="form-group">
-        <label>Format</label>
-        <select id="f-format">
-          <option value="">-- None --</option>
-          <option value="commander">Commander / EDH</option>
-          <option value="jumpstart">Jumpstart</option>
-          <option value="standard">Standard</option>
-          <option value="modern">Modern</option>
-          <option value="pioneer">Pioneer</option>
-          <option value="legacy">Legacy</option>
-          <option value="vintage">Vintage</option>
-          <option value="pauper">Pauper</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label>Description</label>
-        <textarea id="f-description" rows="2"></textarea>
-      </div>
-    </div>
+    <div class="mode-section active" id="mode-blank"></div>
 
     <!-- Precon mode -->
     <div class="mode-section" id="mode-precon">
@@ -175,6 +152,7 @@ const deckList = containerList({
 // ===== List View =====
 
 let groups = [];
+document.getElementById('mode-blank').innerHTML = blankDeckFieldsHtml();
 
 async function loadDecks() {
   const res = await fetch('/api/deck-groups');
@@ -244,8 +222,22 @@ function renderDeckList() {
     if (!members.length) return '';
     return `<div class="format-section">
       <h2 class="format-header">${esc(STATE_LABELS[state])} <span class="format-count">(${members.length})</span></h2>
-      ${deckList.html(members)}
+      ${deckList.view === 'grid' ? formatSections(members) : deckList.html(members)}
     </div>`;
+  }).join('');
+}
+
+// Tiles are headed by format within a state; sorting by format orders the headings.
+function formatSections(members) {
+  const rank = f => f === 'commander' ? 0 : f === 'jumpstart' ? 1 : f ? 2 : 3;
+  const formats = [...new Set(members.map(d => d.format || ''))]
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const {col, asc} = deckList.sort;
+  if (col === 'format' && !asc) formats.reverse();
+  return formats.map(format => {
+    const heading = formats.length > 1 || format
+      ? `<h3 class="subformat-header">${esc(capitalize(format) || 'Other')}</h3>` : '';
+    return heading + deckList.html(members.filter(d => (d.format || '') === format));
   }).join('');
 }
 
@@ -417,9 +409,7 @@ function updateImportPreview(kind) {
 async function saveDeck() {
   if (currentMode === 'blank') {
     const data = {
-      name: document.getElementById('f-name').value.trim(),
-      format: document.getElementById('f-format').value || null,
-      description: document.getElementById('f-description').value.trim() || null,
+      ...blankDeckRead(),
       state: document.getElementById('f-deck-state').value,
       sleeve_color: document.getElementById('f-sleeve').value.trim() || null,
       deck_box: document.getElementById('f-deckbox').value.trim() || null,

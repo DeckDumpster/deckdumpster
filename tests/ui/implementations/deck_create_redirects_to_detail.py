@@ -14,7 +14,7 @@ def steps(harness):
     harness.wait_for_text("New Deck")
 
     # Click "New Deck" button
-    harness.click_by_selector("button[onclick='showCreateModal()']")
+    harness.click_by_selector("#new-deck")
 
     # Wait for modal to appear
     harness.wait_for_visible("#deck-modal.active")

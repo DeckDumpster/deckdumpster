@@ -49,7 +49,6 @@
 <script src="/static/binder-form.js"></script>
 <script src="/static/container-list.js"></script>
 <script>
-const column = (key, label, field) => ({key, label, sort: b => b[field], cell: b => esc(b[field])});
 let binders = [];
 const binderList = containerList({
   key: 'binders',
@@ -59,7 +58,7 @@ const binderList = containerList({
   onChange: renderBinders,
   tileClass: 'binder-card',
   nameExtra: b => b.storage_location ? `<div class="location">${esc(b.storage_location)}</div>` : '',
-  before: [column('type', 'Type', 'binder_type'), column('color', 'Color', 'color')],
+  before: [fieldColumn('type', 'Type', 'binder_type'), fieldColumn('color', 'Color', 'color')],
   meta: b => `
     ${b.binder_type ? `<span><span class="badge">${esc(b.binder_type)}</span></span>` : ''}
     ${b.color ? `<span>Color: ${esc(b.color)}</span>` : ''}

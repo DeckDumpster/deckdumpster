@@ -247,7 +247,24 @@ def test_a_group_on_the_decks_page_lists_its_decks_in_the_chosen_view_and_order(
     p.locator("#view-table-btn").click()
 
     assert members.all_inner_texts() == ["B", "C", "A"]
+    assert all(members.nth(i).is_visible() for i in range(3)), "re-rendering closed the group"
     assert "$9.00" in p.locator("details.deck-group tbody tr").first.inner_text()
+
+
+def test_the_decks_page_keeps_its_state_and_format_headings_and_sorting_orders_them(open_list):
+    decks = [{**DECKS[0], "state": "idea", "format": "modern"},
+             {**DECKS[1], "state": "idea", "format": "commander"},
+             {**DECKS[2], "state": "constructed", "format": "commander"}]
+    p = open_list("/decks", data={**DATA, "decks": decks})
+    states = p.locator("#deck-grid .format-header")
+    formats = p.locator("#deck-grid .format-section").filter(has_text="Idea").locator(".subformat-header")
+    assert [t.split(" (")[0] for t in states.all_inner_texts()] == ["Idea", "Constructed"]
+    assert formats.all_inner_texts() == ["Commander", "Modern"]
+
+    sort_by(p, "state", descending=True)
+    assert [t.split(" (")[0] for t in states.all_inner_texts()] == ["Constructed", "Idea"]
+    sort_by(p, "format", descending=True)
+    assert formats.all_inner_texts() == ["Modern", "Commander"]
 
 
 @pytest.fixture(scope="module")

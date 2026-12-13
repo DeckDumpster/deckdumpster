@@ -60,7 +60,6 @@
 
   const list = document.getElementById('list');
   const locationLine = c => c.location ? `<div class="location">${esc(c.location)}</div>` : '';
-  const column = (key, label, field) => ({key, label, sort: c => c[field], cell: c => esc(c[field])});
   let rows = null;
   const render = () => {
     if (rows === null) return;
@@ -74,9 +73,9 @@
     newButton: {label: 'New Cube', id: 'new-cube', onClick: () => modal.classList.add('active')},
     onChange: render,
     nameExtra: locationLine,
-    before: [column('description', 'Description', 'description')],
-    mid: [column('held', 'Held', 'held'), column('tobuy', 'To buy', 'toBuy')],
-    after: [column('packs', 'Packs', 'packs')],
+    before: [fieldColumn('description', 'Description', 'description')],
+    mid: [fieldColumn('held', 'Held', 'held'), fieldColumn('tobuy', 'To buy', 'toBuy')],
+    after: [fieldColumn('packs', 'Packs', 'packs')],
     meta: c => `${c.location ? `<span class="location">${esc(c.location)}</span>` : ''}<span>${esc(c.description)}</span>`,
     stats: c => `<span><b>${c.held}</b> held</span><span><b>${c.toBuy}</b> to buy</span>`,
     tail: c => `<span class="packs">${esc(c.packs)}</span>`,
