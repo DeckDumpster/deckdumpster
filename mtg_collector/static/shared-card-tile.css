@@ -21,6 +21,7 @@
 
 .sheet-card {
   width: 100%;
+  min-width: 0;   /* a long footer must not widen its grid column */
   position: relative;
   cursor: pointer;
 }
@@ -182,11 +183,6 @@ a.badge.link:hover { color: #fff; background: #555; border-color: #777; }
   filter: grayscale(85%) brightness(0.55);
   opacity: 0.6;
 }
-.sheet-card.unowned .sheet-card-img-wrap.foil::before,
-.sheet-card.unowned .sheet-card-img-wrap.foil::after {
-  display: none;
-}
-
 .sheet-card.ordered .sheet-card-img-wrap {
   filter: brightness(0.8);
   opacity: 0.8;
@@ -275,6 +271,9 @@ a.badge.link:hover { color: #fff; background: #555; border-color: #777; }
   /* The count stays legible on the light-blue fill. */
   text-shadow: 0 0 2px rgba(0, 0, 0, 0.85), 0 0 1px rgba(0, 0, 0, 0.85);
 }
+
+/* The view badge over the art (showView). */
+.tile-view { border: 0; cursor: pointer; }
 
 /* Price: layered over the art, bottom edge, so it costs the tile no height. */
 .tile-overlay-bottom {

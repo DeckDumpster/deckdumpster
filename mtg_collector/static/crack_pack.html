@@ -7,6 +7,11 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crack-a-Pack</title>
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/shared-card-tile.css">
+<link rel="stylesheet" href="/static/shared-card-modal.css">
+<link rel="stylesheet" href="/static/shared-add-copy.css">
 <link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/shared.css">
 <style>
@@ -185,6 +190,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .card-slot {
   position: relative;
+  min-width: 0;
   cursor: pointer;
   transition: transform 0.15s, box-shadow 0.15s;
   perspective: 800px;
@@ -232,27 +238,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   justify-content: center;
 }
 
-#zoom-overlay {
-  display: none;
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0,0,0,0.75);
-  z-index: 100;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-}
-
-#zoom-overlay.active { display: flex; }
-
-#zoom-overlay img {
-  max-height: 85vh;
-  max-width: 90vw;
-  border-radius: 16px;
-  box-shadow: 0 12px 40px rgba(0,0,0,0.8);
-}
-
-.card-slot.picked .card-img-wrap {
+.card-slot.picked .sheet-card-img-wrap {
   box-shadow: 0 0 0 3px #e94560, 0 0 16px rgba(233,69,96,0.4);
 }
 
@@ -270,40 +256,20 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   z-index: 1;
 }
 
-.card-img-wrap {
-  width: 100%;
-  aspect-ratio: 488 / 680;
-  border-radius: 12px;
-  position: relative;
-  transform-style: preserve-3d;
-  transition: transform 0.5s;
-  --rarity-color: #111;
-  --set-color: #111;
-  background: linear-gradient(to bottom, var(--rarity-color), var(--set-color));
-}
-
-.card-slot.face-down .card-img-wrap {
-  transform: rotateY(180deg);
-  background: #111;
-}
-
-.card-slot.face-down .card-front.foil::before,
-.card-slot.face-down .card-front.foil::after {
-  display: none;
-}
-
-.card-front, .card-back {
-  position: absolute;
-  top: 2px; left: 2px;
-  width: calc(100% - 4px);
-  height: calc(100% - 4px);
-  backface-visibility: hidden;
-  border-radius: 10px;
-  overflow: hidden;
-}
+/* Turning a card over: the back and the tile each rotate through edge-on, one
+   after the other. A face-down tile is invisible, so it gives nothing away. */
+.card-slot .sheet-card { transition: transform 0.2s 0.2s; }
 
 .card-back {
-  transform: rotateY(180deg);
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  aspect-ratio: 488 / 680;
+  border-radius: 8px;
+  overflow: hidden;
+  transform: rotateY(90deg);
+  transition: transform 0.2s;
+  pointer-events: none;
 }
 
 .card-back img {
@@ -313,84 +279,17 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   display: block;
 }
 
-/* Foil: rainbow wash */
-.card-front.foil::before {
-  content: "";
-  position: absolute;
-  top: 0; left: 0;
-  width: 100%; height: 100%;
-  background: repeating-linear-gradient(
-    135deg,
-    rgba(255,0,0,0.08),
-    rgba(255,165,0,0.08) 5%,
-    rgba(255,255,0,0.08) 10%,
-    rgba(0,200,0,0.08) 15%,
-    rgba(0,140,255,0.08) 20%,
-    rgba(130,0,255,0.08) 25%,
-    rgba(255,0,200,0.08) 30%,
-    rgba(255,0,0,0.08) 33.33%
-  );
-  mix-blend-mode: color;
-  pointer-events: none;
-  z-index: 1;
+.card-slot.face-down .sheet-card {
+  visibility: hidden;
+  transform: rotateY(90deg);
+  transition: transform 0.2s, visibility 0s 0.2s;
 }
 
-/* Foil: animated light streak */
-.card-front.foil::after {
-  content: "";
-  position: absolute;
-  top: 0; left: 0;
-  width: 100%; height: 100%;
-  background:
-    linear-gradient(135deg, transparent 46%, rgba(255,255,255,0.12) 49%, rgba(255,255,255,0.12) 51%, transparent 54%)
-    100% 100% / 240% 240%;
-  pointer-events: none;
-  z-index: 2;
-  animation: foil-streak 3s ease-in-out infinite;
+.card-slot.face-down .card-back {
+  transform: none;
+  transition: transform 0.2s 0.2s;
+  pointer-events: auto;
 }
-
-@keyframes foil-streak {
-  0% { background-position: 100% 100%; }
-  15%, 100% { background-position: 0 0; }
-}
-
-.card-slot img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  image-rendering: high-quality;
-}
-
-.card-info {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  padding: 2px 0 0;
-  align-items: center;
-  height: 18px;
-}
-
-.badge {
-  font-size: 0.65rem;
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 3px;
-  text-transform: uppercase;
-}
-
-.badge.treatment { background: linear-gradient(135deg, #0f2a3e, #0f3460); border: 1px solid #1a5276; color: #7ec8e3; }
-.badge.price { background: rgba(0,0,0,0.6); border: 1px solid rgba(74,222,128,0.3); color: #4ade80; font-variant-numeric: tabular-nums; }
-a.badge.link { background: #333; border: 1px solid #555; color: #aaa; text-decoration: none; font-variant-numeric: tabular-nums; }
-a.badge.link:hover { color: #fff; background: #555; border-color: #777; }
-.badge.zoom-badge {
-  background: rgba(0,0,0,0.45);
-  color: rgba(255,255,255,0.6);
-  cursor: pointer;
-  font-size: 0.6rem;
-  padding: 2px 4px;
-}
-.badge.zoom-badge:hover { background: rgba(0,0,0,0.7); color: #fff; }
 
 .picks-panel {
   width: 300px;
@@ -528,8 +427,6 @@ a.badge.link:hover { color: #fff; background: #555; border-color: #777; }
   </div>
 </div>
 
-<div id="zoom-overlay"><img id="zoom-img" src="" alt=""></div>
-
 <div class="main">
   <div class="pack-area">
     <h2 id="pack-header">Select a set and open a pack</h2>
@@ -544,12 +441,12 @@ a.badge.link:hover { color: #fff; background: #555; border-color: #777; }
 </div>
 
 <script src="/static/shared.js"></script>
+<script src="/static/shared-card-table.js"></script>
+<script src="/static/shared-card-tile.js"></script>
+<script src="/static/shared-card-modal.js"></script>
+<script src="/static/shared-add-copy.js"></script>
+<script src="/static/shared-pip-add.js"></script>
 <script>
-function formatPrice(value) {
-  const n = parseFloat(value);
-  if (!Number.isFinite(n)) return '$0.00';
-  return '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-}
 const setInput = document.getElementById('set-input');
 const setDropdown = document.getElementById('set-dropdown');
 const productRadios = document.getElementById('product-radios');
@@ -564,8 +461,6 @@ const clearBtn = document.getElementById('clear-picks');
 const openModeCheckbox = document.getElementById('open-mode');
 const revealAllBtn = document.getElementById('reveal-all-btn');
 const sheetsBtn = document.getElementById('sheets-btn');
-const zoomOverlay = document.getElementById('zoom-overlay');
-const zoomImg = document.getElementById('zoom-img');
 
 let allSets = [];
 let selectedSetCode = '';
@@ -575,6 +470,7 @@ let currentPack = [];
 let currentPackSeed = null;
 let currentPackSetCode = null;
 let _settings = {};
+const adder = createPipAdder({buildTile});
 
 // Column count (+/- buttons)
 const COL_MIN = 1, COL_MAX = 12;
@@ -623,14 +519,6 @@ async function loadPricesStatus() {
   } catch {
     pricesStatus.textContent = 'CK: unavailable';
   }
-}
-
-// --- Border colors ---
-
-
-function getSetColor(cardSetCode, packSetCode) {
-  if (!packSetCode) return '#111';
-  return cardSetCode.toUpperCase() !== packSetCode.toUpperCase() ? '#5c2d91' : '#111';
 }
 
 // --- Picks ---
@@ -700,10 +588,6 @@ function buildCardBadges(card, packSetCode) {
     html += '<span class="badge treatment">EA</span>';
   if (card.is_full_art) html += '<span class="badge treatment">FA</span>';
   return html;
-}
-
-function buildBadges(card, packSetCode) {
-  return '<span class="badge zoom-badge">&#128269;</span>' + buildCardBadges(card, packSetCode);
 }
 
 // --- Searchable set selector ---
@@ -878,17 +762,6 @@ function parseHash() {
   return null;
 }
 
-// --- Zoom ---
-
-function showZoom(imgSrc) {
-  zoomImg.src = imgSrc;
-  zoomOverlay.classList.add('active');
-}
-
-zoomOverlay.addEventListener('click', () => {
-  zoomOverlay.classList.remove('active');
-});
-
 function syncRevealBtn() {
   revealAllBtn.disabled = !document.querySelector('.card-slot.face-down');
 }
@@ -954,24 +827,15 @@ async function openPack(seed, hashRevealed) {
     div.dataset.printingId = card.printing_id;
     div.dataset.index = i;
 
-    const rarityColor = getRarityColor(card.rarity);
-    const setColor = getSetColor(card.set_code, currentPackSetCode);
-
-    div.innerHTML = `
-      <div class="card-img-wrap" style="--rarity-color:${rarityColor};--set-color:${setColor}">
-        <div class="card-front${card.foil ? ' foil' : ''}"><img src="${card.image_uri}" alt="${card.name}" loading="lazy"></div>
-        <div class="card-back"><img src="/static/card_back.jpeg" alt=""></div>
-      </div>
-      <div class="card-info">${buildBadges(card, currentPackSetCode)}</div>
-    `;
-    // Zoom badge click
-    div.querySelector('.zoom-badge').addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (div.classList.contains('face-down')) return;
-      showZoom(card.image_uri);
-    });
-    // Card click: flip or pick
-    div.addEventListener('click', () => {
+    card._packSetCode = result.set_code;
+    div.innerHTML = '<div class="card-back"><img src="/static/card_back.jpeg" alt=""></div>';
+    div.prepend(buildTile(card));
+    // Card click: add by pip, view, flip or pick
+    div.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return;
+      const pip = e.target.closest('.finish-pip');
+      if (pip) return adder.add(card, pip.dataset.finish);
+      if (e.target.closest('.tile-view')) return adder.open(card);
       if (div.classList.contains('face-down')) {
         div.classList.remove('face-down');
         syncRevealBtn();
@@ -988,6 +852,22 @@ async function openPack(seed, hashRevealed) {
   updateHash();
   openBtn.disabled = false;
   statusText.textContent = '';
+}
+
+function buildTile(card) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = buildCardTile(card, {
+    showBadges: true,
+    showPips: true,
+    showNumber: true,
+    showView: true,
+    packSetCode: card._packSetCode,
+    priceSources: _settings.price_sources,
+    attrs: `data-printing-id="${esc(card.printing_id)}"`,
+  });
+  const el = wrap.firstElementChild;
+  el._card = card;
+  return el;
 }
 
 function togglePick(card, packIndex) {

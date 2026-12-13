@@ -684,12 +684,17 @@ Both `/decks/:id` and `/deck-builder/:id` serve `deck_builder.html` with `deck-b
 ### Adding a copy by hand
 `static/shared-add-copy.js` is the one add control: finish (from the printing's `finishes`,
 preselected only when there is one), condition and quantity, posted to `POST /api/collection`.
-It comes as a form (Collection, Card detail) and as a stepper per finish for a page that shows
-what is held (Set browse). A page that adds a copy loads it rather than building its own. The endpoint and the /mcp
+It comes as a form (Collection, Card detail, the cube page's name box) and as the tile's
+finish pips plus a stepper per finish in the card modal, for a page that shows cards you may
+not own. A page that adds a copy loads it rather than building its own. Set browse,
+Crack-a-pack and Explore sheets all add by pip through `static/shared-pip-add.js`
+(`createPipAdder`: optimistic add, rollback, the sticky condition, the modal's steppers);
+the booster pages get each card's `owned` per finish from `db/browse_cards.py`
+(`/api/generate` and `/api/sheets`, each card with `owned` and its total `owned_qty`). The endpoint and the /mcp
 `add_copy` tool share one finish rule, `routes/collection.py::offered_finish`.
 
 ### Rarity / set border gradients
-Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. `crack_pack.html` additionally exposes `getSetColor`, `buildCardBadges`, `buildBadges` for pack rendering.
+Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. The shared tile has its own `getSetColor`; `crack_pack.html` keeps `buildCardBadges` for its picks list only.
 
 ### Price formatting
 Use `formatPrice(value)` from `shared.js` for any USD display — it returns `"$3,667.51"` (thousands separators, two decimals). Pages that don't yet import `shared.js` define an inline copy at the top of their script block. The four-decimal API-cost label in `recent.html` is the only deliberate exception.

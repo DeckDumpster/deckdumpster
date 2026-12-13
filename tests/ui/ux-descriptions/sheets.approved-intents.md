@@ -18,7 +18,7 @@ Fixture data (test container at localhost:36437):
 
 - `sheets_section_collapse_expand_with_cards` -- After sheets load for BLB play, confirm the Variants section is expanded by default and all sheet sections are collapsed. Click the "common" sheet header to expand it, confirm card images appear in a grid with pull-rate badges below each card. Click the header again to collapse it and confirm cards are hidden. Merges proposed intents 6 (collapse/expand) and 7 (card_grid_and_badges) since expanding a section is the prerequisite for seeing cards, and badge verification is the natural assertion once cards are visible.
 
-- `sheets_card_zoom_overlay` -- Expand a sheet section, click a card image, confirm the zoom overlay appears with a large card image. Click anywhere on the overlay to dismiss it and confirm the overlay disappears. Straightforward interaction with clear visual before/after states.
+- `sheets_card_zoom_overlay` -- Expand a sheet section, click a card image, confirm the card modal appears with a large card image and the add steppers. Close it with its close button and confirm it disappears.
 
 - `sheets_deep_link_url_hash` -- Navigate directly to /sheets#set=blb&product=play, confirm the set input auto-fills with "Bloomburrow (blb)", the play product radio is selected, and sheet content renders without any manual interaction. Critical for shareability and bookmarking.
 

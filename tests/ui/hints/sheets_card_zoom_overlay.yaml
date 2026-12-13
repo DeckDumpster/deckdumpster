@@ -1,8 +1,8 @@
 start_page: "/sheets#set=blb&product=play"
 involves:
   - "card elements .sheet-card (clickable)"
-  - "zoom overlay #zoom-overlay (display:none by default, .active to show)"
-  - "zoom image #zoom-img"
+  - "card modal .card-modal-overlay (.active to show), closed by .card-modal-close"
+  - "add steppers in the modal, .binder-step"
   - "section headers .section-header (click to expand)"
   - "status #status showing sheet/card counts (8 sheets for blb play)"
 fixture_data:
@@ -17,5 +17,5 @@ notes: >
   Wait on "8 sheets" (play has 8, collector has 6) rather than
   .section-header, which cannot tell the two products apart. Then expand a
   sheet section by clicking its header, click the first .sheet-card to
-  trigger showZoom(), verify #zoom-overlay has .active, click #zoom-overlay
-  to dismiss, and verify .active is gone.
+  open the card modal, verify .card-modal-overlay has .active and holds
+  .binder-step, click .card-modal-close, and verify .active is gone.
