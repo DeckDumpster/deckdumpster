@@ -315,7 +315,7 @@ async function addPicked() {
     for (const key of pickerSelected) {
       const [printingId, finish] = key.split('|');
       const copies = await binderApi(`/api/collection/copies?printing_id=${printingId}&finish=${finish}&status=owned`);
-      ids.push(...copies.filter(c => !c.deck_id && !c.cube_id && !c.binder_id).map(c => c.id));
+      ids.push(...copies.filter(c => !c.deck_id && !c.cube_id && !c.binder_id && !c.box_id).map(c => c.id));
     }
     if (!ids.length) throw new Error('No unassigned copies found');
     await binderApi(`/api/binders/${binderId}/cards`, 'POST', { collection_ids: ids });

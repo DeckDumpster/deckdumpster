@@ -1,0 +1,194 @@
+"""The box controls on the pages: both copy modals, and the two pickers that skip boxed copies.
+
+The real pages in Chromium, with their API answered by the real handler over a
+seeded database, so each control is checked by what it leaves in the store.
+
+To run: uv run pytest tests/test_box_controls_page.py -v
+"""
+
+import json
+import sqlite3
+from pathlib import Path
+from urllib.parse import urlparse
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+from mtg_collector.cli import crack_pack_server as cps
+from mtg_collector.db.models import DECK_STATE_CONSTRUCTED
+from mtg_collector.tenancy import SingleTenantResolver, bind
+from tests.test_boxes import call, db_path, make, places, query  # noqa: F401
+
+STATIC = Path(cps.__file__).resolve().parent.parent / "static"
+_CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+ORIGIN = "https://boxes.test"
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def page(browser, db_path):  # noqa: F811
+    def fulfill(route):
+        req = route.request
+        url = urlparse(req.url)
+        if url.path.startswith("/api/"):
+            target = f"{url.path}?{url.query}" if url.query else url.path
+            body = json.loads(req.post_data) if req.post_data else None
+            # A route callback runs outside the test's context: bind as the server would.
+            with bind(SingleTenantResolver().resolve(None)):
+                status, out = call(db_path, req.method, target, body)
+            if isinstance(out, bytes):
+                route.fulfill(status=status, content_type="application/json", body=out)
+            else:
+                route.fulfill(status=status, content_type="application/json", body=json.dumps(out))
+            return
+        if url.path.startswith("/static/"):
+            file = STATIC / url.path.removeprefix("/static/")
+        elif url.path.startswith("/card/"):
+            file = STATIC / "card_detail.html"
+        elif url.path.startswith("/deck-builder/"):
+            file = STATIC / "deck_builder.html"
+        else:
+            file = STATIC / f"{url.path.strip('/')}.html"
+        if file.is_file():
+            route.fulfill(status=200, body=file.read_bytes(),
+                          content_type=_CONTENT_TYPES.get(file.suffix, "application/octet-stream"))
+            return
+        route.fulfill(status=404, body="")
+
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    p = ctx.new_page()
+    errors = []
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    p.route("**/*", fulfill)
+    yield p
+    assert not errors, errors
+    ctx.close()
+
+
+def _open_card_page(page):
+    page.goto(f"{ORIGIN}/card/tst/1")
+    page.wait_for_selector("select.copy-add-to-box")
+
+
+def _open_collection_modal(page):
+    page.goto(f"{ORIGIN}/collection")
+    page.locator(".collection-table tbody tr .card-name").first.click()
+    page.wait_for_selector(".card-modal-overlay.active select.copy-add-to-box")
+
+
+def _copy_one(page, selector):
+    return page.locator(f'{selector}[data-copy-id="1"]')
+
+
+def _until_place(page, db_path, selector, place):  # noqa: F811
+    """The control shows only once the page has re-read the copy the server moved."""
+    _copy_one(page, selector).wait_for()
+    assert places(db_path)[1] == place
+
+
+@pytest.mark.parametrize("open_modal", [_open_card_page, _open_collection_modal])
+def test_a_copy_modal_boxes_a_copy_moves_it_and_takes_it_out(page, db_path, open_modal):  # noqa: F811
+    binder = make(db_path, "binders", "Rares")
+    page.on("dialog", lambda d: d.accept("Shoebox") if d.type == "prompt" else d.accept())
+    open_modal(page)
+
+    _copy_one(page, "select.copy-add-to-box").select_option("__new__")
+    _copy_one(page, "a.copy-remove-box").wait_for()
+    [box] = query(db_path, "SELECT id, name FROM boxes")
+    assert box["name"] == "Shoebox"
+    assert places(db_path)[1] == (None, box["id"])
+    assert "Shoebox" in _copy_one(page, "a.copy-remove-box").locator("..").inner_text()
+
+    _copy_one(page, "select.copy-move-to-binder").select_option(str(binder))
+    _until_place(page, db_path, "a.copy-remove-binder", (binder, None))
+
+    _copy_one(page, "select.copy-move-to-box").select_option(str(box["id"]))
+    _until_place(page, db_path, "a.copy-remove-box", (None, box["id"]))
+
+    _copy_one(page, "a.copy-remove-box").click()
+    _until_place(page, db_path, "select.copy-add-to-box", (None, None))
+
+
+def test_a_copy_history_says_each_move_in_and_out_of_a_box(page, db_path):  # noqa: F811
+    box = make(db_path, "boxes", "Shoebox")
+    other = make(db_path, "boxes", "Closet")
+    binder = make(db_path, "binders", "Rares")
+    for url in (f"/api/boxes/{box}/cards", f"/api/boxes/{other}/cards/move",
+                f"/api/binders/{binder}/cards/move", f"/api/boxes/{box}/cards/move"):
+        status, out = call(db_path, "POST", url, {"collection_ids": [1]})
+        assert status == 200, out
+    status, out = call(db_path, "DELETE", f"/api/boxes/{box}/cards", {"collection_ids": [1]})
+    assert status == 200, out
+    _open_card_page(page)
+
+    page.click('button.history-toggle[data-copy-id="1"]')
+    page.wait_for_selector("#history-1 .history-event.movement")
+
+    lines = page.locator("#history-1 .history-event.movement .history-desc").all_inner_texts()
+    assert sorted(line.split(" \u2014 ")[0] for line in lines) == sorted([
+        "Added to box: Shoebox",
+        "Moved from box Shoebox to box Closet",
+        "Moved from box Closet to binder Rares",
+        "Moved from binder Rares to box Shoebox",
+        "Removed from box: Shoebox",
+    ])
+
+
+def test_the_completeness_panel_names_a_boxed_copy_and_leaves_it_boxed(page, db_path):  # noqa: F811
+    box = make(db_path, "boxes", "Bulk")
+    call(db_path, "POST", f"/api/boxes/{box}/cards", {"collection_ids": [2]})
+    deck = make(db_path, "decks", "Burn")
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE decks SET state_id = ? WHERE id = ?", (DECK_STATE_CONSTRUCTED, deck))
+    conn.execute("INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity) "
+                 "VALUES (?, 'p1', 'mainboard', 3)", (deck,))
+    conn.commit()
+    conn.close()
+    page.goto(f"{ORIGIN}/deck-builder/{deck}")
+    page.wait_for_selector("#btn-reassemble-all", state="attached")
+
+    assert page.locator('.location-tag[data-cid="2"]').text_content() == "Box: Bulk"
+    assert page.locator("#btn-reassemble-all").text_content() == "Reassemble 2 Unassigned Cards"
+    with page.expect_response(lambda r: r.url.endswith("/reassemble")):
+        page.locator("#btn-reassemble-all").dispatch_event("click")
+
+    assert places(db_path)[2] == (None, box)
+    assert query(db_path, "SELECT collection_id FROM deck_cards ORDER BY 1") == [
+        {"collection_id": 1}, {"collection_id": 3}]
+
+
+def test_the_collection_bulk_assign_passes_over_boxed_copies(page, db_path):  # noqa: F811
+    box = make(db_path, "boxes", "Bulk")
+    call(db_path, "POST", f"/api/boxes/{box}/cards", {"collection_ids": [2]})
+    page.goto(f"{ORIGIN}/collection")
+    page.wait_for_selector(".collection-table tbody tr .card-name")
+
+    ids = page.evaluate("() => { selectedCards = new Set([0]); return getSelectedCollectionIds(); }")
+
+    assert sorted(ids) == [1, 3]
+
+
+def test_the_deck_picker_offers_no_boxed_copy(page, db_path):  # noqa: F811
+    box = make(db_path, "boxes", "Bulk")
+    call(db_path, "POST", f"/api/boxes/{box}/cards", {"collection_ids": [2]})
+    deck = make(db_path, "decks", "Burn")
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE decks SET state_id = ? WHERE id = ?", (DECK_STATE_CONSTRUCTED, deck))
+    conn.commit()
+    conn.close()
+    page.goto(f"{ORIGIN}/deck-builder/{deck}")
+    page.click("#add-card-btn")
+
+    page.fill("#picker-search", "bolt")
+    page.wait_for_selector("#picker-cards .picker-card")
+
+    offered = page.locator("#picker-cards .picker-card").evaluate_all(
+        "rows => rows.map(r => r.dataset.key)")
+    assert sorted(offered) == ["1", "3"]
