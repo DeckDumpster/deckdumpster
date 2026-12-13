@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from mtg_collector.access import multitenant_enabled
 from mtg_collector.cli.page_routes import PageRoute, match_page_route
 from mtg_collector.db.browse_cards import attach_browse_fields
+from mtg_collector.db.card_entry import owned_copies, shown_printing
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.connection import get_db_path, open_catalog_connection, open_connection
 from mtg_collector.db.enrich import (
@@ -608,6 +609,8 @@ def _local_name_search(conn, name, set_code=None, limit=20):
                 continue
             data = p.get_card_data()
             if data:
+                # A reversible card's payload keeps oracle_id on its faces only.
+                data["oracle_id"] = card.oracle_id
                 results.append(data)
     return results
 
@@ -1450,8 +1453,9 @@ def _cached_printing(conn, printing_id):
 
 def _keep_chosen_candidate(matches, card_idx, printing):
     """The chosen printing stays among the card's candidates, where the pages look it up."""
-    if card_idx >= len(matches):
-        return
+    # A card recognition found nothing for has no slot until a printing is picked.
+    while len(matches) <= card_idx:
+        matches.append([])
     held = {c.get("printing_id") or c.get("scryfall_id") for c in matches[card_idx]}
     card_data = printing.get_card_data()
     if printing.printing_id not in held and card_data:
@@ -4156,6 +4160,10 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         results = _local_name_search(conn, query, set_code=resolved_set)
         formatted = _format_candidates(results)
+        owned = owned_copies(conn, list({r["oracle_id"] for r in results}))
+        per_printing = {pid: n for copies in owned.values() for pid, n in copies.items()}
+        for candidate in formatted:
+            candidate["owned"] = per_printing.get(candidate["printing_id"], 0)
 
         # Update scryfall_matches in DB if image_id provided
         if image_id is not None and card_idx is not None:
@@ -5897,18 +5905,21 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                        AND EXISTS (SELECT 1 FROM printings p WHERE p.oracle_id = c.oracle_id)
                      ORDER BY c.name LIKE ? DESC, c.name LIMIT 20""",
                 [*args, words[0] + "%"]).fetchall()
-            found = [dict(r) for r in rows]
-            # CROSS JOIN keeps printings outermost, so this reads only the found cards' copies.
-            owned = dict(conn.execute(
-                f"""SELECT p.oracle_id, COUNT(*) FROM printings p
-                      CROSS JOIN collection col ON col.printing_id = p.printing_id
-                     WHERE p.oracle_id IN ({",".join("?" * len(found))}) AND col.status = 'owned'
-                     GROUP BY p.oracle_id""",
-                [c["oracle_id"] for c in found]).fetchall())
+            owned = owned_copies(conn, [r["oracle_id"] for r in rows])
+            found = []
+            for r in rows:
+                copies = owned[r["oracle_id"]]
+                shown = shown_printing(conn, r["oracle_id"], copies)
+                found.append({
+                    **dict(r),
+                    "printing_id": shown["printing_id"],
+                    "set_code": shown["set_code"],
+                    "collector_number": shown["collector_number"],
+                    "image_uri": shown["image_uri"],
+                    "owned": sum(copies.values()),
+                })
         finally:
             conn.close()
-        for card in found:
-            card["owned_count"] = owned.get(card["oracle_id"], 0)
         self._send_json(found)
 
     def _api_card_by_name(self, params: dict):

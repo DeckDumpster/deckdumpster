@@ -114,9 +114,9 @@ PRINTINGS = {"bolt": [{"printing_id": "p-bolt", "set_code": "m10", "collector_nu
              "snap": [{"printing_id": "p-snap-a", "set_code": "isd", "collector_number": "78", "set_name": "Innistrad"},
                       {"printing_id": "p-snap-b", "set_code": "m10", "collector_number": "1", "set_name": "Magic 2010"}]}
 CARDS = [{"oracle_id": "bolt", "name": "Lightning Bolt", "mana_cost": "{R}", "type_line": "Instant",
-          "owned_count": 0},
+          "set_code": "m10", "collector_number": "146", "image_uri": "https://img.test/bolt.jpg", "owned": 2},
          {"oracle_id": "light", "name": "Lightning Helix", "mana_cost": "{R}{W}", "type_line": "Instant",
-          "owned_count": 2}]
+          "set_code": "rav", "collector_number": "213", "image_uri": "https://img.test/light.jpg", "owned": 0}]
 #: A path -> (status, body) the server refuses a write with.
 REFUSE = {}
 #: What PUT and DELETE on the cube answer: (status, body), set per test.
@@ -688,7 +688,7 @@ def _without(oracle_id):
 
 def test_picking_a_listed_card_from_the_autocomplete_raises_its_quantity_by_one(page):
     page.locator("#add-card").fill("Light")
-    page.locator('.autocomplete-item[data-oracle-id="bolt"]').click()
+    page.locator('#add-card-list .ac-item[data-key="bolt"]').click()
     page.wait_for_selector("#add-card-list", state="hidden")
 
     assert PUTS == [("/api/cubes/7/lines/bolt", {"qty": 3, "printing_id": "p-bolt"})]
@@ -696,7 +696,7 @@ def test_picking_a_listed_card_from_the_autocomplete_raises_its_quantity_by_one(
 
 def test_picking_an_unlisted_card_from_the_autocomplete_adds_it_with_one(page):
     page.locator("#add-card").fill("Light")
-    page.locator('.autocomplete-item[data-oracle-id="light"]').click()
+    page.locator('#add-card-list .ac-item[data-key="light"]').click()
     page.wait_for_selector("#add-card-list", state="hidden")
 
     assert PUTS == [("/api/cubes/7/lines/light", {"qty": 1, "printing_id": None})]
@@ -1240,8 +1240,8 @@ def real_cube(tmp_path, browser):
 
 def _add_a_copy(page):
     page.locator("#add-card").fill("Light")
-    item = page.locator('.autocomplete-item[data-oracle-id="bolt"]')
-    owned = item.locator(".owned-count").inner_text()
+    item = page.locator('#add-card-list .ac-item[data-key="bolt"]')
+    owned = item.locator(".ac-owned").inner_text()
     item.locator("button.add-copy").click()
     page.select_option("#add-finish", "foil")
     page.select_option("#add-condition", "Lightly Played")
@@ -1262,7 +1262,7 @@ def test_add_a_copy_from_the_name_box_makes_it_and_the_cube_holds_it(real_cube, 
         page.request.put(f"{cube_url}/lines/bolt", data={"qty": 1})
     open_cube()
 
-    assert _add_a_copy(page) == "Owned: 1"
+    assert _add_a_copy(page) == "1 owned"
 
     page.wait_for_selector('.line[data-oracle-id="bolt"]')
     qty, held, copy_ids = _held(cube())
@@ -1275,7 +1275,7 @@ def test_add_a_copy_from_the_name_box_makes_it_and_the_cube_holds_it(real_cube, 
 
 def _pick_from_name_box(page, oracle_id):
     page.locator("#add-card").fill("Light")
-    page.locator(f'.autocomplete-item[data-oracle-id="{oracle_id}"] button.add-copy').click()
+    page.locator(f'#add-card-list .ac-item[data-key="{oracle_id}"] button.add-copy').click()
 
 
 def _confirm_add(page):

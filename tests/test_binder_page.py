@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 
@@ -259,10 +259,23 @@ def test_moving_a_copy_a_deck_holds_asks_first_and_names_the_deck(page, accept, 
     assert WRITES == writes
 
 
+def test_copies_in_two_conditions_are_one_dropdown_row_with_their_total(page):
+    rows = [{**_copy(8, "Ornithopter"), "qty": 2},
+            {**_copy(8, "Ornithopter"), "condition": "Damaged", "qty": 1}]
+    page.route("**/api/collection?*", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"total": 2, "rows": rows})))
+    page.click("#add-cards")
+    page.fill("#picker-search", "orni")
+
+    expect(page.locator("#picker-dropdown .ac-owned")).to_have_text(["3 owned"])
+
+
 def test_adding_a_pick_files_only_its_free_copies(page):
     page.click("#add-cards")
     page.fill("#picker-search", "orni")
-    page.click(".picker-card")
+    page.wait_for_selector("#picker-dropdown .ac-item")
+    assert _fits(page)
+    page.click("#picker-dropdown .ac-item")
     page.click("#add-picked")
     page.wait_for_selector("#add-cards-modal.active", state="detached")
 

@@ -3,8 +3,8 @@ involves:
   - 'replace button (.btn-icon with swap icon &#x21C4;) on each card row'
   - 'search overlay (#search-overlay) opens with class "active"'
   - 'search input (#search-input) is focused'
-  - 'search results grid (.search-grid) with candidate cards (.search-candidate)'
-  - 'clicking a candidate replaces the card and closes the overlay'
+  - 'results dropdown (#search-dropdown) with one row per printing (.ac-item)'
+  - 'clicking a row replaces the card and closes the overlay'
 fixture_data:
   original_card: "Witness Protection"
   search_query: "Lightning Bolt"

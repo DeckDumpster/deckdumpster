@@ -3,9 +3,9 @@ involves:
   - "binder-card link for 'Trade Binder' on /binders, leading to /binders/1"
   - "#add-cards button in the binder page bar"
   - "add-cards-modal with picker-search input (placeholder 'Search by name...')"
-  - "initial text 'Type to search your collection...'"
-  - "picker-cards div populated by searchPicker() via /api/collection?q=pr&status=owned"
-  - "picker-card divs are clickable, toggle 'selected' class"
+  - "initial text 'Pick cards from the search above.'"
+  - "results dropdown (#picker-dropdown) with one .ac-item per owned printing and finish, from /api/collection?q=pr&status=owned"
+  - "clicking a row adds it to #picker-cards as a .picker-card; clicking a .picker-card removes it"
   - "Add Selected button calls addPicked()"
   - "after add, the binder page re-reads: card count and .binder-line rows"
 fixture_data:
@@ -15,6 +15,5 @@ fixture_data:
 notes: >
   1. Click "Trade Binder" in list. 2. Click "Add Cards". 3. Wait for
   modal with picker-search input. 4. Type "pr" in the search field.
-  5. Wait for picker results to load. 6. Click on "Preacher of the
-  Schism" picker-card. 7. Click "Add Selected". 8. Verify modal closes
+  5. Wait for the dropdown. 6. Click on "Preacher of the Schism" in it. 7. Click "Add Selected". 8. Verify modal closes
   and card appears in the card list.
