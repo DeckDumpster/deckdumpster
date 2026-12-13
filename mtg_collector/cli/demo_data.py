@@ -339,6 +339,7 @@ def _load_demo_ingest(conn, ts):
     if not FIXTURES_DIR.is_dir():
         return 0
 
+    from mtg_collector.access import multitenant_enabled
     from mtg_collector.tenancy import images as image_store
 
     added = 0
@@ -368,8 +369,12 @@ def _load_demo_ingest(conn, ts):
             image_id = cursor.lastrowid
             conn.commit()
 
-            db_path = conn.execute("PRAGMA database_list").fetchone()[2]
-            _process_image_background(db_path, image_id)
+            # In multi-tenant mode the database setup loads is no tenant's, and
+            # recognition runs only as a tenant, on their key: the row stays
+            # queued for startup recovery in whichever tenant file holds it.
+            if not multitenant_enabled():
+                db_path = conn.execute("PRAGMA database_list").fetchone()[2]
+                _process_image_background(db_path, image_id)
 
             added += 1
             continue

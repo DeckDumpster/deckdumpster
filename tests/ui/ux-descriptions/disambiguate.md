@@ -95,7 +95,7 @@ The Disambiguate page presents cards that have been identified by the OCR/Claude
 ### Flow 5: Empty Queue
 1. User navigates to `/disambiguate` with no pending cards.
 2. The API returns an empty array.
-3. The empty state is shown: "No cards to disambiguate" with a link to the upload page.
+3. The empty state is shown: "No cards to disambiguate yet." with an "Upload some photos" link.
 
 ---
 
@@ -169,7 +169,7 @@ The Disambiguate page presents cards that have been identified by the OCR/Claude
 
 ### State 1: Empty Queue
 - **Condition:** `/api/ingest2/pending-disambiguation` returns `[]`.
-- **Appearance:** Centered empty state message: "No cards to disambiguate" with subtext linking to `/upload`. Status summary is blank. Cards container is empty.
+- **Appearance:** Centered empty state: "No cards to disambiguate yet." with an "Upload some photos" link to `/upload`. Status summary is blank. Cards container is empty.
 
 ### State 2: Cards Pending
 - **Condition:** API returns one or more pending cards.
@@ -205,7 +205,7 @@ The Disambiguate page presents cards that have been identified by the OCR/Claude
 
 ### State 10: All Done
 - **Condition:** Last card was confirmed, no remaining card blocks.
-- **Appearance:** Empty state repurposed: heading changes to "All done!", subtext shows "Confirmed N card(s). View Collection" with link to `/collection`. Status summary shows "All done! Confirmed N." Status bar in header shows "Confirmed: N".
+- **Appearance:** Empty state repurposed: the message reads "All done! Confirmed N card(s)." with a "View Collection" link to `/collection`. Status summary shows "All done! Confirmed N." Status bar in header shows "Confirmed: N".
 
 ### State 11: Photo Modal Open
 - **Condition:** User clicked a crop thumbnail.

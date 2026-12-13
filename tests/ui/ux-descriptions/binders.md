@@ -100,7 +100,7 @@ Each binder card displays: name (h3), binder type badge, color, storage location
 1. User navigates to `/binders`.
 2. Page loads and immediately calls `loadBinders()` which fetches `GET /api/binders`.
 3. If binders exist, they render as a responsive card grid (`#binder-grid`).
-4. If no binders exist, the empty state message is shown: "No binders yet. Click 'New Binder' to create one."
+4. If no binders exist, the empty state message is shown: "No binders yet." with a "New Binder" button
 5. Each binder card shows: name, binder type badge (if set), color (if set), storage location (if set), description (if set), card count, and total value (if non-zero).
 
 ### Flow 2: Create a New Binder
@@ -120,7 +120,7 @@ Each binder card displays: name (h3), binder type badge, color, storage location
 3. The list view hides, detail view appears, and header controls switch from list-controls to detail-controls.
 4. Binder metadata renders: name (h2), color, type, location, notes, card count, total value.
 5. `loadBinderCards()` fetches `GET /api/binders/:id/cards` and renders the card table.
-6. If the binder has no cards, the table body shows a single row: "No cards in this binder".
+6. If the binder has no cards, the page shows "No cards in this binder yet." with an "Add Cards" button.
 
 ### Flow 4: Edit a Binder
 
@@ -256,7 +256,7 @@ Each binder card displays: name (h3), binder type badge, color, storage location
 
 | State | Condition | Appearance |
 |-------|-----------|------------|
-| **Empty** | `binders.length === 0` | `#binder-grid` is empty; `#empty-state` div visible with message: "No binders yet. Click 'New Binder' to create one." |
+| **Empty** | `binders.length === 0` | `#binder-grid` is empty; `#empty-state` div visible with message: "No binders yet." with a "New Binder" button |
 | **Populated** | `binders.length > 0` | Responsive grid of binder cards. Each card shows name, optional badge/color/location/description, card count, and optional total value. |
 
 ### Detail View States
@@ -264,7 +264,7 @@ Each binder card displays: name (h3), binder type badge, color, storage location
 | State | Condition | Appearance |
 |-------|-----------|------------|
 | **Binder with cards** | `binderCards.length > 0` | Metadata header (name, color, type, location, notes, card count, value) + full card table with checkboxes. |
-| **Binder with no cards** | `binderCards.length === 0` | Metadata header + table with single row: "No cards in this binder" (centered, gray text). |
+| **Binder with no cards** | `binderCards.length === 0` | Metadata header + "No cards in this binder yet." with an "Add Cards" button. |
 
 ### Modal States
 

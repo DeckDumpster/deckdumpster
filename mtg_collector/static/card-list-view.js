@@ -86,6 +86,9 @@ const CARD_COMPARE = {
   status: (a, b) => cardNum(b.counts && b.counts.to_buy, 0) - cardNum(a.counts && a.counts.to_buy, 0)
     || cardNum(b.counts && b.counts.short, 0) - cardNum(a.counts && a.counts.short, 0)
     || (a.status || '').localeCompare(b.status || '') || cardByName(a, b),
+  // A binder's copies: page then slot, those with no position last.
+  position: (a, b) => (a.page == null) - (b.page == null) || a.page - b.page || a.slot - b.slot
+    || cardByName(a, b),
 };
 
 const CARD_GROUPS = [['type', 'Group: type'], ['set', 'Group: set']];
@@ -223,10 +226,10 @@ function viewToggleHtml(view) {
 }
 
 /* ── The list's own controls: view, columns, sort and grouping ── */
-function cardSortSelectsHtml(state) {
+function cardSortSelectsHtml(state, sorts = CARD_SORTS) {
   const select = (id, value, options) => `<select id="${id}" aria-label="${id}">${options.map(([v, t]) =>
     `<option value="${v}" ${v === value ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-  return select('sort', state.sort, CARD_SORTS) + select('group', state.group, CARD_GROUPS);
+  return select('sort', state.sort, sorts) + select('group', state.group, CARD_GROUPS);
 }
 
 /* Wire viewToggleHtml, gridColControlHtml and cardSortSelectsHtml: each choice goes into

@@ -21,7 +21,7 @@ from tests.test_collection_totals import _call
 
 NOW = "2025-01-01T00:00:00.000Z"
 SORTS = ["name", "cmc", "rarity", "set", "color", "qty", "collector_number",
-         "date_added", "price", "tcg_price", "ck_price", ""]
+         "date_added", "price", "tcg_price", "ck_price", "status", "location", ""]
 
 
 @pytest.fixture

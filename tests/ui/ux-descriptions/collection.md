@@ -155,7 +155,7 @@ Slides in from the right. Contains checkboxes for toggling table columns.
 |---------|----|------|-------------|
 | Column config icon (table header) | `col-config-th` | `<th>` | Grid icon in table's first header cell. Clicking opens/closes column drawer. |
 | Column drawer backdrop | `col-drawer-backdrop` | `<div>` | Semi-transparent overlay. Click to close. |
-| Column config pill group | `col-config-dropdown` | `<div class="pill-group">` | Checkboxes for each column: Qty, Card, Type, Cost, Set, #, Price, Cond., Added, CK Buy $, TCG $. Saved to localStorage key `collectionCols`. |
+| Column config pill group | `col-config-dropdown` | `<div class="pill-group">` | Checkboxes for each column: Qty, Card, Type, Cost, Set, #, Price, Cond., Status, Location, Added, CK Buy $, TCG $. Saved to localStorage key `collectionCols`. |
 
 Available columns (from `ALL_COLUMNS`):
 - `qty` - Quantity (default on)
@@ -166,9 +166,13 @@ Available columns (from `ALL_COLUMNS`):
 - `collector_number` - Collector number (default on)
 - `price` - Price badges with SF/CK links (default on)
 - `condition` - Condition abbreviation (default off)
+- `status` - Copy status, or "mixed" (default on)
+- `location` - Link to the holding deck, cube, binder or order, "Unassigned" or "mixed" (default on)
 - `date_added` - Acquisition date (default off)
 - `ck_price` - Card Kingdom buylist price (default off)
 - `tcg_price` - TCGplayer price (default off)
+
+At 768px and narrower the Status and Location columns are hidden, and what they say is a line under the card name (`.card-where`).
 
 ### 3.6 Card Detail Modal (`.card-modal-overlay`)
 
@@ -263,7 +267,7 @@ Full-screen overlay for bulk binder assignment.
 | Element | ID | Type | Description |
 |---------|----|------|-------------|
 | Sort bar | `grid-sort-bar` | `<div class="sort-bar">` | Row of sort buttons matching all column definitions. Active sort shown with arrow. |
-| Sort buttons | `.sort-btn` | `<span>` | One per column (Qty, Card, Type, Cost, Set, #, Price, Cond., Added, CK Buy $, TCG $). Click to sort. |
+| Sort buttons | `.sort-btn` | `<span>` | One per column (Qty, Card, Type, Cost, Set, #, Price, Cond., Status, Location, Added, CK Buy $, TCG $). Click to sort. |
 | Virtual scroll grid | `vgrid` | `<div class="card-grid">` | Absolutely-positioned card tiles with virtual scrolling. Only renders visible rows + 3-row buffer. |
 | Card tile | `.sheet-card` | `<div>` | Card image with rarity border gradient, foil shimmer effect, quantity badge, wanted badge, ordered indicator. Click opens modal. |
 | Grid select checkbox | `.select-checkbox` | `<input type="checkbox">` | Per-tile. Only visible in multi-select mode. Positioned top-left of card image. |
@@ -409,7 +413,7 @@ Full-screen overlay for bulk binder assignment.
 1. In table view, click the grid icon in the leftmost table header cell.
 2. Column configuration drawer slides in from the right.
 3. Check/uncheck columns to show/hide them.
-4. Changes are saved to `localStorage` key `collectionCols`.
+4. Changes are saved to `localStorage` key `collectionCols`. A choice saved before the Status and Location columns existed gains them once (marker `collectionColsHaveWhere`).
 5. Table re-renders immediately on each toggle.
 
 ### 4.15 Adjusting Grid Size
@@ -615,8 +619,8 @@ Multi-select state is tracked via a `Set` of indices into the `allCards` array. 
 | State | Condition | Appearance |
 |-------|-----------|------------|
 | **Loading** | Initial fetch in progress | Main area shows "Loading collection..." in italic grey text. |
-| **Empty collection** | API returns empty array, no filters active | Main area shows "No cards found" empty state. |
-| **No filter results** | Filters active but no cards match | "No cards found" (table/grid) or "No ordered cards found" (orders view). |
+| **Empty collection** | API returns empty array, no filters active | Main area shows "No cards yet." with an "Upload photos" link. |
+| **No filter results** | Filters active but no cards match | "No matching cards yet." with a "Clear search" button. |
 | **Populated** | Cards loaded and displayed | Table rows, grid tiles, or order groups visible. |
 | **Error** | API fetch fails | No explicit error state -- page stays in loading or previous state. |
 

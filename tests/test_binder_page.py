@@ -26,17 +26,19 @@ def _copy(cid, name, **extra):
             "finish": "nonfoil", "condition": "Near Mint", "status": "owned", "price": None,
             "layout": "normal", "frame_effects": None, "border_color": "black", "full_art": 0,
             "promo": 0, "image_uri": None,
-            "deck_id": None, "deck_name": None, "cube_id": None, "cube_name": None, **extra}
+            "deck_id": None, "deck_name": None, "cube_id": None, "cube_name": None,
+            "page": None, "slot": None, **extra}
 
 
 COPIES = [
     _copy(1, "Grizzly Bears", price=1.5, deck_id=5, deck_name="Burn"),
     _copy(2, "Ashcoat of the Shadow Swarm, the Extremely Long Named Card", price=7.25,
-          status="ordered", cube_id=6, cube_name="Box"),
-    _copy(3, "Zebra", status="sold"),
+          status="ordered", cube_id=6, cube_name="Box", page=2, slot=1),
+    _copy(3, "Zebra", status="sold", page=1, slot=9),
 ]
 BINDER = {"id": 1, "name": "Trade Binder", "color": "blue", "binder_type": "9-pocket",
-          "storage_location": None, "description": None, "card_count": 3, "total_value": 8.75}
+          "storage_location": None, "description": None, "card_count": 3, "total_value": 8.75,
+          "slots_per_page": 9}
 OTHER = {**BINDER, "id": 2, "name": "Foil Collection", "card_count": 0, "total_value": 0}
 WRITES = []
 #: /api/collection/copies answers: one copy held by a cube, one free.
@@ -115,6 +117,107 @@ def test_the_shared_sort_orders_the_rows(page):
     page.select_option("#sort", "price")
 
     assert [r.get_attribute("data-key") for r in page.locator(".binder-line").all()] == ["2", "1", "3"]
+
+
+def _order(page):
+    return [r.get_attribute("data-key") for r in page.locator(".binder-line").all()]
+
+
+def _field(page, copy_id, name):
+    return _row(page, copy_id).locator(f".position-{name}")
+
+
+def test_page_order_sorts_by_page_then_slot_with_unplaced_copies_last(page):
+    page.select_option("#sort", "position")
+
+    assert _order(page) == ["3", "2", "1"]
+    assert page.locator(".type-group-header").count() == 0
+    assert (_field(page, 2, "page").input_value(), _field(page, 2, "slot").input_value()) == ("2", "1")
+    assert (_field(page, 1, "page").input_value(), _field(page, 1, "slot").input_value()) == ("", "")
+
+
+def test_leaving_the_position_fields_saves_the_pair_and_resorts(page):
+    page.select_option("#sort", "position")
+    _field(page, 1, "page").fill("1")
+    _field(page, 1, "page").press("Tab")
+    assert WRITES == []
+    assert page.locator("#card-error").inner_text() == ""
+
+    _field(page, 1, "slot").fill("2")
+    _field(page, 1, "slot").press("Enter")
+    page.wait_for_function("document.querySelector('.binder-line').dataset.key === '1'")
+
+    assert WRITES == [("PUT", "/api/binders/1/cards/1", {"page": 1, "slot": 2})]
+    assert page.locator(".card-modal-overlay.active").count() == 0
+
+
+def test_clearing_both_fields_clears_the_position(page):
+    _field(page, 2, "page").fill("")
+    _field(page, 2, "slot").fill("")
+    with page.expect_response("**/api/binders/1/cards/2"):
+        _field(page, 2, "slot").press("Enter")
+
+    assert WRITES == [("PUT", "/api/binders/1/cards/2", {"page": None, "slot": None})]
+
+
+def test_one_field_without_the_other_is_not_sent_and_says_so(page):
+    _field(page, 1, "page").fill("4")
+    _field(page, 1, "page").press("Enter")
+
+    assert page.locator("#card-error").inner_text() == "Enter both a page and a slot, or clear both"
+    assert WRITES == []
+
+
+def test_a_save_that_returns_while_the_next_row_is_typed_leaves_that_row_alone(page):
+    held = []
+    page.route("**/api/binders/1/cards/2", lambda route: held.append(route))
+    _field(page, 2, "slot").fill("3")
+    _field(page, 2, "slot").press("Tab")
+    _field(page, 1, "page").fill("4")
+
+    with page.expect_response("**/api/binders/1/cards/2"):
+        held[0].fulfill(status=200, content_type="application/json", body='{"ok": true}')
+    page.wait_for_function("""document.querySelector(
+        '.binder-line[data-key="2"] .position-slot').value === '3'""")
+
+    assert page.locator("#card-error").inner_text() == ""
+    assert WRITES == []
+    assert _field(page, 1, "page").input_value() == "4"
+    assert page.evaluate("document.activeElement.className") == "position-page"
+
+
+def test_tabbing_on_from_a_reverted_edit_keeps_the_next_field(page):
+    _field(page, 2, "slot").fill("3")
+    _field(page, 2, "slot").fill("1")
+    _field(page, 2, "slot").press("Tab")
+    focused = page.evaluate("document.activeElement.tagName")
+
+    assert focused != "BODY"
+    assert WRITES == []
+
+
+def test_a_grid_tile_edits_a_position_without_opening_the_card(page):
+    page.click("#view-grid-btn")
+    tile = page.locator('.grid-card[data-key="1"]')
+    tile.locator(".position-page").click()
+    tile.locator(".position-page").fill("3")
+    tile.locator(".position-slot").fill("4")
+    with page.expect_response("**/api/binders/1/cards/1"):
+        tile.locator(".position-slot").press("Enter")
+
+    assert WRITES == [("PUT", "/api/binders/1/cards/1", {"page": 3, "slot": 4})]
+    assert page.locator(".card-modal-overlay.active").count() == 0
+
+
+def test_the_edit_dialog_shows_and_sends_the_slots_per_page(page):
+    page.click("#edit-binder")
+    assert page.locator("#f-slots").input_value() == "9"
+
+    page.fill("#f-slots", "12")
+    page.click("#save-binder")
+    page.wait_for_selector("#binder-modal.active", state="detached")
+
+    assert [(m, p, body["slots_per_page"]) for m, p, body in WRITES] == [("PUT", "/api/binders/1", 12)]
 
 
 def test_removing_selected_copies_sends_their_ids_to_this_binder(page):

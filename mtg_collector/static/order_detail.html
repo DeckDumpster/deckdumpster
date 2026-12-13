@@ -8,6 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Order Detail - MTG Collection</title>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <link rel="stylesheet" href="/static/card-entry.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -601,6 +602,9 @@ function renderCards() {
     `;
   }
   html += '</div>';
+  if (!orderCards.length) {
+    html += emptyState('No cards in this order yet.', {label: 'Add a card', onclick: "openSearch('add')"});
+  }
   p.innerHTML = html;
 
   document.getElementById('add-card-btn').addEventListener('click', () => openSearch('add'));

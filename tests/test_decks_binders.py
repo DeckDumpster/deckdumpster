@@ -1193,3 +1193,26 @@ class TestNaturalNameOrder:
         for n in ("Box 10", "box 2", "Box 1"):
             repo.add(Binder(id=None, name=n))
         assert [b["name"] for b in repo.list_all()] == ["Box 1", "box 2", "Box 10"]
+
+
+def test_the_v63_migration_leaves_existing_copies_without_a_position(seeded_db):
+    conn, ids = seeded_db
+    conn.execute("DROP TRIGGER collection_position_follows_binder")
+    for column in ("binder_page", "binder_slot"):
+        conn.execute(f"ALTER TABLE collection DROP COLUMN {column}")
+    conn.execute("ALTER TABLE binders DROP COLUMN slots_per_page")
+    conn.execute("INSERT INTO binders (id, name, created_at, updated_at) VALUES (1, 'B', 'x', 'y')")
+    conn.execute("UPDATE collection SET binder_id = 1")
+    conn.execute("DELETE FROM schema_version")
+    conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (62, 'x')")
+    conn.commit()
+
+    init_db(conn)
+
+    assert get_current_version(conn) == SCHEMA_VERSION
+    assert [tuple(r) for r in conn.execute(
+        "SELECT binder_page, binder_slot FROM collection")] == [(None, None)] * len(ids)
+    assert conn.execute("SELECT slots_per_page FROM binders").fetchone()[0] == 9
+    conn.execute("UPDATE collection SET binder_page = 1, binder_slot = 1")
+    conn.execute("UPDATE collection SET binder_id = NULL")
+    assert conn.execute("SELECT COUNT(binder_page) FROM collection").fetchone()[0] == 0

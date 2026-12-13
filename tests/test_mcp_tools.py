@@ -1,5 +1,6 @@
 """The v1 tool contract on /mcp (sp-oargj8), through auth, tenant binding and transport."""
 
+import argparse
 import json
 from collections import Counter
 from contextlib import closing
@@ -7,7 +8,8 @@ from contextlib import closing
 import pytest
 from starlette.testclient import TestClient
 
-from mtg_collector.db.connection import open_connection
+from mtg_collector.cli import edit
+from mtg_collector.db.connection import close_connection, open_connection
 from mtg_collector.mcp_digest import lines_digest
 from mtg_collector.search.keywords import load_keywords
 from mtg_collector.tenancy import paths
@@ -16,8 +18,14 @@ from tests.mcp_world import provider, template  # noqa: F401  (fixtures)
 
 TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_decks",
          "get_deck", "create_deck", "set_deck_lines", "release_deck", "delete_deck",
-         "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
+         "list_binders", "get_binder", "create_binder", "update_binder", "delete_binder",
+         "add_binder_copies", "remove_binder_copies", "move_binder_copies",
+         "set_binder_position", "validate_deck", "get_cards", "list_groups", "get_group", "create_group",
+         "list_wishlist", "get_wishlist_entry", "add_wishlist", "update_wishlist_entry",
+         "fulfill_wishlist_entry", "delete_wishlist_entry",
          "update_group", "delete_group", "update_deck", "set_copy_status", "add_copy",
+         "import_list", "import_order", "import_ids", "list_batches", "get_batch",
+         "update_batch", "assign_batch_to_deck", "delete_batch",
          "swap_deck_copy", "delete_copy", "list_cubes", "get_cube", "create_cube",
          "find_commanders", "browse_commanders", "start_commander_deck",
          "get_commander_deck", "save_deck_plan", "add_commander_card", "add_basic_lands",
@@ -28,8 +36,11 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "skip_photo_card", "delete_photo", "reset_photo", "refinish_photo", "detect_corners",
          "commit_corners",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
+         "get_value", "get_value_history", "get_set_values",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
-         "receive_order", "delete_order"}
+         "receive_order", "delete_order", "update_copy", "get_copy_history",
+         "get_price_history", "receive_copy", "add_deck_copies", "remove_deck_copies",
+         "move_deck_copies"}
 INVALID_PARAMS = -32602
 
 
@@ -137,6 +148,15 @@ def test_initialize_and_tools_list_name_every_tool_with_an_object_schema(world):
     ("add_copy", {"printing_id": "x", "qty": 0}),
     ("add_copy", {"printing_id": "x", "condition": "Mint"}),
     ("swap_deck_copy", {"id": 1, "out_copy_id": 1}),
+    ("update_copy", {"copy_id": 1, "condition": "Mint"}),
+    ("update_copy", {"copy_id": 1, "status": "sold"}),
+    ("get_copy_history", {}),
+    ("get_price_history", {"set": "abc"}),
+    ("receive_copy", {}),
+    ("add_deck_copies", {"id": 1, "copy_ids": []}),
+    ("add_deck_copies", {"id": 1, "copy_ids": [1], "zone": "maybe"}),
+    ("remove_deck_copies", {"id": 1}),
+    ("move_deck_copies", {"copy_ids": [1]}),
 ])
 def test_an_unknown_tool_or_bad_arguments_is_a_json_rpc_error(world, name, arguments):
     body = world.rpc("tools/call", {"name": name, "arguments": arguments})
@@ -266,9 +286,10 @@ def test_get_card_refuses_an_unknown_card(world, arguments):
 # --- decks -----------------------------------------------------------------------
 
 def test_collection_summary_counts_owned_reserved_and_free_copies(world):
+    value = world.api("GET", "/api/collection")["total_value"]
     assert world.ok("collection_summary") == {
         "owned_copies": 4, "reserved_copies": 0, "available_copies": 4,
-        "decks": 0, "deck_groups": 0}
+        "decks": 0, "deck_groups": 0, "total_value": value}
     deck = world.deck()
     world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
     mcp_world.execute(world.db, "INSERT INTO binders (id, name, created_at, updated_at) "
@@ -277,7 +298,7 @@ def test_collection_summary_counts_owned_reserved_and_free_copies(world):
                       (world.other["copy_ids"][0],))
     assert world.ok("collection_summary") == {
         "owned_copies": 4, "reserved_copies": 1, "available_copies": 2,
-        "decks": 1, "deck_groups": 0}
+        "decks": 1, "deck_groups": 0, "total_value": value}
 
 
 def test_create_deck_returns_the_deck_and_list_decks_lists_it(world):
@@ -804,6 +825,267 @@ def test_a_refused_update_deck_changes_no_row(world, arguments, message):
     assert (world.snapshot(), _group_rows(world)) == before
 
 
+# --- binders -------------------------------------------------------------------
+
+def test_every_resource_a_tool_creates_can_be_read_listed_updated_and_deleted():
+    resources = [name.removeprefix("create_") for name in TOOLS if name.startswith("create_")]
+    assert {f"{verb}_{r}" for r in resources for verb in ("get", "update", "delete")} <= TOOLS
+    assert {f"list_{r}s" for r in resources} <= TOOLS
+
+
+def _binder(world, name="Shelf", copy_ids=(), **fields):
+    binder = world.ok("create_binder", name=name, **fields)["binder"]["id"]
+    if copy_ids:
+        world.ok("add_binder_copies", id=binder, copy_ids=list(copy_ids))
+    return binder
+
+
+def _binder_copy_ids(world, binder):
+    return sorted(c["copy_id"] for c in world.ok("get_binder", id=binder)["copies"])
+
+
+def _binder_state(world):
+    return [mcp_world.query(world.db, sql) for sql in (
+        "SELECT * FROM binders ORDER BY id",
+        "SELECT id, binder_id FROM collection ORDER BY id",
+        "SELECT * FROM deck_cards ORDER BY id",
+        "SELECT * FROM movement_log ORDER BY id")]
+
+
+def test_a_created_binder_holds_its_copies_and_is_listed_with_their_count(world):
+    fields = {"name": "Trades", "description": "spares", "color": "blue",
+              "binder_type": "9-pocket", "storage_location": "shelf 2"}
+    binder = world.ok("create_binder", **fields)["binder"]["id"]
+    added = world.ok("add_binder_copies", id=binder, copy_ids=world.two["copy_ids"])
+    got = world.ok("get_binder", id=binder)
+    assert added == got
+    assert {k: got["binder"][k] for k in fields} == fields
+    assert got["binder"]["card_count"] == 2
+    assert [(c["copy_id"], c["name"]) for c in got["copies"]] == [
+        (i, world.two["name"]) for i in world.two["copy_ids"]]
+    listed = world.ok("list_binders")["binders"]
+    assert [(b["id"], b["name"], b["card_count"]) for b in listed] == [(binder, "Trades", 2)]
+    assert listed == world.api("GET", "/api/binders")
+
+
+def test_move_binder_copies_puts_both_copies_in_the_other_binder(world):
+    a = _binder(world, "A", world.two["copy_ids"])
+    b = _binder(world, "B")
+    moved = world.ok("move_binder_copies", id=b, copy_ids=world.two["copy_ids"])
+    assert moved["binder"]["id"] == b
+    assert _binder_copy_ids(world, a) == []
+    assert [(c["binder_id"], c["binder_name"]) for c in _copies(world, world.two)] == [
+        (b, "B"), (b, "B")]
+
+
+def test_update_binder_renames_and_keeps_the_id_and_copies(world):
+    binder = _binder(world, "Old", world.two["copy_ids"], description="d", color="red")
+    updated = world.ok("update_binder", id=binder, name="New", color="")["binder"]
+    assert (updated["id"], updated["name"], updated["description"], updated["color"]) == (
+        binder, "New", "d", None)
+    assert _binder_copy_ids(world, binder) == world.two["copy_ids"]
+
+
+def test_delete_binder_leaves_its_copies_in_no_binder(world):
+    binder = _binder(world, "Gone", world.two["copy_ids"])
+    assert world.ok("delete_binder", id=binder) == {"deleted": binder}
+    assert world.ok("list_binders") == {"binders": []}
+    assert [(c["status"], c["binder_id"]) for c in _copies(world, world.two)] == [
+        ("owned", None), ("owned", None)]
+    # The history keeps its rows and lets go of the deleted binder's id.
+    assert mcp_world.query(
+        world.db, "SELECT from_binder_id, to_binder_id, note FROM movement_log "
+                  "ORDER BY id") == [(None, None, None)] * 2 + [(None, None, "binder deleted")] * 2
+
+
+def test_remove_binder_copies_takes_out_only_the_copies_named(world):
+    first, second = world.two["copy_ids"]
+    binder = _binder(world, copy_ids=world.two["copy_ids"])
+    got = world.ok("remove_binder_copies", id=binder, copy_ids=[first])
+    assert [c["copy_id"] for c in got["copies"]] == [second]
+    assert [c["binder_id"] for c in _copies(world, world.two)] == [None, binder]
+
+
+def _positions(world, binder):
+    return [(c["id"], c["page"], c["slot"])
+            for c in world.api("GET", f"/api/binders/{binder}/cards")]
+
+
+def _position(world, binder, copy_id, page, slot):
+    return world.api("PUT", f"/api/binders/{binder}/cards/{copy_id}",
+                     json={"page": page, "slot": slot})
+
+
+def test_the_binder_card_list_returns_positions_sorted_by_page_then_slot(world):
+    a, b = world.two["copy_ids"]
+    c, = world.one["copy_ids"]
+    d, = world.other["copy_ids"]
+    binder = _binder(world, copy_ids=[a, b, c, d])
+    _position(world, binder, a, 2, 1)
+    _position(world, binder, c, 1, 9)
+    _position(world, binder, d, 1, 2)
+    assert _positions(world, binder) == [(d, 1, 2), (c, 1, 9), (a, 2, 1), (b, None, None)]
+    _position(world, binder, d, None, None)
+    assert _positions(world, binder)[0] == (c, 1, 9)
+    assert dict((i, (p, s)) for i, p, s in _positions(world, binder))[d] == (None, None)
+
+
+@pytest.mark.parametrize("move", ["api_move", "tool_move", "remove", "delete", "to_deck"])
+def test_a_copy_that_leaves_its_binder_has_no_position(world, move):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world, "A", [copy])
+    other = _binder(world, "B")
+    _position(world, binder, copy, 3, 4)
+    if move == "api_move":
+        world.api("POST", f"/api/binders/{other}/cards/move", json={"collection_ids": [copy]})
+    elif move == "tool_move":
+        world.ok("move_binder_copies", id=other, copy_ids=[copy])
+    elif move == "remove":
+        world.ok("remove_binder_copies", id=binder, copy_ids=[copy])
+    elif move == "delete":
+        world.ok("delete_binder", id=binder)
+    else:
+        deck = world.built_deck()
+        world.api("POST", "/api/decks/%d/cards/move" % deck, json={"collection_ids": [copy]})
+    assert mcp_world.query(
+        world.db, "SELECT binder_page, binder_slot FROM collection WHERE id = ?",
+        (copy,)) == [(None, None)]
+
+
+def test_moving_a_copy_to_the_binder_it_is_in_keeps_its_position(world):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world, copy_ids=[copy])
+    _position(world, binder, copy, 3, 4)
+    world.ok("move_binder_copies", id=binder, copy_ids=[copy])
+    assert _positions(world, binder) == [(copy, 3, 4)]
+
+
+def test_the_binder_endpoints_take_slots_per_page_on_create_and_update(world):
+    made = world.api("POST", "/api/binders", json={"name": "A", "slots_per_page": 4})
+    assert made["slots_per_page"] == 4
+    url = f"/api/binders/{made['id']}"
+    assert world.api("PUT", url, json={"slots_per_page": 16})["slots_per_page"] == 16
+    headers = {"Authorization": f"Bearer {world.tokens['alice']}"}
+    for bad in (0, None, "4"):
+        assert world.client.put(url, json={"slots_per_page": bad}, headers=headers).status_code == 400
+    assert world.client.post("/api/binders", json={"name": "B", "slots_per_page": 0},
+                             headers=headers).status_code == 400
+    assert [b["slots_per_page"] for b in world.api("GET", "/api/binders")] == [16]
+
+
+def test_set_binder_position_sets_reads_and_clears_a_position(world):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world, copy_ids=[copy])
+    got = world.ok("set_binder_position", id=binder, copy_id=copy, page=2, slot=5)
+    assert got == world.ok("get_binder", id=binder)
+    assert [(c["copy_id"], c["page"], c["slot"]) for c in got["copies"]] == [(copy, 2, 5)]
+    cleared = world.ok("set_binder_position", id=binder, copy_id=copy, page=None, slot=None)
+    assert [(c["page"], c["slot"]) for c in cleared["copies"]] == [(None, None)]
+
+
+@pytest.mark.parametrize("page,slot", [(1, None), (None, 1), (0, 1), (1, 0), (1, 10),
+                                       (1.5, 1), ("1", 1), (True, 1)])
+def test_a_position_that_is_not_a_slot_of_the_binder_is_refused(world, page, slot):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world, copy_ids=[copy])
+    r = world.client.put(f"/api/binders/{binder}/cards/{copy}", json={"page": page, "slot": slot},
+                         headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert r.status_code == 400, r.text
+    assert _positions(world, binder) == [(copy, None, None)]
+
+
+def test_a_position_is_refused_for_a_copy_that_is_not_in_the_binder(world):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world)
+    assert "not in this binder" in world.refused(
+        "set_binder_position", id=binder, copy_id=copy, page=1, slot=1)
+
+
+def test_slots_per_page_is_the_binders_own_setting(world):
+    copy, = world.one["copy_ids"]
+    binder = _binder(world, "Big", [copy], slots_per_page=12)
+    assert world.ok("get_binder", id=binder)["binder"]["slots_per_page"] == 12
+    assert _binder(world, "Plain") and world.ok("list_binders")["binders"][1]["slots_per_page"] == 9
+    world.ok("set_binder_position", id=binder, copy_id=copy, page=1, slot=12)
+    # Shrinking the page under a filled slot would leave a position the binder has not got.
+    world.refused("update_binder", id=binder, slots_per_page=4)
+    assert world.ok("get_binder", id=binder)["binder"]["slots_per_page"] == 12
+    assert world.ok("update_binder", id=binder, slots_per_page=18)["binder"]["slots_per_page"] == 18
+
+
+@pytest.mark.parametrize("tool", ["add_binder_copies", "move_binder_copies"])
+def test_a_copy_a_deck_holds_stays_on_the_deck_and_out_of_the_binder(world, tool):
+    deck = world.deck("Held")
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
+    binder = _binder(world)
+    before = _binder_state(world)
+    world.refused(tool, id=binder, copy_ids=world.one["copy_ids"])
+    assert _binder_state(world) == before
+
+
+def test_moving_a_cube_held_binder_copy_keeps_it_in_the_cube(world):
+    copy_id = world.one["copy_ids"][0]
+    cube = world.ok("create_cube", name="C")["cube"]["id"]
+    world.ok("hold_cube_copies", id=cube, copy_ids=[copy_id])
+    a, b = _binder(world, "A"), _binder(world, "B")
+    mcp_world.execute(world.db, "UPDATE collection SET binder_id = ? WHERE id = ?", (a, copy_id))
+    world.ok("move_binder_copies", id=b, copy_ids=[copy_id])
+    (copy,) = _copies(world, world.one)
+    assert (copy["binder_id"], copy["cube_id"]) == (b, cube)
+
+
+@pytest.mark.parametrize("tool", [
+    "add_binder_copies", "remove_binder_copies", "move_binder_copies"])
+def test_one_bad_copy_refuses_the_whole_call_and_changes_nothing(world, tool):
+    first, second = world.two["copy_ids"]
+    a = _binder(world, "A", [first])
+    b = _binder(world, "B")
+    target, good = {"add_binder_copies": (b, second), "remove_binder_copies": (a, first),
+                    "move_binder_copies": (b, first)}[tool]
+    before = _binder_state(world)
+    assert "999" in world.refused(tool, id=target, copy_ids=[good, 999])
+    assert _binder_state(world) == before
+
+
+@pytest.mark.parametrize("tool,extra", [
+    ("get_binder", {}), ("update_binder", {"name": "X"}), ("delete_binder", {}),
+    ("add_binder_copies", {"copy_ids": [1]}), ("remove_binder_copies", {"copy_ids": [1]}),
+    ("move_binder_copies", {"copy_ids": [1]})])
+def test_an_unknown_or_another_tenants_binder_is_not_found(world, tool, extra):
+    binder = _binder(world)
+    assert "not found" in world.refused(tool, id=999, **extra)
+    assert "not found" in world.refused(tool, who="bobby", id=binder, **extra)
+
+
+@pytest.mark.parametrize("tool,arguments", [
+    ("create_binder", {"name": "  "}), ("update_binder", {"name": ""}),
+    ("update_binder", {"nope": "x"})])
+def test_a_binder_is_never_left_unnamed_and_takes_no_unknown_key(world, tool, arguments):
+    binder = _binder(world)
+    before = _binder_state(world)
+    if tool == "update_binder":
+        arguments = {"id": binder, **arguments}
+    world.refused(tool, **arguments)
+    assert _binder_state(world) == before
+
+
+@pytest.mark.parametrize("method,url,body,status", [
+    ("POST", "/api/binders", {"name": " "}, 400),
+    ("PUT", "/api/binders/{binder}", {"name": ""}, 400),
+    ("POST", "/api/binders/999/cards", {"collection_ids": [1]}, 404),
+    ("DELETE", "/api/binders/{binder}/cards", {"collection_ids": [1]}, 409),
+    ("POST", "/api/binders/{binder}/cards/move", {"collection_ids": [999]}, 409),
+])
+def test_the_binder_routes_refuse_what_the_binder_tools_refuse(world, method, url, body, status):
+    binder = _binder(world)
+    before = _binder_state(world)
+    r = world.client.request(
+        method, url.format(binder=binder), json=body,
+        headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert r.status_code == status, r.text
+    assert _binder_state(world) == before
+
+
 # --- card batches and the digest ---------------------------------------------------
 
 def test_tools_list_carries_the_group_and_batch_schemas(world):
@@ -1273,6 +1555,62 @@ def test_a_held_copy_is_refused_by_the_page_and_the_tools_naming_its_holder(worl
     assert len(set(refusals)) == 1, refusals
     assert message in refusals[0] and holder in refusals[0]
     assert _status(world, copy) == "owned" and _log(world, copy) == log
+
+
+def _mtg_edit(world, *argv):
+    """``mtg edit`` against alice's database, parsed by the command's own parser."""
+    parser = argparse.ArgumentParser()
+    edit.register(parser.add_subparsers())
+    args = parser.parse_args(["edit", *map(str, argv)])
+    args.db_path = world.db
+    try:
+        args.func(args)
+    finally:
+        close_connection()
+
+
+def _written(world, copy_id):
+    """Everything an edit could write about a copy."""
+    return (mcp_world.query(world.db, "SELECT * FROM collection WHERE id = ?", (copy_id,)),
+            mcp_world.query(world.db, "SELECT * FROM status_log WHERE collection_id = ? "
+                                      "ORDER BY id", (copy_id,)))
+
+
+@pytest.mark.parametrize("hold", HOLDERS)
+def test_mtg_edit_refuses_a_held_copy_and_writes_nothing(world, hold, capsys):
+    copy = world.one["copy_ids"][0]
+    hold(world)
+    refusal = world.refused("set_copy_status", copy_id=copy, status="sold")
+    before = _written(world, copy)
+    with pytest.raises(SystemExit) as exit_:
+        _mtg_edit(world, copy, "--status", "sold", "--notes", "x")
+    assert exit_.value.code
+    assert refusal in capsys.readouterr().out
+    assert _written(world, copy) == before
+
+
+def test_mtg_edit_refuses_a_change_the_rule_forbids(world, capsys):
+    copy = world.one["copy_ids"][0]
+    world.ok("set_copy_status", copy_id=copy, status="sold")
+    before = _written(world, copy)
+    with pytest.raises(SystemExit) as exit_:
+        _mtg_edit(world, copy, "--status", "traded")
+    assert exit_.value.code
+    assert "Cannot transition from 'sold' to 'traded'" in capsys.readouterr().out
+    assert _written(world, copy) == before
+
+
+def test_mtg_edit_makes_an_allowed_change_with_its_sale_price_and_note(world):
+    copy = world.one["copy_ids"][0]
+    _mtg_edit(world, copy, "--status", "sold", "--sale-price", "4.25",
+              "--status-note", "sold at FNM")
+    assert mcp_world.query(
+        world.db, "SELECT status, sale_price FROM collection WHERE id = ?", (copy,)) == [
+        ("sold", 4.25)]
+    assert mcp_world.query(
+        world.db, "SELECT from_status, to_status, note FROM status_log "
+                  "WHERE collection_id = ? ORDER BY id DESC LIMIT 1", (copy,)) == [
+        ("owned", "sold", "sold at FNM")]
 
 
 @pytest.mark.parametrize("hold", HOLDERS)
@@ -2089,6 +2427,174 @@ def test_a_cut_line_and_a_copy_past_the_quantity_are_listed_as_not_on_the_list(w
     assert [c["copy_id"] for c in cut["copies"]] == ids
 
 
+# --- wishlist (sp-6wfyeb) ----------------------------------------------------------
+
+def _wanted(world, card, **extra):
+    """An add_wishlist entry naming one exact printing."""
+    found = world.ok("get_card", printing_id=card["printing_id"])
+    return {"name": card["name"], "set_code": found["set_code"],
+            "collector_number": found["collector_number"], **extra}
+
+
+def _wish(world, card=None, **extra):
+    (entry,) = world.ok("add_wishlist", entries=[_wanted(world, card or world.two, **extra)])[
+        "entries"]
+    return entry
+
+
+def _by_id(entries):
+    return sorted(entries, key=lambda e: e["id"])
+
+
+def _http(world, method, url, who="alice", **kwargs):
+    return world.client.request(
+        method, url, headers={"Authorization": f"Bearer {world.tokens[who]}"}, **kwargs)
+
+
+def test_entries_added_in_one_call_are_listed_and_served_by_the_web(world):
+    added = world.ok("add_wishlist", entries=[
+        _wanted(world, world.two, priority=2, max_price=1.5, notes="for the cube"),
+        {"name": world.one["name"]},
+    ])["entries"]
+    exact, any_printing = added
+    assert (exact["printing_id"], exact["priority"], exact["max_price"], exact["notes"]) == (
+        world.two["printing_id"], 2, 1.5, "for the cube")
+    assert (any_printing["oracle_id"], any_printing["printing_id"]) == (
+        world.one["oracle_id"], None)
+    listed = world.ok("list_wishlist")["entries"]
+    assert _by_id(listed) == _by_id(added)
+    assert world.api("GET", "/api/wishlist") == listed
+    assert [world.api("GET", f"/api/wishlist/{e['id']}") for e in added] == added
+
+
+def test_list_wishlist_filters_as_the_web_does(world):
+    first, second = _wish(world), _wish(world, world.one)
+    world.ok("fulfill_wishlist_entry", id=first["id"])
+    assert [e["id"] for e in world.ok("list_wishlist", fulfilled=False)["entries"]] == [second["id"]]
+    assert [e["id"] for e in world.ok("list_wishlist", fulfilled=True)["entries"]] == [first["id"]]
+    assert [e["id"] for e in world.ok("list_wishlist", name=world.one["name"])["entries"]] == [
+        second["id"]]
+    assert len(world.ok("list_wishlist", limit=1)["entries"]) == 1
+
+
+@pytest.mark.parametrize("bad,why", [
+    ({"name": "No Such Card At All"}, "No card found"),
+    ({"name": "{name}", "set_code": "zzz"}, "No printing"),
+    ({"name": "{name}", "collector_number": "1"}, "set_code"),
+])
+def test_one_bad_entry_refuses_the_whole_add(world, bad, why):
+    bad = {**bad, "name": bad["name"].format(name=world.two["name"])}
+    text = world.refused("add_wishlist", entries=[{"name": world.one["name"]}, bad])
+    assert why in text and "entry 2" in text
+    assert world.ok("list_wishlist")["entries"] == []
+
+
+def test_the_web_add_refuses_a_printing_that_does_not_exist(world):
+    body = {"name": world.two["name"], "set_code": "zzz"}
+    assert _http(world, "POST", "/api/wishlist", json=body).status_code == 404
+    bulk = world.api("POST", "/api/wishlist/bulk", json={"cards": [body]})
+    assert bulk["added"] == [] and "No printing" in bulk["errors"][0]["error"]
+    assert world.api("GET", "/api/wishlist") == []
+
+
+def test_an_update_is_partial_and_read_back(world):
+    entry = _wish(world, notes="old", max_price=3)
+    changed = world.ok("update_wishlist_entry", id=entry["id"], priority=5, notes="new",
+                       printing_id=None)["entry"]
+    assert (changed["priority"], changed["notes"], changed["max_price"],
+            changed["printing_id"]) == (5, "new", 3, None)
+    assert world.ok("get_wishlist_entry", id=entry["id"])["entry"] == changed
+    cleared = world.ok("update_wishlist_entry", id=entry["id"], notes="", max_price=None,
+                       printing_id=world.two["printing_id"])["entry"]
+    assert (cleared["notes"], cleared["max_price"], cleared["printing_id"], cleared["priority"]) == (
+        None, None, world.two["printing_id"], 5)
+
+
+def test_the_web_updates_an_entry_as_the_tool_does(world):
+    entry = _wish(world)
+    changed = world.api("PUT", f"/api/wishlist/{entry['id']}", json={"priority": 4})
+    assert changed["priority"] == 4
+    assert world.ok("get_wishlist_entry", id=entry["id"])["entry"] == changed
+
+
+def test_the_web_bulk_add_returns_what_the_list_then_shows(world):
+    body = world.api("POST", "/api/wishlist/bulk", json={"cards": [
+        _wanted(world, world.two, max_price=2, notes="bulk"), {"name": world.one["name"]}]})
+    assert body["errors"] == []
+    assert _by_id(body["added"]) == _by_id(world.api("GET", "/api/wishlist"))
+    assert [(e["printing_id"], e["max_price"], e["notes"]) for e in body["added"]] == [
+        (world.two["printing_id"], 2, "bulk"), (None, None, None)]
+
+
+@pytest.mark.parametrize("by_tool", [True, False])
+def test_empty_notes_clear_and_an_empty_printing_id_is_refused(world, by_tool):
+    entry = _wish(world, notes="old")
+    url = f"/api/wishlist/{entry['id']}"
+    if by_tool:
+        world.ok("update_wishlist_entry", id=entry["id"], notes="")
+        assert "unknown printing_id" in world.refused(
+            "update_wishlist_entry", id=entry["id"], printing_id="")
+    else:
+        world.api("PUT", url, json={"notes": ""})
+        assert _http(world, "PUT", url, json={"printing_id": ""}).status_code == 400
+    after = world.api("GET", url)
+    assert (after["notes"], after["printing_id"]) == (None, entry["printing_id"])
+
+
+@pytest.mark.parametrize("change,why", [
+    ({"printing_id": "no-such"}, "unknown printing_id"),
+    ({"printing_id": "{other}"}, "another card"),
+    ({"name": "x"}, "unknown key"),
+])
+def test_an_update_that_cannot_apply_changes_nothing(world, change, why):
+    entry = _wish(world)
+    change = {k: v.format(other=world.one["printing_id"]) for k, v in change.items()}
+    assert why in world.refused("update_wishlist_entry", id=entry["id"], **change)
+    r = _http(world, "PUT", f"/api/wishlist/{entry['id']}", json=change)
+    assert r.status_code == 400 and why in r.json()["error"]
+    assert world.ok("get_wishlist_entry", id=entry["id"])["entry"] == entry
+
+
+@pytest.mark.parametrize("change", [
+    {"priority": "high"}, {"priority": None}, {"max_price": "3"}, {"notes": 4}])
+def test_the_web_update_refuses_a_value_of_the_wrong_type(world, change):
+    entry = _wish(world)
+    assert _http(world, "PUT", f"/api/wishlist/{entry['id']}", json=change).status_code == 400
+    assert world.api("GET", f"/api/wishlist/{entry['id']}") == entry
+
+
+def test_fulfilling_by_tool_leaves_what_fulfilling_on_the_web_leaves(world):
+    by_tool, by_web = _wish(world), _wish(world)
+    done = world.ok("fulfill_wishlist_entry", id=by_tool["id"])["entry"]
+    world.api("POST", f"/api/wishlist/{by_web['id']}/fulfill")
+    web = world.api("GET", f"/api/wishlist/{by_web['id']}")
+    assert done["fulfilled_at"] and web["fulfilled_at"]
+    ignored = {"id", "added_at", "fulfilled_at"}
+    assert {k: v for k, v in done.items() if k not in ignored} == {
+        k: v for k, v in web.items() if k not in ignored}
+    assert world.api("GET", "/api/wishlist?fulfilled=false") == []
+
+
+def test_a_deleted_entry_is_gone_from_the_list(world):
+    entry, kept = _wish(world), _wish(world, world.one)
+    assert world.ok("delete_wishlist_entry", id=entry["id"]) == {"deleted": entry["id"]}
+    assert [e["id"] for e in world.ok("list_wishlist")["entries"]] == [kept["id"]]
+
+
+@pytest.mark.parametrize("tool", ["get_wishlist_entry", "update_wishlist_entry",
+                                  "fulfill_wishlist_entry", "delete_wishlist_entry"])
+def test_another_tenants_wishlist_entry_and_an_unknown_one_are_not_found(world, tool):
+    entry = _wish(world)
+    for who, wid in (("bobby", entry["id"]), ("alice", 999999)):
+        assert "wishlist entry not found" in world.refused(tool, who=who, id=wid)
+    assert world.ok("get_wishlist_entry", id=entry["id"])["entry"] == entry
+
+
+def test_the_web_answers_404_for_an_unknown_entry(world):
+    assert _http(world, "GET", "/api/wishlist/999999").status_code == 404
+    assert _http(world, "PUT", "/api/wishlist/999999", json={"priority": 1}).status_code == 404
+
+
 # --- orders ----------------------------------------------------------------------
 
 def _order_line(card, **extra):
@@ -2291,3 +2797,193 @@ def test_the_orders_page_edit_is_partial_and_an_unknown_order_is_404(world):
     r = world.client.put("/api/orders/999", json={"notes": "x"},
                          headers={"Authorization": f"Bearer {world.tokens['alice']}"})
     assert r.status_code == 404, r.text
+
+
+# --- one copy, as Card detail and Collection's modal work on it (sp-dbs2ws) --------
+
+def _copy(world, card, copy_id):
+    (copy,) = [c for c in _copies(world, card) if c["copy_id"] == copy_id]
+    return copy
+
+
+def test_update_copy_changes_condition_and_price_and_get_card_shows_both(world):
+    copy_id = world.one["copy_ids"][0]
+    done = world.ok("update_copy", copy_id=copy_id, condition="Lightly Played",
+                    purchase_price=3.5)
+    seen = _copy(world, world.one, copy_id)
+    assert done["copy"] == seen
+    assert (seen["condition"], seen["purchase_price"]) == ("Lightly Played", 3.5)
+    world.ok("update_copy", copy_id=copy_id, purchase_price=None)
+    seen = _copy(world, world.one, copy_id)
+    assert (seen["condition"], seen["purchase_price"]) == ("Lightly Played", None)
+
+
+def test_update_copy_moves_a_copy_to_another_printing(world):
+    card = _nonfoil_only(world)
+    copy_id = world.one["copy_ids"][0]
+    world.ok("update_copy", copy_id=copy_id, printing_id=card["printing_id"])
+    assert _copy(world, card, copy_id)["finish"] == "nonfoil"
+
+
+@pytest.mark.parametrize("change,message", [
+    ({"finish": "etched"}, "finish 'etched' is not offered by printing"),
+    ({"printing_id": "no-such"}, "unknown printing_id 'no-such'"),
+])
+def test_update_copy_and_the_page_refuse_alike_and_change_nothing(world, change, message):
+    card = _nonfoil_only(world)
+    (copy_id,) = world.ok("add_copy", **card)["copy_ids"]
+    before = _copy(world, card, copy_id)
+    text = world.refused("update_copy", copy_id=copy_id, condition="Damaged", **change)
+    assert message in text
+    r = _page(world, "PUT", f"/api/collection/{copy_id}", json=change)
+    assert (r.status_code, r.json()) == (400, {"error": text})
+    assert _copy(world, card, copy_id) == before
+
+
+def test_update_copy_refuses_a_finish_the_new_printing_lacks(world):
+    card = _nonfoil_only(world)
+    copy_id = world.one["copy_ids"][0]
+    assert "not offered" in world.refused(
+        "update_copy", copy_id=copy_id, printing_id=card["printing_id"], finish="foil")
+    assert _copies(world, card) == []
+
+
+def test_the_page_refuses_a_condition_that_is_not_one(world):
+    copy_id = world.one["copy_ids"][0]
+    r = _page(world, "PUT", f"/api/collection/{copy_id}", json={"condition": "Mint"})
+    assert r.status_code == 400 and "invalid condition" in r.json()["error"]
+
+
+def test_get_copy_history_is_what_the_page_reads(world):
+    copy_id = world.one["copy_ids"][0]
+    world.add_copies(world.built_deck(), [copy_id])
+    deck = world.ok("list_decks")["decks"][0]["id"]
+    world.api("DELETE", f"/api/decks/{deck}/cards", json={"collection_ids": [copy_id]})
+    world.ok("set_copy_status", copy_id=copy_id, status="lost")
+    history = world.ok("get_copy_history", copy_id=copy_id)
+    assert history == world.api("GET", f"/api/collection/{copy_id}/history")
+    assert history["status_history"][-1]["to_status"] == "lost"
+    assert len(history["movement_history"]) == 2
+
+
+def test_get_price_history_is_what_the_page_reads(world):
+    ((set_code, number),) = mcp_world.query(
+        world.db, "SELECT set_code, collector_number FROM printings WHERE printing_id = ?",
+        (world.one["printing_id"],))
+    for price, day in ((1.0, "2031-01-01"), (2.0, "2031-01-02")):
+        mcp_world.execute(
+            world.db, "INSERT INTO prices (set_code, collector_number, source, price_type, "
+                      "price, observed_at) VALUES (?, ?, 'tcgplayer', 'normal', ?, ?)",
+            (set_code, number, price, day))
+    history = world.ok("get_price_history", set=set_code.upper(), collector_number=number)
+    assert history == world.api("GET", f"/api/price-history/{set_code}/{number}")
+    assert history["tcgplayer_normal"][-1] == {"date": "2031-01-02", "price": 2.0}
+    assert world.ok("get_price_history", set="zzz", collector_number="1") == {}
+
+
+def test_receive_copy_makes_an_ordered_copy_owned(world):
+    copy_id = world.one["copy_ids"][0]
+    world.ok("set_copy_status", copy_id=copy_id, status="ordered")
+    done = world.ok("receive_copy", copy_id=copy_id)
+    assert (done["received"], done["copy"]["status"]) == (1, "owned")
+    again = world.ok("receive_copy", copy_id=copy_id)
+    assert (again["received"], again["copy"]["status"]) == (0, "owned")
+
+
+@pytest.mark.parametrize("tool,extra", [
+    ("update_copy", {"condition": "Damaged"}), ("get_copy_history", {}), ("receive_copy", {}),
+])
+def test_the_copy_tools_find_no_unknown_copy(world, tool, extra):
+    assert world.refused(tool, copy_id=99999, **extra) == "copy not found"
+    assert world.refused(tool, who="bobby", copy_id=world.one["copy_ids"][0],
+                         **extra) == "copy not found"
+
+
+def _held_ids(world, deck):
+    return {c["copy_id"]: line["zone"]
+            for line in world.ok("get_deck", id=deck)["lines"] for c in line["copies"]}
+
+
+def test_a_named_copy_is_added_to_a_deck_moved_to_another_and_removed(world):
+    first, second = world.built_deck("First"), world.deck("Second")
+    copy_id = world.two["copy_ids"][1]
+    added = world.ok("add_deck_copies", id=first, copy_ids=[copy_id], zone="sideboard")
+    assert [c["copy_id"] for li in added["lines"] for c in li["copies"]] == [copy_id]
+    assert _held_ids(world, first) == {copy_id: "sideboard"}
+
+    world.ok("move_deck_copies", id=second, copy_ids=[copy_id])
+    assert _held_ids(world, first) == {}
+    assert _held_ids(world, second) == {copy_id: "mainboard"}
+
+    assert world.ok("remove_deck_copies", id=second, copy_ids=[copy_id])["removed"] == 1
+    assert _held_ids(world, second) == {}
+    assert _copy(world, world.two, copy_id)["reserved"] is False
+
+
+def test_move_deck_copies_takes_a_copy_out_of_its_binder(world):
+    copy_id = world.one["copy_ids"][0]
+    binder = world.api("POST", "/api/binders", json={"name": "Shelf"})["id"]
+    mcp_world.execute(world.db, "UPDATE collection SET binder_id = ? WHERE id = ?",
+                      (binder, copy_id))
+    deck = world.deck()
+    assert "already assigned" in world.refused("add_deck_copies", id=deck, copy_ids=[copy_id])
+    world.ok("move_deck_copies", id=deck, copy_ids=[copy_id])
+    assert _copy(world, world.one, copy_id)["binder_id"] is None
+
+
+@pytest.mark.parametrize("tool,route", [
+    ("add_deck_copies", "cards"), ("move_deck_copies", "cards/move"),
+])
+def test_a_cubes_copy_an_unknown_copy_and_an_unknown_deck_are_refused(world, tool, route):
+    _hold_by_cube(world)
+    held, free = world.one["copy_ids"][0], world.two["copy_ids"][0]
+    deck = world.built_deck()
+    before = world.snapshot()
+
+    def refused(deck_id, ids):
+        text = world.refused(tool, id=deck_id, copy_ids=ids)
+        r = _page(world, "POST", f"/api/decks/{deck_id}/{route}",
+                  json={"collection_ids": ids})
+        assert (r.status_code, r.json()) == (409, {"error": text})
+        return text
+
+    assert "copy is held by a cube" in refused(deck, [free, held])
+    assert "copy not found" in refused(deck, [free, 99999])
+    assert refused(99999, [free]) == "deck not found"
+    assert world.snapshot() == before
+
+
+def test_remove_deck_copies_refuses_an_unknown_deck_and_passes_over_copies_not_in_it(world):
+    copy_id = world.one["copy_ids"][0]
+    assert world.refused("remove_deck_copies", id=99999, copy_ids=[copy_id]) == "deck not found"
+    r = _page(world, "DELETE", "/api/decks/99999/cards", json={"collection_ids": [copy_id]})
+    assert (r.status_code, r.json()) == (409, {"error": "deck not found"})
+    assert world.ok("remove_deck_copies", id=world.deck(), copy_ids=[copy_id])["removed"] == 0
+
+
+def test_a_move_to_a_one_finish_printing_takes_that_finish(world):
+    card = _nonfoil_only(world)
+    copy_id = world.one["copy_ids"][0]
+    mcp_world.execute(world.db, "UPDATE collection SET finish = 'foil' WHERE id = ?", (copy_id,))
+    world.api("PUT", f"/api/collection/{copy_id}", json={"printing_id": card["printing_id"]})
+    assert _copy(world, card, copy_id)["finish"] == "nonfoil"
+
+
+def test_a_move_to_a_printing_without_the_copys_finish_is_refused(world):
+    many, finishes = _several(world)
+    copy_id = world.one["copy_ids"][0]
+    unoffered = min({"nonfoil", "foil", "etched"} - set(finishes))
+    mcp_world.execute(world.db, "UPDATE collection SET finish = ? WHERE id = ?",
+                      (unoffered, copy_id))
+    text = world.refused("update_copy", copy_id=copy_id, **many)
+    assert f"finish '{unoffered}' is not offered" in text
+    r = _page(world, "PUT", f"/api/collection/{copy_id}", json=many)
+    assert (r.status_code, r.json()) == (400, {"error": text})
+    assert _copy(world, world.one, copy_id)["finish"] == unoffered
+
+
+def test_the_page_cannot_clear_a_copys_finish(world):
+    copy_id = world.one["copy_ids"][0]
+    r = _page(world, "PUT", f"/api/collection/{copy_id}", json={"finish": None})
+    assert r.status_code == 400, r.text
+    assert _copy(world, world.one, copy_id)["finish"] == "nonfoil"

@@ -9,6 +9,8 @@
 .binder-line { flex-wrap: wrap; }
 .binder-line .card-name { flex: 1 1 8em; }
 .binder-line .set-cell, .binder-line .condition, .binder-line .copy-status, .binder-line .holder { font-size: 0.8rem; color: var(--text-secondary); }
+.position { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.8rem; color: var(--text-secondary); }
+.position input { width: 4em; }
 .binder-line .price { min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
 .binder-line a, .tile-controls a { color: var(--link-color); }
 .binder-line .card-name a { color: var(--text-primary); }

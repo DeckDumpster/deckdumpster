@@ -184,6 +184,7 @@ class Binder:
     storage_location: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+    slots_per_page: Optional[int] = None  # None: the schema's default
 
 
 @dataclass
@@ -1189,7 +1190,7 @@ class CollectionRepository:
         that row's deck."""
         rows = self.conn.execute(
             f"""SELECT col.id AS copy_id, col.finish, col.condition, col.status,
-                       col.binder_id, b.name AS binder_name,
+                       col.purchase_price, col.binder_id, b.name AS binder_name,
                        ({_RESERVED_COPY_SQL}) AS reserved,
                        (SELECT dc.deck_id FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id
                          WHERE dc.collection_id = col.id
@@ -1719,6 +1720,7 @@ class WishlistRepository:
         oracle_id: Optional[str] = None,
         name: Optional[str] = None,
         limit: Optional[int] = None,
+        entry_id: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
         """List wishlist entries with card info joined."""
         query = """
@@ -1733,6 +1735,10 @@ class WishlistRepository:
             WHERE 1=1
         """
         params = []
+
+        if entry_id is not None:
+            query += " AND w.id = ?"
+            params.append(entry_id)
 
         if fulfilled is not None:
             if fulfilled:
@@ -1756,6 +1762,10 @@ class WishlistRepository:
 
         cursor = self.conn.execute(query, params)
         return [dict(row) for row in cursor]
+
+    def view(self, entry_id: int) -> Optional[Dict[str, Any]]:
+        """One entry as list_all shows it."""
+        return next(iter(self.list_all(entry_id=entry_id)), None)
 
     def count(self, fulfilled: Optional[bool] = None) -> int:
         """Count wishlist entries."""
@@ -2427,9 +2437,14 @@ class DeckRepository:
             "WHERE cc.collection_id = ?", (copy_id,)).fetchone()
         return None if row is None else dict(row)
 
+    @staticmethod
+    def copy_ids_sql(deck_id: str) -> str:
+        """SELECT of the copies the deck `deck_id` (a SQL expression) holds."""
+        return f"SELECT collection_id FROM deck_cards WHERE deck_id = {deck_id}"
+
     def _total_value_sql(self) -> str:
         """The `total_value` column of a query over decks aliased `d`."""
-        return value_sql(self.conn, "SELECT collection_id FROM deck_cards WHERE deck_id = d.id")
+        return value_sql(self.conn, self.copy_ids_sql("d.id"))
 
     def get(self, deck_id: int) -> Optional[Dict[str, Any]]:
         row = self.conn.execute(
@@ -2838,10 +2853,31 @@ class DeckRepository:
         )
         return cursor.rowcount
 
+    def _check_deck(self, deck_id: int) -> None:
+        if self.conn.execute("SELECT 1 FROM decks WHERE id = ?", (deck_id,)).fetchone() is None:
+            raise ValueError("deck not found")
+
+    def _check_placeable(self, deck_id: int, collection_ids: List[int]) -> None:
+        """Raise ValueError unless the deck and every copy exist and no cube
+        holds one of the copies."""
+        self._check_deck(deck_id)
+        placeholders = ",".join("?" * len(collection_ids))
+        found = {r["id"] for r in self.conn.execute(
+            f"SELECT id FROM collection WHERE id IN ({placeholders})", collection_ids)}
+        unknown = [i for i in collection_ids if i not in found]
+        if unknown:
+            raise ValueError(f"copy not found: {unknown}")
+        held = [r["collection_id"] for r in self.conn.execute(
+            f"SELECT collection_id FROM cube_copies "
+            f"WHERE collection_id IN ({placeholders})", collection_ids)]
+        if held:
+            raise ValueError(f"copy is held by a cube: {held}")
+
     def add_cards(self, deck_id: int, collection_ids: List[int],
                   zone: str = "mainboard") -> int:
         if not collection_ids:
             return 0
+        self._check_placeable(deck_id, collection_ids)
         placeholders = ",".join("?" * len(collection_ids))
         # A copy is in at most one deck, whatever the deck's state
         deck_conflicts = self.conn.execute(
@@ -2855,14 +2891,8 @@ class DeckRepository:
             f"WHERE id IN ({placeholders}) AND binder_id IS NOT NULL",
             collection_ids,
         ).fetchall()
-        cube_conflicts = self.conn.execute(
-            f"SELECT collection_id FROM cube_copies "
-            f"WHERE collection_id IN ({placeholders})",
-            collection_ids,
-        ).fetchall()
         conflict_ids = ([r["collection_id"] for r in deck_conflicts]
-                        + [r["id"] for r in binder_conflicts]
-                        + [r["collection_id"] for r in cube_conflicts])
+                        + [r["id"] for r in binder_conflicts])
         if conflict_ids:
             raise ValueError(f"Cards already assigned to a deck, cube or binder: {conflict_ids}")
         # Get printing_ids for the collection entries
@@ -2884,6 +2914,7 @@ class DeckRepository:
     def remove_cards(self, deck_id: int, collection_ids: List[int]) -> int:
         if not collection_ids:
             return 0
+        self._check_deck(deck_id)
         placeholders = ",".join("?" * len(collection_ids))
         # Read current zones before deleting
         rows = self.conn.execute(
@@ -2905,6 +2936,7 @@ class DeckRepository:
                    zone: str = "mainboard") -> int:
         if not collection_ids:
             return 0
+        self._check_placeable(target_deck_id, collection_ids)
         placeholders = ",".join("?" * len(collection_ids))
         # Read current state before moving
         rows = self.conn.execute(
@@ -3210,13 +3242,7 @@ class DeckRepository:
         # A write that changes nothing: it takes the write lock, so the copies
         # chosen below cannot be taken meanwhile.
         self.conn.execute("UPDATE decks SET id = id WHERE 0")
-        held: Dict[int, List[str]] = {}
-        for row in self.conn.execute(
-            "SELECT collection_id, zone FROM deck_cards "
-            "WHERE deck_id = ? AND collection_id IS NOT NULL",
-            (deck_id,),
-        ):
-            held.setdefault(row["collection_id"], []).append(row["zone"])
+        held = self._held_zones(deck_id)
 
         wanted = []
         for line in lines:
@@ -3225,22 +3251,13 @@ class DeckRepository:
                 "JOIN cards c ON p.oracle_id = c.oracle_id WHERE p.printing_id = ?",
                 (line["printing_id"],),
             ).fetchone()
-            free = self.conn.execute(
-                "SELECT col.id, col.printing_id FROM collection col "
-                "JOIN printings p ON col.printing_id = p.printing_id "
-                f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_FOR_DECK_SQL} "
-                "ORDER BY col.id",
-                (card["oracle_id"], line["finish"], deck_id),
-            ).fetchall()
+            free = self._free_for_deck(deck_id, card["oracle_id"], line["finish"])
             wanted.append((line, card, free, []))
 
         claimed: set = set()
 
         def take(line, found, candidates):
-            for copy_id in candidates:
-                if len(found) < line["quantity"] and copy_id not in claimed:
-                    found.append(copy_id)
-                    claimed.add(copy_id)
+            self._claim(found, candidates, line["quantity"], claimed)
 
         for line, _, free, found in wanted:
             take(line, found, [
@@ -3270,6 +3287,45 @@ class DeckRepository:
             return {"missing": missing}
 
         zones = {copy_id: line["zone"] for line, _, _, found in wanted for copy_id in found}
+        self._construct_holding(deck_id, held, zones)
+        return {"missing": []}
+
+    def _free_for_deck(self, deck_id: int, oracle_id: str, finish: str) -> List[sqlite3.Row]:
+        """A card's copies in one finish that are free as this deck sees them, FIFO."""
+        return self.conn.execute(
+            "SELECT col.id, col.printing_id FROM collection col "
+            "JOIN printings p ON col.printing_id = p.printing_id "
+            f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_FOR_DECK_SQL} "
+            "ORDER BY col.id",
+            (oracle_id, finish, deck_id),
+        ).fetchall()
+
+    def _held_zones(self, deck_id: int) -> Dict[int, List[str]]:
+        """The copies a deck holds, each with its rows' zones."""
+        held: Dict[int, List[str]] = {}
+        for row in self.conn.execute(
+            "SELECT collection_id, zone FROM deck_cards "
+            "WHERE deck_id = ? AND collection_id IS NOT NULL",
+            (deck_id,),
+        ):
+            held.setdefault(row["collection_id"], []).append(row["zone"])
+        return held
+
+    @staticmethod
+    def _claim(found: List[int], candidates: List[int], quantity: int, claimed: set) -> None:
+        """Fill ``found`` up to ``quantity`` from candidates no line has claimed."""
+        for copy_id in candidates:
+            if len(found) < quantity and copy_id not in claimed:
+                found.append(copy_id)
+                claimed.add(copy_id)
+
+    def _construct_holding(self, deck_id: int, held: Dict[int, List[str]],
+                           zones: Dict[int, str]) -> None:
+        """Make a deck constructed, holding exactly ``zones`` (copy id -> zone).
+
+        ``held`` is what it holds now (copy id -> its rows' zones); only the
+        changes are written and logged.
+        """
         kept = {i for i, zone in zones.items() if held.get(i) == [zone]}
         self.remove_cards(deck_id, [i for i in held if i not in kept])
         # A row whose collection entry was deleted names no copy.
@@ -3280,7 +3336,6 @@ class DeckRepository:
             self.add_cards(
                 deck_id, [i for i, z in zones.items() if z == zone and i not in kept], zone=zone)
         self.update(deck_id, {"state_id": DECK_STATE_CONSTRUCTED})
-        return {"missing": []}
 
     def swap_copy(self, deck_id: int, out_copy: int, in_copy: int) -> None:
         """Put ``in_copy`` in ``out_copy``'s place on a constructed deck, in its zone.
@@ -3351,45 +3406,59 @@ class DeckRepository:
             self.conn.execute("UPDATE decks SET updated_at = ? WHERE id = ?", (ts, deck))
 
     def materialize_deck(self, deck_id: int) -> Dict:
-        """Convert an idea/ready deck to constructed by assigning owned, unassigned collection entries.
+        """Convert an idea/ready deck to constructed by assigning collection entries.
 
-        For each expected card, prefers the same printing, then FIFO.
+        A line takes only copies free as this deck sees them (_FREE_FOR_DECK_SQL):
+        those it already holds first, then others, each preferring the expected
+        printing, then FIFO.  Held copies no line takes are released.
         Returns {matched: [...], missing: [...], total_matched, total_missing}.
         """
+        # Takes the write lock, as assign_copies does: a kept copy is not written
+        # again, so what the deck holds must not change under it.
+        self.conn.execute("UPDATE decks SET id = id WHERE 0")
         expected = self.get_expected_cards(deck_id)
-        matched = []
-        missing = []
-        # Group collection_ids by zone for batch add_cards calls
-        zone_ids: Dict[str, List[int]] = {}
-        # Nothing is written until every line has chosen, so the query cannot
+        held = self._held_zones(deck_id)
+        # NULL finish means old/unresolved data — treat as nonfoil (the default).
+        finishes = [e["finish"] if e["finish"] is not None else "nonfoil" for e in expected]
+        # Nothing is written until every line has chosen, so the queries cannot
         # see what an earlier line took.
+        # The expected printing first; the sort is stable, so FIFO within that.
+        candidates = [sorted(
+            self._free_for_deck(deck_id, exp["oracle_id"], finish),
+            key=lambda r: r["printing_id"] != exp["printing_id"],
+        ) for exp, finish in zip(expected, finishes)]
+        found: List[List[int]] = [[] for _ in expected]
         claimed: set = set()
 
-        for exp in expected:
-            # NULL finish means old/unresolved data — treat as nonfoil (the default).
-            exp_finish = exp["finish"] if exp["finish"] is not None else "nonfoil"
-            rows = self.conn.execute(
-                "SELECT col.id, col.printing_id FROM collection col "
-                "JOIN printings p ON col.printing_id = p.printing_id "
-                f"WHERE p.oracle_id = ? AND col.finish = ? AND {FREE_COPY_SQL} "
-                "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id",
-                (exp["oracle_id"], exp_finish, exp["printing_id"]),
-            ).fetchall()
+        # Held copies first: every line takes those of its printing in its zone,
+        # then of its printing, before any line takes a held substitute.
+        for own_printing, own_zone in ((True, True), (True, False), (False, True), (False, False)):
+            for exp, rows, found_ids in zip(expected, candidates, found):
+                self._claim(found_ids, [
+                    r["id"] for r in rows
+                    if r["id"] in held
+                    and (not own_printing or r["printing_id"] == exp["printing_id"])
+                    and (not own_zone or exp["zone"] in held[r["id"]])
+                ], exp["quantity"], claimed)
 
-            found_ids = [r["id"] for r in rows if r["id"] not in claimed][:exp["quantity"]]
-            claimed.update(found_ids)
-            zone = exp["zone"]
+        for exp, rows, found_ids in zip(expected, candidates, found):
+            self._claim(found_ids, [r["id"] for r in rows], exp["quantity"], claimed)
+
+        matched = []
+        missing = []
+        zones: Dict[int, str] = {}
+        for exp, found_ids in zip(expected, found):
             entry = {
                 "name": exp["name"],
                 "oracle_id": exp["oracle_id"],
                 "printing_id": exp["printing_id"],
-                "zone": zone,
+                "zone": exp["zone"],
                 "expected": exp["quantity"],
                 "found": len(found_ids),
             }
 
             if found_ids:
-                zone_ids.setdefault(zone, []).extend(found_ids)
+                zones.update({copy_id: exp["zone"] for copy_id in found_ids})
                 matched.append(entry)
             if len(found_ids) < exp["quantity"]:
                 entry_missing = dict(entry)
@@ -3398,25 +3467,15 @@ class DeckRepository:
             elif not found_ids:
                 missing.append(entry)
 
-        # Clear any existing deck_cards for this deck before re-assigning
-        self.conn.execute(
-            "DELETE FROM deck_cards WHERE deck_id = ?",
-            (deck_id,),
-        )
+        self._construct_holding(deck_id, held, zones)
 
-        for zone, ids in zone_ids.items():
-            self.add_cards(deck_id, ids, zone=zone)
-
-        self.update(deck_id, {"state_id": DECK_STATE_CONSTRUCTED})
-
-        total_matched = sum(len(ids) for ids in zone_ids.values())
         total_missing = sum(
             e["expected"] - e["found"] for e in missing
         )
         return {
             "matched": matched,
             "missing": missing,
-            "total_matched": total_matched,
+            "total_matched": len(zones),
             "total_missing": total_missing,
         }
 
@@ -3515,11 +3574,15 @@ class DeckGroupRepository:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
+    @staticmethod
+    def copy_ids_sql(group_name: str) -> str:
+        """SELECT of the copies the decks of the group named `group_name` (a SQL
+        expression: decks name their group) hold."""
+        return ("SELECT dc.collection_id FROM decks d JOIN deck_cards dc ON dc.deck_id = d.id"
+                f" WHERE d.deck_group = {group_name}")
+
     def _select(self) -> str:
-        total_value = value_sql(
-            self.conn,
-            "SELECT dc.collection_id FROM decks d JOIN deck_cards dc ON dc.deck_id = d.id"
-            " WHERE d.deck_group = g.name")
+        total_value = value_sql(self.conn, self.copy_ids_sql("g.name"))
         return f"""SELECT g.*,
                     (SELECT COUNT(*) FROM decks d WHERE d.deck_group = g.name) AS deck_count,
                     (SELECT COUNT(*) FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id
@@ -3617,13 +3680,50 @@ class DeckGroupRepository:
         return {"decks": len(decks), "decks_deleted": deleted}
 
 
+class BinderNotFound(LookupError):
+    """No binder has the id asked for."""
+
+    def __init__(self):
+        super().__init__("Binder not found")
+
+
 class BinderRepository:
-    """CRUD operations for binders table."""
+    """CRUD operations for binders table.
+
+    The /api/binders routes and the binder tools both act through here, so the
+    rules of each action live here: a binder has a name, and a call that moves
+    copies either moves every one it names or raises having written nothing.
+    """
 
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
+    @staticmethod
+    def _require_name(name) -> None:
+        if not str(name or "").strip():
+            raise ValueError("name is required")
+
+    @staticmethod
+    def _require_count(value, what: str) -> None:
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{what} must be a whole number of 1 or more")
+
+    def _copies(self, binder_id: int, collection_ids: List[int]) -> Dict[int, Optional[int]]:
+        """The binder each named copy is in, once the binder and every copy exist."""
+        if self.get(binder_id) is None:
+            raise BinderNotFound()
+        ids = list(dict.fromkeys(int(i) for i in collection_ids))
+        placeholders = ",".join("?" * len(ids))
+        found = dict(self.conn.execute(
+            f"SELECT id, binder_id FROM collection WHERE id IN ({placeholders})", ids,
+        ).fetchall())
+        unknown = [i for i in ids if i not in found]
+        if unknown:
+            raise ValueError(f"copy not found: {unknown}")
+        return {i: found[i] for i in ids}
+
     def add(self, binder: Binder) -> int:
+        self._require_name(binder.name)
         ts = now_iso()
         cursor = self.conn.execute(
             """INSERT INTO binders (name, description, color, binder_type,
@@ -3632,11 +3732,18 @@ class BinderRepository:
             (binder.name, binder.description, binder.color,
              binder.binder_type, binder.storage_location, ts, ts),
         )
+        if binder.slots_per_page is not None:
+            self.update(cursor.lastrowid, {"slots_per_page": binder.slots_per_page})
         return cursor.lastrowid
+
+    @staticmethod
+    def copy_ids_sql(binder_id: str) -> str:
+        """SELECT of the copies in the binder `binder_id` (a SQL expression)."""
+        return f"SELECT id FROM collection WHERE binder_id = {binder_id}"
 
     def _select_sql(self, where: str) -> str:
         """Binders with their copy count and value."""
-        total_value = value_sql(self.conn, "SELECT id FROM collection WHERE binder_id = b.id")
+        total_value = value_sql(self.conn, self.copy_ids_sql("b.id"))
         return f"""SELECT b.*,
                       COUNT(c.id) as card_count,
                       {total_value} as total_value
@@ -3650,9 +3757,19 @@ class BinderRepository:
         return dict(row) if row else None
 
     def update(self, binder_id: int, data: Dict[str, Any]) -> bool:
+        if "name" in data:
+            self._require_name(data["name"])
+        if "slots_per_page" in data:
+            self._require_count(data["slots_per_page"], "slots_per_page")
+            highest = self.conn.execute(
+                "SELECT MAX(binder_slot) FROM collection WHERE binder_id = ?", (binder_id,)
+            ).fetchone()[0]
+            if highest is not None and highest > data["slots_per_page"]:
+                raise ValueError(f"a copy is in slot {highest}; move it before making the page smaller")
         fields = []
         params = []
-        allowed = ("name", "description", "color", "binder_type", "storage_location")
+        allowed = ("name", "description", "color", "binder_type", "storage_location",
+                   "slots_per_page")
         for key in allowed:
             if key in data:
                 fields.append(f"{key} = ?")
@@ -3691,8 +3808,9 @@ class BinderRepository:
         return sort_by_name([dict(row) for row in cursor])
 
     def get_cards(self, binder_id: int) -> List[Dict[str, Any]]:
-        """The binder's copies, each with its status, price and the deck or cube
-        that also holds it (a copy is in at most one of each)."""
+        """The binder's copies in page and slot order, those with no position
+        last by name, each with its status, price and the deck or cube that also
+        holds it (a copy is in at most one of each)."""
         cursor = self.conn.execute(
             f"""SELECT c.id, c.printing_id, c.finish, c.condition, c.language,
                       c.purchase_price, c.acquired_at, c.status,
@@ -3702,6 +3820,7 @@ class BinderRepository:
                       card.name, card.type_line, card.mana_cost, card.cmc,
                       card.colors, card.color_identity, p.oracle_id,
                       s.set_name,
+                      c.binder_page AS page, c.binder_slot AS slot,
                       dk.deck_id, d.name AS deck_name,
                       cc.cube_id, cu.name AS cube_name,
                       {display_price_sql(self.conn)} AS price,
@@ -3716,14 +3835,30 @@ class BinderRepository:
                LEFT JOIN cubes cu ON cu.id = cc.cube_id
                {_COPY_ENRICH_JOINS}
                WHERE c.binder_id = ?
-               ORDER BY card.name, c.id""",
+               ORDER BY c.binder_page IS NULL, c.binder_page, c.binder_slot, card.name, c.id""",
             (binder_id,),
         )
         return [dict(row) for row in cursor]
 
+    def set_position(self, binder_id: int, collection_id: int,
+                     page: Optional[int], slot: Optional[int]) -> None:
+        """Say where in the binder a copy sits; both None says nobody knows."""
+        if self._copies(binder_id, [collection_id])[int(collection_id)] != binder_id:
+            raise ValueError(f"Cards not in this binder: [{collection_id}]")
+        if page is not None or slot is not None:
+            self._require_count(page, "page")
+            self._require_count(slot, "slot")
+            size = self.get(binder_id)["slots_per_page"]
+            if slot > size:
+                raise ValueError(f"slot {slot} is past the binder's {size} slots per page")
+        self.conn.execute(
+            "UPDATE collection SET binder_page = ?, binder_slot = ? WHERE id = ?",
+            (page, slot, collection_id))
+
     def add_cards(self, binder_id: int, collection_ids: List[int]) -> int:
         if not collection_ids:
             return 0
+        collection_ids = list(self._copies(binder_id, collection_ids))
         placeholders = ",".join("?" * len(collection_ids))
         # A copy is in at most one deck, whatever the deck's state
         deck_conflicts = self.conn.execute(
@@ -3758,6 +3893,11 @@ class BinderRepository:
     def remove_cards(self, binder_id: int, collection_ids: List[int]) -> int:
         if not collection_ids:
             return 0
+        copies = self._copies(binder_id, collection_ids)
+        elsewhere = [i for i, held_in in copies.items() if held_in != binder_id]
+        if elsewhere:
+            raise ValueError(f"Cards not in this binder: {elsewhere}")
+        collection_ids = list(copies)
         placeholders = ",".join("?" * len(collection_ids))
         cursor = self.conn.execute(
             f"UPDATE collection SET binder_id = NULL "
@@ -3768,9 +3908,21 @@ class BinderRepository:
             _log_movement(self.conn, cid, None, None, binder_id, None, None, None)
         return cursor.rowcount
 
-    def move_cards(self, collection_ids: List[int], target_binder_id: int) -> int:
+    def move_cards(self, collection_ids: List[int], target_binder_id: int,
+                   binder_copies_only: bool = False) -> int:
+        """Put copies in a binder, taking each off any deck it is on.
+
+        With ``binder_copies_only`` a copy in no binder is refused, so the move
+        is binder to binder and no deck or cube membership changes.
+        """
         if not collection_ids:
             return 0
+        copies = self._copies(target_binder_id, collection_ids)
+        if binder_copies_only:
+            loose = [i for i, held_in in copies.items() if held_in is None]
+            if loose:
+                raise ValueError(f"Cards not in any binder: {loose}")
+        collection_ids = list(copies)
         placeholders = ",".join("?" * len(collection_ids))
         # Read current state before moving
         rows = self.conn.execute(
@@ -3995,11 +4147,11 @@ class BatchRepository:
             (now_iso(), batch_id),
         )
 
-    def reverse_acquire_batch(self, batch_id: int) -> Dict[str, Any]:
-        """Remove all collection entries from a deck_acquire batch and delete the batch.
+    def reverse_batch(self, batch_id: int) -> Dict[str, Any]:
+        """Remove all collection entries a batch added and delete the batch.
 
-        Assumes the caller has already verified the batch exists and is of type
-        deck_acquire. Raises ValueError naming all moved cards if any card has
+        Assumes the caller has already verified the batch exists and is of a type
+        whose cards are its own to delete. Raises ValueError naming all moved cards if any card has
         been assigned to a deck, put in a binder, or is no longer owned.
         No rows are deleted when ValueError is raised.
 
@@ -4195,13 +4347,16 @@ class CubeRepository:
             self.conn.execute("DELETE FROM cube_packs WHERE deck_id = ?", (deck_id,))
         self._touch(cube_id, now_iso())
 
+    @staticmethod
+    def copy_ids_sql(cube_id: str) -> str:
+        """SELECT of the copies the cube `cube_id` (a SQL expression) holds: its
+        own and its packs'."""
+        return (f"SELECT collection_id FROM cube_copies WHERE cube_id = {cube_id}"
+                " UNION ALL SELECT dc.collection_id FROM cube_packs cp"
+                f" JOIN deck_cards dc ON dc.deck_id = cp.deck_id WHERE cp.cube_id = {cube_id}")
+
     def _select(self) -> str:
-        # The copies a cube holds are its own and its packs'.
-        total_value = value_sql(
-            self.conn,
-            "SELECT collection_id FROM cube_copies WHERE cube_id = cu.id"
-            " UNION ALL SELECT dc.collection_id FROM cube_packs cp"
-            " JOIN deck_cards dc ON dc.deck_id = cp.deck_id WHERE cp.cube_id = cu.id")
+        total_value = value_sql(self.conn, self.copy_ids_sql("cu.id"))
         return f"""SELECT cu.*,
                    (SELECT COUNT(*) FROM cube_lines l WHERE l.cube_id = cu.id) AS line_count,
                    (SELECT COALESCE(SUM(l.qty), 0) FROM cube_lines l

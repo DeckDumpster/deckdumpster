@@ -9,96 +9,7 @@
 <title>Binders</title>
 <link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/shared.css">
-<style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-
-body {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  min-height: 100vh;
-}
-
-.page-bar {
-  background: #16213e;
-  padding: 16px 24px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  border-bottom: 2px solid #0f3460;
-}
-
-.page-bar h2 {
-  font-size: 1.3rem;
-  color: #e94560;
-  margin-right: 16px;
-  white-space: nowrap;
-}
-.page-bar h2 a { color: inherit; text-decoration: none; }
-.page-bar h2 a:hover { text-decoration: underline; }
-
-.controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-
-input[type="text"], select, button, textarea {
-  padding: 8px 14px;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-size: 0.9rem;
-}
-textarea { font-family: inherit; resize: vertical; }
-input:focus, select:focus, textarea:focus { outline: 2px solid #e94560; }
-button { background: #e94560; border-color: #e94560; color: #fff; font-weight: 600; cursor: pointer; }
-button:hover { background: #c73651; }
-button.secondary { background: #333; border-color: #555; }
-button.secondary:hover { background: #e94560; border-color: #e94560; }
-button.danger { background: #c0392b; border-color: #c0392b; }
-button.danger:hover { background: #a93226; }
-
-#status { font-size: 0.85rem; color: #888; margin-left: auto; }
-main { padding: 24px; }
-
-.binder-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
-  margin-top: 16px;
-}
-.binder-card {
-  background: #16213e;
-  border: 2px solid #0f3460;
-  border-radius: 10px;
-  padding: 20px;
-  display: block;
-  color: inherit;
-  text-decoration: none;
-  transition: border-color 0.15s, background 0.15s;
-}
-.binder-card:hover { border-color: #e94560; background: #1a1a3e; }
-.binder-card h3 { color: #e94560; margin-bottom: 8px; font-size: 1.1rem; }
-.binder-card .meta { font-size: 0.85rem; color: #888; display: flex; flex-direction: column; gap: 4px; }
-.binder-card .meta .badge { display: inline-block; background: #0f3460; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: #e0e0e0; }
-.binder-card .stats { margin-top: 12px; font-size: 0.9rem; display: flex; gap: 16px; }
-.binder-card .stats span { color: #e0e0e0; }
-
-.modal-backdrop { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); z-index: 100; justify-content: center; align-items: center; }
-.modal-backdrop.active { display: flex; }
-.modal { background: #16213e; border: 2px solid #0f3460; border-radius: 12px; padding: 24px; width: 500px; max-width: 90vw; max-height: 90vh; overflow-y: auto; }
-.modal h3 { color: #e94560; margin-bottom: 16px; }
-.modal .form-group { margin-bottom: 12px; }
-.modal .form-group label { display: block; font-size: 0.85rem; color: #888; margin-bottom: 4px; }
-.modal .form-group input, .modal .form-group select, .modal .form-group textarea { width: 100%; }
-.modal .form-actions { display: flex; gap: 8px; margin-top: 16px; }
-
-/* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
-@media (max-width: 600px) {
-  .page-bar { padding: 12px; }
-  main { padding: 12px; }
-  .binder-card { overflow-wrap: anywhere; }
-}
-</style>
+<link rel="stylesheet" href="/static/list-page.css">
 </head>
 <body>
 <div class="site-header">
@@ -114,13 +25,11 @@ main { padding: 24px; }
 </div>
 <div class="page-bar">
   <h2>Binders</h2>
-  <div class="controls">
-    <button onclick="showCreateModal()">New Binder</button>
-  </div>
+  <div class="controls" id="list-controls"></div>
 </div>
 
 <main>
-  <div id="binder-grid" class="binder-grid"></div>
+  <div id="binder-grid"></div>
   <div id="empty-state" style="display:none"></div>
 </main>
 
@@ -138,29 +47,37 @@ main { padding: 24px; }
 
 <script src="/static/shared.js"></script>
 <script src="/static/binder-form.js"></script>
+<script src="/static/container-list.js"></script>
 <script>
+let binders = [];
+const binderList = containerList({
+  key: 'binders',
+  href: b => `/binders/${b.id}`,
+  controls: document.getElementById('list-controls'),
+  newButton: {label: 'New Binder', id: 'new-binder', onClick: showCreateModal},
+  onChange: renderBinders,
+  tileClass: 'binder-card',
+  nameExtra: b => b.storage_location ? `<div class="location">${esc(b.storage_location)}</div>` : '',
+  before: [fieldColumn('type', 'Type', 'binder_type'), fieldColumn('color', 'Color', 'color')],
+  meta: b => `
+    ${b.binder_type ? `<span><span class="badge">${esc(b.binder_type)}</span></span>` : ''}
+    ${b.color ? `<span>Color: ${esc(b.color)}</span>` : ''}
+    ${b.storage_location ? `<span>${esc(b.storage_location)}</span>` : ''}
+    ${b.description ? `<span>${esc(b.description)}</span>` : ''}`,
+});
+
+function renderBinders() {
+  document.getElementById('empty-state').style.display = binders.length ? 'none' : '';
+  document.getElementById('binder-grid').innerHTML = binders.length ? binderList.html(binders) : '';
+}
+
 document.getElementById('empty-state').innerHTML =
   emptyState('No binders yet.', {label: 'New Binder', onclick: 'showCreateModal()'});
 async function loadBinders() {
   const res = await fetch('/api/binders');
-  const binders = await res.json();
-  const grid = document.getElementById('binder-grid');
-  document.getElementById('empty-state').style.display = binders.length ? 'none' : '';
-  grid.innerHTML = binders.map(b => `
-    <a class="binder-card" href="/binders/${b.id}">
-      <h3>${esc(b.name)}</h3>
-      <div class="meta">
-        ${b.binder_type ? `<span><span class="badge">${esc(b.binder_type)}</span></span>` : ''}
-        ${b.color ? `<span>Color: ${esc(b.color)}</span>` : ''}
-        ${b.storage_location ? `<span>${esc(b.storage_location)}</span>` : ''}
-        ${b.description ? `<span>${esc(b.description)}</span>` : ''}
-      </div>
-      <div class="stats">
-        <span>${b.card_count} cards</span>
-        <span>${formatPrice(b.total_value)}</span>
-      </div>
-    </a>
-  `).join('');
+  if (!res.ok) throw new Error('/api/binders: HTTP ' + res.status);
+  binders = await res.json();
+  renderBinders();
 }
 
 function showCreateModal() {
