@@ -2,7 +2,7 @@
 
 Each step takes the tenant's connection and the tool's arguments, and calls what the
 ``/api`` route behind the same page calls (``services/ingest.py``). A refusal is an
-``IngestError``; ``mcp_server`` holds the tools' names, schemas and transaction.
+``IngestError``; ``mcp_tools.ingest`` holds the tools' names, schemas and transaction.
 """
 
 from mtg_collector.db.models import (

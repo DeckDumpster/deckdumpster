@@ -1,0 +1,275 @@
+"""The card search and card detail tools on /mcp."""
+
+# The fixtures are imported from their module, which ruff reads as redefinitions.
+# ruff: noqa: F811
+
+import json
+from contextlib import closing
+
+import pytest
+
+from mtg_collector.db.connection import open_connection
+from mtg_collector.search.keywords import load_keywords
+from tests import mcp_world
+from tests.mcp_world import (  # noqa: F401 (fixtures)
+    INVALID_PARAMS,
+    _copies,
+    _hold_by_cube,
+    provider,
+    template,
+    world,
+)
+
+EXPECTED_TOOLS = {
+    "search_cards", "query_help", "get_card", "get_cards",
+}
+
+
+def test_search_cards_pages_with_next_cursor(world):
+    first = world.ok("search_cards", q="t:creature", limit=1)
+    assert len(first["results"]) == 1 and first["next_cursor"]
+    second = world.ok("search_cards", q="t:creature", limit=1, cursor=first["next_cursor"])
+    assert second["results"] and second["results"] != first["results"]
+    assert world.ok("search_cards", who="bobby", q="t:creature")["results"] == []
+
+
+def test_a_bad_query_is_refused_with_the_parsers_message_and_position(world):
+    from mtg_collector.search import SearchError, parse_query
+
+    with pytest.raises(SearchError) as parsed:
+        parse_query("((t:creature")
+    text = world.refused("search_cards", q="((t:creature")
+    assert str(parsed.value) in text and "position" in text
+
+
+def test_a_cursor_from_another_query_is_refused(world):
+    cursor = world.ok("search_cards", q="t:creature", limit=1)["next_cursor"]
+    assert "cursor" in world.refused("search_cards", q="t:land", limit=1, cursor=cursor)
+
+
+def test_query_help_and_the_search_description_come_from_the_keyword_file(world):
+    entries = load_keywords()
+    assert world.ok("query_help") == {"terms": entries}
+    tools = world.rpc("tools/list")["result"]["tools"]
+    description = next(t for t in tools if t["name"] == "search_cards")["description"]
+    for entry in entries:
+        for text in (entry["canonical"], entry["help"], *entry["aliases"], *entry["operators"]):
+            assert text in description, text
+
+
+def test_the_search_description_says_placement_fields_hold_for_every_copy(world):
+    tools = world.rpc("tools/list")["result"]["tools"]
+    description = next(t for t in tools if t["name"] == "search_cards")["description"]
+    assert "appear only when they hold for every copy in the row" in description
+    assert "is:unassigned" in description and "get_card" in description
+
+
+def _without_copies(card):
+    return {k: v for k, v in card.items() if k != "copies"}
+
+
+def test_get_card_by_printing_id_and_by_set_and_number_agree(world):
+    by_id = world.ok("get_card", printing_id=world.one["printing_id"])
+    assert by_id["name"] == world.one["name"]
+    by_number = world.ok("get_card", set=by_id["set_code"].upper(),
+                         collector_number=by_id["collector_number"])
+    assert by_number == by_id
+    rest = world.client.get(f"/api/card/{world.one['printing_id']}",
+                            headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert rest.json() == _without_copies(by_id)
+
+
+def test_the_card_routes_and_get_card_serve_prices_and_the_card_kingdom_link(world):
+    printing = world.one["printing_id"]
+    card = _without_copies(world.ok("get_card", printing_id=printing))
+    key = (card["set_code"], card["collector_number"])
+    mcp_world.execute(world.db, "DELETE FROM latest_prices WHERE set_code = ? "
+                                "AND collector_number = ?", key)
+    for source, price_type, price in (("tcgplayer", "normal", 1.25),
+                                      ("cardkingdom", "normal", 2.5),
+                                      ("cardkingdom", "buylist_normal", 0.75)):
+        mcp_world.execute(
+            world.db, "INSERT INTO latest_prices (set_code, collector_number, source, "
+                      "price_type, price, observed_at) VALUES (?, ?, ?, ?, ?, '2026-01-01')",
+            (*key, source, price_type, price))
+    mcp_world.execute(world.db, "DELETE FROM mtgjson_printings WHERE printing_id = ?",
+                      (printing,))
+    mcp_world.execute(
+        world.db, "INSERT INTO mtgjson_printings (uuid, printing_id, name, set_code, number, "
+                  "ck_url, imported_at) VALUES ('u', ?, 'n', ?, ?, 'https://ck.test/c', 'now')",
+        (printing, *key))
+    expected = {**card, "tcg_price": "1.25", "ck_price": "0.75",
+                "ck_url": "https://ck.test/c"}
+    assert _without_copies(world.ok("get_card", printing_id=printing)) == expected
+    headers = {"Authorization": f"Bearer {world.tokens['alice']}"}
+    for url in (f"/api/card/{printing}",
+                f"/api/card/by-set-cn?set={key[0]}&cn={key[1]}"):
+        r = world.client.get(url, headers=headers)
+        assert r.status_code == 200 and r.json() == expected, url
+    for url in ("/api/card/nope", "/api/card/by-set-cn?set=zzz&cn=1"):
+        r = world.client.get(url, headers=headers)
+        assert (r.status_code, r.json()) == (404, {"error": "Card not found"}), url
+
+
+@pytest.mark.parametrize("arguments", [{"printing_id": "nope"},
+                                       {"set": "zzz", "collector_number": "1"}])
+def test_get_card_refuses_an_unknown_card(world, arguments):
+    assert "card not found" in world.refused("get_card", **arguments)
+
+
+def test_get_cards_serves_what_get_card_serves_once_per_id(world):
+    ids = [c["printing_id"] for c in (world.two, world.one)]
+    result = world.ok("get_cards", ids=[ids[0], "nope", ids[1], ids[0], "nope"])
+    assert result == {"cards": {i: _without_copies(world.ok("get_card", printing_id=i))
+                                for i in ids},
+                      "missing": ["nope"]}
+    assert list(result["cards"]) == ids
+
+
+def test_get_cards_takes_500_ids_after_removing_duplicates_and_no_more(world):
+    ids = [f"id-{n}" for n in range(500)]
+    assert world.ok("get_cards", ids=ids + ids[:5])["missing"] == ids
+    assert world.refused("get_cards", ids=[*ids, "id-500"]) == (
+        "get_cards takes at most 500 ids; got 501")
+
+
+def test_get_cards_refuses_an_entry_that_is_not_a_string(world):
+    body = world.rpc("tools/call", {"name": "get_cards", "arguments": {"ids": ["a", 1]}})
+    assert body["error"]["code"] == INVALID_PARAMS, body
+
+
+RULES_FIELDS = ("oracle_text", "power", "toughness", "keywords", "min_rarity")
+
+
+def _rules(card):
+    return {field: card[field] for field in RULES_FIELDS if field in card}
+
+
+def test_min_rarity_is_the_lowest_printing_rarity_of_the_card(world):
+    angel = world.ok("get_card", set="8ED", collector_number="45")
+    assert angel["rarity"] == "rare"
+    assert angel["min_rarity"] == "uncommon"
+    assert (angel["power"], angel["toughness"]) == ("4", "4")
+    assert sorted(angel["keywords"]) == ["Flying", "Vigilance"]
+    entity = world.ok("get_card", set="DDH", collector_number="18")
+    assert (entity["min_rarity"], entity["keywords"]) == ("rare", [])
+
+
+def test_a_special_rarity_counts_only_when_it_is_the_cards_only_rarity(fixture_copy):
+    from mtg_collector.db.card_rules import card_rules
+
+    with closing(open_connection(str(fixture_copy), wal=False)) as conn:
+        (entity,) = conn.execute(
+            "SELECT printing_id FROM printings WHERE set_code = 'ddh' "
+            "AND collector_number = '18'").fetchone()
+        columns = [r["name"] for r in conn.execute("PRAGMA table_info(printings)")]
+        changed = {"printing_id": "'p-special'", "collector_number": "'18s'",
+                   "rarity": "'special'"}
+        conn.execute(
+            f"INSERT INTO printings ({', '.join(columns)}) SELECT "
+            f"{', '.join(changed.get(c, c) for c in columns)} FROM printings "
+            "WHERE printing_id = ?", (entity,))
+        (only,) = conn.execute(
+            "SELECT MIN(printing_id) FROM printings GROUP BY oracle_id "
+            "HAVING COUNT(*) = 1 AND MIN(printing_id) != ? LIMIT 1", (entity,)).fetchone()
+        conn.execute("UPDATE printings SET rarity = 'special' WHERE printing_id = ?", (only,))
+        found = card_rules(conn, [entity, only, "nope"])
+    assert {i: rules["min_rarity"] for i, rules in found.items()} == {
+        entity: "rare", only: "special"}
+
+
+def test_a_double_faced_card_carries_the_text_of_both_faces(world):
+    card = world.ok("get_card", set="LCI", collector_number="88")
+    ((raw,),) = mcp_world.query(
+        world.db, "SELECT raw_json FROM printings WHERE printing_id = ?",
+        (card["printing_id"],))
+    front, back = (face["oracle_text"] for face in json.loads(raw)["card_faces"])
+    assert front != back
+    assert card["oracle_text"] == f"{front}\n//\n{back}"
+    assert card["power"] == "4"
+    instant = world.ok("get_card", set="FDN", collector_number="188")
+    assert instant["type_line"] == "Instant" and instant["oracle_text"]
+    assert not {"power", "toughness"} & set(instant)
+
+
+def test_a_reversible_cards_repeated_face_text_is_given_once(world):
+    ((printing_id, raw),) = mcp_world.query(
+        world.db, "SELECT printing_id, raw_json FROM printings "
+                  "WHERE layout = 'reversible_card' ORDER BY printing_id LIMIT 1")
+    faces = [face["oracle_text"] for face in json.loads(raw)["card_faces"]]
+    assert len(faces) == 2 and faces[0] == faces[1]
+    assert world.ok("get_card", printing_id=printing_id)["oracle_text"] == faces[0]
+
+
+def test_every_card_object_carries_the_rules_fields(world):
+    def expected(printing_id):
+        rules = _rules(world.ok("get_card", printing_id=printing_id))
+        assert set(rules) == set(RULES_FIELDS)  # every card compared is a creature
+        return rules
+
+    ids = [world.two["printing_id"], world.one["printing_id"]]
+    batch = world.ok("get_cards", ids=ids)["cards"]
+    assert {i: _rules(c) for i, c in batch.items()} == {i: expected(i) for i in ids}
+
+    deck = world.deck()
+    world.ok("set_deck_lines", id=deck,
+             lines=[world.line(world.two, 2), world.line(world.one)])
+    document = world.ok("get_deck", id=deck)
+    assert {i: _rules(c) for i, c in document["cards"].items()} == {
+        i: expected(i) for i in ids}
+
+    # A new deck has no lines, so create_deck has no card to carry.
+    assert world.ok("create_deck", name="Empty")["cards"] == {}
+
+    owned = {r["printing_id"]: r
+             for r in world.ok("search_cards", q="t:creature")["results"]}
+    for printing_id in ids:
+        assert _rules(owned[printing_id]) == expected(printing_id)
+
+    (angel,) = [r for r in world.ok("search_cards", q="is:unowned s:8ed cn:45")["results"]
+                if r["collector_number"] == "45"]
+    assert angel["owned"] is False
+    assert _rules(angel) == expected(angel["printing_id"])
+
+
+def test_the_tool_descriptions_name_the_rules_fields(world):
+    tools = {t["name"]: t["description"] for t in world.rpc("tools/list")["result"]["tools"]}
+    for name in ("search_cards", "get_card"):
+        for field in RULES_FIELDS:
+            assert field in tools[name], (name, field)
+    assert "line holding //" in tools["get_deck"]
+
+
+def test_get_card_lists_the_callers_copies_with_their_deck_and_binder(world):
+    copies = _copies(world, world.two)
+    assert [c["copy_id"] for c in copies] == world.two["copy_ids"]
+    for c in copies:
+        assert (c["status"], c["deck_id"], c["deck_name"], c["binder_id"], c["reserved"]) == (
+            "owned", None, None, None, False)
+        assert {"finish", "condition", "binder_name"} <= set(c)
+    deck = world.deck("Held")
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.two)])
+    held = [c for c in _copies(world, world.two) if c["reserved"]]
+    assert [(c["deck_id"], c["deck_name"]) for c in held] == [(deck, "Held")]
+    other = [c for c in _copies(world, world.two) if not c["reserved"]][0]
+    binder = world.api("POST", "/api/binders", json={"name": "Shelf"})["id"]
+    mcp_world.execute(world.db, "UPDATE collection SET binder_id = ? WHERE id = ?",
+                      (binder, other["copy_id"]))
+    again = {c["copy_id"]: c for c in _copies(world, world.two)}
+    assert again[other["copy_id"]]["binder_name"] == "Shelf"
+
+
+def test_get_card_names_the_cube_that_holds_a_copy(world):
+    _hold_by_cube(world)
+    held = {c["copy_id"]: c for c in _copies(world, world.one)}[world.one["copy_ids"][0]]
+    assert (held["cube_name"], held["deck_id"], held["reserved"]) == ("Keeper", None, True)
+    assert held["cube_id"] == world.ok("list_cubes")["cubes"][0]["id"]
+
+
+def test_search_cards_narrows_to_cube_held_copies(world):
+    _hold_by_cube(world)
+
+    for term in ("is:cubed", "cube:Keeper"):
+        (row,) = world.ok("search_cards", q=term)["results"]
+        assert (row["printing_id"], row["qty"], row["cube_name"]) == (
+            world.one["printing_id"], 1, "Keeper"), term

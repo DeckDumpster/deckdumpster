@@ -24,6 +24,7 @@ from mcp.client.auth.oauth2 import AuthorizationCodeResult
 
 from mtg_collector import skill_client
 from tests import mcp_world
+from tests.mcp_world import provider, template, world  # noqa: F401 — fixtures
 from tests.test_mcp_skill_tools import (  # noqa: F401 — fixtures
     COMMANDER,
     commander,
@@ -31,7 +32,6 @@ from tests.test_mcp_skill_tools import (  # noqa: F401 — fixtures
     own,
     printing,
 )
-from tests.test_mcp_tools import provider, template, world  # noqa: F401 — fixtures
 from tests.test_oidc_signin import GROUP
 
 SKILLS = Path(__file__).resolve().parents[1] / ".claude" / "skills"
