@@ -1815,7 +1815,7 @@ TOOLS = (
     ToolSpec(
         "get_copy_history",
         "One copy's history: status_history (each status change), movement_history (each "
-        "move between decks and binders), and combined, the two in time order.",
+        "move between decks, binders and boxes), and combined, the two in time order.",
         _object({"copy_id": _ID}, ("copy_id",)), _get_copy_history),
     ToolSpec(
         "get_price_history",
@@ -2113,7 +2113,7 @@ TOOLS = (
         "add_deck_copies",
         "Put named copies (get_card lists copy ids) in a deck, in zone (default "
         "mainboard). All or nothing: refused when a copy is unknown, held by a cube, "
-        "already in a deck or in a binder (move_deck_copies takes it from either). "
+        "already in a deck, binder or box (move_deck_copies takes it from any of them). "
         "Returns what get_deck returns, without the card objects.",
         _object({"id": _ID, "copy_ids": _COPY_IDS, "zone": _ZONE}, ("id", "copy_ids")),
         _add_deck_copies),
@@ -2127,7 +2127,7 @@ TOOLS = (
     ToolSpec(
         "move_deck_copies",
         "Move named copies into the deck id, in zone (default mainboard), out of "
-        "whatever deck or binder holds each. All or nothing: refused when a copy is "
+        "whatever deck, binder or box holds each. All or nothing: refused when a copy is "
         "unknown or held by a cube. Returns the deck with its lines.",
         _object({"id": _ID, "copy_ids": _COPY_IDS, "zone": _ZONE}, ("id", "copy_ids")),
         _move_deck_copies),
