@@ -1017,6 +1017,7 @@ class DeckBuilderService:
                     WHERE p.oracle_id = ? AND col.status = 'owned'
                       AND col.id != ?
                       AND dc2.id IS NULL AND {NOT_CUBE_HELD_SQL} AND col.binder_id IS NULL
+                      AND col.box_id IS NULL
                 """, (oracle_id, card["collection_id"])).fetchall()
 
             candidates = [c for c in candidates if c["collection_id"] not in claimed_ids]

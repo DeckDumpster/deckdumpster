@@ -63,6 +63,7 @@ _SAME_BINDER = (
     "CASE WHEN COUNT(DISTINCT CASE WHEN c.binder_id IS NOT NULL THEN c.id END)"
     " = COUNT(DISTINCT c.id) AND MIN(c.binder_id) = MAX(c.binder_id)"
 )
+_SAME_BOX = _SAME_BINDER.replace("binder_id", "box_id")
 _SAME_CUBE = (
     "CASE WHEN COUNT(DISTINCT hc.collection_id) = COUNT(DISTINCT c.id)"
     " AND MIN(hc.cube_id) = MAX(hc.cube_id)"
@@ -75,17 +76,18 @@ _CUBE_JOINS = (
 )
 
 
-def _holder(deck: str, cube: str, binder: str, order: str, nobody: str) -> str:
+def _holder(deck: str, cube: str, binder: str, box: str, order: str, nobody: str) -> str:
     """One value per copy, chosen by what holds it; NULL on a row with no copy.
 
     An order holds a copy only while it is in the mail: a copy that has arrived
-    keeps its order_id, and is where its deck, cube or binder says, or nowhere.
+    keeps its order_id, and is where its deck, cube, binder or box says, or nowhere.
     """
     return (
         "CASE WHEN c.id IS NULL THEN NULL"
         f" WHEN dc.deck_id IS NOT NULL THEN {deck}"
         f" WHEN hc.cube_id IS NOT NULL THEN {cube}"
         f" WHEN c.binder_id IS NOT NULL THEN {binder}"
+        f" WHEN c.box_id IS NOT NULL THEN {box}"
         f" WHEN c.status = 'ordered' AND o.id IS NOT NULL THEN {order}"
         f" ELSE {nobody} END"
     )
@@ -93,10 +95,10 @@ def _holder(deck: str, cube: str, binder: str, order: str, nobody: str) -> str:
 
 _HOLDER_KEY = _holder(
     "'deck:' || dc.deck_id", "'cube:' || hc.cube_id", "'binder:' || c.binder_id",
-    "'order:' || o.id", "'unassigned:'",
+    "'box:' || c.box_id", "'order:' || o.id", "'unassigned:'",
 )
 _HOLDER_NAME = _holder(
-    "d.name", "cu.name", "b.name",
+    "d.name", "cu.name", "b.name", "bx.name",
     "COALESCE(o.seller_name, 'Order') || ' #' || COALESCE(o.order_number, o.id)",
     "'Unassigned'",
 )
@@ -344,7 +346,7 @@ def collection_list(get_conn, params: dict):
         return " INDEXED BY idx_collection_card_name" if sorting_by_name else ""
 
     # Conditional JOINs from the search engine. Every template joins the
-    # holders (deck, cube, binder, order) itself.
+    # holders (deck, cube, binder, box, order) itself.
     needs_price_join = compiled and compiled.needs_price_join
     needs_wishlist_join = compiled and compiled.needs_wishlist_join
 
@@ -410,6 +412,7 @@ def collection_list(get_conn, params: dict):
             {keep('dc', 'LEFT JOIN deck_cards dc ON dc.collection_id = c.id')}
             {keep('d', 'LEFT JOIN decks d ON dc.deck_id = d.id')}
             {keep('b', 'LEFT JOIN binders b ON c.binder_id = b.id')}
+            {keep('bx', 'LEFT JOIN boxes bx ON c.box_id = bx.id')}
             {keep('cu', _CUBE_JOINS)}
             {joins}
             WHERE ({where_sql}) /*SEEK_W*/
@@ -468,6 +471,7 @@ def collection_list(get_conn, params: dict):
                 dc.deck_id, dc.zone as deck_zone, c.binder_id,
                 d.name as deck_name,
                 b.name as binder_name,
+                c.box_id, bx.name as box_name,
                 hc.cube_id, cu.name as cube_name,
                 {_ENRICH_COLUMNS}
         """
@@ -486,6 +490,7 @@ def collection_list(get_conn, params: dict):
             {keep('dc', 'LEFT JOIN deck_cards dc ON dc.collection_id = c.id')}
             {keep('d', 'LEFT JOIN decks d ON dc.deck_id = d.id')}
             {keep('b', 'LEFT JOIN binders b ON c.binder_id = b.id')}
+            {keep('bx', 'LEFT JOIN boxes bx ON c.box_id = bx.id')}
             {keep('cu', _CUBE_JOINS)}
             {joins}
             WHERE ({where_sql}) /*SEEK_W*/
@@ -541,6 +546,8 @@ def collection_list(get_conn, params: dict):
                 {_SAME_BINDER} THEN MIN(c.binder_id) END as binder_id,
                 {_SAME_DECK_AND_ZONE} THEN MIN(d.name) END as deck_name,
                 {_SAME_BINDER} THEN MIN(b.name) END as binder_name,
+                {_SAME_BOX} THEN MIN(c.box_id) END as box_id,
+                {_SAME_BOX} THEN MIN(bx.name) END as box_name,
                 {_SAME_CUBE} THEN MIN(hc.cube_id) END as cube_id,
                 {_SAME_CUBE} THEN MIN(cu.name) END as cube_name,
                 {_ENRICH_COLUMNS}
@@ -562,6 +569,7 @@ def collection_list(get_conn, params: dict):
             {keep('dc', 'LEFT JOIN deck_cards dc ON dc.collection_id = c.id')}
             {keep('d', 'LEFT JOIN decks d ON dc.deck_id = d.id')}
             {keep('b', 'LEFT JOIN binders b ON c.binder_id = b.id')}
+            {keep('bx', 'LEFT JOIN boxes bx ON c.box_id = bx.id')}
             {keep('cu', _CUBE_JOINS)}
             {joins}
             WHERE ({where_sql}) /*SEEK_W*/
@@ -686,6 +694,9 @@ def collection_list(get_conn, params: dict):
         if "binder_id" in row.keys() and row["binder_id"]:
             card["binder_id"] = row["binder_id"]
             card["binder_name"] = row["binder_name"]
+        if "box_id" in row.keys() and row["box_id"]:
+            card["box_id"] = row["box_id"]
+            card["box_name"] = row["box_name"]
         if "cube_id" in row.keys() and row["cube_id"]:
             card["cube_id"] = row["cube_id"]
             card["cube_name"] = row["cube_name"]

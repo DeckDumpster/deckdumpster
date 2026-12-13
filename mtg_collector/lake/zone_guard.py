@@ -15,7 +15,7 @@ import re
 
 TENANT_COLUMN_NAMES = frozenset({
     "tenant", "tenant_id", "tenant_key", "user", "user_id", "owner", "owner_id",
-    "database_id", "collection_id", "deck_id", "binder_id", "order_id",
+    "database_id", "collection_id", "deck_id", "binder_id", "box_id", "order_id",
     "lake_tenant_key", "session_id",
 })
 _TENANT_TOKEN = re.compile(r"tenant|database_id|user_id|owner", re.I)
