@@ -744,6 +744,11 @@ a.lineage-link {
   /* Drop the overflow:hidden too, so content sizes the cell rather than
      getting clipped invisibly. */
   .collection-table td { overflow: visible; }
+  /* Said under the card name instead (.card-where), so they add no width. */
+  .collection-table th[data-col="status"],
+  .collection-table td[data-col="status"],
+  .collection-table th[data-col="location"],
+  .collection-table td[data-col="location"] { display: none; }
 }
 
 /* Sort arrow */

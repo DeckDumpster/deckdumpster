@@ -622,6 +622,21 @@ def test_a_phone_shows_status_and_location_under_the_card_name(page, monkeypatch
     assert page.locator("#vtbody .card-where").count() == 0
 
 
+def test_a_phone_drops_the_two_columns_it_already_says_under_the_name(page, monkeypatch):
+    monkeypatch.setitem(CARD, "location", {"kind": "binder", "id": 2, "name": "x" * 60})
+    monkeypatch.setitem(CARD, "status", "owned")
+    _on_a_phone(page)
+    width = "document.documentElement.scrollWidth"
+
+    for key in ("status", "location"):
+        assert not page.locator(f'.collection-table th[data-col="{key}"]').is_visible()
+        assert not page.locator(f'#vtbody td[data-col="{key}"]').is_visible()
+    with_them = page.evaluate(width)
+    _toggle(page, "status", "location")
+
+    assert with_them <= page.evaluate(width)
+
+
 def test_a_phone_says_mixed_once_when_status_and_location_both_differ(page, monkeypatch):
     monkeypatch.setitem(CARD, "location", {"kind": "mixed", "id": None, "name": "mixed"})
     monkeypatch.setitem(CARD, "status", "mixed")
@@ -700,6 +715,61 @@ def test_a_change_in_the_modal_updates_the_row_where_the_reader_is(page):
     page.wait_for_function(
         "() => document.querySelector('#vtbody tr[data-idx=\"360\"] td[data-col=\"location\"]')"
         "?.innerText === 'Trade binder'")
+    assert page.evaluate("window.scrollY") == before
+
+
+def test_assigning_a_copy_to_a_binder_in_the_modal_updates_its_row(page):
+    placed = {"name": "Unassigned", "kind": "unassigned", "id": None}
+    page.route("**/api/collection?*", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({
+            "rows": [{**CARD, "location": placed}], "total": 1, "total_qty": 1,
+            "total_value": 0, "limit": 250, "offset": 0})))
+    page.route("**/api/binders", lambda route: route.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps([{"id": 2, "name": "Trade binder"}])))
+
+    def assign(route):
+        placed.update(name="Trade binder", kind="binder", id=2)
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    page.route("**/api/binders/2/cards", assign)
+    page.reload()
+    page.locator("#vtbody tr[data-idx='0'] .card-name").click()
+
+    page.locator(".card-modal-overlay.active .copy-add-to-binder").select_option("2")
+
+    page.wait_for_function(
+        """() => document.querySelector('#vtbody td[data-col="location"]')"""
+        "?.innerText === 'Trade binder'")
+
+
+def test_a_change_in_the_modal_redraws_the_grid_where_the_reader_is(page):
+    held = {"image_uri": CARD["image_uri"]}
+
+    def rows(route):
+        offset = int(parse_qs(urlparse(route.request.url).query)["offset"][0])
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "rows": [{**CARD, **held} for _ in range(offset, min(offset + 250, 600))],
+            "total": 600, "total_qty": 600, "total_value": 0,
+            "limit": 250, "offset": offset,
+        }))
+
+    page.route("**/api/collection?*", rows)
+    page.reload()
+    page.locator("#view-grid-btn").click()
+    page.wait_for_selector("#vgrid [data-idx='0']")
+    page.evaluate("window.scrollTo(0, 3000)")
+    page.wait_for_function("() => !document.querySelector(\"#vgrid [data-idx='0']\")")
+    page.evaluate(
+        "[...document.querySelectorAll('#vgrid [data-idx]')]"
+        ".find(el => el.getBoundingClientRect().top > 200).click()")
+    page.locator(".card-modal-overlay.active #copies-container .dispose-select").select_option("listed")
+    before = page.evaluate("window.scrollY")
+    held["image_uri"] = "https://img.test/relisted.jpg"
+
+    page.locator(".card-modal-overlay.active #copies-container .dispose-btn").click()
+
+    page.wait_for_selector("#vgrid img[src*='relisted']", state="attached")
     assert page.evaluate("window.scrollY") == before
 
 

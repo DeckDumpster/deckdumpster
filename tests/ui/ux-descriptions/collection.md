@@ -166,9 +166,13 @@ Available columns (from `ALL_COLUMNS`):
 - `collector_number` - Collector number (default on)
 - `price` - Price badges with SF/CK links (default on)
 - `condition` - Condition abbreviation (default off)
+- `status` - Copy status, or "mixed" (default on)
+- `location` - Link to the holding deck, cube, binder or order, "Unassigned" or "mixed" (default on)
 - `date_added` - Acquisition date (default off)
 - `ck_price` - Card Kingdom buylist price (default off)
 - `tcg_price` - TCGplayer price (default off)
+
+At 768px and narrower the Status and Location columns are hidden, and what they say is a line under the card name (`.card-where`).
 
 ### 3.6 Card Detail Modal (`.card-modal-overlay`)
 

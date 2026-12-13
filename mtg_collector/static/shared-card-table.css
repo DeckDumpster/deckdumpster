@@ -84,7 +84,7 @@
 .location-link { color: #e94560; }
 .card-where { display: none; }
 @media (max-width: 768px) {
-  .card-where { display: block; font-size: 0.8em; color: #888; }
+  .card-where { display: block; font-size: 0.8em; color: #888; overflow-wrap: anywhere; }
 }
 
 .card-tag.cube-tag {
