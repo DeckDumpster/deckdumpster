@@ -546,6 +546,12 @@ the set, not the view. Both count printings, never copies.
 `limit` defaults to 250 and caps at `COLLECTION_LIMIT_MAX`; a bad `limit`, `sort`, `order`,
 `filter` or `sections` is a 400 via `PageParamError`, never a silent clamp or fallback.
 
+### Binder writes
+The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:
+a binder has a name, and `add_cards` / `remove_cards` / `move_cards` change every copy named or
+none. `move_binder_copies` moves only copies already in a binder, so it never changes a deck; the
+page's "Move to Binder" (`/cards/move`) also takes a copy off its deck.
+
 ### HTTP response semantics — one door, policy keyed on the response
 
 Every body leaves through `CrackPackHandler._respond`, and the caching rules
