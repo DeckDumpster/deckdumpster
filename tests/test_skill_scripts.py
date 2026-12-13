@@ -182,6 +182,17 @@ def test_commander_search_shows_free_copies_in_color_and_not_held(signed_in, com
     assert "oracle" in run("commander-search", "--syntax")
 
 
+def test_commander_search_prefers_a_free_copy_to_a_boxed_one(signed_in, commander, run):
+    deck = make_deck(signed_in, commander)
+    (boxed, free), _ = own(signed_in, "Advocate of the Beast", qty=2)
+    box = signed_in.ok("create_box", name="Closet")["box"]
+    signed_in.ok("add_box_copies", id=box["id"], copy_ids=[boxed])
+
+    out = run("commander-search", deck, "advocate")
+
+    assert f"collection_id: {free}\n" in out and f"collection_id: {boxed}\n" not in out
+
+
 def test_commander_add_card_files_the_card_and_reports_progress(signed_in, commander, run):
     deck = make_deck(signed_in, commander)
     (forest,), _ = own(signed_in, "Forest")

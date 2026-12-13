@@ -6,6 +6,7 @@ collection's is the same rule (`db/value.py`) over every copy.
 
 from mtg_collector.db.models import (
     BinderRepository,
+    BoxRepository,
     CubeRepository,
     DeckGroupRepository,
     DeckRepository,
@@ -16,6 +17,7 @@ CONTAINERS = {
     "deck": DeckRepository,
     "cube": CubeRepository,
     "binder": BinderRepository,
+    "box": BoxRepository,
     "deck_group": DeckGroupRepository,
 }
 

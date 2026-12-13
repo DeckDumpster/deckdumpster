@@ -68,7 +68,7 @@ def test_get_value_refuses_a_container_the_caller_does_not_have(seeded, scope, n
 
 
 @pytest.mark.parametrize("arguments", [
-    {"scope": "deck"}, {"scope": "collection", "id": 1}, {"scope": "box", "id": 1}, {}])
+    {"scope": "deck"}, {"scope": "collection", "id": 1}, {"scope": "shoe", "id": 1}, {}])
 def test_get_value_takes_an_id_for_a_container_and_none_for_the_collection(world, arguments):
     error = world.rpc("tools/call", {"name": "get_value", "arguments": arguments})["error"]
 
@@ -115,3 +115,19 @@ def test_get_value_history_takes_the_charts_window(seeded):
 
     assert len(page["dates"]) == 8
     assert world.ok("get_value_history", range=7) == page
+
+
+def test_get_value_totals_a_box_as_its_page_does(seeded):
+    world, _ = seeded
+    box = world.api("POST", "/api/boxes", json={"name": "Bulk"})["id"]
+    loose = [i for (i,) in mcp_world.query(
+        world.db,
+        "SELECT id FROM collection WHERE status = 'owned' AND binder_id IS NULL"
+        " AND id NOT IN (SELECT collection_id FROM deck_cards)"
+        " AND id NOT IN (SELECT collection_id FROM cube_copies) ORDER BY id")]
+    world.api("POST", f"/api/boxes/{box}/cards", json={"collection_ids": loose})
+    shown = world.api("GET", f"/api/boxes/{box}")["total_value"]
+
+    assert shown > 0
+    assert world.ok("get_value", scope="box", id=box) == {
+        "scope": "box", "id": box, "total_value": shown, "copy_count": len(loose)}

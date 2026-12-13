@@ -941,7 +941,7 @@ const CLEAR_FILTER_ACTION = {label: 'Clear filters', onclick: "const s = documen
     // the per-page filter so dedup holds across pages, not within one.
     const seen = new Set();
     const keepFrom = (rows) => rows.filter(c => {
-      if (!isVirtual) return !c.deck_id && !c.binder_id;
+      if (!isVirtual) return !c.deck_id && !c.binder_id && !c.box_id;
       if (seen.has(c.printing_id)) return false;
       seen.add(c.printing_id);
       return true;
@@ -1144,8 +1144,9 @@ const CLEAR_FILTER_ACTION = {label: 'Clear filters', onclick: "const s = documen
       for (const c of data.missing) {
         html += `<div class="completeness-card"><span class="qty">${c.actual_qty}/${c.expected_qty}</span><span>${esc(c.name)}</span>`;
         for (const loc of c.locations) {
-          const label = loc.deck_name ? `Deck: ${loc.deck_name}` : loc.binder_name ? `Binder: ${loc.binder_name}` : 'Unassigned';
-          const cls = (!loc.deck_name && !loc.binder_name) ? 'location-tag unassigned' : 'location-tag';
+          const label = loc.deck_name ? `Deck: ${loc.deck_name}` : loc.binder_name ? `Binder: ${loc.binder_name}`
+            : loc.box_name ? `Box: ${loc.box_name}` : 'Unassigned';
+          const cls = (!loc.deck_name && !loc.binder_name && !loc.box_name) ? 'location-tag unassigned' : 'location-tag';
           html += ` <span class="${cls}" data-cid="${loc.collection_id}">${esc(label)}</span>`;
         }
         html += removeExpectedBtn(c);
@@ -1156,7 +1157,7 @@ const CLEAR_FILTER_ACTION = {label: 'Clear filters', onclick: "const s = documen
       const unassignedIds = [];
       for (const c of data.missing) {
         for (const loc of c.locations) {
-          if (!loc.deck_name && !loc.binder_name) unassignedIds.push(loc.collection_id);
+          if (!loc.deck_name && !loc.binder_name && !loc.box_name) unassignedIds.push(loc.collection_id);
         }
       }
       if (unassignedIds.length) {
@@ -1226,7 +1227,7 @@ const CLEAR_FILTER_ACTION = {label: 'Clear filters', onclick: "const s = documen
     const ids = [];
     for (const c of data.missing) {
       for (const loc of c.locations) {
-        if (!loc.deck_name && !loc.binder_name) ids.push(loc.collection_id);
+        if (!loc.deck_name && !loc.binder_name && !loc.box_name) ids.push(loc.collection_id);
       }
     }
     if (!ids.length) { alert('No unassigned cards to reassemble'); return; }
