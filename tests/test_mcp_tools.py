@@ -37,6 +37,8 @@ TOOLS = {"search_cards", "get_card", "query_help", "collection_summary", "list_d
          "commit_corners",
          "hold_cube_copies", "release_cube_copies", "add_cube_packs", "remove_cube_packs",
          "get_value", "get_value_history", "get_set_values",
+         "list_boxes", "get_box", "create_box", "update_box", "delete_box",
+         "add_box_copies", "remove_box_copies", "move_box_copies",
          "list_orders", "get_order", "create_order", "update_order", "add_order_copies",
          "receive_order", "delete_order", "update_copy", "get_copy_history",
          "get_price_history", "receive_copy", "add_deck_copies", "remove_deck_copies",
@@ -830,7 +832,7 @@ def test_a_refused_update_deck_changes_no_row(world, arguments, message):
 def test_every_resource_a_tool_creates_can_be_read_listed_updated_and_deleted():
     resources = [name.removeprefix("create_") for name in TOOLS if name.startswith("create_")]
     assert {f"{verb}_{r}" for r in resources for verb in ("get", "update", "delete")} <= TOOLS
-    assert {f"list_{r}s" for r in resources} <= TOOLS
+    assert {f"list_{r}{'es' if r.endswith('x') else 's'}" for r in resources} <= TOOLS
 
 
 def _binder(world, name="Shelf", copy_ids=(), **fields):
@@ -2987,3 +2989,59 @@ def test_the_page_cannot_clear_a_copys_finish(world):
     r = _page(world, "PUT", f"/api/collection/{copy_id}", json={"finish": None})
     assert r.status_code == 400, r.text
     assert _copy(world, world.one, copy_id)["finish"] == "nonfoil"
+
+# --- boxes ----------------------------------------------------------------------
+
+def test_get_card_names_the_box_filled_over_the_api(world):
+    box = world.api("POST", "/api/boxes", json={"name": "Shoebox"})["id"]
+    copies = world.one["copy_ids"]
+    world.api("POST", f"/api/boxes/{box}/cards", json={"collection_ids": copies})
+    card = world.ok("get_card", printing_id=world.one["printing_id"])
+    assert [(c["box_id"], c["box_name"]) for c in card["copies"]] == [(box, "Shoebox")]
+
+
+def test_the_box_tools_create_fill_move_and_delete(world):
+    first, second = world.two["copy_ids"]
+    made = world.ok("create_box", name="Bulk", description="spares")
+    box = made["box"]["id"]
+    assert (made["box"]["name"], made["copies"]) == ("Bulk", [])
+    assert world.ok("update_box", id=box, name="Commons")["box"]["description"] == "spares"
+    assert world.ok("update_box", id=box, description="")["box"]["description"] is None
+    assert [b["name"] for b in world.ok("list_boxes")["boxes"]] == ["Commons"]
+
+    filled = world.ok("add_box_copies", id=box, copy_ids=[first, second])
+    assert sorted(c["copy_id"] for c in filled["copies"]) == [first, second]
+    assert world.ok("get_box", id=box)["box"]["card_count"] == 2
+    out = world.ok("remove_box_copies", id=box, copy_ids=[second])
+    assert [c["copy_id"] for c in out["copies"]] == [first]
+
+    binder = world.api("POST", "/api/binders", json={"name": "Rares"})["id"]
+    assert world.ok("move_box_copies", copy_ids=[first], binder_id=binder)["moved"] == 1
+    assert world.ok("get_box", id=box)["copies"] == []
+    other = world.ok("create_box", name="Other")["box"]["id"]
+    world.ok("move_box_copies", copy_ids=[first, second], box_id=other)
+    card = world.ok("get_card", printing_id=world.two["printing_id"])
+    assert [(c["binder_id"], c["box_id"]) for c in card["copies"]] == [(None, other)] * 2
+
+    assert world.ok("delete_box", id=other) == {"deleted": other}
+    card = world.ok("get_card", printing_id=world.two["printing_id"])
+    assert [(c["copy_id"], c["box_id"]) for c in card["copies"]] == [
+        (first, None), (second, None)]
+
+
+def test_the_box_tools_refuse_and_change_nothing(world):
+    first, second = world.two["copy_ids"]
+    box = world.ok("create_box", name="Bulk")["box"]["id"]
+    world.ok("add_box_copies", id=box, copy_ids=[first])
+    other = world.ok("create_box", name="Other")["box"]["id"]
+    assert "already assigned" in world.refused(
+        "add_box_copies", id=other, copy_ids=[second, first])
+    assert world.ok("get_box", id=other)["copies"] == []
+    assert "not found" in world.refused("get_box", id=999)
+    assert "not found" in world.refused("delete_box", id=999)
+    assert "name" in world.refused("create_box", name="")
+    assert "exactly one" in world.refused("move_box_copies", copy_ids=[first])
+    assert "exactly one" in world.refused(
+        "move_box_copies", copy_ids=[first], box_id=other, binder_id=1)
+    assert "not found" in world.refused("move_box_copies", copy_ids=[first], binder_id=999)
+    assert world.ok("list_boxes", who="bobby") == {"boxes": []}
