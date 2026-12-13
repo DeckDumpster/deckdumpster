@@ -3,7 +3,7 @@ Hand-written implementation for sheets_card_badge_link_no_zoom.
 
 Loads BLB play sheets via the deep link, expands a section, and clicks a
 card's SF/CK price badge — a link inside the tile whose own click handler
-opens the zoom overlay. Only the link should act.
+opens the card modal. Only the link should act.
 """
 
 
@@ -27,7 +27,7 @@ def steps(harness):
     # background tab and this page stays on /sheets.
     harness.click_by_selector(".section.open .sheet-card a.badge.link")
 
-    # The tile's click handler must not have fired: no zoom overlay.
-    harness.assert_hidden("#zoom-overlay.active")
+    # The tile's click handler must not have fired: no card modal.
+    harness.assert_hidden(".card-modal-overlay.active")
 
     harness.screenshot("final_state")

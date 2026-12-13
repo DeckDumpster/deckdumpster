@@ -2,7 +2,8 @@
 Hand-written implementation for sheets_card_zoom_overlay.
 
 Loads BLB play sheets via the deep link, expands a section, clicks a card
-to open the zoom overlay, then clicks the overlay to dismiss it.
+to open the shared card modal (the large image and the add steppers), then
+closes it.
 """
 
 
@@ -23,18 +24,15 @@ def steps(harness):
     # Use .section.open selector to target cards in expanded section only.
     harness.wait_for_visible(".section.open .sheet-card", timeout=5_000)
 
-    # Click the first visible card to open zoom overlay
+    # Click the first visible card's art to open the card modal
     harness.click_by_selector(".section.open .sheet-card")
 
-    # Verify the zoom overlay is active
-    harness.wait_for_visible("#zoom-overlay.active")
+    harness.wait_for_visible(".card-modal-overlay.active")
+    harness.wait_for_visible(".card-modal .binder-step")
 
     harness.screenshot("zoom_open")
 
-    # Click the overlay to dismiss it
-    harness.click_by_selector("#zoom-overlay")
-
-    # Verify the overlay is hidden
-    harness.wait_for_hidden("#zoom-overlay.active")
+    harness.click_by_selector(".card-modal-close")
+    harness.wait_for_hidden(".card-modal-overlay.active")
 
     harness.screenshot("final_state")

@@ -7,7 +7,11 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Explore Sheets</title>
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
 <link rel="stylesheet" href="/static/shared-card-tile.css">
+<link rel="stylesheet" href="/static/shared-card-modal.css">
+<link rel="stylesheet" href="/static/shared-add-copy.css">
 <link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/shared.css">
 <style>
@@ -284,28 +288,6 @@ button.nav-secondary:hover { background: #e94560; border-color: #e94560; }
   font-weight: 600;
 }
 
-/* Zoom overlay */
-#zoom-overlay {
-  display: none;
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0,0,0,0.75);
-  z-index: 100;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-}
-
-#zoom-overlay.active { display: flex; }
-
-#zoom-overlay img {
-  max-height: 85vh;
-  max-width: 90vw;
-  border-radius: 16px;
-  box-shadow: 0 12px 40px rgba(0,0,0,0.8);
-}
-
-
 /* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
 @media (max-width: 600px) {
   .page-bar { padding: 12px; gap: 10px; }
@@ -350,10 +332,12 @@ button.nav-secondary:hover { background: #e94560; border-color: #e94560; }
 <div class="content" id="content">
 </div>
 
-<div id="zoom-overlay"><img id="zoom-img" src="" alt=""></div>
-
 <script src="/static/shared.js"></script>
+<script src="/static/shared-card-table.js"></script>
 <script src="/static/shared-card-tile.js"></script>
+<script src="/static/shared-card-modal.js"></script>
+<script src="/static/shared-add-copy.js"></script>
+<script src="/static/shared-pip-add.js"></script>
 <script>
 const setInput = document.getElementById('set-input');
 document.getElementById('content').innerHTML = emptyState('No booster sheets yet.',
@@ -364,14 +348,31 @@ const packBtn = document.getElementById('pack-btn');
 const statusEl = document.getElementById('status');
 const content = document.getElementById('content');
 
-const zoomOverlay = document.getElementById('zoom-overlay');
-const zoomImg = document.getElementById('zoom-img');
+const adder = createPipAdder({buildTile});
 
-zoomOverlay.addEventListener('click', () => zoomOverlay.classList.remove('active'));
+// A pip adds that finish; the rest of the tile opens the card.
+content.addEventListener('click', (e) => {
+  if (e.target.closest('a')) return;
+  const tile = e.target.closest('.sheet-card');
+  if (!tile) return;
+  const pip = e.target.closest('.finish-pip');
+  if (pip) { adder.add(tile._card, pip.dataset.finish); return; }
+  adder.open(tile._card);
+});
 
-function showZoom(imgSrc) {
-  zoomImg.src = imgSrc;
-  zoomOverlay.classList.add('active');
+function buildTile(card) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = buildCardTile(card, {
+    showBadges: true,
+    showPips: true,
+    showNumber: true,
+    packSetCode: card._packSetCode,
+    priceSources: _settings.price_sources,
+    attrs: `data-printing-id="${esc(card.printing_id)}"`,
+  });
+  const el = wrap.firstElementChild;
+  el._card = card;
+  return el;
 }
 
 // Column count (+/- buttons)
@@ -718,18 +719,8 @@ async function loadSheets() {
       grid.className = 'card-grid';
 
       for (const card of groupCards) {
-        const tile = document.createElement('div');
-        tile.innerHTML = buildCardTile(card, {
-          showBadges: true,
-          packSetCode: data.set_code,
-          priceSources: _settings.price_sources,
-        });
-        const cardEl = tile.firstElementChild;
-        cardEl.addEventListener('click', (e) => {
-          if (e.target.closest('a')) return;
-          showZoom(card.image_uri);
-        });
-        grid.appendChild(cardEl);
+        card._packSetCode = data.set_code;
+        grid.appendChild(buildTile(card));
       }
 
       subgroup.appendChild(grid);
