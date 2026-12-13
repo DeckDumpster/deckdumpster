@@ -258,6 +258,16 @@ def test_a_short_line_with_a_free_copy_offers_take_of_the_preferred_printing(pag
     assert POSTS == [("/api/cubes/7/hold", {"copy_ids": [12]})]
 
 
+def test_a_line_with_copies_in_the_mail_says_so_and_is_not_filed_as_held(page):
+    birds = {**CUBE["lines"][2], "held": [], "counts": {**COUNTS, "free": 0, "short": 0,
+                                                        "held_on_order": 2}}
+    _load(page, [*CUBE["lines"][:2], birds])
+
+    assert "on order 2" in page.locator('.line[data-oracle-id="birds"] .cube-badges').inner_text()
+    page.locator("#filter-status").select_option("held")
+    assert _names(page, ".line") == []
+
+
 def test_a_not_on_list_copy_offers_release(page):
     assert "1 not on list" in page.locator(".extra .cube-badges").inner_text()
 

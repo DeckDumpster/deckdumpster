@@ -2396,6 +2396,102 @@ def test_the_cube_view_is_the_same_through_the_api(world):
     assert via_api["buy_list"] == via_mcp["buy_list"] and via_api["not_on_list"] == []
 
 
+def _ordered_for_cube(world):
+    """A cube listing card C twice, with one copy of it on order and held by nothing."""
+    oracle = _oracle(world, world.two)
+    created = world.ok("create_order", lines=[_order_line(world.two)])
+    order_id, ordered = created["order"]["id"], created["copies"][0]["copy_id"]
+    cube = world.ok("create_cube", name="Waiting")["cube"]["id"]
+    world.ok("set_cube_line", id=cube, oracle_id=oracle, qty=2)
+    return cube, oracle, order_id, ordered
+
+
+def _on_order(line):
+    return {k: line["counts"][k] for k in ("held", "held_on_order", "on_order", "short")}
+
+
+def test_a_cube_holds_an_ordered_copy_and_counts_it_as_on_order_not_short(world):
+    cube_id, oracle, _, ordered = _ordered_for_cube(world)
+    before = _line(world.ok("get_cube", id=cube_id)["cube"], oracle)["counts"]["short"]
+    world.ok("hold_cube_copies", id=cube_id, copy_ids=[ordered])
+    cube = world.ok("get_cube", id=cube_id)["cube"]
+    line = _line(cube, oracle)
+    assert _on_order(line) == {"held": 0, "held_on_order": 1, "on_order": 0, "short": before - 1}
+    assert [x["copy_id"] for x in line["held_on_order"]] == [ordered]
+    assert [c["copy_id"] for c in cube["copies"]] == [ordered]
+
+
+def test_receiving_an_order_keeps_the_copy_in_the_cube_as_held(world):
+    cube_id, oracle, order_id, ordered = _ordered_for_cube(world)
+    world.ok("hold_cube_copies", id=cube_id, copy_ids=[ordered])
+    world.ok("receive_order", id=order_id)
+    cube = world.ok("get_cube", id=cube_id)["cube"]
+    assert _status(world, ordered) == "owned"
+    assert _on_order(_line(cube, oracle)) == {
+        "held": 1, "held_on_order": 0, "on_order": 0, "short": 1}
+    assert [c["copy_id"] for c in cube["copies"]] == [ordered]
+
+
+def test_receiving_one_copy_over_the_page_keeps_the_cube_hold(world):
+    cube_id, oracle, _, ordered = _ordered_for_cube(world)
+    world.ok("hold_cube_copies", id=cube_id, copy_ids=[ordered])
+    assert _page(world, "POST", f"/api/collection/{ordered}/receive").json()["received"]
+    cube = world.ok("get_cube", id=cube_id)["cube"]
+    assert [x["copy_id"] for x in _line(cube, oracle)["held"]] == [ordered]
+
+
+def test_deleting_an_ordered_copy_a_cube_holds_leaves_the_line_short_again(world):
+    cube_id, oracle, _, ordered = _ordered_for_cube(world)
+    held = world.ok("hold_cube_copies", id=cube_id, copy_ids=[ordered])["cube"]
+    short = _line(held, oracle)["counts"]["short"]
+    world.ok("delete_copy", copy_id=ordered)
+    cube = world.ok("get_cube", id=cube_id)["cube"]
+    assert cube["copies"] == []
+    assert _line(cube, oracle)["counts"]["short"] == short + 1
+
+
+def test_the_page_deletes_an_ordered_copy_a_cube_holds_and_releases_it(world):
+    cube_id, _, _, ordered = _ordered_for_cube(world)
+    world.ok("hold_cube_copies", id=cube_id, copy_ids=[ordered])
+    reply = _page(world, "DELETE", f"/api/collection/{ordered}?confirm=true")
+    assert reply.status_code == 200, reply.text
+    assert not _exists(world, ordered)
+    assert world.ok("get_cube", id=cube_id)["cube"]["copies"] == []
+
+
+def test_the_api_holds_an_ordered_copy_and_reads_the_same_counts_as_the_tools(world):
+    cube_id, oracle, _, ordered = _ordered_for_cube(world)
+    world.api("POST", f"/api/cubes/{cube_id}/hold", json={"copy_ids": [ordered]})
+    via_api = world.api("GET", f"/api/cubes/{cube_id}")
+    assert _on_order(_line(via_api, oracle)) == {
+        "held": 0, "held_on_order": 1, "on_order": 0, "short": 1}
+    assert via_api["lines"] == world.ok("get_cube", id=cube_id)["cube"]["lines"]
+
+
+def test_an_ordered_copy_past_the_quantity_is_listed_as_not_on_the_list(world):
+    cube_id, oracle, _, ordered = _ordered_for_cube(world)
+    world.ok("set_cube_line", id=cube_id, oracle_id=oracle, qty=2)
+    world.ok("hold_cube_copies", id=cube_id, copy_ids=[*_copy_ids(world.two), ordered])
+    cube = world.ok("get_cube", id=cube_id)["cube"]
+    assert [x["copy_id"] for x in cube["not_on_list"]] == [ordered]
+    assert [c["copy_id"] for c in cube["copies"] if c["line"] is None] == [ordered]
+
+
+def test_a_cube_still_refuses_an_ordered_copy_something_else_holds(world):
+    cube_id, _, _, ordered = _ordered_for_cube(world)
+    deck = world.deck("Theirs")
+    world.add_copies(deck, [ordered])
+    assert "held by deck 'Theirs'" in world.refused(
+        "hold_cube_copies", id=cube_id, copy_ids=[ordered])
+    assert world.ok("get_cube", id=cube_id)["cube"]["copies"] == []
+
+
+def test_a_cube_delete_rule_still_refuses_an_ordered_copy_a_deck_holds(world):
+    _, _, _, ordered = _ordered_for_cube(world)
+    world.add_copies(world.deck("Theirs"), [ordered])
+    assert "reserved by deck 'Theirs'" in world.refused("delete_copy", copy_id=ordered)
+
+
 def test_a_list_only_cube_shows_free_elsewhere_and_to_buy_and_buys_at_the_preferred_printing(world):
     oracle = _oracle(world, world.two)
     world.ok("set_deck_lines", id=world.deck(), lines=[world.line(world.one)])
