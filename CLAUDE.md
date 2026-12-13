@@ -652,6 +652,13 @@ Both `/decks/:id` and `/deck-builder/:id` serve `deck_builder.html` with `deck-b
 ### Shared CSS/JS foundation
 `shared.css` and `shared.js` in `mtg_collector/static/`. New pages should import these; legacy pages still inline their helpers. `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
 
+### Adding a copy by hand
+`static/shared-add-copy.js` is the one add control: finish (from the printing's `finishes`,
+preselected only when there is one), condition and quantity, posted to `POST /api/collection`.
+It comes as a form (Collection, Card detail) and as a stepper per finish for a page that shows
+what is held (Set browse). A page that adds a copy loads it rather than building its own. The endpoint and the /mcp
+`add_copy` tool share one finish rule, `routes/collection.py::offered_finish`.
+
 ### Rarity / set border gradients
 Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. `crack_pack.html` additionally exposes `getSetColor`, `buildCardBadges`, `buildBadges` for pack rendering.
 
