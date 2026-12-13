@@ -47,6 +47,8 @@ button.danger { background: #c0392b; border-color: #c0392b; }
   <a href="/deck-builder">Build</a>
   <a href="/binders">Binders</a>
   <a href="/sealed">Sealed</a>
+  <a href="/orders">Orders</a>
+  <a href="/sets">Sets</a>
 </div>
 <div class="page-bar">
   <h2><a href="/decks">Decks</a> / <span id="title">Group</span></h2>
@@ -81,12 +83,8 @@ button.danger { background: #c0392b; border-color: #c0392b; }
   </div>
 </div>
 
+<script src="/static/shared.js"></script>
 <script>
-function formatPrice(value) {
-  const n = parseFloat(value);
-  if (!Number.isFinite(n)) return '$0.00';
-  return '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-}
 function esc(s) {
   if (s == null) return '';
   const d = document.createElement('div');
@@ -113,7 +111,7 @@ function show(g) {
   document.getElementById('title').textContent = g.name;
   document.getElementById('totals').innerHTML =
     `<span>${g.decks.length} decks</span><span>${g.card_count} cards</span>` +
-    (g.total_value ? `<span>${formatPrice(g.total_value)}</span>` : '');
+    `<span>${formatPrice(g.total_value)}</span>`;
   document.getElementById('desc').textContent = g.description || '';
   document.getElementById('decks').innerHTML = g.decks.map(d => `
     <div class="deck-row">

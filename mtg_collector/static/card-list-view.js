@@ -1,6 +1,6 @@
-/* card-list-view.js — what the deck builder and the cube page share of a card list:
-   the type categories and their group header, the card grid with its column control,
-   and the hover preview.  Depends on: shared.js (esc, getRarityColor). */
+/* card-list-view.js — what the deck builder, the cube page and the binder page share of a card list:
+   the type categories and their group header, the status filter and badges, the card
+   grid with its column control, and the hover preview.  Depends on: shared.js (esc, getRarityColor). */
 
 const CARD_GRID_COL_MIN = 2, CARD_GRID_COL_MAX = 10;
 
@@ -19,9 +19,36 @@ function cardTypeGroup(typeLine) {
   return 'Other';
 }
 
+/* ── The status filter ──
+   A card here carries counts {short, to_buy}: what its line still lacks, and how much
+   of that no copy on order or free can fill.  `extra` is a held copy not on the list. */
+const CARD_STATUSES = [['all', 'All'], ['short', 'Short'], ['to-buy', 'To buy'],
+                       ['not-on-list', 'Not on list'], ['held', 'Held']];
+
+function cardStatusSelectHtml(value) {
+  return `<select id="filter-status">${CARD_STATUSES.map(([v, t]) =>
+    `<option value="${v}" ${v === value ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+}
+
+function cardStatusMatches(card, status, extra) {
+  if (status === 'not-on-list') return extra;
+  if (extra) return status === 'all';
+  if (status === 'short') return card.counts.short > 0;
+  if (status === 'to-buy') return card.counts.to_buy > 0;
+  if (status === 'held') return card.counts.short === 0;
+  return true;
+}
+
+// What a line says about itself on one line.
+const cardBadgeList = (card, extra) => extra ? ['1 not on list'] : [
+  ...(card.counts.to_buy > 0 ? [`to buy ${card.counts.to_buy}`] : []),
+  ...(card.counts.short > 0 ? [`short ${card.counts.short}`] : [])];
+const lineBadgesHtml = badges => badges.map(b => `<span class="line-badge">${esc(b)}</span>`).join('');
+
 /* ── Sorting and grouping a list of cards ──
    A card here is a cube line or deck card: name, cmc, rarity, colors (list), type_line,
-   set_code and collector_number (null with no printing), price, counts. */
+   set_code and collector_number (null with no printing), price, and counts (cube, deck)
+   or status (a binder's copy). */
 const CARD_RARITY_RANK = { common: 0, uncommon: 1, rare: 2, mythic: 3 };
 const cardByName = (a, b) => a.name.localeCompare(b.name);
 const cardNum = (v, missing) => (v == null ? missing : v);
@@ -57,7 +84,11 @@ const CARD_COMPARE = {
   cn: (a, b) => cardNumberCompare(a.collector_number, b.collector_number) || cardByName(a, b),
   price: (a, b) => cardNum(b.price, -1) - cardNum(a.price, -1) || cardByName(a, b),
   status: (a, b) => cardNum(b.counts && b.counts.to_buy, 0) - cardNum(a.counts && a.counts.to_buy, 0)
-    || cardNum(b.counts && b.counts.short, 0) - cardNum(a.counts && a.counts.short, 0) || cardByName(a, b),
+    || cardNum(b.counts && b.counts.short, 0) - cardNum(a.counts && a.counts.short, 0)
+    || (a.status || '').localeCompare(b.status || '') || cardByName(a, b),
+  // A binder's copies: page then slot, those with no position last.
+  position: (a, b) => (a.page == null) - (b.page == null) || a.page - b.page || a.slot - b.slot
+    || cardByName(a, b),
 };
 
 const CARD_GROUPS = [['type', 'Group: type'], ['set', 'Group: set']];
@@ -196,6 +227,43 @@ function viewToggleHtml(view) {
       <svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="1" width="6" height="6" rx="1" fill="currentColor"/><rect x="1" y="9" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/></svg>
     </button>
   </div>`;
+}
+
+/* ── The list's own controls: view, columns, sort and grouping ── */
+function cardSortSelectsHtml(state, sorts = CARD_SORTS) {
+  const select = (id, value, options) => `<select id="${id}" aria-label="${id}">${options.map(([v, t]) =>
+    `<option value="${v}" ${v === value ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  return select('sort', state.sort, sorts) + select('group', state.group, CARD_GROUPS);
+}
+
+/* Wire viewToggleHtml, gridColControlHtml and cardSortSelectsHtml: each choice goes into
+   `state` (view, cols, sort, group), is saved under `keys` of the same names, and redraws. */
+function wireCardListControls(state, keys, redraw) {
+  const el = id => document.getElementById(id);
+  const choose = (field, value) => {
+    state[field] = value;
+    localStorage.setItem(keys[field], value);
+  };
+  const setView = v => {
+    choose('view', v);
+    el('view-list-btn').classList.toggle('active', v === 'list');
+    el('view-grid-btn').classList.toggle('active', v === 'grid');
+    el('grid-size-wrap').style.display = v === 'grid' ? '' : 'none';
+    redraw();
+  };
+  const setCols = n => {
+    choose('cols', n);
+    showGridCols(n);
+    redraw();
+  };
+  el('view-list-btn').addEventListener('click', () => setView('list'));
+  el('view-grid-btn').addEventListener('click', () => setView('grid'));
+  el('col-minus').addEventListener('click', () => { if (state.cols > CARD_GRID_COL_MIN) setCols(state.cols - 1); });
+  el('col-plus').addEventListener('click', () => { if (state.cols < CARD_GRID_COL_MAX) setCols(state.cols + 1); });
+  showGridCols(state.cols);
+  for (const field of ['sort', 'group']) {
+    el(field).addEventListener('change', e => { choose(field, e.target.value); redraw(); });
+  }
 }
 
 /* ── The swap-printing modal ── */

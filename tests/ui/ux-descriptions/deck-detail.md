@@ -24,6 +24,10 @@ The Deck Detail page is a standalone view for a single deck, reached by navigati
 | "Decks" | Link in `.site-header` | `/decks` | Global nav, links back to decks list |
 | "Binders" | Link in `.site-header` | `/binders` | Global nav |
 | "Sealed" | Link in `.site-header` | `/sealed` | Global nav |
+| "Cubes" | Link in `.site-header` | `/cubes` | Global nav |
+| "Build" | Link in `.site-header` | `/deck-builder` | Global nav |
+| "Orders" | Link in `.site-header` | `/orders` | Global nav |
+| "Sets" | Link in `.site-header` | `/sets` | Global nav |
 | Card name in table | `<a>` per card row | `/card/:set/:cn` (e.g., `/card/fdn/132`) | Links to standalone card detail page; set code is lowercased |
 
 **Header structure:** Uses the shared `.site-header` component (from `shared.css`) with full site navigation, unlike the legacy decks list page.

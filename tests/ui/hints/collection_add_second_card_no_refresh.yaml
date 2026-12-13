@@ -1,5 +1,6 @@
 start_page: /collection
 involves:
+  - 'finish select (#add-finish): a two-finish printing has none preselected'
   - card detail modal
   - '"Add" button in modal opens purchase form'
   - 'price, source, and date fields'

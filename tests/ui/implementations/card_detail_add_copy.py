@@ -13,6 +13,8 @@ def steps(harness):
     harness.click_by_selector("#add-btn")
     harness.wait_for_visible(".add-collection-form")
     # Fill in purchase details.
+    # The printing has two finishes, so one has to be chosen.
+    harness.select_by_label("#add-finish", "Nonfoil")
     harness.fill_by_selector("#add-price", "3.50")
     harness.fill_by_selector("#add-source", "LGS")
     # Confirm the addition.

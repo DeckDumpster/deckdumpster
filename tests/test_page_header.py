@@ -31,6 +31,7 @@ SAMPLES = {
     "/batches/": "/batches/1",
     "/orders/": "/orders/1",
     "/cubes/": "/cubes/1",
+    "/binders/": "/binders/1",
 }
 PATHS = [SAMPLES[r.path] if r.parametrized else r.path for r in PAGE_ROUTES]
 
@@ -105,6 +106,11 @@ def test_every_routed_page_opens_with_the_shared_site_header(server, path):
     assert not re.search(r"(^|[\s,}{])header\s*[{,]", styles), f"{path}: page-local `header {{` style"
 
 
+def test_every_sample_url_is_under_a_parametrized_route():
+    """A sample for a route that is not there is never visited, so it would pass unseen."""
+    assert set(SAMPLES) == {r.path for r in PAGE_ROUTES if r.parametrized}
+
+
 def test_no_stylesheet_styles_a_bare_header():
     for css in STATIC.glob("*.css"):
         rules = re.sub(r"/\*.*?\*/", "", css.read_text(), flags=re.S)
@@ -118,7 +124,7 @@ def test_every_site_header_carries_one_link_set(server):
         block = re.search(r'<div class="site-header">(.*?)</div>', html, re.S).group(1)
         sets.add(tuple(re.findall(r'<a href="([^"]+)"', block)))
     assert len(sets) == 1, sets
-    assert "/cubes" in next(iter(sets))
+    assert {"/cubes", "/orders", "/sets"} <= set(next(iter(sets)))
 
 
 def test_every_page_reaches_the_site_header_rules(server):

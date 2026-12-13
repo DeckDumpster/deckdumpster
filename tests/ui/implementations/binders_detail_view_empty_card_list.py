@@ -1,8 +1,8 @@
 """
 Hand-written implementation for binders_detail_view_empty_card_list.
 
-Creates a new binder and verifies the empty card table message and
-header controls on the detail view.
+Creates a new binder and verifies the empty card list message and
+controls on its page.
 """
 
 
@@ -21,15 +21,14 @@ def steps(harness):
     # Save
     harness.click_by_text("Save")
 
-    # Wait for detail view
-    harness.wait_for_text("Empty Test Binder")
-    harness.wait_for_visible(".detail-view.active")
+    # Wait for the binder's page
+    harness.wait_for_visible('#binder-name:text-is("Empty Test Binder")')
 
-    # Verify empty card table message
+    # Verify empty card list message
     harness.assert_text_present("No cards in this binder")
 
-    # Verify header controls are visible
-    harness.assert_visible("#detail-controls")
+    # Verify the controls are visible
+    harness.assert_visible("#add-cards")
     harness.assert_text_present("Add Cards")
     harness.assert_text_present("Remove Selected")
 

@@ -22,6 +22,7 @@ from mtg_collector.db.connection import open_connection
 from mtg_collector.db.models import CollectionEntry, CollectionRepository
 from mtg_collector.db.schema import init_db
 from mtg_collector.tenancy import MultiTenantResolver, paths
+from tests.fake_oidc import FakeProvider
 from tests.test_access_identity import _verifier
 from tests.test_oidc_signin import GROUP, env_for
 
@@ -30,6 +31,27 @@ EMAILS = {"alice": "me@example.org", "bobby": "b@x.org"}
 
 #: Nonfoil creature printings of distinct cards alice holds, and how many copies of each.
 HELD = (2, 1, 1)
+
+
+@pytest.fixture(scope="module")
+def template(tmp_path_factory, db_pool, migrated_fixture_db):
+    """(home, ids, held): one built world for a module's tests to copy."""
+    home = tmp_path_factory.mktemp("mcp-home")
+    copied = []
+
+    def copy(source, target):
+        copied.append(db_pool.copy(source, target))
+
+    ids, held = build_home(home, migrated_fixture_db, copy)
+    yield home, ids, held
+    for target in copied:
+        db_pool.release(target)
+
+
+@pytest.fixture(scope="module")
+def provider():
+    with FakeProvider() as p:
+        yield p
 
 
 def build_home(home: Path, catalogue: Path, copy=shutil.copyfile) -> tuple[dict, list[dict]]:
