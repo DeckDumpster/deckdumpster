@@ -29,7 +29,8 @@ PAGES = {
     "/cubes/1": ["cube.js"],
     "/orders/1": [],
     "/recent": [],
-    "/binders/1": ["binder.js"],
+    "/binders/1": ["container-page.js", "binder.js"],
+    "/boxes/1": ["container-page.js", "box.js"],
     "/deck-builder": ["deck-builder.js"],
     "/disambiguate": [],
 }

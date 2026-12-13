@@ -37,6 +37,7 @@ def _urls(ids):
         "/orders/": f"/orders/{ids['order']}",
         "/cubes/": f"/cubes/{ids['cube']}",
         "/binders/": f"/binders/{ids['binder']}",
+        "/boxes/": f"/boxes/{ids['box']}",
     }
 
 
@@ -56,6 +57,8 @@ def alice_data(two_tenants):
     assert status == 201, group
     status, binder = a.json("POST", "/api/binders", {"name": "ntly-secret-binder"})
     assert status == 201, binder
+    status, box = a.json("POST", "/api/boxes", {"name": "ntly-secret-box"})
+    assert status == 201, box
     status, cube = a.json("POST", "/api/cubes", {"name": "ntly-secret-cube"})
     assert status == 201, cube
 
@@ -64,6 +67,7 @@ def alice_data(two_tenants):
         ("/api/decks", ("name", "description")),
         ("/api/deck-groups", ("name",)),
         ("/api/binders", ("name",)),
+        ("/api/boxes", ("name",)),
         ("/api/cubes", ("name",)),
         ("/api/orders", ("order_number",)),
         ("/api/batches", ("name",)),
@@ -83,6 +87,7 @@ def alice_data(two_tenants):
             "group": group["id"],
             "cube": cube["id"],
             "binder": binder["id"],
+            "box": box["id"],
             # the demo corner batch whose cards carry a source photo (sp-temy10)
             "batch": next(b["id"] for b in ok("/api/batches") if ok(f"/api/batches/{b['id']}/cards")["photos"]),
             "order": ok("/api/orders")[0]["id"],
@@ -130,7 +135,7 @@ def test_b_sees_no_trace_of_a_on_any_page(route, browser, two_tenants, alice_dat
     base = two_tenants.base
 
     theirs = _render(browser, base, two_tenants.bobby, url)
-    leaked = [n for n in alice_data["names"] | {"ntly-secret-deck", "ntly-secret-binder"} if n in theirs]
+    leaked = [n for n in alice_data["names"] | {"ntly-secret-deck", "ntly-secret-binder", "ntly-secret-box"} if n in theirs]
     assert not leaked, f"bobby's {url} renders alice's data: {leaked}"
     assert alice_data["header"] not in theirs, f"bobby's {url} shows alice's card count"
     assert alice_data["value"] not in theirs, f"bobby's {url} shows alice's collection value"
@@ -193,6 +198,7 @@ def test_the_collection_page_is_alices_for_alice_and_empty_for_bobby(browser, tw
 @pytest.mark.parametrize("route,marker", [
     ("/decks", "ntly-secret-deck"),
     ("/binders", "ntly-secret-binder"),
+    ("/boxes", "ntly-secret-box"),
     ("/orders", "DEMO-TCG-001"),
     ("/batches", "New cards from LGS"),
     ("/sealed", "7 entries"),

@@ -70,7 +70,7 @@ for card, detail in zip(results, details, strict=True):
               if c["status"] == "owned" and c["finish"] == card["finish"]]
     # A free copy first: a placed one cannot be added.
     copy = min(copies, key=lambda c: (
-        any(c[k] is not None for k in ("deck_id", "binder_id", "cube_id")), c["copy_id"]))
+        any(c[k] is not None for k in ("deck_id", "binder_id", "box_id", "cube_id")), c["copy_id"]))
     rarity = (card.get("rarity") or "?")[0].upper()
     cmc = int(card.get("cmc") or 0)
     roles_str = ", ".join(classifier.classify(card))

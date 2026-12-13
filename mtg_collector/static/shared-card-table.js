@@ -110,7 +110,7 @@ function prepareCardHelpers(card, opts) {
   return { imgSrc, nameHtml, manaHtml, setCode, setName, setIcon, tags };
 }
 
-const HOLDER_PATHS = { deck: '/decks/', cube: '/cubes/', binder: '/binders/', order: '/orders/' };
+const HOLDER_PATHS = { deck: '/decks/', cube: '/cubes/', binder: '/binders/', box: '/boxes/', order: '/orders/' };
 
 /** Where a row's copies are: a link to the one holder, "Unassigned", or "mixed". */
 function buildLocation(location) {

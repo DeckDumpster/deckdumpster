@@ -160,6 +160,7 @@ a user can reach.
 | `/card/:set/:cn` | Standalone card detail page (printings, copies, price chart, history) |
 | `/decks`, `/decks/:id`, `/deck-builder/:id` | Deck list + unified detail/builder page |
 | `/binders`, `/binders/:id` | Binder list, and the page of one binder |
+| `/boxes`, `/boxes/:id` | Box list, and the page of one box |
 | `/sealed` | Sealed product inventory and open-pack flow |
 | `/orders`, `/orders/:id` | Order list + per-order detail |
 | `/crack` | Virtual booster pack cracker |
@@ -176,6 +177,7 @@ a user can reach.
 - `/api/search`, `/api/search-suggest`, `/api/cards/by-name`, `/api/card/by-set-cn`, `/api/set-browse/:set_code`
 - `/api/decks`, `/api/decks/:id/*`, `/api/deck-builder/*`
 - `/api/binders`, `/api/binders/:id/*`
+- `/api/boxes`, `/api/boxes/:id/*`
 - `/api/orders`, `/api/orders/:id/*`, `/api/order/{parse,resolve,commit}`
 - `/api/sealed/products`, `/api/sealed/collection`, `/api/sealed/open`, `/api/sealed/prices/*`, `/api/sealed/from-tcgplayer`
 - `/api/wishlist`, `/api/wishlist/bulk`
@@ -212,6 +214,7 @@ collection_views (id PK)         — saved filters + column layout for the colle
 - `decks`, `deck_cards`, `deck_states` — decks with format, sleeve, box, location, and Jumpstart/precon origin metadata.
 - `deck_expected_cards` — expected card list (precons, Jumpstart). Keyed on `printing_id`; completeness compared via `oracle_id` join.
 - `binders` — colour, type, storage location.
+- `boxes` — name and description. A copy is in at most one binder or box (`collection.box_id`, held by a CHECK).
 - `collection_views` — saved filter/search configurations.
 - `status_log`, `movement_log` — append-only audit of status changes and deck/binder moves.
 - `settings` — key-value config (`price_sources`, `image_display`, …).
@@ -522,7 +525,7 @@ The query must alias `printings` as `p`, and `collection` as `c` when it uses
 
 ### Container totals
 
-Every `total_value` of a deck, cube, binder, deck group and `CollectionRepository.stats` is
+Every `total_value` of a deck, cube, binder, box, deck group and `CollectionRepository.stats` is
 `value_sql` (`mtg_collector/db/value.py`): the price Collection's Price column shows, in each
 copy's finish, over owned and ordered copies. Never `purchase_price`. A cube's copies are its
 own and its packs'.
@@ -570,10 +573,15 @@ the set, not the view. Both count printings, never copies.
 `filter` or `sections` is a 400 via `PageParamError`, never a silent clamp or fallback.
 
 ### Lists of containers
-Decks, Cubes, Binders and a deck group's decks are one list: `static/container-list.js` owns
+Decks, Cubes, Binders, Boxes and a deck group's decks are one list: `static/container-list.js` owns
 tiles, table, view toggle, sort control, the Value and Last changed columns and the New button,
 and keeps view and sort in localStorage. A page passes where an entry leads and its own columns;
 what a list of decks shows is `static/deck-list.js`. A new column is also a sort field.
+
+### Binder and box pages
+`/binders/:id` and `/boxes/:id` are one page, `static/container-page.js` (rows, add, remove, move to
+either kind, edit, delete). `binder.js` and `box.js` pass what differs: the form, the headed facts,
+and the binder's page and slot.
 
 ### Binder writes
 The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:
@@ -738,7 +746,7 @@ SQLite connections use `PRAGMA journal_mode = WAL` (set in `db/connection.py` an
   `search.PRICE_EXPR`, an alias the compiler cannot resolve on its own (it has
   no `settings` to say which source), which each endpoint substitutes with the
   price it displays.
-- **`deck_id` and `binder_id` are mutually exclusive.** A collection entry cannot be in both. The repository returns HTTP 409 on conflict. Use `move_cards()` to reassign atomically.
+- **A copy is in one place: a deck, a cube, a binder or a box.** The repository refuses a second (HTTP 409). Use `move_cards()` / `move_copies()` to reassign atomically.
 - **JSON arrays stored as TEXT.** `colors`, `finishes`, `promo_types`, `keywords` are JSON-encoded strings. Use `json.loads()`, never SQL array operations.
 - **Card not in local DB → tell user to run `mtg cache all`.** Do not fall back to Scryfall API.
 - **Test fixture goes stale after schema migrations.** Regenerate with `uv run python scripts/build_test_fixture.py`, then recreate the seed volume with `bash deploy/seed.sh --force`. The full fixture (with sealed product contents) requires `~/.mtgc/AllPrintings.json` — run `mtg data fetch` first.

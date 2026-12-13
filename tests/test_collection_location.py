@@ -15,6 +15,8 @@ from mtg_collector.db.connection import open_connection
 from mtg_collector.db.models import (
     Binder,
     BinderRepository,
+    Box,
+    BoxRepository,
     CollectionEntry,
     CollectionRepository,
     CubeRepository,
@@ -32,9 +34,9 @@ def world(fixture_copy, tmp_path):
     ids = [r[0] for r in conn.execute(
         "SELECT printing_id FROM printings WHERE finishes LIKE '%nonfoil%' "
         "AND printing_id NOT IN (SELECT printing_id FROM collection) "
-        "ORDER BY printing_id LIMIT 8")]
+        "ORDER BY printing_id LIMIT 10")]
     names = ("in_deck", "in_cube", "in_binder", "two_binders", "half_binder",
-             "free", "ordered", "received")
+             "free", "ordered", "received", "in_box", "binder_and_box")
     p = dict(zip(names, ids))
     collection = CollectionRepository(conn)
     binders, decks = BinderRepository(conn), DeckRepository(conn)
@@ -60,6 +62,10 @@ def world(fixture_copy, tmp_path):
     own("free")
     own("ordered", status="ordered", order_id=order)
     own("received", order_id=order)
+    boxes = BoxRepository(conn)
+    shoebox = boxes.add(Box(id=None, name="Shoebox"))
+    boxes.add_cards(shoebox, [own("in_box", order_id=order), own("binder_and_box")])
+    binders.add_cards(alpha, [own("binder_and_box")])
     conn.commit()
     conn.close()
 
@@ -68,7 +74,7 @@ def world(fixture_copy, tmp_path):
     client = TestClient(create_app(None, static, str(fixture_copy)),
                         raise_server_exceptions=False)
     return {"client": client, "p": p, "alpha": alpha, "zulu": zulu, "deck": deck,
-            "cube": cube, "order": order}
+            "cube": cube, "order": order, "box": shoebox}
 
 
 def _get(world, **params):
@@ -91,16 +97,24 @@ def test_a_row_names_the_container_or_order_that_holds_its_copies(world):
     assert _location(world, "in_cube") == {"kind": "cube", "id": world["cube"], "name": "Keeper Cube"}
     assert _location(world, "in_binder") == {
         "kind": "binder", "id": world["alpha"], "name": "alpha binder"}
+    assert _location(world, "in_box") == {"kind": "box", "id": world["box"], "name": "Shoebox"}
     assert _location(world, "ordered") == {
         "kind": "order", "id": world["order"], "name": "Card Shop #A-1"}
     assert _location(world, "free") == {"kind": "unassigned", "id": None, "name": "Unassigned"}
+
+
+def test_a_boxed_copy_is_named_by_its_box_on_each_copy_row(world):
+    rows = _get(world, sort="location", expand="copies")["rows"]
+    held = [r["location"] for r in rows if r["printing_id"] == world["p"]["in_box"]]
+
+    assert held == [{"kind": "box", "id": world["box"], "name": "Shoebox"}]
 
 
 def test_an_order_no_longer_holds_a_copy_that_has_arrived(world):
     assert _location(world, "received")["kind"] == "unassigned"
 
 
-@pytest.mark.parametrize("name", ["two_binders", "half_binder"])
+@pytest.mark.parametrize("name", ["two_binders", "half_binder", "binder_and_box"])
 def test_copies_in_different_places_read_mixed_not_as_either_one(world, name):
     assert _location(world, name) == {"kind": "mixed", "id": None, "name": "mixed"}
 

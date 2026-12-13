@@ -510,13 +510,13 @@ def _reverse_jumpstart_crack(conn, batch: dict) -> dict:
     """Reverse a jumpstart_crack batch: restore sealed entry and delete cards.
 
     Raises ValueError naming moved cards if any card has been assigned to a
-    deck or binder, or is no longer owned. No changes are made on ValueError.
+    deck, binder or box, or is no longer owned. No changes are made on ValueError.
     Returns {"deleted_cards": N, "batch_id": id}.
     """
     batch_id = batch["id"]
 
     rows = conn.execute(
-        """SELECT c.id, c.status, c.binder_id,
+        """SELECT c.id, c.status, c.binder_id, c.box_id,
                   COALESCE(c.card_name, 'card #' || c.id) AS name,
                   (SELECT 1 FROM deck_cards dc
                    WHERE dc.collection_id = c.id LIMIT 1) AS in_deck,
@@ -529,8 +529,8 @@ def _reverse_jumpstart_crack(conn, batch: dict) -> dict:
     moved = [
         r["name"]
         for r in rows
-        if r["status"] != "owned" or r["binder_id"] is not None or r["in_deck"]
-        or r["in_cube"]
+        if r["status"] != "owned" or r["binder_id"] is not None
+        or r["box_id"] is not None or r["in_deck"] or r["in_cube"]
     ]
     if moved:
         names = ", ".join(moved[:10])

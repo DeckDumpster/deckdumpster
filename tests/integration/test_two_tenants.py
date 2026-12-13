@@ -73,6 +73,7 @@ LIST_FAMILIES = {
     "deck-groups": ("/api/deck-groups", len),
     "cubes": ("/api/cubes", len),
     "binders": ("/api/binders", len),
+    "boxes": ("/api/boxes", len),
     "sealed": ("/api/sealed/collection", len),
     "sealed-stats": ("/api/sealed/collection/stats", _sealed_entries),
     "wishlist": ("/api/wishlist", len),
@@ -126,6 +127,7 @@ def ids(alice, alice_group, alice_cube):
         "cube": alice_cube["id"],
         "deck": _first_id(alice, "/api/decks"),
         "binder": _first_id(alice, "/api/binders"),
+        "box": _first_id(alice, "/api/boxes"),
         "order": _first_id(alice, "/api/orders"),
         "batch": _first_id(alice, "/api/batches"),
         "view": _first_id(alice, "/api/views"),
@@ -142,6 +144,7 @@ BY_ID = {
     "deck-completeness": "/api/decks/{deck}/completeness",
     "deck-builder": "/api/deck-builder/{deck}",
     "binder": "/api/binders/{binder}",
+    "box": "/api/boxes/{box}",
     "order": "/api/orders/{order}",
     "batch-cards": "/api/batches/{batch}/cards",
     "view": "/api/views/{view}",
@@ -198,6 +201,7 @@ def _alice_markers(alice):
         ("/api/deck-groups", ("name",)),
         ("/api/cubes", ("name",)),
         ("/api/binders", ("name", "description")),
+        ("/api/boxes", ("name",)),
         ("/api/orders", ("order_number",)),
         ("/api/batches", ("name", "batch_uuid")),
         ("/api/views", ("name",)),
@@ -240,6 +244,7 @@ def _page_urls(ids):
         "/orders/": f"/orders/{ids['order']}",
         "/cubes/": f"/cubes/{ids['cube']}",
         "/binders/": f"/binders/{ids['binder']}",
+        "/boxes/": f"/boxes/{ids['box']}",
     }
     return [samples[r.path] if r.parametrized else r.path for r in PAGE_ROUTES]
 
@@ -251,7 +256,9 @@ def secrets(alice):
     assert status == 201, deck
     status, binder = alice.json("POST", "/api/binders", {"name": "ntly-secret-binder"})
     assert status == 201, binder
-    return ["ntly-secret-deck", "ntly-secret-binder"]
+    status, box = alice.json("POST", "/api/boxes", {"name": "ntly-secret-box"})
+    assert status == 201, box
+    return ["ntly-secret-deck", "ntly-secret-binder", "ntly-secret-box"]
 
 
 def test_every_page_renders_for_both_tenants_and_leaks_nothing(alice, bobby, ids, secrets):

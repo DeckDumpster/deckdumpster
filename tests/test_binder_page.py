@@ -1,6 +1,6 @@
 """The binder page: the binder's copies on the shared card list, with add, remove and move.
 
-The real `binder.html` / `binder.js` in Chromium with the binder API answered by
+The real `binder.html` / `binder.js` / `container-page.js` in Chromium with the binder API answered by
 `page.route`, as `test_cube_page.py` does.
 
 To run: uv run pytest tests/test_binder_page.py -v
@@ -41,9 +41,10 @@ BINDER = {"id": 1, "name": "Trade Binder", "color": "blue", "binder_type": "9-po
           "slots_per_page": 9}
 OTHER = {**BINDER, "id": 2, "name": "Foil Collection", "card_count": 0, "total_value": 0}
 WRITES = []
-#: /api/collection/copies answers: one copy held by a cube, one free.
-PICKED = [{"id": 8, "deck_id": None, "cube_id": 6, "binder_id": None},
-          {"id": 9, "deck_id": None, "cube_id": None, "binder_id": None}]
+#: /api/collection/copies answers: one copy held by a cube, one in a box, one free.
+PICKED = [{"id": 8, "deck_id": None, "cube_id": 6, "binder_id": None, "box_id": None},
+          {"id": 7, "deck_id": None, "cube_id": None, "binder_id": None, "box_id": 3},
+          {"id": 9, "deck_id": None, "cube_id": None, "binder_id": None, "box_id": None}]
 
 
 def _fulfill(route):
@@ -53,7 +54,7 @@ def _fulfill(route):
         WRITES.append((req.method, path, json.loads(req.post_data)))
         route.fulfill(status=200, content_type="application/json", body='{"ok": true, "count": 1}')
         return
-    answers = {"/api/binders": [BINDER, OTHER], "/api/binders/1": BINDER,
+    answers = {"/api/binders": [BINDER, OTHER], "/api/binders/1": BINDER, "/api/boxes": [],
                "/api/binders/1/cards": COPIES, "/api/collection/copies": PICKED,
                "/api/collection": {"total": 1, "rows": [{**_copy(8, "Ornithopter"), "qty": 2}]}}
     if path in answers:

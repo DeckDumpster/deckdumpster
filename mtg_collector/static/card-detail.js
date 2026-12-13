@@ -12,12 +12,14 @@
   const collectorNumber = pathParts.slice(2).join('/'); // CN can contain slashes
 
   // Parallel data fetching
-  const [cardRes, settingsRes, decksRes, bindersRes] = await Promise.all([
+  const [cardRes, settingsRes, decksRes, bindersRes, boxesRes] = await Promise.all([
     fetch(`/api/card/by-set-cn?set=${encodeURIComponent(setCode)}&cn=${encodeURIComponent(collectorNumber)}`),
     fetch('/api/settings').catch(() => ({ ok: false })),
     fetch('/api/decks').catch(() => ({ ok: false })),
     fetch('/api/binders').catch(() => ({ ok: false })),
+    fetch('/api/boxes'),
   ]);
+  if (!boxesRes.ok) throw new Error('/api/boxes: HTTP ' + boxesRes.status);
 
   if (!cardRes.ok) {
     const err = await cardRes.json().catch(() => ({}));
@@ -30,6 +32,7 @@
   const _settings = settingsRes.ok ? await settingsRes.json() : {};
   let allDecks = decksRes.ok ? await decksRes.json() : [];
   let allBinders = bindersRes.ok ? await bindersRes.json() : [];
+  let allBoxes = await boxesRes.json();
 
   document.title = `${card.name} — DeckDumpster`;
 
@@ -231,12 +234,15 @@
 
   // --- Reload container data (decks/binders) ---
   async function loadContainerData() {
-    const [dr, br] = await Promise.all([
+    const [dr, br, xr] = await Promise.all([
       fetch('/api/decks').catch(() => ({ ok: false })),
       fetch('/api/binders').catch(() => ({ ok: false })),
+      fetch('/api/boxes'),
     ]);
+    if (!xr.ok) throw new Error('/api/boxes: HTTP ' + xr.status);
     if (dr.ok) allDecks = await dr.json();
     if (br.ok) allBinders = await br.json();
+    allBoxes = await xr.json();
   }
 
   // --- Render a single copy section ---
@@ -296,6 +302,7 @@
     // Deck/binder assignment row
     let assignHtml = '';
     if (isActive) {
+      const boxOpts = allBoxes.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
       if (copy.cube_id) {
         assignHtml = `<div class="detail-row"><span class="label">Cube</span><span class="value">
           <a href="/cubes/${copy.cube_id}" style="color:#e94560">${esc(copy.cube_name)}</a>
@@ -308,6 +315,8 @@
           <a href="#" class="copy-remove-deck" data-copy-id="${copy.id}" data-deck-id="${copy.deck_id}" style="color:#e94560;margin-left:8px;font-size:0.8rem;">Remove</a>
           <select class="copy-move-to-binder" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
             <option value="">Move to Binder ▾</option>${binderOpts}<option value="__new__">New Binder...</option></select>
+          <select class="copy-move-to-box" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
+            <option value="">Move to Box ▾</option>${boxOpts}<option value="__new__">New Box...</option></select>
         </span></div>`;
       } else if (copy.binder_id) {
         const deckOpts = allDecks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
@@ -316,6 +325,21 @@
           <a href="#" class="copy-remove-binder" data-copy-id="${copy.id}" data-binder-id="${copy.binder_id}" style="color:#e94560;margin-left:8px;font-size:0.8rem;">Remove</a>
           <select class="copy-move-to-deck" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
             <option value="">Move to Deck ▾</option>${deckOpts}<option value="__new__">New Deck...</option></select>
+          <select class="copy-move-to-box" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
+            <option value="">Move to Box ▾</option>${boxOpts}<option value="__new__">New Box...</option></select>
+        </span></div>`;
+      } else if (copy.box_id) {
+        const deckOpts = allDecks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
+        const binderOpts = allBinders.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+        assignHtml = `<div class="detail-row"><span class="label">Box</span><span class="value">
+          ${esc(copy.box_name)}
+          <a href="#" class="copy-remove-box" data-copy-id="${copy.id}" data-box-id="${copy.box_id}" style="color:#e94560;margin-left:8px;font-size:0.8rem;">Remove</a>
+          <select class="copy-move-to-deck" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
+            <option value="">Move to Deck ▾</option>${deckOpts}<option value="__new__">New Deck...</option></select>
+          <select class="copy-move-to-binder" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
+            <option value="">Move to Binder ▾</option>${binderOpts}<option value="__new__">New Binder...</option></select>
+          <select class="copy-move-to-box" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
+            <option value="">Move to Box ▾</option>${allBoxes.filter(b => b.id !== copy.box_id).map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}<option value="__new__">New Box...</option></select>
         </span></div>`;
       } else {
         const deckOpts = allDecks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
@@ -325,6 +349,8 @@
             <option value="">Add to Deck ▾</option>${deckOpts}<option value="__new__">New Deck...</option></select>
           <select class="copy-add-to-binder" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
             <option value="">Add to Binder ▾</option>${binderOpts}<option value="__new__">New Binder...</option></select>
+          <select class="copy-add-to-box" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
+            <option value="">Add to Box ▾</option>${boxOpts}<option value="__new__">New Box...</option></select>
         </span></div>`;
       }
     }
@@ -566,6 +592,45 @@
       });
     });
 
+    // Box assignment and moves
+    container.querySelectorAll('.copy-add-to-box, .copy-move-to-box').forEach(sel => {
+      sel.addEventListener('change', async () => {
+        if (!sel.value) return;
+        let boxId = sel.value;
+        if (boxId === '__new__') {
+          const name = prompt('New box name:');
+          if (!name) { sel.value = ''; return; }
+          const cr = await fetch('/api/boxes', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ name }) });
+          const created = await cr.json();
+          if (created.error) { alert(created.error); sel.value = ''; return; }
+          boxId = created.id;
+          await loadContainerData();
+        }
+        const move = sel.classList.contains('copy-move-to-box') ? '/move' : '';
+        const r = await fetch(`/api/boxes/${boxId}/cards${move}`, {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ collection_ids: [parseInt(sel.dataset.copyId)] }),
+        });
+        const result = await r.json();
+        if (result.error) { alert(result.error); sel.value = ''; return; }
+        refreshAfterAction();
+      });
+    });
+
+    // Remove from box
+    container.querySelectorAll('.copy-remove-box').forEach(link => {
+      link.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const r = await fetch(`/api/boxes/${link.dataset.boxId}/cards`, {
+          method: 'DELETE', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ collection_ids: [parseInt(link.dataset.copyId)] }),
+        });
+        const result = await r.json();
+        if (result.error) { alert(result.error); return; }
+        refreshAfterAction();
+      });
+    });
+
     // History toggle
     container.querySelectorAll('.history-toggle').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -682,7 +747,16 @@
         } else {
           // movement
           let desc = '';
-          if (ev.to_deck_name) {
+          const from = ev.from_deck_name ? `deck ${esc(ev.from_deck_name)}`
+            : ev.from_binder_name ? `binder ${esc(ev.from_binder_name)}`
+            : ev.from_box_name ? `box ${esc(ev.from_box_name)}` : '';
+          if (ev.to_box_name) {
+            desc = from ? `Moved from ${from} to box ${esc(ev.to_box_name)}` : `Added to box: ${esc(ev.to_box_name)}`;
+          } else if (ev.from_box_name) {
+            const to = ev.to_deck_name ? `deck ${esc(ev.to_deck_name)}`
+              : ev.to_binder_name ? `binder ${esc(ev.to_binder_name)}` : '';
+            desc = to ? `Moved from ${from} to ${to}` : `Removed from box: ${esc(ev.from_box_name)}`;
+          } else if (ev.to_deck_name) {
             desc = `Added to deck: ${esc(ev.to_deck_name)}`;
             if (ev.to_zone) desc += ` (${esc(ev.to_zone)})`;
           } else if (ev.to_binder_name) {

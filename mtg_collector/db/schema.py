@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 63
+SCHEMA_VERSION = 64
 
 
 class SchemaIntegrityError(Exception):
@@ -179,6 +179,15 @@ CREATE TABLE IF NOT EXISTS binders (
     slots_per_page INTEGER NOT NULL DEFAULT 9 CHECK(slots_per_page > 0)
 );
 
+-- Boxes (physical containers for copies, like binders)
+CREATE TABLE IF NOT EXISTS boxes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    description TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 -- Collection views (saved filter criteria)
 CREATE TABLE IF NOT EXISTS collection_views (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -224,9 +233,14 @@ CREATE TABLE IF NOT EXISTS collection (
     -- Where the copy sits inside its binder; both NULL when nobody has said.
     -- Cleared by collection_position_follows_binder when binder_id changes.
     binder_page INTEGER CHECK(binder_page > 0),
-    binder_slot INTEGER CHECK(binder_slot > 0)
+    binder_slot INTEGER CHECK(binder_slot > 0),
+    -- The box holding this copy.  A copy is in at most one binder or box.
+    box_id INTEGER REFERENCES boxes(id) ON DELETE SET NULL
+        CHECK (box_id IS NULL OR binder_id IS NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_collection_binder ON collection(binder_id);
+-- Partial, so it serves box_id = ? and is never picked for box_id IS NULL.
+CREATE INDEX IF NOT EXISTS idx_collection_box ON collection(box_id) WHERE box_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_collection_batch ON collection(batch_id);
 -- The default collection page's whole ORDER BY *and* GROUP BY, in one scan.
 -- The trailing columns are the owned template's row-identity key, so grouping
@@ -260,7 +274,10 @@ CREATE TABLE IF NOT EXISTS movement_log (
     from_zone TEXT,
     to_zone TEXT,
     changed_at TEXT NOT NULL,
-    note TEXT
+    note TEXT,
+    -- No REFERENCES: history outlives a deleted box.
+    from_box_id INTEGER,
+    to_box_id INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_movement_log_collection ON movement_log(collection_id);
 
@@ -1330,6 +1347,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v61_to_v62(conn)
         if current < 63:
             _migrate_v62_to_v63(conn)
+        if current < 64:
+            _migrate_v63_to_v64(conn)
 
     # Record schema version
     conn.execute(
@@ -3418,6 +3437,31 @@ def _migrate_v62_to_v63(conn: sqlite3.Connection):
     conn.executescript(POSITION_FOLLOWS_BINDER_SQL)
 
 
+def _migrate_v63_to_v64(conn: sqlite3.Connection):
+    """Add boxes, and each copy's box. Existing copies are in no box."""
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS boxes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            description TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+    """)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(collection)")}
+    if "box_id" not in columns:
+        conn.execute(
+            "ALTER TABLE collection ADD COLUMN box_id INTEGER "
+            "REFERENCES boxes(id) ON DELETE SET NULL "
+            "CHECK (box_id IS NULL OR binder_id IS NULL)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_collection_box ON collection(box_id) "
+                 "WHERE box_id IS NOT NULL")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(movement_log)")}
+    for column in ("from_box_id", "to_box_id"):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE movement_log ADD COLUMN {column} INTEGER")
+
+
 def _migrate_v61_to_v62(conn: sqlite3.Connection):
     """Give a cube the storage_location a deck and a binder have.  A database
     migrated through v59 in this same run already has it, from CUBES_SQL."""
@@ -3754,6 +3798,7 @@ def drop_all_tables(conn: sqlite3.Connection):
         DROP TABLE IF EXISTS decks;
         DROP TABLE IF EXISTS deck_states;
         DROP TABLE IF EXISTS binders;
+        DROP TABLE IF EXISTS boxes;
         DROP TABLE IF EXISTS orders;
         DROP TABLE IF EXISTS printings;
         DROP TABLE IF EXISTS cards;
