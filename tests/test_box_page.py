@@ -1,0 +1,141 @@
+"""The box page: a box's copies on the shared container page, as a binder's are.
+
+The real `box.html` / `box.js` / `container-page.js` in Chromium, with the API
+answered by the real handler over a seeded database (`test_box_controls_page.py`),
+so a row shows what the store holds and a control is checked by what it leaves there.
+
+To run: uv run pytest tests/test_box_page.py -v
+"""
+
+import sqlite3
+
+import pytest
+
+from tests.test_box_controls_page import ORIGIN, browser, page  # noqa: F401 -- fixtures
+from tests.test_boxes import call, db_path, make, places, query  # noqa: F401
+
+
+@pytest.fixture
+def box(db_path):  # noqa: F811
+    """A box of three copies worth $2.50 each: one a deck also holds, one a cube
+    also holds, one still in the mail."""
+    bid = make(db_path, "boxes", "Shoebox")
+    status, out = call(db_path, "POST", f"/api/boxes/{bid}/cards", {"collection_ids": [1, 2, 3]})
+    assert status == 200, out
+    conn = sqlite3.connect(db_path)
+    conn.execute("INSERT INTO latest_prices (set_code, collector_number, source, price_type, price,"
+                 " observed_at) VALUES ('tst', '1', 'tcgplayer', 'normal', 2.5, '2026-01-01')")
+    # No action files a held copy into a box; a move keeps a hold an older row has.
+    conn.execute("INSERT INTO decks (id, name, created_at, updated_at) VALUES (4, 'Burn', 'x', 'x')")
+    conn.execute("INSERT INTO deck_cards (deck_id, printing_id, collection_id) VALUES (4, 'p1', 1)")
+    conn.execute("INSERT INTO cubes (id, name, created_at, updated_at) VALUES (6, 'Vintage', 'x', 'x')")
+    conn.execute("INSERT INTO cube_copies (collection_id, cube_id) VALUES (2, 6)")
+    conn.execute("UPDATE collection SET status = 'ordered' WHERE id = 3")
+    conn.commit()
+    conn.close()
+    return bid
+
+
+def _open(page, path, ready=".copy-line"):  # noqa: F811
+    page.goto(f"{ORIGIN}{path}")
+    page.wait_for_selector(ready)
+
+
+def _row(page, copy_id):  # noqa: F811
+    return page.locator(f'.copy-line[data-key="{copy_id}"]')
+
+
+def _select_and_move(page, copy_id, group, name):  # noqa: F811
+    _row(page, copy_id).locator('input[type="checkbox"]').check()
+    option = page.locator(f'#move-target optgroup[label="{group}"] option', has_text=name)
+    page.select_option("#move-target", element=option.element_handle())
+    page.click("#move-selected")
+    _row(page, copy_id).wait_for(state="detached")
+
+
+def test_each_copy_shows_its_status_holder_and_price_under_the_boxs_total(page, db_path, box):  # noqa: F811
+    _, served = call(db_path, "GET", f"/api/boxes/{box}")
+    _, cards = call(db_path, "GET", f"/api/boxes/{box}/cards")
+    assert served["total_value"] == 7.5
+    assert [(c["id"], c["status"], c["deck_name"], c["cube_name"], c["price"]) for c in cards] == [
+        (1, "owned", "Burn", None, 2.5), (2, "owned", None, "Vintage", 2.5),
+        (3, "ordered", None, None, 2.5)]
+
+    _open(page, f"/boxes/{box}")
+
+    assert page.locator("#box-name").inner_text() == "Shoebox"
+    assert page.locator("#box-value").inner_text() == "$7.50"
+    assert [_row(page, i).locator(".copy-status").inner_text() for i in (1, 2, 3)] == [
+        "Owned", "Owned", "Ordered"]
+    assert [_row(page, i).locator(".price").inner_text() for i in (1, 2, 3)] == ["$2.50"] * 3
+    assert _row(page, 1).locator(".holder a").get_attribute("href") == "/decks/4"
+    assert _row(page, 2).locator(".holder a").get_attribute("href") == "/cubes/6"
+    assert _row(page, 3).locator(".holder").count() == 0
+
+
+def test_copies_move_from_a_box_to_another_box_and_to_a_binder(page, db_path, box):  # noqa: F811
+    closet = make(db_path, "boxes", "Closet")
+    binder = make(db_path, "binders", "Rares")
+    _open(page, f"/boxes/{box}")
+    assert page.locator('#move-target optgroup[label="Boxes"] option').all_inner_texts() == ["Closet"]
+
+    _select_and_move(page, 3, "Boxes", "Closet")
+    _select_and_move(page, 2, "Binders", "Rares")
+
+    assert places(db_path) == {1: (None, box), 2: (binder, None), 3: (None, closet)}
+
+
+def test_a_binders_page_moves_a_copy_into_a_box(page, db_path):  # noqa: F811
+    binder = make(db_path, "binders", "Rares")
+    shoebox = make(db_path, "boxes", "Shoebox")
+    call(db_path, "POST", f"/api/binders/{binder}/cards", {"collection_ids": [1]})
+    _open(page, f"/binders/{binder}")
+
+    _select_and_move(page, 1, "Boxes", "Shoebox")
+
+    assert places(db_path)[1] == (None, shoebox)
+
+
+def test_copies_are_added_to_a_box_and_removed_from_it(page, db_path):  # noqa: F811
+    shoebox = make(db_path, "boxes", "Shoebox")
+    _open(page, f"/boxes/{shoebox}", ".empty-state")
+    page.locator(".empty-state-action").click()
+    page.fill("#picker-search", "bolt")
+    page.click("#picker-dropdown .ac-item")
+    page.click("#add-picked")
+    page.wait_for_selector(".copy-line")
+    assert places(db_path) == {i: (None, shoebox) for i in (1, 2, 3)}
+
+    _row(page, 2).locator('input[type="checkbox"]').check()
+    page.click("#remove-selected")
+    _row(page, 2).wait_for(state="detached")
+
+    assert places(db_path)[2] == (None, None)
+
+
+def test_a_box_is_edited_and_deleted_from_its_page(page, db_path, box):  # noqa: F811
+    _open(page, f"/boxes/{box}")
+    page.click("#edit-box")
+    page.fill("#f-name", "Bulk commons")
+    page.fill("#f-description", "under the bed")
+    page.click("#save-box")
+    page.wait_for_selector('#box-name:text-is("Bulk commons")')
+    assert page.locator("#box-meta dd").inner_text() == "under the bed"
+
+    page.on("dialog", lambda d: d.accept())
+    page.route(f"{ORIGIN}/boxes", lambda route: route.fulfill(status=200, body="gone"))
+    page.click("#delete-box")
+    page.wait_for_url(f"{ORIGIN}/boxes")
+
+    assert query(db_path, "SELECT id FROM boxes") == []
+    assert places(db_path) == {i: (None, None) for i in (1, 2, 3)}
+
+
+@pytest.mark.parametrize("view", ["list", "grid"])
+def test_the_box_page_fits_a_phone(page, db_path, box, view):  # noqa: F811
+    page.set_viewport_size({"width": 390, "height": 844})
+    make(db_path, "boxes", "A box with a very long name indeed " * 3)
+    _open(page, f"/boxes/{box}")
+    page.click(f"#view-{view}-btn")
+
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

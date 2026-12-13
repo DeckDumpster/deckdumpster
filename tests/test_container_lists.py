@@ -1,4 +1,4 @@
-"""Decks, Cubes, Binders and a deck group's decks are one list of containers.
+"""Decks, Cubes, Binders, Boxes and a deck group's decks are one list of containers.
 
 The real pages and scripts in Chromium with their API answered by `page.route`,
 as `test_cube_page.py` does; the markup sweep goes through the page handler.
@@ -36,6 +36,7 @@ ROWS = [
 BINDERS = [{**r, "binder_type": "9-pocket", "color": "blue", "storage_location": "shelf",
             "description": None} for r in ROWS]
 DECKS = [{**r, "state": "idea", "format": "modern"} for r in ROWS]
+BOXES = [{**r, "description": "bulk"} for r in ROWS]
 CUBES = [{**r, "description": "d", "storage_location": None, "packs": [],
           "lines": [{"counts": {"held": r["id"], "to_buy": 3 - r["id"]}}]} for r in ROWS]
 GROUP = {"id": 1, "name": "G", "description": None, "format": "Jumpstart",
@@ -47,6 +48,7 @@ WRITES = []
 #: page -> (file served at it, tile selector)
 PAGES = {
     "/binders": "binders.html",
+    "/boxes": "boxes.html",
     "/cubes": "cubes.html",
     "/decks": "decks.html",
     "/deck-groups/1": "deck_group.html",
@@ -69,6 +71,8 @@ def _serve(data):
             route.fulfill(status=200, content_type="text/html", body=html)
         elif path == "/api/binders":
             answer(data["binders"])
+        elif path == "/api/boxes":
+            answer(data["boxes"])
         elif path == "/api/cubes":
             answer([{"id": c["id"]} for c in data["cubes"]])
         elif path.startswith("/api/cubes/"):
@@ -88,7 +92,7 @@ def _serve(data):
     return serve
 
 
-DATA = {"binders": BINDERS, "cubes": CUBES, "decks": DECKS, "groups": [], "group": GROUP}
+DATA = {"binders": BINDERS, "boxes": BOXES, "cubes": CUBES, "decks": DECKS, "groups": [], "group": GROUP}
 
 
 @pytest.fixture(scope="module")
@@ -202,7 +206,7 @@ def test_every_list_fits_a_phone_with_long_names(open_list, path, view):
     def long(rows):
         return [{**r, "name": LONG, "total_value": 1234567.89} for r in rows]
 
-    data = {**DATA, "binders": long(BINDERS), "cubes": long(CUBES), "decks": long(DECKS),
+    data = {**DATA, "binders": long(BINDERS), "boxes": long(BOXES), "cubes": long(CUBES), "decks": long(DECKS),
             "group": {**GROUP, "decks": long(GROUP["decks"])}}
     p = open_list(path, width=390, data=data)
     p.locator(f"#view-{view}-btn").click()
@@ -212,6 +216,7 @@ def test_every_list_fits_a_phone_with_long_names(open_list, path, view):
 
 @pytest.mark.parametrize("path,label,field", [
     ("/binders", "New Binder", "#f-name"),
+    ("/boxes", "New Box", "#f-name"),
     ("/cubes", "New Cube", "#nc-name"),
     ("/decks", "New Deck", "#f-name"),
     ("/deck-groups/1", "New Deck", "#f-name"),
@@ -303,7 +308,7 @@ def test_every_list_page_loads_the_one_shared_list_and_formats_no_prices_itself(
 
 
 @pytest.mark.parametrize("path, landing", [
-    ("/binders", "/binders/1"), ("/cubes", "/cubes/1"), ("/decks", "/decks/1"),
+    ("/binders", "/binders/1"), ("/boxes", "/boxes/1"), ("/cubes", "/cubes/1"), ("/decks", "/decks/1"),
     ("/deck-groups/1", "/decks/1"),
 ])
 def test_clicking_anywhere_on_a_tile_opens_its_container(open_list, path, landing):

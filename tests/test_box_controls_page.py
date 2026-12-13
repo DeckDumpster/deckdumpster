@@ -54,6 +54,10 @@ def page(browser, db_path):  # noqa: F811
             file = STATIC / "card_detail.html"
         elif url.path.startswith("/deck-builder/"):
             file = STATIC / "deck_builder.html"
+        elif url.path.startswith("/binders/"):
+            file = STATIC / "binder.html"
+        elif url.path.startswith("/boxes/"):
+            file = STATIC / "box.html"
         else:
             file = STATIC / f"{url.path.strip('/')}.html"
         if file.is_file():

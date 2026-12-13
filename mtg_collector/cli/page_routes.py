@@ -51,6 +51,9 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/binders", "binders.html"),
     # /binders/:id → one binder's copies (JS reads pathname)
     PageRoute("/binders/", "binder.html", parametrized=True),
+    PageRoute("/boxes", "boxes.html"),
+    # /boxes/:id → one box's copies (JS reads pathname)
+    PageRoute("/boxes/", "box.html", parametrized=True),
     PageRoute("/search-help", "search-help.html"),
     PageRoute("/set-value", "set_value.html"),
     PageRoute("/sets", "sets.html"),
