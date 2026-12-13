@@ -1918,7 +1918,8 @@ TOOLS = (
         "delete_copy",
         "Delete one copy from the collection for good, with its ingest lineage, as the "
         "website's delete does. Only an owned or ordered copy that no deck or cube holds "
-        "can be deleted; to record that a copy was sold, traded, lost or the like, use "
+        "can be deleted, except that an ordered copy a cube holds can be (and leaves the "
+        "cube); to record that a copy was sold, traded, lost or the like, use "
         "set_copy_status.",
         _object({"copy_id": _ID}, ("copy_id",)),
         _delete_copy),
@@ -2413,9 +2414,11 @@ TOOLS = (
         "get_cube",
         "One cube: its description, storage_location, source rule, its lines (card oracle_id and name, qty, "
         "preferred printing_id or null; and per line where the copies that could fill it "
-        "stand, any printing filling it: held, on_order, free and elsewhere (copy lists, "
-        "elsewhere with each copy's holder deck, cube, binder or box) and counts {held, on_order, "
-        "free, elsewhere, short, to_buy}), not_on_list (held copies filling no line: cards "
+        "stand, any printing filling it: held, held_on_order, on_order, free and elsewhere "
+        "(copy lists; held_on_order is ordered copies the cube or its packs hold, on_order "
+        "ordered copies nothing holds; elsewhere has each copy's holder deck, cube, binder "
+        "or box) and counts {held, held_on_order, on_order, free, elsewhere, short, to_buy}), "
+        "not_on_list (held copies filling no line: cards "
         "off the list and copies past a line's qty), buy_list (lines with to_buy > 0 "
         "with qty to buy and preferred printing_id or null), its packs (deck id, name, card count), the copies it "
         "holds (copy_id, printing_id, finish, the list line it fills or null, and pack_id: "
@@ -2545,10 +2548,11 @@ TOOLS = (
         _build_cube_list),
     ToolSpec(
         "hold_cube_copies",
-        "Take owned copies for a cube, by copy id. Each must be owned, in no binder or box and "
-        "held by no deck or cube; otherwise the whole call is refused, naming each copy "
+        "Take copies for a cube, by copy id. Each must be owned or ordered, in no binder or "
+        "box and held by no deck or cube; otherwise the whole call is refused, naming each copy "
         "and why, and nothing changes. A held copy is reserved: no deck can take it. "
-        "Editing the cube's list never moves a copy. Returns what get_cube returns.",
+        "Editing the cube's list never moves a copy. Receiving an ordered copy keeps it in the "
+        "cube. Returns what get_cube returns.",
         _object({"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
                 ("id", "copy_ids")),
         _hold_cube_copies),

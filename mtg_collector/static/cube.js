@@ -225,7 +225,7 @@ let cubeModal = null;
 function cubeModalExtra(c) {
   if (!c.counts) return '';
   const n = c.counts;
-  return `<div class="cube-counts"><span><b>${n.held}</b> held</span><span><b>${n.on_order}</b> on order</span><span><b>${n.free}</b> free</span><span><b>${n.elsewhere}</b> elsewhere</span><span><b>${n.to_buy}</b> to buy</span></div>
+  return `<div class="cube-counts"><span><b>${n.held}</b> held</span><span><b>${n.on_order + n.held_on_order}</b> on order</span><span><b>${n.free}</b> free</span><span><b>${n.elsewhere}</b> elsewhere</span><span><b>${n.to_buy}</b> to buy</span></div>
     ${c.held.length ? `<div class="cube-counts">Held printings: ${cubeEsc(c.held.map(h => h.printing_id).join(', '))}</div>` : ''}`;
 }
 
