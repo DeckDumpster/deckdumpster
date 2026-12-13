@@ -207,7 +207,25 @@ def test_a_deck_with_no_plan_shows_every_copy_as_held_and_none_short(open_deck):
     for status in ["short", "to-buy", "not-on-list"]:
         _choose(page, status)
         assert _names(page) == [], status
-        assert page.locator("#type-groups").inner_text() == "No cards match."
+        assert page.locator("#type-groups .empty-state p").inner_text() == "No matching cards yet."
+
+
+@pytest.mark.parametrize("view, container", [("list", "#type-groups"), ("grid", "#deck-grid")])
+def test_a_filter_that_hides_every_card_offers_them_all_back(open_deck, view, container):
+    page = open_deck(planned=None, view=view)
+    _choose(page, "short")
+    state = page.locator(f"{container} .empty-state")
+    assert state.locator("p").inner_text() == "No matching cards yet."
+    state.get_by_role("button", name="Clear filters").click()
+    assert page.locator("#filter-status").input_value() == "all"
+    assert _names(page, view) == ["Grizzly Bears"]
+
+
+def test_a_deck_holding_only_unlisted_copies_is_not_called_empty(open_deck):
+    page = open_deck(planned={"bolt": 1})
+    _choose(page, "not-on-list")
+    assert _names(page) == ["Grizzly Bears"]
+    assert page.locator("#type-groups .empty-state").count() == 0
 
 
 def test_the_grid_view_narrows_the_same_way(open_deck):

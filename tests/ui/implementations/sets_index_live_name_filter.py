@@ -36,7 +36,7 @@ def steps(harness):
     harness.fill_by_placeholder(FILTER, "zzzz")
     harness.assert_element_count("a.set-tile:not([hidden])", 0)
     harness.assert_visible("#sets-no-match")
-    harness.assert_text_present("No set matches that filter.")
+    harness.assert_text_present("No matching sets yet.")
 
     # Clearing restores everything.
     harness.fill_by_placeholder(FILTER, "")

@@ -9,6 +9,7 @@
 <title>Explore Sheets</title>
 <link rel="stylesheet" href="/static/shared-card-tile.css">
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -283,14 +284,6 @@ button.nav-secondary:hover { background: #e94560; border-color: #e94560; }
   font-weight: 600;
 }
 
-.empty-state {
-  color: #555;
-  font-style: italic;
-  font-size: 0.9rem;
-  padding: 32px;
-  text-align: center;
-}
-
 /* Zoom overlay */
 #zoom-overlay {
   display: none;
@@ -355,7 +348,6 @@ button.nav-secondary:hover { background: #e94560; border-color: #e94560; }
 </div>
 
 <div class="content" id="content">
-  <div class="empty-state">Select a set and product to explore booster sheets</div>
 </div>
 
 <div id="zoom-overlay"><img id="zoom-img" src="" alt=""></div>
@@ -364,6 +356,8 @@ button.nav-secondary:hover { background: #e94560; border-color: #e94560; }
 <script src="/static/shared-card-tile.js"></script>
 <script>
 const setInput = document.getElementById('set-input');
+document.getElementById('content').innerHTML = emptyState('No booster sheets yet.',
+  {label: 'Choose a set', onclick: "document.getElementById('set-input').focus()"});
 const setDropdown = document.getElementById('set-dropdown');
 const productRadios = document.getElementById('product-radios');
 const packBtn = document.getElementById('pack-btn');
@@ -619,7 +613,7 @@ async function loadSheets() {
   }
 
   if (data.error) {
-    content.innerHTML = `<div class="empty-state">${data.error}</div>`;
+    content.innerHTML = emptyState(data.error);
     statusEl.textContent = '';
     return;
   }

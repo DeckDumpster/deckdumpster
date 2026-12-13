@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/static/shared-card-table.css">
 <link rel="stylesheet" href="/static/shared-card-modal.css">
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -492,14 +493,6 @@ a.badge.link:hover { color: #fff; background: #555; border-color: #777; }
   background: linear-gradient(135deg, #3e2a0f, #4e3a1a);
   border: 1px solid #76521a;
   color: #e3c87e;
-}
-
-.empty-state {
-  color: #555;
-  font-style: italic;
-  font-size: 0.9rem;
-  padding: 32px;
-  text-align: center;
 }
 
 /* Card detail modal: shared-card-modal.css */
@@ -1332,9 +1325,7 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
   <div class="pill-group" id="col-config-dropdown"></div>
 </aside>
 <div class="layout">
-  <div class="main" id="main">
-    <div class="empty-state">Loading collection...</div>
-  </div>
+  <div class="main" id="main"></div>
 </div>
 
 <div id="stats-modal-overlay">
@@ -1391,6 +1382,7 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
   </div>
 </div>
 
+<script src="/static/shared.js"></script>
 <script src="/static/shared-card-table.js"></script>
 <script src="/static/shared-card-modal.js"></script>
 <script src="/static/buy-lists.js"></script>
@@ -1407,6 +1399,7 @@ const viewTableBtn = document.getElementById('view-table-btn');
 const viewGridBtn = document.getElementById('view-grid-btn');
 const main = document.getElementById('main');
 const statusEl = document.getElementById('status');
+main.innerHTML = emptyState('Loading collection…');
 let _currentModalCard = null;
 const colConfigDropdown = document.getElementById('col-config-dropdown');
 const colDrawer = document.getElementById('col-drawer');
@@ -1763,8 +1756,6 @@ function handleSortClick(colKey) {
 }
 
 // --- Rarity/set border colors ---
-const RARITY_COLORS = {common: '#111', uncommon: '#6a6a6a', rare: '#c9a816', mythic: '#d4422a'};
-function getRarityColor(rarity) { return RARITY_COLORS[rarity] || '#111'; }
 
 // --- Card detail modal ---
 let _priceChart = null;
@@ -2148,7 +2139,6 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && statsModalOverlay.classList.contains('active')) closeStatsModal();
 });
 
-const DFC_LAYOUTS = ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token', 'art_series'];
 
 // --- Price history chart ---
 const PRICE_SERIES_COLORS = {
@@ -3172,13 +3162,19 @@ function render() {
   else renderGrid();
 }
 
+function noCardsState() {
+  return searchInput.value.trim()
+    ? emptyState('No matching cards yet.', {label: 'Clear search', onclick: "document.getElementById('search-clear').click()"})
+    : emptyState('No cards yet.', {label: 'Upload photos', href: '/upload'});
+}
+
 function renderTable() {
   if (_tableScrollCleanup) { _tableScrollCleanup(); _tableScrollCleanup = null; }
 
   const savedScrollX = window.scrollX;
 
   if (totalMatches === 0) {
-    main.innerHTML = '<div class="empty-state">No cards found</div>';
+    main.innerHTML = noCardsState();
     return;
   }
 
@@ -3402,7 +3398,7 @@ function renderGrid() {
   if (_gridScrollCleanup) { _gridScrollCleanup(); _gridScrollCleanup = null; }
 
   if (totalMatches === 0) {
-    main.innerHTML = '<div class="empty-state">No cards found</div>';
+    main.innerHTML = noCardsState();
     return;
   }
 
@@ -3858,7 +3854,7 @@ function renderWishlistPanel() {
   const list = document.getElementById('wishlist-panel-list');
   const entries = Object.values(wishlistMap);
   if (entries.length === 0) {
-    list.innerHTML = '<div class="empty-state" style="padding:16px">Wishlist is empty</div>';
+    list.innerHTML = emptyState('No wishlist cards yet.', {label: "Find cards you don't own", href: '/collection?q=is%3Aunowned'});
     return;
   }
   list.innerHTML = entries.map(e => {
