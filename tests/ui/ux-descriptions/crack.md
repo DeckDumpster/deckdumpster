@@ -7,7 +7,7 @@ Route: `/crack`
 
 ## 1. Page Purpose
 
-The Crack-a-Pack page is a virtual booster pack simulator for Magic: The Gathering. Users select a set and product type (e.g., draft booster, collector booster), then generate a randomized pack of cards based on actual set sheet data. Cards can be opened in "surprise" mode (face-down, revealed one at a time) or all-at-once mode. Users can pick favorite cards from the pack into a persistent picks list stored in localStorage, view card prices from Scryfall (TCGplayer) and Card Kingdom, zoom into card images, adjust the grid layout, and share/restore specific pack states via URL hash. The page also links to an "Explore Sheets" page for the selected set/product.
+The Crack-a-Pack page is a virtual booster pack simulator for Magic: The Gathering. Users select a set and product type (e.g., draft booster, collector booster), then generate a randomized pack of cards based on actual set sheet data. Cards can be opened in "surprise" mode (face-down, revealed one at a time) or all-at-once mode. Users can pick favorite cards from the pack into a persistent picks list stored in localStorage, view card prices from Scryfall (TCGplayer) and Card Kingdom, view a card large, see how many copies they own and add one, adjust the grid layout, and share/restore specific pack states via URL hash. The page also links to an "Explore Sheets" page for the selected set/product.
 
 ---
 
@@ -47,21 +47,19 @@ The Crack-a-Pack page is a virtual booster pack simulator for Magic: The Gatheri
 |---------|---------------|------|-------------|
 | Pack header | `pack-header` | `<h2>` | Displays pack metadata after generation: "{set_code} {product} -- {N} cards (variant {index}, {pct}%) -- ${total}". Default text: "Select a set and open a pack". |
 | Pack grid | `pack-grid` | `<div>` with class `pack-grid` | CSS Grid container for card slots. Column count controlled by `--grid-cols` CSS variable (default 5, or 3 on screens < 600px). |
-| Card slots | `.card-slot` (dynamically created) | `<div>` | Each card in the pack. Has `data-printing-id` and `data-index` attributes. Click behavior depends on state: if face-down (class `face-down`), click flips the card face-up with a 0.5s CSS rotateY(180deg) transition; if face-up, click toggles the card as a "pick". Picked cards get class `picked` which adds a red glow border and a "PICKED" badge overlay (top-right). Each slot contains a `.card-img-wrap` with front/back faces, and a `.card-info` bar with badges. |
-| Card image wrapper | `.card-img-wrap` | `<div>` | Contains front and back faces for the flip animation. Uses CSS 3D transforms (`perspective: 800px`, `transform-style: preserve-3d`). Has `--rarity-color` and `--set-color` CSS variables controlling the gradient border. Aspect ratio: 488/680. |
-| Card front | `.card-front` | `<div>` | Shows the card image. Gets class `foil` for foil cards, which adds a rainbow wash overlay (repeating-linear-gradient with `mix-blend-mode: color`) and an animated light streak (3s ease-in-out infinite `foil-streak` animation). |
+| Card slots | `.card-slot` (dynamically created) | `<div>` | Each card in the pack. Has `data-printing-id` and `data-index` attributes. If face-down (class `face-down`), click turns the card face-up; if face-up, click toggles the card as a "pick". Picked cards get class `picked`, a red glow border and a "PICKED" badge. Each slot holds the shared card tile (`.sheet-card`) and a `.card-back`. |
+| Card tile | `.sheet-card` | `<div>` | The shared tile (`shared-card-tile.js`): rarity/set border, foil wash on foil cards, treatment badges and price links over the art. Invisible while the slot is face-down. |
+| Ownership and add | `.sheet-card .finish-pip`, `.tile-view` | `<button>` | One pip per finish under the art, filled when held; a click adds a copy of it. A card not held is dimmed. The magnifying glass over the art opens the card modal. Neither picks the card. |
 | Card back | `.card-back` | `<div>` | Shows `/static/card_back.jpeg`. Visible when card is face-down via `backface-visibility` and `rotateY(180deg)`. |
-| Zoom badge | `.badge.zoom-badge` (per card) | `<span>` | Magnifying glass icon on each card's info bar. Clicking opens the zoom overlay with that card's image. Does nothing if the card is face-down (click is ignored). Uses `event.stopPropagation()` to prevent toggling the pick. |
 | SF badge | `a.badge.link` | `<a>` | Scryfall link with optional TCGplayer price (e.g., "SF $1.50"). Opens in new tab. Shown per card based on `price_sources` setting. Uses `event.stopPropagation()` to prevent toggling the pick. |
 | CK badge | `a.badge.link` | `<a>` | Card Kingdom link with optional CK price (e.g., "CK $2.00"). Opens in new tab. Only shown if `card.ck_url` exists and `ck` is in `price_sources` setting. Uses `event.stopPropagation()` to prevent toggling the pick. |
 | Treatment badges | `.badge.treatment` | `<span>` | Shown per card for special treatments: BL (borderless), SC (showcase), EA (extended art), FA (full art). Teal-colored with gradient background. |
 
-### Zoom Overlay
+### Card Modal
 
 | Element | ID | Type | Description |
 |---------|----|------|-------------|
-| Zoom overlay | `zoom-overlay` | `<div>` | Full-screen fixed overlay with semi-transparent black background (rgba(0,0,0,0.75)). Hidden by default; shown (class `active`) when a zoom badge is clicked. Clicking anywhere on the overlay closes it. |
-| Zoom image | `zoom-img` | `<img>` | Large card image displayed centered in the overlay. Max height 85vh, max width 90vw. Rounded corners (16px) with heavy box shadow. |
+| Card modal | `.card-modal-overlay` | `<div>` | The shared card modal, shown with class `active`, holding the condition and a stepper per finish. Closed by `.card-modal-close`, Escape, or a click outside it. |
 
 ### Picks Panel (Right Sidebar)
 
@@ -70,7 +68,7 @@ The Crack-a-Pack page is a virtual booster pack simulator for Magic: The Gatheri
 | Picks heading | n/a | `<h2>` | Static text "Picks" with pick count span. |
 | Pick count | `pick-count` | `<span>` | Shows "(N)" where N is the number of picked cards. Updates dynamically. |
 | Clear All button | `clear-picks` | `<button>` | Clears all picks from the list and localStorage. Styled with gray background that turns red on hover. |
-| Pick list | `pick-list` | `<ul>` with class `pick-list` | Vertical list of picked cards. Shows empty state message "Click cards to pick them" when no picks exist. |
+| Pick list | `pick-list` | `<ul>` with class `pick-list` | Vertical list of picked cards. Shows empty state message "No picks yet. Click cards to pick them." when no picks exist. |
 | Pick items | `.pick-item` (dynamically created) | `<li>` | Each picked card displays: thumbnail image (40px wide), card name, set code + collector number, price/treatment badges, and a remove button (x). Has a left-edge color stripe using `--rarity-color`/`--set-color` gradient. Clickable (cursor: pointer). |
 | Remove pick button | `.remove-pick` | `<span>` | "x" character on each pick item. Clicking removes that card from picks. Uses `event.stopPropagation()`. Turns red on hover. |
 
@@ -105,7 +103,7 @@ The Crack-a-Pack page is a virtual booster pack simulator for Magic: The Gatheri
 3. Button disables; status shows "Generating pack...".
 4. POST to `/api/generate` with `{set_code, product}`.
 5. Pack header updates with set code, product, card count, variant info, and total price.
-6. Cards render face-up in the grid. Each card shows its image, zoom badge, price badges, and treatment badges.
+6. Cards render face-up in the grid. Each card shows its image, price and treatment badges, its view button and its finish pips.
 7. URL hash updates with set, product, seed, surprise=0, and all card indices as revealed.
 8. "Reveal All" button is disabled (no face-down cards).
 9. "Open Pack" button re-enables.
@@ -166,17 +164,17 @@ The Crack-a-Pack page is a virtual booster pack simulator for Magic: The Gatheri
 
 1. User clicks "Clear All" button in the picks panel.
 2. All picks are removed.
-3. Picks panel shows empty state: "Click cards to pick them".
+3. Picks panel shows empty state: "No picks yet. Click cards to pick them.".
 4. Pick count shows "(0)".
 5. All "PICKED" overlays are removed from the pack grid.
 6. localStorage is cleared of picks.
 
-### Flow 11: Zoom Into a Card
+### Flow 11: View a Card and Add It
 
 1. A face-up card is displayed in the pack grid.
-2. User clicks the magnifying glass zoom badge below the card.
-3. Full-screen overlay appears with the card image at large size (up to 85vh x 90vw).
-4. User clicks anywhere on the overlay to close it.
+2. User clicks a finish pip below the card to add a copy, or the magnifying glass for the card modal.
+3. The card modal opens with the large image, the condition and a stepper per finish.
+4. User chooses a condition and steps a finish up or down; the pips follow. The condition is used by later pip clicks too.
 
 ### Flow 12: Adjust Grid Column Count
 
@@ -246,17 +244,17 @@ The Crack-a-Pack page is a virtual booster pack simulator for Magic: The Gatheri
 - First product is auto-checked. The native radio inputs are hidden; labels are styled as pill toggles.
 
 ### Card Flip Animation
-- Cards use CSS 3D transforms. Face-down cards have `transform: rotateY(180deg)` on the `.card-img-wrap`, showing the card back (which itself has `rotateY(180deg)` to appear correctly). Removing the `face-down` class triggers a 0.5s transition back to `rotateY(0)`, revealing the front face.
+- Face-down cards show `.card-back`; the tile is invisible. Removing `face-down` turns the back away and the tile in.
 
 ### Foil Animation
-- Foil cards (where `card.foil === true`) get class `foil` on `.card-front`.
+- Foil cards (where `card.foil === true`) get class `foil` on `.sheet-card-img-wrap`.
 - Two pseudo-elements provide the effect:
   - `::before`: static rainbow wash overlay using `repeating-linear-gradient` at 135deg with `mix-blend-mode: color`.
   - `::after`: animated light streak using `linear-gradient` with `background-position` animation (`foil-streak` keyframes, 3s ease-in-out infinite). The streak moves from bottom-right to top-left.
 - Both pseudo-elements are hidden when the card is face-down.
 
 ### Rarity/Set Border Colors
-- Each card's `.card-img-wrap` has a gradient border from `--rarity-color` (top) to `--set-color` (bottom).
+- Each tile's `.sheet-card-img-wrap` has a gradient border from `--rarity-color` (top) to `--set-color` (bottom).
 - Rarity colors: common=#111, uncommon=#6a6a6a, rare=#c9a816 (gold), mythic=#d4422a (red).
 - Set color: if the card's set code differs from the pack's set code (bonus sheet / guest card), the bottom gradient is purple (#5c2d91); otherwise #111.
 
@@ -331,7 +329,7 @@ Each card object in the generate response must include:
 - "Explore Sheets" button is disabled.
 - Pack header shows: "Select a set and open a pack".
 - Pack grid is empty.
-- Picks panel shows "(0)" count and "Click cards to pick them" in italic gray text.
+- Picks panel shows "(0)" count and "No picks yet. Click cards to pick them."
 - CK status shows one of: "CK: {time} ago", "CK: not loaded", or "CK: unavailable".
 - Status text shows "Loading sets...".
 
@@ -354,7 +352,7 @@ Each card object in the generate response must include:
 - Pack header shows pack metadata with variant and price info.
 - Cards are displayed face-up in the grid, showing card images with rarity-colored gradient borders.
 - Foil cards have rainbow wash and animated light streak effects.
-- Each card has a zoom badge and price/treatment badges below it.
+- Each card has price and treatment badges over its art, a view button among them, and finish pips below it.
 - "Reveal All" is disabled (no face-down cards).
 - "Open Pack" button is re-enabled.
 
@@ -380,10 +378,8 @@ Each card object in the generate response must include:
 - Pick items listed vertically, each with left-edge rarity/set color stripe.
 - "Clear All" button is visible.
 
-### Zoom Overlay Active
-- Full-screen dark overlay covers the page.
-- Large card image centered on screen.
-- Cursor is pointer (click anywhere to close).
+### Card Modal Open
+- The shared card modal: large image, card details, the condition and per-finish steppers
 
 ### CK Prices Loading State
 - Prices status text shows "CK: downloading..." in red (#e94560) color.

@@ -115,7 +115,7 @@ function buildFinishPips(card) {
 
 /**
  * The footer row under the art: the collector number at the left, exactly as
- * stored and prefixed `#` (never parsed -- `12a` and `★7` are real), and the
+ * stored and prefixed `#` (never parsed -- `12a` and `★7` are real), then the
  * finish pips at the right. Empty when there is neither.
  */
 function buildTileFooter(card, opts) {
@@ -149,6 +149,8 @@ function isCardUnowned(card) {
  *   showBadges   — the badge row under the art
  *   showPips     — the per-finish pips in the footer row (binder's one-click add)
  *   showNumber   — the collector number, `#345`, at the left of the footer row
+ *   showView     — a badge over the art to view the card, for a page whose art
+ *                  click does something else
  *   selectable   — a selection checkbox over the art
  *   lazy         — loading="lazy" on the image (default true)
  *   packSetCode  — set being browsed; off-set cards get the purple outer edge
@@ -172,9 +174,9 @@ function buildCardTile(card, opts) {
 
   const rarityColor = getRarityColor(card.rarity);
   const setColor = getSetColor(card.set_code, opts.packSetCode);
-  // A foil wash belongs on a card that is foil, never on a pocket you have not
-  // filled — an unowned tile has no finish to be foil in.
-  const isFoil = !isUnowned && (card.foil || card.finish === 'foil' || card.finish === 'etched');
+  // A foil wash belongs on a card that is foil: a booster pull that says so,
+  // or a held copy's finish. A pocket you have not filled has no finish.
+  const isFoil = card.foil || (!isUnowned && (card.finish === 'foil' || card.finish === 'etched'));
   const foilClass = isFoil ? ' foil' : '';
 
   const qty = opts.showQty && !isUnowned && card.qty > 1
@@ -185,7 +187,9 @@ function buildCardTile(card, opts) {
     ? `<input type="checkbox" class="select-checkbox"${opts.selected ? ' checked' : ''}>` : '';
 
   const loading = opts.lazy === false ? '' : ' loading="lazy"';
-  const badgeHtml = opts.showBadges ? buildCardTileBadges(card) : '';
+  const view = opts.showView
+    ? `<button type="button" class="badge tile-view" title="View card" aria-label="View ${esc(card.name)}">&#128269;</button>` : '';
+  const badgeHtml = view + (opts.showBadges ? buildCardTileBadges(card) : '');
   // Treatment badges and price links both ride over the art, so neither costs
   // the tile a row of height.
   const priceHtml = opts.showBadges ? buildPriceOverlay(card, opts.priceSources) : '';

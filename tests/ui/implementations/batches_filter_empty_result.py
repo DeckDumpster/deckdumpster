@@ -15,7 +15,7 @@ def steps(harness):
     harness.click_by_text("OCR")
 
     # Verify empty state message appears
-    harness.wait_for_text("No batches yet")
+    harness.wait_for_text("No OCR batches yet")
 
     harness.screenshot("empty_filtered")
 

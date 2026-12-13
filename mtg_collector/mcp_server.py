@@ -205,6 +205,10 @@ def _search_description() -> str:
         "appear only when they hold for every copy in the row, so a row without them may "
         "still hold placed "
         "copies: is:unassigned counts the free ones (held by no deck or cube, in no binder), and get_card lists each copy's deck and cube.",
+        "A row's location is the deck, cube, binder or order (while in the mail) that "
+        "holds its copies, as {kind, id, name}: kind unassigned when nothing holds them, "
+        "mixed when they are not all in one place, and null when there is no copy. Its "
+        "status is mixed when the copies' statuses differ.",
     ]
     lines += ["", f"Each result also carries the card's rules fields: {_RULES_FIELDS}."]
     return "\n".join(lines)
@@ -1581,13 +1585,8 @@ def _generate_booster(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
         generator = _booster_source(tenant, set_code, product)
         seed = args.get("seed")
-        pack = booster_pack(generator, conn, set_code, product,
+        return booster_pack(generator, conn, set_code, product,
                             seed=None if seed is None else int(seed))
-        owned = set_browse.owned_by_finish(
-            conn, list({card["printing_id"] for card in pack["cards"]}))
-        for card in pack["cards"]:
-            card["owned_qty"] = sum(owned.get(card["printing_id"], {}).values())
-        return pack
 
 
 def _get_booster_sheets(tenant: _Tenant, args: dict) -> dict:
@@ -2539,9 +2538,9 @@ TOOLS = (
     ToolSpec(
         "generate_booster",
         "Open a virtual booster pack; nothing is added to the collection (add_copy does "
-        f"that). {_BOOSTER_HELP} Returns the pack's cards with prices and owned_qty (the "
-        "caller's owned copies of that printing, any finish), and the seed, which opens "
-        "the same pack again when passed back.",
+        f"that). {_BOOSTER_HELP} Returns the pack's cards with prices, owned (the "
+        "caller's owned copies of that printing per finish) and owned_qty (their sum), and "
+        "the seed, which opens the same pack again when passed back.",
         _object({**_BOOSTER_PROPERTIES,
                  "seed": {"type": "integer", "minimum": 0, "maximum": _SQLITE_INT_MAX}},
                 ("set_code", "product")),
@@ -2549,8 +2548,8 @@ TOOLS = (
     ToolSpec(
         "get_booster_sheets",
         "How a booster product is built: variants (each with its probability and how many "
-        "cards it draws from each sheet) and sheets (each card with its weight, pull_rate "
-        f"and prices). {_BOOSTER_HELP}",
+        "cards it draws from each sheet) and sheets (each card with its weight, pull_rate, "
+        f"prices and the caller's owned copies). {_BOOSTER_HELP}",
         _object(_BOOSTER_PROPERTIES, ("set_code", "product")),
         _get_booster_sheets),
     ToolSpec(

@@ -80,3 +80,27 @@
   justify-content: center;
   font-variant-numeric: tabular-nums;
 }
+
+/* --- The steppers and what a refused add says (shared-pip-add.js) ------ */
+
+/* A step the server rejected, said in the modal it was clicked in — the tile
+   behind it may well be off screen. */
+.binder-error {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #e94560;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.binder-error:empty { display: none; }
+
+/* A pip add that the server rejected: the local increment is rolled back and
+   the failure is said on the tile it happened on, not page-wide. */
+.pip-error {
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: #e94560;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-top: 2px;
+}

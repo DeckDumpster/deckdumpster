@@ -126,7 +126,7 @@ function drawCards() {
   const cards = [...binderCards].sort(CARD_COMPARE[binderState.sort]);
   const target = binderEl('binder-cards');
   if (!cards.length) {
-    target.innerHTML = '<p class="empty-state">No cards in this binder</p>';
+    target.innerHTML = emptyState('No cards in this binder yet.', {label: 'Add Cards', onclick: 'openPicker()'});
     return;
   }
   // Page order runs across every type and set, so it is shown as one list.

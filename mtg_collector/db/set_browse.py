@@ -324,13 +324,13 @@ def _completion(conn: sqlite3.Connection, set_code: str, ceiling: Optional[int])
 
 
 def owned_by_finish(conn: sqlite3.Connection, printing_ids: List[str]) -> dict:
-    """{printing_id: {finish: qty}} for those of ``printing_ids`` that are held.
+    """{printing_id: {finish: qty}} for the printings asked about that are held.
 
     A separate statement rather than a second grouping level in the page query:
     grouping by (printing_id, finish) there would put a printing held in two
     finishes on two rows, and paging a result whose rows are not printings drops
-    and duplicates pockets.  Callers bound it: a page is at most 1000, a booster
-    a few dozen.
+    and duplicates pockets.  The caller bounds the ids: `limit` here, a batch
+    in `browse_cards`.
     """
     if not printing_ids:
         return {}
@@ -346,16 +346,20 @@ def owned_by_finish(conn: sqlite3.Connection, printing_ids: List[str]) -> dict:
     return out
 
 
-def _row_to_card(row: sqlite3.Row, owned_finishes: dict) -> dict:
-    """One printing, shaped for shared-card-tile.js.
+def finish_counts(finishes: List[str], held: dict) -> list:
+    """The tile's pip row: [{finish, qty}] per finish the printing exists in.
 
-    `owned` carries an entry per finish the printing exists in -- including the
-    empty ones, because that is the pip row the grid draws -- plus any finish
-    actually held that the catalogue does not list, so `qty` always equals the
-    sum of the entries.
+    Empty finishes are included, because an unfilled pip is the one to add, and
+    so is any finish held that the catalogue does not list, so the entries
+    always sum to the copies held.
     """
+    listed = list(finishes) + [f for f in held if f not in finishes]
+    return [{"finish": f, "qty": held.get(f, 0)} for f in listed]
+
+
+def _row_to_card(row: sqlite3.Row, owned_finishes: dict) -> dict:
+    """One printing, shaped for shared-card-tile.js."""
     finishes = json.loads(row["finishes"]) if row["finishes"] else []
-    listed = list(finishes) + [f for f in owned_finishes if f not in finishes]
     return {
         "printing_id": row["printing_id"],
         "set_code": row["set_code"],
@@ -375,7 +379,7 @@ def _row_to_card(row: sqlite3.Row, owned_finishes: dict) -> dict:
         "promo": bool(row["promo"]),
         "finishes": finishes,
         "foil_kinds": foil_kinds(row["promo_types"]),
-        "owned": [{"finish": f, "qty": owned_finishes.get(f, 0)} for f in listed],
+        "owned": finish_counts(finishes, owned_finishes),
         "qty": row["qty"],
         "wishlist_id": row["wishlist_id"],
         "wishlist_priority": row["wishlist_priority"],

@@ -74,7 +74,7 @@ The Set Value Analysis page (`/set-value`) allows users to analyze the price dis
 
 ### Flow 1: Basic Set Value Analysis
 
-1. Page loads. The empty state message is shown: "Select one or more sets and click Analyze to view value distribution."
+1. Page loads. The empty state message is shown: "No analysis yet." with a "Choose sets" button.
 2. On page load, `GET /api/cached-sets` is called to populate the set list.
 3. User clicks or focuses the "Search sets..." input field.
 4. The dropdown opens showing up to 50 sets (all sets if no filter text).
@@ -216,7 +216,7 @@ Notes:
 ## Visual States
 
 ### State 1: Initial / Empty State
-- **Visible:** Header with home link and title. Set search input (empty). Source toggle (TCGplayer active). Type toggle (Normal active). Analyze button (disabled, grayed out). Empty state message: "Select one or more sets and click Analyze to view value distribution."
+- **Visible:** Header with home link and title. Set search input (empty). Source toggle (TCGplayer active). Type toggle (Normal active). Analyze button (disabled, grayed out). Empty state message: "No analysis yet." with a "Choose sets" button.
 - **Hidden:** Selected pills area (empty), filter bar, summary stats, chart, loading indicator, top 20 table.
 
 ### State 2: Sets Selected, Pre-Analysis

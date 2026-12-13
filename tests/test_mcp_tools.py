@@ -2888,10 +2888,9 @@ def test_generate_booster_returns_a_whole_pack_with_the_callers_owned_counts(wor
     world.ok("add_copy", printing_id=drawn, finish=json.loads(finish)[0], qty=2)
     again = world.ok("generate_booster", set_code="fdn", product="play", seed=7)
     assert [c["owned_qty"] for c in again["cards"] if c["printing_id"] == drawn][0] == 2
-    without = [{k: v for k, v in c.items() if k != "owned_qty"} for c in again["cards"]]
     http = world.api("POST", "/api/generate",
                      json={"set_code": "fdn", "product": "play", "seed": 7})
-    assert without == http["cards"]
+    assert again["cards"] == http["cards"]
     theirs = world.ok("generate_booster", who="bobby", set_code="fdn", product="play", seed=7)
     assert all(card["owned_qty"] == 0 for card in theirs["cards"])
 

@@ -258,7 +258,7 @@ The accordion is a single shared `<div>` that is repositioned in the DOM after t
 
 ### Empty State
 - Grid is empty/hidden.
-- `#empty` div is shown: centered "No recent images" heading with "Upload some photos" link (red text, links to `/upload`).
+- `#empty` div is shown: centered "No recent images yet." with an "Upload some photos" link to `/upload`.
 - Batch Ingest button is hidden.
 - Summary text is empty.
 

@@ -9,6 +9,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Decks</title>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <link rel="stylesheet" href="/static/list-page.css">
 </head>
 <body>
@@ -32,11 +33,6 @@
       <option value="ready">Ready</option>
       <option value="constructed">Constructed</option>
     </select>
-    <div class="view-toggle-group">
-      <button class="secondary" id="view-grid-btn" title="Card view"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="6" height="6" rx="1"/><rect x="9" y="1" width="6" height="6" rx="1"/><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg></button>
-      <button class="secondary" id="view-table-btn" title="Table view"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="2" width="14" height="2" rx=".5"/><rect x="1" y="7" width="14" height="2" rx=".5"/><rect x="1" y="12" width="14" height="2" rx=".5"/></svg></button>
-    </div>
-    <button onclick="showCreateModal()">New Deck</button>
     <button class="secondary" onclick="createGroup()">New Group</button>
   </div>
   <span id="status"></span>
@@ -47,9 +43,7 @@
   <div id="list-view" class="list-view active">
     <div id="group-list"></div>
     <div id="deck-grid"></div>
-    <div id="empty-state" class="empty-state" style="display:none">
-      No decks yet. Click "New Deck" to create one.
-    </div>
+    <div id="empty-state" style="display:none"></div>
   </div>
 
 </main>
@@ -66,30 +60,7 @@
     </div>
 
     <!-- Blank mode -->
-    <div class="mode-section active" id="mode-blank">
-      <div class="form-group">
-        <label>Name *</label>
-        <input type="text" id="f-name" placeholder="My Commander Deck">
-      </div>
-      <div class="form-group">
-        <label>Format</label>
-        <select id="f-format">
-          <option value="">-- None --</option>
-          <option value="commander">Commander / EDH</option>
-          <option value="jumpstart">Jumpstart</option>
-          <option value="standard">Standard</option>
-          <option value="modern">Modern</option>
-          <option value="pioneer">Pioneer</option>
-          <option value="legacy">Legacy</option>
-          <option value="vintage">Vintage</option>
-          <option value="pauper">Pauper</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label>Description</label>
-        <textarea id="f-description" rows="2"></textarea>
-      </div>
-    </div>
+    <div class="mode-section active" id="mode-blank"></div>
 
     <!-- Precon mode -->
     <div class="mode-section" id="mode-precon">
@@ -166,47 +137,43 @@
 </div>
 
 <script src="/static/shared.js"></script>
+<script src="/static/container-list.js"></script>
+<script src="/static/deck-list.js"></script>
 <script>
 let decks = /*INIT_DATA*/;
-let viewMode = localStorage.getItem('decks-view') || 'grid';
-let sortCol = 'name';
-let sortAsc = true;
-
-// ===== View Toggle =====
-
-function setView(mode) {
-  viewMode = mode;
-  localStorage.setItem('decks-view', mode);
-  document.getElementById('view-grid-btn').classList.toggle('active', mode === 'grid');
-  document.getElementById('view-table-btn').classList.toggle('active', mode === 'table');
-  renderDeckList();
-}
-
-document.getElementById('view-grid-btn').addEventListener('click', () => setView('grid'));
-document.getElementById('view-table-btn').addEventListener('click', () => setView('table'));
+const deckList = containerList({
+  ...DECK_LIST,
+  key: 'decks',
+  controls: document.getElementById('list-controls'),
+  newButton: {label: 'New Deck', id: 'new-deck', onClick: showCreateModal},
+  onChange: renderDeckList,
+});
 
 // ===== List View =====
 
 let groups = [];
+document.getElementById('mode-blank').innerHTML = blankDeckFieldsHtml();
 
 async function loadDecks() {
   const res = await fetch('/api/deck-groups');
   if (!res.ok) throw new Error('deck groups: ' + res.status);
   groups = await res.json();
-  setView(viewMode);
+  renderDeckList();
 }
 
 function renderGroups(statusFilter) {
-  document.getElementById('group-list').innerHTML = groups.map(g => {
+  const list = document.getElementById('group-list');
+  const open = new Set([...list.querySelectorAll('details[open]')].map(d => d.dataset.group));
+  list.innerHTML = groups.map(g => {
     let members = decks.filter(d => d.deck_group === g.name);
     if (statusFilter) members = members.filter(d => (d.state || 'idea') === statusFilter);
-    return `<details class="deck-group" data-group="${g.id}">
+    return `<details class="deck-group" data-group="${g.id}" ${open.has(String(g.id)) ? 'open' : ''}>
       <summary>
         <span class="group-name">${esc(g.name)}</span>
         <span class="group-meta">${g.deck_count} decks · ${g.card_count} cards · ${formatPrice(g.total_value)}</span>
         <a href="/deck-groups/${g.id}">Open group</a>
       </summary>
-      <div class="deck-grid">${members.map(d => renderDeckCard(d)).join('')}</div>
+      <div class="group-body">${deckList.html(members)}</div>
     </details>`;
   }).join('') + (groups.length ? '<h3 class="ungrouped-header">Ungrouped</h3>' : '');
 }
@@ -221,27 +188,6 @@ async function createGroup() {
   });
   if (!res.ok) { alert('Create failed: ' + await res.text()); return; }
   window.location.href = '/deck-groups/' + (await res.json()).id;
-}
-
-const STATE_LABELS = {
-  'idea': 'Idea',
-  'ready': 'Ready',
-  'constructed': 'Constructed',
-};
-
-const STATE_ORDER = ['idea', 'ready', 'constructed'];
-
-function getCardCount(d) {
-  const st = d.state || 'idea';
-  const isVirtual = st !== 'constructed';
-  return isVirtual && d.card_count === 0 && d.expected_card_count ? d.expected_card_count : d.card_count;
-}
-
-function getNotes(d) {
-  const text = d.plan || d.description || '';
-  if (!text) return '';
-  const words = text.split(/\s+/);
-  return words.length > 25 ? words.slice(0, 25).join(' ') + '...' : text;
 }
 
 function renderDeckList() {
@@ -260,188 +206,39 @@ function renderDeckList() {
     grid.innerHTML = '';
     empty.style.display = groups.length ? 'none' : '';
     if (groups.length) return;
-    empty.textContent = statusFilter
-      ? `No ${STATE_LABELS[statusFilter].toLowerCase()} decks.`
-      : 'No decks yet. Click "New Deck" to create one.';
+    empty.innerHTML = statusFilter
+      ? emptyState(`No ${STATE_LABELS[statusFilter].toLowerCase()} decks yet.`,
+          {label: 'Show all decks', onclick: "document.getElementById('status-filter').value = ''; renderDeckList()"})
+      : emptyState('No decks yet.', {label: 'New Deck', onclick: 'showCreateModal()'});
     return;
   }
   empty.style.display = 'none';
 
-  if (viewMode === 'table') {
-    renderTable(filtered);
-  } else {
-    renderGrid(filtered);
-  }
-}
-
-// ===== Table View =====
-
-const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-
-function sortDecks(list) {
-  const cmp = (a, b) => {
-    let va, vb;
-    switch (sortCol) {
-      case 'name': {
-        const c = naturalCollator.compare(a.name || '', b.name || '');
-        if (c !== 0) return sortAsc ? c : -c;
-        return a.id - b.id;
-      }
-      case 'colors': va = a.deck_colors || ''; vb = b.deck_colors || ''; break;
-      case 'format': va = (a.format || '').toLowerCase(); vb = (b.format || '').toLowerCase(); break;
-      case 'cards': va = getCardCount(a); vb = getCardCount(b); break;
-      case 'value': va = a.total_value; vb = b.total_value; break;
-      case 'notes': va = getNotes(a).toLowerCase(); vb = getNotes(b).toLowerCase(); break;
-      default: va = ''; vb = '';
-    }
-    if (va < vb) return sortAsc ? -1 : 1;
-    if (va > vb) return sortAsc ? 1 : -1;
-    return 0;
-  };
-  return [...list].sort(cmp);
-}
-
-function onSort(col) {
-  if (sortCol === col) { sortAsc = !sortAsc; } else { sortCol = col; sortAsc = true; }
-  renderDeckList();
-}
-
-function sortArrow(col) {
-  if (sortCol !== col) return '';
-  return `<span class="sort-arrow">${sortAsc ? '\u25B2' : '\u25BC'}</span>`;
-}
-
-function renderTable(filtered) {
-  const cols = [
-    { key: 'name', label: 'Name' },
-    { key: 'colors', label: 'Colors' },
-    { key: 'format', label: 'Format' },
-    { key: 'cards', label: 'Cards' },
-    { key: 'value', label: 'Value' },
-    { key: 'notes', label: 'Notes' },
-  ];
-
-  // Group by state, then sort within each group
-  const byState = {};
-  for (const d of filtered) {
-    const st = d.state || 'idea';
-    if (!byState[st]) byState[st] = [];
-    byState[st].push(d);
-  }
-
-  let html = '';
-  for (const state of STATE_ORDER) {
-    if (!byState[state]) continue;
-    const sorted = sortDecks(byState[state]);
-    const stateCount = sorted.length;
-
-    html += `<div class="format-section">
-      <h2 class="format-header">${esc(STATE_LABELS[state])} <span class="format-count">(${stateCount})</span></h2>`;
-    html += '<table class="deck-table"><thead><tr>';
-    for (const c of cols) {
-      html += `<th data-col="${c.key}">${esc(c.label)}${sortArrow(c.key)}</th>`;
-    }
-    html += '</tr></thead><tbody>';
-    for (const d of sorted) {
-      const fmt = d.format ? d.format.charAt(0).toUpperCase() + d.format.slice(1) : '';
-      html += `<tr>
-        <td><a href="/decks/${d.id}">${esc(d.name)}</a></td>
-        <td>${d.deck_colors ? `<span class="deck-mana">${renderDeckColors(d)}</span>` : ''}</td>
-        <td>${esc(fmt)}</td>
-        <td>${getCardCount(d)}</td>
-        <td>${formatPrice(d.total_value)}</td>
-        <td class="notes-col" title="${esc(d.plan || d.description || '')}">${esc(getNotes(d))}</td>
-      </tr>`;
-    }
-    html += '</tbody></table></div>';
-  }
-
-  const grid = document.getElementById('deck-grid');
-  grid.innerHTML = html;
-
-  // Attach sort handlers
-  grid.querySelectorAll('.deck-table th').forEach(th => {
-    th.addEventListener('click', () => onSort(th.dataset.col));
-  });
-}
-
-// ===== Grid View =====
-
-function renderGrid(filtered) {
-  const formatLabels = {
-    'commander': 'Commander',
-    'jumpstart': 'Jumpstart',
-  };
-  const formatOrder = ['commander', 'jumpstart', null];
-
-  function sortFormats(keys) {
-    return keys.sort((a, b) => {
-      const ai = formatOrder.indexOf(a === 'null' ? null : a);
-      const bi = formatOrder.indexOf(b === 'null' ? null : b);
-      const aIdx = ai >= 0 ? ai : (a ? formatOrder.length - 0.5 : 999);
-      const bIdx = bi >= 0 ? bi : (b ? formatOrder.length - 0.5 : 999);
-      if (aIdx !== bIdx) return aIdx - bIdx;
-      return (a || '').localeCompare(b || '');
-    });
-  }
-
-  const byState = {};
-  for (const d of filtered) {
-    const st = d.state || 'idea';
-    if (!byState[st]) byState[st] = {};
-    const fmt = d.format || null;
-    if (!byState[st][fmt]) byState[st][fmt] = [];
-    byState[st][fmt].push(d);
-  }
-
-  let html = '';
-  for (const state of STATE_ORDER) {
-    if (!byState[state]) continue;
-    const fmtGroups = byState[state];
-    const stateCount = Object.values(fmtGroups).reduce((s, arr) => s + arr.length, 0);
-
-    html += `<div class="format-section">
-      <h2 class="format-header">${esc(STATE_LABELS[state])} <span class="format-count">(${stateCount})</span></h2>`;
-
-    const fmtKeys = sortFormats(Object.keys(fmtGroups));
-    for (const fk of fmtKeys) {
-      const groupDecks = fmtGroups[fk];
-      const fmtLabel = fk && fk !== 'null' ? (formatLabels[fk] || fk.charAt(0).toUpperCase() + fk.slice(1)) : 'Other';
-      if (fmtKeys.length > 1 || (fk && fk !== 'null')) {
-        html += `<h3 style="color:#888;font-size:0.9rem;margin:12px 0 4px;padding-left:4px">${esc(fmtLabel)}</h3>`;
-      }
-      html += `<div class="deck-grid">`;
-      html += groupDecks.map(d => renderDeckCard(d)).join('');
-      html += `</div>`;
-    }
-    html += `</div>`;
-  }
-  document.getElementById('deck-grid').innerHTML = html;
-}
-
-function renderDeckCard(d) {
-  const st = d.state || 'idea';
-  const cardCount = getCardCount(d);
-  return `
-    <div class="deck-card">
-      <h3><a href="/decks/${d.id}">${esc(d.name)}</a></h3>
-      <div class="meta">
-        ${d.deck_colors ? `<span class="deck-mana">${renderDeckColors(d)}</span>` : ''}
-        ${d.is_precon ? '<span><span class="badge precon">Precon</span></span>' : ''}
-        <span><span class="badge state-${st}">${esc(STATE_LABELS[st] || st)}</span></span>
-        ${d.format ? `<span><span class="badge">${esc(d.format)}</span></span>` : ''}
-        ${d.storage_location ? `<span>${esc(d.storage_location)}</span>` : ''}
-        ${d.plan ? `<span class="deck-plan">${esc(d.plan)}</span>` : ''}
-        ${!d.plan && d.description ? `<span>${esc(d.description)}</span>` : ''}
-      </div>
-      <div class="stats">
-        <span>${cardCount} cards</span>
-        <span>${formatPrice(d.total_value)}</span>
-      </div>
-      <div class="deck-links">
-        <a href="/decks/${d.id}">View</a>
-      </div>
+  // One section per state, sorted inside; sorting by state orders the sections.
+  const {col, asc} = deckList.sort;
+  const states = col === 'state' && !asc ? [...STATE_ORDER].reverse() : STATE_ORDER;
+  grid.innerHTML = states.map(state => {
+    const members = filtered.filter(d => (d.state || 'idea') === state);
+    if (!members.length) return '';
+    return `<div class="format-section">
+      <h2 class="format-header">${esc(STATE_LABELS[state])} <span class="format-count">(${members.length})</span></h2>
+      ${deckList.view === 'grid' ? formatSections(members) : deckList.html(members)}
     </div>`;
+  }).join('');
+}
+
+// Tiles are headed by format within a state; sorting by format orders the headings.
+function formatSections(members) {
+  const rank = f => f === 'commander' ? 0 : f === 'jumpstart' ? 1 : f ? 2 : 3;
+  const formats = [...new Set(members.map(d => d.format || ''))]
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const {col, asc} = deckList.sort;
+  if (col === 'format' && !asc) formats.reverse();
+  return formats.map(format => {
+    const heading = formats.length > 1 || format
+      ? `<h3 class="subformat-header">${esc(capitalize(format) || 'Other')}</h3>` : '';
+    return heading + deckList.html(members.filter(d => (d.format || '') === format));
+  }).join('');
 }
 
 // ===== Create Deck =====
@@ -612,9 +409,7 @@ function updateImportPreview(kind) {
 async function saveDeck() {
   if (currentMode === 'blank') {
     const data = {
-      name: document.getElementById('f-name').value.trim(),
-      format: document.getElementById('f-format').value || null,
-      description: document.getElementById('f-description').value.trim() || null,
+      ...blankDeckRead(),
       state: document.getElementById('f-deck-state').value,
       sleeve_color: document.getElementById('f-sleeve').value.trim() || null,
       deck_box: document.getElementById('f-deckbox').value.trim() || null,
@@ -671,30 +466,6 @@ async function saveDeck() {
 
 function closeModal(id) {
   document.getElementById(id).classList.remove('active');
-}
-
-function esc(s) {
-  if (s == null) return '';
-  const d = document.createElement('div');
-  d.textContent = String(s);
-  return d.innerHTML;
-}
-
-function renderDeckColors(deck) {
-  const colorsStr = deck.deck_colors;
-  if (!colorsStr) return '';
-  const valid = ['W', 'U', 'B', 'R', 'G'];
-  // Format: "R:12,B:8,G:3" — already sorted by count desc from SQL
-  const entries = colorsStr.split(',')
-    .map(s => { const [c, n] = s.split(':'); return [c, parseInt(n) || 1]; })
-    .filter(([c]) => valid.includes(c));
-  if (!entries.length) return '';
-  const maxCount = entries[0][1];
-  return entries.map(([color, count]) => {
-    const ratio = maxCount > 1 ? (count - 1) / (maxCount - 1) : 1;
-    const size = (0.7 + ratio * 0.5).toFixed(2);
-    return `<i class="ms ms-${color.toLowerCase()} ms-cost ms-shadow" style="font-size:${size}rem"></i>`;
-  }).join('');
 }
 
 // Close modals on backdrop click

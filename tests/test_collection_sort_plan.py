@@ -269,6 +269,31 @@ class TestNoWholeResultSort:
         assert " ASC" not in order_by, order_by
 
 
+class TestHolderAndStatusSorts:
+    """Location and status are aggregates of a group, so no index orders them:
+    the sort is a temp B-tree, as the price sorts are. What must not happen is a
+    holder join walking its table once per copy."""
+
+    @pytest.mark.parametrize("sort", ["location", "status"])
+    @pytest.mark.parametrize(
+        "params",
+        [{}, {"expand": "copies"}, {"q": "is:unowned"}],
+        ids=["owned", "copies", "is:unowned"],
+    )
+    def test_the_holders_are_reached_by_seeks(self, catalog_db, sort, params):
+        _, rec = _run_collection(catalog_db, sort=sort, **params)
+        sql, sql_params = _page_query(rec)
+        plan = _plan(rec, sql, sql_params)
+        rec.really_close()
+
+        scanned = [
+            step for step in plan
+            if step.split()[:2] in [["SCAN", a] for a in ("dc", "d", "b", "o", "hc", "cu")]
+        ]
+        assert not scanned, "a holder join scans its table:\n  " + "\n  ".join(plan)
+        assert any(step.startswith("SEARCH dc ") for step in plan), plan
+
+
 class TestPagingStaysCorrect:
     """de-3qg's invariant, which the speed-up must not spend."""
 

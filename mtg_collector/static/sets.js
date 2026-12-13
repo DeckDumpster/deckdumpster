@@ -12,12 +12,12 @@ async function loadSets() {
   const res = await fetch('/api/sets/index');
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    body.innerHTML = `<div class="empty-state">${esc(err.error || `Could not load sets (HTTP ${res.status})`)}</div>`;
+    body.innerHTML = emptyState(err.error || `Could not load sets (HTTP ${res.status})`);
     return;
   }
   const sets = await res.json();
   if (!sets.length) {
-    body.innerHTML = '<div class="empty-state">No sets are cached yet — run: mtg cache all</div>';
+    body.innerHTML = emptyState('No sets yet. Run: mtg cache all');
     document.getElementById('sets-count').textContent = '0 sets';
     return;
   }
@@ -51,7 +51,7 @@ function renderGroupedMode(sets) {
   const rail = document.getElementById('sets-rail');
   const groups = groupByType(sets);
   body.innerHTML = groups.map(renderGroup).join('')
-    + '<div class="empty-state" id="sets-no-match" hidden>No set matches that filter.</div>';
+    + noMatchState();
   rail.innerHTML = renderRail(groups);
   return wireGroups(groups);
 }
@@ -186,8 +186,8 @@ function renderCompletionMode(sets) {
 
   const owned = sets.filter(s => s.owned_all > 0);
   if (!owned.length) {
-    body.innerHTML = '<div class="empty-state">Nothing is owned from any cached set yet.</div>'
-      + '<div class="empty-state" id="sets-no-match" hidden>No set matches that filter.</div>';
+    body.innerHTML = emptyState('No owned sets yet.', {label: 'Upload photos', href: '/upload'})
+      + noMatchState();
     document.getElementById('sets-count').textContent = '0 sets';
     return () => {};
   }
@@ -204,8 +204,13 @@ function renderCompletionMode(sets) {
     + `<h2>Owned sets<span class="group-count">${owned.length}</span></h2>`
     + `<div class="set-grid">${owned.map(renderTile).join('')}</div>`
     + '</section>'
-    + '<div class="empty-state" id="sets-no-match" hidden>No set matches that filter.</div>';
+    + noMatchState();
   return wireFlatFilter(owned);
+}
+
+function noMatchState() {
+  return '<div id="sets-no-match" hidden>' + emptyState('No matching sets yet.',
+    {label: 'Clear filter', onclick: "const f = document.getElementById('set-filter'); f.value = ''; f.dispatchEvent(new Event('input'))"}) + '</div>';
 }
 
 function renderTile(s) {

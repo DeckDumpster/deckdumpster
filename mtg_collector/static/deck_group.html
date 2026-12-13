@@ -8,34 +8,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deck group</title>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/shared.css">
+<link rel="stylesheet" href="/static/list-page.css">
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body { background: #1a1a2e; color: #e0e0e0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; min-height: 100vh; }
-.page-bar { background: #16213e; padding: 16px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; border-bottom: 2px solid #0f3460; }
-.page-bar h2 { font-size: 1.3rem; color: #e94560; white-space: nowrap; }
-.page-bar h2 a { color: inherit; text-decoration: none; }
-.page-bar h2 a:hover { text-decoration: underline; }
-main { padding: 20px 24px; max-width: 1100px; margin: 0 auto; }
-input[type="text"], textarea, button { padding: 8px 14px; border: 1px solid #0f3460; border-radius: 6px; background: #1a1a2e; color: #e0e0e0; font-size: 0.9rem; font-family: inherit; }
-textarea { width: 100%; resize: vertical; }
-button { cursor: pointer; background: #0f3460; }
-button:hover { background: #e94560; border-color: #e94560; }
-button.danger { background: #c0392b; border-color: #c0392b; }
+main { max-width: 1100px; margin: 0 auto; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0; }
 .totals { color: #aaa; display: flex; gap: 16px; flex-wrap: wrap; }
 .desc { margin-top: 8px; color: #bbb; }
-.deck-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 16px; }
-.deck-row { background: #16213e; border: 1px solid #0f3460; border-radius: 8px; padding: 12px 14px; }
-.deck-row a { color: #e94560; font-weight: 600; text-decoration: none; }
-.deck-row .meta { color: #888; font-size: 0.85rem; margin-top: 4px; }
-.modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); align-items: center; justify-content: center; padding: 16px; }
-.modal-backdrop.active { display: flex; }
-.modal { background: #16213e; border: 1px solid #0f3460; border-radius: 10px; padding: 20px; width: 100%; max-width: 460px; }
-.modal h3 { margin-bottom: 12px; }
+.modal input[type="text"], .modal textarea { width: 100%; }
 .modal label.opt { display: block; margin: 10px 0; }
 .modal .buttons { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
 .error { color: #ff7675; margin-top: 8px; }
-@media (max-width: 600px) { .page-bar, main { padding-left: 12px; padding-right: 12px; } .actions button { flex: 1 1 auto; } }
+@media (max-width: 600px) { .actions button { flex: 1 1 auto; } }
 </style>
 </head>
 <body>
@@ -52,25 +37,37 @@ button.danger { background: #c0392b; border-color: #c0392b; }
 </div>
 <div class="page-bar">
   <h2><a href="/decks">Decks</a> / <span id="title">Group</span></h2>
+  <div class="controls" id="list-controls"></div>
 </div>
 <main>
   <div class="totals" id="totals"></div>
   <div class="desc" id="desc"></div>
   <div class="actions">
-    <button id="rename-btn">Rename</button>
-    <button id="release-btn">Release all decks</button>
+    <button id="rename-btn" class="secondary">Rename</button>
+    <button id="release-btn" class="secondary">Release all decks</button>
     <button id="delete-btn" class="danger">Delete group</button>
   </div>
   <div class="error" id="error"></div>
-  <div class="deck-rows" id="decks"></div>
+  <div id="decks"></div>
 </main>
+
+<div class="modal-backdrop" id="deck-modal">
+  <div class="modal">
+    <h3>New Deck</h3>
+    <form id="new-deck-form">
+      <div id="deck-fields"></div>
+      <p id="deck-error" class="form-error"></p>
+      <div class="form-actions"><button id="deck-save" type="submit">Create</button><button data-close type="button" class="secondary">Cancel</button></div>
+    </form>
+  </div>
+</div>
 
 <div class="modal-backdrop" id="rename-modal">
   <div class="modal">
     <h3>Rename group</h3>
     <input type="text" id="rename-name" style="width:100%">
     <textarea id="rename-desc" rows="2" placeholder="Description" style="margin-top:8px"></textarea>
-    <div class="buttons"><button id="rename-save">Save</button><button data-close>Cancel</button></div>
+    <div class="buttons"><button id="rename-save">Save</button><button data-close class="secondary">Cancel</button></div>
   </div>
 </div>
 
@@ -79,18 +76,14 @@ button.danger { background: #c0392b; border-color: #c0392b; }
     <h3>Delete group</h3>
     <label class="opt"><input type="radio" name="del-mode" value="ungroup" checked> Keep the decks, remove them from the group</label>
     <label class="opt"><input type="radio" name="del-mode" value="delete_decks"> Delete the decks too (their cards return to the collection)</label>
-    <div class="buttons"><button id="delete-confirm" class="danger">Delete</button><button data-close>Cancel</button></div>
+    <div class="buttons"><button id="delete-confirm" class="danger">Delete</button><button data-close class="secondary">Cancel</button></div>
   </div>
 </div>
 
 <script src="/static/shared.js"></script>
+<script src="/static/container-list.js"></script>
+<script src="/static/deck-list.js"></script>
 <script>
-function esc(s) {
-  if (s == null) return '';
-  const d = document.createElement('div');
-  d.textContent = String(s);
-  return d.innerHTML;
-}
 const groupId = location.pathname.split('/').filter(Boolean)[1];
 let group = null;
 
@@ -113,12 +106,42 @@ function show(g) {
     `<span>${g.decks.length} decks</span><span>${g.card_count} cards</span>` +
     `<span>${formatPrice(g.total_value)}</span>`;
   document.getElementById('desc').textContent = g.description || '';
-  document.getElementById('decks').innerHTML = g.decks.map(d => `
-    <div class="deck-row">
-      <a href="/decks/${d.id}">${esc(d.name)}</a>
-      <div class="meta">${esc(d.state)}${d.format ? ' · ' + esc(d.format) : ''} · ${d.card_count} cards</div>
-    </div>`).join('') || '<div class="meta">No decks in this group.</div>';
+  renderDecks();
 }
+
+function renderDecks() {
+  if (!group) return;
+  document.getElementById('decks').innerHTML = group.decks.length ? deckList.html(group.decks)
+    : emptyState('No decks in this group yet.',
+        {label: 'New Deck', onclick: "document.getElementById('new-deck').click()"});
+}
+
+document.getElementById('deck-fields').innerHTML = blankDeckFieldsHtml();
+
+const deckList = containerList({
+  ...DECK_LIST,
+  key: 'deck-group',
+  controls: document.getElementById('list-controls'),
+  newButton: {label: 'New Deck', id: 'new-deck', onClick: () => {
+    document.getElementById('new-deck-form').reset();
+    document.getElementById('deck-error').textContent = '';
+    document.getElementById('deck-modal').classList.add('active');
+  }},
+  onChange: renderDecks,
+});
+
+document.getElementById('new-deck-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    const deck = await api('POST', '/api/decks', {
+      ...blankDeckRead(),
+      deck_group: group.name,
+    });
+    location.href = '/decks/' + deck.id;
+  } catch (err) {
+    document.getElementById('deck-error').textContent = err.message;
+  }
+});
 
 async function run(fn) {
   document.getElementById('error').textContent = '';
