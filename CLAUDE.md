@@ -450,6 +450,8 @@ The order tools and the `/api/orders` routes share `OrderRepository`: `add_card`
 split database enforces no foreign key), `update_fields` and `receive_order`. `delete_order` is refused while a copy
 is still `ordered`; copies that arrived stay and lose their `order_id`. `create_order`
 refuses a number already recorded for that seller, the order import's identity rule.
+`create_order` and `add_order_copies` take an optional `cube_id`: the cube holds every copy the
+call creates, in the same transaction, through `CubeRepository.hold_copies`.
 `get_deck` (and `create_deck`) also return each line's card and a `lines_digest`
 (`mtg_collector/mcp_digest.py`; its field list is part of the contract). A refusal whose
 wording the contract fixes, where the schema would speak first, goes in a tool's `prepare`.

@@ -1539,14 +1539,22 @@ def _order_document(repo: OrderRepository, order_id: int) -> dict:
     }
 
 
-def _add_lines(conn, order_id: int, lines: list[dict]) -> None:
+def _add_lines(conn, order_id: int, args: dict) -> None:
+    """Add the call's lines as ordered copies, held by its cube_id where it names one."""
+    cube_id = args.get("cube_id")
+    cubes = CubeRepository(conn)
+    if cube_id is not None and cubes.get(int(cube_id)) is None:
+        raise _unknown_cube(cube_id)
     repo = OrderRepository(conn)
-    for line in lines:
+    copy_ids = []
+    for line in args["lines"]:
         finish = _offered_finish(conn, line["printing_id"], line.get("finish"))
         for _ in range(int(line.get("qty", 1))):
-            repo.add_card(
+            copy_ids.append(repo.add_card(
                 order_id, line["printing_id"], finish,
-                line.get("condition", "Near Mint"), line.get("price"))
+                line.get("condition", "Near Mint"), line.get("price")))
+    if cube_id is not None:
+        cubes.hold_copies(int(cube_id), copy_ids)
 
 
 def _list_orders(tenant: _Tenant, args: dict) -> dict:
@@ -1570,7 +1578,7 @@ def _create_order(tenant: _Tenant, args: dict) -> dict:
                 f"{existing.id}; add copies to it with add_order_copies")
         order_id = repo.add(order)
         repo.add_batch(order_id, order)
-        _add_lines(conn, order_id, args["lines"])
+        _add_lines(conn, order_id, args)
         return _order_document(repo, order_id)
 
 
@@ -1593,7 +1601,7 @@ def _add_order_copies(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
         repo = OrderRepository(conn)
         _require_order(repo, order_id)
-        _add_lines(conn, order_id, args["lines"])
+        _add_lines(conn, order_id, args)
         return _order_document(repo, order_id)
 
 
@@ -1820,6 +1828,12 @@ _ORDER_LINES_HELP = (
     "(stored as the purchase price); condition defaults to Near Mint, and finish to the "
     "printing's only finish (a printing with several needs finish given). Any bad line "
     "refuses the whole call and nothing is added."
+)
+
+_ORDER_CUBE_HELP = (
+    "With cube_id, that cube holds every copy this call creates from the start, on order "
+    "(as hold_cube_copies would), and keeps it when received; an unknown cube refuses the "
+    "whole call. Without it, the new copies are held by nothing."
 )
 
 _LINE = _object(
@@ -2622,9 +2636,9 @@ TOOLS = (
     ToolSpec(
         "create_order",
         "Record an order and its copies, which are ordered until receive_order. "
-        f"{_ORDER_LINES_HELP} An order_number already recorded for the same seller_name "
-        "is refused. Returns what get_order returns.",
-        _object({**_ORDER_PROPERTIES, "lines": _ORDER_LINES}, ("lines",)),
+        f"{_ORDER_LINES_HELP} {_ORDER_CUBE_HELP} An order_number already recorded for the "
+        "same seller_name is refused. Returns what get_order returns.",
+        _object({**_ORDER_PROPERTIES, "lines": _ORDER_LINES, "cube_id": _ID}, ("lines",)),
         _create_order),
     ToolSpec(
         "update_order",
@@ -2635,8 +2649,9 @@ TOOLS = (
         _update_order, _prepare_update_order),
     ToolSpec(
         "add_order_copies",
-        f"Add copies to an order. {_ORDER_LINES_HELP} Returns what get_order returns.",
-        _object({"id": _ID, "lines": _ORDER_LINES}, ("id", "lines")),
+        f"Add copies to an order. {_ORDER_LINES_HELP} {_ORDER_CUBE_HELP} Returns what "
+        "get_order returns.",
+        _object({"id": _ID, "lines": _ORDER_LINES, "cube_id": _ID}, ("id", "lines")),
         _add_order_copies),
     ToolSpec(
         "receive_order",
