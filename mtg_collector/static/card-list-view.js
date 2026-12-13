@@ -35,13 +35,17 @@ function cardStatusMatches(card, status, extra) {
   if (extra) return status === 'all';
   if (status === 'short') return card.counts.short > 0;
   if (status === 'to-buy') return card.counts.to_buy > 0;
-  if (status === 'held') return card.counts.short === 0;
+  // Held is filled by owned copies: a line a cube is still waiting on is not.
+  if (status === 'held') {
+    return card.counts.held_on_order ? card.counts.held >= card.qty : card.counts.short === 0;
+  }
   return true;
 }
 
 // What a line says about itself on one line.
 const cardBadgeList = (card, extra) => extra ? ['1 not on list'] : [
   ...(card.counts.to_buy > 0 ? [`to buy ${card.counts.to_buy}`] : []),
+  ...(card.counts.held_on_order > 0 ? [`on order ${card.counts.held_on_order}`] : []),
   ...(card.counts.short > 0 ? [`short ${card.counts.short}`] : [])];
 const lineBadgesHtml = badges => badges.map(b => `<span class="line-badge">${esc(b)}</span>`).join('');
 

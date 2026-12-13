@@ -2452,7 +2452,9 @@ def test_deleting_an_ordered_copy_a_cube_holds_leaves_the_line_short_again(world
 
 def test_the_page_deletes_an_ordered_copy_a_cube_holds_and_releases_it(world):
     cube_id, _, _, ordered = _ordered_for_cube(world)
-    world.ok("hold_cube_copies", id=cube_id, copy_ids=[ordered])
+    # Straight into the store, so the delete rule is what this judges, not the hold rule.
+    mcp_world.execute(world.db, "INSERT INTO cube_copies (collection_id, cube_id) VALUES (?, ?)",
+                      (ordered, cube_id))
     reply = _page(world, "DELETE", f"/api/collection/{ordered}?confirm=true")
     assert reply.status_code == 200, reply.text
     assert not _exists(world, ordered)

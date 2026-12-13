@@ -23,7 +23,7 @@ from tests.legacy_handler import BoundCrackPackHandler
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 _CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 
-COUNTS = {"held": 0, "on_order": 0, "free": 1, "elsewhere": 0, "short": 1, "to_buy": 0}
+COUNTS = {"held": 0, "held_on_order": 0, "on_order": 0, "free": 1, "elsewhere": 0, "short": 1, "to_buy": 0}
 
 
 def _show(oracle_id, name, type_line, cmc, mana_cost, colors, rarity, price):

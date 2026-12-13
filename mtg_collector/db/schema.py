@@ -862,7 +862,7 @@ END;
 
 USER_SCHEMA_SQL = USER_SCHEMA_SQL + CUBES_SQL
 
-# A cube holds owned copies directly, and a copy is in at most one deck or cube.
+# A cube holds owned or ordered copies directly, and a copy is in at most one deck or cube.
 # The primary key keeps it in one cube; the two deck_cards triggers and the
 # cube_copies one keep it out of a deck a cube holds it for and out of a cube a deck
 # holds it for -- a store constraint, so no writer can get round it.  Rows follow the
