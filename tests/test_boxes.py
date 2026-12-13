@@ -111,6 +111,9 @@ def test_boxes_are_listed_read_updated_and_deleted_leaving_their_copies(db_path)
 
     assert call(db_path, "DELETE", f"/api/boxes/{box}")[0] == 200
     assert places(db_path) == {1: (None, None), 2: (None, None), 3: (None, None)}
+    assert query(db_path, "SELECT collection_id, from_box_id, note FROM movement_log "
+                          "ORDER BY id DESC LIMIT 1") == [
+        {"collection_id": 1, "from_box_id": box, "note": "box deleted"}]
     assert call(db_path, "GET", f"/api/boxes/{box}")[0] == 404
     assert call(db_path, "PUT", f"/api/boxes/{box}", {"name": "x"})[0] == 404
     assert call(db_path, "DELETE", f"/api/boxes/{box}")[0] == 404
@@ -208,6 +211,31 @@ def test_a_boxed_copy_is_not_free_until_it_leaves_the_box(db_path):
     # And a move into a box takes it out of the deck.
     assert call(db_path, "POST", f"/api/boxes/{box}/cards/move", {"collection_ids": [1]})[0] == 200
     assert query(db_path, "SELECT 1 FROM deck_cards") == []
+
+
+def test_a_grouped_row_names_no_box_unless_every_copy_is_in_it(db_path):
+    box = make(db_path, "boxes", "Bulk")
+    call(db_path, "POST", f"/api/boxes/{box}/cards", {"collection_ids": [1]})
+    _, found = call(db_path, "GET", "/api/collection?q=bolt")
+    assert [(r["qty"], r.get("box_id"), r.get("box_name")) for r in found["rows"]] == [(3, None, None)]
+
+
+def test_moving_a_copy_already_in_a_binder_leaves_its_cube_hold_alone(db_path):
+    """A binder copy a cube also holds (the binder move never ended a hold) moves
+    between containers as it moves between binders."""
+    binder = make(db_path, "binders", "Rares")
+    box = make(db_path, "boxes", "Bulk")
+    cube = make(db_path, "cubes", "C")
+    assert call(db_path, "POST", f"/api/cubes/{cube}/hold", {"copy_ids": [1]})[0] == 200
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE collection SET binder_id = ? WHERE id = 1", (binder,))
+    conn.commit()
+    conn.close()
+
+    assert call(db_path, "POST", f"/api/boxes/{box}/cards/move", {"collection_ids": [1]})[0] == 200
+    assert places(db_path)[1] == (None, box)
+    assert query(db_path, "SELECT cube_id FROM cube_copies WHERE collection_id = 1") == [
+        {"cube_id": cube}]
 
 
 @pytest.mark.parametrize("kind", ["boxes", "binders"])
