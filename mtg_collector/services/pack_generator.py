@@ -44,6 +44,19 @@ class PackGenerator:
         conn.close()
         return [(r["set_code"], r["set_name"]) for r in rows]
 
+    def products_by_set(self) -> dict[str, list[str]]:
+        """{set_code: its booster product types} for every set with booster data."""
+        conn = self._connect()
+        rows = conn.execute(
+            "SELECT DISTINCT set_code, product FROM mtgjson_booster_configs "
+            "ORDER BY set_code, product"
+        ).fetchall()
+        conn.close()
+        products: dict[str, list[str]] = {}
+        for r in rows:
+            products.setdefault(r["set_code"], []).append(r["product"])
+        return products
+
     def list_products(self, set_code: str) -> list[str]:
         """Return available booster product types for a set."""
         set_code = set_code.lower()
