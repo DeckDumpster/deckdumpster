@@ -17,3 +17,5 @@
 .tile-controls { justify-content: center; flex-wrap: wrap; font-size: 0.75rem; gap: 4px; }
 .error { color: #ff6b6b; }
 #binder-cards { overflow-wrap: anywhere; }
+/* Room under the search field for its dropdown, which the modal would otherwise clip. */
+#add-cards-modal .picker-cards { min-height: 260px; }

@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from tests.legacy_handler import BoundCrackPackHandler
@@ -82,6 +82,11 @@ def _fulfill(route):
         out = CARD
     elif path == "/api/settings":
         out = {}
+    elif path == "/api/ingest2/search-card":
+        out = {"candidates": [{**CARD, "finishes": ["nonfoil", "foil"], "owned": 2}]}
+    elif path == "/api/ingest2/pending-disambiguation":
+        out = [{"image_id": 7, "card_idx": 0, "image_filename": "x.jpg", "card_info": {},
+                "candidates": []}]
     elif path == "/api/cubes":
         out = CUBES
     elif path == "/api/ingest2/usage-stats":
@@ -102,6 +107,8 @@ def _fulfill(route):
         file = STATIC / "card_detail.html"
     elif path == "/recent":
         file = STATIC / "recent.html"
+    elif path == "/disambiguate":
+        file = STATIC / "disambiguate.html"
     elif path.startswith("/static/"):
         file = STATIC / path.removeprefix("/static/")
     else:
@@ -579,6 +586,163 @@ def test_recent_shows_the_servers_refusal_of_a_card_correction(page, script):
         page.evaluate(script)
 
     assert alerts == [refusal]
+
+
+def test_recent_confirms_the_printing_and_finish_picked_from_the_card_field(page):
+    sent = []
+
+    def confirm(route):
+        sent.append(json.loads(route.request.post_data))
+        route.fulfill(status=200, content_type="application/json", body='{"ok": true}')
+
+    page.route("**/api/ingest2/correct", confirm)
+    page.goto("https://collection.test/recent")
+    page.evaluate("""() => {
+      document.body.insertAdjacentHTML('afterbegin',
+        '<input id="acc-search-input-7"><input id="acc-set-input-7">');
+      accWireSearch(7);
+    }""")
+    page.locator("#acc-search-input-7").fill("bolt")
+
+    with page.expect_request("**/api/ingest2/correct"):
+        page.locator(".ac-item", has_text="foil").last.click()
+
+    assert (sent[0]["printing_id"], sent[0]["finish"]) == ("p-bolt", "foil")
+
+
+def test_tabbing_through_recents_prefilled_replace_field_picks_nothing(page):
+    """A pick there replaces the filed copy, so a name the page filled in opens nothing."""
+    sent = []
+    page.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
+    page.goto("https://collection.test/recent")
+    page.evaluate("""() => {
+      document.body.insertAdjacentHTML('afterbegin',
+        '<input id="acc-search-input-7" value="bolt"><input id="acc-set-input-7">');
+      accWireSearch(7);
+    }""")
+    page.locator("#acc-search-input-7").focus()
+    page.wait_for_timeout(200)
+
+    page.keyboard.press("Tab")
+
+    assert sent == []
+
+
+def test_disambiguate_selects_the_printing_picked_from_the_card_field(page):
+    page.goto("https://collection.test/disambiguate")
+    page.locator(".search-input").fill("bolt")
+
+    page.locator(".ac-item", has_text="Lightning Bolt").click()
+
+    assert page.locator('.candidate-row.selected[data-printing-id="p-bolt"]').count() == 1
+    assert page.locator(".confirm-btn").is_enabled()
+
+
+def _search_requests(page):
+    sent = []
+    page.on("request", lambda r: sent.append(json.loads(r.post_data))
+            if r.url.endswith("/api/ingest2/search-card") else None)
+    return sent
+
+
+@pytest.mark.parametrize("act", ["button", "enter"])
+def test_disambiguates_listing_search_keeps_its_matches_on_that_image(page, act):
+    page.goto("https://collection.test/disambiguate")
+    sent = _search_requests(page)
+    field = page.locator(".search-input")
+    field.fill("bolt")
+    expect(page.locator(".ac-item")).to_have_count(1)
+    sent.clear()
+
+    with page.expect_response("**/api/ingest2/search-card"):
+        if act == "enter":
+            field.press("Enter")
+        else:
+            page.locator(".search-btn").click()
+
+    assert sent == [{"query": "bolt", "image_id": 7, "card_idx": 0}]
+    expect(page.locator(".candidate-row")).to_have_count(1)
+
+
+def test_enter_on_a_highlighted_row_picks_it_and_runs_no_listing_search(page):
+    page.goto("https://collection.test/disambiguate")
+    sent = _search_requests(page)
+    field = page.locator(".search-input")
+    field.fill("bolt")
+    expect(page.locator(".ac-item")).to_have_count(1)
+    sent.clear()
+
+    field.press("ArrowDown")
+    field.press("Enter")
+
+    expect(page.locator(".candidate-row.selected")).to_have_count(1)
+    assert sent == []
+
+
+def test_disambiguates_dropdown_is_not_cut_off_by_a_card_with_no_candidates(page):
+    many = [{**CARD, "printing_id": f"p-{i}", "finishes": ["nonfoil"], "owned": 0} for i in range(5)]
+    page.route("**/api/ingest2/search-card", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"candidates": many})))
+    page.goto("https://collection.test/disambiguate")
+    expect(page.locator(".candidates-list")).to_contain_text("No candidates found")
+    page.locator(".search-input").fill("bolt")
+    # The third row lies below the card block; a scroll-into-view would hide the clipping.
+    row = page.locator(".ac-item").nth(2)
+    box = row.bounding_box()
+
+    # The bottom edge of the row is painted and hittable, not clipped by the card block.
+    hit = page.evaluate("([x, y]) => !!document.elementFromPoint(x, y)?.closest('.ac-item')",
+                        [box["x"] + 5, box["y"] + box["height"] - 2])
+
+    assert hit
+
+
+def test_disambiguates_listing_search_reports_a_refusal_and_can_be_retried(page):
+    page.goto("https://collection.test/disambiguate")
+    page.route("**/api/ingest2/search-card", lambda route: route.fulfill(
+        status=500, content_type="application/json", body='{"error": "database is locked"}'))
+    alerts = []
+    page.on("dialog", lambda d: (alerts.append(d.message), d.accept()))
+    page.locator(".search-input").fill("bolt")
+
+    with page.expect_event("dialog"):
+        page.locator(".search-btn").click()
+
+    assert alerts == ["Search failed: database is locked"]
+    expect(page.locator(".search-btn")).to_be_enabled()
+
+
+def test_recents_listing_search_reports_a_refusal(page):
+    page.route("**/api/ingest2/search-card", lambda route: route.fulfill(
+        status=500, content_type="application/json", body='{"error": "database is locked"}'))
+    alerts = []
+    page.on("dialog", lambda d: (alerts.append(d.message), d.accept()))
+    page.goto("https://collection.test/recent")
+    page.evaluate("""() => {
+      document.body.insertAdjacentHTML('afterbegin',
+        '<input id="acc-search-input-7" value="bolt"><input id="acc-set-input-7">');
+      accWireSearch(7);
+    }""")
+
+    with page.expect_event("dialog"):
+        page.locator("#acc-search-input-7").press("Enter")
+
+    assert alerts == ["Search failed: database is locked"]
+
+
+def test_a_query_suggestion_already_known_is_offered_while_the_rest_are_still_loading(page):
+    asked = []
+    page.route("**/api/search-suggest*", lambda route: asked.append(route))
+    page.locator("#search-input").fill("deck:")
+    expect(page.locator("#ac-dropdown .ac-hint")).to_have_text(["Any deck"])
+
+    page.press("#search-input", "Tab")
+    expect(page.locator("#search-input")).to_have_value("deck:* ")
+
+    page.locator("#search-input").fill("binder:")
+    expect(page.locator("#ac-dropdown .ac-hint")).to_have_text(["Any binder"])
+    asked[-1].fulfill(status=200, content_type="application/json", body='[{"value": "trades"}]')
+    expect(page.locator("#ac-dropdown .ac-label")).to_have_text(["*", "trades"])
 
 
 # ── Status and Location columns ──

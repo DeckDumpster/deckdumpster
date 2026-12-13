@@ -18,7 +18,8 @@ const drafts = new Map();
 // Set while the list is rebuilt: removing the focused field fires focusout too.
 let redrawing = false;
 const BINDER_SORTS = [...CARD_SORTS, ['position', 'Page and slot']];
-const pickerSelected = new Set();
+// Picks of the add-cards modal: printing|finish -> the dropdown row picked.
+const pickerSelected = new Map();
 let cardModal = null;
 // The server's default page limit: one page of matches is what the picker lists.
 const PICKER_PAGE_SIZE = 250;
@@ -277,42 +278,54 @@ function openPicker() {
   pickerSelected.clear();
   binderEl('picker-search').value = '';
   binderEl('add-error').textContent = '';
-  binderEl('picker-cards').innerHTML = pickerNote('Type to search your collection...');
+  renderPickedCards();
   binderEl('add-cards-modal').classList.add('active');
 }
 
-async function searchPicker() {
-  const q = binderEl('picker-search').value.trim();
-  const list = binderEl('picker-cards');
-  if (q.length < 2) {
-    list.innerHTML = pickerNote('Type at least 2 characters...');
-    return;
-  }
-  // One page is listed whole, so say when the search matched more than it shows.
+// The picker's card search: the caller's owned copies, one row per printing and finish.
+// One page is listed whole, so say when the search matched more than it shows.
+async function searchOwnedCards(text) {
+  const q = text.trim();
+  if (q.length < 2) return [];
   const data = await binderApi(`/api/collection?q=${encodeURIComponent(q)}&status=owned&limit=${PICKER_PAGE_SIZE}&offset=0`);
-  if (binderEl('picker-search').value.trim() !== q) return;
-  if (!data.rows.length) {
-    list.innerHTML = pickerNote('No matching cards found');
+  if (!data.rows.length) return { rows: [], note: 'No matching cards found' };
+  // The collection splits a printing and finish by condition and order; a pick is both.
+  const picks = new Map();
+  for (const c of data.rows) {
+    const key = `${c.printing_id}|${c.finish}`;
+    if (picks.has(key)) picks.get(key).owned += c.qty;
+    else picks.set(key, {
+      key, label: c.name, image: c.image_uri,
+      set: `${c.set_code.toUpperCase()} #${c.collector_number} · ${c.finish}`, owned: c.qty,
+    });
+  }
+  return {
+    rows: [...picks.values()],
+    note: data.total > data.rows.length
+      ? `Showing ${data.rows.length.toLocaleString()} of ${data.total.toLocaleString()} matches — narrow the search to see the rest`
+      : null,
+  };
+}
+
+// The cards chosen so far; a click takes one back out.
+function renderPickedCards() {
+  if (!pickerSelected.size) {
+    binderEl('picker-cards').innerHTML = pickerNote('Pick cards from the search above.');
     return;
   }
-  const countLine = data.total > data.rows.length
-    ? pickerNote(`Showing ${data.rows.length.toLocaleString()} of ${data.total.toLocaleString()} matches — narrow the search to see the rest`)
-    : '';
-  list.innerHTML = countLine + data.rows.map(c => {
-    const key = `${c.printing_id}|${c.finish}`;
-    return `<div class="picker-card ${pickerSelected.has(key) ? 'selected' : ''}" data-key="${esc(key)}">
-      <span>${esc(c.name)}</span>
-      <span style="color:var(--text-secondary);font-size:0.85rem">${esc(c.set_code.toUpperCase())} #${esc(c.collector_number)} - ${esc(c.finish)}</span>
-      <span style="color:var(--text-secondary);font-size:0.85rem">x${c.qty}</span>
-    </div>`;
-  }).join('');
+  binderEl('picker-cards').innerHTML = [...pickerSelected.values()].map(row => `
+    <div class="picker-card selected" data-key="${esc(row.key)}">
+      <span>${esc(row.label)}</span>
+      <span style="color:var(--text-secondary);font-size:0.85rem">${esc(row.set)}</span>
+      <span style="color:var(--text-secondary);font-size:0.85rem">x${row.owned}</span>
+    </div>`).join('');
 }
 
 async function addPicked() {
   const done = await binderWrite('add-error', async () => {
     if (!pickerSelected.size) throw new Error('No cards selected');
     const ids = [];
-    for (const key of pickerSelected) {
+    for (const key of pickerSelected.keys()) {
       const [printingId, finish] = key.split('|');
       const copies = await binderApi(`/api/collection/copies?printing_id=${printingId}&finish=${finish}&status=owned`);
       ids.push(...copies.filter(c => !c.deck_id && !c.cube_id && !c.binder_id && !c.box_id).map(c => c.id));
@@ -346,13 +359,20 @@ binderEl('save-binder').addEventListener('click', async () => {
   });
   if (done) binderEl('binder-modal').classList.remove('active');
 });
-binderEl('picker-search').addEventListener('input', searchPicker);
+cardEntry(binderEl('picker-search'), {
+  listId: 'picker-dropdown',
+  search: searchOwnedCards,
+  onPick: row => {
+    pickerSelected.set(row.key, row);
+    binderEl('picker-search').value = '';
+    renderPickedCards();
+  },
+});
 binderEl('picker-cards').addEventListener('click', e => {
   const item = e.target.closest('.picker-card');
   if (!item) return;
-  const key = item.dataset.key;
-  if (pickerSelected.has(key)) pickerSelected.delete(key); else pickerSelected.add(key);
-  item.classList.toggle('selected', pickerSelected.has(key));
+  pickerSelected.delete(item.dataset.key);
+  renderPickedCards();
 });
 binderEl('add-picked').addEventListener('click', addPicked);
 document.querySelectorAll('[data-close]').forEach(b =>

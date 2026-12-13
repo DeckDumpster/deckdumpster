@@ -13,6 +13,7 @@
 <script src="/static/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
 <link rel="stylesheet" href="/static/shared-card-table.css">
 <link rel="stylesheet" href="/static/shared-card-modal.css">
+<link rel="stylesheet" href="/static/card-entry.css">
 <link rel="stylesheet" href="/static/shared-add-copy.css">
 <link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/shared.css">
@@ -202,22 +203,6 @@ button.secondary.active { background: #0f3460; border-color: #e94560; }
 .search-clear::before { content: "\00d7"; }
 .search-clear:hover { background: #e94560; color: #fff; }
 .search-clear.visible { display: flex; }
-/* Autocomplete dropdown */
-.ac-dropdown {
-  display: none; position: absolute; top: 100%; left: 0; right: 0;
-  background: #16213e; border: 1px solid #0f3460; border-top: none;
-  border-radius: 0 0 6px 6px; max-height: 260px; overflow-y: auto;
-  z-index: 100; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-}
-.ac-dropdown.open { display: block; }
-.ac-item {
-  padding: 6px 12px; cursor: pointer; font-size: 0.85rem;
-  display: flex; justify-content: space-between; align-items: center;
-}
-.ac-item:hover, .ac-item.active { background: #0f3460; }
-.ac-item .ac-label { color: #e0e0e0; }
-.ac-item .ac-hint { color: #888; font-size: 0.75rem; margin-left: 12px; white-space: nowrap; }
-.ac-item .ac-cat { color: #e94560; font-size: 0.7rem; text-transform: uppercase; margin-left: 8px; }
 /* Icon buttons in view toggle */
 .view-toggle-group button svg { display: block; }
 
@@ -1239,11 +1224,10 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
         <rect x="13" y="6" width="14" height="20" rx="2" transform="rotate(9 20 16)"/>
       </svg>
     </a>
-    <div class="search-wrap">
+    <div class="search-wrap card-entry">
       <input type="text" id="search-input" placeholder="Search (e.g. t:creature c:r mv>=3)" autocomplete="off">
       <button type="button" class="search-clear" id="search-clear" title="Clear search" aria-label="Clear search"></button>
       <div id="search-error"></div>
-      <div class="ac-dropdown" id="ac-dropdown"></div>
     </div>
     <a href="/search-help" target="_blank" class="syntax-help-btn" id="syntax-help-btn" title="Search syntax help" aria-label="Search syntax help">?</a>
   </div>
@@ -1366,6 +1350,7 @@ tr.ordered td:first-child { border-left: 3px solid #f0a030; }
 <script src="/static/shared.js"></script>
 <script src="/static/shared-card-table.js"></script>
 <script src="/static/shared-card-modal.js"></script>
+<script src="/static/card-entry.js"></script>
 <script src="/static/shared-add-copy.js"></script>
 <script src="/static/buy-lists.js"></script>
 <script src="/static/copy-status.js"></script>
@@ -3562,7 +3547,6 @@ function updateSearchClearVisibility() {
 searchInput.addEventListener('input', () => {
   clearTimeout(debounceTimer);
   debounceTimer = setTimeout(fetchCollection, 300);
-  acUpdate();
   updateSearchClearVisibility();
 });
 searchClearBtn.addEventListener('click', () => {
@@ -3575,10 +3559,6 @@ updateSearchClearVisibility();
 // ---------------------------------------------------------------------------
 // Autocomplete
 // ---------------------------------------------------------------------------
-const acDropdown = document.getElementById('ac-dropdown');
-let acIdx = -1;
-let acItems = [];
-
 const AC_KEYWORDS = [
   {k:'c:',    label:'c:',    hint:'Color',          cat:'card'},
   {k:'id:',   label:'id:',   hint:'Color identity', cat:'card'},
@@ -3670,16 +3650,22 @@ const AC_KEYWORD_SPECS = {
 const AC_OP_SPLIT_RE = /^(-?[a-zA-Z_][a-zA-Z0-9_]*)(!=|<=|>=|<|>|=|:)(.*)$/;
 const AC_OP_RANK = [':', '>=', '<=', '>', '<', '=', '!='];
 
-// Per-source dynamic suggestion cache: source::prefix -> array.
+// Per-source dynamic suggestions, source::prefix -> array, empty until the answer
+// arrives. The field is re-run then, so what is already known shows at once.
 const acDynamicCache = {};
-function acFetchDynamic(source, prefix, onReady) {
+function acDynamic(source, prefix) {
   const key = `${source}::${prefix}`;
-  if (acDynamicCache[key]) { onReady(acDynamicCache[key]); return; }
-  acDynamicCache[key] = []; // pending sentinel — avoid duplicate fetches
-  fetch(`/api/search-suggest?key=${encodeURIComponent(source)}&prefix=${encodeURIComponent(prefix)}`)
-    .then(r => r.ok ? r.json() : [])
-    .then(data => { acDynamicCache[key] = data; onReady(data); })
-    .catch(() => onReady([]));
+  if (!acDynamicCache[key]) {
+    acDynamicCache[key] = [];
+    fetch(`/api/search-suggest?key=${encodeURIComponent(source)}&prefix=${encodeURIComponent(prefix)}`)
+      .then(r => r.ok ? r.json() : [])
+      .catch(() => [])
+      .then(data => {
+        acDynamicCache[key] = data;
+        if (data.length && document.activeElement === searchInput) searchField.refresh();
+      });
+  }
+  return acDynamicCache[key];
 }
 
 function acGetCurrentToken() {
@@ -3692,11 +3678,12 @@ function acGetCurrentToken() {
   return {token, start, end: pos};
 }
 
-function acUpdate() {
+// What the query bar suggests for the token at the cursor.
+function acSearch() {
   const {token} = acGetCurrentToken();
-  if (!token) { acHide(); return; }
+  if (!token) return [];
 
-  acItems = [];
+  const items = [];
   const lower = token.toLowerCase();
 
   // Try to split as keyword + operator + value. Recognizes : = != >= <= > <
@@ -3710,7 +3697,7 @@ function acUpdate() {
     const kwLookup = negated ? rawKw.substring(1).toLowerCase() : rawKw.toLowerCase();
     const spec = AC_KEYWORD_SPECS[kwLookup];
     if (spec && spec.ops.includes(op)) {
-      _acAppendValueSuggestions(spec, rawKw, op, valPart);
+      _acAppendValueSuggestions(items, spec, rawKw, op, valPart);
     }
   } else if (AC_KEYWORD_SPECS[lower] || AC_KEYWORD_SPECS[lower.replace(/^-/, '')]) {
     // User typed an exact keyword with no operator yet — suggest operators.
@@ -3719,24 +3706,21 @@ function acUpdate() {
     const spec = AC_KEYWORD_SPECS[kwLookup];
     const ops = [...spec.ops].sort((a, b) => AC_OP_RANK.indexOf(a) - AC_OP_RANK.indexOf(b));
     for (const op of ops) {
-      acItems.push({text: token + op, label: token + op, hint: _acOpHint(op), cat: ''});
+      items.push({text: token + op, label: token + op, hint: _acOpHint(op), cat: ''});
     }
   } else {
     // Keyword-name suggestions.
     for (const kw of AC_KEYWORDS) {
       if (kw.k.startsWith(lower) && kw.k !== lower) {
-        acItems.push({text: kw.k, label: kw.label, hint: kw.hint, cat: kw.cat});
+        items.push({text: kw.k, label: kw.label, hint: kw.hint, cat: kw.cat});
       }
     }
     if (lower === '-') {
-      acItems.push({text: '-', label: '-...', hint: 'Negate next term', cat: ''});
+      items.push({text: '-', label: '-...', hint: 'Negate next term', cat: ''});
     }
   }
 
-  if (acItems.length > 15) acItems.length = 15;
-  if (acItems.length === 0) { acHide(); return; }
-  acIdx = -1;
-  acRender();
+  return items.slice(0, 15);
 }
 
 function _acOpHint(op) {
@@ -3750,14 +3734,14 @@ function _acOpHint(op) {
   return '';
 }
 
-function _acAppendValueSuggestions(spec, rawKw, op, valPart) {
+function _acAppendValueSuggestions(items, spec, rawKw, op, valPart) {
   const valLower = valPart.toLowerCase();
   const prefix = rawKw + op;
 
   if (spec.extra) {
     for (const item of spec.extra) {
       if (!valPart || item.value.startsWith(valPart)) {
-        acItems.push({text: prefix + item.value, label: item.label, hint: item.hint, cat: ''});
+        items.push({text: prefix + item.value, label: item.label, hint: item.hint, cat: ''});
       }
     }
   }
@@ -3765,60 +3749,24 @@ function _acAppendValueSuggestions(spec, rawKw, op, valPart) {
   if (spec.values) {
     for (const v of spec.values) {
       if (v.toLowerCase().startsWith(valLower) && v !== valPart) {
-        acItems.push({text: prefix + v, label: v, hint: '', cat: ''});
+        items.push({text: prefix + v, label: v, hint: '', cat: ''});
       }
-      if (acItems.length >= 15) break;
+      if (items.length >= 15) break;
     }
     return;
   }
 
   if (spec.kind !== 'dynamic') return;
 
-  // Dynamic: serve from cache synchronously if available; else fetch + re-render.
-  const cacheKey = `${spec.source}::${valPart}`;
-  const cached = acDynamicCache[cacheKey];
-  // An empty array is an answer (or a fetch in flight), not a miss: asking again
-  // would call back synchronously and recurse.
-  if (cached) {
-    _acRenderDynamic(cached, spec, prefix, valPart);
-  } else {
-    acFetchDynamic(spec.source, valPart, (data) => {
-      // Only re-render if the token is still the same — user may have typed more.
-      const cur = acGetCurrentToken().token;
-      if (cur === rawKw + op + valPart) acUpdate();
-    });
-  }
-}
-
-function _acRenderDynamic(data, spec, prefix, valPart) {
-  for (const item of data) {
+  for (const item of acDynamic(spec.source, valPart)) {
     if (item.value === valPart) continue;
-    acItems.push({text: prefix + item.value, label: item.label || item.value,
-                  hint: item.hint || '', cat: ''});
-    if (acItems.length >= 15) break;
+    items.push({text: prefix + item.value, label: item.label || item.value,
+                hint: item.hint || '', cat: ''});
+    if (items.length >= 15) break;
   }
 }
 
-function acRender() {
-  acDropdown.innerHTML = acItems.map((item, i) =>
-    `<div class="ac-item${i===acIdx?' active':''}" data-i="${i}">` +
-    `<span class="ac-label">${esc(item.label)}</span>` +
-    (item.hint ? `<span class="ac-hint">${esc(item.hint)}</span>` : '') +
-    (item.cat ? `<span class="ac-cat">${esc(item.cat)}</span>` : '') +
-    `</div>`
-  ).join('');
-  acDropdown.classList.add('open');
-}
-
-function acHide() {
-  acDropdown.classList.remove('open');
-  acItems = [];
-  acIdx = -1;
-}
-
-function acAccept(idx) {
-  const item = acItems[idx >= 0 ? idx : 0];
-  if (!item) return;
+function applySuggestion(item) {
   const {start, end} = acGetCurrentToken();
   const val = searchInput.value;
   const before = val.substring(0, start);
@@ -3830,48 +3778,17 @@ function acAccept(idx) {
   searchInput.setSelectionRange(newPos, newPos);
   searchInput.focus();
   updateSearchClearVisibility();
-  acHide();
   // If we inserted a full keyword:value, trigger fetch
   if (suffix === ' ') {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(fetchCollection, 300);
   } else {
-    acUpdate();
+    searchField.refresh();
   }
 }
 
-searchInput.addEventListener('keydown', (e) => {
-  if (!acDropdown.classList.contains('open')) return;
-  if (e.key === 'ArrowDown') {
-    e.preventDefault();
-    acIdx = Math.min(acIdx + 1, acItems.length - 1);
-    acRender();
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    acIdx = Math.max(acIdx - 1, -1);
-    acRender();
-  } else if (e.key === 'Tab' || e.key === 'Enter') {
-    if (acIdx >= 0) {
-      e.preventDefault();
-      acAccept(acIdx);
-    } else if (acItems.length > 0 && e.key === 'Tab') {
-      e.preventDefault();
-      acAccept(0);
-    }
-    // Enter with no selection: let it fall through to default (fetch)
-  } else if (e.key === 'Escape') {
-    acHide();
-  }
-});
-
-acDropdown.addEventListener('mousedown', (e) => {
-  e.preventDefault(); // Don't blur search input
-  const item = e.target.closest('.ac-item');
-  if (item) acAccept(parseInt(item.dataset.i));
-});
-
-searchInput.addEventListener('focus', () => { acUpdate(); });
-searchInput.addEventListener('blur', () => { setTimeout(acHide, 150); });
+const searchField = cardEntry(searchInput,
+  {search: acSearch, onPick: applySuggestion, listId: 'ac-dropdown'});
 
 function applySettings() {
   const style = document.getElementById('dynamic-settings-style');
