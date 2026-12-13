@@ -23,7 +23,7 @@ from tests.legacy_handler import BoundCrackPackHandler
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 _CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 
-COUNTS = {"held": 0, "on_order": 0, "free": 1, "elsewhere": 0, "short": 1, "to_buy": 0}
+COUNTS = {"held": 0, "held_on_order": 0, "on_order": 0, "free": 1, "elsewhere": 0, "short": 1, "to_buy": 0}
 
 
 def _show(oracle_id, name, type_line, cmc, mana_cost, colors, rarity, price):
@@ -256,6 +256,20 @@ def test_a_short_line_with_a_free_copy_offers_take_of_the_preferred_printing(pag
     page.wait_for_selector('.line[data-oracle-id="snap"] button.take', state="detached")
 
     assert POSTS == [("/api/cubes/7/hold", {"copy_ids": [12]})]
+
+
+def test_a_line_with_copies_in_the_mail_says_so_and_is_not_filed_as_held(page):
+    birds = {**CUBE["lines"][2], "held": [], "counts": {**COUNTS, "free": 0, "short": 0,
+                                                        "held_on_order": 2}}
+    _load(page, [*CUBE["lines"][:2], birds])
+
+    assert "on order 2" in page.locator('.line[data-oracle-id="birds"] .cube-badges').inner_text()
+    page.locator('.line[data-oracle-id="birds"] .price').click()
+    page.wait_for_selector(".card-modal-overlay.active .cube-counts")
+    assert "2 on order" in page.locator(".card-modal-overlay .cube-counts").first.inner_text()
+    page.keyboard.press("Escape")
+    page.locator("#filter-status").select_option("held")
+    assert _names(page, ".line") == []
 
 
 def test_a_not_on_list_copy_offers_release(page):

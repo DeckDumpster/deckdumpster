@@ -1127,8 +1127,13 @@ class CollectionRepository:
         return None
 
     def _delete_refusal(self, entry: CollectionEntry) -> Optional[str]:
-        """Why a copy may not be deleted, or None."""
-        held = self._holder_refusal(entry.id)
+        """Why a copy may not be deleted, or None.
+
+        An ordered copy only a cube holds may go: an ordered copy has no other
+        status to say it will never arrive, so deleting it is that record."""
+        lost_in_the_mail = (entry.status == "ordered"
+                            and DeckRepository(self.conn).holder_of(entry.id) is None)
+        held = None if lost_in_the_mail else self._holder_refusal(entry.id)
         if held is not None:
             return held
         if entry.status not in self.DELETABLE_STATUSES:
@@ -2260,7 +2265,8 @@ def _log_movement(conn, collection_id, from_deck_id, to_deck_id,
 #: A copy aliased ``col`` is held while any deck_cards row names it, whatever the
 #: deck's state (a copy is in at most one deck: idx_deck_cards_one_deck_per_copy),
 #: or while a cube holds it (cube_copies; the store keeps a copy out of a deck and a
-#: cube at once).  It is free while owned, in no binder or box and not held.  No fragment
+#: cube at once).  It is free while owned, in no binder or box and not held; a cube may
+#: also hold one still ordered.  No fragment
 #: binds anything but _FREE_FOR_DECK_SQL, which is free as one deck sees it, its own
 #: hold not counting, and binds that deck's id.
 _HOLD_SQL = (
@@ -2280,6 +2286,11 @@ NOT_CUBE_HELD_SQL = f"NOT EXISTS ({_CUBE_HOLD_SQL})"
 _RESERVED_COPY_SQL = f"(EXISTS ({_HOLD_SQL}) OR EXISTS ({_CUBE_HOLD_SQL}))"
 _UNBOUND_COPY_SQL = "col.status = 'owned' AND col.binder_id IS NULL AND col.box_id IS NULL"
 FREE_COPY_SQL = f"{_UNBOUND_COPY_SQL} AND NOT {_RESERVED_COPY_SQL}"
+#: What a cube may take: a free copy, or one that is as free but still on order.
+_CUBE_HOLDABLE_SQL = (
+    "col.status IN ('owned', 'ordered') AND col.binder_id IS NULL AND col.box_id IS NULL "
+    f"AND NOT {_RESERVED_COPY_SQL}"
+)
 _FREE_FOR_DECK_SQL = (
     f"{_UNBOUND_COPY_SQL} AND NOT EXISTS ({_HOLD_SQL} AND d.id != ?) "
     f"AND NOT EXISTS ({_CUBE_HOLD_SQL})"
@@ -2287,7 +2298,7 @@ _FREE_FOR_DECK_SQL = (
 
 
 def _empty_copies() -> Dict[str, list]:
-    return {"held": [], "on_order": [], "free": [], "elsewhere": []}
+    return {"held": [], "held_on_order": [], "on_order": [], "free": [], "elsewhere": []}
 
 
 def _short_and_to_buy(qty: int, held: int, supply: int):
@@ -2303,7 +2314,8 @@ def _sorted_copies(conn: sqlite3.Connection, scope: str, params: tuple, mine, ex
     holder holds the copy; ``extra(row)`` adds to a held copy's facts.
 
     * ``held``: owned copies the holder holds;
-    * ``on_order``: ``ordered`` copies it holds, or nothing holds;
+    * ``held_on_order``: ``ordered`` copies the holder holds;
+    * ``on_order``: ``ordered`` copies nothing holds;
     * ``free``: copies the one hold rule (FREE_COPY_SQL) calls free;
     * ``elsewhere``: owned copies another deck or cube holds, or a binder or box.
 
@@ -2339,7 +2351,9 @@ def _sorted_copies(conn: sqlite3.Connection, scope: str, params: tuple, mine, ex
         if held_here and r["status"] == "owned":
             bucket["held"].append({**copy, **extra(r)})
         elif r["status"] == "ordered":
-            if held_here or (r["deck_id"] is None and r["cube_id"] is None):
+            if held_here:
+                bucket["held_on_order"].append({**copy, **extra(r)})
+            elif r["deck_id"] is None and r["cube_id"] is None:
                 bucket["on_order"].append(copy)
         elif r["is_free"]:
             bucket["free"].append(copy)
@@ -3104,7 +3118,9 @@ class DeckRepository:
             (deck_id, deck_id),
             lambda r: r["deck_id"] == deck_id,
             lambda r: {"zone": r["deck_zone"]})
-        supply = {o: len(b["on_order"]) + len(b["free"]) for o, b in by_card.items()}
+        # A deck counts the ordered copies it holds as supply, not as filling a line.
+        supply = {o: len(b["held_on_order"]) + len(b["on_order"]) + len(b["free"])
+                  for o, b in by_card.items()}
         held: Dict[tuple, list] = {}
         for oracle_id, b in by_card.items():
             for c in b["held"]:
@@ -4356,7 +4372,7 @@ class CubePasteError(ValueError):
 
 class CubeRepository:
     """Cubes: a name, a description, a storage location and a list of cards (oracle_id, qty, preferred
-    printing) and holds owned copies directly (``cube_copies``), taken and released by
+    printing) and holds owned or ordered copies directly (``cube_copies``), taken and released by
     copy id and never moved by an edit to the list.  Every change to the list lands in
     ``cube_changes``, one row per line added, cut or altered.
 
@@ -4544,15 +4560,17 @@ class CubeRepository:
         per line).  Any printing of a card fills its line.  Per line of qty q:
 
         * ``held``: owned copies the cube or one of its packs holds;
-        * ``on_order``: ``ordered`` copies the cube or its packs hold, or nothing holds;
+        * ``held_on_order``: ``ordered`` copies the cube or its packs hold;
+        * ``on_order``: ``ordered`` copies nothing holds;
         * ``free``: copies the one hold rule (FREE_COPY_SQL) calls free;
         * ``elsewhere``: owned copies another deck or cube holds, or a binder or box: listed,
           never taken (a copy another cube's pack holds names that deck and its cube);
-        * ``counts``: held, on_order, free, elsewhere, short = max(0, q - held) and
-          to_buy = max(0, short - on_order - free).
+        * ``counts``: held, held_on_order, on_order, free, elsewhere,
+          short = max(0, q - held - held_on_order) and to_buy = max(0, short - on_order - free).
 
-        ``not_on_list`` is the held copies that fill no line: all of a card the list
-        does not name, and a card's held copies past q (the highest copy ids).
+        ``not_on_list`` is the held copies, ordered ones included, that fill no line:
+        all of a card the list does not name, and a card's held copies past q (the
+        highest copy ids).
         ``buy_list`` is each line with to_buy > 0, at its preferred printing (and that
         printing's ``set_code``) or None.
         Reading moves no copy."""
@@ -4567,18 +4585,20 @@ class CubeRepository:
         for line in self.lines(cube_id):
             b = by_card.pop(line["oracle_id"], None) or _empty_copies()
             q = line["qty"]
-            short, to_buy = _short_and_to_buy(q, len(b["held"]), len(b["on_order"]) + len(b["free"]))
+            mine = sorted(b["held"] + b["held_on_order"], key=lambda c: c["copy_id"])
+            short, to_buy = _short_and_to_buy(q, len(mine), len(b["on_order"]) + len(b["free"]))
             lines.append({**line, **b, "counts": {
-                "held": len(b["held"]), "on_order": len(b["on_order"]), "free": len(b["free"]),
+                "held": len(b["held"]), "held_on_order": len(b["held_on_order"]),
+                "on_order": len(b["on_order"]), "free": len(b["free"]),
                 "elsewhere": len(b["elsewhere"]), "short": short, "to_buy": to_buy}})
             not_on_list += [{**c, "oracle_id": line["oracle_id"], "name": line["name"]}
-                            for c in b["held"][q:]]
+                            for c in mine[q:]]
             if to_buy:
                 buy_list.append({"oracle_id": line["oracle_id"], "name": line["name"],
                                  "qty": to_buy, "printing_id": line["printing_id"]})
         for oracle_id, b in by_card.items():
             not_on_list += [{**c, "oracle_id": oracle_id, "name": names[oracle_id]}
-                            for c in b["held"]]
+                            for c in b["held"] + b["held_on_order"]]
         not_on_list.sort(key=lambda c: c["copy_id"])
         # The preferred printing's set, for a buy list a vendor reads by set.
         wanted = sorted({e["printing_id"] for e in buy_list if e["printing_id"]})
@@ -4626,10 +4646,10 @@ class CubeRepository:
         return copies
 
     def _why_not_holdable(self, copy_id: int) -> Optional[str]:
-        """Why a copy cannot be held, or None when the one hold rule calls it free.
+        """Why a copy cannot be held, or None when a cube may take it.
         The queries after that test only name what has it."""
         if self.conn.execute(
-                f"SELECT 1 FROM collection col WHERE col.id = ? AND {FREE_COPY_SQL}",
+                f"SELECT 1 FROM collection col WHERE col.id = ? AND {_CUBE_HOLDABLE_SQL}",
                 (copy_id,)).fetchone():
             return None
         row = self.conn.execute(
@@ -4637,7 +4657,7 @@ class CubeRepository:
             (copy_id,)).fetchone()
         if row is None:
             return f"copy {copy_id} does not exist"
-        if row["status"] != "owned":
+        if row["status"] not in ("owned", "ordered"):
             return f"copy {copy_id} is {row['status']}, not owned"
         if row["binder_id"] is not None:
             return f"copy {copy_id} is in a binder"
@@ -4650,7 +4670,7 @@ class CubeRepository:
         return f"copy {copy_id} is held by cube {cube['name']!r}"
 
     def hold_copies(self, cube_id: int, copy_ids: List[int]) -> None:
-        """Take copies for the cube, all or nothing.  Each must be owned, in no
+        """Take copies for the cube, all or nothing.  Each must be owned or ordered, in no
         binder or box and held by nothing; the refusal names every copy that is not."""
         if self.get(cube_id) is None:
             raise ValueError(f"cube {cube_id} not found")
