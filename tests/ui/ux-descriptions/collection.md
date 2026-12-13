@@ -155,7 +155,7 @@ Slides in from the right. Contains checkboxes for toggling table columns.
 |---------|----|------|-------------|
 | Column config icon (table header) | `col-config-th` | `<th>` | Grid icon in table's first header cell. Clicking opens/closes column drawer. |
 | Column drawer backdrop | `col-drawer-backdrop` | `<div>` | Semi-transparent overlay. Click to close. |
-| Column config pill group | `col-config-dropdown` | `<div class="pill-group">` | Checkboxes for each column: Qty, Card, Type, Cost, Set, #, Price, Cond., Added, CK Buy $, TCG $. Saved to localStorage key `collectionCols`. |
+| Column config pill group | `col-config-dropdown` | `<div class="pill-group">` | Checkboxes for each column: Qty, Card, Type, Cost, Set, #, Price, Cond., Status, Location, Added, CK Buy $, TCG $. Saved to localStorage key `collectionCols`. |
 
 Available columns (from `ALL_COLUMNS`):
 - `qty` - Quantity (default on)
@@ -263,7 +263,7 @@ Full-screen overlay for bulk binder assignment.
 | Element | ID | Type | Description |
 |---------|----|------|-------------|
 | Sort bar | `grid-sort-bar` | `<div class="sort-bar">` | Row of sort buttons matching all column definitions. Active sort shown with arrow. |
-| Sort buttons | `.sort-btn` | `<span>` | One per column (Qty, Card, Type, Cost, Set, #, Price, Cond., Added, CK Buy $, TCG $). Click to sort. |
+| Sort buttons | `.sort-btn` | `<span>` | One per column (Qty, Card, Type, Cost, Set, #, Price, Cond., Status, Location, Added, CK Buy $, TCG $). Click to sort. |
 | Virtual scroll grid | `vgrid` | `<div class="card-grid">` | Absolutely-positioned card tiles with virtual scrolling. Only renders visible rows + 3-row buffer. |
 | Card tile | `.sheet-card` | `<div>` | Card image with rarity border gradient, foil shimmer effect, quantity badge, wanted badge, ordered indicator. Click opens modal. |
 | Grid select checkbox | `.select-checkbox` | `<input type="checkbox">` | Per-tile. Only visible in multi-select mode. Positioned top-left of card image. |

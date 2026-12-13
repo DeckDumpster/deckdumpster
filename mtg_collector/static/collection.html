@@ -1485,8 +1485,8 @@ const ALL_COLUMNS = [
   { key: 'collector_number', label: '#', sort: 'collector_number', defaultOn: true },
   { key: 'price', label: 'Price', sort: 'price', defaultOn: true },
   { key: 'condition', label: 'Cond.', sort: 'name', defaultOn: false },
-  { key: 'status', label: 'Status', sort: 'status', defaultOn: false },
-  { key: 'location', label: 'Location', sort: 'location', defaultOn: false },
+  { key: 'status', label: 'Status', sort: 'status', defaultOn: true },
+  { key: 'location', label: 'Location', sort: 'location', defaultOn: true },
   { key: 'date_added', label: 'Added', sort: 'date_added', defaultOn: false },
   { key: 'ck_price', label: 'CK Buy $', sort: 'ck_price', defaultOn: false },
   { key: 'tcg_price', label: 'TCG $', sort: 'tcg_price', defaultOn: false },
@@ -3172,7 +3172,11 @@ function renderTable() {
   // part of it in memory, and scroll position stays put as pages arrive.
   let totalRows = totalMatches;
   const colCount = visCols.length + (multiSelectMode ? 1 : 0);
-  const _cellOpts = { priceSources: _settings.price_sources };
+  const _cellOpts = {
+    priceSources: _settings.price_sources,
+    // A phone shows only the first columns, so these repeat under the name.
+    underName: visCols.map(c => c.key).filter(k => k === 'status' || k === 'location'),
+  };
 
   let theadHtml = '<tr>';
   if (multiSelectMode) {

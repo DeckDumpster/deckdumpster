@@ -584,7 +584,7 @@ def test_recent_shows_the_servers_refusal_of_a_card_correction(page, script):
 # ── Status and Location columns ──
 
 
-def _turn_on(page, *keys):
+def _toggle(page, *keys):
     page.locator("#cols-btn").click()
     for key in keys:
         page.locator(f'label[for="cc-{key}"]').click()
@@ -592,12 +592,51 @@ def _turn_on(page, *keys):
     page.locator("#col-drawer-backdrop").click(position={"x": 5, "y": 5})
 
 
-def test_the_column_picker_offers_status_and_location_off_by_default(page):
+def test_the_column_picker_offers_status_and_location_on_by_default(page):
     page.locator("#cols-btn").click()
 
     for key, label in (("status", "Status"), ("location", "Location")):
         assert page.locator(f'label[for="cc-{key}"]').inner_text() == label
-        assert not page.locator(f"#cc-{key}").is_checked()
+        assert page.locator(f"#cc-{key}").is_checked()
+
+
+def _on_a_phone(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload()
+    page.wait_for_selector(".collection-table tbody tr .card-name")
+
+
+def test_a_phone_shows_status_and_location_under_the_card_name(page, monkeypatch):
+    monkeypatch.setitem(CARD, "location", {"kind": "binder", "id": 2, "name": "Trade binder"})
+    monkeypatch.setitem(CARD, "status", "owned")
+    _on_a_phone(page)
+
+    line = page.locator('#vtbody td[data-col="name"] .card-where')
+    assert line.inner_text() == "Owned \u00b7 Trade binder"
+    box = line.bounding_box()
+    assert box["x"] + box["width"] <= 390
+    assert line.locator("a").get_attribute("href") == "/binders/2"
+
+    _toggle(page, "status", "location")
+
+    assert page.locator("#vtbody .card-where").count() == 0
+
+
+def test_a_phone_says_mixed_once_when_status_and_location_both_differ(page, monkeypatch):
+    monkeypatch.setitem(CARD, "location", {"kind": "mixed", "id": None, "name": "mixed"})
+    monkeypatch.setitem(CARD, "status", "mixed")
+    _on_a_phone(page)
+
+    assert page.locator("#vtbody .card-where").inner_text() == "mixed"
+
+
+def test_a_wide_screen_leaves_status_and_location_to_their_columns(page, monkeypatch):
+    monkeypatch.setitem(CARD, "location", {"kind": "deck", "id": 3, "name": "Burn"})
+    monkeypatch.setitem(CARD, "status", "owned")
+    page.reload()
+    page.wait_for_selector(".collection-table tbody tr .card-name")
+
+    assert not page.locator("#vtbody .card-where").is_visible()
 
 
 @pytest.mark.parametrize("location, href", [
@@ -612,7 +651,6 @@ def test_a_location_cell_links_to_the_holder(page, monkeypatch, location, href):
     monkeypatch.setitem(CARD, "location", location)
     monkeypatch.setitem(CARD, "status", "owned")
     page.reload()
-    _turn_on(page, "status", "location")
 
     cell = page.locator('#vtbody td[data-col="location"]')
     assert cell.inner_text() == location["name"]
@@ -622,7 +660,6 @@ def test_a_location_cell_links_to_the_holder(page, monkeypatch, location, href):
 
 
 def test_choosing_the_location_header_sorts_on_the_server(page):
-    _turn_on(page, "location")
     ASKED.clear()
 
     with page.expect_response(lambda r: "sort=location" in r.url):
@@ -647,7 +684,6 @@ def test_a_change_in_the_modal_updates_the_row_where_the_reader_is(page):
     page.route("**/api/collection?*", rows)
     page.reload()
     page.wait_for_selector(".collection-table tbody tr .card-name")
-    _turn_on(page, "location")
     # Past the first window, so the row on screen came from a later one.
     page.evaluate("window.scrollTo(0, document.body.scrollHeight * 0.6)")
     page.wait_for_function(

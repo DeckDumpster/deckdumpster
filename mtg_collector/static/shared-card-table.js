@@ -121,14 +121,25 @@ function buildLocation(location) {
 }
 
 /**
+ * The line under a card's name that a phone shows in place of the columns named
+ * in keys, which are off to the right there. A value both share is said once.
+ */
+function buildWhere(card, helpers, keys) {
+  const parts = new Set((keys || []).map(k => renderCellContent(k, card, helpers)));
+  parts.delete('\u2014');
+  return parts.size ? `<span class="card-where">${[...parts].join(' \u00b7 ')}</span>` : '';
+}
+
+/**
  * Render cell content for a given column key.
  * opts.priceSources: passed through to buildPriceBadges.
+ * opts.underName: column keys also shown under the name on a phone.
  */
 function renderCellContent(colKey, card, helpers, opts) {
   opts = opts || {};
   switch (colKey) {
     case 'qty': return card.owned ? `${card.qty}` : '\u2014';
-    case 'name': return `<div class="card-cell">${helpers.imgSrc ? `<img class="card-thumb" src="${helpers.imgSrc}" loading="lazy">` : ''}<span>${helpers.nameHtml}${helpers.tags}</span></div>`;
+    case 'name': return `<div class="card-cell">${helpers.imgSrc ? `<img class="card-thumb" src="${helpers.imgSrc}" loading="lazy">` : ''}<span>${helpers.nameHtml}${helpers.tags}${buildWhere(card, helpers, opts.underName)}</span></div>`;
     case 'type': {
       if (card.layout === 'art_series') return `<span class="type-cell" title="Art Series">Art Series</span>`;
       const full = card.type_line || '';
