@@ -1,8 +1,8 @@
 """
 Hand-written implementation for binders_remove_cards.
 
-Opens Trade Binder, selects a card via checkbox, removes it, and
-verifies the card disappears from the table.
+Opens the Trade Binder page, selects a card via its checkbox, removes it,
+and verifies the card disappears from the list.
 """
 
 
@@ -11,21 +11,19 @@ def steps(harness):
     harness.navigate("/binders")
     harness.wait_for_text("Trade Binder")
 
-    # Click into Trade Binder
+    # Open Trade Binder
     harness.click_by_text("Trade Binder")
-    harness.wait_for_visible(".detail-view.active")
+    row = '.binder-line[data-card-name="Acrobatic Cheerleader"]'
+    harness.wait_for_visible(row)
 
-    # Wait for card table to populate
-    harness.wait_for_text("Acrobatic Cheerleader")
-
-    # Click the checkbox for the first card row
-    harness.click_by_selector("#card-tbody tr:first-child input[type='checkbox']")
+    # Select that card's row
+    harness.click_by_selector(f"{row} .binder-select")
 
     # Click Remove Selected
     harness.click_by_text("Remove Selected")
 
     # Verify the card is removed
-    harness.wait_for_text("5")
-    harness.assert_text_absent("Acrobatic Cheerleader")
+    harness.wait_for_visible('.card-count:text-is("5 cards")')
+    harness.assert_element_count(row, 0)
 
     harness.screenshot("final_state")
