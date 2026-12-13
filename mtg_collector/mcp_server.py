@@ -267,6 +267,11 @@ def _copy_repo(conn, copy_id: int) -> tuple[CollectionRepository, CollectionEntr
     return repo, entry
 
 
+def _copy_of(repo: CollectionRepository, printing_id: str, copy_id: int) -> dict:
+    """The copy as get_card lists it."""
+    return next(c for c in repo.copies_of(printing_id) if c["copy_id"] == copy_id)
+
+
 def _set_copy_status(tenant: _Tenant, args: dict) -> dict:
     copy_id = int(args["copy_id"])
     with tenant.transaction() as conn:
@@ -277,8 +282,45 @@ def _set_copy_status(tenant: _Tenant, args: dict) -> dict:
                 note=args.get("note", "set over /mcp"))
         except ValueError as e:
             raise Refusal(str(e)) from None
-        return {"copy": next(c for c in repo.copies_of(entry.printing_id)
-                             if c["copy_id"] == copy_id)}
+        return {"copy": _copy_of(repo, entry.printing_id, copy_id)}
+
+
+def _update_copy(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.routes.collection import update_copy_entry
+
+    copy_id = int(args["copy_id"])
+    data = {key: value for key, value in args.items() if key != "copy_id"}
+    with tenant.transaction() as conn:
+        repo, entry = _copy_repo(conn, copy_id)
+        try:
+            update_copy_entry(conn, entry, data)
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+        return {"copy": _copy_of(repo, entry.printing_id, copy_id)}
+
+
+def _get_copy_history(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.routes.collection import copy_history
+
+    copy_id = int(args["copy_id"])
+    with tenant.transaction() as conn:
+        _copy_repo(conn, copy_id)
+        return copy_history(conn, copy_id)
+
+
+def _receive_copy(tenant: _Tenant, args: dict) -> dict:
+    copy_id = int(args["copy_id"])
+    with tenant.transaction() as conn:
+        repo, entry = _copy_repo(conn, copy_id)
+        received = int(repo.receive_card(copy_id))
+        return {"received": received, "copy": _copy_of(repo, entry.printing_id, copy_id)}
+
+
+def _get_price_history(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.cli.crack_pack_server import price_history
+
+    with tenant.transaction() as conn:
+        return price_history(conn, args["set"], args["collector_number"])
 
 
 def _delete_copy(tenant: _Tenant, args: dict) -> dict:
@@ -675,6 +717,41 @@ def _swap_deck_copy(tenant: _Tenant, args: dict) -> dict:
             repo.swap_copy(deck_id, int(args["out_copy_id"]), int(args["in_copy_id"]))
         except ValueError as e:
             raise Refusal(str(e)) from None
+        return _deck_view(repo, deck_id)
+
+
+@contextlib.contextmanager
+def _deck_transaction(tenant: _Tenant, deck_id: int):
+    """A transaction on a deck that exists; the repository's refusals are the tool's."""
+    with tenant.transaction() as conn:
+        repo = DeckRepository(conn)
+        _require_deck(repo, deck_id)
+        try:
+            yield repo
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+
+
+def _add_deck_copies(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with _deck_transaction(tenant, deck_id) as repo:
+        repo.add_cards(deck_id, [int(i) for i in args["copy_ids"]],
+                       zone=args.get("zone", "mainboard"))
+        return _deck_view(repo, deck_id)
+
+
+def _remove_deck_copies(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with _deck_transaction(tenant, deck_id) as repo:
+        removed = repo.remove_cards(deck_id, [int(i) for i in args["copy_ids"]])
+        return {"removed": removed, **_deck_view(repo, deck_id)}
+
+
+def _move_deck_copies(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with _deck_transaction(tenant, deck_id) as repo:
+        repo.move_cards([int(i) for i in args["copy_ids"]], deck_id,
+                        zone=args.get("zone", "mainboard"))
         return _deck_view(repo, deck_id)
 
 
@@ -1662,6 +1739,9 @@ _LINE = _object(
     ("printing_id", "qty"),
 )
 
+_COPY_IDS = {"type": "array", "items": _ID, "minItems": 1}
+_ZONE = {"type": "string", "enum": ZONES, "default": "mainboard"}
+
 _CUBE_LINE = _object(
     {"oracle_id": _STRING, "qty": {"type": "integer", "minimum": 1, "maximum": 1000},
      "printing_id": _NULLABLE_STRING},
@@ -1691,7 +1771,7 @@ TOOLS = (
         "One printing's card data and prices, named either by printing_id or by set and "
         f"collector_number together. The card's rules fields are {_RULES_FIELDS}. Also "
         "copies: the caller's copies of this printing, each with copy_id, finish, "
-        "condition, status, deck_id and deck_name (null when on no deck), binder_id and "
+        "condition, status, purchase_price, deck_id and deck_name (null when on no deck), binder_id and "
         "binder_name (null when in no binder), cube_id and cube_name (null when no cube "
         "holds it), and reserved (true when a constructed deck or a cube holds it).",
         _object({"printing_id": _STRING, "set": _STRING, "collector_number": _STRING}),
@@ -1709,6 +1789,37 @@ TOOLS = (
                  "sale_price": {"type": "number"}, "note": _STRING},
                 ("copy_id", "status")),
         _set_copy_status),
+    ToolSpec(
+        "update_copy",
+        "Correct one copy, as the card page does: its printing_id, finish, condition and "
+        "purchase_price. Partial: an absent key is left unchanged, and purchase_price null "
+        "clears it. finish must be one the printing (the new one, when printing_id is also "
+        "given) offers. A new printing_id with no finish gives the copy that printing's "
+        "only finish, or keeps the copy's finish when the printing offers it, and is "
+        "refused otherwise. Returns the copy as get_card lists it.",
+        _object({"copy_id": _ID, "printing_id": _STRING, "finish": _STRING,
+                 "condition": {**_STRING, "enum": list(CONDITIONS)},
+                 "purchase_price": {"type": ["number", "null"]}},
+                ("copy_id",)),
+        _update_copy),
+    ToolSpec(
+        "get_copy_history",
+        "One copy's history: status_history (each status change), movement_history (each "
+        "move between decks and binders), and combined, the two in time order.",
+        _object({"copy_id": _ID}, ("copy_id",)), _get_copy_history),
+    ToolSpec(
+        "get_price_history",
+        "One printing's price history, named by set and collector_number: a list of date "
+        "and price, oldest first, under one key per source and price type (for example "
+        "tcgplayer_normal). Empty when no price was ever recorded.",
+        _object({"set": _STRING, "collector_number": _STRING}, ("set", "collector_number")),
+        _get_price_history),
+    ToolSpec(
+        "receive_copy",
+        "Mark one ordered copy as arrived: it becomes owned. A copy that is not ordered is "
+        "left as it is. Returns received (1 or 0) and the copy as get_card lists it. To "
+        "receive a whole order use receive_order.",
+        _object({"copy_id": _ID}, ("copy_id",)), _receive_copy),
     ToolSpec(
         "delete_copy",
         "Delete one copy from the collection for good, with its ingest lineage, as the "
@@ -1986,6 +2097,28 @@ TOOLS = (
         _object({"id": _ID, "out_copy_id": _ID, "in_copy_id": _ID},
                 ("id", "out_copy_id", "in_copy_id")),
         _swap_deck_copy),
+    ToolSpec(
+        "add_deck_copies",
+        "Put named copies (get_card lists copy ids) in a deck, in zone (default "
+        "mainboard). All or nothing: refused when a copy is unknown, held by a cube, "
+        "already in a deck or in a binder (move_deck_copies takes it from either). "
+        "Returns what get_deck returns, without the card objects.",
+        _object({"id": _ID, "copy_ids": _COPY_IDS, "zone": _ZONE}, ("id", "copy_ids")),
+        _add_deck_copies),
+    ToolSpec(
+        "remove_deck_copies",
+        "Take named copies out of a deck; they stay in the collection. A copy that is not "
+        "in this deck is passed over. Returns removed, the number taken out, and the deck "
+        "with its lines.",
+        _object({"id": _ID, "copy_ids": _COPY_IDS}, ("id", "copy_ids")),
+        _remove_deck_copies),
+    ToolSpec(
+        "move_deck_copies",
+        "Move named copies into the deck id, in zone (default mainboard), out of "
+        "whatever deck or binder holds each. All or nothing: refused when a copy is "
+        "unknown or held by a cube. Returns the deck with its lines.",
+        _object({"id": _ID, "copy_ids": _COPY_IDS, "zone": _ZONE}, ("id", "copy_ids")),
+        _move_deck_copies),
     ToolSpec(
         "release_deck",
         "Return a deck's reserved copies to the collection; the deck stays. Its lines are "

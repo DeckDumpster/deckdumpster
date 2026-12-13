@@ -437,6 +437,11 @@ The sealed tools and the `/api/sealed` routes share `services/sealed.py` (catalo
 add, update, open, Jumpstart crack and themes); dispose and delete are
 `SealedCollectionRepository`'s. `open_sealed` cracks a theme when given `deck_name`. Opening refuses a
 `sealed_collection_id` that is not an owned entry of the product.
+`update_copy`, `get_copy_history`, `receive_copy` and `get_price_history` share
+`update_copy_entry`, `copy_history`, `receive_card` and `price_history` with the card page's
+routes. `add_deck_copies` / `remove_deck_copies` / `move_deck_copies` place named copies
+through `DeckRepository.add_cards` / `remove_cards` / `move_cards`, whose refusals (unknown
+deck or copy, cube-held) are the HTTP routes' 409s too.
 The order tools and the `/api/orders` routes share `OrderRepository`: `add_card` (one
 `ordered` copy, filed under the order's batch; it checks order and printing itself, since a
 split database enforces no foreign key), `update_fields` and `receive_order`. `delete_order` is refused while a copy
