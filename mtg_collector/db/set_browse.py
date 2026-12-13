@@ -268,7 +268,7 @@ def browse_set(
     """
     rows = conn.execute(page_sql, params).fetchall()
 
-    owned = _owned_by_finish(conn, [r["printing_id"] for r in rows if r["qty"]])
+    owned = owned_by_finish(conn, [r["printing_id"] for r in rows if r["qty"]])
     results = [_row_to_card(row, owned.get(row["printing_id"], {})) for row in rows]
 
     # A short page at offset 0 is the whole result, which is the normal case: a
@@ -323,13 +323,14 @@ def _completion(conn: sqlite3.Connection, set_code: str, ceiling: Optional[int])
     }
 
 
-def _owned_by_finish(conn: sqlite3.Connection, printing_ids: List[str]) -> dict:
-    """{printing_id: {finish: qty}} for the printings on this page that are held.
+def owned_by_finish(conn: sqlite3.Connection, printing_ids: List[str]) -> dict:
+    """{printing_id: {finish: qty}} for the printings asked about that are held.
 
     A separate statement rather than a second grouping level in the page query:
     grouping by (printing_id, finish) there would put a printing held in two
     finishes on two rows, and paging a result whose rows are not printings drops
-    and duplicates pockets.  It is bound by `limit`, which caps at 1000.
+    and duplicates pockets.  The caller bounds the ids: `limit` here, a batch
+    in `browse_cards`.
     """
     if not printing_ids:
         return {}
