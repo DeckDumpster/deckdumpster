@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from mtg_collector.access import multitenant_enabled
 from mtg_collector.cli.page_routes import PageRoute, match_page_route
+from mtg_collector.db.browse_cards import attach_browse_fields
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.connection import get_db_path, open_catalog_connection, open_connection
 from mtg_collector.db.enrich import (
@@ -61,6 +62,26 @@ def _latest_price(conn, set_code: str, collector_number: str, source: str, price
         (set_code.lower(), collector_number, source, price_type),
     ).fetchone()
     return str(row[0]) if row else None
+
+
+def price_history(conn, set_code: str, collector_number: str) -> dict[str, list]:
+    """A printing's price series, oldest first, under one "<source>_<type>" key each.
+
+    Shared by GET /api/price-history/<set>/<cn> and the /mcp `get_price_history` tool.
+    """
+    rows = conn.execute(
+        "SELECT source, price_type, price, observed_at FROM prices "
+        "WHERE set_code = ? AND collector_number = ? ORDER BY observed_at",
+        (set_code.lower(), collector_number),
+    ).fetchall()
+    result: dict[str, list] = {}
+    for row in rows:
+        key = f"{row['source']}_{row['price_type']}"
+        result.setdefault(key, []).append({
+            "date": row["observed_at"],
+            "price": row["price"],
+        })
+    return result
 
 
 def card_detail(conn, printing_id: str) -> dict | None:
@@ -3359,6 +3380,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         all_cards = [c for sheet in result["sheets"].values() for c in sheet["cards"]]
         _bulk_attach_prices(conn, all_cards)
+        attach_browse_fields(conn, all_cards)
         conn.close()
 
         self._send_json(result)
@@ -3380,6 +3402,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         # Batch-attach prices from local DB (single query)
         conn = self._get_conn()
         _bulk_attach_prices(conn, result["cards"])
+        attach_browse_fields(conn, result["cards"])
         conn.close()
 
         self._send_json(result)
@@ -3436,21 +3459,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     def _api_price_history(self, set_code: str, collector_number: str):
         """Return full price time series for a card."""
         conn = self._get_conn()
-        rows = conn.execute(
-            "SELECT source, price_type, price, observed_at FROM prices "
-            "WHERE set_code = ? AND collector_number = ? ORDER BY observed_at",
-            (set_code.lower(), collector_number),
-        ).fetchall()
+        history = price_history(conn, set_code, collector_number)
         conn.close()
-
-        result: dict[str, list] = {}
-        for row in rows:
-            key = f"{row['source']}_{row['price_type']}"
-            result.setdefault(key, []).append({
-                "date": row["observed_at"],
-                "price": row["price"],
-            })
-        self._send_json(result)
+        self._send_json(history)
 
     def _api_get_settings(self):
         from mtg_collector.db.schema import init_db
@@ -5135,6 +5146,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             count = repo.remove_cards(deck_id, collection_ids)
             conn.commit()
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 409)
+            return
         finally:
             conn.close()
         self._send_json({"ok": True, "count": count})
@@ -5173,6 +5187,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             count = repo.move_cards(collection_ids, deck_id, zone=zone)
             conn.commit()
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 409)
+            return
         finally:
             conn.close()
         self._send_json({"ok": True, "count": count})
@@ -5315,7 +5332,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         rows = conn.execute(
             """SELECT p.printing_id, p.oracle_id, p.set_code,
-                      p.collector_number, p.rarity, p.image_uri,
+                      p.collector_number, p.rarity, p.image_uri, p.finishes,
                       s.set_name,
                       (SELECT COUNT(*) FROM collection c
                        WHERE c.printing_id = p.printing_id
@@ -5732,10 +5749,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if not deck:
                 self._send_json({"error": "Deck not found"}, 404)
                 return
-            from mtg_collector.db.models import DeckRepository
-            repo = DeckRepository(conn)
+            from mtg_collector.services.deck_builder import DeckBuilderService
             try:
-                count = repo.add_cards(deck_id, [collection_id], zone)
+                count = DeckBuilderService(conn).hold_copy(deck_id, collection_id, zone)
                 conn.commit()
             except ValueError as e:
                 self._send_json({"error": str(e)}, 409)
@@ -5756,6 +5772,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             repo = DeckRepository(conn)
             count = repo.remove_cards(deck_id, [collection_id])
             conn.commit()
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 409)
+            return
         finally:
             conn.close()
         self._send_json({"ok": True, "removed": count})
@@ -5878,9 +5897,19 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                        AND EXISTS (SELECT 1 FROM printings p WHERE p.oracle_id = c.oracle_id)
                      ORDER BY c.name LIKE ? DESC, c.name LIMIT 20""",
                 [*args, words[0] + "%"]).fetchall()
+            found = [dict(r) for r in rows]
+            # CROSS JOIN keeps printings outermost, so this reads only the found cards' copies.
+            owned = dict(conn.execute(
+                f"""SELECT p.oracle_id, COUNT(*) FROM printings p
+                      CROSS JOIN collection col ON col.printing_id = p.printing_id
+                     WHERE p.oracle_id IN ({",".join("?" * len(found))}) AND col.status = 'owned'
+                     GROUP BY p.oracle_id""",
+                [c["oracle_id"] for c in found]).fetchall())
         finally:
             conn.close()
-        self._send_json([dict(r) for r in rows])
+        for card in found:
+            card["owned_count"] = owned.get(card["oracle_id"], 0)
+        self._send_json(found)
 
     def _api_card_by_name(self, params: dict):
         """Look up card(s) by name. Searches both oracle and printing names."""

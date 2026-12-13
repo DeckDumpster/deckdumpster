@@ -592,7 +592,7 @@ def test_completion_mode_says_so_when_nothing_is_owned(load_sets):
     page.select_option("#sets-sort", "completion")
     page.wait_for_selector("#sets-body .empty-state:not([hidden])")
 
-    assert "Nothing is owned" in page.locator("#sets-body .empty-state").first.text_content()
+    assert "No owned sets yet." in page.locator("#sets-body .empty-state").first.text_content()
     assert page.locator("#sets-no-match").is_hidden()
     assert page.locator("#sets-count").text_content() == "0 sets"
     assert errors == []

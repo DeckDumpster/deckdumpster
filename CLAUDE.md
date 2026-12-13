@@ -434,6 +434,11 @@ The sealed tools and the `/api/sealed` routes share `services/sealed.py` (catalo
 add, update, open, Jumpstart crack and themes); dispose and delete are
 `SealedCollectionRepository`'s. `open_sealed` cracks a theme when given `deck_name`. Opening refuses a
 `sealed_collection_id` that is not an owned entry of the product.
+`update_copy`, `get_copy_history`, `receive_copy` and `get_price_history` share
+`update_copy_entry`, `copy_history`, `receive_card` and `price_history` with the card page's
+routes. `add_deck_copies` / `remove_deck_copies` / `move_deck_copies` place named copies
+through `DeckRepository.add_cards` / `remove_cards` / `move_cards`, whose refusals (unknown
+deck or copy, cube-held) are the HTTP routes' 409s too.
 The order tools and the `/api/orders` routes share `OrderRepository`: `add_card` (one
 `ordered` copy, filed under the order's batch; it checks order and printing itself, since a
 split database enforces no foreign key), `update_fields` and `receive_order`. `delete_order` is refused while a copy
@@ -564,6 +569,12 @@ the set, not the view. Both count printings, never copies.
 `limit` defaults to 250 and caps at `COLLECTION_LIMIT_MAX`; a bad `limit`, `sort`, `order`,
 `filter` or `sections` is a 400 via `PageParamError`, never a silent clamp or fallback.
 
+### Lists of containers
+Decks, Cubes, Binders and a deck group's decks are one list: `static/container-list.js` owns
+tiles, table, view toggle, sort control, the Value and Last changed columns and the New button,
+and keeps view and sort in localStorage. A page passes where an entry leads and its own columns;
+what a list of decks shows is `static/deck-list.js`. A new column is also a sort field.
+
 ### Binder writes
 The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:
 a binder has a name, and `add_cards` / `remove_cards` / `move_cards` change every copy named or
@@ -672,17 +683,22 @@ Both `/decks/:id` and `/deck-builder/:id` serve `deck_builder.html` with `deck-b
 `/sealed` lists products from `sealed_products` (imported by the chain's `mtgc-prices` link from MTGJSON) and the user's own sealed inventory from `sealed_collection`. Opening a product calls `/api/sealed/open`, which uses pre-resolved `sealed_product_cards` rows to insert real `collection` entries (no Scryfall lookup at runtime). Sealed prices are a separate time series (`sealed_prices` + `latest_sealed_prices` view) so booster-box prices don't collide with single-card prices.
 
 ### Shared CSS/JS foundation
-`shared.css` and `shared.js` in `mtg_collector/static/`. New pages should import these; legacy pages still inline their helpers. `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
+`shared.css` and `shared.js` in `mtg_collector/static/`. New pages should import these; legacy pages still inline their helpers. `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `emptyState` (the one empty state, styled in `shared.css`, which every page can link; element styles are in `base.css`), `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
 
 ### Adding a copy by hand
 `static/shared-add-copy.js` is the one add control: finish (from the printing's `finishes`,
 preselected only when there is one), condition and quantity, posted to `POST /api/collection`.
-It comes as a form (Collection, Card detail) and as a stepper per finish for a page that shows
-what is held (Set browse). A page that adds a copy loads it rather than building its own. The endpoint and the /mcp
+It comes as a form (Collection, Card detail, the cube page's name box) and as the tile's
+finish pips plus a stepper per finish in the card modal, for a page that shows cards you may
+not own. A page that adds a copy loads it rather than building its own. Set browse,
+Crack-a-pack and Explore sheets all add by pip through `static/shared-pip-add.js`
+(`createPipAdder`: optimistic add, rollback, the sticky condition, the modal's steppers);
+the booster pages get each card's `owned` per finish from `db/browse_cards.py`
+(`/api/generate` and `/api/sheets`, each card with `owned` and its total `owned_qty`). The endpoint and the /mcp
 `add_copy` tool share one finish rule, `routes/collection.py::offered_finish`.
 
 ### Rarity / set border gradients
-Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. `crack_pack.html` additionally exposes `getSetColor`, `buildCardBadges`, `buildBadges` for pack rendering.
+Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. The shared tile has its own `getSetColor`; `crack_pack.html` keeps `buildCardBadges` for its picks list only.
 
 ### Price formatting
 Use `formatPrice(value)` from `shared.js` for any USD display — it returns `"$3,667.51"` (thousands separators, two decimals). Pages that don't yet import `shared.js` define an inline copy at the top of their script block. The four-decimal API-cost label in `recent.html` is the only deliberate exception.

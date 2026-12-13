@@ -44,9 +44,10 @@ There is no shared site navigation bar. The only way back to the homepage is the
 | Element | Class/ID | Type | Description |
 |---------|----------|------|-------------|
 | Section header | `.section-header` | `<div>` (click target) | Clickable header for each collapsible section (Variants section + one per sheet). Toggling adds/removes class `open` on parent `.section`. Contains arrow indicator, title, and metadata. |
-| Card image | `.sheet-card` | `<div>` (click target) | Each card in the grid is clickable. Clicking opens the zoom overlay with that card's full image. |
-| Zoom overlay | `#zoom-overlay` | `<div>` | Full-viewport fixed overlay. Clicking anywhere on the overlay dismisses it (removes class `active`). |
-| Zoom image | `#zoom-img` | `<img>` | The enlarged card image inside the zoom overlay. |
+| Card image | `.sheet-card` | `<div>` (click target) | Each card in the grid is clickable. Clicking opens the shared card modal. |
+| Finish pip | `.sheet-card .finish-pip` | `<button>` | One per finish, filled when held, with the count when more than one. A click adds a copy of that finish. |
+| View the card | `.sheet-card .sheet-card-img-wrap` | `<div>` | A card not held is dimmed. Clicking it opens the card modal. |
+| Card modal | `.card-modal-overlay` | `<div>` | The shared card modal (`shared-card-modal.js`), shown with class `active`. Closed by `.card-modal-close`, Escape, or a click outside it. Holds the condition (`#binder-condition`) and a stepper per finish (`.binder-step`). |
 | Scryfall link badge | `a.badge.link` | `<a>` | Per-card external link to Scryfall. Shows "SF" + optional TCG price. Opens in new tab. |
 | Card Kingdom link badge | `a.badge.link` | `<a>` | Per-card external link to Card Kingdom. Shows "CK" + optional CK price. Opens in new tab. |
 
@@ -83,8 +84,8 @@ There is no shared site navigation bar. The only way back to the homepage is the
 2. Section expands (class `open` added), revealing card subgroups.
 3. Cards are grouped by (set_code, rarity, weight). Each subgroup has a header showing rarity, group odds (fraction + percentage), and per-card odds.
 4. Cards display as a grid of images with badges below each card.
-5. User clicks a card image. The zoom overlay appears with a large version of the card.
-6. User clicks anywhere on the overlay. The overlay dismisses.
+5. User clicks a card image. The card modal appears with a large version of the card and the add steppers.
+6. User closes the modal with its close button, Escape or a click outside it.
 
 ### Flow 4: Adjust Grid Columns
 
@@ -152,11 +153,10 @@ There is no shared site navigation bar. The only way back to the homepage is the
 - Persisted in `localStorage` as `exploreGridCols`. Restored on next page load.
 - Range: 1 to 12 columns.
 
-### Zoom Overlay
+### Card Modal
 
-- Triggered by clicking any `.sheet-card` element. Sets `#zoom-img` src and adds class `active` to `#zoom-overlay`.
-- `active` class changes `display` from `none` to `flex`.
-- Dismissed by clicking anywhere on the overlay (removes `active` class).
+- Triggered by clicking any `.sheet-card` element, except a finish pip (which adds) or a price link (which only follows the link). Adds class `active` to `.card-modal-overlay`.
+- An add or removal updates the pips on every tile of that printing.
 
 ### Card Badges (Per Card)
 
@@ -272,14 +272,14 @@ Badges are generated dynamically based on card data and settings:
 - Set input: disabled, placeholder "Loading sets..."
 - Product radios: empty
 - Pack button: disabled
-- Content area: shows empty state message "Select a set and product to explore booster sheets"
+- Content area: shows empty state "No booster sheets yet." with a "Choose a set" button
 - Status: "Loading sets..."
 
 ### Sets Loaded, No Selection
 - Set input: enabled, placeholder "Search sets..."
 - Product radios: empty
 - Pack button: disabled
-- Content area: shows empty state "Select a set and product to explore booster sheets"
+- Content area: shows empty state "No booster sheets yet." with a "Choose a set" button
 - Status: "{N} sets loaded"
 
 ### Set Dropdown Open
@@ -311,10 +311,8 @@ Badges are generated dynamically based on card data and settings:
 - Each subgroup: header with rarity/odds, followed by a card grid
 - Cards show: image with rarity/set border gradient, optional foil effect, badges (pull rate, prices, treatments)
 
-### Zoom Overlay Active
-- Full-screen dark overlay (`rgba(0,0,0,0.75)`)
-- Single large card image centered (max 85vh height, 90vw width)
-- Cursor shows pointer (click to dismiss)
+### Card Modal Open
+- The shared card modal: large image, card details, the condition and per-finish steppers
 
 ### Error State
 - If `/api/sheets` returns `{error: "..."}`, the content area shows the error message in the empty state style (italic, centered, gray text)

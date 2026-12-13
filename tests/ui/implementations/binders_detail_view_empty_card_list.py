@@ -25,7 +25,7 @@ def steps(harness):
     harness.wait_for_visible('#binder-name:text-is("Empty Test Binder")')
 
     # Verify empty card list message
-    harness.assert_text_present("No cards in this binder")
+    harness.assert_text_present("No cards in this binder yet.")
 
     # Verify the controls are visible
     harness.assert_visible("#add-cards")
