@@ -168,35 +168,6 @@
 }
 .add-collection-btn:hover { color: #fff; background: #555; border-color: #777; }
 
-.add-collection-form {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  align-items: center;
-  margin-top: 6px;
-}
-.add-collection-form input {
-  padding: 3px 6px;
-  border-radius: 3px;
-  border: 1px solid #555;
-  background: #222;
-  color: #ddd;
-  font-size: 0.75rem;
-}
-.add-collection-form input[type="date"] { width: 120px; }
-.add-collection-form input[type="number"] { width: 70px; }
-.add-collection-form input[type="text"] { width: 100px; }
-.add-collection-form button {
-  padding: 3px 10px;
-  border-radius: 3px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  cursor: pointer;
-  border: 1px solid #2a8c5a;
-  background: #1a5c3a;
-  color: #7ee8b0;
-}
-.add-collection-form button:hover { background: #2a8c5a; }
 
 /* Copy section styles */
 .copy-section {

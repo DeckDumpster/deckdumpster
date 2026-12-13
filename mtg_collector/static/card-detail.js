@@ -205,45 +205,7 @@
   function handleAdd() {
     const container = document.getElementById('add-form-container');
     if (!container) return;
-    if (container.querySelector('.add-collection-form')) {
-      container.innerHTML = '';
-      return;
-    }
-    const today = new Date().toISOString().slice(0, 10);
-    container.innerHTML = `<div class="add-collection-form">
-      <input type="date" id="add-date" value="${today}">
-      <input type="number" step="0.01" min="0" id="add-price" placeholder="Price">
-      <input type="text" id="add-source" placeholder="Source">
-      <button id="add-confirm-btn">Confirm</button>
-    </div>`;
-    container.querySelector('#add-confirm-btn').addEventListener('click', async () => {
-      const confirmBtn = container.querySelector('#add-confirm-btn');
-      confirmBtn.disabled = true;
-      confirmBtn.textContent = 'Adding...';
-      const body = {
-        printing_id: card.printing_id,
-        finish: card.finishes ? parseJsonField(card.finishes)[0] || 'nonfoil' : 'nonfoil',
-        acquired_at: container.querySelector('#add-date').value || today,
-      };
-      const priceVal = container.querySelector('#add-price').value;
-      if (priceVal) body.purchase_price = parseFloat(priceVal);
-      const sourceVal = container.querySelector('#add-source').value.trim();
-      if (sourceVal) body.source = sourceVal;
-      const res = await fetch('/api/collection', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (res.ok) {
-        container.innerHTML = '';
-        loadCopies();
-      } else {
-        const err = await res.json();
-        alert(err.error || 'Add failed');
-        confirmBtn.disabled = false;
-        confirmBtn.textContent = 'Confirm';
-      }
-    });
+    toggleAddCopyForm(container, card, {onAdded: loadCopies});
   }
 
   // --- Load and render copies ---

@@ -272,14 +272,14 @@ Badges are generated dynamically based on card data and settings:
 - Set input: disabled, placeholder "Loading sets..."
 - Product radios: empty
 - Pack button: disabled
-- Content area: shows empty state message "Select a set and product to explore booster sheets"
+- Content area: shows empty state "No booster sheets yet." with a "Choose a set" button
 - Status: "Loading sets..."
 
 ### Sets Loaded, No Selection
 - Set input: enabled, placeholder "Search sets..."
 - Product radios: empty
 - Pack button: disabled
-- Content area: shows empty state "Select a set and product to explore booster sheets"
+- Content area: shows empty state "No booster sheets yet." with a "Choose a set" button
 - Status: "{N} sets loaded"
 
 ### Set Dropdown Open

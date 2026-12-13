@@ -17,6 +17,8 @@ def steps(harness):
     # Click the "Add" button to show the add form.
     harness.click_by_selector("#modal-add-btn")
     # Fill in purchase details.
+    # The printing has two finishes, so one has to be chosen.
+    harness.select_by_label("#add-finish", "Nonfoil")
     harness.fill_by_selector("#add-price", "5.00")
     harness.fill_by_selector("#add-source", "LGS")
     # Confirm the addition.

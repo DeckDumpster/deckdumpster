@@ -615,8 +615,8 @@ Multi-select state is tracked via a `Set` of indices into the `allCards` array. 
 | State | Condition | Appearance |
 |-------|-----------|------------|
 | **Loading** | Initial fetch in progress | Main area shows "Loading collection..." in italic grey text. |
-| **Empty collection** | API returns empty array, no filters active | Main area shows "No cards found" empty state. |
-| **No filter results** | Filters active but no cards match | "No cards found" (table/grid) or "No ordered cards found" (orders view). |
+| **Empty collection** | API returns empty array, no filters active | Main area shows "No cards yet." with an "Upload photos" link. |
+| **No filter results** | Filters active but no cards match | "No matching cards yet." with a "Clear search" button. |
 | **Populated** | Cards loaded and displayed | Table rows, grid tiles, or order groups visible. |
 | **Error** | API fetch fails | No explicit error state -- page stays in loading or previous state. |
 

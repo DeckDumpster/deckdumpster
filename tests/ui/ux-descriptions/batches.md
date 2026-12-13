@@ -161,9 +161,9 @@ The Batches page provides a unified view of all card ingestion batches in the co
 
 | State | Condition | Appearance |
 |-------|-----------|------------|
-| **Empty (no batches)** | `batches.length === 0` | Centered gray text: "No batches yet. Import cards via CSV, corners, or orders to create batches." inside `.empty-state`. |
+| **Empty (no batches)** | `batches.length === 0` | Centered gray text: "No batches yet." with an "Import a CSV" link, inside `.empty-state`. |
 | **Populated** | `batches.length > 0` | Responsive grid of batch cards (min 300px per card, auto-fill columns). Each card has name, type badge, date, card count, and optional metadata. |
-| **Filtered empty** | Filter active but no matching batches | Same empty state message. |
+| **Filtered empty** | Filter active but no matching batches | "No {type} batches yet." with a "Show all batches" button. |
 | **Filtered populated** | Filter active with matching batches | Grid shows only batches matching the selected type filter. |
 
 ### Detail View States
