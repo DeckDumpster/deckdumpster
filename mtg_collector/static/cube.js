@@ -319,9 +319,12 @@ async function cubeAddCopy(oracleId, name) {
       box.onclick = null;  // a second printing picked now would make a second copy
       box.innerHTML = '<div class="loading-state"><span class="spinner"></span> Adding to the cube...</div>';
       cancel.disabled = true;
-      await cubeHoldAdded(oracleId, result.ids, body.qty);
-      cancel.disabled = false;
-      cubeEl('add-copy-modal').classList.remove('active');
+      try {
+        await cubeHoldAdded(oracleId, result.ids, body.qty);
+      } finally {  // a failed re-read must not leave the person shut in the dialog
+        cancel.disabled = false;
+        cubeEl('add-copy-modal').classList.remove('active');
+      }
     } });
   };
   box.onclick = e => {
