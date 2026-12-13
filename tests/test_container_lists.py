@@ -291,5 +291,5 @@ def test_every_list_page_loads_the_one_shared_list_and_formats_no_prices_itself(
 ])
 def test_clicking_anywhere_on_a_tile_opens_its_container(open_list, path, landing):
     p = open_list(path)
-    p.locator(".deck-card .stats").first.click()
+    p.locator(".deck-card").first.click(position={"x": 200, "y": 12})
     p.wait_for_url(f"**{landing}")
