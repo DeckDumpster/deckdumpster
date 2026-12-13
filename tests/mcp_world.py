@@ -102,8 +102,12 @@ def _seed(target: Path) -> list[dict]:
     return held
 
 
-def build_app(home: Path, monkeypatch, provider, template_home: Path, copy=shutil.copyfile):
-    """The multi-tenant app, resource server on, over a copy of ``template_home``."""
+def build_app(home: Path, monkeypatch, provider, template_home: Path, copy=shutil.copyfile,
+              generator=None):
+    """The multi-tenant app, resource server on, over a copy of ``template_home``.
+
+    ``generator`` is the server's booster data, as ``run`` hands it to the app.
+    """
     shutil.copytree(
         template_home, home, dirs_exist_ok=True,
         copy_function=lambda src, dst: (copy if src.endswith(".sqlite") else shutil.copy2)(
@@ -114,7 +118,7 @@ def build_app(home: Path, monkeypatch, provider, template_home: Path, copy=shuti
     static = home / "static"
     static.mkdir()
     handler = oidc.Oidc(oidc.load_config(env_for(provider, MTGC_MCP_RESOURCE=RESOURCE)))
-    return create_app(None, static, str(home / "legacy.sqlite"),
+    return create_app(generator, static, str(home / "legacy.sqlite"),
                       resolver=MultiTenantResolver(_verifier(), oidc=handler),
                       multi=True, oidc=handler)
 
