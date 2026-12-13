@@ -347,7 +347,9 @@ main { padding: 24px; }
 .deck-group > summary .group-name { font-weight: 600; font-size: 1.05rem; }
 .deck-group > summary a { color: #e94560; }
 .deck-group .group-meta { color: #888; font-size: 0.85rem; }
-.deck-group .deck-grid { padding: 0 16px 16px; }
+.deck-group .group-body { padding: 0 16px 16px; }
+.sort-group { display: flex; gap: 4px; }
+.sort-group button { min-width: 38px; }
 .ungrouped-header { color: #888; font-size: 0.9rem; margin: 16px 0 4px; }
 .precon-fields { margin-top: 8px; padding-left: 20px; }
 
@@ -362,4 +364,7 @@ main { padding: 24px; }
   .page-bar { padding: 12px 12px; }
   main { padding: 12px; }
   .deck-table th, .deck-table td { padding: 8px 6px; font-size: 0.8rem; }
+  .deck-table th { white-space: normal; }
+  /* The sort control still offers these; a phone has no width for them. */
+  .deck-table .col-changed, .deck-table .notes-col { display: none; }
 }

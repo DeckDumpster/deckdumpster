@@ -24,13 +24,7 @@
 </div>
 <div class="page-bar">
   <h2>Cubes</h2>
-  <div class="controls">
-    <div class="view-toggle-group">
-      <button class="secondary" id="view-grid-btn" title="Card view"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="6" height="6" rx="1"/><rect x="9" y="1" width="6" height="6" rx="1"/><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg></button>
-      <button class="secondary" id="view-table-btn" title="Table view"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="2" width="14" height="2" rx=".5"/><rect x="1" y="7" width="14" height="2" rx=".5"/><rect x="1" y="12" width="14" height="2" rx=".5"/></svg></button>
-    </div>
-    <button id="new-cube" type="button">New Cube</button>
-  </div>
+  <div class="controls" id="list-controls"></div>
 </div>
 <main id="main">
   <div id="list"><div class="empty-state">Loading…</div></div>
@@ -60,6 +54,7 @@
   </div>
 </div>
 <script src="/static/shared.js"></script>
+<script src="/static/container-list.js"></script>
 <script src="/static/cubes.js"></script>
 </body>
 </html>
