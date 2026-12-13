@@ -298,6 +298,7 @@ document.body.insertAdjacentHTML('beforeend', `<div class="modal-backdrop" id="a
 async function cubeAddCopy(oracleId, name) {
   const box = cubeEl('add-copy-printings');
   const form = cubeEl('add-copy-form');
+  const cancel = document.querySelector('#add-copy-modal [data-close]');
   cubeEl('add-copy-title').textContent = `Add a copy of ${name}`;
   form.innerHTML = '';
   box.innerHTML = '<div class="loading-state"><span class="spinner"></span> Loading...</div>';
@@ -313,9 +314,14 @@ async function cubeAddCopy(oracleId, name) {
     box.innerHTML = swapOptionsHtml(printings, printing ? printing.printing_id : null);
     form.innerHTML = '';
     if (!printing) return;
-    toggleAddCopyForm(form, printing, { onAdded: (result, body) => {
+    // The dialog stays up until the cube has taken the copy, so closing means done.
+    toggleAddCopyForm(form, printing, { onAdded: async (result, body) => {
+      box.onclick = null;  // a second printing picked now would make a second copy
+      box.innerHTML = '<div class="loading-state"><span class="spinner"></span> Adding to the cube...</div>';
+      cancel.disabled = true;
+      await cubeHoldAdded(oracleId, result.ids, body.qty);
+      cancel.disabled = false;
       cubeEl('add-copy-modal').classList.remove('active');
-      cubeHoldAdded(oracleId, result.ids, body.qty);
     } });
   };
   box.onclick = e => {
