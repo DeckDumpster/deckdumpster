@@ -222,3 +222,66 @@ def test_clearing_set_filters_drops_them_from_the_address(browser_page):
         _act(browser_page, "No matching printings yet.")
     assert "q=" not in browser_page.url
     assert browser_page.input_value("#q") == ""
+
+
+def test_an_order_with_no_cards_offers_to_add_one(browser_page):
+    browser_page.route("**/api/orders/1", lambda route: route.fulfill(json={"id": 1, "seller_name": "S"}))
+    browser_page.route("**/api/orders/1/cards", lambda route: route.fulfill(json=[]))
+    browser_page.goto("/orders/1")
+    _act(browser_page, "No cards in this order yet.")
+    browser_page.wait_for_selector("#search-overlay.active")
+
+
+def test_clearing_the_set_name_filter_brings_the_sets_back(browser_page):
+    fdn = {
+        "set_code": "fdn", "set_name": "Foundations", "set_type": "core", "released_at": "2024-11-15",
+        "owned_total": 1, "total_total": 2, "owned_base": None, "total_base": None,
+    }
+    browser_page.route("**/api/sets/index", lambda route: route.fulfill(json=[fdn]))
+    browser_page.goto("/sets")
+    browser_page.fill("#set-filter", "zzzz")
+    _act(browser_page, "No matching sets yet.")
+    assert browser_page.input_value("#set-filter") == ""
+    browser_page.wait_for_selector("#sets-no-match", state="hidden")
+
+
+def test_the_empty_cube_list_offers_a_new_cube(browser_page):
+    browser_page.goto("/cubes")
+    _act(browser_page, "No cubes yet.")
+    browser_page.wait_for_selector("#new-cube-name, #nc-name")
+
+
+def test_an_empty_cube_points_at_its_pack_name_and_card_inputs(browser_page):
+    cube = browser_page.request.post("/api/cubes", data={"name": "Empty cube"})
+    assert cube.ok
+    cube_id = cube.json()["id"]
+    try:
+        browser_page.goto(f"/cubes/{cube_id}")
+        _act(browser_page, "No packs yet.")
+        assert browser_page.evaluate("document.activeElement.id") == "new-pack-name"
+        _act(browser_page, "No cards yet.")
+        assert browser_page.evaluate("document.activeElement.id") == "add-card"
+    finally:
+        browser_page.request.delete(f"/api/cubes/{cube_id}?packs=detach")
+
+
+def test_clearing_sealed_filters_brings_the_products_back(browser_page):
+    entry = {"id": 1, "sealed_product_uuid": "u1", "name": "Play Box", "set_name": "Foundations",
+             "set_code": "fdn", "category": "booster_box", "status": "owned", "quantity": 1}
+    browser_page.route("**/api/sealed/collection", lambda route: route.fulfill(json=[entry]))
+    browser_page.goto("/sealed")
+    browser_page.fill("#search-input", "zzzz")
+    _act(browser_page, "No matching sealed products yet.")
+    assert browser_page.input_value("#search-input") == ""
+    browser_page.wait_for_selector("#main >> text=Foundations")
+
+
+def test_the_booster_sheet_action_focuses_the_set_search(browser_page):
+    browser_page.route(
+        "**/api/sets", lambda route: route.fulfill(json=[{"code": "fdn", "name": "Foundations"}])
+    )
+    browser_page.goto("/sheets")
+    browser_page.wait_for_selector("#set-input:enabled")
+    browser_page.evaluate("document.activeElement.blur()")
+    _act(browser_page, "No booster sheets yet.")
+    assert browser_page.evaluate("document.activeElement.id") == "set-input"

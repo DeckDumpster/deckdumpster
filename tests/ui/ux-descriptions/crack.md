@@ -70,7 +70,7 @@ The Crack-a-Pack page is a virtual booster pack simulator for Magic: The Gatheri
 | Picks heading | n/a | `<h2>` | Static text "Picks" with pick count span. |
 | Pick count | `pick-count` | `<span>` | Shows "(N)" where N is the number of picked cards. Updates dynamically. |
 | Clear All button | `clear-picks` | `<button>` | Clears all picks from the list and localStorage. Styled with gray background that turns red on hover. |
-| Pick list | `pick-list` | `<ul>` with class `pick-list` | Vertical list of picked cards. Shows empty state message "Click cards to pick them" when no picks exist. |
+| Pick list | `pick-list` | `<ul>` with class `pick-list` | Vertical list of picked cards. Shows empty state message "No picks yet. Click cards to pick them." when no picks exist. |
 | Pick items | `.pick-item` (dynamically created) | `<li>` | Each picked card displays: thumbnail image (40px wide), card name, set code + collector number, price/treatment badges, and a remove button (x). Has a left-edge color stripe using `--rarity-color`/`--set-color` gradient. Clickable (cursor: pointer). |
 | Remove pick button | `.remove-pick` | `<span>` | "x" character on each pick item. Clicking removes that card from picks. Uses `event.stopPropagation()`. Turns red on hover. |
 
@@ -166,7 +166,7 @@ The Crack-a-Pack page is a virtual booster pack simulator for Magic: The Gatheri
 
 1. User clicks "Clear All" button in the picks panel.
 2. All picks are removed.
-3. Picks panel shows empty state: "Click cards to pick them".
+3. Picks panel shows empty state: "No picks yet. Click cards to pick them.".
 4. Pick count shows "(0)".
 5. All "PICKED" overlays are removed from the pack grid.
 6. localStorage is cleared of picks.
@@ -331,7 +331,7 @@ Each card object in the generate response must include:
 - "Explore Sheets" button is disabled.
 - Pack header shows: "Select a set and open a pack".
 - Pack grid is empty.
-- Picks panel shows "(0)" count and "Click cards to pick them" in italic gray text.
+- Picks panel shows "(0)" count and "No picks yet. Click cards to pick them."
 - CK status shows one of: "CK: {time} ago", "CK: not loaded", or "CK: unavailable".
 - Status text shows "Loading sets...".
 

@@ -113,7 +113,7 @@ These controls are part of the legacy inline detail view and are hidden when the
 1. User navigates to `/decks`
 2. Page loads and immediately calls `loadDecks()` which fetches `GET /api/decks`
 3. If decks exist: a responsive grid of deck cards is rendered in `#deck-grid`, each showing name, format badge, precon badge (if applicable), storage location, description, card count, and total value
-4. If no decks exist: the `#empty-state` div is shown with text "No decks yet. Click 'New Deck' to create one."
+4. If no decks exist: the `#empty-state` div is shown with text "No decks yet." and a "New Deck" button
 5. User sees each deck as a clickable card in a grid layout
 
 ### Flow 2: Navigate to Deck Detail
@@ -210,7 +210,7 @@ These controls are part of the legacy inline detail view and are hidden when the
 
 ### State 1: Empty -- No Decks Exist
 - The `#deck-grid` is empty
-- `#empty-state` div is visible with message: "No decks yet. Click 'New Deck' to create one."
+- `#empty-state` div is visible with message: "No decks yet." and a "New Deck" button
 - Only the "New Deck" button is available in the header
 
 ### State 2: Loaded -- Decks Exist

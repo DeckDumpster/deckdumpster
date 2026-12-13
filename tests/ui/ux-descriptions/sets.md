@@ -561,7 +561,7 @@ Contract points the page relies on:
 ### Data that must exist
 
 - At least one row in `sets` with `cards_fetched_at IS NOT NULL`, or `/sets` renders
-  "No sets are cached yet — run: mtg cache all".
+  "No sets yet. Run: mtg cache all".
 - The requested set must be cached, or the binder 404s. Nothing here falls back to Scryfall.
 - `sets.base_set_size` decides the base/extended boundary. It is **stored, never derived**;
   NULL is permanent and legitimate for a set no source reports a size for, and both pages
@@ -587,14 +587,14 @@ Contract points the page relies on:
 | **Rail row** | Label left, count right, dimmed to 35% opacity when the filter left the group with nothing |
 | **Narrow (≤700px)** | One column: the rail goes static above the grid and its rows wrap as bordered chips instead of standing 24 tall; tiles go one per row |
 | **Completion sort** | `#sets-rail` empty. A single `.set-group[data-sort="completion"]`, headed "Owned sets" with the owned count, holding one `.set-grid` of the same tiles fullest-first. No `[data-set-type]` section is present |
-| **Completion, nothing owned** | The grid is replaced by "Nothing is owned from any cached set yet."; `#sets-no-match` stays hidden, because the filter is not what emptied it |
+| **Completion, nothing owned** | The grid is replaced by "No owned sets yet." with an "Upload photos" link; `#sets-no-match` stays hidden, because the filter is not what emptied it |
 | **Tile** | Keyrune symbol at 2× on the left, spanning both text rows; set name (bold, ellipsised on overflow); sub-line `"{CODE} · {released_at}"`, or `"{CODE} · unreleased"` when `released_at` is null; then the meters across the full tile width |
 | **Meter** | 3.2rem label ("Set" / "All"), a 6 px bar filled to the rounded percentage in the accent colour, and a tabular `"{owned} / {total}"` |
 | **Meter complete** | Fill switches from accent to the success colour at 100% |
 | **No base size** | The "Set" meter is absent entirely; only "All" renders |
 | **Filtering** | Non-matching tiles and emptied groups get `hidden`; group counts show the visible number; `#sets-count` reads `"{shown} of {N} sets"` |
-| **No match** | Every group hidden and `#sets-no-match` visible: "No matching sets yet." |
-| **Nothing cached** | "No sets are cached yet — run: mtg cache all"; count reads "0 sets" |
+| **No match** | Every group hidden and `#sets-no-match` visible: "No matching sets yet." with a "Clear filter" button |
+| **Nothing cached** | "No sets yet. Run: mtg cache all"; count reads "0 sets" |
 | **Load error** | Body replaced by the server's `error` message, or `"Could not load sets (HTTP {status})"` |
 
 ### `/sets/:set_code`
@@ -615,7 +615,7 @@ Contract points the page relies on:
 | **Section pill on** | Accent-filled button with white text; off is a dark button with grey text |
 | **Sort direction** | "Asc" plain / "Desc" accent-filled |
 | **Column buttons at a bound** | `disabled`, 30% opacity, `not-allowed` cursor |
-| **Empty result** | "No printings match this view." — reached by a `q` or `filter` that excludes everything, while the header meters still show the whole set |
+| **Empty result** | "No matching printings yet." with a "Clear filters" button — reached by a `q` or `filter` that excludes everything, while the header meters still show the whole set |
 | **Uncached set (404)** | Status turns accent-red with the message; content shows the same text as an empty state; header still reads "Loading…" |
 | **Bad parameter (400)** | Same treatment, with the endpoint's explanation, e.g. "sort must be one of number, name, rarity, price, qty" |
 | **Modal open** | `.card-modal-overlay.active` — dark full-viewport backdrop, large card image with a flip button, and a details column (type, mana value, set, number, rarity, condition, finish, treatment tags, SF/CK links, "Full page →"), then the binder block: foil-kind badges, the condition select, and one `−`/count/`+` row per finish |
