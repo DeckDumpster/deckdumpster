@@ -8,6 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Binders</title>
 <link rel="stylesheet" href="/static/site-header.css">
+<link rel="stylesheet" href="/static/shared.css">
 <link rel="stylesheet" href="/static/list-page.css">
 </head>
 <body>
@@ -29,9 +30,7 @@
 
 <main>
   <div id="binder-grid"></div>
-  <div id="empty-state" class="empty-state" style="display:none">
-    No binders yet. Click "New Binder" to create one.
-  </div>
+  <div id="empty-state" style="display:none"></div>
 </main>
 
 <!-- Create Modal -->
@@ -73,6 +72,8 @@ function renderBinders() {
   document.getElementById('binder-grid').innerHTML = binders.length ? binderList.html(binders) : '';
 }
 
+document.getElementById('empty-state').innerHTML =
+  emptyState('No binders yet.', {label: 'New Binder', onclick: 'showCreateModal()'});
 async function loadBinders() {
   const res = await fetch('/api/binders');
   if (!res.ok) throw new Error('/api/binders: HTTP ' + res.status);

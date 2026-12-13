@@ -9,6 +9,7 @@
 <title>Deck group</title>
 <link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/shared.css">
 <link rel="stylesheet" href="/static/list-page.css">
 <style>
 main { max-width: 1100px; margin: 0 auto; }
@@ -125,7 +126,8 @@ function show(g) {
 function renderDecks() {
   if (!group) return;
   document.getElementById('decks').innerHTML = group.decks.length ? deckList.html(group.decks)
-    : '<div class="empty-state">No decks in this group. Click "New Deck" to create one.</div>';
+    : emptyState('No decks in this group yet.',
+        {label: 'New Deck', onclick: "document.getElementById('new-deck').click()"});
 }
 
 const deckList = containerList({

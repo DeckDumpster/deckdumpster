@@ -1,6 +1,5 @@
-/* The site header: the one top bar every page opens with. Pages that cannot
-   take the rest of shared.css (it restyles bare buttons) link this alone;
-   shared.css imports it. */
+/* The site header: the one top bar every page opens with. shared.css imports
+   it. */
 .site-header {
   background: #16213e;
   padding: 16px 24px;

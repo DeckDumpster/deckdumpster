@@ -9,6 +9,8 @@
     return new Error(msg);
   };
 
+  document.getElementById('list').innerHTML = emptyState('Loading…');
+
   const RARITIES = ['common', 'uncommon', 'rare', 'mythic'];
   const form = document.getElementById('new-cube-form');
   const rule = document.getElementById('nc-rule');
@@ -63,7 +65,7 @@
   const render = () => {
     if (rows === null) return;
     list.innerHTML = rows.length ? cubeList.html(rows)
-      : '<div class="empty-state">No cubes yet. Click "New Cube" to create one.</div>';
+      : emptyState('No cubes yet.', {label: 'New Cube', onclick: "document.getElementById('new-cube').click()"});
   };
   const cubeList = containerList({
     key: 'cubes',

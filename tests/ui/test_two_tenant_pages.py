@@ -187,7 +187,7 @@ def test_the_collection_page_is_alices_for_alice_and_empty_for_bobby(browser, tw
     )
     theirs = _render(browser, base, two_tenants.bobby, "/collection")
     assert [c for c in alice_data["cards"] if c in theirs] == [], "bobby's collection lists alice's cards"
-    assert "0 results" in theirs or "No cards found" in theirs, theirs[:300]
+    assert "0 results" in theirs or "No cards yet." in theirs, theirs[:300]
 
 
 @pytest.mark.parametrize("route,marker", [

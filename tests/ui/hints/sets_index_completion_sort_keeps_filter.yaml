@@ -3,7 +3,7 @@ involves:
   - "input#set-filter, placeholder 'Filter by set name or code'"
   - "select#sets-sort — 'Release date' / 'Completion'"
   - "span#sets-count — 'N of M sets' while filtering, M being the current sort's population"
-  - "div#sets-no-match — 'No set matches that filter.'"
+  - "div#sets-no-match — 'No matching sets yet.'"
 fixture_data:
   foundations_matches: "2 in Release date — Foundations (fdn) and Foundations Jumpstart (j25)"
   foundations_matches_completion: "1 — only fdn is owned, so j25 is not in the Completion population"

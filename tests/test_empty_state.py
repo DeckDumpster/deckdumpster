@@ -1,0 +1,224 @@
+"""Every page's empty state is one component: rules in shared.css, markup from
+`emptyState()` in shared.js.
+
+Pages are served through the real page handler, as `test_page_header.py` does;
+the helper runs in Chromium, as `test_sets_page.py` runs shared.js.
+"""
+
+import re
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+from tests.test_page_header import PATHS, STATIC, _get, server  # noqa: F401
+
+#: A selector naming the class: `.empty-state`, its descendants and its action.
+RULE = re.compile(r"\.empty-state")
+
+
+def _without_comments(css: str) -> str:
+    return re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_no_routed_page_defines_an_empty_state_rule(server, path):  # noqa: F811
+    status, html = _get(server, path)
+    assert status == 200
+    styles = "".join(re.findall(r"<style[^>]*>(.*?)</style>", html, re.S))
+    assert not RULE.search(_without_comments(styles)), f"{path}: page-local .empty-state rule"
+
+
+def test_only_shared_css_defines_an_empty_state_rule():
+    defining = sorted(
+        css.name for css in STATIC.rglob("*.css") if RULE.search(_without_comments(css.read_text()))
+    )
+    assert defining == ["shared.css"]
+
+
+def test_only_the_helper_writes_the_empty_state_markup():
+    hand_written = sorted(
+        f.name
+        for f in [*STATIC.glob("*.html"), *STATIC.glob("*.js")]
+        if f.name != "shared.js" and re.search(r"""class(Name)?\s*=\s*["'`]empty-state""", f.read_text())
+    )
+    assert hand_written == []
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_a_page_that_renders_an_empty_state_has_the_helper_and_the_rules(server, path):  # noqa: F811
+    _, html = _get(server, path)
+    scripts = [html]
+    for src in re.findall(r'<script src="(/static/[^"]+)"', html):
+        if "/vendor/" not in src and "/static/shared." not in src:
+            scripts.append(_get(server, src)[1])
+    if not any("emptyState(" in s for s in scripts):
+        return
+    assert re.search(r'<script src="/static/shared(\.[0-9a-f]+)?\.js"', html), f"{path}: no shared.js"
+    assert re.search(r'href="/static/shared(\.[0-9a-f]+)?\.css"', html), f"{path}: no shared.css"
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as pw:
+        chromium = pw.chromium.launch()
+        yield chromium
+        chromium.close()
+
+
+@pytest.fixture(scope="module")
+def helper_page(browser):
+    page = browser.new_page()
+    page.set_content("<div id='out'></div>")
+    page.add_script_tag(path=str(STATIC / "shared.js"))
+    yield page
+    page.close()
+
+
+def _render(page, *args):
+    return page.evaluate(
+        """args => {
+            const out = document.getElementById('out');
+            out.innerHTML = emptyState(...args);
+            const root = out.firstElementChild;
+            return {
+                roots: out.children.length,
+                cls: root.className,
+                parts: [...root.children].map(e => ({
+                    tag: e.tagName, text: e.textContent, cls: e.className,
+                    href: e.getAttribute('href'), onclick: e.getAttribute('onclick'),
+                })),
+            };
+        }""",
+        list(args),
+    )
+
+
+def test_the_helper_renders_the_sentence_then_a_linked_action(helper_page):
+    got = _render(helper_page, "No orders yet.", {"label": "Import an order", "href": "/ingestor-order"})
+    assert (got["roots"], got["cls"]) == (1, "empty-state")
+    assert got["parts"] == [
+        {"tag": "P", "text": "No orders yet.", "cls": "", "href": None, "onclick": None},
+        {"tag": "A", "text": "Import an order", "cls": "empty-state-action",
+         "href": "/ingestor-order", "onclick": None},
+    ]
+
+
+def test_the_helper_renders_a_button_action(helper_page):
+    got = _render(helper_page, "No decks yet.", {"label": "New Deck", "onclick": 'open("deck")'})
+    assert got["parts"][1] == {
+        "tag": "BUTTON", "text": "New Deck", "cls": "empty-state-action",
+        "href": None, "onclick": 'open("deck")',
+    }
+
+
+def test_the_helper_escapes_what_it_is_given(helper_page):
+    got = _render(helper_page, "No <b>sets</b> yet.")
+    assert got["parts"] == [
+        {"tag": "P", "text": "No <b>sets</b> yet.", "cls": "", "href": None, "onclick": None}
+    ]
+
+
+@pytest.fixture
+def browser_page(browser, server):  # noqa: F811
+    """A page on the real server, which holds an empty collection; a script error fails the test."""
+    context = browser.new_context(base_url="http://%s:%d" % server.server_address)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    yield page
+    context.close()
+    assert errors == []
+
+
+def _act(page, sentence):
+    state = page.locator(".empty-state", has_text=sentence)
+    state.locator(".empty-state-action").click()
+
+
+@pytest.mark.parametrize("path, sentence, opened", [
+    ("/binders", "No binders yet.", "#binder-modal.active"),
+    ("/decks", "No decks yet.", "#deck-modal.active"),
+    ("/sealed", "No sealed products yet.", "#add-search-input"),
+])
+def test_the_action_opens_what_fills_the_page(browser_page, path, sentence, opened):
+    browser_page.goto(path)
+    _act(browser_page, sentence)
+    browser_page.wait_for_selector(opened)
+
+
+def test_the_set_value_action_focuses_the_set_search(browser_page):
+    browser_page.goto("/set-value")
+    _act(browser_page, "No analysis yet.")
+    assert browser_page.evaluate("document.activeElement.id") == "set-search"
+
+
+def test_clearing_a_collection_search_drops_the_query(browser_page):
+    browser_page.goto("/collection?q=zzzz")
+    _act(browser_page, "No matching cards yet.")
+    browser_page.wait_for_selector(".empty-state:has-text('No cards yet.')")
+    assert browser_page.input_value("#search-input") == ""
+
+
+def test_a_filtered_order_list_offers_every_order_back(browser_page):
+    order = {"id": 1, "seller_name": "S", "ordered_count": 0, "card_count": 1}
+    browser_page.route("**/api/orders", lambda route: route.fulfill(json=[order]))
+    browser_page.goto("/orders")
+    browser_page.click("#status-filter .pill[data-status=pending]")
+    _act(browser_page, "No pending orders yet.")
+    browser_page.wait_for_selector(".order-grid")
+
+
+def test_a_filtered_batch_list_offers_every_batch_back(browser_page):
+    batch = {"id": 1, "batch_type": "corner", "card_count": 1}
+    browser_page.route(
+        "**/api/batches*",
+        lambda route: route.fulfill(json=[] if "type=" in route.request.url else [batch]),
+    )
+    browser_page.goto("/batches")
+    browser_page.click("#type-filter .pill[data-type=ocr]")
+    _act(browser_page, "No OCR batches yet.")
+    browser_page.wait_for_selector(".batch-card")
+
+
+def test_a_filtered_deck_list_offers_every_deck_back(browser_page):
+    deck = browser_page.request.post("/api/decks", data={"name": "Only deck"})
+    assert deck.ok
+    try:
+        browser_page.goto("/decks")
+        browser_page.select_option("#status-filter", "ready")
+        _act(browser_page, "No ready decks yet.")
+        browser_page.wait_for_selector("text=Only deck")
+    finally:
+        browser_page.request.delete(f"/api/decks/{deck.json()['id']}")
+
+
+def test_an_empty_deck_offers_to_add_a_card(browser_page):
+    deck = browser_page.request.post("/api/decks", data={"name": "Empty deck"})
+    assert deck.ok
+    try:
+        browser_page.goto(f"/decks/{deck.json()['id']}")
+        browser_page.locator(".empty-state-action").filter(visible=True).click()
+        browser_page.wait_for_selector("#add-cards-modal.active")
+    finally:
+        browser_page.request.delete(f"/api/decks/{deck.json()['id']}")
+
+
+def test_an_empty_binder_offers_to_add_a_card(browser_page):
+    binder = browser_page.request.post("/api/binders", data={"name": "Empty binder"})
+    assert binder.ok
+    try:
+        browser_page.goto(f"/binders/{binder.json()['id']}")
+        _act(browser_page, "No cards in this binder yet.")
+        browser_page.wait_for_selector("#add-cards-modal.active")
+    finally:
+        browser_page.request.delete(f"/api/binders/{binder.json()['id']}")
+
+
+def test_clearing_set_filters_drops_them_from_the_address(browser_page):
+    body = {"rows": [], "set": {"set_code": "fdn", "set_name": "Foundations"}, "sections": {}}
+    browser_page.route("**/api/set-browse/**", lambda route: route.fulfill(json=body))
+    browser_page.goto("/sets/fdn?q=zzzz")
+    with browser_page.expect_request(lambda r: "/api/set-browse/" in r.url and "q=zzzz" not in r.url):
+        _act(browser_page, "No matching printings yet.")
+    assert "q=" not in browser_page.url
+    assert browser_page.input_value("#q") == ""

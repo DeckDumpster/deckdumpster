@@ -4,7 +4,7 @@ involves:
   - "binder-modal with #f-name input"
   - "Save button creates binder via POST /api/binders"
   - "after create, the browser goes to /binders/<id>"
-  - "#binder-cards shows 'No cards in this binder' when the binder is empty"
+  - "#binder-cards shows 'No cards in this binder yet.' when the binder is empty"
   - "#add-cards and #remove-selected buttons on the binder page"
 fixture_data:
   new_binder_name: "Empty Test Binder"
