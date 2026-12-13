@@ -176,6 +176,7 @@ a user can reach.
 - `/api/search`, `/api/search-suggest`, `/api/cards/by-name`, `/api/card/by-set-cn`, `/api/set-browse/:set_code`
 - `/api/decks`, `/api/decks/:id/*`, `/api/deck-builder/*`
 - `/api/binders`, `/api/binders/:id/*`
+- `/api/boxes`, `/api/boxes/:id/*`
 - `/api/orders`, `/api/orders/:id/*`, `/api/order/{parse,resolve,commit}`
 - `/api/sealed/products`, `/api/sealed/collection`, `/api/sealed/open`, `/api/sealed/prices/*`, `/api/sealed/from-tcgplayer`
 - `/api/wishlist`, `/api/wishlist/bulk`
@@ -212,6 +213,7 @@ collection_views (id PK)         — saved filters + column layout for the colle
 - `decks`, `deck_cards`, `deck_states` — decks with format, sleeve, box, location, and Jumpstart/precon origin metadata.
 - `deck_expected_cards` — expected card list (precons, Jumpstart). Keyed on `printing_id`; completeness compared via `oracle_id` join.
 - `binders` — colour, type, storage location.
+- `boxes` — name and description. A copy is in at most one binder or box (`collection.box_id`, held by a CHECK).
 - `collection_views` — saved filter/search configurations.
 - `status_log`, `movement_log` — append-only audit of status changes and deck/binder moves.
 - `settings` — key-value config (`price_sources`, `image_display`, …).
@@ -723,7 +725,7 @@ SQLite connections use `PRAGMA journal_mode = WAL` (set in `db/connection.py` an
   `search.PRICE_EXPR`, an alias the compiler cannot resolve on its own (it has
   no `settings` to say which source), which each endpoint substitutes with the
   price it displays.
-- **`deck_id` and `binder_id` are mutually exclusive.** A collection entry cannot be in both. The repository returns HTTP 409 on conflict. Use `move_cards()` to reassign atomically.
+- **A copy is in one place: a deck, a cube, a binder or a box.** The repository refuses a second (HTTP 409). Use `move_cards()` / `move_copies()` to reassign atomically.
 - **JSON arrays stored as TEXT.** `colors`, `finishes`, `promo_types`, `keywords` are JSON-encoded strings. Use `json.loads()`, never SQL array operations.
 - **Card not in local DB → tell user to run `mtg cache all`.** Do not fall back to Scryfall API.
 - **Test fixture goes stale after schema migrations.** Regenerate with `uv run python scripts/build_test_fixture.py`, then recreate the seed volume with `bash deploy/seed.sh --force`. The full fixture (with sealed product contents) requires `~/.mtgc/AllPrintings.json` — run `mtg data fetch` first.
