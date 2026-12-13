@@ -811,12 +811,16 @@ def _validate_deck(tenant: _Tenant, args: dict) -> dict:
     return result
 
 
-_BINDER_FIELDS = ("name", "description", "color", "binder_type", "storage_location")
+_BINDER_TEXT_FIELDS = ("name", "description", "color", "binder_type", "storage_location")
+_BINDER_FIELDS = (*_BINDER_TEXT_FIELDS, "slots_per_page")
 
 _BINDER_PROPERTIES = {
     "name": _STRING,
-    **{name: {"type": ["string", "null"]} for name in _BINDER_FIELDS if name != "name"},
+    **{name: {"type": ["string", "null"]} for name in _BINDER_TEXT_FIELDS if name != "name"},
+    "slots_per_page": {"type": "integer", "minimum": 1},
 }
+
+_POSITION = {"type": ["integer", "null"], "minimum": 1}
 
 _BINDER_COPIES = _object(
     {"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
@@ -875,6 +879,13 @@ def _delete_binder(tenant: _Tenant, args: dict) -> dict:
         if not repo.delete(binder_id):
             raise BinderNotFound()
         return {"deleted": binder_id}
+
+
+def _set_binder_position(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        repo.set_position(binder_id, int(args["copy_id"]), args["page"], args["slot"])
+        return _binder_document(repo, binder_id)
 
 
 def _add_binder_copies(tenant: _Tenant, args: dict) -> dict:
@@ -1569,17 +1580,20 @@ TOOLS = (
     ToolSpec(
         "get_binder",
         "One binder: its fields, card_count and total_value under binder, and under copies "
-        "every copy in it, each with copy_id, finish, condition and the printing and card "
-        "data.",
+        "every copy in it in page and slot order (copies with no position last), each with "
+        "copy_id, page, slot, finish, condition and the printing and card data.",
         _object({"id": _ID}, ("id",)), _get_binder),
     ToolSpec(
-        "create_binder", "Create an empty binder. Returns what get_binder returns.",
+        "create_binder",
+        "Create an empty binder. slots_per_page is how many pockets a page has. Returns "
+        "what get_binder returns.",
         _object(_BINDER_PROPERTIES, ("name",)), _create_binder),
     ToolSpec(
         "update_binder",
-        "Rename a binder or change its description, color, binder_type or "
-        "storage_location. Partial: an absent key is left unchanged, and null (or an empty "
-        "string) clears any field but name. Its copies are untouched. Returns what "
+        "Rename a binder or change its description, color, binder_type, "
+        "storage_location or slots_per_page. Partial: an absent key is left unchanged, and "
+        "null (or an empty string) clears any text field but name. Its copies are "
+        "untouched; slots_per_page cannot go below a slot a copy is in. Returns what "
         "get_binder returns.",
         _object({"id": _ID, **_BINDER_PROPERTIES}, ("id",)),
         _update_binder, _prepare_update_binder),
@@ -1587,6 +1601,14 @@ TOOLS = (
         "delete_binder",
         "Delete a binder. Its copies stay in the collection, in no binder.",
         _object({"id": _ID}, ("id",)), _delete_binder),
+    ToolSpec(
+        "set_binder_position",
+        "Set the page and slot of one copy in the binder id, or clear both with null. "
+        "slot is 1 to the binder's slots_per_page; several copies may share one. A copy "
+        "that leaves the binder loses its position. Returns what get_binder returns.",
+        _object({"id": _ID, "copy_id": _ID, "page": _POSITION, "slot": _POSITION},
+                ("id", "copy_id", "page", "slot")),
+        _set_binder_position),
     ToolSpec(
         "add_binder_copies",
         "Put copies into a binder, by copy id (get_card lists them). Each must be in no "

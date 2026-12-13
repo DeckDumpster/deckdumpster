@@ -10,6 +10,7 @@ function binderFieldsHtml() {
       <option value="4-pocket">4-Pocket</option>
       <option value="side-loading">Side-Loading</option>
     </select></div>
+    <div class="form-group"><label for="f-slots">Slots per page</label><input type="number" id="f-slots" min="1" inputmode="numeric"></div>
     <div class="form-group"><label for="f-location">Storage Location</label><input type="text" id="f-location" placeholder="e.g. bookshelf, top row"></div>`;
 }
 
@@ -19,11 +20,15 @@ function binderFormFill(binder) {
   document.getElementById('f-color').value = binder.color || '';
   document.getElementById('f-type').value = binder.binder_type || '';
   document.getElementById('f-location').value = binder.storage_location || '';
+  document.getElementById('f-slots').value = binder.slots_per_page || '';
 }
 
 function binderFormRead() {
   const text = id => document.getElementById(id).value.trim() || null;
+  const slots = text('f-slots');
   return {
+    // Left blank, a new binder takes the store's default and an edited one keeps its own.
+    ...(slots === null ? {} : { slots_per_page: Number(slots) }),
     name: text('f-name'),
     description: text('f-description'),
     color: text('f-color'),

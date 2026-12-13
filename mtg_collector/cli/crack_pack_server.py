@@ -2904,12 +2904,18 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/binders/"):
-            bid = path[len("/api/binders/"):]
-            if bid.isdigit():
+            bid, _, rest = path[len("/api/binders/"):].partition("/")
+            copy_id = rest[len("cards/"):] if rest.startswith("cards/") else ""
+            if bid.isdigit() and not rest:
                 data = self._read_json_body()
                 if data is None:
                     return
                 self._api_binder_update(int(bid), data)
+            elif bid.isdigit() and copy_id.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_binder_set_position(int(bid), int(copy_id), data)
             else:
                 self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/views/"):
@@ -6098,6 +6104,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             id=None, name=data.get("name"), description=data.get("description"),
             color=data.get("color"), binder_type=data.get("binder_type"),
             storage_location=data.get("storage_location"),
+            slots_per_page=data.get("slots_per_page"),
         )
         try:
             binder_id = repo.add(binder)
@@ -6148,6 +6155,26 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         cards = self._finish_deck_cards(repo.get_cards(binder_id))
         conn.close()
         self._send_json(cards)
+
+    def _api_binder_set_position(self, binder_id: int, collection_id: int, data: dict):
+        if "page" not in data or "slot" not in data:
+            self._send_json({"error": "page and slot are required"}, 400)
+            return
+        conn = self._get_conn()
+        from mtg_collector.db.models import BinderNotFound, BinderRepository
+        try:
+            BinderRepository(conn).set_position(binder_id, collection_id,
+                                                data["page"], data["slot"])
+            conn.commit()
+        except BinderNotFound as e:
+            self._send_json({"error": str(e)}, 404)
+            return
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 400)
+            return
+        finally:
+            conn.close()
+        self._send_json({"ok": True})
 
     def _binder_copy_call(self, data: dict, act):
         """Run ``act(repo, collection_ids)`` and answer with the number it changed."""
