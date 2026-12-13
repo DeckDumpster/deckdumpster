@@ -15,6 +15,8 @@ let otherBinders = [];
 const selected = new Set();
 // Page and slot as typed but not yet saved, by copy id, so a redraw keeps them.
 const drafts = new Map();
+// Set while the list is rebuilt: removing the focused field fires focusout too.
+let redrawing = false;
 const BINDER_SORTS = [...CARD_SORTS, ['position', 'Page and slot']];
 const pickerSelected = new Set();
 let cardModal = null;
@@ -76,15 +78,18 @@ async function savePosition(cell) {
     binderEl('card-error').textContent = 'Enter both a page and a slot, or clear both';
     return;
   }
-  if (page !== card.page || slot !== card.slot) {
-    try {
-      await binderApi(`/api/binders/${binderId}/cards/${id}`, 'PUT', { page, slot });
-    } catch (e) {
-      binderEl('card-error').textContent = e.message;
-      return;
-    }
-    Object.assign(card, { page, slot });
+  // Nothing to save, so nothing to redraw: focus has not settled yet.
+  if (page === card.page && slot === card.slot) {
+    drafts.delete(id);
+    return;
   }
+  try {
+    await binderApi(`/api/binders/${binderId}/cards/${id}`, 'PUT', { page, slot });
+  } catch (e) {
+    binderEl('card-error').textContent = e.message;
+    return;
+  }
+  Object.assign(card, { page, slot });
   // A later edit of the same pair is saved by its own leaving.
   if (drafts.get(id) === draft) drafts.delete(id);
   redrawKeepingFocus();
@@ -109,6 +114,15 @@ function binderRow(c) {
 }
 
 function renderCards() {
+  redrawing = true;
+  try {
+    drawCards();
+  } finally {
+    redrawing = false;
+  }
+}
+
+function drawCards() {
   const cards = [...binderCards].sort(CARD_COMPARE[binderState.sort]);
   const target = binderEl('binder-cards');
   if (!cards.length) {
@@ -144,6 +158,7 @@ function renderBinder() {
                 ['Location', binder.storage_location], ['Notes', binder.description]]
     .filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
   document.title = `${binder.name} - Binder`;
+  redrawing = true;
   binderEl('main').innerHTML = `<div class="builder-layout">
     ${cardPreviewHtml(null, binder.name)}
     <div class="deck-list">
@@ -247,7 +262,7 @@ function wireBinder() {
   cards.addEventListener('focusout', e => {
     const cell = e.target.closest('.position');
     // A redraw removes the focused field, which is not the person leaving it.
-    if (cell && cell.isConnected && !cell.contains(e.relatedTarget)) savePosition(cell);
+    if (cell && !redrawing && !cell.contains(e.relatedTarget)) savePosition(cell);
   });
   cards.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.closest('.position')) e.target.blur();

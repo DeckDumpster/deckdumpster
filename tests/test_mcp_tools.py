@@ -944,6 +944,19 @@ def test_moving_a_copy_to_the_binder_it_is_in_keeps_its_position(world):
     assert _positions(world, binder) == [(copy, 3, 4)]
 
 
+def test_the_binder_endpoints_take_slots_per_page_on_create_and_update(world):
+    made = world.api("POST", "/api/binders", json={"name": "A", "slots_per_page": 4})
+    assert made["slots_per_page"] == 4
+    url = f"/api/binders/{made['id']}"
+    assert world.api("PUT", url, json={"slots_per_page": 16})["slots_per_page"] == 16
+    headers = {"Authorization": f"Bearer {world.tokens['alice']}"}
+    for bad in (0, None, "4"):
+        assert world.client.put(url, json={"slots_per_page": bad}, headers=headers).status_code == 400
+    assert world.client.post("/api/binders", json={"name": "B", "slots_per_page": 0},
+                             headers=headers).status_code == 400
+    assert [b["slots_per_page"] for b in world.api("GET", "/api/binders")] == [16]
+
+
 def test_set_binder_position_sets_reads_and_clears_a_position(world):
     copy, = world.one["copy_ids"]
     binder = _binder(world, copy_ids=[copy])

@@ -168,6 +168,58 @@ def test_one_field_without_the_other_is_not_sent_and_says_so(page):
     assert WRITES == []
 
 
+def test_a_save_that_returns_while_the_next_row_is_typed_leaves_that_row_alone(page):
+    held = []
+    page.route("**/api/binders/1/cards/2", lambda route: held.append(route))
+    _field(page, 2, "slot").fill("3")
+    _field(page, 2, "slot").press("Tab")
+    _field(page, 1, "page").fill("4")
+
+    with page.expect_response("**/api/binders/1/cards/2"):
+        held[0].fulfill(status=200, content_type="application/json", body='{"ok": true}')
+    page.wait_for_function("""document.querySelector(
+        '.binder-line[data-key="2"] .position-slot').value === '3'""")
+
+    assert page.locator("#card-error").inner_text() == ""
+    assert WRITES == []
+    assert _field(page, 1, "page").input_value() == "4"
+    assert page.evaluate("document.activeElement.className") == "position-page"
+
+
+def test_tabbing_on_from_a_reverted_edit_keeps_the_next_field(page):
+    _field(page, 2, "slot").fill("3")
+    _field(page, 2, "slot").fill("1")
+    _field(page, 2, "slot").press("Tab")
+    focused = page.evaluate("document.activeElement.tagName")
+
+    assert focused != "BODY"
+    assert WRITES == []
+
+
+def test_a_grid_tile_edits_a_position_without_opening_the_card(page):
+    page.click("#view-grid-btn")
+    tile = page.locator('.grid-card[data-key="1"]')
+    tile.locator(".position-page").click()
+    tile.locator(".position-page").fill("3")
+    tile.locator(".position-slot").fill("4")
+    with page.expect_response("**/api/binders/1/cards/1"):
+        tile.locator(".position-slot").press("Enter")
+
+    assert WRITES == [("PUT", "/api/binders/1/cards/1", {"page": 3, "slot": 4})]
+    assert page.locator(".card-modal-overlay.active").count() == 0
+
+
+def test_the_edit_dialog_shows_and_sends_the_slots_per_page(page):
+    page.click("#edit-binder")
+    assert page.locator("#f-slots").input_value() == "9"
+
+    page.fill("#f-slots", "12")
+    page.click("#save-binder")
+    page.wait_for_selector("#binder-modal.active", state="detached")
+
+    assert [(m, p, body["slots_per_page"]) for m, p, body in WRITES] == [("PUT", "/api/binders/1", 12)]
+
+
 def test_removing_selected_copies_sends_their_ids_to_this_binder(page):
     _row(page, 3).locator(".binder-select").check()
     page.click("#remove-selected")
