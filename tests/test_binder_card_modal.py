@@ -286,7 +286,7 @@ class TestDeckBuilderIsUnaffected:
     def test_deck_builder_passes_no_render_extra(self):
         js = _static("deck-builder.js")
 
-        assert "cardModal.show(zoneCards[idx]);" in js
+        assert "cardModal.show(gridShown[idx]);" in js
         assert "renderExtra" not in js
 
     def test_the_hook_is_still_opt_in(self):

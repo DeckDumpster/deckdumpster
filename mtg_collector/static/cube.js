@@ -72,21 +72,10 @@ function cubeMatches(c, extra) {
   if (f.text && !c.name.toLowerCase().includes(f.text.toLowerCase())) return false;
   if (f.color === 'C' ? c.colors.length > 0 : f.color !== 'all' && !c.colors.includes(f.color)) return false;
   if (f.type !== 'all' && cardTypeGroup(c.type_line) !== f.type) return false;
-  if (f.status === 'not-on-list') return extra;
-  if (extra) return f.status === 'all';
-  if (f.status === 'short') return c.counts.short > 0;
-  if (f.status === 'to-buy') return c.counts.to_buy > 0;
-  if (f.status === 'held') return c.counts.short === 0;
-  return true;
+  return cardStatusMatches(c, f.status, extra);
 }
 
 // ── Rows, tiles and sections ──
-// What a line says about itself on one line: the grid tile's badges.
-const cubeBadgeList = (c, extra) => extra ? ['1 not on list'] : [
-  ...(c.counts.to_buy > 0 ? [`to buy ${c.counts.to_buy}`] : []),
-  ...(c.counts.short > 0 ? [`short ${c.counts.short}`] : [])];
-const cubeBadgesHtml = (c, extra) => cubeBadgeList(c, extra).map(b => `<span class="line-badge">${cubeEsc(b)}</span>`).join('');
-
 const cubeTakeButton = l => (l.counts.short > 0 && l.free.length
   ? `<button class="take" data-copy-id="${copyToTake(l).copy_id}">Take</button>` : '');
 const cubeReleaseButton = c => `<button class="release" data-copy-id="${c.copy_id}">Release</button>`;
@@ -109,7 +98,7 @@ function cubeRow(c, key, extra) {
       data-image-uri="${cubeEsc(c.image_uri || '')}" data-card-name="${cubeEsc(c.name)}">
     <span class="card-name">${name}</span>
     <span class="mana-icons">${renderMana(c.mana_cost)}</span>
-    <span class="cube-badges">${cubeBadgesHtml(c, extra)}</span>
+    <span class="cube-badges">${lineBadgesHtml(cardBadgeList(c, extra))}</span>
     <span class="price">${cubeEsc(price)}</span>
     ${extra ? cubeReleaseButton(c) : `${cubeSwapButton(c)}${cubeQtyControls(c)}${cubeTakeButton(c)}`}</div>`;
 }
@@ -135,7 +124,7 @@ function cubeExtrasSection(extras, body) {
 
 function cubeTile(c, key, extra) {
   cubeShown.set(key, c);
-  return { ...c, key, extra, badges: cubeBadgeList(c, extra) };
+  return { ...c, key, extra, badges: cardBadgeList(c, extra) };
 }
 
 function cubeFillGrids(grids) {
@@ -143,7 +132,7 @@ function cubeFillGrids(grids) {
     const el = document.getElementById(id);
     renderCardGrid(el, tiles, cubeState.cols, {
       qtyHtml: t => `<span class="grid-qty">${t.extra ? 1 : t.qty}×</span>`,
-      badgesHtml: t => `<div class="tile-badges">${t.badges.map(b => `<span class="line-badge">${cubeEsc(b)}</span>`).join('')}</div>`,
+      badgesHtml: t => `<div class="tile-badges">${lineBadgesHtml(t.badges)}</div>`,
       extraHtml: t => `<div class="card-row tile-controls">${t.extra ? cubeReleaseButton(t)
         : cubeSwapButton(t) + cubeQtyControls(t) + cubeTakeButton(t)}</div>`,
     });
@@ -202,7 +191,7 @@ function cubeControls() {
       ${cardSortSelectsHtml(cubeState)}
       ${sel('filter-color', cubeState.color, [['all', 'Any colour'], ['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'], ['G', 'Green'], ['C', 'Colourless']])}
       ${sel('filter-type', cubeState.type, [['all', 'Any type'], ...CARD_TYPE_ORDER.map(t => [t, t])])}
-      ${sel('filter-status', cubeState.status, [['all', 'All'], ['short', 'Short'], ['to-buy', 'To buy'], ['not-on-list', 'Not on list'], ['held', 'Held']])}
+      ${cardStatusSelectHtml(cubeState.status)}
     </div>
     <div class="view-controls">
       ${viewToggleHtml(cubeState.view)}
@@ -387,6 +376,7 @@ function renderCube(cube) {
       <div class="deck-header" id="cube-head">
         <h2>${cubeEsc(cube.name)}</h2>
         <span class="card-count">${cube.lines.reduce((n, l) => n + l.qty, 0)}</span>
+        <span class="total-value">${formatPrice(cube.total_value)}</span>
         <div class="header-actions">
           <button class="edit-btn" id="paste-btn">Paste list…</button>
           <button class="edit-btn" id="build-btn">Build from a rule…</button>
@@ -396,7 +386,8 @@ function renderCube(cube) {
           <button class="delete-btn" id="delete-btn">Delete</button>
         </div>
       </div>
-      ${cube.description ? `<p class="cube-note">${cubeEsc(cube.description)}</p>` : ''}${rule}
+      ${cube.description ? `<p class="cube-note">${cubeEsc(cube.description)}</p>` : ''}
+      ${cube.storage_location ? `<p class="cube-note" id="cube-location">Location: ${cubeEsc(cube.storage_location)}</p>` : ''}${rule}
       <p class="cube-note">${cube.buy_list.reduce((n, b) => n + b.qty, 0)} to buy</p>
       <div id="tcg-parts" class="muted" hidden></div>
       <h3 class="cube-section">Packs</h3>
@@ -493,6 +484,7 @@ const cubeModalOpen = (id, on) => cubeEl(id).classList.toggle('active', on);
 function openRename() {
   cubeEl('rename-name').value = cubeDoc.name;
   cubeEl('rename-desc').value = cubeDoc.description || '';
+  cubeEl('rename-location').value = cubeDoc.storage_location || '';
   cubeEl('rename-error').textContent = '';
   cubeModalOpen('rename-modal', true);
 }
@@ -511,7 +503,8 @@ document.querySelectorAll('[data-close]').forEach(b =>
 cubeEl('rename-save').addEventListener('click', async () => {
   try {
     await cubeWrite('PUT', `/api/cubes/${cubeMatch[1]}`,
-      { name: cubeEl('rename-name').value, description: cubeEl('rename-desc').value.trim() });
+      { name: cubeEl('rename-name').value, description: cubeEl('rename-desc').value.trim(),
+        storage_location: cubeEl('rename-location').value.trim() });
   } catch (e) { cubeEl('rename-error').textContent = e.message; return; }
   cubeModalOpen('rename-modal', false);
   await loadCube();

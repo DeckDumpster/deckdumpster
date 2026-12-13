@@ -234,7 +234,7 @@ Default DB location: `~/.mtgc/collection.sqlite` (override: `--db` or `MTGC_DB`)
 
 ### Conventions
 
-- Collection statuses: `owned`, `ordered`, `listed`, `sold`, `traded`, `gifted`, `lost`, `removed`. Which may change to which, and when a copy may be deleted, is one rule in `db/models.py` (`CollectionRepository.VALID_TRANSITIONS`, `change_status`, `delete_with_lineage`): the dispose and delete endpoints, bulk delete, `set_copy_status`, `delete_copy`, the ingest corrections (reset, refinish, remove-card, correct; an image's copies all go or none do, and `mtg ingest-requeue --image` too) and `mtg delete` all decide by it, and a copy a deck or cube holds is refused by all of them. Pages are told what a copy may become by `/api/collection/copies` and render it with `static/copy-status.js`; no page holds its own table.
+- Collection statuses: `owned`, `ordered`, `listed`, `sold`, `traded`, `gifted`, `lost`, `removed`. Which may change to which, and when a copy may be deleted, is one rule in `db/models.py` (`CollectionRepository.VALID_TRANSITIONS`, `change_status`, `delete_with_lineage`): the dispose and delete endpoints, bulk delete, `set_copy_status`, `delete_copy`, the ingest corrections (reset, refinish, remove-card, correct; an image's copies all go or none do, and `mtg ingest-requeue --image` too), `mtg delete` and `mtg edit --status` all decide by it, and a copy a deck or cube holds is refused by all of them. Pages are told what a copy may become by `/api/collection/copies` and render it with `static/copy-status.js`; no page holds its own table.
 - RARITY_MAP: `C` common, `U` uncommon, `R` rare, `M` mythic, `P` promo, `L` land (= common), `T` token.
 - `colors`, `finishes`, `promo_types` columns store JSON arrays as TEXT — use `json.loads()`, never SQL array ops.
 - `acquired_at` is stored as a full ISO 8601 UTC string (`2024-03-15T12:34:56.789Z`); the `added:` search keyword compares on the 19-char prefix in the user's local timezone.
@@ -242,7 +242,7 @@ Default DB location: `~/.mtgc/collection.sqlite` (override: `--db` or `MTGC_DB`)
 ## Key patterns
 
 ### Collection page filtering
-All filtering is one Scryfall-style query bar (`?q=...`). Standard Scryfall keywords (`c`, `id`, `t`, `o`, `m`, `mv`, `pow`, `tou`, `loy`, `r`, `s`, `cn`, `a`, `ft`, `kw`, `f`, `year`, `layout`, `produces`, `is:`, `has:`) plus collection-only extensions (`status:`, `added:`, `price:`, `deck:`, `binder:`, `order:`, `direction:`, `is:unassigned` / `is:decked` / `is:bindered` / `is:wanted` / `is:unowned`). Default when no `status:` is present: `status:owned OR status:ordered`. `is:unowned` flips the query to a LEFT JOIN against `printings` so unowned cards appear (lets users add a card from the modal). Operators `:`, `=`, `!=`, `>`, `>=`, `<`, `<=` are accepted on numeric/date keywords; the autocomplete suggests both keywords and per-keyword values, with corpus-driven suggestions (artist names, set codes, year/month buckets present in the user's collection) served by `/api/search-suggest`. `added:` resolves dates in the browser's local timezone (the page sends `Intl.DateTimeFormat().resolvedOptions().timeZone` on every `/api/collection` request).
+All filtering is one Scryfall-style query bar (`?q=...`); the cube select beside it writes a `cube:` or `is:cubed` term into that bar. Standard Scryfall keywords (`c`, `id`, `t`, `o`, `m`, `mv`, `pow`, `tou`, `loy`, `r`, `s`, `cn`, `a`, `ft`, `kw`, `f`, `year`, `layout`, `produces`, `is:`, `has:`) plus collection-only extensions (`status:`, `added:`, `price:`, `deck:`, `binder:`, `cube:`, `order:`, `direction:`, `is:unassigned` / `is:decked` / `is:bindered` / `is:cubed` / `is:wanted` / `is:unowned`). Default when no `status:` is present: `status:owned OR status:ordered`. `is:unowned` flips the query to a LEFT JOIN against `printings` so unowned cards appear (lets users add a card from the modal). Operators `:`, `=`, `!=`, `>`, `>=`, `<`, `<=` are accepted on numeric/date keywords; the autocomplete suggests both keywords and per-keyword values, with corpus-driven suggestions (artist names, set codes, year/month buckets present in the user's collection) served by `/api/search-suggest`. `added:` resolves dates in the browser's local timezone (the page sends `Intl.DateTimeFormat().resolvedOptions().timeZone` on every `/api/collection` request).
 
 Search compiler lives in `mtg_collector/search/`: `grammar.py` (tokeniser), `transformer.py` (parser → AST), `compiler.py` (AST → SQL), `keywords.py` (canonical name registry), `dates.py` (timezone-aware date parsing).
 
@@ -382,7 +382,9 @@ provisioned on lookup). Unset, the one configured tenant serves everything, as b
 In multi mode a tenant's photo ingest runs on **that tenant's** Anthropic key, from the
 registry (`mtg tenant set-key`, `tenancy/apikey.py`), and never on `ANTHROPIC_API_KEY` —
 a tenant with no key gets a 503 naming the fix and its pending images are not queued;
-everything else works. Single-tenant mode still reads the environment key. The OCR pool is
+everything else works. Single-tenant mode still reads the environment key. The agent's
+`query_local_db` reads that tenant's own file (`tenancy/connection.py:database_of`), never
+`MTGC_DB`, and recognition with no tenant id is refused in multi mode. The OCR pool is
 `tenancy/fairpool.py`: 4 workers, at most one in-flight job per tenant, round-robin across
 tenants, a job's exception stays that job's. There is no usage table or cap by design.
 
@@ -411,6 +413,10 @@ assigns copies (`DeckRepository.assign_copies`, keeping the ones still named), w
 expected cards, and rolls back if any line is short; `swap_deck_copy` (`DeckRepository.swap_copy`) exchanges one held copy for another of the same card in one transaction, giving the other constructed deck that held it the out copy. A session manager serves one
 event loop, so each uvicorn listener's lifespan makes its own — which is why `_new_listener`
 runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
+The CSV, order and set-and-number imports and the batch actions have one function per step
+in `services/ingest.py`, which the `/api` routes and the tools (`import_list`,
+`import_order`, `import_ids`, `*_batch`) both call. Deleting a batch takes back its copies
+(`csv_import`, `manual_id`, `deck_acquire`, `jumpstart_crack`), refused once any has moved.
 Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
@@ -423,6 +429,16 @@ refuses a number already recorded for that seller, the order import's identity r
 `get_deck` (and `create_deck`) also return each line's card and a `lines_digest`
 (`mtg_collector/mcp_digest.py`; its field list is part of the contract). A refusal whose
 wording the contract fixes, where the schema would speak first, goes in a tool's `prepare`.
+The wishlist tools and `/api/wishlist` share `WishlistRepository` and
+`db/wishlist_writes.py` (`add_entry`, `update_entry`; `PUT /api/wishlist/<id>` is the web's update);
+a named set or number with no such printing is refused, never saved as "any printing".
+
+The `commander` and `jumpstart` skills' scripts are MCP clients too
+(`mtg_collector/skill_client.py`): a sign-in of their own, kept in
+`~/.config/deckdumpster/mcp.json`. Pocket ID registers no clients, so the site serves their
+OAuth client ID metadata document at `/oauth/skill-client.json` (public, beside the
+protected-resource metadata). A script's capability is a tool, never an HTTP call.
+`tests/test_skill_scripts.py` runs every such script against the MCP test world.
 
 ### Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
 `tenancy/upgrade.py` moves a pre-tenancy `collection.sqlite` onto a ULID tenant. The legacy
@@ -481,6 +497,13 @@ list, the deck page and the card detail page link one double-faced card to one p
 The query must alias `printings` as `p`, and `collection` as `c` when it uses
 `COPY_IS_FOIL`.
 
+### Container totals
+
+Every `total_value` of a deck, cube, binder, deck group and `CollectionRepository.stats` is
+`value_sql` (`mtg_collector/db/value.py`): the price Collection's Price column shows, in each
+copy's finish, over owned and ordered copies. Never `purchase_price`. A cube's copies are its
+own and its packs'.
+
 ### Binder browse (`/api/set-browse/:set_code`)
 
 One set laid out as a binder page. `mtg_collector/db/set_browse.py` holds the query;
@@ -522,6 +545,12 @@ the set, not the view. Both count printings, never copies.
 
 `limit` defaults to 250 and caps at `COLLECTION_LIMIT_MAX`; a bad `limit`, `sort`, `order`,
 `filter` or `sections` is a 400 via `PageParamError`, never a silent clamp or fallback.
+
+### Binder writes
+The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:
+a binder has a name, and `add_cards` / `remove_cards` / `move_cards` change every copy named or
+none. `move_binder_copies` moves only copies already in a binder, so it never changes a deck; the
+page's "Move to Binder" (`/cards/move`) also takes a copy off its deck.
 
 ### HTTP response semantics — one door, policy keyed on the response
 

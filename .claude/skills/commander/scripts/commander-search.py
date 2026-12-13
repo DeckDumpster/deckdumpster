@@ -1,78 +1,83 @@
 #!/usr/bin/env python3
-"""Search owned cards for a commander deck using SQL WHERE clauses.
+"""Search owned cards for a commander deck with the site's search syntax.
 
 Usage:
-  commander-search.py <deck_id> "<sql_where_clause>"
-  commander-search.py --schema
+  commander-search.py <deck_id> "<query>"
+  commander-search.py --syntax
 
 Examples:
-  commander-search.py 62 "c.oracle_text LIKE '%destroy target%' AND c.cmc <= 3"
-  commander-search.py 62 "c.type_line LIKE '%Creature%' AND c.oracle_text LIKE '%enters%' AND c.cmc <= 3"
-  commander-search.py 62 "c.name LIKE '%lightning%'"
-  commander-search.py 62 "c.oracle_text LIKE '%draw%card%' AND c.cmc <= 4"
-  commander-search.py --schema
+  commander-search.py 62 'o:"destroy target" mv<=3'
+  commander-search.py 62 't:creature o:enters mv<=3'
+  commander-search.py 62 'lightning'
+  commander-search.py 62 'o:"draw%card" mv<=4'
+  commander-search.py --syntax
 
-The WHERE clause has access to these table aliases:
-  c  = cards (name, oracle_text, type_line, mana_cost, cmc, colors, color_identity)
-  p  = printings (set_code, collector_number, rarity, image_uri, frame_effects, border_color, full_art)
-  col = collection (id, finish, condition, status, deck_id, binder_id)
+In o: and t:, % stands for any run of characters.
 
-Cards already in the deck (by oracle_id) are excluded automatically.
-Color identity is filtered to match the commander.
-Results are deduplicated by oracle_id (one printing per card, basics exempt).
+Cards the deck holds (by card) are left out. Only cards within the commander's
+color identity are shown, one printing per card (basics exempt), at most 50.
 EDHREC inclusion rate is shown when data exists for this commander.
 """
 import sys
 
-from api_client import DeckBuilderClient, parse_host_arg
+from mtg_collector.services.deck_builder import DeckBuilderService, RoleClassifier
+from mtg_collector.skill_client import call, call_each, search
 
-base_url, argv = parse_host_arg(sys.argv)
+argv = sys.argv
 
 if len(argv) < 2:
     print(__doc__)
     sys.exit(1)
 
-if argv[1] == "--schema":
-    print("=== Available columns ===\n")
-    print("cards (c):")
-    print("  c.name, c.oracle_text, c.type_line, c.mana_cost, c.cmc,")
-    print("  c.colors, c.color_identity, c.oracle_id\n")
-    print("printings (p):")
-    print("  p.set_code, p.collector_number, p.rarity, p.image_uri,")
-    print("  p.frame_effects, p.border_color, p.full_art, p.promo, p.promo_types\n")
-    print("collection (col):")
-    print("  col.id, col.finish, col.condition, col.status, col.deck_id, col.binder_id\n")
-    print("=== Example queries ===\n")
-    print('  "c.oracle_text LIKE \'%destroy target%\' AND c.cmc <= 3"')
-    print('  "c.type_line LIKE \'%Creature%\' AND c.cmc <= 2"')
-    print('  "c.oracle_text LIKE \'%sacrifice%\' AND c.oracle_text LIKE \'%draw%\'"')
-    print('  "p.rarity IN (\'rare\', \'mythic\') AND c.cmc <= 4"')
+if argv[1] == "--syntax":
+    for term in call("query_help")["terms"]:
+        print(f"  {term['canonical']:<18} {', '.join(term['aliases']):<28} {term['help']}")
     sys.exit(0)
 
 if len(argv) < 3:
-    print("Usage: commander-search.py <deck_id> \"<sql_where_clause>\"")
+    print("Usage: commander-search.py <deck_id> \"<query>\"")
     sys.exit(1)
 
 deck_id = int(argv[1])
-where_clause = argv[2]
+query = argv[2]
 
-client = DeckBuilderClient(base_url)
-results = client.post(f"/api/deck-builder/{deck_id}/sql-search", {
-    "where_clause": where_clause,
-})
+context = call("get_commander_deck", id=deck_id)
+narrowed = f"status:owned ({query}) order:cmc"
+if context["color_identity"]:
+    narrowed += f" id<={''.join(context['color_identity']).lower()}"
+
+held = set(context["held_oracle_ids"])
+results, seen = [], set()
+for row in search(narrowed):
+    basic = row["name"] in DeckBuilderService.BASIC_LAND_NAMES
+    if not basic and (row["oracle_id"] in held or row["oracle_id"] in seen):
+        continue
+    seen.add(row["oracle_id"])
+    results.append(row)
+    if len(results) >= 50:
+        break
 
 if not results:
-    print(f"No cards found matching: {where_clause}")
+    print(f"No cards found matching: {query}")
     sys.exit(0)
 
+classifier = RoleClassifier()
+details = call_each("get_card", [{"printing_id": row["printing_id"]} for row in results])
+
 print(f"Found {len(results)} candidates:\n")
-for card in results:
+for card, detail in zip(results, details, strict=True):
+    copies = [c for c in detail["copies"]
+              if c["status"] == "owned" and c["finish"] == card["finish"]]
+    # A free copy first: a placed one cannot be added.
+    copy = min(copies, key=lambda c: (
+        any(c[k] is not None for k in ("deck_id", "binder_id", "cube_id")), c["copy_id"]))
     rarity = (card.get("rarity") or "?")[0].upper()
     cmc = int(card.get("cmc") or 0)
-    roles_str = ", ".join(card.get("roles", []))
+    roles_str = ", ".join(classifier.classify(card))
+    edhrec = context["edhrec"].get(card["oracle_id"])
     edhrec_str = ""
-    if card.get("edhrec_rate"):
-        edhrec_str = f" [EDHREC {card['edhrec_rate']:.0%}]"
+    if edhrec and edhrec.get("inclusion_rate"):
+        edhrec_str = f" [EDHREC {edhrec['inclusion_rate']:.0%}]"
 
     # Special treatment indicators
     treatments = []
@@ -91,7 +96,7 @@ for card in results:
     print(f"  [{rarity}] {card['name']} (CMC {cmc}) — {card.get('set_code', '').upper()}/{card.get('collector_number', '')}")
     print(f"      Type: {card.get('type_line', '?')}")
     print(f"      Role hints: {roles_str}{edhrec_str}{treat_str}")
-    print(f"      collection_id: {card['id']}")
+    print(f"      collection_id: {copy['copy_id']}")
     oracle = card.get("oracle_text") or ""
     if oracle:
         print(f"      Text: {oracle}")

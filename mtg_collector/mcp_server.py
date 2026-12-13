@@ -41,6 +41,9 @@ from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
     CUBE_PACK_MODES,
     DECK_STATE_CONSTRUCTED,
+    Binder,
+    BinderNotFound,
+    BinderRepository,
     CollectionEntry,
     CollectionRepository,
     CubeRepository,
@@ -51,6 +54,19 @@ from mtg_collector.db.models import (
     PrintingRepository,
 )
 from mtg_collector.mcp_digest import DIGEST_CARD_FIELDS, lines_digest
+from mtg_collector.mcp_imports import (
+    CSV_FORMATS,
+    ORDER_FORMATS,
+    IngestError,
+    assign_batch_to_deck,
+    delete_batch,
+    get_batch,
+    import_ids,
+    import_list,
+    import_order,
+    list_batches,
+    update_batch,
+)
 from mtg_collector.search.keywords import STATUS_ORDER, load_keywords
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
 from mtg_collector.utils import CONDITIONS
@@ -160,8 +176,9 @@ def _search_description() -> str:
     lines += [
         "",
         "A row counts every copy of one printing, finish, condition and status. Its "
-        "deck_id, deck_name, deck_zone, binder_id and binder_name appear only when they "
-        "hold for every copy in the row, so a row without them may still hold placed "
+        "deck_id, deck_name, deck_zone, binder_id, binder_name, cube_id and cube_name "
+        "appear only when they hold for every copy in the row, so a row without them may "
+        "still hold placed "
         "copies: is:unassigned counts the free ones (held by no deck or cube, in no binder), and get_card lists each copy's deck and cube.",
     ]
     lines += ["", f"Each result also carries the card's rules fields: {_RULES_FIELDS}."]
@@ -339,6 +356,85 @@ def _collection_summary(tenant: _Tenant, args: dict) -> dict:
             "decks": len(decks.list_all()),
             "deck_groups": len(DeckGroupRepository(conn).list_all()),
         }
+
+
+def _unknown_wish() -> Refusal:
+    return Refusal("wishlist entry not found")
+
+
+def _wishlist(conn):
+    # Imported here: the shared import block is one every new tool family edits.
+    from mtg_collector.db.models import WishlistRepository
+
+    return WishlistRepository(conn)
+
+
+def _require_wish(repo, entry_id: int) -> dict:
+    entry = repo.view(entry_id)
+    if entry is None:
+        raise _unknown_wish()
+    return entry
+
+
+def _list_wishlist(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        return {"entries": _wishlist(conn).list_all(
+            fulfilled=args.get("fulfilled"), name=args.get("name"), limit=args.get("limit"))}
+
+
+def _get_wishlist_entry(tenant: _Tenant, args: dict) -> dict:
+    with tenant.transaction() as conn:
+        return {"entry": _require_wish(_wishlist(conn), int(args["id"]))}
+
+
+def _add_wishlist(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.db.wishlist_writes import WishlistRefused, add_entry
+
+    added = []
+    with tenant.transaction() as conn:
+        for number, entry in enumerate(args["entries"], 1):
+            try:
+                added.append(add_entry(conn, entry, "mcp"))
+            except WishlistRefused as e:
+                raise Refusal(f"nothing added: entry {number}: {e}") from None
+    return {"entries": added}
+
+
+def _prepare_update_wishlist_entry(args: dict) -> dict:
+    from mtg_collector.db.wishlist_writes import UPDATABLE_FIELDS
+
+    return _refuse_unknown_keys(args, "update_wishlist_entry", ("id", *UPDATABLE_FIELDS))
+
+
+def _update_wishlist_entry(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.db.wishlist_writes import WishlistRefused, update_entry
+
+    changes = {key: value for key, value in args.items() if key != "id"}
+    with tenant.transaction() as conn:
+        try:
+            entry = update_entry(conn, int(args["id"]), changes)
+        except WishlistRefused as e:
+            raise Refusal(str(e)) from None
+        if entry is None:
+            raise _unknown_wish()
+        return {"entry": entry}
+
+
+def _fulfill_wishlist_entry(tenant: _Tenant, args: dict) -> dict:
+    entry_id = int(args["id"])
+    with tenant.transaction() as conn:
+        repo = _wishlist(conn)
+        if not repo.fulfill(entry_id):
+            raise _unknown_wish()
+        return {"entry": repo.view(entry_id)}
+
+
+def _delete_wishlist_entry(tenant: _Tenant, args: dict) -> dict:
+    entry_id = int(args["id"])
+    with tenant.transaction() as conn:
+        if not _wishlist(conn).delete(entry_id):
+            raise _unknown_wish()
+    return {"deleted": entry_id}
 
 
 def _list_decks(tenant: _Tenant, args: dict) -> dict:
@@ -547,12 +643,214 @@ def _delete_deck(tenant: _Tenant, args: dict) -> dict:
     return {"ok": True}
 
 
+_BASIC_COUNT = {"type": "integer", "minimum": 0, "maximum": 1000}
+
+_STRING_LIST = {"type": "array", "items": _STRING, "minItems": 1, "maxItems": 200}
+
+
+@contextlib.contextmanager
+def _deck_builder(tenant: _Tenant):
+    """The commander deck service; its refusals are the tool's."""
+    from mtg_collector.services.deck_builder import DeckBuilderService
+
+    with tenant.transaction() as conn:
+        try:
+            yield DeckBuilderService(conn)
+        except ValueError as e:
+            raise Refusal(str(e)) from None
+
+
+def _find_commanders(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return {"commanders": svc.find_commanders(args["q"])}
+
+
+def _browse_commanders(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return {"commanders": svc.browse_commanders(args)}
+
+
+def _start_commander_deck(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return svc.create_deck(args["commander_oracle_id"])
+
+
+def _get_commander_deck(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return svc.search_context(int(args["id"]))
+
+
+def _save_deck_plan(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with _deck_builder(tenant) as svc:
+        _require_deck(svc.repo, deck_id)
+        if "plan" in args:
+            svc.save_plan(deck_id, args["plan"])
+        if "sub_plans" in args:
+            svc.save_sub_plans(deck_id, args["sub_plans"])
+        return {"ok": True}
+
+
+def _add_commander_card(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return svc.add_card(int(args["id"]), int(args["collection_id"]), args["categories"])
+
+
+def _add_basic_lands(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.services.deck_builder import parse_basic_counts
+
+    with _deck_builder(tenant) as svc:
+        return svc.add_basics(int(args["id"]), parse_basic_counts(args))
+
+
+def _bling_deck(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with _deck_builder(tenant) as svc:
+        _require_deck(svc.repo, deck_id)
+        return svc.bling_upgrade(deck_id, dry_run=args.get("dry_run", False))
+
+
+def _analyze_mana(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return svc.mana_analysis(int(args["id"]))
+
+
+def _find_cards_by_name(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.services.card_lookup import cards_by_name
+
+    name = args["name"].strip()
+    if not name:
+        raise Refusal("name is required")
+    with tenant.transaction() as conn:
+        return {"cards": cards_by_name(conn, name)}
+
+
+def _find_jumpstart_cards(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.services.jumpstart import find_cards
+
+    with tenant.transaction() as conn:
+        return {"cards": find_cards(conn, args)}
+
+
+def _find_printings_by_name(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.services.jumpstart import printings_by_name
+
+    with tenant.transaction() as conn:
+        return {"printings": printings_by_name(conn, args["names"])}
+
+
+def _insert_jumpstart_deck(tenant: _Tenant, args: dict) -> dict:
+    from mtg_collector.services.jumpstart import JumpstartRefused, insert_deck
+
+    with tenant.transaction() as conn:
+        try:
+            return insert_deck(conn, args)
+        except JumpstartRefused as e:
+            raise Refusal(str(e)) from None
+
+
+def _remove_planned_cards(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with tenant.transaction() as conn:
+        repo = DeckRepository(conn)
+        _require_deck(repo, deck_id)
+        removed = repo.remove_expected_cards(deck_id, args["printing_ids"])
+        return {"removed": removed, **_deck_view(repo, deck_id)}
+
+
 def _validate_deck(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
         result = DeckRepository(conn).validate(int(args["id"]))
     if result is None:
         raise Refusal("deck not found")
     return result
+
+
+_BINDER_FIELDS = ("name", "description", "color", "binder_type", "storage_location")
+
+_BINDER_PROPERTIES = {
+    "name": _STRING,
+    **{name: {"type": ["string", "null"]} for name in _BINDER_FIELDS if name != "name"},
+}
+
+_BINDER_COPIES = _object(
+    {"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
+    ("id", "copy_ids"))
+
+
+@contextlib.contextmanager
+def _binder_transaction(tenant: _Tenant):
+    """The repository's refusals are the tool's; either way nothing is kept."""
+    with tenant.transaction() as conn:
+        try:
+            yield BinderRepository(conn)
+        except (BinderNotFound, ValueError) as e:
+            raise Refusal(str(e)) from None
+
+
+def _binder_document(repo: BinderRepository, binder_id: int) -> dict:
+    """The binder and its copies, as the Binders page shows them."""
+    binder = repo.get(binder_id)
+    if binder is None:
+        raise BinderNotFound()
+    copies = [{"copy_id": c.pop("id"), **c} for c in repo.get_cards(binder_id)]
+    return {"binder": binder, "copies": copies}
+
+
+def _list_binders(tenant: _Tenant, args: dict) -> dict:
+    with _binder_transaction(tenant) as repo:
+        return {"binders": repo.list_all()}
+
+
+def _get_binder(tenant: _Tenant, args: dict) -> dict:
+    with _binder_transaction(tenant) as repo:
+        return _binder_document(repo, int(args["id"]))
+
+
+def _create_binder(tenant: _Tenant, args: dict) -> dict:
+    with _binder_transaction(tenant) as repo:
+        binder = Binder(id=None, **{k: args.get(k) for k in _BINDER_FIELDS})
+        return _binder_document(repo, repo.add(binder))
+
+
+def _prepare_update_binder(args: dict) -> dict:
+    return _refuse_unknown_keys(args, "update_binder", ("id", *_BINDER_FIELDS))
+
+
+def _update_binder(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        repo.update(binder_id, _patch(args))
+        return _binder_document(repo, binder_id)
+
+
+def _delete_binder(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        if not repo.delete(binder_id):
+            raise BinderNotFound()
+        return {"deleted": binder_id}
+
+
+def _add_binder_copies(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        repo.add_cards(binder_id, args["copy_ids"])
+        return _binder_document(repo, binder_id)
+
+
+def _remove_binder_copies(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        repo.remove_cards(binder_id, args["copy_ids"])
+        return _binder_document(repo, binder_id)
+
+
+def _move_binder_copies(tenant: _Tenant, args: dict) -> dict:
+    binder_id = int(args["id"])
+    with _binder_transaction(tenant) as repo:
+        repo.move_cards(args["copy_ids"], binder_id, binder_copies_only=True)
+        return _binder_document(repo, binder_id)
 
 
 def _unknown_group(group) -> Refusal:
@@ -666,7 +964,8 @@ def _create_cube(tenant: _Tenant, args: dict) -> dict:
 
 
 def _prepare_update_cube(args: dict) -> dict:
-    return _refuse_unknown_keys(args, "update_cube", ("id", "name", "description"))
+    return _refuse_unknown_keys(args, "update_cube",
+                                ("id", "name", "description", "storage_location"))
 
 
 def _update_cube(tenant: _Tenant, args: dict) -> dict:
@@ -962,6 +1261,52 @@ TOOLS = (
         "decks and deck groups there are.",
         _object(), _collection_summary),
     ToolSpec(
+        "list_binders",
+        "Every binder by name, as the Binders page lists them: its fields, card_count and "
+        "total_value.",
+        _object(), _list_binders),
+    ToolSpec(
+        "get_binder",
+        "One binder: its fields, card_count and total_value under binder, and under copies "
+        "every copy in it, each with copy_id, finish, condition and the printing and card "
+        "data.",
+        _object({"id": _ID}, ("id",)), _get_binder),
+    ToolSpec(
+        "create_binder", "Create an empty binder. Returns what get_binder returns.",
+        _object(_BINDER_PROPERTIES, ("name",)), _create_binder),
+    ToolSpec(
+        "update_binder",
+        "Rename a binder or change its description, color, binder_type or "
+        "storage_location. Partial: an absent key is left unchanged, and null (or an empty "
+        "string) clears any field but name. Its copies are untouched. Returns what "
+        "get_binder returns.",
+        _object({"id": _ID, **_BINDER_PROPERTIES}, ("id",)),
+        _update_binder, _prepare_update_binder),
+    ToolSpec(
+        "delete_binder",
+        "Delete a binder. Its copies stay in the collection, in no binder.",
+        _object({"id": _ID}, ("id",)), _delete_binder),
+    ToolSpec(
+        "add_binder_copies",
+        "Put copies into a binder, by copy id (get_card lists them). Each must be in no "
+        "binder and held by no deck or cube; otherwise the whole call is refused and "
+        "nothing changes. To move a copy from another binder use move_binder_copies. "
+        "Returns what get_binder returns.",
+        _BINDER_COPIES, _add_binder_copies),
+    ToolSpec(
+        "remove_binder_copies",
+        "Take copies out of a binder, by copy id; they stay in the collection. Each must "
+        "be in this binder, else the whole call is refused. Returns what get_binder "
+        "returns.",
+        _BINDER_COPIES, _remove_binder_copies),
+    ToolSpec(
+        "move_binder_copies",
+        "Move copies from the binders they are in to the binder id, in one call. Each must "
+        "be in a binder (add_binder_copies takes one that is not), else the whole call is "
+        "refused. Deck and cube membership is unchanged. Returns what get_binder returns "
+        "for the target.",
+        _BINDER_COPIES, _move_binder_copies),
+    ToolSpec(
         "list_decks",
         "Every deck in the collection, or with group only the decks of the group of that "
         "exact name.",
@@ -1048,6 +1393,133 @@ TOOLS = (
             ("ids",)),
         _get_cards, _prepare_get_cards),
     ToolSpec(
+        "find_commanders",
+        "Autocomplete the caller's owned legendary creatures (and cards that can be a "
+        "commander) by part of a name, at most 20, one per card; under two characters "
+        "finds none.",
+        _object({"q": _STRING}, ("q",)), _find_commanders),
+    ToolSpec(
+        "browse_commanders",
+        "Browse owned commanders with filters. colors is an exact color identity (WUB); "
+        "set_before and set_after are years; sort is name (default), cmc, set-date or "
+        "colors; limit defaults to 25.",
+        _object({
+            "colors": _STRING,
+            "colors_min": {"type": "integer"},
+            "colors_max": {"type": "integer"},
+            "cmc_max": {"type": "integer"},
+            "set_before": {"type": "integer"},
+            "set_after": {"type": "integer"},
+            "type": _STRING,
+            "text": _STRING,
+            "name": _STRING,
+            "sort": {**_STRING, "enum": ["name", "cmc", "set-date", "colors"]},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
+        }),
+        _browse_commanders),
+    ToolSpec(
+        "start_commander_deck",
+        "Create an idea Commander deck for a commander (oracle_id, see find_commanders), "
+        "named after it, with the Command Zone template categories.",
+        _object({"commander_oracle_id": _STRING}, ("commander_oracle_id",)),
+        _start_commander_deck),
+    ToolSpec(
+        "get_commander_deck",
+        "What narrows a card search for a commander deck: color_identity (the "
+        "commander's), held_oracle_ids (the cards the deck holds) and edhrec "
+        "(inclusion_rate and synergy_score by oracle_id, when the data exists).",
+        _DECK_ID, _get_commander_deck),
+    ToolSpec(
+        "save_deck_plan",
+        "Save a commander deck's plan text and its sub-plan categories (each with name, "
+        "target and optionally search_hint). Sub-plans given replace the earlier ones; "
+        "the template categories stay.",
+        _object({
+            "id": _ID,
+            "plan": _STRING,
+            "sub_plans": {"type": "array", "items": _object(
+                {"name": _STRING, "target": {"type": "integer"}, "search_hint": _STRING},
+                ("name", "target"))},
+        }, ("id",)),
+        _save_deck_plan),
+    ToolSpec(
+        "add_commander_card",
+        "Put one copy (copy_id from get_card) in a commander deck and file it under "
+        "categories, template roles or sub-plan names. Refused for a second copy of a "
+        "card (basic lands exempt), a card outside the commander's color identity, a "
+        "copy already placed, or an unknown category. Returns the card's roles, the "
+        "deck's card count and its audit.",
+        _object({"id": _ID, "collection_id": _ID, "categories": _STRING_LIST},
+                ("id", "collection_id", "categories")),
+        _add_commander_card),
+    ToolSpec(
+        "add_basic_lands",
+        "Fill a deck with owned basic lands that no deck or cube holds, full art first, "
+        "under the Lands category. Returns how many of each were added.",
+        _object({"id": _ID, **{name: _BASIC_COUNT for name in
+                               ("plains", "island", "swamp", "mountain", "forest")}},
+                ("id",)),
+        _add_basic_lands),
+    ToolSpec(
+        "bling_deck",
+        "Swap each card in a deck for the blingiest free owned printing of the same "
+        "card (borderless, full art, showcase, extended art, serialized, foil, promo). "
+        "dry_run lists the swaps without making them.",
+        _object({"id": _ID, "dry_run": {"type": "boolean"}}, ("id",)), _bling_deck),
+    ToolSpec(
+        "analyze_mana",
+        "A commander deck's colored pip counts and weights, mana curve, warnings, "
+        "recommended land count and basic land split.",
+        _DECK_ID, _analyze_mana),
+    ToolSpec(
+        "find_cards_by_name",
+        "Card rules by name: the card called name (oracle or printing name), else every "
+        "card whose name contains it, owned or not, each with a preferred printing.",
+        _object({"name": _STRING}, ("name",)), _find_cards_by_name),
+    ToolSpec(
+        "find_jumpstart_cards",
+        "One row per card matching a Jumpstart slot: mana value, color (exactly one), "
+        "rarity of the printing, card type, and a theme word matched in rules text, type "
+        "line or name. owned keeps to the collection. limit defaults to 50.",
+        _object({
+            "cmc": {"type": "number"},
+            "mv_min": {"type": "number"},
+            "mv_max": {"type": "number"},
+            "color": _STRING,
+            "rarity": _STRING,
+            "type": _STRING,
+            "theme": _STRING,
+            "owned": {"type": "boolean"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
+        }),
+        _find_jumpstart_cards),
+    ToolSpec(
+        "find_printings_by_name",
+        "Each card name's set_code and collector_number, an owned printing first; names "
+        "that match no card are left out.",
+        _object({"names": _STRING_LIST}, ("names",)), _find_printings_by_name),
+    ToolSpec(
+        "insert_jumpstart_deck",
+        "Create an idea Jumpstart deck named '<theme> (Jumpstart)' planning the named "
+        "cards, one Thriving land and basics for color (W, U, B, R, G, C for no lands, "
+        "or a pair such as WU). A Thriving land the collection lacks is added to it. "
+        "Refused when the deck name is taken or a card has no printing.",
+        _object({
+            "color": _STRING,
+            "theme": _STRING,
+            "description": _STRING,
+            "cards": _STRING_LIST,
+            "basics": {"type": "integer", "minimum": 0, "maximum": 1000},
+        }, ("color", "theme", "cards")),
+        _insert_jumpstart_deck),
+    ToolSpec(
+        "remove_planned_cards",
+        "Drop printings from an idea deck's planned cards (get_deck lists them). Held "
+        "copies are untouched. Returns removed, the number of planned lines dropped, "
+        "and what get_deck returns without the card objects.",
+        _object({"id": _ID, "printing_ids": _STRING_LIST}, ("id", "printing_ids")),
+        _remove_planned_cards),
+    ToolSpec(
         "list_groups",
         "The user's deck groups (a cube, a set of packs), each with its description, "
         "format label, deck count and the cards its decks hold. A deck belongs to at most "
@@ -1087,13 +1559,13 @@ TOOLS = (
         _delete_group, _prepare_delete_group),
     ToolSpec(
         "list_cubes",
-        "The user's cubes, each with its description, source rule (null unless its list "
+        "The user's cubes, each with its description, storage_location, source rule (null unless its list "
         "was generated by build_cube_list), number of lines and number of cards. A cube "
         "holds copies only through hold_cube_copies.",
         _object(), _list_cubes),
     ToolSpec(
         "get_cube",
-        "One cube: its description, source rule, its lines (card oracle_id and name, qty, "
+        "One cube: its description, storage_location, source rule, its lines (card oracle_id and name, qty, "
         "preferred printing_id or null; and per line where the copies that could fill it "
         "stand, any printing filling it: held, on_order, free and elsewhere (copy lists, "
         "elsewhere with each copy's holder deck, cube or binder) and counts {held, on_order, "
@@ -1107,13 +1579,16 @@ TOOLS = (
         _DECK_ID, _get_cube),
     ToolSpec(
         "create_cube", "Create a cube with an empty list. Names are unique.",
-        _object({"name": _STRING, "description": _STRING}, ("name",)), _create_cube),
+        _object({"name": _STRING, "description": _STRING, "storage_location": _STRING},
+                ("name",)), _create_cube),
     ToolSpec(
         "update_cube",
-        "Rename a cube or change its description. Partial: an absent key is left "
-        "unchanged, and null (or an empty string) clears the description. The list is "
+        "Rename a cube or change its description or storage_location (where it is "
+        "kept, free text). Partial: an absent key is left unchanged, and null (or an "
+        "empty string) clears the description or storage_location. The list is "
         "untouched. Returns what get_cube returns.",
-        _object({"id": _ID, "name": _STRING, "description": _NULLABLE_STRING}, ("id",)),
+        _object({"id": _ID, "name": _STRING, "description": _NULLABLE_STRING,
+                 "storage_location": _NULLABLE_STRING}, ("id",)),
         _update_cube, _prepare_update_cube),
     ToolSpec(
         "delete_cube",
@@ -1140,6 +1615,59 @@ TOOLS = (
         _object({"id": _ID, "deck_ids": {"type": "array", "items": _ID, "minItems": 1}},
                 ("id", "deck_ids")),
         _remove_cube_packs),
+    ToolSpec(
+        "list_wishlist",
+        "The cards the user wants, as the Collection page's wishlist panel lists them, "
+        "highest priority then newest first: id, oracle_id, name, type_line, mana_cost, "
+        "printing_id, set_code, collector_number and image_uri (null when any printing "
+        "will do), max_price, priority, notes, added_at, source and fulfilled_at. The "
+        "panel shows only unfulfilled entries (fulfilled false); without fulfilled both "
+        "are listed. name matches part of a card name.",
+        _object({"fulfilled": {"type": "boolean"}, "name": _STRING,
+                 "limit": {"type": "integer", "minimum": 1, "maximum": _SQLITE_INT_MAX}}),
+        _list_wishlist),
+    ToolSpec(
+        "get_wishlist_entry", "One wishlist entry, with the fields list_wishlist gives.",
+        _object({"id": _ID}, ("id",)), _get_wishlist_entry),
+    ToolSpec(
+        "add_wishlist",
+        "Want one or several cards. Each entry names a card (name, or a double-faced "
+        "card's front face). set_code, with collector_number if needed, asks for one "
+        "printing; without them any printing will do. priority (default 0) sorts higher "
+        "first. A card or printing that is not found refuses the whole call and nothing "
+        "is added. Returns entries, the new ones.",
+        _object({"entries": {"type": "array", "minItems": 1, "maxItems": MAX_CARD_BATCH,
+                             "items": _object(
+                                 {
+                                     "name": _STRING,
+                                     "set_code": _STRING,
+                                     "collector_number": _STRING,
+                                     "max_price": _NULLABLE_NUMBER,
+                                     "priority": {"type": "integer"},
+                                     "notes": _NULLABLE_STRING,
+                                 },
+                                 ("name",),
+                             )}},
+                ("entries",)),
+        _add_wishlist),
+    ToolSpec(
+        "update_wishlist_entry",
+        "Correct a wishlist entry. Partial: an absent key is left unchanged. printing_id "
+        "must be a printing of the same card, and null asks for any printing; null (or "
+        "an empty string for notes) clears max_price or notes. To want another card, "
+        "delete the entry and add one.",
+        _object({"id": _ID, "printing_id": _NULLABLE_STRING,
+                 "max_price": _NULLABLE_NUMBER, "priority": {"type": "integer"},
+                 "notes": _NULLABLE_STRING}, ("id",)),
+        _update_wishlist_entry, _prepare_update_wishlist_entry),
+    ToolSpec(
+        "fulfill_wishlist_entry",
+        "Mark a wishlist entry as got: it leaves the wishlist panel and stays listed with "
+        "fulfilled_at. add_copy does this by itself for a matching entry.",
+        _object({"id": _ID}, ("id",)), _fulfill_wishlist_entry),
+    ToolSpec(
+        "delete_wishlist_entry", "Delete a wishlist entry for good.",
+        _object({"id": _ID}, ("id",)), _delete_wishlist_entry),
     ToolSpec(
         "set_cube_list",
         "Replace a cube's whole list. Each line is a card (oracle_id), a qty of at least 1 "
@@ -1231,6 +1759,143 @@ TOOLS = (
         _object({"id": _ID}, ("id",)), _delete_order),
 )
 
+# --- imports and their batches (the steps: mtg_collector/mcp_imports.py) -------
+
+
+def _ingesting(step: Callable[..., dict]) -> Callable[[_Tenant, dict], dict]:
+    """A handler running step in one transaction; its refusals are the tool's."""
+    def handler(tenant: _Tenant, args: dict) -> dict:
+        with tenant.transaction() as conn:
+            try:
+                return step(conn, args)
+            except IngestError as e:
+                raise Refusal(str(e)) from None
+    return handler
+
+
+def _prepare_update_batch(args: dict) -> dict:
+    return _refuse_unknown_keys(
+        args, "update_batch", ("id", "name", "product_type", "set_code", "notes"))
+
+
+def _update_batch(tenant: _Tenant, args: dict) -> dict:
+    return _ingesting(update_batch)(tenant, {"id": args["id"], **_patch(args)})
+
+
+_CORRECTION = {"index": {"type": "integer", "minimum": 0}, "printing_id": _NULLABLE_STRING}
+_CORRECTIONS = {"type": "array", "items": _object(_CORRECTION, ("index", "printing_id"))}
+
+_COMMIT_PROPERTIES = {
+    "commit": {"type": "boolean", "default": False},
+    "deck_id": _ID,
+    "binder_id": _ID,
+}
+
+_BATCH_PROPERTIES = {
+    **_COMMIT_PROPERTIES,
+    "batch_name": _STRING,
+    "product_type": _STRING,
+    "batch_set_code": _STRING,
+}
+
+_IMPORT_HELP = (
+    "Without commit: true nothing is stored: each line comes back with what it resolved "
+    "to, resolved and error, so it can be checked. To correct, edit the input or pass "
+    "corrections, each naming a line's index and the printing_id it should be, or null "
+    "to leave it out; then call again with commit: true. Lines that resolve to nothing "
+    "are not added. deck_id or binder_id (not both) puts the new copies there."
+)
+
+_BATCH_IMPORT_HELP = (
+    "A commit files the copies in one batch (batch_name, default dated; see "
+    "list_batches) and reports it under committed.batch_id."
+)
+
+TOOLS += (
+    ToolSpec(
+        "import_list",
+        "Import a CSV export of another collection site (moxfield, archidekt, deckbox) or a "
+        "text deck list (decklist: '<qty> <name> (<SET>) <number> [*F*]'), as the CSV "
+        "import page does; format defaults to auto-detect. "
+        f"{_IMPORT_HELP} {_BATCH_IMPORT_HELP}",
+        _object({"text": _STRING,
+                 "format": {**_STRING, "enum": list(CSV_FORMATS)},
+                 "corrections": _CORRECTIONS, **_BATCH_PROPERTIES}, ("text",)),
+        _ingesting(import_list)),
+    ToolSpec(
+        "import_order",
+        "Import a seller's order text (TCGPlayer or Card Kingdom, HTML or plain text), as "
+        "the Order ingest page does; format defaults to auto-detect. Without commit: true "
+        "nothing is stored: each order comes back with its index (order), import_state (new, "
+        "unchanged or changed against the stored order of the same number and seller, with "
+        "differences) and items, each with its index, what it resolved to and error. To "
+        "correct, edit the text, pass corrections (order, index, and the printing_id the "
+        "line should be, or null to leave it out) or skip_orders, then call again with "
+        "commit: true. A commit creates each new order with its copies, ordered unless "
+        "status says owned, in the order's batch; an order already stored gains only the "
+        "copies it lacks. committed.order_ids names the orders that gained copies. "
+        "deck_id or binder_id (not both) puts the new copies there.",
+        _object({"text": _STRING,
+                 "format": {**_STRING, "enum": list(ORDER_FORMATS)},
+                 "corrections": {"type": "array", "items": _object(
+                     {"order": {"type": "integer", "minimum": 0}, **_CORRECTION},
+                     ("order", "index", "printing_id"))},
+                 "skip_orders": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+                 "status": {**_STRING, "enum": ["ordered", "owned"]},
+                 **_COMMIT_PROPERTIES}, ("text",)),
+        _ingesting(import_order)),
+    ToolSpec(
+        "import_ids",
+        "Add cards typed by set code and collector number, as the Manual ID page does. Each "
+        "line may say foil, and the printed rarity letter (C, U, R, M, P, L, T), which "
+        "looks promos (P) and tokens (T) up in their own sets. condition applies to every "
+        f"line and defaults to Near Mint. {_IMPORT_HELP} {_BATCH_IMPORT_HELP}",
+        _object({"lines": {"type": "array", "minItems": 1, "items": _object(
+                     {"set_code": {**_STRING, "minLength": 1},
+                      "collector_number": {**_STRING, "minLength": 1},
+                      "foil": {"type": "boolean"}, "rarity": _STRING},
+                     ("set_code", "collector_number"))},
+                 "condition": {**_STRING, "enum": list(CONDITIONS)},
+                 "corrections": _CORRECTIONS, **_BATCH_PROPERTIES}, ("lines",)),
+        _ingesting(import_ids)),
+    ToolSpec(
+        "list_batches",
+        "The import batches, newest first, as the Batches page lists them: id, name, "
+        "batch_type, card_count, deck and the rest. Order batches appear only with "
+        "type: order.",
+        _object({"type": _STRING}), _ingesting(list_batches)),
+    ToolSpec(
+        "get_batch",
+        "One batch and its cards, each with copy_id, printing_id, name, set_code, "
+        "collector_number, finish, condition, status, and the deck, binder or cube "
+        "holding it.",
+        _object({"id": _ID}, ("id",)), _ingesting(get_batch)),
+    ToolSpec(
+        "update_batch",
+        "Rename a batch or change its product_type, set_code or notes. Partial: an absent "
+        "key is left unchanged, and null (or an empty string) clears it (a name cannot be "
+        "cleared). Returns what get_batch returns.",
+        _object({"id": _ID, "name": _NULLABLE_STRING, "product_type": _NULLABLE_STRING,
+                 "set_code": _NULLABLE_STRING, "notes": _NULLABLE_STRING}, ("id",)),
+        _update_batch, _prepare_update_batch),
+    ToolSpec(
+        "assign_batch_to_deck",
+        "Put all of a batch's cards on a deck, in zone (default mainboard). Refused, "
+        "changing nothing, when any of them is already on a deck, cube or binder. Returns "
+        "assigned and what get_batch returns.",
+        _object({"id": _ID, "deck_id": _ID,
+                 "zone": {**_STRING, "enum": ZONES, "default": "mainboard"}},
+                ("id", "deck_id")),
+        _ingesting(assign_batch_to_deck)),
+    ToolSpec(
+        "delete_batch",
+        "Undo an import: delete the batch and the copies it added. Refused, naming them, "
+        "once any has moved (no longer owned, or on a deck, cube or binder; release_deck "
+        "first). An order's batch holds no import to undo: delete_copy its copies, then "
+        "delete_order, and delete_batch then removes the emptied batch.",
+        _object({"id": _ID}, ("id",)), _ingesting(delete_batch)),
+)
+
 _BY_NAME = {tool.name: tool for tool in TOOLS}
 _VALIDATORS = {tool.name: Draft202012Validator(tool.input_schema) for tool in TOOLS}
 _EXTRA_CHECKS: dict[str, Callable[[dict], str | None]] = {"get_card": _check_get_card}
@@ -1247,8 +1912,10 @@ def _check_arguments(name: str, arguments: dict) -> None:
 
 
 def _result(value: Any) -> CallToolResult:
+    text = json.dumps(value)
+    # Re-read, so a service's integer keys are the strings a client sees either way.
     return CallToolResult(
-        content=[TextContent(type="text", text=json.dumps(value))], structured_content=value)
+        content=[TextContent(type="text", text=text)], structured_content=json.loads(text))
 
 
 def build_server(db_path: str) -> Server:
