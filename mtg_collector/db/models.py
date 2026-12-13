@@ -14,9 +14,9 @@ from mtg_collector.db.enrich import (
     display_price_sql,
     enrich_columns,
     enrich_joins,
-    enrich_price_joins,
 )
 from mtg_collector.db.natural_sort import natural_key, sort_by_name
+from mtg_collector.db.value import value_sql
 from mtg_collector.utils import now_iso, parse_json_array, to_json_array
 
 # Prices and the Card Kingdom link, rendered by the deck page beside the
@@ -25,7 +25,6 @@ from mtg_collector.utils import now_iso, parse_json_array, to_json_array
 _JOIN_SEP = "\n            "
 _COPY_ENRICH_JOINS = _JOIN_SEP.join(enrich_joins(COPY_IS_FOIL))
 _COPY_ENRICH_COLUMNS = enrich_columns(COPY_IS_FOIL)
-_COPY_PRICE_JOINS = _JOIN_SEP.join(enrich_price_joins(COPY_IS_FOIL))
 _PRINTING_ENRICH_JOINS = _JOIN_SEP.join(enrich_joins(PRINTING_IS_FOIL))
 _PRINTING_ENRICH_COLUMNS = enrich_columns(PRINTING_IS_FOIL)
 
@@ -1069,11 +1068,8 @@ class CollectionRepository:
         stats["unique_cards"] = cursor.fetchone()[0]
 
         # Total value
-        cursor = self.conn.execute(
-            "SELECT SUM(purchase_price) FROM collection WHERE purchase_price IS NOT NULL"
-        )
-        total = cursor.fetchone()[0]
-        stats["total_value"] = total if total else 0.0
+        stats["total_value"] = self.conn.execute(
+            f"SELECT {value_sql(self.conn)}").fetchone()[0]
 
         return stats
 
@@ -2431,18 +2427,19 @@ class DeckRepository:
             "WHERE cc.collection_id = ?", (copy_id,)).fetchone()
         return None if row is None else dict(row)
 
+    def _total_value_sql(self) -> str:
+        """The `total_value` column of a query over decks aliased `d`."""
+        return value_sql(self.conn, "SELECT collection_id FROM deck_cards WHERE deck_id = d.id")
+
     def get(self, deck_id: int) -> Optional[Dict[str, Any]]:
         row = self.conn.execute(
-            """SELECT d.*, ds.name AS state,
+            f"""SELECT d.*, ds.name AS state,
                       (SELECT cp.cube_id FROM cube_packs cp WHERE cp.deck_id = d.id) AS cube_id,
                       (SELECT cu.name FROM cube_packs cp JOIN cubes cu ON cu.id = cp.cube_id
                         WHERE cp.deck_id = d.id) AS cube_name,
                       (SELECT g.id FROM deck_groups g WHERE g.name = d.deck_group) AS deck_group_id,
                       (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) as card_count,
-                      (SELECT COALESCE(SUM(c.purchase_price), 0)
-                       FROM deck_cards dc2
-                       JOIN collection c ON dc2.collection_id = c.id
-                       WHERE dc2.deck_id = d.id) as total_value,
+                      {self._total_value_sql()} as total_value,
                       (SELECT COALESCE(SUM(e.quantity), 0)
                        FROM deck_expected_cards e WHERE e.deck_id = d.id) as expected_card_count
                FROM decks d
@@ -2528,15 +2525,12 @@ class DeckRepository:
 
     def list_all(self) -> List[Dict[str, Any]]:
         cursor = self.conn.execute(
-            """SELECT d.*, ds.name AS state,
+            f"""SELECT d.*, ds.name AS state,
                       (SELECT cp.cube_id FROM cube_packs cp WHERE cp.deck_id = d.id) AS cube_id,
                       (SELECT cu.name FROM cube_packs cp JOIN cubes cu ON cu.id = cp.cube_id
                         WHERE cp.deck_id = d.id) AS cube_name,
                       (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) as card_count,
-                      (SELECT COALESCE(SUM(c.purchase_price), 0)
-                       FROM deck_cards dc2
-                       JOIN collection c ON dc2.collection_id = c.id
-                       WHERE dc2.deck_id = d.id) as total_value,
+                      {self._total_value_sql()} as total_value,
                       (CASE WHEN d.state_id = 3
                             THEN (SELECT GROUP_CONCAT(color || ':' || cnt)
                                   FROM (SELECT je.value AS color, COUNT(*) AS cnt
@@ -2570,11 +2564,9 @@ class DeckRepository:
         """Find a deck by its origin metadata (set code + theme + optional variation)."""
         if origin_variation is not None:
             row = self.conn.execute(
-                """SELECT d.*, ds.name AS state,
+                f"""SELECT d.*, ds.name AS state,
                           (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) as card_count,
-                          (SELECT COALESCE(SUM(c.purchase_price), 0)
-                           FROM deck_cards dc2 JOIN collection c ON dc2.collection_id = c.id
-                           WHERE dc2.deck_id = d.id) as total_value
+                          {self._total_value_sql()} as total_value
                    FROM decks d
                    JOIN deck_states ds ON d.state_id = ds.id
                    WHERE d.origin_set_code = ? AND d.origin_theme = ? AND d.origin_variation = ?
@@ -2583,11 +2575,9 @@ class DeckRepository:
             ).fetchone()
         else:
             row = self.conn.execute(
-                """SELECT d.*, ds.name AS state,
+                f"""SELECT d.*, ds.name AS state,
                           (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) as card_count,
-                          (SELECT COALESCE(SUM(c.purchase_price), 0)
-                           FROM deck_cards dc2 JOIN collection c ON dc2.collection_id = c.id
-                           WHERE dc2.deck_id = d.id) as total_value
+                          {self._total_value_sql()} as total_value
                    FROM decks d
                    JOIN deck_states ds ON d.state_id = ds.id
                    WHERE d.origin_set_code = ? AND d.origin_theme = ?
@@ -3522,18 +3512,20 @@ class DeckRepository:
 class DeckGroupRepository:
     """A named container a set of decks is managed through (a cube's packs)."""
 
-    _SELECT = """SELECT g.*,
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    def _select(self) -> str:
+        total_value = value_sql(
+            self.conn,
+            "SELECT dc.collection_id FROM decks d JOIN deck_cards dc ON dc.deck_id = d.id"
+            " WHERE d.deck_group = g.name")
+        return f"""SELECT g.*,
                     (SELECT COUNT(*) FROM decks d WHERE d.deck_group = g.name) AS deck_count,
                     (SELECT COUNT(*) FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id
                       WHERE d.deck_group = g.name) AS card_count,
-                    (SELECT COALESCE(SUM(c.purchase_price), 0)
-                       FROM deck_cards dc JOIN decks d ON dc.deck_id = d.id
-                       JOIN collection c ON dc.collection_id = c.id
-                      WHERE d.deck_group = g.name) AS total_value
+                    {total_value} AS total_value
                  FROM deck_groups g"""
-
-    def __init__(self, conn: sqlite3.Connection):
-        self.conn = conn
 
     def require(self, name: str) -> None:
         if self.conn.execute("SELECT 1 FROM deck_groups WHERE name = ?", (name,)).fetchone() is None:
@@ -3558,11 +3550,11 @@ class DeckGroupRepository:
         return cursor.lastrowid
 
     def get(self, group_id: int) -> Optional[Dict[str, Any]]:
-        row = self.conn.execute(self._SELECT + " WHERE g.id = ?", (group_id,)).fetchone()
+        row = self.conn.execute(self._select() + " WHERE g.id = ?", (group_id,)).fetchone()
         return dict(row) if row else None
 
     def list_all(self) -> List[Dict[str, Any]]:
-        rows = self.conn.execute(self._SELECT).fetchall()
+        rows = self.conn.execute(self._select()).fetchall()
         return sort_by_name([dict(r) for r in rows])
 
     def decks_of(self, group_id: int) -> List[Dict[str, Any]]:
@@ -3643,17 +3635,13 @@ class BinderRepository:
         return cursor.lastrowid
 
     def _select_sql(self, where: str) -> str:
-        """Binders with their copy count and value.  The value is the sum of the
-        price each copy still held (owned or ordered) shows on the binder page."""
+        """Binders with their copy count and value."""
+        total_value = value_sql(self.conn, "SELECT id FROM collection WHERE binder_id = b.id")
         return f"""SELECT b.*,
                       COUNT(c.id) as card_count,
-                      COALESCE(SUM(CASE WHEN c.status IN ('owned', 'ordered')
-                                        THEN {display_price_sql(self.conn)} END), 0)
-                          as total_value
+                      {total_value} as total_value
                FROM binders b
                LEFT JOIN collection c ON c.binder_id = b.id
-               LEFT JOIN printings p ON p.printing_id = c.printing_id
-               {_COPY_PRICE_JOINS}
                {where}
                GROUP BY b.id"""
 
@@ -4202,10 +4190,18 @@ class CubeRepository:
             self.conn.execute("DELETE FROM cube_packs WHERE deck_id = ?", (deck_id,))
         self._touch(cube_id, now_iso())
 
-    _SELECT = """SELECT cu.*,
+    def _select(self) -> str:
+        # The copies a cube holds are its own and its packs'.
+        total_value = value_sql(
+            self.conn,
+            "SELECT collection_id FROM cube_copies WHERE cube_id = cu.id"
+            " UNION ALL SELECT dc.collection_id FROM cube_packs cp"
+            " JOIN deck_cards dc ON dc.deck_id = cp.deck_id WHERE cp.cube_id = cu.id")
+        return f"""SELECT cu.*,
                    (SELECT COUNT(*) FROM cube_lines l WHERE l.cube_id = cu.id) AS line_count,
                    (SELECT COALESCE(SUM(l.qty), 0) FROM cube_lines l
-                     WHERE l.cube_id = cu.id) AS card_count
+                     WHERE l.cube_id = cu.id) AS card_count,
+                   {total_value} AS total_value
                  FROM cubes cu"""
 
     @staticmethod
@@ -4220,11 +4216,11 @@ class CubeRepository:
         return cube
 
     def get(self, cube_id: int) -> Optional[Dict[str, Any]]:
-        row = self.conn.execute(self._SELECT + " WHERE cu.id = ?", (cube_id,)).fetchone()
+        row = self.conn.execute(self._select() + " WHERE cu.id = ?", (cube_id,)).fetchone()
         return self._shape(row) if row else None
 
     def list_all(self) -> List[Dict[str, Any]]:
-        return sort_by_name([self._shape(r) for r in self.conn.execute(self._SELECT)])
+        return sort_by_name([self._shape(r) for r in self.conn.execute(self._select())])
 
     def document(self, cube_id: int) -> Optional[Dict[str, Any]]:
         """The cube with its lines (each card's name) and its change log."""
