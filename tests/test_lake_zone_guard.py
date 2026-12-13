@@ -19,6 +19,7 @@ def test_guard_with_no_rules_would_fail_selftest(monkeypatch):
 
 @pytest.mark.parametrize("zone", [
     dict(tables={"prices": ["uuid", "tenant_id"]}),
+    dict(tables={"prices": ["uuid", "box_id"]}),
     dict(urls=["https://x/y/01HZX3V5K8M2N4P6Q8R0S2T4V6"]),
     dict(manifests=[{"a": {"database_id": "x"}}]),
     dict(manifests=[{"a": ["ok", "tenant-7"]}]),
