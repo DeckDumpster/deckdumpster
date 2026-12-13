@@ -1,5 +1,6 @@
 start_page: /card/blb/124
 involves:
+  - 'finish select (#add-finish): a two-finish printing has none preselected'
   - '"Add" button in the detail links row'
   - 'add-collection-form with date, price, source inputs'
   - '"Confirm" button submits the form'
@@ -9,6 +10,7 @@ fixture_data:
   source: "LGS"
 notes: >
   1. Navigate to /card/blb/124. 2. Click "Add" button. 3. The form appears
-  with date pre-filled to today. 4. Fill in price "3.50" and source "LGS".
+  with date pre-filled to today. 4. Choose "Nonfoil"
+  in the finish select, then fill in price "3.50" and source "LGS".
   5. Click "Confirm". 6. The form disappears and a Copies section appears
   showing 1 copy with the price and source.
