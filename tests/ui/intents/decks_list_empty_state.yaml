@@ -5,6 +5,6 @@
 
 description: >
   When I visit /decks on an instance with no decks, I see the message
-  "No decks yet. Click 'New Deck' to create one." instead of a deck grid.
+  "No decks yet." with a "New Deck" button instead of a deck grid.
   The "New Deck" button is still available. To reach this state, I first
   delete both existing fixture decks via the API, then reload the page.

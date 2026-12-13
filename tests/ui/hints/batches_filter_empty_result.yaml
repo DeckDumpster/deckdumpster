@@ -2,7 +2,7 @@ start_page: /batches
 involves:
   - "filter-bar pill spans with data-type attributes"
   - "OCR pill (data-type='ocr') triggers API call /api/batches?type=ocr"
-  - "empty-state div with message 'No batches yet. Import cards via CSV, corners, or orders to create batches.'"
+  - "empty-state div with message 'No OCR batches yet.' and a 'Show all batches' button"
   - "All pill (data-type='') resets filter to show all batches"
 fixture_data:
   demo_batches: "2 corner-type batches, no OCR batches"

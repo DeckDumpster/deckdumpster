@@ -1,3 +1,7 @@
+// What fills an empty deck, in either view.
+const ADD_CARD_ACTION = {label: 'Add Card', onclick: "document.getElementById('add-card-btn').click()"};
+const CLEAR_FILTER_ACTION = {label: 'Clear filters', onclick: "const s = document.getElementById('filter-status'); s.value = 'all'; s.dispatchEvent(new Event('change'))"};
+
 /* deck-builder.js — Unified deck builder + detail page */
 (async function() {
   const root = document.getElementById('deck-builder-root');
@@ -672,7 +676,7 @@
         const cards = rows.filter(c => cardTypeGroup(c.type_line) === type);
         if (cards.length) shownGroups[type] = cards;
       }
-    } else if (!rows.length && statusFilter !== 'all') {
+    } else if (!rows.length) {
       shownGroups = {};
     }
     let html = renderGroups(shownGroups, commanderShown ? commander : null, deck);
@@ -681,8 +685,14 @@
       html += `<div class="type-group extras">${typeGroupHeaderHtml('Held, not on the list', extras.reduce((n, c) => n + c.quantity, 0))}
         ${extras.map(c => deckRowHtml(c, false, controls)).join('')}</div>`;
     }
-    if (!html && statusFilter !== 'all') html = '<p class="muted">No cards match.</p>';
-    return html;
+    return html || noCardsState('No cards yet.');
+  }
+
+  // An empty list is either the deck's (or zone's) own, or the status filter's doing.
+  function noCardsState(sentence) {
+    return statusFilter === 'all'
+      ? emptyState(sentence, ADD_CARD_ACTION)
+      : emptyState('No matching cards yet.', CLEAR_FILTER_ACTION);
   }
 
   function switchZone(zone) {
@@ -717,7 +727,7 @@
     gridShown = cards;
     if (cards.length === 0) {
       container.style.display = '';
-      container.innerHTML = `<div style="text-align:center; color:var(--text-secondary); padding:24px;">${statusFilter === 'all' ? 'No cards in this zone' : 'No cards match.'}</div>`;
+      container.innerHTML = noCardsState('No cards in this zone yet.');
       return;
     }
     const opts = { qtyHtml: c => (c.quantity ?? 1) !== 1 ? `<span class="grid-qty">${c.quantity}x</span>` : '' };
