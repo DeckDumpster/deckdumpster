@@ -56,7 +56,7 @@ import requests
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from mtg_collector.mcp_auth import McpAuth, Refusal
+from mtg_collector.mcp_auth import SKILL_CLIENT_PATH, McpAuth, Refusal
 
 ENV_PREFIX = "MTGC_OIDC_"
 ENV_AUTOMATION_TOKEN = "MTGC_AUTOMATION_TOKEN"
@@ -490,6 +490,9 @@ class OidcMiddleware:
         if path in routes:
             response = await asyncio.to_thread(routes[path], request)
             await response(scope, receive, send)
+            return
+        if self.mcp is not None and path == SKILL_CLIENT_PATH:
+            await self.mcp.skill_client()(scope, receive, send)
             return
         if self.mcp is not None and path in self.mcp.metadata_paths:
             await self.mcp.metadata(request)(scope, receive, send)

@@ -5500,42 +5500,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_builder_commanders(self, params: dict):
         """Autocomplete legendary creatures from collection."""
-        q = params.get("q", [""])[0].strip()
-        if len(q) < 2:
-            self._send_json([])
-            return
+        from mtg_collector.services.deck_builder import DeckBuilderService
+
         conn = self._get_conn()
-        rows = conn.execute(
-            """SELECT DISTINCT c.oracle_id, c.name, c.mana_cost, c.color_identity,
-                      p.printing_id, p.image_uri, p.set_code, p.collector_number
-               FROM cards c
-               JOIN printings p ON p.oracle_id = c.oracle_id
-               JOIN collection col ON col.printing_id = p.printing_id
-               WHERE ((c.type_line LIKE '%Legendary%' AND c.type_line LIKE '%Creature%')
-                  OR c.oracle_text LIKE '%can be your commander%')
-               AND c.name LIKE ?
-               AND col.status = 'owned'
-               ORDER BY c.name
-               LIMIT 20""",
-            (f"%{q}%",),
-        ).fetchall()
-        conn.close()
-        seen = set()
-        results = []
-        for r in rows:
-            if r["oracle_id"] in seen:
-                continue
-            seen.add(r["oracle_id"])
-            results.append({
-                "oracle_id": r["oracle_id"],
-                "name": r["name"],
-                "mana_cost": r["mana_cost"],
-                "color_identity": r["color_identity"],
-                "printing_id": r["printing_id"],
-                "image_uri": r["image_uri"],
-                "set_code": r["set_code"],
-                "collector_number": r["collector_number"],
-            })
+        try:
+            results = DeckBuilderService(conn).find_commanders(params.get("q", [""])[0])
+        finally:
+            conn.close()
         self._send_json(results)
 
     def _api_builder_create(self, data: dict):
@@ -5857,18 +5828,17 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_builder_add_basics(self, deck_id: int, data: dict):
         """Add basic lands to a deck."""
-        basic_map = {"plains": "Plains", "island": "Island", "swamp": "Swamp",
-                     "mountain": "Mountain", "forest": "Forest"}
-        counts = {}
-        for key, name in basic_map.items():
-            val = data.get(key)
-            if val and int(val) > 0:
-                counts[name] = int(val)
-        if not counts:
-            self._send_json({"error": "Specify at least one basic land count"}, 400)
+        from mtg_collector.services.deck_builder import (
+            DeckBuilderService,
+            parse_basic_counts,
+        )
+
+        try:
+            counts = parse_basic_counts(data)
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 400)
             return
         conn = self._get_conn()
-        from mtg_collector.services.deck_builder import DeckBuilderService
         svc = DeckBuilderService(conn)
         try:
             result = svc.add_basics(deck_id, counts)
@@ -5928,244 +5898,45 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_card_by_name(self, params: dict):
         """Look up card(s) by name. Searches both oracle and printing names."""
+        from mtg_collector.services.card_lookup import cards_by_name
+
         name = params.get("name", [""])[0].strip()
         if not name:
             self._send_json({"error": "name parameter is required"}, 400)
             return
         conn = self._get_conn()
-
-        def _attach_printing(oracle_id):
-            """Find best printing (prefer owned) for an oracle_id."""
-            p = conn.execute(
-                """SELECT p.set_code, p.collector_number, p.printing_id,
-                          p.flavor_name
-                   FROM collection col
-                   JOIN printings p ON col.printing_id = p.printing_id
-                   WHERE p.oracle_id = ? AND col.status = 'owned'
-                   ORDER BY col.id DESC LIMIT 1""",
-                (oracle_id,),
-            ).fetchone()
-            if not p:
-                p = conn.execute(
-                    """SELECT p.set_code, p.collector_number, p.printing_id,
-                              p.flavor_name
-                       FROM printings p
-                       JOIN sets s ON s.set_code = p.set_code
-                       WHERE p.oracle_id = ? AND s.digital = 0
-                       ORDER BY s.released_at DESC LIMIT 1""",
-                    (oracle_id,),
-                ).fetchone()
-            return p
-
-        # Exact match — prefer cards with real printings over token-only
-        row = conn.execute(
-            """SELECT c.*,
-                      (SELECT json_extract(p2.raw_json, '$.power')
-                       FROM printings p2 WHERE p2.oracle_id = c.oracle_id
-                       AND p2.raw_json IS NOT NULL LIMIT 1) as power,
-                      (SELECT json_extract(p2.raw_json, '$.toughness')
-                       FROM printings p2 WHERE p2.oracle_id = c.oracle_id
-                       AND p2.raw_json IS NOT NULL LIMIT 1) as toughness
-               FROM cards c
-               WHERE c.name = ?
-               ORDER BY CASE WHEN EXISTS (
-                   SELECT 1 FROM printings p
-                   JOIN sets s ON s.set_code = p.set_code
-                   WHERE p.oracle_id = c.oracle_id AND s.digital = 0
-                     AND s.set_type NOT IN ('token', 'memorabilia')
-               ) THEN 0 ELSE 1 END
-               LIMIT 1""",
-            (name,),
-        ).fetchone()
-        # Fallback: exact match on printing name (flavor_name)
-        if not row:
-            row = conn.execute(
-                """SELECT c.oracle_id, c.name, c.mana_cost, c.type_line,
-                          c.oracle_text, c.colors, c.color_identity, c.cmc
-                   FROM printings p
-                   JOIN cards c ON c.oracle_id = p.oracle_id
-                   WHERE p.flavor_name = ?
-                   LIMIT 1""",
-                (name,),
-            ).fetchone()
-        if row:
-            result = dict(row)
-            printing = _attach_printing(row["oracle_id"])
-            if printing:
-                result["set_code"] = printing["set_code"]
-                result["collector_number"] = printing["collector_number"]
-                result["printing_id"] = printing["printing_id"]
-                if printing["flavor_name"] and printing["flavor_name"] != result["name"]:
-                    result["printing_name"] = printing["flavor_name"]
+        try:
+            results = cards_by_name(conn, name)
+        finally:
             conn.close()
-            self._send_json([result])
-            return
-        # LIKE fallback — search both oracle and printing names
-        rows = conn.execute(
-            """SELECT c.*,
-                      (SELECT json_extract(p2.raw_json, '$.power')
-                       FROM printings p2 WHERE p2.oracle_id = c.oracle_id
-                       AND p2.raw_json IS NOT NULL LIMIT 1) as power,
-                      (SELECT json_extract(p2.raw_json, '$.toughness')
-                       FROM printings p2 WHERE p2.oracle_id = c.oracle_id
-                       AND p2.raw_json IS NOT NULL LIMIT 1) as toughness
-               FROM cards c
-               LEFT JOIN printings p ON p.oracle_id = c.oracle_id
-               LEFT JOIN sets s ON s.set_code = p.set_code
-               WHERE (c.name LIKE ? OR p.flavor_name LIKE ?)
-                 AND (s.digital = 0 AND s.set_type NOT IN ('token', 'memorabilia'))
-               GROUP BY c.oracle_id
-               LIMIT 50""",
-            (f"%{name}%", f"%{name}%"),
-        ).fetchall()
-        results = []
-        for r in rows:
-            card = dict(r)
-            printing = _attach_printing(r["oracle_id"])
-            if printing:
-                card["set_code"] = printing["set_code"]
-                card["collector_number"] = printing["collector_number"]
-                card["printing_id"] = printing["printing_id"]
-                if printing["flavor_name"] and printing["flavor_name"] != card["name"]:
-                    card["printing_name"] = printing["flavor_name"]
-            results.append(card)
-        conn.close()
         self._send_json(results)
 
     # ===== Jumpstart API handlers =====
 
     def _api_jumpstart_find_card(self, data: dict):
         """Search cards with jumpstart-style filters."""
+        from mtg_collector.services.jumpstart import find_cards
+
         conn = self._get_conn()
-        conditions = ["s.digital = 0", "s.set_type NOT IN ('token', 'memorabilia')"]
-        params = []
-        owned = data.get("owned", False)
-
-        if data.get("rarity"):
-            conditions.append("p.rarity = ?")
-            params.append(data["rarity"].lower())
-
-        if data.get("type"):
-            type_map = {
-                "creature": "Creature", "instant": "Instant",
-                "sorcery": "Sorcery", "enchantment": "Enchantment",
-                "artifact": "Artifact", "planeswalker": "Planeswalker",
-            }
-            card_type = type_map.get(data["type"].lower(), data["type"])
-            conditions.append(
-                "(c.type_line LIKE ? AND c.type_line NOT LIKE '%//%' || ? || '%')"
-            )
-            params.append(f"%{card_type}%")
-            params.append(card_type)
-
-        if data.get("cmc") is not None:
-            conditions.append("c.cmc = ?")
-            params.append(float(data["cmc"]))
-
-        if data.get("mv_min") is not None:
-            conditions.append("c.cmc >= ?")
-            params.append(float(data["mv_min"]))
-
-        if data.get("mv_max") is not None:
-            conditions.append("c.cmc <= ?")
-            params.append(float(data["mv_max"]))
-
-        if data.get("color"):
-            color = data["color"].upper()
-            if data.get("type") and data["type"].lower() == "artifact":
-                conditions.append(
-                    "(c.colors = ? OR c.colors = '[]' OR c.colors IS NULL)"
-                )
-                params.append(f'["{color}"]')
-            else:
-                conditions.append("c.colors = ?")
-                params.append(f'["{color}"]')
-
-        if data.get("theme"):
-            theme_pat = f"%{data['theme']}%"
-            conditions.append(
-                "(c.oracle_text LIKE ? OR c.type_line LIKE ? OR c.name LIKE ?"
-                " OR p.flavor_name LIKE ?)"
-            )
-            params.extend([theme_pat] * 4)
-
-        # When owned, join through collection to ensure printing info
-        # comes from an owned printing (not an arbitrary one)
-        collection_join = ""
-        if owned:
-            collection_join = (
-                "JOIN collection col ON col.printing_id = p.printing_id"
-                " AND col.status = 'owned'"
-            )
-
-        where = " AND ".join(conditions)
-        limit = int(data.get("limit", 50))
-
-        query = f"""
-            SELECT c.name as oracle_name, c.mana_cost, c.type_line, c.cmc,
-                   p.rarity, c.oracle_text, c.oracle_id, c.colors, c.color_identity,
-                   COALESCE(p.flavor_name, c.name) as name,
-                   p.set_code, p.collector_number,
-                   json_extract(p.raw_json, '$.power') as power,
-                   json_extract(p.raw_json, '$.toughness') as toughness,
-                   lp.price as price
-            FROM cards c
-            JOIN printings p ON p.oracle_id = c.oracle_id
-            JOIN sets s ON s.set_code = p.set_code
-            {collection_join}
-            LEFT JOIN latest_prices lp ON lp.set_code = p.set_code
-                AND lp.collector_number = p.collector_number
-                AND lp.price_type = 'normal'
-            WHERE {where}
-            GROUP BY c.oracle_id
-            ORDER BY name
-            LIMIT ?
-        """
-        params.append(limit)
-
-        rows = conn.execute(query, params).fetchall()
-        conn.close()
-        results = []
-        for r in rows:
-            row = dict(r)
-            if row["oracle_name"] == row["name"]:
-                row.pop("oracle_name")
-            results.append(row)
+        try:
+            results = find_cards(conn, data)
+        finally:
+            conn.close()
         self._send_json(results)
 
     def _api_jumpstart_printings_by_name(self, data: dict):
         """Resolve card names to owned printing set_code/collector_number."""
+        from mtg_collector.services.jumpstart import printings_by_name
+
         names = data.get("names", [])
         if not names:
             self._send_json({"error": "names array is required"}, 400)
             return
         conn = self._get_conn()
-        results = {}
-        for name in names:
-            # Prefer owned printing — try oracle name then printing name
-            row = conn.execute("""
-                SELECT p.set_code, p.collector_number
-                FROM collection col
-                JOIN printings p ON p.printing_id = col.printing_id
-                JOIN cards c ON c.oracle_id = p.oracle_id
-                WHERE (c.name = ? OR p.flavor_name = ?)
-                    AND col.status = 'owned'
-                LIMIT 1
-            """, (name, name)).fetchone()
-            if not row:
-                row = conn.execute("""
-                    SELECT p.set_code, p.collector_number
-                    FROM printings p
-                    JOIN cards c ON c.oracle_id = p.oracle_id
-                    JOIN sets s ON s.set_code = p.set_code
-                    WHERE (c.name = ? OR p.flavor_name = ?)
-                        AND s.digital = 0
-                    ORDER BY s.released_at DESC LIMIT 1
-                """, (name, name)).fetchone()
-            if row:
-                results[name] = {"set_code": row["set_code"],
-                                 "collector_number": row["collector_number"]}
-        conn.close()
+        try:
+            results = printings_by_name(conn, names)
+        finally:
+            conn.close()
         self._send_json(results)
 
     def _api_jumpstart_sql_search(self, data: dict):
@@ -6230,212 +6001,18 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_jumpstart_insert_deck(self, data: dict):
         """Create a Jumpstart idea deck with expected cards."""
-        color = data.get("color")
-        theme = data.get("theme")
-        description = data.get("description", "")
-        card_names = data.get("cards", [])
-        basics_count = int(data.get("basics", 7))
-
-        if not color or not theme or not card_names:
-            self._send_json(
-                {"error": "color, theme, and cards are required"}, 400)
-            return
-
-        thriving_names = {"W": "Thriving Heath", "U": "Thriving Isle",
-                          "B": "Thriving Moor", "R": "Thriving Bluff",
-                          "G": "Thriving Grove"}
-        basic_names = {"W": "Plains", "U": "Island", "B": "Swamp",
-                       "R": "Mountain", "G": "Forest"}
+        from mtg_collector.services.jumpstart import JumpstartRefused, insert_deck
 
         conn = self._get_conn()
         try:
-            # Check for duplicate deck name
-            deck_name = f"{theme} (Jumpstart)"
-            existing = conn.execute(
-                "SELECT id FROM decks WHERE name = ?", (deck_name,)
-            ).fetchone()
-            if existing:
-                self._send_json(
-                    {"error": f"Deck '{deck_name}' already exists (id={existing[0]})"}, 409)
-                return
-
-            # Resolve all card names to printing_ids
-            def _resolve_printing(name):
-                # Go straight through printings — owned copy preferred
-                # Match by oracle name OR printing name (flavor_name)
-                row = conn.execute(
-                    """SELECT p.printing_id FROM collection col
-                       JOIN printings p ON col.printing_id = p.printing_id
-                       JOIN cards c ON p.oracle_id = c.oracle_id
-                       JOIN sets s ON p.set_code = s.set_code
-                       WHERE (c.name = ?
-                              OR p.flavor_name = ?)
-                         AND col.status = 'owned'
-                         AND s.set_type NOT IN ('token', 'memorabilia')
-                       ORDER BY s.released_at DESC LIMIT 1""",
-                    (name, name),
-                ).fetchone()
-                if row:
-                    return row[0], None
-                # Fall back to any real printing
-                row = conn.execute(
-                    """SELECT p.printing_id FROM printings p
-                       JOIN cards c ON p.oracle_id = c.oracle_id
-                       JOIN sets s ON p.set_code = s.set_code
-                       WHERE (c.name = ?
-                              OR p.flavor_name = ?)
-                         AND s.digital = 0
-                         AND s.set_type NOT IN ('token', 'memorabilia')
-                       ORDER BY s.released_at DESC LIMIT 1""",
-                    (name, name),
-                ).fetchone()
-                if row:
-                    return row[0], None
-                return None, f"No non-digital printing for: {name}"
-
-            def _ensure_in_collection(name):
-                oracle = conn.execute(
-                    "SELECT oracle_id FROM cards WHERE name = ?", (name,)
-                ).fetchone()
-                if not oracle:
-                    oracle = conn.execute(
-                        """SELECT c.oracle_id FROM printings p
-                           JOIN cards c ON c.oracle_id = p.oracle_id
-                           WHERE p.flavor_name = ?
-                           LIMIT 1""",
-                        (name,),
-                    ).fetchone()
-                if not oracle:
-                    return
-                oid = oracle[0]
-                existing = conn.execute(
-                    """SELECT col.id FROM collection col
-                       JOIN printings p ON col.printing_id = p.printing_id
-                       WHERE p.oracle_id = ? AND col.status = 'owned' LIMIT 1""",
-                    (oid,),
-                ).fetchone()
-                if existing:
-                    return
-                printing = conn.execute(
-                    """SELECT p.printing_id FROM printings p
-                       JOIN sets s ON s.set_code = p.set_code
-                       WHERE p.oracle_id = ? AND s.digital = 0
-                       ORDER BY s.released_at DESC LIMIT 1""",
-                    (oid,),
-                ).fetchone()
-                if printing:
-                    from mtg_collector.utils import now_iso
-                    conn.execute(
-                        """INSERT INTO collection (printing_id, finish, status, source,
-                                                   acquired_at, card_name)
-                           VALUES (?, 'nonfoil', 'owned', 'manual', ?,
-                                   (SELECT card_name FROM printings WHERE printing_id = ?))""",
-                        (printing[0], now_iso(), printing[0]),
-                    )
-
-            expected_cards = []
-            for name in card_names:
-                pid, err = _resolve_printing(name)
-                if err:
-                    self._send_json({"error": err}, 400)
-                    return
-                expected_cards.append({"printing_id": pid, "zone": "mainboard",
-                                       "quantity": 1, "name": name})
-
-            # Ensure thriving land in collection and resolve
-            if color == "C":
-                pass  # Colorless decks have no thriving/basic lands
-            elif len(color) == 1:
-                thriving_name = thriving_names.get(color)
-                basic_name = basic_names.get(color)
-                if not thriving_name:
-                    self._send_json({"error": f"Invalid color: {color}"}, 400)
-                    return
-                _ensure_in_collection(thriving_name)
-                thriving_pid, err = _resolve_printing(thriving_name)
-                if err:
-                    self._send_json({"error": err}, 400)
-                    return
-                basic_pid, err = _resolve_printing(basic_name)
-                if err:
-                    self._send_json({"error": err}, 400)
-                    return
-
-                expected_cards.append({"printing_id": thriving_pid, "zone": "mainboard",
-                                       "quantity": 1, "name": thriving_name})
-                expected_cards.append({"printing_id": basic_pid, "zone": "mainboard",
-                                       "quantity": basics_count, "name": basic_name})
-            else:
-                # Multicolor: one thriving land for the first color,
-                # split basics evenly between colors
-                colors = list(color)
-                first_color = colors[0]
-                thriving_name = thriving_names.get(first_color)
-                if not thriving_name:
-                    self._send_json({"error": f"Invalid color: {color}"}, 400)
-                    return
-                _ensure_in_collection(thriving_name)
-                thriving_pid, err = _resolve_printing(thriving_name)
-                if err:
-                    self._send_json({"error": err}, 400)
-                    return
-                expected_cards.append({"printing_id": thriving_pid, "zone": "mainboard",
-                                       "quantity": 1, "name": thriving_name})
-                # Split basics: e.g. 7 basics across 2 colors → 4 + 3
-                per_color = basics_count // len(colors)
-                remainder = basics_count % len(colors)
-                for i, c in enumerate(colors):
-                    bname = basic_names.get(c)
-                    if not bname:
-                        self._send_json({"error": f"Invalid color in pair: {c}"}, 400)
-                        return
-                    qty = per_color + (1 if i < remainder else 0)
-                    if qty > 0:
-                        bpid, err = _resolve_printing(bname)
-                        if err:
-                            self._send_json({"error": err}, 400)
-                            return
-                        expected_cards.append({"printing_id": bpid, "zone": "mainboard",
-                                               "quantity": qty, "name": bname})
-
-            # Dedup by (printing_id, zone) — card list may already contain
-            # a land that was also auto-appended above
-            deduped = {}
-            for card in expected_cards:
-                key = (card["printing_id"], card["zone"])
-                if key in deduped:
-                    deduped[key]["quantity"] += card["quantity"]
-                else:
-                    deduped[key] = dict(card)
-            expected_cards = list(deduped.values())
-
-            # Create deck
-            from mtg_collector.utils import now_iso
-            ts = now_iso()
-            conn.execute(
-                """INSERT INTO decks (name, description, format, state_id,
-                   origin_set_code, origin_theme, is_precon, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (deck_name, description, "jumpstart", 1, "J25", theme, 0, ts, ts),
-            )
-            deck_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-
-            for card in expected_cards:
-                conn.execute(
-                    """INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity)
-                       VALUES (?, ?, ?, ?)""",
-                    (deck_id, card["printing_id"], card["zone"], card["quantity"]),
-                )
-
+            result = insert_deck(conn, data)
             conn.commit()
-
-            self._send_json({
-                "deck_id": deck_id,
-                "name": deck_name,
-                "cards": expected_cards,
-            }, 201)
+        except JumpstartRefused as e:
+            self._send_json({"error": str(e)}, e.status)
+            return
         finally:
             conn.close()
+        self._send_json(result, 201)
 
     # ===== Binder API handlers =====
 

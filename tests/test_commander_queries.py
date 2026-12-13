@@ -1,15 +1,18 @@
-"""Deterministic tests for commander-sample-queries.py WHERE clauses.
+"""Deterministic tests for commander-sample-queries.py search queries.
 
-Each test verifies that the SQL WHERE clause for a category/query returns
+Each test verifies that the search query for a category returns
 the expected well-known MTG Commander staple cards. Test cards are loaded
 from a fixture of ~300 cards with real Scryfall oracle text.
 """
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
+
+from mtg_collector.search import compile_query, parse_query
 
 # ---------------------------------------------------------------------------
 # Load CATEGORIES from the commander-sample-queries script
@@ -55,10 +58,14 @@ def db():
     conn.close()
 
 
-def _run_query(db, where_clause: str) -> set[str]:
-    """Run a WHERE clause against the cards table and return matching names."""
+_CATALOG = _FIXTURE.parent / "test-data.sqlite"
+
+
+def _run_query(db, query: str) -> set[str]:
+    """Compile a search query as the site does and return the matching card names."""
+    compiled = compile_query(parse_query(query))
     rows = db.execute(
-        f"SELECT c.name FROM cards c WHERE {where_clause} ORDER BY c.name"
+        f"SELECT card.name FROM cards card WHERE {compiled.where_sql}", compiled.params
     ).fetchall()
     return {r[0] for r in rows}
 
@@ -272,6 +279,14 @@ class TestLands:
             "Nykthos, Shrine to Nyx",
         }
         assert expected <= result
+
+    def test_utility_lands_leave_out_basics_and_plain_duals(self):
+        _, where = CATEGORIES["lands"]["queries"][1]
+        with closing(sqlite3.connect(f"file:{_CATALOG}?mode=ro", uri=True)) as catalog:
+            result = _run_query(catalog, where)
+        assert "Cryptic Caves" not in result  # 106 characters of rules text
+        assert not {"Forest", "Plains", "Dismal Backwater", "Blossoming Sands"} & result
+        assert result
 
 
 # ===========================================================================

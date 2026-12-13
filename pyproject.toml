@@ -41,6 +41,7 @@ dependencies = [
     "PyJWT[crypto]>=2.8",
     "pyarrow>=15,<21",
     "mcp>=2.3,<3",
+    "httpx2>=2.16,<3",
     "jsonschema>=4",
     "boto3>=1.35",
 ]

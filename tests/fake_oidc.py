@@ -29,6 +29,8 @@ class FakeProvider:
         self.kid = KID
         self.codes: dict[str, dict] = {}
         self.userinfo: dict[str, dict] = {}
+        self.refresh: dict[str, dict] = {}
+        self.refreshes = 0
         self.jwks_fetches = 0
         self.userinfo_fetches = 0
         self.clock = time.time
@@ -49,7 +51,9 @@ class FakeProvider:
                                 "authorization_endpoint": owner.issuer + "/authorize",
                                 "token_endpoint": owner.issuer + "/token",
                                 "jwks_uri": owner.issuer + "/jwks",
-                                "userinfo_endpoint": owner.issuer + "/userinfo"})
+                                "userinfo_endpoint": owner.issuer + "/userinfo",
+                                "client_id_metadata_document_supported": True,
+                                "code_challenge_methods_supported": ["S256"]})
                 elif self.path == "/userinfo":
                     owner.userinfo_fetches += 1
                     token = self.headers.get("Authorization", "").removeprefix("Bearer ")
@@ -77,11 +81,21 @@ class FakeProvider:
             def do_POST(self):
                 size = int(self.headers["Content-Length"])
                 form = urllib.parse.parse_qs(self.rfile.read(size).decode())
+                if form.get("grant_type") == ["refresh_token"]:
+                    claims = owner.refresh.pop(form["refresh_token"][0], None)
+                    if claims is None:
+                        self._json({"error": "invalid_grant"}, status=400)
+                    else:
+                        self._json(owner.token_grant(form["resource"][0], claims))
+                    return
                 code = form["code"][0]
                 if code not in owner.codes:
                     self.send_error(400)
                     return
                 claims = owner.codes.pop(code)
+                if "resource" in form:
+                    self._json(owner.token_grant(form["resource"][0], claims))
+                    return
                 now = int(owner.clock())
                 body = {"iss": owner.issuer, "aud": form["client_id"][0],
                         "iat": now, "exp": now + 300, **claims}
@@ -107,6 +121,14 @@ class FakeProvider:
         body = {"iss": self.issuer, "sub": "u1", "iat": now, "exp": now + 300, **claims}
         return jwt.encode({k: v for k, v in body.items() if v is not None}, self.key,
                           algorithm="RS256", headers={"kid": self.kid})
+
+    def token_grant(self, resource: str, claims: dict) -> dict:
+        """A token response for an API resource, with a single-use refresh token."""
+        self.refreshes += 1
+        refresh = f"refresh-{self.refreshes}"
+        self.refresh[refresh] = claims
+        return {"access_token": self.access_token(aud=resource, **claims),
+                "token_type": "Bearer", "expires_in": 300, "refresh_token": refresh}
 
     def rotate(self) -> None:
         """Replace the signing key and publish it under a new kid."""
