@@ -5746,10 +5746,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if not deck:
                 self._send_json({"error": "Deck not found"}, 404)
                 return
-            from mtg_collector.db.models import DeckRepository
-            repo = DeckRepository(conn)
+            from mtg_collector.services.deck_builder import DeckBuilderService
             try:
-                count = repo.add_cards(deck_id, [collection_id], zone)
+                count = DeckBuilderService(conn).hold_copy(deck_id, collection_id, zone)
                 conn.commit()
             except ValueError as e:
                 self._send_json({"error": str(e)}, 409)
