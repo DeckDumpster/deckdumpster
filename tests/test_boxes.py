@@ -299,6 +299,18 @@ def test_a_swapped_in_copy_leaves_its_box_and_history_says_so(db_path):
         {"from_box_id": box}]
 
 
+def test_a_boxed_copy_moved_to_a_deck_leaves_its_box_and_history_says_so(db_path):
+    box_holding(db_path, 2)
+    status, deck = call(db_path, "POST", "/api/decks", {"name": "D", "state": "constructed"})
+    assert status == 201, deck
+    status, out = call(db_path, "POST", f"/api/decks/{deck['id']}/cards/move",
+                       {"collection_ids": [2]})
+    assert status == 200, out
+    assert places(db_path)[2] == (None, None)
+    _, history = call(db_path, "GET", "/api/collection/2/history")
+    assert [e["from_box_name"] for e in history["combined"] if e["type"] != "status"][-1] == "Bulk"
+
+
 @pytest.mark.parametrize("batch_type", ["deck_acquire", "jumpstart_crack"])
 def test_a_batch_with_a_boxed_copy_is_not_reversed(db_path, batch_type):
     run(db_path, "INSERT INTO batches (batch_uuid, batch_type, created_at) VALUES ('u', ?, 'now')",

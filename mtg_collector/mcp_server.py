@@ -1070,7 +1070,7 @@ def _delete_group(tenant: _Tenant, args: dict) -> dict:
 
 _BOX_COPY_FIELDS = (
     "printing_id", "name", "set_code", "set_name", "collector_number", "finish",
-    "condition",
+    "condition", "status",
 )
 
 
@@ -2569,7 +2569,7 @@ TOOLS += (
     ToolSpec(
         "get_batch",
         "One batch and its cards, each with copy_id, printing_id, name, set_code, "
-        "collector_number, finish, condition, status, and the deck, binder or cube "
+        "collector_number, finish, condition, status, and the deck, cube, binder or box "
         "holding it.",
         _object({"id": _ID}, ("id",)), _ingesting(get_batch)),
     ToolSpec(
@@ -2583,7 +2583,7 @@ TOOLS += (
     ToolSpec(
         "assign_batch_to_deck",
         "Put all of a batch's cards on a deck, in zone (default mainboard). Refused, "
-        "changing nothing, when any of them is already on a deck, cube or binder. Returns "
+        "changing nothing, when any of them is already on a deck, cube, binder or box. Returns "
         "assigned and what get_batch returns.",
         _object({"id": _ID, "deck_id": _ID,
                  "zone": {**_STRING, "enum": ZONES, "default": "mainboard"}},
@@ -2592,8 +2592,8 @@ TOOLS += (
     ToolSpec(
         "delete_batch",
         "Undo an import: delete the batch and the copies it added. Refused, naming them, "
-        "once any has moved (no longer owned, or on a deck, cube or binder; release_deck "
-        "first). An order's batch holds no import to undo: delete_copy its copies, then "
+        "once any has moved (no longer owned, or on a deck, cube, binder or box; release_deck "
+        "or remove_box_copies first). An order's batch holds no import to undo: delete_copy its copies, then "
         "delete_order, and delete_batch then removes the emptied batch.",
         _object({"id": _ID}, ("id",)), _ingesting(delete_batch)),
 )
