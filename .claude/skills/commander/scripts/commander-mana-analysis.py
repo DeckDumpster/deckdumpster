@@ -11,9 +11,9 @@ Output:
 """
 import sys
 
-from api_client import DeckBuilderClient, parse_host_arg
+from mtg_collector.skill_client import call
 
-base_url, argv = parse_host_arg(sys.argv)
+argv = sys.argv
 
 if len(argv) < 2:
     print("Usage: commander-mana-analysis.py <deck_id>")
@@ -21,8 +21,7 @@ if len(argv) < 2:
 
 deck_id = int(argv[1])
 
-client = DeckBuilderClient(base_url)
-data = client.get(f"/api/deck-builder/{deck_id}/mana-analysis")
+data = call("analyze_mana", id=deck_id)
 
 COLOR_SYMBOLS = {"W": "White", "U": "Blue", "B": "Black", "R": "Red", "G": "Green"}
 
@@ -60,12 +59,12 @@ for cmc in range(8):
 
 # Warnings
 if data.get("warnings"):
-    print(f"\n  Curve warnings:")
+    print("\n  Curve warnings:")
     for w in data["warnings"]:
         print(f"    ! {w}")
 
 # Land recommendations
-print(f"\n--- Land Base Recommendation ---")
+print("\n--- Land Base Recommendation ---")
 print(f"  Target:          {data['recommended_lands']} lands (Command Zone 2025 template)")
 print(f"  Already in deck: {data['land_count']}")
 print(f"  Need to add:     {data['lands_to_add']}")

@@ -8,19 +8,19 @@ Usage:
 
 import sys
 
-from api_client import DeckBuilderClient, parse_host_arg
+from mtg_collector.skill_client import call
 
 
 def main():
-    base_url, argv = parse_host_arg(sys.argv)
+
+    argv = sys.argv
 
     if len(argv) < 2:
         print("Usage: jumpstart-card-oracle.py <card name>", file=sys.stderr)
         sys.exit(1)
 
     name = " ".join(argv[1:])
-    client = DeckBuilderClient(base_url)
-    results = client.get("/api/cards/by-name", {"name": name})
+    results = call("find_cards_by_name", name=name)["cards"]
 
     if not results:
         print(f"No card found matching '{name}'")

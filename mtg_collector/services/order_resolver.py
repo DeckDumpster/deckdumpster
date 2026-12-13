@@ -383,6 +383,7 @@ def commit_orders(
         "cards_skipped": 0,
         "errors": [],
         "collection_ids": [],
+        "order_ids": [],  # the orders that gained copies or were created
     }
 
     ts = now_iso()
@@ -399,6 +400,8 @@ def commit_orders(
                 comparison, order_repo, collection_repo, conn, status, source, ts, batch_repo, summary,
             )
             summary["orders_updated" if added else "orders_skipped"] += 1
+            if added:
+                summary["order_ids"].append(comparison["order_id"])
             continue
 
         # Create order record
@@ -418,6 +421,7 @@ def commit_orders(
         )
         order_id = order_repo.add(order)
         summary["orders_created"] += 1
+        summary["order_ids"].append(order_id)
 
         batch_id = order_repo.add_batch(order_id, order) if batch_repo else None
 

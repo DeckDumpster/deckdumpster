@@ -234,7 +234,7 @@ Default DB location: `~/.mtgc/collection.sqlite` (override: `--db` or `MTGC_DB`)
 
 ### Conventions
 
-- Collection statuses: `owned`, `ordered`, `listed`, `sold`, `traded`, `gifted`, `lost`, `removed`. Which may change to which, and when a copy may be deleted, is one rule in `db/models.py` (`CollectionRepository.VALID_TRANSITIONS`, `change_status`, `delete_with_lineage`): the dispose and delete endpoints, bulk delete, `set_copy_status`, `delete_copy`, the ingest corrections (reset, refinish, remove-card, correct; an image's copies all go or none do, and `mtg ingest-requeue --image` too) and `mtg delete` all decide by it, and a copy a deck or cube holds is refused by all of them. Pages are told what a copy may become by `/api/collection/copies` and render it with `static/copy-status.js`; no page holds its own table.
+- Collection statuses: `owned`, `ordered`, `listed`, `sold`, `traded`, `gifted`, `lost`, `removed`. Which may change to which, and when a copy may be deleted, is one rule in `db/models.py` (`CollectionRepository.VALID_TRANSITIONS`, `change_status`, `delete_with_lineage`): the dispose and delete endpoints, bulk delete, `set_copy_status`, `delete_copy`, the ingest corrections (reset, refinish, remove-card, correct; an image's copies all go or none do, and `mtg ingest-requeue --image` too), `mtg delete` and `mtg edit --status` all decide by it, and a copy a deck or cube holds is refused by all of them. Pages are told what a copy may become by `/api/collection/copies` and render it with `static/copy-status.js`; no page holds its own table.
 - RARITY_MAP: `C` common, `U` uncommon, `R` rare, `M` mythic, `P` promo, `L` land (= common), `T` token.
 - `colors`, `finishes`, `promo_types` columns store JSON arrays as TEXT — use `json.loads()`, never SQL array ops.
 - `acquired_at` is stored as a full ISO 8601 UTC string (`2024-03-15T12:34:56.789Z`); the `added:` search keyword compares on the 19-char prefix in the user's local timezone.
@@ -382,7 +382,9 @@ provisioned on lookup). Unset, the one configured tenant serves everything, as b
 In multi mode a tenant's photo ingest runs on **that tenant's** Anthropic key, from the
 registry (`mtg tenant set-key`, `tenancy/apikey.py`), and never on `ANTHROPIC_API_KEY` —
 a tenant with no key gets a 503 naming the fix and its pending images are not queued;
-everything else works. Single-tenant mode still reads the environment key. The OCR pool is
+everything else works. Single-tenant mode still reads the environment key. The agent's
+`query_local_db` reads that tenant's own file (`tenancy/connection.py:database_of`), never
+`MTGC_DB`, and recognition with no tenant id is refused in multi mode. The OCR pool is
 `tenancy/fairpool.py`: 4 workers, at most one in-flight job per tenant, round-robin across
 tenants, a job's exception stays that job's. There is no usage table or cap by design.
 
@@ -401,6 +403,15 @@ in the registry's `subject_binding` and a bearer is named from that. An unlearne
 teaches nothing. Where nothing states groups the registry decides; single-tenant mode refuses.
 `tests/test_mcp_auth.py` is the gate.
 
+### Photo and corner ingest over `/mcp`
+Photo and corner ingest tools run the same module functions as the `/api/ingest2/*` and
+`/api/corners/*` routes (`add_ingest_image`, `confirm_card`, `file_ingest_images`,
+`detect_card_corners`, ... in `crack_pack_server.py`), so a change to a step goes there, once.
+`confirm_photo_cards` is the pages' confirm followed by Add to Collection. Recognition is
+queued against the caller's tenant database (`submit_recognition`) and no tool waits for it.
+An image travels as base64, so `/mcp` raises the SDK's 4 MiB request limit
+(`MAX_REQUEST_BYTES`). `tests/test_mcp_photo_tools.py` is the gate.
+
 ### `/mcp` tools
 `mtg_collector/mcp_server.py` serves dumpster-kit's v1 tool contract with the SDK's low-level
 server (its high-level one answers an unknown tool with a result, which the contract refuses),
@@ -411,6 +422,10 @@ assigns copies (`DeckRepository.assign_copies`, keeping the ones still named), w
 expected cards, and rolls back if any line is short; `swap_deck_copy` (`DeckRepository.swap_copy`) exchanges one held copy for another of the same card in one transaction, giving the other constructed deck that held it the out copy. A session manager serves one
 event loop, so each uvicorn listener's lifespan makes its own — which is why `_new_listener`
 runs with `lifespan="on"`. `tests/test_mcp_tools.py` is the gate.
+The CSV, order and set-and-number imports and the batch actions have one function per step
+in `services/ingest.py`, which the `/api` routes and the tools (`import_list`,
+`import_order`, `import_ids`, `*_batch`) both call. Deleting a batch takes back its copies
+(`csv_import`, `manual_id`, `deck_acquire`, `jumpstart_crack`), refused once any has moved.
 Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
 `keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
@@ -423,6 +438,16 @@ refuses a number already recorded for that seller, the order import's identity r
 `get_deck` (and `create_deck`) also return each line's card and a `lines_digest`
 (`mtg_collector/mcp_digest.py`; its field list is part of the contract). A refusal whose
 wording the contract fixes, where the schema would speak first, goes in a tool's `prepare`.
+The wishlist tools and `/api/wishlist` share `WishlistRepository` and
+`db/wishlist_writes.py` (`add_entry`, `update_entry`; `PUT /api/wishlist/<id>` is the web's update);
+a named set or number with no such printing is refused, never saved as "any printing".
+
+The `commander` and `jumpstart` skills' scripts are MCP clients too
+(`mtg_collector/skill_client.py`): a sign-in of their own, kept in
+`~/.config/deckdumpster/mcp.json`. Pocket ID registers no clients, so the site serves their
+OAuth client ID metadata document at `/oauth/skill-client.json` (public, beside the
+protected-resource metadata). A script's capability is a tool, never an HTTP call.
+`tests/test_skill_scripts.py` runs every such script against the MCP test world.
 
 ### Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
 `tenancy/upgrade.py` moves a pre-tenancy `collection.sqlite` onto a ULID tenant. The legacy
@@ -530,6 +555,12 @@ the set, not the view. Both count printings, never copies.
 `limit` defaults to 250 and caps at `COLLECTION_LIMIT_MAX`; a bad `limit`, `sort`, `order`,
 `filter` or `sections` is a 400 via `PageParamError`, never a silent clamp or fallback.
 
+### Binder writes
+The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:
+a binder has a name, and `add_cards` / `remove_cards` / `move_cards` change every copy named or
+none. `move_binder_copies` moves only copies already in a binder, so it never changes a deck; the
+page's "Move to Binder" (`/cards/move`) also takes a copy off its deck.
+
 ### HTTP response semantics — one door, policy keyed on the response
 
 Every body leaves through `CrackPackHandler._respond`, and the caching rules
@@ -629,6 +660,13 @@ Both `/decks/:id` and `/deck-builder/:id` serve `deck_builder.html` with `deck-b
 
 ### Shared CSS/JS foundation
 `shared.css` and `shared.js` in `mtg_collector/static/`. New pages should import these; legacy pages still inline their helpers. `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `emptyState` (the one empty state, styled in `shared.css`, which every page can link; element styles are in `base.css`), `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
+
+### Adding a copy by hand
+`static/shared-add-copy.js` is the one add control: finish (from the printing's `finishes`,
+preselected only when there is one), condition and quantity, posted to `POST /api/collection`.
+It comes as a form (Collection, Card detail) and as a stepper per finish for a page that shows
+what is held (Set browse). A page that adds a copy loads it rather than building its own. The endpoint and the /mcp
+`add_copy` tool share one finish rule, `routes/collection.py::offered_finish`.
 
 ### Rarity / set border gradients
 Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. `crack_pack.html` additionally exposes `getSetColor`, `buildCardBadges`, `buildBadges` for pack rendering.

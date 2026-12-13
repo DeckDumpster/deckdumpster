@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import traceback
+import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -41,12 +42,13 @@ from mtg_collector.http_cache import (
     negotiate_gzip,
     parse_range,
 )
+from mtg_collector.services import ingest
 from mtg_collector.services.pack_generator import PackGenerator, ck_url_for
 from mtg_collector.static_assets import hasher_for
 from mtg_collector.tenancy import current_tenant
 from mtg_collector.tenancy import images as image_store
 from mtg_collector.tenancy import paths as tenant_paths
-from mtg_collector.tenancy.connection import tenant_connection
+from mtg_collector.tenancy.connection import require_tenant, tenant_connection, tenant_db_path
 from mtg_collector.tenancy.fairpool import FairPool
 
 
@@ -766,7 +768,8 @@ def _process_image_local(conn, image_id, img, log_fn, image_path, tenant_id=None
                     raise
         return real_agent(image_path, ocr_fragments=ocr_fragments,
                           status_callback=status_callback, trace_out=trace_out,
-                          set_hint=set_hint, api_key=tenant_api_key(tenant_id))
+                          set_hint=set_hint, api_key=tenant_api_key(tenant_id),
+                          tenant_id=tenant_id)
     from mtg_collector.tenancy.apikey import tenant_api_key
     from mtg_collector.utils import now_iso
 
@@ -981,6 +984,7 @@ def _process_image_background(db_path, image_id, tenant_id=None):
     from mtg_collector.utils import now_iso
 
     _log_ingest(f"[bg:{image_id}] Background worker started")
+    require_tenant(tenant_id)
 
     conn = open_connection(db_path, _shared_db_path, wal=False)
     init_db(conn)
@@ -1107,6 +1111,840 @@ def _recover_pending_images_for(db_path, tenant_id):
             _ingest_executor.submit(tenant_id, _process_image_background, db_path, row["id"], tenant_id)
     elif rows:
         print(f"[startup] {len(rows)} pending image(s) waiting — no Anthropic API key for tenant {tenant_id or '(single)'}, skipping processing", flush=True)
+
+
+# ── Photo and corner ingest: one implementation per step, for the routes and /mcp ──
+
+
+class IngestRefused(ValueError):
+    """An ingest step that answers no. ``status`` is what the route sends."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def require_recognition(tenant_id, what):
+    """Refuse, in the page's words, a caller who cannot have an image recognised."""
+    if not _can_process(tenant_id):
+        raise IngestRefused(_no_key_error(tenant_id, what)["error"], 503)
+
+
+def submit_recognition(default_db_path, image_id, tenant_id):
+    """Queue background recognition of an image in the requesting tenant's database."""
+    if _ingest_executor is not None and _can_process(tenant_id):
+        _ingest_executor.submit(
+            tenant_id, _process_image_background, tenant_db_path(default_db_path),
+            image_id, tenant_id)
+
+
+def add_ingest_image(conn, default_db_path, tenant_id, name, content, set_hint=None) -> dict:
+    """Store one uploaded photo and queue it. Raises ImageExists for a name already held."""
+    from mtg_collector.utils import now_iso
+
+    image_store.put(tenant_id, "ingest", name, content, create_only=True)
+    md5 = hashlib.md5(content).hexdigest()
+    ts = now_iso()
+    cursor = conn.execute(
+        """INSERT INTO ingest_images (filename, stored_name, md5, status, set_hint, created_at, updated_at)
+           VALUES (?, ?, ?, 'READY_FOR_OCR', ?, ?, ?)""",
+        (name, name, md5, set_hint, ts, ts),
+    )
+    image_id = cursor.lastrowid
+    conn.commit()
+    _log_ingest(f"Upload2: {name} (ID={image_id}, MD5={md5})")
+    submit_recognition(default_db_path, image_id, tenant_id)
+    return {"id": image_id, "filename": name, "stored_name": name, "md5": md5}
+
+
+def find_ingest_image(conn, image_id) -> dict | None:
+    row = conn.execute("SELECT * FROM ingest_images WHERE id = ?", (image_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def load_ingest_image(conn, image_id) -> dict:
+    img = find_ingest_image(conn, image_id)
+    if img is None:
+        raise IngestRefused("Image not found", 404)
+    return img
+
+
+def update_ingest_image(conn, image_id, **updates):
+    """Update columns on an ingest_images row, and commit."""
+    from mtg_collector.utils import now_iso
+
+    updates["updated_at"] = now_iso()
+    set_clauses = ", ".join(f"{k} = ?" for k in updates)
+    values = list(updates.values()) + [image_id]
+    conn.execute(f"UPDATE ingest_images SET {set_clauses} WHERE id = ?", values)
+    conn.commit()
+
+
+def recent_ingest_images(conn, image_id=None) -> list[dict]:
+    """The Recent page's list: every image not yet in the collection."""
+    where = ("WHERE (status NOT IN ('INGESTED', 'DONE')"
+             " OR (status = 'DONE' AND md5 NOT IN (SELECT DISTINCT image_md5 FROM ingest_lineage)))")
+    args = []
+    if image_id is not None:
+        where += " AND id = ?"
+        args.append(int(image_id))
+    rows = conn.execute(
+        f"""SELECT id, filename, stored_name, md5, status, error_message,
+                  ocr_result, claude_result, scryfall_matches, disambiguated,
+                  confirmed_finishes, crops, created_at, updated_at
+           FROM ingest_images
+           {where}
+           ORDER BY id DESC""",
+        args,
+    ).fetchall()
+
+    # Build lookup of confirmed finishes: prefer image record, fall back to lineage
+    confirmed_finishes = {}  # (md5, card_index) → finish
+    for r in rows:
+        d = dict(r)
+        md5_val = d.get("md5") or d.get("stored_name", "")
+        # First: image record's confirmed_finishes column
+        img_finishes = json.loads(d["confirmed_finishes"]) if d.get("confirmed_finishes") else []
+        for idx, f in enumerate(img_finishes):
+            if f is not None:
+                confirmed_finishes[(md5_val, idx)] = f
+        # Second: lineage → collection (fills gaps)
+        lineage_rows = conn.execute(
+            """SELECT il.card_index, c.finish
+               FROM ingest_lineage il
+               JOIN collection c ON c.id = il.collection_id
+               WHERE il.image_md5 = ?""",
+            (md5_val,),
+        ).fetchall()
+        for lr in lineage_rows:
+            key = (md5_val, lr["card_index"])
+            if key not in confirmed_finishes:
+                confirmed_finishes[key] = lr["finish"]
+
+    result = []
+    for r in rows:
+        d = dict(r)
+        md5_val = d.get("md5") or d.get("stored_name", "")
+        # Compute card counts
+        claude_result = json.loads(d["claude_result"]) if d.get("claude_result") else []
+        disambiguated = json.loads(d["disambiguated"]) if d.get("disambiguated") else []
+        total_cards = len(disambiguated) if disambiguated else len(claude_result)
+        done_count = sum(1 for s in disambiguated if s is not None) if disambiguated else 0
+        pending_count = total_cards - done_count
+
+        # Compute border_status
+        status = d["status"]
+        if status in ("READY_FOR_OCR", "PROCESSING"):
+            border_status = "processing"
+        elif status == "ERROR":
+            border_status = "error"
+        elif status == "DONE":
+            border_status = "done"
+        elif status == "READY_FOR_DISAMBIGUATION":
+            border_status = "needs_disambiguation"
+        else:
+            border_status = "processing"
+
+        # Extract card summaries — use confirmed scryfall name when
+        # available so corrections are reflected on the recent page.
+        scryfall_matches = json.loads(d["scryfall_matches"]) if d.get("scryfall_matches") else []
+        ocr_fragments = json.loads(d["ocr_result"]) if d.get("ocr_result") else []
+        cards_summary = []
+        for idx, card in enumerate(claude_result):
+            sid = disambiguated[idx] if idx < len(disambiguated) else None
+            resolved = None
+            if sid and sid != "skipped" and idx < len(scryfall_matches):
+                resolved = next((c for c in scryfall_matches[idx] if (c.get("printing_id") or c.get("scryfall_id")) == sid), None)
+            if resolved:
+                # Use confirmed finish from collection if available
+                coll_finish = confirmed_finishes.get((md5_val, idx))
+                if not coll_finish:
+                    finishes = resolved.get("finishes", [])
+                    coll_finish = finishes[0] if finishes else "nonfoil"
+                entry = {
+                    "name": resolved.get("name", card.get("name", "")),
+                    "set_code": (resolved.get("set_code") or card.get("set_code") or "").upper(),
+                    "collector_number": resolved.get("collector_number", ""),
+                    "finish": coll_finish,
+                    "image_uri": resolved.get("image_uri") or "",
+                }
+            else:
+                # Use top candidate for set_code/finish when available
+                top = scryfall_matches[idx][0] if idx < len(scryfall_matches) and scryfall_matches[idx] else {}
+                top_finishes = top.get("finishes", [])
+                entry = {
+                    "name": card.get("name", ""),
+                    "set_code": (card.get("set_code") or top.get("set_code") or "").upper(),
+                    "collector_number": card.get("collector_number") or top.get("collector_number", ""),
+                    "finish": top_finishes[0] if top_finishes else "nonfoil",
+                    "image_uri": top.get("image_uri") or "",
+                }
+            # OCR name: topmost fragments for this card, merging nearby bboxes
+            entry["ocr_name"] = _extract_ocr_name(ocr_fragments, card.get("fragment_indices", []))
+            entry["claude_name"] = card.get("name", "")
+
+            # Detect finish options across ALL candidates for badge UI
+            candidates = scryfall_matches[idx] if idx < len(scryfall_matches) else []
+            if candidates:
+                unique_ids = {c.get("printing_id") or c.get("scryfall_id") for c in candidates}
+                per_candidate = [frozenset(c.get("finishes", ["nonfoil"])) for c in candidates]
+                if per_candidate and all(fs == per_candidate[0] for fs in per_candidate):
+                    entry["finish_options"] = sorted(per_candidate[0])
+                    if len(unique_ids) == 1:
+                        entry["finish_printing_id"] = next(iter(unique_ids))
+
+            cards_summary.append(entry)
+
+        crops = json.loads(d["crops"]) if d.get("crops") else []
+        crop = crops[0] if crops else None
+
+        result.append({
+            "id": d["id"],
+            "filename": d["filename"],
+            "stored_name": d["stored_name"],
+            "status": status,
+            "border_status": border_status,
+            "error_message": d["error_message"],
+            "total_cards": total_cards,
+            "done_count": done_count,
+            "pending_count": pending_count,
+            "cards": cards_summary,
+            "crop": crop,
+            "created_at": d["created_at"],
+            "updated_at": d["updated_at"],
+        })
+    return result
+
+
+def pending_disambiguation(conn) -> list[dict]:
+    """The Disambiguate page's list: every undecided card across all images."""
+    rows = conn.execute(
+        """SELECT id, filename, stored_name, claude_result, scryfall_matches,
+                  crops, disambiguated
+           FROM ingest_images
+           WHERE status = 'READY_FOR_DISAMBIGUATION'
+           ORDER BY id""",
+    ).fetchall()
+
+    pending = []
+    for r in rows:
+        d = dict(r)
+        claude_result = json.loads(d["claude_result"]) if d.get("claude_result") else []
+        scryfall_matches = json.loads(d["scryfall_matches"]) if d.get("scryfall_matches") else []
+        crops = json.loads(d["crops"]) if d.get("crops") else []
+        disambiguated = json.loads(d["disambiguated"]) if d.get("disambiguated") else []
+
+        for card_idx, status in enumerate(disambiguated):
+            if status is not None:
+                continue
+            pending.append({
+                "image_id": d["id"],
+                "card_idx": card_idx,
+                "image_filename": d["stored_name"],
+                "card_info": claude_result[card_idx] if card_idx < len(claude_result) else {},
+                "candidates": scryfall_matches[card_idx] if card_idx < len(scryfall_matches) else [],
+                "crop": crops[card_idx] if card_idx < len(crops) else None,
+            })
+    return pending
+
+
+def _json_list(img, column) -> list:
+    return json.loads(img[column]) if img.get(column) else []
+
+
+def photo_view(conn, image_id) -> dict:
+    """One image's state and its recognised cards, each with candidates and confidence."""
+    img = load_ingest_image(conn, image_id)
+    claude_cards = _json_list(img, "claude_result")
+    matches = _json_list(img, "scryfall_matches")
+    disambiguated = _json_list(img, "disambiguated")
+    finishes = _json_list(img, "confirmed_finishes")
+    fragments = _json_list(img, "ocr_result")
+    filed = {
+        row["card_index"]: row
+        for row in conn.execute(
+            """SELECT il.card_index, c.id, c.printing_id, c.finish
+               FROM ingest_lineage il JOIN collection c ON c.id = il.collection_id
+               WHERE il.image_md5 = ? ORDER BY c.id""",
+            (img["md5"],),
+        ).fetchall()
+    }
+
+    cards = []
+    # A card is a slot the pages can decide; recognition may report more than it opens.
+    for idx, choice in enumerate(disambiguated):
+        card = claude_cards[idx] if idx < len(claude_cards) else {}
+        copy = filed.get(idx)
+        printing_id, finish = None, None
+        # Copies are looked up by the image's bytes, so a second upload of them
+        # would find the first one's.
+        if choice == "already_ingested":
+            state, copy = choice, None
+        elif copy is not None:
+            state, printing_id, finish = "filed", copy["printing_id"], copy["finish"]
+        elif choice is None:
+            state = "pending"
+        elif choice == "skipped":
+            state = choice
+        else:
+            state, printing_id = "chosen", choice
+            finish = finishes[idx] if idx < len(finishes) else None
+        indices = [i for i in card.get("fragment_indices", []) if i < len(fragments)]
+        cards.append({
+            "card_idx": idx,
+            "name": card.get("name", ""),
+            "ocr_name": _extract_ocr_name(fragments, indices),
+            # How sure OCR was of the least certain text the card was read from.
+            "confidence": min((fragments[i]["confidence"] for i in indices), default=None),
+            "notes": card.get("notes", ""),
+            "state": state,
+            "printing_id": printing_id,
+            "finish": finish,
+            "copy_id": None if copy is None else copy["id"],
+            "candidates": matches[idx] if idx < len(matches) else [],
+        })
+    return {
+        "id": img["id"],
+        "filename": img["filename"],
+        "status": img["status"],
+        "error": img["error_message"],
+        "set_hint": img["set_hint"],
+        "cards": cards,
+    }
+
+
+def _cached_printing(conn, printing_id):
+    from mtg_collector.db.models import PrintingRepository
+
+    printing = PrintingRepository(conn).get(printing_id)
+    if not printing:
+        raise IngestRefused(f"Printing {printing_id} not in local cache", 404)
+    return printing
+
+
+def _keep_chosen_candidate(matches, card_idx, printing):
+    """The chosen printing stays among the card's candidates, where the pages look it up."""
+    if card_idx >= len(matches):
+        return
+    held = {c.get("printing_id") or c.get("scryfall_id") for c in matches[card_idx]}
+    card_data = printing.get_card_data()
+    if printing.printing_id not in held and card_data:
+        matches[card_idx] = _format_candidates([card_data]) + matches[card_idx]
+
+
+def confirm_card(conn, image_id, card_idx, printing_id, finish="nonfoil") -> dict:
+    """Confirm a candidate: update disambiguated + confirmed_finishes.
+
+    Does NOT create a collection entry — that belongs to file_ingest_images.
+    """
+    img = load_ingest_image(conn, image_id)
+    printing = _cached_printing(conn, printing_id)
+
+    disambiguated = _json_list(img, "disambiguated")
+    while len(disambiguated) <= card_idx:
+        disambiguated.append(None)
+    disambiguated[card_idx] = printing_id
+
+    confirmed_finishes = _json_list(img, "confirmed_finishes")
+    while len(confirmed_finishes) <= card_idx:
+        confirmed_finishes.append(None)
+    confirmed_finishes[card_idx] = finish
+
+    matches = _json_list(img, "scryfall_matches")
+    _keep_chosen_candidate(matches, card_idx, printing)
+
+    update_ingest_image(
+        conn, image_id, disambiguated=json.dumps(disambiguated),
+        confirmed_finishes=json.dumps(confirmed_finishes),
+        scryfall_matches=json.dumps(matches))
+
+    # Check if all cards done
+    if all(d is not None for d in disambiguated):
+        update_ingest_image(conn, image_id, status="DONE")
+
+    name = printing.raw_json and json.loads(printing.raw_json).get("name", "???") or "???"
+    set_code = printing.set_code
+    cn = printing.collector_number
+    _log_ingest(f"Confirmed: {name} ({set_code.upper()} #{cn})")
+    return {"ok": True, "name": name, "set_code": set_code, "collector_number": cn}
+
+
+def skip_card(conn, image_id, card_idx):
+    img = load_ingest_image(conn, image_id)
+    disambiguated = _json_list(img, "disambiguated")
+    if card_idx < len(disambiguated):
+        disambiguated[card_idx] = "skipped"
+    update_ingest_image(conn, image_id, disambiguated=json.dumps(disambiguated))
+
+    if all(d is not None for d in disambiguated):
+        update_ingest_image(conn, image_id, status="DONE")
+
+
+def correct_card(conn, image_id, card_idx, printing_id, finish="nonfoil") -> dict:
+    """Correct a mis-identified card: swap collection entry.
+
+    If no collection entry exists yet (pre-batch-ingest), just update
+    the image metadata (disambiguated + confirmed_finishes).
+    """
+    from mtg_collector.db.models import CollectionEntry, CollectionRepository
+
+    img = load_ingest_image(conn, image_id)
+    printing = _cached_printing(conn, printing_id)
+    md5 = img["md5"]
+
+    # Update disambiguated + confirmed_finishes on the image record
+    disambiguated = _json_list(img, "disambiguated")
+    if card_idx < len(disambiguated):
+        disambiguated[card_idx] = printing_id
+    confirmed_finishes = _json_list(img, "confirmed_finishes")
+    while len(confirmed_finishes) < len(disambiguated):
+        confirmed_finishes.append(None)
+    if card_idx < len(confirmed_finishes):
+        confirmed_finishes[card_idx] = finish
+
+    # Ensure corrected card is in scryfall_matches so recent detail can display it
+    scryfall_matches = _json_list(img, "scryfall_matches")
+    _keep_chosen_candidate(scryfall_matches, card_idx, printing)
+
+    card_data = printing.get_card_data()
+    name = card_data.get("name", "???") if card_data else "???"
+    set_code = printing.set_code
+
+    # Find existing ingest_lineage entry for this image+card_idx
+    lineage = conn.execute(
+        "SELECT collection_id FROM ingest_lineage WHERE image_md5 = ? AND card_index = ?",
+        (md5, card_idx),
+    ).fetchone()
+
+    entry_id = None
+    if lineage:
+        # Has collection entry — swap it
+        old_collection_id = lineage["collection_id"]
+        collection_repo = CollectionRepository(conn)
+        try:
+            collection_repo.check_deletable(old_collection_id)
+        except ValueError as e:
+            raise IngestRefused(str(e)) from None
+
+        entry = CollectionEntry(
+            id=None,
+            printing_id=printing_id,
+            finish=finish,
+            condition="Near Mint",
+            source="ocr_ingest",
+        )
+        entry_id = collection_repo.add(entry)
+
+        conn.execute(
+            "UPDATE ingest_lineage SET collection_id = ? WHERE image_md5 = ? AND card_index = ?",
+            (entry_id, md5, card_idx),
+        )
+        collection_repo.delete_with_lineage(old_collection_id)
+        _log_ingest(f"Corrected: {name} ({set_code.upper()}) -> collection ID {entry_id} (replaced {old_collection_id})")
+
+    update_ingest_image(
+        conn, image_id,
+        disambiguated=json.dumps(disambiguated),
+        confirmed_finishes=json.dumps(confirmed_finishes),
+        scryfall_matches=json.dumps(scryfall_matches),
+    )
+
+    # Check if all cards done
+    if all(d is not None for d in disambiguated):
+        update_ingest_image(conn, image_id, status="DONE")
+
+    conn.commit()
+    return {"ok": True, "entry_id": entry_id, "name": name, "set_code": set_code}
+
+
+def reset_image(conn, default_db_path, tenant_id, image_id):
+    """Clear an image's artifacts and copies, and queue it to be recognised again."""
+    from mtg_collector.utils import now_iso
+
+    img = load_ingest_image(conn, image_id)
+    try:
+        _reset_ingest_image(conn, image_id, img["md5"], now_iso())
+    except ValueError as e:
+        raise IngestRefused(str(e)) from None
+    conn.commit()
+    _log_ingest(f"Reset image {image_id}: {img['filename']} — requeued for processing")
+    submit_recognition(default_db_path, image_id, tenant_id)
+
+
+def refinish_image(conn, image_id):
+    """Remove an image's copies so their finishes can be chosen again."""
+    img = load_ingest_image(conn, image_id)
+    try:
+        _refinish_ingest_image(conn, image_id, img["md5"])
+    except ValueError as e:
+        raise IngestRefused(str(e)) from None
+    conn.commit()
+    _log_ingest(f"Refinish image {image_id}: {img['filename']}")
+
+
+def delete_image(conn, tenant_id, image_id):
+    """Delete an image and its file."""
+    img = load_ingest_image(conn, image_id)
+    image_store.delete(tenant_id, "ingest", img["stored_name"])
+    conn.execute("DELETE FROM ingest_images WHERE id = ?", (image_id,))
+    conn.commit()
+    _log_ingest(f"Deleted image {image_id}: {img['filename']}")
+
+
+def file_ingest_images(conn, image_id=None, assign_target="") -> tuple[int, list[int]]:
+    """Ensure all DONE images (or the one) have collection entries, then mark INGESTED.
+
+    Returns the number of images processed and the ids of the copies added.
+    """
+    from mtg_collector.db.models import (
+        CollectionEntry,
+        CollectionRepository,
+        PrintingRepository,
+    )
+    from mtg_collector.utils import now_iso
+
+    rows = conn.execute(*_batch_ingest_query(image_id)).fetchall()
+
+    printing_repo = PrintingRepository(conn)
+    collection_repo = CollectionRepository(conn)
+    count = 0
+    batch_collection_ids = []
+
+    for row in rows:
+        img = dict(row)
+        disambiguated = json.loads(img["disambiguated"]) if img.get("disambiguated") else []
+
+        for card_idx, sid in enumerate(disambiguated):
+            if not sid or sid in ("skipped", "already_ingested"):
+                continue
+            # Check if already has a lineage entry (already confirmed)
+            existing = conn.execute(
+                "SELECT 1 FROM ingest_lineage WHERE image_md5 = ? AND card_index = ?",
+                (img["md5"], card_idx),
+            ).fetchone()
+            if existing:
+                continue
+            # Create collection entry
+            printing = printing_repo.get(sid)
+            if not printing:
+                continue
+            confirmed = json.loads(img["confirmed_finishes"]) if img.get("confirmed_finishes") else []
+            finish = None
+            if card_idx < len(confirmed) and confirmed[card_idx]:
+                finish = confirmed[card_idx]
+            if not finish:
+                finishes = json.loads(printing.raw_json).get("finishes", ["nonfoil"]) if printing.raw_json else ["nonfoil"]
+                finish = finishes[0] if finishes else "nonfoil"
+            entry = CollectionEntry(
+                id=None,
+                printing_id=sid,
+                finish=finish,
+                condition="Near Mint",
+                source="ocr_ingest",
+            )
+            entry_id = collection_repo.add(entry)
+            batch_collection_ids.append(entry_id)
+            conn.execute(
+                """INSERT INTO ingest_lineage (collection_id, image_md5, image_path, card_index, created_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (entry_id, img["md5"], img["stored_name"], card_idx, now_iso()),
+            )
+
+        conn.execute(
+            "UPDATE ingest_images SET status = 'INGESTED' WHERE id = ?",
+            (img["id"],),
+        )
+        count += 1
+
+    conn.commit()
+
+    # Optional deck/binder assignment
+    if assign_target and batch_collection_ids:
+        from mtg_collector.db.models import BinderRepository, DeckRepository
+        if assign_target.startswith("deck:"):
+            did = int(assign_target.split(":")[1])
+            DeckRepository(conn).add_cards(did, batch_collection_ids, zone="mainboard")
+        elif assign_target.startswith("binder:"):
+            bid = int(assign_target.split(":")[1])
+            BinderRepository(conn).add_cards(bid, batch_collection_ids)
+        conn.commit()
+    _log_ingest(f"Batch ingest: processed {count} image(s)")
+    return count, batch_collection_ids
+
+
+def _read_corners(image_path, tenant_id):
+    """Read the corners in a photo: the fake agent when it is configured, else Claude."""
+    from mtg_collector.services import fake_agent
+    from mtg_collector.services.claude import ClaudeVision
+    from mtg_collector.tenancy.apikey import tenant_api_key
+
+    if _has_fake_agent():
+        return fake_agent.read_card_corners(image_path)
+    return ClaudeVision(api_key=tenant_api_key(tenant_id)).read_card_corners(image_path)
+
+
+def detect_card_corners(connect, tenant_id, original_name, file_content) -> dict:
+    """Store a photo of card corners, read them, and resolve each against the local DB."""
+    from mtg_collector.cli.ingest_ids import RARITY_MAP, lookup_card
+    from mtg_collector.db.models import PrintingRepository, SetRepository
+    from mtg_collector.db.schema import init_db
+
+    require_recognition(tenant_id, "corner detection")
+    # Timestamped for a reader, and unique: two photos in one second are two objects.
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    ext = Path(original_name).suffix.lower()
+    stored_name = f"corners_{ts}_{uuid.uuid4().hex[:8]}{ext}"
+    image_store.put(tenant_id, "ingest", stored_name, file_content)
+    image_key = stored_name
+
+    _log_ingest(f"Corner detect: saved {original_name} as {stored_name}")
+
+    # Run Claude Vision corner detection
+    try:
+        with image_store.open_temp(tenant_id, "ingest", stored_name) as local:
+            detections, skipped = _read_corners(str(local), tenant_id)
+    except Exception as e:
+        raise IngestRefused(f"Claude Vision error: {e}", 500) from e
+
+    if not detections and not skipped:
+        return {"cards": [], "skipped": [], "errors": ["No card corners detected"], "image_key": image_key}
+
+    # Resolve each detection using local DB
+    conn = connect()
+    init_db(conn)
+
+    set_repo = SetRepository(conn)
+    printing_repo = PrintingRepository(conn)
+
+    # Normalize set codes
+    unique_sets = {}
+    errors = []
+    for d in detections:
+        raw = d["set"]
+        if raw.lower() not in unique_sets:
+            normalized = set_repo.normalize_code(raw)
+            if not normalized:
+                errors.append(f"Unknown set code: {raw} (run `mtg cache all` to populate)")
+                continue
+            unique_sets[raw.lower()] = normalized
+
+    # Resolve cards
+    resolved_cards = []
+    for d in detections:
+        raw_set = d["set"]
+        if raw_set.lower() not in unique_sets:
+            continue
+        set_code = unique_sets[raw_set.lower()]
+
+        cn_raw = d["collector_number"]
+        cn_stripped = cn_raw.lstrip("0") or "0"
+
+        rarity_code = d.get("rarity", "C")
+        if rarity_code not in RARITY_MAP:
+            rarity_code = "C"
+        rarity_expected = RARITY_MAP[rarity_code]
+
+        card_data = lookup_card(set_code, cn_raw, cn_stripped, rarity_expected, printing_repo)
+        if not card_data:
+            if rarity_expected == "token":
+                errors.append(f"Token not found: {rarity_code} {cn_raw} in t{set_code} (run `mtg cache all` to refresh token data)")
+            else:
+                errors.append(f"Card not found: {rarity_code} {cn_raw} {set_code.upper()} (run `mtg cache all` to populate)")
+            continue
+
+        # Extract image URI
+        image_uri = None
+        if "image_uris" in card_data:
+            image_uri = card_data["image_uris"].get("normal") or card_data["image_uris"].get("small")
+        elif "card_faces" in card_data and card_data["card_faces"]:
+            face = card_data["card_faces"][0]
+            if "image_uris" in face:
+                image_uri = face["image_uris"].get("normal") or face["image_uris"].get("small")
+
+        resolved_cards.append({
+            "printing_id": card_data["id"],
+            "name": card_data.get("name", "Unknown"),
+            "image_uri": image_uri,
+            "set_code": set_code,
+            "collector_number": card_data.get("collector_number", cn_raw),
+            "rarity": card_data.get("rarity", rarity_expected),
+            "foil": d.get("foil", False),
+            "condition": "Near Mint",
+        })
+
+    # Check for Jumpstart face card (rarity "F") and look up deck theme
+    jumpstart_info = None
+    for d in detections:
+        if d.get("rarity") == "F":
+            raw_set = d["set"]
+            if raw_set.lower() in unique_sets:
+                js_set = unique_sets[raw_set.lower()]
+                js_cn_raw = d["collector_number"]
+                js_cn_stripped = js_cn_raw.lstrip("0") or "0"
+                row = conn.execute(
+                    """SELECT spc.source_name, sp.set_code, sp.name
+                       FROM printings p
+                       JOIN mtgjson_uuid_map um ON p.set_code = um.set_code AND p.collector_number = um.collector_number
+                       JOIN sealed_product_cards spc ON um.uuid = spc.mtgjson_uuid
+                       JOIN sealed_products sp ON spc.sealed_product_uuid = sp.uuid
+                       WHERE p.set_code = ? AND p.collector_number IN (?, ?)
+                         AND spc.source_type = 'deck' AND spc.source_name IS NOT NULL
+                       LIMIT 1""",
+                    (js_set, js_cn_raw, js_cn_stripped),
+                ).fetchone()
+                if row:
+                    jumpstart_info = {
+                        "set_code": row[1],
+                        "theme": row[0],
+                        "product_name": row[2],
+                    }
+            break  # first F card wins
+
+    conn.close()
+
+    _log_ingest(f"Corner detect: {len(resolved_cards)} resolved, {len(skipped)} skipped, {len(errors)} errors")
+
+    result = {
+        "cards": resolved_cards,
+        "skipped": skipped,
+        "errors": errors,
+        "image_key": image_key,
+    }
+    if jumpstart_info:
+        result["jumpstart"] = jumpstart_info
+    return result
+
+
+def commit_corner_cards(conn, tenant_id, data) -> dict:
+    """Commit reviewed corner-detected cards to collection, and commit the connection."""
+    from mtg_collector.db.models import (
+        Batch,
+        BatchRepository,
+        CollectionEntry,
+        CollectionRepository,
+        DeckRepository,
+        PrintingRepository,
+    )
+    from mtg_collector.db.schema import init_db
+    from mtg_collector.utils import (
+        normalize_condition,
+        normalize_finish,
+        now_iso,
+        store_source_image,
+    )
+
+    image_key = data.get("image_key")
+    cards = data.get("cards", [])
+    batch_uuid = data.get("batch_uuid")
+    deck_id = data.get("deck_id")
+    deck_zone = data.get("deck_zone", "mainboard")
+
+    if not cards:
+        raise IngestRefused("No cards to commit")
+
+    try:
+        init_db(conn)
+
+        if deck_id and DeckRepository(conn).get(int(deck_id)) is None:
+            raise IngestRefused("deck not found", 404)
+
+        collection_repo = CollectionRepository(conn)
+        printing_repo = PrintingRepository(conn)
+        batch_repo = BatchRepository(conn)
+
+        # Look up or create batch by UUID
+        batch_id = None
+        if batch_uuid:
+            existing = batch_repo.get_by_uuid(batch_uuid)
+            if existing:
+                batch_id = existing["id"]
+            else:
+                batch_id = batch_repo.create(Batch(
+                    id=None,
+                    batch_uuid=batch_uuid,
+                    batch_type="corner",
+                    deck_id=deck_id if deck_id else None,
+                    deck_zone=deck_zone if deck_id else None,
+                ))
+
+        # Store source image permanently if image_key provided
+        source_image = None
+        md5 = ""
+        if image_key:
+            try:
+                with image_store.open_temp(tenant_id, "ingest", image_key) as local:
+                    md5 = _md5_file(str(local))
+                    source_image = store_source_image(tenant_id, local, image_key)
+            except (image_store.ImageMissing, ValueError):
+                raise IngestRefused(f"image {image_key!r} not found", 404) from None
+
+        added = []
+        entry_ids = []
+        for i, card in enumerate(cards):
+            printing_id = card.get("printing_id")
+            if not printing_id:
+                continue
+
+            printing = printing_repo.get(printing_id)
+            if not printing:
+                continue
+
+            foil = card.get("foil", False)
+            finish = normalize_finish("foil" if foil else "nonfoil")
+            condition = normalize_condition(card.get("condition", "Near Mint"))
+
+            entry = CollectionEntry(
+                id=None,
+                printing_id=printing_id,
+                finish=finish,
+                condition=condition,
+                source="corner_ingest",
+                source_image=source_image,
+                batch_id=batch_id,
+            )
+            entry_id = collection_repo.add(entry)
+            entry_ids.append(entry_id)
+
+            # Insert lineage record with batch_id
+            conn.execute(
+                """INSERT INTO ingest_lineage (collection_id, image_md5, image_path, card_index, batch_id, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (entry_id, md5, image_key or "", i, batch_id, now_iso()),
+            )
+
+            name = "???"
+            if printing.raw_json:
+                name = json.loads(printing.raw_json).get("name", "???")
+
+            added.append({
+                "entry_id": entry_id,
+                "name": name,
+                "printing_id": printing_id,
+            })
+
+            _log_ingest(f"Corner commit: {name} ({printing.set_code.upper()} #{printing.collector_number}) -> collection ID {entry_id}")
+
+        # Update batch card count
+        if batch_id and entry_ids:
+            batch_repo.increment_card_count(batch_id, len(entry_ids))
+
+        # Assign cards to deck if requested
+        if deck_id and entry_ids:
+            deck_repo = DeckRepository(conn)
+            try:
+                deck_repo.add_cards(int(deck_id), entry_ids, zone=deck_zone)
+            except ValueError as e:
+                conn.rollback()
+                raise IngestRefused(str(e), 409) from None
+
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return {"added": added, "batch_id": batch_id}
 
 
 #: Stand-in for "the card name", substituted per template in _api_collection.
@@ -1457,6 +2295,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._api_collection(params)
         elif path == "/api/wishlist":
             self._api_wishlist_list(params)
+        elif path.startswith("/api/wishlist/") and path[len("/api/wishlist/"):].isdigit():
+            self._api_wishlist_get(int(path[len("/api/wishlist/"):]))
         elif path == "/api/cards/by-name":
             self._api_card_by_name(params)
         elif path == "/api/cards/search":
@@ -2011,6 +2851,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         if path == "/api/settings":
             self._api_put_settings()
+        elif path.startswith("/api/wishlist/") and path[len("/api/wishlist/"):].isdigit():
+            data = self._read_json_body()
+            if data is None:
+                return
+            self._api_wishlist_update(int(path[len("/api/wishlist/"):]), data)
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("PUT", path, {})
         elif path.startswith("/api/cubes"):
@@ -2636,21 +3481,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         init_db(conn)
         return conn
 
-    def _ingest2_load_image(self, conn, image_id):
-        """Load an ingest_images row as dict."""
-        row = conn.execute("SELECT * FROM ingest_images WHERE id = ?", (image_id,)).fetchone()
-        if not row:
-            return None
-        return dict(row)
-
-    def _ingest2_update_image(self, conn, image_id, **updates):
-        """Update columns on an ingest_images row."""
-        from mtg_collector.utils import now_iso
-        updates["updated_at"] = now_iso()
-        set_clauses = ", ".join(f"{k} = ?" for k in updates)
-        values = list(updates.values()) + [image_id]
-        conn.execute(f"UPDATE ingest_images SET {set_clauses} WHERE id = ?", values)
-        conn.commit()
+    def _ingest2_run(self, step, *args):
+        """Answer with what a shared ingest step returns, or with its refusal."""
+        conn = self._ingest2_db()
+        try:
+            self._send_json(step(conn, *args))
+        except IngestRefused as e:
+            self._send_json({"error": str(e)}, e.status)
+        finally:
+            conn.close()
 
     def _api_ingest2_counts(self):
         """Return counts per status for badge display."""
@@ -2668,141 +3507,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         Optional ?id=X filters to a single image (for per-image polling).
         """
         image_id = params.get("id", [None])[0]
-        conn = self._ingest2_db()
-        where = ("WHERE (status NOT IN ('INGESTED', 'DONE')"
-                 " OR (status = 'DONE' AND md5 NOT IN (SELECT DISTINCT image_md5 FROM ingest_lineage)))")
-        args = []
-        if image_id is not None:
-            where += " AND id = ?"
-            args.append(int(image_id))
-        rows = conn.execute(
-            f"""SELECT id, filename, stored_name, md5, status, error_message,
-                      ocr_result, claude_result, scryfall_matches, disambiguated,
-                      confirmed_finishes, crops, created_at, updated_at
-               FROM ingest_images
-               {where}
-               ORDER BY id DESC""",
-            args,
-        ).fetchall()
-
-        # Build lookup of confirmed finishes: prefer image record, fall back to lineage
-        confirmed_finishes = {}  # (md5, card_index) → finish
-        for r in rows:
-            d = dict(r)
-            md5_val = d.get("md5") or d.get("stored_name", "")
-            # First: image record's confirmed_finishes column
-            img_finishes = json.loads(d["confirmed_finishes"]) if d.get("confirmed_finishes") else []
-            for idx, f in enumerate(img_finishes):
-                if f is not None:
-                    confirmed_finishes[(md5_val, idx)] = f
-            # Second: lineage → collection (fills gaps)
-            lineage_rows = conn.execute(
-                """SELECT il.card_index, c.finish
-                   FROM ingest_lineage il
-                   JOIN collection c ON c.id = il.collection_id
-                   WHERE il.image_md5 = ?""",
-                (md5_val,),
-            ).fetchall()
-            for lr in lineage_rows:
-                key = (md5_val, lr["card_index"])
-                if key not in confirmed_finishes:
-                    confirmed_finishes[key] = lr["finish"]
-
-        conn.close()
-
-        result = []
-        for r in rows:
-            d = dict(r)
-            md5_val = d.get("md5") or d.get("stored_name", "")
-            # Compute card counts
-            claude_result = json.loads(d["claude_result"]) if d.get("claude_result") else []
-            disambiguated = json.loads(d["disambiguated"]) if d.get("disambiguated") else []
-            total_cards = len(disambiguated) if disambiguated else len(claude_result)
-            done_count = sum(1 for s in disambiguated if s is not None) if disambiguated else 0
-            pending_count = total_cards - done_count
-
-            # Compute border_status
-            status = d["status"]
-            if status in ("READY_FOR_OCR", "PROCESSING"):
-                border_status = "processing"
-            elif status == "ERROR":
-                border_status = "error"
-            elif status == "DONE":
-                border_status = "done"
-            elif status == "READY_FOR_DISAMBIGUATION":
-                border_status = "needs_disambiguation"
-            else:
-                border_status = "processing"
-
-            # Extract card summaries — use confirmed scryfall name when
-            # available so corrections are reflected on the recent page.
-            scryfall_matches = json.loads(d["scryfall_matches"]) if d.get("scryfall_matches") else []
-            ocr_fragments = json.loads(d["ocr_result"]) if d.get("ocr_result") else []
-            cards_summary = []
-            for idx, card in enumerate(claude_result):
-                sid = disambiguated[idx] if idx < len(disambiguated) else None
-                resolved = None
-                if sid and sid != "skipped" and idx < len(scryfall_matches):
-                    resolved = next((c for c in scryfall_matches[idx] if (c.get("printing_id") or c.get("scryfall_id")) == sid), None)
-                if resolved:
-                    # Use confirmed finish from collection if available
-                    coll_finish = confirmed_finishes.get((md5_val, idx))
-                    if not coll_finish:
-                        finishes = resolved.get("finishes", [])
-                        coll_finish = finishes[0] if finishes else "nonfoil"
-                    entry = {
-                        "name": resolved.get("name", card.get("name", "")),
-                        "set_code": (resolved.get("set_code") or card.get("set_code") or "").upper(),
-                        "collector_number": resolved.get("collector_number", ""),
-                        "finish": coll_finish,
-                        "image_uri": resolved.get("image_uri") or "",
-                    }
-                else:
-                    # Use top candidate for set_code/finish when available
-                    top = scryfall_matches[idx][0] if idx < len(scryfall_matches) and scryfall_matches[idx] else {}
-                    top_finishes = top.get("finishes", [])
-                    entry = {
-                        "name": card.get("name", ""),
-                        "set_code": (card.get("set_code") or top.get("set_code") or "").upper(),
-                        "collector_number": card.get("collector_number") or top.get("collector_number", ""),
-                        "finish": top_finishes[0] if top_finishes else "nonfoil",
-                        "image_uri": top.get("image_uri") or "",
-                    }
-                # OCR name: topmost fragments for this card, merging nearby bboxes
-                entry["ocr_name"] = _extract_ocr_name(ocr_fragments, card.get("fragment_indices", []))
-                entry["claude_name"] = card.get("name", "")
-
-                # Detect finish options across ALL candidates for badge UI
-                candidates = scryfall_matches[idx] if idx < len(scryfall_matches) else []
-                if candidates:
-                    unique_ids = {c.get("printing_id") or c.get("scryfall_id") for c in candidates}
-                    per_candidate = [frozenset(c.get("finishes", ["nonfoil"])) for c in candidates]
-                    if per_candidate and all(fs == per_candidate[0] for fs in per_candidate):
-                        entry["finish_options"] = sorted(per_candidate[0])
-                        if len(unique_ids) == 1:
-                            entry["finish_printing_id"] = next(iter(unique_ids))
-
-                cards_summary.append(entry)
-
-            crops = json.loads(d["crops"]) if d.get("crops") else []
-            crop = crops[0] if crops else None
-
-            result.append({
-                "id": d["id"],
-                "filename": d["filename"],
-                "stored_name": d["stored_name"],
-                "status": status,
-                "border_status": border_status,
-                "error_message": d["error_message"],
-                "total_cards": total_cards,
-                "done_count": done_count,
-                "pending_count": pending_count,
-                "cards": cards_summary,
-                "crop": crop,
-                "created_at": d["created_at"],
-                "updated_at": d["updated_at"],
-            })
-        self._send_json(result)
+        self._ingest2_run(recent_ingest_images, None if image_id is None else int(image_id))
 
     def _api_ingest2_usage_stats(self, params):
         """Aggregate API token usage and estimated cost for non-INGESTED images."""
@@ -2851,36 +3556,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_ingest2_pending_disambiguation(self):
         """Return flat list of all cards needing disambiguation across all images."""
-        conn = self._ingest2_db()
-        rows = conn.execute(
-            """SELECT id, filename, stored_name, claude_result, scryfall_matches,
-                      crops, disambiguated
-               FROM ingest_images
-               WHERE status = 'READY_FOR_DISAMBIGUATION'
-               ORDER BY id""",
-        ).fetchall()
-        conn.close()
-
-        pending = []
-        for r in rows:
-            d = dict(r)
-            claude_result = json.loads(d["claude_result"]) if d.get("claude_result") else []
-            scryfall_matches = json.loads(d["scryfall_matches"]) if d.get("scryfall_matches") else []
-            crops = json.loads(d["crops"]) if d.get("crops") else []
-            disambiguated = json.loads(d["disambiguated"]) if d.get("disambiguated") else []
-
-            for card_idx, status in enumerate(disambiguated):
-                if status is not None:
-                    continue
-                pending.append({
-                    "image_id": d["id"],
-                    "card_idx": card_idx,
-                    "image_filename": d["stored_name"],
-                    "card_info": claude_result[card_idx] if card_idx < len(claude_result) else {},
-                    "candidates": scryfall_matches[card_idx] if card_idx < len(scryfall_matches) else [],
-                    "crop": crops[card_idx] if card_idx < len(crops) else None,
-                })
-        self._send_json(pending)
+        self._ingest2_run(pending_disambiguation)
 
     def _api_ingest2_images(self, params):
         """List images filtered by status."""
@@ -2912,7 +3588,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     def _api_ingest2_image_detail(self, image_id):
         """Get full state for one image."""
         conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
+        img = find_ingest_image(conn, image_id)
         # Look up confirmed finishes: prefer image record, fall back to lineage
         confirmed_finishes = []
         if img and img.get("md5"):
@@ -2955,8 +3631,6 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_ingest2_upload(self):
         """Upload files and create DB rows."""
-        from mtg_collector.utils import now_iso
-
         content_type = self.headers.get("Content-Type", "")
         if "multipart/form-data" not in content_type:
             self._send_json({"error": "Expected multipart/form-data"}, 400)
@@ -2971,7 +3645,6 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         parts = body.split(f"--{boundary}".encode())
 
         conn = self._ingest2_db()
-        ts = now_iso()
 
         # Extract set_hint from non-file form fields
         set_hint = None
@@ -3010,38 +3683,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 continue
 
             original_name = filename_match.group(1)
-            ext = Path(original_name).suffix.lower()
-            if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+            if Path(original_name).suffix.lower() not in IMAGE_EXTENSIONS:
                 continue
 
-            stored_name = original_name
             try:
-                image_store.put(self.tenant_id, "ingest", stored_name, file_content, create_only=True)
+                uploaded.append(add_ingest_image(
+                    conn, self.db_path, self.tenant_id, original_name, file_content, set_hint))
             except image_store.ImageExists:
                 collisions.append(original_name)
-                continue
-
-            md5 = hashlib.md5(file_content).hexdigest()
-
-            cursor = conn.execute(
-                """INSERT INTO ingest_images (filename, stored_name, md5, status, set_hint, created_at, updated_at)
-                   VALUES (?, ?, ?, 'READY_FOR_OCR', ?, ?, ?)""",
-                (original_name, stored_name, md5, set_hint, ts, ts),
-            )
-            image_id = cursor.lastrowid
-            conn.commit()
-
-            _log_ingest(f"Upload2: {original_name} -> {stored_name} (ID={image_id}, MD5={md5})")
-            uploaded.append({
-                "id": image_id,
-                "filename": original_name,
-                "stored_name": stored_name,
-                "md5": md5,
-            })
-
-            # Submit for background processing (requires API key or fake agent)
-            if _ingest_executor is not None and _can_process(self.tenant_id):
-                _ingest_executor.submit(self.tenant_id, _process_image_background, self.db_path, image_id, self.tenant_id)
 
         conn.close()
         self._send_json({"uploaded": uploaded, "collisions": collisions})
@@ -3057,7 +3706,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         if "mode" in data:
             updates["mode"] = data["mode"]
         if updates:
-            self._ingest2_update_image(conn, image_id, **updates)
+            update_ingest_image(conn, image_id, **updates)
         conn.close()
         self._send_json({"ok": True})
 
@@ -3067,7 +3716,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._send_json(_no_key_error(self.tenant_id, "card identification"), 503)
             return
         conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
+        img = find_ingest_image(conn, image_id)
         if not img:
             conn.close()
             self._send_json({"error": "Image not found"}, 404)
@@ -3079,7 +3728,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
             updated = datetime.fromisoformat(img["updated_at"].replace("Z", "+00:00"))
             if (datetime.now(timezone.utc) - updated).total_seconds() > 600:
-                self._ingest2_update_image(conn, image_id, status="READY_FOR_OCR")
+                update_ingest_image(conn, image_id, status="READY_FOR_OCR")
                 img["status"] = "READY_FOR_OCR"
 
         if img["status"] not in ("READY_FOR_OCR",):
@@ -3088,7 +3737,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             return
 
         # Mark as processing
-        self._ingest2_update_image(conn, image_id, status="PROCESSING")
+        update_ingest_image(conn, image_id, status="PROCESSING")
 
         # Set up SSE response
         self.send_response(200)
@@ -3113,7 +3762,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             _log_ingest(f"Error processing image {image_id}: {e}")
             send_event("error", {"message": str(e)})
             partial_trace = getattr(e, "agent_trace", [])
-            self._ingest2_update_image(
+            update_ingest_image(
                 conn, image_id,
                 status="READY_FOR_OCR",
                 agent_trace=json.dumps(partial_trace) if partial_trace else None,
@@ -3129,7 +3778,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         )
 
         # Save all state to DB
-        self._ingest2_update_image(conn, image_id,
+        update_ingest_image(conn, image_id,
             status="READY_FOR_DISAMBIGUATION",
             ocr_result=json.dumps(ocr_fragments),
             claude_result=json.dumps(claude_cards),
@@ -3163,7 +3812,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         from mtg_collector.utils import now_iso
 
         conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
+        img = find_ingest_image(conn, image_id)
         if not img:
             conn.close()
             self._send_json({"error": "Image not found"}, 404)
@@ -3209,7 +3858,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                     )
 
                     disambiguated[card_idx] = printing_id
-                    self._ingest2_update_image(conn, image_id, disambiguated=json.dumps(disambiguated))
+                    update_ingest_image(conn, image_id, disambiguated=json.dumps(disambiguated))
                     conn.commit()
 
                     _log_ingest(f"Auto-confirmed: {printing_id} ({c.get('set_code', '???').upper()} #{c.get('collector_number', '???')})")
@@ -3222,7 +3871,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
             # Check if all done after auto-confirms
             if all(d is not None for d in disambiguated):
-                self._ingest2_update_image(conn, image_id, status="DONE")
+                update_ingest_image(conn, image_id, status="DONE")
 
             conn.close()
             self._send_json({
@@ -3241,7 +3890,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         # All cards done (possibly all auto-confirmed)
         if all(d is not None for d in disambiguated):
-            self._ingest2_update_image(conn, image_id, status="DONE")
+            update_ingest_image(conn, image_id, status="DONE")
             conn.commit()
 
         total_cards = len(disambiguated)
@@ -3250,60 +3899,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json({"done": True, "total_cards": total_cards, "total_done": total_done, "auto_confirmed": auto_confirmed})
 
     def _api_ingest2_confirm(self):
-        """Confirm a candidate: update disambiguated + confirmed_finishes.
-
-        Does NOT create a collection entry — that belongs to batch ingest.
-        """
-        from mtg_collector.db.models import PrintingRepository
-
         data = self._read_json_body()
         if data is None:
             return
-
-        image_id = data["image_id"]
-        card_idx = data["card_idx"]
-        printing_id = data["printing_id"]
-        finish = data.get("finish", "nonfoil")
-
-        conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
-        if not img:
-            conn.close()
-            self._send_json({"error": "Image not found"}, 404)
-            return
-
-        printing_repo = PrintingRepository(conn)
-        printing = printing_repo.get(printing_id)
-        if not printing:
-            conn.close()
-            self._send_json({"error": f"Printing {printing_id} not in local cache"}, 404)
-            return
-
-        # Update disambiguated + confirmed_finishes
-        disambiguated = json.loads(img["disambiguated"]) if img.get("disambiguated") else []
-        while len(disambiguated) <= card_idx:
-            disambiguated.append(None)
-        disambiguated[card_idx] = printing_id
-
-        confirmed_finishes = json.loads(img["confirmed_finishes"]) if img.get("confirmed_finishes") else []
-        while len(confirmed_finishes) <= card_idx:
-            confirmed_finishes.append(None)
-        confirmed_finishes[card_idx] = finish
-
-        self._ingest2_update_image(conn, image_id, disambiguated=json.dumps(disambiguated), confirmed_finishes=json.dumps(confirmed_finishes))
-
-        # Check if all cards done
-        if all(d is not None for d in disambiguated):
-            self._ingest2_update_image(conn, image_id, status="DONE")
-
-        conn.close()
-
-        name = printing.raw_json and json.loads(printing.raw_json).get("name", "???") or "???"
-        set_code = printing.set_code
-        cn = printing.collector_number
-        _log_ingest(f"Confirmed: {name} ({set_code.upper()} #{cn})")
-
-        self._send_json({"ok": True, "name": name, "set_code": set_code, "collector_number": cn})
+        self._ingest2_run(
+            confirm_card, data["image_id"], data["card_idx"], data["printing_id"],
+            data.get("finish", "nonfoil"))
 
     def _api_ingest2_add_card(self):
         """Add a new card slot to an existing image and confirm it."""
@@ -3323,7 +3924,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         finish = data.get("finish", "nonfoil")
 
         conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
+        img = find_ingest_image(conn, image_id)
         if not img:
             conn.close()
             self._send_json({"error": "Image not found"}, 404)
@@ -3381,7 +3982,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         if all(d is not None for d in disambiguated):
             status_update["status"] = "DONE"
 
-        self._ingest2_update_image(
+        update_ingest_image(
             conn, image_id,
             disambiguated=json.dumps(disambiguated),
             scryfall_matches=json.dumps(scryfall_matches),
@@ -3411,7 +4012,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         card_idx = data["card_idx"]
 
         conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
+        img = find_ingest_image(conn, image_id)
         if not img:
             conn.close()
             self._send_json({"error": "Image not found"}, 404)
@@ -3471,7 +4072,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         else:
             status_update["status"] = "READY_FOR_DISAMBIGUATION"
 
-        self._ingest2_update_image(
+        update_ingest_image(
             conn, image_id,
             disambiguated=json.dumps(disambiguated),
             scryfall_matches=json.dumps(scryfall_matches),
@@ -3491,149 +4092,20 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         data = self._read_json_body()
         if data is None:
             return
-        image_id = data["image_id"]
-        card_idx = data["card_idx"]
 
-        conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
-        if not img:
-            conn.close()
-            self._send_json({"error": "Image not found"}, 404)
-            return
+        def skip(conn):
+            skip_card(conn, data["image_id"], data["card_idx"])
+            return {"ok": True}
 
-        disambiguated = json.loads(img["disambiguated"]) if img.get("disambiguated") else []
-        if card_idx < len(disambiguated):
-            disambiguated[card_idx] = "skipped"
-        self._ingest2_update_image(conn, image_id, disambiguated=json.dumps(disambiguated))
-
-        if all(d is not None for d in disambiguated):
-            self._ingest2_update_image(conn, image_id, status="DONE")
-
-        conn.close()
-        self._send_json({"ok": True})
+        self._ingest2_run(skip)
 
     def _api_ingest2_correct(self):
-        """Correct a mis-identified card: swap collection entry.
-
-        If no collection entry exists yet (pre-batch-ingest), just update
-        the image metadata (disambiguated + confirmed_finishes).
-        """
-        from mtg_collector.db.models import (
-            CollectionEntry,
-            CollectionRepository,
-            PrintingRepository,
-        )
-
         data = self._read_json_body()
         if data is None:
             return
-
-        image_id = data["image_id"]
-        card_idx = data["card_idx"]
-        printing_id = data["printing_id"]
-        finish = data.get("finish", "nonfoil")
-
-        conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
-        if not img:
-            conn.close()
-            self._send_json({"error": "Image not found"}, 404)
-            return
-
-        md5 = img["md5"]
-
-        # Update disambiguated + confirmed_finishes on the image record
-        disambiguated = json.loads(img["disambiguated"]) if img.get("disambiguated") else []
-        if card_idx < len(disambiguated):
-            disambiguated[card_idx] = printing_id
-        confirmed_finishes = json.loads(img["confirmed_finishes"]) if img.get("confirmed_finishes") else []
-        while len(confirmed_finishes) < len(disambiguated):
-            confirmed_finishes.append(None)
-        if card_idx < len(confirmed_finishes):
-            confirmed_finishes[card_idx] = finish
-
-        # Ensure corrected card is in scryfall_matches so recent detail can display it
-        scryfall_matches = json.loads(img["scryfall_matches"]) if img.get("scryfall_matches") else []
-
-        # Find existing ingest_lineage entry for this image+card_idx
-        lineage = conn.execute(
-            "SELECT collection_id FROM ingest_lineage WHERE image_md5 = ? AND card_index = ?",
-            (md5, card_idx),
-        ).fetchone()
-
-        entry_id = None
-        name = "???"
-        set_code = ""
-
-        if lineage:
-            # Has collection entry — swap it
-            old_collection_id = lineage["collection_id"]
-            printing_repo = PrintingRepository(conn)
-            collection_repo = CollectionRepository(conn)
-
-            printing = printing_repo.get(printing_id)
-            if not printing:
-                conn.close()
-                self._send_json({"error": f"Printing {printing_id} not in local cache"}, 404)
-                return
-
-            card_data = printing.get_card_data()
-
-            try:
-                collection_repo.check_deletable(old_collection_id)
-            except ValueError as e:
-                conn.close()
-                self._send_json({"error": str(e)}, 400)
-                return
-
-            entry = CollectionEntry(
-                id=None,
-                printing_id=printing_id,
-                finish=finish,
-                condition="Near Mint",
-                source="ocr_ingest",
-            )
-            entry_id = collection_repo.add(entry)
-
-            conn.execute(
-                "UPDATE ingest_lineage SET collection_id = ? WHERE image_md5 = ? AND card_index = ?",
-                (entry_id, md5, card_idx),
-            )
-            collection_repo.delete_with_lineage(old_collection_id)
-
-            if card_idx < len(scryfall_matches):
-                existing_ids = {c.get("printing_id") or c.get("scryfall_id") for c in scryfall_matches[card_idx]}
-                if printing_id not in existing_ids:
-                    formatted = _format_candidates([card_data]) if card_data else []
-                    scryfall_matches[card_idx] = formatted + scryfall_matches[card_idx]
-
-            name = card_data.get("name", "???") if card_data else "???"
-            set_code = printing.set_code
-            _log_ingest(f"Corrected: {name} ({set_code.upper()}) -> collection ID {entry_id} (replaced {old_collection_id})")
-        else:
-            # No collection entry yet — just update image metadata
-            # Resolve name for response
-            if card_idx < len(scryfall_matches) and scryfall_matches[card_idx]:
-                match = next((c for c in scryfall_matches[card_idx] if (c.get("printing_id") or c.get("scryfall_id")) == printing_id), None)
-                if match:
-                    name = match.get("name", "???")
-                    set_code = match.get("set_code", "")
-
-        self._ingest2_update_image(
-            conn, image_id,
-            disambiguated=json.dumps(disambiguated),
-            confirmed_finishes=json.dumps(confirmed_finishes),
-            scryfall_matches=json.dumps(scryfall_matches),
-        )
-
-        # Check if all cards done
-        if all(d is not None for d in disambiguated):
-            self._ingest2_update_image(conn, image_id, status="DONE")
-
-        conn.commit()
-        conn.close()
-
-        self._send_json({"ok": True, "entry_id": entry_id, "name": name, "set_code": set_code})
+        self._ingest2_run(
+            correct_card, data["image_id"], data["card_idx"], data["printing_id"],
+            data.get("finish", "nonfoil"))
 
     def _api_ingest2_search_card(self):
         """Manual card search during disambiguation."""
@@ -3668,12 +4140,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         # Update scryfall_matches in DB if image_id provided
         if image_id is not None and card_idx is not None:
-            img = self._ingest2_load_image(conn, image_id)
+            img = find_ingest_image(conn, image_id)
             if img and img.get("scryfall_matches"):
                 matches = json.loads(img["scryfall_matches"])
                 if card_idx < len(matches):
                     matches[card_idx] = formatted
-                    self._ingest2_update_image(conn, image_id, scryfall_matches=json.dumps(matches))
+                    update_ingest_image(conn, image_id, scryfall_matches=json.dumps(matches))
         conn.close()
 
         self._send_json({"candidates": formatted})
@@ -3688,7 +4160,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         corrected_cards = data["cards"]  # [{name, set_code, collector_number, ...}]
 
         conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
+        img = find_ingest_image(conn, image_id)
         if not img:
             conn.close()
             self._send_json({"error": "Image not found"}, 404)
@@ -3710,7 +4182,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         disambiguated = [None] * len(corrected_cards)
 
-        self._ingest2_update_image(conn, image_id,
+        update_ingest_image(conn, image_id,
             claude_result=json.dumps(corrected_cards),
             scryfall_matches=json.dumps(all_matches),
             crops=json.dumps(all_crops),
@@ -3724,36 +4196,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_ingest2_reset(self):
         """Reset an image: clear all artifacts + ingest_cache, remove ingested collection entries, requeue for processing."""
-        from mtg_collector.utils import now_iso
-
         data = self._read_json_body()
         if data is None:
             return
 
-        image_id = data["image_id"]
-        conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
-        if not img:
-            conn.close()
-            self._send_json({"error": "Image not found"}, 404)
-            return
+        def reset(conn):
+            reset_image(conn, self.db_path, self.tenant_id, data["image_id"])
+            return {"ok": True, "processing": _can_process(self.tenant_id)}
 
-        try:
-            _reset_ingest_image(conn, image_id, img["md5"], now_iso())
-        except ValueError as e:
-            conn.close()
-            self._send_json({"error": str(e)}, 400)
-            return
-        conn.commit()
-        conn.close()
-
-        _log_ingest(f"Reset image {image_id}: {img['filename']} — requeued for processing")
-
-        # Submit for background processing (requires API key or fake agent)
-        if _ingest_executor is not None and _can_process(self.tenant_id):
-            _ingest_executor.submit(self.tenant_id, _process_image_background, self.db_path, image_id, self.tenant_id)
-
-        self._send_json({"ok": True, "processing": _can_process(self.tenant_id)})
+        self._ingest2_run(reset)
 
     def _api_ingest2_refinish(self):
         """Remove all collection entries for an image so it reappears on Recents for finish re-selection."""
@@ -3761,137 +4212,34 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         if data is None:
             return
 
-        image_id = data["image_id"]
+        def refinish(conn):
+            refinish_image(conn, data["image_id"])
+            return {"ok": True}
 
-        conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
-        if not img:
-            conn.close()
-            self._send_json({"error": "Image not found"}, 404)
-            return
-
-        try:
-            _refinish_ingest_image(conn, image_id, img["md5"])
-        except ValueError as e:
-            conn.close()
-            self._send_json({"error": str(e)}, 400)
-            return
-        conn.commit()
-        conn.close()
-
-        _log_ingest(f"Refinish image {image_id}: {img['filename']}")
-        self._send_json({"ok": True})
+        self._ingest2_run(refinish)
 
     def _api_ingest2_batch_ingest(self):
-        """Ensure all DONE images have collection entries, then mark INGESTED."""
-        from mtg_collector.db.models import (
-            CollectionEntry,
-            CollectionRepository,
-            PrintingRepository,
-        )
-        from mtg_collector.utils import now_iso
-
         data = self._read_json_body()
         if data is None:
             return
 
-        assign_target = data.get("assign_target", "")
-        image_id = data.get("image_id")
-        conn = self._ingest2_db()
-        rows = conn.execute(*_batch_ingest_query(image_id)).fetchall()
+        def file(conn):
+            count, _ = file_ingest_images(
+                conn, data.get("image_id"), data.get("assign_target", ""))
+            return {"ok": True, "count": count}
 
-        printing_repo = PrintingRepository(conn)
-        collection_repo = CollectionRepository(conn)
-        count = 0
-        batch_collection_ids = []
-
-        for row in rows:
-            img = dict(row)
-            disambiguated = json.loads(img["disambiguated"]) if img.get("disambiguated") else []
-
-            for card_idx, sid in enumerate(disambiguated):
-                if not sid or sid in ("skipped", "already_ingested"):
-                    continue
-                # Check if already has a lineage entry (already confirmed)
-                existing = conn.execute(
-                    "SELECT 1 FROM ingest_lineage WHERE image_md5 = ? AND card_index = ?",
-                    (img["md5"], card_idx),
-                ).fetchone()
-                if existing:
-                    continue
-                # Create collection entry
-                printing = printing_repo.get(sid)
-                if not printing:
-                    continue
-                confirmed = json.loads(img["confirmed_finishes"]) if img.get("confirmed_finishes") else []
-                finish = None
-                if card_idx < len(confirmed) and confirmed[card_idx]:
-                    finish = confirmed[card_idx]
-                if not finish:
-                    finishes = json.loads(printing.raw_json).get("finishes", ["nonfoil"]) if printing.raw_json else ["nonfoil"]
-                    finish = finishes[0] if finishes else "nonfoil"
-                entry = CollectionEntry(
-                    id=None,
-                    printing_id=sid,
-                    finish=finish,
-                    condition="Near Mint",
-                    source="ocr_ingest",
-                )
-                entry_id = collection_repo.add(entry)
-                batch_collection_ids.append(entry_id)
-                conn.execute(
-                    """INSERT INTO ingest_lineage (collection_id, image_md5, image_path, card_index, created_at)
-                       VALUES (?, ?, ?, ?, ?)""",
-                    (entry_id, img["md5"], img["stored_name"], card_idx, now_iso()),
-                )
-
-            conn.execute(
-                "UPDATE ingest_images SET status = 'INGESTED' WHERE id = ?",
-                (img["id"],),
-            )
-            count += 1
-
-        conn.commit()
-
-        # Optional deck/binder assignment
-        if assign_target and batch_collection_ids:
-            from mtg_collector.db.models import BinderRepository, DeckRepository
-            if assign_target.startswith("deck:"):
-                did = int(assign_target.split(":")[1])
-                DeckRepository(conn).add_cards(did, batch_collection_ids, zone="mainboard")
-            elif assign_target.startswith("binder:"):
-                bid = int(assign_target.split(":")[1])
-                BinderRepository(conn).add_cards(bid, batch_collection_ids)
-            conn.commit()
-
-        conn.close()
-
-        _log_ingest(f"Batch ingest: processed {count} image(s)")
-        self._send_json({"ok": True, "count": count})
+        self._ingest2_run(file)
 
     def _api_ingest2_delete(self):
-        """Delete an image and its file."""
         data = self._read_json_body()
         if data is None:
             return
 
-        image_id = data["image_id"]
-        conn = self._ingest2_db()
-        img = self._ingest2_load_image(conn, image_id)
-        if not img:
-            conn.close()
-            self._send_json({"error": "Image not found"}, 404)
-            return
+        def delete(conn):
+            delete_image(conn, self.tenant_id, data["image_id"])
+            return {"ok": True}
 
-        # Delete file
-        image_store.delete(self.tenant_id, "ingest", img["stored_name"])
-
-        conn.execute("DELETE FROM ingest_images WHERE id = ?", (image_id,))
-        conn.commit()
-        conn.close()
-
-        _log_ingest(f"Deleted image {image_id}: {img['filename']}")
-        self._send_json({"ok": True})
+        self._ingest2_run(delete)
 
     # ── Ingest image serving (shared by ingest2 frontend) ──
 
@@ -4028,234 +4376,39 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_order_parse(self):
         """Parse order text into structured data."""
-        from mtg_collector.services.order_parser import parse_order
         data = self._read_json_body()
         if data is None:
             return
-        text = data.get("text", "")
-        fmt = data.get("format")
-        if fmt == "auto":
-            fmt = None
-        orders = parse_order(text, fmt)
-        # Serialize to JSON-safe dicts
-        result = []
-        for o in orders:
-            result.append({
-                "order_number": o.order_number,
-                "source": o.source,
-                "seller_name": o.seller_name,
-                "order_date": o.order_date,
-                "subtotal": o.subtotal,
-                "shipping": o.shipping,
-                "tax": o.tax,
-                "total": o.total,
-                "shipping_status": o.shipping_status,
-                "estimated_delivery": o.estimated_delivery,
-                "items": [
-                    {
-                        "card_name": item.card_name,
-                        "set_hint": item.set_hint,
-                        "condition": item.condition,
-                        "foil": item.foil,
-                        "quantity": item.quantity,
-                        "price": item.price,
-                        "treatment": item.treatment,
-                        "rarity_hint": item.rarity_hint,
-                        "collector_number": item.collector_number,
-                    }
-                    for item in o.items
-                ],
-            })
-        self._send_json(result)
+        self._send_json(ingest.parse_orders(data))
 
     def _api_order_resolve(self):
         """Resolve parsed orders against local card database."""
-        from mtg_collector.db.models import (
-            CardRepository,
-            OrderRepository,
-            PrintingRepository,
-            SetRepository,
-        )
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.services.order_parser import ParsedOrder, ParsedOrderItem
-        from mtg_collector.services.order_resolver import compare_to_stored, resolve_orders
-
         data = self._read_json_body()
         if data is None:
             return
-
-        # Reconstruct ParsedOrder objects from JSON
-        orders = []
-        for od in data.get("orders", []):
-            order = ParsedOrder(
-                order_number=od.get("order_number"),
-                source=od.get("source", "tcgplayer"),
-                seller_name=od.get("seller_name"),
-                order_date=od.get("order_date"),
-                subtotal=od.get("subtotal"),
-                shipping=od.get("shipping"),
-                tax=od.get("tax"),
-                total=od.get("total"),
-                shipping_status=od.get("shipping_status"),
-                estimated_delivery=od.get("estimated_delivery"),
-            )
-            for item_d in od.get("items", []):
-                order.items.append(ParsedOrderItem(
-                    card_name=item_d["card_name"],
-                    set_hint=item_d.get("set_hint"),
-                    condition=item_d.get("condition", "Near Mint"),
-                    foil=item_d.get("foil", False),
-                    quantity=item_d.get("quantity", 1),
-                    price=item_d.get("price"),
-                    treatment=item_d.get("treatment"),
-                    rarity_hint=item_d.get("rarity_hint"),
-                    collector_number=item_d.get("collector_number"),
-                ))
-            orders.append(order)
-
-        conn = self._get_conn()
-        init_db(conn)
-
-        card_repo = CardRepository(conn)
-        set_repo = SetRepository(conn)
-        printing_repo = PrintingRepository(conn)
-
-        resolved = resolve_orders(orders, card_repo, set_repo, printing_repo)
-        order_repo = OrderRepository(conn)
-
-        # Serialize
-        result = []
-        for ro in resolved:
-            comparison = compare_to_stored(ro, order_repo, conn)
-            items = []
-            for item in ro.items:
-                items.append({
-                    "card_name": item.card_name or item.parsed.card_name,
-                    "parsed_name": item.parsed.card_name,
-                    "set_hint": item.parsed.set_hint,
-                    "set_code": item.set_code,
-                    "collector_number": item.collector_number,
-                    "printing_id": item.printing_id,
-                    "image_uri": item.image_uri,
-                    "condition": item.parsed.condition,
-                    "foil": item.parsed.foil,
-                    "quantity": item.parsed.quantity,
-                    "price": item.parsed.price,
-                    "treatment": item.parsed.treatment,
-                    "rarity_hint": item.parsed.rarity_hint,
-                    "error": item.error,
-                    "resolved": item.printing_id is not None,
-                })
-            result.append({
-                "order_number": ro.parsed.order_number,
-                "source": ro.parsed.source,
-                "seller_name": ro.parsed.seller_name,
-                "order_date": ro.parsed.order_date,
-                "subtotal": ro.parsed.subtotal,
-                "shipping": ro.parsed.shipping,
-                "tax": ro.parsed.tax,
-                "total": ro.parsed.total,
-                "shipping_status": ro.parsed.shipping_status,
-                "estimated_delivery": ro.parsed.estimated_delivery,
-                "import_state": comparison["import_state"],
-                "differences": comparison["differences"],
-                "items": items,
-            })
-
-        conn.close()
-        self._send_json(result)
+        self._ingest_step(ingest.resolve_order_data, data.get("orders", []))
 
     def _api_order_commit(self):
         """Commit resolved orders to the database."""
-        from mtg_collector.db.models import (
-            CollectionRepository,
-            OrderRepository,
-        )
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.services.order_parser import ParsedOrder, ParsedOrderItem
-        from mtg_collector.services.order_resolver import (
-            ResolvedItem,
-            ResolvedOrder,
-            commit_orders,
-        )
-
         data = self._read_json_body()
         if data is None:
             return
+        self._ingest_step(ingest.commit_order_data, data)
 
-        status = data.get("status", "ordered")
-        source = data.get("source", "order_import")
-
-        # Reconstruct ResolvedOrder objects
-        resolved_orders = []
-        for od in data.get("orders", []):
-            parsed = ParsedOrder(
-                order_number=od.get("order_number"),
-                source=od.get("source", "tcgplayer"),
-                seller_name=od.get("seller_name"),
-                order_date=od.get("order_date"),
-                subtotal=od.get("subtotal"),
-                shipping=od.get("shipping"),
-                tax=od.get("tax"),
-                total=od.get("total"),
-                shipping_status=od.get("shipping_status"),
-                estimated_delivery=od.get("estimated_delivery"),
-            )
-            ro = ResolvedOrder(parsed=parsed)
-            for item_d in od.get("items", []):
-                parsed_item = ParsedOrderItem(
-                    card_name=item_d.get("parsed_name", item_d["card_name"]),
-                    set_hint=item_d.get("set_hint"),
-                    condition=item_d.get("condition", "Near Mint"),
-                    foil=item_d.get("foil", False),
-                    quantity=item_d.get("quantity", 1),
-                    price=item_d.get("price"),
-                    treatment=item_d.get("treatment"),
-                    rarity_hint=item_d.get("rarity_hint"),
-                    collector_number=item_d.get("collector_number"),
-                )
-                ri = ResolvedItem(
-                    parsed=parsed_item,
-                    printing_id=item_d.get("printing_id"),
-                    card_name=item_d.get("card_name"),
-                    set_code=item_d.get("set_code"),
-                    collector_number=item_d.get("collector_number"),
-                    image_uri=item_d.get("image_uri"),
-                    error=item_d.get("error"),
-                )
-                ro.items.append(ri)
-            resolved_orders.append(ro)
+    def _ingest_step(self, step, *args, answer=lambda result: result):
+        """Run one services.ingest step on this request's database and send its answer."""
+        from mtg_collector.db.schema import init_db
 
         conn = self._get_conn()
         try:
             init_db(conn)
-            collection_repo = CollectionRepository(conn)
-            order_repo = OrderRepository(conn)
-
-            from mtg_collector.db.models import BatchRepository
-            batch_repo = BatchRepository(conn)
-
-            summary = commit_orders(
-                resolved_orders, order_repo, collection_repo, conn,
-                status=status, source=source, batch_repo=batch_repo,
-            )
-
-            # Optional deck/binder assignment for newly added cards
-            assign_target = data.get("assign_target", "")
-            if assign_target and summary.get("collection_ids"):
-                from mtg_collector.db.models import BinderRepository, DeckRepository
-                cids = summary["collection_ids"]
-                if assign_target.startswith("deck:"):
-                    did = int(assign_target.split(":")[1])
-                    zone = data.get("assign_zone", "mainboard")
-                    DeckRepository(conn).add_cards(did, cids, zone=zone)
-                elif assign_target.startswith("binder:"):
-                    bid = int(assign_target.split(":")[1])
-                    BinderRepository(conn).add_cards(bid, cids)
-                conn.commit()
+            result = step(conn, *args)
+        except ingest.IngestError as e:
+            self._send_json({"error": str(e)}, e.status)
+            return
         finally:
             conn.close()
-        self._send_json(summary)
+        self._send_json(answer(result))
 
     def _api_collection_history(self, collection_id: int):
         from mtg_collector.routes import collection as route
@@ -4286,15 +4439,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_corners_detect(self):
         """Upload a photo, run Claude Vision corner detection, resolve cards."""
-        if not _has_api_key(self.tenant_id):
-            self._send_json(_no_key_error(self.tenant_id, "corner detection"), 503)
+        try:
+            require_recognition(self.tenant_id, "corner detection")
+        except IngestRefused as e:
+            self._send_json({"error": str(e)}, e.status)
             return
-        from mtg_collector.cli.ingest_ids import RARITY_MAP, lookup_card
-        from mtg_collector.db.models import PrintingRepository, SetRepository
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.services.claude import ClaudeVision
-        from mtg_collector.tenancy.apikey import tenant_api_key
-
         content_type = self.headers.get("Content-Type", "")
         if "multipart/form-data" not in content_type:
             self._send_json({"error": "Expected multipart/form-data"}, 400)
@@ -4324,7 +4473,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 continue
             original_name = filename_match.group(1)
             ext = Path(original_name).suffix.lower()
-            if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+            if ext not in IMAGE_EXTENSIONS:
                 continue
             file_content = data
             break
@@ -4333,262 +4482,28 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "No image file found in upload"}, 400)
             return
 
-        # Save to ingest images dir with timestamped name
-        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        ext = Path(original_name).suffix.lower()
-        stored_name = f"corners_{ts}{ext}"
-        image_store.put(self.tenant_id, "ingest", stored_name, file_content)
-        image_key = stored_name
-
-        _log_ingest(f"Corner detect: saved {original_name} as {stored_name}")
-
-        # Run Claude Vision corner detection
         try:
-            claude = ClaudeVision(api_key=tenant_api_key(self.tenant_id))
-            with image_store.open_temp(self.tenant_id, "ingest", stored_name) as local:
-                detections, skipped = claude.read_card_corners(str(local))
-        except Exception as e:
-            self._send_json({"error": f"Claude Vision error: {e}"}, 500)
+            result = detect_card_corners(
+                self._get_conn, self.tenant_id, original_name, file_content)
+        except IngestRefused as e:
+            self._send_json({"error": str(e)}, e.status)
             return
-
-        if not detections and not skipped:
-            self._send_json({"cards": [], "skipped": [], "errors": ["No card corners detected"], "image_key": image_key})
-            return
-
-        # Resolve each detection using local DB
-        conn = self._get_conn()
-        init_db(conn)
-
-        set_repo = SetRepository(conn)
-        printing_repo = PrintingRepository(conn)
-
-        # Normalize set codes
-        unique_sets = {}
-        errors = []
-        for d in detections:
-            raw = d["set"]
-            if raw.lower() not in unique_sets:
-                normalized = set_repo.normalize_code(raw)
-                if not normalized:
-                    errors.append(f"Unknown set code: {raw} (run `mtg cache all` to populate)")
-                    continue
-                unique_sets[raw.lower()] = normalized
-
-        # Resolve cards
-        resolved_cards = []
-        for d in detections:
-            raw_set = d["set"]
-            if raw_set.lower() not in unique_sets:
-                continue
-            set_code = unique_sets[raw_set.lower()]
-
-            cn_raw = d["collector_number"]
-            cn_stripped = cn_raw.lstrip("0") or "0"
-
-            rarity_code = d.get("rarity", "C")
-            if rarity_code not in RARITY_MAP:
-                rarity_code = "C"
-            rarity_expected = RARITY_MAP[rarity_code]
-
-            card_data = lookup_card(set_code, cn_raw, cn_stripped, rarity_expected, printing_repo)
-            if not card_data:
-                if rarity_expected == "token":
-                    errors.append(f"Token not found: {rarity_code} {cn_raw} in t{set_code} (run `mtg cache all` to refresh token data)")
-                else:
-                    errors.append(f"Card not found: {rarity_code} {cn_raw} {set_code.upper()} (run `mtg cache all` to populate)")
-                continue
-
-            # Extract image URI
-            image_uri = None
-            if "image_uris" in card_data:
-                image_uri = card_data["image_uris"].get("normal") or card_data["image_uris"].get("small")
-            elif "card_faces" in card_data and card_data["card_faces"]:
-                face = card_data["card_faces"][0]
-                if "image_uris" in face:
-                    image_uri = face["image_uris"].get("normal") or face["image_uris"].get("small")
-
-            resolved_cards.append({
-                "printing_id": card_data["id"],
-                "name": card_data.get("name", "Unknown"),
-                "image_uri": image_uri,
-                "set_code": set_code,
-                "collector_number": card_data.get("collector_number", cn_raw),
-                "rarity": card_data.get("rarity", rarity_expected),
-                "foil": d.get("foil", False),
-                "condition": "Near Mint",
-            })
-
-        # Check for Jumpstart face card (rarity "F") and look up deck theme
-        jumpstart_info = None
-        for d in detections:
-            if d.get("rarity") == "F":
-                raw_set = d["set"]
-                if raw_set.lower() in unique_sets:
-                    js_set = unique_sets[raw_set.lower()]
-                    js_cn_raw = d["collector_number"]
-                    js_cn_stripped = js_cn_raw.lstrip("0") or "0"
-                    row = conn.execute(
-                        """SELECT spc.source_name, sp.set_code, sp.name
-                           FROM printings p
-                           JOIN mtgjson_uuid_map um ON p.set_code = um.set_code AND p.collector_number = um.collector_number
-                           JOIN sealed_product_cards spc ON um.uuid = spc.mtgjson_uuid
-                           JOIN sealed_products sp ON spc.sealed_product_uuid = sp.uuid
-                           WHERE p.set_code = ? AND p.collector_number IN (?, ?)
-                             AND spc.source_type = 'deck' AND spc.source_name IS NOT NULL
-                           LIMIT 1""",
-                        (js_set, js_cn_raw, js_cn_stripped),
-                    ).fetchone()
-                    if row:
-                        jumpstart_info = {
-                            "set_code": row[1],
-                            "theme": row[0],
-                            "product_name": row[2],
-                        }
-                break  # first F card wins
-
-        conn.close()
-
-        _log_ingest(f"Corner detect: {len(resolved_cards)} resolved, {len(skipped)} skipped, {len(errors)} errors")
-
-        result = {
-            "cards": resolved_cards,
-            "skipped": skipped,
-            "errors": errors,
-            "image_key": image_key,
-        }
-        if jumpstart_info:
-            result["jumpstart"] = jumpstart_info
-
         self._send_json(result)
 
     def _api_corners_commit(self):
         """Commit reviewed corner-detected cards to collection."""
-        from mtg_collector.db.models import (
-            Batch,
-            BatchRepository,
-            CollectionEntry,
-            CollectionRepository,
-            DeckRepository,
-            PrintingRepository,
-        )
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.utils import (
-            normalize_condition,
-            normalize_finish,
-            now_iso,
-            store_source_image,
-        )
-
         data = self._read_json_body()
         if data is None:
             return
-
-        image_key = data.get("image_key")
-        cards = data.get("cards", [])
-        batch_uuid = data.get("batch_uuid")
-        deck_id = data.get("deck_id")
-        deck_zone = data.get("deck_zone", "mainboard")
-
-        if not cards:
-            self._send_json({"error": "No cards to commit"}, 400)
-            return
-
         conn = self._get_conn()
         try:
-            init_db(conn)
-
-            collection_repo = CollectionRepository(conn)
-            printing_repo = PrintingRepository(conn)
-            batch_repo = BatchRepository(conn)
-
-            # Look up or create batch by UUID
-            batch_id = None
-            if batch_uuid:
-                existing = batch_repo.get_by_uuid(batch_uuid)
-                if existing:
-                    batch_id = existing["id"]
-                else:
-                    batch_id = batch_repo.create(Batch(
-                        id=None,
-                        batch_uuid=batch_uuid,
-                        batch_type="corner",
-                        deck_id=deck_id if deck_id else None,
-                        deck_zone=deck_zone if deck_id else None,
-                    ))
-
-            # Store source image permanently if image_key provided
-            source_image = None
-            md5 = ""
-            if image_key:
-                with image_store.open_temp(self.tenant_id, "ingest", image_key) as local:
-                    md5 = _md5_file(str(local))
-                    source_image = store_source_image(self.tenant_id, local, image_key)
-
-            added = []
-            entry_ids = []
-            for i, card in enumerate(cards):
-                printing_id = card.get("printing_id")
-                if not printing_id:
-                    continue
-
-                printing = printing_repo.get(printing_id)
-                if not printing:
-                    continue
-
-                foil = card.get("foil", False)
-                finish = normalize_finish("foil" if foil else "nonfoil")
-                condition = normalize_condition(card.get("condition", "Near Mint"))
-
-                entry = CollectionEntry(
-                    id=None,
-                    printing_id=printing_id,
-                    finish=finish,
-                    condition=condition,
-                    source="corner_ingest",
-                    source_image=source_image,
-                    batch_id=batch_id,
-                )
-                entry_id = collection_repo.add(entry)
-                entry_ids.append(entry_id)
-
-                # Insert lineage record with batch_id
-                conn.execute(
-                    """INSERT INTO ingest_lineage (collection_id, image_md5, image_path, card_index, batch_id, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?)""",
-                    (entry_id, md5, image_key or "", i, batch_id, now_iso()),
-                )
-
-                name = "???"
-                if printing.raw_json:
-                    name = json.loads(printing.raw_json).get("name", "???")
-
-                added.append({
-                    "entry_id": entry_id,
-                    "name": name,
-                    "printing_id": printing_id,
-                })
-
-                _log_ingest(f"Corner commit: {name} ({printing.set_code.upper()} #{printing.collector_number}) -> collection ID {entry_id}")
-
-            # Update batch card count
-            if batch_id and entry_ids:
-                batch_repo.increment_card_count(batch_id, len(entry_ids))
-
-            # Assign cards to deck if requested
-            if deck_id and entry_ids:
-                deck_repo = DeckRepository(conn)
-                try:
-                    deck_repo.add_cards(int(deck_id), entry_ids, zone=deck_zone)
-                except ValueError as e:
-                    conn.rollback()
-                    self._send_json({"error": str(e)}, 409)
-                    return
-
-            conn.commit()
+            result = commit_corner_cards(conn, self.tenant_id, data)
+        except IngestRefused as e:
+            self._send_json({"error": str(e)}, e.status)
+            return
         finally:
             conn.close()
-
-        self._send_json({"added": added, "batch_id": batch_id})
+        self._send_json(result)
 
     # ── Batch API endpoints ──
 
@@ -4628,487 +4543,66 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json({"batch": batch, "cards": cards, "photos": photos})
 
     def _api_batch_delete(self, batch_id: int):
-        """DELETE /api/batches/:id — reverse a deck_acquire or jumpstart_crack batch.
+        """DELETE /api/batches/:id — delete a batch and the cards it added.
 
-        Refuses with 400 for other batch types. Refuses with 409 if any card
-        has moved. On success deletes all cards and the batch row.
+        404 for an unknown batch, 400 for a kind that cannot be reversed, 409
+        once any of its cards has moved.
         """
-        from mtg_collector.db.models import BatchRepository
-        from mtg_collector.db.schema import init_db
-
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            repo = BatchRepository(conn)
-            batch = repo.get(batch_id)
-            if not batch:
-                self._send_json({"error": "Batch not found"}, 404)
-                return
-            if batch["batch_type"] == "deck_acquire":
-                try:
-                    result = repo.reverse_acquire_batch(batch_id)
-                    conn.commit()
-                except ValueError as e:
-                    self._send_json({"error": str(e)}, 409)
-                    return
-            elif batch["batch_type"] == "jumpstart_crack":
-                try:
-                    result = self._reverse_jumpstart_crack_batch(conn, batch)
-                    conn.commit()
-                except ValueError as e:
-                    self._send_json({"error": str(e)}, 409)
-                    return
-            else:
-                self._send_json(
-                    {"error": f"Cannot reverse batch of type '{batch['batch_type']}'"},
-                    400,
-                )
-                return
-        finally:
-            conn.close()
-        self._send_json(result)
+        self._ingest_step(ingest.delete_batch, batch_id)
 
     def _api_batch_assign_deck(self, batch_id: int, data: dict):
         """Retroactively assign a batch's cards to a deck."""
-        from mtg_collector.db.models import (
-            BatchRepository,
-            DeckRepository,
-        )
-        from mtg_collector.db.schema import init_db
-
-        deck_id = data.get("deck_id")
-        deck_zone = data.get("deck_zone", "mainboard")
-        if not deck_id:
-            self._send_json({"error": "deck_id required"}, 400)
-            return
-
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            batch_repo = BatchRepository(conn)
-            deck_repo = DeckRepository(conn)
-
-            batch = batch_repo.get(batch_id)
-            if not batch:
-                self._send_json({"error": "Batch not found"}, 404)
-                return
-
-            # Get collection IDs for this batch
-            cards = batch_repo.get_cards(batch_id)
-            collection_ids = [c["id"] for c in cards]
-
-            if not collection_ids:
-                self._send_json({"error": "No cards in batch"}, 400)
-                return
-
-            try:
-                deck_repo.add_cards(int(deck_id), collection_ids, zone=deck_zone)
-            except ValueError as e:
-                self._send_json({"error": str(e)}, 409)
-                return
-
-            batch_repo.set_deck(batch_id, int(deck_id), deck_zone)
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "assigned": len(collection_ids)})
+        self._ingest_step(
+            ingest.assign_batch_to_deck, batch_id, data.get("deck_id"),
+            data.get("deck_zone", "mainboard"),
+            answer=lambda assigned: {"ok": True, "assigned": assigned})
 
     def _api_batch_update(self, batch_id: int, data: dict):
         """Update batch metadata (name, product_type, set_code, notes)."""
-        from mtg_collector.db.models import BatchRepository
-        from mtg_collector.db.schema import init_db
-
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            repo = BatchRepository(conn)
-
-            batch = repo.get(batch_id)
-            if not batch:
-                self._send_json({"error": "Batch not found"}, 404)
-                return
-
-            updated = repo.update(
-                batch_id,
-                name=data.get("name", batch["name"]),
-                product_type=data.get("product_type"),
-                set_code=data.get("set_code"),
-                notes=data.get("notes"),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "updated": updated})
+        self._ingest_step(ingest.update_batch, batch_id, data,
+                          answer=lambda updated: {"ok": True, "updated": updated})
 
     # ── Manual ID Ingest API endpoints ──
 
     def _api_ingest_ids_resolve(self):
-        from mtg_collector.cli.ingest_ids import RARITY_MAP, lookup_card
-        from mtg_collector.db.models import PrintingRepository, SetRepository
-        from mtg_collector.db.schema import init_db
-
         data = self._read_json_body()
         if data is None:
             return
-        entries = data.get("entries", [])
-        if not entries:
-            self._send_json({"error": "No entries provided"}, 400)
-            return
-
-        conn = self._get_conn()
-        init_db(conn)
-        set_repo = SetRepository(conn)
-        printing_repo = PrintingRepository(conn)
-
-        # Normalize set codes
-        set_map = {}
-        set_errors = []
-        for e in entries:
-            raw = e.get("set_code", "").strip()
-            if raw.lower() not in set_map:
-                normalized = set_repo.normalize_code(raw)
-                if normalized:
-                    set_map[raw.lower()] = normalized
-                else:
-                    set_errors.append({"set_code": raw, "error": f"Unknown set code '{raw}'"})
-                    set_map[raw.lower()] = None
-
-        resolved = []
-        failed = []
-        for idx, e in enumerate(entries):
-            rarity_code = e.get("rarity", "").upper()
-            if rarity_code not in RARITY_MAP:
-                failed.append({"index": idx, **e, "error": f"Invalid rarity code '{rarity_code}'"})
-                continue
-
-            raw_set = e.get("set_code", "").strip()
-            set_code = set_map.get(raw_set.lower())
-            if not set_code:
-                failed.append({"index": idx, **e, "error": f"Unknown set code '{raw_set}'"})
-                continue
-
-            cn_raw = e.get("collector_number", "").strip()
-            cn_stripped = cn_raw.lstrip("0") or "0"
-            rarity = RARITY_MAP[rarity_code]
-
-            card_data = lookup_card(set_code, cn_raw, cn_stripped, rarity, printing_repo)
-            if not card_data:
-                failed.append({"index": idx, "rarity_code": rarity_code, "collector_number": cn_raw,
-                              "set_code": raw_set, "foil": e.get("foil", False), "error": "Card not found (run `mtg cache all` to populate)"})
-                continue
-
-            actual_rarity = card_data.get("rarity", "")
-            image_uris = card_data.get("image_uris") or {}
-            if not image_uris and card_data.get("card_faces"):
-                image_uris = card_data["card_faces"][0].get("image_uris", {})
-            image_uri = image_uris.get("normal", image_uris.get("small", ""))
-
-            resolved.append({
-                "index": idx,
-                "rarity_code": rarity_code,
-                "rarity": rarity,
-                "collector_number": card_data.get("collector_number", cn_raw),
-                "set_code": set_code,
-                "set_name": card_data.get("set_name", ""),
-                "foil": e.get("foil", False),
-                "printing_id": card_data["id"],
-                "card_name": card_data.get("name", "Unknown"),
-                "image_uri": image_uri,
-                "actual_rarity": actual_rarity,
-                "rarity_mismatch": rarity != "promo" and rarity != "token" and actual_rarity != rarity,
-            })
-
-        conn.close()
-        self._send_json({"resolved": resolved, "failed": failed, "set_errors": set_errors})
+        self._ingest_step(ingest.resolve_ids, data)
 
     def _api_ingest_ids_commit(self):
-        import uuid as _uuid
-
-        from mtg_collector.db.models import (
-            Batch,
-            BatchRepository,
-            CollectionEntry,
-            CollectionRepository,
-            PrintingRepository,
-        )
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.utils import normalize_condition, normalize_finish
-
         data = self._read_json_body()
         if data is None:
             return
-        cards = data.get("cards", [])
-        condition = normalize_condition(data.get("condition", "Near Mint"))
-        source = data.get("source", "manual_id")
-
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            collection_repo = CollectionRepository(conn)
-            printing_repo = PrintingRepository(conn)
-
-            # Optional batch support
-            batch_id = None
-            batch_name = data.get("batch_name")
-            if batch_name:
-                batch_repo = BatchRepository(conn)
-                batch_id = batch_repo.create(Batch(
-                    id=None,
-                    batch_uuid=str(_uuid.uuid4()),
-                    name=batch_name,
-                    batch_type="manual_id",
-                    product_type=data.get("product_type"),
-                    set_code=data.get("batch_set_code"),
-                ))
-
-            added = 0
-            collection_ids = []
-            for card in cards:
-                printing_id = card.get("printing_id")
-                if not printing_id:
-                    continue
-                printing = printing_repo.get(printing_id)
-                if not printing:
-                    continue
-                finish = normalize_finish("foil" if card.get("foil") else "nonfoil")
-                entry = CollectionEntry(id=None, printing_id=printing_id, finish=finish,
-                                       condition=condition, source=source, batch_id=batch_id)
-                new_id = collection_repo.add(entry)
-                collection_ids.append(new_id)
-                added += 1
-
-            # Update batch card count and complete
-            if batch_id and collection_ids:
-                batch_repo.increment_card_count(batch_id, len(collection_ids))
-                batch_repo.complete(batch_id)
-
-            conn.commit()
-
-            # Optional deck/binder assignment
-            assign_target = data.get("assign_target", "")
-            if assign_target and collection_ids:
-                from mtg_collector.db.models import BinderRepository, DeckRepository
-                if assign_target.startswith("deck:"):
-                    did = int(assign_target.split(":")[1])
-                    DeckRepository(conn).add_cards(did, collection_ids, zone="mainboard")
-                elif assign_target.startswith("binder:"):
-                    bid = int(assign_target.split(":")[1])
-                    BinderRepository(conn).add_cards(bid, collection_ids)
-                conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"added": added, "failed": len(cards) - added})
+        self._ingest_step(ingest.commit_ids, data)
 
     # ── CSV Import API endpoints ──
 
     def _api_import_parse(self):
         """Parse CSV text into structured rows."""
-        import tempfile
-
-        from mtg_collector.importers import detect_format, get_importer
-
         data = self._read_json_body()
         if data is None:
             return
-        text = data.get("text", "").strip()
-        fmt = data.get("format", "auto")
-
-        if not text:
-            self._send_json({"error": "No CSV text provided"}, 400)
-            return
-
-        # Write to temp file for existing importer to parse
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".csv", delete=False, encoding="utf-8"
-        ) as tmp:
-            tmp.write(text)
-            tmp_path = tmp.name
-
         try:
-            # Detect format
-            if fmt == "auto":
-                try:
-                    fmt = detect_format(tmp_path)
-                except ValueError as e:
-                    self._send_json({"error": str(e)}, 400)
-                    return
-
-            importer = get_importer(fmt)
-            rows = importer.parse_file(tmp_path)
-
-            # Extract lookup fields for each row
-            parsed_rows = []
-            for row in rows:
-                name, set_code, cn, qty = importer.row_to_lookup(row)
-                parsed_rows.append({
-                    "name": name,
-                    "set_code": set_code,
-                    "collector_number": cn,
-                    "quantity": qty,
-                    "raw": row,
-                })
-
-            self._send_json({"format": fmt, "rows": parsed_rows, "total_rows": len(parsed_rows)})
-        except Exception as e:
-            self._send_json({"error": f"Failed to parse CSV: {e}"}, 400)
-        finally:
-            os.unlink(tmp_path)
+            parsed = ingest.parse_csv(data.get("text", ""), data.get("format", "auto"))
+        except ingest.IngestError as e:
+            self._send_json({"error": str(e)}, e.status)
+            return
+        self._send_json(parsed)
 
     def _api_import_resolve(self):
         """Resolve parsed CSV rows using local DB."""
-        from mtg_collector.db.models import CardRepository, PrintingRepository, SetRepository
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.importers import get_importer
-
         data = self._read_json_body()
         if data is None:
             return
-        fmt = data.get("format")
-        rows = data.get("rows", [])
-
-        if not fmt or not rows:
-            self._send_json({"error": "Missing format or rows"}, 400)
-            return
-
-        importer = get_importer(fmt)
-        conn = self._get_conn()
-        init_db(conn)
-        card_repo = CardRepository(conn)
-        set_repo = SetRepository(conn)
-        printing_repo = PrintingRepository(conn)
-
-        resolved = []
-        total = 0
-        resolved_count = 0
-        failed_count = 0
-
-        for idx, row in enumerate(rows):
-            name = row.get("name")
-            set_code = row.get("set_code")
-            cn = row.get("collector_number")
-            qty = row.get("quantity", 1)
-            total += 1
-
-            printing_id = importer._resolve_card(card_repo, printing_repo, name, set_code, cn)
-            if printing_id:
-                printing = printing_repo.get(printing_id)
-                card = card_repo.get(printing.oracle_id) if printing else None
-                s = set_repo.get(printing.set_code) if printing else None
-                image_uri = printing.image_uri or "" if printing else ""
-
-                resolved.append({
-                    "index": idx,
-                    "name": card.name if card else name,
-                    "set_code": printing.set_code if printing else set_code,
-                    "set_name": s.set_name if s else "",
-                    "collector_number": printing.collector_number if printing else cn,
-                    "quantity": qty,
-                    "printing_id": printing_id,
-                    "image_uri": image_uri,
-                    "resolved": True,
-                    "error": None,
-                    "raw": row.get("raw", {}),
-                })
-                resolved_count += 1
-            else:
-                resolved.append({
-                    "index": idx,
-                    "name": name,
-                    "set_code": set_code,
-                    "collector_number": cn,
-                    "quantity": qty,
-                    "printing_id": None,
-                    "image_uri": "",
-                    "resolved": False,
-                    "error": f"Could not find: {name} ({set_code or 'any set'})",
-                    "raw": row.get("raw", {}),
-                })
-                failed_count += 1
-
-        conn.close()
-        self._send_json({
-            "resolved": resolved,
-            "summary": {"total": total, "resolved": resolved_count, "failed": failed_count},
-        })
+        self._ingest_step(ingest.resolve_csv, data)
 
     def _api_import_commit(self):
         """Commit resolved CSV import cards to the collection."""
-        import uuid as _uuid
-
-        from mtg_collector.db.models import Batch, BatchRepository, CollectionRepository
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.importers import get_importer
-
         data = self._read_json_body()
         if data is None:
             return
-        fmt = data.get("format")
-        cards = data.get("cards", [])
-
-        if not fmt or not cards:
-            self._send_json({"error": "Missing format or cards"}, 400)
-            return
-
-        importer = get_importer(fmt)
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            collection_repo = CollectionRepository(conn)
-
-            # Optional batch support
-            batch_id = None
-            batch_name = data.get("batch_name")
-            if batch_name:
-                batch_repo = BatchRepository(conn)
-                batch_id = batch_repo.create(Batch(
-                    id=None,
-                    batch_uuid=str(_uuid.uuid4()),
-                    name=batch_name,
-                    batch_type="csv_import",
-                    product_type=data.get("product_type"),
-                    set_code=data.get("batch_set_code"),
-                ))
-
-            added = 0
-            errors = []
-            collection_ids = []
-            for card in cards:
-                printing_id = card.get("printing_id")
-                raw = card.get("raw", {})
-                qty = card.get("quantity", 1)
-                if not printing_id:
-                    continue
-                try:
-                    entry = importer.row_to_entry(raw, printing_id)
-                    entry.batch_id = batch_id
-                    for _ in range(qty):
-                        new_id = collection_repo.add(entry)
-                        collection_ids.append(new_id)
-                        added += 1
-                except Exception as e:
-                    errors.append(f"Error adding {card.get('name', '?')}: {e}")
-
-            # Update batch card count and complete
-            if batch_id and collection_ids:
-                batch_repo.increment_card_count(batch_id, len(collection_ids))
-                batch_repo.complete(batch_id)
-
-            conn.commit()
-
-            # Optional deck/binder assignment
-            assign_target = data.get("assign_target", "")
-            if assign_target and collection_ids:
-                from mtg_collector.db.models import BinderRepository, DeckRepository
-                if assign_target.startswith("deck:"):
-                    did = int(assign_target.split(":")[1])
-                    DeckRepository(conn).add_cards(did, collection_ids, zone="mainboard")
-                elif assign_target.startswith("binder:"):
-                    bid = int(assign_target.split(":")[1])
-                    BinderRepository(conn).add_cards(bid, collection_ids)
-                conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"cards_added": added, "cards_skipped": len(cards) - added, "errors": errors})
+        self._ingest_step(ingest.commit_csv, data)
 
     def _api_set_value_data(self, data):
         sets = data.get("sets", [])
@@ -6102,42 +5596,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_builder_commanders(self, params: dict):
         """Autocomplete legendary creatures from collection."""
-        q = params.get("q", [""])[0].strip()
-        if len(q) < 2:
-            self._send_json([])
-            return
+        from mtg_collector.services.deck_builder import DeckBuilderService
+
         conn = self._get_conn()
-        rows = conn.execute(
-            """SELECT DISTINCT c.oracle_id, c.name, c.mana_cost, c.color_identity,
-                      p.printing_id, p.image_uri, p.set_code, p.collector_number
-               FROM cards c
-               JOIN printings p ON p.oracle_id = c.oracle_id
-               JOIN collection col ON col.printing_id = p.printing_id
-               WHERE ((c.type_line LIKE '%Legendary%' AND c.type_line LIKE '%Creature%')
-                  OR c.oracle_text LIKE '%can be your commander%')
-               AND c.name LIKE ?
-               AND col.status = 'owned'
-               ORDER BY c.name
-               LIMIT 20""",
-            (f"%{q}%",),
-        ).fetchall()
-        conn.close()
-        seen = set()
-        results = []
-        for r in rows:
-            if r["oracle_id"] in seen:
-                continue
-            seen.add(r["oracle_id"])
-            results.append({
-                "oracle_id": r["oracle_id"],
-                "name": r["name"],
-                "mana_cost": r["mana_cost"],
-                "color_identity": r["color_identity"],
-                "printing_id": r["printing_id"],
-                "image_uri": r["image_uri"],
-                "set_code": r["set_code"],
-                "collector_number": r["collector_number"],
-            })
+        try:
+            results = DeckBuilderService(conn).find_commanders(params.get("q", [""])[0])
+        finally:
+            conn.close()
         self._send_json(results)
 
     def _api_builder_create(self, data: dict):
@@ -6459,18 +5924,17 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_builder_add_basics(self, deck_id: int, data: dict):
         """Add basic lands to a deck."""
-        basic_map = {"plains": "Plains", "island": "Island", "swamp": "Swamp",
-                     "mountain": "Mountain", "forest": "Forest"}
-        counts = {}
-        for key, name in basic_map.items():
-            val = data.get(key)
-            if val and int(val) > 0:
-                counts[name] = int(val)
-        if not counts:
-            self._send_json({"error": "Specify at least one basic land count"}, 400)
+        from mtg_collector.services.deck_builder import (
+            DeckBuilderService,
+            parse_basic_counts,
+        )
+
+        try:
+            counts = parse_basic_counts(data)
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 400)
             return
         conn = self._get_conn()
-        from mtg_collector.services.deck_builder import DeckBuilderService
         svc = DeckBuilderService(conn)
         try:
             result = svc.add_basics(deck_id, counts)
@@ -6530,244 +5994,45 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_card_by_name(self, params: dict):
         """Look up card(s) by name. Searches both oracle and printing names."""
+        from mtg_collector.services.card_lookup import cards_by_name
+
         name = params.get("name", [""])[0].strip()
         if not name:
             self._send_json({"error": "name parameter is required"}, 400)
             return
         conn = self._get_conn()
-
-        def _attach_printing(oracle_id):
-            """Find best printing (prefer owned) for an oracle_id."""
-            p = conn.execute(
-                """SELECT p.set_code, p.collector_number, p.printing_id,
-                          p.flavor_name
-                   FROM collection col
-                   JOIN printings p ON col.printing_id = p.printing_id
-                   WHERE p.oracle_id = ? AND col.status = 'owned'
-                   ORDER BY col.id DESC LIMIT 1""",
-                (oracle_id,),
-            ).fetchone()
-            if not p:
-                p = conn.execute(
-                    """SELECT p.set_code, p.collector_number, p.printing_id,
-                              p.flavor_name
-                       FROM printings p
-                       JOIN sets s ON s.set_code = p.set_code
-                       WHERE p.oracle_id = ? AND s.digital = 0
-                       ORDER BY s.released_at DESC LIMIT 1""",
-                    (oracle_id,),
-                ).fetchone()
-            return p
-
-        # Exact match — prefer cards with real printings over token-only
-        row = conn.execute(
-            """SELECT c.*,
-                      (SELECT json_extract(p2.raw_json, '$.power')
-                       FROM printings p2 WHERE p2.oracle_id = c.oracle_id
-                       AND p2.raw_json IS NOT NULL LIMIT 1) as power,
-                      (SELECT json_extract(p2.raw_json, '$.toughness')
-                       FROM printings p2 WHERE p2.oracle_id = c.oracle_id
-                       AND p2.raw_json IS NOT NULL LIMIT 1) as toughness
-               FROM cards c
-               WHERE c.name = ?
-               ORDER BY CASE WHEN EXISTS (
-                   SELECT 1 FROM printings p
-                   JOIN sets s ON s.set_code = p.set_code
-                   WHERE p.oracle_id = c.oracle_id AND s.digital = 0
-                     AND s.set_type NOT IN ('token', 'memorabilia')
-               ) THEN 0 ELSE 1 END
-               LIMIT 1""",
-            (name,),
-        ).fetchone()
-        # Fallback: exact match on printing name (flavor_name)
-        if not row:
-            row = conn.execute(
-                """SELECT c.oracle_id, c.name, c.mana_cost, c.type_line,
-                          c.oracle_text, c.colors, c.color_identity, c.cmc
-                   FROM printings p
-                   JOIN cards c ON c.oracle_id = p.oracle_id
-                   WHERE p.flavor_name = ?
-                   LIMIT 1""",
-                (name,),
-            ).fetchone()
-        if row:
-            result = dict(row)
-            printing = _attach_printing(row["oracle_id"])
-            if printing:
-                result["set_code"] = printing["set_code"]
-                result["collector_number"] = printing["collector_number"]
-                result["printing_id"] = printing["printing_id"]
-                if printing["flavor_name"] and printing["flavor_name"] != result["name"]:
-                    result["printing_name"] = printing["flavor_name"]
+        try:
+            results = cards_by_name(conn, name)
+        finally:
             conn.close()
-            self._send_json([result])
-            return
-        # LIKE fallback — search both oracle and printing names
-        rows = conn.execute(
-            """SELECT c.*,
-                      (SELECT json_extract(p2.raw_json, '$.power')
-                       FROM printings p2 WHERE p2.oracle_id = c.oracle_id
-                       AND p2.raw_json IS NOT NULL LIMIT 1) as power,
-                      (SELECT json_extract(p2.raw_json, '$.toughness')
-                       FROM printings p2 WHERE p2.oracle_id = c.oracle_id
-                       AND p2.raw_json IS NOT NULL LIMIT 1) as toughness
-               FROM cards c
-               LEFT JOIN printings p ON p.oracle_id = c.oracle_id
-               LEFT JOIN sets s ON s.set_code = p.set_code
-               WHERE (c.name LIKE ? OR p.flavor_name LIKE ?)
-                 AND (s.digital = 0 AND s.set_type NOT IN ('token', 'memorabilia'))
-               GROUP BY c.oracle_id
-               LIMIT 50""",
-            (f"%{name}%", f"%{name}%"),
-        ).fetchall()
-        results = []
-        for r in rows:
-            card = dict(r)
-            printing = _attach_printing(r["oracle_id"])
-            if printing:
-                card["set_code"] = printing["set_code"]
-                card["collector_number"] = printing["collector_number"]
-                card["printing_id"] = printing["printing_id"]
-                if printing["flavor_name"] and printing["flavor_name"] != card["name"]:
-                    card["printing_name"] = printing["flavor_name"]
-            results.append(card)
-        conn.close()
         self._send_json(results)
 
     # ===== Jumpstart API handlers =====
 
     def _api_jumpstart_find_card(self, data: dict):
         """Search cards with jumpstart-style filters."""
+        from mtg_collector.services.jumpstart import find_cards
+
         conn = self._get_conn()
-        conditions = ["s.digital = 0", "s.set_type NOT IN ('token', 'memorabilia')"]
-        params = []
-        owned = data.get("owned", False)
-
-        if data.get("rarity"):
-            conditions.append("p.rarity = ?")
-            params.append(data["rarity"].lower())
-
-        if data.get("type"):
-            type_map = {
-                "creature": "Creature", "instant": "Instant",
-                "sorcery": "Sorcery", "enchantment": "Enchantment",
-                "artifact": "Artifact", "planeswalker": "Planeswalker",
-            }
-            card_type = type_map.get(data["type"].lower(), data["type"])
-            conditions.append(
-                "(c.type_line LIKE ? AND c.type_line NOT LIKE '%//%' || ? || '%')"
-            )
-            params.append(f"%{card_type}%")
-            params.append(card_type)
-
-        if data.get("cmc") is not None:
-            conditions.append("c.cmc = ?")
-            params.append(float(data["cmc"]))
-
-        if data.get("mv_min") is not None:
-            conditions.append("c.cmc >= ?")
-            params.append(float(data["mv_min"]))
-
-        if data.get("mv_max") is not None:
-            conditions.append("c.cmc <= ?")
-            params.append(float(data["mv_max"]))
-
-        if data.get("color"):
-            color = data["color"].upper()
-            if data.get("type") and data["type"].lower() == "artifact":
-                conditions.append(
-                    "(c.colors = ? OR c.colors = '[]' OR c.colors IS NULL)"
-                )
-                params.append(f'["{color}"]')
-            else:
-                conditions.append("c.colors = ?")
-                params.append(f'["{color}"]')
-
-        if data.get("theme"):
-            theme_pat = f"%{data['theme']}%"
-            conditions.append(
-                "(c.oracle_text LIKE ? OR c.type_line LIKE ? OR c.name LIKE ?"
-                " OR p.flavor_name LIKE ?)"
-            )
-            params.extend([theme_pat] * 4)
-
-        # When owned, join through collection to ensure printing info
-        # comes from an owned printing (not an arbitrary one)
-        collection_join = ""
-        if owned:
-            collection_join = (
-                "JOIN collection col ON col.printing_id = p.printing_id"
-                " AND col.status = 'owned'"
-            )
-
-        where = " AND ".join(conditions)
-        limit = int(data.get("limit", 50))
-
-        query = f"""
-            SELECT c.name as oracle_name, c.mana_cost, c.type_line, c.cmc,
-                   p.rarity, c.oracle_text, c.oracle_id, c.colors, c.color_identity,
-                   COALESCE(p.flavor_name, c.name) as name,
-                   p.set_code, p.collector_number,
-                   json_extract(p.raw_json, '$.power') as power,
-                   json_extract(p.raw_json, '$.toughness') as toughness,
-                   lp.price as price
-            FROM cards c
-            JOIN printings p ON p.oracle_id = c.oracle_id
-            JOIN sets s ON s.set_code = p.set_code
-            {collection_join}
-            LEFT JOIN latest_prices lp ON lp.set_code = p.set_code
-                AND lp.collector_number = p.collector_number
-                AND lp.price_type = 'normal'
-            WHERE {where}
-            GROUP BY c.oracle_id
-            ORDER BY name
-            LIMIT ?
-        """
-        params.append(limit)
-
-        rows = conn.execute(query, params).fetchall()
-        conn.close()
-        results = []
-        for r in rows:
-            row = dict(r)
-            if row["oracle_name"] == row["name"]:
-                row.pop("oracle_name")
-            results.append(row)
+        try:
+            results = find_cards(conn, data)
+        finally:
+            conn.close()
         self._send_json(results)
 
     def _api_jumpstart_printings_by_name(self, data: dict):
         """Resolve card names to owned printing set_code/collector_number."""
+        from mtg_collector.services.jumpstart import printings_by_name
+
         names = data.get("names", [])
         if not names:
             self._send_json({"error": "names array is required"}, 400)
             return
         conn = self._get_conn()
-        results = {}
-        for name in names:
-            # Prefer owned printing — try oracle name then printing name
-            row = conn.execute("""
-                SELECT p.set_code, p.collector_number
-                FROM collection col
-                JOIN printings p ON p.printing_id = col.printing_id
-                JOIN cards c ON c.oracle_id = p.oracle_id
-                WHERE (c.name = ? OR p.flavor_name = ?)
-                    AND col.status = 'owned'
-                LIMIT 1
-            """, (name, name)).fetchone()
-            if not row:
-                row = conn.execute("""
-                    SELECT p.set_code, p.collector_number
-                    FROM printings p
-                    JOIN cards c ON c.oracle_id = p.oracle_id
-                    JOIN sets s ON s.set_code = p.set_code
-                    WHERE (c.name = ? OR p.flavor_name = ?)
-                        AND s.digital = 0
-                    ORDER BY s.released_at DESC LIMIT 1
-                """, (name, name)).fetchone()
-            if row:
-                results[name] = {"set_code": row["set_code"],
-                                 "collector_number": row["collector_number"]}
-        conn.close()
+        try:
+            results = printings_by_name(conn, names)
+        finally:
+            conn.close()
         self._send_json(results)
 
     def _api_jumpstart_sql_search(self, data: dict):
@@ -6832,212 +6097,18 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_jumpstart_insert_deck(self, data: dict):
         """Create a Jumpstart idea deck with expected cards."""
-        color = data.get("color")
-        theme = data.get("theme")
-        description = data.get("description", "")
-        card_names = data.get("cards", [])
-        basics_count = int(data.get("basics", 7))
-
-        if not color or not theme or not card_names:
-            self._send_json(
-                {"error": "color, theme, and cards are required"}, 400)
-            return
-
-        thriving_names = {"W": "Thriving Heath", "U": "Thriving Isle",
-                          "B": "Thriving Moor", "R": "Thriving Bluff",
-                          "G": "Thriving Grove"}
-        basic_names = {"W": "Plains", "U": "Island", "B": "Swamp",
-                       "R": "Mountain", "G": "Forest"}
+        from mtg_collector.services.jumpstart import JumpstartRefused, insert_deck
 
         conn = self._get_conn()
         try:
-            # Check for duplicate deck name
-            deck_name = f"{theme} (Jumpstart)"
-            existing = conn.execute(
-                "SELECT id FROM decks WHERE name = ?", (deck_name,)
-            ).fetchone()
-            if existing:
-                self._send_json(
-                    {"error": f"Deck '{deck_name}' already exists (id={existing[0]})"}, 409)
-                return
-
-            # Resolve all card names to printing_ids
-            def _resolve_printing(name):
-                # Go straight through printings — owned copy preferred
-                # Match by oracle name OR printing name (flavor_name)
-                row = conn.execute(
-                    """SELECT p.printing_id FROM collection col
-                       JOIN printings p ON col.printing_id = p.printing_id
-                       JOIN cards c ON p.oracle_id = c.oracle_id
-                       JOIN sets s ON p.set_code = s.set_code
-                       WHERE (c.name = ?
-                              OR p.flavor_name = ?)
-                         AND col.status = 'owned'
-                         AND s.set_type NOT IN ('token', 'memorabilia')
-                       ORDER BY s.released_at DESC LIMIT 1""",
-                    (name, name),
-                ).fetchone()
-                if row:
-                    return row[0], None
-                # Fall back to any real printing
-                row = conn.execute(
-                    """SELECT p.printing_id FROM printings p
-                       JOIN cards c ON p.oracle_id = c.oracle_id
-                       JOIN sets s ON p.set_code = s.set_code
-                       WHERE (c.name = ?
-                              OR p.flavor_name = ?)
-                         AND s.digital = 0
-                         AND s.set_type NOT IN ('token', 'memorabilia')
-                       ORDER BY s.released_at DESC LIMIT 1""",
-                    (name, name),
-                ).fetchone()
-                if row:
-                    return row[0], None
-                return None, f"No non-digital printing for: {name}"
-
-            def _ensure_in_collection(name):
-                oracle = conn.execute(
-                    "SELECT oracle_id FROM cards WHERE name = ?", (name,)
-                ).fetchone()
-                if not oracle:
-                    oracle = conn.execute(
-                        """SELECT c.oracle_id FROM printings p
-                           JOIN cards c ON c.oracle_id = p.oracle_id
-                           WHERE p.flavor_name = ?
-                           LIMIT 1""",
-                        (name,),
-                    ).fetchone()
-                if not oracle:
-                    return
-                oid = oracle[0]
-                existing = conn.execute(
-                    """SELECT col.id FROM collection col
-                       JOIN printings p ON col.printing_id = p.printing_id
-                       WHERE p.oracle_id = ? AND col.status = 'owned' LIMIT 1""",
-                    (oid,),
-                ).fetchone()
-                if existing:
-                    return
-                printing = conn.execute(
-                    """SELECT p.printing_id FROM printings p
-                       JOIN sets s ON s.set_code = p.set_code
-                       WHERE p.oracle_id = ? AND s.digital = 0
-                       ORDER BY s.released_at DESC LIMIT 1""",
-                    (oid,),
-                ).fetchone()
-                if printing:
-                    from mtg_collector.utils import now_iso
-                    conn.execute(
-                        """INSERT INTO collection (printing_id, finish, status, source,
-                                                   acquired_at, card_name)
-                           VALUES (?, 'nonfoil', 'owned', 'manual', ?,
-                                   (SELECT card_name FROM printings WHERE printing_id = ?))""",
-                        (printing[0], now_iso(), printing[0]),
-                    )
-
-            expected_cards = []
-            for name in card_names:
-                pid, err = _resolve_printing(name)
-                if err:
-                    self._send_json({"error": err}, 400)
-                    return
-                expected_cards.append({"printing_id": pid, "zone": "mainboard",
-                                       "quantity": 1, "name": name})
-
-            # Ensure thriving land in collection and resolve
-            if color == "C":
-                pass  # Colorless decks have no thriving/basic lands
-            elif len(color) == 1:
-                thriving_name = thriving_names.get(color)
-                basic_name = basic_names.get(color)
-                if not thriving_name:
-                    self._send_json({"error": f"Invalid color: {color}"}, 400)
-                    return
-                _ensure_in_collection(thriving_name)
-                thriving_pid, err = _resolve_printing(thriving_name)
-                if err:
-                    self._send_json({"error": err}, 400)
-                    return
-                basic_pid, err = _resolve_printing(basic_name)
-                if err:
-                    self._send_json({"error": err}, 400)
-                    return
-
-                expected_cards.append({"printing_id": thriving_pid, "zone": "mainboard",
-                                       "quantity": 1, "name": thriving_name})
-                expected_cards.append({"printing_id": basic_pid, "zone": "mainboard",
-                                       "quantity": basics_count, "name": basic_name})
-            else:
-                # Multicolor: one thriving land for the first color,
-                # split basics evenly between colors
-                colors = list(color)
-                first_color = colors[0]
-                thriving_name = thriving_names.get(first_color)
-                if not thriving_name:
-                    self._send_json({"error": f"Invalid color: {color}"}, 400)
-                    return
-                _ensure_in_collection(thriving_name)
-                thriving_pid, err = _resolve_printing(thriving_name)
-                if err:
-                    self._send_json({"error": err}, 400)
-                    return
-                expected_cards.append({"printing_id": thriving_pid, "zone": "mainboard",
-                                       "quantity": 1, "name": thriving_name})
-                # Split basics: e.g. 7 basics across 2 colors → 4 + 3
-                per_color = basics_count // len(colors)
-                remainder = basics_count % len(colors)
-                for i, c in enumerate(colors):
-                    bname = basic_names.get(c)
-                    if not bname:
-                        self._send_json({"error": f"Invalid color in pair: {c}"}, 400)
-                        return
-                    qty = per_color + (1 if i < remainder else 0)
-                    if qty > 0:
-                        bpid, err = _resolve_printing(bname)
-                        if err:
-                            self._send_json({"error": err}, 400)
-                            return
-                        expected_cards.append({"printing_id": bpid, "zone": "mainboard",
-                                               "quantity": qty, "name": bname})
-
-            # Dedup by (printing_id, zone) — card list may already contain
-            # a land that was also auto-appended above
-            deduped = {}
-            for card in expected_cards:
-                key = (card["printing_id"], card["zone"])
-                if key in deduped:
-                    deduped[key]["quantity"] += card["quantity"]
-                else:
-                    deduped[key] = dict(card)
-            expected_cards = list(deduped.values())
-
-            # Create deck
-            from mtg_collector.utils import now_iso
-            ts = now_iso()
-            conn.execute(
-                """INSERT INTO decks (name, description, format, state_id,
-                   origin_set_code, origin_theme, is_precon, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (deck_name, description, "jumpstart", 1, "J25", theme, 0, ts, ts),
-            )
-            deck_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-
-            for card in expected_cards:
-                conn.execute(
-                    """INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity)
-                       VALUES (?, ?, ?, ?)""",
-                    (deck_id, card["printing_id"], card["zone"], card["quantity"]),
-                )
-
+            result = insert_deck(conn, data)
             conn.commit()
-
-            self._send_json({
-                "deck_id": deck_id,
-                "name": deck_name,
-                "cards": expected_cards,
-            }, 201)
+        except JumpstartRefused as e:
+            self._send_json({"error": str(e)}, e.status)
+            return
         finally:
             conn.close()
+        self._send_json(result, 201)
 
     # ===== Binder API handlers =====
 
@@ -7060,15 +6131,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(binder)
 
     def _api_binder_create(self, data: dict):
-        name = data.get("name")
-        if not name:
-            self._send_json({"error": "name is required"}, 400)
-            return
         conn = self._get_conn()
         from mtg_collector.db.models import Binder, BinderRepository
         repo = BinderRepository(conn)
         binder = Binder(
-            id=None, name=name, description=data.get("description"),
+            id=None, name=data.get("name"), description=data.get("description"),
             color=data.get("color"), binder_type=data.get("binder_type"),
             storage_location=data.get("storage_location"),
         )
@@ -7076,6 +6143,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             binder_id = repo.add(binder)
             conn.commit()
             result = repo.get(binder_id)
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 400)
+            return
         finally:
             conn.close()
         self._send_json(result, 201)
@@ -7091,6 +6161,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             repo.update(binder_id, data)
             conn.commit()
             result = repo.get(binder_id)
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 400)
+            return
         finally:
             conn.close()
         self._send_json(result)
@@ -7116,17 +6189,20 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn.close()
         self._send_json(cards)
 
-    def _api_binder_add_cards(self, binder_id: int, data: dict):
+    def _binder_copy_call(self, data: dict, act):
+        """Run ``act(repo, collection_ids)`` and answer with the number it changed."""
         collection_ids = data.get("collection_ids", [])
         if not collection_ids:
             self._send_json({"error": "collection_ids is required"}, 400)
             return
         conn = self._get_conn()
-        from mtg_collector.db.models import BinderRepository
-        repo = BinderRepository(conn)
+        from mtg_collector.db.models import BinderNotFound, BinderRepository
         try:
-            count = repo.add_cards(binder_id, collection_ids)
+            count = act(BinderRepository(conn), collection_ids)
             conn.commit()
+        except BinderNotFound as e:
+            self._send_json({"error": str(e)}, 404)
+            return
         except ValueError as e:
             self._send_json({"error": str(e)}, 409)
             return
@@ -7134,35 +6210,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             conn.close()
         self._send_json({"ok": True, "count": count})
 
+    def _api_binder_add_cards(self, binder_id: int, data: dict):
+        self._binder_copy_call(data, lambda repo, ids: repo.add_cards(binder_id, ids))
+
     def _api_binder_remove_cards(self, binder_id: int, data: dict):
-        collection_ids = data.get("collection_ids", [])
-        if not collection_ids:
-            self._send_json({"error": "collection_ids is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import BinderRepository
-        repo = BinderRepository(conn)
-        try:
-            count = repo.remove_cards(binder_id, collection_ids)
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "count": count})
+        self._binder_copy_call(data, lambda repo, ids: repo.remove_cards(binder_id, ids))
 
     def _api_binder_move_cards(self, binder_id: int, data: dict):
-        collection_ids = data.get("collection_ids", [])
-        if not collection_ids:
-            self._send_json({"error": "collection_ids is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import BinderRepository
-        repo = BinderRepository(conn)
-        try:
-            count = repo.move_cards(collection_ids, binder_id)
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "count": count})
+        self._binder_copy_call(data, lambda repo, ids: repo.move_cards(ids, binder_id))
 
     # ===== Collection View API handlers =====
 
@@ -7283,76 +6338,45 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn.close()
         self._send_json(entries)
 
-    def _api_wishlist_add(self, data: dict):
-        """Add a wishlist entry."""
-        from mtg_collector.db.models import (
-            CardRepository,
-            PrintingRepository,
-            WishlistEntry,
-            WishlistRepository,
-        )
+    def _api_wishlist_get(self, wid: int):
+        """One wishlist entry."""
+        from mtg_collector.db.models import WishlistRepository
         from mtg_collector.db.schema import init_db
-        from mtg_collector.utils import now_iso
-
-        name = data.get("name", "").strip()
-        if not name:
-            self._send_json({"error": "name is required"}, 400)
-            return
 
         conn = self._get_conn()
         try:
             init_db(conn)
-
-            card_repo = CardRepository(conn)
-            printing_repo = PrintingRepository(conn)
-
-            card = card_repo.get_by_name(name) or card_repo.search_by_name(name)
-            if not card:
-                self._send_json({"error": f"No card found matching '{name}' (run `mtg cache all` to populate)"}, 404)
-                return
-
-            oracle_id = card.oracle_id
-            set_code = data.get("set_code")
-            printing_id = None
-
-            if set_code:
-                cn = data.get("collector_number")
-                printings = printing_repo.get_by_oracle_id(oracle_id)
-                for p in printings:
-                    if p.set_code == set_code.lower():
-                        if cn and p.collector_number != cn:
-                            continue
-                        printing_id = p.printing_id
-                        break
-
-            repo = WishlistRepository(conn)
-            entry = WishlistEntry(
-                id=None,
-                oracle_id=oracle_id,
-                printing_id=printing_id,
-                max_price=data.get("max_price"),
-                priority=data.get("priority", 0),
-                notes=data.get("notes"),
-                added_at=now_iso(),
-                source="server",
-            )
-            new_id = repo.add(entry)
-            conn.commit()
+            entry = WishlistRepository(conn).view(wid)
         finally:
             conn.close()
 
-        self._send_json({"id": new_id, "name": card.name, "oracle_id": oracle_id, "printing_id": printing_id})
+        if entry is None:
+            self._send_json({"error": "Not found"}, 404)
+        else:
+            self._send_json(entry)
+
+    def _api_wishlist_add(self, data: dict):
+        """Add a wishlist entry."""
+        from mtg_collector.db.schema import init_db
+        from mtg_collector.db.wishlist_writes import WishlistRefused, add_entry
+
+        conn = self._get_conn()
+        try:
+            init_db(conn)
+            entry = add_entry(conn, data, "server")
+            conn.commit()
+        except WishlistRefused as e:
+            self._send_json({"error": str(e)}, e.status)
+            return
+        finally:
+            conn.close()
+
+        self._send_json(entry)
 
     def _api_wishlist_bulk_add(self, data: dict):
         """Bulk-add cards to the wishlist."""
-        from mtg_collector.db.models import (
-            CardRepository,
-            PrintingRepository,
-            WishlistEntry,
-            WishlistRepository,
-        )
         from mtg_collector.db.schema import init_db
-        from mtg_collector.utils import now_iso
+        from mtg_collector.db.wishlist_writes import add_entry
 
         cards = data.get("cards", [])
         if not cards:
@@ -7363,45 +6387,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             init_db(conn)
 
-            card_repo = CardRepository(conn)
-            printing_repo = PrintingRepository(conn)
-            wishlist_repo = WishlistRepository(conn)
-
             added = []
             errors = []
 
             for item in cards:
                 name = (item.get("name") or "").strip()
-                if not name:
-                    errors.append({"name": name, "error": "name is required"})
-                    continue
-                set_code = item.get("set_code")
-                cn = item.get("collector_number")
                 try:
-                    card = card_repo.get_by_name(name) or card_repo.search_by_name(name)
-                    if not card:
-                        errors.append({"name": name, "error": f"No card found matching '{name}'"})
-                        continue
-                    oracle_id = card.oracle_id
-                    printing_id = None
-                    if set_code:
-                        printings = printing_repo.get_by_oracle_id(oracle_id)
-                        for p in printings:
-                            if p.set_code == set_code.lower():
-                                if cn and p.collector_number != cn:
-                                    continue
-                                printing_id = p.printing_id
-                                break
-                    entry = WishlistEntry(
-                        id=None,
-                        oracle_id=oracle_id,
-                        printing_id=printing_id,
-                        priority=item.get("priority", 0),
-                        added_at=now_iso(),
-                        source="server",
-                    )
-                    new_id = wishlist_repo.add(entry)
-                    added.append({"id": new_id, "name": card.name, "oracle_id": oracle_id, "printing_id": printing_id})
+                    added.append(add_entry(conn, item, "server"))
                 except Exception as exc:
                     errors.append({"name": name, "error": str(exc)})
 
@@ -7409,6 +6401,27 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         finally:
             conn.close()
         self._send_json({"added": added, "errors": errors})
+
+    def _api_wishlist_update(self, wid: int, data: dict):
+        """Change a wishlist entry (partial update)."""
+        from mtg_collector.db.schema import init_db
+        from mtg_collector.db.wishlist_writes import WishlistRefused, update_entry
+
+        conn = self._get_conn()
+        try:
+            init_db(conn)
+            entry = update_entry(conn, wid, data)
+            conn.commit()
+        except WishlistRefused as e:
+            self._send_json({"error": str(e)}, e.status)
+            return
+        finally:
+            conn.close()
+
+        if entry is None:
+            self._send_json({"error": "Not found"}, 404)
+        else:
+            self._send_json(entry)
 
     def _api_wishlist_delete(self, wid: int):
         """Delete a wishlist entry."""
@@ -8046,63 +7059,6 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             "theme": row["base_name"],
             "variation": row["variation"],
         })
-
-    def _reverse_jumpstart_crack_batch(self, conn, batch: dict) -> dict:
-        """Reverse a jumpstart_crack batch: restore sealed entry and delete cards.
-
-        Raises ValueError naming moved cards if any card has been assigned to a
-        deck or binder, or is no longer owned. No changes are made on ValueError.
-        Returns {"deleted_cards": N, "batch_id": id}.
-        """
-        import json as _json
-
-        from mtg_collector.db.models import CollectionRepository, SealedCollectionRepository
-
-        batch_id = batch["id"]
-
-        rows = conn.execute(
-            """SELECT c.id, c.status, c.binder_id,
-                      COALESCE(c.card_name, 'card #' || c.id) AS name,
-                      (SELECT 1 FROM deck_cards dc
-                       WHERE dc.collection_id = c.id LIMIT 1) AS in_deck,
-                      (SELECT 1 FROM cube_copies cc
-                       WHERE cc.collection_id = c.id) AS in_cube
-               FROM collection c WHERE c.batch_id = ?""",
-            (batch_id,),
-        ).fetchall()
-
-        moved = [
-            r["name"]
-            for r in rows
-            if r["status"] != "owned" or r["binder_id"] is not None or r["in_deck"]
-            or r["in_cube"]
-        ]
-        if moved:
-            names = ", ".join(moved[:10])
-            suffix = f" (and {len(moved) - 10} more)" if len(moved) > 10 else ""
-            raise ValueError(
-                f"Cannot undo: {len(moved)} card(s) have moved — {names}{suffix}"
-            )
-
-        notes = batch.get("notes") or ""
-        sealed_collection_id = None
-        try:
-            sealed_collection_id = _json.loads(notes).get("sealed_collection_id")
-        except (ValueError, TypeError):
-            pass
-
-        if sealed_collection_id is not None:
-            sealed_repo = SealedCollectionRepository(conn)
-            sealed_entry = sealed_repo.get(int(sealed_collection_id))
-            if sealed_entry and sealed_entry.status == "opened":
-                sealed_repo.dispose(int(sealed_collection_id), "owned")
-
-        ids = [r["id"] for r in rows]
-        collection_repo = CollectionRepository(conn)
-        result = collection_repo.bulk_delete(ids)
-        conn.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
-
-        return {"deleted_cards": len(result["deleted"]), "batch_id": batch_id}
 
     def _api_sealed_price_history(self, tcgplayer_product_id: str):
         """Return price time series for a sealed product."""
