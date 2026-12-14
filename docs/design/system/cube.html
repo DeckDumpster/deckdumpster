@@ -19,6 +19,10 @@
 .tiles-wrap { padding: 0 var(--space-4) var(--space-12); }
 .tiles-wrap .group > h2 { margin-top: var(--space-4); }
 @media (max-width: 599px) { .phead { padding-bottom: var(--space-2); } .phead .meterbox { margin-top: var(--space-2); } .chips { padding-block: var(--space-1); } }
+/* The toolbar and the jump chips stick together under the site header. */
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.stickybar .chips { border-bottom: 1px solid var(--border); }
 .hist { padding: var(--space-4) var(--space-4) var(--space-12); max-width: 800px; }
 .popover .menu-list { box-shadow: 0 8px 24px #0006; }
 /* design-review dock: not part of the page */
@@ -57,6 +61,7 @@
   <span class="note not-phone">Changes save as you make them.</span>
 </div>
 
+<div class="stickybar" id="stickybar">
 <div class="toolbar" id="toolbar">
   <div class="search"><input class="field" id="q" placeholder="Search this cube" aria-label="Search this cube"></div>
   <div class="seg only-wide" role="group" aria-label="Status" id="status"></div>
@@ -66,7 +71,8 @@
   <button class="btn only-narrow" id="filters">Filters<span class="num" id="nfilt"></span></button>
   <div class="seg" role="group" aria-label="View" id="view"></div>
 </div>
-<div class="chips only-phone" id="colchips" role="group" aria-label="Colour"></div>
+<div class="chips" id="colchips" hidden role="group" aria-label="Colour"></div>
+</div>
 
 <main id="cards"></main>
 <main id="history" class="hist" hidden></main>
@@ -123,7 +129,7 @@ const VIEWS = [['columns', '▥', 'Columns'], ['list', '☰', 'List'], ['images'
 
 // ── State ──────────────────────────────────────────────────
 const phone = matchMedia('(max-width: 599px)');
-const S = { tab: 'cards', view: 'columns', group: 'colour', sort: 'mv', status: 'all', colours: new Set(), q: '', edit: false, phoneColour: 'W', sim: new URLSearchParams(location.search).has('sim') };
+const S = { tab: 'cards', view: 'columns', group: 'colour', sort: 'mv', status: 'all', colours: new Set(), q: '', edit: false, sim: new URLSearchParams(location.search).has('sim') };
 let CUBE, CARDS = [], sheet;
 
 // A cube line, in the shape the components take, with its standing: how many copies are held in the
@@ -206,17 +212,51 @@ function crow(c) {
   return `<div class="crow" data-i="${c.i}" tabindex="0" title="${esc(c.name)}${c.top !== 'held' ? ' — ' + esc(stateText(c)) : ''}">
     <span class="qty num">${c.qty}</span><span class="nm st-${c.top}">${esc(c.name.split(' // ')[0])}</span>${DD.cost(c.mana_cost)}</div>`;
 }
+const groupIcon = k => S.group === 'colour' ? `<i class="ms ${COLOURS.find(c => c[0] === k)[2]} ms-cost"></i>` : '';
 function renderColumns(cards) {
   const sub = S.group === 'type' ? 'colour' : 'type';
-  let cols = grouped(cards, S.group);
-  if (phone.matches) {
-    $('colchips').innerHTML = cols.map(g => `<button class="chip" data-pc="${g.k}" aria-pressed="${g.k === S.phoneColour}">${S.group === 'colour' ? `<i class="ms ${COLOURS.find(c => c[0] === g.k)[2]} ms-cost"></i>` : ''}${esc(g.name)} <span class="num">${g.list.length}</span></button>`).join('');
-    if (!cols.some(g => g.k === S.phoneColour) && cols.length) S.phoneColour = cols[0].k;
-    cols = cols.filter(g => g.k === S.phoneColour);
-    requestAnimationFrame(() => document.querySelector('#colchips [aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' }));
-  }
-  return `<div class="colcards" id="colcards">${cols.map(g => `<div class="col"><h2>${S.group === 'colour' ? `<i class="ms ${COLOURS.find(c => c[0] === g.k)[2]} ms-cost"></i>` : ''}${esc(g.name)}<span class="num">${g.list.length}</span></h2>
-    ${grouped(g.list, sub).map(s => `<h3>${esc(s.name)} · ${s.list.length}</h3>${s.list.map(crow).join('')}`).join('')}</div>`).join('')}</div>`;
+  const sections = grouped(cards, S.group);
+  // The chips are a jump index, shown only when the flow is down to one column (see layoutColumns).
+  $('colchips').innerHTML = sections.map(g => `<button class="chip" data-jump="${g.k}">${groupIcon(g.k)}${esc(g.name)} <span class="num">${g.list.length}</span></button>`).join('');
+  return `<div class="colcards" id="colcards">${sections.map(g => `<section class="cgroup"><h2 id="g-${g.k}">${groupIcon(g.k)}${esc(g.name)}<span class="num">${g.list.length}</span></h2>
+    ${grouped(g.list, sub).map(s => `<h3>${groupIcon(g.k)}${esc(s.name)} · ${s.list.length}</h3>${s.list.map(crow).join('')}`).join('')}</section>`).join('')}</div>`;
+}
+
+// Column width from the content: measure the width every row needs untruncated, and size columns to the
+// 95th percentile, so about one name in twenty truncates. Measured once over the whole cube so the width
+// doesn't jump between filters.
+const FIT = 0.95, MIN_ROWS_PER_COL = 12;
+let COLW = null;
+function measureColw() {
+  const box = document.createElement('div');
+  box.className = 'colcards'; box.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;column-width:auto;column-count:1;width:auto';
+  box.innerHTML = CARDS.map(crow).join('');
+  document.body.append(box);
+  const need = [...box.querySelectorAll('.crow')].map(r => {
+    const cs = getComputedStyle(r), gap = parseFloat(cs.columnGap) || 0;
+    return parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + r.querySelector('.qty').offsetWidth + r.querySelector('.nm').scrollWidth + r.querySelector('.cost').offsetWidth + 2 * gap + 1;
+  }).sort((a, b) => a - b);
+  box.remove();
+  return Math.ceil(need[Math.floor((need.length - 1) * FIT)]);
+}
+// Columns: as many as fit, but never so many that a short list (a filter) spreads to a few rows each.
+function layoutColumns() {
+  const el = $('colcards'); if (!el) return;
+  COLW ??= measureColw();
+  const cs = getComputedStyle(el), gap = parseFloat(cs.columnGap) || 24;
+  const inner = $('cards').clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const fit = Math.max(1, Math.floor((inner + gap) / (COLW + gap)));
+  const rows = el.querySelectorAll('.crow').length + el.querySelectorAll('h2, h3').length;
+  const cols = Math.max(1, Math.min(fit, Math.ceil(rows / MIN_ROWS_PER_COL)));
+  el.style.setProperty('--colw', COLW + 'px');
+  el.style.setProperty('--cols', cols);
+  // A long list stretches its columns to fill the width; a short one (fewer columns than fit) stops at a
+  // quarter past the measured width, so a six-card filter doesn't become one 1400px-wide column.
+  const pad = parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
+  el.style.maxWidth = cols < fit ? Math.round(cols * (COLW * 1.25 + gap) - gap + pad) + 'px' : '';
+  $('colchips').hidden = cols > 1 || el.querySelectorAll('h2').length < 2;
+  const nm = [...el.querySelectorAll('.nm')];
+  el.dataset.truncated = nm.filter(n => n.scrollWidth > n.clientWidth).length + '/' + nm.length;
 }
 function editRow(c) {
   return `<div class="row" data-i="${c.i}" tabindex="0">
@@ -238,11 +278,12 @@ function renderImages(cards) {
 }
 function renderCards() {
   const cards = visible();
-  // Edit works on rows: columns view switches to the list while editing (steppers don't fit 22px rows).
+  // Edit works on rows: columns view switches to the list while editing (steppers don't fit dense rows).
   const view = S.edit && S.view === 'columns' ? 'list' : S.view;
-  $('colchips').hidden = view !== 'columns';
+  $('colchips').hidden = true;
   $('cards').innerHTML = !cards.length ? `<div class="empty"><p>No cards match.</p><button class="btn" data-reset>Clear filters</button></div>`
     : view === 'columns' ? renderColumns(cards) : view === 'images' ? renderImages(cards) : renderList(cards);
+  if (view === 'columns') layoutColumns();
 }
 function renderHistory() {
   const ch = [...CUBE.changes].reverse();
@@ -253,7 +294,7 @@ function renderHistory() {
 function render() {
   renderHead(); renderToolbar();
   $('cards').hidden = S.tab !== 'cards'; $('history').hidden = S.tab !== 'history';
-  $('toolbar').hidden = S.tab !== 'cards';
+  $('stickybar').hidden = S.tab !== 'cards';
   $('editbar').hidden = !S.edit || S.tab !== 'cards';
   $('edit').textContent = S.edit ? 'Done' : 'Edit'; $('edit').className = S.edit ? 'btn btn-primary' : 'btn';
   if (S.tab === 'cards') renderCards(); else { $('colchips').hidden = true; renderHistory(); }
@@ -345,7 +386,7 @@ function wire() {
   $('sort').onchange = e => { S.sort = e.target.value; render(); };
   $('view').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; render(); } };
   $('q').oninput = e => { S.q = e.target.value; renderCards(); };
-  $('colchips').onclick = e => { const b = e.target.closest('[data-pc]'); if (b) { S.phoneColour = b.dataset.pc; renderCards(); } };
+  $('colchips').onclick = e => { const b = e.target.closest('[data-jump]'); if (b) $('g-' + b.dataset.jump)?.scrollIntoView({ behavior: 'smooth' }); };
   $('edit').onclick = toggleEdit;
   $('add').onkeydown = e => { if (e.key === 'Enter' && e.target.value.trim()) { toast(`Added ${e.target.value.trim()}`); e.target.value = ''; } };
   $('more').onclick = e => { e.stopPropagation(); menu($('more'), MORE()); };
@@ -354,16 +395,7 @@ function wire() {
   document.addEventListener('click', e => { if (!e.target.closest('#pop')) $('pop').hidden = true; });
   addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; });
   $('filters').onclick = openFilters;
-  // Phone: swipe the list sideways to move to the next colour.
-  let x0 = null;
-  $('cards').addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
-  $('cards').addEventListener('touchend', e => {
-    if (x0 == null || S.view !== 'columns' || !phone.matches) return;
-    const dx = e.changedTouches[0].clientX - x0; x0 = null;
-    if (Math.abs(dx) < 60) return;
-    const ks = [...$('colchips').querySelectorAll('[data-pc]')].map(b => b.dataset.pc), i = ks.indexOf(S.phoneColour);
-    S.phoneColour = ks[Math.min(ks.length - 1, Math.max(0, i + (dx < 0 ? 1 : -1)))]; renderCards();
-  });
+  new ResizeObserver(layoutColumns).observe($('cards'));
   phone.addEventListener('change', render);
 }
 

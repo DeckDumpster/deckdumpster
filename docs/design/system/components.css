@@ -264,29 +264,27 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .legend .m-held::before { background: var(--ok); } .legend .m-other::before { background: var(--other); }
 .legend .m-ordered::before { background: var(--accent); } .legend .m-missing::before { background: var(--danger); }
 
-/* ── Colour columns: a container read the way cube players read it ── */
-/* Desktop: one column per colour, sub-grouped by type, dense rows (qty, name, cost). Status is the name's colour;
-   the completion legend is the key. Phone: one colour at a time, picked with the chips row or a swipe. */
-.colcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-12); align-items: start; }
-.colcards .col > h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-1); padding-bottom: var(--space-1);
-  font-size: var(--text-sm); font-weight: var(--weight-strong); border-bottom: 2px solid var(--border); }
-.colcards .col > h2 .num { margin-left: auto; color: var(--text-muted); font-weight: var(--weight); }
-.colcards h3 { margin: var(--space-2) 0 0; font-size: var(--text-xs); font-weight: var(--weight-strong); color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
-.crow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: var(--space-1); align-items: center; height: 22px; padding: 0 var(--space-1);
-  border-radius: var(--radius-sm); font-size: var(--text-xs); cursor: pointer; }
+/* ── Flowing colour columns: a container read the way cube players read it ── */
+/* Colour sections (sub-grouped by type) flow through as many columns as fit. Column width comes from the
+   content: the page measures every name and sets --colw so ~95% of rows fit untruncated, and sets
+   --cols so a short list gets fewer columns rather than thin ones. No width breakpoint: a phone is
+   the same flow at one column. Rows grow to a touch height on a coarse pointer. */
+.colcards { column-width: var(--colw, 260px); column-count: var(--cols, auto); column-gap: var(--space-6);
+  padding: var(--space-3) var(--space-4) var(--space-12); }
+.colcards .cgroup + .cgroup { margin-top: var(--space-4); }
+.colcards h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-1); padding-bottom: var(--space-1);
+  font-size: var(--text-sm); font-weight: var(--weight-strong); border-bottom: 2px solid var(--border);
+  break-after: avoid; break-inside: avoid; scroll-margin-top: 180px; }
+.colcards h2 .num { margin-left: auto; color: var(--text-muted); font-weight: var(--weight); }
+.colcards h3 { margin: var(--space-2) 0 0; padding: 0 var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-strong); color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: .04em; break-after: avoid; break-inside: avoid; }
+.crow { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; height: 26px; padding: 0 var(--space-1);
+  border-radius: var(--radius-sm); cursor: pointer; break-inside: avoid; }
 .crow:hover { background: var(--surface-2); }
 .crow .qty { color: var(--text-muted); text-align: right; }
 .crow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.crow .cost .ms { font-size: 11px; }
-@media (max-width: 599px) {
-  .colcards { grid-template-columns: 1fr; padding-top: 0; touch-action: pan-y; }
-  .colcards .col > h2 { display: none; }
-  .colcards h3 { margin-top: var(--space-3); padding: 0 var(--space-1); }
-  .colcards .col h3:first-of-type { margin-top: var(--space-1); }
-  .crow { grid-template-columns: 20px minmax(0, 1fr) auto; height: 34px; /* the whole row is the target, full width */ font-size: var(--text-sm); border-top: 1px solid var(--border); border-radius: 0; }
-  .crow .cost .ms { font-size: 14px; }
-}
-
+.crow .cost .ms { font-size: 13px; }
+@media (pointer: coarse) { .crow { height: 34px; border-bottom: 1px solid var(--border); border-radius: 0; } }
 /* ── Chips row: a scrolling single choice (one colour at a time on a phone; filter chips in a sheet) ── */
 .chips { display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none; padding: var(--space-2) var(--space-4); }
 .chips::-webkit-scrollbar { display: none; }
@@ -334,3 +332,5 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 @media (min-width: 1024px) { .only-narrow { display: none !important; } }
 @media (max-width: 599px) { .not-phone { display: none !important; } }
 @media (min-width: 600px) { .only-phone { display: none !important; } }
+/* A subheading carries its section's symbol, so a column that starts mid-section still says which colour it is in. */
+.colcards h3 .ms { font-size: 11px; margin-right: var(--space-1); vertical-align: -1px; }
