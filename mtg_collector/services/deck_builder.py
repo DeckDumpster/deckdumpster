@@ -11,7 +11,9 @@ from mtg_collector.db.models import (
     NOT_CUBE_HELD_SQL,
     Deck,
     DeckRepository,
+    touch_containers,
 )
+from mtg_collector.utils import now_iso
 
 
 class RoleClassifier:
@@ -1070,6 +1072,7 @@ class DeckBuilderService:
                 "UPDATE decks SET sub_plans = ? WHERE id = ?",
                 (json.dumps(sub_plans), deck_id))
 
+        touch_containers(self.conn, now_iso(), decks=[deck_id])
         self.conn.commit()
         return {"swaps": swaps, "applied": True}
 
