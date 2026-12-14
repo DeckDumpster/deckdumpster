@@ -1,4 +1,5 @@
-// /cubes/:id: the cube's breakdown, with Take, Release and Buy missing.
+// /cubes/:id: the cube's header and completion, its cards in columns, images or a table,
+// its packs and history, and editing as a mode.
 const cubeMatch = location.pathname.match(/^\/cubes\/(\d+)$/);
 const cubeMain = document.getElementById('main');
 const cubeEl = id => document.getElementById(id);
@@ -55,24 +56,84 @@ function copyToTake(line) {
 }
 
 // ── What the page remembers, and what it filters by ──
-const CUBE_VIEW_KEY = 'cubeView', CUBE_SORT_KEY = 'cubeSort', CUBE_GROUP_KEY = 'cubeGroup', CUBE_COLS_KEY = 'cubeGridCols';
+const CUBE_VIEW_KEY = 'cubeView', CUBE_SORT_KEY = 'cubeSort', CUBE_GROUP_KEY = 'cubeGroup';
+const CUBE_VIEWS = [['columns', 'Columns'], ['images', 'Images'], ['table', 'Table']];
+const CUBE_SORTS = [['mv', 'Mana value'], ['name', 'Name'], ['price', 'Price'], ['rarity', 'Rarity']];
+const CUBE_PIPS = ['W', 'U', 'B', 'R', 'G', 'M', 'C'];
+const CUBE_STATUS_PILLS = {
+  held: () => 'held', 'on-order': c => `${c.count.onOrder} on order`,
+  'other-printing': () => 'other printing', missing: () => 'missing',
+};
+const CUBE_STATUS_CLASS = { held: 'st-held', 'on-order': 'st-order', 'other-printing': 'st-other', missing: 'st-missing' };
+
+const cubeStored = (key, choices, otherwise) => {
+  const value = localStorage.getItem(key);
+  return choices.some(([v]) => v === value) ? value : otherwise;
+};
+const cubeUrlStatus = new URLSearchParams(location.search).get('status');
 const cubeState = {
-  view: localStorage.getItem(CUBE_VIEW_KEY) || 'list',
-  sort: localStorage.getItem(CUBE_SORT_KEY) || 'mv',
-  group: localStorage.getItem(CUBE_GROUP_KEY) || 'type',
-  cols: loadGridCols(CUBE_COLS_KEY),
-  text: '', color: 'all', type: 'all', status: 'all', basicsOpen: false, logOpen: false,
+  view: cubeStored(CUBE_VIEW_KEY, CUBE_VIEWS, 'columns'),
+  sort: cubeStored(CUBE_SORT_KEY, CUBE_SORTS, 'mv'),
+  group: cubeStored(CUBE_GROUP_KEY, CARD_GROUP_KEYS, null),
+  status: LINE_STATUSES.some(([v]) => v === cubeUrlStatus) ? cubeUrlStatus : 'all',
+  text: '', pips: new Set(), basicsOpen: false, tab: 'cards', edit: false,
+  editedFrom: null,  // the view Edit left for the table, to return to on Done
+  tableSort: null,   // {key, reversed} once a table header is clicked
 };
 let cubeDoc = null;
+let cubeLines = [], cubeExtras = [];
 //: What each row or tile on screen shows, by the key it carries.
 let cubeShown = new Map();
+let cubeHover = null;
+let cubeModal = null, cubeModalKey = null;
 
-function cubeMatches(c, extra) {
+// The group chosen, else by colour in columns and by type elsewhere.
+const cubeGroup = () => cubeState.group || (cubeState.view === 'columns' ? 'color' : 'type');
+
+/* ── Counting ──
+   A line of qty q is filled by the q lowest copy ids among what the cube holds, held or
+   on order; then by ordered copies nothing holds.  A held copy of another printing
+   than the line's (or, with none, another set than the rule's) is counted apart. */
+function cubeCount(line, rule) {
+  const owned = new Set(line.held.map(c => c.copy_id));
+  const filling = [...line.held, ...line.held_on_order]
+    .sort((a, b) => a.copy_id - b.copy_id).slice(0, line.qty);
+  const mine = filling.filter(c => owned.has(c.copy_id));
+  const otherCopies = mine.filter(c => line.printing_id ? c.printing_id !== line.printing_id
+    : !!(rule && rule.set_code) && c.set_code !== rule.set_code);
+  const held = mine.length - otherCopies.length;
+  const onOrder = filling.length - mine.length
+    + Math.min(line.counts.on_order, line.qty - filling.length);
+  return { held, other: otherCopies.length, onOrder,
+           missing: line.qty - held - otherCopies.length - onOrder, otherCopies };
+}
+const cubeStatusOf = n => (n.missing ? 'missing' : n.onOrder ? 'on-order' : n.other ? 'other-printing' : 'held');
+
+const cubePrintingName = c => `${c.set_code.toUpperCase()} #${c.collector_number}`;
+const cubeHeldAs = c => `held as ${c.count.otherCopies.map(cubePrintingName).join(', ')}`;
+const cubeFront = c => c.name.split(' // ')[0];
+
+function cubeMatches(c) {
   const f = cubeState;
-  if (f.text && !c.name.toLowerCase().includes(f.text.toLowerCase())) return false;
-  if (f.color === 'C' ? c.colors.length > 0 : f.color !== 'all' && !c.colors.includes(f.color)) return false;
-  if (f.type !== 'all' && cardTypeGroup(c.type_line) !== f.type) return false;
-  return cardStatusMatches(c, f.status, extra);
+  const text = f.text.toLowerCase();
+  if (text && ![c.name, c.type_line, c.oracle_text].some(v => (v || '').toLowerCase().includes(text))) return false;
+  if (f.pips.size) {
+    if (!f.pips.has(cardColorClass(c))) return false;
+  }
+  return f.status === 'all' || c.lineStatus === f.status;
+}
+
+function cubeSorted(cards) {
+  const sort = cubeState.view === 'table' && cubeState.tableSort;
+  if (!sort) return [...cards].sort(CARD_COMPARE[cubeState.sort]);
+  const statusRank = c => LINE_STATUSES.findIndex(([v]) => v === c.lineStatus);
+  const compare = {
+    qty: (a, b) => a.qty - b.qty || cardByName(a, b), name: cardByName, cost: CARD_COMPARE.mv,
+    type: CARD_COMPARE.type, rarity: CARD_COMPARE.rarity, price: CARD_COMPARE.price,
+    status: (a, b) => statusRank(a) - statusRank(b) || cardByName(a, b),
+  }[sort.key];
+  const sorted = [...cards].sort(compare);
+  return sort.reversed ? sorted.reverse() : sorted;
 }
 
 // ── Rows, tiles and sections ──
@@ -80,188 +141,335 @@ const cubeTakeButton = l => (l.counts.short > 0 && l.free.length
   ? `<button class="take" data-copy-id="${copyToTake(l).copy_id}">Take</button>` : '');
 const cubeReleaseButton = c => `<button class="release" data-copy-id="${c.copy_id}">Release</button>`;
 
-// − qty + sets the quantity (− at 1 cuts the line); ⇄ opens the printings.
+// − qty + sets the quantity (− at 1 cuts the line).
 function cubeQtyControls(l) {
   return `<span class="qty-controls" data-oracle-id="${cubeEsc(l.oracle_id)}">
     <button class="qty-btn qty-minus" title="One fewer" aria-label="One fewer ${cubeEsc(l.name)}">&minus;</button>
     <span class="qty-count">${l.qty}</span>
     <button class="qty-btn qty-plus" title="One more" aria-label="One more ${cubeEsc(l.name)}">&plus;</button></span>`;
 }
-const cubeSwapButton = l => `<button class="swap-btn" data-oracle-id="${cubeEsc(l.oracle_id)}" title="Swap printing">&#x21c4;</button>`;
+const cubePreferred = l => (l.printing_id ? cubePrintingName(l) : 'No preference');
+const cubePrintingButton = l => `<button class="printing-btn" data-oracle-id="${cubeEsc(l.oracle_id)}">${cubeEsc(cubePreferred(l))} &#9662;</button>`;
+const cubeCutButton = (l, label) => `<button class="cut-btn" data-oracle-id="${cubeEsc(l.oracle_id)}" title="Cut" aria-label="Cut ${cubeEsc(l.name)}">${label}</button>`;
 
-function cubeRow(c, key, extra) {
-  cubeShown.set(key, c);
-  const price = c.price == null ? '' : formatPrice(c.price);
-  const name = c.printing_id
-    ? `<a href="/card/${cubeEsc(c.set_code)}/${cubeEsc(c.collector_number)}">${cubeEsc(c.name)}</a>` : cubeEsc(c.name);
-  return `<div class="card-row cube-line ${extra ? 'extra' : 'line'}" data-key="${key}" data-oracle-id="${cubeEsc(c.oracle_id)}"
-      data-image-uri="${cubeEsc(c.image_uri || '')}" data-card-name="${cubeEsc(c.name)}">
-    <span class="card-name">${name}</span>
-    <span class="mana-icons">${renderMana(c.mana_cost)}</span>
-    <span class="cube-badges">${lineBadgesHtml(cardBadgeList(c, extra))}</span>
-    <span class="price">${cubeEsc(price)}</span>
-    ${extra ? cubeReleaseButton(c) : `${cubeSwapButton(c)}${cubeQtyControls(c)}${cubeTakeButton(c)}`}</div>`;
+function cubeAttrs(c) {
+  cubeShown.set(c.key, c);
+  return `data-key="${c.key}" data-oracle-id="${cubeEsc(c.oracle_id)}" data-image-uri="${cubeEsc(c.image_uri || '')}" data-card-name="${cubeEsc(c.name)}"`;
+}
+const cubeRowClass = c => (c.extra ? 'extra' : 'line');
+const cubeNameClass = c => (c.extra ? '' : CUBE_STATUS_CLASS[c.lineStatus]);
+const cubeNameTitle = c => (c.lineStatus === 'other-printing' ? cubeHeldAs(c) : c.name);
+const cubeNameHtml = (c, name) => (c.set_code
+  ? `<a href="/card/${cubeEsc(c.set_code)}/${cubeEsc(c.collector_number)}">${cubeEsc(name)}</a>` : cubeEsc(name));
+
+function cubeColumnRow(c) {
+  return cardColumnRowHtml({
+    rowClass: cubeRowClass(c), attrs: cubeAttrs(c), qty: c.qty, manaCost: (c.mana_cost || '').split(' // ')[0],
+    nameHtml: cubeNameHtml(c, cubeFront(c)), nameClass: cubeNameClass(c), title: cubeNameTitle(c),
+  });
 }
 
-function cubeListView(lines, extras) {
-  const basics = lines.filter(isBasicLand);
-  const spells = lines.filter(l => !isBasicLand(l));
-  let html = '';
-  for (const sec of cardSections(spells, cubeState.group)) {
-    html += `<div class="type-group" data-type="${cubeEsc(sec.label)}">${typeGroupHeaderHtml(sec.label, sec.cards.reduce((n, c) => n + c.qty, 0))}
-      ${sec.cards.map(c => cubeRow(c, 'l:' + c.oracle_id, false)).join('')}</div>`;
+const cubeCopies = cards => cards.reduce((n, c) => n + c.qty, 0);
+const cubeBasicsToggle = basics => basicsToggleHtml(cubeCopies(basics), cubeState.basicsOpen);
+
+function cubeColumnsView(target, lines, basics, extras) {
+  const by = cubeGroup();
+  const sections = cardSections(lines, by);
+  const landKey = { color: 'L', type: 'Lands' }[by];
+  // The basics are one collapsed row, inside Lands where the columns have one.
+  const basicsHtml = basics.length
+    ? `<div class="basics">${cubeBasicsToggle(basics)}${cubeState.basicsOpen ? basics.map(cubeColumnRow).join('') : ''}</div>` : '';
+  if (basics.length && landKey && !sections.some(s => s.key === landKey)) {
+    sections.push({ key: landKey, label: 'Lands', cards: [] });
   }
-  if (basics.length) {
-    html += `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + c.qty, 0), cubeState.basicsOpen)}
-      ${cubeState.basicsOpen ? basics.map(c => cubeRow(c, 'l:' + c.oracle_id, false)).join('') : ''}</div>`;
-  }
-  return html + cubeExtrasSection(extras, () => extras.map(c => cubeRow(c, 'e:' + c.copy_id, true)).join(''));
+  const columns = sections.map(s => ({
+    key: s.key, label: s.label,
+    count: s.cards.length + (s.key === landKey ? basics.length : 0),
+    groups: by === 'type' ? [{ cards: s.cards }]
+      : cardSections(s.cards, 'type').map(g => ({ label: g.label, cards: g.cards })),
+    extraHtml: s.key === landKey ? basicsHtml : '',
+  }));
+  target.innerHTML = cardColumnsHtml(columns, cubeColumnRow) + (landKey ? '' : basicsHtml)
+    + cubeExtrasSection(extras, `<div class="extras-rows">${extras.map(cubeColumnRow).join('')}</div>`);
 }
 
 function cubeExtrasSection(extras, body) {
-  return `<h3 class="cube-section">Held, not on the list</h3>${extras.length ? body() : '<p class="muted">None.</p>'}`;
+  return extras.length ? `<h3 class="cube-section">Held, not on the list</h3>${body}` : '';
 }
 
-function cubeTile(c, key, extra) {
-  cubeShown.set(key, c);
-  return { ...c, key, extra, badges: cardBadgeList(c, extra) };
-}
+const cubeGridColumns = () => (window.innerWidth >= 1200 ? 8 : window.innerWidth >= 900 ? 6
+  : window.innerWidth >= 600 ? 4 : 3);
 
-function cubeFillGrids(grids) {
-  for (const [id, tiles] of grids) {
-    const el = document.getElementById(id);
-    renderCardGrid(el, tiles, cubeState.cols, {
-      qtyHtml: t => `<span class="grid-qty">${t.extra ? 1 : t.qty}×</span>`,
-      badgesHtml: t => `<div class="tile-badges">${lineBadgesHtml(t.badges)}</div>`,
-      extraHtml: t => `<div class="card-row tile-controls">${t.extra ? cubeReleaseButton(t)
-        : cubeSwapButton(t) + cubeQtyControls(t) + cubeTakeButton(t)}</div>`,
+function cubeImagesView(target, lines, basics, extras) {
+  const grids = [];
+  const grid = cards => {
+    grids.push(cards);
+    return `<div class="deck-grid" data-grid="${grids.length - 1}"></div>`;
+  };
+  const header = (label, n) => `<div class="type-group-header">${cubeEsc(label)} <span class="group-count">(${n})</span></div>`;
+  let html = cardSections(lines, cubeGroup()).map(s =>
+    `<div class="type-group" data-group="${cubeEsc(s.label)}">${header(s.label, s.cards.length)}${grid(s.cards)}</div>`).join('');
+  if (basics.length) {
+    html += `<div class="type-group basics">${cubeBasicsToggle(basics)}${cubeState.basicsOpen ? grid(basics) : ''}</div>`;
+  }
+  if (extras.length) html += cubeExtrasSection(extras, grid(extras));
+  target.innerHTML = html;
+  for (const el of target.querySelectorAll('[data-grid]')) {
+    const tiles = grids[el.dataset.grid];
+    renderCardGrid(el, tiles, cubeGridColumns(), {
+      badgesHtml: c => `<span class="qty-chip">${c.qty}×</span>${c.extra || c.lineStatus === 'held' ? ''
+        : `<span class="status-chip ${cubeNameClass(c)}">${CUBE_STATUS_PILLS[c.lineStatus](c)}</span>`}`,
     });
     [...el.children].forEach((tile, i) => {
-      tile.dataset.key = tiles[i].key;
-      tile.dataset.imageUri = tiles[i].image_uri || '';
-      tile.dataset.cardName = tiles[i].name;
+      const c = tiles[i];
+      cubeShown.set(c.key, c);
+      Object.assign(tile.dataset, { key: c.key, oracleId: c.oracle_id, imageUri: c.image_uri || '', cardName: c.name });
+      tile.classList.add(cubeRowClass(c));
     });
   }
+}
+
+function cubeTableColumns() {
+  const edit = cubeState.edit;
+  const columns = [
+    { key: 'qty', label: 'Qty', cell: c => (edit && !c.extra ? cubeQtyControls(c) : c.qty) },
+    { key: 'name', label: 'Name', cell: c => `<span class="${cubeNameClass(c)}" title="${cubeEsc(cubeNameTitle(c))}">${cubeNameHtml(c, c.name)}</span>` },
+    { key: 'cost', label: 'Cost', cell: c => renderCellContent('mana', c, { manaHtml: renderMana(c.mana_cost) }) },
+    { key: 'type', label: 'Type', cell: c => renderCellContent('type', c) },
+    { key: 'rarity', label: 'Rarity', cell: c => cubeEsc(c.rarity || '') },
+    { key: 'status', label: 'Status', cell: c => (c.extra ? '' : `<span class="pill ${cubeNameClass(c)}">${CUBE_STATUS_PILLS[c.lineStatus](c)}</span>`) },
+    { key: 'price', label: 'Price', cell: c => (c.price == null ? '' : formatPrice(c.price)) },
+  ];
+  if (edit) {
+    columns.push({ key: 'printing', label: '', cell: c => (c.extra ? '' : cubePrintingButton(c)) },
+                 { key: 'cut', label: '', cell: c => (c.extra ? '' : cubeCutButton(c, '&#10005;')) });
+  }
+  return columns;
+}
+
+function cubeTableView(target, lines, basics, extras) {
+  const sections = cardSections(lines, cubeGroup()).map(s => ({ label: s.label, cards: s.cards }));
+  if (basics.length) {
+    sections.push({ headerHtml: cubeBasicsToggle(basics), cards: cubeState.basicsOpen ? basics : [] });
+  }
+  if (extras.length) sections.push({ label: 'Held, not on the list', cards: extras });
+  // Price's own order runs from the highest, so its arrow points the other way.
+  const sort = cubeState.tableSort;
+  target.innerHTML = renderCardTableHtml(cubeTableColumns(), sections, {
+    sort: sort && { key: sort.key, descending: sort.reversed !== (sort.key === 'price') }, rowClass: cubeRowClass, rowAttrs: cubeAttrs,
+  });
 }
 
 function renderCards() {
-  const sorted = (cards, extra) => cards.filter(c => cubeMatches(c, extra)).sort(CARD_COMPARE[cubeState.sort]);
-  const lines = sorted(cubeDoc.lines, false);
-  const extras = sorted(cubeDoc.not_on_list, true);
+  if (cubeHover) cubeHover.hide();
   cubeShown = new Map();
-  const target = document.getElementById('cube-cards');
+  const lines = cubeSorted(cubeLines.filter(cubeMatches));
+  const extras = cubeState.status === 'all'
+    ? cubeSorted(cubeExtras.filter(cubeMatches)) : [];
+  const target = cubeEl('cube-cards');
+  target.dataset.view = cubeState.view;
   if (!lines.length && !extras.length) {
-    target.innerHTML = cubeDoc.lines.length || cubeDoc.not_on_list.length
+    target.innerHTML = cubeLines.length || cubeExtras.length
       ? emptyState('No matching cards yet.', {label: 'Clear filters', onclick: 'clearCubeFilters()'})
-      : emptyState('No cards yet.', {label: 'Add a card', onclick: "document.getElementById('add-card').focus()"});
+      : emptyState('No cards yet.', {label: 'Add a card', onclick: 'cubeAddFirstCard()'});
     return;
   }
-  if (cubeState.view === 'list') {
-    target.innerHTML = cubeListView(lines, extras);
-    return;
-  }
-  const spells = lines.filter(l => !isBasicLand(l));
-  const basics = lines.filter(isBasicLand);
-  const tile = (c, extra) => cubeTile(c, (extra ? 'e:' : 'l:') + (extra ? c.copy_id : c.oracle_id), extra);
-  const grids = [];
-  let html = '<div id="grid-lines">';
-  cardSections(spells, cubeState.group).forEach((sec, i) => {
-    html += `<div class="type-group" data-type="${cubeEsc(sec.label)}">${typeGroupHeaderHtml(sec.label, sec.cards.reduce((n, c) => n + c.qty, 0))}
-      <div class="deck-grid" id="grid-sec-${i}"></div></div>`;
-    grids.push([`grid-sec-${i}`, sec.cards.map(c => tile(c, false))]);
-  });
-  html += '</div>';
-  if (basics.length) {
-    html += `<div class="type-group basics">${basicsToggleHtml(basics.reduce((n, c) => n + c.qty, 0), cubeState.basicsOpen)}</div>`;
-    if (cubeState.basicsOpen) {
-      html += '<div class="deck-grid" id="grid-basics"></div>';
-      grids.push(['grid-basics', basics.map(c => tile(c, false))]);
-    }
-  }
-  html += cubeExtrasSection(extras, () => '<div class="deck-grid" id="grid-extras"></div>');
-  if (extras.length) grids.push(['grid-extras', extras.map(c => tile(c, true))]);
-  target.innerHTML = html;
-  cubeFillGrids(grids);
+  const view = { columns: cubeColumnsView, images: cubeImagesView, table: cubeTableView }[cubeState.view];
+  view(target, lines.filter(l => !isBasicLand(l)), lines.filter(isBasicLand), extras);
 }
 
-function clearCubeFilters() {
-  Object.assign(cubeState, {text: '', color: 'all', type: 'all', status: 'all'});
-  document.getElementById('filter-text').value = '';
-  for (const id of ['filter-color', 'filter-type', 'filter-status']) document.getElementById(id).value = 'all';
-  renderCards();
+// ── The toolbar ──
+function cubeStatusSegments() {
+  const count = v => cubeLines.filter(l => l.lineStatus === v).length;
+  return [{ value: 'all', label: 'All', count: cubeLines.length, href: location.pathname },
+    ...LINE_STATUSES.filter(([v]) => v !== 'held').map(([v, label]) => ({
+      value: v, label, count: count(v), href: `${location.pathname}?status=${v}`, disabled: !count(v),
+    }))];
 }
 
-function cubeControls() {
-  const sel = (id, value, options) => `<select id="${id}">${options.map(([v, t]) =>
-    `<option value="${v}" ${v === value ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-  return `<div class="zone-bar">
-    <div class="cube-toolbar cards-toolbar">
-      <input id="filter-text" type="search" placeholder="Filter by name" value="${cubeEsc(cubeState.text)}">
-      ${cardSortSelectsHtml(cubeState)}
-      ${sel('filter-color', cubeState.color, [['all', 'Any colour'], ['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'], ['G', 'Green'], ['C', 'Colourless']])}
-      ${sel('filter-type', cubeState.type, [['all', 'Any type'], ...CARD_TYPE_ORDER.map(t => [t, t])])}
-      ${cardStatusSelectHtml(cubeState.status)}
-    </div>
-    <div class="view-controls">
-      ${viewToggleHtml(cubeState.view)}
-      ${gridColControlHtml(cubeState.cols, cubeState.view !== 'grid')}
-    </div>
+function cubeToolbarHtml() {
+  return `<div id="cube-toolbar">
+    ${toolSearchHtml('cube-search', 'Search this cube', cubeState.text)}
+    ${toolSegmentsHtml('cube-status', 'Status', cubeStatusSegments(), cubeState.status)}
+    ${toolPipsHtml('cube-pips', 'Colour', CUBE_PIPS, cubeState.pips)}
+    ${toolSelectHtml('group', 'Group', CARD_GROUP_KEYS, cubeGroup())}
+    ${toolSelectHtml('sort', 'Sort', CUBE_SORTS, cubeState.sort)}
+    ${toolSegmentsHtml('cube-view', 'View', CUBE_VIEWS.map(([value, label]) => ({ value, label })), cubeState.view)}
   </div>`;
 }
 
-function wireCubeControls() {
-  const redraw = () => renderCards();
-  wireCardListControls(cubeState,
-    { view: CUBE_VIEW_KEY, cols: CUBE_COLS_KEY, sort: CUBE_SORT_KEY, group: CUBE_GROUP_KEY }, redraw);
-  for (const [id, field] of [['filter-color', 'color'], ['filter-type', 'type'], ['filter-status', 'status']]) {
-    document.getElementById(id).addEventListener('change', e => { cubeState[field] = e.target.value; redraw(); });
+// Show what the state holds in the controls, without redrawing the field being typed in.
+function syncToolbar() {
+  cubeEl('cube-search').value = cubeState.text;
+  for (const [id, value] of [['cube-status', cubeState.status], ['cube-view', cubeState.view]]) {
+    cubeEl(id).querySelectorAll('[data-value]').forEach(el => el.classList.toggle('active', el.dataset.value === value));
   }
-  document.getElementById('filter-text').addEventListener('input', e => { cubeState.text = e.target.value; redraw(); });
+  cubeEl('cube-pips').querySelectorAll('.pip').forEach(p => p.setAttribute('aria-pressed', cubeState.pips.has(p.dataset.value)));
+  cubeEl('group').value = cubeGroup();
 }
 
-let cubeModal = null;
+function cubeRedraw() {
+  syncToolbar();
+  renderCards();
+}
 
-// What the card modal says about a line beyond the card: the counts and the held printings.
-function cubeModalExtra(c) {
-  if (!c.counts) return '';
-  const n = c.counts;
-  return `<div class="cube-counts"><span><b>${n.held}</b> held</span><span><b>${n.on_order + n.held_on_order}</b> on order</span><span><b>${n.free}</b> free</span><span><b>${n.elsewhere}</b> elsewhere</span><span><b>${n.to_buy}</b> to buy</span></div>
-    ${c.held.length ? `<div class="cube-counts">Held printings: ${cubeEsc(c.held.map(h => h.printing_id).join(', '))}</div>` : ''}`;
+function cubeSetStatus(status) {
+  cubeState.status = status;
+  history.replaceState(null, '', status === 'all' ? location.pathname : `${location.pathname}?status=${status}`);
+  cubeRedraw();
+}
+
+function clearCubeFilters() {
+  cubeState.text = '';
+  cubeState.pips.clear();
+  cubeSetStatus('all');
+}
+
+function wireCubeToolbar() {
+  cubeEl('cube-search').addEventListener('input', e => { cubeState.text = e.target.value; renderCards(); });
+  cubeEl('cube-status').addEventListener('click', e => {
+    const segment = e.target.closest('[data-value]');
+    if (!segment) return;
+    e.preventDefault();
+    if (segment.getAttribute('aria-disabled') !== 'true') cubeSetStatus(segment.dataset.value);
+  });
+  cubeEl('cube-pips').addEventListener('click', e => {
+    const pip = e.target.closest('.pip');
+    if (!pip) return;
+    const value = pip.dataset.value;
+    if (!cubeState.pips.delete(value)) cubeState.pips.add(value);
+    cubeRedraw();
+  });
+  cubeEl('group').addEventListener('change', e => {
+    cubeState.group = e.target.value;
+    localStorage.setItem(CUBE_GROUP_KEY, e.target.value);
+    renderCards();
+  });
+  cubeEl('sort').addEventListener('change', e => {
+    cubeState.sort = e.target.value;
+    cubeState.tableSort = null;
+    localStorage.setItem(CUBE_SORT_KEY, e.target.value);
+    renderCards();
+  });
+  cubeEl('cube-view').addEventListener('click', e => {
+    const view = e.target.closest('[data-value]');
+    if (!view) return;
+    cubeState.view = view.dataset.value;
+    cubeState.editedFrom = null;
+    localStorage.setItem(CUBE_VIEW_KEY, cubeState.view);
+    cubeRedraw();
+  });
+}
+
+// ── Editing is a mode: the add field, and the table's steppers, printing and cut ──
+function cubeSetEdit(on) {
+  cubeState.edit = on;
+  if (on && cubeState.view === 'columns') {
+    cubeState.editedFrom = 'columns';
+    cubeState.view = 'table';
+  } else if (!on && cubeState.editedFrom) {
+    cubeState.view = cubeState.editedFrom;
+    cubeState.editedFrom = null;
+  }
+  renderCube(cubeDoc);
+}
+
+function cubeAddFirstCard() {
+  if (!cubeState.edit) cubeSetEdit(true);
+  cubeEl('add-card').focus();
+}
+
+// A click on a card's own controls, in the list or in the modal.  True when it was one.
+function cubeCardAction(e) {
+  const qty = e.target.closest('.qty-btn');
+  if (qty) {
+    const line = cubeLine(qty.closest('.qty-controls').dataset.oracleId);
+    const next = line.qty + (qty.classList.contains('qty-plus') ? 1 : -1);
+    cubeSend('PUT', cubeLineUrl(line.oracle_id),
+             next > 0 ? { qty: next, printing_id: line.printing_id } : { qty: 0 }, cubeEditError());
+    return true;
+  }
+  const cut = e.target.closest('.cut-btn');
+  if (cut) {
+    cubeSend('PUT', cubeLineUrl(cut.dataset.oracleId), { qty: 0 }, cubeEditError());
+    return true;
+  }
+  const printing = e.target.closest('.printing-btn');
+  if (printing) {
+    cubeOfferPrintings(cubeLine(printing.dataset.oracleId));
+    return true;
+  }
+  const take = e.target.closest('.take');
+  if (take) { act('hold', take); return true; }
+  const release = e.target.closest('.release');
+  if (release) { act('release', release); return true; }
+  return false;
+}
+
+// What the card modal says about a line beyond the card.
+function cubeModalInfo(c) {
+  const row = (label, value) => `<div class="modal-row"><span class="label">${label}</span><span class="value">${value}</span></div>`;
+  let status = 'Held, not on the list';
+  if (!c.extra) {
+    const n = c.count;
+    status = [[n.held, 'held'], [n.other, `in another printing (${cubeEsc(cubeHeldAs(c))})`],
+              [n.onOrder, 'on order'], [n.missing, 'missing']]
+      .filter(([count]) => count > 0).map(([count, what]) => `${count} of ${c.qty} ${what}`).join(', ');
+  }
+  return `<div class="modal-section cube-modal-info">
+    <span class="modal-section-title">In this cube</span>
+    ${c.extra ? '' : row('Quantity', c.qty)}
+    <div class="modal-row"><span class="label">Status</span><span class="value cube-modal-status">${status}</span></div>
+    ${c.extra ? '' : row('Printing', cubeEsc(cubePreferred(c)))}
+    ${row('Price', c.price == null ? '—' : formatPrice(c.price))}
+  </div>`;
+}
+
+function cubeModalActions(c) {
+  const edit = cubeState.edit && !c.extra
+    ? cubeQtyControls(c) + cubePrintingButton(c) + cubeCutButton(c, 'Cut') : '';
+  const html = (c.extra ? cubeReleaseButton(c) : cubeTakeButton(c)) + edit;
+  return html ? `<div class="cube-modal-actions card-row">${html}</div>` : '';
+}
+
+function cubeShowModal(c) {
+  if (!cubeModal) {
+    cubeModal = createCardModal();
+    cubeModal.details.addEventListener('click', cubeCardAction);
+  }
+  cubeModalKey = c.key;
+  cubeModal.show({ ...c, tcg_price: c.price }, {
+    renderInfo: cubeModalInfo, renderSections: cubeModalActions, pageLinkLabel: 'Card page',
+  });
+}
+
+// An open modal follows the cube as re-read; a card that left it closes.
+function cubeRefreshModal() {
+  if (!cubeModal || !cubeModal.overlay.classList.contains('active')) return;
+  const card = [...cubeLines, ...cubeExtras].find(c => c.key === cubeModalKey);
+  if (card) cubeShowModal(card);
+  else cubeModal.hide();
 }
 
 function wireCubeCards() {
-  const cards = document.getElementById('cube-cards');
+  const cards = cubeEl('cube-cards');
   cards.addEventListener('click', e => {
-    const qty = e.target.closest('.qty-controls');
-    if (qty) {
-      const line = cubeLine(qty.dataset.oracleId);
-      if (e.target.closest('.qty-minus')) {
-        cubeSend('PUT', cubeLineUrl(line.oracle_id),
-                  line.qty > 1 ? { qty: line.qty - 1, printing_id: line.printing_id } : { qty: 0 },
-                  cubeEditError());
-      } else if (e.target.closest('.qty-plus')) {
-        cubeSend('PUT', cubeLineUrl(line.oracle_id),
-                  { qty: line.qty + 1, printing_id: line.printing_id }, cubeEditError());
-      }
-      return;
-    }
-    const swap = e.target.closest('.swap-btn');
-    if (swap) return cubeOfferPrintings(cubeLine(swap.dataset.oracleId));
-    if (e.target.closest('.take')) return act('hold', e.target.closest('.take'));
-    if (e.target.closest('.release')) return act('release', e.target.closest('.release'));
+    if (cubeCardAction(e)) return;
     if (e.target.closest('.basics-toggle')) {
       cubeState.basicsOpen = !cubeState.basicsOpen;
       return renderCards();
     }
+    const th = e.target.closest('th[data-sort]');
+    if (th) {
+      const sort = cubeState.tableSort;
+      cubeState.tableSort = { key: th.dataset.sort, reversed: !!sort && sort.key === th.dataset.sort && !sort.reversed };
+      return renderCards();
+    }
     if (e.target.closest('a')) return;
     const el = e.target.closest('[data-key]');
-    if (el) {
-      if (!cubeModal) cubeModal = createCardModal();
-      cubeModal.show(cubeShown.get(el.dataset.key), { renderExtra: cubeModalExtra });
-    }
+    if (el) cubeShowModal(cubeShown.get(el.dataset.key));
   });
-  const preview = document.querySelector('.card-preview');
-  attachCardPreview(preview, cards, null, cubeDoc.name, '[data-key]');
+  cubeHover = attachHoverImage(cards, '.col-row');
 }
 
 // The deck page's swap modal, with "No preference" first; choosing sends the line's new printing.
@@ -409,7 +617,7 @@ function wireCubeBuild(cube) {
 
 const CUBE_RARITY_NAMES = ['common', 'uncommon', 'rare', 'mythic'];
 
-// ── The change log: newest first, collapsed until asked for ──
+// ── The change log: newest first ──
 function cubeChangeLog(changes) {
   const num = (a, b) => `${a == null ? '—' : a} → ${b == null ? '—' : b}`;
   const kind = c => (c.qty_before == null ? 'added' : c.qty_after == null ? 'cut' : 'changed');
@@ -418,54 +626,124 @@ function cubeChangeLog(changes) {
       <span>qty ${num(c.qty_before, c.qty_after)}</span>
       <span>printing ${cubeEsc(c.printing_before == null ? '—' : c.printing_before)} → ${cubeEsc(c.printing_after == null ? '—' : c.printing_after)}</span>
       <span class="muted">${cubeEsc(String(c.changed_at).slice(0, 10))}</span></li>`).join('');
-  return `<details id="change-log" ${cubeState.logOpen ? 'open' : ''}><summary>Change log (${changes.length})</summary>
-    ${entries ? `<ul>${entries}</ul>` : emptyState('No changes yet.')}</details>`;
+  return entries ? `<ul id="change-log">${entries}</ul>` : emptyState('No changes yet.');
 }
 
-function renderCube(cube) {
-  cubeDoc = cube;
-  const packs = cube.packs.map(p => `<div class="card-row pack-tile" data-deck-id="${p.id}">
+// ── The header ──
+const CUBE_NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const CUBE_FILLER_WORDS = ['a', 'an', 'and', 'the', 'of', 'each', 'every', 'per', 'card', 'cards', 'cube', 'set', 'copy', 'copies'];
+
+const cubeWords = text => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+  .map(w => (CUBE_NUMBER_WORDS.includes(w) ? String(CUBE_NUMBER_WORDS.indexOf(w) + 1) : w));
+
+// Whether the description says something the fact line does not.
+function cubeDescriptionAdds(description, fact, rule) {
+  const filler = new Set([...CUBE_FILLER_WORDS,
+    ...(rule ? cubeWords(`${rule.set_name} ${rule.set_code}`) : [])]);
+  const said = new Set(cubeWords(fact));
+  return cubeWords(description).some(w => !filler.has(w) && !said.has(w));
+}
+
+// "2 per common and uncommon, 1 per rare and mythic": neighbours sharing a quantity.
+function cubeQtyPhrase(qty) {
+  const groups = [];
+  for (const rarity of CUBE_RARITY_NAMES.filter(r => qty[r] > 0)) {
+    const last = groups[groups.length - 1];
+    if (last && last.n === qty[rarity]) last.names.push(rarity);
+    else groups.push({ n: qty[rarity], names: [rarity] });
+  }
+  const join = names => (names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+  return groups.map(g => `${g.n} per ${join(g.names)}`).join(', ');
+}
+
+// The fact line as parts of markup, joined by the dot.
+function cubeFactHtml(cube) {
+  const rule = cube.source_rule;
+  const parts = rule
+    ? ['Set cube', `${cubeEsc(rule.set_name)} (${cubeEsc(rule.set_code.toUpperCase())})`,
+       `${cubeQtyPhrase(rule.qty)}${rule.no_basics ? ', no basics' : ''}`]
+    : ['Cube'];
+  parts.push(`${cube.lines.length} cards`, `${cubeCopies(cube.lines)} copies`,
+             `<span class="total-value">${formatPrice(cube.total_value)}</span>`);
+  if (cube.storage_location) parts.push(`<span id="cube-location">Kept in ${cubeEsc(cube.storage_location)}</span>`);
+  return parts.join(' · ');
+}
+
+function cubeHeaderHtml(cube) {
+  const sum = key => cubeLines.reduce((n, l) => n + l.count[key], 0);
+  const buying = cube.buy_list.reduce((n, b) => n + b.qty, 0);
+  const fact = document.createElement('p');
+  fact.innerHTML = cubeFactHtml(cube);
+  const description = cube.description && cubeDescriptionAdds(cube.description, fact.textContent, cube.source_rule)
+    ? `<p class="cube-desc">${cubeEsc(cube.description)}</p>` : '';
+  const buy = buying ? menuHtml('buy', `Buy ${buying} missing &#9662;`, [
+    { id: 'buy-tcg', label: 'TCGplayer', hint: 'Mass Entry' },
+    { id: 'buy-ck', label: 'Card Kingdom', hint: 'Deck Builder paste' },
+    { id: 'buy-copy', label: 'Copy list' }], 'primary') : '';
+  return `<div class="cube-head" id="cube-head">
+    <div class="cube-title">
+      <h2>${cubeEsc(cube.name)}</h2>
+      <p class="cube-fact">${fact.innerHTML}</p>${description}
+      ${completionHtml([
+        { key: 'held', label: 'held', count: sum('held') },
+        { key: 'other', label: 'held in another printing', count: sum('other') },
+        { key: 'order', label: 'on order', count: sum('onOrder') },
+        { key: 'missing', label: 'missing', count: sum('missing') }])}
+    </div>
+    <div class="cube-actions">
+      ${buy}
+      <button type="button" class="action-btn" id="edit-btn">${cubeState.edit ? 'Done' : 'Edit'}</button>
+      ${menuHtml('more', '&#8943;', [
+        { id: 'rename-btn', label: 'Rename…' },
+        { id: 'paste-btn', label: 'Replace list from paste…' },
+        { id: 'build-btn', label: 'Rebuild list from rule…' },
+        { id: 'add-pack-btn', label: 'Add a pack…' },
+        { id: 'history-btn', label: 'Change history' },
+        null,
+        { id: 'delete-btn', label: 'Delete cube…', danger: true }])}
+    </div>
+  </div>`;
+}
+
+function cubePacksHtml(packs) {
+  return packs.map(p => `<div class="card-row pack-tile" data-deck-id="${p.id}">
       <span class="card-name"><a href="/decks/${p.id}">${cubeEsc(p.name)}</a></span>
       <span class="mana-icons">${renderMana(p.color_identity.map(c => `{${c}}`).join(''))}</span>
       <span class="muted">${p.card_count} cards</span>
-      <button class="edit-btn remove-pack" data-deck-id="${p.id}">Remove</button></div>`).join('');
-  const rule = cube.source_rule
-    ? `<p class="cube-note">Source rule: ${cubeEsc(cube.source_rule.set_code)}${cube.source_rule.no_basics ? ', no basics' : ''} — ${
-        Object.entries(cube.source_rule.qty).map(([r, n]) => `${n} ${cubeEsc(r)}`).join(', ')}</p>` : '';
-  const buyDisabled = cube.buy_list.length ? '' : 'disabled';
-  cubeMain.innerHTML = `<div class="builder-layout">
-    ${cardPreviewHtml(null, cube.name)}
-    <div class="deck-list">
-      <div class="deck-header" id="cube-head">
-        <h2>${cubeEsc(cube.name)}</h2>
-        <span class="card-count">${cube.lines.reduce((n, l) => n + l.qty, 0)}</span>
-        <span class="total-value">${formatPrice(cube.total_value)}</span>
-        <div class="header-actions">
-          <button class="edit-btn" id="paste-btn">Paste list…</button>
-          <button class="edit-btn" id="build-btn">Build from a rule…</button>
-          <button class="edit-btn" id="buy-ck" ${buyDisabled}>Buy missing: Card Kingdom</button>
-          <button class="edit-btn" id="buy-tcg" ${buyDisabled}>Buy missing: TCGplayer</button>
-          <button class="edit-btn" id="rename-btn">Rename</button>
-          <button class="delete-btn" id="delete-btn">Delete</button>
-        </div>
-      </div>
-      ${cube.description ? `<p class="cube-note">${cubeEsc(cube.description)}</p>` : ''}
-      ${cube.storage_location ? `<p class="cube-note" id="cube-location">Location: ${cubeEsc(cube.storage_location)}</p>` : ''}${rule}
-      <p class="cube-note">${cube.buy_list.reduce((n, b) => n + b.qty, 0)} to buy</p>
-      <div id="tcg-parts" class="muted" hidden></div>
-      <h3 class="cube-section">Packs</h3>
-      <div class="cube-toolbar"><input id="new-pack-name" type="text" placeholder="New pack name"><button class="edit-btn" id="new-pack">New pack</button>
-        <button class="edit-btn" id="add-decks">Add decks</button></div>
-      <div id="add-decks-panel" hidden><div id="add-decks-list"></div>
-        <button class="edit-btn" id="add-decks-confirm">Add chosen</button></div>
-      <div id="pack-error" class="error"></div>
-      ${packs || emptyState('No packs yet.', {label: 'Name a new pack', onclick: "document.getElementById('new-pack-name').focus()"})}
-      <h3 class="cube-section">List</h3>
-      <div class="form-group cube-add"><input id="add-card" type="text" placeholder="Add a card by name…" autocomplete="off"></div>
-      <div id="edit-error" class="error"></div>
-      ${cubeControls()}<div id="cube-cards"></div>
-      ${cubeChangeLog(cube.changes)}
-    </div>
+      <button class="secondary remove-pack" data-deck-id="${p.id}">Remove</button></div>`).join('');
+}
+
+function cubeShowTab(tab) {
+  cubeState.tab = tab;
+  cubeMain.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
+  cubeMain.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== tab; });
+}
+
+function renderCube(cube) {
+  if (cubeHover) cubeHover.hide();  // the rows it floats over are about to go
+  cubeDoc = cube;
+  cubeLines = cube.lines.map(l => {
+    const count = cubeCount(l, cube.source_rule);
+    return { ...l, key: 'l:' + l.oracle_id, extra: false, count, lineStatus: cubeStatusOf(count) };
+  });
+  cubeExtras = cube.not_on_list.map(c => ({ ...c, key: 'e:' + c.copy_id, extra: true, qty: 1, lineStatus: null }));
+  const hasPacks = cube.packs.length > 0;
+  if (cubeState.tab === 'packs' && !hasPacks) cubeState.tab = 'cards';
+  const tabs = [['cards', `Cards ${cube.lines.length}`],
+                ...(hasPacks ? [['packs', `Packs ${cube.packs.length}`]] : []), ['history', 'History']];
+  cubeMain.innerHTML = `<div class="cube-page">
+    ${cubeHeaderHtml(cube)}
+    <div id="tcg-parts" class="muted" hidden></div>
+    ${tabsHtml(tabs, cubeState.tab)}
+    <div id="edit-error" class="error"></div>
+    <section data-panel="cards">
+      ${cubeToolbarHtml()}
+      ${cubeState.edit ? `<div id="edit-bar"><input id="add-card" type="text" class="tool-input" placeholder="Add a card to the list…" autocomplete="off">
+        <span class="muted">Changes save as you go.</span></div>` : ''}
+      <div id="cube-cards"></div>
+    </section>
+    ${hasPacks ? `<section data-panel="packs"><div id="pack-panel-error" class="error"></div>${cubePacksHtml(cube.packs)}</section>` : ''}
+    <section data-panel="history">${cubeChangeLog(cube.changes)}</section>
   </div>
   ${cubeEditModal('paste-modal', 'Replace the list from a pasted decklist', `
       <p class="muted">One card per line, <code>2 Lightning Bolt</code> or <code>1 Snapcaster Mage [ISD]</code>. This replaces the whole list; nothing changes if any line cannot be matched.</p>
@@ -478,32 +756,55 @@ function renderCube(cube) {
       <div class="form-group"><label class="cube-check"><input id="build-no-basics" type="checkbox" ${cube.source_rule && cube.source_rule.no_basics ? 'checked' : ''}> No basics</label></div>
       ${CUBE_RARITY_NAMES.map(r => `<div class="form-group"><label for="build-${r}">${r} each</label><input id="build-${r}" type="number" min="0" step="1" value="${cube.source_rule ? cube.source_rule.qty[r] : 1}"></div>`).join('')}
       <div id="build-error" class="error"></div>
-      <div class="form-actions"><button id="build-submit">Build</button><button id="build-cancel" class="secondary">Cancel</button></div>`)}`;
-  cubeEl('change-log').addEventListener('toggle', e => { cubeState.logOpen = e.target.open; });
-  wireCubeAdd();
+      <div class="form-actions"><button id="build-submit">Build</button><button id="build-cancel" class="secondary">Cancel</button></div>`)}
+  ${cubeEditModal('add-pack-modal', 'Add a pack', `
+      <div class="form-group"><label for="new-pack-name">New pack</label><input id="new-pack-name" type="text" placeholder="New pack name"></div>
+      <div class="form-actions"><button id="new-pack">New pack</button><button id="add-decks" class="secondary">Add decks</button></div>
+      <div id="add-decks-panel" hidden><div id="add-decks-list"></div>
+        <button id="add-decks-confirm">Add chosen</button></div>
+      <div id="pack-error" class="error"></div>
+      <div class="form-actions"><button id="add-pack-cancel" class="secondary">Cancel</button></div>`)}`;
+  cubeShowTab(cubeState.tab);
+  cubeMain.querySelector('.tab-row').addEventListener('click', e => {
+    const tab = e.target.closest('[data-tab]');
+    if (tab) cubeShowTab(tab.dataset.tab);
+  });
+  cubeEl('edit-btn').addEventListener('click', () => cubeSetEdit(!cubeState.edit));
+  cubeEl('history-btn').addEventListener('click', () => cubeShowTab('history'));
+  if (cubeState.edit) wireCubeAdd();
   wireCubePaste();
   wireCubeBuild(cube);
+  wireCubeBuy(cube);
   cubeEl('rename-btn').addEventListener('click', openRename);
   cubeEl('delete-btn').addEventListener('click', openDelete);
-  wireCubeControls();
+  wireCubeToolbar();
   wireCubeCards();
   wirePacks();
   renderCards();
+  cubeRefreshModal();
+}
+
+function wireCubeBuy(cube) {
+  if (!cube.buy_list.length) return;
+  const tcgList = () => buildTCGList(buyCards(cube));
   cubeEl('buy-ck').addEventListener('click', () => copyAndOpen(buildCKList(buyCards(cube)), 'https://www.cardkingdom.com/builder'));
   cubeEl('buy-tcg').addEventListener('click', () => {
-    const { urls, tooLong } = splitTCGMassEntry(buildTCGList(buyCards(cube)).split('\n'));
+    const { urls, tooLong } = splitTCGMassEntry(tcgList().split('\n'));
     renderTcgParts(cubeEl('tcg-parts'), urls, tooLong);
     if (urls.length) window.open(urls[0], '_blank');
   });
+  cubeEl('buy-copy').addEventListener('click', () => navigator.clipboard.writeText(tcgList()));
 }
 
-async function packAction(fn) {
-  document.getElementById('pack-error').textContent = '';
-  try { await fn(); } catch (e) { document.getElementById('pack-error').textContent = e.message; }
+async function packAction(fn, errorId = 'pack-error') {
+  cubeEl(errorId).textContent = '';
+  try { await fn(); } catch (e) { cubeEl(errorId).textContent = e.message; }
 }
 
 function wirePacks() {
   const base = `/api/cubes/${cubeMatch[1]}`;
+  cubeEl('add-pack-btn').addEventListener('click', () => cubeModalOpen('add-pack-modal', true));
+  cubeEl('add-pack-cancel').addEventListener('click', () => cubeModalOpen('add-pack-modal', false));
   document.getElementById('new-pack').addEventListener('click', () => packAction(async () => {
     const name = document.getElementById('new-pack-name').value.trim();
     if (!name) throw new Error('Name the new pack');
@@ -533,7 +834,7 @@ function wirePacks() {
     if (!confirm('Remove this pack from the cube? The deck and its copies stay.')) return;
     await cubeWrite('POST', `${base}/remove-packs`, { deck_ids: [parseInt(b.dataset.deckId)] });
     await loadCube();
-  })));
+  }, 'pack-panel-error')));
 }
 
 // The buy list as one card per copy wanted, which is what the builders count.

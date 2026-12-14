@@ -1,22 +1,66 @@
-/* cube.css — what only the cube page has; the rest is deck-builder.css / card-list-view.css. */
-.cube-line .price { min-width: 4.5em; text-align: right; }
-.card-row .take, .card-row .release { padding: 2px 8px; font-size: 0.75rem; }
-.tile-controls { justify-content: center; flex-wrap: wrap; }
-.tile-controls .qty-controls { margin-left: 0; }
-.cube-section { font-size: 1rem; color: var(--accent); margin: 18px 0 8px; }
-.cube-note { font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 8px; }
-.cube-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-.cube-toolbar input, .cube-toolbar select { max-width: 100%; }
+/* cube.css — what only the cube page has; the rest is card-list-view.css and the shared card styles. */
+.cube-page { padding: 8px 24px 40px; }
+.cube-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 4px; }
+.cube-title { flex: 1; min-width: 0; }
+.cube-title h2 { font-size: 20px; line-height: 26px; }
+.cube-fact { font-size: 13px; line-height: 18px; color: var(--text-secondary); margin-bottom: 4px; }
+.cube-desc { font-size: 13px; line-height: 18px; margin-bottom: 4px; }
+.cube-actions { display: flex; gap: 8px; }
+#tcg-parts { font-size: 0.8rem; margin-bottom: 4px; }
+.cube-page .tab-row { margin-bottom: 0; }
+#cube-toolbar {
+  position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: flex-end;
+  gap: 6px 10px; padding: 4px 0 6px; background: var(--bg-primary);
+}
+#cube-toolbar input[type="search"] { width: 170px; }
+@media (min-width: 1280px) { #cube-toolbar { flex-wrap: nowrap; justify-content: space-between; } }
+#edit-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 6px; }
+#edit-bar .card-entry, #edit-bar .card-entry input { width: 320px; max-width: 100%; }
+.st-missing, .card-row .st-missing a, .st-missing a { color: #e94560; }
+.st-order, .card-row .st-order a, .st-order a { color: #f6d58a; }
+.st-other, .card-row .st-other a, .st-other a { color: #9cc7ee; font-style: italic; }
+.pill { display: inline-block; width: 120px; padding: 1px 0; border-radius: 10px; text-align: center; font-size: 11.5px; font-style: normal; }
+.pill.st-held { background: rgba(76,175,80,0.15); color: #8fd694; }
+.pill.st-order { background: rgba(246,213,138,0.15); }
+.pill.st-other { background: rgba(156,199,238,0.15); font-style: normal; }
+.pill.st-missing { background: rgba(233,69,96,0.15); }
+.qty-chip, .status-chip {
+  position: absolute; padding: 2px 7px; border-radius: 10px; font-size: 11px; font-weight: 700;
+  background: rgba(10,12,24,0.85);
+}
+.qty-chip { right: 6px; top: 30%; }
+.status-chip { left: 6px; bottom: 8px; font-style: normal; }
+.list-table .col-printing { width: 160px; }
+.list-table .col-cut { width: 44px; }
+.list-table .qty-controls { display: inline-flex; align-items: center; gap: 2px; }
+.list-table .qty-btn, .cube-modal-actions .qty-btn {
+  width: 20px; height: 20px; padding: 0; font-size: 0.75rem; line-height: 1; border-radius: 3px;
+  background: none; border-color: var(--border-color); color: var(--text-secondary);
+}
+.list-table .qty-count { min-width: 22px; text-align: center; }
+.list-table:has(.col-printing) .col-qty { width: 90px; }
+.printing-btn, .cut-btn, .take, .release { padding: 2px 8px; font-size: 0.75rem; }
+.printing-btn { background: transparent; border-color: var(--border-color); color: var(--text-primary); font-weight: 400; }
+.cut-btn { background: transparent; color: var(--accent); }
+.cube-modal-actions { flex-wrap: wrap; padding: 0; }
+.cube-modal-actions .qty-controls { margin-left: 0; }
+.cube-modal-info .modal-row .value { text-align: right; }
+.cube-section { font-size: 1rem; color: var(--accent); margin: 14px 0 6px; }
+.extras-rows { max-width: 320px; }
+[data-panel="packs"], [data-panel="history"] { padding-top: 12px; }
+.pack-tile .card-name { flex: 0 1 20em; }
 .error { color: #ff6b6b; }
 .edit-modal .form-group input[type=checkbox], .edit-modal .form-group input[type=radio] { width: auto; }
 .edit-modal .error { margin-top: 8px; }
-.cube-counts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.85rem; color: #aaa; margin-top: 8px; }
-.cube-counts b { color: var(--text-primary); }
-#tcg-parts { font-size: 0.8rem; margin-bottom: 8px; }
-#change-log { margin: 18px 0; }
-#change-log summary { cursor: pointer; color: var(--accent); font-weight: 600; }
-#change-log ul { list-style: none; margin-top: 8px; }
+#change-log { list-style: none; }
 #change-log li { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0; border-bottom: 1px solid var(--border-color); font-size: 0.85rem; }
 #cube-cards { overflow-wrap: anywhere; }
-
 #add-copy-form:not(:empty) { margin-top: 8px; }
+@media (max-width: 900px) {
+  .cube-page { padding: 8px 12px 40px; }
+  .cube-head { flex-direction: column; }
+  .cube-page .card-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cube-actions .menu { right: auto; left: 0; }
+  #cube-toolbar { position: static; }
+  .tool-seg { max-width: 100%; overflow-x: auto; }
+}

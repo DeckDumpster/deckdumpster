@@ -99,3 +99,25 @@
   border: 1px solid #8c5a2a;
   color: #f0c878;
 }
+
+/* renderCardTableHtml: every column a fixed width but the name, so none moves with content. */
+.list-table-wrap { overflow-x: auto; }
+.list-table { width: 100%; min-width: 900px; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.list-table th { padding: 6px 8px; text-align: left; font-size: 12px; font-weight: 600; color: #888; border-bottom: 1px solid #0f3460; white-space: nowrap; }
+.list-table th[data-sort] { cursor: pointer; }
+.list-table th[aria-sort="ascending"]::after { content: " \25B2"; font-size: 9px; }
+.list-table th[aria-sort="descending"]::after { content: " \25BC"; font-size: 9px; }
+.list-table td { padding: 4px 8px; border-bottom: 1px solid rgba(15,52,96,0.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-table tr.list-table-row { cursor: pointer; }
+.list-table tr.list-table-row:hover { background: rgba(255,255,255,0.05); }
+.list-table-group td { padding-top: 10px; font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.05em; }
+.list-table .type-cell, .list-table .type-cell * { display: inline; margin: 0; }
+.list-table .type-cell .type-sub::before { content: " \2014 "; }
+.list-table .type-cell .card-face + .card-face::before { content: " // "; }
+.list-table .mana-cost, .list-table .mana-line { display: inline; }
+.list-table .col-qty { width: 56px; }
+.list-table .col-cost { width: 120px; text-align: right; }
+.list-table .col-type { width: 240px; }
+.list-table .col-rarity { width: 90px; }
+.list-table .col-status { width: 140px; }
+.list-table .col-price { width: 90px; text-align: right; }
