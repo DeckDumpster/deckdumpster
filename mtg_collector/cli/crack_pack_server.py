@@ -1210,8 +1210,9 @@ def update_ingest_image(conn, image_id, **updates):
     conn.commit()
 
 
-def recent_ingest_images(conn, image_id=None) -> list[dict]:
+def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
     """The Recent page's list: every image not yet in the collection."""
+    can_process = _can_process(tenant_id)
     where = ("WHERE (status NOT IN ('INGESTED', 'DONE')"
              " OR (status = 'DONE' AND md5 NOT IN (SELECT DISTINCT image_md5 FROM ingest_lineage)))")
     args = []
@@ -1264,7 +1265,9 @@ def recent_ingest_images(conn, image_id=None) -> list[dict]:
 
         # Compute border_status
         status = d["status"]
-        if status in ("READY_FOR_OCR", "PROCESSING"):
+        if status == "READY_FOR_OCR" and not can_process:
+            border_status = "recognition_off"
+        elif status in ("READY_FOR_OCR", "PROCESSING"):
             border_status = "processing"
         elif status == "ERROR":
             border_status = "error"
@@ -3583,7 +3586,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         Optional ?id=X filters to a single image (for per-image polling).
         """
         image_id = params.get("id", [None])[0]
-        self._ingest2_run(recent_ingest_images, None if image_id is None else int(image_id))
+        self._ingest2_run(
+            recent_ingest_images, self.tenant_id, None if image_id is None else int(image_id))
 
     def _api_ingest2_usage_stats(self, params):
         """Aggregate API token usage and estimated cost for non-INGESTED images."""

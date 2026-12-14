@@ -178,7 +178,8 @@ body {
   position: relative;
   transition: border-color 0.2s;
 }
-.img-card.processing { border-color: #888; }
+.img-card.processing, .img-card.recognition_off { border-color: #888; }
+.recognition-off-note { font-size: 0.75rem; color: #e0e0e0; text-align: center; padding: 5px 4px; }
 .img-card.done { border-color: #4caf50; }
 .img-card.needs_disambiguation { border-color: #e94560; }
 .img-card.error { border-color: #e94560; }
@@ -752,6 +753,14 @@ function applyCropToImg(imgEl, crop) {
   else imgEl.addEventListener('load', apply);
 }
 
+// A waiting photo this account cannot have recognised says so, in grid and table view alike.
+function syncRecognitionNote(card, img) {
+  card.querySelector('.recognition-off-note')?.remove();
+  if (img.border_status === 'recognition_off') {
+    card.insertAdjacentHTML('beforeend', '<div class="recognition-off-note">Recognition is off: no API key set</div>');
+  }
+}
+
 function createCardEl(img) {
   const card = document.createElement('div');
   card.className = `img-card ${img.border_status}`;
@@ -796,6 +805,7 @@ function createCardEl(img) {
     </div>
   `;
   card.appendChild(infoRow);
+  syncRecognitionNote(card, img);
 
   applyCropToImg(card.querySelector('img'), img.crop);
   applyCropToImg(infoRow.querySelector('.user-photo'), img.crop);
@@ -954,7 +964,8 @@ function renderAccordionContent(imgId, detail) {
   if (disambiguated.length === 0) {
     html += `<div class="acc-layout">`;
     html += `<div class="acc-sidebar">`;
-    html += `<div class="card-title">No cards detected</div>`;
+    const off = document.querySelector(`#grid .img-card[data-id="${imgId}"].recognition_off`);
+    html += `<div class="card-title">${off ? 'Recognition is off: no API key set' : 'No cards detected'}</div>`;
     html += `<button class="secondary" onclick="accReprocess(${imgId})">\u21ba Reprocess</button>`;
     html += `<div class="btn-row">`;
     html += `<button class="trace-toggle" onclick="accToggleTrace()">\u{1f41b}</button>`;
@@ -1275,6 +1286,7 @@ function updateCardEl(card, img) {
   const wasSelected = card.classList.contains('selected');
   card.className = `img-card ${img.border_status}`;
   if (wasSelected) card.classList.add('selected');
+  syncRecognitionNote(card, img);
 
   let errorIcon = card.querySelector('.error-icon');
   if (img.border_status === 'error') {
@@ -1379,12 +1391,13 @@ function updateSummary(images) {
     batchBtn.style.display = 'none';
     return;
   }
-  const counts = { processing: 0, done: 0, needs_disambiguation: 0, error: 0 };
+  const counts = { processing: 0, recognition_off: 0, done: 0, needs_disambiguation: 0, error: 0 };
   for (const img of images) {
     counts[img.border_status] = (counts[img.border_status] || 0) + 1;
   }
   const parts = [];
   if (counts.processing > 0) parts.push(`${counts.processing} processing`);
+  if (counts.recognition_off > 0) parts.push(`${counts.recognition_off} recognition off`);
   if (counts.done > 0) parts.push(`${counts.done} done`);
   if (counts.needs_disambiguation > 0) parts.push(`${counts.needs_disambiguation} need disambiguation`);
   if (counts.error > 0) parts.push(`${counts.error} error`);
