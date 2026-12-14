@@ -231,6 +231,41 @@ def test_reset_photo_without_a_key_deletes_nothing(photos, monkeypatch):
     assert filed(photos) == before
 
 
+def web(world, path, **request):  # noqa: F811
+    """A web request as alice, whatever it is answered with."""
+    return world.client.post(
+        path, headers={"Authorization": f"Bearer {world.tokens['alice']}"}, **request)
+
+
+def test_every_ingest_entry_point_refuses_a_keyless_tenant_and_changes_nothing(
+        photos, monkeypatch):
+    image_id = recognised(photos)
+    photos.ok("confirm_photo_cards", id=image_id)
+    monkeypatch.delenv("MTGC_FAKE_AGENT")
+    jpg = ("other.jpg", b"x", "image/jpeg")
+
+    def state():
+        return (dict(photos.store), filed(photos),
+                mcp_world.query(photos.db, "SELECT * FROM ingest_images ORDER BY id"))
+
+    before = state()
+    for path, request in [
+        ("/api/ingest2/upload", {"files": {"file": jpg}}),
+        ("/api/ingest2/reset", {"json": {"image_id": image_id}}),
+        ("/api/corners/detect", {"files": {"file": jpg}}),
+    ]:
+        r = web(photos, path, **request)
+        assert (r.status_code, r.json()) == (503, {"error": NO_KEY_MESSAGE}), path
+        assert state() == before, path
+    for tool, arguments in [
+        ("upload_photo", {"filename": "other.jpg", "image": b64(b"x")}),
+        ("reset_photo", {"id": image_id}),
+        ("detect_corners", {"filename": "other.jpg", "image": b64(b"x")}),
+    ]:
+        assert photos.refused(tool, **arguments) == NO_KEY_MESSAGE, tool
+        assert state() == before, tool
+
+
 def test_a_web_upload_is_recognised_in_the_uploaders_own_database(photos):
     image_id = web_upload(photos)
     idle(photos)
