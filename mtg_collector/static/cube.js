@@ -896,7 +896,7 @@ function renderCube(cube) {
   wireCubeToolbar();
   wireCubeCards();
   wirePacks();
-  renderCards();
+  cubeRedraw();
   cubeRefreshModal();
 }
 

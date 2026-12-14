@@ -1574,7 +1574,10 @@ def test_a_phones_first_screen_holds_the_controls_and_sixteen_cards_of_one_colou
     seen = phone.evaluate("() => {" + _INSIDE + """
         return {chrome: ['#cube-head', '.completion', '#cube-toolbar', '.section-chips']
                     .every(s => inside(document.querySelector(s))),
-                rows: [...document.querySelectorAll('.col-row')].filter(inside).length}; }""")
+                rows: [...document.querySelectorAll('.col-row')].filter(inside).length,
+                boxes: ['.site-header', '.cube-title h2', '.cube-actions', '.cube-fact', '.completion', '.tab-row',
+                        '#cube-toolbar', '.section-chips', '.col-row', '.column-subhead', '.completion-legend']
+                    .map(s => { const e = document.querySelector(s), r = e.getBoundingClientRect(); return [s, r.top, r.height]; })}; }""")
 
     assert seen["chrome"]
     assert seen["rows"] >= 16, seen
@@ -1616,12 +1619,17 @@ def _swipe(page, dx, dy=0):
     }""", [dx, dy])
 
 
+def _words(locator):
+    """Each element's text on one line: a chip's label and count are separate boxes."""
+    return [" ".join(t.split()) for t in locator.all_inner_texts()]
+
+
 def _section(page):
-    return page.locator('.section-chips [aria-pressed="true"]').inner_text()
+    return _words(page.locator('.section-chips [aria-pressed="true"]'))[0]
 
 
 def test_chips_and_swipes_show_one_colour_at_a_time(phone):
-    chips = phone.locator(".section-chips .chip").all_inner_texts()
+    chips = _words(phone.locator(".section-chips .chip"))
     assert [c.rsplit(" ", 1)[0] for c in chips] == [
         "White", "Blue", "Black", "Red", "Green", "Multicolour", "Colourless", "Lands"]
     assert sum(int(c.rsplit(" ", 1)[1]) for c in chips) == 249
@@ -1653,7 +1661,7 @@ def test_tapping_a_row_raises_the_card_sheet_from_the_bottom(phone):
     assert sheet.locator(".card-flip-front img").get_attribute("src") == line["image_uri"]
     text = sheet.inner_text()
     for said in (line["type_line"], line["rarity"].capitalize(), line["set_code"].upper(),
-                 line["collector_number"], f"${line['price']:,.2f}", f"1 of {line['qty']} on order",
+                 line["collector_number"], f"${line['price']:,.2f}", f"{line['qty']} of {line['qty']} on order",
                  "Quantity", "Printing"):
         assert said in text, said
     assert sheet.locator(".modal-links a", has_text="Card page").count() == 1
@@ -1692,7 +1700,7 @@ def test_the_filters_sheet_counts_what_it_would_show_then_applies_and_resets(pho
     sheet = phone.locator(".filter-sheet")
     assert [h.lower() for h in sheet.locator("h4").all_inner_texts()] == [
         "status", "colour", "group by", "sort by"]
-    assert sheet.locator('[data-group="status"] .chip').first.inner_text() == "All 249"
+    assert _words(sheet.locator('[data-group="status"] .chip'))[0] == "All 249"
     show = sheet.locator('[data-act="show"]')
     assert show.inner_text() == "Show 249 cards"
 
@@ -1706,16 +1714,16 @@ def test_the_filters_sheet_counts_what_it_would_show_then_applies_and_resets(pho
 
     assert phone.locator(".filter-sheet").count() == 0
     assert phone.url.endswith("?status=on-order")
-    assert phone.locator(".section-chips .chip").first.inner_text().startswith("Creatures")
+    assert _words(phone.locator(".section-chips .chip"))[0].startswith("Creatures")
 
     phone.locator("#filters-btn").tap()
     phone.locator('.filter-sheet [data-act="reset"]').tap()
-    assert phone.locator('.filter-sheet [data-group="status"] [aria-pressed="true"]').inner_text() == "All 249"
+    assert _words(phone.locator('.filter-sheet [data-group="status"] [aria-pressed="true"]')) == ["All 249"]
     assert phone.locator('.filter-sheet [data-group="group"] [aria-pressed="true"]').inner_text() == "Colour"
     phone.locator('.filter-sheet [data-act="show"]').tap()
 
     assert phone.url.endswith("/cubes/7")
-    assert phone.locator(".section-chips .chip").first.inner_text() == f"White {len(_of_colour('W'))}"
+    assert _words(phone.locator(".section-chips .chip"))[0] == f"White {len(_of_colour('W'))}"
 
 
 def test_phone_images_are_three_across_and_the_table_keeps_four_columns(phone):
