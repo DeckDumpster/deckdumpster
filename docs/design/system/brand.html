@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deckdumpster — mark</title>
+<script src="theme.js"></script>
+<link rel="icon" href="mark/mark-b.svg" type="image/svg+xml">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+.g { max-width: 1100px; margin: 0 auto; padding: 0 var(--space-4) var(--space-12); }
+.g > header { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-6) 0 var(--space-2); flex-wrap: wrap; }
+.g > header h1 { margin: 0; font-size: var(--text-xl); }
+.g > header .end { margin-left: auto; display: flex; gap: var(--space-2); }
+.variant { margin-top: var(--space-8); }
+.variant h2 { font-size: var(--text-lg); margin: 0; display: flex; gap: var(--space-2); align-items: center; }
+.variant p { color: var(--text-muted); margin: var(--space-1) 0 var(--space-3); max-width: 75ch; }
+.strip { display: grid; grid-template-columns: auto auto auto 1fr; gap: var(--space-6); align-items: center; border: 1px dashed var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }
+@media (max-width: 799px) { .strip { grid-template-columns: 1fr 1fr; } }
+.cap { font-size: var(--text-xs); color: var(--text-muted); margin-top: var(--space-1); text-align: center; }
+.tab { display: flex; align-items: center; gap: var(--space-2); background: var(--surface-2); border-radius: var(--radius) var(--radius) 0 0; padding: var(--space-2) var(--space-3); width: 200px; font-size: var(--text-xs); }
+.tab.light { background: #dee1e6; color: #1f1f1f; }
+.tabs { display: grid; gap: var(--space-2); }
+.app { width: 90px; height: 90px; border-radius: 20px; overflow: hidden; }
+.lockups { display: grid; gap: var(--space-2); }
+.lockups .site { position: static; border: 1px solid var(--border); border-radius: var(--radius); }
+.brand { display: inline-flex; align-items: center; gap: var(--space-2); }
+.brand svg { flex: none; }
+</style>
+</head>
+<body>
+<div class="g">
+<header><h1>Mark</h1><span class="muted">the fanned-cards favicon, reimagined in the new palette</span>
+  <div class="end"><a class="btn btn-ghost" href="components.html">Components</a><a class="btn btn-ghost" href="tokens.html">Tokens</a></div></header>
+<p class="muted">The two fanned cards stay; what changes is colour and weight. Each variant is shown where the mark actually appears: a browser tab at 16px (dark and light browser chrome), 32px, the 180px home-screen icon (shown at half size), and the site header beside the name in both themes.</p>
+<div id="variants"></div>
+</div>
+<script>
+// The marks are the shipped files in mark/: each is drawn once, here only displayed.
+const VARIANTS = [
+  { id: 'a', name: 'A · Outline, recoloured', pick: false,
+    why: "Today's mark, stroke for stroke, in violet. The least change; at 16px the two thin outlines run together into a blur, as the pink one does now." },
+  { id: 'b', name: 'B · Front card solid', pick: true,
+    why: 'The front card is solid violet; the back card is the same violet at half strength, cut away by a transparent sliver so the two read as cards fanned on any background. A filled shape holds up at 16px where outlines don\'t, and the mark is the same violet as every primary action.' },
+  { id: 'c', name: 'C · Rarity frame', pick: false,
+    why: 'Front card solid violet, back card outlined in the gold of the rare frame, tying the mark to the card frame. Richer at 180px, but the gold is lost at 16px, and gold already means "rare" on every card.' },
+];
+const svgs = {};
+Promise.all(VARIANTS.map(v => Promise.all([fetch(`mark/mark-${v.id}.svg`), fetch(`mark/app-${v.id}.svg`)].map(p => p.then(r => r.text())))
+  .then(([m, a]) => { svgs[v.id] = { m, a }; }))).then(() => {
+  const sized = (svg, px) => svg.replace('<svg ', `<svg width="${px}" height="${px}" `);
+  document.getElementById('variants').innerHTML = VARIANTS.map(v => `<section class="variant">
+    <h2>${v.name}${v.pick ? ' <span class="badge badge-accent">recommended</span>' : ''}</h2><p>${v.why}</p>
+    <div class="strip">
+      <div class="tabs"><div class="tab">${sized(svgs[v.id].m, 16)}deckdumpster · Cubes</div><div class="tab light">${sized(svgs[v.id].m, 16)}deckdumpster · Cubes</div><div class="cap">16px tab</div></div>
+      <div>${sized(svgs[v.id].m, 32)}<div class="cap">32px</div></div>
+      <div><div class="app">${sized(svgs[v.id].a, 90)}</div><div class="cap">home screen</div></div>
+      <div class="lockups">
+        <header class="site"><a class="brand" href="#">${sized(svgs[v.id].m, 26)}<span>deck<b>dumpster</b></span></a><nav><a href="#">Collection</a><a href="#">Decks</a><a href="#" aria-current="page">Cubes</a></nav></header>
+        <header class="site" data-theme="light" style="background:var(--bg);color:var(--text)"><a class="brand" href="#">${sized(svgs[v.id].m, 26)}<span>deck<b>dumpster</b></span></a><nav><a href="#">Collection</a><a href="#">Decks</a><a href="#" aria-current="page">Cubes</a></nav></header>
+        <div class="cap">header, dark and light</div></div>
+    </div></section>`).join('');
+});
+</script>
+</body>
+</html>
