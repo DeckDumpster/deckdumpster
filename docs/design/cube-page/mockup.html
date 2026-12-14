@@ -113,6 +113,52 @@
   /* Hover preview: floats by the pointer instead of a fixed 360px panel. */
   .peek { position: absolute; width: 250px; border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.6); z-index: 9; }
   .callout { position: absolute; background: #fff7d6; color: #3a2d00; font-size: 12px; font-weight: 600; padding: 6px 9px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.4); z-index: 10; max-width: 230px; }
+
+  /* ---------- Phone (< 700px): first-class, not a squeezed desktop. ---------- */
+  @media (max-width: 700px) {
+    body { font-size: 15px; }
+    .nav { height: 48px; gap: 0; padding: 0 14px; justify-content: space-between; }
+    .nav span { display: none; } .nav:after { content: "☰"; font-size: 20px; color: #cfd3e0; }
+    .page { padding: 10px 12px 80px; }
+  }
+  .ph-head { display: flex; align-items: flex-start; gap: 8px; }
+  .ph-head h1 { margin: 0; font-size: 19px; font-weight: 650; flex: 1; }
+  .ph-kind { color: var(--muted); font-size: 12.5px; margin: 2px 0 8px; }
+  .ph-bar { height: 8px; border-radius: 4px; background: #2a3354; overflow: hidden; display: flex; }
+  .ph-bar i { display: block; height: 100%; }
+  .ph-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--muted); font-size: 12.5px; margin: 6px 0 4px; }
+  .ph-legend b { color: var(--text); }
+  .ph-tools { position: sticky; top: 0; z-index: 3; background: var(--bg); display: flex; gap: 8px; padding: 8px 0; }
+  .ph-tools .search { flex: 1; width: auto; height: 38px; }
+  .ph-tools .btn { height: 38px; }
+  .ph-colours { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; scrollbar-width: none; }
+  .ph-colours span { flex: 0 0 auto; height: 32px; padding: 0 11px; border-radius: 16px; display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); color: var(--muted); font-size: 13.5px; font-weight: 600; }
+  .ph-colours span.cur { color: #1a1a2e; border-color: transparent; }
+  .ph-colours em { font-style: normal; font-weight: 500; opacity: .75; }
+  .ph-h4 { margin: 10px 0 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  .ph-row { display: grid; grid-template-columns: 18px minmax(0,1fr) auto; gap: 8px; align-items: center; height: 34px; border-bottom: 1px solid rgba(15,52,96,.55); }
+  .ph-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ph-row .q { color: var(--muted); font-size: 13px; text-align: right; }
+  .ph-row.oo .nm { color: #f6d58a; } .ph-row.sub .nm { color: #9cc7ee; font-style: italic; } .ph-row.short .nm { color: var(--bad); }
+  .ph-row .ms { width: 17px; height: 17px; font-size: 10.5px; }
+  .ph-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .ph-grid .card .qty { font-size: 11px; padding: 1px 5px; }
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 20; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: #1c2645; border-radius: 16px 16px 0 0; padding: 8px 16px 22px; box-shadow: 0 -10px 30px rgba(0,0,0,.5); max-height: 86vh; overflow: auto; }
+  .sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: #4a5680; margin: 0 auto 12px; }
+  .sheet .top { display: flex; gap: 14px; }
+  .sheet .top img { width: 150px; border-radius: 8px; }
+  .sheet h2 { margin: 0 0 4px; font-size: 18px; }
+  .sheet .meta { color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .sheet .kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin-top: 14px; font-size: 14px; }
+  .sheet .kv > span:nth-child(odd) { color: var(--muted); }
+  .sheet .acts { display: flex; gap: 8px; margin-top: 16px; } .sheet .acts .btn { flex: 1; justify-content: center; height: 42px; }
+  .sheet h3 { margin: 14px 0 8px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips > span { height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--line); display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  .chips .cur { background: rgba(233,69,96,.18); border-color: var(--accent); color: var(--text); }
+  .ph-step { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; height: 42px; }
+  .ph-step span { width: 42px; text-align: center; font-size: 20px; color: var(--muted); } .ph-step b { width: 28px; text-align: center; }
 </style>
 </head>
 <body>
@@ -135,7 +181,44 @@ const ms = mc => '<span class="mc">' + (mc || '').split(' // ')[0].replace(/[{}]
   const k = s.length === 1 && COL[s] ? s : 'C'; return `<span class="ms" style="background:${COL[k]}">${COL[s] ? '' : s.replace('/', '')}</span>`; }).join('') + '</span>';
 const short1 = n => n.split(' // ')[0];
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const pct = n => (100 * n / total).toFixed(2) + '%';
+const byMv = (a, b) => a.cmc - b.cmc || a.n.localeCompare(b.n);
 
+// Phone: its own layout. Query string adds colour=W|U|B|R|G|M|C|L, sheet=<card name>, filters=1.
+const MOBILE = window.innerWidth < 700;
+function renderPhone() {
+  const COLOUR = P.get('colour') || 'W', SHEET = P.get('sheet'), FILTERS = P.get('filters') === '1';
+  const heads = [['W','White'],['U','Blue'],['B','Black'],['R','Red'],['G','Green'],['M','Multi'],['C','Colourless'],['L','Lands']];
+  let h = `<div class="ph-head"><h1>${esc(C.name)}</h1>${short || sub ? `<button class="btn primary" style="height:34px">Buy ${short || sub}</button>` : ''}<button class="btn" style="height:34px">Edit</button><button class="btn icon" style="height:34px">⋯</button></div>
+    <div class="ph-kind">Set cube · ISD · 2/2/1/1 · ${lines.length} cards · $${C.value.toFixed(0)}</div>
+    <div class="ph-bar"><i style="width:${pct(held - sub)};background:var(--ok)"></i><i style="width:${pct(sub)};background:var(--U)"></i><i style="width:${pct(oo)};background:var(--warn)"></i><i style="width:${pct(short)};background:var(--bad)"></i></div>
+    <div class="ph-legend"><span><b>${held - sub}</b> held</span><span style="color:#9cc7ee"><b>${sub}</b> other printing</span><span style="color:#f6d58a"><b>${oo}</b> on order</span><span><b>${short}</b> missing</span></div>
+    <div class="ph-tools"><div class="search">⌕ <span>Search this cube</span></div><button class="btn">Filters</button><button class="btn">${VIEW === 'images' ? 'Images' : 'Columns'} ▾</button></div>`;
+  if (VIEW === 'images') {
+    const g = lines.filter(l => typeOf(l) === 'Creature').sort(byMv);
+    h += `<div class="ph-h4">Creatures · ${g.length}</div><div class="ph-grid">` + g.slice(0, 18).map(l => `<div class="card"><img src="${l.img}"><span class="qty">${l.q}×</span>${l.status === 'oo' ? '<span class="badge oo">◷</span>' : l.status === 'sub' ? '<span class="badge sub">⇄</span>' : ''}</div>`).join('') + '</div>';
+  } else {
+    h += '<div class="ph-colours">' + heads.map(([k, label]) => { const n = lines.filter(l => colourOf(l) === k).length;
+      return `<span class="${k === COLOUR ? 'cur' : ''}" style="${k === COLOUR ? `background:${COL[k] || '#9aa3b5'}` : ''}">${label} <em>${n}</em></span>`; }).join('') + '</div>';
+    const ls = lines.filter(l => colourOf(l) === COLOUR);
+    ['Creature','Planeswalker','Instant','Sorcery','Enchantment','Artifact','Land','Other'].forEach(t => { const g = ls.filter(l => typeOf(l) === t).sort(byMv); if (!g.length) return;
+      h += `<div class="ph-h4">${t === 'Sorcery' ? 'Sorceries' : t + 's'} · ${g.length}</div>` + g.map(l => `<div class="ph-row ${l.status}"><span class="q">${l.q}</span><span class="nm">${esc(short1(l.n))}</span>${ms(l.mc)}</div>`).join(''); });
+  }
+  if (SHEET) { const l = lines.find(x => short1(x.n) === SHEET) || lines[0];
+    const st = l.status === 'oo' ? `<span style="color:#f6d58a">◷ ${l.oo} of ${l.q} on order</span>` : l.status === 'sub' ? '<span style="color:#9cc7ee">⇄ held in another printing</span>' : '<span style="color:#8fd694">held</span>';
+    h += `<div class="scrim"></div><div class="sheet"><div class="grab"></div><div class="top"><img src="${l.img}"><div><h2>${esc(short1(l.n))}</h2><div class="meta">${esc(l.t)}<br>${l.r} · ${l.set.toUpperCase()} #${l.cn}<br>$${(l.p || 0).toFixed(2)}</div></div></div>
+      <div class="kv"><span>In cube</span><span>${l.q}</span><span>Status</span>${st}<span>Printing</span><span>${l.set.toUpperCase()} #${l.cn} ▾</span></div>
+      <div class="acts"><span class="ph-step"><span>−</span><b>${l.q}</b><span>+</span></span><button class="btn">Card page</button><button class="btn" style="color:var(--bad)">Cut</button></div></div>`; }
+  if (FILTERS) h += `<div class="scrim"></div><div class="sheet"><div class="grab"></div><h2>Filters</h2>
+      <h3>Status</h3><div class="chips"><span class="cur">All ${lines.length}</span><span>Missing ${short}</span><span>On order ${lines.filter(l => l.oo).length}</span><span>Other printing ${sub}</span></div>
+      <h3>Colour</h3><div class="chips">${['W','U','B','R','G','M','C'].map(k => `<span><span class="pip" style="background:${COL[k]}">${k}</span></span>`).join('')}</div>
+      <h3>Group by</h3><div class="chips"><span class="cur">Colour</span><span>Type</span><span>Mana value</span><span>Rarity</span><span>Status</span></div>
+      <h3>Sort by</h3><div class="chips"><span class="cur">Mana value</span><span>Name</span><span>Price</span><span>Rarity</span></div>
+      <div class="acts"><button class="btn">Reset</button><button class="btn primary">Show ${lines.length} cards</button></div></div>`;
+  document.getElementById('page').innerHTML = h;
+}
+
+if (MOBILE) renderPhone(); else {
 let h = '';
 // Header
 h += `<div class="head"><div class="grow"><h1>${esc(C.name)}</h1>
@@ -148,7 +231,6 @@ h += `<div class="head"><div class="grow"><h1>${esc(C.name)}</h1>
     ${MENU === 'more' ? `<div class="menu"><div>Rename…</div><div>Replace list from paste…</div><div>Rebuild list from rule…</div><div>Add a pack…</div><div>Change history</div><hr><div class="danger">Delete cube…</div></div>` : ''}
   </div></div>`;
 // State bar
-const pct = n => (100 * n / total).toFixed(2) + '%';
 h += `<div class="state"><div class="bar"><i style="width:${pct(held - sub)};background:var(--ok)"></i><i style="width:${pct(sub)};background:var(--U)"></i><i style="width:${pct(oo)};background:var(--warn)"></i><i style="width:${pct(short)};background:var(--bad)"></i></div>
   <div class="legend"><span><span class="dot" style="background:var(--ok)"></span><b>${held - sub}</b> held</span>
   <span><span class="dot" style="background:var(--U)"></span><b>${sub}</b> held by a stand-in</span>
@@ -165,7 +247,6 @@ h += `<div class="tools"><div class="search">⌕ <span>Search this cube</span></
   <div class="seg"><span class="${VIEW==='columns'?'cur':''}">Columns</span><span class="${VIEW==='images'?'cur':''}">Images</span><span class="${VIEW==='table'?'cur':''}">Table</span></div></div>`;
 if (EDIT) h += `<div class="editbar"><div class="search">＋ <span>Add a card to the list…</span></div><span style="color:var(--muted)">Editing: change quantities, cut lines, pick printings. Changes save as you go.</span></div>`;
 
-const byMv = (a, b) => a.cmc - b.cmc || a.n.localeCompare(b.n);
 const glyph = s => s === 'oo' ? '<span class="st oo" title="on order">◷</span>' : s === 'short' ? '<span class="st short" title="missing">!</span>' : s === 'sub' ? '<span class="st sub" title="stand-in printing held">⇄</span>' : '<span class="st"></span>';
 
 if (VIEW === 'columns') {
@@ -192,9 +273,10 @@ if (VIEW === 'columns') {
   h += '</tbody></table>';
 }
 document.getElementById('page').innerHTML = h;
+}
 
 // Columns view: show the hover preview on one row, as a still of what pointing at a card does.
-if (VIEW === 'columns' && P.get('peek') !== '0') {
+if (!MOBILE && VIEW === 'columns' && P.get('peek') !== '0') {
   const r = document.querySelector('.row.hover');
   if (r) { const l = lines.find(x => x.n === r.dataset.n); const b = r.getBoundingClientRect();
     const img = document.createElement('img'); img.className = 'peek'; img.src = l.img;

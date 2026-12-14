@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cube page mockup: phone</title>
+<!-- Four 390×844 phones, each an iframe of mockup.html, so the page's own phone layout (< 700px) renders. -->
+<style>
+  body { zoom: 0.8; margin: 0; background: #0d0f1c; display: flex; gap: 24px; padding: 20px; justify-content: center; font: 13px system-ui; color: #8a8fa3; }
+  figure { margin: 0; text-align: center; }
+  iframe { width: 390px; height: 844px; border: 8px solid #2b2f40; border-radius: 40px; background: #1a1a2e; display: block; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<figure><iframe src="mockup.html?view=columns&colour=B"></iframe><figcaption>Columns: one colour at a time</figcaption></figure>
+<figure><iframe src="mockup.html?view=columns&colour=B&sheet=Bloodline%20Keeper"></iframe><figcaption>Tap a card: the card sheet</figcaption></figure>
+<figure><iframe src="mockup.html?view=columns&colour=B&filters=1"></iframe><figcaption>Filters: one sheet</figcaption></figure>
+<figure><iframe src="mockup.html?view=images"></iframe><figcaption>Images: 3 across</figcaption></figure>
+</body>
+</html>
