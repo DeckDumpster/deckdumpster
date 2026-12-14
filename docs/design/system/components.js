@@ -49,11 +49,12 @@ const DD = (() => {
     return out.join('');
   }
 
+  // A page may pass its own status chip (c.chip) and dim rule (c.dim), e.g. a cube line that is on order.
   function row(c, i) {
-    const ordered = c.status === 'ordered';
-    return `<div class="row${ordered ? ' is-ordered' : ''}" role="row" tabindex="0" data-i="${i}">
+    const dim = c.dim ?? c.status === 'ordered';
+    return `<div class="row${dim ? ' is-ordered' : ''}" role="row" tabindex="0" data-i="${i}">
       <span class="qty num">${c.qty}×</span>
-      <span class="name"><span>${esc(shortName(c.name))}</span>${flags(c)}</span>
+      <span class="name"><span>${esc(shortName(c.name))}</span>${c.chip ?? flags(c)}</span>
       ${cost(c.mana_cost)}
       ${setmark(c)}
       <span class="price num">${price(c.price)}</span></div>`;
@@ -99,7 +100,7 @@ const DD = (() => {
   }
 
   // Hover peek on a fine pointer; a tap opens the detail sheet everywhere.
-  function wire(root, cards, sheet) {
+  function wire(root, cards, sheet, detailFn = detail) {
     const fine = matchMedia('(pointer: fine)').matches;
     let peek;
     root.addEventListener('mousemove', e => {
@@ -115,7 +116,7 @@ const DD = (() => {
     root.addEventListener('mouseleave', () => { peek?.remove(); peek = null; });
     root.addEventListener('click', e => {
       const el = e.target.closest('[data-i]');
-      if (el) { peek?.remove(); peek = null; openSheet(sheet, detail(cards[el.dataset.i])); }
+      if (el) { peek?.remove(); peek = null; openSheet(sheet, detailFn(cards[el.dataset.i])); }
     });
   }
 

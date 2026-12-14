@@ -22,6 +22,7 @@
   --ok:      #3fbf7f;
   --warn:    #e8a33d;
   --danger:  #f0524f;
+  --other:   #2fbfad;  /* held in another printing: the frame-offset teal, lightened to read as text */
   --status-ink: #0f1012;
 
   /* data colours: Magic's own, for mana, colour identity and rarity only — never chrome */
@@ -95,6 +96,7 @@
   --ok:     #1a7a4b;
   --warn:   #945700;
   --danger: #c9302c;
+  --other:  #0f6e63;
   --status-ink: #ffffff;
   --mana-w: #9a8748;
   --mana-g: #2f8f57;

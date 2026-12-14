@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — cube page</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. Everything else is a component from components.css. */
+.phead .meterbox { max-width: 640px; margin-top: var(--space-3); }
+.toolbar .search { max-width: 320px; }
+@media (max-width: 1023px) { .toolbar .search { max-width: none; } }
+.cardlist .group:first-child { margin-top: var(--space-3); }
+.tiles-wrap { padding: 0 var(--space-4) var(--space-12); }
+.tiles-wrap .group > h2 { margin-top: var(--space-4); }
+@media (max-width: 599px) { .phead { padding-bottom: var(--space-2); } .phead .meterbox { margin-top: var(--space-2); } .chips { padding-block: var(--space-1); } }
+.hist { padding: var(--space-4) var(--space-4) var(--space-12); max-width: 800px; }
+.popover .menu-list { box-shadow: 0 8px 24px #0006; }
+/* design-review dock: not part of the page */
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="#">Collection</a><a href="#">Decks</a><a href="#" aria-current="page">Cubes</a><a href="#">Binders</a><a href="#">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="#">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<div class="phead">
+  <div class="titles">
+    <h1 id="title"></h1>
+    <div class="stats" id="facts"></div>
+    <div class="meterbox"><div class="meter" id="meter" role="img"></div><div class="legend" id="legend"></div></div>
+  </div>
+  <div class="actions">
+    <button class="btn btn-primary" id="buy" hidden aria-haspopup="menu"></button>
+    <button class="btn" id="edit">Edit</button>
+    <button class="btn btn-icon" id="more" aria-label="More actions" aria-haspopup="menu">⋯</button>
+  </div>
+</div>
+
+<div class="tabs" role="tablist" id="tabs"></div>
+<div class="editbar" id="editbar" hidden>
+  <input class="field" id="add" placeholder="Add a card to the list…" aria-label="Add a card to the list">
+  <span class="note not-phone">Changes save as you make them.</span>
+</div>
+
+<div class="toolbar" id="toolbar">
+  <div class="search"><input class="field" id="q" placeholder="Search this cube" aria-label="Search this cube"></div>
+  <div class="seg only-wide" role="group" aria-label="Status" id="status"></div>
+  <div class="pips only-wide" role="group" aria-label="Colour" id="pips"></div>
+  <label class="lsel only-wide">Group <select class="select" id="group"></select></label>
+  <label class="lsel only-wide">Sort <select class="select" id="sort"></select></label>
+  <button class="btn only-narrow" id="filters">Filters<span class="num" id="nfilt"></span></button>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+</div>
+<div class="chips only-phone" id="colchips" role="group" aria-label="Colour"></div>
+
+<main id="cards"></main>
+<main id="history" class="hist" hidden></main>
+
+<div class="popover" id="pop" hidden></div>
+<div class="toast-host" id="toasts"></div>
+
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <button class="btn" id="sim" aria-pressed="false">Simulate 5 missing</button>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc;
+const EMBED = new URLSearchParams(location.search).has('embed');
+if (EMBED) $('dock').hidden = true;
+DD.browsing = 'isd';
+
+// ── Design dock ────────────────────────────────────────────
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'cube.html?embed' + (S.sim ? '&sim' : ''); };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+
+// ── Vocabulary ─────────────────────────────────────────────
+const COLOURS = [['W', 'White', 'ms-w'], ['U', 'Blue', 'ms-u'], ['B', 'Black', 'ms-b'], ['R', 'Red', 'ms-r'], ['G', 'Green', 'ms-g'],
+  ['M', 'Multicolour', 'ms-multicolor'], ['C', 'Colourless', 'ms-c'], ['L', 'Lands', 'ms-land']];
+const colourOf = c => /\bLand\b/.test(c.type_line.split('—')[0]) ? 'L' : !c.colors.length ? 'C' : c.colors.length > 1 ? 'M' : c.colors[0];
+const RARITIES = ['mythic', 'rare', 'uncommon', 'common'];
+// Precedence: what needs attention first.
+const STATES = ['missing', 'ordered', 'other', 'held'];
+const STATE_LABEL = { missing: 'Missing', ordered: 'On order', other: 'Other printing', held: 'Held' };
+const STATE_CHIP = { missing: 'badge-danger-soft', ordered: 'badge-accent', other: 'badge-other', held: 'badge-ok' };
+const GROUPS = {
+  colour: { label: 'Colour', key: colourOf, order: COLOURS.map(c => c[0]), name: k => COLOURS.find(c => c[0] === k)[1] },
+  type:   { label: 'Type', key: c => DD.typeOf(c), order: ['Creature', 'Planeswalker', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Battle', 'Land', 'Other'], name: t => t === 'Sorcery' ? 'Sorceries' : t + 's' },
+  mv:     { label: 'Mana value', key: c => /\bLand\b/.test(c.type_line) ? 'Land' : c.cmc >= 6 ? '6+' : String(c.cmc), order: ['0', '1', '2', '3', '4', '5', '6+', 'Land'], name: k => k === 'Land' ? 'Lands' : 'Mana value ' + k },
+  rarity: { label: 'Rarity', key: c => c.rarity, order: RARITIES, name: r => r[0].toUpperCase() + r.slice(1) },
+  status: { label: 'Status', key: c => c.top, order: STATES, name: s => STATE_LABEL[s] },
+};
+const SORTS = {
+  mv: { label: 'Mana value', fn: (a, b) => a.cmc - b.cmc || a.name.localeCompare(b.name) },
+  name: { label: 'Name', fn: (a, b) => a.name.localeCompare(b.name) },
+  price: { label: 'Price', fn: (a, b) => (b.price || 0) - (a.price || 0) },
+  rarity: { label: 'Rarity', fn: (a, b) => RARITIES.indexOf(a.rarity) - RARITIES.indexOf(b.rarity) || a.cmc - b.cmc },
+};
+const VIEWS = [['columns', '▥', 'Columns'], ['list', '☰', 'List'], ['images', '▦', 'Images']];
+
+// ── State ──────────────────────────────────────────────────
+const phone = matchMedia('(max-width: 599px)');
+const S = { tab: 'cards', view: 'columns', group: 'colour', sort: 'mv', status: 'all', colours: new Set(), q: '', edit: false, phoneColour: 'W', sim: new URLSearchParams(location.search).has('sim') };
+let CUBE, CARDS = [], sheet;
+
+// A cube line, in the shape the components take, with its standing: how many copies are held in the
+// preferred printing, held in another printing, on order, and missing.
+function toCard(l, i) {
+  const otherN = l.other.length;
+  const c = { i, name: l.n, mana_cost: l.mc, cmc: l.cmc, colors: l.c, type_line: l.t, rarity: l.r, price: l.p, image: l.img,
+    set: l.set, cn: l.cn, oracle: l.text, qty: l.q, other: l.other, held: l.held, oo: l.oo, short: l.short };
+  c.states = { missing: l.short, ordered: l.oo, other: otherN, held: Math.max(0, l.held - otherN) };
+  restate(c);
+  return c;
+}
+function restate(c) {
+  c.top = STATES.find(s => c.states[s] > 0) || 'held';
+  const n = c.states[c.top], extra = STATES.filter(s => s !== c.top && c.states[s] > 0).length;
+  const label = { missing: n === c.qty ? 'missing' : `${n} missing`, ordered: n === c.qty ? 'on order' : `${n} on order`, other: 'other printing' }[c.top];
+  c.chip = c.top === 'held' ? '' : `<span class="badge ${STATE_CHIP[c.top]}" title="${esc(stateText(c))}">${label}</span>${extra ? `<span class="more">+${extra}</span>` : ''}`;
+  c.dim = c.top === 'ordered' || c.top === 'missing';
+}
+const stateText = c => STATES.filter(s => c.states[s]).map(s => `${c.states[s]} ${STATE_LABEL[s].toLowerCase()}`).join(', ');
+
+// ── Header ─────────────────────────────────────────────────
+function totals() {
+  const t = { held: 0, other: 0, ordered: 0, missing: 0 };
+  for (const c of CARDS) { t.held += c.states.held; t.other += c.states.other; t.ordered += c.states.ordered; t.missing += c.states.missing; }
+  return t;
+}
+function renderHead() {
+  const r = CUBE.rule, copies = CARDS.reduce((s, c) => s + c.qty, 0), t = totals();
+  $('title').textContent = CUBE.name;
+  const q = r.qty, rule = q.common === q.uncommon && q.rare === q.mythic ? `${q.common} per common and uncommon, ${q.rare} per rare and mythic` : `${q.common}/${q.uncommon}/${q.rare}/${q.mythic}`;
+  $('facts').innerHTML = `<span class="not-phone">Set cube · ${esc(r.set_name)} (${esc(r.set_code.toUpperCase())}) · ${rule}</span>
+    <span class="only-phone">Set cube · ${esc(r.set_code.toUpperCase())} · ${q.common}/${q.uncommon}/${q.rare}/${q.mythic}</span>
+    <span><b class="num">${CARDS.length}</b> cards</span><span class="not-phone"><b class="num">${copies}</b> copies</span><span><b class="num">$${Math.round(CUBE.value)}</b></span>`;
+  const seg = [['held', t.held, 'held'], ['other', t.other, 'other printing'], ['ordered', t.ordered, 'on order'], ['missing', t.missing, 'missing']];
+  $('meter').innerHTML = seg.map(([k, n]) => n ? `<i class="m-${k}" style="width:${n / copies * 100}%"></i>` : '').join('');
+  $('meter').setAttribute('aria-label', seg.map(([, n, l]) => `${n} ${l}`).join(', ') + ` of ${copies} copies`);
+  $('legend').innerHTML = seg.map(([k, n, l]) => `<span class="m-${k}${n ? '' : ' not-phone'}"><b class="num">${n}</b> ${l}</span>`).join('') + `<span class="muted not-phone" style="margin-left:auto">${copies - t.missing} of ${copies} copies</span>`;
+  $('buy').hidden = !t.missing;
+  $('buy').textContent = `Buy ${t.missing} missing ▾`;
+  // Tabs only when there is a choice: Packs when the cube has packs; History is reached from ⋯ and stays a tab while open.
+  $('tabs').hidden = !CUBE.packs.length && S.tab === 'cards';
+  $('tabs').innerHTML = [['cards', 'Cards', CARDS.length], ...(CUBE.packs.length ? [['packs', 'Packs', CUBE.packs.length]] : []), ['history', 'History', null]]
+    .map(([k, l, n]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${l}${n != null ? `<span class="num">${n}</span>` : ''}</button>`).join('');
+}
+
+// ── Toolbar ────────────────────────────────────────────────
+function counts() {
+  const n = { all: CARDS.length, ordered: 0, other: 0, missing: 0 };
+  for (const c of CARDS) for (const s of ['ordered', 'other', 'missing']) if (c.states[s]) n[s]++;
+  return n;
+}
+function renderToolbar() {
+  const n = counts();
+  $('status').innerHTML = [['all', 'All'], ['ordered', 'On order'], ['other', 'Other printing'], ['missing', 'Missing']]
+    .map(([k, l]) => `<button data-status="${k}" aria-pressed="${S.status === k}"${n[k] || k === 'all' ? '' : ' disabled'}>${l} <span class="num muted">${n[k]}</span></button>`).join('');
+  $('pips').innerHTML = COLOURS.slice(0, 7).map(([k, l, ms]) => `<button data-colour="${k}" aria-pressed="${S.colours.has(k)}" aria-label="${l}" title="${l}"><i class="ms ${ms} ms-cost"></i></button>`).join('');
+  $('group').innerHTML = Object.entries(GROUPS).map(([k, g]) => `<option value="${k}"${S.group === k ? ' selected' : ''}>${g.label}</option>`).join('');
+  $('sort').innerHTML = Object.entries(SORTS).map(([k, s]) => `<option value="${k}"${S.sort === k ? ' selected' : ''}>${s.label}</option>`).join('');
+  $('view').innerHTML = VIEWS.map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone only-wide"> ${l}</span></button>`).join('');
+  const f = (S.status !== 'all') + S.colours.size;
+  $('nfilt').textContent = f ? ` · ${f}` : '';
+}
+
+// ── Cards ──────────────────────────────────────────────────
+function visible() {
+  const q = S.q.trim().toLowerCase();
+  return CARDS.filter(c => (S.status === 'all' || c.states[S.status] > 0)
+    && (!S.colours.size || S.colours.has(colourOf(c)))
+    && (!q || c.name.toLowerCase().includes(q) || c.type_line.toLowerCase().includes(q) || (c.oracle || '').toLowerCase().includes(q)));
+}
+function grouped(cards, dim) {
+  const g = GROUPS[dim], by = {};
+  for (const c of cards) (by[g.key(c)] ||= []).push(c);
+  return g.order.filter(k => by[k]).map(k => ({ k, name: g.name(k), list: by[k].sort(SORTS[S.sort].fn), n: by[k].reduce((s, c) => s + c.qty, 0) }));
+}
+const frameOf = c => DD.frame({ ...c, set: c.other.length ? c.other[0].split(' ')[0] : c.set });
+
+function crow(c) {
+  return `<div class="crow" data-i="${c.i}" tabindex="0" title="${esc(c.name)}${c.top !== 'held' ? ' — ' + esc(stateText(c)) : ''}">
+    <span class="qty num">${c.qty}</span><span class="nm st-${c.top}">${esc(c.name.split(' // ')[0])}</span>${DD.cost(c.mana_cost)}</div>`;
+}
+function renderColumns(cards) {
+  const sub = S.group === 'type' ? 'colour' : 'type';
+  let cols = grouped(cards, S.group);
+  if (phone.matches) {
+    $('colchips').innerHTML = cols.map(g => `<button class="chip" data-pc="${g.k}" aria-pressed="${g.k === S.phoneColour}">${S.group === 'colour' ? `<i class="ms ${COLOURS.find(c => c[0] === g.k)[2]} ms-cost"></i>` : ''}${esc(g.name)} <span class="num">${g.list.length}</span></button>`).join('');
+    if (!cols.some(g => g.k === S.phoneColour) && cols.length) S.phoneColour = cols[0].k;
+    cols = cols.filter(g => g.k === S.phoneColour);
+    requestAnimationFrame(() => document.querySelector('#colchips [aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' }));
+  }
+  return `<div class="colcards" id="colcards">${cols.map(g => `<div class="col"><h2>${S.group === 'colour' ? `<i class="ms ${COLOURS.find(c => c[0] === g.k)[2]} ms-cost"></i>` : ''}${esc(g.name)}<span class="num">${g.list.length}</span></h2>
+    ${grouped(g.list, sub).map(s => `<h3>${esc(s.name)} · ${s.list.length}</h3>${s.list.map(crow).join('')}`).join('')}</div>`).join('')}</div>`;
+}
+function editRow(c) {
+  return `<div class="row" data-i="${c.i}" tabindex="0">
+    <span class="stepper" data-noopen><button data-step="-1" aria-label="One fewer">−</button><span>${c.qty}</span><button data-step="1" aria-label="One more">+</button></span>
+    <span class="name"><span>${esc(c.name)}</span>${c.chip}</span>${DD.cost(c.mana_cost)}
+    <button class="btn pick" data-noopen data-pick title="Preferred printing">${esc(c.set.toUpperCase())} ${esc(c.cn)} ▾</button>
+    <button class="btn btn-icon btn-ghost cut" data-noopen data-cut aria-label="Cut ${esc(c.name)}">✕</button></div>`;
+}
+function renderList(cards) {
+  const dim = S.group === 'colour' && S.view === 'list' ? 'type' : S.group;
+  const editing = S.edit && !phone.matches;
+  return `<div class="cardlist">${grouped(cards, dim).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.list.length}</span></h2>
+    <div class="rows${editing ? ' editing' : ''}" role="grid">${g.list.map(c => editing ? editRow(c) : DD.row(c, c.i)).join('')}</div></section>`).join('')}</div>`;
+}
+function renderImages(cards) {
+  const dim = S.group === 'colour' ? 'type' : S.group;
+  return `<div class="tiles-wrap">${grouped(cards, dim).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.list.length}</span></h2>
+    <div class="tiles">${g.list.map(c => `<div class="tile${c.dim ? ' dim' : ''}" tabindex="0" data-i="${c.i}">${frameOf(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${c.top !== 'held' ? `<span class="stchip">${c.chip.replace(/<span class="more">.*<\/span>/, '')}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
+}
+function renderCards() {
+  const cards = visible();
+  // Edit works on rows: columns view switches to the list while editing (steppers don't fit 22px rows).
+  const view = S.edit && S.view === 'columns' ? 'list' : S.view;
+  $('colchips').hidden = view !== 'columns';
+  $('cards').innerHTML = !cards.length ? `<div class="empty"><p>No cards match.</p><button class="btn" data-reset>Clear filters</button></div>`
+    : view === 'columns' ? renderColumns(cards) : view === 'images' ? renderImages(cards) : renderList(cards);
+}
+function renderHistory() {
+  const ch = [...CUBE.changes].reverse();
+  $('history').innerHTML = `<table class="table"><thead><tr><th>Date</th><th>Card</th><th>Change</th></tr></thead><tbody>${ch.map(c => `<tr><td class="num muted">${c.at}</td><td class="fill">${esc(c.n)}</td><td>${
+    c.from == null ? `added ×${c.to}` : c.to == null || c.to === 0 ? 'cut' : `${c.from} → ${c.to}`}</td></tr>`).join('')}</tbody></table>
+    <p class="muted">The latest ${ch.length} of the cube's changes.</p>`;
+}
+function render() {
+  renderHead(); renderToolbar();
+  $('cards').hidden = S.tab !== 'cards'; $('history').hidden = S.tab !== 'history';
+  $('toolbar').hidden = S.tab !== 'cards';
+  $('editbar').hidden = !S.edit || S.tab !== 'cards';
+  $('edit').textContent = S.edit ? 'Done' : 'Edit'; $('edit').className = S.edit ? 'btn btn-primary' : 'btn';
+  if (S.tab === 'cards') renderCards(); else { $('colchips').hidden = true; renderHistory(); }
+}
+
+// ── The card sheet ─────────────────────────────────────────
+function detail(c) {
+  const printing = c.other.length ? `${esc(c.set.toUpperCase())} #${esc(c.cn)} preferred; ${c.other.map(o => 'held as ' + esc(o)).join(', ')}` : `${esc(c.set.toUpperCase())} #${esc(c.cn)}`;
+  return `<div class="carddetail">${frameOf(c)}<div>
+    <h2>${esc(c.name)}</h2><div>${DD.cost(c.mana_cost)}</div>
+    <div class="muted">${esc(c.type_line)}</div>
+    <p class="oracle">${esc(c.oracle)}</p>
+    <div>${DD.setmark(c)} · <span class="num">${DD.price(c.price)}</span></div>
+    <dl class="facts"><dt>In this cube</dt><dd class="num">${c.qty}</dd>
+      <dt>Status</dt><dd>${STATES.filter(s => c.states[s]).map(s => `<span class="badge ${STATE_CHIP[s]}">${c.states[s]} ${STATE_LABEL[s].toLowerCase()}</span>`).join(' ')}</dd>
+      <dt>Printing</dt><dd>${printing}</dd></dl>
+  </div></div>
+  <div class="foot" data-i="${c.i}">
+    ${S.edit ? `<span class="stepper"><button data-step="-1" aria-label="One fewer">−</button><span>${c.qty}</span><button data-step="1" aria-label="One more">+</button></span>
+      <button class="btn" data-pick>Printing ▾</button><button class="btn btn-danger" data-cut>Cut</button>` : ''}
+    <a class="btn btn-ghost" href="#" style="margin-left:auto">Card page</a></div>`;
+}
+
+// ── Menus: a popover with a mouse on a wide screen, a sheet on a phone ──
+const MORE = () => [
+  ...(phone.matches ? [['edit', S.edit ? 'Done editing' : 'Edit list'], ...(totals().missing ? [['buy', `Buy ${totals().missing} missing…`]] : []), ['-']] : []),
+  ['rename', 'Rename…'], ['paste', 'Replace list from paste…'], ['rule', 'Rebuild list from rule…'], ['pack', 'Add a pack…'], ['history', 'Change history'], ['-'], ['delete', 'Delete cube…', 'danger']];
+const BUY = () => [['tcg', 'TCGplayer'], ['ck', 'Card Kingdom'], ['copy', 'Copy list']];
+function menu(anchor, items) {
+  const html = `<div class="menu-list" role="menu">${items.map(([k, l, cls]) => k === '-' ? '<hr>' : `<button role="menuitem" data-act="${k}"${cls ? ` class="${cls}"` : ''}>${l}</button>`).join('')}</div>`;
+  if (phone.matches) { DD.openSheet(sheet, html); return; }
+  const r = anchor.getBoundingClientRect(), pop = $('pop');
+  pop.innerHTML = html; pop.hidden = false;
+  pop.style.top = r.bottom + scrollY + 4 + 'px';
+  pop.style.left = Math.max(8, r.right + scrollX - pop.offsetWidth) + 'px';
+  pop.querySelector('button').focus();
+}
+function act(k) {
+  $('pop').hidden = true; sheet.hidden = true;
+  if (k === 'edit') return toggleEdit();
+  if (k === 'history') { S.tab = 'history'; return render(); }
+  if (k === 'buy') return menu($('more'), BUY());
+  toast({ rename: 'Rename opens a form sheet', paste: 'Paste opens a form sheet', rule: 'Rebuild opens a form sheet', pack: 'Add a pack opens a form sheet', delete: 'Delete asks to confirm in a sheet', tcg: 'Opens TCGplayer Mass Entry', ck: 'Opens Card Kingdom', copy: 'Copied the buy list' }[k] || k);
+}
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2200);
+}
+function toggleEdit() { S.edit = !S.edit; render(); if (S.edit && !phone.matches) $('add').focus(); }
+
+// Edits are local to the mock: each one re-renders, as the page will after the save returns.
+function step(c, d) {
+  c.qty = Math.max(0, c.qty + d);
+  if (d > 0) c.states.missing += 1;
+  else for (const s of ['missing', 'ordered', 'other', 'held']) if (c.states[s]) { c.states[s]--; break; }
+  if (!c.qty) return cut(c);
+  restate(c); render(); toast(`${c.name}: ${c.qty} in the cube`);
+}
+function cut(c) { CARDS = CARDS.filter(x => x !== c); CARDS.forEach((x, i) => x.i = i); sheet.hidden = true; render(); toast(`Cut ${c.name}`); }
+
+// ── Wiring ─────────────────────────────────────────────────
+function wire() {
+  sheet = DD.sheetHost();
+  // DD.wire gives hover peek and tap-to-sheet; the proxy resolves an index against the live list.
+  DD.wire($('cards'), new Proxy({}, { get: (_, k) => CARDS[k] }), sheet, detail);
+  // Row controls in edit mode act in place, before DD.wire's open-the-sheet click.
+  $('cards').addEventListener('click', e => {
+    if (e.target.closest('[data-reset]')) { S.status = 'all'; S.colours.clear(); S.q = ''; $('q').value = ''; return render(); }
+    const el = e.target.closest('[data-i]'), ctl = e.target.closest('[data-step],[data-cut],[data-pick]');
+    if (!el || !ctl) return;
+    e.stopImmediatePropagation();
+    const c = CARDS[el.dataset.i];
+    if (ctl.dataset.step) step(c, +ctl.dataset.step);
+    else if (ctl.dataset.cut != null) cut(c);
+    else toast('Printing picker: the line\'s printings, owned first');
+  }, true);
+  sheet.addEventListener('click', e => {
+    const a = e.target.closest('[data-act]'); if (a) return act(a.dataset.act);
+    const foot = e.target.closest('.foot[data-i]'); if (!foot) return;
+    const c = CARDS[foot.dataset.i];
+    if (e.target.closest('[data-step]')) { step(c, +e.target.closest('[data-step]').dataset.step); if (CARDS.includes(c)) DD.openSheet(sheet, detail(c)); }
+    else if (e.target.closest('[data-cut]')) cut(c);
+    else if (e.target.closest('[data-pick]')) toast('Printing picker: the line\'s printings, owned first');
+  });
+  $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; render(); } };
+  $('status').onclick = e => { const b = e.target.closest('[data-status]'); if (b && !b.disabled) { S.status = b.dataset.status; render(); } };
+  $('pips').onclick = e => { const b = e.target.closest('[data-colour]'); if (!b) return; const k = b.dataset.colour; S.colours.has(k) ? S.colours.delete(k) : S.colours.add(k); render(); };
+  $('group').onchange = e => { S.group = e.target.value; render(); };
+  $('sort').onchange = e => { S.sort = e.target.value; render(); };
+  $('view').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; render(); } };
+  $('q').oninput = e => { S.q = e.target.value; renderCards(); };
+  $('colchips').onclick = e => { const b = e.target.closest('[data-pc]'); if (b) { S.phoneColour = b.dataset.pc; renderCards(); } };
+  $('edit').onclick = toggleEdit;
+  $('add').onkeydown = e => { if (e.key === 'Enter' && e.target.value.trim()) { toast(`Added ${e.target.value.trim()}`); e.target.value = ''; } };
+  $('more').onclick = e => { e.stopPropagation(); menu($('more'), MORE()); };
+  $('buy').onclick = e => { e.stopPropagation(); menu($('buy'), BUY()); };
+  $('pop').onclick = e => { const a = e.target.closest('[data-act]'); if (a) act(a.dataset.act); };
+  document.addEventListener('click', e => { if (!e.target.closest('#pop')) $('pop').hidden = true; });
+  addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; });
+  $('filters').onclick = openFilters;
+  // Phone: swipe the list sideways to move to the next colour.
+  let x0 = null;
+  $('cards').addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  $('cards').addEventListener('touchend', e => {
+    if (x0 == null || S.view !== 'columns' || !phone.matches) return;
+    const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) < 60) return;
+    const ks = [...$('colchips').querySelectorAll('[data-pc]')].map(b => b.dataset.pc), i = ks.indexOf(S.phoneColour);
+    S.phoneColour = ks[Math.min(ks.length - 1, Math.max(0, i + (dx < 0 ? 1 : -1)))]; renderCards();
+  });
+  phone.addEventListener('change', render);
+}
+
+// Filters sheet (below 1024px): status, colour, group and sort as chips; Show N applies.
+function openFilters() {
+  const n = counts(), chipset = (name, items) => `<span class="label">${name}</span><div class="chips wrap" style="margin-bottom:var(--space-4)">${items}</div>`;
+  DD.openSheet(sheet, `<h2>Filters</h2>
+    ${chipset('Status', [['all', 'All'], ['ordered', 'On order'], ['other', 'Other printing'], ['missing', 'Missing']].map(([k, l]) => `<button class="chip" data-f-status="${k}" aria-pressed="${S.status === k}"${n[k] || k === 'all' ? '' : ' disabled'}>${l} <span class="num">${n[k]}</span></button>`).join(''))}
+    ${chipset('Colour', COLOURS.slice(0, 7).map(([k, l, ms]) => `<button class="chip" data-f-colour="${k}" aria-pressed="${S.colours.has(k)}"><i class="ms ${ms} ms-cost"></i>${l}</button>`).join(''))}
+    ${chipset('Group by', Object.entries(GROUPS).map(([k, g]) => `<button class="chip" data-f-group="${k}" aria-pressed="${S.group === k}">${g.label}</button>`).join(''))}
+    ${chipset('Sort by', Object.entries(SORTS).map(([k, s]) => `<button class="chip" data-f-sort="${k}" aria-pressed="${S.sort === k}">${s.label}</button>`).join(''))}
+    <div class="foot"><button class="btn btn-ghost" data-f-reset>Reset</button><button class="btn btn-primary" data-f-show>Show ${visible().length} cards</button></div>`);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-f-status],[data-f-colour],[data-f-group],[data-f-sort],[data-f-reset],[data-f-show]');
+  if (!b || b.disabled) return;
+  const d = b.dataset;
+  if (d.fShow != null) { sheet.hidden = true; return render(); }
+  if (d.fReset != null) { S.status = 'all'; S.colours.clear(); S.group = 'colour'; S.sort = 'mv'; }
+  if (d.fStatus) S.status = d.fStatus;
+  if (d.fColour) S.colours.has(d.fColour) ? S.colours.delete(d.fColour) : S.colours.add(d.fColour);
+  if (d.fGroup) S.group = d.fGroup;
+  if (d.fSort) S.sort = d.fSort;
+  render(); openFilters();
+});
+
+// Design review only: mark five held lines as short, to show the Buy button and the missing state.
+$('sim').onclick = () => { S.sim = !S.sim; location.search = S.sim ? '?sim' : ''; };
+$('sim').setAttribute('aria-pressed', S.sim);
+
+fetch('data/cube-1.json').then(r => r.json()).then(cube => {
+  CUBE = cube;
+  CARDS = cube.lines.map(toCard);
+  if (S.sim) for (const c of CARDS.filter(c => c.states.held && !c.other.length).filter((_, k) => k % 47 === 3).slice(0, 5)) { c.states.held--; c.states.missing++; restate(c); }
+  wire(); render();
+});
+</script>
+</body>
+</html>

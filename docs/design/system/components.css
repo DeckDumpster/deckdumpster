@@ -7,6 +7,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .num { font-variant-numeric: tabular-nums; }
 .muted { color: var(--text-muted); }
+[hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 /* ── Buttons ─────────────────────────────────────────────── */
@@ -229,3 +230,107 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
   .rows.with-status .row .status, .rows.with-where .row .status { display: none; }
   .row .name .flag-when-narrow { display: contents; }
 }
+
+/* ── Status colours for a container's lines (cube, deck) ─── */
+.badge-other { background: color-mix(in srgb, var(--other) 16%, transparent); color: var(--other); }
+.badge-danger-soft { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.st-ordered { color: var(--accent); }
+.st-other { color: var(--other); font-style: italic; }
+.st-missing { color: var(--danger); }
+.row .name .more { color: var(--text-muted); font-size: var(--text-xs); flex: none; }
+@media (max-width: 599px) {
+  .row .name .badge-other { background: var(--other); }
+  .row .name .badge-danger-soft { background: var(--danger); }
+  .row .name .more { display: none; }
+}
+
+/* ── Tabs ────────────────────────────────────────────────── */
+.tabs { display: flex; gap: var(--space-1); padding: 0 var(--space-4); border-bottom: 1px solid var(--border); }
+.tabs button { border: 0; background: transparent; color: var(--text-muted); font-weight: var(--weight-strong); cursor: pointer;
+  min-height: var(--tap); padding: 0 var(--space-3); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button .num { margin-left: var(--space-1); font-weight: var(--weight); }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+@media (pointer: fine) { .tabs button { min-height: var(--row); } }
+
+/* ── Completion meter: segments that add up to a whole, with a legend that is also the key ── */
+.meter { display: flex; height: 8px; border-radius: var(--radius-pill); overflow: hidden; background: var(--surface-2); }
+.meter i { display: block; height: 100%; }
+.meter .m-held { background: var(--ok); } .meter .m-other { background: var(--other); }
+.meter .m-ordered { background: var(--accent); } .meter .m-missing { background: var(--danger); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
+.legend span { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.legend span::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.legend b { color: var(--text); font-weight: var(--weight-strong); }
+.legend .m-held::before { background: var(--ok); } .legend .m-other::before { background: var(--other); }
+.legend .m-ordered::before { background: var(--accent); } .legend .m-missing::before { background: var(--danger); }
+
+/* ── Colour columns: a container read the way cube players read it ── */
+/* Desktop: one column per colour, sub-grouped by type, dense rows (qty, name, cost). Status is the name's colour;
+   the completion legend is the key. Phone: one colour at a time, picked with the chips row or a swipe. */
+.colcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-12); align-items: start; }
+.colcards .col > h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-1); padding-bottom: var(--space-1);
+  font-size: var(--text-sm); font-weight: var(--weight-strong); border-bottom: 2px solid var(--border); }
+.colcards .col > h2 .num { margin-left: auto; color: var(--text-muted); font-weight: var(--weight); }
+.colcards h3 { margin: var(--space-2) 0 0; font-size: var(--text-xs); font-weight: var(--weight-strong); color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.crow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: var(--space-1); align-items: center; height: 22px; padding: 0 var(--space-1);
+  border-radius: var(--radius-sm); font-size: var(--text-xs); cursor: pointer; }
+.crow:hover { background: var(--surface-2); }
+.crow .qty { color: var(--text-muted); text-align: right; }
+.crow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crow .cost .ms { font-size: 11px; }
+@media (max-width: 599px) {
+  .colcards { grid-template-columns: 1fr; padding-top: 0; touch-action: pan-y; }
+  .colcards .col > h2 { display: none; }
+  .colcards h3 { margin-top: var(--space-3); padding: 0 var(--space-1); }
+  .colcards .col h3:first-of-type { margin-top: var(--space-1); }
+  .crow { grid-template-columns: 20px minmax(0, 1fr) auto; height: 34px; /* the whole row is the target, full width */ font-size: var(--text-sm); border-top: 1px solid var(--border); border-radius: 0; }
+  .crow .cost .ms { font-size: 14px; }
+}
+
+/* ── Chips row: a scrolling single choice (one colour at a time on a phone; filter chips in a sheet) ── */
+.chips { display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none; padding: var(--space-2) var(--space-4); }
+.chips::-webkit-scrollbar { display: none; }
+.chip { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; min-height: 32px; padding: 0 var(--space-3);
+  border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
+  font-weight: var(--weight-strong); white-space: nowrap; cursor: pointer; }
+.chip .num { font-weight: var(--weight); }
+.chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.chip[disabled] { opacity: .4; cursor: default; }
+.chip .ms { font-size: 14px; }
+.chips.wrap { flex-wrap: wrap; overflow: visible; padding: 0; }
+
+/* ── Popover menu (desktop); on a phone the same menu-list opens in a sheet ── */
+.popover { position: absolute; z-index: 45; }
+.popover[hidden] { display: none; }
+
+/* ── Edit bar and edit rows (a container in edit mode) ───── */
+.editbar { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-4); background: var(--accent-soft); border-bottom: 1px solid var(--border); }
+.editbar .field { flex: 1; min-width: 0; }
+.editbar .note { color: var(--text-muted); font-size: var(--text-xs); }
+.stepper { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.stepper button { width: 28px; height: 28px; border: 0; background: var(--surface-2); cursor: pointer; }
+.stepper span { min-width: 28px; text-align: center; font-variant-numeric: tabular-nums; }
+.sheet .stepper button { width: var(--tap); height: var(--tap); }
+.rows.editing .row { grid-template-columns: 96px minmax(0, 1fr) auto 96px 36px; }
+.rows.editing .row .pick { justify-content: space-between; min-height: 28px; padding: 0 var(--space-2); font: var(--text-xs) var(--font-mono); }
+.rows.editing .row .cut { color: var(--text-muted); }
+.rows.editing .row .cut:hover { color: var(--danger); }
+
+/* ── Key-value facts (the card sheet's "in this container" block) ── */
+.facts { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-3) 0 0; padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.facts dt { color: var(--text-muted); }
+.facts dd { margin: 0; }
+
+/* ── Labelled select, tile chips, width utilities ────────── */
+.lsel { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-strong); white-space: nowrap; }
+.tile { position: relative; }
+.tile .stchip { position: absolute; left: var(--space-1); bottom: var(--space-1); z-index: 2; backdrop-filter: blur(4px); }
+.tile.dim img { opacity: .55; }
+.pips { display: inline-flex; gap: 2px; }
+.pips button { width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: transparent; cursor: pointer; opacity: .45; }
+.pips button[aria-pressed="true"] { opacity: 1; border-color: var(--accent); }
+.pips .ms { font-size: 16px; }
+@media (max-width: 1023px) { .only-wide { display: none !important; } }
+@media (min-width: 1024px) { .only-narrow { display: none !important; } }
+@media (max-width: 599px) { .not-phone { display: none !important; } }
+@media (min-width: 600px) { .only-phone { display: none !important; } }

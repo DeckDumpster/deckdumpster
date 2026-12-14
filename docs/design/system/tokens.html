@@ -136,7 +136,7 @@ th { color: var(--text-muted); font-weight: var(--weight-strong); font-size: var
 </template>
 
 <script>
-const COLOUR_TOKENS = ['bg','surface','surface-2','border','text','text-muted','accent','accent-ink','accent-soft','ok','warn','danger','status-ink','mana-w','mana-u','mana-b','mana-r','mana-g','mana-c','mana-m','rarity-uncommon','rarity-rare','rarity-mythic','frame-common','frame-uncommon','frame-rare','frame-mythic','frame-offset'];
+const COLOUR_TOKENS = ['bg','surface','surface-2','border','text','text-muted','accent','accent-ink','accent-soft','ok','warn','danger','other','status-ink','mana-w','mana-u','mana-b','mana-r','mana-g','mana-c','mana-m','rarity-uncommon','rarity-rare','rarity-mythic','frame-common','frame-uncommon','frame-rare','frame-mythic','frame-offset'];
 const STEPS = [['xs',12],['sm',14],['md',16],['lg',20],['xl',24],['2xl',32]];
 
 function rgb(s) {
@@ -169,7 +169,7 @@ function swatches(pane, target) {
   const tk = tokensIn(pane), bg = rgb(tk.bg), sf = rgb(tk.surface);
   target.innerHTML = COLOUR_TOKENS.map(t => {
     const c = rgb(tk[t]);
-    const isText = ['text','text-muted','accent','ok','warn','danger'].includes(t) || t.startsWith('mana') || t.startsWith('rarity');
+    const isText = ['text','text-muted','accent','ok','warn','danger','other'].includes(t) || t.startsWith('mana') || t.startsWith('rarity');
     let note = '';
     if (isText) {
       const a = contrast(c, bg), b = contrast(c, sf), min = Math.min(a, b);
