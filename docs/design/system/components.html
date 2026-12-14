@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>deckdumpster — components</title>
 <script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="components.css">
 <style>
@@ -72,7 +74,7 @@
 </div></section>
 
 <section class="spec"><h2>Badges, mana, set and rarity</h2>
-<p class="why">Status badges say where a copy stands; there are 5 fills instead of 10. Mana pips and rarity colours are data, never decoration. The set mark is the set code and collector number, coloured by rarity.</p>
+<p class="why">Status badges say where a copy stands; there are 5 fills instead of 10. Mana costs use the Mana font and set symbols use Keyrune, the vector art the site already ships. Rarity colours are data, never decoration: the set mark is the Keyrune symbol, set code and collector number, coloured by rarity.</p>
 <div class="stage">
   <div class="line"><span class="badge badge-ok">owned</span><span class="badge badge-accent">ordered</span><span class="badge badge-warn">needs review</span><span class="badge badge-danger">lost</span><span class="badge">wanted</span><span class="badge">foil</span></div>
   <div class="line" id="pips"></div>
@@ -86,6 +88,10 @@
 <section class="spec"><h2>Card list: type-grouped rows</h2>
 <p class="why">The default view of every card page. Grouped by type, sorted by mana value, fixed columns (quantity, name, cost, set, price), so the eye runs straight down. One row is 36px with a mouse and 44px by touch; a 1440×900 screen shows about 18 cards above the fold, not 1. On a phone the set column drops, and nothing truncates before the name.</p>
 <div class="stage flush" id="list"></div></section>
+
+<section class="spec"><h2>Card frame</h2>
+<p class="why">Kept from today's site: every card image wears a 2px edge, rarity at the top (black, silver, gold, red) fading to the set edge at the bottom. The set edge marks a card from another set than the one being browsed (a reprint in a set cube); it moves from purple to teal so it can't be mistaken for the violet accent. Foils keep the rainbow sheen. Tiles, the card sheet, the hover peek and review candidates all use this one frame.</p>
+<div class="stage"><div class="tiles" id="frames" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))"></div></div></section>
 
 <section class="spec"><h2>Card tiles</h2>
 <p class="why">The image view: the art at a glance. Ordered copies are dimmed and labelled. On a phone it is exactly three across.</p>
@@ -150,6 +156,7 @@ $('site').innerHTML = `<header class="site">
 
 fetch('data/isd-sample.json').then(r => r.json()).then(raw => {
   const cards = DD.merge(raw);
+  DD.browsing = "isd";
   const sheet = DD.sheetHost();
   const n = cards.reduce((s, c) => s + c.qty, 0), ordered = cards.reduce((s, c) => s + c.ordered, 0);
   const value = cards.reduce((s, c) => s + c.qty * (c.price || 0), 0);
@@ -167,6 +174,10 @@ fetch('data/isd-sample.json').then(r => r.json()).then(raw => {
 
   $('stats').innerHTML = [[`$${value.toFixed(0)}`, 'Value'], [n, 'Cards'], [ordered, 'On order'], [cards.length, 'Printings']].map(([v, k]) => `<div class="stat"><div class="k">${k}</div><div class="v num">${v}</div></div>`).join('');
 
+  const pick = r => cards.find(c => c.rarity === r && !c.foil);
+  const foil = cards.find(c => c.foil);
+  $('frames').innerHTML = [[pick('common'), 'common'], [pick('uncommon'), 'uncommon'], [pick('rare'), 'rare'], [pick('mythic'), 'mythic'], [foil, 'foil ' + (foil && foil.rarity)], [pick('uncommon'), 'another set (shown as if browsing SOI)', 'soi']]
+    .filter(([c]) => c).map(([c, label, browsing]) => `<figure style="margin:0">${DD.frame(browsing ? { ...c, foil: 0 } : c, browsing ? { browsing } : {})}<figcaption class="muted" style="font-size:var(--text-xs);margin-top:var(--space-1)">${label}</figcaption></figure>`).join('');
   $('list').innerHTML = DD.list(cards);
   $('tiles').innerHTML = DD.tiles(cards.slice(0, 12));
   $('table').innerHTML = DD.table(cards.slice(0, 10));
@@ -179,7 +190,7 @@ fetch('data/isd-sample.json').then(r => r.json()).then(raw => {
   const [a, b, c] = cards.filter(x => x.rarity === 'common').slice(0, 3);
   $('review').innerHTML = `<div class="review"><div class="crop"><img src="${a.image}" alt="photo crop"></div><div>
     <div class="muted" style="margin-bottom:var(--space-2)">Card 2 of 3 · read as “${DD.esc(a.name)}” · 94% sure</div>
-    <div class="cands" role="radiogroup">${[a, b, c].map((x, i) => `<div class="cand" role="radio" aria-checked="${i === 0}"><img src="${x.image}" alt=""><div><b>${DD.esc(x.name)}</b><div>${DD.setmark(x)} <span class="muted">${x.finish}</span></div></div><span class="badge">${i + 1}</span></div>`).join('')}</div>
+    <div class="cands" role="radiogroup">${[a, b, c].map((x, i) => `<div class="cand" role="radio" aria-checked="${i === 0}">${DD.frame(x, { small: true })}<div><b>${DD.esc(x.name)}</b><div>${DD.setmark(x)} <span class="muted">${x.finish}</span></div></div><span class="badge">${i + 1}</span></div>`).join('')}</div>
     <div class="acts"><button class="btn btn-primary">Confirm</button><button class="btn">Search…</button><button class="btn btn-ghost">Skip</button></div></div></div>`;
 
   $('checks').innerHTML = [['Commons', 101, 101, 'done'], ['Uncommons', 54, 60, ''], ['Rares', 9, 9, 'done'], ['Basic lands', 0, 0, ''], ['Over quota', 2, 0, 'over']].map(([k, v, of, s]) =>

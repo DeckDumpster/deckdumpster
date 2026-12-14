@@ -7,15 +7,24 @@ const DD = (() => {
   const TYPE_ORDER = ['Creature', 'Planeswalker', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Battle', 'Land'];
   const typeOf = c => TYPE_ORDER.find(t => (c.type_line || '').split('—')[0].includes(t)) || 'Other';
 
+  // Mana font, as the site's renderMana does: {U/B} → ms-ub, {2} → ms-2.
   function cost(manaCost) {
     const syms = [...String(manaCost || '').split('//')[0].matchAll(/\{([^}]+)\}/g)].map(m => m[1]);
-    return `<span class="cost" aria-label="${esc(manaCost)}">${syms.map(s => {
-      const colour = /^[WUBRG]$/.test(s) ? s : 'C';
-      return `<i class="pip pip-${colour}">${colour === 'C' ? esc(s) : ''}</i>`;
-    }).join('')}</span>`;
+    return `<span class="cost" aria-label="${esc(manaCost)}">${syms.map(s =>
+      `<i class="ms ms-${esc(s.toLowerCase().replace(/\//g, ''))} ms-cost ms-shadow"></i>`).join('')}</span>`;
   }
 
-  const setmark = c => `<span class="setmark r-${esc(c.rarity)}" title="${esc(c.rarity)}">${esc(c.set)} ${esc(c.cn)}</span>`;
+  // Keyrune set symbol coloured by rarity, then set code and collector number.
+  const setmark = c => `<span class="setmark r-${esc(c.rarity)}" title="${esc(c.rarity)}"><i class="ss ss-${esc(String(c.set).toLowerCase())} ss-fw"></i>${esc(c.set)} ${esc(c.cn)}</span>`;
+
+  // The card frame: rarity edge on top, set edge below (offset when the card isn't from the set being browsed).
+  function frame(c, { browsing = DD.browsing, small } = {}) {
+    const cls = ['frame', `fr-${c.rarity}`];
+    if (c.foil ? c.foil === c.qty : c.finish === 'foil') cls.push('foil');
+    if (browsing && String(c.set).toLowerCase() !== browsing.toLowerCase()) cls.push('offset');
+    if (small) cls.push('frame-sm');
+    return `<span class="${cls.join(' ')}"><img loading="lazy" src="${esc(c.image)}" alt="${esc(c.name)}"></span>`;
+  }
   const price = v => v == null ? '<span class="muted">—</span>' : '$' + Number(v).toFixed(2);
   const shortName = n => String(n).split(' // ')[0];
 
@@ -68,7 +77,7 @@ const DD = (() => {
 
   function tiles(cards) {
     return `<div class="tiles">${cards.map((c, i) => `<div class="tile${c.status === 'ordered' ? ' is-ordered' : ''}" tabindex="0" data-i="${i}">
-      <img loading="lazy" src="${esc(c.image)}" alt="${esc(c.name)}">${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}</div>`).join('')}</div>`;
+      ${frame(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}</div>`).join('')}</div>`;
   }
 
   function table(cards) {
@@ -80,7 +89,7 @@ const DD = (() => {
   }
 
   function detail(c) {
-    return `<div class="carddetail"><img src="${esc(c.image)}" alt="${esc(c.name)}"><div>
+    return `<div class="carddetail">${frame(c)}<div>
       <h2>${esc(c.name)}</h2><div>${cost(c.mana_cost)}</div>
       <div class="muted">${esc(c.type_line)}${c.power != null ? ` · ${esc(c.power)}/${esc(c.toughness)}` : ''}</div>
       <p class="oracle">${esc(c.oracle)}</p>
@@ -99,7 +108,7 @@ const DD = (() => {
       if (!el || el.classList.contains('tile')) { peek?.remove(); peek = null; return; }
       const c = cards[el.dataset.i];
       if (!peek) { peek = document.createElement('div'); peek.className = 'peek'; document.body.append(peek); }
-      if (peek.dataset.i !== el.dataset.i) { peek.dataset.i = el.dataset.i; peek.innerHTML = `<img src="${esc(c.image)}" alt="">`; }
+      if (peek.dataset.i !== el.dataset.i) { peek.dataset.i = el.dataset.i; peek.innerHTML = frame(c); }
       const x = e.clientX + 24 + 244 > innerWidth ? e.clientX - 268 : e.clientX + 24;
       peek.style.left = x + 'px'; peek.style.top = Math.min(e.clientY - 40, innerHeight - 350) + 'px';
     });
@@ -125,5 +134,5 @@ const DD = (() => {
     return s;
   }
 
-  return { esc, merge, flags, cost, setmark, price, row, list, tiles, table, detail, groups, typeOf, wire, openSheet, sheetHost };
+  return { browsing: null, frame, esc, merge, flags, cost, setmark, price, row, list, tiles, table, detail, groups, typeOf, wire, openSheet, sheetHost };
 })();

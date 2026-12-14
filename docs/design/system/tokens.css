@@ -35,7 +35,17 @@
   --rarity-common:   var(--text-muted);
   --rarity-uncommon: #a8b7c7;
   --rarity-rare:     #d4af37;
-  --rarity-mythic:   #e8743b;
+  --rarity-mythic:   #ec5a3f;
+
+  /* card frame: every card image wears a 2px edge, rarity at the top fading to the set edge at the bottom.
+     Values are the site's own (shared.js RARITY_COLORS), kept so cards look as they do today. */
+  --frame-common:   #111111;
+  --frame-uncommon: #6a6a6a;
+  --frame-rare:     #c9a816;
+  --frame-mythic:   #d4422a;
+  --frame-set:      #111111;  /* the card is from the set being browsed */
+  --frame-offset:   #1f9e8f;  /* the card is from another set (a reprint in a set cube); was #5c2d91, moved off violet so it can't read as the accent */
+  --frame-width:    2px;
 
   /* type: six sizes, two weights */
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -93,4 +103,10 @@
   --rarity-uncommon: #5c6e81;
   --rarity-rare:     #8a6d10;
   --rarity-mythic:   #b44a17;
+  --frame-common:   #1a1a1a;
+}
+
+/* foil sheen: a data effect laid over foil card images (the site's own rainbow wash) */
+:root {
+  --foil-sheen: repeating-linear-gradient(135deg, #ff000014, #ffa50014 5%, #ffff0014 10%, #00c80014 15%, #008cff14 20%, #8200ff14 25%, #ff000014 30%);
 }

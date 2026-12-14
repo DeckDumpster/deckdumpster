@@ -15,6 +15,7 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent  # docs/design
 CENSUS = ROOT / "system" / "inventory" / "census"
+STATIC = (ROOT.parent.parent / "mtg_collector" / "static").resolve()
 ORIGIN = "https://magic.dumpster.cards"
 NAME = re.compile(r"^/system/inventory/census/([a-z0-9-]+)\.json$")
 
@@ -22,6 +23,15 @@ NAME = re.compile(r"^/system/inventory/census/([a-z0-9-]+)\.json$")
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(ROOT), **kw)
+
+    def translate_path(self, path):
+        # /static/vendor/… serves the app's own vendored fonts (Mana, Keyrune), so mockups use the real art.
+        if path.startswith("/static/vendor/"):
+            rel = path.split("?", 1)[0][len("/static/"):]
+            target = (STATIC / rel).resolve()
+            if STATIC in target.parents:
+                return str(target)
+        return super().translate_path(path)
 
     def end_headers(self):
         self.send_header("Access-Control-Allow-Origin", ORIGIN)
