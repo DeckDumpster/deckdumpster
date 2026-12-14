@@ -31,7 +31,13 @@ def master_key() -> bytes:
     if raw and path:
         raise MasterKeyError("set only one of MTGC_MASTER_KEY and MTGC_MASTER_KEY_FILE")
     if path:
-        raw = open(path, encoding="ascii").read().strip()
+        try:
+            with open(path, encoding="ascii") as f:
+                raw = f.read().strip()
+        except (OSError, UnicodeDecodeError) as exc:
+            # Never name the path: a key pasted there by mistake would be printed.
+            reason = exc.strerror if isinstance(exc, OSError) else "not ASCII text"
+            raise MasterKeyError(f"cannot read MTGC_MASTER_KEY_FILE: {reason}") from None
     if not raw:
         raise MasterKeyError("no master key: set MTGC_MASTER_KEY or MTGC_MASTER_KEY_FILE")
     try:
