@@ -53,7 +53,8 @@ def test_unreadable_master_key_file_is_reported(key, tmp_path, monkeypatch, caps
     monkeypatch.setenv("MTGC_MASTER_KEY_FILE", str(tmp_path / "gone"))
     code, out = _check(monkeypatch, capsys)
     assert code == 1
-    assert "master key does not load" in out and "gone" in out
+    assert "master key does not load: cannot read MTGC_MASTER_KEY_FILE" in out
+    assert "gone" not in out  # a key pasted in place of the path must not be printed
 
 
 def test_each_undecryptable_tenant_key_is_named_without_any_key_value(key, monkeypatch, capsys):

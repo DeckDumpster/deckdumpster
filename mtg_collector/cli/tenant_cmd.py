@@ -308,7 +308,7 @@ def run_check_keys(args):
         return
     try:
         keycrypt.master_key()
-    except (keycrypt.MasterKeyError, OSError) as exc:
+    except keycrypt.MasterKeyError as exc:
         print(f"master key does not load: {exc}", file=sys.stderr)
         sys.exit(1)
     # create=False: a check must report a missing registry, not make an empty one.
