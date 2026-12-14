@@ -20,7 +20,7 @@
 .opt p { color: var(--text-muted); margin: var(--space-1) 0 var(--space-3); max-width: 80ch; }
 .opt .cardlist { padding: 0; }
 .colhead { display: grid; gap: var(--space-3); padding: 0 var(--space-3) var(--space-1); font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
-@media (max-width: 599px) { .colhead { display: none; } }
+@media (max-width: 1023px) { .colhead { display: none; } }
 .phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
 .phoneframe[hidden] { display: none; }
 .phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
@@ -83,11 +83,12 @@ function status(p) {
 const foilFlag = p => p.foil ? `<span class="badge">${p.foil === p.qty ? 'foil' : p.foil + ' foil'}</span>` : '';
 
 function row(p, i, mode) {
-  const name = `<span class="name"><span>${DD.esc(p.name.split(' // ')[0])}</span>${mode === 'a' ? DD.flags(p) : foilFlag(p)}</span>`;
-  const sub = `<span class="sub">${where(p).replace('class="where"', 'class="where-inline"')}</span>`;
+  // With a status column, the ordered flag on the name shows only once that column has been dropped.
+  const narrowFlag = p.ordered ? `<span class="flag-when-narrow"><span class="badge badge-accent">${p.ordered === p.qty ? 'ordered' : p.ordered + ' ordered'}</span></span>` : '';
+  const name = `<span class="name"><span>${DD.esc(p.name.split(' // ')[0])}</span>${mode === 'a' ? DD.flags(p) : foilFlag(p) + narrowFlag}</span>`;
   return `<div class="row${p.status === 'ordered' ? ' is-ordered' : ''}" tabindex="0" data-i="${i}">
     <span class="qty num">${p.qty}×</span>
-    ${mode === 'c' || mode === 'd' ? `<span class="name2">${name}${sub}</span>` : name}
+    ${name}
     ${DD.cost(p.mana_cost)}${DD.setmark(p)}
     <span class="price num">${DD.price(p.price)}</span>
     ${mode === 'b' || mode === 'c' ? status(p) : ''}${mode === 'c' || mode === 'd' ? where(p) : ''}</div>`;
@@ -108,8 +109,8 @@ const COLS = {
 const OPTS = [
   { mode: 'a', cls: '', title: 'A · Quantity, name, cost, set, price', why: 'What the gallery shows now. Status appears only when it isn\'t "owned": an ordered badge on the name, and the row is dimmed. Location is absent. Best on a container page (a cube, deck or binder), where every card\'s location is the page itself.' },
   { mode: 'b', cls: 'with-status', title: 'B · Plus a status column', why: 'Status gets its own column with one chip: the state that needs attention first (lost, then ordered, then owned) and its count, then "+N" for the other states, as where does for places. One chip keeps the column a fixed 120px; the tooltip and the card sheet list every state. Most rows still just say "owned".' },
-  { mode: 'c', cls: 'with-where', title: 'C · Plus status and where', why: 'Where each printing\'s copies are: the cube, a deck, an order in the mail, or unassigned. One place reads in full; several show the biggest and "+n", with every place in the card sheet (and the tooltip on desktop). On a phone, where has no room for a column, it drops to a second line under the name.' },
-  { mode: 'd', cls: 'with-where-only', title: 'D · Price, then where (agreed for collection pages)', why: 'C without the status column: "In the mail" in the where column, and the ordered badge on the name, already say what status said. Fixed-width columns first, then where at the right edge, where its width varies without moving anything.' },
+  { mode: 'c', cls: 'with-where', title: 'C · Plus status and where (agreed for collection pages)', why: 'Where each printing\'s copies are: the cube, a deck, an order in the mail, or unassigned. One place reads in full; several show the biggest and "+n", with every place in the card sheet (and the tooltip on desktop). Agreed for collection-wide pages. Narrower screens drop columns from the right: below 1024px where goes, below 600px status and set go too, and an ordered dot appears after the name. Every row stays one line with names truncated; a tap opens the sheet, which has everything.' },
+  { mode: 'd', cls: 'with-where-only', title: 'D · Price, then where', why: 'C without the status column: "In the mail" in the where column, and the ordered badge on the name, already say what status said. Fixed-width columns first, then where at the right edge, where its width varies without moving anything.' },
 ];
 
 fetch('data/isd-collection-sample.json').then(r => r.json()).then(raw => {
