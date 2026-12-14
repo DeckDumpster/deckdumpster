@@ -12,6 +12,7 @@ from mtg_collector.db.models import (
     Deck,
     DeckRepository,
 )
+from mtg_collector.utils import now_iso
 
 
 class RoleClassifier:
@@ -1070,6 +1071,8 @@ class DeckBuilderService:
                 "UPDATE decks SET sub_plans = ? WHERE id = ?",
                 (json.dumps(sub_plans), deck_id))
 
+        self.conn.execute(
+            "UPDATE decks SET updated_at = ? WHERE id = ?", (now_iso(), deck_id))
         self.conn.commit()
         return {"swaps": swaps, "applied": True}
 

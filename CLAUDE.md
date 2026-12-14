@@ -588,6 +588,9 @@ Decks, Cubes, Binders, Boxes and a deck group's decks are one list: `static/cont
 tiles, table, view toggle, sort control, the Value and Last changed columns and the New button,
 and keeps view and sort in localStorage. A page passes where an entry leads and its own columns;
 what a list of decks shows is `static/deck-list.js`. A new column is also a sort field.
+A deck's or binder's Last changed moves with the copies it holds: a repository write that puts one in
+or takes one out calls `_touch_containers` (`db/models.py`) for every deck and binder it changed, and
+`tests/test_container_last_changed.py` is the gate. Boxes and a deck's expected list are not counted.
 
 ### Binder and box pages
 `/binders/:id` and `/boxes/:id` are one page, `static/container-page.js` (rows, add, remove, move to
