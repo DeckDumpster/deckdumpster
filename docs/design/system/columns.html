@@ -52,6 +52,7 @@ function byPrinting(rows) {
     p.qty += r.qty;
     if (r.finish === 'foil') p.foil += r.qty;
     if (r.status === 'ordered') p.ordered += r.qty;
+    p.states = { ...(p.states || {}), [r.status]: ((p.states || {})[r.status] || 0) + r.qty };
     const where = r.loc.kind === 'order' ? `order|${r.loc.name}` : `${r.loc.kind}|${r.loc.name}`;
     p.places.set(where, (p.places.get(where) || 0) + r.qty);
     m.set(k, p);
@@ -70,9 +71,14 @@ function where(p) {
   const title = places.map(([k, n]) => `${n}× ${k.split('|')[1] || 'Unassigned'}`).join('\n');
   return `<span class="where" title="${DD.esc(title)}">${first}${places.length > 1 ? `<span class="more">+${places.length - 1}</span>` : ''}</span>`;
 }
+// One chip: the highest-precedence state (what needs attention first), then "+N" other states, like where.
+const PRECEDENCE = ['lost', 'ordered', 'listed', 'owned', 'traded', 'sold', 'gifted'];
+const CHIP = { lost: 'badge-danger', ordered: 'badge-accent', listed: 'badge-warn', owned: 'badge-ok' };
 function status(p) {
-  const owned = p.qty - p.ordered;
-  return `<span class="status">${owned ? `<span class="badge badge-ok">${owned} owned</span>` : ''}${p.ordered ? `<span class="badge badge-accent">${p.ordered} ordered</span>` : ''}</span>`;
+  const states = Object.entries(p.states).sort((a, b) => PRECEDENCE.indexOf(a[0]) - PRECEDENCE.indexOf(b[0]));
+  const [top, n] = states[0];
+  const title = states.map(([s, k]) => `${k} ${s}`).join('\n');
+  return `<span class="status" title="${DD.esc(title)}"><span class="badge ${CHIP[top] || ''}">${n} ${top}</span>${states.length > 1 ? `<span class="more">+${states.length - 1}</span>` : ''}</span>`;
 }
 const foilFlag = p => p.foil ? `<span class="badge">${p.foil === p.qty ? 'foil' : p.foil + ' foil'}</span>` : '';
 
@@ -95,13 +101,13 @@ const HEADS = {
 };
 const COLS = {
   a: '28px minmax(0,1fr) auto 72px 64px',
-  b: '28px minmax(0,1fr) auto 72px 64px 176px',
-  c: '28px minmax(0,1fr) auto 72px 64px 176px minmax(0,260px)',
+  b: '28px minmax(0,1fr) auto 72px 64px 120px',
+  c: '28px minmax(0,1fr) auto 72px 64px 120px minmax(0,260px)',
   d: '28px minmax(0,1fr) auto 72px 64px minmax(0,260px)',
 };
 const OPTS = [
   { mode: 'a', cls: '', title: 'A · Quantity, name, cost, set, price', why: 'What the gallery shows now. Status appears only when it isn\'t "owned": an ordered badge on the name, and the row is dimmed. Location is absent. Best on a container page (a cube, deck or binder), where every card\'s location is the page itself.' },
-  { mode: 'b', cls: 'with-status', title: 'B · Plus a status column', why: 'Owned and ordered counts get their own column, so a printing that is part owned and part in the mail reads at a glance ("1 owned · 1 ordered"). It costs 176px, mostly spent saying "owned". Price comes before it, so the fixed-width columns stay together and the variable one sits at the edge.' },
+  { mode: 'b', cls: 'with-status', title: 'B · Plus a status column', why: 'Status gets its own column with one chip: the state that needs attention first (lost, then ordered, then owned) and its count, then "+N" for the other states, as where does for places. One chip keeps the column a fixed 120px; the tooltip and the card sheet list every state. Most rows still just say "owned".' },
   { mode: 'c', cls: 'with-where', title: 'C · Plus status and where', why: 'Where each printing\'s copies are: the cube, a deck, an order in the mail, or unassigned. One place reads in full; several show the biggest and "+n", with every place in the card sheet (and the tooltip on desktop). On a phone, where has no room for a column, it drops to a second line under the name.' },
   { mode: 'd', cls: 'with-where-only', title: 'D · Price, then where (agreed for collection pages)', why: 'C without the status column: "In the mail" in the where column, and the ordered badge on the name, already say what status said. Fixed-width columns first, then where at the right edge, where its width varies without moving anything.' },
 ];

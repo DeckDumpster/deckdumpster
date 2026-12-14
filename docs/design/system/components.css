@@ -205,10 +205,11 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .setmark .ss { font-size: 15px; vertical-align: -2px; margin-right: var(--space-1); }
 
 /* ── Card list column options: status and location ───────── */
-.rows.with-status .row { grid-template-columns: 28px minmax(0, 1fr) auto 72px 64px 176px; }
-.rows.with-where .row  { grid-template-columns: 28px minmax(0, 1fr) auto 72px 64px 176px minmax(0, 260px); }
+.rows.with-status .row { grid-template-columns: 28px minmax(0, 1fr) auto 72px 64px 120px; }
+.rows.with-where .row  { grid-template-columns: 28px minmax(0, 1fr) auto 72px 64px 120px minmax(0, 260px); }
 .rows.with-where-only .row { grid-template-columns: 28px minmax(0, 1fr) auto 72px 64px minmax(0, 260px); }
-.row .status { display: flex; gap: var(--space-1); }
+.row .status { display: flex; gap: var(--space-1); align-items: center; padding-left: var(--space-3); }
+.row .status .more { color: var(--text-muted); font-size: var(--text-xs); }
 .row .where { padding-left: var(--space-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
 .row .where .more { color: var(--text-muted); font-size: var(--text-xs); margin-left: var(--space-1); }
 .loc-order { color: var(--accent); }
