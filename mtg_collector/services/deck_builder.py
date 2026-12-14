@@ -947,7 +947,6 @@ class DeckBuilderService:
 
         deck = self.repo.get(deck_id)
         sub_plans = json.loads(deck["sub_plans"]) if deck and deck.get("sub_plans") else []
-        is_virtual = deck and deck.get("state_id") != DECK_STATE_CONSTRUCTED
 
         def _bling_score(row):
             frame_effects = json.loads(row["frame_effects"]) if row["frame_effects"] else []
@@ -1000,31 +999,18 @@ class DeckBuilderService:
             current_score = _bling_score(card)
             oracle_id = card["oracle_id"]
 
-            if is_virtual:
-                candidates = self.conn.execute(f"""
-                    SELECT col.id as collection_id, col.printing_id, col.finish,
-                           p.frame_effects, p.promo_types, p.border_color,
-                           p.full_art, p.promo, p.set_code, p.collector_number
-                    FROM collection col
-                    JOIN printings p ON col.printing_id = p.printing_id
-                    LEFT JOIN deck_cards dc2 ON dc2.collection_id = col.id
-                    WHERE p.oracle_id = ? AND col.status = 'owned'
-                      AND col.id != ?
-                      AND dc2.id IS NULL AND {NOT_CUBE_HELD_SQL}
-                """, (oracle_id, card["collection_id"])).fetchall()
-            else:
-                candidates = self.conn.execute(f"""
-                    SELECT col.id as collection_id, col.printing_id, col.finish,
-                           p.frame_effects, p.promo_types, p.border_color,
-                           p.full_art, p.promo, p.set_code, p.collector_number
-                    FROM collection col
-                    JOIN printings p ON col.printing_id = p.printing_id
-                    LEFT JOIN deck_cards dc2 ON dc2.collection_id = col.id
-                    WHERE p.oracle_id = ? AND col.status = 'owned'
-                      AND col.id != ?
-                      AND dc2.id IS NULL AND {NOT_CUBE_HELD_SQL} AND col.binder_id IS NULL
-                      AND col.box_id IS NULL
-                """, (oracle_id, card["collection_id"])).fetchall()
+            candidates = self.conn.execute(f"""
+                SELECT col.id as collection_id, col.printing_id, col.finish,
+                       p.frame_effects, p.promo_types, p.border_color,
+                       p.full_art, p.promo, p.set_code, p.collector_number
+                FROM collection col
+                JOIN printings p ON col.printing_id = p.printing_id
+                LEFT JOIN deck_cards dc2 ON dc2.collection_id = col.id
+                WHERE p.oracle_id = ? AND col.status = 'owned'
+                  AND col.id != ?
+                  AND dc2.id IS NULL AND {NOT_CUBE_HELD_SQL} AND col.binder_id IS NULL
+                  AND col.box_id IS NULL
+            """, (oracle_id, card["collection_id"])).fetchall()
 
             candidates = [c for c in candidates if c["collection_id"] not in claimed_ids]
             if not candidates:
