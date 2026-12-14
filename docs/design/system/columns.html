@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — card list columns</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+.g { max-width: 1240px; margin: 0 auto; padding: 0 var(--space-4) var(--space-12); }
+.g > header { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-6) 0 var(--space-2); flex-wrap: wrap; }
+.g > header h1 { margin: 0; font-size: var(--text-xl); }
+.g > header .end { margin-left: auto; display: flex; gap: var(--space-2); }
+.opt { margin-top: var(--space-8); }
+.opt > h2 { font-size: var(--text-lg); margin: 0; display: flex; gap: var(--space-2); align-items: center; }
+.opt p { color: var(--text-muted); margin: var(--space-1) 0 var(--space-3); max-width: 80ch; }
+.opt .cardlist { padding: 0; }
+.colhead { display: grid; gap: var(--space-3); padding: 0 var(--space-3) var(--space-1); font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
+@media (max-width: 599px) { .colhead { display: none; } }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+</style>
+</head>
+<body>
+<div class="g">
+<header><h1>Card list columns</h1><span class="muted">ISD copies across the whole collection: cube, decks, orders and unassigned</span>
+  <div class="end"><button class="btn" id="phone">Phone frame</button><a class="btn btn-ghost" href="components.html">Components</a></div></header>
+<p class="muted">The same <span id="n"></span> printings, three ways. One row per printing; where a printing's copies differ in status or place, the row summarises and the card sheet lists every copy.</p>
+<div id="opts"></div>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="Phone preview" src="about:blank"></iframe></div>
+<script src="components.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+if (new URLSearchParams(location.search).has('embed')) $('phone').hidden = true;
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'columns.html?embed'; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+
+const KIND = { cube: 'Cube', deck: 'Deck', binder: 'Binder', box: 'Box', order: 'In the mail', unassigned: 'Unassigned' };
+
+// One line per printing, keeping each place and status with its count.
+function byPrinting(rows) {
+  const m = new Map();
+  for (const r of rows) {
+    const k = `${r.name}|${r.set}|${r.cn}`;
+    const p = m.get(k) || { ...r, qty: 0, foil: 0, ordered: 0, places: new Map() };
+    p.qty += r.qty;
+    if (r.finish === 'foil') p.foil += r.qty;
+    if (r.status === 'ordered') p.ordered += r.qty;
+    const where = r.loc.kind === 'order' ? `order|${r.loc.name}` : `${r.loc.kind}|${r.loc.name}`;
+    p.places.set(where, (p.places.get(where) || 0) + r.qty);
+    m.set(k, p);
+  }
+  return [...m.values()].map(p => ({ ...p, status: p.ordered === p.qty ? 'ordered' : 'owned' }));
+}
+
+function placeText(key, n, total) {
+  const [kind, name] = key.split('|');
+  const label = kind === 'unassigned' ? 'Unassigned' : kind === 'order' ? `In the mail · ${name}` : name;
+  return `<span class="loc-${kind}">${DD.esc(label)}${total > 1 && n !== total ? ` ${n}` : ''}</span>`;
+}
+function where(p) {
+  const places = [...p.places.entries()].sort((a, b) => b[1] - a[1]);
+  const first = placeText(places[0][0], places[0][1], p.qty);
+  const title = places.map(([k, n]) => `${n}× ${k.split('|')[1] || 'Unassigned'}`).join('\n');
+  return `<span class="where" title="${DD.esc(title)}">${first}${places.length > 1 ? `<span class="more">+${places.length - 1}</span>` : ''}</span>`;
+}
+function status(p) {
+  const owned = p.qty - p.ordered;
+  return `<span class="status">${owned ? `<span class="badge badge-ok">${owned} owned</span>` : ''}${p.ordered ? `<span class="badge badge-accent">${p.ordered} ordered</span>` : ''}</span>`;
+}
+const foilFlag = p => p.foil ? `<span class="badge">${p.foil === p.qty ? 'foil' : p.foil + ' foil'}</span>` : '';
+
+function row(p, i, mode) {
+  const name = `<span class="name"><span>${DD.esc(p.name.split(' // ')[0])}</span>${mode === 'a' ? DD.flags(p) : foilFlag(p)}</span>`;
+  const sub = `<span class="sub">${where(p).replace('class="where"', 'class="where-inline"')}</span>`;
+  return `<div class="row${p.status === 'ordered' ? ' is-ordered' : ''}" tabindex="0" data-i="${i}">
+    <span class="qty num">${p.qty}×</span>
+    ${mode === 'c' ? `<span class="name2">${name}${sub}</span>` : name}
+    ${DD.cost(p.mana_cost)}${DD.setmark(p)}
+    ${mode !== 'a' ? status(p) : ''}${mode === 'c' ? where(p) : ''}
+    <span class="price num">${DD.price(p.price)}</span></div>`;
+}
+
+const HEADS = {
+  a: ['', 'Name', 'Cost', 'Set', 'Price'],
+  b: ['', 'Name', 'Cost', 'Set', 'Status', 'Price'],
+  c: ['', 'Name', 'Cost', 'Set', 'Status', 'Where', 'Price'],
+};
+const COLS = {
+  a: '28px minmax(0,1fr) auto 72px 64px',
+  b: '28px minmax(0,1fr) auto 72px 176px 64px',
+  c: '28px minmax(0,1fr) auto 72px 176px minmax(0,220px) 64px',
+};
+const OPTS = [
+  { mode: 'a', cls: '', title: 'A · Quantity, name, cost, set, price', why: 'What the gallery shows now. Status appears only when it isn\'t "owned": an ordered badge on the name, and the row is dimmed. Location is absent. Best on a container page (a cube, deck or binder), where every card\'s location is the page itself.' },
+  { mode: 'b', cls: 'with-status', title: 'B · Plus a status column', why: 'Owned and ordered counts get their own column, so a printing that is part owned and part in the mail reads at a glance ("1 owned · 1 ordered"). It costs 176px, mostly spent saying "owned".' },
+  { mode: 'c', cls: 'with-where', title: 'C · Plus status and where', why: 'Where each printing\'s copies are: the cube, a deck, an order in the mail, or unassigned. One place reads in full; several show the biggest and "+n", with every place in the card sheet (and the tooltip on desktop). On a phone, where has no room for a column, it drops to a second line under the name.' },
+];
+
+fetch('data/isd-collection-sample.json').then(r => r.json()).then(raw => {
+  DD.browsing = 'isd';
+  const cards = byPrinting(raw);
+  $('n').textContent = cards.length;
+  const sheet = DD.sheetHost();
+  $('opts').innerHTML = OPTS.map(o => `<section class="opt"><h2>${o.title}</h2><p>${o.why}</p>
+    <div class="colhead" style="grid-template-columns:${COLS[o.mode]}">${HEADS[o.mode].map((h, i) => `<span${h === 'Price' ? ' style="text-align:right"' : ''}>${h}</span>`).join('')}</div>
+    <div class="cardlist">${DD.groups(cards).map(g => `<section class="group"><h2>${g.type === 'Sorcery' ? 'Sorceries' : g.type + 's'}<span class="num">${g.n}</span></h2>
+      <div class="rows ${o.cls}">${g.list.map(([c, i]) => row(c, i, o.mode)).join('')}</div></section>`).join('')}</div></section>`).join('');
+  DD.wire($('opts'), cards, sheet);
+});
+</script>
+</body>
+</html>
