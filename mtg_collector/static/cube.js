@@ -118,9 +118,7 @@ function cubeMatches(c) {
   const text = f.text.toLowerCase();
   if (text && ![c.name, c.type_line, c.oracle_text].some(v => (v || '').toLowerCase().includes(text))) return false;
   if (f.pips.size) {
-    const colors = c.colors || [];
-    const key = colors.length === 0 ? 'C' : colors.length > 1 ? 'M' : colors[0];
-    if (!f.pips.has(key)) return false;
+    if (!f.pips.has(cardColorClass(c))) return false;
   }
   return f.status === 'all' || c.lineStatus === f.status;
 }
@@ -176,7 +174,7 @@ const cubeBasicsToggle = basics => basicsToggleHtml(cubeCopies(basics), cubeStat
 
 function cubeColumnsView(target, lines, basics, extras) {
   const by = cubeGroup();
-  const sections = cardGroups(lines, by);
+  const sections = cardSections(lines, by);
   const landKey = { color: 'L', type: 'Lands' }[by];
   // The basics are one collapsed row, inside Lands where the columns have one.
   const basicsHtml = basics.length
@@ -188,7 +186,7 @@ function cubeColumnsView(target, lines, basics, extras) {
     key: s.key, label: s.label,
     count: s.cards.length + (s.key === landKey ? basics.length : 0),
     groups: by === 'type' ? [{ cards: s.cards }]
-      : cardGroups(s.cards, 'type').map(g => ({ label: g.label, cards: g.cards })),
+      : cardSections(s.cards, 'type').map(g => ({ label: g.label, cards: g.cards })),
     extraHtml: s.key === landKey ? basicsHtml : '',
   }));
   target.innerHTML = cardColumnsHtml(columns, cubeColumnRow) + (landKey ? '' : basicsHtml)
@@ -209,7 +207,7 @@ function cubeImagesView(target, lines, basics, extras) {
     return `<div class="deck-grid" data-grid="${grids.length - 1}"></div>`;
   };
   const header = (label, n) => `<div class="type-group-header">${cubeEsc(label)} <span class="group-count">(${n})</span></div>`;
-  let html = cardGroups(lines, cubeGroup()).map(s =>
+  let html = cardSections(lines, cubeGroup()).map(s =>
     `<div class="type-group" data-group="${cubeEsc(s.label)}">${header(s.label, s.cards.length)}${grid(s.cards)}</div>`).join('');
   if (basics.length) {
     html += `<div class="type-group basics">${cubeBasicsToggle(basics)}${cubeState.basicsOpen ? grid(basics) : ''}</div>`;
@@ -250,13 +248,15 @@ function cubeTableColumns() {
 }
 
 function cubeTableView(target, lines, basics, extras) {
-  const sections = cardGroups(lines, cubeGroup()).map(s => ({ label: s.label, cards: s.cards }));
+  const sections = cardSections(lines, cubeGroup()).map(s => ({ label: s.label, cards: s.cards }));
   if (basics.length) {
     sections.push({ headerHtml: cubeBasicsToggle(basics), cards: cubeState.basicsOpen ? basics : [] });
   }
   if (extras.length) sections.push({ label: 'Held, not on the list', cards: extras });
+  // Price's own order runs from the highest, so its arrow points the other way.
+  const sort = cubeState.tableSort;
   target.innerHTML = renderCardTableHtml(cubeTableColumns(), sections, {
-    sort: cubeState.tableSort, rowClass: cubeRowClass, rowAttrs: cubeAttrs,
+    sort: sort && { key: sort.key, descending: sort.reversed !== (sort.key === 'price') }, rowClass: cubeRowClass, rowAttrs: cubeAttrs,
   });
 }
 

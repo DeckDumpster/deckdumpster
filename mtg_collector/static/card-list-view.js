@@ -56,13 +56,13 @@ const lineBadgesHtml = badges => badges.map(b => `<span class="line-badge">${esc
 const CARD_RARITY_RANK = { common: 0, uncommon: 1, rare: 2, mythic: 3 };
 const cardByName = (a, b) => a.name.localeCompare(b.name);
 const cardNum = (v, missing) => (v == null ? missing : v);
-// W U B R G single-coloured (0-4), then multicoloured, then colourless.
-function cardColorRank(c) {
+// A card's colour class: its one colour W U B R G, else M (several) or C (none).
+function cardColorClass(c) {
   const colors = c.colors || [];
-  if (colors.length === 0) return 6;
-  if (colors.length > 1) return 5;
-  return 'WUBRG'.indexOf(colors[0]);
+  return colors.length === 0 ? 'C' : colors.length > 1 ? 'M' : colors[0];
 }
+// W U B R G single-coloured (0-4), then multicoloured, then colourless.
+const cardColorRank = c => 'WUBRGMC'.indexOf(cardColorClass(c));
 // The numeric value of the leading digits, then the whole string: 9 < 10 < 10a.
 function cardNumberCompare(a, b) {
   const lead = s => { const m = /^\d+/.exec(s); return m ? parseInt(m[0], 10) : Infinity; };
@@ -96,23 +96,6 @@ const CARD_COMPARE = {
 };
 
 const CARD_GROUPS = [['type', 'Group: type'], ['set', 'Group: set']];
-
-/* `cards` (already in the chosen order) as [{key, label, cards}] sections: by type in
-   CARD_TYPE_ORDER, or by set code A-Z with a "No printing" section last. Empty sections drop. */
-function cardSections(cards, groupKey) {
-  const by = new Map();
-  const add = (key, label, c) => {
-    if (!by.has(key)) by.set(key, { key, label, cards: [] });
-    by.get(key).cards.push(c);
-  };
-  if (groupKey === 'type') {
-    cards.forEach(c => { const t = cardTypeGroup(c.type_line); add(t, t, c); });
-    return CARD_TYPE_ORDER.filter(t => by.has(t)).map(t => by.get(t));
-  }
-  cards.forEach(c => c.set_code == null ? add('', 'No printing', c) : add(c.set_code, c.set_code.toUpperCase(), c));
-  const sets = [...by.values()].filter(s => s.key !== '').sort((a, b) => a.key.localeCompare(b.key));
-  return by.has('') ? [...sets, by.get('')] : sets;
-}
 
 // The basic lands a list collapses; the same test CubeRepository.build_from_rule applies.
 const isBasicLand = c => (c.type_line || '').startsWith('Basic') && (c.type_line || '').includes('Land');
@@ -312,25 +295,27 @@ const CARD_COLOR_SECTIONS = [['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R'
 
 const isLand = c => (c.type_line || '').includes('Land');
 
-function cardColorKey(c) {
-  if (isLand(c)) return 'L';
-  const colors = c.colors || [];
-  return colors.length === 0 ? 'C' : colors.length > 1 ? 'M' : colors[0];
+// Set codes A-Z, with the cards of no printing last.
+function cardSetSections(cards) {
+  const codes = [...new Set(cards.map(c => c.set_code).filter(code => code != null))]
+    .sort((a, b) => a.localeCompare(b));
+  return [...codes.map(code => [code, code.toUpperCase()]), ['', 'No printing']];
 }
 
-/* `cards` (already in the chosen order) as [{key, label, cards}] sections in the
-   grouping's own order; empty sections drop. */
-function cardGroups(cards, groupKey) {
+/* `cards` (already in the chosen order) as [{key, label, cards}] sections, grouped by
+   'set' or one of CARD_GROUP_KEYS, in the grouping's own order; empty sections drop. */
+function cardSections(cards, groupKey) {
   const [order, keyOf] = {
-    color: [CARD_COLOR_SECTIONS, cardColorKey],
-    type: [CARD_TYPE_ORDER.map(t => [t, t]), c => cardTypeGroup(c.type_line)],
-    mv: [[0, 1, 2, 3, 4, 5, 6, 7].map(n => [String(n), n === 7 ? 'MV 7+' : `MV ${n}`]),
-         c => String(Math.min(Math.floor(c.cmc || 0), 7))],
-    rarity: [[['mythic', 'Mythic'], ['rare', 'Rare'], ['uncommon', 'Uncommon'],
-              ['common', 'Common'], ['', 'Other']],
-             c => (c.rarity in CARD_RARITY_RANK ? c.rarity : '')],
-    status: [LINE_STATUSES, c => c.lineStatus],
-  }[groupKey];
+    set: () => [cardSetSections(cards), c => c.set_code ?? ''],
+    color: () => [CARD_COLOR_SECTIONS, c => (isLand(c) ? 'L' : cardColorClass(c))],
+    type: () => [CARD_TYPE_ORDER.map(t => [t, t]), c => cardTypeGroup(c.type_line)],
+    mv: () => [[0, 1, 2, 3, 4, 5, 6, 7].map(n => [String(n), n === 7 ? 'MV 7+' : `MV ${n}`]),
+               c => String(Math.min(Math.floor(c.cmc || 0), 7))],
+    rarity: () => [[['mythic', 'Mythic'], ['rare', 'Rare'], ['uncommon', 'Uncommon'],
+                    ['common', 'Common'], ['', 'Other']],
+                   c => (c.rarity in CARD_RARITY_RANK ? c.rarity : '')],
+    status: () => [LINE_STATUSES, c => c.lineStatus],
+  }[groupKey]();
   return order.map(([key, label]) => ({ key, label, cards: cards.filter(c => keyOf(c) === key) }))
     .filter(s => s.cards.length);
 }

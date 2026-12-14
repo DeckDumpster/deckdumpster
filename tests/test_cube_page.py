@@ -552,11 +552,73 @@ def test_the_table_has_seven_columns_and_a_header_sorts_then_reverses(page):
 
     price = page.locator('.list-table th[data-sort="price"]')
     price.click()
+
     def held():
         return page.locator(".line .col-price").all_inner_texts()[-2:]
     assert held() == ["$20.00", "$3.00"]
+    assert price.get_attribute("aria-sort") == "descending"
     price.click()
     assert held() == ["$3.00", "$20.00"]
+    assert price.get_attribute("aria-sort") == "ascending"
+
+
+def test_the_sort_control_orders_the_rows(page):
+    creatures = '.card-column .line[data-oracle-id="snap"], .card-column .line[data-oracle-id="birds"]'
+    _show_cube(page, {**CUBE, "lines": [_line("snap", colors=["G"]), _line("birds")]})
+    assert _names(page, creatures) == ["Birds of Paradise", "Snapcaster Mage"]
+
+    _show_cube(page, {**CUBE, "lines": [_line("snap", colors=["G"], price=50.0), _line("birds")]})
+    page.locator("#sort").select_option("price")
+
+    assert _names(page, creatures) == ["Snapcaster Mage", "Birds of Paradise"]
+
+
+def test_images_and_table_group_by_type_until_a_group_is_chosen(page):
+    assert page.locator("#group").input_value() == "color"
+    for view in ("images", "table"):
+        _view(page, view)
+        assert page.locator("#group").input_value() == "type"
+
+
+def test_counting_takes_the_lowest_copies_then_unheld_orders_and_reads_the_rules_set(page):
+    def copy(copy_id, set_code="m10"):
+        return {"copy_id": copy_id, "printing_id": f"p-{copy_id}", "finish": "nonfoil",
+                "set_code": set_code, "collector_number": str(copy_id)}
+
+    def counts(**changes):
+        return {**COUNTS, "free": 0, "short": 0, **changes}
+
+    rule = {"set_code": "m10", "set_name": "Magic 2010", "no_basics": False,
+            "qty": {"common": 1, "uncommon": 1, "rare": 1, "mythic": 1}}
+    _show_cube(page, {**CUBE, "source_rule": rule, "not_on_list": [], "lines": [
+        # Two copies for a line of one: the lower id, on order, fills it.
+        _line("birds", held=[copy(9)], held_on_order=[copy(8)], printing_id="p-9",
+              counts=counts(held=1, held_on_order=1)),
+        # No preferred printing: a copy of another set than the rule's counts apart.
+        _line("tower", printing_id=None, held=[copy(7, "isd")], counts=counts(held=1)),
+        # Three ordered copies nothing holds fill no more than the two still wanted.
+        _line("bolt", qty=3, held=[copy(6)], printing_id="p-6", counts=counts(held=1, on_order=3)),
+    ]})
+
+    legend = [t.rsplit(" ", 1)[1] for t in page.locator(".completion-legend > span").all_inner_texts()]
+    assert legend == ["1", "1", "3", "0"]  # held, other printing, on order, missing
+    classes = {o: page.locator(f'.line[data-oracle-id="{o}"] .card-name').get_attribute("class")
+               for o in ("birds", "tower", "bolt")}
+    assert {o: c.split()[-1] for o, c in classes.items()} == {
+        "birds": "st-order", "tower": "st-other", "bolt": "st-order"}
+
+    modal = _open_card(page, "bolt")
+    assert modal.locator(".cube-modal-info .modal-row").first.inner_text().split() == ["Quantity", "3"]
+    assert modal.locator(".cube-modal-status").inner_text() == "1 of 3 held, 2 of 3 on order"
+
+
+def test_copies_not_on_the_list_show_only_under_all(page):
+    _show_cube(page, {**CUBE, "lines": [_line("snap"), _line("birds")]}, ready=".line")
+    assert page.locator(".extra").count() == 1
+
+    page.locator('#cube-status [data-value="missing"]').click()
+
+    assert page.locator(".extra").count() == 0 and page.locator("h3.cube-section").count() == 0
 
 
 def test_images_show_eight_to_a_row_with_quantity_and_status_chips(page):
