@@ -444,6 +444,12 @@ running `deploy/serving-check.sh`; the deploy arms it. The listener it asks is
 resolved from the instance's mode by `deploy/origin-lib.sh`, shared with the
 deploy health check, `cdn-check.sh` and `handles.sh` — never a literal 8081.)
 
+On a multi-tenant instance the same check also fails when the app cannot use its
+tenants' keys, with its own line for each fault: `master key does not load: …`, or
+`key for <handle> does not decrypt: …`. It gets both from `mtg tenant check-keys`,
+run with `podman exec` in the running container, which is also the way to ask by
+hand. A tenant with no stored key is not a fault.
+
 `StartLimitAction` stays at its default, so the unit simply fails and stays
 failed. That is the cost, and `deploy/deploy.sh` pays it with a
 `systemctl --user reset-failed` before the restart: a redeploy is the fix for
