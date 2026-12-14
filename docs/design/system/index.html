@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deckdumpster UI rebuild: inventory</title>
+<style>
+  :root { --bg:#f6f5f2; --ink:#1d1d1f; --mute:#6b6b70; --line:#dedcd6; --card:#fff; --accent:#b3263e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 1200px; margin: 0 auto; padding: 32px 24px 80px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 48px 0 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 15px; margin: 24px 0 8px; text-transform: capitalize; }
+  p.lede { color: var(--mute); margin: 0 0 24px; max-width: 70ch; }
+  nav.toc a { margin-right: 16px; color: var(--accent); }
+  .stats { display:flex; gap:12px; flex-wrap:wrap; margin: 16px 0; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 16px; min-width:140px; }
+  .stat b { display:block; font-size:28px; line-height:1.1; }
+  .stat span { color:var(--mute); font-size:13px; }
+  table.t { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); font-size:13px; }
+  .t th, .t td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .t th { font-weight:600; color:var(--mute); background:#faf9f7; position:sticky; top:0; }
+  .t td.n { text-align:right; font-variant-numeric: tabular-nums; }
+  .bad { color: var(--accent); font-weight:600; }
+  .mute { color: var(--mute); }
+  .chips span { display:inline-block; background:#eee; border-radius:4px; padding:0 5px; margin:1px 2px 1px 0; font-size:12px; }
+  .variants { display:grid; grid-template-columns: repeat(auto-fill, minmax(220px,1fr)); gap:8px; }
+  .variant { background:#16161d; border-radius:6px; padding:14px 10px 8px; color:#ccc; font-size:11px; min-height:96px; display:flex; flex-direction:column; justify-content:space-between; }
+  .variant .live { align-self:flex-start; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-family: system-ui, sans-serif; }
+  .variant .meta { margin-top:10px; color:#8a8a93; }
+  .swatches { display:grid; grid-template-columns: repeat(auto-fill, minmax(84px,1fr)); gap:6px; }
+  .sw { border:1px solid var(--line); border-radius:6px; overflow:hidden; background:var(--card); font-size:10px; }
+  .sw i { display:block; height:36px; }
+  .sw div { padding:2px 4px; color:var(--mute); }
+  .shots { display:grid; grid-template-columns: 3fr 1fr; gap:8px; align-items:start; }
+  .shots img { width:100%; border:1px solid var(--line); border-radius:4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>deckdumpster UI rebuild: inventory</h1>
+  <p class="lede">What the system can do (the MCP tools and API), what the pages do today, and every visual variant they use.
+  The rebuild designs from the first and replaces the second. Local only, not filed.</p>
+  <nav class="toc"><a href="#summary">Summary</a><a href="#objects">Objects</a><a href="#pages">Pages</a><a href="#kinds">Interface inventory</a><a href="#colours">Colours</a><a href="#fonts">Type</a><a href="#screens">Screenshots</a></nav>
+
+  <section id="summary"><div class="stats" id="stats"></div></section>
+
+  <h2 id="objects">Objects and verbs</h2>
+  <p class="lede">The nouns the API exposes. Every object gets one of four templates; every verb becomes an action in the same place on that template.</p>
+  <div id="templates"></div>
+  <table class="t" id="objtable"></table>
+
+  <h2 id="pages">Pages today</h2>
+  <p class="lede">Stylesheets each page loads, inline &lt;style&gt; blocks, and how many card rows start above the fold at 1440×900 and 390×844.</p>
+  <table class="t" id="pagetable"></table>
+
+
+  <h2 id="kinds">Interface inventory</h2>
+  <p class="lede">Every distinct computed style of each control on the desktop pages, drawn live from the census. One kind per role is the goal.</p>
+  <div id="kindsout"></div>
+
+  <h2 id="colours">Colours in use</h2>
+  <p class="lede" id="colourlede"></p>
+  <div class="swatches" id="swatches"></div>
+
+  <h2 id="fonts">Type sizes in use</h2>
+  <table class="t" id="fonttable"></table>
+
+  <h2 id="screens">Screenshots</h2>
+  <p class="lede">Every page at 1440×900 (left) and 390×844 (right), above the fold only. Taken 2026-12-14 from the live site.</p>
+  <div id="shots"></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const get = (p) => fetch(p).then(r => r.ok ? r.json() : null).catch(() => null);
+
+(async () => {
+  const [caps, objs, census] = await Promise.all([
+    get('inventory/capabilities.json'), get('inventory/objects.json'), get('inventory/census.json')]);
+
+  // Objects
+  $('#templates').innerHTML = '<table class="t" style="margin-bottom:12px">' +
+    Object.entries(objs.templates).map(([k, v]) => `<tr><th style="width:90px">${k}</th><td>${esc(v)}</td></tr>`).join('') + '</table>';
+  $('#objtable').innerHTML = '<tr><th>Object</th><th>Is</th><th>Template</th><th class="n">Verbs</th><th>Pages today</th><th>Verbs</th></tr>' +
+    objs.objects.map(o => `<tr><td><b>${o.noun}</b></td><td>${esc(o.is)}</td><td>${o.template}</td><td class="n">${o.verbs.length}</td>
+      <td class="chips">${o.pages.map(p => `<span>${esc(p)}</span>`).join('')}</td>
+      <td class="chips mute">${o.verbs.map(v => `<span>${v}</span>`).join('')}</td></tr>`).join('');
+
+  if (!census) { $('#stats').innerHTML = '<p class="mute">census.json not captured yet.</p>'; return; }
+  const pages = Object.entries(census.pages);
+  const kinds = Object.entries(census.kinds).map(([sig, k]) => ({ sig, ...k }));
+  const sheets = new Set(pages.flatMap(([, p]) => p.desktop?.stylesheets || []));
+  const inline = pages.filter(([, p]) => p.desktop?.inlineStyles).length;
+  const byRole = {};
+  for (const k of kinds) (byRole[k.role] ||= []).push(k);
+  const stat = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
+  $('#stats').innerHTML = stat(caps.tools.length, 'MCP tools') + stat(objs.objects.length, 'objects') +
+    stat(caps.pages.length, 'page routes') + stat(sheets.size, 'stylesheets') + stat(inline, 'pages with inline styles') +
+    stat((byRole.button || []).length, 'kinds of button') + stat((byRole.field || []).length, 'kinds of text field') +
+    stat((byRole.select || []).length, 'kinds of select') + stat(Object.keys(census.colours).length, 'colours') +
+    stat(Object.keys(census.fonts).length, 'size/weight pairs');
+
+  // Pages
+  $('#pagetable').innerHTML = '<tr><th>Page</th><th>Path</th><th class="n">Sheets</th><th class="n">Inline</th><th class="n">Height</th><th class="n">Rows</th><th class="n">Above fold, desktop</th><th class="n">Above fold, phone</th><th>Stylesheets</th></tr>' +
+    pages.map(([n, p]) => { const d = p.desktop || {}, m = p.phone || {};
+      const fold = (x) => x.rows ? `<span class="${x.rowsAboveFold < 6 ? 'bad' : ''}">${x.rowsAboveFold}</span>` : '<span class="mute">n/a</span>';
+      return `<tr><td><a href="#shot-${n}">${n}</a></td><td class="mute">${esc(census.paths?.[n] || '')}</td><td class="n">${(d.stylesheets || []).length}</td>
+        <td class="n ${d.inlineStyles ? 'bad' : ''}">${d.inlineStyles ?? ''}</td><td class="n">${d.height ?? ''}</td><td class="n">${d.rows ?? ''}</td>
+        <td class="n">${fold(d)}</td><td class="n">${fold(m)}</td><td class="chips mute">${(d.stylesheets || []).map(s => `<span>${esc(s)}</span>`).join('')}</td></tr>`; }).join('');
+  $('#shots').innerHTML = pages.map(([n]) => `<h3 id="shot-${n}">${n}</h3><div class="shots">
+      <img loading="lazy" src="inventory/screens/${n}-desktop.jpg" onerror="this.replaceWith(Object.assign(document.createElement('p'),{className:'mute',textContent:'no desktop screenshot'}))">
+      <img loading="lazy" src="inventory/screens/${n}-phone.jpg" onerror="this.replaceWith(Object.assign(document.createElement('p'),{className:'mute',textContent:'no phone screenshot'}))"></div>`).join('');
+
+  // Interface inventory: redraw each variant from its computed style.
+  const order = ['button', 'field', 'select', 'badge', 'h1', 'h2', 'h3', 'h4', 'table'];
+  $('#kindsout').innerHTML = order.filter(r => byRole[r]).map(r => {
+    const list = byRole[r].sort((a, b) => b.count - a.count);
+    return `<h3>${r} <span class="mute">${list.length} kinds</span></h3><div class="variants">` + list.map(k => {
+      const [, fs, fw, pad, rad, bg, col, border, tt] = k.sig.split(' | ');
+      const [bw, ...bc] = border.split(' ');
+      const style = `font-size:${fs};font-weight:${fw};padding:${pad};border-radius:${rad};background:${bg};color:${col};border:${bw} solid ${bc.join(' ')};text-transform:${tt}`;
+      const label = r === 'table' ? 'table' : (k.labels[0] || r);
+      return `<div class="variant"><span class="live" style="${esc(style)}">${esc(label)}</span>
+        <div class="meta">×${k.count} on ${k.pages.length} page${k.pages.length > 1 ? 's' : ''}: ${esc(k.pages.slice(0, 4).join(', '))}${k.pages.length > 4 ? '…' : ''}
+        ${k.labels.length > 1 ? '<br>' + esc(k.labels.slice(1).join(' · ')) : ''}</div></div>`;
+    }).join('') + '</div>';
+  }).join('');
+
+  // Colours
+  const cols = Object.entries(census.colours).sort((a, b) => b[1] - a[1]);
+  $('#colourlede').textContent = `${cols.length} distinct computed colours (text, background and border) on the desktop pages, most used first.`;
+  $('#swatches').innerHTML = cols.map(([c, n]) => `<div class="sw"><i style="background:${c}"></i><div>${esc(c.replace(/rgba?\(|\)/g, ''))}<br>×${n}</div></div>`).join('');
+
+  // Fonts
+  const fonts = Object.entries(census.fonts).sort((a, b) => parseFloat(b[0]) - parseFloat(a[0]) || b[1] - a[1]);
+  $('#fonttable').innerHTML = '<tr><th>Size</th><th>Weight</th><th class="n">Text nodes</th><th>Sample</th></tr>' +
+    fonts.map(([f, n]) => { const [s, w] = f.split(' ');
+      return `<tr><td>${s}</td><td>${w}</td><td class="n">${n}</td><td style="font-size:${s};font-weight:${w}">Falkenrath Marauders</td></tr>`; }).join('');
+})();
+</script>
+</body>
+</html>
