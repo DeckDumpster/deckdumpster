@@ -362,6 +362,39 @@ def test_a_boxed_copy_is_not_offered_as_a_blingier_replacement(db_path):
     assert [(s["old_id"], s["new_id"]) for s in out["swaps"]] == [(1, 2)]
 
 
+def planned_deck_with_a_blingier_copy_put_away(db_path, state, kind):
+    """A planned deck holding copy 1; copy 2, the foil, is in a binder or box."""
+    run(db_path, "UPDATE collection SET finish = 'foil' WHERE id = 2")
+    run(db_path, "UPDATE collection SET status = 'sold' WHERE id = 3")
+    status, deck = call(db_path, "POST", "/api/decks", {"name": "D", "state": state})
+    assert status == 201, deck
+    status, out = call(db_path, "POST", f"/api/decks/{deck['id']}/cards", {"collection_ids": [1]})
+    assert status == 200, out
+    container = make(db_path, kind, "Put away")
+    status, out = call(db_path, "POST", f"/api/{kind}/{container}/cards", {"collection_ids": [2]})
+    assert status == 200, out
+    return deck["id"], container
+
+
+@pytest.mark.parametrize("kind", ["boxes", "binders"])
+@pytest.mark.parametrize("state", ["idea", "ready"])
+def test_a_planned_deck_is_not_offered_a_copy_in_a_binder_or_box(db_path, state, kind):
+    deck, container = planned_deck_with_a_blingier_copy_put_away(db_path, state, kind)
+    status, out = call(db_path, "POST", f"/api/deck-builder/{deck}/bling", {"dry_run": True})
+    assert (status, out["swaps"]) == (200, [])
+    call(db_path, "DELETE", f"/api/{kind}/{container}/cards", {"collection_ids": [2]})
+    _, out = call(db_path, "POST", f"/api/deck-builder/{deck}/bling", {"dry_run": True})
+    assert [(s["old_id"], s["new_id"]) for s in out["swaps"]] == [(1, 2)]
+
+
+def test_applying_a_bling_upgrade_leaves_a_boxed_copy_in_its_box_only(db_path):
+    deck, box = planned_deck_with_a_blingier_copy_put_away(db_path, "idea", "boxes")
+    status, out = call(db_path, "POST", f"/api/deck-builder/{deck}/bling", {"dry_run": False})
+    assert status == 200, out
+    assert query(db_path, "SELECT collection_id FROM deck_cards") == [{"collection_id": 1}]
+    assert places(db_path)[2] == (None, box)
+
+
 def test_deck_completeness_names_the_box_of_a_missing_card(db_path):
     box_holding(db_path, 1)
     _, deck = call(db_path, "POST", "/api/decks", {"name": "D", "state": "constructed"})
