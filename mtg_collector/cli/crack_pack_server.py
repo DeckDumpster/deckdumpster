@@ -1171,6 +1171,7 @@ def add_ingest_image(conn, default_db_path, tenant_id, name, content, set_hint=N
     """Store one uploaded photo and queue it. Raises ImageExists for a name already held."""
     from mtg_collector.utils import now_iso
 
+    require_recognition(tenant_id, "card identification")
     image_store.put(tenant_id, "ingest", name, content, create_only=True)
     md5 = hashlib.md5(content).hexdigest()
     ts = now_iso()
@@ -1594,6 +1595,8 @@ def reset_image(conn, default_db_path, tenant_id, image_id):
     """Clear an image's artifacts and copies, and queue it to be recognised again."""
     from mtg_collector.utils import now_iso
 
+    # Refused before the copies are removed: without a key nothing would re-identify them.
+    require_recognition(tenant_id, "card identification")
     img = load_ingest_image(conn, image_id)
     try:
         _reset_ingest_image(conn, image_id, img["md5"], now_iso())
@@ -3768,6 +3771,10 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                     conn, self.db_path, self.tenant_id, original_name, file_content, set_hint))
             except image_store.ImageExists:
                 collisions.append(original_name)
+            except IngestRefused as e:
+                conn.close()
+                self._send_json({"error": str(e)}, e.status)
+                return
 
         conn.close()
         self._send_json({"uploaded": uploaded, "collisions": collisions})

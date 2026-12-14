@@ -85,7 +85,6 @@ def _upload_photo(tenant: _Tenant, args: dict) -> dict:
     from mtg_collector.cli.crack_pack_server import add_ingest_image
     from mtg_collector.tenancy import images as image_store
 
-    _require_recognition(tenant, "card identification")
     name, data = _photo_bytes(args)
     set_hint = (args.get("set_hint") or "").strip() or None
     with _ingest_transaction(tenant) as conn:
@@ -215,8 +214,6 @@ def _delete_photo(tenant: _Tenant, args: dict) -> dict:
 def _reset_photo(tenant: _Tenant, args: dict) -> dict:
     from mtg_collector.cli.crack_pack_server import photo_view, reset_image
 
-    # Refused before the copies are removed: without a key nothing would re-identify them.
-    _require_recognition(tenant, "card identification")
     image_id = int(args["id"])
     with _ingest_transaction(tenant) as conn:
         reset_image(conn, tenant.db_path, tenant.tenant_id, image_id)

@@ -275,17 +275,34 @@ async function handleFiles(fileList) {
 
   dropZone.innerHTML = '<div class="spinner"></div> Uploading...';
 
+  await postUpload(formData);
+
+  dropZone.innerHTML = '<span>Or drop / select files</span>';
+}
+
+async function uploadBlob(blob, filename) {
+  const formData = new FormData();
+  formData.append('files', blob, filename);
+  const setHint = document.getElementById('set-hint').value.trim();
+  if (setHint) formData.append('set_hint', setHint);
+
+  await postUpload(formData);
+}
+
+// Posts an upload; a refusal is shown in the server's own words, where the thumbnails go.
+async function postUpload(formData) {
   const resp = await fetch('/api/ingest2/upload', { method: 'POST', body: formData });
   const data = await resp.json();
 
-  dropZone.innerHTML = '<span>Or drop / select files</span>';
+  document.getElementById('upload-refusal')?.remove();
+  if (!resp.ok) {
+    showMessage(data.error).id = 'upload-refusal';
+    return;
+  }
 
-  if (data.collisions && data.collisions.length > 0) {
+  if (data.collisions.length > 0) {
     const names = data.collisions.join(', ');
-    const msg = document.createElement('div');
-    msg.style.cssText = 'margin:8px;padding:8px 12px;background:#5e1b1b;border:1px solid #e94560;border-radius:6px;font-size:0.85rem;color:#e94560;';
-    msg.textContent = `Already exists: ${names} — rename or delete first`;
-    dropZone.parentNode.insertBefore(msg, dropZone.nextSibling);
+    const msg = showMessage(`Already exists: ${names} — rename or delete first`);
     setTimeout(() => msg.remove(), 8000);
   }
 
@@ -296,29 +313,12 @@ async function handleFiles(fileList) {
   updateActions();
 }
 
-async function uploadBlob(blob, filename) {
-  const formData = new FormData();
-  formData.append('files', blob, filename);
-  const setHint = document.getElementById('set-hint').value.trim();
-  if (setHint) formData.append('set_hint', setHint);
-
-  const resp = await fetch('/api/ingest2/upload', { method: 'POST', body: formData });
-  const data = await resp.json();
-
-  if (data.collisions && data.collisions.length > 0) {
-    const names = data.collisions.join(', ');
-    const msg = document.createElement('div');
-    msg.style.cssText = 'margin:8px;padding:8px 12px;background:#5e1b1b;border:1px solid #e94560;border-radius:6px;font-size:0.85rem;color:#e94560;';
-    msg.textContent = `Already exists: ${names} — rename or delete first`;
-    document.getElementById('camera-view').parentNode.insertBefore(msg, document.getElementById('image-list'));
-    setTimeout(() => msg.remove(), 8000);
-  }
-
-  for (const u of data.uploaded) {
-    images.unshift(u);
-    addImageCard(u, true);
-  }
-  updateActions();
+function showMessage(text) {
+  const msg = document.createElement('div');
+  msg.style.cssText = 'margin:8px;padding:8px 12px;background:#5e1b1b;border:1px solid #e94560;border-radius:6px;font-size:0.85rem;color:#e94560;';
+  msg.textContent = text;
+  imageList.parentNode.insertBefore(msg, imageList);
+  return msg;
 }
 
 // ── Camera ──

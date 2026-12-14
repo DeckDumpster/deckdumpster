@@ -19,6 +19,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
+from mtg_collector.tenancy.apikey import NO_KEY_MESSAGE
 from tests.legacy_handler import BoundCrackPackHandler
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
@@ -109,6 +110,8 @@ def _fulfill(route):
         file = STATIC / "recent.html"
     elif path == "/disambiguate":
         file = STATIC / "disambiguate.html"
+    elif path == "/upload":
+        file = STATIC / "upload.html"
     elif path.startswith("/static/"):
         file = STATIC / path.removeprefix("/static/")
     else:
@@ -470,6 +473,34 @@ def test_recent_shows_the_servers_refusal_of_an_ingest_correction(page, action, 
         page.evaluate(f"void {action}")
 
     assert alerts == [refusal]
+
+
+def test_upload_shows_the_servers_refusal_where_the_thumbnails_would_go(page):
+    page.route("**/api/ingest2/upload", lambda route: route.fulfill(
+        status=503, content_type="application/json", body=json.dumps({"error": NO_KEY_MESSAGE})))
+    page.goto("https://collection.test/upload")
+
+    page.locator("#file-input").set_input_files(
+        files=[{"name": "card.jpg", "mimeType": "image/jpeg", "buffer": b"x"}])
+
+    expect(page.get_by_text(NO_KEY_MESSAGE)).to_be_visible()
+    assert page.locator(".image-card").count() == 0
+    assert not page.get_by_text("View Recent Images").is_visible()
+
+
+def test_upload_shows_the_accepted_photos_and_names_the_collisions(page):
+    reply = {"uploaded": [{"id": 7, "filename": "card.jpg", "stored_name": "card.jpg"}],
+             "collisions": ["held.jpg"]}
+    page.route("**/api/ingest2/upload", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(reply)))
+    page.goto("https://collection.test/upload")
+
+    page.locator("#file-input").set_input_files(
+        files=[{"name": "card.jpg", "mimeType": "image/jpeg", "buffer": b"x"}])
+
+    expect(page.get_by_text("Already exists: held.jpg")).to_be_visible()
+    expect(page.locator(".image-card")).to_have_count(1)
+    expect(page.get_by_text("View Recent Images")).to_be_visible()
 
 
 def _capture_adds(page):
