@@ -3,6 +3,7 @@
 # The fixtures are imported from their module, which ruff reads as redefinitions.
 # ruff: noqa: F811
 
+import json
 import sqlite3
 
 import pytest
@@ -108,13 +109,48 @@ def test_build_cube_list_writes_one_line_per_non_basic_card_at_its_rarity(world)
         "cu-c": (2, "zcb-cu-c"), "cu-u": (2, "zcb-cu-u"),
         "cu-r": (1, "zcb-cu-r"), "cu-m": (1, "zcb-cu-m")}
     assert cube["source_rule"] == {
-        "set_code": "zcb", "no_basics": True,
+        "set_code": "zcb", "set_name": "Cube Set", "no_basics": True,
         "qty": {"common": 2, "uncommon": 2, "rare": 1, "mythic": 1}}
     assert len(cube["changes"]) == 4
     with_basics = world.ok("build_cube_list", id=cube_id, set_code="zcb", no_basics=False,
                            qty={"common": 1, "uncommon": 1, "rare": 1, "mythic": 1})["cube"]
     assert _cube_lines(with_basics)["cu-b"] == (1, "zcb-cu-b")
     assert len(with_basics["lines"]) == 5
+
+
+def test_get_cube_carries_rules_text_each_held_copys_set_and_number_and_the_rule_set_name(world):
+    execute = mcp_world.execute
+    execute(world.db, "INSERT INTO sets (set_code, set_name) VALUES ('tst', 'Test Set')")
+    execute(world.db, "INSERT INTO sets (set_code, set_name) VALUES ('oth', 'Other Set')")
+    faces = json.dumps({"card_faces": [{"oracle_text": "Front text"},
+                                       {"oracle_text": "Back text"}]})
+    for oracle, name, text in (("rt-1", "Plain", "Flying"),
+                               ("rt-2", "Front // Back", "Front text")):
+        execute(world.db, "INSERT INTO cards (oracle_id, name, type_line, oracle_text) "
+                          "VALUES (?, ?, 'Instant', ?)", (oracle, name, text))
+    for pid, oracle, code, cn, raw in (("tst-1", "rt-1", "tst", "1", None),
+                                       ("tst-2", "rt-2", "tst", "2", faces),
+                                       ("oth-1", "rt-1", "oth", "41", None)):
+        execute(world.db,
+                "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, "
+                "rarity, finishes, raw_json) VALUES (?, ?, ?, ?, 'rare', '[\"nonfoil\"]', ?)",
+                (pid, oracle, code, cn, raw))
+    held = _new_copy(world, "oth-1")
+    ordered = _new_copy(world, "oth-1", "ordered")
+    extra = _new_copy(world, "oth-1")
+    cube_id = world.ok("create_cube", name="Text")["cube"]["id"]
+    world.ok("build_cube_list", id=cube_id, set_code="tst", no_basics=True,
+             qty={"common": 1, "uncommon": 1, "rare": 2, "mythic": 1})
+    world.ok("hold_cube_copies", id=cube_id, copy_ids=[held, ordered, extra])
+    cube = world.ok("get_cube", id=cube_id)["cube"]
+    assert _line(cube, "rt-1")["oracle_text"] == "Flying"
+    assert _line(cube, "rt-2")["oracle_text"] == "Front text\n//\nBack text"
+    assert [(c["copy_id"], c["oracle_text"]) for c in cube["not_on_list"]] == [(extra, "Flying")]
+    for bucket, copy_id in (("held", held), ("held_on_order", ordered)):
+        copy = _line(cube, "rt-1")[bucket][0]
+        assert (copy["copy_id"], copy["set_code"], copy["collector_number"]) == (
+            copy_id, "oth", "41")
+    assert cube["source_rule"]["set_name"] == "Test Set"
 
 
 def test_two_cubes_may_list_one_card_and_claim_no_copies(world):
