@@ -109,6 +109,7 @@ Each is a sentence of the purpose, stated so a change can be judged against it.
 - 2026-12-06, Ryan: "the CLI is unused--it can't be used because the service is hosted. however, the mtg-cube repo has mcp and api tools that effectively replace the cli".
 - 2026-12-06, Ryan, on the first draft's purpose: "This is not how a person who cares about the product would describe Deckdumpster." The purpose above is his.
 - 2026-12-06, Ryan, approving this brief: "yes, this new brief is good. approved. take your defaults on all 3 decisions." The three: Crack-a-pack and Explore sheets belong, as browse pages bound by "add from any browse page"; a box is modelled, as a container like a binder ("seems reasonable as a tool even if someone opts not to use it"); the work is ordered reconciliation first (18 to 23), then the missing tools (1), then uniformity.
+- 2026-12-14: "i filed the fucking issue and approved it. anything that prevented it from becoming beads on your end is a defect. file the fucking beads" overrules the steward's return of the draft 'Deck page and binder and box detail take the cube page's labelled toolbar controls and its columns view' on sp-gqfdbh
 
 ## Facts a builder needs
 
