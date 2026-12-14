@@ -1,5 +1,6 @@
 """/api/cubes: create, read, list, update and delete, through the handler's own route."""
 
+import json
 import sqlite3
 import tempfile
 from os import unlink
@@ -331,6 +332,45 @@ def test_the_cube_document_carries_what_the_page_groups_sorts_and_pictures_by(db
     assert (extra["type_line"], extra["mana_cost"], extra["cmc"], extra["colors"], extra["rarity"],
             extra["image_uri"], extra["price"]) == (
         "Creature — Elf", "{1}{G}", 2, ["G"], "common", "img-p2", 9.0)
+
+
+def test_the_cube_read_carries_rules_text_each_held_copys_set_and_number_and_the_rule_set_name(
+        db_path):
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE cards SET oracle_text = 'Flying' WHERE oracle_id = 'o1'")
+    conn.execute("INSERT INTO cards (oracle_id, name, type_line, oracle_text) "
+                 "VALUES ('o2', 'Front // Back', 'Instant', 'Front text')")
+    conn.execute("INSERT INTO sets (set_code, set_name) VALUES ('oth', 'Other Set')")
+    faces = json.dumps({"card_faces": [{"oracle_text": "Front text"},
+                                       {"oracle_text": "Back text"}]})
+    for pid, oid, code, cn, raw in [("p2", "o2", "tst", "2", faces),
+                                    ("p1-oth", "o1", "oth", "41", None)]:
+        conn.execute("INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, "
+                     "rarity, finishes, raw_json) VALUES (?, ?, ?, ?, 'rare', '[\"nonfoil\"]', ?)",
+                     (pid, oid, code, cn, raw))
+    copies = []
+    for status in ("owned", "ordered", "owned"):
+        copies.append(conn.execute(
+            "INSERT INTO collection (printing_id, finish, status, acquired_at, source) "
+            "VALUES ('p1-oth', 'nonfoil', ?, 'now', 'test')", (status,)).lastrowid)
+    conn.commit()
+    conn.close()
+    held, ordered, extra = copies
+    cid = call(db_path, "POST", "/api/cubes", {"name": "C"})[1]["id"]
+    call(db_path, "POST", f"/api/cubes/{cid}/build",
+         {"set_code": "tst", "no_basics": True,
+          "qty": {"common": 1, "uncommon": 1, "rare": 2, "mythic": 1}})
+    call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": copies})
+    _, cube = call(db_path, "GET", f"/api/cubes/{cid}")
+    lines = {ln["oracle_id"]: ln for ln in cube["lines"]}
+    assert lines["o1"]["oracle_text"] == "Flying"
+    assert lines["o2"]["oracle_text"] == "Front text\n//\nBack text"
+    assert [(c["copy_id"], c["oracle_text"]) for c in cube["not_on_list"]] == [(extra, "Flying")]
+    for bucket, copy_id in (("held", held), ("held_on_order", ordered)):
+        copy = lines["o1"][bucket][0]
+        assert (copy["copy_id"], copy["set_code"], copy["collector_number"]) == (
+            copy_id, "oth", "41")
+    assert cube["source_rule"]["set_name"] == "Test Set"
 
 
 def test_a_line_names_its_preferred_printing_for_image_and_price(db_path):

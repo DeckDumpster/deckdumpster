@@ -8,6 +8,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from mtg_collector.db.card_rules import card_texts
 from mtg_collector.db.collector_number import number_sortable
 from mtg_collector.db.enrich import (
     COPY_IS_FOIL,
@@ -2338,6 +2339,7 @@ def _sorted_copies(conn: sqlite3.Connection, scope: str, params: tuple, mine, ex
     Returns ({oracle_id: buckets}, {oracle_id: card name})."""
     rows = conn.execute(
         f"""SELECT col.id AS copy_id, col.printing_id, col.finish, col.status,
+                   p.set_code, p.collector_number,
                    col.binder_id, col.box_id, p.oracle_id, cd.name AS card_name,
                    ({FREE_COPY_SQL}) AS is_free,
                    cc.cube_id AS direct_cube, cp.cube_id AS pack_cube,
@@ -4584,6 +4586,8 @@ class CubeRepository:
     def _select(self) -> str:
         total_value = value_sql(self.conn, self.copy_ids_sql("cu.id"))
         return f"""SELECT cu.*,
+                   (SELECT set_name FROM sets
+                     WHERE set_code = cu.rule_set_code) AS rule_set_name,
                    (SELECT COUNT(*) FROM cube_lines l WHERE l.cube_id = cu.id) AS line_count,
                    (SELECT COALESCE(SUM(l.qty), 0) FROM cube_lines l
                      WHERE l.cube_id = cu.id) AS card_count,
@@ -4593,10 +4597,10 @@ class CubeRepository:
     @staticmethod
     def _shape(row) -> Dict[str, Any]:
         cube = dict(row)
-        code = cube.pop("rule_set_code")
+        code, set_name = cube.pop("rule_set_code"), cube.pop("rule_set_name")
         rule = cube.pop("rule_no_basics"), *(cube.pop(f"rule_{r}") for r in CUBE_RARITIES)
         cube["source_rule"] = None if code is None else {
-            "set_code": code, "no_basics": bool(rule[0]),
+            "set_code": code, "set_name": set_name, "no_basics": bool(rule[0]),
             "qty": dict(zip(CUBE_RARITIES, rule[1:])),
         }
         return cube
@@ -4649,6 +4653,9 @@ class CubeRepository:
         * ``free``: copies the one hold rule (FREE_COPY_SQL) calls free;
         * ``elsewhere``: owned copies another deck or cube holds, or a binder or box: listed,
           never taken (a copy another cube's pack holds names that deck and its cube);
+        * each line and ``not_on_list`` entry has its card's ``oracle_text`` (every face's),
+          and each held or held_on_order copy its printing's ``set_code`` and
+          ``collector_number``;
         * ``counts``: held, held_on_order, on_order, free, elsewhere,
           short = max(0, q - held - held_on_order) and to_buy = max(0, short - on_order - free).
 
@@ -4664,7 +4671,9 @@ class CubeRepository:
             " OR cc.cube_id = ? OR cp.cube_id = ?",
             (cube_id, cube_id, cube_id),
             lambda r: cube_id in (r["direct_cube"], r["pack_cube"]),
-            lambda r: {"pack_id": r["deck_id"] if r["pack_cube"] == cube_id else None})
+            lambda r: {"pack_id": r["deck_id"] if r["pack_cube"] == cube_id else None,
+                       "set_code": r["set_code"],
+                       "collector_number": r["collector_number"]})
         lines, buy_list, not_on_list = [], [], []
         for line in self.lines(cube_id):
             b = by_card.pop(line["oracle_id"], None) or _empty_copies()
@@ -4692,6 +4701,10 @@ class CubeRepository:
         for entry in buy_list:
             entry["set_code"] = sets.get(entry["printing_id"])
         _add_display(self.conn, lines, not_on_list)
+        entries = lines + not_on_list
+        texts = card_texts(self.conn, {e["oracle_id"] for e in entries})
+        for entry in entries:
+            entry["oracle_text"] = texts[entry["oracle_id"]]
         return {"lines": lines, "not_on_list": not_on_list, "buy_list": buy_list}
 
     def copies(self, cube_id: int) -> List[Dict[str, Any]]:
