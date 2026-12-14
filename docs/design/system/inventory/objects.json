@@ -4,7 +4,8 @@
   "index": "A list of objects of one kind: header with count and value, a New action, rows with name, card count, value and status.",
   "cards": "A card collection: header (name, stats, value), one toolbar (search, group, sort, view), the type-grouped card list in rows, tiles or table, an overflow menu for the object's verbs, hover peek on desktop and a bottom sheet on phone.",
   "card": "One card: image, rules, printings, the user's copies with where each sits, price history.",
-  "flow": "A step-by-step ingest flow: input, review, commit, each step one screen."
+  "flow": "Text in, copies out: paste or upload, set options, preview the parsed lines, commit. Synchronous; ambiguous lines drop into the review queue.",
+  "review": "A queue of recognitions waiting on a human: each item shows its evidence (the photo crop) beside the candidate printings, with one-tap confirm, correct and skip. Items arrive asynchronously; committed copies land in a batch. Phone: one item per screen, thumb-reach actions."
  },
  "objects": [
   {"noun": "Card", "is": "an oracle card and its printings", "template": "card", "pages": ["/card/:set/:cn"],
@@ -31,10 +32,10 @@
    "verbs": ["list_orders", "get_order", "create_order", "update_order", "add_order_copies", "receive_order", "delete_order", "import_order"]},
   {"noun": "Batch", "is": "the copies one import added", "template": "cards", "pages": ["/batches", "/batches/:id"],
    "verbs": ["list_batches", "get_batch", "update_batch", "assign_batch_to_deck", "delete_batch"]},
-  {"noun": "Photo", "is": "a photo of cards being recognised", "template": "flow", "pages": ["/upload", "/recent", "/disambiguate"],
-   "verbs": ["upload_photo", "get_photo", "list_photos", "confirm_photo_cards", "correct_photo_card", "skip_photo_card", "delete_photo", "reset_photo", "refinish_photo"]},
-  {"noun": "Import", "is": "copies added from text, ids or corner photos", "template": "flow", "pages": ["/import-csv", "/ingestor-ids", "/ingest-corners"],
-   "verbs": ["import_list", "import_ids", "detect_corners", "commit_corners"]},
+  {"noun": "Photo", "is": "a photo of cards being recognised", "template": "review", "pages": ["/upload", "/recent", "/disambiguate", "/ingest-corners"],
+   "verbs": ["upload_photo", "get_photo", "list_photos", "confirm_photo_cards", "correct_photo_card", "skip_photo_card", "delete_photo", "reset_photo", "refinish_photo", "detect_corners", "commit_corners"]},
+  {"noun": "Import", "is": "copies added from a pasted list, ids, an order or a CSV", "template": "flow", "pages": ["/import-csv", "/ingestor-ids", "/ingestor-order"],
+   "verbs": ["import_list", "import_ids", "import_order"]},
   {"noun": "Sealed", "is": "a sealed product the user owns", "template": "index", "pages": ["/sealed"],
    "verbs": ["search_sealed_products", "get_sealed_product", "list_sealed", "get_sealed", "add_sealed", "update_sealed", "dispose_sealed", "delete_sealed", "open_sealed"]},
   {"noun": "Set", "is": "a Magic set and the user's completion of it", "template": "cards (binder-page view)", "pages": ["/sets", "/sets/:code", "/set-value"],
