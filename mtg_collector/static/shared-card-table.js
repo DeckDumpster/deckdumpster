@@ -183,3 +183,20 @@ function renderCellContent(colKey, card, helpers, opts) {
     default: return '';
   }
 }
+
+/**
+ * A table of cards in fixed columns, under one heading row per section.
+ * columns: [{key, label, cell(card) => HTML}]; a column with a key sorts on its header.
+ * sections: [{label, cards, headerHtml}]; headerHtml replaces the "label (n)" heading.
+ * opts.rowClass(card) and opts.rowAttrs(card): on the row.  opts.sort: {key, descending}.
+ */
+function renderCardTableHtml(columns, sections, opts) {
+  const sort = opts.sort;
+  const head = columns.map(c => `<th class="col-${c.key}"${c.label ? ` data-sort="${c.key}"` : ''}${
+    sort && sort.key === c.key ? ` aria-sort="${sort.descending ? 'descending' : 'ascending'}"` : ''}>${esc(c.label)}</th>`).join('');
+  const body = sections.map(s => `<tr class="list-table-group"><td colspan="${columns.length}">${
+    s.headerHtml || `${esc(s.label)} (${s.cards.length})`}</td></tr>` + s.cards.map(card =>
+    `<tr class="list-table-row ${opts.rowClass(card)}" ${opts.rowAttrs(card)}>${columns.map(c =>
+      `<td class="col-${c.key}">${c.cell(card)}</td>`).join('')}</tr>`).join('')).join('');
+  return `<div class="list-table-wrap"><table class="list-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}

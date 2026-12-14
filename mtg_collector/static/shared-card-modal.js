@@ -55,6 +55,7 @@ function createCardModal() {
    * opts.renderInfo:     (card) => HTML replacing the "Card Info" section
    * opts.renderSections: (card) => HTML placed between the treatments and the links
    * opts.renderLinks:    (card) => HTML appended inside the links row
+   * opts.pageLinkLabel:  what the link to the card's own page reads (default "Full page")
    * opts.onRender:       (card, details) => runs after every render of the details,
    *                      including the re-render on a DFC flip
    * opts.onHide:         () => runs when the modal closes
@@ -164,7 +165,7 @@ function createCardModal() {
         <div class="modal-links">
           <a class="badge link" href="${sfUrl}" target="_blank" rel="noopener">SF${tcgPrice !== '\u2014' ? ' ' + tcgPrice : ''}</a>
           <a class="badge link" href="${ckUrl}" target="_blank" rel="noopener">CK${ckPrice !== '\u2014' ? ' ' + ckPrice : ''}</a>
-          <a class="badge link" href="/card/${card.set_code.toLowerCase()}/${card.collector_number}">Full page &rarr;</a>
+          <a class="badge link" href="/card/${card.set_code.toLowerCase()}/${card.collector_number}">${opts.pageLinkLabel || 'Full page'} &rarr;</a>
           ${opts.renderLinks ? opts.renderLinks(card) : ''}
         </div>
         ${extraHtml}
