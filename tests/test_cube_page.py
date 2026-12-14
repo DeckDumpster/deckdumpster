@@ -1723,6 +1723,82 @@ def test_the_filters_sheet_counts_what_it_would_show_then_applies_and_resets(pho
     assert _words(phone.locator(".section-chips .chip"))[0] == f"White {len(_of_colour('W'))}"
 
 
+def _white(by):
+    lines = [x for x in CUBE1["lines"] if x["name"] in _of_colour("W")]
+    return [x["name"] for x in sorted(lines, key=by)]
+
+
+def _show_with(page, *chips):
+    page.locator("#filters-btn").tap()
+    for chip in chips:
+        page.locator(f".filter-sheet {chip}").tap()
+    page.locator('.filter-sheet [data-act="show"]').tap()
+
+
+def test_the_sheets_colour_and_sort_reach_the_rows_and_reset_undoes_both(phone):
+    _view(phone, "table")
+    rows = phone.locator(".list-table-row.line")
+    names = lambda: rows.evaluate_all("els => els.map(e => e.dataset.cardName)")
+    group = '[data-group="group"] [data-value="color"]'
+
+    _show_with(phone, group, '[data-group="pips"] [data-value="W"]', '[data-group="sort"] [data-value="name"]')
+    assert names() == _white(lambda x: x["name"])
+
+    _show_with(phone, '[data-act="reset"]', group, '[data-group="pips"] [data-value="W"]')
+    assert names() == _white(lambda x: (x["cmc"], x["name"]))
+
+    _show_with(phone, '[data-act="reset"]')
+    assert rows.count() == 249
+
+
+@pytest.mark.parametrize("chip", ['[data-group="sort"] [data-value="mv"]', '[data-act="reset"]'],
+                         ids=["mana value", "reset"])
+def test_the_sheet_takes_the_order_back_from_a_table_header(phone, chip):
+    _view(phone, "table")
+    first = lambda: phone.locator(".list-table-row.line").first.get_attribute("data-card-name")
+    by_mana_value = first()
+    phone.locator('.list-table th[data-sort="name"]').tap()
+    by_name = first()
+    assert by_name != by_mana_value
+
+    _show_with(phone)
+    assert first() == by_name
+
+    _show_with(phone, chip)
+    assert first() == by_mana_value
+
+
+def test_the_sheets_close_button_stays_in_view_when_the_sheet_is_scrolled(phone):
+    _show_cube(phone, CUBE, ready=".col-row")
+    _edit(phone)
+    phone.set_viewport_size({"width": 390, "height": 480})
+    phone.locator('.line[data-oracle-id="snap"]').tap()
+    sheet = phone.locator(".card-modal")
+
+    assert sheet.evaluate("e => (e.scrollTop = e.scrollHeight, e.scrollTop)") > 60
+
+    box, close = sheet.bounding_box(), phone.locator(".card-modal-close").bounding_box()
+    assert box["y"] <= close["y"] and close["y"] + close["height"] <= box["y"] + box["height"]
+    phone.locator(".card-modal-close").tap()
+    assert phone.locator(".card-modal-overlay.active").count() == 0
+
+
+def test_turning_the_phone_while_editing_shows_the_table_wide_and_the_columns_narrow(phone):
+    _show_cube(phone, CUBE, ready=".col-row")
+    _edit(phone)
+    cards = phone.locator("#cube-cards")
+    assert cards.get_attribute("data-view") == "columns"
+
+    phone.set_viewport_size({"width": 844, "height": 390})
+    phone.wait_for_selector(".list-table .qty-btn")
+
+    phone.set_viewport_size({"width": 390, "height": 844})
+    phone.wait_for_selector('#cube-cards[data-view="columns"] .section-chips')
+    assert cards.locator(".qty-btn").count() == 0
+    phone.locator('.line[data-oracle-id="snap"]').tap()
+    assert phone.locator(".card-modal-overlay .qty-btn").count() == 2
+
+
 def test_phone_images_are_three_across_and_the_table_keeps_four_columns(phone):
     _view(phone, "images")
     tops = phone.locator('[data-grid="0"] .grid-card').evaluate_all("els => els.map(e => e.offsetTop)")

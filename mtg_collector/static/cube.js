@@ -395,6 +395,9 @@ function cubeSetGroup(group) {
 
 function cubeOpenFilters() {
   const pip = v => `<span class="pip pip-${v.toLowerCase()}">${v}</span>`;
+  // A table sorted by its header is in none of the sheet's sorts, so none is pressed and
+  // Show keeps the header's order until a sort chip or Reset chooses one.
+  const headerSorted = cubeState.view === 'table' && !!cubeState.tableSort;
   openFilterSheet({
     groups: [
       { key: 'status', label: 'Status', options: cubeStatusSegments() },
@@ -402,7 +405,7 @@ function cubeOpenFilters() {
       { key: 'group', label: 'Group by', options: CARD_GROUP_KEYS.map(([value, label]) => ({ value, label })) },
       { key: 'sort', label: 'Sort by', options: CUBE_SORTS.map(([value, label]) => ({ value, label })) },
     ],
-    selected: { status: cubeState.status, pips: cubeState.pips, group: cubeGroup(), sort: cubeState.sort },
+    selected: { status: cubeState.status, pips: cubeState.pips, group: cubeGroup(), sort: headerSorted ? null : cubeState.sort },
     defaults: { status: 'all', pips: new Set(), group: cubeDefaultGroup(), sort: 'mv' },
     count: choice => {
       const found = cubeFiltered(choice);
@@ -411,7 +414,7 @@ function cubeOpenFilters() {
     apply: choice => {
       cubeState.pips = choice.pips;
       if (choice.group !== cubeGroup()) cubeSetGroup(choice.group);
-      if (choice.sort !== cubeState.sort) cubeSetSort(choice.sort);
+      if (choice.sort) cubeSetSort(choice.sort);
       cubeSetStatus(choice.status);
     },
   });

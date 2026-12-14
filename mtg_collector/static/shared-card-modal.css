@@ -187,7 +187,8 @@
   .card-modal-details > * + * { margin-top: 8px; }
   /* Type and Printing sit beside the image; whatever a page adds after them gets the width. */
   .card-modal-details > .modal-section ~ .modal-section ~ * { clear: left; }
-  .card-modal-close { width: 42px; height: 42px; }
+  /* The sheet scrolls; its × stays at the top of it and takes no height of its own. */
+  .card-modal-close { position: sticky; top: 8px; width: 42px; height: 42px; margin: 8px 8px -50px auto; }
   .card-modal-details button, .card-modal-details select, .card-modal-details a.badge.link,
   .card-modal-details input:not([type="checkbox"]):not([type="radio"]) { min-height: 42px; min-width: 42px; }
   .card-modal-details a.badge.link { display: inline-flex; align-items: center; justify-content: center; }
