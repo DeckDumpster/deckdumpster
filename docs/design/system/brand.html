@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>deckdumpster — mark</title>
 <script src="theme.js"></script>
-<link rel="icon" href="mark/mark-b.svg" type="image/svg+xml">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="components.css">
 <style>
@@ -51,7 +51,7 @@ Promise.all(VARIANTS.map(v => Promise.all([fetch(`mark/mark-${v.id}.svg`), fetch
   .then(([m, a]) => { svgs[v.id] = { m, a }; }))).then(() => {
   const sized = (svg, px) => svg.replace('<svg ', `<svg width="${px}" height="${px}" `);
   document.getElementById('variants').innerHTML = VARIANTS.map(v => `<section class="variant">
-    <h2>${v.name}${v.pick ? ' <span class="badge badge-accent">recommended</span>' : ''}</h2><p>${v.why}</p>
+    <h2>${v.name}${v.pick ? ' <span class="badge badge-ok">chosen</span>' : ''}</h2><p>${v.why}</p>
     <div class="strip">
       <div class="tabs"><div class="tab">${sized(svgs[v.id].m, 16)}deckdumpster · Cubes</div><div class="tab light">${sized(svgs[v.id].m, 16)}deckdumpster · Cubes</div><div class="cap">16px tab</div></div>
       <div>${sized(svgs[v.id].m, 32)}<div class="cap">32px</div></div>

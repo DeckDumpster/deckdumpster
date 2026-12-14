@@ -61,8 +61,10 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 /* ── Site header ─────────────────────────────────────────── */
 .site { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: var(--space-4);
   height: 52px; padding: 0 var(--space-4); background: var(--bg); border-bottom: 1px solid var(--border); }
-.site .brand { font-weight: var(--weight-strong); font-size: var(--text-md); color: var(--text); text-decoration: none; }
+.site .brand { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: var(--weight-strong); font-size: var(--text-md); color: var(--text); text-decoration: none; }
 .site .brand b { color: var(--accent); }
+.site .brand svg { flex: none; }
+@media (max-width: 599px) { .site .brand span { display: none; } }
 .site nav { display: flex; gap: var(--space-1); overflow: hidden; }
 .site nav a { color: var(--text-muted); text-decoration: none; padding: var(--space-2) var(--space-2); border-radius: var(--radius-sm); font-weight: var(--weight-strong); }
 .site nav a:hover { color: var(--text); }
