@@ -239,6 +239,33 @@ def test_a_web_upload_is_recognised_in_the_uploaders_own_database(photos):
                            (image_id,)) == [("DONE",)]
 
 
+def test_a_waiting_photo_the_tenant_cannot_have_recognised_says_recognition_is_off(
+        photos, monkeypatch):
+    with closing(sqlite3.connect(photos.db)) as conn, conn:
+        waiting, running = (conn.execute(
+            "INSERT INTO ingest_images (filename, stored_name, md5, status, created_at,"
+            " updated_at) VALUES (?, ?, ?, ?, '2026-12-14', '2026-12-14')",
+            (name, name, name, status)).lastrowid
+            for name, status in (("a.jpg", "READY_FOR_OCR"), ("b.jpg", "PROCESSING")))
+
+    def shown():
+        page = photos.api("GET", "/api/ingest2/recent")
+        tool = photos.ok("list_photos")["photos"]
+        one = photos.api("GET", f"/api/ingest2/recent?id={waiting}")
+        seen = {p["id"]: p["border_status"] for p in page}
+        assert seen == {p["id"]: p["border_status"] for p in tool}
+        assert seen[waiting] == one[0]["border_status"]
+        return seen
+
+    monkeypatch.delenv("MTGC_FAKE_AGENT")
+    # The host's own key is not the tenant's: it must not make this photo recognisable.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "host-key")
+    assert shown() == {waiting: "recognition_off", running: "processing"}
+
+    monkeypatch.setenv("MTGC_FAKE_AGENT", "1")
+    assert shown() == {waiting: "processing", running: "processing"}
+
+
 # --- review and confirm ----------------------------------------------------------
 
 def test_confirm_photo_cards_files_the_card_as_the_pages_add_to_collection_does(photos):
