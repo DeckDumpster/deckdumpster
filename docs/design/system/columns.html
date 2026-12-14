@@ -81,26 +81,29 @@ function row(p, i, mode) {
   const sub = `<span class="sub">${where(p).replace('class="where"', 'class="where-inline"')}</span>`;
   return `<div class="row${p.status === 'ordered' ? ' is-ordered' : ''}" tabindex="0" data-i="${i}">
     <span class="qty num">${p.qty}×</span>
-    ${mode === 'c' ? `<span class="name2">${name}${sub}</span>` : name}
+    ${mode === 'c' || mode === 'd' ? `<span class="name2">${name}${sub}</span>` : name}
     ${DD.cost(p.mana_cost)}${DD.setmark(p)}
-    ${mode !== 'a' ? status(p) : ''}${mode === 'c' ? where(p) : ''}
-    <span class="price num">${DD.price(p.price)}</span></div>`;
+    <span class="price num">${DD.price(p.price)}</span>
+    ${mode === 'b' || mode === 'c' ? status(p) : ''}${mode === 'c' || mode === 'd' ? where(p) : ''}</div>`;
 }
 
 const HEADS = {
   a: ['', 'Name', 'Cost', 'Set', 'Price'],
-  b: ['', 'Name', 'Cost', 'Set', 'Status', 'Price'],
-  c: ['', 'Name', 'Cost', 'Set', 'Status', 'Where', 'Price'],
+  b: ['', 'Name', 'Cost', 'Set', 'Price', 'Status'],
+  c: ['', 'Name', 'Cost', 'Set', 'Price', 'Status', 'Where'],
+  d: ['', 'Name', 'Cost', 'Set', 'Price', 'Where'],
 };
 const COLS = {
   a: '28px minmax(0,1fr) auto 72px 64px',
-  b: '28px minmax(0,1fr) auto 72px 176px 64px',
-  c: '28px minmax(0,1fr) auto 72px 176px minmax(0,220px) 64px',
+  b: '28px minmax(0,1fr) auto 72px 64px 176px',
+  c: '28px minmax(0,1fr) auto 72px 64px 176px minmax(0,260px)',
+  d: '28px minmax(0,1fr) auto 72px 64px minmax(0,260px)',
 };
 const OPTS = [
   { mode: 'a', cls: '', title: 'A · Quantity, name, cost, set, price', why: 'What the gallery shows now. Status appears only when it isn\'t "owned": an ordered badge on the name, and the row is dimmed. Location is absent. Best on a container page (a cube, deck or binder), where every card\'s location is the page itself.' },
-  { mode: 'b', cls: 'with-status', title: 'B · Plus a status column', why: 'Owned and ordered counts get their own column, so a printing that is part owned and part in the mail reads at a glance ("1 owned · 1 ordered"). It costs 176px, mostly spent saying "owned".' },
+  { mode: 'b', cls: 'with-status', title: 'B · Plus a status column', why: 'Owned and ordered counts get their own column, so a printing that is part owned and part in the mail reads at a glance ("1 owned · 1 ordered"). It costs 176px, mostly spent saying "owned". Price comes before it, so the fixed-width columns stay together and the variable one sits at the edge.' },
   { mode: 'c', cls: 'with-where', title: 'C · Plus status and where', why: 'Where each printing\'s copies are: the cube, a deck, an order in the mail, or unassigned. One place reads in full; several show the biggest and "+n", with every place in the card sheet (and the tooltip on desktop). On a phone, where has no room for a column, it drops to a second line under the name.' },
+  { mode: 'd', cls: 'with-where-only', title: 'D · Price, then where (agreed for collection pages)', why: 'C without the status column: "In the mail" in the where column, and the ordered badge on the name, already say what status said. Fixed-width columns first, then where at the right edge, where its width varies without moving anything.' },
 ];
 
 fetch('data/isd-collection-sample.json').then(r => r.json()).then(raw => {
