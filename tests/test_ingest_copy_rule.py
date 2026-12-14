@@ -48,6 +48,8 @@ def client(db_path, tmp_path, monkeypatch):
 
     monkeypatch.setattr(images, "open_temp", open_temp)
     monkeypatch.setattr(images, "put", lambda *a, **kw: "etag")
+    # A reset is refused to a caller who cannot have the photo recognised again.
+    monkeypatch.setenv("MTGC_FAKE_AGENT", "1")
     (tmp_path / "static").mkdir()
     return TestClient(create_app(None, tmp_path / "static", db_path))
 
