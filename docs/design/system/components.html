@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deckdumpster — components</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* gallery layout only, in tokens */
+.g { max-width: 1100px; margin: 0 auto; padding: 0 var(--space-4) var(--space-12); }
+.g > header { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-6) 0 var(--space-2); }
+.g > header h1 { margin: 0; font-size: var(--text-xl); }
+.g > header .end { margin-left: auto; display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.spec { margin-top: var(--space-8); }
+.spec > h2 { font-size: var(--text-lg); margin: 0; }
+.spec > .why { color: var(--text-muted); margin: var(--space-1) 0 var(--space-3); max-width: 75ch; }
+.stage { border: 1px dashed var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }
+.stage.flush { padding: 0; overflow: hidden; }
+.line { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.line + .line { margin-top: var(--space-3); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+@media (max-width: 599px) { .grid2 { grid-template-columns: 1fr; } }
+.stats4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-3); }
+@media (max-width: 599px) { .stats4 { grid-template-columns: repeat(2, 1fr); } }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.inline-sheet { position: static; background: transparent; display: block; }
+.inline-sheet .sheet { margin: 0 auto; }
+</style>
+</head>
+<body>
+<div class="g">
+<header>
+  <h1>Components</h1><span class="muted">v1 · real data: 60 cards of the ISD cube</span>
+  <div class="end">
+    <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button><button data-v="system">System</button></div>
+    <button class="btn" id="phone">Phone frame</button>
+    <a class="btn btn-ghost" href="tokens.html">Tokens</a><a class="btn btn-ghost" href="./">Inventory</a>
+  </div>
+</header>
+<p class="muted">Every component is built from tokens only, and each one replaces a cluster of variants from the census. Hover a row on desktop to peek at the card; tap any card to open its sheet.</p>
+
+<section class="spec"><h2>Site header</h2>
+<p class="why">Replaces a nav that wraps to three lines on a phone. Desktop shows the sections inline; below 1024px they fold into a menu sheet, so the header is always one 52px line. The menu, settings and search sit in fixed places.</p>
+<div class="stage flush" id="site"></div></section>
+
+<section class="spec"><h2>Page header</h2>
+<p class="why">Name, the stats line, one primary action and the overflow menu for the object's other verbs. On a phone the primary action moves into the overflow menu, and the title steps down to 20px.</p>
+<div class="stage flush" id="phead"></div></section>
+
+<section class="spec"><h2>Toolbar</h2>
+<p class="why">One sticky toolbar per card page: search with the syntax help on <b>?</b>, group, sort and view. Today search, filters and view toggles are scattered across two or three bars.</p>
+<div class="stage flush" id="toolbar"></div></section>
+
+<section class="spec"><h2>Buttons</h2>
+<p class="why">4 kinds replace 65. Primary is the one action on a screen that moves the work forward; it always carries dark text on violet. Danger is an outline, so it never competes with primary. Height is 44px on touch screens and 36px with a mouse.</p>
+<div class="stage">
+  <div class="line"><button class="btn btn-primary">Receive all</button><button class="btn">Edit</button><button class="btn btn-ghost">Cancel</button><button class="btn btn-danger">Delete</button><button class="btn" disabled>Disabled</button></div>
+  <div class="line"><button class="btn btn-icon" aria-label="More">⋯</button><button class="btn btn-icon btn-ghost" aria-label="Close">✕</button><button class="btn btn-primary btn-icon" aria-label="Add">＋</button></div>
+</div></section>
+
+<section class="spec"><h2>Segmented control, fields, select</h2>
+<p class="why">One segmented control replaces four constructions. Fields and selects have one shape each (11 and 12 variants today); 16px text on a phone, so iOS doesn't zoom in on focus.</p>
+<div class="stage">
+  <div class="line"><div class="seg" role="group"><button aria-pressed="true">List</button><button>Tiles</button><button>Table</button></div>
+    <div class="seg" role="group"><button aria-pressed="true">TCGplayer</button><button>Card Kingdom</button></div></div>
+  <div class="line"><input class="field" placeholder="Binder name"><select class="select"><option>Group: Type</option><option>Colour</option><option>Rarity</option></select></div>
+  <div class="line" style="max-width:420px"><label style="width:100%"><span class="label">Paste a list</span><textarea class="field" placeholder="4 Delver of Secrets"></textarea></label></div>
+</div></section>
+
+<section class="spec"><h2>Badges, mana, set and rarity</h2>
+<p class="why">Status badges say where a copy stands; there are 5 fills instead of 10. Mana pips and rarity colours are data, never decoration. The set mark is the set code and collector number, coloured by rarity.</p>
+<div class="stage">
+  <div class="line"><span class="badge badge-ok">owned</span><span class="badge badge-accent">ordered</span><span class="badge badge-warn">needs review</span><span class="badge badge-danger">lost</span><span class="badge">wanted</span><span class="badge">foil</span></div>
+  <div class="line" id="pips"></div>
+  <div class="line" id="marks"></div>
+</div></section>
+
+<section class="spec"><h2>Stat tiles</h2>
+<p class="why">For the headline figures of an index page or a cube: value, count, completion.</p>
+<div class="stage"><div class="stats4" id="stats"></div></div></section>
+
+<section class="spec"><h2>Card list: type-grouped rows</h2>
+<p class="why">The default view of every card page. Grouped by type, sorted by mana value, fixed columns (quantity, name, cost, set, price), so the eye runs straight down. One row is 36px with a mouse and 44px by touch; a 1440×900 screen shows about 18 cards above the fold, not 1. On a phone the set column drops, and nothing truncates before the name.</p>
+<div class="stage flush" id="list"></div></section>
+
+<section class="spec"><h2>Card tiles</h2>
+<p class="why">The image view: the art at a glance. Ordered copies are dimmed and labelled. On a phone it is exactly three across.</p>
+<div class="stage" id="tiles"></div></section>
+
+<section class="spec"><h2>Card table</h2>
+<p class="why">The dense desktop view, for sorting and scanning prices. On a phone the list replaces it, because a seven-column table can't fit without clipping.</p>
+<div class="stage flush" style="overflow:auto" id="table"></div></section>
+
+<section class="spec"><h2>Card sheet</h2>
+<p class="why">One card, opened from any list, tile or table: image, cost, rules, set, price, and your copies. A bottom sheet on a phone, a centred dialog on desktop. The card template is the same content at page width.</p>
+<div class="stage"><div class="scrim inline-sheet"><div class="sheet" id="sheetdemo"></div></div></div></section>
+
+<section class="spec"><h2>Overflow menu and form sheet</h2>
+<p class="why">The overflow menu holds an object's less frequent verbs, with destructive ones last and in red. All create and edit forms (binder, box, deck, cube, group, sealed, add copy) use one form sheet.</p>
+<div class="stage grid2">
+  <div class="menu-list" role="menu"><button>Rename</button><button>Export list</button><button>Duplicate</button><button>Hold missing copies</button><hr><button class="danger">Delete cube</button></div>
+  <div class="scrim inline-sheet"><div class="sheet"><h2>New binder</h2>
+    <label><span class="label">Name</span><input class="field" style="width:100%" value="Innistrad trade binder"></label>
+    <div style="height:var(--space-3)"></div>
+    <label><span class="label">Pages</span><select class="select" style="width:100%"><option>9-pocket</option><option>12-pocket</option></select></label>
+    <div class="foot"><button class="btn btn-ghost">Cancel</button><button class="btn btn-primary">Create binder</button></div></div></div>
+</div></section>
+
+<section class="spec"><h2>Review item <span class="badge badge-accent">review template</span></h2>
+<p class="why">One recognised card awaiting a decision. The evidence (the crop from the photo) sits beside the candidate printings, most likely first; confirm, correct and skip are within thumb reach. Keyboard: Enter confirms, 1–3 picks a candidate, S skips.</p>
+<div class="stage" id="review"></div></section>
+
+<section class="spec"><h2>Checks rail <span class="badge badge-accent">builder template</span></h2>
+<p class="why">Live checks beside a list being built: quotas filled, curve, legality. Violet while in progress, green when met, red when over. On a phone it collapses to one status line above the list. (Figures here are illustrative.)</p>
+<div class="stage" style="max-width:360px"><div class="checks" id="checks"></div></div></section>
+
+<section class="spec"><h2>Empty state and toast</h2>
+<p class="why">An empty state says what's missing and offers the one action that fills it. A toast confirms an action and offers Undo, so most actions don't need a confirmation dialog.</p>
+<div class="stage grid2">
+  <div class="empty"><p>No photos waiting for review.</p><a class="btn btn-primary" href="#">Upload photos</a></div>
+  <div style="display:flex;align-items:center;justify-content:center"><div class="toast">Released 6 copies from the cube <button class="btn btn-ghost">Undo</button></div></div>
+</div></section>
+</div>
+
+<div class="phoneframe" id="pf" hidden><iframe title="Phone preview" src="about:blank"></iframe></div>
+
+<script src="components.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+
+// theme control (the Settings sheet will own this)
+for (const b of $('theme').children) {
+  b.setAttribute('aria-pressed', b.dataset.v === ddTheme.get());
+  b.onclick = () => { ddTheme.set(b.dataset.v); for (const x of $('theme').children) x.setAttribute('aria-pressed', x === b); };
+}
+// phone frame: the gallery inside a 390×844 iframe
+if (new URLSearchParams(location.search).has('embed')) $('phone').hidden = true;
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'components.html?embed'; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+
+$('site').innerHTML = `<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="#">deck<b>dumpster</b></a>
+  <nav><a href="#">Collection</a><a href="#">Decks</a><a href="#" aria-current="page">Cubes</a><a href="#">Binders</a><a href="#">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="#">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div></header>`;
+
+fetch('data/isd-sample.json').then(r => r.json()).then(raw => {
+  const cards = DD.merge(raw);
+  const sheet = DD.sheetHost();
+  const n = cards.reduce((s, c) => s + c.qty, 0), ordered = cards.reduce((s, c) => s + c.ordered, 0);
+  const value = cards.reduce((s, c) => s + c.qty * (c.price || 0), 0);
+
+  $('phead').innerHTML = `<div class="phead"><div class="titles"><h1>Innistrad (Set)</h1>
+    <div class="stats"><span><b class="num">${n}</b> cards</span><span><b class="num">${ordered}</b> on order</span><span><b class="num">$${value.toFixed(2)}</b></span><span>set cube · 2 per common</span></div></div>
+    <div class="actions"><button class="btn">Edit</button><button class="btn btn-icon" aria-label="More">⋯</button></div></div>`;
+
+  $('toolbar').innerHTML = `<div class="toolbar"><div class="search"><input class="field" placeholder="Search: t:creature c:w"><button class="btn btn-icon btn-ghost help" aria-label="Search help">?</button></div>
+    <select class="select wide-only"><option>Group: Type</option><option>Colour</option></select>
+    <div class="seg" role="group"><button aria-pressed="true" aria-label="List">☰</button><button aria-label="Tiles">▦</button><button class="wide-only" aria-label="Table">▤</button></div></div>`;
+
+  $('pips').innerHTML = ['{W}', '{1}{U}{U}', '{2}{B}{R}', '{G}{G}', '{3}'].map(DD.cost).join('<span class="muted">·</span>');
+  $('marks').innerHTML = ['common', 'uncommon', 'rare', 'mythic'].map(r => cards.find(c => c.rarity === r)).filter(Boolean).map(c => DD.setmark(c) + ` <span class="muted">${c.rarity}</span>`).join('&nbsp;&nbsp;');
+
+  $('stats').innerHTML = [[`$${value.toFixed(0)}`, 'Value'], [n, 'Cards'], [ordered, 'On order'], [cards.length, 'Printings']].map(([v, k]) => `<div class="stat"><div class="k">${k}</div><div class="v num">${v}</div></div>`).join('');
+
+  $('list').innerHTML = DD.list(cards);
+  $('tiles').innerHTML = DD.tiles(cards.slice(0, 12));
+  $('table').innerHTML = DD.table(cards.slice(0, 10));
+  for (const id of ['list', 'tiles', 'table']) DD.wire($(id), cards, sheet);
+
+  const demo = cards.find(c => c.rarity === 'mythic') || cards[0];
+  $('sheetdemo').innerHTML = '<div class="grab"></div>' + DD.detail(demo);
+
+  // review item: the crop is a card image standing in for a photo crop until the gallery has a real one
+  const [a, b, c] = cards.filter(x => x.rarity === 'common').slice(0, 3);
+  $('review').innerHTML = `<div class="review"><div class="crop"><img src="${a.image}" alt="photo crop"></div><div>
+    <div class="muted" style="margin-bottom:var(--space-2)">Card 2 of 3 · read as “${DD.esc(a.name)}” · 94% sure</div>
+    <div class="cands" role="radiogroup">${[a, b, c].map((x, i) => `<div class="cand" role="radio" aria-checked="${i === 0}"><img src="${x.image}" alt=""><div><b>${DD.esc(x.name)}</b><div>${DD.setmark(x)} <span class="muted">${x.finish}</span></div></div><span class="badge">${i + 1}</span></div>`).join('')}</div>
+    <div class="acts"><button class="btn btn-primary">Confirm</button><button class="btn">Search…</button><button class="btn btn-ghost">Skip</button></div></div></div>`;
+
+  $('checks').innerHTML = [['Commons', 101, 101, 'done'], ['Uncommons', 54, 60, ''], ['Rares', 9, 9, 'done'], ['Basic lands', 0, 0, ''], ['Over quota', 2, 0, 'over']].map(([k, v, of, s]) =>
+    `<div class="check ${s}"><span>${k}</span><span class="num muted">${v}${of ? ' / ' + of : ''}</span><div class="bar"><i style="width:${of ? Math.min(100, v / of * 100) : (v ? 100 : 0)}%"></i></div></div>`).join('');
+});
+</script>
+</body>
+</html>
