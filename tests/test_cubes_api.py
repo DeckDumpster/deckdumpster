@@ -455,3 +455,50 @@ def test_a_pack_carries_the_colour_identity_of_its_cards_in_wubrg_order(db_path)
 
     assert [(p["id"], p["card_count"], p["color_identity"]) for p in packs] == [
         (deck_id, 3, ["B", "G"]), (empty_id, 0, [])]
+
+
+def test_cube_metadata_is_stored_and_returned_over_the_api(db_path):
+    status, made = call(db_path, "POST", "/api/cubes",
+                        {"name": "C", "metadata": {"kind": "set", "n": 2}})
+    assert (status, made["metadata"]) == (201, {"kind": "set", "n": 2})
+    cid = made["id"]
+    status, cube = call(db_path, "PUT", f"/api/cubes/{cid}", {"metadata": {"foil": False}})
+    assert (status, cube["metadata"]) == (200, {"foil": False})
+    assert call(db_path, "GET", f"/api/cubes/{cid}")[1]["metadata"] == {"foil": False}
+    assert call(db_path, "GET", "/api/cubes")[1][0]["metadata"] == {"foil": False}
+
+
+@pytest.mark.parametrize("metadata", [
+    {"qty": {"common": 2}}, {"n": float("nan")}, {"": 1}, "", None,
+])
+def test_a_bad_metadata_value_over_the_api_is_a_400_that_changes_nothing(db_path, metadata):
+    cid = call(db_path, "POST", "/api/cubes", {"name": "C", "metadata": {"a": 1}})[1]["id"]
+    before = call(db_path, "GET", "/api/cubes")
+    for method, path, body in (("POST", "/api/cubes", {"name": "New"}),
+                               ("PUT", f"/api/cubes/{cid}", {"name": "Renamed"})):
+        status, out = call(db_path, method, path, {**body, "metadata": metadata})
+        assert status == 400 and "metadata" in out["error"]
+    assert call(db_path, "GET", "/api/cubes") == before
+
+
+def test_the_v65_migration_gives_a_v64_database_cubes_empty_metadata(db_path):
+    cid = call(db_path, "POST", "/api/cubes",
+               {"name": "C", "description": "d", "storage_location": "shelf"})[1]["id"]
+    call(db_path, "POST", f"/api/cubes/{cid}/build",
+         {"set_code": "tst", "no_basics": True,
+          "qty": {"common": 1, "uncommon": 1, "rare": 3, "mythic": 1}})
+    before = call(db_path, "GET", f"/api/cubes/{cid}")[1]
+    conn = sqlite3.connect(db_path)
+    conn.execute("DROP TABLE IF EXISTS cube_metadata")
+    conn.execute("DELETE FROM schema_version")
+    conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (64, 'x')")
+    conn.commit()
+    from mtg_collector.db.schema import SCHEMA_VERSION, get_current_version
+    init_db(conn)
+    assert get_current_version(conn) == SCHEMA_VERSION
+    conn.close()
+    cube = call(db_path, "GET", f"/api/cubes/{cid}")[1]
+    assert cube["metadata"] == {}
+    assert cube == before
+    assert (cube["name"], cube["description"], cube["storage_location"]) == ("C", "d", "shelf")
+    assert cube["source_rule"]["set_code"] == "tst" and cube["lines"][0]["qty"] == 3
