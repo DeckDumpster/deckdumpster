@@ -358,6 +358,18 @@ def test_cli_list_survives_an_unreadable_key_file_without_echoing_it(home, monke
     assert misplaced not in r.stdout + r.stderr
 
 
+def test_cli_list_survives_a_non_ascii_key_file_without_echoing_it(home, monkeypatch):
+    key_file = home / "master.key"
+    key_file.write_bytes("s\u00e9cret-bytes".encode("utf-8"))
+    monkeypatch.delenv("MTGC_MASTER_KEY")
+    monkeypatch.setenv("MTGC_MASTER_KEY_FILE", str(key_file))
+    r = _mtg(home, "tenant", "list")
+    assert r.returncode == 0, r.stderr
+    assert "cannot read MTGC_MASTER_KEY_FILE: not ASCII text" in r.stdout
+    assert "cret-bytes" not in r.stdout + r.stderr
+    assert str(key_file) not in r.stdout + r.stderr
+
+
 def test_create_registers_the_lake_key_in_the_same_act(reg):
     from mtg_collector.lake import keys
     i = registry.create_tenant(reg, "ryan")
