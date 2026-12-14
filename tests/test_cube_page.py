@@ -264,7 +264,11 @@ def _edit(page):
 
 
 def _view(page, view):
-    page.locator(f'#cube-view [data-value="{view}"]').click()
+    if page.viewport_size["width"] < 700:
+        page.locator("#phone-view-btn").click()
+        page.locator(f"#phone-view-{view}").click()
+    else:
+        page.locator(f'#cube-view [data-value="{view}"]').click()
 
 
 def _open_card(page, oracle_id):
@@ -736,6 +740,8 @@ def test_the_chosen_view_and_sort_survive_a_reload(page):
 def test_each_view_fits_a_narrow_viewport_with_the_basics_open(page, view):
     _narrow(page)
     _view(page, view)
+    if view == "columns":
+        page.locator('[data-section="L"]').click()
     page.locator(".basics-toggle").click()
 
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -1526,3 +1532,246 @@ def test_a_refused_hold_leaves_the_copy_added_and_says_why(page):
 
     page.wait_for_selector("#edit-error:has-text('held by Other Cube')")
     assert [path for path, _ in POSTS] == ["/api/collection", "/api/cubes/7/hold"]
+
+
+# ── The phone layout: 390x844, touch, nothing that hovers ──
+
+
+@pytest.fixture
+def phone(browser):
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    p = ctx.new_page()
+    errors = []
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    p.route("**/*", _fulfill)
+    POSTS.clear()
+    PUTS.clear()
+    REFUSE.clear()
+    STATE.pop("after", None)
+    STATE["cube"] = CUBE1
+    WRITE_REPLY["reply"] = (200, CUBE1)
+    p.goto("https://cube.test/cubes/7")
+    p.wait_for_selector(".col-row")
+    assert p.evaluate("matchMedia('(hover: hover)').matches") is False
+    yield p
+    assert not errors, errors
+    ctx.close()
+
+
+_INSIDE = "const inside = el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };"
+
+
+def _shown(page):
+    return page.locator(".col-row").evaluate_all("els => els.map(e => e.dataset.cardName)")
+
+
+def _of_colour(colour):
+    return {line["name"] for line in CUBE1["lines"]
+            if line["colors"] == [colour] and "Land" not in line["type_line"]}
+
+
+def test_a_phones_first_screen_holds_the_controls_and_sixteen_cards_of_one_colour(phone):
+    seen = phone.evaluate("() => {" + _INSIDE + """
+        return {chrome: ['#cube-head', '.completion', '#cube-toolbar', '.section-chips']
+                    .every(s => inside(document.querySelector(s))),
+                rows: [...document.querySelectorAll('.col-row')].filter(inside).length}; }""")
+
+    assert seen["chrome"]
+    assert seen["rows"] >= 16, seen
+    assert set(_shown(phone)) == _of_colour("W")
+    assert _fits(phone)
+
+
+def test_the_phone_header_holds_name_and_controls_on_one_line_and_a_short_fact_line(phone):
+    assert phone.locator(".cube-fact").inner_text() == "Set cube · ISD · 2/2/1/1 · 249 cards · $199.21"
+    _show_cube(phone, CUBE, ready=".col-row")
+    assert phone.locator(".cube-fact").inner_text() == "Cube · 5 cards · $1,234.50"
+    controls = phone.locator(".cube-actions .action-btn")
+    assert [t.strip() for t in controls.all_inner_texts()] == ["Buy 2", "Edit", "⋯"]
+    name = phone.locator("#cube-head h2").bounding_box()
+    for box in (c.bounding_box() for c in controls.all()):
+        assert box["y"] < name["y"] + name["height"] / 2 < box["y"] + box["height"]
+        assert box["x"] >= name["x"] + name["width"]
+
+
+def test_the_phone_toolbar_is_search_filters_and_view_and_stays_in_view(phone):
+    assert phone.locator("#cube-toolbar :is(input, button):visible").evaluate_all(
+        "els => els.map(e => e.placeholder || e.innerText.trim())") == [
+            "Search this cube", "Filters", "Columns ▾"]
+
+    phone.evaluate("window.scrollTo(0, 2000)")
+
+    assert phone.evaluate("window.scrollY") > 500
+    assert 0 <= phone.locator("#cube-toolbar").bounding_box()["y"] < 5
+
+
+def _swipe(page, dx, dy=0):
+    page.evaluate("""([dx, dy]) => {
+        const el = document.querySelector('.col-row');
+        const at = (x, y) => new Touch({identifier: 1, target: el, clientX: x, clientY: y});
+        const send = (type, touches, changed) => el.dispatchEvent(
+            new TouchEvent(type, {bubbles: true, touches, changedTouches: changed}));
+        send('touchstart', [at(200, 500)], [at(200, 500)]);
+        send('touchend', [], [at(200 + dx, 500 + dy)]);
+    }""", [dx, dy])
+
+
+def _section(page):
+    return page.locator('.section-chips [aria-pressed="true"]').inner_text()
+
+
+def test_chips_and_swipes_show_one_colour_at_a_time(phone):
+    chips = phone.locator(".section-chips .chip").all_inner_texts()
+    assert [c.rsplit(" ", 1)[0] for c in chips] == [
+        "White", "Blue", "Black", "Red", "Green", "Multicolour", "Colourless", "Lands"]
+    assert sum(int(c.rsplit(" ", 1)[1]) for c in chips) == 249
+    assert chips[0] == f"White {len(_of_colour('W'))}"
+
+    phone.locator('[data-section="U"]').tap()
+    assert set(_shown(phone)) == _of_colour("U")
+    assert {r["height"] for r in (e.bounding_box() for e in phone.locator(".col-row").all())} == {34}
+
+    phone.locator('[data-section="W"]').tap()
+    _swipe(phone, -40)
+    _swipe(phone, -80, 120)
+    assert _section(phone).startswith("White")
+    _swipe(phone, -80)
+    assert _section(phone).startswith("Blue")
+    _swipe(phone, 80)
+    assert _section(phone).startswith("White")
+    _swipe(phone, 80)
+    assert _section(phone).startswith("White")
+
+
+def test_tapping_a_row_raises_the_card_sheet_from_the_bottom(phone):
+    line = next(x for x in CUBE1["lines"] if x["colors"] == ["W"] and x["held_on_order"])
+    phone.locator(f'.col-row[data-card-name="{line["name"]}"] .card-name').tap()
+    sheet = phone.locator(".card-modal-overlay.active .card-modal")
+
+    box = sheet.bounding_box()
+    assert (box["x"], box["width"], box["y"] + box["height"]) == (0, 390, 844)
+    assert sheet.locator(".card-flip-front img").get_attribute("src") == line["image_uri"]
+    text = sheet.inner_text()
+    for said in (line["type_line"], line["rarity"].capitalize(), line["set_code"].upper(),
+                 line["collector_number"], f"${line['price']:,.2f}", f"1 of {line['qty']} on order",
+                 "Quantity", "Printing"):
+        assert said in text, said
+    assert sheet.locator(".modal-links a", has_text="Card page").count() == 1
+    assert sheet.locator(".qty-btn, .printing-btn, .cut-btn").count() == 0
+    assert _fits(phone)
+
+
+def test_in_edit_mode_the_card_sheet_holds_the_stepper_printing_and_cut(phone):
+    _show_cube(phone, CUBE, ready=".col-row")
+    STATE["after"] = _without("birds")
+    _edit(phone)
+
+    assert phone.locator("#cube-toolbar + #edit-bar #add-card").is_visible()
+    assert phone.locator("#cube-cards").get_attribute("data-view") == "columns"
+    assert phone.locator("#cube-cards :is(.qty-btn, .printing-btn, .cut-btn)").count() == 0
+
+    STATE["after"] = CUBE
+    phone.locator('.line[data-oracle-id="snap"]').tap()
+    sheet = phone.locator(".card-modal-overlay.active")
+    assert sheet.locator(".cut-btn").evaluate("e => getComputedStyle(e).color") == "rgb(233, 69, 96)"
+    sheet.locator(".qty-plus").tap()
+    sheet.locator(".printing-btn").tap()
+    phone.locator("#swap-modal.active .swap-option").first.wait_for()
+    phone.locator("#btn-cancel-swap").tap()
+    STATE["after"] = _without("snap")
+    sheet.locator(".cut-btn").tap()
+    phone.wait_for_selector(".card-modal-overlay.active", state="detached")
+
+    assert PUTS == [("/api/cubes/7/lines/snap", {"qty": 2, "printing_id": "p-snap-b"}),
+                    ("/api/cubes/7/lines/snap", {"qty": 0})]
+
+
+def test_the_filters_sheet_counts_what_it_would_show_then_applies_and_resets(phone):
+    ordered = [x for x in CUBE1["lines"] if x["held_on_order"]]
+    phone.locator("#filters-btn").tap()
+    sheet = phone.locator(".filter-sheet")
+    assert [h.lower() for h in sheet.locator("h4").all_inner_texts()] == [
+        "status", "colour", "group by", "sort by"]
+    assert sheet.locator('[data-group="status"] .chip').first.inner_text() == "All 249"
+    show = sheet.locator('[data-act="show"]')
+    assert show.inner_text() == "Show 249 cards"
+
+    sheet.locator('[data-group="status"] [data-value="on-order"]').tap()
+    assert show.inner_text() == f"Show {len(ordered)} cards"
+    sheet.locator('[data-group="group"] [data-value="type"]').tap()
+    sheet.locator('[data-group="pips"] [data-value="W"]').tap()
+    assert show.inner_text() == f"Show {sum(x['colors'] == ['W'] for x in ordered)} cards"
+    sheet.locator('[data-group="pips"] [data-value="W"]').tap()
+    show.tap()
+
+    assert phone.locator(".filter-sheet").count() == 0
+    assert phone.url.endswith("?status=on-order")
+    assert phone.locator(".section-chips .chip").first.inner_text().startswith("Creatures")
+
+    phone.locator("#filters-btn").tap()
+    phone.locator('.filter-sheet [data-act="reset"]').tap()
+    assert phone.locator('.filter-sheet [data-group="status"] [aria-pressed="true"]').inner_text() == "All 249"
+    assert phone.locator('.filter-sheet [data-group="group"] [aria-pressed="true"]').inner_text() == "Colour"
+    phone.locator('.filter-sheet [data-act="show"]').tap()
+
+    assert phone.url.endswith("/cubes/7")
+    assert phone.locator(".section-chips .chip").first.inner_text() == f"White {len(_of_colour('W'))}"
+
+
+def test_phone_images_are_three_across_and_the_table_keeps_four_columns(phone):
+    _view(phone, "images")
+    tops = phone.locator('[data-grid="0"] .grid-card').evaluate_all("els => els.map(e => e.offsetTop)")
+    assert tops.count(tops[0]) == 3 and len(tops) > 3
+    assert phone.locator(".grid-card .qty-chip").count() == 249
+    held_apart = {x["name"] for x in CUBE1["lines"]
+                  if x["held_on_order"] or x["name"] in REPRINTS or x["counts"]["short"]}
+    assert set(phone.locator(".grid-card:has(.status-chip)").evaluate_all(
+        "els => els.map(e => e.dataset.cardName)")) == held_apart
+    assert _fits(phone)
+
+    _view(phone, "table")
+    assert phone.locator(".list-table th").all_inner_texts() == ["Qty", "Name", "Cost", "Status"]
+    assert phone.locator(".list-table-wrap").evaluate("e => e.scrollWidth <= e.clientWidth")
+    assert _fits(phone)
+
+
+def _short_targets(page, scope, selector, floor):
+    return page.locator(scope).locator(selector).evaluate_all(
+        """(els, floor) => els.filter(e => e.getClientRects().length && e.type !== 'checkbox' && e.type !== 'radio')
+            .filter(e => e.getBoundingClientRect().height < floor - 0.1)
+            .map(e => [e.outerHTML.slice(0, 90), e.getBoundingClientRect().height])""", floor)
+
+
+def test_everything_to_tap_on_a_phone_is_tall_enough(phone):
+    controls = "button, a, input, select"
+    _show_cube(phone, CUBE, ready=".col-row")
+
+    def check(state):
+        assert _short_targets(phone, "body", controls, 34) == [], state
+        assert _fits(phone), state
+
+    check("columns")
+    phone.locator('[data-section="L"]').tap()
+    phone.locator(".basics-toggle").tap()
+    check("lands with the basics open")
+    for menu in ("buy", "more", "phone-view"):
+        phone.locator(f"#{menu}-btn").tap()
+        check(menu)
+        phone.locator(f"#{menu}-btn").tap()
+    for view in ("images", "table"):
+        _view(phone, view)
+        check(view)
+    _view(phone, "columns")
+    _edit(phone)
+    check("edit mode")
+
+    phone.locator('[data-section="U"]').tap()
+    phone.locator(".col-row").first.tap()
+    assert _short_targets(phone, ".card-modal-overlay", "button, a, select", 42) == []
+    check("card sheet")
+    phone.locator(".card-modal-close").tap()
+
+    phone.locator("#filters-btn").tap()
+    assert _short_targets(phone, ".filter-sheet", ".chip", 34) == []
+    assert _short_targets(phone, ".filter-sheet", ".sheet-actions button", 42) == []
+    check("filters sheet")

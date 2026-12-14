@@ -323,13 +323,17 @@ function cardSections(cards, groupKey) {
 /* ── The columns view ──
    columns: [{key, label, count, groups: [{label, cards}], extraHtml}]; a group with no
    label gets no sub-heading.  rowHtml(card) draws a row, usually cardColumnRowHtml. */
-function cardColumnsHtml(columns, rowHtml) {
-  return `<div class="card-columns" style="--cols:${Math.max(columns.length, 8)}">${columns.map(col =>
-    `<section class="card-column" data-column="${esc(col.key)}">
-      <h3 class="column-head"><span>${esc(col.label)}</span><span class="group-count">${col.count}</span></h3>
+function cardColumnHtml(col, rowHtml, { head = true } = {}) {
+  return `<section class="card-column" data-column="${esc(col.key)}">
+      ${head ? `<h3 class="column-head"><span>${esc(col.label)}</span><span class="group-count">${col.count}</span></h3>` : ''}
       ${col.groups.map(g => `${g.label ? `<h4 class="column-subhead">${esc(g.label)} <span>${g.cards.length}</span></h4>` : ''}
         ${g.cards.map(rowHtml).join('')}`).join('')}${col.extraHtml || ''}
-    </section>`).join('')}</div>`;
+    </section>`;
+}
+
+function cardColumnsHtml(columns, rowHtml) {
+  return `<div class="card-columns" style="--cols:${Math.max(columns.length, 8)}">${
+    columns.map(col => cardColumnHtml(col, rowHtml)).join('')}</div>`;
 }
 
 // Quantity, name and mana cost, the cost against the row's right edge.  `attrs` and
@@ -401,6 +405,77 @@ function toolSegmentsHtml(id, label, segments, current) {
 function toolPipsHtml(id, label, values, selected) {
   return toolFieldHtml(label, `<div class="tool-pips" id="${id}" role="group" aria-label="${toolAttr(label)}">${values.map(v =>
     `<button type="button" class="pip pip-${v.toLowerCase()}" data-value="${v}" aria-pressed="${selected.has(v)}">${v}</button>`).join('')}</div>`);
+}
+
+/* ── Phone: a list one section at a time ──
+   sections: [{key, label, count}]; a chip per section, the current one pressed.  A colour
+   section's chip takes its colour. */
+function sectionChipsHtml(sections, current) {
+  return `<div class="section-chips" role="group" aria-label="Sections">${sections.map(s =>
+    `<button type="button" class="chip${/^[WUBRGMC]$/.test(s.key) ? ` pip-${s.key.toLowerCase()}` : ''}" data-section="${toolAttr(s.key)}"
+       aria-pressed="${s.key === current}">${esc(s.label)} <em>${s.count}</em></button>`).join('')}</div>`;
+}
+
+/* A touch that starts inside `selector` and moves over 50px, more across than down, calls
+   step(1) when it went left (the next section) and step(-1) when right. */
+function attachSwipe(root, selector, step) {
+  let from = null;
+  root.addEventListener('touchstart', e => {
+    from = e.touches.length === 1 && e.target.closest(selector) ? e.touches[0] : null;
+  }, { passive: true });
+  root.addEventListener('touchend', e => {
+    if (!from) return;
+    const dx = e.changedTouches[0].clientX - from.clientX, dy = e.changedTouches[0].clientY - from.clientY;
+    from = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
+  });
+}
+
+/* ── Phone: every filter in one sheet of chips ──
+   groups: [{key, label, options: [{value, label, html, count, disabled}]}]; `selected` and
+   `defaults` are {key: value}, a Set for a group that takes several.  Chips change the
+   sheet's own choice: count(choice) is what "Show N cards" says, apply(choice) runs when
+   it is pressed, and leaving the sheet any other way changes nothing. */
+function openFilterSheet({ groups, selected, defaults, count, apply }) {
+  const copy = c => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v instanceof Set ? new Set(v) : v]));
+  let choice = copy(selected);
+  const overlay = document.createElement('div');
+  overlay.className = 'filter-sheet-overlay';
+  overlay.innerHTML = `<div class="filter-sheet" role="dialog" aria-label="Filters">${groups.map(g =>
+    `<h4>${esc(g.label)}</h4><div class="chips" data-group="${g.key}" role="group" aria-label="${toolAttr(g.label)}">${g.options.map(o =>
+      `<button type="button" class="chip" data-value="${toolAttr(o.value)}" aria-label="${toolAttr(o.label)}" ${o.disabled ? 'disabled' : ''}>${
+        o.html || esc(o.label)}${o.count == null ? '' : ` <em>${o.count}</em>`}</button>`).join('')}</div>`).join('')}
+    <div class="sheet-actions"><button type="button" class="action-btn" data-act="reset">Reset</button>
+      <button type="button" class="action-btn primary" data-act="show"></button></div></div>`;
+  const chosen = (key, value) => (choice[key] instanceof Set ? choice[key].has(value) : choice[key] === value);
+  const sync = () => {
+    for (const chip of overlay.querySelectorAll('.chip')) {
+      chip.setAttribute('aria-pressed', chosen(chip.parentElement.dataset.group, chip.dataset.value));
+    }
+    overlay.querySelector('[data-act="show"]').textContent = `Show ${count(choice)} cards`;
+  };
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  overlay.addEventListener('click', e => {
+    if (e.target === overlay) return close();
+    const chip = e.target.closest('.chip');
+    const act = e.target.closest('[data-act]');
+    if (chip) {
+      const key = chip.parentElement.dataset.group, value = chip.dataset.value;
+      if (!(choice[key] instanceof Set)) choice[key] = value;
+      else if (!choice[key].delete(value)) choice[key].add(value);
+      sync();
+    } else if (act && act.dataset.act === 'reset') {
+      choice = copy(defaults);
+      sync();
+    } else if (act) {
+      close();
+      apply(choice);
+    }
+  });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(overlay);
+  sync();
 }
 
 /* ── Menus ──

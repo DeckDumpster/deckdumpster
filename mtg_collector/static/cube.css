@@ -64,3 +64,42 @@
   #cube-toolbar { position: static; }
   .tool-seg { max-width: 100%; overflow-x: auto; }
 }
+
+/* Under 700px: the header's name and controls on one row, the toolbar stuck, and nothing
+   to tap under 34px. */
+@media (max-width: 699.98px) {
+  .site-header { padding: 2px 12px; gap: 0 12px; }
+  .site-header h1 { margin-right: 0; font-size: 1.05rem; }
+  .site-header a { display: inline-block; line-height: 34px; font-size: 0.85rem; }
+  .site-header h1 a { font-size: inherit; }
+  .cube-page { padding: 4px 12px 40px; }
+  .cube-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+  .cube-title { display: contents; }
+  .cube-title h2 { grid-column: 1; grid-row: 1; align-self: center; font-size: 18px; line-height: 22px; overflow-wrap: anywhere; }
+  .cube-actions { grid-column: 2; grid-row: 1; align-self: start; gap: 6px; }
+  .cube-actions .action-btn { padding: 0 10px; }
+  .cube-actions .menu { left: auto; right: 0; }
+  .cube-fact, .cube-desc, .cube-head .completion { grid-column: 1 / -1; }
+  .cube-fact { margin: 0; font-size: 12.5px; }
+  .completion { gap: 2px; }
+  .completion-bar { width: 100%; height: 8px; }
+  .completion-legend { gap: 0 10px; font-size: 12px; }
+  /* Without packs there is one list, and History is in the ⋯ menu. */
+  .cube-page:not(.has-packs)[data-tab="cards"] .tab-row { display: none; }
+  #cube-toolbar { position: sticky; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 4px 0; }
+  #cube-toolbar > .tool-field { display: none; }
+  #cube-toolbar > .tool-field:first-child { display: flex; flex: 1; }
+  #cube-toolbar .tool-field:first-child .tool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #cube-toolbar input[type="search"] { width: 100%; }
+  #edit-bar { gap: 4px; }
+  #edit-bar .card-entry, #edit-bar .card-entry input { width: 100%; }
+  button, select, input:not([type="checkbox"]):not([type="radio"]), .ac-action { min-height: 34px; }
+  .pack-tile .card-name a, #tcg-parts a { display: inline-flex; align-items: center; min-height: 34px; }
+  .list-table { min-width: 0; }
+  .list-table td { height: 34px; }
+  .list-table th, .list-table td { padding-left: 4px; padding-right: 4px; }
+  .list-table .col-qty { width: 34px; }
+  .list-table .col-cost { width: 90px; }
+  .list-table .col-status { width: 108px; }
+  .pill { width: 100px; }
+}

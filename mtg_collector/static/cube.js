@@ -55,6 +55,9 @@ function copyToTake(line) {
   return line.free.find(c => c.printing_id === line.printing_id) || line.free[0];
 }
 
+// Under 700px the page has a layout of its own.
+const cubePhone = window.matchMedia('(max-width: 699.98px)');
+
 // ── What the page remembers, and what it filters by ──
 const CUBE_VIEW_KEY = 'cubeView', CUBE_SORT_KEY = 'cubeSort', CUBE_GROUP_KEY = 'cubeGroup';
 const CUBE_VIEWS = [['columns', 'Columns'], ['images', 'Images'], ['table', 'Table']];
@@ -79,16 +82,20 @@ const cubeState = {
   text: '', pips: new Set(), basicsOpen: false, tab: 'cards', edit: false,
   editedFrom: null,  // the view Edit left for the table, to return to on Done
   tableSort: null,   // {key, reversed} once a table header is clicked
+  section: null,     // the phone's columns show one section: the one last chosen
 };
 let cubeDoc = null;
 let cubeLines = [], cubeExtras = [];
 //: What each row or tile on screen shows, by the key it carries.
 let cubeShown = new Map();
 let cubeHover = null;
+//: The phone's section chips as drawn, and the one showing: what a swipe steps through.
+let cubeSectionKeys = [], cubeSectionShown = null;
 let cubeModal = null, cubeModalKey = null;
 
 // The group chosen, else by colour in columns and by type elsewhere.
-const cubeGroup = () => cubeState.group || (cubeState.view === 'columns' ? 'color' : 'type');
+const cubeDefaultGroup = () => (cubeState.view === 'columns' ? 'color' : 'type');
+const cubeGroup = () => cubeState.group || cubeDefaultGroup();
 
 /* ── Counting ──
    A line of qty q is filled by the q lowest copy ids among what the cube holds, held or
@@ -113,9 +120,9 @@ const cubePrintingName = c => `${c.set_code.toUpperCase()} #${c.collector_number
 const cubeHeldAs = c => `held as ${c.count.otherCopies.map(cubePrintingName).join(', ')}`;
 const cubeFront = c => c.name.split(' // ')[0];
 
-function cubeMatches(c) {
-  const f = cubeState;
-  const text = f.text.toLowerCase();
+// Whether a card passes the search and the filters in `f` (the page's, or a sheet's).
+function cubeMatches(c, f = cubeState) {
+  const text = cubeState.text.toLowerCase();
   if (text && ![c.name, c.type_line, c.oracle_text].some(v => (v || '').toLowerCase().includes(text))) return false;
   if (f.pips.size) {
     if (!f.pips.has(cardColorClass(c))) return false;
@@ -135,6 +142,12 @@ function cubeSorted(cards) {
   const sorted = [...cards].sort(compare);
   return sort.reversed ? sorted.reverse() : sorted;
 }
+
+// The cards on screen under those filters: extras only under every status.
+const cubeFiltered = f => ({
+  lines: cubeLines.filter(c => cubeMatches(c, f)),
+  extras: f.status === 'all' ? cubeExtras.filter(c => cubeMatches(c, f)) : [],
+});
 
 // ── Rows, tiles and sections ──
 const cubeTakeButton = l => (l.counts.short > 0 && l.free.length
@@ -159,7 +172,8 @@ function cubeAttrs(c) {
 const cubeRowClass = c => (c.extra ? 'extra' : 'line');
 const cubeNameClass = c => (c.extra ? '' : CUBE_STATUS_CLASS[c.lineStatus]);
 const cubeNameTitle = c => (c.lineStatus === 'other-printing' ? cubeHeldAs(c) : c.name);
-const cubeNameHtml = (c, name) => (c.set_code
+// On a phone a tap anywhere on the card opens its sheet, which holds the card page's link.
+const cubeNameHtml = (c, name) => (c.set_code && !cubePhone.matches
   ? `<a href="/card/${cubeEsc(c.set_code)}/${cubeEsc(c.collector_number)}">${cubeEsc(name)}</a>` : cubeEsc(name));
 
 function cubeColumnRow(c) {
@@ -189,15 +203,39 @@ function cubeColumnsView(target, lines, basics, extras) {
       : cardSections(s.cards, 'type').map(g => ({ label: g.label, cards: g.cards })),
     extraHtml: s.key === landKey ? basicsHtml : '',
   }));
+  if (cubePhone.matches) return cubeOneColumn(target, columns, landKey ? '' : basicsHtml, basics, extras);
   target.innerHTML = cardColumnsHtml(columns, cubeColumnRow) + (landKey ? '' : basicsHtml)
     + cubeExtrasSection(extras, `<div class="extras-rows">${extras.map(cubeColumnRow).join('')}</div>`);
+}
+
+// The phone's columns: a chip per section and one section under them.  What the desktop
+// puts below its columns (basics outside Lands, cards not on the list) is a section too.
+function cubeOneColumn(target, columns, looseBasics, basics, extras) {
+  if (looseBasics) columns.push({ key: 'basics', label: 'Basics', count: basics.length, groups: [], extraHtml: looseBasics });
+  if (extras.length) columns.push({ key: 'extra', label: 'Not on list', count: extras.length, groups: [{ cards: extras }] });
+  const current = columns.find(c => c.key === cubeState.section) || columns[0];
+  cubeSectionKeys = columns.map(c => c.key);
+  cubeSectionShown = current.key;
+  target.innerHTML = sectionChipsHtml(columns, current.key)
+    + `<div class="card-columns one-column">${cardColumnHtml(current, cubeColumnRow, { head: false })}</div>`;
+}
+
+function cubeShowSection(key) {
+  cubeState.section = key;
+  renderCards();
+}
+
+function cubeStepSection(step) {
+  if (!cubePhone.matches || cubeState.view !== 'columns') return;
+  const next = cubeSectionKeys[cubeSectionKeys.indexOf(cubeSectionShown) + step];
+  if (next !== undefined) cubeShowSection(next);
 }
 
 function cubeExtrasSection(extras, body) {
   return extras.length ? `<h3 class="cube-section">Held, not on the list</h3>${body}` : '';
 }
 
-const cubeGridColumns = () => (window.innerWidth >= 1200 ? 8 : window.innerWidth >= 900 ? 6
+const cubeGridColumns = () => (cubePhone.matches ? 3 : window.innerWidth >= 1200 ? 8 : window.innerWidth >= 900 ? 6
   : window.innerWidth >= 600 ? 4 : 3);
 
 function cubeImagesView(target, lines, basics, extras) {
@@ -229,8 +267,11 @@ function cubeImagesView(target, lines, basics, extras) {
   }
 }
 
+// A phone's table is Qty, Name, Cost and Status; the rest, and all editing, is in the sheet.
+const CUBE_PHONE_COLUMNS = ['qty', 'name', 'cost', 'status'];
+
 function cubeTableColumns() {
-  const edit = cubeState.edit;
+  const edit = cubeState.edit && !cubePhone.matches;
   const columns = [
     { key: 'qty', label: 'Qty', cell: c => (edit && !c.extra ? cubeQtyControls(c) : c.qty) },
     { key: 'name', label: 'Name', cell: c => `<span class="${cubeNameClass(c)}" title="${cubeEsc(cubeNameTitle(c))}">${cubeNameHtml(c, c.name)}</span>` },
@@ -244,7 +285,7 @@ function cubeTableColumns() {
     columns.push({ key: 'printing', label: '', cell: c => (c.extra ? '' : cubePrintingButton(c)) },
                  { key: 'cut', label: '', cell: c => (c.extra ? '' : cubeCutButton(c, '&#10005;')) });
   }
-  return columns;
+  return cubePhone.matches ? columns.filter(c => CUBE_PHONE_COLUMNS.includes(c.key)) : columns;
 }
 
 function cubeTableView(target, lines, basics, extras) {
@@ -263,9 +304,8 @@ function cubeTableView(target, lines, basics, extras) {
 function renderCards() {
   if (cubeHover) cubeHover.hide();
   cubeShown = new Map();
-  const lines = cubeSorted(cubeLines.filter(cubeMatches));
-  const extras = cubeState.status === 'all'
-    ? cubeSorted(cubeExtras.filter(cubeMatches)) : [];
+  const found = cubeFiltered(cubeState);
+  const lines = cubeSorted(found.lines), extras = cubeSorted(found.extras);
   const target = cubeEl('cube-cards');
   target.dataset.view = cubeState.view;
   if (!lines.length && !extras.length) {
@@ -287,6 +327,9 @@ function cubeStatusSegments() {
     }))];
 }
 
+const cubeViewLabel = () => `${CUBE_VIEWS.find(([v]) => v === cubeState.view)[1]} &#9662;`;
+
+// The desktop's labelled controls, and the phone's two buttons; each width shows its own.
 function cubeToolbarHtml() {
   return `<div id="cube-toolbar">
     ${toolSearchHtml('cube-search', 'Search this cube', cubeState.text)}
@@ -295,12 +338,17 @@ function cubeToolbarHtml() {
     ${toolSelectHtml('group', 'Group', CARD_GROUP_KEYS, cubeGroup())}
     ${toolSelectHtml('sort', 'Sort', CUBE_SORTS, cubeState.sort)}
     ${toolSegmentsHtml('cube-view', 'View', CUBE_VIEWS.map(([value, label]) => ({ value, label })), cubeState.view)}
+    <button type="button" class="action-btn on-phone" id="filters-btn">Filters</button>
+    <div class="on-phone">${menuHtml('phone-view', cubeViewLabel(), CUBE_VIEWS.map(([v, label]) => ({ id: `phone-view-${v}`, label })))}</div>
   </div>`;
 }
 
 // Show what the state holds in the controls, without redrawing the field being typed in.
 function syncToolbar() {
   cubeEl('cube-search').value = cubeState.text;
+  cubeEl('cube-search').placeholder = cubePhone.matches ? 'Search this cube' : '';
+  cubeEl('phone-view-btn').innerHTML = cubeViewLabel();
+  cubeEl('sort').value = cubeState.sort;
   for (const [id, value] of [['cube-status', cubeState.status], ['cube-view', cubeState.view]]) {
     cubeEl(id).querySelectorAll('[data-value]').forEach(el => el.classList.toggle('active', el.dataset.value === value));
   }
@@ -325,7 +373,53 @@ function clearCubeFilters() {
   cubeSetStatus('all');
 }
 
+function cubeSetView(view) {
+  cubeState.view = view;
+  cubeState.editedFrom = null;
+  localStorage.setItem(CUBE_VIEW_KEY, view);
+  cubeRedraw();
+}
+
+function cubeSetSort(sort) {
+  cubeState.sort = sort;
+  cubeState.tableSort = null;
+  localStorage.setItem(CUBE_SORT_KEY, sort);
+}
+
+// The view's own group is remembered as no choice, so it follows the view.
+function cubeSetGroup(group) {
+  cubeState.group = group === cubeDefaultGroup() ? null : group;
+  if (cubeState.group) localStorage.setItem(CUBE_GROUP_KEY, group);
+  else localStorage.removeItem(CUBE_GROUP_KEY);
+}
+
+function cubeOpenFilters() {
+  const pip = v => `<span class="pip pip-${v.toLowerCase()}">${v}</span>`;
+  openFilterSheet({
+    groups: [
+      { key: 'status', label: 'Status', options: cubeStatusSegments() },
+      { key: 'pips', label: 'Colour', options: CUBE_PIPS.map(v => ({ value: v, label: v, html: pip(v) })) },
+      { key: 'group', label: 'Group by', options: CARD_GROUP_KEYS.map(([value, label]) => ({ value, label })) },
+      { key: 'sort', label: 'Sort by', options: CUBE_SORTS.map(([value, label]) => ({ value, label })) },
+    ],
+    selected: { status: cubeState.status, pips: cubeState.pips, group: cubeGroup(), sort: cubeState.sort },
+    defaults: { status: 'all', pips: new Set(), group: cubeDefaultGroup(), sort: 'mv' },
+    count: choice => {
+      const found = cubeFiltered(choice);
+      return found.lines.length + found.extras.length;
+    },
+    apply: choice => {
+      cubeState.pips = choice.pips;
+      if (choice.group !== cubeGroup()) cubeSetGroup(choice.group);
+      if (choice.sort !== cubeState.sort) cubeSetSort(choice.sort);
+      cubeSetStatus(choice.status);
+    },
+  });
+}
+
 function wireCubeToolbar() {
+  cubeEl('filters-btn').addEventListener('click', cubeOpenFilters);
+  for (const [view] of CUBE_VIEWS) cubeEl(`phone-view-${view}`).addEventListener('click', () => cubeSetView(view));
   cubeEl('cube-search').addEventListener('input', e => { cubeState.text = e.target.value; renderCards(); });
   cubeEl('cube-status').addEventListener('click', e => {
     const segment = e.target.closest('[data-value]');
@@ -346,33 +440,42 @@ function wireCubeToolbar() {
     renderCards();
   });
   cubeEl('sort').addEventListener('change', e => {
-    cubeState.sort = e.target.value;
-    cubeState.tableSort = null;
-    localStorage.setItem(CUBE_SORT_KEY, e.target.value);
+    cubeSetSort(e.target.value);
     renderCards();
   });
   cubeEl('cube-view').addEventListener('click', e => {
     const view = e.target.closest('[data-value]');
-    if (!view) return;
-    cubeState.view = view.dataset.value;
-    cubeState.editedFrom = null;
-    localStorage.setItem(CUBE_VIEW_KEY, cubeState.view);
-    cubeRedraw();
+    if (view) cubeSetView(view.dataset.value);
   });
 }
 
 // ── Editing is a mode: the add field, and the table's steppers, printing and cut ──
-function cubeSetEdit(on) {
-  cubeState.edit = on;
-  if (on && cubeState.view === 'columns') {
-    cubeState.editedFrom = 'columns';
-    cubeState.view = 'table';
-  } else if (!on && cubeState.editedFrom) {
+// Columns have no room for edit controls on a desktop, so editing shows the table there;
+// on a phone the controls are in the card sheet and the view stays.
+function cubeFitEditView() {
+  if (cubeState.editedFrom && (!cubeState.edit || cubePhone.matches)) {
     cubeState.view = cubeState.editedFrom;
     cubeState.editedFrom = null;
   }
+  if (cubeState.edit && cubeState.view === 'columns' && !cubePhone.matches) {
+    cubeState.editedFrom = 'columns';
+    cubeState.view = 'table';
+  }
+}
+
+function cubeSetEdit(on) {
+  cubeState.edit = on;
+  cubeFitEditView();
   renderCube(cubeDoc);
 }
+
+// Turning a phone changes which layout applies; only the cards are redrawn, so an open
+// dialog keeps what was typed in it.
+cubePhone.addEventListener('change', () => {
+  if (!cubeDoc) return;
+  cubeFitEditView();
+  cubeRedraw();
+});
 
 function cubeAddFirstCard() {
   if (!cubeState.edit) cubeSetEdit(true);
@@ -455,6 +558,8 @@ function wireCubeCards() {
   const cards = cubeEl('cube-cards');
   cards.addEventListener('click', e => {
     if (cubeCardAction(e)) return;
+    const chip = e.target.closest('[data-section]');
+    if (chip) return cubeShowSection(chip.dataset.section);
     if (e.target.closest('.basics-toggle')) {
       cubeState.basicsOpen = !cubeState.basicsOpen;
       return renderCards();
@@ -470,6 +575,7 @@ function wireCubeCards() {
     if (el) cubeShowModal(cubeShown.get(el.dataset.key));
   });
   cubeHover = attachHoverImage(cards, '.col-row');
+  attachSwipe(cards, '.card-columns', cubeStepSection);
 }
 
 // The deck page's swap modal, with "No preference" first; choosing sends the line's new printing.
@@ -656,6 +762,15 @@ function cubeQtyPhrase(qty) {
   return groups.map(g => `${g.n} per ${join(g.names)}`).join(', ');
 }
 
+// A phone's fact line: the rule as its set and its four quantities.
+function cubeShortFactHtml(cube) {
+  const rule = cube.source_rule;
+  const parts = rule ? ['Set cube', cubeEsc(rule.set_code.toUpperCase()), CUBE_RARITY_NAMES.map(r => rule.qty[r]).join('/')]
+    : ['Cube'];
+  parts.push(`${cube.lines.length} cards`, formatPrice(cube.total_value));
+  return parts.join(' · ');
+}
+
 // The fact line as parts of markup, joined by the dot.
 function cubeFactHtml(cube) {
   const rule = cube.source_rule;
@@ -676,14 +791,14 @@ function cubeHeaderHtml(cube) {
   fact.innerHTML = cubeFactHtml(cube);
   const description = cube.description && cubeDescriptionAdds(cube.description, fact.textContent, cube.source_rule)
     ? `<p class="cube-desc">${cubeEsc(cube.description)}</p>` : '';
-  const buy = buying ? menuHtml('buy', `Buy ${buying} missing &#9662;`, [
+  const buy = buying ? menuHtml('buy', `Buy ${buying}<span class="on-wide"> missing &#9662;</span>`, [
     { id: 'buy-tcg', label: 'TCGplayer', hint: 'Mass Entry' },
     { id: 'buy-ck', label: 'Card Kingdom', hint: 'Deck Builder paste' },
     { id: 'buy-copy', label: 'Copy list' }], 'primary') : '';
   return `<div class="cube-head" id="cube-head">
     <div class="cube-title">
       <h2>${cubeEsc(cube.name)}</h2>
-      <p class="cube-fact">${fact.innerHTML}</p>${description}
+      <p class="cube-fact"><span class="on-wide">${fact.innerHTML}</span><span class="on-phone">${cubeShortFactHtml(cube)}</span></p>${description}
       ${completionHtml([
         { key: 'held', label: 'held', count: sum('held') },
         { key: 'other', label: 'held in another printing', count: sum('other') },
@@ -715,6 +830,7 @@ function cubePacksHtml(packs) {
 
 function cubeShowTab(tab) {
   cubeState.tab = tab;
+  cubeMain.querySelector('.cube-page').dataset.tab = tab;
   cubeMain.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
   cubeMain.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== tab; });
 }
@@ -731,7 +847,7 @@ function renderCube(cube) {
   if (cubeState.tab === 'packs' && !hasPacks) cubeState.tab = 'cards';
   const tabs = [['cards', `Cards ${cube.lines.length}`],
                 ...(hasPacks ? [['packs', `Packs ${cube.packs.length}`]] : []), ['history', 'History']];
-  cubeMain.innerHTML = `<div class="cube-page">
+  cubeMain.innerHTML = `<div class="cube-page${hasPacks ? ' has-packs' : ''}">
     ${cubeHeaderHtml(cube)}
     <div id="tcg-parts" class="muted" hidden></div>
     ${tabsHtml(tabs, cubeState.tab)}
