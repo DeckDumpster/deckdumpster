@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cube page mockup</title>
+<!--
+  A static mockup of /cubes/:id, built on the real Innistrad cube (data.js is get_cube's lines).
+  Query string: view=columns|images|table, edit=1, menu=buy|more, group=colour|type|rarity|mv|status.
+  It is a picture of the design, not an implementation: nothing here talks to the API.
+-->
+<script src="data.js"></script>
+<style>
+  :root {
+    --bg: #1a1a2e; --panel: #16213e; --line: #0f3460; --accent: #e94560;
+    --text: #e0e0e0; --muted: #8a8fa3; --ok: #4caf50; --warn: #f0b429; --bad: #e94560;
+    --W: #f3ecd2; --U: #6fa8dc; --B: #a39ca8; --R: #e0745b; --G: #6cbf7b; --M: #d9b44a; --C: #b8bcc8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+  a { color: inherit; text-decoration: none; }
+  .nav { height: 56px; display: flex; align-items: center; gap: 28px; padding: 0 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .nav b { color: var(--accent); } .nav span { color: #cfd3e0; }
+  .page { padding: 16px 24px 40px; }
+
+  /* Header: one line of identity, one line of state, actions at the right. */
+  .head { display: flex; align-items: flex-start; gap: 16px; }
+  .head h1 { margin: 0; font-size: 22px; font-weight: 650; }
+  .kind { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .head .grow { flex: 1; }
+  .btn { height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-weight: 550; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.icon { width: 34px; padding: 0; justify-content: center; font-size: 18px; }
+  .btn.on { border-color: var(--accent); color: var(--accent); }
+  .actions { display: flex; gap: 8px; position: relative; }
+  .menu { position: absolute; top: 40px; right: 0; width: 240px; background: #1f2a4a; border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.45); z-index: 5; }
+  .menu.left { right: 84px; }
+  .menu div { padding: 8px 10px; border-radius: 6px; } .menu div:hover, .menu .hl { background: rgba(255,255,255,.06); }
+  .menu small { display: block; color: var(--muted); }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  .menu .danger { color: var(--bad); }
+
+  /* Completion: the one number a cube owner wants, as a bar with its parts named. */
+  .state { display: flex; align-items: center; gap: 18px; margin: 14px 0 12px; }
+  .bar { flex: 0 0 360px; height: 10px; border-radius: 5px; background: #2a3354; overflow: hidden; display: flex; }
+  .bar i { display: block; height: 100%; }
+  .legend { display: flex; gap: 16px; color: var(--muted); font-size: 13px; }
+  .legend b { color: var(--text); font-weight: 600; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+
+  /* Tabs: Packs appears only for a cube that has packs. */
+  .tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin-top: 6px; }
+  .tabs div { padding: 8px 0; color: var(--muted); font-weight: 550; }
+  .tabs .cur { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+
+  /* Toolbar: every control labelled, one row, sticky. */
+  .tools { position: sticky; top: 0; z-index: 3; background: var(--bg); display: flex; align-items: center; gap: 10px; padding: 10px 0; flex-wrap: nowrap; }
+  .search { width: 220px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); display: flex; align-items: center; padding: 0 10px; gap: 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; height: 34px; }
+  .seg span { padding: 0 11px; display: flex; align-items: center; gap: 6px; color: var(--muted); border-right: 1px solid var(--line); white-space: nowrap; }
+  .seg span:last-child { border-right: 0; }
+  .seg .cur { background: rgba(233,69,96,.15); color: var(--text); }
+  .seg em { font-style: normal; color: var(--text); opacity: .7; font-size: 12px; }
+  .pips { display: inline-flex; gap: 4px; }
+  .pip { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #1a1a2e; }
+  .sel { height: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); display: flex; align-items: center; padding: 0 10px; gap: 6px; white-space: nowrap; }
+  .sel label { color: var(--muted); } .sel b { font-weight: 550; } .sel:after { content: "▾"; color: var(--muted); font-size: 11px; }
+  .spacer { flex: 1; }
+
+  /* Mana cost: fixed-width, right-aligned, never moved by anything else on the row. */
+  .mc { display: inline-flex; gap: 2px; justify-content: flex-end; }
+  .ms { width: 15px; height: 15px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 9.5px; font-weight: 800; color: #1a1a2e; }
+
+  /* Status glyphs: a fixed-width slot of their own. */
+  .st { width: 16px; text-align: center; font-size: 11px; }
+  .st.oo { color: var(--warn); } .st.short { color: var(--bad); } .st.sub { color: var(--U); }
+
+  /* Columns view: the cube at a glance, one column per colour. */
+  .cols { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
+  .col h3 { margin: 0 0 6px; padding: 6px 8px; border-radius: 6px; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: #1a1a2e; display: flex; justify-content: space-between; }
+  .col h4 { margin: 8px 0 2px; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  .row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 4px; align-items: center; font-size: 12px; line-height: 19px; padding: 0 4px; border-radius: 4px; white-space: nowrap; }
+  .row .nm { overflow: hidden; text-overflow: ellipsis; }
+  .row:hover, .row.hover { background: rgba(255,255,255,.07); }
+  .row .q { color: var(--muted); font-size: 11px; }
+  .row.oo .nm { color: #f6d58a; } .row.short .nm { color: var(--bad); }
+  .row.sub .nm { color: #9cc7ee; font-style: italic; }
+
+  /* Images view: card images edge to edge, no side panel. */
+  .grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; }
+  .card { position: relative; }
+  .card img { width: 100%; border-radius: 4.5%; display: block; }
+  .card .badge { position: absolute; left: 6px; bottom: 8px; font-size: 11px; font-weight: 650; padding: 2px 7px; border-radius: 10px; background: rgba(10,12,24,.85); }
+  .card .badge.oo { color: var(--warn); } .card .badge.sub { color: #9cc7ee; }
+  .card .qty { position: absolute; right: 6px; top: 30%; font-size: 12px; font-weight: 700; background: rgba(10,12,24,.85); padding: 2px 7px; border-radius: 10px; }
+  .gh { grid-column: 1 / -1; margin: 10px 0 0; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+
+  /* Table view: real columns, each a fixed width. */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 550; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th.sorted { color: var(--text); } th.sorted:after { content: " ▲"; font-size: 9px; }
+  td { padding: 5px 8px; border-bottom: 1px solid rgba(15,52,96,.5); white-space: nowrap; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.grp td { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding-top: 12px; border-bottom: 0; }
+  .pill { font-size: 11.5px; padding: 1px 8px; border-radius: 10px; display: inline-block; min-width: 92px; text-align: center; }
+  .pill.held { background: rgba(76,175,80,.15); color: #8fd694; }
+  .pill.oo { background: rgba(240,180,41,.15); color: #f6d58a; }
+  .pill.sub { background: rgba(111,168,220,.15); color: #9cc7ee; }
+  .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; }
+  .stepper span { width: 22px; text-align: center; color: var(--muted); } .stepper b { width: 20px; text-align: center; font-weight: 550; }
+  .editbar { display: flex; gap: 10px; align-items: center; background: rgba(233,69,96,.08); border: 1px solid rgba(233,69,96,.35); border-radius: 10px; padding: 8px 10px; margin: 6px 0 4px; }
+  .editbar .search { width: 300px; }
+
+  /* Hover preview: floats by the pointer instead of a fixed 360px panel. */
+  .peek { position: absolute; width: 250px; border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.6); z-index: 9; }
+  .callout { position: absolute; background: #fff7d6; color: #3a2d00; font-size: 12px; font-weight: 600; padding: 6px 9px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.4); z-index: 10; max-width: 230px; }
+</style>
+</head>
+<body>
+<div class="nav"><b>DeckDumpster</b><span>Collection</span><span>Decks</span><span>Cubes</span><span>Build</span><span>Binders</span><span>Boxes</span><span>Sealed</span><span>Orders</span><span>Sets</span></div>
+<div class="page" id="page"></div>
+<script>
+const P = new URLSearchParams(location.search);
+const VIEW = P.get('view') || 'columns', EDIT = P.get('edit') === '1', MENU = P.get('menu'), GROUP = P.get('group') || (VIEW === 'columns' ? 'colour' : 'type');
+const C = window.CUBE;
+// The six lines held by a reprint while the set's own printing is on order (mtg-cube's view).
+const SUB = new Set(['Army of the Damned','Falkenrath Marauders','Laboratory Maniac','Mentor of the Meek','Stromkirk Noble','Tribute to Hunger']);
+const lines = C.lines.map(l => ({...l, status: SUB.has(l.n) ? 'sub' : l.short > 0 ? 'short' : l.oo > 0 ? 'oo' : 'held'}));
+const total = lines.reduce((a, l) => a + l.q, 0);
+const sum = k => lines.reduce((a, l) => a + (k(l) || 0), 0);
+const oo = sum(l => l.oo), short = sum(l => l.short), sub = lines.filter(l => l.status === 'sub').length, held = total - oo - short;
+const COL = { W: 'var(--W)', U: 'var(--U)', B: 'var(--B)', R: 'var(--R)', G: 'var(--G)', M: 'var(--M)', C: 'var(--C)' };
+const colourOf = l => /Land/.test(l.t) ? 'L' : !l.c || l.c.length === 0 ? 'C' : l.c.length > 1 ? 'M' : l.c[0];
+const typeOf = l => ['Creature','Planeswalker','Instant','Sorcery','Enchantment','Artifact','Land'].find(t => l.t.includes(t)) || 'Other';
+const ms = mc => '<span class="mc">' + (mc || '').split(' // ')[0].replace(/[{}]+/g, ' ').trim().split(/\s+/).filter(Boolean).map(s => {
+  const k = s.length === 1 && COL[s] ? s : 'C'; return `<span class="ms" style="background:${COL[k]}">${COL[s] ? '' : s.replace('/', '')}</span>`; }).join('') + '</span>';
+const short1 = n => n.split(' // ')[0];
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+let h = '';
+// Header
+h += `<div class="head"><div class="grow"><h1>${esc(C.name)}</h1>
+  <div class="kind">Set cube · Innistrad (ISD) · 2 per common and uncommon, 1 per rare and mythic · ${lines.length} cards, ${total} copies · $${C.value.toFixed(2)}</div></div>
+  <div class="actions">
+    ${short || sub ? `<button class="btn primary">Buy ${short || sub} missing ▾</button>` : `<button class="btn" disabled>Nothing to buy</button>`}
+    <button class="btn ${EDIT ? 'on' : ''}">${EDIT ? 'Done' : 'Edit'}</button>
+    <button class="btn icon">⋯</button>
+    ${MENU === 'buy' ? `<div class="menu left"><div class="hl">TCGplayer<small>Mass Entry, Normal + Near Mint</small></div><div>Card Kingdom<small>Deck Builder paste</small></div><hr><div>Copy list<small>QTY NAME [SET]</small></div></div>` : ''}
+    ${MENU === 'more' ? `<div class="menu"><div>Rename…</div><div>Replace list from paste…</div><div>Rebuild list from rule…</div><div>Add a pack…</div><div>Change history</div><hr><div class="danger">Delete cube…</div></div>` : ''}
+  </div></div>`;
+// State bar
+const pct = n => (100 * n / total).toFixed(2) + '%';
+h += `<div class="state"><div class="bar"><i style="width:${pct(held - sub)};background:var(--ok)"></i><i style="width:${pct(sub)};background:var(--U)"></i><i style="width:${pct(oo)};background:var(--warn)"></i><i style="width:${pct(short)};background:var(--bad)"></i></div>
+  <div class="legend"><span><span class="dot" style="background:var(--ok)"></span><b>${held - sub}</b> held</span>
+  <span><span class="dot" style="background:var(--U)"></span><b>${sub}</b> held by a stand-in</span>
+  <span><span class="dot" style="background:var(--warn)"></span><b>${oo}</b> on order</span>
+  <span><span class="dot" style="background:var(--bad)"></span><b>${short}</b> missing</span></div></div>`;
+h += `<div class="tabs"><div class="cur">Cards ${lines.length}</div><div>History</div></div>`;
+// Toolbar
+h += `<div class="tools"><div class="search">⌕ <span>Search this cube</span></div>
+  <div class="seg"><span class="cur">All <em>${lines.length}</em></span><span>Missing <em>${short}</em></span><span>On order <em>${lines.filter(l => l.oo).length}</em></span><span>Stand-in <em>${sub}</em></span></div>
+  <div class="pips">${['W','U','B','R','G','M','C'].map(k => `<span class="pip" style="background:${COL[k]}">${k}</span>`).join('')}</div>
+  <div class="spacer"></div>
+  <div class="sel"><label>Group</label><b>${{colour:'Colour',type:'Type',rarity:'Rarity',mv:'Mana value',status:'Status'}[GROUP]}</b></div>
+  <div class="sel"><label>Sort</label><b>Mana value</b></div>
+  <div class="seg"><span class="${VIEW==='columns'?'cur':''}">Columns</span><span class="${VIEW==='images'?'cur':''}">Images</span><span class="${VIEW==='table'?'cur':''}">Table</span></div></div>`;
+if (EDIT) h += `<div class="editbar"><div class="search">＋ <span>Add a card to the list…</span></div><span style="color:var(--muted)">Editing: change quantities, cut lines, pick printings. Changes save as you go.</span></div>`;
+
+const byMv = (a, b) => a.cmc - b.cmc || a.n.localeCompare(b.n);
+const glyph = s => s === 'oo' ? '<span class="st oo" title="on order">◷</span>' : s === 'short' ? '<span class="st short" title="missing">!</span>' : s === 'sub' ? '<span class="st sub" title="stand-in printing held">⇄</span>' : '<span class="st"></span>';
+
+if (VIEW === 'columns') {
+  const heads = [['W','White'],['U','Blue'],['B','Black'],['R','Red'],['G','Green'],['M','Multicolour'],['C','Colourless'],['L','Lands']];
+  h += '<div class="cols">' + heads.map(([k, label]) => {
+    const ls = lines.filter(l => colourOf(l) === k);
+    const types = ['Creature','Planeswalker','Instant','Sorcery','Enchantment','Artifact','Land','Other'];
+    return `<div class="col"><h3 style="background:${COL[k] || '#9aa3b5'}"><span>${label}</span><span>${ls.length}</span></h3>` +
+      types.map(t => { const g = ls.filter(l => typeOf(l) === t).sort(byMv); if (!g.length) return '';
+        return `<h4>${t === 'Sorcery' ? 'Sorceries' : t + 's'} ${g.length}</h4>` + g.map(l => `<div class="row ${l.status}${l.n === 'Bloodline Keeper // Lord of Lineage' ? ' hover' : ''}" data-n="${esc(l.n)}"><span class="q">${l.q}</span><span class="nm">${esc(short1(l.n))}</span>${ms(l.mc)}</div>`).join(''); }).join('') + '</div>';
+  }).join('') + '</div>';
+} else if (VIEW === 'images') {
+  const order = ['Creature','Planeswalker','Instant','Sorcery','Enchantment','Artifact','Land','Other'];
+  h += '<div class="grid">' + order.map(t => { const g = lines.filter(l => typeOf(l) === t).sort(byMv); if (!g.length) return '';
+    return `<div class="gh">${t === 'Sorcery' ? 'Sorceries' : t + 's'} · ${g.length}</div>` + g.map(l => `<div class="card"><img src="${l.img}" loading="lazy"><span class="qty">${l.q}×</span>${l.status === 'oo' ? `<span class="badge oo">◷ ${l.oo} on order</span>` : l.status === 'sub' ? '<span class="badge sub">⇄ stand-in</span>' : ''}</div>`).join(''); }).join('') + '</div>';
+} else {
+  const order = ['Creature','Planeswalker','Instant','Sorcery','Enchantment','Artifact','Land','Other'];
+  h += `<table><thead><tr><th style="width:${EDIT ? 86 : 40}px">Qty</th><th>Name</th><th class="num" style="width:110px">Cost</th><th style="width:260px">Type</th><th style="width:90px">Rarity</th><th style="width:120px">Status</th><th class="num" style="width:80px">Price</th>${EDIT ? '<th style="width:150px">Printing</th><th style="width:30px"></th>' : ''}</tr></thead><tbody>`;
+  order.forEach(t => { const g = lines.filter(l => typeOf(l) === t).sort(byMv); if (!g.length) return;
+    h += `<tr class="grp"><td colspan="${EDIT ? 9 : 7}">${t === 'Sorcery' ? 'Sorceries' : t + 's'} · ${g.length}</td></tr>`;
+    g.forEach(l => { h += `<tr><td>${EDIT ? `<span class="stepper"><span>−</span><b>${l.q}</b><span>+</span></span>` : l.q}</td><td>${esc(l.n)}</td><td class="num">${ms(l.mc)}</td><td style="color:var(--muted)">${esc(l.t)}</td><td style="color:var(--muted)">${l.r}</td>
+      <td>${l.status === 'oo' ? `<span class="pill oo">◷ ${l.oo} on order</span>` : l.status === 'sub' ? '<span class="pill sub">⇄ stand-in</span>' : l.status === 'short' ? '<span class="pill">missing</span>' : '<span class="pill held">held</span>'}</td>
+      <td class="num">$${(l.p || 0).toFixed(2)}</td>${EDIT ? `<td style="color:var(--muted)">${l.set.toUpperCase()} #${l.cn} ▾</td><td style="color:var(--muted)">✕</td>` : ''}</tr>`; }); });
+  h += '</tbody></table>';
+}
+document.getElementById('page').innerHTML = h;
+
+// Columns view: show the hover preview on one row, as a still of what pointing at a card does.
+if (VIEW === 'columns' && P.get('peek') !== '0') {
+  const r = document.querySelector('.row.hover');
+  if (r) { const l = lines.find(x => x.n === r.dataset.n); const b = r.getBoundingClientRect();
+    const img = document.createElement('img'); img.className = 'peek'; img.src = l.img;
+    img.style.left = (b.right + 12 + window.scrollX) + 'px'; img.style.top = (b.top - 40 + window.scrollY) + 'px'; document.body.appendChild(img); }
+}
+</script>
+</body>
+</html>
