@@ -114,7 +114,7 @@ def _list_photos(tenant: _Tenant, args: dict) -> dict:
     with _ingest_transaction(tenant) as conn:
         if args.get("disambiguation"):
             return {"cards": pending_disambiguation(conn)}
-        return {"photos": recent_ingest_images(conn)}
+        return {"photos": recent_ingest_images(conn, tenant.tenant_id)}
 
 
 def _require_recognised(photo: dict) -> None:
