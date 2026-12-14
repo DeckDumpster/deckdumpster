@@ -16,8 +16,9 @@ from pathlib import Path
 
 import pytest
 
+from mtg_collector.db import registry
+from mtg_collector.tenancy import keycrypt
 from tests.deploy_host import declared_host_env
-
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -328,3 +329,82 @@ def test_the_ceiling_is_not_recorded_in_the_env_file(host):
     host.setup("inst", "8083")
 
     assert "Memory" not in host.env_file("inst").read_text()
+
+
+# --- Tenant-secret master key (sp-bxbho5) ------------------------------------
+#
+# `mtg tenant set-key` encrypts under MTGC_MASTER_KEY(_FILE). Nothing under
+# deploy/ used to set either, so a fresh multi-tenant instance could not take a
+# tenant's key until someone edited the env file by hand.
+
+
+def _key_lines(env_file):
+    return [
+        line
+        for line in env_file.read_text().splitlines()
+        if line.startswith(("MTGC_MASTER_KEY=", "MTGC_MASTER_KEY_FILE="))
+    ]
+
+
+def _adopt_key_lines(monkeypatch, env_file):
+    """Give this process the key variables the instance's env file would."""
+    monkeypatch.delenv("MTGC_MASTER_KEY", raising=False)
+    monkeypatch.delenv("MTGC_MASTER_KEY_FILE", raising=False)
+    for line in _key_lines(env_file):
+        name, _, value = line.partition("=")
+        monkeypatch.setenv(name, value)
+
+
+def test_a_fresh_instance_gets_a_private_master_key_that_is_never_printed(
+    host, monkeypatch
+):
+    result = host.setup("inst")
+
+    env_file = host.env_file("inst")
+    [line] = _key_lines(env_file)
+    assert line.startswith("MTGC_MASTER_KEY=")
+    _adopt_key_lines(monkeypatch, env_file)
+    assert len(keycrypt.master_key()) == 32
+    assert env_file.stat().st_mode & 0o777 == 0o600
+    value = line.partition("=")[2]
+    assert value not in result.stdout
+    assert value not in result.stderr
+
+
+def test_a_tenant_key_can_be_stored_under_the_generated_master_key(
+    host, monkeypatch, tmp_path
+):
+    host.setup("inst")
+    _adopt_key_lines(monkeypatch, host.env_file("inst"))
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path / "mtgc-home"))
+
+    conn = registry.open_registry()
+    try:
+        database_id = registry.create_tenant(conn, "alice")
+        registry.set_tenant_key(conn, "alice", "sk-not-a-real-key")
+        assert registry.get_tenant_key(conn, database_id) == "sk-not-a-real-key"
+    finally:
+        conn.close()
+
+
+def test_rerunning_setup_keeps_the_master_key(host):
+    """Replacing it would make every stored tenant key unreadable."""
+    host.setup("inst")
+    env_file = host.env_file("inst")
+    env_file.write_text(f"MTGC_MASTER_KEY={keycrypt.generate_master_key()}\n")
+    before = _key_lines(env_file)
+
+    host.setup("inst")
+
+    assert _key_lines(env_file) == before
+
+
+def test_a_master_key_file_setting_gains_no_inline_key(host):
+    """Both set at once is an error in keycrypt.master_key()."""
+    host.setup("inst")
+    env_file = host.env_file("inst")
+    env_file.write_text("MTGC_MASTER_KEY_FILE=/data/master.key\n")
+
+    host.setup("inst")
+
+    assert _key_lines(env_file) == ["MTGC_MASTER_KEY_FILE=/data/master.key"]
