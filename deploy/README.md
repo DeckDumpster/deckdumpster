@@ -31,6 +31,33 @@ echo "ANTHROPIC_API_KEY=sk-ant-..." > ~/.config/mtgc/default.env
 chmod 600 ~/.config/mtgc/default.env
 ```
 
+`ANTHROPIC_API_KEY` serves single-tenant instances only. A multi-tenant instance
+(`MTGC_MULTITENANT=1`) never reads it: each tenant's photos are recognised on
+that tenant's own key, stored with `mtg tenant set-key <handle>`.
+
+## The tenant-secret master key
+
+`mtg tenant set-key` stores each tenant's Anthropic key encrypted under
+`MTGC_MASTER_KEY`. That is all this key protects.
+
+`setup.sh` generates it once into `~/.config/mtgc/<instance>.env` and never
+replaces it. A file that already has `MTGC_MASTER_KEY=` or
+`MTGC_MASTER_KEY_FILE=` is left as it is. An instance that predates this gets one
+the next time `setup.sh <instance>` runs; `deploy.sh` alone does not run it
+while the instance's Quadlet exists. A running instance reads the env file only
+when it starts, so restart it after the key is added.
+
+**Back it up by hand**, as you do the lake master key: copy the
+`MTGC_MASTER_KEY=` line into the password manager. Neither `setup.sh` nor the
+nightly backup keeps a copy.
+
+If the key is lost or replaced, the stored tenant keys cannot be decrypted:
+every tenant has to run `mtg tenant set-key` again. No collection data is lost.
+
+It is **not** the lake master key (`MTGC_LAKE_MASTER_KEY_FILE`,
+[`LAKE-KEYS.md`](LAKE-KEYS.md)), which derives the keys for tenant data in the
+lake. Keep and back up the two separately.
+
 ## Stable deployment (CD)
 
 Push to main auto-deploys the `prod` instance.

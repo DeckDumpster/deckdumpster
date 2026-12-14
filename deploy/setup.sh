@@ -280,6 +280,22 @@ else
     record MTGC_PUBLISH_PORT "$PORT"
 fi
 
+# --- Tenant-secret master key ---
+#
+# `mtg tenant set-key` stores each tenant's Anthropic key encrypted under this.
+# Generated once and NEVER replaced: a new key makes every stored one
+# unreadable. See deploy/README.md "The tenant-secret master key". The value
+# goes straight to the file, never to stdout. keycrypt.py is run by path: it is
+# stdlib-only, so the host needs none of the app's dependencies.
+#
+# After the record calls above, which leave the file newline-terminated.
+if ! grep -Eq '^[[:space:]]*MTGC_MASTER_KEY(_FILE)?=' "$ENV_FILE"; then
+    MASTER_KEY="$(python3 -I -c 'import runpy, sys; print(runpy.run_path(sys.argv[1])["generate_master_key"]())' \
+        "$REPO_DIR/mtg_collector/tenancy/keycrypt.py")"
+    echo "MTGC_MASTER_KEY=${MASTER_KEY}" >> "$ENV_FILE"
+    echo "==> Generated a tenant-secret master key in $ENV_FILE. Back it up."
+fi
+
 # --- Host-wide container-store config (de-3mo) ---
 #
 # Which disk non-prod container storage belongs on is a fact about THIS box, so
