@@ -1574,10 +1574,7 @@ def test_a_phones_first_screen_holds_the_controls_and_sixteen_cards_of_one_colou
     seen = phone.evaluate("() => {" + _INSIDE + """
         return {chrome: ['#cube-head', '.completion', '#cube-toolbar', '.section-chips']
                     .every(s => inside(document.querySelector(s))),
-                rows: [...document.querySelectorAll('.col-row')].filter(inside).length,
-                boxes: ['.site-header', '.cube-title h2', '.cube-actions', '.cube-fact', '.completion', '.tab-row',
-                        '#cube-toolbar', '.section-chips', '.col-row', '.column-subhead', '.completion-legend']
-                    .map(s => { const e = document.querySelector(s), r = e.getBoundingClientRect(); return [s, r.top, r.height]; })}; }""")
+                rows: [...document.querySelectorAll('.col-row')].filter(inside).length}; }""")
 
     assert seen["chrome"]
     assert seen["rows"] >= 16, seen
