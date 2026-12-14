@@ -50,6 +50,22 @@ def card_rules(conn, printing_ids) -> dict[str, dict]:
     return found
 
 
+def card_texts(conn, oracle_ids) -> dict[str, str]:
+    """{oracle_id: every face's text} for the ids that are cards, in one statement. Any
+    printing's Scryfall object serves: a card's printings carry the same text."""
+    rows = conn.execute(
+        """
+        SELECT card.oracle_id, card.oracle_text,
+               (SELECT p.raw_json FROM printings p
+                 WHERE p.oracle_id = card.oracle_id AND p.raw_json IS NOT NULL LIMIT 1) AS raw_json
+        FROM cards card
+        WHERE card.oracle_id IN (SELECT value FROM json_each(?))
+        """,
+        (json.dumps(list(oracle_ids)),),
+    )
+    return {row["oracle_id"]: _oracle_text(row["oracle_text"], row["raw_json"]) for row in rows}
+
+
 def _oracle_text(card_text: str | None, raw_json: str | None) -> str:
     """Every face's text. ``cards.oracle_text`` holds only the first face's when the
     Scryfall object carries its text per face."""
