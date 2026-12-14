@@ -488,6 +488,21 @@ def test_upload_shows_the_servers_refusal_where_the_thumbnails_would_go(page):
     assert not page.get_by_text("View Recent Images").is_visible()
 
 
+def test_upload_shows_the_accepted_photos_and_names_the_collisions(page):
+    reply = {"uploaded": [{"id": 7, "filename": "card.jpg", "stored_name": "card.jpg"}],
+             "collisions": ["held.jpg"]}
+    page.route("**/api/ingest2/upload", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(reply)))
+    page.goto("https://collection.test/upload")
+
+    page.locator("#file-input").set_input_files(
+        files=[{"name": "card.jpg", "mimeType": "image/jpeg", "buffer": b"x"}])
+
+    expect(page.get_by_text("Already exists: held.jpg")).to_be_visible()
+    expect(page.locator(".image-card")).to_have_count(1)
+    expect(page.get_by_text("View Recent Images")).to_be_visible()
+
+
 def _capture_adds(page):
     """Record what each POST to the add endpoint carries; answer it as added."""
     posted = []
