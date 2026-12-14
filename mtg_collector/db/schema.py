@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 64
+SCHEMA_VERSION = 65
 
 
 class SchemaIntegrityError(Exception):
@@ -69,6 +69,27 @@ CREATE TABLE IF NOT EXISTS cube_changes (
     printing_after TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_cube_changes_cube ON cube_changes(cube_id, id);
+"""
+
+# A cube's metadata: a flat map its owner's clients set and the server never
+# interprets.  One row per key, so the store holds the shape (a non-empty key and a
+# string, finite number or boolean) for every writer, and list_cubes' filter is found
+# through idx_cube_metadata_match.  `type` is the JSON type, which tells true from 1;
+# `value` has no declared type, so an integer stays an integer and "2" never equals 2.
+CUBE_METADATA_SQL = """
+CREATE TABLE IF NOT EXISTS cube_metadata (
+    cube_id INTEGER NOT NULL REFERENCES cubes(id) ON DELETE CASCADE,
+    key TEXT NOT NULL CHECK (key <> ''),
+    type TEXT NOT NULL CHECK (type IN ('string', 'number', 'boolean')),
+    value NOT NULL,
+    PRIMARY KEY (cube_id, key),
+    CHECK (CASE type
+        WHEN 'string' THEN typeof(value) = 'text'
+        WHEN 'number' THEN typeof(value) IN ('integer', 'real')
+                       AND value > -9e999 AND value < 9e999
+        ELSE typeof(value) = 'integer' AND value IN (0, 1) END)
+);
+CREATE INDEX IF NOT EXISTS idx_cube_metadata_match ON cube_metadata(key, type, value, cube_id);
 """
 
 USER_SCHEMA_SQL = """
@@ -860,7 +881,7 @@ BEGIN
 END;
 """
 
-USER_SCHEMA_SQL = USER_SCHEMA_SQL + CUBES_SQL
+USER_SCHEMA_SQL = USER_SCHEMA_SQL + CUBES_SQL + CUBE_METADATA_SQL
 
 # A cube holds owned or ordered copies directly, and a copy is in at most one deck or cube.
 # The primary key keeps it in one cube; the two deck_cards triggers and the
@@ -1349,6 +1370,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v62_to_v63(conn)
         if current < 64:
             _migrate_v63_to_v64(conn)
+        if current < 65:
+            _migrate_v64_to_v65(conn)
 
     # Record schema version
     conn.execute(
@@ -3460,6 +3483,11 @@ def _migrate_v63_to_v64(conn: sqlite3.Connection):
     for column in ("from_box_id", "to_box_id"):
         if column not in columns:
             conn.execute(f"ALTER TABLE movement_log ADD COLUMN {column} INTEGER")
+
+
+def _migrate_v64_to_v65(conn: sqlite3.Connection):
+    """Give cubes metadata.  A cube with no rows has none: every existing cube."""
+    conn.executescript(CUBE_METADATA_SQL)
 
 
 def _migrate_v61_to_v62(conn: sqlite3.Connection):

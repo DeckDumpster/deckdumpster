@@ -1,6 +1,7 @@
 """Database models and repositories."""
 
 import json
+import math
 import re
 import sqlite3
 import uuid
@@ -4400,7 +4401,7 @@ class CubePasteError(ValueError):
 
 
 class CubeRepository:
-    """Cubes: a name, a description, a storage location and a list of cards (oracle_id, qty, preferred
+    """Cubes: a name, a description, a storage location, metadata and a list of cards (oracle_id, qty, preferred
     printing) and holds owned or ordered copies directly (``cube_copies``), taken and released by
     copy id and never moved by an edit to the list.  Every change to the list lands in
     ``cube_changes``, one row per line added, cut or altered.
@@ -4426,30 +4427,65 @@ class CubeRepository:
         if row is not None and row["id"] != except_id:
             raise ValueError(f"cube {name!r} already exists")
 
+    @staticmethod
+    def metadata_rows(metadata) -> List[tuple]:
+        """``metadata`` as (key, JSON type, value) rows, or a ValueError naming what
+        is not a flat map of non-empty string keys to strings, numbers or booleans."""
+        if not isinstance(metadata, dict):
+            raise ValueError("metadata must be an object")
+        rows = []
+        for key, value in metadata.items():
+            if not isinstance(key, str) or not key:
+                raise ValueError(f"metadata key {key!r} must be a non-empty string")
+            if isinstance(value, bool):
+                kind = "boolean"
+            elif isinstance(value, str):
+                kind = "string"
+            elif isinstance(value, int) and -2**63 <= value < 2**63:
+                kind = "number"
+            elif isinstance(value, float) and math.isfinite(value):
+                kind = "number"
+            else:
+                raise ValueError(f"metadata value of {key!r} must be a string, a boolean "
+                                 "or a number the store can hold")
+            rows.append((key, kind, value))
+        return rows
+
+    def _set_metadata(self, cube_id: int, rows: List[tuple]) -> None:
+        self.conn.execute("DELETE FROM cube_metadata WHERE cube_id = ?", (cube_id,))
+        self.conn.executemany(
+            "INSERT INTO cube_metadata (cube_id, key, type, value) VALUES (?, ?, ?, ?)",
+            [(cube_id, *row) for row in rows])
+
     def add(self, data: Dict[str, Any]) -> int:
         name = self._name(data.get("name"))
         self._name_free(name)
+        metadata = self.metadata_rows(data.get("metadata", {}))
         ts = now_iso()
-        return self.conn.execute(
+        cube_id = self.conn.execute(
             "INSERT INTO cubes (name, description, storage_location, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?)",
             (name, data.get("description"), data.get("storage_location") or None, ts, ts),
         ).lastrowid
+        self._set_metadata(cube_id, metadata)
+        return cube_id
 
     def update(self, cube_id: int, data: Dict[str, Any]) -> bool:
         """Partial: an absent key is left alone; "" or null clears the description
-        or the storage location."""
+        or the storage location.  ``metadata`` replaces the whole map."""
         cube = self.get(cube_id)
         if cube is None:
             return False
-        unknown = set(data) - {"name", "description", "storage_location"}
+        unknown = set(data) - {"name", "description", "storage_location", "metadata"}
         if unknown:
             raise ValueError(f"unknown key {sorted(unknown)[0]!r}; "
-                             "update takes name, description, storage_location")
-        data = {key: None if value == "" and key != "name" else value
+                             "update takes name, description, storage_location, metadata")
+        data = {key: None if value == "" and key not in ("name", "metadata") else value
                 for key, value in data.items()}
         name = self._name(data["name"]) if "name" in data else cube["name"]
         self._name_free(name, cube_id)
+        if "metadata" in data:
+            self._set_metadata(cube_id, self.metadata_rows(data["metadata"]))
         self.conn.execute(
             "UPDATE cubes SET name = ?, description = ?, storage_location = ?, updated_at = ? "
             "WHERE id = ?",
@@ -4471,7 +4507,7 @@ class CubeRepository:
                 decks.delete(pack["id"])
         # Explicit: split-DB tenants run without foreign keys, so no cascade fires.
         # A detached pack's row goes with the cube (cube_packs_follow_cube_delete).
-        for table in ("cube_copies", "cube_lines", "cube_changes"):
+        for table in ("cube_copies", "cube_lines", "cube_changes", "cube_metadata"):
             self.conn.execute(f"DELETE FROM {table} WHERE cube_id = ?", (cube_id,))
         return self.conn.execute("DELETE FROM cubes WHERE id = ?", (cube_id,)).rowcount > 0
 
@@ -4565,12 +4601,31 @@ class CubeRepository:
         }
         return cube
 
-    def get(self, cube_id: int) -> Optional[Dict[str, Any]]:
-        row = self.conn.execute(self._select() + " WHERE cu.id = ?", (cube_id,)).fetchone()
-        return self._shape(row) if row else None
+    def _read(self, where: str, params: list) -> List[Dict[str, Any]]:
+        """The cubes ``where`` (over ``cubes cu``) keeps, each with its metadata: one
+        query for the cubes and one for all their metadata."""
+        cubes = {r["id"]: {**self._shape(r), "metadata": {}}
+                 for r in self.conn.execute(self._select() + where, params)}
+        for row in self.conn.execute(
+                "SELECT cube_id, key, type, value FROM cube_metadata "
+                "WHERE cube_id IN (SELECT value FROM json_each(?))", (json.dumps(list(cubes)),)):
+            value = bool(row["value"]) if row["type"] == "boolean" else row["value"]
+            cubes[row["cube_id"]]["metadata"][row["key"]] = value
+        return list(cubes.values())
 
-    def list_all(self) -> List[Dict[str, Any]]:
-        return sort_by_name([self._shape(r) for r in self.conn.execute(self._select())])
+    def get(self, cube_id: int) -> Optional[Dict[str, Any]]:
+        cubes = self._read(" WHERE cu.id = ?", [cube_id])
+        return cubes[0] if cubes else None
+
+    def list_all(self, metadata: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """Every cube by name, or those holding each pair of ``metadata`` with a value
+        of the same JSON type."""
+        rows = [] if metadata is None else self.metadata_rows(metadata)
+        where = " AND ".join(
+            ["cu.id IN (SELECT cube_id FROM cube_metadata "
+             "WHERE key = ? AND type = ? AND value = ?)"] * len(rows))
+        return sort_by_name(self._read(f" WHERE {where}" if where else "",
+                                       [p for row in rows for p in row]))
 
     def document(self, cube_id: int) -> Optional[Dict[str, Any]]:
         """The cube with its lines (each card's name) and its change log."""
