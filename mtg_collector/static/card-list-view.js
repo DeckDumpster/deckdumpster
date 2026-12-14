@@ -299,3 +299,154 @@ function swapOptionsHtml(printings, currentPid, opts) {
                       : '<span class="unowned-badge">Not owned</span>',
     p.printing_id === currentPid)).join('');
 }
+
+/* ── Grouping by what a toolbar offers ──
+   A card here has colors (list), type_line, cmc, rarity and, for the status grouping,
+   lineStatus: one of LINE_STATUSES' values. */
+const CARD_GROUP_KEYS = [['color', 'Colour'], ['type', 'Type'], ['mv', 'Mana value'],
+                         ['rarity', 'Rarity'], ['status', 'Status']];
+const LINE_STATUSES = [['missing', 'Missing'], ['on-order', 'On order'],
+                       ['other-printing', 'Other printing'], ['held', 'Held']];
+const CARD_COLOR_SECTIONS = [['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'],
+  ['G', 'Green'], ['M', 'Multicolour'], ['C', 'Colourless'], ['L', 'Lands']];
+
+const isLand = c => (c.type_line || '').includes('Land');
+
+function cardColorKey(c) {
+  if (isLand(c)) return 'L';
+  const colors = c.colors || [];
+  return colors.length === 0 ? 'C' : colors.length > 1 ? 'M' : colors[0];
+}
+
+/* `cards` (already in the chosen order) as [{key, label, cards}] sections in the
+   grouping's own order; empty sections drop. */
+function cardGroups(cards, groupKey) {
+  const [order, keyOf] = {
+    color: [CARD_COLOR_SECTIONS, cardColorKey],
+    type: [CARD_TYPE_ORDER.map(t => [t, t]), c => cardTypeGroup(c.type_line)],
+    mv: [[0, 1, 2, 3, 4, 5, 6, 7].map(n => [String(n), n === 7 ? 'MV 7+' : `MV ${n}`]),
+         c => String(Math.min(Math.floor(c.cmc || 0), 7))],
+    rarity: [[['mythic', 'Mythic'], ['rare', 'Rare'], ['uncommon', 'Uncommon'],
+              ['common', 'Common'], ['', 'Other']],
+             c => (c.rarity in CARD_RARITY_RANK ? c.rarity : '')],
+    status: [LINE_STATUSES, c => c.lineStatus],
+  }[groupKey];
+  return order.map(([key, label]) => ({ key, label, cards: cards.filter(c => keyOf(c) === key) }))
+    .filter(s => s.cards.length);
+}
+
+/* ── The columns view ──
+   columns: [{key, label, count, groups: [{label, cards}], extraHtml}]; a group with no
+   label gets no sub-heading.  rowHtml(card) draws a row, usually cardColumnRowHtml. */
+function cardColumnsHtml(columns, rowHtml) {
+  return `<div class="card-columns" style="--cols:${Math.max(columns.length, 8)}">${columns.map(col =>
+    `<section class="card-column" data-column="${esc(col.key)}">
+      <h3 class="column-head"><span>${esc(col.label)}</span><span class="group-count">${col.count}</span></h3>
+      ${col.groups.map(g => `${g.label ? `<h4 class="column-subhead">${esc(g.label)} <span>${g.cards.length}</span></h4>` : ''}
+        ${g.cards.map(rowHtml).join('')}`).join('')}${col.extraHtml || ''}
+    </section>`).join('')}</div>`;
+}
+
+// Quantity, name and mana cost, the cost against the row's right edge.  `attrs` and
+// `nameHtml` are markup; `title` is text.
+function cardColumnRowHtml({ rowClass, attrs, qty, nameHtml, nameClass, title, manaCost }) {
+  return `<div class="card-row col-row ${rowClass || ''}" ${attrs}>
+    <span class="card-qty">${qty}</span>
+    <span class="card-name ${nameClass || ''}" title="${esc(title).replace(/"/g, '&quot;')}">${nameHtml}</span>
+    <span class="mana-icons">${renderMana(manaCost)}</span></div>`;
+}
+
+/* Float a row's card image (data-image-uri) beside the pointer, where the pointer can
+   hover.  Returns {hide}, for a redraw that removes the row under it. */
+function attachHoverImage(root, rowSelector) {
+  let img = null;
+  const hide = () => { if (img) img.remove(); img = null; };
+  if (!window.matchMedia('(hover: hover)').matches) return { hide };
+  function place(e) {
+    const gap = 16, w = img.offsetWidth, h = w * 680 / 488;
+    const right = e.clientX + gap + w <= window.innerWidth;
+    img.style.left = `${right ? e.clientX + gap : e.clientX - gap - w}px`;
+    img.style.top = `${Math.max(8, Math.min(e.clientY - h / 3, window.innerHeight - h - 8))}px`;
+  }
+  root.addEventListener('mousemove', e => {
+    const row = e.target.closest(rowSelector);
+    const src = row && (row.dataset.imageUri || '').replace('/large/', '/normal/');
+    if (!src) return hide();
+    if (!img) {
+      img = document.createElement('img');
+      img.className = 'hover-image';
+      img.alt = '';
+      document.body.appendChild(img);
+    }
+    if (img.getAttribute('src') !== src) img.src = src;
+    place(e);
+  });
+  root.addEventListener('mouseleave', hide);
+  return { hide };
+}
+
+/* ── Labelled toolbar controls ── */
+const toolAttr = s => esc(s).replace(/"/g, '&quot;');
+const toolFieldHtml = (label, control, tag = 'div') =>
+  `<${tag} class="tool-field"><span class="tool-label">${esc(label)}</span>${control}</${tag}>`;
+
+function toolSearchHtml(id, label, value) {
+  return toolFieldHtml(label, `<input id="${id}" type="search" class="tool-input" value="${toolAttr(value)}">`, 'label');
+}
+
+// options: [[value, text]].
+function toolSelectHtml(id, label, options, value) {
+  return toolFieldHtml(label, `<select id="${id}" class="tool-input">${options.map(([v, t]) =>
+    `<option value="${v}" ${v === value ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`, 'label');
+}
+
+/* segments: [{value, label, count, href, disabled}].  One with an href is a link; a
+   disabled one is greyed and is neither a link nor pressable. */
+function toolSegmentsHtml(id, label, segments, current) {
+  return toolFieldHtml(label, `<div class="tool-seg" id="${id}" role="group" aria-label="${toolAttr(label)}">${segments.map(s => {
+    const body = `${esc(s.label)}${s.count == null ? '' : ` <em>${s.count}</em>`}`;
+    const attrs = `data-value="${toolAttr(s.value)}" class="${s.value === current ? 'active' : ''}"`;
+    if (s.disabled) return `<span ${attrs} aria-disabled="true">${body}</span>`;
+    return s.href ? `<a ${attrs} href="${toolAttr(s.href)}">${body}</a>`
+                  : `<button type="button" ${attrs}>${body}</button>`;
+  }).join('')}</div>`);
+}
+
+// Multi-select pips; `selected` is a Set of values.
+function toolPipsHtml(id, label, values, selected) {
+  return toolFieldHtml(label, `<div class="tool-pips" id="${id}" role="group" aria-label="${toolAttr(label)}">${values.map(v =>
+    `<button type="button" class="pip pip-${v.toLowerCase()}" data-value="${v}" aria-pressed="${selected.has(v)}">${v}</button>`).join('')}</div>`);
+}
+
+/* ── Menus ──
+   items: [{id, label, hint, danger}], or null for a divider. */
+function menuHtml(id, label, items, className = '') {
+  return `<div class="menu-wrap"><button type="button" class="action-btn ${className}" id="${id}-btn" aria-haspopup="menu" aria-expanded="false">${label}</button>
+    <div class="menu" id="${id}-menu" role="menu" hidden>${items.map(i => i === null ? '<hr>'
+      : `<button type="button" role="menuitem" class="menu-item${i.danger ? ' danger' : ''}" id="${i.id}">${esc(i.label)}${i.hint ? `<small>${esc(i.hint)}</small>` : ''}</button>`).join('')}</div></div>`;
+}
+
+// One listener for every menu on the page: its button toggles it, any other click closes.
+document.addEventListener('click', e => {
+  const button = e.target.closest('[aria-haspopup="menu"]');
+  for (const open of document.querySelectorAll('[aria-haspopup="menu"]')) {
+    const show = open === button && open.getAttribute('aria-expanded') !== 'true';
+    open.setAttribute('aria-expanded', show);
+    open.nextElementSibling.hidden = !show;
+  }
+});
+
+/* ── Tabs and the completion bar ── */
+function tabsHtml(tabs, current) {
+  return `<div class="tab-row" role="tablist">${tabs.map(([key, label]) =>
+    `<button type="button" role="tab" data-tab="${key}" aria-selected="${key === current}">${esc(label)}</button>`).join('')}</div>`;
+}
+
+// parts: [{key, label, count}], the legend's colours coming from .part-{key}.
+function completionHtml(parts) {
+  const total = parts.reduce((n, p) => n + p.count, 0);
+  return `<div class="completion"><div class="completion-bar">${parts.map(p =>
+      `<i class="part-${p.key}" style="width:${total ? 100 * p.count / total : 0}%"></i>`).join('')}</div>
+    <div class="completion-legend">${parts.map(p =>
+      `<span class="part-${p.key}">${esc(p.label)} <b>${p.count}</b></span>`).join('')}</div></div>`;
+}

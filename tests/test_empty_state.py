@@ -252,14 +252,12 @@ def test_the_empty_cube_list_offers_a_new_cube(browser_page):
     browser_page.wait_for_selector("#new-cube-name, #nc-name")
 
 
-def test_an_empty_cube_points_at_its_pack_name_and_card_inputs(browser_page):
+def test_an_empty_cube_points_at_its_card_input(browser_page):
     cube = browser_page.request.post("/api/cubes", data={"name": "Empty cube"})
     assert cube.ok
     cube_id = cube.json()["id"]
     try:
         browser_page.goto(f"/cubes/{cube_id}")
-        _act(browser_page, "No packs yet.")
-        assert browser_page.evaluate("document.activeElement.id") == "new-pack-name"
         _act(browser_page, "No cards yet.")
         assert browser_page.evaluate("document.activeElement.id") == "add-card"
     finally:
