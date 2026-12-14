@@ -170,3 +170,28 @@
   .card-flip-front img, .card-flip-back img { height: auto; width: 70vw; }
   .card-modal-details { width: auto; }
 }
+
+/* Phone: the same modal as a sheet rising from the bottom, the image beside the card's
+   first facts and every control large enough to tap. */
+@media (max-width: 699.98px) {
+  .card-modal-overlay { align-items: flex-end; }
+  .card-modal {
+    display: block; width: 100%; max-width: 100%; max-height: 86vh;
+    overflow-x: hidden; overflow-y: auto; border-radius: 16px 16px 0 0;
+  }
+  .card-modal-img { float: left; display: block; background: none; padding: 16px 0 8px 16px; }
+  .card-flip-front img, .card-flip-back img { width: 130px; height: auto; border-radius: 8px; }
+  .flip-btn { right: 4px; bottom: 12px; width: 42px; height: 42px; }
+  .card-modal-details { display: block; width: auto; padding: 16px; overflow: visible; overflow-wrap: anywhere; }
+  .card-modal-details h2 { padding-right: 40px; }
+  .card-modal-details > * + * { margin-top: 8px; }
+  /* Type and Printing sit beside the image; whatever a page adds after them gets the width. */
+  .card-modal-details > .modal-section ~ .modal-section ~ * { clear: left; }
+  /* The sheet scrolls; its × stays at the top of it and takes no height of its own. */
+  .card-modal-close { position: sticky; top: 8px; width: 42px; height: 42px; margin: 8px 8px -50px auto; }
+  .card-modal-details button, .card-modal-details select, .card-modal-details a.badge.link,
+  .card-modal-details input:not([type="checkbox"]):not([type="radio"]) { min-height: 42px; min-width: 42px; }
+  .card-modal-details a.badge.link { display: inline-flex; align-items: center; justify-content: center; }
+  .card-modal-details .modal-links { padding-top: 8px; }
+  .card-modal-details .modal-links a.badge.link { flex: 1; }
+}
