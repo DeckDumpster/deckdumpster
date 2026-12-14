@@ -964,7 +964,8 @@ function renderAccordionContent(imgId, detail) {
   if (disambiguated.length === 0) {
     html += `<div class="acc-layout">`;
     html += `<div class="acc-sidebar">`;
-    html += `<div class="card-title">No cards detected</div>`;
+    const off = document.querySelector(`#grid .img-card[data-id="${imgId}"].recognition_off`);
+    html += `<div class="card-title">${off ? 'Recognition is off: no API key set' : 'No cards detected'}</div>`;
     html += `<button class="secondary" onclick="accReprocess(${imgId})">\u21ba Reprocess</button>`;
     html += `<div class="btn-row">`;
     html += `<button class="trace-toggle" onclick="accToggleTrace()">\u{1f41b}</button>`;

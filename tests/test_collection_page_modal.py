@@ -606,6 +606,9 @@ def test_recent_says_recognition_is_off_instead_of_processing(page):
     expect(page.locator("#summary")).to_have_text("1 image(s): 1 recognition off")
     page.locator("#view-toggle").click()  # table view hides the grid overlays
     expect(note).to_be_visible()
+    note.click()  # its detail panel: nothing has looked for cards in it
+    expect(page.locator("#accordion-panel .card-title")).to_have_text(
+        "Recognition is off: no API key set")
 
 
 def test_recent_polls_a_processing_photo_and_not_one_with_recognition_off(page):
