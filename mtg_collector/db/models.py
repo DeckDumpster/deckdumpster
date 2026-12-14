@@ -792,7 +792,7 @@ def _release_batch_slot(conn: sqlite3.Connection, entry_id: int) -> None:
     )
 
 
-def _touch_containers(conn: sqlite3.Connection, ts: str, *, decks=(), binders=()) -> None:
+def touch_containers(conn: sqlite3.Connection, ts: str, *, decks=(), binders=()) -> None:
     """Move Last changed on the decks and binders whose copies a write changed.
 
     A None id stands for "no container" and is skipped.
@@ -1301,7 +1301,7 @@ class CollectionRepository:
         )
         _release_batch_slot(self.conn, entry_id)
         deleted = self.delete(entry_id)
-        _touch_containers(self.conn, ts, binders=[binder_id])
+        touch_containers(self.conn, ts, binders=[binder_id])
         return deleted
 
     def delete_all_with_lineage(self, ids: List[int]) -> int:
@@ -2569,12 +2569,13 @@ class DeckRepository:
             "DELETE FROM deck_cards WHERE deck_id = ? AND collection_id IS NOT NULL",
             (deck_id,),
         )
+        ts = now_iso()
         self.conn.execute(
             "UPDATE decks SET state_id = ?, updated_at = ? WHERE id = ? AND state_id = ?",
-            (DECK_STATE_READY, now_iso(), deck_id, DECK_STATE_CONSTRUCTED),
+            (DECK_STATE_READY, ts, deck_id, DECK_STATE_CONSTRUCTED),
         )
         if rows:
-            _touch_containers(self.conn, now_iso(), decks=[deck_id])
+            touch_containers(self.conn, ts, decks=[deck_id])
         return len(rows)
 
     def delete(self, deck_id: int) -> bool:
@@ -2766,7 +2767,7 @@ class DeckRepository:
                                   from_binder_id=None, to_binder_id=None,
                                   from_zone=row["zone"], to_zone=None,
                                   note="quantity adjust -1")
-                _touch_containers(self.conn, now_iso(), decks=[deck_id])
+                touch_containers(self.conn, now_iso(), decks=[deck_id])
                 remaining = self.conn.execute(
                     "SELECT COUNT(*) as cnt FROM deck_cards "
                     "WHERE deck_id = ? AND printing_id = ? AND zone = ?",
@@ -2952,7 +2953,7 @@ class DeckRepository:
             )
             _log_movement(self.conn, row["id"], None, deck_id, None, None, None, zone)
             count += 1
-        _touch_containers(self.conn, now_iso(), decks=[deck_id])
+        touch_containers(self.conn, now_iso(), decks=[deck_id])
         return count
 
     def remove_cards(self, deck_id: int, collection_ids: List[int]) -> int:
@@ -2975,7 +2976,7 @@ class DeckRepository:
             _log_movement(self.conn, row["collection_id"], deck_id, None,
                           None, None, row["zone"], None)
         if rows:
-            _touch_containers(self.conn, now_iso(), decks=[deck_id])
+            touch_containers(self.conn, now_iso(), decks=[deck_id])
         return cursor.rowcount
 
     def move_cards(self, collection_ids: List[int], target_deck_id: int,
@@ -3016,7 +3017,7 @@ class DeckRepository:
                           row["binder_id"], None, row["deck_zone"], zone,
                           from_box_id=row["box_id"])
             count += 1
-        _touch_containers(self.conn, now_iso(),
+        touch_containers(self.conn, now_iso(),
                           decks=[target_deck_id] + [r["deck_id"] for r in rows],
                           binders=[r["binder_id"] for r in rows])
         return count
@@ -3459,7 +3460,7 @@ class DeckRepository:
         _log_movement(self.conn, in_copy, b_id, deck_id, in_row["binder_id"], None,
                       b_zone, a_row["zone"], "swapped in by swap_deck_copy",
                       from_box_id=in_row["box_id"])
-        _touch_containers(self.conn, now_iso(), decks=[deck_id, b_id],
+        touch_containers(self.conn, now_iso(), decks=[deck_id, b_id],
                           binders=[in_row["binder_id"]])
 
     def materialize_deck(self, deck_id: int) -> Dict:
@@ -3859,7 +3860,7 @@ def move_copies(conn, collection_ids: List[int], *, binder_id: Optional[int] = N
                      (binder_id, box_id, cid))
         _log_movement(conn, cid, row["deck_id"], None, row["binder_id"], binder_id,
                       row["deck_zone"], None, from_box_id=row["box_id"], to_box_id=box_id)
-    _touch_containers(conn, now_iso(),
+    touch_containers(conn, now_iso(),
                       decks=[row["deck_id"] for row in places.values()],
                       binders=[binder_id] + [row["binder_id"] for row in places.values()])
     return len(collection_ids)
@@ -4015,7 +4016,7 @@ class BinderRepository:
         )
         for cid in collection_ids:
             _log_movement(self.conn, cid, None, None, None, binder_id, None, None)
-        _touch_containers(self.conn, now_iso(), binders=[binder_id])
+        touch_containers(self.conn, now_iso(), binders=[binder_id])
         return cursor.rowcount
 
     def remove_cards(self, binder_id: int, collection_ids: List[int]) -> int:
@@ -4034,7 +4035,7 @@ class BinderRepository:
         )
         for cid in collection_ids:
             _log_movement(self.conn, cid, None, None, binder_id, None, None, None)
-        _touch_containers(self.conn, now_iso(), binders=[binder_id])
+        touch_containers(self.conn, now_iso(), binders=[binder_id])
         return cursor.rowcount
 
     def move_cards(self, collection_ids: List[int], target_binder_id: int,
