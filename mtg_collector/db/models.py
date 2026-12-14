@@ -4608,7 +4608,7 @@ class CubeRepository:
                  for r in self.conn.execute(self._select() + where, params)}
         for row in self.conn.execute(
                 "SELECT cube_id, key, type, value FROM cube_metadata "
-                f"WHERE cube_id IN (SELECT cu.id FROM cubes cu{where})", params):
+                "WHERE cube_id IN (SELECT value FROM json_each(?))", (json.dumps(list(cubes)),)):
             value = bool(row["value"]) if row["type"] == "boolean" else row["value"]
             cubes[row["cube_id"]]["metadata"][row["key"]] = value
         return list(cubes.values())
