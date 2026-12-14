@@ -3,6 +3,8 @@
 # The fixtures are imported from their module, which ruff reads as redefinitions.
 # ruff: noqa: F811
 
+import sqlite3
+
 import pytest
 
 from tests import mcp_world
@@ -596,3 +598,97 @@ def test_a_cut_line_and_a_copy_past_the_quantity_are_listed_as_not_on_the_list(w
     assert cut["lines"] == []
     assert [x["copy_id"] for x in cut["not_on_list"]] == ids
     assert [c["copy_id"] for c in cut["copies"]] == ids
+
+
+_ISD = {"kind": "set", "set_code": "isd"}
+
+
+def _metadata_of(world, cube_id):
+    return world.ok("get_cube", id=cube_id)["cube"]["metadata"]
+
+
+def test_a_cube_returns_the_metadata_it_was_created_with(world):
+    metadata = {"kind": "set", "set_code": "isd", "commons": 2, "foil": False, "rate": 0.1 + 0.2}
+    made = world.ok("create_cube", name="Tagged", metadata=metadata)["cube"]
+    bare = world.ok("create_cube", name="Bare")["cube"]
+    listed = {c["name"]: c["metadata"] for c in world.ok("list_cubes")["cubes"]}
+    for got in (made["metadata"], _metadata_of(world, made["id"]), listed["Tagged"]):
+        assert got == metadata
+        assert [type(got[k]) for k in metadata] == [type(v) for v in metadata.values()]
+    assert bare["metadata"] == {} and listed["Bare"] == {}
+
+
+def test_update_cube_replaces_clears_or_keeps_a_cubes_metadata(world):
+    _cube_set(world)
+    cube = world.ok("create_cube", name="C", metadata={"a": 1, "b": "x"})["cube"]["id"]
+    assert world.ok("update_cube", id=cube, metadata={"c": True})["cube"]["metadata"] == {"c": True}
+    assert world.ok("update_cube", id=cube, name="D")["cube"]["metadata"] == {"c": True}
+    built = world.ok("build_cube_list", id=cube, set_code="zcb", no_basics=True,
+                     qty={"common": 1, "uncommon": 1, "rare": 1, "mythic": 1})["cube"]
+    assert built["metadata"] == {"c": True}
+    assert world.ok("update_cube", id=cube, metadata={})["cube"]["metadata"] == {}
+    assert _metadata_of(world, cube) == {}
+
+
+def test_list_cubes_filters_by_metadata_whatever_the_cube_is_named(world):
+    isd = world.ok("create_cube", name="B ISD", metadata=_ISD)["cube"]["id"]
+    world.ok("create_cube", name="C DKA", metadata={"kind": "set", "set_code": "dka"})
+    world.ok("create_cube", name="A Packs",
+             metadata={"kind": "jumpstart", "packs": 18, "foil": True})
+
+    def names(**arguments):
+        return [c["name"] for c in world.ok("list_cubes", **arguments)["cubes"]]
+
+    assert names(metadata=_ISD) == ["B ISD"]
+    assert names(metadata={"kind": "set"}) == ["B ISD", "C DKA"]
+    assert names(metadata={"packs": 18}) == ["A Packs"]
+    assert names(metadata={"packs": "18"}) == []
+    assert names(metadata={"foil": True}) == ["A Packs"]
+    assert names(metadata={"foil": 1}) == []
+    assert names(metadata={}) == names() == ["A Packs", "B ISD", "C DKA"]
+    world.ok("update_cube", id=isd, name="Innistrad (Set)")
+    found = world.ok("list_cubes", metadata=_ISD)["cubes"]
+    assert [(c["id"], c["name"], c["metadata"]) for c in found] == [(isd, "Innistrad (Set)", _ISD)]
+
+
+@pytest.mark.parametrize("metadata,named", [
+    ({"qty": {"common": 2}}, "'qty'"),
+    ({"tags": ["a"]}, "'tags'"),
+    ({"gone": None}, "'gone'"),
+    ({"": "x"}, "metadata key ''"),
+    ({"huge": 2 ** 63}, "'huge'"),
+    ("kind=set", "metadata"),
+    (["kind"], "metadata"),
+    (None, "metadata"),
+])
+def test_a_metadata_value_that_is_not_flat_is_refused_and_changes_nothing(world, metadata, named):
+    cube = world.ok("create_cube", name="Existing")["cube"]["id"]
+    before = _cube_rows(world)
+    for tool, arguments in (("create_cube", {"name": "New"}), ("update_cube", {"id": cube}),
+                            ("list_cubes", {})):
+        assert named in world.refused(tool, **arguments, metadata=metadata)
+    assert _cube_rows(world) == before
+    assert _metadata_of(world, cube) == {}
+
+
+def test_deleting_a_cube_deletes_its_metadata(world):
+    cube = world.ok("create_cube", name="C", metadata={"a": 1})["cube"]["id"]
+    world.ok("delete_cube", id=cube, packs="detach")
+    assert mcp_world.query(world.db, "SELECT COUNT(*) FROM cube_metadata")[0][0] == 0
+
+
+@pytest.mark.parametrize("key,type_,value", [
+    ("", "string", "x"),
+    ("k", "string", 1),
+    ("k", "number", "1"),
+    ("k", "number", float("inf")),
+    ("k", "boolean", 2),
+    ("k", "object", "{}"),
+    ("k", "string", None),
+])
+def test_the_store_refuses_a_metadata_row_that_is_not_a_scalar(world, key, type_, value):
+    cube = world.ok("create_cube", name="C")["cube"]["id"]
+    with pytest.raises(sqlite3.IntegrityError):
+        mcp_world.execute(
+            world.db, "INSERT INTO cube_metadata (cube_id, key, type, value) VALUES (?, ?, ?, ?)",
+            (cube, key, type_, value))
