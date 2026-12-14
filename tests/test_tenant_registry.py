@@ -322,6 +322,54 @@ def test_cli_error_is_nonzero(home):
     assert r.returncode == 1 and "no active tenant" in r.stderr
 
 
+def test_cli_list_says_when_there_is_no_master_key(home, monkeypatch):
+    assert _mtg(home, "tenant", "create", "alice").returncode == 0
+    monkeypatch.delenv("MTGC_MASTER_KEY")
+    r = _mtg(home, "tenant", "list")
+    assert r.returncode == 0, r.stderr
+    notice, header = r.stdout.splitlines()[:2]
+    assert "no master key" in notice and "set-key` will fail" in notice
+    assert header.startswith("HANDLE")
+
+
+def test_cli_list_prints_no_notice_with_a_master_key(home):
+    assert _mtg(home, "tenant", "create", "alice").returncode == 0
+    r = _mtg(home, "tenant", "list")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.startswith("HANDLE")
+
+
+def test_cli_list_says_no_master_key_with_no_tenants(home, monkeypatch):
+    monkeypatch.delenv("MTGC_MASTER_KEY")
+    r = _mtg(home, "tenant", "list")
+    assert r.returncode == 0, r.stderr
+    notice, rest = r.stdout.splitlines()
+    assert "no master key" in notice and rest == "no tenants"
+
+
+def test_cli_list_survives_an_unreadable_key_file_without_echoing_it(home, monkeypatch):
+    # A key pasted where its file's path belongs must not come back in the notice.
+    misplaced = keycrypt.generate_master_key()
+    monkeypatch.delenv("MTGC_MASTER_KEY")
+    monkeypatch.setenv("MTGC_MASTER_KEY_FILE", misplaced)
+    r = _mtg(home, "tenant", "list")
+    assert r.returncode == 0, r.stderr
+    assert "cannot read MTGC_MASTER_KEY_FILE" in r.stdout
+    assert misplaced not in r.stdout + r.stderr
+
+
+def test_cli_list_survives_a_non_ascii_key_file_without_echoing_it(home, monkeypatch):
+    key_file = home / "master.key"
+    key_file.write_bytes("s\u00e9cret-bytes".encode("utf-8"))
+    monkeypatch.delenv("MTGC_MASTER_KEY")
+    monkeypatch.setenv("MTGC_MASTER_KEY_FILE", str(key_file))
+    r = _mtg(home, "tenant", "list")
+    assert r.returncode == 0, r.stderr
+    assert "cannot read MTGC_MASTER_KEY_FILE: not ASCII text" in r.stdout
+    assert "cret-bytes" not in r.stdout + r.stderr
+    assert str(key_file) not in r.stdout + r.stderr
+
+
 def test_create_registers_the_lake_key_in_the_same_act(reg):
     from mtg_collector.lake import keys
     i = registry.create_tenant(reg, "ryan")
