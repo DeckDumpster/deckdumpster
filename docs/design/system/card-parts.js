@@ -177,3 +177,79 @@
 
   DD.card = { Q, term, WHERE, STATUS, STATUS_LABEL, CONDITION, rules, money, copyRow, copySheet, BUY, SELL, sellable, COPYMORE, STATUSES, menuHtml, buyRow, priceBox, says };
 })();
+
+/* ── The card sheet: a short card page, opened from any list of cards (collection, deck, cube) ──
+   DD.card.sheet.open(row, ctx) shows the row's printing: the card with its search links and flavor text, Buy and Sell, every copy
+   of the printing (each opens the copy sheet), the wishlist entry, and the price history. The page gives ctx:
+     host      the sheet host (DD.sheetHost())
+     copies(c) the copies of the row's printing, in copyRow's shape; a copy with guessed: true is one the mock built from the row
+     history(k), flavor(k)  by "SET CN": price series, and flavor text per face
+     wish(c)   the wishlist entry for the card, or null
+     menu(anchor, html)  how the page opens a menu
+     note      what to say under price history the mock does not have
+   DD.card.sheet.click(e) handles a click in the sheet and returns true when it did. */
+(function () {
+  const esc = DD.esc, TWO_FACED = ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token'];
+  const arr = v => Array.isArray(v) ? v : JSON.parse(v || '[]');
+  let CS = null, ctx = null;
+  const pOf = c => ({ set: c.set, cn: c.cn, set_name: c.set_name, rarity: c.rarity, image: c.image_uri, tcg: c.tcg, ck_buy: c.ck, artist: c.artist,
+    finishes: arr(c.finishes || '["nonfoil"]'), border_color: c.border_color, frame_effects: arr(c.fe || c.frame_effects), full_art: c.full_art, promo: c.promo, copies: ctx.copies(c) });
+
+  function html(c, face) {
+    const p = pOf(c), card = { name: c.name.split(' // ')[0] }, two = TWO_FACED.includes(c.layout);
+    CS = { c, p, card, face, range: CS?.c === c ? CS.range : 'All' };
+    const img = face ? p.image.replace('/front/', '/back/') : p.image;
+    const faces = c.name.split(' // '), types = (c.type_line || '').split(' // '), texts = (c.oracle_text || '').split('\n//\n');
+    const w = ctx.wish(c), guessed = p.copies.some(x => x.guessed);
+    const Q = DD.card.Q, fin = p.finishes.map(Q.finish).join(', ');
+    const pt = c.power != null && !face ? `<div class="muted num" style="margin-top:var(--space-2)">${Q.pt(c.power, c.toughness)}</div>` : '';
+    const flavor = (ctx.flavor(`${p.set} ${p.cn}`) || [])[face];
+    const kws = (c.keywords || []).length ? `<div class="keywords">${c.keywords.map(Q.keyword).join('')}</div>` : '';
+    return `<div class="cardsheet">
+      <div class="ctitlebox"><div class="ctitle"><h2>${Q.name(faces[face] || faces[0])}</h2>${face ? '' : Q.cost(c.mana_cost, c.cmc)}</div>
+        <div class="ctype">${Q.type(types[face] || types[0])}</div></div>
+      <div class="side">${DD.frame({ name: faces[face], rarity: p.rarity, set: p.set, image: img, finish: c.finish })}
+        ${two ? `<button class="btn btn-ghost flip" data-act="flip" title="Show ${esc(faces[face ? 0 : 1])}">↻ Flip</button>` : ''}
+        <div class="cap"><div class="pset">${Q.set(p)}</div>
+          <div class="pmeta pline">${Q.setmark(p)}${Q.treatments(p)}</div>
+          <div class="pmeta">${Q.rarity(p.rarity)} · ${Q.artist(p.artist)} · ${fin}</div></div>
+        ${DD.card.buyRow(p, !p.copies.length)}</div>
+      <div class="main">
+        <div class="oracle"><p class="rules">${DD.card.rules(texts[face] ?? texts[0])}</p>${pt}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${kws}</div>
+        ${ctx.extra ? ctx.extra(c) : ''}
+        <section class="sect"><header><h2>Your copies</h2><span class="stats">${p.copies.length ? `<b>${p.copies.length}</b> of ${esc(p.set)} #${esc(p.cn)}` : 'none of this printing'}</span></header>
+          ${p.copies.length ? `<div class="rows" role="grid">${p.copies.map((x, j) => DD.card.copyRow(x, j)).join('')}</div>` : `<div class="none">You have no copy of this printing.<button class="btn" data-act="add-one">Add a copy…</button></div>`}
+          ${guessed ? `<p class="loading">The mock builds these from the row; the sheet loads each copy from get_card.</p>` : ''}</section>
+        ${w ? `<section class="sect lists"><header><h2>On your wishlist</h2><span class="stats">${w.set_code ? 'this printing' : 'any printing'} · added ${esc(w.added_at)}</span></header>
+          <div class="rows"><div class="lrow"><span class="k">Want</span><div>${esc(w.name)}${w.notes ? `<small>${esc(w.notes)}</small>` : ''}</div></div></div></section>` : ''}
+        <section class="sect"><header><h2>Price</h2><span class="stats">${DD.setmark(p)}</span><div class="end"><div class="seg" id="cs-range" role="group" aria-label="Range"></div></div></header>
+          <div class="pricebox" id="cs-price"></div></section>
+      </div></div>
+    <div class="cardsheet-foot">${w ? `<button class="btn" data-act="wl-remove">Remove from wishlist</button>` : `<button class="btn" data-act="want-one">Want</button>`}
+      <button class="btn" data-act="add-one">Add a copy…</button><a class="btn btn-primary" href="card.html">Card page →</a></div>`;
+  }
+  // Price history is drawn once the sheet is in the page, since the chart measures its box.
+  function drawPrice() {
+    const box = document.getElementById('cs-price'); if (!box) return;
+    DD.card.priceBox(box, document.getElementById('cs-range'), ctx.history(`${CS.p.set} ${CS.p.cn}`) || null, CS.p, CS, ctx.note);
+  }
+  function open(c, context, face = 0) { if (context) ctx = context; DD.openSheet(ctx.host, html(c, face)); drawPrice(); }
+  // One copy: the card page's copy sheet, with the way back.
+  function openCopy(j) {
+    DD.openSheet(ctx.host, `<button class="btn btn-ghost" data-act="cs-back" style="margin-bottom:var(--space-2)">← ${esc(CS.card.name)}</button>` + DD.card.copySheet(CS.card, CS.p, CS.p.copies[j], null));
+  }
+  function click(e) {
+    if (!CS || ctx.host.hidden) return false;
+    const t = e.target, a = t.closest('[data-act]'), k = a?.dataset.act;
+    const m = { buy: () => DD.card.BUY(CS.p), sell: () => DD.card.SELL(CS.p), status: () => DD.card.STATUSES, copymore: () => DD.card.COPYMORE }[k];
+    if (m) { e.preventDefault(); e.stopPropagation(); ctx.menu(a, DD.card.menuHtml(m())); return true; }
+    if (k === 'flip') { e.stopPropagation(); open(CS.c, null, CS.face ? 0 : 1); return true; }
+    if (k === 'cs-back') { e.stopPropagation(); open(CS.c, null, CS.face); return true; }
+    const cr = t.closest('.cardsheet .copyrow');
+    if (cr && !t.closest('[data-go]')) { e.stopPropagation(); openCopy(+cr.dataset.c); return true; }
+    const rr = t.closest('#cs-range [data-r]');
+    if (rr) { e.stopPropagation(); CS.range = rr.dataset.r; drawPrice(); return true; }
+    return false;
+  }
+  DD.card.sheet = { open, click, get current() { return CS; } };
+})();
