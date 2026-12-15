@@ -42,7 +42,8 @@
 .hero .pline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 6px; min-height: 18px; } /* a treatment badge's height, so the line is the same height with or without badges */
 .hero .buyrow { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
 .hero .buyrow .btn { flex: 1; }
-@media (max-width: 599px) { .hero .buyrow { grid-column: 1 / -1; margin-top: 0; } }
+/* Phone: Buy and Sell stack in the caption beside the thumbnail, filling the space under the printing details. */
+@media (max-width: 599px) { .hero .buyrow { flex-direction: column; margin-top: var(--space-2); } }
 
 .sect { margin-top: var(--space-8); }
 .sect > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin-bottom: var(--space-2); }
@@ -187,9 +188,9 @@ function render() {
       ${p.printed_name ? `<div class="pmeta">Printed as <i>${esc(p.printed_name)}</i></div>` : ''}
       <div class="pmeta pline">${DD.setmark(p)}${DD.treatments(p)}</div>
       <div class="pmeta">${esc(p.artist)} · ${p.finishes.map(f => f === 'nonfoil' ? 'non-foil' : f).join(', ')}</div>
-    </div>
-    <div class="buyrow"><button class="btn${owned ? '' : ' btn-primary'}" id="buy" aria-haspopup="menu" title="TCGplayer market price">Buy${p.tcg != null ? ` · <span class="num">${money(p.tcg)}</span>` : ''} ▾</button>
-        ${sellable(p) ? `<button class="btn" id="sell" aria-haspopup="menu" title="What Card Kingdom pays">Sell${p.ck_buy != null ? ` · <span class="num">${money(p.ck_buy)}</span>` : ''} ▾</button>` : ''}</div>`;
+      <div class="buyrow"><button class="btn${owned ? '' : ' btn-primary'}" id="buy" aria-haspopup="menu" title="TCGplayer market price">Buy${p.tcg != null ? ` · <span class="num">${money(p.tcg)}</span>` : ''} ▾</button>
+        ${sellable(p) ? `<button class="btn" id="sell" aria-haspopup="menu" title="What Card Kingdom pays">Sell${p.ck_buy != null ? ` · <span class="num">${money(p.ck_buy)}</span>` : ''} ▾</button>` : ''}</div>
+    </div>`;
   $('buy').onclick = e => menu(e.currentTarget, BUY());
   if ($('sell')) $('sell').onclick = e => menu(e.currentTarget, SELL());
   // One primary action: Buy while you have none, Add a copy once you do.
