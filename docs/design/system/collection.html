@@ -457,7 +457,7 @@ function stats() {
     ${block('TCGplayer', vals('tcg'))}${block('Card Kingdom buylist', vals('ck'))}
     <div class="sec"><h3>By rarity</h3><div class="rarities">${Object.keys(rar).sort((a, b) => RARITY_ORDER.indexOf(a) - RARITY_ORDER.indexOf(b)).map(r => `<span><i style="background:${RARITY_INK[r]}"></i>${r} <b class="num">${rar[r]}</b></span>`).join('')}</div></div>`;
 }
-// One chart of value at each store on one axis; the card count would need a second axis, so it is its own figure on the real page.
+// Two small charts on one time axis rather than one chart with two y-axes: the cards owned, then their value at each store.
 function growth(days) {
   const n = VALUE.tcg_values.length, first = VALUE.tcg_values.findIndex(v => v > 0);
   const from = days ? Math.max(first, n - days) : first;
@@ -465,13 +465,17 @@ function growth(days) {
   const fmt = i => new Date(t0.getTime() + i * 864e5).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const W = 460, H = 120, P = { l: 40, r: 8, t: 8, b: 18 };
   const series = [{ v: VALUE.tcg_values, ink: 'var(--series-1)', name: 'TCGplayer' }, { v: VALUE.ck_values, ink: 'var(--series-2)', name: 'Card Kingdom' }];
-  const hi = Math.max(...series.flatMap(s => s.v.slice(from))) * 1.05;
-  const x = i => P.l + (i - from) / Math.max(1, n - 1 - from) * (W - P.l - P.r), y = v => P.t + (1 - v / hi) * (H - P.t - P.b);
-  const k = v => '$' + (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v.toFixed(0));
-  const ticks = [0, hi / 2, hi].map(v => `<line class="grid" x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${P.l - 4}" y="${y(v) + 3}" text-anchor="end">${k(v)}</text>`).join('');
-  const lines = series.map(s => `<path d="${s.v.slice(from).map((v, j) => `${j ? 'L' : 'M'}${x(from + j).toFixed(1)},${y(v).toFixed(1)}`).join('')}" fill="none" stroke="${s.ink}" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join('');
-  $('growth').innerHTML = `<div class="legend">${series.map(s => `<span><i style="background:${s.ink}"></i>${s.name} ${money(s.v[n - 1])}</span>`).join('')}</div>
-    <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${ticks}${lines}<text x="${P.l}" y="${H - 4}">${fmt(from)}</text><text x="${W - P.r}" y="${H - 4}" text-anchor="end">${fmt(n - 1)}</text></svg>`;
+  function chart(series, k) {
+    const hi = Math.max(...series.flatMap(s => s.v.slice(from))) * 1.05;
+    const x = i => P.l + (i - from) / Math.max(1, n - 1 - from) * (W - P.l - P.r), y = v => P.t + (1 - v / hi) * (H - P.t - P.b);
+    const ticks = [0, hi / 2, hi].map(v => `<line class="grid" x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${P.l - 4}" y="${y(v) + 3}" text-anchor="end">${k(v)}</text>`).join("");
+    const lines = series.map(s => `<path d="${s.v.slice(from).map((v, j) => `${j ? "L" : "M"}${x(from + j).toFixed(1)},${y(v).toFixed(1)}`).join("")}" fill="none" stroke="${s.ink}" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join("");
+    return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${ticks}${lines}<text x="${P.l}" y="${H - 4}">${fmt(from)}</text><text x="${W - P.r}" y="${H - 4}" text-anchor="end">${fmt(n - 1)}</text></svg>`;
+  }
+  const dollars = v => "$" + (v >= 1000 ? (v / 1000).toFixed(1) + "k" : v.toFixed(0));
+  const count = v => v >= 1000 ? (v / 1000).toFixed(1) + "k" : v.toFixed(0);
+  $("growth").innerHTML = `<div class="legend"><span>Cards ${VALUE.counts[n - 1].toLocaleString()}</span></div>${chart([{ v: VALUE.counts, ink: "var(--text-muted)" }], count)}
+    <div class="legend">${series.map(s => `<span><i style="background:${s.ink}"></i>${s.name} ${money(s.v[n - 1])}</span>`).join("")}</div>${chart(series, dollars)}`;
 }
 function wishlistSheet() {
   return `<h2>Wishlist <span class="muted num">${WISHLIST.length}</span></h2>
