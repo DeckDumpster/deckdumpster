@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — collection page</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. Everything else is a component from components.css. */
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); border-bottom: 1px solid var(--border); }
+.stickybar .toolbar { position: static; border-bottom: 0; }
+.stickybar .chips { padding-top: 0; }
+.cardlist { max-width: 1280px; }
+.cardlist .group:first-child { margin-top: var(--space-3); }
+.tiles-wrap { padding: var(--space-3) var(--space-4) var(--space-12); }
+.tiles-wrap .group > h2 { margin-top: var(--space-4); }
+.colhead { grid-template-columns: 28px minmax(0, 1fr) auto 72px 64px 120px minmax(0, 260px); }
+.colhead { display: grid; gap: var(--space-3); padding: 0 var(--space-3); margin: var(--space-3) 0 0; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
+.colhead .r { text-align: right; }
+.colhead span:nth-child(6), .colhead .h-where { padding-left: var(--space-3); }
+@media (max-width: 1023px) { .colhead { grid-template-columns: 28px minmax(0, 1fr) auto 72px 64px 120px; } .colhead .h-where { display: none; } }
+@media (max-width: 599px) { .colhead { display: none; } }
+.more-rows { padding: var(--space-4) var(--space-2) 0; color: var(--text-muted); font-size: var(--text-xs); }
+.row .tags { flex: none; }
+@media (max-width: 599px) { .row .tags { display: none; } }
+.placelist { margin: 0; padding: 0; list-style: none; }
+.placelist li { display: flex; gap: var(--space-2); padding: 0 0 var(--space-1); min-width: 0; }
+.placelist li .n { flex: none; color: var(--text-muted); }
+.placelist li span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popover .menu-list { box-shadow: 0 8px 24px #0006; }
+/* design-review dock: not part of the page */
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="#" aria-current="page">Collection</a><a href="#">Decks</a><a href="cube.html">Cubes</a><a href="#">Binders</a><a href="#">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="#">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<div class="phead">
+  <div class="titles">
+    <h1>Collection</h1>
+    <div class="stats" id="facts"></div>
+  </div>
+  <div class="actions">
+    <button class="btn btn-primary" id="addcards" aria-haspopup="menu">Add cards ▾</button>
+    <button class="btn btn-icon" id="more" aria-label="More actions" aria-haspopup="menu">⋯</button>
+  </div>
+</div>
+
+<div class="stickybar">
+  <div class="toolbar">
+    <div class="search"><input class="field" id="q" placeholder="Search cards" aria-label="Search the collection">
+      <button class="btn btn-icon btn-ghost help" id="help" aria-label="Search syntax">?</button></div>
+    <label class="lsel only-wide">Group <select class="select" id="group"></select></label>
+    <label class="lsel only-wide">Sort <select class="select" id="sort"></select></label>
+    <button class="btn only-narrow" id="filters">Sort</button>
+    <div class="seg" role="group" aria-label="View" id="view"></div>
+  </div>
+  <div class="chips" id="where" role="group" aria-label="Where"></div>
+</div>
+
+<main id="cards"></main>
+
+<div class="popover" id="pop" hidden></div>
+<div class="toast-host" id="toasts"></div>
+
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc;
+const EMBED = new URLSearchParams(location.search).has('embed');
+if (EMBED) $('dock').hidden = true;
+const phone = matchMedia('(max-width: 599px)');
+
+// ── Design dock ────────────────────────────────────────────
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'collection.html?embed'; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+
+// ── Vocabulary ─────────────────────────────────────────────
+// The collection's own totals, from collection_summary; the rows below are the first page of search_cards order:name.
+const SUMMARY = { owned_copies: 10671, reserved_copies: 3225, available_copies: 7446, total_value: 6767.65 };
+const PLACE = { deck: 'Deck', cube: 'Cube', binder: 'Binder', box: 'Box', order: 'In the mail', unassigned: 'Free' };
+// One status chip per printing: what needs attention first, then "+N". As in the columns study.
+const PRECEDENCE = ['lost', 'ordered', 'listed', 'owned', 'traded', 'sold', 'gifted'];
+const CHIP = { lost: 'badge-danger-soft', ordered: 'badge-accent', listed: 'badge-warn', owned: 'badge-ok' };
+const WHERE = [['all', 'All'], ['unassigned', 'Free'], ['deck', 'In decks'], ['cube', 'In cubes'], ['order', 'On order'], ['foil', 'Foil']];
+const TYPE_ORDER = ['Creature', 'Planeswalker', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Battle', 'Land', 'Other'];
+const COLOURS = [['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'], ['G', 'Green'], ['M', 'Multicolour'], ['C', 'Colourless'], ['L', 'Lands']];
+const colourOf = c => /\bLand\b/.test(c.type_line.split('—')[0]) ? 'L' : !c.colors.length ? 'C' : c.colors.length > 1 ? 'M' : c.colors[0];
+const GROUPS = {
+  type:   { label: 'Type', key: c => DD.typeOf(c), order: TYPE_ORDER, name: t => t === 'Sorcery' ? 'Sorceries' : t + 's' },
+  colour: { label: 'Colour', key: colourOf, order: COLOURS.map(c => c[0]), name: k => COLOURS.find(c => c[0] === k)[1] },
+  set:    { label: 'Set', key: c => c.set_name, order: null, name: s => s },
+  none:   { label: 'None', key: () => 'all', order: ['all'], name: () => '' },
+};
+const SORTS = {
+  name:  { label: 'Name', fn: (a, b) => a.name.localeCompare(b.name) },
+  price: { label: 'Price', fn: (a, b) => (b.price ?? -1) - (a.price ?? -1) },
+  added: { label: 'Recently added', fn: (a, b) => b.added.localeCompare(a.added) },
+  mv:    { label: 'Mana value', fn: (a, b) => a.cmc - b.cmc || a.name.localeCompare(b.name) },
+};
+const VIEWS = [['list', '☰', 'List'], ['images', '▦', 'Images']];
+
+const S = { q: '', where: 'all', group: 'type', sort: 'name', view: 'list' };
+let CARDS = [], sheet;
+
+// ── Data: search rows (one per printing × finish × condition × status) → one line per printing ──
+function toCards(rows, mixed) {
+  const by = new Map();
+  for (const r of rows) {
+    const k = `${r.set_code}|${r.collector_number}`;
+    const c = by.get(k) || { name: r.name.split(' // ')[0], type_line: r.type_line, mana_cost: r.mana_cost, cmc: r.cmc, colors: JSON.parse(r.colors || '[]'),
+      set: r.set_code.toUpperCase(), set_name: r.set_name, cn: r.collector_number, rarity: r.rarity, image: r.image_uri, oracle: r.oracle_text,
+      power: r.power, toughness: r.toughness, border_color: r.border_color, frame_effects: r.frame_effects, full_art: r.full_art, promo: r.promo,
+      price: r.tcg_price == null ? null : +r.tcg_price, qty: 0, foil: 0, states: {}, places: [], added: r.acquired_at || '' };
+    c.qty += r.qty;
+    if (r.finish === 'foil') c.foil += r.qty;
+    c.states[r.status] = (c.states[r.status] || 0) + r.qty;
+    if (r.acquired_at > c.added) c.added = r.acquired_at;
+    // A "mixed" row says only that its copies sit in several places; get_card's per-place counts cover every copy of the printing.
+    if (!mixed[`${c.set} ${c.cn}`]) addPlace(c, r.location.kind, r.location.name, r.qty, r.location.id);
+    by.set(k, c);
+  }
+  return [...by.values()].map((c, i) => {
+    for (const [kind, name, n, id] of mixed[`${c.set} ${c.cn}`] || []) addPlace(c, kind, name, n, id);
+    c.places.sort((a, b) => b.n - a.n);
+    c.ordered = c.states.ordered || 0;
+    c.status = c.ordered === c.qty ? 'ordered' : 'owned';
+    return Object.assign(c, { i });
+  });
+}
+function addPlace(c, kind, name, n, id) {
+  const p = c.places.find(p => p.kind === kind && p.id === id && p.name === name);
+  if (p) p.n += n; else c.places.push({ kind, name: kind === 'unassigned' ? null : name, n, id });
+}
+
+// ── Cells ──────────────────────────────────────────────────
+function statusCell(c) {
+  const states = Object.entries(c.states).sort((a, b) => PRECEDENCE.indexOf(a[0]) - PRECEDENCE.indexOf(b[0]));
+  const [top, n] = states[0];
+  const title = states.map(([s, k]) => `${k} ${s}`).join('\n');
+  const chip = `<span class="badge ${CHIP[top] || ''}">${n} ${top}</span>`;
+  return `<span class="status" title="${esc(title)}">${chip}${states.length > 1 ? `<span class="more">+${states.length - 1}</span>` : ''}</span>`;
+}
+const placeLabel = p => p.kind === 'unassigned' ? 'Free' : p.kind === 'order' ? `In the mail · ${p.name}` : p.name;
+function whereCell(c) {
+  const [first, ...rest] = c.places;
+  const title = c.places.map(p => `${p.n}× ${PLACE[p.kind]}${p.name ? ' · ' + p.name : ''}`).join('\n');
+  return `<span class="where" title="${esc(title)}"><span class="loc-${first.kind}">${esc(placeLabel(first))}${c.places.length > 1 ? ` ${first.n}` : ''}</span>${rest.length ? `<span class="more">+${rest.length}</span>` : ''}</span>`;
+}
+function row(c) {
+  const foil = c.foil ? `<span class="badge">${c.foil === c.qty ? 'foil' : c.foil + ' foil'}</span>` : '';
+  const narrow = c.ordered ? `<span class="flag-when-narrow"><span class="badge badge-accent">${c.ordered === c.qty ? 'ordered' : c.ordered + ' ordered'}</span></span>` : '';
+  return `<div class="row${c.status === 'ordered' ? ' is-ordered' : ''}" role="row" tabindex="0" data-i="${c.i}">
+    <span class="qty num">${c.qty}×</span>
+    <span class="name"><span>${esc(c.name)}</span>${foil}<span class="tags">${DD.treatments(c)}</span>${narrow}</span>
+    ${DD.cost(c.mana_cost)}${DD.setmark(c)}<span class="price num">${DD.price(c.price)}</span>${statusCell(c)}${whereCell(c)}</div>`;
+}
+
+// ── Render ─────────────────────────────────────────────────
+const matchesWhere = (c, w) => w === 'all' || (w === 'foil' ? c.foil > 0 : w === 'order' ? c.ordered > 0 : c.places.some(p => p.kind === w));
+function visible() {
+  const q = S.q.trim().toLowerCase();
+  // Basic lands stay out of card lists unless the search asks for them.
+  return CARDS.filter(c => (q || !/^Basic\b/.test(c.type_line)) && matchesWhere(c, S.where) && (!q || c.name.toLowerCase().includes(q) || c.type_line.toLowerCase().includes(q)));
+}
+function grouped(list) {
+  const G = GROUPS[S.group], by = {};
+  for (const c of list) (by[G.key(c)] ||= []).push(c);
+  const keys = G.order ? G.order.filter(k => by[k]) : Object.keys(by).sort();
+  return keys.map(k => ({ k, name: G.name(k), list: by[k].sort(SORTS[S.sort].fn), n: by[k].reduce((s, c) => s + c.qty, 0) }));
+}
+function render() {
+  const list = visible(), copies = list.reduce((s, c) => s + c.qty, 0);
+  $('facts').innerHTML = `<span><b class="num">${SUMMARY.owned_copies.toLocaleString()}</b> copies</span><span class="num">$${SUMMARY.total_value.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+    <span class="not-phone">${SUMMARY.reserved_copies.toLocaleString()} in decks and cubes · ${SUMMARY.available_copies.toLocaleString()} free</span>`;
+  $('where').innerHTML = WHERE.map(([k, l]) => {
+    const n = CARDS.filter(c => matchesWhere(c, k)).reduce((s, c) => s + (k === "foil" ? c.foil : k === "order" ? c.ordered : k === "all" ? c.qty : c.places.filter(p => p.kind === k).reduce((t, p) => t + p.n, 0)), 0);
+    return `<button class="chip" data-w="${k}" aria-pressed="${S.where === k}"${n ? '' : ' disabled'}>${l}<span class="num">${n}</span></button>`;
+  }).join('');
+  $('view').innerHTML = VIEWS.map(([k, g, l]) => `<button data-v="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${g}</button>`).join('');
+  const groups = grouped(list);
+  const head = g => g.name ? `<h2>${esc(g.name)}<span class="num">${g.n}</span></h2>` : '';
+  const foot = `<p class="more-rows">${list.length} printings, ${copies} copies, of the first page by name (A Realm Reborn to Anger). The page loads the next as you scroll.</p>`;
+  if (!list.length) { $('cards').innerHTML = `<div class="empty"><p>No cards match.</p><button class="btn" data-reset>Clear search and filters</button></div>`; return; }
+  $('cards').innerHTML = S.view === 'images'
+    ? `<div class="tiles-wrap">${groups.map(g => `<section class="group">${head(g)}${DD.tiles(g.list)}</section>`).join('')}${foot}</div>`
+    : `<div class="cardlist"><div class="colhead"><span></span><span>Name</span><span class="r">Cost</span><span>Set</span><span class="r">Price</span><span>Status</span><span class="h-where">Where</span></div>
+        ${groups.map(g => `<section class="group">${head(g)}<div class="rows with-where" role="grid">${g.list.map(row).join('')}</div></section>`).join('')}${foot}</div>`;
+  // Tiles carry the same data-i as rows; DD.tiles numbers by position, so renumber to the card's own index.
+  if (S.view === 'images') for (const g of $('cards').querySelectorAll('.group')) {
+    const gl = groups[[...$('cards').querySelectorAll('.group')].indexOf(g)].list;
+    g.querySelectorAll('.tile').forEach((t, j) => t.dataset.i = gl[j].i);
+  }
+}
+
+// ── The card sheet: the printing, every place its copies sit, and the way to the card page ──
+function detail(c) {
+  const states = Object.entries(c.states).map(([s, n]) => CHIP[s] ? `<span class="badge ${CHIP[s]}">${n} ${s}</span>` : `${n} ${s}`).join(' ');
+  return `<div class="carddetail">${DD.frame(c)}<div>
+    <h2>${esc(c.name)}</h2><div>${DD.cost(c.mana_cost)}</div>
+    <div class="muted">${esc(c.type_line)}${c.power != null ? ` · ${esc(c.power)}/${esc(c.toughness)}` : ''}</div>
+    <p class="oracle">${esc(c.oracle)}</p>
+    <div>${DD.setmark(c)} <span class="tags">${DD.treatments(c)}</span> · <span class="num">${DD.price(c.price)}</span></div>
+    <dl class="facts"><dt>Copies</dt><dd>${c.qty}${c.foil ? ` · ${c.foil} foil` : ''} · ${states}</dd>
+      <dt>Where</dt><dd><ul class="placelist">${c.places.map(p => `<li><span class="n num">${p.n}×</span><span>${p.kind === 'unassigned' ? '<i class="muted">Free</i>' : `${PLACE[p.kind]} · <a href="#" data-go="${p.kind}">${esc(p.name)}</a>`}</span></li>`).join('')}</ul></dd></dl>
+  </div></div>
+  <div class="foot"><a class="btn btn-ghost" href="card.html" title="The mock's card page shows Sol Ring">Card page</a></div>`;
+}
+
+// ── Menus: a popover with a mouse on a wide screen, a sheet on a phone ──
+const ADD = [['photo', 'From a photo…'], ['paste', 'Paste a list…'], ['csv', 'Import a CSV…'], ['order', 'Import an order…']];
+const MORE = [['wishlist', 'Wishlist'], ['value', 'Value over time'], ['-'], ['export', 'Export CSV']];
+const SORTMENU = () => [...Object.entries(SORTS).map(([k, s]) => [`sort:${k}`, (S.sort === k ? '✓ ' : '') + 'Sort by ' + s.label.toLowerCase()]), ['-'],
+  ...Object.entries(GROUPS).map(([k, g]) => [`group:${k}`, (S.group === k ? '✓ ' : '') + (k === 'none' ? 'No grouping' : 'Group by ' + g.label.toLowerCase())])];
+function menu(anchor, items) {
+  const html = `<div class="menu-list" role="menu">${items.map(([k, l]) => k === '-' ? '<hr>' : `<button role="menuitem" data-act="${k}">${l}</button>`).join('')}</div>`;
+  if (phone.matches) { DD.openSheet(sheet, html); return; }
+  const r = anchor.getBoundingClientRect(), pop = $('pop');
+  pop.innerHTML = html; pop.hidden = false;
+  pop.style.top = r.bottom + scrollY + 4 + 'px';
+  pop.style.left = Math.max(8, r.right + scrollX - pop.offsetWidth) + 'px';
+}
+function act(k) {
+  $('pop').hidden = true; sheet.hidden = true;
+  const [verb, arg] = k.split(':');
+  if (verb === 'sort') { S.sort = arg; $('sort').value = arg; return render(); }
+  if (verb === 'group') { S.group = arg; $('group').value = arg; return render(); }
+  toast({ photo: 'Opens the photo upload', paste: 'Opens the paste-a-list flow', csv: 'Opens the CSV import', order: 'Opens the order import', wishlist: 'Opens the wishlist',
+    value: 'Opens the collection value chart', export: 'Downloads the collection as CSV', help: 'Opens the search syntax sheet', deck: 'Opens the deck page', cube: 'Opens the cube page' }[k] || k);
+}
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2200);
+}
+
+// ── Wiring ─────────────────────────────────────────────────
+function wire() {
+  sheet = DD.sheetHost();
+  $('group').innerHTML = Object.entries(GROUPS).map(([k, g]) => `<option value="${k}">${g.label}</option>`).join('');
+  $('sort').innerHTML = Object.entries(SORTS).map(([k, s]) => `<option value="${k}">${s.label}</option>`).join('');
+  $('group').onchange = e => { S.group = e.target.value; render(); };
+  $('sort').onchange = e => { S.sort = e.target.value; render(); };
+  $('q').oninput = e => { S.q = e.target.value; render(); };
+  $('where').onclick = e => { const b = e.target.closest('[data-w]'); if (b) { S.where = b.dataset.w; render(); } };
+  $('view').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { S.view = b.dataset.v; render(); } };
+  $('addcards').onclick = e => menu(e.currentTarget, ADD);
+  $("more").onclick = e => menu(e.currentTarget, phone.matches ? [...ADD.map(([k, l]) => [k, "Add " + l[0].toLowerCase() + l.slice(1)]), ["-"], ...MORE] : MORE);
+  $('filters').onclick = e => menu(e.currentTarget, SORTMENU());
+  $('help').onclick = () => act('help');
+  DD.wire($('cards'), new Proxy({}, { get: (_, k) => CARDS[k] }), sheet, detail);
+  document.addEventListener('click', e => {
+    const go = e.target.closest('[data-go]');
+    if (go) { e.preventDefault(); e.stopImmediatePropagation(); return act(go.dataset.go); }
+    const a = e.target.closest('[data-act]');
+    if (a) { e.stopImmediatePropagation(); return act(a.dataset.act); }
+    if (e.target.closest('[data-reset]')) { S.q = ''; $('q').value = ''; S.where = 'all'; return render(); }
+    if (!e.target.closest('#pop, #addcards, #more, #filters')) $('pop').hidden = true;
+  }, true);
+  addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; if (e.key === 'Enter' && e.target.matches('.row, .tile')) e.target.click(); });
+}
+
+Promise.all([fetch('data/collection-page1.json').then(r => r.json()), fetch('data/collection-places.json').then(r => r.json())]).then(([page, mixed]) => {
+  CARDS = toCards(page.results, mixed);
+  wire(); render();
+});
+</script>
+</body>
+</html>
