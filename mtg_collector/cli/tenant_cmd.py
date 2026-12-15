@@ -154,6 +154,11 @@ def _create(conn, args):
 
 def _list(conn, args):
     rows = registry.list_tenants(conn)
+    try:
+        keycrypt.master_key()
+    except keycrypt.MasterKeyError as exc:
+        # Without this, KEY "no" reads as "this tenant never set one".
+        print(f"{exc}; `mtg tenant set-key` will fail until a master key is set")
     if not rows:
         print("no tenants")
         return

@@ -231,12 +231,82 @@ def test_reset_photo_without_a_key_deletes_nothing(photos, monkeypatch):
     assert filed(photos) == before
 
 
+def web(world, path, **request):  # noqa: F811
+    """A web request as alice, whatever it is answered with."""
+    r = world.client.post(
+        path, headers={"Authorization": f"Bearer {world.tokens['alice']}"}, **request)
+    return r.status_code, r.json()
+
+
+WEB_REFUSAL = (503, {"error": NO_KEY_MESSAGE})
+JPG = ("other.jpg", b"x", "image/jpeg")
+#: Every entry point that would queue recognition: how to call it, and its refusal.
+INGEST_ENTRY_POINTS = {
+    "web upload": (lambda world, image_id: web(
+        world, "/api/ingest2/upload", files={"file": JPG}), WEB_REFUSAL),
+    "web reset": (lambda world, image_id: web(
+        world, "/api/ingest2/reset", json={"image_id": image_id}), WEB_REFUSAL),
+    "web corners": (lambda world, image_id: web(
+        world, "/api/corners/detect", files={"file": JPG}), WEB_REFUSAL),
+    "upload_photo": (lambda world, image_id: world.refused(
+        "upload_photo", filename="other.jpg", image=b64(b"x")), NO_KEY_MESSAGE),
+    "reset_photo": (lambda world, image_id: world.refused(
+        "reset_photo", id=image_id), NO_KEY_MESSAGE),
+    "detect_corners": (lambda world, image_id: world.refused(
+        "detect_corners", filename="other.jpg", image=b64(b"x")), NO_KEY_MESSAGE),
+}
+
+
+@pytest.mark.parametrize("entry_point", INGEST_ENTRY_POINTS)
+def test_an_ingest_entry_point_refuses_a_keyless_tenant_and_changes_nothing(
+        photos, monkeypatch, entry_point):
+    call, refusal = INGEST_ENTRY_POINTS[entry_point]
+    image_id = recognised(photos)
+    photos.ok("confirm_photo_cards", id=image_id)
+    monkeypatch.delenv("MTGC_FAKE_AGENT")
+
+    def state():
+        return (sorted(photos.store), filed(photos),
+                mcp_world.query(photos.db, "SELECT id, status FROM ingest_images ORDER BY id"))
+
+    before = state()
+
+    assert (call(photos, image_id), state()) == (refusal, before)
+
+
 def test_a_web_upload_is_recognised_in_the_uploaders_own_database(photos):
     image_id = web_upload(photos)
     idle(photos)
 
     assert mcp_world.query(photos.db, "SELECT status FROM ingest_images WHERE id = ?",
                            (image_id,)) == [("DONE",)]
+
+
+def test_a_waiting_photo_the_tenant_cannot_have_recognised_says_recognition_is_off(
+        photos, monkeypatch):
+    with closing(sqlite3.connect(photos.db)) as conn, conn:
+        waiting, running = (conn.execute(
+            "INSERT INTO ingest_images (filename, stored_name, md5, status, created_at,"
+            " updated_at) VALUES (?, ?, ?, ?, '2026-12-14', '2026-12-14')",
+            (name, name, name, status)).lastrowid
+            for name, status in (("a.jpg", "READY_FOR_OCR"), ("b.jpg", "PROCESSING")))
+
+    def shown():
+        page = photos.api("GET", "/api/ingest2/recent")
+        tool = photos.ok("list_photos")["photos"]
+        one = photos.api("GET", f"/api/ingest2/recent?id={waiting}")
+        seen = {p["id"]: p["border_status"] for p in page}
+        assert seen == {p["id"]: p["border_status"] for p in tool}
+        assert seen[waiting] == one[0]["border_status"]
+        return seen
+
+    monkeypatch.delenv("MTGC_FAKE_AGENT")
+    # The host's own key is not the tenant's: it must not make this photo recognisable.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "host-key")
+    assert shown() == {waiting: "recognition_off", running: "processing"}
+
+    monkeypatch.setenv("MTGC_FAKE_AGENT", "1")
+    assert shown() == {waiting: "processing", running: "processing"}
 
 
 # --- review and confirm ----------------------------------------------------------

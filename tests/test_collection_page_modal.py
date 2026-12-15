@@ -19,6 +19,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
+from mtg_collector.tenancy.apikey import NO_KEY_MESSAGE
 from tests.legacy_handler import BoundCrackPackHandler
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
@@ -109,6 +110,8 @@ def _fulfill(route):
         file = STATIC / "recent.html"
     elif path == "/disambiguate":
         file = STATIC / "disambiguate.html"
+    elif path == "/upload":
+        file = STATIC / "upload.html"
     elif path.startswith("/static/"):
         file = STATIC / path.removeprefix("/static/")
     else:
@@ -472,6 +475,34 @@ def test_recent_shows_the_servers_refusal_of_an_ingest_correction(page, action, 
     assert alerts == [refusal]
 
 
+def test_upload_shows_the_servers_refusal_where_the_thumbnails_would_go(page):
+    page.route("**/api/ingest2/upload", lambda route: route.fulfill(
+        status=503, content_type="application/json", body=json.dumps({"error": NO_KEY_MESSAGE})))
+    page.goto("https://collection.test/upload")
+
+    page.locator("#file-input").set_input_files(
+        files=[{"name": "card.jpg", "mimeType": "image/jpeg", "buffer": b"x"}])
+
+    expect(page.get_by_text(NO_KEY_MESSAGE)).to_be_visible()
+    assert page.locator(".image-card").count() == 0
+    assert not page.get_by_text("View Recent Images").is_visible()
+
+
+def test_upload_shows_the_accepted_photos_and_names_the_collisions(page):
+    reply = {"uploaded": [{"id": 7, "filename": "card.jpg", "stored_name": "card.jpg"}],
+             "collisions": ["held.jpg"]}
+    page.route("**/api/ingest2/upload", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(reply)))
+    page.goto("https://collection.test/upload")
+
+    page.locator("#file-input").set_input_files(
+        files=[{"name": "card.jpg", "mimeType": "image/jpeg", "buffer": b"x"}])
+
+    expect(page.get_by_text("Already exists: held.jpg")).to_be_visible()
+    expect(page.locator(".image-card")).to_have_count(1)
+    expect(page.get_by_text("View Recent Images")).to_be_visible()
+
+
 def _capture_adds(page):
     """Record what each POST to the add endpoint carries; answer it as added."""
     posted = []
@@ -586,6 +617,36 @@ def test_recent_shows_the_servers_refusal_of_a_card_correction(page, script):
         page.evaluate(script)
 
     assert alerts == [refusal]
+
+
+def _recent_lists(page, *statuses):
+    """Load /recent over one waiting photo per border_status, numbered from 7."""
+    photos = [{"id": 7 + i, "filename": f"{i}.jpg", "stored_name": f"{i}.jpg",
+               "status": "READY_FOR_OCR", "border_status": status, "error_message": None,
+               "cards": [], "crop": None} for i, status in enumerate(statuses)]
+    page.route("**/api/ingest2/recent", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(photos)))
+    page.goto("https://collection.test/recent")
+
+
+def test_recent_says_recognition_is_off_instead_of_processing(page):
+    _recent_lists(page, "recognition_off")
+    note = page.get_by_text("Recognition is off: no API key set")
+
+    expect(note).to_be_visible()
+    expect(page.locator("#summary")).to_have_text("1 image(s): 1 recognition off")
+    page.locator("#view-toggle").click()  # table view hides the grid overlays
+    expect(note).to_be_visible()
+    note.click()  # its detail panel: nothing has looked for cards in it
+    expect(page.locator("#accordion-panel .card-title")).to_have_text(
+        "Recognition is off: no API key set")
+
+
+def test_recent_polls_a_processing_photo_and_not_one_with_recognition_off(page):
+    _recent_lists(page, "recognition_off", "processing")
+
+    expect(page.locator("#summary")).to_have_text("2 image(s): 1 processing, 1 recognition off")
+    assert page.evaluate("[...activePolls.keys()]") == [8]
 
 
 def test_recent_confirms_the_printing_and_finish_picked_from_the_card_field(page):

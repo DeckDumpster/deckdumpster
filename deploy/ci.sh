@@ -398,6 +398,11 @@ if _needs_container; then
     mtgc_store_adopt_instance "$INSTANCE"
     mtgc_store_activate
 
+    # This instance holds no Anthropic key, and a keyless tenant's photo upload is
+    # refused, so the integration tier's uploads need the offline fake agent.
+    echo "MTGC_FAKE_AGENT=1" >> "$HOME/.config/mtgc/${INSTANCE}.env"
+    systemctl --user restart "mtgc-${INSTANCE}"
+
     echo "==> Wait for server"
     wait_for_server
 fi
