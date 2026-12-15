@@ -290,7 +290,7 @@ def test_a_cube_held_copy_names_its_cube_and_offers_release_instead_of_a_deck(pa
     assert link.inner_text() == "Vintage <Cube>"
     assert copies.locator(".copy-add-to-deck, .copy-add-to-binder").count() == 0
 
-    with page.expect_request("**/api/cubes/7/release"):
+    with page.expect_response("**/api/cubes/7/release"):
         copies.locator(".copy-release-cube").click()
 
     assert posts == [("https://collection.test/api/cubes/7/release", {"copy_ids": [5]})]
@@ -311,7 +311,7 @@ def test_card_detail_names_the_holding_cube_and_releases_from_it(page, monkeypat
 
     assert copies.locator('a[href="/cubes/7"]').inner_text() == "Vintage <Cube>"
     assert copies.locator(".copy-add-to-deck, .copy-add-to-binder").count() == 0
-    with page.expect_request("**/api/cubes/7/release"):
+    with page.expect_response("**/api/cubes/7/release"):
         copies.locator(".copy-release-cube").click()
     assert posts == [{"copy_ids": [5]}]
 
@@ -414,7 +414,7 @@ def test_bulk_add_to_deck_leaves_out_the_copies_a_cube_holds(page):
     page.locator(".collection-table tbody tr .row-sel-cb").check()
     page.locator("#sel-deck-btn").click()
     page.locator("#assign-deck-select").select_option("3")
-    with page.expect_request("**/api/decks/3/cards"):
+    with page.expect_response("**/api/decks/3/cards"):
         page.evaluate("assignSelectedToDeck()")
 
     assert posted[0]["collection_ids"] == [6]
@@ -665,7 +665,8 @@ def test_recent_confirms_the_printing_and_finish_picked_from_the_card_field(page
     }""")
     page.locator("#acc-search-input-7").fill("bolt")
 
-    with page.expect_request("**/api/ingest2/correct"):
+    # The response, not the request: `confirm` has run only once there is one.
+    with page.expect_response("**/api/ingest2/correct"):
         page.locator(".ac-item", has_text="foil").last.click()
 
     assert (sent[0]["printing_id"], sent[0]["finish"]) == ("p-bolt", "foil")
