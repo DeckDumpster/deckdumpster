@@ -60,7 +60,6 @@
       "cn": "2683",
       "rarity": "rare",
       "artist": "Olena Richards",
-      "treatment": "Borderless · inverted",
       "finishes": [
         "nonfoil",
         "foil"
@@ -78,6 +77,10 @@
             "kind": "unassigned"
           }
         }
+      ],
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
       ]
     },
     {
@@ -86,7 +89,6 @@
       "cn": "316",
       "rarity": "rare",
       "artist": "Barbara Rosiak",
-      "treatment": "Borderless · showcase",
       "finishes": [
         "nonfoil"
       ],
@@ -103,6 +105,10 @@
             "kind": "unassigned"
           }
         }
+      ],
+      "border_color": "borderless",
+      "frame_effects": [
+        "showcase"
       ]
     },
     {

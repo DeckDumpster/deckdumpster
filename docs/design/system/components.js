@@ -25,6 +25,16 @@ const DD = (() => {
     if (small) cls.push('frame-sm');
     return `<span class="${cls.join(' ')}"><img loading="lazy" src="${esc(c.image)}" alt="${esc(c.name)}"></span>`;
   }
+  // Printing treatments as the collection listing writes them: two-letter shorthands, the full name on hover.
+  const TREATMENTS = [
+    [c => c.border_color === 'borderless', 'BL', 'Borderless'],
+    [c => fe(c).includes('showcase'), 'SC', 'Showcase frame'],
+    [c => fe(c).includes('extendedart'), 'EA', 'Extended art'],
+    [c => c.full_art && c.border_color !== 'borderless', 'FA', 'Full art'],
+    [c => fe(c).includes('inverted'), 'IN', 'Inverted frame'],
+    [c => c.promo, 'P', 'Promo']];
+  const fe = c => Array.isArray(c.frame_effects) ? c.frame_effects : JSON.parse(c.frame_effects || '[]');
+  const treatments = c => TREATMENTS.filter(([t]) => t(c)).map(([, s, l]) => `<span class="tag" title="${l}">${s}</span>`).join('');
   const price = v => v == null ? '<span class="muted">—</span>' : '$' + Number(v).toFixed(2);
   const shortName = n => String(n).split(' // ')[0];
 
@@ -135,5 +145,5 @@ const DD = (() => {
     return s;
   }
 
-  return { browsing: null, frame, esc, merge, flags, cost, setmark, price, row, list, tiles, table, detail, groups, typeOf, wire, openSheet, sheetHost };
+  return { browsing: null, frame, treatments, esc, merge, flags, cost, setmark, price, row, list, tiles, table, detail, groups, typeOf, wire, openSheet, sheetHost };
 })();

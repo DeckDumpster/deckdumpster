@@ -39,6 +39,7 @@
 @media (max-width: 599px) { .hero .cap { margin-top: 0; } }
 .hero .pset { font-weight: var(--weight-strong); }
 .hero .pmeta { color: var(--text-muted); font-size: var(--text-xs); margin-top: var(--space-1); }
+.hero .pline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 6px; }
 .hero .figs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-top: var(--space-3); }
 .hero .fig { padding: var(--space-2) var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .hero .fig b { display: block; font-size: var(--text-lg); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
@@ -174,7 +175,7 @@ function render() {
   $('hero').innerHTML = `${DD.frame(asFrame(p, p.finishes.length === 1 ? p.finishes[0] : 'nonfoil'))}
     <div class="cap">
       <div class="pset">${esc(p.set_name)}</div>
-      <div class="pmeta">${DD.setmark(p)} · ${esc(p.rarity)}${p.treatment ? ' · ' + esc(p.treatment) : ''}</div>
+      <div class="pmeta pline">${DD.setmark(p)}${DD.treatments(p)}</div>
       <div class="pmeta">${esc(p.artist)} · ${p.finishes.map(f => f === 'nonfoil' ? 'non-foil' : f).join(', ')}</div>
       <div class="figs"><div class="fig"><b>${money(p.tcg)}</b><small>TCGplayer market</small></div><div class="fig"><b>${money(p.ck_buy)}</b><small>Card Kingdom buys at</small></div></div>
       <div class="buyrow"><button class="btn" id="buy" aria-haspopup="menu">Buy ▾</button></div>
@@ -193,7 +194,8 @@ function render() {
       ${DD.frame(asFrame(x), { small: true })}
       <span class="qty num">${x.copies.length}×</span>
       ${DD.setmark(x)}
-      <span class="pname"><b>${esc(x.set_name)}</b><small><span class="only-phone">${x.set} #${x.cn} · </span>${esc(x.treatment || x.artist)}</small></span>
+      <span class="pname"><b>${esc(x.set_name)}</b><small><span class="only-phone">${x.set} #${x.cn} · </span>${esc(x.artist)}</small></span>
+      <span class="tags">${DD.treatments(x)}</span>
       <span class="price num">${money(x.tcg)}</span>
     </div>
     ${x.copies.map((c, j) => copyRow(c, i, j)).join('')}`).join('');
