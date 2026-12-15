@@ -13,7 +13,11 @@
 <style>
 /* Page layout only, in tokens. Everything else is a component from components.css. */
 .phead .meterbox { max-width: 640px; margin-top: var(--space-3); }
-.toolbar .search { max-width: 320px; }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
+/* How many cards the search leaves, inside the search at its right edge. */
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; background: var(--surface); padding-left: var(--space-2); }
+.toolbar .tcount b { color: var(--text); }
+.toolbar .search:has(.tcount:not(:empty)) .field { padding-right: 84px; }
 @media (max-width: 1023px) { .toolbar .search { max-width: none; } }
 .cardlist .group:first-child { margin-top: var(--space-3); }
 .tiles-wrap { padding: 0 var(--space-4) var(--space-12); }
@@ -67,13 +71,10 @@
 
 <div class="stickybar" id="stickybar">
 <div class="toolbar" id="toolbar">
-  <div class="search"><input class="field" id="q" placeholder="Search this cube" aria-label="Search this cube"></div>
-  <div class="seg only-wide" role="group" aria-label="Status" id="status"></div>
-  <div class="pips only-wide" role="group" aria-label="Colour" id="pips"></div>
-  <label class="lsel only-wide">Group <select class="select" id="group"></select></label>
-  <label class="lsel only-wide">Sort <select class="select" id="sort"></select></label>
-  <button class="btn only-narrow" id="filters">Filters<span class="num" id="nfilt"></span></button>
+  <!-- The search is the only filter: status, colour, type and the rest are terms in it (is:missing c:r t:zombie). -->
+  <div class="search"><input class="field" id="q" placeholder="Search this cube (e.g. is:missing c:r)" aria-label="Search this cube"><span class="tcount" id="tcount" aria-live="polite"></span></div>
   <div class="seg" role="group" aria-label="View" id="view"></div>
+  <button class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
 </div>
 <div class="chips" id="colchips" hidden role="group" aria-label="Colour"></div>
 </div>
@@ -175,7 +176,8 @@ function renderHead() {
   const seg = [['held', t.held, 'held'], ['other', t.other, 'other printing'], ['ordered', t.ordered, 'on order'], ['missing', t.missing, 'missing']];
   $('meter').innerHTML = seg.map(([k, n]) => n ? `<i class="m-${k}" style="width:${n / copies * 100}%"></i>` : '').join('');
   $('meter').setAttribute('aria-label', seg.map(([, n, l]) => `${n} ${l}`).join(', ') + ` of ${copies} copies`);
-  $('legend').innerHTML = seg.map(([k, n, l]) => `<span class="m-${k}${n ? '' : ' not-phone'}"><b class="num">${n}</b> ${l}</span>`).join('') + `<span class="muted not-phone" style="margin-left:auto">${copies - t.missing} of ${copies} copies</span>`;
+  // Each count is the search for it: a click puts is:missing (and the rest) in the search; again, clears it.
+  $('legend').innerHTML = seg.map(([k, n, l]) => n ? `<button class="m-${k}" data-q="is:${k}" aria-pressed="${S.q.trim() === 'is:' + k}" title="Search is:${k}"><b class="num">${n}</b> ${l}</button>` : `<span class="m-${k} not-phone"><b class="num">0</b> ${l}</span>`).join('') + `<span class="muted not-phone" style="margin-left:auto">${copies - t.missing} of ${copies} copies</span>`;
   $('buy').hidden = !t.missing;
   $('buy').textContent = `Buy ${t.missing} missing ▾`;
   // Tabs only when there is a choice: Packs when the cube has packs; History is reached from ⋯ and stays a tab while open.
@@ -191,30 +193,30 @@ function counts() {
   return n;
 }
 function renderToolbar() {
-  const n = counts();
-  $('status').innerHTML = [['all', 'All'], ['ordered', 'On order'], ['other', 'Other printing'], ['missing', 'Missing']]
-    .map(([k, l]) => `<button data-status="${k}" aria-pressed="${S.status === k}"${n[k] || k === 'all' ? '' : ' disabled'}>${l} <span class="num muted">${n[k]}</span></button>`).join('');
-  $('pips').innerHTML = COLOURS.slice(0, 7).map(([k, l, ms]) => `<button data-colour="${k}" aria-pressed="${S.colours.has(k)}" aria-label="${l}" title="${l}"><i class="ms ${ms} ms-cost"></i></button>`).join('');
-  $('group').innerHTML = Object.entries(GROUPS).map(([k, g]) => `<option value="${k}"${S.group === k ? ' selected' : ''}>${g.label}</option>`).join('');
-  $('sort').innerHTML = Object.entries(SORTS).map(([k, s]) => `<option value="${k}"${S.sort === k ? ' selected' : ''}>${s.label}</option>`).join('');
   $('view').innerHTML = VIEWS.map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone only-wide"> ${l}</span></button>`).join('');
-  const f = (S.status !== 'all') + S.colours.size;
-  $('nfilt').textContent = f ? ` · ${f}` : '';
+  // With a search, how many of the cube's cards it leaves.
+  const n = S.q.trim() ? visible().length : null;
+  $('tcount').innerHTML = n == null ? '' : `<b class="num">${n}</b> of ${CARDS.length}`;
 }
+// Group and sort: one menu, since neither filters anything.
+const VIEWMENU = () => `<div class="menu-list" role="menu"><div class="mhead">Group by</div>${Object.entries(GROUPS).map(([k, g]) => `<button role="menuitemradio" aria-checked="${S.group === k}" data-group="${k}">${S.group === k ? '✓ ' : ''}${g.label}</button>`).join('')}
+  <hr><div class="mhead">Sort by</div>${Object.entries(SORTS).map(([k, s]) => `<button role="menuitemradio" aria-checked="${S.sort === k}" data-sortby="${k}">${S.sort === k ? '✓ ' : ''}${s.label}</button>`).join('')}</div>`;
 
 // ── Cards ──────────────────────────────────────────────────
 function visible() {
   const terms = S.q.trim().toLowerCase().match(/\S+/g) || [];
-  // The terms a click on the list writes (t:, s:, r:, mv=), and words matched against the name, type and text.
+  // The cube's own terms (is:missing, is:ordered, is:other, is:held; c: a colour group, w u b r g m c l),
+  // the terms a click on the list writes (t:, s:, r:, mv=), and words matched against the name, type and text.
   const hit = (c, t) => { let m;
+    if ((m = t.match(/^is:(missing|ordered|other|held)$/))) return c.states[m[1]] > 0;
+    if ((m = t.match(/^-is:(missing|ordered|other|held)$/))) return !c.states[m[1]];
+    if ((m = t.match(/^c:([wubrgmcl]+)$/))) return m[1].includes(colourOf(c).toLowerCase());
     if ((m = t.match(/^t:(.+)/))) return c.type_line.toLowerCase().includes(m[1]);
     if ((m = t.match(/^s:(.+)/))) return c.set_code === m[1];
     if ((m = t.match(/^r:(.)/))) return c.rarity[0] === m[1];
     if ((m = t.match(/^mv=(\d+)/))) return c.cmc === +m[1];
     return c.name.toLowerCase().includes(t) || c.type_line.toLowerCase().includes(t) || (c.oracle || '').toLowerCase().includes(t); };
-  return CARDS.filter(c => (S.status === 'all' || c.states[S.status] > 0)
-    && (!S.colours.size || S.colours.has(colourOf(c)))
-    && terms.every(t => hit(c, t)));
+  return CARDS.filter(c => terms.every(t => hit(c, t)));
 }
 function grouped(cards, dim) {
   const g = GROUPS[dim], by = {};
@@ -309,7 +311,7 @@ function renderCards() {
   // Edit works on rows: columns view switches to the list while editing (steppers don't fit dense rows).
   const view = S.edit && S.view === 'columns' ? 'list' : S.view;
   $('colchips').hidden = true;
-  $('cards').innerHTML = !cards.length ? `<div class="empty"><p>No cards match.</p><button class="btn" data-reset>Clear filters</button></div>`
+  $('cards').innerHTML = !cards.length ? `<div class="empty"><p>No cards match <b>${esc(S.q.trim())}</b>.</p><button class="btn" data-reset>Clear search</button></div>`
     : view === 'columns' ? renderColumns(cards) : view === 'images' ? renderImages(cards) : renderList(cards);
   if (view === 'columns') layoutColumns();
   document.documentElement.style.setProperty('--stickyh', $('stickybar').offsetHeight + 'px');
@@ -353,7 +355,9 @@ const MORE = () => [
   ['rename', 'Rename…'], ['paste', 'Replace list from paste…'], ['rule', 'Rebuild list from rule…'], ['pack', 'Add a pack…'], ['history', 'Change history'], ['-'], ['delete', 'Delete cube…', 'danger']];
 const BUY = () => [['tcg', 'TCGplayer'], ['ck', 'Card Kingdom'], ['copy', 'Copy list']];
 function menu(anchor, items) {
-  const html = `<div class="menu-list" role="menu">${items.map(([k, l, cls]) => k === '-' ? '<hr>' : `<button role="menuitem" data-act="${k}"${cls ? ` class="${cls}"` : ''}>${l}</button>`).join('')}</div>`;
+  showMenu(anchor, `<div class="menu-list" role="menu">${items.map(([k, l, cls]) => k === '-' ? '<hr>' : `<button role="menuitem" data-act="${k}"${cls ? ` class="${cls}"` : ''}>${l}</button>`).join('')}</div>`);
+}
+function showMenu(anchor, html) {
   if (phone.matches) { DD.openSheet(sheet, html); return; }
   const r = anchor.getBoundingClientRect(), pop = $('pop');
   pop.innerHTML = html; pop.hidden = false;
@@ -372,6 +376,7 @@ function toast(msg) {
   $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
   clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2200);
 }
+function setQuery(q) { S.q = q; $('q').value = q; render(); }
 function toggleEdit() { S.edit = !S.edit; render(); if (S.edit && !phone.matches) $('add').focus(); }
 
 // Edits are local to the mock: each one re-renders, as the page will after the save returns.
@@ -391,12 +396,12 @@ function wire() {
   DD.wire($('cards'), new Proxy({}, { get: (_, k) => CARDS[k] }), sheet, detail);
   // Row controls in edit mode act in place, before DD.wire's open-the-sheet click.
   $('cards').addEventListener('click', e => {
-    if (e.target.closest('[data-reset]')) { S.status = 'all'; S.colours.clear(); S.q = ''; $('q').value = ''; return render(); }
+    if (e.target.closest('[data-reset]')) return setQuery('');
     // The list's header sorts it; a value with data-q (a type word, a set) goes in the search.
     const srt = e.target.closest('[data-sort]');
     if (srt) { e.stopImmediatePropagation(); const k = srt.dataset.sort; S.ldir = S.lsort === k ? (S.ldir === 'asc' ? 'desc' : 'asc') : (['price', 'qty'].includes(k) ? 'desc' : 'asc'); S.lsort = k; const back = Object.entries(SORT_COL).find(([, [c, d]]) => c === k && d === S.ldir); if (back) S.sort = back[0]; renderToolbar(); return renderCards(); }
     const dq = e.target.closest('[data-q]');
-    if (dq) { e.preventDefault(); e.stopImmediatePropagation(); S.q = dq.dataset.q; $('q').value = S.q; return renderCards(); }
+    if (dq) { e.preventDefault(); e.stopImmediatePropagation(); return setQuery(dq.dataset.q); }
     if (e.target.closest('.ctable a[href]')) { e.stopImmediatePropagation(); return; }
     const el = e.target.closest('[data-i]'), ctl = e.target.closest('[data-step],[data-cut],[data-pick]');
     if (!el || !ctl) return;
@@ -415,12 +420,17 @@ function wire() {
     else if (e.target.closest('[data-pick]')) toast('Printing picker: the line\'s printings, owned first');
   });
   $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; render(); } };
-  $('status').onclick = e => { const b = e.target.closest('[data-status]'); if (b && !b.disabled) { S.status = b.dataset.status; render(); } };
-  $('pips').onclick = e => { const b = e.target.closest('[data-colour]'); if (!b) return; const k = b.dataset.colour; S.colours.has(k) ? S.colours.delete(k) : S.colours.add(k); render(); };
-  $('group').onchange = e => { S.group = e.target.value; render(); };
-  $('sort').onchange = e => { setSort(e.target.value); render(); };
+  $('legend').onclick = e => { const b = e.target.closest('[data-q]'); if (b) setQuery(S.q.trim() === b.dataset.q ? '' : b.dataset.q); };
+  $('viewmore').onclick = e => { e.stopPropagation(); showMenu($('viewmore'), VIEWMENU()); };
+  // Group and sort choices, from the popover or the phone's sheet.
+  document.addEventListener('click', e => {
+    const g = e.target.closest('[data-group]'), so = e.target.closest('[data-sortby]');
+    if (!g && !so) return;
+    if (g) S.group = g.dataset.group; else setSort(so.dataset.sortby);
+    $('pop').hidden = true; sheet.hidden = true; render();
+  });
   $('view').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; render(); } };
-  $('q').oninput = e => { S.q = e.target.value; renderCards(); };
+  $('q').oninput = e => { S.q = e.target.value; renderHead(); renderToolbar(); renderCards(); };
   $('colchips').onclick = e => { const b = e.target.closest('[data-jump]'); if (b) $('g-' + b.dataset.jump)?.scrollIntoView({ behavior: 'smooth' }); };
   $('edit').onclick = toggleEdit;
   $('add').onkeydown = e => { if (e.key === 'Enter' && e.target.value.trim()) { toast(`Added ${e.target.value.trim()}`); e.target.value = ''; } };
@@ -429,33 +439,9 @@ function wire() {
   $('pop').onclick = e => { const a = e.target.closest('[data-act]'); if (a) act(a.dataset.act); };
   document.addEventListener('click', e => { if (!e.target.closest('#pop')) $('pop').hidden = true; });
   addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; });
-  $('filters').onclick = openFilters;
   new ResizeObserver(layoutColumns).observe($('cards'));
   phone.addEventListener('change', render);
 }
-
-// Filters sheet (below 1024px): status, colour, group and sort as chips; Show N applies.
-function openFilters() {
-  const n = counts(), chipset = (name, items) => `<span class="label">${name}</span><div class="chips wrap" style="margin-bottom:var(--space-4)">${items}</div>`;
-  DD.openSheet(sheet, `<h2>Filters</h2>
-    ${chipset('Status', [['all', 'All'], ['ordered', 'On order'], ['other', 'Other printing'], ['missing', 'Missing']].map(([k, l]) => `<button class="chip" data-f-status="${k}" aria-pressed="${S.status === k}"${n[k] || k === 'all' ? '' : ' disabled'}>${l} <span class="num">${n[k]}</span></button>`).join(''))}
-    ${chipset('Colour', COLOURS.slice(0, 7).map(([k, l, ms]) => `<button class="chip" data-f-colour="${k}" aria-pressed="${S.colours.has(k)}"><i class="ms ${ms} ms-cost"></i>${l}</button>`).join(''))}
-    ${chipset('Group by', Object.entries(GROUPS).map(([k, g]) => `<button class="chip" data-f-group="${k}" aria-pressed="${S.group === k}">${g.label}</button>`).join(''))}
-    ${chipset('Sort by', Object.entries(SORTS).map(([k, s]) => `<button class="chip" data-f-sort="${k}" aria-pressed="${S.sort === k}">${s.label}</button>`).join(''))}
-    <div class="foot"><button class="btn btn-ghost" data-f-reset>Reset</button><button class="btn btn-primary" data-f-show>Show ${visible().length} cards</button></div>`);
-}
-document.addEventListener('click', e => {
-  const b = e.target.closest('[data-f-status],[data-f-colour],[data-f-group],[data-f-sort],[data-f-reset],[data-f-show]');
-  if (!b || b.disabled) return;
-  const d = b.dataset;
-  if (d.fShow != null) { sheet.hidden = true; return render(); }
-  if (d.fReset != null) { S.status = 'all'; S.colours.clear(); S.group = 'colour'; setSort('mv'); }
-  if (d.fStatus) S.status = d.fStatus;
-  if (d.fColour) S.colours.has(d.fColour) ? S.colours.delete(d.fColour) : S.colours.add(d.fColour);
-  if (d.fGroup) S.group = d.fGroup;
-  if (d.fSort) setSort(d.fSort);
-  render(); openFilters();
-});
 
 // Design review only: mark five held lines as short, to show the Buy button and the missing state.
 $('sim').onclick = () => { S.sim = !S.sim; location.search = S.sim ? '?sim' : ''; };
