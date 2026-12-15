@@ -1,0 +1,1813 @@
+{
+  "about": "Lightning Bolt, a card with no copies in the collection: search_cards \"Lightning Bolt\" is:unowned (both pages) through data/printings.jq, 2026-12-14. Price history is get_price_history for PLST CLB-187 (all of it) and FCA 40 (sampled about twice a month).",
+  "name": "Lightning Bolt",
+  "mana_cost": "{R}",
+  "type_line": "Instant",
+  "min_rarity": "common",
+  "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+  "printings": [
+    {
+      "set": "PLST",
+      "set_name": "The List",
+      "cn": "CLB-187",
+      "rarity": "common",
+      "artist": "Irina Nordsol",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/1/3/132dc07f-74e2-4bd7-bdb1-4f5d5253c7f2.jpg?1787678033",
+      "tcg": 0.65,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "FCA",
+      "set_name": "Final Fantasy: Through the Ages",
+      "cn": "40",
+      "rarity": "uncommon",
+      "artist": "Toshitaka Matsuda",
+      "printed_name": "Thrum of the Vestige",
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/e/8/e89794ab-6070-4916-936f-2b42fe41d31b.jpg?1783906382",
+      "tcg": 0.72,
+      "ck_buy": 0.35,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": true,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "CLB",
+      "set_name": "Commander Legends: Battle for Baldur's Gate",
+      "cn": "401",
+      "rarity": "common",
+      "artist": "Phil Stone",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/c/6/c69f668b-cf28-495a-bbe1-24e9d0089fa1.jpg?1783922637",
+      "tcg": 0.83,
+      "ck_buy": 0.4,
+      "border_color": "black",
+      "frame_effects": [
+        "showcase"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "MSC",
+      "set_name": "Marvel Super Heroes Commander",
+      "cn": "806",
+      "rarity": "uncommon",
+      "artist": "Milivoj Ćeran",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/7/6/7673784e-db4b-43a1-8d55-1bb9fc1e284f.jpg?1783903008",
+      "tcg": 0.86,
+      "ck_buy": 0.35,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "M11",
+      "set_name": "Magic 2011",
+      "cn": "149",
+      "rarity": "common",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/e/7/e768c957-3a1f-42f5-853a-96942f645df5.jpg?1783941805",
+      "tcg": 0.86,
+      "ck_buy": 0.5,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "FDC",
+      "set_name": "Foundations Commander",
+      "cn": "163",
+      "rarity": "uncommon",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/0/8/0852f9f3-d7ef-4d31-93e3-93bc7c5a4ec9.jpg?1789753088",
+      "tcg": 0.88,
+      "ck_buy": 1.15,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "MM2",
+      "set_name": "Modern Masters 2015",
+      "cn": "122",
+      "rarity": "uncommon",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/6/7/677da834-7f4a-4f60-9151-de7ddcf29622.jpg?1783938404",
+      "tcg": 0.98,
+      "ck_buy": 0.5,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "PLST",
+      "set_name": "The List",
+      "cn": "E01-54",
+      "rarity": "uncommon",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/3/2/32a180dd-9641-4546-8940-9b21084f0c71.jpg?1783932042",
+      "tcg": 0.99,
+      "ck_buy": 0.45,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "PLST",
+      "set_name": "The List",
+      "cn": "A25-141",
+      "rarity": "uncommon",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/d/f/df77bf7d-546a-416b-a2fe-8038a4125af5.jpg?1783926564",
+      "tcg": 1.14,
+      "ck_buy": 0.6,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "A25",
+      "set_name": "Masters 25",
+      "cn": "141",
+      "rarity": "uncommon",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/e/3/e3285e6b-3e79-4d7c-bf96-d920f973b122.jpg?1783935143",
+      "tcg": 1.31,
+      "ck_buy": 0.95,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "E01",
+      "set_name": "Archenemy: Nicol Bolas",
+      "cn": "54",
+      "rarity": "uncommon",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/c/c/ccee0b4c-0cb0-4c0f-8ddc-bc74b8b97273.jpg?1783936148",
+      "tcg": 1.4,
+      "ck_buy": 1.4,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "2X2",
+      "set_name": "Double Masters 2022",
+      "cn": "361",
+      "rarity": "uncommon",
+      "artist": "Chuck Lukacs",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/c/8/c8c8390f-4072-454f-8dc4-174919187a47.jpg?1783921769",
+      "tcg": 1.44,
+      "ck_buy": 1.0,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "CLB",
+      "set_name": "Commander Legends: Battle for Baldur's Gate",
+      "cn": "187",
+      "rarity": "common",
+      "artist": "Irina Nordsol",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/a/e/ae5f9fb1-5a55-4db3-98a1-2628e3598c18.jpg?1783922736",
+      "tcg": 1.58,
+      "ck_buy": 1.15,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "CLU",
+      "set_name": "Ravnica: Clue Edition",
+      "cn": "141",
+      "rarity": "uncommon",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/7/7/77c6fa74-5543-42ac-9ead-0e890b188e99.jpg?1783912538",
+      "tcg": 1.65,
+      "ck_buy": 1.25,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "JMP",
+      "set_name": "Jumpstart",
+      "cn": "342",
+      "rarity": "uncommon",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/c/e/ce711943-c1a1-43a0-8b89-8d169cfb8e06.jpg?1783930384",
+      "tcg": 1.76,
+      "ck_buy": 0.6,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "IFIYW-2",
+      "rarity": "common",
+      "artist": "Justine Cruz & Adam Paquette",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/d/c/dc12105d-7536-429b-9510-4f56bfc0c497.jpg?1783904004",
+      "tcg": 1.84,
+      "ck_buy": 2.25,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "M10",
+      "set_name": "Magic 2010",
+      "cn": "146",
+      "rarity": "common",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/4/3/435589bb-27c6-4a6d-9d63-394d5092b9d8.jpg?1783942371",
+      "tcg": 1.85,
+      "ck_buy": 1.0,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "P09",
+      "set_name": "Magic Player Rewards 2009",
+      "cn": "146",
+      "rarity": "common",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/b/5/b539a9de-037a-4b7a-80a5-0514680af095.jpg?1783942349",
+      "tcg": 1.89,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "2X2",
+      "set_name": "Double Masters 2022",
+      "cn": "117",
+      "rarity": "uncommon",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/f/2/f29ba16f-c8fb-42fe-aabf-87089cb214a7.jpg?1783921885",
+      "tcg": 2.29,
+      "ck_buy": 0.65,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLZ",
+      "set_name": "The Zeta Set",
+      "cn": "63",
+      "rarity": "common",
+      "artist": "MSCHF",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/2/c/2c025b3b-a3b4-4399-9173-b855a9473b36.jpg?1787745711",
+      "tcg": 2.36,
+      "ck_buy": 1.4,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": true,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "3ED",
+      "set_name": "Revised Edition",
+      "cn": "162",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/c/b/cb9b9a9d-ae4c-4e04-bf9d-cae48f01292c.jpg?1794264438",
+      "tcg": 2.46,
+      "ck_buy": 1.0,
+      "border_color": "white",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "GN3",
+      "set_name": "Game Night: Free-for-All",
+      "cn": "83",
+      "rarity": "uncommon",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/a/6/a6de74d2-0668-49c6-a385-bf706bfed8f7.jpg?1783920269",
+      "tcg": 2.5,
+      "ck_buy": 0.95,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "4ED",
+      "set_name": "Fourth Edition",
+      "cn": "208",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/9/5/9521375e-0bc1-45ef-b513-6d332a25f9d2.jpg?1783947826",
+      "tcg": 2.57,
+      "ck_buy": 0.75,
+      "border_color": "white",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "1743",
+      "rarity": "rare",
+      "artist": "Francisco Miyara",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/2/4/24484578-7885-4125-b95f-e677d970a5a1.jpg?1783909136",
+      "tcg": 2.62,
+      "ck_buy": 1.75,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLC",
+      "set_name": "Secret Lair Countdown",
+      "cn": "83",
+      "rarity": "rare",
+      "artist": "Taurin Clarke",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/b/b/bba5ea18-4e58-42a8-b613-2178706476a6.jpg?1796615457",
+      "tcg": 2.72,
+      "ck_buy": 2.5,
+      "border_color": "borderless",
+      "frame_effects": [],
+      "full_art": true,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "PW26",
+      "set_name": "Wizards Play Network 2026",
+      "cn": "5",
+      "rarity": "rare",
+      "artist": "Fahmi Fauzi",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/b/6/b6bc6ff3-f466-4cb0-8b4e-a20d8ed129c8.jpg?1783904637",
+      "tcg": 3.02,
+      "ck_buy": 1.8,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "ATH",
+      "set_name": "Anthologies",
+      "cn": "43",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/5/2/52f85017-c88b-4302-96f2-e27b23fd702f.jpg?1783946278",
+      "tcg": 3.29,
+      "ck_buy": 1.0,
+      "border_color": "white",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "1638",
+      "rarity": "rare",
+      "artist": "Desmuncubic",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/4/f/4f43c378-9e6a-4ece-9c24-5dc08c977746.jpg?1783912016",
+      "tcg": 3.31,
+      "ck_buy": 0.75,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "STA",
+      "set_name": "Strixhaven Mystical Archive",
+      "cn": "42",
+      "rarity": "rare",
+      "artist": "Anato Finnstark",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil",
+        "etched"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/4/e/4eaac4fd-95f5-4f38-b593-0101e79a20f9.jpg?1783927429",
+      "tcg": 3.76,
+      "ck_buy": 1.5,
+      "border_color": "borderless",
+      "frame_effects": [
+        "showcase"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "BTD",
+      "set_name": "Beatdown Box Set",
+      "cn": "41",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/a/9/a9f447d7-bd08-4f35-bc09-ed335b09a0f8.jpg?1783945731",
+      "tcg": 4.1,
+      "ck_buy": 1.85,
+      "border_color": "white",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "2579",
+      "rarity": "rare",
+      "artist": "Jessica Fong",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/a/0/a050f085-dc6a-4715-8cd3-33daf3e27bfc.jpg?1788258622",
+      "tcg": 4.13,
+      "ck_buy": 1.0,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "TLE",
+      "set_name": "Avatar: The Last Airbender Eternal",
+      "cn": "32",
+      "rarity": "mythic",
+      "artist": "Viacom",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/6/8/6881d7c8-5bb7-4f8c-9f03-50fb1309d9c8.jpg?1783904851",
+      "tcg": 4.26,
+      "ck_buy": 3.25,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": true,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "1822",
+      "rarity": "rare",
+      "artist": "Mike Burns",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/5/f/5fbb6751-1072-4fc0-8b54-836d05950914.jpg?1783909199",
+      "tcg": 4.52,
+      "ck_buy": 1.0,
+      "border_color": "borderless",
+      "frame_effects": [],
+      "full_art": true,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "PF19",
+      "set_name": "MagicFest 2019",
+      "cn": "1",
+      "rarity": "rare",
+      "artist": "Kekai Kotaki",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/f/f/ff204024-20a5-4bb9-82b6-f6b4337efd60.jpg?1783933733",
+      "tcg": 4.67,
+      "ck_buy": 2.05,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": true,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "1879",
+      "rarity": "rare",
+      "artist": "Mitsuhiro Arita",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/7/1/719d571c-0740-4212-86c2-e9ef38516f6c.jpg?1783907930",
+      "tcg": 5.01,
+      "ck_buy": 1.2,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "1871",
+      "rarity": "rare",
+      "artist": "Evyn Fong",
+      "printed_name": "Vivi's Thunder Magic",
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/5/a/5a763474-5ce9-48cc-aaf8-8ca363df4430.jpg?1789284401",
+      "tcg": 5.58,
+      "ck_buy": 2.0,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "2289",
+      "rarity": "rare",
+      "artist": "Nathaniel Himawan",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/3/c/3c738171-d0dc-4cc2-8af8-1d306143db37.jpg?1783905090",
+      "tcg": 7.82,
+      "ck_buy": 5.3,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "675",
+      "rarity": "rare",
+      "artist": "Jason Rainville",
+      "printed_name": "Hadoken",
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/2/7/27740ea5-79c8-420f-bc49-6d5eac58dac5.jpg?1783924002",
+      "tcg": 8.5,
+      "ck_buy": 3.8,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLZ",
+      "set_name": "The Zeta Set",
+      "cn": "184",
+      "rarity": "common",
+      "artist": "MSCHF",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/d/1/d1f67dc6-473c-4c98-bd03-cd1e53acb7e1.jpg?1787745713",
+      "tcg": 8.86,
+      "ck_buy": 3.95,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": true,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "PTC",
+      "set_name": "Pro Tour Collector Set",
+      "cn": "gb208",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/e/d/edd88c4f-58bd-4920-b41f-037462b54915.jpg?1783947232",
+      "tcg": 10.07,
+      "ck_buy": 3.5,
+      "border_color": "gold",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "30A",
+      "set_name": "30th Anniversary Edition",
+      "cn": "157",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/5/4/54be73dd-cb3b-411b-8f48-d12ca5183dee.jpg?1783919497",
+      "tcg": 10.92,
+      "ck_buy": 5.5,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "PLST",
+      "set_name": "The List",
+      "cn": "PF19-1",
+      "rarity": "rare",
+      "artist": "Kekai Kotaki",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/0/f/0f29ea1f-a226-4ec4-8297-109e2f2b5c69.jpg?1783929639",
+      "tcg": 11.43,
+      "ck_buy": 10.0,
+      "border_color": "black",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": true,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "PTC",
+      "set_name": "Pro Tour Collector Set",
+      "cn": "mj208",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/9/8/9809473d-f793-476f-ae7e-e535b6725d65.jpg?1783947232",
+      "tcg": 12.99,
+      "ck_buy": 5.7,
+      "border_color": "gold",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "STA",
+      "set_name": "Strixhaven Mystical Archive",
+      "cn": "105",
+      "rarity": "rare",
+      "artist": "Ezoi",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil",
+        "etched"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/b/1/b14fae63-2e82-49c1-8e62-d84a65f27479.jpg?1638109702",
+      "tcg": 15.89,
+      "ck_buy": 5.75,
+      "border_color": "borderless",
+      "frame_effects": [],
+      "full_art": true,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "PTC",
+      "set_name": "Pro Tour Collector Set",
+      "cn": "et208",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/0/2/02e20655-321c-4194-ab72-b4a5473238d1.jpg?1783947232",
+      "tcg": 19.99,
+      "ck_buy": 12.0,
+      "border_color": "gold",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "2ED",
+      "set_name": "Unlimited Edition",
+      "cn": "162",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/f/f/ff1b8fc5-604a-4449-a73d-861e53642a70.jpg?1783948555",
+      "tcg": 21.74,
+      "ck_buy": 14.0,
+      "border_color": "white",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLZ",
+      "set_name": "The Zeta Set",
+      "cn": "305",
+      "rarity": "common",
+      "artist": "MSCHF",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/0/e/0ef3c273-ec92-41d0-9abe-0f99e33db4f5.jpg?1787745710",
+      "tcg": 24.58,
+      "ck_buy": 9.75,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": true,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "CEI",
+      "set_name": "Intl. Collectors' Edition",
+      "cn": "162",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/e/f/ef9047f6-5e5d-49bf-a183-4d1490b291fb.jpg?1783948425",
+      "tcg": 62.49,
+      "ck_buy": 49.0,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "CED",
+      "set_name": "Collectors' Edition",
+      "cn": "162",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/1/d/1ddc5922-f62a-4f91-809e-f959edfcfc6a.jpg?1783948488",
+      "tcg": 72.99,
+      "ck_buy": 43.0,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "30A",
+      "set_name": "30th Anniversary Edition",
+      "cn": "454",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/9/9/996a81ae-0c2d-4e74-b018-5f0ec0fcfbd3.jpg?1783919312",
+      "tcg": 307.99,
+      "ck_buy": 260.0,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "LEB",
+      "set_name": "Limited Edition Beta",
+      "cn": "162",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/b/5/b5d3dcab-2260-479d-9ef6-dfb92d4f6061.jpg?1783948623",
+      "tcg": 349.95,
+      "ck_buy": 200.0,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "LEA",
+      "set_name": "Limited Edition Alpha",
+      "cn": "161",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/d/5/d573ef03-4730-45aa-93dd-e45ac1dbaf4a.jpg?1783948684",
+      "tcg": 630.0,
+      "ck_buy": 475.0,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLP",
+      "set_name": "Secret Lair Promo",
+      "cn": "37",
+      "rarity": "rare",
+      "artist": "Peach Momoko",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/b/9/b9399b98-a545-47b2-99bb-6d8251d9ae76.jpg?1787737305",
+      "tcg": 679.98,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "901",
+      "rarity": "rare",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/0/2/0277c0b1-da97-49c1-a539-7fbaa1f77419.jpg?1783913473",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "SLP",
+      "set_name": "Secret Lair Promo",
+      "cn": "21",
+      "rarity": "rare",
+      "artist": "Toru Terada",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/0/7/074d2360-3ded-412d-90b5-2b8ab209fe47.jpg?1783910869",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "PRM",
+      "set_name": "Magic Online Promos",
+      "cn": "72886",
+      "rarity": "rare",
+      "artist": "Kekai Kotaki",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/0/7/07883c5d-1732-4322-8c67-b6dcc74bb629.jpg?1783933059",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": true,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "P10",
+      "set_name": "Magic Player Rewards 2010",
+      "cn": "1",
+      "rarity": "rare",
+      "artist": "Véronique Meignaud",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/2/8/28708c8c-4336-4d04-b43a-59a31471a9f6.jpg?1783942076",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": true,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "4BB",
+      "set_name": "Fourth Edition Foreign Black Border",
+      "cn": "208",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/3/1/310de1ef-f1b6-4b61-9d6c-6b70382a7f95.jpg?1557432201",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLC",
+      "set_name": "Secret Lair Countdown",
+      "cn": "114",
+      "rarity": "rare",
+      "artist": "Taurin Clarke",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/3/5/35187d28-3d8c-4120-8421-f5b1cb7c76b5.jpg?1796615716",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "borderless",
+      "frame_effects": [],
+      "full_art": true,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "PRM",
+      "set_name": "Magic Online Promos",
+      "cn": "36224",
+      "rarity": "common",
+      "artist": "Véronique Meignaud",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/4/0/404a819c-8b9a-4527-a312-5e0df9c27be0.jpg?1783936111",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": true,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "83",
+      "rarity": "rare",
+      "artist": "Noah Bradley",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/4/5/45184cd7-b037-4a85-a063-e622ca928d17.jpg?1783930772",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "HBG",
+      "set_name": "Alchemy Horizons: Baldur's Gate",
+      "cn": "926",
+      "rarity": "rare",
+      "artist": "Irina Nordsol",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/4/b/4bdf13fe-4b7a-4972-8163-fbf8bd359d30.jpg?1783921962",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "ME1",
+      "set_name": "Masters Edition",
+      "cn": "102",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/4/d/4dbd1cd7-521d-4a59-af53-e5cae451712f.jpg?1783942943",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "1638★",
+      "rarity": "rare",
+      "artist": "Desmuncubic",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/5/4/54199d7c-02f8-4ff0-9e43-e7bf66ef9715.jpg?1783912015",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "borderless",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "PF25",
+      "set_name": "MagicFest 2025",
+      "cn": "13",
+      "rarity": "rare",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/6/5/6580f4f9-870b-4258-8dce-48c606b90a6c.jpg?1783905642",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "PD2",
+      "set_name": "Premium Deck Series: Fire and Lightning",
+      "cn": "17",
+      "rarity": "common",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/6/7/6773a3cf-707f-4bc0-b64d-2a96b70f7975.jpg?1783941571",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "85",
+      "rarity": "rare",
+      "artist": "Robbie Trevino",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/6/a/6ab06973-6440-4b12-8947-8c412500fa41.jpg?1783930773",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "JGP",
+      "set_name": "Judge Gift Cards 1998",
+      "cn": "1",
+      "rarity": "rare",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/6/e/6e8b2951-3c66-4042-add9-b2615951ba52.jpg?1783946579",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "84",
+      "rarity": "rare",
+      "artist": "Brigitte Roka",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/6/f/6fb94c1b-8002-4d79-add0-c4dfef9019ee.jpg?1783930772",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "PRM",
+      "set_name": "Magic Online Promos",
+      "cn": "102261",
+      "rarity": "uncommon",
+      "artist": "Chuck Lukacs",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil",
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/8/a/8abac1f3-bdf5-42e2-b881-8023588978a0.jpg?1783919626",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "PRM",
+      "set_name": "Magic Online Promos",
+      "cn": "35932",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/9/8/9874de35-e062-48f4-ad45-75df3e2e12b2.jpg?1783940231",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": true,
+      "copies": []
+    },
+    {
+      "set": "J21",
+      "set_name": "Jumpstart: Historic Horizons",
+      "cn": "787",
+      "rarity": "common",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/9/8/988cd919-146e-4212-b0e4-146b87f806bd.jpg?1783925679",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "IFIYW-7",
+      "rarity": "common",
+      "artist": "Justine Cruz & Adam Paquette",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/b/d/bde26955-6de3-4212-9e1a-5e11f73ebf44.jpg?1783903996",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SLD",
+      "set_name": "Secret Lair Drop",
+      "cn": "86",
+      "rarity": "rare",
+      "artist": "Alexis Ziritt",
+      "printed_name": null,
+      "finishes": [
+        "foil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/c/3/c3eb3895-b64c-46ab-b704-3c46963920ba.jpg?1783930773",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [
+        "inverted"
+      ],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "TD0",
+      "set_name": "Magic Online Theme Decks",
+      "cn": "B21",
+      "rarity": "common",
+      "artist": "Christopher Moeller",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/d/7/d7dbd871-dc5e-4bda-9670-9e734a79b065.jpg?1783941622",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "TD0",
+      "set_name": "Magic Online Theme Decks",
+      "cn": "A60",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/d/a/dabcac3f-59e9-42e0-8c29-fbfb059a506e.jpg?1783941605",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "OLGC",
+      "set_name": "Legacy Championship",
+      "cn": "2023",
+      "rarity": "special",
+      "artist": "rk post",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/d/d/ddaa110c-ee6e-4df5-a6c8-3fdf4b89293f.jpg?1783913397",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "SUM",
+      "set_name": "Summer Magic / Edgar",
+      "cn": "162",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/f/c/fc8f431d-b7eb-4848-99dd-a5f896248145.jpg?1783947984",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "white",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    },
+    {
+      "set": "FBB",
+      "set_name": "Foreign Black Border",
+      "cn": "162",
+      "rarity": "common",
+      "artist": "Christopher Rush",
+      "printed_name": null,
+      "finishes": [
+        "nonfoil"
+      ],
+      "image": "https://cards.scryfall.io/normal/front/f/c/fcf2ea50-44af-46d7-80c9-36fc18606748.jpg?1539999140",
+      "tcg": null,
+      "ck_buy": null,
+      "border_color": "black",
+      "frame_effects": [],
+      "full_art": false,
+      "promo": false,
+      "copies": []
+    }
+  ],
+  "history": {
+    "PLST CLB-187": {
+      "tcgplayer_normal": [
+        [
+          "2026-11-11",
+          0.54
+        ],
+        [
+          "2026-11-15",
+          0.53
+        ],
+        [
+          "2026-11-19",
+          0.58
+        ],
+        [
+          "2026-11-22",
+          0.59
+        ],
+        [
+          "2026-11-25",
+          0.6
+        ],
+        [
+          "2026-11-29",
+          0.63
+        ],
+        [
+          "2026-12-02",
+          0.6
+        ],
+        [
+          "2026-12-05",
+          0.62
+        ],
+        [
+          "2026-12-08",
+          0.62
+        ],
+        [
+          "2026-12-11",
+          0.64
+        ],
+        [
+          "2026-12-13",
+          0.65
+        ]
+      ]
+    },
+    "FCA 40": {
+      "tcgplayer_normal": [
+        [
+          "2026-02-16",
+          0.41
+        ],
+        [
+          "2026-03-01",
+          0.58
+        ],
+        [
+          "2026-03-15",
+          0.91
+        ],
+        [
+          "2026-04-02",
+          0.72
+        ],
+        [
+          "2026-04-15",
+          0.81
+        ],
+        [
+          "2026-05-01",
+          1.06
+        ],
+        [
+          "2026-05-15",
+          0.81
+        ],
+        [
+          "2026-06-01",
+          0.88
+        ],
+        [
+          "2026-06-15",
+          0.93
+        ],
+        [
+          "2026-07-01",
+          0.92
+        ],
+        [
+          "2026-07-15",
+          1.13
+        ],
+        [
+          "2026-08-01",
+          0.98
+        ],
+        [
+          "2026-08-15",
+          1.05
+        ],
+        [
+          "2026-08-31",
+          0.77
+        ],
+        [
+          "2026-09-15",
+          0.85
+        ],
+        [
+          "2026-10-01",
+          0.79
+        ],
+        [
+          "2026-10-12",
+          0.93
+        ],
+        [
+          "2026-10-26",
+          0.67
+        ],
+        [
+          "2026-11-01",
+          0.64
+        ],
+        [
+          "2026-11-15",
+          1.06
+        ],
+        [
+          "2026-12-01",
+          0.67
+        ],
+        [
+          "2026-12-13",
+          0.72
+        ]
+      ],
+      "cardkingdom_buylist_normal": [
+        [
+          "2026-03-06",
+          0.4
+        ],
+        [
+          "2026-03-15",
+          0.4
+        ],
+        [
+          "2026-04-02",
+          0.25
+        ],
+        [
+          "2026-04-15",
+          0.6
+        ],
+        [
+          "2026-05-01",
+          0.4
+        ],
+        [
+          "2026-05-15",
+          0.5
+        ],
+        [
+          "2026-06-01",
+          0.25
+        ],
+        [
+          "2026-06-15",
+          0.35
+        ],
+        [
+          "2026-07-01",
+          0.4
+        ],
+        [
+          "2026-07-21",
+          0.25
+        ],
+        [
+          "2026-08-01",
+          0.25
+        ],
+        [
+          "2026-08-15",
+          1.05
+        ],
+        [
+          "2026-08-31",
+          0.8
+        ],
+        [
+          "2026-09-15",
+          0.6
+        ],
+        [
+          "2026-09-28",
+          0.35
+        ],
+        [
+          "2026-10-12",
+          0.35
+        ],
+        [
+          "2026-10-26",
+          0.35
+        ],
+        [
+          "2026-11-01",
+          0.6
+        ],
+        [
+          "2026-11-15",
+          0.6
+        ],
+        [
+          "2026-12-01",
+          0.85
+        ],
+        [
+          "2026-12-13",
+          0.35
+        ]
+      ]
+    }
+  }
+}

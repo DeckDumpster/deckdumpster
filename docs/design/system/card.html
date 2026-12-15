@@ -42,6 +42,7 @@
 .hero .pline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 6px; min-height: 18px; } /* a treatment badge's height, so the line is the same height with or without badges */
 .hero .buyrow { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
 .hero .buyrow .btn { flex: 1; }
+@media (max-width: 599px) { .hero .buyrow { grid-column: 1 / -1; margin-top: 0; } }
 
 .sect { margin-top: var(--space-8); }
 .sect > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin-bottom: var(--space-2); }
@@ -50,6 +51,11 @@
 .sect > header .stats b { color: var(--text); font-weight: var(--weight-strong); }
 .sect > header .end { margin-left: auto; display: flex; gap: var(--space-2); align-items: center; }
 .sect .after { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.sect .after:empty, .sect .after:has(> .btn[hidden]:only-child) { display: none; }
+/* No copies: one quiet line where the copies would be, and the way to change that. */
+.none { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4);
+  background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); color: var(--text-muted); }
+.none .btn { margin-left: auto; }
 .lists .lrow { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--space-3); align-items: center; min-height: var(--tap); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); }
 .lists .lrow:first-child { border-top: 0; }
 .lists .lrow .k { font-size: var(--text-xs); color: var(--text-muted); }
@@ -97,7 +103,14 @@
     <section class="sect" aria-labelledby="h-copies">
       <header><h2 id="h-copies">Your copies</h2><span class="stats" id="cstats"></span></header>
       <div class="rows" id="copies" role="grid"></div>
-      <div class="after"><button class="btn btn-ghost" id="browse">Other printings…</button></div>
+      <div class="none" id="none" hidden></div>
+      <div class="after" id="browsebar"><button class="btn btn-ghost" id="browse">Other printings…</button></div>
+    </section>
+
+    <section class="sect" id="printings" aria-labelledby="h-printings" hidden>
+      <header><h2 id="h-printings">Printings</h2><span class="stats" id="prstats"></span></header>
+      <div class="rows" id="prrows" role="grid"></div>
+      <div class="after"><button class="btn btn-ghost" id="more-pr"></button></div>
     </section>
 
     <section class="sect lists" id="lists" aria-labelledby="h-lists" hidden>
@@ -119,7 +132,7 @@
 <div class="dock" id="dock">
   <span class="muted">Design review</span>
   <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
-  <div class="seg" id="which" role="group" aria-label="Card"><button data-v="solring">Sol Ring</button><button data-v="stromkirk">Stromkirk Noble</button></div>
+  <div class="seg" id="which" role="group" aria-label="Card"><button data-v="solring">Sol Ring</button><button data-v="stromkirk">Stromkirk Noble</button><button data-v="bolt">Lightning Bolt</button></div>
   <button class="btn" id="phone">Phone frame</button>
 </div>
 <div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
@@ -150,7 +163,8 @@ const SERIES = [['tcgplayer_normal', 'TCGplayer market', 'TCG', 1], ['cardkingdo
 const RANGES = [['3M', 3], ['6M', 6], ['All', 0]];
 // Rules text with its symbols: {T} → the tap symbol, {C} → colourless mana.
 const rules = t => esc(t).replace(/\{([^}]+)\}/g, (_, s) => `<i class="ms ms-${({ T: 'tap', Q: 'untap' })[s] || s.toLowerCase().replace('/', '')} ms-cost" aria-label="{${s}}"></i>`);
-const money = v => '$' + Number(v).toFixed(2);
+const money = v => v == null ? '—' : '$' + Number(v).toFixed(2);
+const PRINTINGS_SHOWN = 10;   // printings listed before "Show all"
 const pkey = p => `${p.set} ${p.cn}`;
 const asFrame = (p, finish) => ({ name: CARD.name, rarity: p.rarity, set: p.set, image: p.image, finish });
 
@@ -166,15 +180,20 @@ function render() {
   $('oracle').innerHTML = rules(CARD.oracle_text);
 
   // The printing in view: its image, what it is, and what it costs and fetches.
-  const nCopies = p.copies.length;
+  const owned = P.some(x => x.copies.length);
   $('hero').innerHTML = `${DD.frame(asFrame(p, p.finishes.length === 1 ? p.finishes[0] : 'nonfoil'))}
     <div class="cap">
       <div class="pset">${esc(p.set_name)}</div>
+      ${p.printed_name ? `<div class="pmeta">Printed as <i>${esc(p.printed_name)}</i></div>` : ''}
       <div class="pmeta pline">${DD.setmark(p)}${DD.treatments(p)}</div>
       <div class="pmeta">${esc(p.artist)} · ${p.finishes.map(f => f === 'nonfoil' ? 'non-foil' : f).join(', ')}</div>
-      <div class="buyrow"><button class="btn" id="buy" aria-haspopup="menu" title="TCGplayer market price">Buy · <span class="num">${money(p.tcg)}</span> ▾</button></div>
-    </div>`;
+    </div>
+    <div class="buyrow"><button class="btn${owned ? '' : ' btn-primary'}" id="buy" aria-haspopup="menu" title="TCGplayer market price">Buy${p.tcg != null ? ` · <span class="num">${money(p.tcg)}</span>` : ''} ▾</button>
+        ${sellable(p) ? `<button class="btn" id="sell" aria-haspopup="menu" title="What Card Kingdom pays">Sell${p.ck_buy != null ? ` · <span class="num">${money(p.ck_buy)}</span>` : ''} ▾</button>` : ''}</div>`;
   $('buy').onclick = e => menu(e.currentTarget, BUY());
+  if ($('sell')) $('sell').onclick = e => menu(e.currentTarget, SELL());
+  // One primary action: Buy while you have none, Add a copy once you do.
+  $('add').className = owned ? 'btn btn-primary' : 'btn';
 
   // Every copy, under its printing. A printing header selects the printing in view.
   const all = P.flatMap(x => x.copies);
@@ -182,17 +201,22 @@ function render() {
   const by = k => all.filter(c => c.where.kind === k).length;
   const parts = [['deck', 'in decks'], ['cube', 'in cubes'], ['binder', 'in binders'], ['box', 'in boxes'], ['order', 'on order'], ['unassigned', 'free']]
     .map(([k, l]) => [by(k), l]).filter(([n]) => n).map(([n, l]) => `${n} ${l}`);
+  // No copies: the copies section is one line, and every printing is listed below it, cheapest first, to pick one to buy.
+  $('copies').hidden = !owned; $('browsebar').hidden = !owned; $('none').hidden = owned; $('printings').hidden = owned;
+  if (!owned) {
+    const priced = P.filter(x => x.tcg != null);
+    $('cstats').innerHTML = '';
+    $('none').innerHTML = `<span>You don't have ${esc(CARD.name)}.</span><button class="btn" data-act="want">Add to wishlist</button>`;
+    $('prstats').innerHTML = `<b>${P.length}</b> · from ${money(priced[0]?.tcg)} · cheapest first`;
+    const shown = S.allPrintings ? P : P.slice(0, Math.max(PRINTINGS_SHOWN, S.sel + 1));
+    $('prrows').innerHTML = shown.map((x, i) => printingRow(x, i, { bare: true })).join('');
+    $('more-pr').hidden = shown.length === P.length;
+    $('more-pr').textContent = `Show all ${P.length} printings`;
+    $('lists').hidden = true;
+    return renderPrice();
+  }
   $('cstats').innerHTML = `<b>${all.length}</b> ${all.length === 1 ? 'copy' : 'copies'} · <b>${P.length}</b> ${P.length === 1 ? 'printing' : 'printings'} · ${money(value)} · ${parts.join(' · ')}`;
-  $('copies').innerHTML = P.map((x, i) => `
-    <div class="prow" data-p="${i}" aria-selected="${i === S.sel}" tabindex="0" role="row">
-      ${DD.frame(asFrame(x), { small: true })}
-      <span class="qty num">${x.copies.length}×</span>
-      ${DD.setmark(x)}
-      <span class="pname"><b>${esc(x.set_name)}</b><small><span class="only-phone">${x.set} #${x.cn} · </span>${esc(x.artist)}</small></span>
-      <span class="tags">${DD.treatments(x)}</span>
-      <span class="price num">${money(x.tcg)}</span>
-    </div>
-    ${x.copies.map((c, j) => copyRow(c, i, j)).join('')}`).join('');
+  $('copies').innerHTML = P.map((x, i) => printingRow(x, i) + x.copies.map((c, j) => copyRow(c, i, j)).join('')).join('');
 
   // Lists that call for this card, and how each is filled.
   const L = CARD.lists || [];
@@ -202,6 +226,18 @@ function render() {
     <small>wants ${l.want} · prefers ${esc(l.preferred.replace(' ', ' #'))} · holds ${l.held.map(h => `${esc(h.printing.replace(' ', ' #'))} <span class="badge badge-other">other printing</span>`).join(', ')}</small></div></div>`).join('');
 
   renderPrice();
+}
+
+// A printing: a header over its copies, or (bare) a row of the printings list, which has no count column.
+function printingRow(x, i, { bare } = {}) {
+  return `<div class="prow${bare ? ' bare' : ''}" data-p="${i}" aria-selected="${i === S.sel}" tabindex="0" role="row">
+    ${DD.frame(asFrame(x), { small: true })}
+    ${bare ? '' : `<span class="qty num">${x.copies.length}×</span>`}
+    ${DD.setmark(x)}
+    <span class="pname"><b>${esc(x.set_name)}</b><small><span class="only-phone">${x.set} #${x.cn} · </span>${x.printed_name ? `<i>${esc(x.printed_name)}</i> · ` : ''}${esc(x.artist)}</small></span>
+    <span class="tags">${DD.treatments(x)}</span>
+    <span class="price num${x.tcg == null ? ' muted' : ''}">${money(x.tcg)}</span>
+  </div>`;
 }
 
 function copyRow(c, i, j) {
@@ -226,11 +262,21 @@ function renderPrice() {
       <br>This mock carries history for ${CARD.printings.filter(x => CARD.history[pkey(x)]).map(x => esc(pkey(x).replace(' ', ' #'))).join(', ')} only; the page loads it from get_price_history for every printing.</p>`;
     return;
   }
+  // Only the series this printing has, and only the ranges its history is long enough to need.
+  const have = SERIES.filter(([k]) => H[k]?.length);
+  const first = Math.min(...have.map(([k]) => +new Date(H[k][0][0]))), last = Math.max(...have.map(([k]) => +new Date(H[k].at(-1)[0])));
+  const ranges = RANGES.filter(([, m]) => !m || last - first > m * 30.4 * 864e5);
+  if (!ranges.some(r => r[0] === S.range)) S.range = 'All';
+  $('range').innerHTML = ranges.map(([l]) => `<button data-r="${l}" aria-pressed="${S.range === l}">${l}</button>`).join('');
+  $('range').parentElement.hidden = ranges.length < 2;
   const months = RANGES.find(r => r[0] === S.range)[1];
-  const last = Math.max(...SERIES.map(([k]) => +new Date(H[k].at(-1)[0])));
   const from = months ? last - months * 30.4 * 864e5 : 0;
-  const ser = SERIES.map(([k, name, short, n]) => ({ k, name, short, n, pts: H[k].map(([d, v]) => [+new Date(d), v, d]).filter(([t]) => t >= from) }));
-  $('pricebox').innerHTML = `<div class="serieskey">${ser.map(s => `<span><i style="background:var(--series-${s.n})"></i>${s.name}</span>`).join('')}</div>
+  const ser = have.map(([k, name, short, n]) => ({ k, name, short, n, pts: H[k].map(([d, v]) => [+new Date(d), v, d]).filter(([t]) => t >= from) }));
+  const missing = SERIES.filter(s => !have.includes(s)).map(s => s[1]);
+  // A legend for two series; one series is named by the line's end label and this caption.
+  $('pricebox').innerHTML = `<div class="serieskey">${ser.length > 1 ? ser.map(s => `<span><i style="background:var(--series-${s.n})"></i>${s.name}</span>`).join('') : esc(ser[0].name)}
+      ${missing.length ? `<span>No ${missing.map(m => m.split(' ').slice(0, 2).join(' ')).join(' or ')} prices for this printing</span>` : ''}
+      ${last - first < 60 * 864e5 ? `<span>Tracked since ${new Date(first).toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>` : ''}</div>
     <div class="chart" id="chart"></div>
     <details><summary>Show as a table</summary>${priceTable(ser)}</details>`;
   drawChart($('chart'), ser);
@@ -315,6 +361,11 @@ const MORE = () => [...(phone.matches ? [['add', 'Add a copy…'], ['-']] : []),
   ['search', 'Find in collection'], ['scryfall', 'Open on Scryfall']];
 // Buy: the TCGplayer market price is on the button and beside its store; Card Kingdom has no sell price in the API, so none is shown.
 const BUY = () => [['tcg', `TCGplayer <span class="end num">${money(CARD.printings[S.sel].tcg)}</span>`], ['ck', 'Card Kingdom'], ['-'], ['want', 'Add to wishlist']];
+// Sell: only for a printing you hold an owned copy of; the price on the button is what Card Kingdom pays.
+const sellable = p => p.copies.some(c => c.status === 'owned');
+const SELL = () => { const p = CARD.printings[S.sel], n = p.copies.filter(c => c.status === 'owned').length;
+  return [['cksell', `Card Kingdom buylist <span class="end num">${money(p.ck_buy)}</span>`], ['tcglist', 'List on TCGplayer'], ['-'],
+    ['marklisted', n > 1 ? `Mark a copy listed… <span class="end">${n} owned</span>` : 'Mark listed'], ['marksold', n > 1 ? 'Mark a copy sold…' : 'Mark sold']]; };
 const COPYMORE = [['printing', 'Change printing…'], ['refinish', 'Refinish from photo'], ['reprocess', 'Re-run recognition'], ['-'], ['delete', 'Delete copy…', 'danger']];
 const STATUSES = [['owned', 'Owned'], ['listed', 'Listed for sale'], ['sold', 'Sold'], ['traded', 'Traded'], ['gifted', 'Gifted'], ['lost', 'Lost']];
 function menu(anchor, items) {
@@ -331,7 +382,7 @@ function act(k, el) {
   if (k === 'copymore') return menu(el, COPYMORE);
   if (k === 'buy') return menu($('more'), BUY());
   $('pop').hidden = true; sheet.hidden = true;
-  toast({ add: 'Add a copy opens a form sheet: printing, finish, condition, where', want: 'Added to the wishlist', search: 'Opens the collection searched for this card',
+  toast({ cksell: 'Opens Card Kingdom\'s buylist for this printing', tcglist: 'Opens TCGplayer seller listing for this printing', marklisted: 'Picks the copy, then sets it listed', marksold: 'Picks the copy, then sets it sold', add: 'Add a copy opens a form sheet: printing, finish, condition, where', want: 'Added to the wishlist', search: 'Opens the collection searched for this card',
     scryfall: 'Opens Scryfall', tcg: 'Opens TCGplayer for this printing', ck: 'Opens Card Kingdom for this printing', move: 'Opens a picker: decks, cubes, binders, boxes, or free',
     receive: 'Marked received: the copy is owned', edit: 'Opens a form: finish, condition, paid', printing: 'Opens a picker of printings', refinish: 'Re-reads foil from the photo',
     reprocess: 'Re-runs recognition on the photo', delete: 'Asks to confirm in a sheet', browse: 'Opens every printing, owned ones first',
@@ -349,6 +400,7 @@ function wire() {
   $('add').onclick = () => act('add');
   $('more').onclick = e => menu(e.currentTarget, MORE());
   $('browse').onclick = () => act('browse');
+  $('more-pr').onclick = () => { S.allPrintings = true; render(); };
   $('range').onclick = e => { const b = e.target.closest('[data-r]'); if (b) { S.range = b.dataset.r; renderPrice(); } };
   document.addEventListener('click', e => {
     const go = e.target.closest('[data-go]');
@@ -372,7 +424,8 @@ function wire() {
 fetch(`data/card-${KEY}.json`).then(r => r.json()).then(c => {
   CARD = c;
   // The printing in view starts as the one with the most copies, then the dearest.
-  S.sel = CARD.printings.map((p, i) => [p.copies.length, p.tcg, i]).sort((a, b) => b[0] - a[0] || b[1] - a[1])[0][2];
+  // With no copies, the printings arrive cheapest first and the cheapest is in view.
+  S.sel = CARD.printings.map((p, i) => [p.copies.length, p.tcg ?? -1, i]).sort((a, b) => b[0] - a[0] || (b[0] ? b[1] - a[1] : 0) || a[2] - b[2])[0][2];
   wire(); render();
 });
 </script>
