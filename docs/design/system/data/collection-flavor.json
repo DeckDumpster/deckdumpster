@@ -1,5 +1,5 @@
 {
-  "about": "Flavor text per printing and face, from Scryfall (data/collection-flavor.sh), until get_card returns it.",
+  "about": "Flavor text per printing and face, from Scryfall (data/flavor-rows.sh), until get_card returns it.",
   "5DN 1": [
     null
   ],

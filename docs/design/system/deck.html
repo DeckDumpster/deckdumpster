@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — deck page</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. The deck page keeps every field and action of the live one (see the inventory in the epic):
+   name, size, value, state, group; the commander; the list by type with its plan standing (to buy, on order, short, not on
+   the list); quantities, printing swaps and removal while editing; zones; the expected list; share, import, materialize,
+   add to collection, delete. It adds what the API has and the live page never shows: mana analysis and legality. */
+.phead .commander { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); color: var(--text-muted); }
+.phead .commander .cmd { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; }
+.phead .commander .cmd img { width: 46px; height: 34px; object-fit: cover; object-position: top; border-radius: 3px; }
+.phead .commander .unset { font-style: italic; }
+.phead .stats .ok { color: var(--ok); }
+.phead .stats .bad { color: var(--danger); }
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; background: var(--surface); padding-left: var(--space-2); }
+.toolbar .tcount b { color: var(--text); }
+.toolbar .search:has(.tcount:not(:empty)) .field { padding-right: 84px; }
+@media (max-width: 1023px) { .toolbar .search { max-width: none; } }
+#cards { --ctable-top: calc(52px + var(--stickyh, 57px)); }
+/* Plan standing on a row: what the plan still needs of this line. */
+.ctable .trow.need .c-name .thumb { opacity: .55; }
+.ctable .trow.offlist { box-shadow: inset 3px 0 0 var(--warn); }
+.ctable .c-standing .badge + .badge { margin-left: var(--space-1); }
+.tag.foil { background: linear-gradient(120deg, #ff8a8a55, #ffe08a55, #8affc155, #8ab4ff55, #d48aff55); }
+/* Basic lands fold into one row, opened in place. */
+.ctable .trow.basics .nm { color: var(--text-muted); }
+.ctable .trow.basics .face::after { content: " ▸"; }
+.ctable .trow.basics.open .face::after { content: " ▾"; }
+/* Edit mode: a stepper for the quantity, and the printing and remove controls at the row's end. */
+.ctable .c-step .stepper { display: inline-flex; align-items: center; gap: 2px; }
+.ctable .c-step .stepper button { all: unset; cursor: pointer; width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: var(--radius); border: 1px solid var(--border); color: var(--text-muted); }
+.ctable .c-step .stepper button:hover { color: var(--text); background: var(--surface-2); }
+.ctable .c-step .stepper span { min-width: 2ch; text-align: center; }
+.ctable .c-ctl { display: flex; gap: var(--space-1); justify-content: flex-end; }
+.addbar { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-4); background: var(--accent-soft); border-bottom: 1px solid var(--accent); }
+.addbar[hidden] { display: none; }
+.addbar .field { max-width: 420px; }
+/* Images view. */
+.tiles-wrap { padding: 0 var(--space-4) var(--space-12); }
+.tiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); }
+.tiles-wrap .group > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+/* Stats. */
+.stats-pane { padding: var(--space-4) var(--space-4) var(--space-12); display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-4); max-width: 1200px; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); }
+.panel h2 { margin: 0 0 var(--space-3); font-size: var(--text-sm); font-weight: var(--weight-strong); display: flex; gap: var(--space-2); align-items: baseline; }
+.panel h2 .muted { font-weight: var(--weight); font-size: var(--text-xs); }
+.curve { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--space-2); align-items: end; height: 150px; }
+.curve .col { position: relative; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+.curve .bar { background: var(--series-1); border-radius: 4px 4px 0 0; min-height: 2px; }
+.curve .typ { position: absolute; left: -2px; right: -2px; height: 0; border-top: 2px dashed var(--text-muted); }
+.curve .v { text-align: center; font-size: var(--text-xs); color: var(--text); margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.curve-x { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--space-2); margin-top: var(--space-1); text-align: center; font-size: var(--text-xs); color: var(--text-muted); }
+.key { display: flex; gap: var(--space-4); font-size: var(--text-xs); color: var(--text-muted); margin-top: var(--space-2); flex-wrap: wrap; }
+.key i { display: inline-block; width: 12px; vertical-align: middle; margin-right: var(--space-1); }
+.pips { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; }
+.pips i { display: block; }
+.piprows { margin-top: var(--space-3); display: grid; grid-template-columns: auto 1fr auto auto; gap: var(--space-1) var(--space-3); align-items: center; font-variant-numeric: tabular-nums; }
+.piprows .muted { font-size: var(--text-xs); }
+.warns { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-1); }
+.warns li { display: flex; gap: var(--space-2); align-items: baseline; }
+.warns li::before { content: "!"; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--warn); color: var(--bg); font-size: 11px; font-weight: var(--weight-strong); display: grid; place-items: center; }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-4); margin: 0; }
+.kv dt { color: var(--text-muted); } .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.kv a { color: var(--text); text-decoration: none; } .kv a:hover { text-decoration: underline; }
+.expected .row-x { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-2); align-items: center; padding: var(--space-1) 0; border-bottom: 1px solid var(--border); }
+.popover .menu-list { box-shadow: 0 8px 24px #0006; }
+.banner { margin: 0 var(--space-4) var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--accent-soft); border: 1px solid var(--accent); display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.banner .btn { margin-left: auto; }
+/* design-review dock: not part of the page */
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+@media (max-width: 599px) { .stats-pane { padding: var(--space-3); grid-template-columns: minmax(0, 1fr); } .phead .commander .cmd img { display: none; } }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="collection.html">Collection</a><a href="#" aria-current="page">Decks</a><a href="cube.html">Cubes</a><a href="#">Binders</a><a href="#">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="#">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<div class="phead">
+  <div class="titles">
+    <h1 id="title"></h1>
+    <div class="stats" id="facts"></div>
+    <div class="commander" id="commander"></div>
+  </div>
+  <div class="actions">
+    <button class="btn btn-primary" id="addbtn">Add cards</button>
+    <button class="btn" id="edit">Edit</button>
+    <button class="btn btn-icon" id="more" aria-label="More actions" aria-haspopup="menu">⋯</button>
+  </div>
+</div>
+<div class="banner" id="banner" hidden></div>
+
+<div class="tabs" role="tablist" id="tabs"></div>
+
+<div class="stickybar" id="stickybar">
+<div class="toolbar" id="toolbar">
+  <!-- The search is the only filter: plan standing, colour and type are terms in it (is:short c:r t:creature). -->
+  <div class="search"><input class="field" id="q" placeholder="Search this deck (e.g. is:short t:creature)" aria-label="Search this deck"><span class="tcount" id="tcount" aria-live="polite"></span></div>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <button class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div>
+<div class="addbar" id="addbar" hidden>
+  <input class="field" id="add" placeholder="Add a card: name, or set and number" aria-label="Add a card">
+  <span class="muted" id="addzone"></span>
+  <button class="btn btn-primary" id="done">Done</button>
+</div>
+</div>
+
+<main id="cards"></main>
+<section class="stats-pane" id="statspane" hidden></section>
+
+<div class="popover" id="pop" hidden></div>
+<div class="toast-host" id="toasts"></div>
+
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <button class="btn" id="sim" aria-pressed="false">Simulate a plan</button>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script src="card-parts.js"></script>
+<script src="card-table.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc, ctl = DD.ctable, { money } = ctl;
+const EMBED = new URLSearchParams(location.search).has('embed');
+if (EMBED) $('dock').hidden = true;
+const phone = matchMedia('(max-width: 599px)');
+
+// ── Vocabulary ─────────────────────────────────────────────
+const FORMAT = { commander: ['Commander', 100], standard: ['Standard', 60], modern: ['Modern', 60], pioneer: ['Pioneer', 60], legacy: ['Legacy', 60], vintage: ['Vintage', 60], pauper: ['Pauper', 60], jumpstart: ['Jumpstart', 20] };
+const STATE = { idea: ['Idea', 'badge'], ready: ['Ready', 'badge-accent'], constructed: ['Constructed', 'badge-ok'] };
+const ZONES = [['commander', 'Commander'], ['mainboard', 'Mainboard'], ['sideboard', 'Sideboard']];
+// What the plan still needs of a line, in the order it needs attention: to buy, on order, short; a held copy the plan does not list.
+const NEED = { tobuy: ['to buy', 'badge-danger-soft'], ordered: ['on order', 'badge-accent'], short: ['short', 'badge-warn'] };
+const COLOURS = [['W', 'White', 'ms-w'], ['U', 'Blue', 'ms-u'], ['B', 'Black', 'ms-b'], ['R', 'Red', 'ms-r'], ['G', 'Green', 'ms-g'], ['M', 'Multicolour', 'ms-multicolor'], ['C', 'Colourless', 'ms-c'], ['L', 'Lands', 'ms-land']];
+const PIP_INK = { W: '#e9e2c6', U: '#5c9fd6', B: '#8b8197', R: '#e06a4f', G: '#4fa06a' };
+const BASICS = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes'];
+const isBasic = c => BASICS.includes(c.name) || /^Basic Land/.test(c.type_line);
+const colourOf = c => /\bLand\b/.test(c.type_line.split('—')[0]) ? 'L' : !c.colors.length ? 'C' : c.colors.length > 1 ? 'M' : c.colors[0];
+const GROUPS = {
+  type:   { label: 'Type', key: c => DD.typeOf(c), order: ['Creature', 'Planeswalker', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Battle', 'Land', 'Other'], name: t => t === 'Sorcery' ? 'Sorceries' : t + 's' },
+  mv:     { label: 'Mana value', key: c => /\bLand\b/.test(c.type_line) ? 'Land' : c.cmc >= 7 ? '7+' : String(c.cmc), order: ['0', '1', '2', '3', '4', '5', '6', '7+', 'Land'], name: k => k === 'Land' ? 'Lands' : 'Mana value ' + k },
+  colour: { label: 'Colour', key: colourOf, order: COLOURS.map(c => c[0]), name: k => COLOURS.find(c => c[0] === k)[1] },
+  rarity: { label: 'Rarity', key: c => c.rarity, order: ['mythic', 'rare', 'uncommon', 'common', 'special'], name: r => r[0].toUpperCase() + r.slice(1) },
+  none:   { label: 'None', key: () => 'all', order: ['all'], name: () => 'All cards' },
+};
+const SORT_COL = { mv: ['cmc', 'asc', 'Mana value'], name: ['name', 'asc', 'Name'], price: ['price', 'desc', 'Price'], type: ['type', 'asc', 'Type'] };
+
+const S = { tab: 'cards', view: 'list', group: 'type', sort: 'mv', lsort: 'cmc', ldir: 'asc', q: '', edit: false, basics: false,
+  sim: new URLSearchParams(location.search).has('sim') };
+let DECK, MANA, VALID, ROWS = [], FLAVOR = {}, HIST = {}, sheet;
+
+// ── Rows: the deck's lines, one per printing, finish and zone, in the shared table's shape ──
+function toRow(l, i) {
+  return { ...l, i, colors: JSON.parse(l.colors || '[]'), fe: JSON.parse(l.frame_effects || '[]'), set: l.set_code.toUpperCase(), cn: l.collector_number,
+    tcg: l.tcg_price == null ? null : +l.tcg_price, ck: l.ck_price == null ? null : +l.ck_price, owned: true, need: {}, offlist: false };
+}
+const held = c => c.qty - (c.need.tobuy || 0) - (c.need.ordered || 0) - (c.need.short || 0);
+const total = (k = 'qty') => ROWS.reduce((s, c) => s + c[k], 0);
+const value = () => ROWS.reduce((s, c) => s + (c.tcg || 0) * c.qty, 0);
+const needOf = c => Object.keys(NEED).find(k => c.need[k]);
+const zones = () => ZONES.filter(([z]) => ROWS.some(c => c.zone === z));
+
+// ── Header ─────────────────────────────────────────────────
+function renderHead() {
+  const d = DECK, [fmt, size] = FORMAT[d.format] || [d.format, 0], n = total(), [st, stc] = STATE[d.state] || [d.state, 'badge'];
+  $('title').textContent = d.name;
+  document.title = `${d.name} — deckdumpster`;
+  const legal = VALID.checked ? (VALID.valid ? `<span class="ok" title="Every card is legal in ${esc(fmt)}">✓ Legal</span>` : `<button class="linkbtn bad" data-tab="stats">${VALID.problems.length} not legal</button>`) : '';
+  $('facts').innerHTML = `<span>${esc(fmt)}${d.is_precon ? ' · precon' : ''}</span>
+    <span><b class="num">${n}</b>${size ? `<span class="not-phone"> of ${size}</span>` : ''} cards</span><span><b class="num">$${value().toFixed(2)}</b></span>
+    <span class="badge ${stc}">${st}</span>${legal}${d.deck_group ? `<a href="#" data-go="group">${esc(d.deck_group)}</a>` : ''}`;
+  // The commander: the card, or a way to set it from the deck's own legendary creatures.
+  if (d.format === 'commander') {
+    const cmd = ROWS.find(c => c.zone === 'commander');
+    $('commander').innerHTML = cmd
+      ? `<span>Commander</span><a class="cmd" href="#" data-i="${cmd.i}"><img src="${esc(cmd.image_uri)}" alt="">${esc(cmd.name)}</a>`
+      : `<span class="unset">No commander set</span><button class="btn btn-ghost" id="setcmd" aria-haspopup="menu">Set commander ▾</button>`;
+  } else $('commander').innerHTML = d.description ? `<span>${esc(d.description)}</span>` : '';
+  $('tabs').innerHTML = [['cards', 'Cards', n], ['stats', 'Stats', null]].map(([k, l, c]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${l}${c != null ? `<span class="num">${c}</span>` : ''}</button>`).join('');
+  $('edit').textContent = S.edit ? 'Done' : 'Edit'; $('edit').className = S.edit ? 'btn btn-primary' : 'btn';
+  // A plan's next step, where there is one: what to buy, and what a built deck still lacks.
+  const tobuy = ROWS.reduce((s, c) => s + (c.need.tobuy || 0), 0), off = ROWS.filter(c => c.offlist).length;
+  $('banner').hidden = !tobuy && !off;
+  $('banner').innerHTML = `${tobuy ? `<span><b class="num">${tobuy}</b> cards of the plan to buy</span>` : ''}${off ? `<span><b class="num">${off}</b> held, not on the list</span>` : ''}
+    ${tobuy ? `<button class="btn btn-primary" data-act="buy">Buy ${tobuy} ▾</button>` : ''}`;
+}
+
+// ── Toolbar ────────────────────────────────────────────────
+function renderToolbar() {
+  $('view').innerHTML = [['list', '☰', 'List'], ['images', '▦', 'Images']].map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
+  const n = S.q.trim() ? visible().reduce((s, c) => s + c.qty, 0) : null;
+  $('tcount').innerHTML = n == null ? '' : `<b class="num">${n}</b> of ${total()}`;
+  $('addbar').hidden = !S.edit;
+  $('addzone').textContent = zones().length > 1 ? 'to the mainboard' : '';
+}
+const VIEWMENU = () => `<div class="menu-list" role="menu"><div class="mhead">Group by</div>${Object.entries(GROUPS).map(([k, g]) => `<button role="menuitemradio" aria-checked="${S.group === k}" data-group="${k}">${S.group === k ? '✓ ' : ''}${g.label}</button>`).join('')}
+  <hr><div class="mhead">Sort by</div>${Object.entries(SORT_COL).map(([k, [, , l]]) => `<button role="menuitemradio" aria-checked="${S.sort === k}" data-sortby="${k}">${S.sort === k ? '✓ ' : ''}${l}</button>`).join('')}</div>`;
+
+// ── Search (mock): the deck's own terms, the terms a click writes, and words. The real page sends the query to search_cards with deck:ID. ──
+function visible() {
+  const terms = S.q.trim().toLowerCase().match(/(?:[a-z-]+[:=])?"[^"]*"|\S+/g) || [];
+  const hit = (c, t) => { let m; t = t.replace(/"/g, '');
+    if ((m = t.match(/^is:(tobuy|ordered|short)$/))) return c.need[m[1]] > 0;
+    if (t === 'is:offlist') return c.offlist;
+    if (t === 'is:held') return !needOf(c) && !c.offlist;
+    if (t === 'is:foil') return c.finish === 'foil';
+    if (t === 'is:basic') return isBasic(c);
+    if ((m = t.match(/^zone:(.+)/))) return c.zone.startsWith(m[1]);
+    if ((m = t.match(/^c:([wubrgmcl]+)$/))) return m[1].includes(colourOf(c).toLowerCase());
+    if ((m = t.match(/^t:(.+)/))) return c.type_line.toLowerCase().includes(m[1]);
+    if ((m = t.match(/^s:(.+)/))) return c.set_code === m[1];
+    if ((m = t.match(/^r:(.)/))) return c.rarity[0] === m[1];
+    if ((m = t.match(/^mv=(\d+)/))) return c.cmc === +m[1];
+    if ((m = t.match(/^a:(.+)/))) return (c.artist || '').toLowerCase().includes(m[1]);
+    if ((m = t.match(/^kw:(.+)/))) return (c.keywords || []).some(k => k.toLowerCase() === m[1]);
+    if ((m = t.match(/^m:(.+)/))) return (c.mana_cost || '').toLowerCase() === m[1];
+    if ((m = t.match(/^(pow|tou)=(.+)/))) return String(c[m[1] === 'pow' ? 'power' : 'toughness']) === m[2];
+    if (t === 'not:foil') return c.finish !== 'foil';
+    return c.name.toLowerCase().includes(t) || c.type_line.toLowerCase().includes(t) || (c.oracle_text || '').toLowerCase().includes(t); };
+  return ROWS.filter(c => terms.every(t => hit(c, t)));
+}
+
+// ── The list: the shared table (card-table.js), grouped, with the deck's own columns ──
+const OWN_COLUMNS = {
+  qty: { label: 'Qty', w: '40px' },
+  // Edit mode: the quantity as a stepper.
+  step: { label: 'Qty', w: '92px', nosort: true, cell: c => c.basicsRow ? `<span class="num">${c.qty}</span>` : `<span class="stepper"><button data-step="-1" aria-label="One fewer">−</button><span class="num">${c.qty}</span><button data-step="1" aria-label="One more">+</button></span>` },
+  // Plan standing; on a tablet and a phone it moves under the name, and adds no line for a line the plan has in full.
+  standing: { label: 'Standing', w: '132px', cell: c => standing(c) || '<span class="muted">Held</span>', under: c => standing(c) },
+  zone: { label: 'Zone', w: '88px', cell: c => esc(ZONES.find(z => z[0] === c.zone)?.[1] || c.zone) },
+  ctl: { label: '', w: '148px', nosort: true, cell: c => c.basicsRow ? '' : `<span class="c-ctl"><button class="btn btn-ghost" data-swap title="Another printing of ${esc(c.name)}">${esc(c.set)} ${esc(c.cn)} ▾</button><button class="btn btn-icon btn-ghost" data-cut aria-label="Remove ${esc(c.name)}">✕</button></span>` },
+};
+function standing(c) {
+  if (c.offlist) return `<span class="badge badge-warn">not on list</span>`;
+  return Object.entries(NEED).filter(([k]) => c.need[k]).map(([k, [l, cls]]) => `<span class="badge ${cls}">${c.need[k]} ${l}</span>`).join('');
+}
+const OWN_SORTERS = { standing: c => needOf(c) ? Object.keys(NEED).indexOf(needOf(c)) : c.offlist ? 3 : 4, zone: c => ZONES.findIndex(z => z[0] === c.zone) };
+function columns() {
+  const many = zones().length > 1, planned = ROWS.some(c => needOf(c) || c.offlist);
+  const keys = [S.edit ? 'step' : 'qty', 'name', 'type', 'mana', ...(planned ? ['standing'] : []), ...(many ? ['zone'] : []), 'set', 'cn', 'price', ...(S.edit && !phone.matches ? ['ctl'] : [])];
+  return ctl.resolve(keys, OWN_COLUMNS);
+}
+const tags = c => c.finish === 'foil' ? `<span class="tag foil" title="Foil" data-q="is:foil">F</span>` : c.finish === 'etched' ? `<span class="tag foil" title="Etched" data-q="is:etched">E</span>` : '';
+
+// The groups: the commander first, then the mainboard by the chosen grouping, then the sideboard; basic lands fold into one row.
+function groups(cards) {
+  const g = GROUPS[S.group], out = [];
+  const sorted = list => ctl.sort(list, S.lsort, S.ldir, OWN_SORTERS);
+  const cmd = cards.filter(c => c.zone === 'commander');
+  if (cmd.length) out.push({ id: 'commander', name: 'Commander', rows: cmd });
+  const main = cards.filter(c => c.zone === 'mainboard');
+  const by = {};
+  for (const c of main) (by[g.key(c)] ||= []).push(c);
+  for (const k of g.order.filter(k => by[k])) {
+    let rows = sorted(by[k]);
+    const basics = rows.filter(isBasic);
+    // Fold the basics only when the search is not looking for them.
+    if (basics.length > 1 && !S.q.trim()) {
+      const n = basics.reduce((s, c) => s + c.qty, 0);
+      const names = Object.entries(basics.reduce((m, c) => (m[c.name] = (m[c.name] || 0) + c.qty, m), {})).map(([k, v]) => `${v} ${k}`).join(', ');
+      const fold = { ...basics[0], i: 'basics', name: 'Basic lands', type_line: names, mana_cost: '', cmc: '', qty: n, tcg: basics.reduce((s, c) => s + (c.tcg || 0) * c.qty, 0) / n, basicsRow: true, need: {}, offlist: false };
+      rows = [...rows.filter(c => !isBasic(c)), fold, ...(S.basics ? basics.map(c => ({ ...c, sub: true })) : [])];
+    }
+    out.push({ id: k, name: g.name(k), n: by[k].reduce((s, c) => s + c.qty, 0), rows });
+  }
+  const side = cards.filter(c => c.zone === 'sideboard');
+  if (side.length) out.push({ id: 'sideboard', name: 'Sideboard', n: side.reduce((s, c) => s + c.qty, 0), rows: sorted(side) });
+  return out;
+}
+function renderList(cards) {
+  return ctl.render({ groups: groups(cards), cols: columns(), sort: S.lsort, dir: S.ldir, tags,
+    rowClass: c => [needOf(c) ? 'need' : '', c.offlist ? 'offlist' : '', c.basicsRow ? `basics${S.basics ? ' open' : ''}` : ''].join(' ') });
+}
+function renderImages(cards) {
+  return `<div class="tiles-wrap">${groups(cards).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.n ?? g.rows.length}</span></h2>
+    <div class="tiles">${g.rows.filter(c => !c.basicsRow).map(c => `<div class="tile${needOf(c) ? ' dim' : ''}" tabindex="0" data-i="${c.i}">${DD.frame({ ...c, image: c.image_uri })}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${standing(c) ? `<span class="stchip">${standing(c)}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
+}
+function renderCards() {
+  const cards = visible();
+  $('cards').innerHTML = !cards.length ? `<div class="empty"><p>No cards match <b>${esc(S.q.trim())}</b>.</p><button class="btn" data-reset>Clear search</button></div>`
+    : S.view === 'images' ? renderImages(cards) : renderList(cards);
+  document.documentElement.style.setProperty('--stickyh', $('stickybar').offsetHeight + 'px');
+}
+
+// ── Stats: what analyze_mana and validate_deck return, which the live page never shows ──
+function renderStats() {
+  const m = MANA, max = Math.max(...Object.values(m.curve), ...Object.values(m.typical_curve));
+  const ks = ['0', '1', '2', '3', '4', '5', '6', '7'];
+  const curve = `<div class="curve" role="img" aria-label="Mana curve: ${ks.map(k => `${k}: ${m.curve[k] || 0}`).join(', ')}">${ks.map(k => { const v = m.curve[k] || 0, t = m.typical_curve[k] || 0;
+    return `<div class="col" title="Mana value ${k}${k === '7' ? '+' : ''}: ${v} in this deck, ${t} typical"><span class="v">${v}</span><div class="bar" style="height:${v / max * 100}%"></div><div class="typ" style="bottom:${t / max * 100}%"></div></div>`; }).join('')}</div>
+    <div class="curve-x">${ks.map(k => `<span data-q="mv=${k}">${k}${k === '7' ? '+' : ''}</span>`).join('')}</div>
+    <div class="key"><span><i style="height:8px;background:var(--series-1);border-radius:2px"></i>This deck</span><span><i style="border-top:2px dashed var(--text-muted)"></i>Typical ${esc(FORMAT[DECK.format]?.[0] || '')} deck</span></div>
+    <details style="margin-top:var(--space-2);font-size:var(--text-xs)"><summary class="muted" style="cursor:pointer">Show as a table</summary><table class="table"><thead><tr><th>Mana value</th><th class="r">This deck</th><th class="r">Typical</th></tr></thead><tbody>${ks.map(k => `<tr><td>${k}${k === '7' ? '+' : ''}</td><td class="r num">${m.curve[k] || 0}</td><td class="r num">${m.typical_curve[k] || 0}</td></tr>`).join('')}</tbody></table></details>`;
+  const pips = Object.entries(m.pip_counts);
+  const types = {}; for (const c of ROWS.filter(c => c.zone !== 'sideboard')) { const t = DD.typeOf(c); types[t] = (types[t] || 0) + c.qty; }
+  const dear = [...ROWS].sort((a, b) => (b.tcg || 0) - (a.tcg || 0)).slice(0, 5);
+  const basics = Object.entries(m.basics_split);
+  $('statspane').innerHTML = `
+    <div class="panel"><h2>Mana curve <span class="muted">average mana value ${m.avg_cmc.toFixed(2)} · ${m.spell_count} spells</span></h2>${curve}
+      ${m.warnings.length ? `<ul class="warns">${m.warnings.map(w => `<li>${esc(w.replace(/^HIGH /, 'High '))}</li>`).join('')}</ul>` : ''}</div>
+    <div class="panel"><h2>Colours <span class="muted">${m.total_colored_pips} coloured pips · ${m.generic_total} generic</span></h2>
+      <div class="pips" role="img" aria-label="${pips.map(([k, p]) => `${p.name} ${Math.round(p.pct * 100)}%`).join(', ')}">${pips.map(([k, p]) => `<i style="width:${p.pct * 100}%;background:${PIP_INK[k]}"></i>`).join('')}</div>
+      <div class="piprows">${pips.map(([k, p]) => `<i class="ms ms-${k.toLowerCase()} ms-cost"></i><span data-q="c:${k.toLowerCase()}">${p.name}</span><span class="num">${p.count}</span><span class="muted num">${Math.round(p.pct * 100)}%</span>`).join('')}</div></div>
+    <div class="panel"><h2>Lands <span class="muted">${m.land_count} of ${m.recommended_lands} recommended</span></h2>
+      <dl class="kv"><dt>Lands</dt><dd>${m.land_count}${m.lands_to_add ? ` <span class="muted">add ${m.lands_to_add}</span>` : ' <span class="ok">✓</span>'}</dd>
+        </dl><div class="mhead" style="padding:var(--space-3) 0 var(--space-1)">Basics, by each colour's share of the pips</div><dl class="kv">${basics.map(([n, b]) => `<dt>${n}</dt><dd>${b.count}</dd>`).join('')}</dl>
+      ${S.edit ? `<div class="foot" style="justify-content:flex-start"><button class="btn" data-act="basics">Set basics to this split</button></div>` : ''}</div>
+    <div class="panel"><h2>Legality <span class="muted">${esc(FORMAT[DECK.format]?.[0] || DECK.format)}</span></h2>
+      ${VALID.valid ? `<p style="margin:0"><span class="ok">✓</span> Every card is legal in ${esc(FORMAT[DECK.format]?.[0] || DECK.format)}.</p>` : `<ul class="warns">${VALID.problems.map(p => `<li>${esc(p.name || p)}</li>`).join('')}</ul>`}
+      <p class="muted" style="margin:var(--space-2) 0 0;font-size:var(--text-xs)">The check covers each card's legality; deck size and copy limits are counted above: ${total()} of ${FORMAT[DECK.format]?.[1] || '—'} cards.</p></div>
+    <div class="panel"><h2>Types</h2><dl class="kv">${Object.entries(types).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<dt><span data-q="t:${t.toLowerCase()}">${t === 'Sorcery' ? 'Sorceries' : t + 's'}</span></dt><dd>${n}</dd>`).join('')}</dl></div>
+    <div class="panel"><h2>Value <span class="muted">$${value().toFixed(2)} TCGplayer market</span></h2><dl class="kv">${dear.map(c => `<dt><a href="#" data-i="${c.i}">${esc(c.name)}</a></dt><dd><a href="#" data-i="${c.i}">${money(c.tcg)}</a></dd>`).join('')}</dl></div>
+    <div class="panel expected"><h2>Expected list <span class="muted">${DECK.state === 'constructed' ? 'none imported' : ''}</span></h2>
+      <p class="muted" style="margin:0">A list to check the deck against: what is present, missing and extra, and where each missing card is. Import one from ⋯.</p></div>`;
+}
+
+// ── Render ─────────────────────────────────────────────────
+function render() {
+  renderHead(); renderToolbar();
+  $('stickybar').hidden = $('cards').hidden = S.tab !== 'cards';
+  $('statspane').hidden = S.tab !== 'stats';
+  if (S.tab === 'cards') renderCards(); else renderStats();
+}
+
+// ── The card sheet: the shared one, with the deck's own section — how many, in which zone, and the way to change them ──
+const byI = i => ROWS[i];
+const SHEET = () => ({ host: sheet, menu: showMenu, wish: () => null,
+  // The deck's copies of the line: get_deck gives their ids; the sheet loads condition and history from get_card.
+  copies: c => c.copy_ids.map(id => ({ id, finish: c.finish, cond: '—', status: 'owned', where: { kind: 'deck', name: DECK.name } })),
+  history: k => HIST[k], flavor: k => FLAVOR[k],
+  note: `This mock carries history for LTC #284 (Sol Ring) only; the sheet loads it from get_price_history.`,
+  extra: c => `<section class="sect"><header><h2>In this deck</h2><span class="stats"><b>${c.qty}</b> in the ${esc(ZONES.find(z => z[0] === c.zone)?.[1].toLowerCase() || c.zone)}${standing(c) ? ' · ' + standing(c) : ''}</span></header>
+    <div class="buyrow" data-line="${c.i}" style="flex-wrap:wrap"><span class="stepper"><button class="btn btn-icon" data-step="-1" aria-label="One fewer">−</button><span class="num" style="min-width:3ch;text-align:center">${c.qty}</span><button class="btn btn-icon" data-step="1" aria-label="One more">+</button></span>
+      <button class="btn" data-swap>Another printing…</button><button class="btn" data-zone aria-haspopup="menu">Move to ▾</button>${DECK.format === 'commander' && /Legendary.*Creature/.test(c.type_line) && c.zone !== 'commander' ? `<button class="btn" data-mkcmd>Make commander</button>` : ''}<button class="btn btn-ghost" data-cut>Remove</button></div></section>` });
+const openCard = c => DD.card.sheet.open(c, SHEET());
+
+// ── Menus: a popover with a mouse on a wide screen, a sheet on a phone ──
+const MORE = () => [
+  ...(phone.matches ? [['add', 'Add cards…'], ['edit', S.edit ? 'Done editing' : 'Edit list'], ['-']] : []),
+  ['editdeck', 'Deck details…'], ['share', 'Copy a link to these cards'], ['import', 'Import expected list…'],
+  ...(DECK.state !== 'constructed' ? [['materialize', 'Build from my collection']] : []), ['acquire', 'Add expected cards to the collection…'],
+  ['bling', 'Bling: better printings I own…'], ['-'], ['release', 'Release the cards…'], ['delete', 'Delete deck…', 'danger']];
+const BUY = () => [['tcg', 'TCGplayer'], ['ck', 'Card Kingdom'], ['copy', 'Copy the buy list']];
+function menu(anchor, items) { showMenu(anchor, DD.card.menuHtml(items)); }
+function showMenu(anchor, html) {
+  if (phone.matches) { DD.openSheet(sheet, html); return; }
+  const r = anchor.getBoundingClientRect(), pop = $('pop');
+  pop.innerHTML = html; pop.hidden = false;
+  pop.style.top = r.bottom + scrollY + 4 + 'px';
+  pop.style.left = Math.max(8, r.right + scrollX - pop.offsetWidth) + 'px';
+  pop.querySelector('button')?.focus();
+}
+const SAYS = { editdeck: 'Opens a form: name, format, description, state, commander, precon origin, sleeve, deck box, storage, group',
+  share: 'Copied a collection link to this deck’s cards', import: 'Opens a paste box for the expected list', materialize: 'Assigns matching unassigned copies; reports what is missing',
+  acquire: 'Shows what it would add, then adds the expected cards as copies', bling: 'Lists better printings you own of the deck’s cards, to swap in',
+  release: 'Asks first; the deck keeps its list and its copies go back to free', delete: 'Asks first; the copies go back to free', tcg: 'Opens TCGplayer Mass Entry with the plan’s missing cards',
+  ck: 'Opens Card Kingdom with the plan’s missing cards', copy: 'Copied the buy list', basics: 'Sets the basic lands to the recommended split', group: 'Opens the deck group',
+  'add-one': 'Opens Add a copy for this printing', 'want-one': 'Added to the wishlist', deck: 'This deck', order: 'Opens the order' };
+function act(k, el) {
+  if (k === 'buy') return menu(el || $('more'), BUY());
+  $('pop').hidden = true; sheet.hidden = true;
+  if (k === 'edit') return toggleEdit();
+  if (k === 'add') { if (!S.edit) toggleEdit(); return $('add').focus(); }
+  if (k.startsWith('zone-')) { const c = DD.card.sheet.current?.c; if (c) { c.zone = k.slice(5); render(); return toast(`${c.name} moved to the ${c.zone}`); } }
+  toast(SAYS[k] || DD.card.says(k));
+}
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2400);
+}
+function toggleEdit() { S.edit = !S.edit; S.tab = 'cards'; render(); if (S.edit && !phone.matches) $('add').focus(); }
+function setQuery(q) { S.q = q; $('q').value = q; S.tab = 'cards'; $('pop').hidden = true; sheet.hidden = true; render(); }
+function step(c, d) {
+  if (c.qty + d < 1) return cut(c);
+  c.qty += d; render(); toast(`${c.name}: ${c.qty} in the deck`);
+}
+function cut(c) { ROWS = ROWS.filter(x => x !== c); ROWS.forEach((x, i) => x.i = i); sheet.hidden = true; render(); toast(`Removed ${c.name}; its copy is free`); }
+
+// ── Wiring ─────────────────────────────────────────────────
+function wire() {
+  sheet = DD.sheetHost();
+  $('q').oninput = e => { S.q = e.target.value; renderToolbar(); renderCards(); };
+  $('view').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; render(); } };
+  $('viewmore').onclick = e => { e.stopPropagation(); showMenu($('viewmore'), VIEWMENU()); };
+  $('edit').onclick = toggleEdit;
+  $('done').onclick = toggleEdit;
+  $('addbtn').onclick = () => act('add');
+  $('more').onclick = e => { e.stopPropagation(); menu($('more'), MORE()); };
+  $('add').onkeydown = e => { if (e.key === 'Enter' && e.target.value.trim()) { toast(`Added ${e.target.value.trim()}: picks an unassigned copy, or plans one to buy`); e.target.value = ''; } };
+  document.addEventListener('click', e => {
+    const t = e.target;
+    if (DD.card.sheet.click(e)) return;
+    const tab = t.closest('[data-tab]'); if (tab) { S.tab = tab.dataset.tab; return render(); }
+    const g = t.closest('[data-group]'), so = t.closest('[data-sortby]');
+    if (g || so) { if (g) S.group = g.dataset.group; else { S.sort = so.dataset.sortby; [S.lsort, S.ldir] = SORT_COL[S.sort]; } $('pop').hidden = true; sheet.hidden = true; return render(); }
+    if (t.closest('#setcmd')) { e.stopPropagation(); return menu(t.closest('#setcmd'), ROWS.filter(c => /Legendary.*Creature/.test(c.type_line)).map(c => ['mkcmd-' + c.i, esc(c.name)])); }
+    const mk = t.closest('[data-act^="mkcmd-"]');
+    if (mk) { const c = byI(+mk.dataset.act.slice(6)); c.zone = 'commander'; $('pop').hidden = true; sheet.hidden = true; render(); return toast(`${c.name} is the commander`); }
+    // The sheet's deck controls.
+    const line = t.closest('[data-line]');
+    if (line) { const c = byI(+line.dataset.line);
+      if (t.closest('[data-step]')) { step(c, +t.closest('[data-step]').dataset.step); if (ROWS.includes(c)) openCard(c); return; }
+      if (t.closest('[data-cut]')) return cut(c);
+      if (t.closest('[data-swap]')) return toast('Opens the printings of this card, owned first, with how many you own of each');
+      if (t.closest('[data-zone]')) return menu(t.closest('[data-zone]'), ZONES.filter(z => z[0] !== c.zone).map(([z, l]) => ['zone-' + z, l]));
+      if (t.closest('[data-mkcmd]')) { c.zone = 'commander'; sheet.hidden = true; render(); return toast(`${c.name} is the commander`); } }
+    const sortb = t.closest('[data-sort]');
+    if (sortb) { const k = sortb.dataset.sort; S.ldir = S.lsort === k ? (S.ldir === 'asc' ? 'desc' : 'asc') : (['price', 'qty'].includes(k) ? 'desc' : 'asc'); S.lsort = k;
+      S.sort = Object.entries(SORT_COL).find(([, [c, d]]) => c === k && d === S.ldir)?.[0] || S.sort; return renderCards(); }
+    const q = t.closest('[data-q]'); if (q) { e.preventDefault(); return setQuery(q.dataset.q); }
+    if (t.closest('[data-reset]')) return setQuery('');
+    const a = t.closest('[data-act]'); if (a) { e.preventDefault(); e.stopPropagation(); return act(a.dataset.act, a); }
+    if (t.closest('a[target]')) return;
+    const row = t.closest('[data-i]');
+    if (row && !t.closest('.sheet')) {
+      if (row.dataset.i === 'basics') { S.basics = !S.basics; return renderCards(); }
+      const c = byI(+row.dataset.i);
+      if (t.closest('[data-step]')) return step(c, +t.closest('[data-step]').dataset.step);
+      if (t.closest('[data-cut]')) return cut(c);
+      if (t.closest('[data-swap]')) return toast('Opens the printings of this card, owned first, with how many you own of each');
+      e.preventDefault(); return openCard(c);
+    }
+    if (!t.closest('#pop')) $('pop').hidden = true;
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; if (e.key === 'Enter' && e.target.matches('.trow, .tile')) e.target.click(); });
+  phone.addEventListener('change', render);
+}
+
+// ── Design dock ────────────────────────────────────────────
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'deck.html?embed' + (S.sim ? '&sim' : ''); };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+// Design review only: give the deck a plan, to show its standing — four lines short of it, two on order, two to buy, and one held copy it does not list.
+$('sim').onclick = () => { location.search = S.sim ? '' : '?sim'; };
+$('sim').setAttribute('aria-pressed', S.sim);
+
+Promise.all(['deck-32', 'deck-32-flavor', 'card-solring'].map(f => fetch(`data/${f}.json`).then(r => r.json()))).then(([d, flavor, sol]) => {
+  DECK = d.deck; MANA = d.mana; VALID = d.validation; FLAVOR = flavor; HIST = sol.history;
+  ROWS = d.lines.map(toRow);
+  if (S.sim) {
+    const pick = ROWS.filter(c => !isBasic(c) && c.zone === 'mainboard');
+    pick.slice(3, 5).forEach(c => c.need.tobuy = 1);
+    pick.slice(9, 11).forEach(c => c.need.ordered = 1);
+    pick.slice(20, 22).forEach(c => c.need.short = 1);
+    pick[30].offlist = true;
+    DECK.state = 'ready';
+  }
+  const q0 = new URLSearchParams(location.search).get('q');
+  if (q0) { S.q = q0; $('q').value = q0; }
+  wire(); render();
+});
+</script>
+</body>
+</html>

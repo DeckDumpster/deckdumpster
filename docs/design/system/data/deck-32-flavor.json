@@ -1,0 +1,264 @@
+{
+  "about": "Flavor text per printing and face, from Scryfall (data/flavor-rows.sh), until get_card returns it.",
+  "LTR 111": [
+    "\"A great cave-troll, I think. There is no hope of escape that way.\"\n—Gandalf"
+  ],
+  "LTR 113": [
+    null
+  ],
+  "LTR 126": [
+    "Ash nazg durbatulûk, ash nazg gimbatul, ash nazg thrakatulûk agh burzum-ishi krimpatul."
+  ],
+  "LTR 134": [
+    null
+  ],
+  "LTC 184": [
+    "\"Last night I told you of Sauron, the Dark Lord. The rumors are true: he has arisen again.\"\n—Gandalf"
+  ],
+  "LTC 185": [
+    "Three Rings for the Elven-kings under the sky,\nSeven for the Dwarf-lords in their halls of stone,\nNine for Mortal Men doomed to die,\nOne for the Dark Lord on his dark throne\nIn the Land of Mordor where the Shadows lie."
+  ],
+  "LTC 187": [
+    "\"A new Power is rising. Against it, the old allies and policies will not avail us at all. There is one choice before us.\"\n—Saruman"
+  ],
+  "LTC 188": [
+    "\"There are older and fouler things than Orcs in the deep places of the world.\"\n—Gandalf"
+  ],
+  "LTC 19": [
+    null
+  ],
+  "LTC 190": [
+    "\"What aid have you ever brought, Stormcrow? And what aid do you bring now? It was aid from us that you sought the last time you were here.\"\n—Wormtongue"
+  ],
+  "LTC 191": [
+    "Do not meddle in the affairs of Wizards, for they are subtle and quick to anger."
+  ],
+  "LTC 199": [
+    null
+  ],
+  "LTC 200": [
+    "\"We have found many of our folk lying slain as they fled thither.\"\n—Rider of Rohan"
+  ],
+  "LTC 202": [
+    "It seemed to the tenders of the sick that on the Halfling and on the Lady of Rohan this malady lay heavily. Soon they began to fall down into the darkness, and as the sun turned west, a grey shadow crept over their faces."
+  ],
+  "LTC 203": [
+    "They seemed like black holes in the deep shade behind them. Frodo thought that he heard a faint hiss as of venomous breath and felt a thin piercing chill."
+  ],
+  "LTC 204": [
+    "\"Curse the Isengarders! Uglúk u bagronk sha pushdug Saruman-glob búbhosh skai!\""
+  ],
+  "LTC 206": [
+    "\"But the Ringwraiths themselves cannot be so easily destroyed.\"\n—Gandalf"
+  ],
+  "LTC 207": [
+    "\"Regiments of black crows are flying all over. I do not know what they are about, but I think they are spying out the land.\"\n—Gandalf"
+  ],
+  "LTC 210": [
+    "There are many evil and unfriendly things in the world that have little love for those who go on two legs."
+  ],
+  "LTC 211": [
+    "\"And there are some things, of course, whose side I am altogether *not* on: these *burárum*—these Orcs, and their masters.\"\n—Treebeard"
+  ],
+  "LTC 215": [
+    "\"Here, lord, is Herugrim, your ancient blade. It was found in Wormtongue's room. Many other things are there which men have missed.\"\n—Háma, to Théoden"
+  ],
+  "LTR 216": [
+    null
+  ],
+  "LTC 218": [
+    "\"But the Orcs have brought a devilry from Orthanc.\"\n—Aragorn"
+  ],
+  "LTC 219": [
+    null
+  ],
+  "LTC 22": [
+    null
+  ],
+  "LTC 220": [
+    "\"I have looked on Moria, and it is very great, but it has become dark and dreadful.\"\n—Gimli"
+  ],
+  "LTC 223": [
+    "\"I daresay there's more truth in some of them stories than you reckon.\"\n—Sam"
+  ],
+  "LTC 224": [
+    "Of the seven Rings of Power the Dwarf-kings possessed, three Sauron has recovered, and the others the dragons have consumed."
+  ],
+  "LTC 225": [
+    null
+  ],
+  "LTC 227": [
+    null
+  ],
+  "LTC 228": [
+    "They began to throw missiles that passed right above the battlement and fell thudding within the first circle of the City."
+  ],
+  "LTC 229": [
+    "A hundred ladders were raised against the battlements. Over the wall and under the wall the last assault came, sweeping like a dark wave upon a hill of sand."
+  ],
+  "LTC 230": [
+    "To his dismay, he could not both fight and keep hold of his treasure."
+  ],
+  "LTC 24": [
+    "\"This is worse than Mordor! Much worse, in a way. It comes home to you, as they say, because it is a home, and you remember it before it was all ruined.\"\n—Sam"
+  ],
+  "LTR 264": [
+    null
+  ],
+  "LTR 265": [
+    null
+  ],
+  "LTC 266": [
+    "\"The power of their master is in them, and they stand or fall by him.\"\n—Gandalf"
+  ],
+  "LTR 266": [
+    null
+  ],
+  "LTR 267": [
+    null
+  ],
+  "LTC 268": [
+    "Umbar was a refuge for all the enemies of Gondor—a threat to its coastlands and to all traffic on the sea."
+  ],
+  "LTR 268": [
+    null
+  ],
+  "LTR 269": [
+    null
+  ],
+  "LTC 270": [
+    "\"That's your tone, is it? Change it, or we'll change it for you. You little folk are getting too uppish.\""
+  ],
+  "LTC 273": [
+    "\"Magic rings are, well, magical; and they are rare and curious.\"\n—Gandalf"
+  ],
+  "LTC 274": [
+    "\"When it turns round the black rock, you'll see it. Suddenly you'll see it above you, and you'll want to hide.\"\n—Gollum"
+  ],
+  "LTC 276": [
+    "\"The Ñoldor, perhaps Fëanor himself, wrought the *palantíri* in days so long ago that the time cannot be measured in years.\"\n—Gandalf"
+  ],
+  "LTC 278": [
+    null
+  ],
+  "LTC 282": [
+    "The years had gnawed at it, and violent hands had maimed it. Its head was gone, and in its place was set in mockery a round rough-hewn stone, rudely painted in the likeness of a grinning face with one large eye in the midst of its forehead."
+  ],
+  "LTC 284": [
+    "In the Second Age, Sauron was not yet evil to behold, and the Elven-smiths of Eregion received his aid and grew mighty in craft, whereas he learned all their secrets, and betrayed them, and forged secretly in the Mountain of Fire the One Ring to be their master."
+  ],
+  "LTC 29": [
+    null
+  ],
+  "LTC 293": [
+    "\"The *palantíri* of the Kings of Old: the name meant 'that which looks far away.' The Orthanc-stone was one, and it is beyond Saruman's art.\"\n—Gandalf"
+  ],
+  "LTC 299": [
+    "The water of the Morgulduin was silent and steaming, but the twisting vapor that rose from it was deadly cold."
+  ],
+  "LTC 301": [
+    "The Hobbits of the Westfarthing said that one could see the Sea from the top of that tower; but no Hobbit had ever been known to climb it."
+  ],
+  "LTC 302": [
+    "As Frodo put on the Ring and claimed it for his own, the Power in Barad-dûr was shaken, and the Tower trembled from its foundations to its proud and bitter crown."
+  ],
+  "LTC 303": [
+    "The Númenóreans had become great mariners, exploring all the seas eastward, and they began to yearn for the West and the forbidden waters, longing for the immortality of the Elves."
+  ],
+  "LTC 304": [
+    "\"Now the great cloud hangs over all the land between here and the Mountains of Shadow; and it is deepening. War has already begun.\"\n—Errand-rider of Gondor"
+  ],
+  "LTC 305": [
+    "\"The world is indeed full of peril, and in it there are many dark places; in all lands, love is now mingled with grief.\"\n—Haldir"
+  ],
+  "LTC 306": [
+    "When winter first begins to bite\nand stones crack in the frosty night,\nwhen pools are black and trees are bare,\n'tis evil in the Wild to fare."
+  ],
+  "LTC 308": [
+    "\"There's some devilry at work in the Shire.\"\n—Sam"
+  ],
+  "LTC 31": [
+    null
+  ],
+  "LTC 310": [
+    "The road appeared lonely and forsaken, running down to empty ruins in the mist. But there was an evil feeling in the air."
+  ],
+  "LTC 312": [
+    "\"A great smoke rose about us, vapor and steam. Ice fell like rain as I threw down my enemy.\"\n—Gandalf"
+  ],
+  "LTC 322": [
+    "Merry gazed at the Púkel-men with wonder and pity, as they loomed up mournfully in the dusk."
+  ],
+  "LTC 326": [
+    "\"I'm leaving; for somewhere where I can finish my book, perhaps. I have thought of a nice ending for it: 'And he lived happily ever after to the end of his days.'\"\n—Bilbo"
+  ],
+  "LTC 33": [
+    null
+  ],
+  "LTC 332": [
+    "Before the shadows of evening were long in happier lands, they went on again with only brief halts until they had come to the very midst of the Dead Marshes."
+  ],
+  "LTC 333": [
+    "\"You should see the waterways of Dale, Frodo, and the fountains, and the pools! You should see the terraces and towers upon the Mountain's sides!\"\n—Glóin"
+  ],
+  "LTC 334": [
+    "A land defiled, diseased beyond all healing—unless the Great Sea should enter in and wash it with oblivion."
+  ],
+  "LTC 335": [
+    "Isengard began to fill up with black creeping streams and pools. The waters found their way down into shafts and spout holes, until at last Isengard looked like a huge flat saucepan, all steaming and bubbling."
+  ],
+  "LTC 337": [
+    "The earth groaned and quaked. The Towers of the Teeth swayed, tottered, and fell down. The mighty rampart crumbled and the Black Gate was hurled in ruin."
+  ],
+  "LTC 34": [
+    "The Mûmakil of Harad were great beasts, like moving houses, capable of dragging huge towers and engines to war."
+  ],
+  "LTC 342": [
+    "\"But stream and pool is wet and cool: so nice for feet! We only wish to catch a fish, so juicy-sweet!\"\n—Gollum"
+  ],
+  "LTC 4": [
+    null
+  ],
+  "LTC 46": [
+    null
+  ],
+  "LTC 57": [
+    null
+  ],
+  "LTC 58": [
+    null
+  ],
+  "LTC 59": [
+    null
+  ],
+  "LTC 60": [
+    null
+  ],
+  "LTC 63": [
+    null
+  ],
+  "LTC 70": [
+    null
+  ],
+  "LTC 72": [
+    "\"The Dwarves tell no tale; but even as mithril was the foundation of their wealth, so also it was their destruction.\"\n—Gandalf"
+  ],
+  "LTC 74": [
+    null
+  ],
+  "LTR 74": [
+    null
+  ],
+  "LTR 77": [
+    "\"I tried to take the Ring from Frodo. I am sorry. I have paid.\"\n—Boromir"
+  ],
+  "LTC 79": [
+    "While the power of Sauron grew, light and living things forsook his borders."
+  ],
+  "LTC 8": [
+    "Over all his works a dark smoke hung and wrapped itself about the sides of Orthanc."
+  ],
+  "LTC 80": [
+    null
+  ]
+}
