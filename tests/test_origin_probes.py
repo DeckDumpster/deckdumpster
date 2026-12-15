@@ -21,6 +21,12 @@ DEPLOY_DIR = REPO_ROOT / "deploy"
 PODMAN_STUB = """#!/usr/bin/env bash
 [ -n "$CONTAINER_DOWN" ] && exit 0
 case "$1" in
+    exec)
+        [ "${*:2}" = "systemd-mtgc-prod mtg tenant check-keys" ] || exit 64
+        case "$KEYS" in
+            nomaster) echo "master key does not load: no master key: set MTGC_MASTER_KEY" >&2; exit 1 ;;
+            undecryptable) echo "key for alice does not decrypt: ciphertext does not authenticate" >&2; exit 1 ;;
+        esac ;;
     port)
         case "$3" in
             8081/tcp) [ "$MODE" = single ] && echo "0.0.0.0:8083" ;;
@@ -51,14 +57,14 @@ exit 0
 """
 
 
-def _run(tmp_path, script, mode, *, down=False, args=()):
+def _run(tmp_path, script, mode, *, down=False, args=(), keys=""):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     for name, body in (("podman", PODMAN_STUB), ("curl", CURL_STUB)):
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", MODE=mode, HOME=str(tmp_path),
-               CURL_CALL_LOG=str(tmp_path / "curl.log"), MTGC_INSTANCE="prod")
+               CURL_CALL_LOG=str(tmp_path / "curl.log"), MTGC_INSTANCE="prod", KEYS=keys)
     env.pop("MTGC_ORIGIN_URL", None)
     if down:
         env["CONTAINER_DOWN"] = "1"
@@ -78,6 +84,21 @@ def test_serving_check_passes_when_the_modes_listener_answers(tmp_path, mode):
 def test_serving_check_fails_with_the_container_down(tmp_path, mode):
     r = _run(tmp_path, "serving-check.sh", mode, down=True, args=["prod"])
     assert r.returncode == 1, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("keys,named", [
+    ("nomaster", "no master key"),
+    ("undecryptable", "key for alice does not decrypt"),
+])
+def test_serving_check_fails_when_the_app_cannot_use_tenant_keys(tmp_path, keys, named):
+    r = _run(tmp_path, "serving-check.sh", "multitenant", args=["prod"], keys=keys)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert named in r.stderr
+
+
+def test_single_tenant_serving_check_ignores_the_master_key(tmp_path):
+    r = _run(tmp_path, "serving-check.sh", "single", args=["prod"], keys="nomaster")
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_cdn_check_origin_probe_accepts_the_multitenant_challenge(tmp_path):

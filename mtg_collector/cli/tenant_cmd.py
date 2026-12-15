@@ -1,9 +1,11 @@
-"""Tenant lifecycle: mtg tenant create|list|rename|detach|reattach|purge|adopt|migrate|set-key|identity|lake-key"""
+"""Tenant lifecycle: mtg tenant create|list|rename|detach|reattach|purge|adopt|migrate|set-key|check-keys|identity|lake-key"""
 
 import base64
 import os
 import sys
+from contextlib import closing
 
+from mtg_collector.access import multitenant_enabled
 from mtg_collector.db import registry
 from mtg_collector.lake import crypto
 from mtg_collector.lake import keys as lake_keys
@@ -85,6 +87,10 @@ def register(subparsers):
     s = sub.add_parser("set-key", help="Store a tenant's Anthropic API key (read from stdin)")
     s.add_argument("handle")
     s.set_defaults(func=run_set_key)
+
+    s = sub.add_parser("check-keys",
+                       help="Fail unless the master key loads and every stored tenant key decrypts")
+    s.set_defaults(func=run_check_keys)
 
     s = sub.add_parser("generate-master-key", help="Print a new master key for tenant secrets")
     s.set_defaults(func=lambda a: print(keycrypt.generate_master_key()))
@@ -192,8 +198,6 @@ def _purge(conn, args):
         database_id = registry.purge_tenant(conn, args.handle)
         print(f"purged {args.handle} ({database_id}); no tenant zone configured")
         return
-    from contextlib import closing
-
     from mtg_collector.lake import erase, shipper
 
     database_id = registry.find_detached(conn, args.handle)["database_id"]
@@ -295,6 +299,34 @@ def _set_key(conn, args):
         raise registry.RegistryError("no key on stdin")
     registry.set_tenant_key(conn, args.handle, secret)
     print(f"stored key for {args.handle}")
+
+
+def run_check_keys(args):
+    """Read by deploy/serving-check.sh inside the running container. Never prints a key."""
+    if not multitenant_enabled():
+        print("single-tenant: no tenant keys to check")
+        return
+    try:
+        keycrypt.master_key()
+    except keycrypt.MasterKeyError as exc:
+        print(f"master key does not load: {exc}", file=sys.stderr)
+        sys.exit(1)
+    # create=False: a check must report a missing registry, not make an empty one.
+    conn = registry.open_registry(create=False)
+    checked = failed = 0
+    with closing(conn):
+        for r in registry.list_tenants(conn):
+            if registry.state(r) != "active" or not r["has_key"]:
+                continue
+            checked += 1
+            try:
+                registry.get_tenant_key(conn, r["database_id"])
+            except keycrypt.MasterKeyError as exc:
+                failed += 1
+                print(f"key for {r['handle']} does not decrypt: {exc}", file=sys.stderr)
+    if failed:
+        sys.exit(1)
+    print(f"master key loads; {checked} stored tenant key(s) decrypt")
 
 
 def _identity_add(conn, args):
