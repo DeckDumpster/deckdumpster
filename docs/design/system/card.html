@@ -39,7 +39,7 @@
 @media (max-width: 599px) { .hero .cap { margin-top: 0; } }
 .hero .pset { font-weight: var(--weight-strong); }
 .hero .pmeta { color: var(--text-muted); font-size: var(--text-xs); margin-top: var(--space-1); }
-.hero .pline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 6px; }
+.hero .pline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 6px; min-height: 18px; } /* a treatment badge's height, so the line is the same height with or without badges */
 .hero .figs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-top: var(--space-3); }
 .hero .fig { padding: var(--space-2) var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .hero .fig b { display: block; font-size: var(--text-lg); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
