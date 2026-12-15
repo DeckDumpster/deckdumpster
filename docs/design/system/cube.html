@@ -315,7 +315,7 @@ function detail(c) {
   <div class="foot" data-i="${c.i}">
     ${S.edit ? `<span class="stepper"><button data-step="-1" aria-label="One fewer">−</button><span>${c.qty}</span><button data-step="1" aria-label="One more">+</button></span>
       <button class="btn" data-pick>Printing ▾</button><button class="btn btn-danger" data-cut>Cut</button>` : ''}
-    <a class="btn btn-ghost" href="#" style="margin-left:auto">Card page</a></div>`;
+    <a class="btn btn-ghost" href="card.html?card=${c.name === "Stromkirk Noble" ? "stromkirk" : "solring"}" style="margin-left:auto" title="The mock has two card pages: Stromkirk Noble and Sol Ring">Card page</a></div>`;
 }
 
 // ── Menus: a popover with a mouse on a wide screen, a sheet on a phone ──

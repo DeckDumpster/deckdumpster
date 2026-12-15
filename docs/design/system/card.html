@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — card page</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. Everything else is a component from components.css. */
+.cardpage { display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-areas: "hero title" "hero main";
+  column-gap: var(--space-8); max-width: 1200px; padding: var(--space-4) var(--space-4) var(--space-12); }
+.cardpage > .title { grid-area: title; }
+.cardpage > .hero { grid-area: hero; position: sticky; top: 68px; align-self: start; }
+.cardpage > .main { grid-area: main; min-width: 0; }
+@media (max-width: 1023px) { .cardpage { grid-template-columns: 220px minmax(0, 1fr); column-gap: var(--space-6); } }
+@media (max-width: 599px) {
+  .cardpage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "hero" "main"; padding-top: var(--space-3); }
+  .cardpage > .hero { position: static; display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--space-3); margin-top: var(--space-3); }
+}
+
+.title { display: flex; gap: var(--space-3); align-items: flex-start; }
+.title .t { flex: 1; min-width: 0; }
+.title h1 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: var(--weight-strong); }
+.title h1 .cost .ms { font-size: 18px; }
+.title .type { color: var(--text-muted); margin-top: var(--space-1); }
+.title .actions { display: flex; gap: var(--space-2); }
+@media (max-width: 599px) { .title h1 { font-size: var(--text-lg); } .title .actions .btn:not(.btn-icon) { display: none; } }
+
+.oracle { margin: var(--space-4) 0 0; padding: var(--space-3) var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); white-space: pre-line; max-width: 640px; }
+.oracle .ms { font-size: 13px; vertical-align: -1px; }
+
+.hero .frame { width: 100%; }
+.hero .cap { margin-top: var(--space-3); }
+@media (max-width: 599px) { .hero .cap { margin-top: 0; } }
+.hero .pset { font-weight: var(--weight-strong); }
+.hero .pmeta { color: var(--text-muted); font-size: var(--text-xs); margin-top: var(--space-1); }
+.hero .figs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-top: var(--space-3); }
+.hero .fig { padding: var(--space-2) var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.hero .fig b { display: block; font-size: var(--text-lg); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
+.hero .fig small { color: var(--text-muted); font-size: var(--text-xs); }
+.hero .buyrow { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.hero .buyrow .btn { flex: 1; }
+@media (max-width: 599px) { .hero .figs { margin-top: var(--space-2); } .hero .fig { padding: var(--space-1) var(--space-2); } .hero .fig b { font-size: var(--text-md); } }
+
+.sect { margin-top: var(--space-8); }
+.sect > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin-bottom: var(--space-2); }
+.sect > header h2 { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-strong); }
+.sect > header .stats { color: var(--text-muted); }
+.sect > header .stats b { color: var(--text); font-weight: var(--weight-strong); }
+.sect > header .end { margin-left: auto; display: flex; gap: var(--space-2); align-items: center; }
+.sect .after { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.lists .lrow { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--space-3); align-items: center; min-height: var(--tap); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); }
+.lists .lrow:first-child { border-top: 0; }
+.lists .lrow .k { font-size: var(--text-xs); color: var(--text-muted); }
+.lists .lrow small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.pricebox { padding: var(--space-3) var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.pricebox .serieskey { margin-bottom: var(--space-2); }
+.pricebox details { margin-top: var(--space-3); font-size: var(--text-xs); }
+.pricebox details summary { cursor: pointer; color: var(--text-muted); }
+.pricebox .table { margin-top: var(--space-2); }
+.copysheet .head { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--space-3); align-items: start; }
+.copysheet .hist { margin: var(--space-3) 0 0; padding: var(--space-3) 0 0; border-top: 1px solid var(--border); list-style: none; font-size: var(--text-xs); color: var(--text-muted); }
+.copysheet .foot { flex-wrap: wrap; }
+.popover .menu-list { box-shadow: 0 8px 24px #0006; }
+/* design-review dock: not part of the page */
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="#" aria-current="page">Collection</a><a href="#">Decks</a><a href="cube.html">Cubes</a><a href="#">Binders</a><a href="#">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="#">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<main class="cardpage">
+  <div class="title">
+    <div class="t"><h1 id="name"></h1><div class="type" id="type"></div></div>
+    <div class="actions">
+      <button class="btn btn-primary" id="add">Add a copy</button>
+      <button class="btn btn-icon" id="more" aria-label="More actions" aria-haspopup="menu">⋯</button>
+    </div>
+  </div>
+
+  <aside class="hero" id="hero"></aside>
+
+  <div class="main">
+    <div class="oracle" id="oracle"></div>
+
+    <section class="sect" aria-labelledby="h-copies">
+      <header><h2 id="h-copies">Your copies</h2><span class="stats" id="cstats"></span></header>
+      <div class="rows" id="copies" role="grid"></div>
+      <div class="after"><button class="btn btn-ghost" id="browse">Other printings…</button></div>
+    </section>
+
+    <section class="sect lists" id="lists" aria-labelledby="h-lists" hidden>
+      <header><h2 id="h-lists">In lists</h2><span class="stats">cubes that call for this card</span></header>
+      <div class="rows" id="listrows"></div>
+    </section>
+
+    <section class="sect" aria-labelledby="h-price">
+      <header><h2 id="h-price">Price</h2><span class="stats" id="pstats"></span>
+        <div class="end"><div class="seg" id="range" role="group" aria-label="Range"></div></div></header>
+      <div class="pricebox" id="pricebox"></div>
+    </section>
+  </div>
+</main>
+
+<div class="popover" id="pop" hidden></div>
+<div class="toast-host" id="toasts"></div>
+
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <div class="seg" id="which" role="group" aria-label="Card"><button data-v="solring">Sol Ring</button><button data-v="stromkirk">Stromkirk Noble</button></div>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc;
+const Q = new URLSearchParams(location.search);
+const EMBED = Q.has('embed');
+const KEY = Q.get('card') || 'solring';
+if (EMBED) $('dock').hidden = true;
+const phone = matchMedia('(max-width: 599px)');
+
+// ── Design dock ────────────────────────────────────────────
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+for (const b of $('which').children) { b.setAttribute('aria-pressed', b.dataset.v === KEY); b.onclick = () => location.search = '?card=' + b.dataset.v; }
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = `card.html?embed&card=${KEY}`; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+
+// ── Vocabulary ─────────────────────────────────────────────
+const WHERE = { deck: 'Deck', cube: 'Cube', binder: 'Binder', box: 'Box', order: 'Order' };
+const STATUS = { owned: '', ordered: 'badge-accent', listed: 'badge-warn', lost: 'badge-danger-soft' };
+const STATUS_LABEL = { owned: 'Owned', ordered: 'On order', listed: 'Listed', lost: 'Lost' };
+const SERIES = [['tcgplayer_normal', 'TCGplayer market', 'TCG', 1], ['cardkingdom_buylist_normal', 'Card Kingdom buys at', 'CK buys', 2]];
+const RANGES = [['3M', 3], ['6M', 6], ['All', 0]];
+// Rules text with its symbols: {T} → the tap symbol, {C} → colourless mana.
+const rules = t => esc(t).replace(/\{([^}]+)\}/g, (_, s) => `<i class="ms ms-${({ T: 'tap', Q: 'untap' })[s] || s.toLowerCase().replace('/', '')} ms-cost" aria-label="{${s}}"></i>`);
+const money = v => '$' + Number(v).toFixed(2);
+const pkey = p => `${p.set} ${p.cn}`;
+const asFrame = (p, finish) => ({ name: CARD.name, rarity: p.rarity, set: p.set, image: p.image, finish });
+
+const S = { sel: 0, range: 'All' };
+let CARD, sheet;
+
+// ── Render ─────────────────────────────────────────────────
+function render() {
+  const P = CARD.printings, p = P[S.sel];
+  document.title = `${CARD.name} — deckdumpster`;
+  $('name').innerHTML = `<span>${esc(CARD.name)}</span>${DD.cost(CARD.mana_cost)}`;
+  $('type').textContent = CARD.type_line + (CARD.power != null ? ` · ${CARD.power}/${CARD.toughness}` : '');
+  $('oracle').innerHTML = rules(CARD.oracle_text);
+
+  // The printing in view: its image, what it is, and what it costs and fetches.
+  const nCopies = p.copies.length;
+  $('hero').innerHTML = `${DD.frame(asFrame(p, p.finishes.length === 1 ? p.finishes[0] : 'nonfoil'))}
+    <div class="cap">
+      <div class="pset">${esc(p.set_name)}</div>
+      <div class="pmeta">${DD.setmark(p)} · ${esc(p.rarity)}${p.treatment ? ' · ' + esc(p.treatment) : ''}</div>
+      <div class="pmeta">${esc(p.artist)} · ${p.finishes.map(f => f === 'nonfoil' ? 'non-foil' : f).join(', ')}</div>
+      <div class="figs"><div class="fig"><b>${money(p.tcg)}</b><small>TCGplayer market</small></div><div class="fig"><b>${money(p.ck_buy)}</b><small>Card Kingdom buys at</small></div></div>
+      <div class="buyrow"><button class="btn" id="buy" aria-haspopup="menu">Buy ▾</button></div>
+    </div>`;
+  $('buy').onclick = e => menu(e.currentTarget, [['tcg', 'TCGplayer'], ['ck', 'Card Kingdom'], ['want', 'Add to wishlist']]);
+
+  // Every copy, under its printing. A printing header selects the printing in view.
+  const all = P.flatMap(x => x.copies);
+  const value = P.reduce((s, x) => s + x.tcg * x.copies.length, 0);
+  const by = k => all.filter(c => c.where.kind === k).length;
+  const parts = [['deck', 'in decks'], ['cube', 'in cubes'], ['binder', 'in binders'], ['box', 'in boxes'], ['order', 'on order'], ['unassigned', 'free']]
+    .map(([k, l]) => [by(k), l]).filter(([n]) => n).map(([n, l]) => `${n} ${l}`);
+  $('cstats').innerHTML = `<b>${all.length}</b> ${all.length === 1 ? 'copy' : 'copies'} · <b>${P.length}</b> ${P.length === 1 ? 'printing' : 'printings'} · ${money(value)} · ${parts.join(' · ')}`;
+  $('copies').innerHTML = P.map((x, i) => `
+    <div class="prow" data-p="${i}" aria-selected="${i === S.sel}" tabindex="0" role="row">
+      ${DD.frame(asFrame(x), { small: true })}
+      <span class="qty num">${x.copies.length}×</span>
+      ${DD.setmark(x)}
+      <span class="pname"><b>${esc(x.set_name)}</b><small><span class="only-phone">${x.set} #${x.cn} · </span>${esc(x.treatment || x.artist)}</small></span>
+      <span class="price num">${money(x.tcg)}</span>
+    </div>
+    ${x.copies.map((c, j) => copyRow(c, i, j)).join('')}`).join('');
+
+  // Lists that call for this card, and how each is filled.
+  const L = CARD.lists || [];
+  $('lists').hidden = !L.length;
+  $('listrows').innerHTML = L.map(l => `<div class="lrow"><span class="k">${WHERE[l.kind]}</span><div>
+    <a href="cube.html">${esc(l.name)}</a>
+    <small>wants ${l.want} · prefers ${esc(l.preferred.replace(' ', ' #'))} · holds ${l.held.map(h => `${esc(h.printing.replace(' ', ' #'))} <span class="badge badge-other">other printing</span>`).join(', ')}</small></div></div>`).join('');
+
+  renderPrice();
+}
+
+function copyRow(c, i, j) {
+  const w = c.where, free = w.kind === 'unassigned';
+  const st = c.status === 'owned' ? `<span class="st">Owned</span>` : `<span class="badge ${STATUS[c.status] || 'badge-warn'}">${STATUS_LABEL[c.status] || c.status}</span>`;
+  const where = free ? `<span class="where free"><span class="k"></span><span class="n">Free</span></span>`
+    : `<span class="where"><span class="k">${WHERE[w.kind]}</span><a href="#" data-go="${w.kind}">${esc(w.name)}${w.kind === 'order' ? ' — in the mail' : ''}</a></span>`;
+  return `<div class="copyrow" data-c="${i}.${j}" tabindex="0" role="row">
+    <span class="cid">#${c.id}</span>
+    <span class="fin${c.finish === 'foil' ? ' foil' : ''}">${c.finish === 'foil' ? '✦ foil' : '—'}</span>
+    <span class="cond">${esc(c.cond)}</span>${st}${where}</div>`;
+}
+
+// ── Price history: the printing in view, two series on one dollar axis ──
+function renderPrice() {
+  const p = CARD.printings[S.sel], H = (CARD.history || {})[pkey(p)];
+  $('pstats').innerHTML = `${DD.setmark(p)}`;
+  $('range').innerHTML = RANGES.map(([l]) => `<button data-r="${l}" aria-pressed="${S.range === l}">${l}</button>`).join('');
+  $('range').parentElement.hidden = !H;
+  if (!H) {
+    $('pricebox').innerHTML = `<p class="muted" style="margin:0">Now ${money(p.tcg)} on TCGplayer; Card Kingdom buys at ${money(p.ck_buy)}.
+      <br>This mock carries history for ${CARD.printings.filter(x => CARD.history[pkey(x)]).map(x => esc(pkey(x).replace(' ', ' #'))).join(', ')} only; the page loads it from get_price_history for every printing.</p>`;
+    return;
+  }
+  const months = RANGES.find(r => r[0] === S.range)[1];
+  const last = Math.max(...SERIES.map(([k]) => +new Date(H[k].at(-1)[0])));
+  const from = months ? last - months * 30.4 * 864e5 : 0;
+  const ser = SERIES.map(([k, name, short, n]) => ({ k, name, short, n, pts: H[k].map(([d, v]) => [+new Date(d), v, d]).filter(([t]) => t >= from) }));
+  $('pricebox').innerHTML = `<div class="serieskey">${ser.map(s => `<span><i style="background:var(--series-${s.n})"></i>${s.name}</span>`).join('')}</div>
+    <div class="chart" id="chart"></div>
+    <details><summary>Show as a table</summary>${priceTable(ser)}</details>`;
+  drawChart($('chart'), ser);
+}
+
+function priceTable(ser) {
+  const dates = [...new Set(ser.flatMap(s => s.pts.map(p => p[2])))].sort().reverse();
+  const at = (s, d) => s.pts.find(p => p[2] === d)?.[1];
+  return `<table class="table"><thead><tr><th>Date</th>${ser.map(s => `<th class="r">${s.name}</th>`).join('')}</tr></thead><tbody>${
+    dates.map(d => `<tr><td class="num">${d}</td>${ser.map(s => `<td class="r num">${at(s, d) != null ? money(at(s, d)) : '<span class="muted">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+
+function drawChart(el, ser) {
+  const W = el.clientWidth, H = 220, L = 40, R = phone.matches ? 72 : 104, T = 8, B = 24;
+  const xs = ser.flatMap(s => s.pts.map(p => p[0])), ys = ser.flatMap(s => s.pts.map(p => p[1]));
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const step = niceStep(Math.max(...ys) / 4), yMax = Math.ceil(Math.max(...ys) / step) * step;
+  const X = t => L + (t - x0) / (x1 - x0 || 1) * (W - L - R), Y = v => T + (1 - v / yMax) * (H - T - B);
+  const ticks = []; for (let v = 0; v <= yMax + 1e-9; v += step) ticks.push(v);
+  const months = []; { const d = new Date(x0); d.setDate(1); d.setMonth(d.getMonth() + 1); for (; +d <= x1; d.setMonth(d.getMonth() + (x1 - x0 > 200 * 864e5 ? 2 : 1))) months.push(+d); }
+  // End labels in text ink beside each line's last point, pushed apart when they would collide.
+  const ends = ser.map(s => ({ s, y: Y(s.pts.at(-1)[1]) })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 16) ends[i].y = ends[i - 1].y + 16;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Price history">
+    <g class="grid">${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>
+    <g class="axis">${ticks.map(v => `<text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">$${v % 1 ? v.toFixed(2) : v}</text>`).join('')}
+      ${months.map(t => `<text x="${X(t)}" y="${H - 6}" text-anchor="middle">${new Date(t).toLocaleString('en', { month: 'short' })}</text>`).join('')}</g>
+    ${ser.map(s => `<path class="line s${s.n}" d="${s.pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('')}"/>`).join('')}
+    ${ends.map(({ s, y }) => `<circle class="dot${s.n}" r="4" cx="${X(s.pts.at(-1)[0])}" cy="${Y(s.pts.at(-1)[1])}"/>
+      <text class="endlab" x="${X(s.pts.at(-1)[0]) + 10}" y="${y + 4}">${phone.matches ? '' : s.short + ' '}${money(s.pts.at(-1)[1])}</text>`).join('')}
+    <g id="hover" visibility="hidden"><line class="xhair" y1="${T}" y2="${H - B}"/>${ser.map(s => `<circle class="dot${s.n}" r="4"/>`).join('')}</g>
+    <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" id="hit"/></svg><div class="tip" hidden></div>`;
+  const hover = el.querySelector('#hover'), tip = el.querySelector('.tip');
+  const near = (s, t) => s.pts.reduce((a, p) => Math.abs(p[0] - t) < Math.abs(a[0] - t) ? p : a);
+  const move = e => {
+    const r = el.querySelector('svg').getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width;
+    const t = x0 + (px - L) / (W - L - R) * (x1 - x0), at = ser.map(s => near(s, t)), tx = X(at[0][0]);
+    hover.setAttribute('visibility', 'visible');
+    hover.querySelector('line').setAttribute('x1', tx); hover.querySelector('line').setAttribute('x2', tx);
+    hover.querySelectorAll('circle').forEach((c, i) => { c.setAttribute('cx', X(at[i][0])); c.setAttribute('cy', Y(at[i][1])); });
+    tip.hidden = false;
+    tip.innerHTML = `<div class="muted">${new Date(at[0][0]).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })}</div>` +
+      ser.map((s, i) => `<div><i style="background:var(--series-${s.n})"></i>${s.short} <b class="num">${money(at[i][1])}</b></div>`).join('');
+    const left = tx * r.width / W;
+    tip.style.left = Math.min(left + 12, r.width - tip.offsetWidth) + 'px'; tip.style.top = '4px';
+    if (left + 12 + tip.offsetWidth > r.width) tip.style.left = (left - tip.offsetWidth - 12) + 'px';
+  };
+  const hit = el.querySelector('#hit');
+  hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
+  hit.addEventListener('pointerleave', () => { hover.setAttribute('visibility', 'hidden'); tip.hidden = true; });
+}
+function niceStep(raw) { const m = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map(f => f * m).find(s => s >= raw); }
+
+// ── One copy, in a sheet: what it is, where it sits, what can be done to it ──
+function copySheet(i, j) {
+  const p = CARD.printings[i], c = p.copies[j], w = c.where;
+  const whereText = w.kind === 'unassigned' ? 'Free — in no deck, cube, binder or box' : `${WHERE[w.kind]} · <a href="#" data-go="${w.kind}">${esc(w.name)}</a>${w.kind === 'order' ? ' (in the mail)' : ''}`;
+  const hist = (CARD.copy_history || {})[c.id];
+  const primary = c.status === 'ordered' ? ['receive', 'Mark received'] : ['move', w.kind === 'unassigned' ? 'Put in…' : 'Move to…'];
+  return `<div class="copysheet">
+    <div class="head">${DD.frame(asFrame(p, c.finish))}<div><h2>${esc(CARD.name)}</h2>
+      <div class="muted">${DD.setmark(p)} · ${esc(p.set_name)}</div><div class="muted num">Copy #${c.id}</div></div></div>
+    <dl class="facts">
+      <dt>Status</dt><dd>${c.status === 'owned' ? 'Owned' : `<span class="badge ${STATUS[c.status] || 'badge-warn'}">${STATUS_LABEL[c.status] || c.status}</span>`}</dd>
+      <dt>Where</dt><dd>${whereText}</dd>
+      <dt>Finish</dt><dd>${c.finish === 'foil' ? 'Foil' : 'Non-foil'}</dd>
+      <dt>Condition</dt><dd>${({ NM: 'Near Mint', LP: 'Lightly Played', MP: 'Moderately Played' })[c.cond] || c.cond}</dd>
+      ${c.paid != null ? `<dt>Paid</dt><dd class="num">${money(c.paid)}</dd>` : ''}
+      <dt>Worth</dt><dd class="num">${money(p.tcg)} <span class="muted">TCGplayer market</span></dd>
+    </dl>
+    ${hist ? `<ul class="hist">${hist.map(h => `<li>${h.at.slice(0, 10)} · ${esc(h.what)}</li>`).join('')}</ul>` : ''}
+    <div class="foot">
+      <button class="btn" data-act="status" aria-haspopup="menu">Status ▾</button>
+      <button class="btn" data-act="edit">Edit…</button>
+      <button class="btn btn-icon" data-act="copymore" aria-label="More" aria-haspopup="menu">⋯</button>
+      <button class="btn btn-primary" data-act="${primary[0]}">${primary[1]}</button>
+    </div></div>`;
+}
+
+// ── Menus: a popover with a mouse on a wide screen, a sheet on a phone ──
+const MORE = () => [...(phone.matches ? [['add', 'Add a copy…'], ['buy', 'Buy…'], ['-']] : []),
+  ['want', 'Add to wishlist'], ['search', 'Find in collection'], ['scryfall', 'Open on Scryfall']];
+const COPYMORE = [['printing', 'Change printing…'], ['refinish', 'Refinish from photo'], ['reprocess', 'Re-run recognition'], ['-'], ['delete', 'Delete copy…', 'danger']];
+const STATUSES = [['owned', 'Owned'], ['listed', 'Listed for sale'], ['sold', 'Sold'], ['traded', 'Traded'], ['gifted', 'Gifted'], ['lost', 'Lost']];
+function menu(anchor, items) {
+  const html = `<div class="menu-list" role="menu">${items.map(([k, l, cls]) => k === '-' ? '<hr>' : `<button role="menuitem" data-act="${k}"${cls ? ` class="${cls}"` : ''}>${l}</button>`).join('')}</div>`;
+  if (phone.matches || !sheet.hidden) { sheet.hidden = true; DD.openSheet(sheet, html); return; }
+  const r = anchor.getBoundingClientRect(), pop = $('pop');
+  pop.innerHTML = html; pop.hidden = false;
+  pop.style.top = r.bottom + scrollY + 4 + 'px';
+  pop.style.left = Math.max(8, r.right + scrollX - pop.offsetWidth) + 'px';
+  pop.querySelector('button').focus();
+}
+function act(k, el) {
+  if (k === 'status') return menu(el, STATUSES);
+  if (k === 'copymore') return menu(el, COPYMORE);
+  if (k === 'buy') return menu($('more'), [['tcg', 'TCGplayer'], ['ck', 'Card Kingdom']]);
+  $('pop').hidden = true; sheet.hidden = true;
+  toast({ add: 'Add a copy opens a form sheet: printing, finish, condition, where', want: 'Added to the wishlist', search: 'Opens the collection searched for this card',
+    scryfall: 'Opens Scryfall', tcg: 'Opens TCGplayer for this printing', ck: 'Opens Card Kingdom for this printing', move: 'Opens a picker: decks, cubes, binders, boxes, or free',
+    receive: 'Marked received: the copy is owned', edit: 'Opens a form: finish, condition, paid', printing: 'Opens a picker of printings', refinish: 'Re-reads foil from the photo',
+    reprocess: 'Re-runs recognition on the photo', delete: 'Asks to confirm in a sheet', browse: 'Opens every printing, owned ones first',
+    deck: 'Opens the deck page', cube: 'Opens the cube page', order: 'Opens the order page', binder: 'Opens the binder page', box: 'Opens the box page' }[k]
+    || (STATUSES.find(s => s[0] === k) ? `Status set to ${k}` : k));
+}
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2200);
+}
+
+// ── Wiring ─────────────────────────────────────────────────
+function wire() {
+  sheet = DD.sheetHost();
+  $('add').onclick = () => act('add');
+  $('more').onclick = e => menu(e.currentTarget, MORE());
+  $('browse').onclick = () => act('browse');
+  $('range').onclick = e => { const b = e.target.closest('[data-r]'); if (b) { S.range = b.dataset.r; renderPrice(); } };
+  document.addEventListener('click', e => {
+    const go = e.target.closest('[data-go]');
+    if (go) { e.preventDefault(); e.stopPropagation(); return act(go.dataset.go); }
+    const a = e.target.closest('[data-act]');
+    if (a) { e.stopPropagation(); return act(a.dataset.act, a); }
+    if (!e.target.closest('#pop')) $('pop').hidden = true;
+    const pr = e.target.closest('.prow');
+    if (pr) { S.sel = +pr.dataset.p; render(); if (phone.matches) scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    const cr = e.target.closest('.copyrow');
+    if (cr) { const [i, j] = cr.dataset.c.split('.').map(Number); DD.openSheet(sheet, copySheet(i, j)); }
+  }, true);
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape') $('pop').hidden = true;
+    if (e.key === 'Enter' && e.target.matches('.prow, .copyrow')) e.target.click();
+  });
+  let w = innerWidth;
+  addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; renderPrice(); } });
+}
+
+fetch(`data/card-${KEY}.json`).then(r => r.json()).then(c => {
+  CARD = c;
+  // The printing in view starts as the one with the most copies, then the dearest.
+  S.sel = CARD.printings.map((p, i) => [p.copies.length, p.tcg, i]).sort((a, b) => b[0] - a[0] || b[1] - a[1])[0][2];
+  wire(); render();
+});
+</script>
+</body>
+</html>

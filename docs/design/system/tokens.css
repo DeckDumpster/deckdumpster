@@ -23,6 +23,11 @@
   --warn:    #e8a33d;
   --danger:  #f0524f;
   --other:   #2fbfad;  /* held in another printing: the frame-offset teal, lightened to read as text */
+
+  /* chart series: categorical, fixed order, validated (dataviz validate_palette.js) against --surface in each theme.
+     Data marks only; values and labels stay in text inks. */
+  --series-1: #338ced;
+  --series-2: #e76624;
   --status-ink: #0f1012;
 
   /* data colours: Magic's own, for mana, colour identity and rarity only — never chrome */
@@ -97,6 +102,8 @@
   --warn:   #945700;
   --danger: #c9302c;
   --other:  #0f6e63;
+  --series-1: #257de0;
+  --series-2: #f47230;
   --status-ink: #ffffff;
   --mana-w: #9a8748;
   --mana-g: #2f8f57;
