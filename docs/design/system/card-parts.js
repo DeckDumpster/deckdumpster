@@ -15,6 +15,31 @@
   const rules = t => esc(t).replace(/\{([^}]+)\}/g, (_, s) => `<i class="ms ms-${({ T: 'tap', Q: 'untap' })[s] || s.toLowerCase().replace('/', '')} ms-cost" aria-label="{${s}}"></i>`);
   const money = v => v == null ? '—' : '$' + Number(v).toFixed(2);
 
+  // ── Search links: every value search_cards can name opens the collection searched for it. ──
+  // On the collection page a click on [data-q] puts the term in the search; elsewhere the href opens the collection with ?q=.
+  const term = (k, v) => `${k}:${/[\s"]/.test(v) ? `"${String(v).replace(/"/g, '')}"` : v}`;
+  const ql = (t, html, cls = '') => `<a class="ql${cls ? ' ' + cls : ''}" href="collection.html?q=${encodeURIComponent(t)}" data-q="${esc(t)}" title="Search ${esc(t)}">${html}</a>`;
+  const TREAT = [[p => p.border_color === 'borderless', 'BL', 'Borderless', 'is:borderless'],
+    [p => fe(p).includes('showcase'), 'SC', 'Showcase frame', 'is:showcase'], [p => fe(p).includes('extendedart'), 'EA', 'Extended art', 'is:extendedart'],
+    [p => p.full_art && p.border_color !== 'borderless', 'FA', 'Full art', 'is:fullart'], [p => fe(p).includes('inverted'), 'IN', 'Inverted frame', 'is:inverted'],
+    [p => p.promo, 'P', 'Promo', 'is:promo']];
+  const fe = p => Array.isArray(p.frame_effects) ? p.frame_effects : JSON.parse(p.frame_effects || '[]');
+  const Q = {
+    name: n => ql(`"${n}"`, esc(n)),
+    // The cost searches the exact cost; each symbol inside it is not a link of its own (one tap target, not five).
+    cost: (manaCost, mv) => manaCost ? ql(`m:${manaCost.split(' // ')[0]}`, DD.cost(manaCost), 'qcost') + (mv != null ? ` ${ql(`mv=${mv}`, `<span class="mv num">${mv}</span>`, 'qmv')}` : '') : '',
+    // Every word of the type line, supertypes and subtypes alike.
+    type: line => esc(line).split(/(\s+|—)/).map(w => /^[\w'’-]+$/.test(w) ? ql(`t:${w.toLowerCase()}`, w) : w).join(''),
+    setmark: p => `<span class="setmark r-${esc(p.rarity)}">${ql(`r:${p.rarity}`, `<i class="ss ss-${esc(p.set.toLowerCase())} ss-fw"></i>`)}${ql(`s:${p.set.toLowerCase()}`, esc(p.set))} ${ql(`s:${p.set.toLowerCase()} cn:${p.cn}`, esc(p.cn))}</span>`,
+    set: p => ql(`s:${p.set.toLowerCase()}`, esc(p.set_name)),
+    rarity: r => ql(`r:${r}`, r[0].toUpperCase() + r.slice(1)),
+    treatments: p => TREAT.filter(([t]) => t(p)).map(([, s, l, t]) => ql(t, s, 'tag').replace('title="Search', `title="${l} · search`)).join(''),
+    artist: a => a ? ql(term('a', a), esc(a)) : '',
+    finish: f => ql(f === 'nonfoil' ? 'not:foil' : `is:${f}`, f === 'nonfoil' ? 'non-foil' : esc(f)),
+    pt: (p, t) => `${ql(`pow=${p}`, esc(p))}/${ql(`tou=${t}`, esc(t))}`,
+    keyword: k => ql(term('kw', k.toLowerCase()), esc(k)),
+  };
+
   // One copy: id, finish, condition, status (one chip), then where it sits at the right edge. key goes on data-c.
   function copyRow(c, key) {
     const w = c.where, free = w.kind === 'unassigned';
@@ -150,5 +175,5 @@
     reprocess: 'Re-runs recognition on the photo', delete: 'Asks to confirm in a sheet', deck: 'Opens the deck page', cube: 'Opens the cube page', order: 'Opens the order page', binder: 'Opens the binder page', box: 'Opens the box page' };
   const says = k => SAYS[k] || (STATUSES.find(s => s[0] === k) ? `Status set to ${k}` : k);
 
-  DD.card = { WHERE, STATUS, STATUS_LABEL, CONDITION, rules, money, copyRow, copySheet, BUY, SELL, sellable, COPYMORE, STATUSES, menuHtml, buyRow, priceBox, says };
+  DD.card = { Q, term, WHERE, STATUS, STATUS_LABEL, CONDITION, rules, money, copyRow, copySheet, BUY, SELL, sellable, COPYMORE, STATUSES, menuHtml, buyRow, priceBox, says };
 })();

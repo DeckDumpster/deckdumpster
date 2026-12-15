@@ -1,0 +1,432 @@
+{
+  "about": "Flavor text per printing and face, from Scryfall (data/collection-flavor.sh), until get_card returns it.",
+  "5DN 1": [
+    null
+  ],
+  "8ED 1": [
+    "A song of life soars over fields of blood."
+  ],
+  "ISD 1": [
+    "\"The darkness crawls with vampires and ghouls, but we are not without allies.\"\n—Mikaeus, the Lunarch"
+  ],
+  "MBS 1": [
+    "\"I fight for the suns, the surface, and everything in between.\""
+  ],
+  "MSH 1": [
+    "\"Coulson, I'm in, but the intel was wrong. No, no extraction. This is bigger than we thought!\""
+  ],
+  "SOA 1": [
+    null
+  ],
+  "SOM 1": [
+    "\"You can break nothing I cannot mend.\""
+  ],
+  "TLA 1": [
+    null
+  ],
+  "TMP 1": [
+    "\"The soldier's path is worn smooth by the tread of many feet—all in one direction, none returning.\"\n—Oracle *en*-Vec"
+  ],
+  "TMT 1": [
+    "\"I just hope this isn't another wild turtle chase!\"\n—Vernon Fenwick"
+  ],
+  "TZEN 1": [
+    null
+  ],
+  "OTC 10": [
+    null
+  ],
+  "SOS 106": [
+    "An incautious Lorehold student may learn more about the unbound rage of the Blood Age than they wanted to."
+  ],
+  "SOM 108": [
+    "Its web is an excellent source of found copper for the daring or the stupid."
+  ],
+  "EOC 113": [
+    null
+  ],
+  "M12 121": [
+    "\"Rage courses in every heart, yearning to betray its rational prison.\"\n—Sarkhan Vol"
+  ],
+  "OTC 125": [
+    "\"I don't know what that is or who it belongs to, but it's shiny and I want it.\""
+  ],
+  "ISD 127": [
+    "If there's anything a werewolf hates, it's a collar—especially Avacyn's Collar, the symbol of her church."
+  ],
+  "NPH 129": [
+    "With or without witnesses, the suns continued their prismatic dance."
+  ],
+  "FDN 135": [
+    "Once rejected by his pride, Ajani is now revered by countless leonin as a healer and, more importantly, a friend."
+  ],
+  "FDN 136": [
+    "\"Better the dead depart utterly than be enslaved.\""
+  ],
+  "SOS 138": [
+    "\"What is the equation for terror?\"\n—Lost research note, Paradox Gardens"
+  ],
+  "SOS 139": [
+    "\"Numbers have no limits. Why should nature?\"\n—Emil, Quandrix fourth-year"
+  ],
+  "SOS 140": [
+    null
+  ],
+  "DKA 144": [
+    null
+  ],
+  "ECC 144": [
+    "Built in honor of Alara's creatures, the ziggurat vanished long ago. When Progenitus awakened, the temple emerged again."
+  ],
+  "EOC 147": [
+    "Left barren by the Brothers' War, it stands as a stark reminder of Dominaria's likely fate should the Coalition fail."
+  ],
+  "EOC 148": [
+    "Taj-Nar, throne of Raksha Golden Cub, destined leader of the leonin prides."
+  ],
+  "DFT 152": [
+    null
+  ],
+  "J25 158": [
+    "\"When one of us prospers, the pride prospers.\"\n—Jazal Goldmane"
+  ],
+  "J25 160": [
+    null
+  ],
+  "M12 161": [
+    null
+  ],
+  "J25 162": [
+    null
+  ],
+  "FIC 163": [
+    "\"Right here, right now, I need to know I did everything I could.\""
+  ],
+  "FRA 166": [
+    "An eyeless guard of stone watches a forgotten annex of memory, granite feathers rustling in breezes no one thinks to remember."
+  ],
+  "ISD 169": [
+    "\"Living creatures seldom impress me. But I like this one.\"\n—Uta Falkenrath"
+  ],
+  "SOS 170": [
+    null,
+    null
+  ],
+  "FIN 171": [
+    "\"Just our luck to crash in this forest... it's gonna get interesting...\"\n—Baku, Tantalus leader"
+  ],
+  "FIN 172": [
+    null
+  ],
+  "ROE 174": [
+    null
+  ],
+  "ZEN 195": [
+    "An explorer's essentials in a wild world."
+  ],
+  "FIN 196": [
+    "\"The Seventh Astral Era is come!\""
+  ],
+  "MSH 198": [
+    "\"Stop me? Puny fools. Stop me how?\""
+  ],
+  "ISD 199": [
+    "\"There will come a time when the only prey left will be each other.\"\n—Ulrich of Krallenhorde Pack"
+  ],
+  "FRA 2": [
+    "The Theorist takes notice of innovative battlemages."
+  ],
+  "ISD 2": [
+    "She endures without Avacyn but secretly asks each soul she guides if it has seen her."
+  ],
+  "M12 2": [
+    "\"We hold sacred the powers of light and life. Truth and honor are our greatest weapons.\"\n—Alabaster creed"
+  ],
+  "SOA 2": [
+    null
+  ],
+  "M12 202": [
+    "The angel represents divine perfection; even the smallest feather is imbued with beauty and benevolence."
+  ],
+  "TLA 205": [
+    "\"Learn to let her go, or you cannot let the pure cosmic energy flow in from the universe.\"\n—Guru Pathik"
+  ],
+  "LTC 210": [
+    "There are many evil and unfriendly things in the world that have little love for those who go on two legs."
+  ],
+  "ZEN 210": [
+    null
+  ],
+  "FIN 212": [
+    null
+  ],
+  "TLE 213": [
+    "Jet's Freedom Fighters are a dangerous band whose strength lies in three things: their purpose, their numbers, and their bond."
+  ],
+  "ROE 215": [
+    "It holds a whisper from Iona: \"Persevere.\""
+  ],
+  "ECC 22": [
+    null
+  ],
+  "FIC 229": [
+    null
+  ],
+  "EOE 234": [
+    "For navigating that which was, is, and will be."
+  ],
+  "MSH 242": [
+    "\"M.O.D.O.K.—commands—that—you—be—neutralized! Nothing—must—interfere—with—our—programmed—mission!\""
+  ],
+  "SOA 25": [
+    "\"Some areas are off limits for the preservation of the books. Others for the preservation of the students.\"\n—Isabough, Biblioplex archivist"
+  ],
+  "OTC 251": [
+    "Automated systems at the Tolarian Academy sort new acquisitions for optimal use, determining which should be studied, eaten, or sold."
+  ],
+  "FIN 252": [
+    null
+  ],
+  "FIN 253": [
+    "\"The pinnacle o' perfection, forged from blood, sweat, an' tears!\"\n—Gerolt Blackthorne"
+  ],
+  "SPM 255": [
+    "Wounded in action, Corporal Thompson was offered an experimental way to be all he could be."
+  ],
+  "TLA 265": [
+    "The Fire Nation's expansion fueled progress, and their progress fueled expansion."
+  ],
+  "TLE 265": [
+    "Monk Gyatso taught Aang many things, most importantly to live with joy."
+  ],
+  "TLE 266": [
+    "\"I guess you've never fought an Airbender before.\"\n—Aang"
+  ],
+  "FIC 267": [
+    "\"All right, I'll work!\"\n—Tidus"
+  ],
+  "TLE 267": [
+    "Even Firebenders hate fire ants, so the Sun Warriors ensure the sloths are free to eat their fill."
+  ],
+  "ECC 27": [
+    "Shadowmoor is rife with wild magic—powerful but as volatile as the plane itself."
+  ],
+  "FIN 271": [
+    "\"Welcome! We have rooms for 200 gil a night. Would you like to stay and rest your body and mind?\"\n—Innkeep"
+  ],
+  "J25 281": [
+    "\"We don't choose who comes here. We choose how long they stay.\""
+  ],
+  "J25 282": [
+    "\"Kefnet taught us to turn obstacles into advantages.\"\n—Neponem, vizier of Kefnet"
+  ],
+  "J25 284": [
+    "Pray that it doesn't seek the safety of your lungs."
+  ],
+  "FIC 289": [
+    "\"Relm's inside!\"\n—Strago Magus"
+  ],
+  "FDN 293": [
+    "\"We must never stoop to violence in the name of conquest or hatred, but when evil threatens, we must face it with courage and ferocity.\"\n—Ajani Goldmane"
+  ],
+  "ECL 297": [
+    "\"Once, a young merrow thought herself rather ordinary, but the river knew her name . . .\"\n—*Riverstone Tales*"
+  ],
+  "FIN 3": [
+    "\"Chivalry requires a knight to look after his comrades-in-arms. I will not abandon you!\""
+  ],
+  "ISD 3": [
+    "From mortal hope immortal power springs."
+  ],
+  "M11 3": [
+    "\"When one of us prospers, the pride prospers.\"\n—Jazal Goldmane"
+  ],
+  "MSH 3": [
+    "\"I don't do 'conquest.' The Atlas Foundation is now a force for peace.\"\n—Jimmy Woo"
+  ],
+  "FIC 317": [
+    null
+  ],
+  "FIN 325": [
+    null
+  ],
+  "FDN 327": [
+    "Selis entered the storm brimming with confidence. Her courage crumbled almost as fast as her shield."
+  ],
+  "FIC 33": [
+    null
+  ],
+  "SOS 337": [
+    null
+  ],
+  "DFT 343": [
+    "The one and only velocity raptor."
+  ],
+  "FDN 343": [
+    null
+  ],
+  "SOA 37": [
+    "\"We learn so much from the relics we find. What might we have learned from the relics we lost?\"\n—Kirol"
+  ],
+  "FIN 374": [
+    null
+  ],
+  "MAR 39": [
+    null
+  ],
+  "J25 397": [
+    null
+  ],
+  "FIN 4": [
+    null
+  ],
+  "M12 4": [
+    "Angels appear before both the blessed and the cursed, though most don't know which they are until they feel either the angel's kiss or her sword."
+  ],
+  "TLA 4": [
+    null
+  ],
+  "ZEN 40": [
+    null
+  ],
+  "M11 41": [
+    "Some mages do their best work in solitude. Others do their best work creating it."
+  ],
+  "M12 41": [
+    "\"The universe is my instrument, and the song I play upon it is one you are forbidden to hear.\""
+  ],
+  "M12 42": [
+    "She lures victims with promises of flesh, captures them in a net of deceit, and destroys them in the embrace of the sea."
+  ],
+  "FIN 422": [
+    "\"Chivalry requires a knight to look after his comrades-in-arms. I will not abandon you!\""
+  ],
+  "DFT 424": [
+    "Stage 2: The sands and waters of Amonkhet."
+  ],
+  "M11 43": [
+    "\"The ground polluted floats with human gore,\nAnd human carnage taints the dreadful shore\nFly swift the dangerous coast: let every ear\nBe stopp'd against the song! 'tis death to hear!\"\n—Homer, *The Odyssey*, trans. Pope"
+  ],
+  "M12 43": [
+    "\"The amphin have long built their society in secret. While surface dwellers squabbled over trivial borders, they patiently expanded, building their ammonite temple-caves. Now amphin priests eye the shore, and amphin hunters gird for war.\"\n—Gor Muldrak, *Cryptohistories*"
+  ],
+  "MSH 43": [
+    "\"I have seen your rightful place. Beneath me.\"\n—Doctor Doom"
+  ],
+  "TLA 44": [
+    "\"To prove your worth as scholars, you have to contribute some worthwhile knowledge.\"\n—Wan Shi Tong"
+  ],
+  "J25 46": [
+    null
+  ],
+  "TMC 48": [
+    "\"He's more mutagen than mutant!\"\n—Donatello"
+  ],
+  "LTC 491": [
+    null
+  ],
+  "FIN 5": [
+    null
+  ],
+  "MSH 5": [
+    "Behind every S.H.I.E.L.D. solo mission are dozens of intelligence operatives, logistics coordinators, and backup agents."
+  ],
+  "SPE 5": [
+    "No opinions, no sick days, and no qualms about collateral damage—just the way Alchemax likes it."
+  ],
+  "SPM 50": [
+    null
+  ],
+  "J25 515": [
+    "An Akroan soldier's worth is measured by the number of swords raised by his battle cry."
+  ],
+  "FDN 565": [
+    null
+  ],
+  "J25 57": [
+    null
+  ],
+  "TMT 57": [
+    "\"Question: Do you like penicillin on your pizza?\"\n—Donatello"
+  ],
+  "MSC 583": [
+    "\"I've got to do this Spider-thing no matter what pain or misery awaits me—this is a Spider-Girl World!\"\n—Spider-Girl, Mayday Parker"
+  ],
+  "FIN 6": [
+    null
+  ],
+  "SOS 6": [
+    "Ajani no longer wanted to swing his axe in battle, but nothing came easier to him than defending those who needed protection."
+  ],
+  "TLA 6": [
+    null
+  ],
+  "J25 623": [
+    "\"Mowu was wary that day, as though he sensed the danger ahead.\"\n—Jiang Yanggu's travelogue"
+  ],
+  "J25 625": [
+    null
+  ],
+  "EOC 63": [
+    null
+  ],
+  "TLA 7": [
+    "Aang employed the typical Airbender tactics against Zuko: avoid and evade."
+  ],
+  "FDN 706": [
+    null
+  ],
+  "MSC 712": [
+    "\"I am the old ways from which we came. I am here because the universe demanded it.\""
+  ],
+  "FRA 72": [
+    "The memory trap tormented Ajani. \"Time's up, brother,\" said Jazal's voice inside his head. \"Your vengeance, or your friends. What will it be?\""
+  ],
+  "SOS 72": [
+    null,
+    null
+  ],
+  "FDN 723": [
+    "Such loyalty can only be made."
+  ],
+  "FIC 76": [
+    "\"Right here, right now, I need to know I did everything I could.\""
+  ],
+  "NPH 78": [
+    null
+  ],
+  "TLA 8": [
+    "\"Very interesting move, young one.\"\n—Monk Gyatso"
+  ],
+  "DKA 81": [
+    "The rising of the first full moon eliminated any doubt as to the horrible truth lurking within.",
+    null
+  ],
+  "SPG 81": [
+    "\"Those who do evil shall face wrath unrelenting.\"\n—Memorial inscription"
+  ],
+  "ISD 85": [
+    "Death took his humanity but not his skill with the knife."
+  ],
+  "MSH 85": [
+    "\"Hail HYDRA! Immortal HYDRA! We shall never be destroyed! Cut off one head and two more shall take its place! We serve none but the Master—as the world shall soon serve us! Hail HYDRA!\""
+  ],
+  "ISD 86": [
+    "\"The demons don't care if we mutter niceties and act out ceremonies. Just kill him.\"\n—Bishop Volpaig, servant of Griselbrand"
+  ],
+  "FIN 87": [
+    "\"The Wrath of Dark has nearly reached its zenith! No one can stop it! Least of all you!\""
+  ],
+  "FIN 88": [
+    "\"We found the airship! The records were right.\""
+  ],
+  "FIC 9": [
+    null
+  ],
+  "EOC 91": [
+    "\"Could someone bring me more evidence markers? Like...a lot more?\""
+  ],
+  "ECC 97": [
+    null
+  ]
+}

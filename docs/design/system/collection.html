@@ -249,7 +249,7 @@ const S = {
   q: "", view: 'table', sort: 'name', dir: 'asc', gcols: phone.matches ? 2 : 6, select: false, sel: new Set(), last: null,
   cols: new Set(COLUMNS.filter(c => c.on).map(c => c.key)), display: 'crop',
 };
-let ROWS = [], UNOWNED = [], PLACES = {}, WISHLIST = [], VALUE = null, COPIES = {}, CHIST = {}, sheet;
+let ROWS = [], UNOWNED = [], PLACES = {}, WISHLIST = [], VALUE = null, COPIES = {}, CHIST = {}, FLAVOR = {}, sheet;
 // The collection's own total, owned and ordered (get_value_history's last day); the rows are its first page by name.
 const TOTAL = { cards: 10704, value: 6767.65 };
 
@@ -329,9 +329,20 @@ const CELL = {
 
 // ── Search (mock): name words plus the terms a click on a cell writes. The real page sends the query to search_cards. ──
 function matches(c, q) {
-  for (const term of q.toLowerCase().match(/\S+/g) || []) {
+  // Terms are words, or key:"a phrase", or "a phrase" (a name).
+  for (let term of q.toLowerCase().match(/(?:[a-z]+[:=])?"[^"]*"|\S+/g) || []) {
     let m;
+    term = term.replace(/"/g, '');
     if (term === 'is:unowned') continue;
+    if ((m = term.match(/^cn:(.+)/))) { if (c.cn.toLowerCase() !== m[1]) return false; continue; }
+    if ((m = term.match(/^a:(.+)/))) { if (!(c.artist || '').toLowerCase().includes(m[1])) return false; continue; }
+    if ((m = term.match(/^m:(.+)/))) { if ((c.mana_cost || '').toLowerCase().split(' // ')[0] !== m[1]) return false; continue; }
+    if ((m = term.match(/^kw:(.+)/))) { if (!(c.keywords || []).some(k => k.toLowerCase() === m[1])) return false; continue; }
+    if ((m = term.match(/^(pow|tou)=(.+)/))) { if (String(c[m[1] === 'pow' ? 'power' : 'toughness']).toLowerCase() !== m[2]) return false; continue; }
+    if (term === 'not:foil') { if (c.finish === 'foil') return false; continue; }
+    if (term === 'is:etched') { if (c.finish !== 'etched') return false; continue; }
+    if (term === 'is:inverted') { if (!c.fe.includes('inverted')) return false; continue; }
+    if (term.includes(' ')) { if (!c.name.toLowerCase().split(' // ').some(n => n === term)) return false; continue; }
     if ((m = term.match(/^s:(.+)/))) { if (c.set_code !== m[1]) return false; }
     else if ((m = term.match(/^t:(.+)/))) { if (!c.type_line.toLowerCase().includes(m[1])) return false; }
     else if ((m = term.match(/^r:(.)/))) { if (c.rarity[0] !== m[1]) return false; }
@@ -447,19 +458,21 @@ function cardSheet(c, face = 0) {
   const img = face ? p.image.replace('/front/', '/back/') : p.image;
   const faces = c.name.split(' // '), types = (c.type_line || '').split(' // '), texts = (c.oracle_text || '').split('\n//\n');
   const w = wishOf(c), guessed = p.copies.some(x => x.guessed);
-  const fin = p.finishes.map(f => f === 'nonfoil' ? 'non-foil' : f).join(', ');
-  const pt = c.power != null ? `<div class="muted num" style="margin-top:var(--space-2)">${esc(c.power)}/${esc(c.toughness)}</div>` : '';
+  const Q = DD.card.Q, fin = p.finishes.map(Q.finish).join(', ');
+  const pt = c.power != null && !face ? `<div class="muted num" style="margin-top:var(--space-2)">${Q.pt(c.power, c.toughness)}</div>` : '';
+  const flavor = (FLAVOR[`${p.set} ${p.cn}`] || [])[face];
+  const kws = (c.keywords || []).length ? `<div class="keywords">${c.keywords.map(Q.keyword).join('')}</div>` : '';
   return `<div class="cardsheet">
-    <div class="ctitlebox"><div class="ctitle"><h2>${esc(faces[face] || faces[0])}</h2>${DD.cost(face ? '' : c.mana_cost)}</div>
-      <div class="ctype">${esc(types[face] || types[0])}</div></div>
+    <div class="ctitlebox"><div class="ctitle"><h2>${Q.name(faces[face] || faces[0])}</h2>${face ? '' : Q.cost(c.mana_cost, c.cmc)}</div>
+      <div class="ctype">${Q.type(types[face] || types[0])}</div></div>
     <div class="side">${DD.frame({ name: faces[face], rarity: p.rarity, set: p.set, image: img, finish: c.finish })}
-      ${two ? `<button class="btn btn-ghost flip" data-act="flip">↻ ${esc(faces[face ? 0 : 1])}</button>` : ''}
-      <div class="cap"><div class="pset">${esc(p.set_name)}</div>
-        <div class="pmeta pline">${DD.setmark(p)}${DD.treatments(p)}</div>
-        <div class="pmeta">${esc(p.artist || '')} · ${fin}</div></div>
+      ${two ? `<button class="btn btn-ghost flip" data-act="flip" title="Show ${esc(faces[face ? 0 : 1])}">↻ Flip</button>` : ''}
+      <div class="cap"><div class="pset">${Q.set(p)}</div>
+        <div class="pmeta pline">${Q.setmark(p)}${Q.treatments(p)}</div>
+        <div class="pmeta">${Q.rarity(p.rarity)} · ${Q.artist(p.artist)} · ${fin}</div></div>
       ${DD.card.buyRow(p, !p.copies.length)}</div>
     <div class="main">
-      <div class="oracle"><p class="rules">${DD.card.rules(texts[face] ?? texts[0])}</p>${pt}</div>
+      <div class="oracle"><p class="rules">${DD.card.rules(texts[face] ?? texts[0])}</p>${pt}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${kws}</div>
       <section class="sect"><header><h2>Your copies</h2><span class="stats">${p.copies.length ? `<b>${p.copies.length}</b> of ${esc(p.set)} #${esc(p.cn)}` : 'none of this printing'}</span></header>
         ${p.copies.length ? `<div class="rows" role="grid">${p.copies.map((x, j) => DD.card.copyRow(x, j)).join('')}</div>` : `<div class="none">You have no copy of this printing.<button class="btn" data-act="add-one">Add a copy…</button></div>`}
         ${guessed ? `<p class="loading">The mock builds these from the row; the sheet loads each copy, with its id, from get_card.</p>` : ''}</section>
@@ -660,13 +673,16 @@ function wire() {
   addEventListener('resize', layoutVars);
 }
 
-Promise.all(['collection-page1', 'collection-places', 'unowned-sample', 'wishlist', 'value-history', 'collection-copies'].map(f => fetch(`data/${f}.json`).then(r => r.json())))
-  .then(([page, places, unowned, wl, value, copies]) => {
-    COPIES = copies.copies; CHIST = copies.history;
+Promise.all(['collection-page1', 'collection-places', 'unowned-sample', 'wishlist', 'value-history', 'collection-copies', 'collection-flavor'].map(f => fetch(`data/${f}.json`).then(r => r.json())))
+  .then(([page, places, unowned, wl, value, copies, flavor]) => {
+    COPIES = copies.copies; CHIST = copies.history; FLAVOR = flavor;
     ROWS = page.results.map(toRow);
     UNOWNED = unowned.results.map((r, j) => toRow(r, ROWS.length + j));
     for (const [k, v] of Object.entries(places)) if (k !== 'about') PLACES[k] = v;
     WISHLIST = wl.entries; VALUE = value;
+    // A search link from another page (the card page's, a deck's) arrives as ?q=.
+    const q0 = new URLSearchParams(location.search).get('q');
+    if (q0) { S.q = q0; $('q').value = q0; }
     wire(); render(); layoutVars();
   });
 </script>

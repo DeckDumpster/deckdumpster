@@ -143,18 +143,19 @@ let CARD, sheet;
 function render() {
   const P = CARD.printings, p = P[S.sel];
   document.title = `${CARD.name} — deckdumpster`;
-  $('name').innerHTML = `<span>${esc(CARD.name)}</span>${DD.cost(CARD.mana_cost)}`;
-  $('type').textContent = CARD.type_line + (CARD.power != null ? ` · ${CARD.power}/${CARD.toughness}` : '');
+  const Q = DD.card.Q;
+  $('name').innerHTML = `<span>${Q.name(CARD.name)}</span>${Q.cost(CARD.mana_cost, CARD.cmc)}`;
+  $('type').innerHTML = Q.type(CARD.type_line) + (CARD.power != null ? ` · ${Q.pt(CARD.power, CARD.toughness)}` : '');
   $('oracle').innerHTML = `<p class="rules">${rules(CARD.oracle_text)}</p>${P[S.sel].flavor ? `<p class="flavor">${esc(P[S.sel].flavor)}</p>` : ''}`;
 
   // The printing in view: its image, what it is, and what it costs and fetches.
   const owned = P.some(x => x.copies.length);
   $('hero').innerHTML = `${DD.frame(asFrame(p, p.finishes.length === 1 ? p.finishes[0] : 'nonfoil'))}
     <div class="cap">
-      <div class="pset">${esc(p.set_name)}</div>
+      <div class="pset">${DD.card.Q.set(p)}</div>
       ${p.printed_name ? `<div class="pmeta">Printed as <i>${esc(p.printed_name)}</i></div>` : ''}
-      <div class="pmeta pline">${DD.setmark(p)}${DD.treatments(p)}</div>
-      <div class="pmeta">${esc(p.artist)} · ${p.finishes.map(f => f === 'nonfoil' ? 'non-foil' : f).join(', ')}</div>
+      <div class="pmeta pline">${DD.card.Q.setmark(p)}${DD.card.Q.treatments(p)}</div>
+      <div class="pmeta">${DD.card.Q.rarity(p.rarity)} · ${DD.card.Q.artist(p.artist)} · ${p.finishes.map(DD.card.Q.finish).join(', ')}</div>
       ${DD.card.buyRow(p, !owned)}
     </div>`;
   // One primary action: Buy while you have none, Add a copy once you do.
