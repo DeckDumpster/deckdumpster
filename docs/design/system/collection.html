@@ -30,81 +30,22 @@
   .toolbar .gridsize { display: none; }
 }
 
-/* The table: one grid template for the header and every row, built from the columns that are on. */
-.ctable { padding: 0 var(--space-4) var(--space-12); }
-.chead, .trow { display: grid; grid-template-columns: var(--cols); gap: var(--space-3); align-items: center; padding: 0 var(--space-3); }
-.chead { position: sticky; top: calc(52px + var(--tb, 57px)); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border);
-  min-height: 36px; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
-.chead button { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
-.chead button:hover, .chead button[aria-sort] { color: var(--text); }
-.chead .arrow { font-size: 9px; }
-.chead > span { font-family: inherit; font-size: inherit; color: inherit; }
-.trow { min-height: 52px; border-bottom: 1px solid var(--border); cursor: pointer; }
-.trow:hover { background: var(--surface-2); }
-.trow.sel { background: var(--accent-soft); }
+/* Collection only: its tags and the note under the table. The table itself is card-table.js, styled in components.css. */
+.c-sel input, .tile input { width: 18px; height: 18px; accent-color: var(--accent); }
 .trow.ordered { box-shadow: inset 3px 0 0 var(--accent); }
 .trow.unowned > :not(.c-name) { opacity: .6; }
 .trow.unowned .c-name .thumb { opacity: .5; }
-.r { text-align: right; justify-content: flex-end; }
-.trow > span { min-width: 0; }
-/* The crop fills the row: a taller row (two type lines, a phone's three lines) shows more of the art. */
-.trow > .c-name { align-self: stretch; padding: var(--space-1) 0; }
-.c-name { display: flex; gap: var(--space-3); align-items: center; }
-.thumb { position: relative; flex: none; align-self: stretch; width: 146px; min-height: 44px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
-.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
-body.contain .thumb { align-self: center; min-height: 0; width: 36px; height: 50px; background: none; }
-body.contain .thumb img { object-fit: contain; object-position: center; }
-.c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.c-name .line1 { display: flex; gap: var(--space-1); align-items: center; min-width: 0; }
-.c-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-.c-name .face + .face::before { content: " // "; color: var(--text-muted); }
-.under { font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none; }
-.c-type { display: flex; flex-direction: column; line-height: 1.25; }
-.c-type .main, .c-type .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.c-type .sub { font-size: var(--text-xs); color: var(--text-muted); }
-.c-set { display: flex; gap: var(--space-1); align-items: center; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-sm); }
-.c-set .ss { font-size: 16px; }
-.c-cn { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text-muted); }
-.c-price { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
-.c-price a { color: var(--text); text-decoration: none; }
-.c-price a.ck { font-size: var(--text-xs); color: var(--text-muted); }
-.c-price .u-set { display: none; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
-.c-price a:hover { text-decoration: underline; }
-.c-loc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.c-loc a, .under a { color: inherit; text-decoration: none; }
-.c-loc a { color: var(--text); }
-.c-loc a:hover { text-decoration: underline; }
-.c-loc .muted, .c-status .muted, .under .muted { font-style: italic; }
-.c-sel input, .tile input { width: 18px; height: 18px; accent-color: var(--accent); }
-[data-q] { cursor: pointer; }
-[data-q]:hover { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; }
+.c-location .muted, .c-status .muted, .under .muted { font-style: italic; }
+.c-location a, .under a { color: inherit; text-decoration: none; }
+.c-location a { color: var(--text); }
+.c-location a:hover { text-decoration: underline; }
 .tag.ord { color: var(--accent); border-color: var(--accent); }
 .tag.want { color: var(--warn); border-color: var(--warn); }
 .tag.foil { background: linear-gradient(120deg, #ff8a8a55, #ffe08a55, #8affc155, #8ab4ff55, #d48aff55); }
 .tag.cube { text-decoration: none; color: var(--text-muted); max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 16px; }
 .tag.cube:hover { color: var(--text); }
 .foot-note { padding: var(--space-4) var(--space-3) 0; color: var(--text-muted); font-size: var(--text-xs); }
-
-/* Tablet: the location leaves the table and goes under the name, with the status. */
-@media (max-width: 1023px) {
-  .trow .c-location, .chead .c-location { display: none; }
-  .under.u-where { display: block; }
-}
-/* Phone: thumbnail, name with its tags, type, status and place under it, and the price. */
-@media (max-width: 599px) {
-  .ctable { padding: 0 0 var(--space-12); }
-  .chead { display: none; }
-  .trow { grid-template-columns: var(--cols-phone); gap: var(--space-2); padding: var(--space-2) var(--space-3); align-items: start; }
-  .trow > span:not(.c-name):not(.c-price):not(.c-sel) { display: none; }
-  .trow .c-name { align-items: flex-start; padding: 0; }
-  .trow .c-name .thumb { align-self: stretch; }
-  .thumb { width: 116px; min-height: 35px; }
-  body.contain .thumb { width: 36px; height: 50px; }
-  .under.u-type { display: block; }
-  .c-price .u-set { display: block; }
-  #cols { display: none; }
-  .toolbar .count { margin-left: 0; }
-}
+@media (max-width: 599px) { #cols { display: none; } .toolbar .count { margin-left: 0; } }
 
 /* Grid view. */
 .gridwrap { padding: var(--space-3) var(--space-4) var(--space-12); }
@@ -210,6 +151,7 @@ body.contain .tile img { object-fit: contain; }
 
 <script src="components.js"></script>
 <script src="card-parts.js"></script>
+<script src="card-table.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = DD.esc;
@@ -224,30 +166,24 @@ syncTheme();
 $('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'collection.html?embed'; };
 $('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
 
-// ── The live page's columns, in its order. w is the width in the grid; on: shown by default. ──
-const COLUMNS = [
-  { key: 'qty', label: 'Qty', w: '36px', r: true },
-  { key: 'name', label: 'Card', w: 'minmax(0, 1.5fr)', on: true, fixed: true },
-  { key: 'type', label: 'Type', w: 'minmax(0, 1fr)', on: true },
-  { key: 'mana', label: 'Cost', w: '96px', on: true, sort: 'cmc' },
-  { key: 'set', label: 'Set', w: '72px', on: true },
-  { key: 'cn', label: '#', w: '52px', on: true },
-  { key: 'price', label: 'Price', w: '72px', on: true, r: true },
-  { key: 'condition', label: 'Cond.', w: '44px' },
-  { key: 'status', label: 'Status', w: '72px', on: true },
-  { key: 'location', label: 'Location', w: 'minmax(0, 1fr)', on: true },
-  { key: 'added', label: 'Added', w: '52px', r: true },
-  { key: 'ck', label: 'CK Buy $', w: '72px', r: true },
-  { key: 'tcg', label: 'TCG $', w: '64px', r: true },
-];
+// ── The live page's columns, in its order: the shared table's (card-table.js) plus the collection's own. on: shown by default. ──
+const ctl = DD.ctable;
+const OWN_COLUMNS = {
+  condition: { label: 'Cond.', w: '44px', cell: c => esc(CONDITION[c.condition] || c.condition || '') },
+  status: { label: 'Status', w: '72px', cell: c => statusText(c) },
+  // On a tablet the place leaves the table for a line under the name, with the status.
+  location: { label: 'Location', w: 'minmax(0, 1fr)', cell: c => locationText(c), under: c => `${statusText(c)} · ${locationText(c)}` },
+  added: { label: 'Added', w: '52px', r: true, cell: c => { if (!c.acquired_at) return ''; const d = new Date(c.acquired_at); return `<span class="num">${d.getMonth() + 1}/${d.getDate()}</span>`; } },
+};
+const COLUMNS = ctl.resolve(['qty', 'name', 'type', 'mana', 'set', 'cn', 'price', 'condition', 'status', 'location', 'added', 'ck', 'tcg'], OWN_COLUMNS);
+const ON = ['name', 'type', 'mana', 'set', 'cn', 'price', 'status', 'location'];
 const CONDITION = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', 'Damaged': 'D' };
 const RARITY_ORDER = ['common', 'uncommon', 'rare', 'mythic', 'special', 'bonus'];
 const RARITY_INK = { common: '#9aa0a6', uncommon: '#9fb6c8', rare: '#d4b25a', mythic: '#e0662c', special: '#a36ad8', bonus: '#a36ad8' };
-const TYPE_WORDS = ['Creature', 'Instant', 'Sorcery', 'Enchantment', 'Artifact', 'Planeswalker', 'Land', 'Battle', 'Kindred', 'Token'];
 
 const S = {
   q: "", view: 'table', sort: 'name', dir: 'asc', gcols: phone.matches ? 2 : 6, select: false, sel: new Set(), last: null,
-  cols: new Set(COLUMNS.filter(c => c.on).map(c => c.key)), display: 'crop',
+  cols: new Set(ON), display: 'crop',
 };
 let ROWS = [], UNOWNED = [], PLACES = {}, WISHLIST = [], VALUE = null, COPIES = {}, CHIST = {}, FLAVOR = {}, sheet;
 // The collection's own total, owned and ordered (get_value_history's last day); the rows are its first page by name.
@@ -258,10 +194,8 @@ function toRow(r, i) {
   return { ...r, i, colors: JSON.parse(r.colors || '[]'), fe: JSON.parse(r.frame_effects || '[]'), set: r.set_code.toUpperCase(), cn: r.collector_number,
     tcg: r.tcg_price == null ? null : +r.tcg_price, ck: r.ck_price == null ? null : +r.ck_price, owned: r.owned !== false };
 }
-const money = v => v == null ? '' : '$' + v.toFixed(2);
+const { money } = ctl;
 const wanted = c => WISHLIST.some(w => w.name === c.name.split(' // ')[0] && (!w.set_code || (w.set_code === c.set && w.collector_number === c.cn)));
-const sfUrl = c => `https://scryfall.com/card/${c.set_code}/${c.cn}`;
-const ckUrl = c => c.ck_url || `https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D=${encodeURIComponent(c.name.split(' // ')[0])}`;
 
 // ── Cells. Every value a search can name carries data-q: a click puts that term in the search. ──
 function tags(c) {
@@ -280,15 +214,6 @@ function tags(c) {
   if (c.location?.kind === 'cube') h += `<a class="tag cube" href="cube.html" title="Held by a cube">${esc(c.location.name)}</a>`;
   return h;
 }
-function typeCell(c) {
-  return c.type_line.split(' // ').map(face => {
-    const [main, sub = ''] = face.split(' — ');
-    const primary = main.split(/\s+/).reverse().find(w => TYPE_WORDS.includes(w));
-    const mainHtml = primary ? `<span data-q="t:${primary.toLowerCase()}">${esc(main)}</span>` : esc(main);
-    const subHtml = sub ? sub.split(/\s+/).map(s => `<span data-q="t:${esc(s.toLowerCase())}">${esc(s)}</span>`).join(' ') : '';
-    return `<span class="main" title="${esc(face)}">${mainHtml}</span>${subHtml ? `<span class="sub">${subHtml}</span>` : ''}`;
-  }).join('');
-}
 function statusText(c) {
   if (!c.status) return '<span class="muted">Not owned</span>';
   return c.status === 'mixed' ? 'Mixed' : c.status[0].toUpperCase() + c.status.slice(1);
@@ -304,28 +229,6 @@ function locationText(c) {
   }
   return `<a href="#" data-go="${L.kind}">${L.kind === 'order' ? 'In the mail · ' : ''}${esc(L.name)}</a>`;
 }
-function nameCell(c) {
-  const img = (c.image_uri || '').replace('/normal/', '/small/');
-  const faces = c.name.split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
-  return `<span class="c-name"><span class="thumb"><img src="${img}" alt="" loading="lazy"></span><span class="txt">
-    <span class="line1"><span class="nm">${faces}</span>${tags(c)}</span>
-    <span class="under u-type">${esc(c.type_line)}</span><span class="under u-where">${statusText(c)} · ${locationText(c)}</span></span></span>`;
-}
-const CELL = {
-  qty: c => `<span class="c-qty r num">${c.owned ? c.qty : '—'}</span>`,
-  name: nameCell,
-  type: c => `<span class="c-type">${typeCell(c)}</span>`,
-  mana: c => `<span class="c-mana" data-q="mv=${c.cmc}">${DD.cost(c.mana_cost)}</span>`,
-  set: c => `<span class="c-set" title="${esc(c.set_name)}"><i class="ss ss-${esc(c.set_code)} ss-fw r-${esc(c.rarity)}" data-q="r:${c.rarity[0]}" title="${esc(c.rarity)}"></i><span data-q="s:${esc(c.set_code)}">${esc(c.set)}</span></span>`,
-  cn: c => `<span class="c-cn num">${esc(String(c.cn).padStart(4, '0'))}</span>`,
-  price: c => `<span class="c-price num"><a href="${sfUrl(c)}" target="_blank" rel="noopener" title="TCGplayer market, on Scryfall">${money(c.tcg) || '—'}</a>${c.ck != null ? `<a class="ck" href="${ckUrl(c)}" target="_blank" rel="noopener" title="Card Kingdom buylist">CK ${money(c.ck)}</a>` : ''}<span class="u-set"><i class="ss ss-${esc(c.set_code)} r-${esc(c.rarity)}"></i> ${esc(c.set)} ${esc(c.cn)}</span></span>`,
-  condition: c => `<span class="c-condition">${esc(CONDITION[c.condition] || c.condition || '')}</span>`,
-  status: c => `<span class="c-status">${statusText(c)}</span>`,
-  location: c => `<span class="c-location c-loc">${locationText(c)}</span>`,
-  added: c => { if (!c.acquired_at) return '<span class="c-added"></span>'; const d = new Date(c.acquired_at); return `<span class="c-added r num">${d.getMonth() + 1}/${d.getDate()}</span>`; },
-  ck: c => `<span class="c-ck r num">${c.ck != null ? `<a href="${ckUrl(c)}" target="_blank" rel="noopener">${money(c.ck)}</a>` : ''}</span>`,
-  tcg: c => `<span class="c-tcg r num">${c.tcg != null ? `<a href="${sfUrl(c)}" target="_blank" rel="noopener">${money(c.tcg)}</a>` : ''}</span>`,
-};
 
 // ── Search (mock): name words plus the terms a click on a cell writes. The real page sends the query to search_cards. ──
 function matches(c, q) {
@@ -356,25 +259,17 @@ function matches(c, q) {
   return true;
 }
 const query = () => S.q.trim();
-const SORTERS = {
-  qty: c => c.qty, name: c => c.name, type: c => c.type_line, cmc: c => c.cmc, set: c => c.set, cn: c => [parseInt(c.cn, 10) || 0, c.cn], price: c => c.tcg ?? -1,
-  condition: c => c.condition || '', status: c => c.status || '', location: c => c.location?.name || c.location?.kind || '', added: c => c.acquired_at || '',
-  ck: c => c.ck ?? -1, tcg: c => c.tcg ?? -1,
-};
-function cmp(a, b) {
-  if (Array.isArray(a)) return a[0] - b[0] || String(a[1]).localeCompare(String(b[1]));
-  return typeof a === 'number' ? a - b : String(a).localeCompare(String(b));
-}
+// The collection's own columns sort by their own values; the rest by the shared table's.
+const OWN_SORTERS = { condition: c => c.condition || '', status: c => c.status || '', location: c => c.location?.name || c.location?.kind || '', added: c => c.acquired_at || '' };
 function visible() {
   const q = query();
   const pool = /\bis:unowned\b/i.test(q) ? [...ROWS, ...UNOWNED] : ROWS;
-  const f = SORTERS[S.sort];
-  return pool.filter(c => matches(c, q)).sort((a, b) => (S.dir === 'asc' ? 1 : -1) * cmp(f(a), f(b)) || a.name.localeCompare(b.name));
+  return ctl.sort(pool.filter(c => matches(c, q)), S.sort, S.dir, OWN_SORTERS);
 }
 
 // ── Render ─────────────────────────────────────────────────
 const onCols = () => COLUMNS.filter(c => S.cols.has(c.key));
-const sortKey = col => col.sort || col.key;
+const { sortKey } = ctl;
 function render() {
   document.body.classList.toggle('contain', S.display === 'contain');
   $('view').innerHTML = [['table', '☰', 'Table'], ['grid', '▦', 'Grid']].map(([k, g, l]) => `<button data-v="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l} view">${g}</button>`).join('');
@@ -395,18 +290,8 @@ function render() {
     $('cards').innerHTML = `<div class="gridwrap"><div class="cgrid" style="--gcols:${S.gcols}">${list.map(tile).join('')}</div>${foot}</div>`;
     return;
   }
-  const cols = onCols();
-  const template = [...(S.select ? ['24px'] : []), ...cols.map(c => c.w)].join(' ');
-  const phoneTemplate = `${S.select ? '24px ' : ''}minmax(0, 1fr) 72px`;
-  const head = (S.select ? `<span class="c-sel"><input type="checkbox" aria-label="Select all" data-selall ${S.sel.size && S.sel.size === list.length ? 'checked' : ''}></span>` : '') +
-    cols.map(c => {
-      const k = sortKey(c), on = S.sort === k;
-      return `<span class="c-${c.key}${c.r ? ' r' : ''}"><button data-sort="${k}"${on ? ` aria-sort="${S.dir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${c.label}${on ? `<span class="arrow">${S.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</button></span>`;
-    }).join('');
-  $('cards').innerHTML = `<div class="ctable" style="--cols:${template};--cols-phone:${phoneTemplate}"><div class="chead">${head}</div>${
-    list.map(c => `<div class="trow${S.sel.has(c.i) ? ' sel' : ''}${c.status === 'ordered' ? ' ordered' : ''}${c.owned ? '' : ' unowned'}" data-i="${c.i}" tabindex="0">${
-      S.select ? `<span class="c-sel"><input type="checkbox" data-pick="${c.i}" ${S.sel.has(c.i) ? 'checked' : ''} aria-label="Select ${esc(c.name)}"></span>` : ''}${
-      cols.map(col => CELL[col.key](c)).join('')}</div>`).join('')}${foot}</div>`;
+  $('cards').innerHTML = ctl.render({ rows: list, cols: onCols(), sort: S.sort, dir: S.dir, select: S.select, sel: S.sel, tags, foot,
+    rowClass: c => `${c.status === 'ordered' ? 'ordered' : ''}${c.owned ? '' : ' unowned'}` });
 }
 function tile(c) {
   const foil = c.owned && (c.finish === 'foil' || c.finish === 'etched');

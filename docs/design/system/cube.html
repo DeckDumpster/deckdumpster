@@ -23,6 +23,10 @@
 .stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
 .stickybar .toolbar { position: static; }
 .stickybar .chips { border-bottom: 1px solid var(--border); }
+/* The list's header sticks under the site header and the sticky toolbar. */
+#cards { --ctable-top: calc(52px + var(--stickyh, 57px)); }
+.ctable .trow.dim .c-name .thumb { opacity: .55; }
+.ctable .trow .c-standing .more, .ctable .under .more { margin-left: var(--space-1); color: var(--text-muted); font-size: var(--text-xs); }
 .hist { padding: var(--space-4) var(--space-4) var(--space-12); max-width: 800px; }
 .popover .menu-list { box-shadow: 0 8px 24px #0006; }
 /* design-review dock: not part of the page */
@@ -89,6 +93,7 @@
 <div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
 
 <script src="components.js"></script>
+<script src="card-table.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = DD.esc;
@@ -129,7 +134,7 @@ const VIEWS = [['columns', '▥', 'Columns'], ['list', '☰', 'List'], ['images'
 
 // ── State ──────────────────────────────────────────────────
 const phone = matchMedia('(max-width: 599px)');
-const S = { tab: 'cards', view: 'columns', group: 'colour', sort: 'mv', status: 'all', colours: new Set(), q: '', edit: false, sim: new URLSearchParams(location.search).has('sim') };
+const S = { tab: 'cards', view: 'columns', group: 'colour', sort: 'mv', status: 'all', colours: new Set(), q: '', edit: false, lsort: 'cmc', ldir: 'asc', sim: new URLSearchParams(location.search).has('sim') };
 let CUBE, CARDS = [], sheet;
 
 // A cube line, in the shape the components take, with its standing: how many copies are held in the
@@ -137,7 +142,10 @@ let CUBE, CARDS = [], sheet;
 function toCard(l, i) {
   const otherN = l.other.length;
   const c = { i, name: l.n, mana_cost: l.mc, cmc: l.cmc, colors: l.c, type_line: l.t, rarity: l.r, price: l.p, image: l.img,
-    set: l.set, cn: l.cn, oracle: l.text, qty: l.q, other: l.other, held: l.held, oo: l.oo, short: l.short };
+    set: l.set, cn: l.cn, oracle: l.text, qty: l.q, other: l.other, held: l.held, oo: l.oo, short: l.short,
+    // The shared table's row shape (card-table.js): the line's preferred printing.
+    image_uri: l.img, set_code: l.set, set_name: CUBE.rule.set_name, tcg: l.p, ck: null, owned: true };
+  c.set = l.set.toUpperCase();
   c.states = { missing: l.short, ordered: l.oo, other: otherN, held: Math.max(0, l.held - otherN) };
   restate(c);
   return c;
@@ -196,10 +204,17 @@ function renderToolbar() {
 
 // ── Cards ──────────────────────────────────────────────────
 function visible() {
-  const q = S.q.trim().toLowerCase();
+  const terms = S.q.trim().toLowerCase().match(/\S+/g) || [];
+  // The terms a click on the list writes (t:, s:, r:, mv=), and words matched against the name, type and text.
+  const hit = (c, t) => { let m;
+    if ((m = t.match(/^t:(.+)/))) return c.type_line.toLowerCase().includes(m[1]);
+    if ((m = t.match(/^s:(.+)/))) return c.set_code === m[1];
+    if ((m = t.match(/^r:(.)/))) return c.rarity[0] === m[1];
+    if ((m = t.match(/^mv=(\d+)/))) return c.cmc === +m[1];
+    return c.name.toLowerCase().includes(t) || c.type_line.toLowerCase().includes(t) || (c.oracle || '').toLowerCase().includes(t); };
   return CARDS.filter(c => (S.status === 'all' || c.states[S.status] > 0)
     && (!S.colours.size || S.colours.has(colourOf(c)))
-    && (!q || c.name.toLowerCase().includes(q) || c.type_line.toLowerCase().includes(q) || (c.oracle || '').toLowerCase().includes(q)));
+    && terms.every(t => hit(c, t)));
 }
 function grouped(cards, dim) {
   const g = GROUPS[dim], by = {};
@@ -265,11 +280,24 @@ function editRow(c) {
     <button class="btn pick" data-noopen data-pick title="Preferred printing">${esc(c.set.toUpperCase())} ${esc(c.cn)} ▾</button>
     <button class="btn btn-icon btn-ghost cut" data-noopen data-cut aria-label="Cut ${esc(c.name)}">✕</button></div>`;
 }
+// The list is the shared card table (card-table.js), grouped, with the cube's own columns: how many the cube calls for, and their standing.
+const ctl = DD.ctable;
+const OWN_COLUMNS = {
+  qty: { label: 'In cube', w: '56px' },
+  // On a tablet and a phone the standing leaves the table for a line under the name.
+  standing: { label: 'Standing', w: '148px', cell: c => c.chip || '<span class="muted">Held</span>', under: c => [c.qty > 1 ? `<span class="num">${c.qty}×</span>` : '', c.chip].filter(Boolean).join(' ') },
+};
+const LIST_COLUMNS = ctl.resolve(['qty', 'name', 'type', 'mana', 'standing', 'set', 'cn', 'price'], OWN_COLUMNS);
+const OWN_SORTERS = { standing: c => STATES.indexOf(c.top), rarity: c => RARITIES.indexOf(c.rarity) };
+// The toolbar's Sort (and the phone's Filters sheet) and the list's header are one sort: each sets the other.
+const SORT_COL = { mv: ['cmc', 'asc'], name: ['name', 'asc'], price: ['price', 'desc'], rarity: ['rarity', 'asc'] };
+const setSort = k => { S.sort = k; [S.lsort, S.ldir] = SORT_COL[k]; };
 function renderList(cards) {
   const dim = S.group === 'colour' && S.view === 'list' ? 'type' : S.group;
-  const editing = S.edit && !phone.matches;
-  return `<div class="cardlist">${grouped(cards, dim).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.list.length}</span></h2>
-    <div class="rows${editing ? ' editing' : ''}" role="grid">${g.list.map(c => editing ? editRow(c) : DD.row(c, c.i)).join('')}</div></section>`).join('')}</div>`;
+  if (S.edit && !phone.matches) return `<div class="cardlist">${grouped(cards, dim).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.list.length}</span></h2>
+    <div class="rows editing" role="grid">${g.list.map(editRow).join('')}</div></section>`).join('')}</div>`;
+  const groups = grouped(cards, dim).map(g => ({ id: g.k, name: g.name, n: g.list.length, rows: ctl.sort(g.list, S.lsort, S.ldir, OWN_SORTERS) }));
+  return ctl.render({ groups, cols: LIST_COLUMNS, sort: S.lsort, dir: S.ldir, rowClass: c => c.dim ? 'dim' : '' });
 }
 function renderImages(cards) {
   const dim = S.group === 'colour' ? 'type' : S.group;
@@ -284,6 +312,7 @@ function renderCards() {
   $('cards').innerHTML = !cards.length ? `<div class="empty"><p>No cards match.</p><button class="btn" data-reset>Clear filters</button></div>`
     : view === 'columns' ? renderColumns(cards) : view === 'images' ? renderImages(cards) : renderList(cards);
   if (view === 'columns') layoutColumns();
+  document.documentElement.style.setProperty('--stickyh', $('stickybar').offsetHeight + 'px');
 }
 function renderHistory() {
   const ch = [...CUBE.changes].reverse();
@@ -363,6 +392,12 @@ function wire() {
   // Row controls in edit mode act in place, before DD.wire's open-the-sheet click.
   $('cards').addEventListener('click', e => {
     if (e.target.closest('[data-reset]')) { S.status = 'all'; S.colours.clear(); S.q = ''; $('q').value = ''; return render(); }
+    // The list's header sorts it; a value with data-q (a type word, a set) goes in the search.
+    const srt = e.target.closest('[data-sort]');
+    if (srt) { e.stopImmediatePropagation(); const k = srt.dataset.sort; S.ldir = S.lsort === k ? (S.ldir === 'asc' ? 'desc' : 'asc') : (['price', 'qty'].includes(k) ? 'desc' : 'asc'); S.lsort = k; const back = Object.entries(SORT_COL).find(([, [c, d]]) => c === k && d === S.ldir); if (back) S.sort = back[0]; renderToolbar(); return renderCards(); }
+    const dq = e.target.closest('[data-q]');
+    if (dq) { e.preventDefault(); e.stopImmediatePropagation(); S.q = dq.dataset.q; $('q').value = S.q; return renderCards(); }
+    if (e.target.closest('.ctable a[href]')) { e.stopImmediatePropagation(); return; }
     const el = e.target.closest('[data-i]'), ctl = e.target.closest('[data-step],[data-cut],[data-pick]');
     if (!el || !ctl) return;
     e.stopImmediatePropagation();
@@ -383,7 +418,7 @@ function wire() {
   $('status').onclick = e => { const b = e.target.closest('[data-status]'); if (b && !b.disabled) { S.status = b.dataset.status; render(); } };
   $('pips').onclick = e => { const b = e.target.closest('[data-colour]'); if (!b) return; const k = b.dataset.colour; S.colours.has(k) ? S.colours.delete(k) : S.colours.add(k); render(); };
   $('group').onchange = e => { S.group = e.target.value; render(); };
-  $('sort').onchange = e => { S.sort = e.target.value; render(); };
+  $('sort').onchange = e => { setSort(e.target.value); render(); };
   $('view').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; render(); } };
   $('q').oninput = e => { S.q = e.target.value; renderCards(); };
   $('colchips').onclick = e => { const b = e.target.closest('[data-jump]'); if (b) $('g-' + b.dataset.jump)?.scrollIntoView({ behavior: 'smooth' }); };
@@ -414,11 +449,11 @@ document.addEventListener('click', e => {
   if (!b || b.disabled) return;
   const d = b.dataset;
   if (d.fShow != null) { sheet.hidden = true; return render(); }
-  if (d.fReset != null) { S.status = 'all'; S.colours.clear(); S.group = 'colour'; S.sort = 'mv'; }
+  if (d.fReset != null) { S.status = 'all'; S.colours.clear(); S.group = 'colour'; setSort('mv'); }
   if (d.fStatus) S.status = d.fStatus;
   if (d.fColour) S.colours.has(d.fColour) ? S.colours.delete(d.fColour) : S.colours.add(d.fColour);
   if (d.fGroup) S.group = d.fGroup;
-  if (d.fSort) S.sort = d.fSort;
+  if (d.fSort) setSort(d.fSort);
   render(); openFilters();
 });
 

@@ -468,3 +468,66 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ql.tag:hover, .ql.qcost:hover { text-decoration: none; outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
 .ql .mv { color: var(--text-muted); font-size: var(--text-xs); }
 .cardsheet .keywords { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
+
+/* ── The card table (card-table.js): one grid template for the header and every row, built from the columns that are on ── */
+.ctable { padding: 0 var(--space-4) var(--space-12); }
+.ctable .chead, .ctable .trow { display: grid; grid-template-columns: var(--cols); gap: var(--space-3); align-items: center; padding: 0 var(--space-3); }
+/* The header sticks under the page's own sticky bars; a page sets --ctable-top to their height. */
+.ctable .chead { position: sticky; top: var(--ctable-top, calc(52px + var(--tb, 57px))); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border);
+  min-height: 36px; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
+.ctable .chead button { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.ctable .chead button:hover, .ctable .chead button[aria-sort] { color: var(--text); }
+.ctable .chead .arrow { font-size: 9px; }
+.ctable .chead > span { font-family: inherit; font-size: inherit; color: inherit; }
+.ctable .trow { min-height: 52px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.ctable .trow:hover { background: var(--surface-2); }
+.ctable .trow.sel { background: var(--accent-soft); }
+.ctable .r { text-align: right; justify-content: flex-end; }
+.ctable .trow > span { min-width: 0; }
+/* A group heading spans the row, e.g. the cube's colours or card types. */
+.ctable .tgroup { padding: var(--space-6) var(--space-3) var(--space-2); border-bottom: 1px solid var(--border); scroll-margin-top: var(--ctable-top, 120px); }
+.ctable .tgroup h2 { margin: 0; display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-strong); }
+.ctable .tgroup h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+/* The crop fills the row: a taller row (two type lines, a phone's three lines) shows more of the art. */
+.ctable .c-name { display: flex; gap: var(--space-3); align-items: center; align-self: stretch; padding: var(--space-1) 0; }
+.ctable .thumb { position: relative; flex: none; align-self: stretch; width: 146px; min-height: 44px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
+.ctable .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+body.contain .ctable .thumb { align-self: center; min-height: 0; width: 36px; height: 50px; background: none; }
+body.contain .ctable .thumb img { object-fit: contain; object-position: center; }
+.ctable .c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ctable .c-name .line1 { display: flex; gap: var(--space-1); align-items: center; min-width: 0; }
+.ctable .c-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.ctable .c-name .face + .face::before { content: " // "; color: var(--text-muted); }
+.ctable .under { font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none; }
+.ctable .c-type { display: flex; flex-direction: column; line-height: 1.25; }
+.ctable .c-type .main, .ctable .c-type .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctable .c-type .sub { font-size: var(--text-xs); color: var(--text-muted); }
+.ctable .c-set { display: flex; gap: var(--space-1); align-items: center; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-sm); }
+.ctable .c-set .ss { font-size: 16px; }
+.ctable .c-cn { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text-muted); }
+.ctable .c-price { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.ctable .c-price a, .ctable .c-ck a, .ctable .c-tcg a { color: var(--text); text-decoration: none; }
+.ctable .c-price a.ck { font-size: var(--text-xs); color: var(--text-muted); }
+.ctable .c-price .u-set { display: none; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
+.ctable .c-price a:hover, .ctable .c-ck a:hover, .ctable .c-tcg a:hover { text-decoration: underline; }
+.ctable .c-under { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctable [data-q] { cursor: pointer; }
+.ctable [data-q]:hover { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; }
+/* Tablet: a column marked `under` leaves the table and goes under the name. */
+@media (max-width: 1023px) {
+  .ctable .c-under { display: none; }
+  .ctable .under.u-tablet { display: block; }
+}
+/* Phone: thumbnail, name with its tags, type and the under lines, and the price. */
+@media (max-width: 599px) {
+  .ctable { padding: 0 0 var(--space-12); }
+  .ctable .chead { display: none; }
+  .ctable .trow { grid-template-columns: var(--cols-phone); gap: var(--space-2); padding: var(--space-2) var(--space-3); align-items: start; }
+  .ctable .trow > span:not(.c-name):not(.c-price):not(.c-sel) { display: none; }
+  .ctable .c-name { align-items: flex-start; padding: 0; }
+  .ctable .thumb { width: 116px; min-height: 35px; }
+  body.contain .ctable .thumb { width: 36px; height: 50px; }
+  .ctable .under.u-phone { display: block; }
+  .ctable .c-price .u-set { display: block; }
+  .ctable .tgroup { padding: var(--space-4) var(--space-3) var(--space-2); }
+}
