@@ -1,5 +1,5 @@
 {
-  "about": "Stromkirk Noble as the card page sees it: get_card for each owned printing (2026-12-14); ISD #164 history is get_price_history through data/history.jq.",
+  "about": "Stromkirk Noble as the card page sees it: get_card for each owned printing (2026-12-14); ISD #164 history is get_price_history through data/history.jq. Flavor text per printing is from Scryfall (data/flavor.sh) until get_card returns it.",
   "name": "Stromkirk Noble",
   "mana_cost": "{R}",
   "type_line": "Creature — Vampire Noble",
@@ -34,7 +34,8 @@
             "name": "Arts Card Shop"
           }
         }
-      ]
+      ],
+      "flavor": "\"A responsible king walks among his subjects.\""
     },
     {
       "set": "FDN",
@@ -72,7 +73,8 @@
             "name": "Obsidian Cards"
           }
         }
-      ]
+      ],
+      "flavor": "\"A responsible king walks among his subjects.\""
     }
   ],
   "history": {

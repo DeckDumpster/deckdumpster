@@ -31,7 +31,10 @@
 .title .actions { display: flex; gap: var(--space-2); }
 @media (max-width: 599px) { .title h1 { font-size: var(--text-lg); } .title .actions .btn:not(.btn-icon) { display: none; } }
 
-.oracle { margin: var(--space-4) 0 0; padding: var(--space-3) var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); white-space: pre-line; max-width: 640px; }
+.oracle { margin: var(--space-4) 0 0; padding: var(--space-3) var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.oracle .rules, .oracle .flavor { margin: 0; white-space: pre-line; }
+/* Flavor belongs to the printing in view, so it changes with it; rules belong to the card. */
+.oracle .flavor { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border); color: var(--text-muted); font-style: italic; }
 .oracle .ms { font-size: 13px; vertical-align: -1px; }
 
 .hero .frame { width: 100%; align-self: start; }
@@ -178,7 +181,7 @@ function render() {
   document.title = `${CARD.name} — deckdumpster`;
   $('name').innerHTML = `<span>${esc(CARD.name)}</span>${DD.cost(CARD.mana_cost)}`;
   $('type').textContent = CARD.type_line + (CARD.power != null ? ` · ${CARD.power}/${CARD.toughness}` : '');
-  $('oracle').innerHTML = rules(CARD.oracle_text);
+  $('oracle').innerHTML = `<p class="rules">${rules(CARD.oracle_text)}</p>${P[S.sel].flavor ? `<p class="flavor">${esc(P[S.sel].flavor)}</p>` : ''}`;
 
   // The printing in view: its image, what it is, and what it costs and fetches.
   const owned = P.some(x => x.copies.length);

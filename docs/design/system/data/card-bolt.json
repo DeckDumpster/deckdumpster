@@ -1,5 +1,5 @@
 {
-  "about": "Lightning Bolt, a card with no copies in the collection: search_cards \"Lightning Bolt\" is:unowned (both pages) through data/printings.jq, 2026-12-14. Price history is get_price_history for PLST CLB-187 (all of it) and FCA 40 (sampled about twice a month).",
+  "about": "Lightning Bolt, a card with no copies in the collection: search_cards \"Lightning Bolt\" is:unowned (both pages) through data/printings.jq, 2026-12-14. Price history is get_price_history for PLST CLB-187 (all of it) and FCA 40 (sampled about twice a month). Flavor text per printing is from Scryfall (data/flavor.sh) until get_card returns it.",
   "name": "Lightning Bolt",
   "mana_cost": "{R}",
   "type_line": "Instant",
@@ -23,7 +23,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "\"Hasn't she heard of knocking?!\"\n—Snerd, Flaming Fist guard"
     },
     {
       "set": "FCA",
@@ -45,7 +46,8 @@
       ],
       "full_art": true,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "CLB",
@@ -67,7 +69,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "MSC",
@@ -87,7 +90,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "\"I am the god of thunder, the lord of the savage lightning, and the very skies must tremble when speaks The Mighty Thor!\""
     },
     {
       "set": "M11",
@@ -107,7 +111,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "FDC",
@@ -126,7 +131,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "MM2",
@@ -146,7 +152,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "PLST",
@@ -165,7 +172,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "PLST",
@@ -184,7 +192,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "A25",
@@ -204,7 +213,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "E01",
@@ -223,7 +233,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "2X2",
@@ -245,7 +256,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "\"My, how shocking.\"\n—Barrin, Tolarian archmage"
     },
     {
       "set": "CLB",
@@ -265,7 +277,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "\"Hasn't she heard of knocking?!\"\n—Snerd, Flaming Fist guard"
     },
     {
       "set": "CLU",
@@ -284,7 +297,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "JMP",
@@ -303,7 +317,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "SLD",
@@ -323,7 +338,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "To wield lightning is to tame chaos."
     },
     {
       "set": "M10",
@@ -343,7 +359,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "P09",
@@ -362,7 +379,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "2X2",
@@ -382,7 +400,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "SLZ",
@@ -401,7 +420,8 @@
       "frame_effects": [],
       "full_art": true,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "3ED",
@@ -420,7 +440,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "GN3",
@@ -439,7 +460,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "The sparkmage shrieked, calling on the rage of the storms of his youth. To his surprise, the sky responded with a fierce energy he'd never thought to see again."
     },
     {
       "set": "4ED",
@@ -458,7 +480,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -480,7 +503,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "\"The elements marshal their infinite might at my beckoning! Power seethes in the roiling clouds! Now, at my command-STRIKE!\""
     },
     {
       "set": "SLC",
@@ -500,7 +524,8 @@
       "frame_effects": [],
       "full_art": true,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "PW26",
@@ -522,7 +547,8 @@
       ],
       "full_art": false,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "ATH",
@@ -541,7 +567,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -562,7 +589,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "L is for Luck. A measure of your general good fortune. It affects the recharge rate of critical hits."
     },
     {
       "set": "STA",
@@ -585,7 +613,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "\"The first mages witnessed the fury of the raging storm and wished to answer back.\"\n—*The Stormwright Texts*"
     },
     {
       "set": "BTD",
@@ -604,7 +633,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -626,7 +656,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "While Throg may be small in stature, his power is mighty nonetheless."
     },
     {
       "set": "TLE",
@@ -648,7 +679,8 @@
       ],
       "full_art": true,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -668,7 +700,8 @@
       "frame_effects": [],
       "full_art": true,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "PF19",
@@ -688,7 +721,8 @@
       "frame_effects": [],
       "full_art": true,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -710,7 +744,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -732,7 +767,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "\"To keep doing what you set your heart on... it's a very hard thing to do.\""
     },
     {
       "set": "SLD",
@@ -754,7 +790,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "\"Now I realize that banishment is far too merciful a penalty for treason. Your penalty will be far steeper.\"\n—Ozai, to Zuko"
     },
     {
       "set": "SLD",
@@ -776,7 +813,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLZ",
@@ -795,7 +833,8 @@
       "frame_effects": [],
       "full_art": true,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "PTC",
@@ -814,7 +853,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "30A",
@@ -833,7 +873,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "PLST",
@@ -854,7 +895,8 @@
       ],
       "full_art": true,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "PTC",
@@ -873,7 +915,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "STA",
@@ -894,7 +937,8 @@
       "frame_effects": [],
       "full_art": true,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "「最初の魔術師は荒れ狂う嵐の怒りを目撃し、それに応えようとした。」\n—-嵐大工の文書"
     },
     {
       "set": "PTC",
@@ -913,7 +957,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "2ED",
@@ -932,7 +977,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLZ",
@@ -951,7 +997,8 @@
       "frame_effects": [],
       "full_art": true,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "CEI",
@@ -970,7 +1017,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "CED",
@@ -989,7 +1037,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "30A",
@@ -1008,7 +1057,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "LEB",
@@ -1027,7 +1077,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "LEA",
@@ -1046,7 +1097,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLP",
@@ -1068,7 +1120,8 @@
       ],
       "full_art": false,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -1089,7 +1142,8 @@
       ],
       "full_art": false,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLP",
@@ -1110,7 +1164,8 @@
       ],
       "full_art": false,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "PRM",
@@ -1130,7 +1185,8 @@
       "frame_effects": [],
       "full_art": true,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "P10",
@@ -1149,7 +1205,8 @@
       "frame_effects": [],
       "full_art": true,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "4BB",
@@ -1168,7 +1225,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLC",
@@ -1187,7 +1245,8 @@
       "frame_effects": [],
       "full_art": true,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "PRM",
@@ -1206,7 +1265,8 @@
       "frame_effects": [],
       "full_art": true,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -1227,7 +1287,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "HBG",
@@ -1246,7 +1307,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "ME1",
@@ -1266,7 +1328,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -1287,7 +1350,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "L is for Luck. A measure of your general good fortune. It affects the recharge rate of critical hits."
     },
     {
       "set": "PF25",
@@ -1306,7 +1370,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "PD2",
@@ -1325,7 +1390,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -1346,7 +1412,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "JGP",
@@ -1365,7 +1432,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -1386,7 +1454,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "PRM",
@@ -1406,7 +1475,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": "\"My, how shocking.\"\n—Barrin, Tolarian archmage"
     },
     {
       "set": "PRM",
@@ -1425,7 +1495,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": true,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "J21",
@@ -1444,7 +1515,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "SLD",
@@ -1463,7 +1535,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "To wield lightning is to tame chaos."
     },
     {
       "set": "SLD",
@@ -1484,7 +1557,8 @@
       ],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "TD0",
@@ -1503,7 +1577,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "TD0",
@@ -1522,7 +1597,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "OLGC",
@@ -1541,7 +1617,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": "2023 North American Legacy Championship"
     },
     {
       "set": "SUM",
@@ -1560,7 +1637,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     },
     {
       "set": "FBB",
@@ -1579,7 +1657,8 @@
       "frame_effects": [],
       "full_art": false,
       "promo": false,
-      "copies": []
+      "copies": [],
+      "flavor": null
     }
   ],
   "history": {

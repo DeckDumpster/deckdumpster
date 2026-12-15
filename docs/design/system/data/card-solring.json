@@ -1,5 +1,5 @@
 {
-  "about": "Sol Ring as the card page sees it: get_card for each owned printing (2026-12-14). Price history for LTC #284 is the real get_price_history series, sampled about twice a month.",
+  "about": "Sol Ring as the card page sees it: get_card for each owned printing (2026-12-14). Price history for LTC #284 is the real get_price_history series, sampled about twice a month. Flavor text per printing is from Scryfall (data/flavor.sh) until get_card returns it.",
   "name": "Sol Ring",
   "mana_cost": "{1}",
   "type_line": "Artifact",
@@ -52,7 +52,8 @@
             "name": "Elven Council (Tales of Middle-earth Commander)"
           }
         }
-      ]
+      ],
+      "flavor": "In the Second Age, Sauron was not yet evil to behold, and the Elven-smiths of Eregion received his aid and grew mighty in craft, whereas he learned all their secrets, and betrayed them, and forged secretly in the Mountain of Fire the One Ring to be their master."
     },
     {
       "set": "SLD",
@@ -81,7 +82,8 @@
       "border_color": "borderless",
       "frame_effects": [
         "inverted"
-      ]
+      ],
+      "flavor": "\"If we align the aether just so . . .\" mumbled Saheeli.\n\"And we adjust for the flow of mana . . .\" added Breya.\n\"That's it!\" they exclaimed in unison as their vision sprang to life."
     },
     {
       "set": "TLE",
@@ -109,7 +111,8 @@
       "border_color": "borderless",
       "frame_effects": [
         "showcase"
-      ]
+      ],
+      "flavor": "\"The road ahead of us is challenging. A hundred years of fighting has left the world scarred and divided. But with the Avatar's help, we can get it back on the right path and begin a new era of love and peace.\"\n—Zuko"
     },
     {
       "set": "TMC",
@@ -145,7 +148,8 @@
             "kind": "unassigned"
           }
         }
-      ]
+      ],
+      "flavor": "Antonio's accommodated every request, asked no questions, and stayed open late. Truly a light in the darkness."
     },
     {
       "set": "ECC",
@@ -182,7 +186,8 @@
             "name": "Dance of the Elements"
           }
         }
-      ]
+      ],
+      "flavor": "\"Meadowlarks sing in sun-touched skies\nAnd breezes kiss where Eirdu lies.\"\n—Verselet of Lorwyn"
     },
     {
       "set": "EOC",
@@ -219,7 +224,8 @@
             "name": "Counter Intelligence"
           }
         }
-      ]
+      ],
+      "flavor": "\"All creation in a single point, the point of all creation in all.\"\n—Sunstar loop-mantra"
     },
     {
       "set": "OTC",
@@ -245,7 +251,8 @@
             "name": "Most Wanted (Outlaws of Thunder Junction Commander)"
           }
         }
-      ]
+      ],
+      "flavor": "When the great vault fell, it scattered its wonders across Thunder Junction."
     },
     {
       "set": "FDC",
@@ -269,7 +276,8 @@
             "kind": "unassigned"
           }
         }
-      ]
+      ],
+      "flavor": "Lost to time is the artificer's art of trapping light from a distant star in a ring of purest gold."
     },
     {
       "set": "FIC",
@@ -296,7 +304,8 @@
             "name": "Limit Break"
           }
         }
-      ]
+      ],
+      "flavor": "\"Naturally formed materia. And look at the size of it. Astounding. For the mako energy to condense into something like this, it must have taken an eternity.\"\n—Sephiroth"
     },
     {
       "set": "FIC",
@@ -323,7 +332,8 @@
             "name": "Scions & Spellcraft"
           }
         }
-      ]
+      ],
+      "flavor": "It is said that aetheryte is the solid manifestation of the planet's lifeblood, aether, and that by touching it, the aether which makes up our bodies resonates with that contained in the crystal."
     },
     {
       "set": "FIC",
@@ -350,7 +360,8 @@
             "name": "Revival Trance"
           }
         }
-      ]
+      ],
+      "flavor": "\"Magicite is an esper's power in its purest form. When an esper dies, magicite is all that's left behind...\"\n—Ramuh"
     },
     {
       "set": "FIC",
@@ -377,7 +388,8 @@
             "name": "Counter Blitz"
           }
         }
-      ]
+      ],
+      "flavor": "\"Memories are nice, but that's all they are.\"\n—Rikku"
     }
   ],
   "history": {
