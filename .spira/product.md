@@ -99,6 +99,7 @@ Each is a sentence of the purpose, stated so a change can be judged against it.
 - 23. Promise 6, reconciliation: Disposing of a copy on a page does not check whether a deck or cube holds it; the tool refuses in that case. (sp-911r1e)
 - 24. Promise 6, reconciliation: "In a binder instead of a box" cannot be recorded: see 6. (sp-911r1e)
 - 25. Carried from the first draft: The cube page beside the deck page: a capture confirming they match has not been made. (sp-911r1e)
+- 26. Promise 5, uniformity: The cube page (#823) has its own header controls, one labelled sticky toolbar, a Columns view and a phone layout of one colour at a time; the deck page, binder detail and box detail keep the shared card list. (sp-gy3v39)
 
 ## Rulings
 
