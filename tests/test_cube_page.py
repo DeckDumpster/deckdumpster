@@ -301,6 +301,27 @@ def test_a_short_line_with_a_free_copy_offers_take_of_the_preferred_printing(pag
     assert POSTS == [("/api/cubes/7/hold", {"copy_ids": [12]})]
 
 
+def test_a_card_with_no_printing_opens_the_modal_without_printing_rows_or_outside_links(page):
+    bare = _line("bolt", set_code=None, collector_number=None, printing_id=None,
+                 rarity=None, image_uri=None, price=None, layout=None)
+    _load(page, [bare, _line("snap")])
+    outside = 'a[href*="scryfall.com"], a[href*="cardkingdom"], a[href^="/card/"]'
+
+    modal = _open_card(page, "bolt")
+
+    assert modal.locator("h2").inner_text() == "Lightning Bolt"
+    assert modal.locator(".modal-mana").count() == 1
+    assert "Instant" in modal.locator(".card-modal-details").inner_text()
+    assert modal.locator(f".modal-links :is({outside})").count() == 0
+    labels = modal.locator(".modal-row .label").all_text_contents()
+    assert "Rarity" in labels and not {"Set", "Number"} & set(labels)
+
+    page.keyboard.press("Escape")
+    links = _open_card(page, "snap").locator(".modal-links")
+    for selector in outside.split(", "):
+        assert links.locator(selector).count() == 1, selector
+
+
 def test_a_line_with_copies_in_the_mail_says_so_and_is_not_filed_as_held(page):
     birds = {**CUBE["lines"][2], "held": [], "counts": {**COUNTS, "free": 0, "short": 0,
                                                         "held_on_order": 1},

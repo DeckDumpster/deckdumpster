@@ -48,6 +48,8 @@ function createCardModal() {
   /**
    * Show the card modal.
    * card: card data object (must have image_uri, name, layout, set_code, collector_number, etc.)
+   *       set_code is null for a card with no printing: no Set or Number row, and no SF,
+   *       CK or card-page link (what opts.renderLinks returns is still drawn)
    * Every option is optional; a caller that passes none gets the plain modal.
    * opts.renderExtra:    (card) => HTML appended after the links section
    * opts.filterable:     put data-filter-type / data-filter-value on the name, type, set,
@@ -88,10 +90,6 @@ function createCardModal() {
     const tcgPrice = card.tcg_price ? formatPrice(card.tcg_price) : '\u2014';
     const ckPrice = card.ck_price ? formatPrice(card.ck_price) : '\u2014';
 
-    // Links
-    const sfUrl = `https://scryfall.com/card/${card.set_code.toLowerCase()}/${card.collector_number}`;
-    const ckUrl = getCkUrl(card);
-
     // Tags
     const fe = parseJsonField(card.frame_effects);
     let tagsHtml = '';
@@ -104,12 +102,23 @@ function createCardModal() {
     if (fe.includes('inverted')) tagsHtml += '<span class="treat-tag">Inverted</span>';
     if (card.promo) tagsHtml += `<span class="promo-tag${f('badge', 'promo')}">Promo</span>`;
 
-    // Set info
-    const setCode = keyruneSetCode(card.set_code);
-    const rarityClass = `ss-${card.rarity || 'common'}`;
-    const setIcon = `<i class="ss ss-${setCode} ${rarityClass} ss-grad"></i>`;
-    const setName = card.set_name || card.set_code.toUpperCase();
     const rarity = card.rarity ? card.rarity.charAt(0).toUpperCase() + card.rarity.slice(1) : '';
+
+    // Set rows and links out: both come from the printing, which a card may not have
+    let setRows = '';
+    let cardLinks = '';
+    if (card.set_code != null) {
+      const setIcon = `<i class="ss ss-${keyruneSetCode(card.set_code)} ss-${card.rarity || 'common'} ss-grad"></i>`;
+      const setName = card.set_name || card.set_code.toUpperCase();
+      const sfUrl = `https://scryfall.com/card/${card.set_code.toLowerCase()}/${card.collector_number}`;
+      setRows = `
+          <div class="modal-row"><span class="label">Set</span><span class="value${f('set', card.set_code)}">${setIcon} ${esc(setName)} (${card.set_code.toUpperCase()})</span></div>
+          <div class="modal-row"><span class="label">Number</span><span class="value">${card.collector_number || ''}</span></div>`;
+      cardLinks = `
+          <a class="badge link" href="${sfUrl}" target="_blank" rel="noopener">SF${tcgPrice !== '\u2014' ? ' ' + tcgPrice : ''}</a>
+          <a class="badge link" href="${getCkUrl(card)}" target="_blank" rel="noopener">CK${ckPrice !== '\u2014' ? ' ' + ckPrice : ''}</a>
+          <a class="badge link" href="/card/${card.set_code.toLowerCase()}/${card.collector_number}">${opts.pageLinkLabel || 'Full page'} &rarr;</a>`;
+    }
 
     // DFC face splitting
     const names = card.name.split(' // ');
@@ -154,18 +163,14 @@ function createCardModal() {
           ${cmcText !== '' ? `<div class="modal-row"><span class="label">Mana Value</span><span class="value">${cmcText}</span></div>` : ''}
         </div>
         <div class="modal-section">
-          <span class="modal-section-title">Printing</span>
-          <div class="modal-row"><span class="label">Set</span><span class="value${f('set', card.set_code)}">${setIcon} ${esc(setName)} (${card.set_code.toUpperCase()})</span></div>
-          <div class="modal-row"><span class="label">Number</span><span class="value">${card.collector_number || ''}</span></div>
+          <span class="modal-section-title">Printing</span>${setRows}
           <div class="modal-row"><span class="label">Rarity</span><span class="value${f('rarity', card.rarity || 'common')}">${rarity}</span></div>
         </div>
         ${infoHtml}
         ${tagsHtml ? `<div class="modal-section"><span class="modal-section-title">Treatments</span><div class="modal-tags">${tagsHtml}</div></div>` : ''}
         ${opts.renderSections ? opts.renderSections(card) : ''}
         <div class="modal-links">
-          <a class="badge link" href="${sfUrl}" target="_blank" rel="noopener">SF${tcgPrice !== '\u2014' ? ' ' + tcgPrice : ''}</a>
-          <a class="badge link" href="${ckUrl}" target="_blank" rel="noopener">CK${ckPrice !== '\u2014' ? ' ' + ckPrice : ''}</a>
-          <a class="badge link" href="/card/${card.set_code.toLowerCase()}/${card.collector_number}">${opts.pageLinkLabel || 'Full page'} &rarr;</a>
+          ${cardLinks}
           ${opts.renderLinks ? opts.renderLinks(card) : ''}
         </div>
         ${extraHtml}
