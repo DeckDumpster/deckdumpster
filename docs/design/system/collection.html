@@ -23,7 +23,11 @@
 .gridsize[hidden] { display: none; }
 .gridsize .num { min-width: 2ch; text-align: center; }
 @media (max-width: 599px) {
-  .toolbar .search { flex-basis: 100%; }
+  /* The search and its overflow menu share the first line; view, sort and the count take the second. */
+  .toolbar .search { flex: 1 1 calc(100% - var(--tap) - var(--space-2)); order: 0; }
+  .toolbar #more { order: 1; }
+  .toolbar > :not(.search):not(#more) { order: 2; }
+  .toolbar .gridsize { display: none; }
 }
 
 /* The table: one grid template for the header and every row, built from the columns that are on. */
@@ -497,6 +501,7 @@ function moreMenu() {
   return `<div class="menu-list" role="menu">
     <button role="menuitem" data-act="wishlist">Wishlist (${WISHLIST.length})</button>
     <button role="menuitem" data-act="select-toggle">${S.select ? 'Stop selecting' : 'Select cards'}</button>
+    ${S.view === "grid" && phone.matches ? `<div class="section"><span class="label">Grid columns</span><span class="gridsize"><button class="btn btn-icon" data-act="gminus" aria-label="Fewer columns">−</button><span class="num">${S.gcols}</span><button class="btn btn-icon" data-act="gplus" aria-label="More columns">+</button></span></div>` : ""}
     <div class="section"><span class="label">Image display</span><div class="seg" role="group">${['crop', 'contain'].map(v => `<button data-display="${v}" aria-pressed="${S.display === v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div></div>
     <div class="section"><span class="label">Saved views</span><select class="select" data-view-select><option value="">None</option><option value="s:isd">Innistrad</option><option value="is:foil">Foils</option></select>
       <button class="mini" data-act="save-view">Save this search as a view…</button></div></div>`;
@@ -538,6 +543,7 @@ function act(k) {
     case 'to-binder': return DD.openSheet(sheet, binderSheet());
     case 'delete': { const copies = [...S.sel].reduce((s, i) => s + byI(i).qty, 0); return DD.openSheet(sheet, `<h2>Delete ${copies} card${copies === 1 ? '' : 's'}?</h2><p>They leave the collection, with their history. This cannot be undone.</p><div class="foot"><button class="btn" data-act="close">Cancel</button><button class="btn btn-danger" data-act="deleted">Delete ${copies}</button></div>`); }
     case 'close': return closeAll();
+    case "gminus": case "gplus": S.gcols = Math.min(12, Math.max(1, S.gcols + (k === "gplus" ? 1 : -1))); render(); return DD.openSheet(sheet, moreMenu());
   }
   closeAll();
   toast(msgs[k] || k);
