@@ -40,13 +40,8 @@
 .hero .pset { font-weight: var(--weight-strong); }
 .hero .pmeta { color: var(--text-muted); font-size: var(--text-xs); margin-top: var(--space-1); }
 .hero .pline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 6px; min-height: 18px; } /* a treatment badge's height, so the line is the same height with or without badges */
-.hero .figs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-top: var(--space-3); }
-.hero .fig { padding: var(--space-2) var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
-.hero .fig b { display: block; font-size: var(--text-lg); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
-.hero .fig small { color: var(--text-muted); font-size: var(--text-xs); }
-.hero .buyrow { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.hero .buyrow { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
 .hero .buyrow .btn { flex: 1; }
-@media (max-width: 599px) { .hero .figs { margin-top: var(--space-2); } .hero .fig { padding: var(--space-1) var(--space-2); } .hero .fig b { font-size: var(--text-md); } }
 
 .sect { margin-top: var(--space-8); }
 .sect > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin-bottom: var(--space-2); }
@@ -177,10 +172,9 @@ function render() {
       <div class="pset">${esc(p.set_name)}</div>
       <div class="pmeta pline">${DD.setmark(p)}${DD.treatments(p)}</div>
       <div class="pmeta">${esc(p.artist)} · ${p.finishes.map(f => f === 'nonfoil' ? 'non-foil' : f).join(', ')}</div>
-      <div class="figs"><div class="fig"><b>${money(p.tcg)}</b><small>TCGplayer market</small></div><div class="fig"><b>${money(p.ck_buy)}</b><small>Card Kingdom buys at</small></div></div>
-      <div class="buyrow"><button class="btn" id="buy" aria-haspopup="menu">Buy ▾</button></div>
+      <div class="buyrow"><button class="btn" id="buy" aria-haspopup="menu" title="TCGplayer market price">Buy · <span class="num">${money(p.tcg)}</span> ▾</button></div>
     </div>`;
-  $('buy').onclick = e => menu(e.currentTarget, [['tcg', 'TCGplayer'], ['ck', 'Card Kingdom'], ['want', 'Add to wishlist']]);
+  $('buy').onclick = e => menu(e.currentTarget, BUY());
 
   // Every copy, under its printing. A printing header selects the printing in view.
   const all = P.flatMap(x => x.copies);
@@ -317,8 +311,10 @@ function copySheet(i, j) {
 }
 
 // ── Menus: a popover with a mouse on a wide screen, a sheet on a phone ──
-const MORE = () => [...(phone.matches ? [['add', 'Add a copy…'], ['buy', 'Buy…'], ['-']] : []),
-  ['want', 'Add to wishlist'], ['search', 'Find in collection'], ['scryfall', 'Open on Scryfall']];
+const MORE = () => [...(phone.matches ? [['add', 'Add a copy…'], ['-']] : []),
+  ['search', 'Find in collection'], ['scryfall', 'Open on Scryfall']];
+// Buy: the TCGplayer market price is on the button and beside its store; Card Kingdom has no sell price in the API, so none is shown.
+const BUY = () => [['tcg', `TCGplayer <span class="end num">${money(CARD.printings[S.sel].tcg)}</span>`], ['ck', 'Card Kingdom'], ['-'], ['want', 'Add to wishlist']];
 const COPYMORE = [['printing', 'Change printing…'], ['refinish', 'Refinish from photo'], ['reprocess', 'Re-run recognition'], ['-'], ['delete', 'Delete copy…', 'danger']];
 const STATUSES = [['owned', 'Owned'], ['listed', 'Listed for sale'], ['sold', 'Sold'], ['traded', 'Traded'], ['gifted', 'Gifted'], ['lost', 'Lost']];
 function menu(anchor, items) {
@@ -333,7 +329,7 @@ function menu(anchor, items) {
 function act(k, el) {
   if (k === 'status') return menu(el, STATUSES);
   if (k === 'copymore') return menu(el, COPYMORE);
-  if (k === 'buy') return menu($('more'), [['tcg', 'TCGplayer'], ['ck', 'Card Kingdom']]);
+  if (k === 'buy') return menu($('more'), BUY());
   $('pop').hidden = true; sheet.hidden = true;
   toast({ add: 'Add a copy opens a form sheet: printing, finish, condition, where', want: 'Added to the wishlist', search: 'Opens the collection searched for this card',
     scryfall: 'Opens Scryfall', tcg: 'Opens TCGplayer for this printing', ck: 'Opens Card Kingdom for this printing', move: 'Opens a picker: decks, cubes, binders, boxes, or free',

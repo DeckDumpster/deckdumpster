@@ -391,3 +391,4 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .tag { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: var(--radius-sm); border: 1px solid var(--border);
   background: var(--surface-2); color: var(--text-muted); font: var(--weight-strong) 11px var(--font-mono); letter-spacing: .02em; white-space: nowrap; cursor: default; }
 .tags { display: inline-flex; gap: 3px; vertical-align: middle; }
+.menu-list button .end { margin-left: auto; padding-left: var(--space-4); color: var(--text-muted); }
