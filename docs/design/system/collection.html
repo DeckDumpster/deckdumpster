@@ -47,9 +47,13 @@
 .trow.unowned .c-name .thumb { opacity: .5; }
 .r { text-align: right; justify-content: flex-end; }
 .trow > span { min-width: 0; }
+/* The crop fills the row: a taller row (two type lines, a phone's three lines) shows more of the art. */
+.trow > .c-name { align-self: stretch; padding: var(--space-1) 0; }
 .c-name { display: flex; gap: var(--space-3); align-items: center; }
-.thumb { flex: none; width: 146px; height: 44px; border-radius: 4px; object-fit: cover; object-position: top center; background: var(--surface-2); }
-body.contain .thumb { width: 36px; height: 50px; object-fit: contain; object-position: center; }
+.thumb { position: relative; flex: none; align-self: stretch; width: 146px; min-height: 44px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+body.contain .thumb { align-self: center; min-height: 0; width: 36px; height: 50px; background: none; }
+body.contain .thumb img { object-fit: contain; object-position: center; }
 .c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .c-name .line1 { display: flex; gap: var(--space-1); align-items: center; min-width: 0; }
 .c-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
@@ -92,8 +96,9 @@ body.contain .thumb { width: 36px; height: 50px; object-fit: contain; object-pos
   .chead { display: none; }
   .trow { grid-template-columns: var(--cols-phone); gap: var(--space-2); padding: var(--space-2) var(--space-3); align-items: start; }
   .trow > span:not(.c-name):not(.c-price):not(.c-sel) { display: none; }
-  .trow .c-name { align-items: flex-start; }
-  .thumb { width: 116px; height: 35px; }
+  .trow .c-name { align-items: flex-start; padding: 0; }
+  .trow .c-name .thumb { align-self: stretch; }
+  .thumb { width: 116px; min-height: 35px; }
   body.contain .thumb { width: 36px; height: 50px; }
   .under.u-type { display: block; }
   .c-price .u-set { display: block; }
@@ -305,7 +310,7 @@ function locationText(c) {
 function nameCell(c) {
   const img = (c.image_uri || '').replace('/normal/', '/small/');
   const faces = c.name.split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
-  return `<span class="c-name"><img class="thumb" src="${img}" alt="" loading="lazy"><span class="txt">
+  return `<span class="c-name"><span class="thumb"><img src="${img}" alt="" loading="lazy"></span><span class="txt">
     <span class="line1"><span class="nm">${faces}</span>${tags(c)}</span>
     <span class="under u-type">${esc(c.type_line)}</span><span class="under u-where">${statusText(c)} · ${locationText(c)}</span></span></span>`;
 }
