@@ -11,28 +11,159 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="components.css">
 <style>
-/* Page layout only, in tokens. Everything else is a component from components.css. */
-.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); border-bottom: 1px solid var(--border); }
-.stickybar .toolbar { position: static; border-bottom: 0; }
-.stickybar .chips { padding-top: 0; }
-.cardlist { max-width: 1280px; }
-.cardlist .group:first-child { margin-top: var(--space-3); }
-.tiles-wrap { padding: var(--space-3) var(--space-4) var(--space-12); }
-.tiles-wrap .group > h2 { margin-top: var(--space-4); }
-.colhead { grid-template-columns: 28px minmax(0, 1fr) auto 72px 64px 120px minmax(0, 260px); }
-.colhead { display: grid; gap: var(--space-3); padding: 0 var(--space-3); margin: var(--space-3) 0 0; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
-.colhead .r { text-align: right; }
-.colhead span:nth-child(6), .colhead .h-where { padding-left: var(--space-3); }
-@media (max-width: 1023px) { .colhead { grid-template-columns: 28px minmax(0, 1fr) auto 72px 64px 120px; } .colhead .h-where { display: none; } }
-@media (max-width: 599px) { .colhead { display: none; } }
-.more-rows { padding: var(--space-4) var(--space-2) 0; color: var(--text-muted); font-size: var(--text-xs); }
-.row .tags { flex: none; }
-@media (max-width: 599px) { .row .tags { display: none; } }
-.placelist { margin: 0; padding: 0; list-style: none; }
-.placelist li { display: flex; gap: var(--space-2); padding: 0 0 var(--space-1); min-width: 0; }
-.placelist li .n { flex: none; color: var(--text-muted); }
-.placelist li span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.popover .menu-list { box-shadow: 0 8px 24px #0006; }
+/* Page layout only, in tokens. The collection page keeps every field and control of the live one:
+   the table's thirteen columns (chosen in the Columns sheet), sorting on each, click-to-search on a cell's values,
+   the grid with its column count, the cube filter, the result statistics, multi-select and its actions,
+   the wishlist, image display and saved views. */
+.toolbar { flex-wrap: wrap; }
+.toolbar .count { margin-left: auto; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; background: none; border: 0; cursor: pointer; padding: 0 var(--space-2); min-height: var(--tap); }
+.toolbar .count b { color: var(--text); font-weight: var(--weight-strong); }
+.toolbar .count:hover { color: var(--text); }
+.toolbar .select { max-width: 13rem; }
+.gridsize { display: inline-flex; align-items: center; gap: var(--space-1); }
+.gridsize[hidden] { display: none; }
+.gridsize .num { min-width: 2ch; text-align: center; }
+@media (max-width: 599px) {
+  .toolbar .search { flex-basis: 100%; }
+  .toolbar .select { max-width: 9.5rem; }
+}
+
+/* The table: one grid template for the header and every row, built from the columns that are on. */
+.ctable { padding: 0 var(--space-4) var(--space-12); }
+.chead, .trow { display: grid; grid-template-columns: var(--cols); gap: var(--space-3); align-items: center; padding: 0 var(--space-3); }
+.chead { position: sticky; top: calc(52px + var(--tb, 57px)); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border);
+  min-height: 36px; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
+.chead button { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.chead button:hover, .chead button[aria-sort] { color: var(--text); }
+.chead .arrow { font-size: 9px; }
+.chead > span { font-family: inherit; font-size: inherit; color: inherit; }
+.trow { min-height: 52px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.trow:hover { background: var(--surface-2); }
+.trow.sel { background: var(--accent-soft); }
+.trow.ordered { box-shadow: inset 3px 0 0 var(--accent); }
+.trow.unowned > :not(.c-name) { opacity: .6; }
+.trow.unowned .c-name .thumb { opacity: .5; }
+.r { text-align: right; justify-content: flex-end; }
+.trow > span { min-width: 0; }
+.c-name { display: flex; gap: var(--space-3); align-items: center; }
+.thumb { flex: none; width: 46px; height: 32px; border-radius: 3px; object-fit: cover; object-position: 50% 12%; background: var(--surface-2); }
+body.contain .thumb { width: 30px; height: 42px; object-fit: contain; object-position: center; }
+.c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.c-name .line1 { display: flex; gap: var(--space-1); align-items: center; min-width: 0; }
+.c-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.c-name .face + .face::before { content: " // "; color: var(--text-muted); }
+.under { font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none; }
+.c-type { display: flex; flex-direction: column; line-height: 1.25; }
+.c-type .main, .c-type .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-type .sub { font-size: var(--text-xs); color: var(--text-muted); }
+.c-set { display: flex; gap: var(--space-1); align-items: center; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-sm); }
+.c-set .ss { font-size: 16px; }
+.c-cn { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text-muted); }
+.c-price { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
+.c-price a { color: var(--text); text-decoration: none; }
+.c-price a.ck { font-size: var(--text-xs); color: var(--text-muted); }
+.c-price .u-set { display: none; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
+.c-price a:hover { text-decoration: underline; }
+.c-loc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-loc a, .under a { color: inherit; text-decoration: none; }
+.c-loc a { color: var(--text); }
+.c-loc a:hover { text-decoration: underline; }
+.c-loc .muted, .c-status .muted, .under .muted { font-style: italic; }
+.c-sel input, .tile input { width: 18px; height: 18px; accent-color: var(--accent); }
+[data-q] { cursor: pointer; }
+[data-q]:hover { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; }
+.tag.ord { color: var(--accent); border-color: var(--accent); }
+.tag.want { color: var(--warn); border-color: var(--warn); }
+.tag.foil { background: linear-gradient(120deg, #ff8a8a55, #ffe08a55, #8affc155, #8ab4ff55, #d48aff55); }
+.tag.cube { text-decoration: none; color: var(--text-muted); max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 16px; }
+.tag.cube:hover { color: var(--text); }
+.foot-note { padding: var(--space-4) var(--space-3) 0; color: var(--text-muted); font-size: var(--text-xs); }
+
+/* Tablet: the location leaves the table and goes under the name, with the status. */
+@media (max-width: 1023px) {
+  .trow .c-location, .chead .c-location { display: none; }
+  .under.u-where { display: block; }
+}
+/* Phone: thumbnail, name with its tags, type, status and place under it, and the price. */
+@media (max-width: 599px) {
+  .ctable { padding: 0 0 var(--space-12); }
+  .chead { display: none; }
+  .trow { grid-template-columns: var(--cols-phone); gap: var(--space-2); padding: var(--space-2) var(--space-3); align-items: start; }
+  .trow > span:not(.c-name):not(.c-price):not(.c-sel) { display: none; }
+  .trow .c-name { align-items: flex-start; }
+  .thumb { width: 52px; height: 38px; }
+  body.contain .thumb { width: 34px; height: 48px; }
+  .under.u-type { display: block; }
+  .c-price .u-set { display: block; }
+  #cols { display: none; }
+  .toolbar .count { margin-left: 0; }
+}
+
+/* Grid view. */
+.gridwrap { padding: var(--space-3) var(--space-4) var(--space-12); }
+.cgrid { display: grid; grid-template-columns: repeat(var(--gcols, 6), minmax(0, 1fr)); gap: var(--space-3); }
+.tile { position: relative; cursor: pointer; border-radius: 4.75% / 3.5%; overflow: hidden; aspect-ratio: 488 / 680; background: var(--surface-2); }
+.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+body.contain .tile img { object-fit: contain; }
+.tile.unowned img { opacity: .45; filter: grayscale(.6); }
+.tile.foil::after { content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: soft-light;
+  background: linear-gradient(125deg, #ff6b6b55, #ffd93d55 25%, #6bff9555 50%, #6bb5ff55 75%, #d36bff55); }
+.tile .q { position: absolute; top: var(--space-1); right: var(--space-1); }
+.tile .w { position: absolute; top: var(--space-1); left: var(--space-1); }
+.tile .od { position: absolute; bottom: var(--space-2); right: var(--space-2); width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+.tile input { position: absolute; bottom: var(--space-2); left: var(--space-2); }
+.tile.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+/* Selection bar: under the toolbar on a wide screen, at the foot on a phone. */
+.selbar { position: sticky; top: calc(52px + var(--tbonly, 57px)); z-index: 6; display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center;
+  padding: var(--space-2) var(--space-4); background: var(--accent-soft); border-bottom: 1px solid var(--accent); }
+.selbar[hidden] { display: none; }
+.selbar .n { font-weight: var(--weight-strong); }
+.selbar .acts { margin-left: auto; display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.selbar .linkbtn { all: unset; cursor: pointer; color: var(--accent); }
+.selbar .result a { color: var(--accent); }
+@media (max-width: 599px) {
+  .selbar { position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 20; background: var(--surface); border-top: 1px solid var(--accent); border-bottom: 0; padding-bottom: var(--space-3); }
+  .selbar .acts { margin-left: 0; width: 100%; }
+  .selbar .acts .btn { flex: 1 1 30%; }
+}
+
+/* Sheets on this page. */
+.kv { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-4); margin: 0; }
+.kv dt { color: var(--text-muted); }
+.kv dd { margin: 0; text-align: right; }
+.sec { margin-top: var(--space-6); }
+.sec h3 { margin: 0 0 var(--space-2); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); font-weight: var(--weight-strong); display: flex; gap: var(--space-2); }
+.sec h3 .muted { text-transform: none; letter-spacing: 0; font-weight: var(--weight); }
+.rarities { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.rarities span { display: inline-flex; gap: var(--space-1); align-items: center; }
+.rarities i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.spark { width: 100%; height: 120px; display: block; }
+.spark text { fill: var(--text-muted); font-size: 10px; }
+.spark .grid { stroke: var(--border); }
+.legend { display: flex; gap: var(--space-4); font-size: var(--text-xs); color: var(--text-muted); margin: var(--space-2) 0; }
+.legend i { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: var(--space-1); }
+.colchips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.wl { list-style: none; margin: 0; padding: 0; }
+.wl li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-2); align-items: start; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.wl .nm { font-weight: var(--weight-strong); }
+.wl .meta, .wl .note { font-size: var(--text-xs); color: var(--text-muted); }
+.wl .note { font-style: italic; }
+.note-box { font-size: var(--text-xs); color: var(--text-muted); margin: var(--space-3) 0 0; }
+.note-box a { color: var(--accent); }
+.cdetail { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-4); }
+.cdetail .oracle { white-space: pre-line; margin: var(--space-2) 0; }
+.cdetail .links { display: flex; gap: var(--space-2); flex-wrap: wrap; margin: var(--space-2) 0; }
+@media (max-width: 599px) { .cdetail { grid-template-columns: 112px minmax(0, 1fr); gap: var(--space-3); } }
+.menu-list .section { padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); margin-top: var(--space-1); }
+.menu-list .section .label { display: block; font-size: var(--text-xs); color: var(--text-muted); margin-bottom: var(--space-2); }
+.menu-list .section .select { width: 100%; }
+.menu-list .section .seg { display: flex; }
+.menu-list .section .seg button { flex: 1; }
+.menu-list button.mini { min-height: 32px; padding: 0; color: var(--accent); }
+.field-row { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-3); }
+.field-row label { font-size: var(--text-xs); color: var(--text-muted); }
+
 /* design-review dock: not part of the page */
 .dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center;
   padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
@@ -46,32 +177,22 @@
 <header class="site">
   <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
   <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
-  <nav><a href="#" aria-current="page">Collection</a><a href="#">Decks</a><a href="cube.html">Cubes</a><a href="#">Binders</a><a href="#">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="#">Add cards</a></nav>
+  <nav><a href="#" aria-current="page">Collection</a><a href="#">Decks</a><a href="cube.html">Cubes</a><a href="#">Build</a><a href="#">Binders</a><a href="#">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a></nav>
   <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
 </header>
 
-<div class="phead">
-  <div class="titles">
-    <h1>Collection</h1>
-    <div class="stats" id="facts"></div>
-  </div>
-  <div class="actions">
-    <button class="btn btn-primary" id="addcards" aria-haspopup="menu">Add cards ▾</button>
-    <button class="btn btn-icon" id="more" aria-label="More actions" aria-haspopup="menu">⋯</button>
-  </div>
+<div class="toolbar" id="toolbar">
+  <div class="search"><input class="field" id="q" placeholder="Search (e.g. t:creature c:r mv>=3)" aria-label="Search the collection" autocomplete="off">
+    <button class="btn btn-icon btn-ghost help" id="help" aria-label="Search syntax" title="Search syntax">?</button></div>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <span class="gridsize" id="gridsize" hidden><button class="btn btn-icon" id="gminus" aria-label="Fewer columns">−</button><span class="num" id="gcount"></span><button class="btn btn-icon" id="gplus" aria-label="More columns">+</button></span>
+  <select class="select" id="cube" aria-label="Filter by cube" title="Filter by cube"></select>
+  <button class="btn" id="sortbtn" aria-haspopup="menu">Sort</button>
+  <button class="count" id="count" title="Result statistics"></button>
+  <button class="btn btn-icon" id="cols" aria-label="Columns" title="Columns">▥</button>
+  <button class="btn btn-icon" id="more" aria-label="More" title="More" aria-haspopup="menu">⋯</button>
 </div>
-
-<div class="stickybar">
-  <div class="toolbar">
-    <div class="search"><input class="field" id="q" placeholder="Search cards" aria-label="Search the collection">
-      <button class="btn btn-icon btn-ghost help" id="help" aria-label="Search syntax">?</button></div>
-    <label class="lsel only-wide">Group <select class="select" id="group"></select></label>
-    <label class="lsel only-wide">Sort <select class="select" id="sort"></select></label>
-    <button class="btn only-narrow" id="filters">Sort</button>
-    <div class="seg" role="group" aria-label="View" id="view"></div>
-  </div>
-  <div class="chips" id="where" role="group" aria-label="Where"></div>
-</div>
+<div class="selbar" id="selbar" hidden></div>
 
 <main id="cards"></main>
 
@@ -100,194 +221,390 @@ syncTheme();
 $('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'collection.html?embed'; };
 $('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
 
-// ── Vocabulary ─────────────────────────────────────────────
-// The collection's own totals, from collection_summary; the rows below are the first page of search_cards order:name.
-const SUMMARY = { owned_copies: 10671, reserved_copies: 3225, available_copies: 7446, total_value: 6767.65 };
-const PLACE = { deck: 'Deck', cube: 'Cube', binder: 'Binder', box: 'Box', order: 'In the mail', unassigned: 'Free' };
-// One status chip per printing: what needs attention first, then "+N". As in the columns study.
-const PRECEDENCE = ['lost', 'ordered', 'listed', 'owned', 'traded', 'sold', 'gifted'];
-const CHIP = { lost: 'badge-danger-soft', ordered: 'badge-accent', listed: 'badge-warn', owned: 'badge-ok' };
-const WHERE = [['all', 'All'], ['unassigned', 'Free'], ['deck', 'In decks'], ['cube', 'In cubes'], ['order', 'On order'], ['foil', 'Foil']];
-const TYPE_ORDER = ['Creature', 'Planeswalker', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Battle', 'Land', 'Other'];
-const COLOURS = [['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'], ['G', 'Green'], ['M', 'Multicolour'], ['C', 'Colourless'], ['L', 'Lands']];
-const colourOf = c => /\bLand\b/.test(c.type_line.split('—')[0]) ? 'L' : !c.colors.length ? 'C' : c.colors.length > 1 ? 'M' : c.colors[0];
-const GROUPS = {
-  type:   { label: 'Type', key: c => DD.typeOf(c), order: TYPE_ORDER, name: t => t === 'Sorcery' ? 'Sorceries' : t + 's' },
-  colour: { label: 'Colour', key: colourOf, order: COLOURS.map(c => c[0]), name: k => COLOURS.find(c => c[0] === k)[1] },
-  set:    { label: 'Set', key: c => c.set_name, order: null, name: s => s },
-  none:   { label: 'None', key: () => 'all', order: ['all'], name: () => '' },
-};
-const SORTS = {
-  name:  { label: 'Name', fn: (a, b) => a.name.localeCompare(b.name) },
-  price: { label: 'Price', fn: (a, b) => (b.price ?? -1) - (a.price ?? -1) },
-  added: { label: 'Recently added', fn: (a, b) => b.added.localeCompare(a.added) },
-  mv:    { label: 'Mana value', fn: (a, b) => a.cmc - b.cmc || a.name.localeCompare(b.name) },
-};
-const VIEWS = [['list', '☰', 'List'], ['images', '▦', 'Images']];
+// ── The live page's columns, in its order. w is the width in the grid; on: shown by default. ──
+const COLUMNS = [
+  { key: 'qty', label: 'Qty', w: '36px', r: true },
+  { key: 'name', label: 'Card', w: 'minmax(0, 1.5fr)', on: true, fixed: true },
+  { key: 'type', label: 'Type', w: 'minmax(0, 1fr)', on: true },
+  { key: 'mana', label: 'Cost', w: '96px', on: true, sort: 'cmc' },
+  { key: 'set', label: 'Set', w: '72px', on: true },
+  { key: 'cn', label: '#', w: '52px', on: true },
+  { key: 'price', label: 'Price', w: '72px', on: true, r: true },
+  { key: 'condition', label: 'Cond.', w: '44px' },
+  { key: 'status', label: 'Status', w: '72px', on: true },
+  { key: 'location', label: 'Location', w: 'minmax(0, 1fr)', on: true },
+  { key: 'added', label: 'Added', w: '52px', r: true },
+  { key: 'ck', label: 'CK Buy $', w: '72px', r: true },
+  { key: 'tcg', label: 'TCG $', w: '64px', r: true },
+];
+const CONDITION = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', 'Damaged': 'D' };
+const RARITY_ORDER = ['common', 'uncommon', 'rare', 'mythic', 'special', 'bonus'];
+const RARITY_INK = { common: '#9aa0a6', uncommon: '#9fb6c8', rare: '#d4b25a', mythic: '#e0662c', special: '#a36ad8', bonus: '#a36ad8' };
+const TYPE_WORDS = ['Creature', 'Instant', 'Sorcery', 'Enchantment', 'Artifact', 'Planeswalker', 'Land', 'Battle', 'Kindred', 'Token'];
 
-const S = { q: '', where: 'all', group: 'type', sort: 'name', view: 'list' };
-let CARDS = [], sheet;
+const S = {
+  q: '', cube: '', view: 'table', sort: 'name', dir: 'asc', gcols: phone.matches ? 2 : 6, select: false, sel: new Set(), last: null,
+  cols: new Set(COLUMNS.filter(c => c.on).map(c => c.key)), display: 'crop',
+};
+let ROWS = [], UNOWNED = [], PLACES = {}, WISHLIST = [], CUBES = [], VALUE = null, sheet;
+// The collection's own total, owned and ordered (get_value_history's last day); the rows are its first page by name.
+const TOTAL = { cards: 10704, value: 6767.65 };
 
-// ── Data: search rows (one per printing × finish × condition × status) → one line per printing ──
-function toCards(rows, mixed) {
-  const by = new Map();
-  for (const r of rows) {
-    const k = `${r.set_code}|${r.collector_number}`;
-    const c = by.get(k) || { name: r.name.split(' // ')[0], type_line: r.type_line, mana_cost: r.mana_cost, cmc: r.cmc, colors: JSON.parse(r.colors || '[]'),
-      set: r.set_code.toUpperCase(), set_name: r.set_name, cn: r.collector_number, rarity: r.rarity, image: r.image_uri, oracle: r.oracle_text,
-      power: r.power, toughness: r.toughness, border_color: r.border_color, frame_effects: r.frame_effects, full_art: r.full_art, promo: r.promo,
-      price: r.tcg_price == null ? null : +r.tcg_price, qty: 0, foil: 0, states: {}, places: [], added: r.acquired_at || '' };
-    c.qty += r.qty;
-    if (r.finish === 'foil') c.foil += r.qty;
-    c.states[r.status] = (c.states[r.status] || 0) + r.qty;
-    if (r.acquired_at > c.added) c.added = r.acquired_at;
-    // A "mixed" row says only that its copies sit in several places; get_card's per-place counts cover every copy of the printing.
-    if (!mixed[`${c.set} ${c.cn}`]) addPlace(c, r.location.kind, r.location.name, r.qty, r.location.id);
-    by.set(k, c);
+// ── Rows: exactly the search's rows — one per printing, finish, condition, status and place ──
+function toRow(r, i) {
+  return { ...r, i, colors: JSON.parse(r.colors || '[]'), fe: JSON.parse(r.frame_effects || '[]'), set: r.set_code.toUpperCase(), cn: r.collector_number,
+    tcg: r.tcg_price == null ? null : +r.tcg_price, ck: r.ck_price == null ? null : +r.ck_price, owned: r.owned !== false };
+}
+const money = v => v == null ? '' : '$' + v.toFixed(2);
+const wanted = c => WISHLIST.some(w => w.name === c.name.split(' // ')[0] && (!w.set_code || (w.set_code === c.set && w.collector_number === c.cn)));
+const sfUrl = c => `https://scryfall.com/card/${c.set_code}/${c.cn}`;
+const ckUrl = c => c.ck_url || `https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D=${encodeURIComponent(c.name.split(' // ')[0])}`;
+
+// ── Cells. Every value a search can name carries data-q: a click puts that term in the search. ──
+function tags(c) {
+  let h = '';
+  if (c.finish === 'foil') h += `<span class="tag foil" title="Foil" data-q="is:foil">F</span>`;
+  else if (c.finish === 'etched') h += `<span class="tag foil" title="Etched foil" data-q="is:etched">E</span>`;
+  const bl = c.border_color === 'borderless';
+  if (bl) h += `<span class="tag" title="Borderless" data-q="is:borderless">BL</span>`;
+  if (c.fe.includes('showcase')) h += `<span class="tag" title="Showcase frame" data-q="is:showcase">SC</span>`;
+  if (c.fe.includes('extendedart')) h += `<span class="tag" title="Extended art" data-q="is:extendedart">EA</span>`;
+  if (c.full_art && !bl) h += `<span class="tag" title="Full art" data-q="is:fullart">FA</span>`;
+  if (c.fe.includes('inverted')) h += `<span class="tag" title="Inverted frame">IN</span>`;
+  if (c.promo) h += `<span class="tag" title="Promo" data-q="is:promo">P</span>`;
+  if (!c.owned && wanted(c)) h += `<span class="tag want" title="On your wishlist" data-q="is:wanted">W</span>`;
+  if (c.status === 'ordered') h += `<span class="tag ord" title="Ordered">ORD</span>`;
+  if (c.location?.kind === 'cube') h += `<a class="tag cube" href="cube.html" title="Held by a cube">${esc(c.location.name)}</a>`;
+  return h;
+}
+function typeCell(c) {
+  return c.type_line.split(' // ').map(face => {
+    const [main, sub = ''] = face.split(' — ');
+    const primary = main.split(/\s+/).reverse().find(w => TYPE_WORDS.includes(w));
+    const mainHtml = primary ? `<span data-q="t:${primary.toLowerCase()}">${esc(main)}</span>` : esc(main);
+    const subHtml = sub ? sub.split(/\s+/).map(s => `<span data-q="t:${esc(s.toLowerCase())}">${esc(s)}</span>`).join(' ') : '';
+    return `<span class="main" title="${esc(face)}">${mainHtml}</span>${subHtml ? `<span class="sub">${subHtml}</span>` : ''}`;
+  }).join('');
+}
+function statusText(c) {
+  if (!c.status) return '<span class="muted">Not owned</span>';
+  return c.status === 'mixed' ? 'Mixed' : c.status[0].toUpperCase() + c.status.slice(1);
+}
+function locationText(c) {
+  const L = c.location;
+  if (!L) return '—';
+  if (L.kind === 'unassigned') return '<span class="muted">Unassigned</span>';
+  if (L.kind === 'mixed') {
+    const places = PLACES[`${c.set} ${c.cn}`];
+    const title = places ? places.map(([k, name, n]) => `${n}× ${name || 'Unassigned'}`).join('\n') : '';
+    return `<span title="${esc(title)}">Mixed${places ? ` <span class="muted">· ${places.length} places</span>` : ''}</span>`;
   }
-  return [...by.values()].map((c, i) => {
-    for (const [kind, name, n, id] of mixed[`${c.set} ${c.cn}`] || []) addPlace(c, kind, name, n, id);
-    c.places.sort((a, b) => b.n - a.n);
-    c.ordered = c.states.ordered || 0;
-    c.status = c.ordered === c.qty ? 'ordered' : 'owned';
-    return Object.assign(c, { i });
-  });
+  return `<a href="#" data-go="${L.kind}">${L.kind === 'order' ? 'In the mail · ' : ''}${esc(L.name)}</a>`;
 }
-function addPlace(c, kind, name, n, id) {
-  const p = c.places.find(p => p.kind === kind && p.id === id && p.name === name);
-  if (p) p.n += n; else c.places.push({ kind, name: kind === 'unassigned' ? null : name, n, id });
+function nameCell(c) {
+  const img = (c.image_uri || '').replace('/normal/', '/small/');
+  const faces = c.name.split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
+  return `<span class="c-name"><img class="thumb" src="${img}" alt="" loading="lazy"><span class="txt">
+    <span class="line1"><span class="nm">${faces}</span>${tags(c)}</span>
+    <span class="under u-type">${esc(c.type_line)}</span><span class="under u-where">${statusText(c)} · ${locationText(c)}</span></span></span>`;
 }
+const CELL = {
+  qty: c => `<span class="c-qty r num">${c.owned ? c.qty : '—'}</span>`,
+  name: nameCell,
+  type: c => `<span class="c-type">${typeCell(c)}</span>`,
+  mana: c => `<span class="c-mana" data-q="mv=${c.cmc}">${DD.cost(c.mana_cost)}</span>`,
+  set: c => `<span class="c-set" title="${esc(c.set_name)}"><i class="ss ss-${esc(c.set_code)} ss-fw r-${esc(c.rarity)}" data-q="r:${c.rarity[0]}" title="${esc(c.rarity)}"></i><span data-q="s:${esc(c.set_code)}">${esc(c.set)}</span></span>`,
+  cn: c => `<span class="c-cn num">${esc(String(c.cn).padStart(4, '0'))}</span>`,
+  price: c => `<span class="c-price num"><a href="${sfUrl(c)}" target="_blank" rel="noopener" title="TCGplayer market, on Scryfall">${money(c.tcg) || '—'}</a>${c.ck != null ? `<a class="ck" href="${ckUrl(c)}" target="_blank" rel="noopener" title="Card Kingdom buylist">CK ${money(c.ck)}</a>` : ''}<span class="u-set"><i class="ss ss-${esc(c.set_code)} r-${esc(c.rarity)}"></i> ${esc(c.set)} ${esc(c.cn)}</span></span>`,
+  condition: c => `<span class="c-condition">${esc(CONDITION[c.condition] || c.condition || '')}</span>`,
+  status: c => `<span class="c-status">${statusText(c)}</span>`,
+  location: c => `<span class="c-location c-loc">${locationText(c)}</span>`,
+  added: c => { if (!c.acquired_at) return '<span class="c-added"></span>'; const d = new Date(c.acquired_at); return `<span class="c-added r num">${d.getMonth() + 1}/${d.getDate()}</span>`; },
+  ck: c => `<span class="c-ck r num">${c.ck != null ? `<a href="${ckUrl(c)}" target="_blank" rel="noopener">${money(c.ck)}</a>` : ''}</span>`,
+  tcg: c => `<span class="c-tcg r num">${c.tcg != null ? `<a href="${sfUrl(c)}" target="_blank" rel="noopener">${money(c.tcg)}</a>` : ''}</span>`,
+};
 
-// ── Cells ──────────────────────────────────────────────────
-function statusCell(c) {
-  const states = Object.entries(c.states).sort((a, b) => PRECEDENCE.indexOf(a[0]) - PRECEDENCE.indexOf(b[0]));
-  const [top, n] = states[0];
-  const title = states.map(([s, k]) => `${k} ${s}`).join('\n');
-  const chip = `<span class="badge ${CHIP[top] || ''}">${n} ${top}</span>`;
-  return `<span class="status" title="${esc(title)}">${chip}${states.length > 1 ? `<span class="more">+${states.length - 1}</span>` : ''}</span>`;
+// ── Search (mock): name words plus the terms a click on a cell writes. The real page sends the query to search_cards. ──
+function matches(c, q) {
+  for (const term of q.toLowerCase().match(/\S+/g) || []) {
+    let m;
+    if (term === 'is:unowned') continue;
+    if ((m = term.match(/^s:(.+)/))) { if (c.set_code !== m[1]) return false; }
+    else if ((m = term.match(/^t:(.+)/))) { if (!c.type_line.toLowerCase().includes(m[1])) return false; }
+    else if ((m = term.match(/^r:(.)/))) { if (c.rarity[0] !== m[1]) return false; }
+    else if ((m = term.match(/^mv=(\d+)/))) { if (c.cmc !== +m[1]) return false; }
+    else if ((m = term.match(/^cube:(.+)/))) { if (c.location?.kind !== 'cube' || (m[1] !== '*' && String(c.location.id) !== m[1])) return false; }
+    else if (term === 'is:foil') { if (c.finish !== 'foil') return false; }
+    else if (term === 'is:wanted') { if (!wanted(c)) return false; }
+    else if ((m = term.match(/^is:(.+)/))) { const t = { borderless: c.border_color === 'borderless', showcase: c.fe.includes('showcase'), extendedart: c.fe.includes('extendedart'), fullart: c.full_art, promo: c.promo }[m[1]]; if (!t) return false; }
+    else if (!c.name.toLowerCase().includes(term)) return false;
+  }
+  return true;
 }
-const placeLabel = p => p.kind === 'unassigned' ? 'Free' : p.kind === 'order' ? `In the mail · ${p.name}` : p.name;
-function whereCell(c) {
-  const [first, ...rest] = c.places;
-  const title = c.places.map(p => `${p.n}× ${PLACE[p.kind]}${p.name ? ' · ' + p.name : ''}`).join('\n');
-  return `<span class="where" title="${esc(title)}"><span class="loc-${first.kind}">${esc(placeLabel(first))}${c.places.length > 1 ? ` ${first.n}` : ''}</span>${rest.length ? `<span class="more">+${rest.length}</span>` : ''}</span>`;
+const query = () => [S.q.trim(), S.cube ? `cube:${S.cube}` : ''].filter(Boolean).join(' ');
+const SORTERS = {
+  qty: c => c.qty, name: c => c.name, type: c => c.type_line, cmc: c => c.cmc, set: c => c.set, cn: c => [parseInt(c.cn, 10) || 0, c.cn], price: c => c.tcg ?? -1,
+  condition: c => c.condition || '', status: c => c.status || '', location: c => c.location?.name || c.location?.kind || '', added: c => c.acquired_at || '',
+  ck: c => c.ck ?? -1, tcg: c => c.tcg ?? -1,
+};
+function cmp(a, b) {
+  if (Array.isArray(a)) return a[0] - b[0] || String(a[1]).localeCompare(String(b[1]));
+  return typeof a === 'number' ? a - b : String(a).localeCompare(String(b));
 }
-function row(c) {
-  const foil = c.foil ? `<span class="badge">${c.foil === c.qty ? 'foil' : c.foil + ' foil'}</span>` : '';
-  const narrow = c.ordered ? `<span class="flag-when-narrow"><span class="badge badge-accent">${c.ordered === c.qty ? 'ordered' : c.ordered + ' ordered'}</span></span>` : '';
-  return `<div class="row${c.status === 'ordered' ? ' is-ordered' : ''}" role="row" tabindex="0" data-i="${c.i}">
-    <span class="qty num">${c.qty}×</span>
-    <span class="name"><span>${esc(c.name)}</span>${foil}<span class="tags">${DD.treatments(c)}</span>${narrow}</span>
-    ${DD.cost(c.mana_cost)}${DD.setmark(c)}<span class="price num">${DD.price(c.price)}</span>${statusCell(c)}${whereCell(c)}</div>`;
+function visible() {
+  const q = query();
+  const pool = /\bis:unowned\b/i.test(q) ? [...ROWS, ...UNOWNED] : ROWS;
+  const f = SORTERS[S.sort];
+  return pool.filter(c => matches(c, q)).sort((a, b) => (S.dir === 'asc' ? 1 : -1) * cmp(f(a), f(b)) || a.name.localeCompare(b.name));
 }
 
 // ── Render ─────────────────────────────────────────────────
-const matchesWhere = (c, w) => w === 'all' || (w === 'foil' ? c.foil > 0 : w === 'order' ? c.ordered > 0 : c.places.some(p => p.kind === w));
-function visible() {
-  const q = S.q.trim().toLowerCase();
-  // Basic lands stay out of card lists unless the search asks for them.
-  return CARDS.filter(c => (q || !/^Basic\b/.test(c.type_line)) && matchesWhere(c, S.where) && (!q || c.name.toLowerCase().includes(q) || c.type_line.toLowerCase().includes(q)));
-}
-function grouped(list) {
-  const G = GROUPS[S.group], by = {};
-  for (const c of list) (by[G.key(c)] ||= []).push(c);
-  const keys = G.order ? G.order.filter(k => by[k]) : Object.keys(by).sort();
-  return keys.map(k => ({ k, name: G.name(k), list: by[k].sort(SORTS[S.sort].fn), n: by[k].reduce((s, c) => s + c.qty, 0) }));
-}
+const onCols = () => COLUMNS.filter(c => S.cols.has(c.key));
+const sortKey = col => col.sort || col.key;
 function render() {
-  const list = visible(), copies = list.reduce((s, c) => s + c.qty, 0);
-  $('facts').innerHTML = `<span><b class="num">${SUMMARY.owned_copies.toLocaleString()}</b> copies</span><span class="num">$${SUMMARY.total_value.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-    <span class="not-phone">${SUMMARY.reserved_copies.toLocaleString()} in decks and cubes · ${SUMMARY.available_copies.toLocaleString()} free</span>`;
-  $('where').innerHTML = WHERE.map(([k, l]) => {
-    const n = CARDS.filter(c => matchesWhere(c, k)).reduce((s, c) => s + (k === "foil" ? c.foil : k === "order" ? c.ordered : k === "all" ? c.qty : c.places.filter(p => p.kind === k).reduce((t, p) => t + p.n, 0)), 0);
-    return `<button class="chip" data-w="${k}" aria-pressed="${S.where === k}"${n ? '' : ' disabled'}>${l}<span class="num">${n}</span></button>`;
-  }).join('');
-  $('view').innerHTML = VIEWS.map(([k, g, l]) => `<button data-v="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${g}</button>`).join('');
-  const groups = grouped(list);
-  const head = g => g.name ? `<h2>${esc(g.name)}<span class="num">${g.n}</span></h2>` : '';
-  const foot = `<p class="more-rows">${list.length} printings, ${copies} copies, of the first page by name (A Realm Reborn to Anger). The page loads the next as you scroll.</p>`;
-  if (!list.length) { $('cards').innerHTML = `<div class="empty"><p>No cards match.</p><button class="btn" data-reset>Clear search and filters</button></div>`; return; }
-  $('cards').innerHTML = S.view === 'images'
-    ? `<div class="tiles-wrap">${groups.map(g => `<section class="group">${head(g)}${DD.tiles(g.list)}</section>`).join('')}${foot}</div>`
-    : `<div class="cardlist"><div class="colhead"><span></span><span>Name</span><span class="r">Cost</span><span>Set</span><span class="r">Price</span><span>Status</span><span class="h-where">Where</span></div>
-        ${groups.map(g => `<section class="group">${head(g)}<div class="rows with-where" role="grid">${g.list.map(row).join('')}</div></section>`).join('')}${foot}</div>`;
-  // Tiles carry the same data-i as rows; DD.tiles numbers by position, so renumber to the card's own index.
-  if (S.view === 'images') for (const g of $('cards').querySelectorAll('.group')) {
-    const gl = groups[[...$('cards').querySelectorAll('.group')].indexOf(g)].list;
-    g.querySelectorAll('.tile').forEach((t, j) => t.dataset.i = gl[j].i);
+  document.body.classList.toggle('contain', S.display === 'contain');
+  $('view').innerHTML = [['table', '☰', 'Table'], ['grid', '▦', 'Grid']].map(([k, g, l]) => `<button data-v="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l} view">${g}</button>`).join('');
+  $('gridsize').hidden = S.view !== 'grid';
+  $('gcount').textContent = S.gcols;
+  $('cols').hidden = S.view !== 'table';
+  // The table sorts from its headers; the grid, and the phone's table, which has none, sort from this button.
+  $('sortbtn').classList.toggle('only-narrow', S.view === 'table');
+  const list = visible();
+  const shownAll = !query();
+  $('count').innerHTML = shownAll
+    ? `<b class="num">${TOTAL.cards.toLocaleString()}</b> cards, <span class="num">$${TOTAL.value.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>`
+    : `<b class="num">${list.reduce((s, c) => s + c.qty, 0).toLocaleString()}</b> cards, <span class="num">$${list.reduce((s, c) => s + (c.tcg || 0) * c.qty, 0).toFixed(2)}</span>`;
+  renderSelbar();
+  if (!list.length) { $('cards').innerHTML = `<div class="empty"><p>No cards match <b>${esc(query())}</b>.</p><button class="btn" data-reset>Clear search</button></div>`; return; }
+  const foot = `<p class="foot-note">${list.length} rows of the first page by name (A Realm Reborn to Anger)${shownAll ? `, of ${TOTAL.cards.toLocaleString()} cards` : ''}. The next rows load as you scroll.</p>`;
+  if (S.view === 'grid') {
+    $('cards').innerHTML = `<div class="gridwrap"><div class="cgrid" style="--gcols:${S.gcols}">${list.map(tile).join('')}</div>${foot}</div>`;
+    return;
   }
+  const cols = onCols();
+  const template = [...(S.select ? ['24px'] : []), ...cols.map(c => c.w)].join(' ');
+  const phoneTemplate = `${S.select ? '24px ' : ''}minmax(0, 1fr) 72px`;
+  const head = (S.select ? `<span class="c-sel"><input type="checkbox" aria-label="Select all" data-selall ${S.sel.size && S.sel.size === list.length ? 'checked' : ''}></span>` : '') +
+    cols.map(c => {
+      const k = sortKey(c), on = S.sort === k;
+      return `<span class="c-${c.key}${c.r ? ' r' : ''}"><button data-sort="${k}"${on ? ` aria-sort="${S.dir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${c.label}${on ? `<span class="arrow">${S.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</button></span>`;
+    }).join('');
+  $('cards').innerHTML = `<div class="ctable" style="--cols:${template};--cols-phone:${phoneTemplate}"><div class="chead">${head}</div>${
+    list.map(c => `<div class="trow${S.sel.has(c.i) ? ' sel' : ''}${c.status === 'ordered' ? ' ordered' : ''}${c.owned ? '' : ' unowned'}" data-i="${c.i}" tabindex="0">${
+      S.select ? `<span class="c-sel"><input type="checkbox" data-pick="${c.i}" ${S.sel.has(c.i) ? 'checked' : ''} aria-label="Select ${esc(c.name)}"></span>` : ''}${
+      cols.map(col => CELL[col.key](c)).join('')}</div>`).join('')}${foot}</div>`;
+}
+function tile(c) {
+  const foil = c.owned && (c.finish === 'foil' || c.finish === 'etched');
+  return `<div class="tile${c.owned ? '' : ' unowned'}${foil ? ' foil' : ''}${S.sel.has(c.i) ? ' sel' : ''}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
+    <img src="${c.image_uri || ''}" alt="${esc(c.name)}" loading="lazy">
+    ${c.owned && c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${!c.owned && wanted(c) ? '<span class="badge badge-warn w">Want</span>' : ''}
+    ${c.status === 'ordered' ? '<span class="od" title="Ordered"></span>' : ''}${S.select ? `<input type="checkbox" data-pick="${c.i}" ${S.sel.has(c.i) ? 'checked' : ''}>` : ''}</div>`;
+}
+function renderSelbar() {
+  const bar = $('selbar');
+  bar.hidden = !S.select;
+  if (!S.select) return;
+  const n = S.sel.size, dis = n ? '' : ' disabled';
+  bar.innerHTML = `<span class="n">${n} selected</span><span>(<button class="linkbtn" data-act="sel-all">All</button> / <button class="linkbtn" data-act="sel-none">None</button>)</span>
+    <span class="result" id="selresult"></span>
+    <span class="acts"><button class="btn" data-act="want"${dis}>Want</button><button class="btn" data-act="share"${dis}>Share</button>
+    <button class="btn" data-act="to-deck"${dis}>Add to deck…</button><button class="btn" data-act="to-binder"${dis}>Add to binder…</button>
+    <button class="btn btn-danger" data-act="delete"${dis}>Delete…</button><button class="btn btn-ghost" data-act="select-off">Done</button></span>`;
+}
+const byI = i => ROWS[i] || UNOWNED.find(u => u.i === i);
+function layoutVars() {
+  const tb = $('toolbar').offsetHeight, sb = $('selbar').hidden || phone.matches ? 0 : $('selbar').offsetHeight;
+  document.documentElement.style.setProperty('--tbonly', tb + 'px');
+  document.documentElement.style.setProperty('--tb', tb + sb + 'px');
 }
 
-// ── The card sheet: the printing, every place its copies sit, and the way to the card page ──
-function detail(c) {
-  const states = Object.entries(c.states).map(([s, n]) => CHIP[s] ? `<span class="badge ${CHIP[s]}">${n} ${s}</span>` : `${n} ${s}`).join(' ');
-  return `<div class="carddetail">${DD.frame(c)}<div>
-    <h2>${esc(c.name)}</h2><div>${DD.cost(c.mana_cost)}</div>
-    <div class="muted">${esc(c.type_line)}${c.power != null ? ` · ${esc(c.power)}/${esc(c.toughness)}` : ''}</div>
-    <p class="oracle">${esc(c.oracle)}</p>
-    <div>${DD.setmark(c)} <span class="tags">${DD.treatments(c)}</span> · <span class="num">${DD.price(c.price)}</span></div>
-    <dl class="facts"><dt>Copies</dt><dd>${c.qty}${c.foil ? ` · ${c.foil} foil` : ''} · ${states}</dd>
-      <dt>Where</dt><dd><ul class="placelist">${c.places.map(p => `<li><span class="n num">${p.n}×</span><span>${p.kind === 'unassigned' ? '<i class="muted">Free</i>' : `${PLACE[p.kind]} · <a href="#" data-go="${p.kind}">${esc(p.name)}</a>`}</span></li>`).join('')}</ul></dd></dl>
+// ── Sheets ─────────────────────────────────────────────────
+function cardSheet(c) {
+  const facts = [['Status', statusText(c)], ['Location', locationText(c)], ['Quantity', c.owned ? c.qty : '—'], ['Finish', esc(c.finish || '—')],
+    ['Condition', esc(c.condition || '—')], ['Added', c.acquired_at ? new Date(c.acquired_at).toLocaleDateString() : '—'],
+    ['Paid', c.purchase_price != null ? money(+c.purchase_price) : '—'], ['Artist', esc(c.artist || '—')]];
+  if (c.order_number || c.order_seller) facts.splice(2, 0, ['Order', `${esc(c.order_seller || '')} ${esc(c.order_number || '')}`]);
+  const places = PLACES[`${c.set} ${c.cn}`];
+  return `<div class="cdetail"><img src="${c.image_uri}" alt="${esc(c.name)}" style="width:100%;border-radius:4.75%/3.5%">
+    <div><h2>${esc(c.name)}</h2><div>${DD.cost(c.mana_cost)}</div>
+    <div class="c-type" style="margin-top:var(--space-1)">${typeCell(c)}</div>
+    <p class="oracle">${esc(c.oracle_text || '')}${c.power != null ? `\n${esc(c.power)}/${esc(c.toughness)}` : ''}</p>
+    <div class="c-set">${CELL.set(c)} <span class="c-cn num">#${esc(c.cn)}</span> ${tags(c)}</div>
+    <div class="links"><a class="btn" href="${sfUrl(c)}" target="_blank" rel="noopener">TCG ${money(c.tcg) || '—'}</a>${c.ck != null ? `<a class="btn" href="${ckUrl(c)}" target="_blank" rel="noopener">CK buylist ${money(c.ck)}</a>` : ''}</div>
+    <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    ${places ? `<div class="sec"><h3>Where all ${places.reduce((s, p) => s + p[2], 0)} copies of this printing sit</h3><ul class="wl">${places.map(([k, name, n]) => `<li><span>${name ? esc(name) : '<i class="muted">Unassigned</i>'}</span><span class="muted">${k}</span><span class="num">${n}×</span></li>`).join('')}</ul></div>` : ''}
   </div></div>
-  <div class="foot"><a class="btn btn-ghost" href="card.html" title="The mock's card page shows Sol Ring">Card page</a></div>`;
+  <div class="foot"><button class="btn" data-act="want-one">${wanted(c) ? 'On wishlist ✓' : 'Want'}</button>${c.owned ? '' : `<button class="btn" data-act="add-one">Add to collection</button>`}<a class="btn btn-primary" href="card.html">Card page</a></div>`;
+}
+function columnsSheet() {
+  return `<h2>Columns</h2><div class="colchips">${COLUMNS.map(c => `<button class="chip" data-col="${c.key}" aria-pressed="${S.cols.has(c.key)}"${c.fixed ? ' disabled' : ''}>${c.label}</button>`).join('')}</div>
+    <p class="note-box">On a phone each row shows the card with its tags, its type, its status and place, and its price; the columns apply from a tablet up.</p>`;
+}
+function stats() {
+  const list = visible(), sum = a => a.reduce((s, x) => s + x, 0);
+  const vals = k => list.flatMap(c => c[k] == null ? [] : Array(c.qty).fill(c[k])).sort((a, b) => a - b);
+  const pct = (a, p) => a[Math.min(a.length - 1, Math.floor(p * a.length))];
+  const block = (label, a) => `<div class="sec"><h3>${label}<span class="muted">${a.length.toLocaleString()} priced</span></h3>${a.length ? `<dl class="kv">
+    <dt>Total</dt><dd class="num">${money(sum(a))}</dd><dt>Mean</dt><dd class="num">${money(sum(a) / a.length)}</dd><dt>Median</dt><dd class="num">${money(pct(a, .5))}</dd>
+    <dt>99th percentile</dt><dd class="num">${money(pct(a, .99))}</dd><dt>Max</dt><dd class="num">${money(a[a.length - 1])}</dd></dl>` : '<p class="muted">No prices available</p>'}</div>`;
+  const rar = {}; for (const c of list) rar[c.rarity] = (rar[c.rarity] || 0) + c.qty;
+  return `<h2>Result statistics</h2><p class="muted" style="margin:0">Over the ${list.length} rows loaded so far of this result.</p>
+    <div class="sec"><h3>Growth over time</h3><div class="seg" id="grange">${[['30', '1M'], ['90', '3M'], ['180', '6M'], ['365', '1Y'], ['0', 'All']].map(([d, l]) => `<button data-range="${d}" aria-pressed="${d === '90'}">${l}</button>`).join('')}</div>
+      <div id="growth"></div></div>
+    <div class="sec"><h3>Counts</h3><dl class="kv"><dt>Entries (rows)</dt><dd class="num">${list.length}</dd><dt>Cards (with quantity)</dt><dd class="num">${sum(list.map(c => c.qty))}</dd>
+      <dt>Distinct printings</dt><dd class="num">${new Set(list.map(c => c.printing_id)).size}</dd><dt>Distinct cards</dt><dd class="num">${new Set(list.map(c => c.oracle_id)).size}</dd></dl></div>
+    ${block('TCGplayer', vals('tcg'))}${block('Card Kingdom buylist', vals('ck'))}
+    <div class="sec"><h3>By rarity</h3><div class="rarities">${Object.keys(rar).sort((a, b) => RARITY_ORDER.indexOf(a) - RARITY_ORDER.indexOf(b)).map(r => `<span><i style="background:${RARITY_INK[r]}"></i>${r} <b class="num">${rar[r]}</b></span>`).join('')}</div></div>`;
+}
+// One chart of value at each store on one axis; the card count would need a second axis, so it is its own figure on the real page.
+function growth(days) {
+  const n = VALUE.tcg_values.length, first = VALUE.tcg_values.findIndex(v => v > 0);
+  const from = days ? Math.max(first, n - days) : first;
+  const t0 = new Date(VALUE.earliest + 'T00:00');
+  const fmt = i => new Date(t0.getTime() + i * 864e5).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const W = 460, H = 120, P = { l: 40, r: 8, t: 8, b: 18 };
+  const series = [{ v: VALUE.tcg_values, ink: 'var(--series-1)', name: 'TCGplayer' }, { v: VALUE.ck_values, ink: 'var(--series-2)', name: 'Card Kingdom' }];
+  const hi = Math.max(...series.flatMap(s => s.v.slice(from))) * 1.05;
+  const x = i => P.l + (i - from) / Math.max(1, n - 1 - from) * (W - P.l - P.r), y = v => P.t + (1 - v / hi) * (H - P.t - P.b);
+  const k = v => '$' + (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v.toFixed(0));
+  const ticks = [0, hi / 2, hi].map(v => `<line class="grid" x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${P.l - 4}" y="${y(v) + 3}" text-anchor="end">${k(v)}</text>`).join('');
+  const lines = series.map(s => `<path d="${s.v.slice(from).map((v, j) => `${j ? 'L' : 'M'}${x(from + j).toFixed(1)},${y(v).toFixed(1)}`).join('')}" fill="none" stroke="${s.ink}" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join('');
+  $('growth').innerHTML = `<div class="legend">${series.map(s => `<span><i style="background:${s.ink}"></i>${s.name} ${money(s.v[n - 1])}</span>`).join('')}</div>
+    <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${ticks}${lines}<text x="${P.l}" y="${H - 4}">${fmt(from)}</text><text x="${W - P.r}" y="${H - 4}" text-anchor="end">${fmt(n - 1)}</text></svg>`;
+}
+function wishlistSheet() {
+  return `<h2>Wishlist <span class="muted num">${WISHLIST.length}</span></h2>
+    <ul class="wl">${WISHLIST.map(w => `<li><span><span class="nm">${esc(w.name)}</span> ${DD.cost(w.mana_cost)}<div class="meta">${esc(w.type_line)} · ${w.set_code ? `${esc(w.set_code)} #${esc(w.collector_number)}` : 'any printing'}</div>${w.notes ? `<div class="note">${esc(w.notes)}</div>` : ''}</span>
+      <span class="meta num">${esc(w.added_at.slice(5).replace('-', '/'))}</span><button class="btn btn-icon btn-ghost" data-act="wl-remove" aria-label="Remove ${esc(w.name)}">×</button></li>`).join('')}</ul>
+    <div class="foot" style="justify-content:flex-start"><button class="btn" data-act="wl-ck">Copy for CK</button><button class="btn" data-act="wl-tcg">Copy for TCG</button><button class="btn btn-danger" data-act="wl-clear" style="margin-left:auto">Clear all…</button></div>
+    <p class="note-box">TCGplayer rejects a whole list over one bad line. Drag <a href="#" data-act="bookmarklet">Batched TCG entry</a> to your bookmarks bar, then click it on the Mass Entry page before Add to Cart: it adds every line TCGplayer can match and lists the rest.</p>`;
+}
+function deckSheet() {
+  const decks = [...new Set(ROWS.filter(r => r.location?.kind === 'deck').map(r => r.location.name))].sort();
+  return `<h2>Add ${S.sel.size} to a deck</h2><div class="field-row"><label for="dk">Deck</label><select class="select" id="dk">${decks.map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
+    <div class="field-row"><label for="zn">Zone</label><select class="select" id="zn"><option>Mainboard</option><option>Sideboard</option><option>Commander</option></select></div>
+    <div class="foot"><button class="btn" data-act="close">Cancel</button><button class="btn btn-primary" data-act="add-deck">Add</button></div>`;
+}
+function binderSheet() {
+  return `<h2>Add ${S.sel.size} to a binder</h2><div class="field-row"><label for="bn">Binder</label><select class="select" id="bn"><option>Trade binder</option><option>Rares</option></select></div>
+    <div class="foot"><button class="btn" data-act="close">Cancel</button><button class="btn btn-primary" data-act="add-binder">Add</button></div>`;
 }
 
-// ── Menus: a popover with a mouse on a wide screen, a sheet on a phone ──
-const ADD = [['photo', 'From a photo…'], ['paste', 'Paste a list…'], ['csv', 'Import a CSV…'], ['order', 'Import an order…']];
-const MORE = [['wishlist', 'Wishlist'], ['value', 'Value over time'], ['-'], ['export', 'Export CSV']];
-const SORTMENU = () => [...Object.entries(SORTS).map(([k, s]) => [`sort:${k}`, (S.sort === k ? '✓ ' : '') + 'Sort by ' + s.label.toLowerCase()]), ['-'],
-  ...Object.entries(GROUPS).map(([k, g]) => [`group:${k}`, (S.group === k ? '✓ ' : '') + (k === 'none' ? 'No grouping' : 'Group by ' + g.label.toLowerCase())])];
-function menu(anchor, items) {
-  const html = `<div class="menu-list" role="menu">${items.map(([k, l]) => k === '-' ? '<hr>' : `<button role="menuitem" data-act="${k}">${l}</button>`).join('')}</div>`;
+// ── Menus ──────────────────────────────────────────────────
+function moreMenu() {
+  return `<div class="menu-list" role="menu">
+    <button role="menuitem" data-act="wishlist">Wishlist (${WISHLIST.length})</button>
+    <button role="menuitem" data-act="select-toggle">${S.select ? 'Stop selecting' : 'Select cards'}</button>
+    <div class="section"><span class="label">Image display</span><div class="seg" role="group">${['crop', 'contain'].map(v => `<button data-display="${v}" aria-pressed="${S.display === v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div></div>
+    <div class="section"><span class="label">Saved views</span><select class="select" data-view-select><option value="">None</option><option value="s:isd">Innistrad</option><option value="is:foil">Foils</option></select>
+      <button class="mini" data-act="save-view">Save this search as a view…</button></div></div>`;
+}
+function sortMenu() {
+  return `<div class="menu-list" role="menu">${COLUMNS.map(c => {
+    const k = sortKey(c), on = S.sort === k;
+    return `<button role="menuitem" data-sort="${k}">${on ? (S.dir === 'asc' ? '▲ ' : '▼ ') : ''}${{ name: 'Name', cn: 'Collector number', mana: 'Mana value', ck: 'CK buylist', tcg: 'TCG price', condition: 'Condition' }[c.key] || c.label}</button>`;
+  }).join('')}</div>`;
+}
+function pop(anchor, html) {
   if (phone.matches) { DD.openSheet(sheet, html); return; }
-  const r = anchor.getBoundingClientRect(), pop = $('pop');
-  pop.innerHTML = html; pop.hidden = false;
-  pop.style.top = r.bottom + scrollY + 4 + 'px';
-  pop.style.left = Math.max(8, r.right + scrollX - pop.offsetWidth) + 'px';
+  const r = anchor.getBoundingClientRect(), p = $('pop');
+  p.innerHTML = html; p.hidden = false;
+  p.style.top = r.bottom + scrollY + 4 + 'px';
+  p.style.left = Math.max(8, r.right + scrollX - p.offsetWidth) + 'px';
 }
-function act(k) {
-  $('pop').hidden = true; sheet.hidden = true;
-  const [verb, arg] = k.split(':');
-  if (verb === 'sort') { S.sort = arg; $('sort').value = arg; return render(); }
-  if (verb === 'group') { S.group = arg; $('group').value = arg; return render(); }
-  toast({ photo: 'Opens the photo upload', paste: 'Opens the paste-a-list flow', csv: 'Opens the CSV import', order: 'Opens the order import', wishlist: 'Opens the wishlist',
-    value: 'Opens the collection value chart', export: 'Downloads the collection as CSV', help: 'Opens the search syntax sheet', deck: 'Opens the deck page', cube: 'Opens the cube page' }[k] || k);
-}
+function closeAll() { $('pop').hidden = true; sheet.hidden = true; }
 function toast(msg) {
   $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
-  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2200);
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2400);
+}
+function setQuery(q) { S.q = q; $('q').value = q; S.sel.clear(); closeAll(); render(); scrollTo(0, 0); }
+
+function act(k) {
+  const msgs = { deck: 'Opens the deck', cube: 'Opens the cube', binder: 'Opens the binder', box: 'Opens the box', order: 'Opens the order', help: 'Opens the search syntax page',
+    'wl-ck': 'Copied the wishlist in Card Kingdom’s format', 'wl-tcg': 'Copied the wishlist in TCGplayer Mass Entry format', 'wl-remove': 'Removed from the wishlist',
+    'wl-clear': 'Asks first, then clears the wishlist', bookmarklet: 'Drag this to the bookmarks bar', 'save-view': 'Names the view and saves the search',
+    'add-one': 'Opens Add a copy for this printing', 'add-deck': `Added ${S.sel.size} to the deck`, 'add-binder': `Added ${S.sel.size} to the binder`, 'want-one': 'Added to the wishlist', deleted: 'Deleted' };
+  switch (k) {
+    case 'wishlist': closeAll(); return DD.openSheet(sheet, wishlistSheet());
+    case 'select-toggle': S.select = !S.select; S.sel.clear(); closeAll(); render(); return layoutVars();
+    case 'select-off': S.select = false; S.sel.clear(); render(); return layoutVars();
+    case 'sel-all': visible().forEach(c => S.sel.add(c.i)); return render();
+    case 'sel-none': S.sel.clear(); return render();
+    case 'want': { const n = [...S.sel].filter(i => !wanted(byI(i))).length; render(); $('selresult').textContent = n ? `${n} added to wishlist (mock)` : 'All selected cards already on wishlist'; return; }
+    case 'share': render(); $('selresult').innerHTML = `<a href="https://scryfall.com/search?unique=prints&q=${encodeURIComponent([...S.sel].map(i => `(s:${byI(i).set_code} cn:${byI(i).cn})`).join(' or '))}" target="_blank" rel="noopener">Open on Scryfall</a>`; return;
+    case 'to-deck': return DD.openSheet(sheet, deckSheet());
+    case 'to-binder': return DD.openSheet(sheet, binderSheet());
+    case 'delete': { const copies = [...S.sel].reduce((s, i) => s + byI(i).qty, 0); return DD.openSheet(sheet, `<h2>Delete ${copies} card${copies === 1 ? '' : 's'}?</h2><p>They leave the collection, with their history. This cannot be undone.</p><div class="foot"><button class="btn" data-act="close">Cancel</button><button class="btn btn-danger" data-act="deleted">Delete ${copies}</button></div>`); }
+    case 'close': return closeAll();
+  }
+  closeAll();
+  toast(msgs[k] || k);
 }
 
 // ── Wiring ─────────────────────────────────────────────────
 function wire() {
   sheet = DD.sheetHost();
-  $('group').innerHTML = Object.entries(GROUPS).map(([k, g]) => `<option value="${k}">${g.label}</option>`).join('');
-  $('sort').innerHTML = Object.entries(SORTS).map(([k, s]) => `<option value="${k}">${s.label}</option>`).join('');
-  $('group').onchange = e => { S.group = e.target.value; render(); };
-  $('sort').onchange = e => { S.sort = e.target.value; render(); };
-  $('q').oninput = e => { S.q = e.target.value; render(); };
-  $('where').onclick = e => { const b = e.target.closest('[data-w]'); if (b) { S.where = b.dataset.w; render(); } };
-  $('view').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { S.view = b.dataset.v; render(); } };
-  $('addcards').onclick = e => menu(e.currentTarget, ADD);
-  $("more").onclick = e => menu(e.currentTarget, phone.matches ? [...ADD.map(([k, l]) => [k, "Add " + l[0].toLowerCase() + l.slice(1)]), ["-"], ...MORE] : MORE);
-  $('filters').onclick = e => menu(e.currentTarget, SORTMENU());
+  $('cube').innerHTML = `<option value="">No cube filter</option><option value="*">Held by a cube</option>${CUBES.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}`;
+  $('cube').onchange = e => { S.cube = e.target.value; S.sel.clear(); render(); };
+  $('q').oninput = e => { S.q = e.target.value; S.sel.clear(); render(); };
+  $('view').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { S.view = b.dataset.v; render(); layoutVars(); } };
+  $('gminus').onclick = () => { S.gcols = Math.max(1, S.gcols - 1); render(); };
+  $('gplus').onclick = () => { S.gcols = Math.min(12, S.gcols + 1); render(); };
+  $('count').onclick = () => { DD.openSheet(sheet, stats()); growth(90); };
+  $('cols').onclick = () => DD.openSheet(sheet, columnsSheet());
+  $('more').onclick = e => pop(e.currentTarget, moreMenu());
+  $('sortbtn').onclick = e => pop(e.currentTarget, sortMenu());
   $('help').onclick = () => act('help');
-  DD.wire($('cards'), new Proxy({}, { get: (_, k) => CARDS[k] }), sheet, detail);
+  document.addEventListener('change', e => {
+    const pick = e.target.closest('[data-pick]');
+    if (pick) { const i = +pick.dataset.pick; pick.checked ? S.sel.add(i) : S.sel.delete(i); S.last = i; return render(); }
+    if (e.target.matches('[data-selall]')) { e.target.checked ? visible().forEach(c => S.sel.add(c.i)) : S.sel.clear(); return render(); }
+    if (e.target.matches('[data-view-select]')) setQuery(e.target.value);
+  });
   document.addEventListener('click', e => {
-    const go = e.target.closest('[data-go]');
-    if (go) { e.preventDefault(); e.stopImmediatePropagation(); return act(go.dataset.go); }
-    const a = e.target.closest('[data-act]');
-    if (a) { e.stopImmediatePropagation(); return act(a.dataset.act); }
-    if (e.target.closest('[data-reset]')) { S.q = ''; $('q').value = ''; S.where = 'all'; return render(); }
-    if (!e.target.closest('#pop, #addcards, #more, #filters')) $('pop').hidden = true;
-  }, true);
-  addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; if (e.key === 'Enter' && e.target.matches('.row, .tile')) e.target.click(); });
+    const t = e.target;
+    if (t.closest('[data-pick], [data-selall]')) return;
+    const q = t.closest('[data-q]');
+    if (q) { e.preventDefault(); e.stopPropagation(); return setQuery(q.dataset.q); }
+    const go = t.closest('[data-go]');
+    if (go) { e.preventDefault(); return act(go.dataset.go); }
+    const srt = t.closest('[data-sort]');
+    if (srt) { const k = srt.dataset.sort; S.dir = S.sort === k ? (S.dir === 'asc' ? 'desc' : 'asc') : (['price', 'tcg', 'ck', 'added', 'qty'].includes(k) ? 'desc' : 'asc'); S.sort = k; closeAll(); return render(); }
+    const col = t.closest('[data-col]');
+    if (col) { if (!col.disabled) { S.cols.has(col.dataset.col) ? S.cols.delete(col.dataset.col) : S.cols.add(col.dataset.col); col.setAttribute('aria-pressed', S.cols.has(col.dataset.col)); render(); } return; }
+    const disp = t.closest('[data-display]');
+    if (disp) { S.display = disp.dataset.display; for (const b of disp.parentNode.children) b.setAttribute('aria-pressed', b === disp); return render(); }
+    const rng = t.closest('[data-range]');
+    if (rng) { for (const b of rng.parentNode.children) b.setAttribute('aria-pressed', b === rng); return growth(+rng.dataset.range); }
+    const a = t.closest('[data-act]');
+    if (a) { e.preventDefault(); return act(a.dataset.act); }
+    if (t.closest('[data-reset]')) { S.cube = ''; $('cube').value = ''; return setQuery(''); }
+    if (t.closest('a, .sheet')) return;
+    const row = t.closest('.trow, .tile');
+    if (row) {
+      const i = +row.dataset.i;
+      if (S.select) {
+        if (e.shiftKey && S.last != null) { const ids = visible().map(c => c.i), x = ids.indexOf(S.last), y = ids.indexOf(i); ids.slice(Math.min(x, y), Math.max(x, y) + 1).forEach(id => S.sel.add(id)); }
+        else S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i);
+        S.last = i; return render();
+      }
+      return DD.openSheet(sheet, cardSheet(byI(i)));
+    }
+    if (!t.closest('#pop, #more, #sortbtn')) $('pop').hidden = true;
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; if (e.key === 'Enter' && e.target.matches('.trow, .tile')) e.target.click(); });
+  addEventListener('resize', layoutVars);
 }
 
-Promise.all([fetch('data/collection-page1.json').then(r => r.json()), fetch('data/collection-places.json').then(r => r.json())]).then(([page, mixed]) => {
-  CARDS = toCards(page.results, mixed);
-  wire(); render();
-});
+Promise.all(['collection-page1', 'collection-places', 'unowned-sample', 'wishlist', 'cubes', 'value-history'].map(f => fetch(`data/${f}.json`).then(r => r.json())))
+  .then(([page, places, unowned, wl, cubes, value]) => {
+    ROWS = page.results.map(toRow);
+    UNOWNED = unowned.results.map((r, j) => toRow(r, ROWS.length + j));
+    for (const [k, v] of Object.entries(places)) if (k !== 'about') PLACES[k] = v;
+    WISHLIST = wl.entries; CUBES = cubes.cubes; VALUE = value;
+    wire(); render(); layoutVars();
+  });
 </script>
 </body>
 </html>
