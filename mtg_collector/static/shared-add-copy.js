@@ -65,6 +65,50 @@ async function postAddCopy(body) {
   }
 }
 
+/* One step of a printing's finish: +1 adds a copy, -1 removes one. Steps on the
+   same (printing, finish) go out one at a time: a minus sent before the plus
+   ahead of it has landed would ask for copies the server does not have yet.
+   Returns (printing_id, finish, delta, addBody) -> {ok, result?, message?}. */
+function createCopyQueue() {
+  const waiting = new Map();
+  return async function step(printingId, finish, delta, addBody) {
+    const key = `${printingId}:${finish}`;
+    const prev = waiting.get(key) ?? Promise.resolve();
+    let settle;
+    waiting.set(key, new Promise(r => (settle = r)));
+    try {
+      await prev;
+      return await (delta > 0
+        ? postAddCopy({printing_id: printingId, finish, ...addBody})
+        : removeNewestCopy(printingId, finish));
+    } finally {
+      settle();
+    }
+  };
+}
+
+/* There is no "remove one copy of this printing" endpoint and there should not
+   be one: a copy is a row with its own condition, price, order and history, so
+   the copy to remove has to be named. Name the most recently acquired one of
+   that finish (/api/collection/copies orders by acquired_at DESC), which is the
+   copy a plus step just added, so a mis-step undoes itself. */
+async function removeNewestCopy(printingId, finish) {
+  const p = new URLSearchParams({printing_id: printingId, finish, status: 'owned'});
+  try {
+    const res = await fetch(`/api/collection/copies?${p}`);
+    const copies = await res.json();
+    if (!res.ok) return {ok: false, message: copies.error || `HTTP ${res.status}`};
+    if (!copies.length) return {ok: false, message: 'No copy to remove'};
+
+    const del = await fetch(`/api/collection/${copies[0].id}?confirm=true`, {method: 'DELETE'});
+    const body = await del.json();
+    if (!del.ok) return {ok: false, message: body.error || `HTTP ${del.status}`};
+    return {ok: true};
+  } catch (err) {
+    return {ok: false, message: 'Network error'};
+  }
+}
+
 /* Open the add form for `card` in `container`, or close it if it is open.
    card needs printing_id and finishes; onAdded(result, body) runs after a
    success, with what the server answered and what was posted. */

@@ -4,7 +4,7 @@
 
    Not to be confused with shared-card-table.js, which renders table CELLS.
 
-   Extracted from explore_sheets.html, the visual contract named by TODO.md 7.5
+   Extracted from the first sheets page, the visual contract named by TODO.md 7.5
    ("card display should be the same as the Sheet interface"). */
 
 /* Cards from another set than the one being browsed get a purple outer edge,
@@ -40,18 +40,13 @@ function foilKindLabel(kind) {
  * Render the tile's badge row.
  *
  * Every badge is driven by the data present on the card, not by a flag, so a
- * caller whose rows lack a field simply gets no badge for it: sheets rows carry
- * pull_rate and get a pull-rate badge, binder rows carry foil_kinds and get a
- * foil-kind badge, and neither has to say so.
+ * caller whose rows lack a field simply gets no badge for it: binder rows carry
+ * foil_kinds and get a foil-kind badge without having to say so.
  *
  * priceSources is the raw `price_sources` setting ("tcg,ck").
  */
 function buildCardTileBadges(card) {
   let html = '';
-
-  if (card.pull_rate != null) {
-    html += `<span class="badge pull-rate">${(card.pull_rate * 100).toFixed(2)}%</span>`;
-  }
 
   // frame_effects arrives as an array from /api/sheets and as a JSON string
   // from the collection endpoints; parseJsonField takes either.
@@ -149,8 +144,6 @@ function isCardUnowned(card) {
  *   showBadges   — the badge row under the art
  *   showPips     — the per-finish pips in the footer row (binder's one-click add)
  *   showNumber   — the collector number, `#345`, at the left of the footer row
- *   showView     — a badge over the art to view the card, for a page whose art
- *                  click does something else
  *   selectable   — a selection checkbox over the art
  *   lazy         — loading="lazy" on the image (default true)
  *   packSetCode  — set being browsed; off-set cards get the purple outer edge
@@ -187,9 +180,7 @@ function buildCardTile(card, opts) {
     ? `<input type="checkbox" class="select-checkbox"${opts.selected ? ' checked' : ''}>` : '';
 
   const loading = opts.lazy === false ? '' : ' loading="lazy"';
-  const view = opts.showView
-    ? `<button type="button" class="badge tile-view" title="View card" aria-label="View ${esc(card.name)}">&#128269;</button>` : '';
-  const badgeHtml = view + (opts.showBadges ? buildCardTileBadges(card) : '');
+  const badgeHtml = opts.showBadges ? buildCardTileBadges(card) : '';
   // Treatment badges and price links both ride over the art, so neither costs
   // the tile a row of height.
   const priceHtml = opts.showBadges ? buildPriceOverlay(card, opts.priceSources) : '';

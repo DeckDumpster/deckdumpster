@@ -4,7 +4,6 @@
 #   pages: [sheets]
 
 description: >
-  I can visit the Explore Sheets page, wait for sets to load (the input
-  transitions from disabled "Loading sets..." to enabled "Search sets..."),
-  type a partial name to filter the dropdown, click a result, and see
-  product radio pills appear with the first one auto-selected.
+  I can visit /sheets, wait for the set field to go from disabled "Loading
+  sets..." to enabled "Search sets", type part of a name, choose a result, and
+  see the product buttons appear with the first selected.

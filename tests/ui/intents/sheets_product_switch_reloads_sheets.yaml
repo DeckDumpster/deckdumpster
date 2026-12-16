@@ -4,7 +4,6 @@
 #   pages: [sheets]
 
 description: >
-  With a set loaded, clicking a different product pill reloads the sheet
-  content with that product's sheet names, updates the sheet count, and
-  rewrites the URL hash to name the product I picked. Clicking back to the
-  first product returns its sheets, so the pills switch the view both ways.
+  With a set chosen, choosing another product replaces the folded sheets with
+  that product's and rewrites the address to name it. Choosing the first
+  product again brings its sheets back.

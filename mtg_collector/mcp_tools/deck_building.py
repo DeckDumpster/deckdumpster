@@ -19,6 +19,7 @@ from mtg_collector.mcp_server import (
 )
 
 _BASIC_COUNT = {"type": "integer", "minimum": 0, "maximum": 1000}
+_BASIC_NAMES = ("plains", "island", "swamp", "mountain", "forest", "wastes")
 
 
 @contextlib.contextmanager
@@ -95,6 +96,15 @@ def _add_basic_lands(tenant: _Tenant, args: dict) -> dict:
 
     with _deck_builder(tenant) as svc:
         return svc.add_basics(int(args["id"]), parse_basic_counts(args))
+
+
+def _set_basic_lands(tenant: _Tenant, args: dict) -> dict:
+    counts = {name.title(): int(args[name]) for name in _BASIC_NAMES if name in args}
+    if not counts:
+        raise Refusal("Specify at least one basic land count")
+    with _deck_builder(tenant) as svc:
+        return {"ok": True,
+                "short": svc.set_basics(int(args["id"]), counts, plan_shortfall=True)}
 
 
 def _bling_deck(tenant: _Tenant, args: dict) -> dict:
@@ -240,6 +250,14 @@ TOOLS = (
                                ("plains", "island", "swamp", "mountain", "forest")}},
                 ("id",)),
         _add_basic_lands),
+    ToolSpec(
+        "set_basic_lands",
+        "Make a deck's mainboard hold exactly this many of each basic land named; a basic "
+        "not named is left as it is. Copies a deck holds past the count are released. A "
+        "constructed deck takes free owned copies for more; any other deck takes none. "
+        "A shortfall stays on the plan as cards to buy.",
+        _object({"id": _ID, **{name: _BASIC_COUNT for name in _BASIC_NAMES}}, ("id",)),
+        _set_basic_lands),
     ToolSpec(
         "bling_deck",
         "Swap each card in a deck for the blingiest free owned printing of the same "

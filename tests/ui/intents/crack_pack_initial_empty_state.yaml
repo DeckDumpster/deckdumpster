@@ -4,7 +4,8 @@
 #   approved-intents: crack.approved-intents.md
 
 description: >
-  When I load the Crack-a-Pack page, the set input shows "Search sets..." after
-  sets finish loading, Open Pack / Reveal All / Explore Sheets buttons are all
-  disabled, the pack header reads "Select a set and open a pack", and the picks
-  panel shows "(0)" with placeholder text "Click cards to pick them".
+  When I load /crack, the set field reads "Search sets" once the sets have
+  loaded, Open a pack and Reveal all are disabled, the Sheets tab stands
+  beside the selected Open a pack tab, the pack facts read "Select a set and
+  open a pack", and the picks panel shows a count of 0 with the text "Tap a
+  card face up to pick it."

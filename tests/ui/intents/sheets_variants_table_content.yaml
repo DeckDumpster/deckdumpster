@@ -4,7 +4,6 @@
 #   pages: [sheets]
 
 description: >
-  After loading sheets, the Variants section shows a table with variant
-  rows containing probability percentages and pill-shaped sheet labels.
-  The status text shows the total sheet and card counts for the loaded
-  product.
+  The Variants section is a table with each variant's chance and pills naming
+  the sheets it draws from, and each folded booster sheet shows how many cards
+  it holds.

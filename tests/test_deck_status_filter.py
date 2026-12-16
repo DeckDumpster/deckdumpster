@@ -9,6 +9,7 @@ To run: uv run pytest tests/test_deck_status_filter.py -v
 
 import io
 import json
+import re
 import sqlite3
 from pathlib import Path
 from urllib.parse import urlparse
@@ -1057,7 +1058,7 @@ def world(tmp_path):
 def visit(browser, world):
     contexts, errors = [], []
 
-    def visit_(viewport=DESKTOP, query=""):
+    def visit_(viewport=DESKTOP, query="", deck=1, ready="#tabs button"):
         def fulfill(route):
             request = route.request
             url = urlparse(request.url)
@@ -1090,8 +1091,8 @@ def visit(browser, world):
         page.add_init_script(
             "window.copied = []; Object.defineProperty(navigator, 'clipboard', "
             "{value: {writeText: async t => { window.copied.push(t); }}});")
-        page.goto("https://deck.test/decks/1" + query)
-        page.wait_for_selector("#tabs button")
+        page.goto(f"https://deck.test/decks/{deck}{query}")
+        page.wait_for_selector(ready)
         return page
 
     yield visit_
@@ -1324,6 +1325,34 @@ def test_moving_to_the_commander_zone_shows_the_card_and_records_nothing(world, 
     assert "Aaa Chief" in page.locator("#commander").inner_text()
     deck = world.get("/api/decks/1")
     assert (deck["commander_oracle_id"], deck["commander_printing_id"]) == (None, None)
+
+
+def test_a_deck_that_cannot_be_read_says_so_in_the_cards_area_with_a_way_back(world, visit):
+    status, body = _request(world.path, "GET", "/api/decks/999")
+    assert status == 404
+    message = json.loads(body)["error"]
+    page = visit(deck=999, ready="#cards")
+    state = page.locator("#cards .empty")
+    expect(state).to_contain_text(f"Deck not loaded: {message}")
+    assert state.get_by_role("link", name="All decks").get_attribute("href") == "/decks"
+    assert message not in page.locator("#title").inner_text()
+    # nothing is offered that would act on, or draw over, a deck that was never read
+    for gone in ("#addbtn", "#edit", "#more", "#q", "#tabs"):
+        expect(page.locator(gone)).to_be_hidden()
+    page.set_viewport_size(PHONE)
+    expect(state).to_be_visible()
+
+
+@pytest.mark.parametrize("finish", ["foil", "etched"])
+def test_a_foil_or_etched_tag_wears_a_translucent_wash(world, visit, finish):
+    world.card("bolt", "Bolt", "Instant", finishes=(finish,))
+    world.deck("constructed")
+    world.own("bolt", "mainboard", finish=finish)
+    page = visit()
+    image = page.locator(".trow .tag.foil").evaluate("n => getComputedStyle(n).backgroundImage")
+    assert "gradient" in image
+    stops = re.findall(r"rgba?\(([^)]*)\)", image)
+    assert stops and all(len(s.split(",")) == 4 and float(s.split(",")[3]) < 1 for s in stops), image
 
 
 def test_the_lines_group_by_zone_and_type_and_search_is_the_only_filter(world, visit):
@@ -1810,6 +1839,163 @@ def test_adding_a_card_through_the_picker_plans_it(world, visit):
     assert world.expected() == [("bears", "mainboard", 1, "nonfoil")]
 
 
+def _enter_in_the_add_box(page, text):
+    page.locator("#edit").click()
+    page.locator("#add").fill(text)
+    page.locator("#add").press("Enter")
+
+
+def test_enter_in_the_add_box_gives_a_constructed_deck_a_free_copy(world, visit):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    copy_id, = world.own("bears")
+    page = visit()
+    _enter_in_the_add_box(page, "grizzly bears")
+    _toast(page, "Added Grizzly Bears")
+    assert world.held() == [(copy_id, "mainboard")]
+    assert [name for _, name, _, _ in _lines(page)] == ["Grizzly Bears"]
+    assert page.locator("#add").input_value() == ""
+    assert page.locator("#add").evaluate("e => e === document.activeElement")
+    assert page.locator(".sheet").count() == 0
+    assert world.expected() == []
+
+
+def test_enter_with_no_free_copy_plans_the_card_to_buy(world, visit):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    page = visit()
+    _enter_in_the_add_box(page, "Grizzly Bears")
+    _toast(page, "Added Grizzly Bears: planned to buy")
+    assert world.expected() == [("bears", "mainboard", 1, "nonfoil")]
+    assert [(name, standing) for _, name, _, standing in _lines(page)] == [("Grizzly Bears", "1 to buy")]
+
+
+def test_enter_on_an_idea_deck_plans_one_more_of_the_card(world, visit):
+    world.card("bears", "Grizzly Bears")
+    world.deck()
+    world.own("bears")
+    world.plan(("bears", 1, "mainboard"))
+    page = visit()
+    _enter_in_the_add_box(page, "Grizzly Bears")
+    _toast(page, "Added Grizzly Bears")
+    assert world.expected() == [("bears", "mainboard", 2, "nonfoil")]
+    assert world.held() == []
+
+
+def test_enter_with_a_name_no_card_has_writes_nothing_and_keeps_the_text(world, visit):
+    world.card("bears", "Grizzly Bears")
+    world.deck()
+    page = visit()
+    _enter_in_the_add_box(page, "Black Lotus")
+    _toast(page, "No card is named Black Lotus")
+    assert world.expected() == []
+    assert page.locator("#add").input_value() == "Black Lotus"
+
+
+def _add_by_name(world, name):
+    status, body = _request(world.path, "POST", "/api/decks/1/cards/by-name",
+                            json.dumps({"name": name}).encode())
+    return status, json.loads(body)
+
+
+@pytest.mark.parametrize("typed, added", [
+    ("shock", "Shock"),                                   # the exact name beats the longer one
+    ("delver of secrets", "Delver of Secrets // Insect"),  # a front face is a name
+    ("mage shock", "Shockmage"),                           # every word, as the search matches
+    ("tst 3", "Delver of Secrets // Insect"),             # a set and collector number
+])
+def test_the_text_names_one_card(world, typed, added):
+    world.card("shock", "Shock")
+    world.card("mage", "Shockmage")
+    world.card("delver", "Delver of Secrets // Insect")
+    world.deck()
+    status, body = _add_by_name(world, typed)
+    assert (status, body.get("name")) == (200, added), body
+
+
+@pytest.mark.parametrize("typed, refusal", [
+    ("sho", "2 cards match sho (Shock, Shockmage): type the full name"),
+    ("sh%ck", "No card is named sh%ck"),
+    ("tst 99", "No card is named tst 99"),
+])
+def test_text_that_names_no_one_card_writes_nothing(world, typed, refusal):
+    world.card("shock", "Shock")
+    world.card("mage", "Shockmage")
+    world.deck()
+    assert _add_by_name(world, typed) == (409, {"error": refusal})
+    assert world.expected() == []
+
+
+def test_a_named_printing_is_the_free_copy_a_constructed_deck_takes(world):
+    world.card("old", "Bolt")
+    world.card("new", "Bolt", oracle="o-old")
+    world.deck("constructed")
+    _, wanted = world.own("old") + world.own("new")
+    assert _add_by_name(world, "tst 2")[1]["copy_id"] == wanted
+
+
+@pytest.mark.parametrize("planned", [False, True])
+def test_a_copy_already_held_still_gets_one_more_to_buy(world, planned):
+    world.card("bears", "Grizzly Bears")
+    world.card("shock", "Shock")
+    world.deck("constructed")
+    world.own("bears", zone="mainboard")
+    world.own("shock", zone="sideboard")
+    if planned:
+        world.plan(("shock", 1, "sideboard"))
+    assert _add_by_name(world, "Grizzly Bears")[1]["to_buy"]
+    assert world.expected() == [("bears", "mainboard", 2, "nonfoil"), ("shock", "sideboard", 1, "nonfoil")]
+    assert world.get("/api/deck-builder/1")["plan"]["not_on_list"] == []
+
+
+def test_a_free_copy_of_an_unlisted_card_goes_on_the_plan(world):
+    world.card("bears", "Grizzly Bears")
+    world.card("shock", "Shock")
+    world.deck("constructed")
+    world.plan(("shock", 1, "mainboard"))
+    world.own("bears")
+    assert _add_by_name(world, "Grizzly Bears")[0] == 200
+    assert world.expected() == [("bears", "mainboard", 1, "nonfoil"), ("shock", "mainboard", 1, "nonfoil")]
+    assert world.get("/api/deck-builder/1")["plan"]["not_on_list"] == []
+
+
+def test_taking_a_free_copy_lists_only_that_one(world):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    world.own("bears", zone="mainboard", n=2)
+    world.plan(("bears", 1, "mainboard"))
+    world.own("bears")
+    assert _add_by_name(world, "Grizzly Bears")[1]["copy_id"]
+    assert world.expected() == [("bears", "mainboard", 2, "nonfoil")]
+    assert len(world.get("/api/deck-builder/1")["plan"]["not_on_list"]) == 1
+
+
+def test_each_add_with_no_free_copy_plans_one_more(world):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    world.plan(("bears", 1, "mainboard"))
+    assert _add_by_name(world, "Grizzly Bears")[1]["to_buy"]
+    assert world.expected() == [("bears", "mainboard", 2, "nonfoil")]
+
+
+@pytest.mark.parametrize("owned", [0, 1])
+def test_an_idea_deck_says_to_buy_only_when_no_copy_can_fill_the_line(world, owned):
+    world.card("bears", "Grizzly Bears")
+    world.deck()
+    world.own("bears", n=owned)
+    added = _add_by_name(world, "Grizzly Bears")[1]
+    assert (added["copy_id"], added["to_buy"]) == (None, not owned)
+
+
+def test_a_copy_on_order_is_not_a_free_copy(world):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    copy_id, = world.own("bears")
+    world.run("UPDATE collection SET status = 'ordered' WHERE id = ?", copy_id)
+    added = _add_by_name(world, "Grizzly Bears")[1]
+    assert (added["copy_id"], added["to_buy"]) == (None, True)
+
+
 def test_the_details_form_saves_the_name_format_and_commander(world, visit):
     world.card("aaa", "Aaa Chief", "Legendary Creature — Goblin")
     world.deck()
@@ -1898,3 +2084,130 @@ def test_a_held_copy_off_the_plan_is_marked(builder):
     assert status == 200, out
     page.goto(f"https://deck.test/deck-builder/{deck}")
     page.locator('#table .trow:has-text("Mind Stone")').filter(has_text="Not on the plan").wait_for()
+
+
+# ── Set basics to this split (sp-2xcijo) ──
+
+SPLIT_BUTTON = "Set basics to this split"
+
+
+def _split_world(world, state):
+    """A deck of one red and one blue spell, so the split is Island and Mountain."""
+    world.card("bolt", "Bolt", "Instant")
+    world.card("opt", "Opt", "Instant")
+    world.run("UPDATE cards SET mana_cost = '{U}' WHERE oracle_id = 'o-opt'")
+    for pid, name in [("island", "Island"), ("mountain", "Mountain"), ("plains", "Plains")]:
+        world.card(pid, name, f"Basic Land — {name}")
+    world.deck(state, fmt="standard")
+
+
+def _split(world):
+    return {name: basic["count"] for name, basic in
+            world.get("/api/deck-builder/1/mana-analysis")["basics_split"].items()}
+
+
+def _planned(world):
+    """What the mainboard plans of each card, by name."""
+    return dict(world.run(
+        "SELECT c.name, SUM(e.quantity) FROM deck_expected_cards e "
+        "JOIN printings p ON p.printing_id = e.printing_id JOIN cards c ON c.oracle_id = p.oracle_id "
+        "WHERE e.deck_id = 1 AND e.zone = 'mainboard' GROUP BY c.name"))
+
+
+def _copies(world):
+    """The mainboard copies the deck holds of each card, by name."""
+    return dict(world.run(
+        "SELECT c.name, COUNT(*) FROM deck_cards d JOIN printings p ON p.printing_id = d.printing_id "
+        "JOIN cards c ON c.oracle_id = p.oracle_id WHERE d.deck_id = 1 AND d.zone = 'mainboard' "
+        "AND d.collection_id IS NOT NULL GROUP BY c.name"))
+
+
+def _edit_on_stats(page, phone=False):
+    if phone:
+        _menu(page, "#more", "Edit list")
+    else:
+        page.locator("#edit").click()
+    page.locator('#tabs [data-tab="stats"]').click()
+    return page.locator("#p-lands").get_by_role("button", name=SPLIT_BUTTON)
+
+
+@pytest.mark.parametrize("viewport", [DESKTOP, PHONE])
+def test_the_split_button_is_there_only_while_editing(world, visit, viewport):
+    _split_world(world, "idea")
+    world.plan(("bolt", 1, "mainboard"), ("opt", 1, "mainboard"))
+    page = visit(viewport)
+    page.locator('#tabs [data-tab="stats"]').click()
+    page.locator("#p-lands").wait_for()
+    assert page.get_by_role("button", name=SPLIT_BUTTON).count() == 0
+    button = _edit_on_stats(page, phone=viewport is PHONE)
+    button.click(trial=True)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_setting_the_split_on_an_idea_deck_sets_the_plan(world, visit):
+    _split_world(world, "idea")
+    world.plan(("bolt", 1, "mainboard"), ("opt", 1, "mainboard"),
+               ("mountain", 4, "mainboard"), ("plains", 2, "mainboard"))
+    world.own("island", n=3)
+    split = _split(world)
+    assert set(split) == {"Island", "Mountain"}
+    page = visit()
+    _edit_on_stats(page).click()
+    _toast(page, "Basics set: " + ", ".join(f"{n} {name}" for name, n in split.items()))
+    planned = _planned(world)
+    assert {name: planned[name] for name in split} == split
+    assert planned["Plains"] == 2  # the split is silent on it
+    assert _copies(world) == {}  # an idea deck changes its plan, not what is free
+    # The panel still shows what was set, and the new land count.
+    lands = page.locator("#p-lands")
+    expect(lands.locator("h2")).to_contain_text(f"{sum(split.values()) + 2} of")
+    assert _split(world) == split
+
+
+def test_setting_the_split_releases_an_idea_decks_surplus_basics(world, visit):
+    _split_world(world, "idea")
+    world.plan(("bolt", 1, "mainboard"), ("opt", 1, "mainboard"), ("mountain", 30, "mainboard"))
+    held = world.own("mountain", "mainboard", n=30)
+    split = _split(world)
+    assert split["Mountain"] < 30
+    page = visit()
+    _edit_on_stats(page).click()
+    _toast(page, "Basics set:")
+    assert [copy for copy, _ in world.held()] == held[:split["Mountain"]]
+    assert {name: _planned(world)[name] for name in split} == split
+
+
+@pytest.mark.parametrize("plan", [True, False])
+def test_setting_the_split_on_a_constructed_deck_takes_free_copies_and_plans_the_rest(world, visit, plan):
+    _split_world(world, "constructed")
+    for pid in ["bolt", "opt"]:
+        world.own(pid, "mainboard")
+    world.own("mountain", "mainboard", n=30)
+    world.own("plains", "mainboard", n=2)
+    world.own("island", n=3)
+    if plan:
+        world.plan(("bolt", 1, "mainboard"), ("opt", 1, "mainboard"),
+                   ("mountain", 30, "mainboard"), ("plains", 2, "mainboard"))
+    split = _split(world)
+    assert split["Mountain"] < 30 and split["Island"] > 3
+    page = visit()
+    _edit_on_stats(page).click()
+    _toast(page, "Basics set:")
+    assert _copies(world) == {"Bolt": 1, "Opt": 1, "Plains": 2, "Mountain": split["Mountain"], "Island": 3}
+    assert {name: _planned(world)[name] for name in split} == split
+    page.locator('#tabs [data-tab="cards"]').click()
+    page.locator("#q").fill("Island")
+    assert _lines(page) == [("Lands", "Island", "3", f"{split['Island'] - 3} to buy")]
+    page.locator("#q").fill("")
+    assert not [line for line in _lines(page) if line[3] == "not on list"]
+
+
+def test_a_refused_split_says_the_servers_message_and_changes_nothing(world, visit):
+    _split_world(world, "idea")
+    world.run("UPDATE decks SET format = 'commander'")
+    world.plan(("bolt", 70, "mainboard"), ("opt", 1, "mainboard"))
+    plan = world.expected()
+    page = visit()
+    _edit_on_stats(page).click()
+    _toast(page, "The deck would have")
+    assert world.expected() == plan

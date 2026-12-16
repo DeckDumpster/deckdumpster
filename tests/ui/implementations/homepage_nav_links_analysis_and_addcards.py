@@ -20,14 +20,16 @@ def steps(harness):
     harness.assert_text_present("Booster sheets")
     harness.assert_text_present("Import a card list")
 
-    # Click Crack-a-Pack and verify
+    # Open a pack
     harness.click_by_selector("a.lk[href='/crack']")
-    harness.wait_for_text("Crack-a-Pack")
+    harness.wait_for_visible("h1:text-is('Boosters')")
+    harness.assert_visible('[data-tab="open"][aria-selected="true"]')
     harness.navigate("/")
 
-    # Click Explore Sheets and verify
+    # Booster sheets
     harness.click_by_selector("a.lk[href='/sheets']")
-    harness.wait_for_text("Explore Sheets")
+    harness.wait_for_visible("h1:text-is('Boosters')")
+    harness.assert_visible('[data-tab="sheets"][aria-selected="true"]')
     harness.navigate("/")
 
     # Click Browse Sets and verify. /sets carries no heading of its own,

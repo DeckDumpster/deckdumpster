@@ -1,7 +1,7 @@
 // container-page.js: the page of one container of copies (/binders/:id, /boxes/:id), on the
 // shared page and card parts.  The page's own script calls containerPage() with what differs;
 // the binder's pages and its page-and-slot fields are binder.js.
-// Depends on: components.js, card-parts.js, card-table.js, card-columns.js, card-entry.js,
+// Depends on: components.js, card-parts.js, card-table.js, card-columns.js,
 // card-list-view.js (its sorts and type/set sections).
 
 // The kinds a copy can be moved between.
@@ -60,14 +60,16 @@ function containerPage({
   const { plural: path, title, group: crumb } = CONTAINER_KINDS[kind];
   const id = Number(location.pathname.split('/')[2]);
   const api = `/api/${path}/${id}`;
-  const keys = { sort: `${kind}Sort`, group: `${kind}Group` };
+  const keys = { sort: `${kind}Sort`, reversed: `${kind}Reversed`, group: `${kind}Group` };
+  // Finish sorts by its header alone; the view menu does not offer it.
+  const sortable = [...sorts.map(s => s[0]), 'fin'];
   const allViews = [...views, ...CONTAINER_VIEWS];
   const stored = localStorage.getItem(viewKey);
   const state = {
     view: allViews.some(v => v[0] === stored) ? stored : defaultView,
-    sort: sorts.some(s => s[0] === localStorage.getItem(keys.sort)) ? localStorage.getItem(keys.sort) : defaultSort,
+    sort: sortable.includes(localStorage.getItem(keys.sort)) ? localStorage.getItem(keys.sort) : defaultSort,
     group: CONTAINER_GROUPS.some(g => g[0] === localStorage.getItem(keys.group)) ? localStorage.getItem(keys.group) : 'none',
-    reversed: false, q: '', selecting: false,
+    reversed: localStorage.getItem(keys.reversed) === 'true', q: '', selecting: false,
   };
   let container = null;
   let cards = [];
@@ -75,7 +77,7 @@ function containerPage({
   const selected = new Set();
   const phone = matchMedia('(max-width: 599px)');
   const size = DD.card.gridSize(n => document.querySelectorAll('#cards .tiles-wrap .tiles')
-    .forEach(t => t.style.setProperty('--gcols', n)), `dd-gcols-${kind}`);
+    .forEach(t => t.style.setProperty('--gcols', n)));
 
   // A refusal is the Error message, read from the server's {"error": ...}.
   async function request(url, method = 'GET', body) {
@@ -87,15 +89,14 @@ function containerPage({
     return out;
   }
 
-  // A write the person asked for.  A refusal is shown, and either way the page re-reads
-  // and so shows what the store holds.
-  async function change(fn, error = byId('card-error')) {
-    error.textContent = '';
+  // A write the person asked for.  A refusal is said in a toast, and either way the page
+  // re-reads and so shows what the store holds.
+  async function change(fn) {
     let ok = true;
     try {
       await fn();
     } catch (e) {
-      error.textContent = e.message;
+      DD.toast(e.message);
       ok = false;
     }
     await load();
@@ -176,7 +177,7 @@ function containerPage({
 
   const compactRow = c => DD.cols.row(c, state.selecting ? { qty: pickBox(c) } : {});
   const compactHtml = shown => DD.cols.render(sections(sorted(shown))
-    .map(s => ({ id: s.key, name: s.label || 'Cards', rows: s.cards })), compactRow);
+    .map(s => ({ id: s.key, name: s.label, rows: s.cards })), compactRow);
 
   function gridHtml(shown) {
     return `<div class="tiles-wrap">${sections(sorted(shown)).map(s => `<section class="group">${s.label
@@ -262,8 +263,6 @@ function containerPage({
         ids.forEach(i => selected.delete(i));
         draw();
         DD.toast(`Moved ${plural(ids.length, 'card')} to ${to.name}`);
-      } else {
-        DD.toast(byId('card-error').textContent);
       }
       done(ok);
     };
@@ -280,7 +279,6 @@ function containerPage({
   // ── The header's actions ──
   function openEdit() {
     const sheet = DD.sheet(`<h2>Edit ${kind}</h2><form class="form" id="edit-form"><div id="${kind}-fields">${form.html()}</div>
-      <p class="error" id="edit-error" role="alert"></p>
       <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="save-${kind}">Save</button></div></form>`);
     form.fill(container);
     sheet.el.querySelector('form').addEventListener('submit', async e => {
@@ -289,7 +287,7 @@ function containerPage({
         const data = form.read();
         if (!data.name) throw new Error('Name is required');
         await request(api, 'PUT', data);
-      }, sheet.el.querySelector('#edit-error'));
+      });
       if (ok) sheet.close();
     });
   }
@@ -299,7 +297,12 @@ function containerPage({
       <p>The ${kind} goes; its ${plural(cards.length, 'card')} stay in the collection, in no binder or box.</p>
       <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-danger" id="delete-${kind}">Delete ${kind}</button></div>`);
     sheet.el.querySelector(`#delete-${kind}`).addEventListener('click', async () => {
-      await request(api, 'DELETE');
+      try {
+        await request(api, 'DELETE');
+      } catch (e) {
+        DD.toast(e.message);
+        return;
+      }
       location.href = `/${path}`;
     });
   }
@@ -321,7 +324,7 @@ function containerPage({
   function openAdd(slot) {
     const [page, pocketSlot] = slot ? slot.split('-').map(Number) : [];
     const loose = slot ? cards.filter(c => c.page == null) : [];
-    const picked = new Map(); // printing|finish -> {row, ids}
+    const picked = new Map(); // printing|finish -> the copy ids to add
     const sheet = DD.sheet(`<div id="add-cards-form">
       <h2>${slot ? `Fill page ${page}, slot ${pocketSlot}` : `Add cards to ${DD.esc(container.name)}`}</h2>
       ${loose.length ? `<span class="label">From this ${kind}'s cards in no pocket</span><div class="picklist">${loose.map(c =>
@@ -329,66 +332,92 @@ function containerPage({
           <span>${DD.esc(c.name)}<small>${DD.esc(c.set)} #${DD.esc(c.cn)}</small></span></button>`).join('')}</div>
         <span class="label">Or a free copy from the collection</span>` : ''}
       <label class="sr" for="picker-search">Search your collection</label>
-      <input class="field" id="picker-search" placeholder="Search your collection (e.g. bolt, s:isd r:c)">
+      <input class="field" id="picker-search" placeholder="Search your collection (e.g. bolt, s:isd r:c)" autocomplete="off">
       <div class="picklist" id="picker-cards"></div>
+      <p class="muted note" id="picker-note" hidden></p>
       <p class="muted note">Only copies in no deck, cube, binder or box are listed; to take one from elsewhere, move it from where it is.</p>
-      <p class="error" id="add-error" role="alert"></p>
       <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-primary" id="add-picked" disabled>Add</button></div></div>`);
     const $ = selector => sheet.el.querySelector(selector);
-    const error = $('#add-error');
     const place = copyId => request(`${api}/cards/${copyId}`, 'PUT', { page, slot: pocketSlot });
-    const ids = () => [...picked.values()].flatMap(p => p.ids);
+    const ids = () => [...picked.values()].flat();
 
     // One row per printing and finish; the collection splits them by condition and order too.
-    async function search(text) {
-      const q = text.trim();
-      if (q.length < 2) return [];
-      const query = `(${q}) is:unassigned status:owned`;
-      const data = await request(`/api/collection?q=${encodeURIComponent(query)}&limit=${PICKER_PAGE_SIZE}&offset=0`);
-      if (!data.rows.length) return { rows: [], note: 'No free copies match' };
+    function freeRows(cards) {
       const rows = new Map();
-      for (const c of data.rows) {
+      for (const c of cards) {
         const key = `${c.printing_id}|${c.finish}`;
-        if (rows.has(key)) rows.get(key).owned += c.qty;
-        else rows.set(key, {
-          key, label: c.name, image: c.image_uri, owned: c.qty, ownedWord: 'free',
-          set: `${c.set_code.toUpperCase()} #${c.collector_number} · ${c.finish}`,
-        });
+        if (rows.has(key)) rows.get(key).free += c.qty;
+        else rows.set(key, { ...c, key, free: c.qty });
       }
-      return {
-        rows: [...rows.values()],
-        note: data.total > data.rows.length
-          ? `Showing ${data.rows.length.toLocaleString()} of ${data.total.toLocaleString()} matches — narrow the search to see the rest`
-          : null,
-      };
+      return [...rows.values()];
     }
 
     function drawPicked() {
-      $('#picker-cards').innerHTML = [...picked.values()].map(({ row, ids: copies }) =>
-        `<button type="button" class="picker-card" data-key="${DD.esc(row.key)}" aria-pressed="true"><span>${DD.esc(row.label)}<small>${DD.esc(row.set)}</small></span><span class="own">×${copies.length}</span></button>`).join('');
+      for (const row of sheet.el.querySelectorAll('.picker-card')) {
+        row.setAttribute('aria-pressed', String(picked.has(row.dataset.key)));
+      }
       const n = ids().length;
       $('#add-picked').disabled = !n;
       $('#add-picked').textContent = n ? `Add ${plural(n, 'card')}` : 'Add';
     }
 
-    async function pick(row) {
-      error.textContent = '';
-      $('#picker-search').value = '';
-      const [printingId, finish] = row.key.split('|');
-      const copies = await request(`/api/collection/copies?printing_id=${printingId}&finish=${finish}&status=owned`);
-      const free = copies.filter(c => !c.deck_id && !c.cube_id && !c.binder_id && !c.box_id).map(c => c.id);
-      if (!free.length) { error.textContent = 'No unassigned copies found'; return; }
-      if (slot) picked.clear();
-      picked.set(row.key, { row, ids: slot ? free.slice(0, 1) : free });
+    function drawList(rows, note) {
+      $('#picker-cards').innerHTML = rows.map(c =>
+        `<button type="button" class="picker-card" data-key="${DD.esc(c.key)}"><img src="${DD.esc((c.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">
+          <span>${DD.esc(c.name)}<small>${DD.esc(c.set_code.toUpperCase())} #${DD.esc(c.collector_number)} · ${DD.esc(c.finish)}</small></span><span class="own">${c.free} free</span></button>`).join('');
+      $('#picker-note').textContent = note;
+      $('#picker-note').hidden = !note;
       drawPicked();
     }
 
-    cardEntry($('#picker-search'), { listId: 'picker-dropdown', search, onPick: pick });
+    let asked = 0; // the newest search; an older answer is dropped
+    async function search() {
+      const mine = ++asked;
+      const q = $('#picker-search').value.trim();
+      const query = `${q ? `(${q}) ` : ''}is:unassigned status:owned`;
+      let data;
+      try {
+        data = await request(`/api/collection?q=${encodeURIComponent(query)}&limit=${PICKER_PAGE_SIZE}&offset=0`);
+      } catch (e) {
+        // The earlier text's rows must not stay pickable under this one.
+        if (mine === asked) {
+          drawList([], '');
+          DD.toast(`Search failed: ${e.message}`);
+        }
+        return;
+      }
+      if (mine !== asked) return;
+      drawList(freeRows(data.rows), !data.rows.length ? 'No free copies match.'
+        : data.total > data.rows.length
+          ? `Showing ${data.rows.length.toLocaleString()} of ${data.total.toLocaleString()} matches — narrow the search to see the rest`
+          : '');
+    }
+
+    async function toggle(key) {
+      if (picked.delete(key)) return drawPicked();
+      const [printingId, finish] = key.split('|');
+      let copies;
+      try {
+        copies = await request(`/api/collection/copies?printing_id=${printingId}&finish=${finish}&status=owned`);
+      } catch (e) {
+        DD.toast(e.message);
+        return;
+      }
+      const free = copies.filter(c => !c.deck_id && !c.cube_id && !c.binder_id && !c.box_id).map(c => c.id);
+      if (!free.length) { DD.toast('No unassigned copies found'); return; }
+      if (slot) picked.clear();
+      picked.set(key, slot ? free.slice(0, 1) : free);
+      drawPicked();
+    }
+
+    $('#picker-search').addEventListener('input', search);
+    $('#picker-search').focus();
+    search();
     sheet.el.addEventListener('click', async e => {
       const chosen = e.target.closest('.picker-card');
-      if (chosen) { picked.delete(chosen.dataset.key); drawPicked(); return; }
+      if (chosen) return toggle(chosen.dataset.key);
       const inPocket = e.target.closest('[data-place]');
-      if (inPocket && await change(() => place(Number(inPocket.dataset.place)), error)) sheet.close();
+      if (inPocket && await change(() => place(Number(inPocket.dataset.place)))) sheet.close();
     });
     $('#add-picked').addEventListener('click', async () => {
       const copies = ids();
@@ -396,7 +425,7 @@ function containerPage({
       const ok = await change(async () => {
         await request(`${api}/cards`, 'POST', { collection_ids: copies });
         if (slot) await place(copies[0]);
-      }, error);
+      });
       if (ok) sheet.close();
       else drawPicked();
     });
@@ -443,8 +472,7 @@ function containerPage({
     // After a write from the sheet: the copies as the store now has them, or no sheet
     // once the copy it was opened on has left.
     async function after(fn) {
-      const ok = await change(fn);
-      if (!ok) DD.toast(byId('card-error').textContent);
+      await change(fn);
       copies = await request(copiesUrl);
       if (!card(entry.id)) sheet.close();
       else sheet.refresh();
@@ -524,10 +552,18 @@ function containerPage({
   }
 
   // ── Menus and controls ──
+  function setSort(sort, reversed) {
+    state.sort = sort;
+    state.reversed = reversed;
+    localStorage.setItem(keys.sort, sort);
+    localStorage.setItem(keys.reversed, reversed);
+    draw();
+  }
+
   function viewMenu() {
     const choose = (key, value) => {
+      if (key === 'sort') return setSort(value, false);
       state[key] = value;
-      state.reversed = false;
       localStorage.setItem(keys[key], value);
       draw();
     };
@@ -555,7 +591,7 @@ function containerPage({
 
   function wire() {
     size.mount(byId('gridsize'));
-    byId('q').placeholder = phone.matches ? 'Search' : 'Search (e.g. r:m c:r)';
+    byId('q').placeholder = 'Search (e.g. r:m c:r)';
     byId('q').addEventListener('input', e => { state.q = e.target.value; draw(); });
     byId('view').addEventListener('click', e => {
       const button = e.target.closest('[data-view]');
@@ -582,10 +618,7 @@ function containerPage({
       const head = t.closest('.chead [data-sort]');
       if (head) {
         const sort = COLUMN_SORTS[head.dataset.sort] || head.dataset.sort;
-        state.reversed = state.sort === sort && !state.reversed;
-        state.sort = sort;
-        localStorage.setItem(keys.sort, sort);
-        return draw();
+        return setSort(sort, state.sort === sort && !state.reversed);
       }
       if (t.closest('[data-pick], [data-selall], a')) return;
       if (t.closest('[data-add]')) return openAdd();
@@ -642,7 +675,7 @@ function containerPage({
 
   wire();
   load().catch(e => {
-    byId('cards').innerHTML = `<p class="error">${DD.esc(e.message)}</p>`;
+    byId('cards').innerHTML = `<div class="empty"><p>${title} not loaded: ${DD.esc(e.message)}</p><a class="btn" href="/${path}">All ${path}</a></div>`;
     throw e;
   });
 

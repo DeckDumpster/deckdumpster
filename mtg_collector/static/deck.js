@@ -194,7 +194,7 @@
     const n = S.q.trim() ? visible().reduce((s, c) => s + c.qty, 0) : null;
     $('tcount').innerHTML = n == null ? '' : `<b class="num">${n}</b> of ${total()}`;
     $('addbar').hidden = !S.edit;
-    $('addzone').textContent = inZones().length > 1 ? 'to a zone you choose' : '';
+    $('addzone').textContent = inZones().length > 1 ? 'to the mainboard' : '';
   }
 
   // ── Search: the deck's own terms, the terms a click writes, and words. ──
@@ -290,10 +290,6 @@
     }
     const side = cards.filter(c => c.zone === 'sideboard' && !c.promoted);
     if (side.length) out.push({ id: 'sideboard', name: 'Sideboard', n: sum(side), rows: sortRows(side) });
-    // The mainboard is split by the grouping, so its count goes on its first heading.
-    const main = sum(cards.filter(c => c.zone === 'mainboard' && !isCmd(c)));
-    const first = out.find(x => x.id !== 'commander' && x.id !== 'sideboard');
-    if (first && inZones().length > 1) first.end = `Mainboard ${main}`;
     return out;
   }
   const rowClass = c => [needOf(c) ? 'need' : '', c.offlist ? 'offlist' : '', c.basicsRow ? `basics${S.basics ? ' open' : ''}` : ''].join(' ');
@@ -358,7 +354,8 @@
         <div class="piprows">${pips.map(([k, p]) => `<i class="ms ms-${k.toLowerCase()} ms-cost"></i><span data-q="c:${k.toLowerCase()}">${esc(p.name)}</span><span class="num">${p.count}</span><span class="muted num">${Math.round(p.pct * 100)}%</span>`).join('')}</div></div>
       <div class="panel" id="p-lands"><h2>Lands <span class="muted">${m.land_count} of ${m.recommended_lands} recommended</span></h2>
         <dl class="kv"><dt>Lands</dt><dd>${m.land_count}${m.lands_to_add ? ` <span class="muted">add ${m.lands_to_add}</span>` : ' <span class="ok">✓</span>'}</dd></dl>
-        <div class="mhead">Basics, by each colour's share of the pips</div><dl class="kv">${Object.entries(m.basics_split).map(([n, b]) => `<dt>${esc(n)}</dt><dd>${b.count}</dd>`).join('')}</dl></div>
+        <div class="mhead">Basics, by each colour's share of the pips</div><dl class="kv">${Object.entries(m.basics_split).map(([n, b]) => `<dt>${esc(n)}</dt><dd>${b.count}</dd>`).join('')}</dl>
+        ${S.edit && Object.keys(m.basics_split).length ? '<div class="foot"><button type="button" class="btn" data-basics>Set basics to this split</button></div>' : ''}</div>
       <div class="panel" id="p-legality"><h2>Legality <span class="muted">${esc(fmt)}</span></h2>${legality}
         <p class="muted note">The check covers each card's legality; deck size and copy limits are counted above: ${total()} of ${FORMAT[DECK.format]?.[1] || '—'} cards.</p></div>
       <div class="panel"><h2>Types</h2><dl class="kv">${Object.entries(types).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<dt><span data-q="t:${t.toLowerCase()}">${plural(t)}</span></dt><dd>${n}</dd>`).join('')}</dl></div>
@@ -419,6 +416,15 @@
     else for (let n = 0; n < c.qty; n++) await post('/cards/quantity', { printing_id: c.printing_id, zone: c.zone, delta: -1 });
     await reload();
   }
+  async function setBasics() {
+    const counts = Object.fromEntries(Object.entries(MANA.basics_split).map(([name, b]) => [name, b.count]));
+    try {
+      await api(`/api/deck-builder/${DECK_ID}/basics`, 'PUT', { ...counts, plan_shortfall: true });
+    } finally {
+      await reload();  // a refused write too: the page shows what the store holds
+    }
+    DD.toast(`Basics set: ${Object.entries(counts).map(([name, n]) => `${n} ${name}`).join(', ')}`);
+  }
   const moveLine = (c, zone) => post('/lines/move', { printing_id: c.printing_id, from_zone: c.zone, zone, not_on_list: c.offlist });
   async function move(c, zone) {
     await moveLine(c, zone);
@@ -465,6 +471,22 @@
       await reload();
     }));
   }
+
+  // The add box: one more of the named card. The box empties at once, ready for the
+  // next name, and gets its text back if the add is refused.
+  const quickAdd = act(async input => {
+    const typed = input.value;
+    input.value = '';
+    let added;
+    try {
+      added = await post('/cards/by-name', { name: typed });
+    } catch (e) {
+      input.value ||= typed;
+      throw e;
+    }
+    await reload();
+    DD.toast(`Added ${added.name}${added.to_buy ? ': planned to buy' : ''}`);
+  });
 
   // The picker takes the collection's pages, then drops what the deck cannot take, so it
   // keeps reading until enough rows survive rather than stopping at the first page.
@@ -800,7 +822,7 @@
     $('addbtn').addEventListener('click', () => addCards());
     $('more').addEventListener('click', moreMenu);
     $('add').addEventListener('keydown', e => {
-      if (e.key === 'Enter' && e.target.value.trim()) { addCards(e.target.value.trim()); e.target.value = ''; }
+      if (e.key === 'Enter' && e.target.value.trim()) quickAdd(e.target);
     });
     document.addEventListener('click', act(async e => {
       const t = e.target;
@@ -811,6 +833,7 @@
         const found = legends();
         return DD.menu(t.closest('#setcmd'), found.length ? found.map(c => ({ label: c.name, onSelect: act(() => makeCommander(c)) })) : [{ heading: 'No legendary creature in this deck' }]);
       }
+      if (t.closest('[data-basics]')) return setBasics();
       if (t.closest('#buy')) return DD.menu(t.closest('#buy'), [['tcg', 'TCGplayer'], ['ck', 'Card Kingdom'], ['copy', 'Copy the buy list']].map(([k, label]) => ({ label, onSelect: act(BUY[k]) })));
       if (t.closest('[data-add]')) return addCards();
       const back = t.closest('[data-reassemble]');
@@ -841,11 +864,13 @@
       await openCard(c, entry);
     }));
     addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.trow, .tile, .crow')) e.target.click(); });
-    phone.addEventListener('change', render);
+    phone.addEventListener('change', () => { if (DECK) render(); });
   }
 
   wire();
   load().catch(e => {
-    $('title').textContent = e.message;
+    // Nothing was read, so nothing may act on the deck or draw over this.
+    $('tabs').hidden = $('stickybar').hidden = document.querySelector('.phead .actions').hidden = true;
+    $('cards').innerHTML = `<div class="empty"><p>Deck not loaded: ${esc(e.message)}</p><a class="btn" href="/decks">All decks</a></div>`;
   });
 })();

@@ -7,7 +7,7 @@ import sqlite3
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from mtg_collector.db.card_rules import card_texts
 from mtg_collector.db.collector_number import number_sortable
@@ -2843,14 +2843,7 @@ class DeckRepository:
                 if not oracle_id:
                     raise ValueError("Unknown printing")
                 oracle_id = oracle_id["oracle_id"]
-                candidate = self.conn.execute(
-                    "SELECT col.id, col.printing_id FROM collection col "
-                    "JOIN printings p ON col.printing_id = p.printing_id "
-                    f"WHERE p.oracle_id = ? AND {FREE_COPY_SQL} "
-                    "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id "
-                    "LIMIT 1",
-                    (oracle_id, printing_id),
-                ).fetchone()
+                candidate = self._free_copy(oracle_id, printing_id)
                 if not candidate:
                     raise ValueError("No unassigned copy available")
                 self.add_cards(deck_id, [candidate["id"]], zone=zone)
@@ -2943,6 +2936,156 @@ class DeckRepository:
             )
             count += self.conn.execute("SELECT changes()").fetchone()[0]
         return count
+
+    def add_card_by_name(self, deck_id: int, text: str) -> Dict[str, Any]:
+        """Put one more of a named card in a deck's mainboard.
+
+        ``text`` is a card name, or a set code and collector number. A constructed
+        deck takes a free copy of the card, the named printing first, and raises its
+        plan, if it has one, to cover it. With no free copy the card is planned one
+        past the more of what the deck plans and holds; a deck with no plan yet plans what it
+        holds too, so no other card turns "not on list". Any other deck plans one
+        more. ``to_buy`` says no copy was taken and one is to be bought. Raises
+        ValueError, having written nothing, when the deck is unknown or the text
+        names no card or several.
+        """
+        # A write that changes nothing: it takes the write lock, so the copy
+        # chosen below cannot be taken meanwhile.
+        self.conn.execute("UPDATE decks SET id = id WHERE 0")
+        deck = self.conn.execute(
+            "SELECT state_id FROM decks WHERE id = ?", (deck_id,)).fetchone()
+        if deck is None:
+            raise ValueError("Deck not found")
+        oracle_id, name, printing_id = self._named_card(text)
+        constructed = deck["state_id"] == DECK_STATE_CONSTRUCTED
+        has_plan = self.conn.execute(
+            "SELECT 1 FROM deck_expected_cards WHERE deck_id = ?", (deck_id,)).fetchone()
+        preferred = printing_id or self._planned_printing(deck_id, oracle_id)
+        added = {"name": name, "copy_id": None, "to_buy": False}
+        copy = self._free_copy(oracle_id, preferred) if constructed else None
+        if copy:
+            self.add_cards(deck_id, [copy["id"]])
+            added["copy_id"] = copy["id"]
+            if not has_plan:
+                return added
+        elif constructed and not has_plan:
+            self.conn.execute(
+                "INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
+                "SELECT dc.deck_id, dc.printing_id, dc.zone, COUNT(*), MAX(col.finish) "
+                "FROM deck_cards dc JOIN collection col ON col.id = dc.collection_id "
+                "WHERE dc.deck_id = ? GROUP BY dc.printing_id, dc.zone", (deck_id,))
+
+        planned = self.conn.execute(
+            "SELECT COALESCE(SUM(e.quantity), 0) FROM deck_expected_cards e "
+            "JOIN printings p ON p.printing_id = e.printing_id "
+            "WHERE e.deck_id = ? AND e.zone = 'mainboard' AND p.oracle_id = ?",
+            (deck_id, oracle_id)).fetchone()[0]
+        if constructed:
+            held = self.conn.execute(
+                "SELECT COUNT(*) FROM deck_cards dc "
+                "JOIN printings p ON p.printing_id = dc.printing_id "
+                "WHERE dc.deck_id = ? AND dc.zone = 'mainboard' AND p.oracle_id = ?",
+                (deck_id, oracle_id)).fetchone()[0]
+            # A copy taken lists only itself, not older copies already past the line.
+            more = int(held > planned) if copy else max(planned, held) + 1 - planned
+        else:
+            more = 1
+        if more:
+            printing = (printing_id or self._planned_printing(deck_id, oracle_id)
+                        or (copy and copy["printing_id"]) or self._usual_printing(oracle_id))
+            finish = copy["finish"] if copy else self._resolve_finish(printing, None)
+            self.conn.execute(
+                "INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
+                "VALUES (?, ?, 'mainboard', ?, ?) "
+                "ON CONFLICT (deck_id, printing_id, zone) "
+                "DO UPDATE SET quantity = quantity + excluded.quantity",
+                (deck_id, printing, more, finish))
+        if constructed:
+            added["to_buy"] = not copy
+        else:
+            added["to_buy"] = any(
+                line["counts"]["to_buy"] > 0 for line in self.plan_status(deck_id)["lines"]
+                if line["oracle_id"] == oracle_id and line["zone"] == "mainboard")
+        return added
+
+    def _free_copy(self, oracle_id: str, printing_id: Optional[str]) -> Optional[sqlite3.Row]:
+        """The free copy of a card to take: of ``printing_id`` first, else the oldest."""
+        return self.conn.execute(
+            "SELECT col.id, col.printing_id, col.finish FROM collection col "
+            "JOIN printings p ON p.printing_id = col.printing_id "
+            f"WHERE p.oracle_id = ? AND {FREE_COPY_SQL} "
+            "ORDER BY col.printing_id IS NOT ?, col.id LIMIT 1",
+            (oracle_id, printing_id)).fetchone()
+
+    def _planned_printing(self, deck_id: int, oracle_id: str) -> Optional[str]:
+        """The printing a deck's mainboard first plans of a card, if it plans any."""
+        row = self.conn.execute(
+            "SELECT e.printing_id FROM deck_expected_cards e "
+            "JOIN printings p ON p.printing_id = e.printing_id "
+            "WHERE e.deck_id = ? AND e.zone = 'mainboard' AND p.oracle_id = ? "
+            "ORDER BY e.id LIMIT 1",
+            (deck_id, oracle_id)).fetchone()
+        return row and row["printing_id"]
+
+    def _named_card(self, text: str) -> Tuple[str, str, Optional[str]]:
+        """(oracle_id, name, printing_id) of the one card ``text`` names; the
+        printing is set only when the text is a set code and collector number.
+
+        A whole name wins over a double-faced card's front face, which wins over
+        names holding every word typed, as the collection search matches words.
+        """
+        typed = text.strip()
+        cards = (
+            "SELECT DISTINCT c.oracle_id, c.name{printing} FROM printings p "
+            "JOIN cards c ON c.oracle_id = p.oracle_id "
+            "JOIN sets s ON s.set_code = p.set_code "
+            "WHERE s.digital = 0 "
+            "AND COALESCE(s.set_type, '') NOT IN ('token', 'memorabilia') AND ({where}) "
+            "ORDER BY c.name")
+        set_cn = re.fullmatch(r"([a-z0-9]{3,5})\s+#?(\d+[a-z★]?)", typed, re.IGNORECASE)
+        if set_cn:
+            row = self.conn.execute(
+                cards.format(printing=", p.printing_id",
+                             where="p.set_code = ? AND p.collector_number = ?"),
+                (set_cn[1].lower(), set_cn[2])).fetchone()
+            if row:
+                return row["oracle_id"], row["name"], row["printing_id"]
+            raise ValueError(f"No card is named {typed}")
+
+        def like(value: str) -> str:
+            return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+        words = typed.split()
+        word = "(c.name LIKE ? ESCAPE '\\' OR p.flavor_name LIKE ? ESCAPE '\\')"
+        tiers = [
+            ("c.name = ? COLLATE NOCASE OR p.flavor_name = ? COLLATE NOCASE", [typed, typed]),
+            ("c.name LIKE ? ESCAPE '\\'", [like(typed) + " // %"]),
+            (" AND ".join([word] * len(words)),
+             [f"%{like(w)}%" for w in words for _ in range(2)]),
+        ]
+        for where, params in tiers if words else []:
+            rows = self.conn.execute(cards.format(printing="", where=where), params).fetchall()
+            if len(rows) == 1:
+                return rows[0]["oracle_id"], rows[0]["name"], None
+            if rows:
+                some = ", ".join(r["name"] for r in rows[:3])
+                raise ValueError(
+                    f"{len(rows)} cards match {typed} ({some}{', …' if len(rows) > 3 else ''}): "
+                    "type the full name")
+        raise ValueError(f"No card is named {typed}")
+
+    def _usual_printing(self, oracle_id: str) -> str:
+        """The printing to plan for a card named without one: the newest owned, else
+        the newest that is not digital."""
+        return self.conn.execute(
+            "SELECT p.printing_id FROM printings p "
+            "JOIN sets s ON s.set_code = p.set_code "
+            "WHERE p.oracle_id = ? AND s.digital = 0 "
+            "AND COALESCE(s.set_type, '') NOT IN ('token', 'memorabilia') "
+            "ORDER BY EXISTS (SELECT 1 FROM collection col "
+            "  WHERE col.printing_id = p.printing_id AND col.status = 'owned') DESC, "
+            "s.released_at DESC, p.number_sortable, p.printing_id LIMIT 1",
+            (oracle_id,)).fetchone()["printing_id"]
 
     def remove_expected_cards(self, deck_id: int, printing_ids: List[str]) -> int:
         """Remove cards from an idea/ready deck's expected list."""

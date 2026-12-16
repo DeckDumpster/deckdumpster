@@ -22,7 +22,8 @@ from tests.mcp_world import (  # noqa: F401 (fixtures)
 
 EXPECTED_TOOLS = {
     "list_decks", "get_deck", "create_deck", "update_deck", "set_deck_lines", "swap_deck_copy",
-    "add_deck_copies", "remove_deck_copies", "move_deck_copies", "move_deck_line", "release_deck",
+    "add_deck_card", "add_deck_copies", "remove_deck_copies", "move_deck_copies",
+    "move_deck_line", "release_deck",
     "delete_deck",
     "validate_deck", "list_groups", "get_group", "create_group", "update_group", "delete_group",
 }
@@ -996,6 +997,18 @@ def test_a_named_copy_is_added_to_a_deck_moved_to_another_and_removed(world):
     assert world.ok("remove_deck_copies", id=second, copy_ids=[copy_id])["removed"] == 1
     assert _held_ids(world, second) == {}
     assert _copy(world, world.two, copy_id)["reserved"] is False
+
+
+def test_a_card_is_added_to_a_deck_by_name_as_the_pages_add_box_does(world):
+    deck = world.deck()
+    name = world.ok("get_card", printing_id=world.one["printing_id"])["name"]
+    added = world.ok("add_deck_card", id=deck, name=name)
+    assert (added["name"], added["copy_id"]) == (name, None)
+    assert [line["qty"] for line in added["lines"]] == [1]
+
+    text = world.refused("add_deck_card", id=deck, name="No Such Card")
+    r = _page(world, "POST", f"/api/decks/{deck}/cards/by-name", json={"name": "No Such Card"})
+    assert (r.status_code, r.json()) == (409, {"error": text})
 
 
 def test_move_deck_copies_takes_a_copy_out_of_its_binder(world):

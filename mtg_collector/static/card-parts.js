@@ -8,7 +8,8 @@
    DD.card.sheet.open(card, ctx)          opens the sheet; returns {el, close, refresh}
    DD.card.sheet.attach(root, cardOf, ctx) a tap or Enter on any [data-i] in root opens it
    ctx, what the page supplies:
-     copies(card)    the copies of the card's printing:
+     copies(card)?   without it the sheet draws no copy list and offers no Buy, Sell, Want or
+                     Add. The copies of the card's printing:
                      [{id, finish, cond, status, where: {kind, name}, paid?, seller?,
                        allowed_statuses, status_allows_delete}], the last two as
                      /api/collection/copies gives them
@@ -19,12 +20,16 @@
      wish(card)?          the wishlist entry, {set_code, added_at, name, notes}, or null
      extra(card)?         html of a section the page adds
 
+   DD.card.treatTags(card)                 a tag per treatment the printing has
+   DD.card.finishPips(owned)               a pip per finish, owned as binderTile takes it
    DD.card.grid(cards)                     the grid of card images
    DD.card.binderTile(card)                art, finish pips, number, price; card.owned is
-                                           [{finish, qty}], one per finish the printing exists in
+                                           [{finish, qty}], one per finish the printing exists in; a
+                                           second argument adds a page's own states (see binderTile)
    DD.card.binder(root, cardOf, onPip)     onPip(card, finish) for a tapped pip
-   DD.card.gridSize(onChange, key?)        the cards-a-row control, kept on this device; a page
-                                           that remembers its own count passes its key */
+   DD.card.gridSize(onChange, store?)      the cards-a-row control, kept on this device; a page
+                                           that remembers its own count passes its key, and one
+                                           with its own range passes a () => {key, start, max} */
 (function () {
   const esc = DD.esc, money = DD.money;
   const phone = matchMedia('(max-width: 599px)');
@@ -223,20 +228,20 @@
         <div class="cap"><div class="pset">${Q.set(card)}</div>
           <div class="pmeta pline">${Q.setmark(card)}${Q.treatments(card)}</div>
           <div class="pmeta">${[Q.rarity(card.rarity), Q.artist(card.artist), fin].filter(Boolean).join(' · ')}</div>
-          ${buyRow(card, copies)}</div>
+          ${copies ? buyRow(card, copies) : ''}</div>
         </div>
       <div class="main">
         <div class="oracle"><p class="rules">${rules(texts[face] ?? texts[0])}</p>${pt}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${keywords}</div>
         ${ctx.extra ? ctx.extra(card) : ''}
-        <section class="sect"><div class="sect-head"><h2>Your copies</h2><span class="stats">${copies.length ? `<b>${copies.length}</b> of ${esc(card.set)} #${esc(card.cn)}` : 'none of this printing'}</span></div>
-          ${copies.length ? `<div class="rows" role="grid">${copies.map(copyRow).join('')}</div>` : '<div class="none">You have no copy of this printing.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div>'}</section>
+        ${copies ? `<section class="sect"><div class="sect-head"><h2>Your copies</h2><span class="stats">${copies.length ? `<b>${copies.length}</b> of ${esc(card.set)} #${esc(card.cn)}` : 'none of this printing'}</span></div>
+          ${copies.length ? `<div class="rows" role="grid">${copies.map(copyRow).join('')}</div>` : '<div class="none">You have no copy of this printing.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div>'}</section>` : ''}
         ${wish ? `<section class="sect lists"><div class="sect-head"><h2>On your wishlist</h2><span class="stats">${wish.set_code ? 'this printing' : 'any printing'} · added ${esc(wish.added_at)}</span></div>
           <div class="rows"><div class="lrow"><span class="k">Want</span><div>${esc(wish.name)}${wish.notes ? `<small>${esc(wish.notes)}</small>` : ''}</div></div></div></section>` : ''}
         ${history ? `<section class="sect"><div class="sect-head"><h2>Price</h2><span class="stats">${DD.setmark(card)}</span><div class="end"><div class="seg cs-range" role="group" aria-label="Range"></div></div></div>
           <div class="pricebox"></div></section>` : ''}
       </div></div>
-    <div class="cardsheet-foot">${wish ? '<button type="button" class="btn" data-act="wl-remove">Remove from wishlist</button>' : '<button type="button" class="btn" data-act="want-one">Want</button>'}
-      <button type="button" class="btn" data-act="add-one">Add a copy…</button><a class="btn btn-primary" href="/card/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.cn)}">Card page →</a></div>`;
+    <div class="cardsheet-foot">${!copies ? '' : `${wish ? '<button type="button" class="btn" data-act="wl-remove">Remove from wishlist</button>' : '<button type="button" class="btn" data-act="want-one">Want</button>'}
+      <button type="button" class="btn" data-act="add-one">Add a copy…</button>`}<a class="btn btn-primary" href="/card/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.cn)}">Card page →</a></div>`;
   }
 
   function open(card, ctx, { opener } = {}) {
@@ -248,7 +253,7 @@
     const sheet = { el: layer.el, close: layer.close, refresh: () => draw() };
     const act = (name, copy) => ctx.act(name, { card, copy, sheet });
     // The copy in view is remembered by id: the page's list may have moved by the next draw.
-    const byId = id => copies.find(c => String(c.id) === String(id)) ?? null;
+    const byId = id => copies?.find(c => String(c.id) === String(id)) ?? null;
 
     // A printing with no series has no Price section.
     const history = () => {
@@ -260,8 +265,8 @@
       if (box) drawHistory(box, body.querySelector('.cs-range'), history(), state);
     };
     function draw() {
-      copies = ctx.copies(card);
-      const viewed = byId(state.copy);
+      copies = ctx.copies?.(card) ?? null;
+      const viewed = copies && byId(state.copy);
       if (!viewed) state.copy = null;
       const held = body.contains(document.activeElement);
       body.innerHTML = viewed ? copyPane(card, viewed) : cardPane(card, ctx, copies, history(), state.face);
@@ -309,17 +314,29 @@
   const tile = c => `<div class="tile${c.status === 'ordered' ? ' dim' : ''}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">${DD.frame(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}</div>`;
   const grid = cards => `<div class="tiles">${cards.map(tile).join('')}</div>`;
 
-  function binderTile(c) {
+  const treatTags = c => TREAT.filter(([t]) => t(c)).map(([, short, label]) => `<span class="tag" title="${label}">${short}</span>`).join('');
+
+  // A pip per finish the printing exists in; owned is [{finish, qty}].
+  const finishPips = owned => owned.map(({ finish, qty }) => {
+    const [letter, label] = FINISH[finish];
+    return `<button type="button" class="pip ${finish}${qty ? ' on' : ''}" data-pip="${finish}" title="${label}: ${qty} — tap to add one" aria-label="Add a ${label.toLowerCase()} copy (${qty} held)">${qty > 1 ? qty : letter}</button>`;
+  }).join('');
+
+  // A page's own states of the tile; a list of what you hold passes none. down is the card face down, giving
+  // nothing away. bare says nothing about holdings on the art (no dimming, count or want mark). cls, artCls,
+  // marks (beside the treatment tags), over (on the art), more (after the finish pips), price (in place of the
+  // TCGplayer one) and foot (under the row) add to it.
+  function binderTile(c, { down, bare, cls = '', artCls = '', marks = '', over = '', more = '', price, foot = '' } = {}) {
+    if (down) return `<div class="bt down" data-tile="${c.i}"><div class="art" data-i="${c.i}" tabindex="0" title="Turn it over" aria-label="Turn a card over"><span class="back"></span></div><div class="pips"></div></div>`;
     const held = c.owned.reduce((n, o) => n + o.qty, 0), wanted = !held && c.wishlist_id != null;
-    const pips = c.owned.map(({ finish, qty }) => {
-      const [letter, label] = FINISH[finish];
-      return `<button type="button" class="pip ${finish}${qty ? ' on' : ''}" data-pip="${finish}" title="${label}: ${qty} — tap to add one" aria-label="Add a ${label.toLowerCase()} copy (${qty} held)">${qty > 1 ? qty : letter}</button>`;
-    }).join('');
-    const treat = TREAT.filter(([t]) => t(c)).map(([, short, label]) => `<span class="tag" title="${label}">${short}</span>`).join('');
-    return `<div class="bt${held ? '' : wanted ? ' want' : ' need'}" data-tile="${c.i}"><div class="art" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
+    const state = bare || held ? '' : wanted ? 'want' : 'need';
+    const pips = finishPips(c.owned);
+    const treat = marks + treatTags(c);
+    price ??= c.tcg != null ? `<a class="pr" href="${esc(DD.ctable.sfUrl(c))}" target="_blank" rel="noopener" title="TCGplayer market, on Scryfall">${money(c.tcg)}</a>` : '';
+    return `<div class="bt ${state} ${cls}" data-tile="${c.i}"><div class="art ${artCls}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
       <img src="${esc(c.image_uri)}" alt="${esc(c.name)}" loading="lazy">
-      ${held > 1 ? `<span class="badge q">${held}×</span>` : ''}${wanted ? '<span class="badge badge-warn w">Want</span>' : ''}${treat ? `<span class="tr">${treat}</span>` : ''}</div>
-      <div class="pips"><span class="cn">#${esc(c.cn)}</span>${pips}${c.tcg != null ? `<a class="pr" href="${esc(DD.ctable.sfUrl(c))}" target="_blank" rel="noopener" title="TCGplayer market, on Scryfall">${money(c.tcg)}</a>` : ''}</div></div>`;
+      ${!bare && held > 1 ? `<span class="badge q">${held}×</span>` : ''}${!bare && wanted ? '<span class="badge badge-warn w">Want</span>' : ''}${over}${treat ? `<span class="tr">${treat}</span>` : ''}</div>
+      <div class="pips"><span class="cn">#${esc(c.cn)}</span>${pips}${more}${price}</div>${foot}</div>`;
   }
   function binder(root, cardOf, onPip) {
     root.addEventListener('click', e => {
@@ -331,7 +348,8 @@
   // ── Cards a row: − n +, one count for a phone and one for a wider screen. ──
   // mount(host) draws the control in a toolbar; menuItems() is the same control for a ⇅ menu.
   function gridSize(onChange, store = 'dd-gcols') {
-    const range = () => phone.matches ? { key: `${store}-phone`, start: 2, max: 4 } : { key: store, start: 6, max: 12 };
+    const range = typeof store === 'function' ? store
+      : () => phone.matches ? { key: `${store}-phone`, start: 2, max: 4 } : { key: store, start: 6, max: 12 };
     const read = () => {
       const { key, start, max } = range();
       const kept = parseInt(localStorage.getItem(key), 10);
@@ -376,5 +394,5 @@
     `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === currentId}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
       <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
 
-  DD.card = { Q, term, rules, copyOf, printingPicker, copyRow, buyRow, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  DD.card = { Q, term, rules, copyOf, printingPicker, copyRow, buyRow, treatTags, finishPips, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();

@@ -35,8 +35,8 @@ class PageRoute:
 
 PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/", "index.html"),
-    PageRoute("/crack", "crack_pack.html"),
-    PageRoute("/sheets", "explore_sheets.html"),
+    PageRoute("/crack", "boosters.html"),
+    PageRoute("/sheets", "boosters.html"),
     PageRoute("/collection", "collection.html"),
     PageRoute("/sealed", "sealed.html"),
     PageRoute("/deck-builder", "builder.html"),

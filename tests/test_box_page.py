@@ -115,12 +115,23 @@ def test_a_binders_page_moves_a_copy_into_a_box(page, db_path):  # noqa: F811
     assert places(db_path)[1] == (None, shoebox)
 
 
+def test_add_cards_on_a_box_lists_the_free_copies_before_anything_is_typed(page, db_path):  # noqa: F811
+    shoebox = make(db_path, "boxes", "Shoebox")
+    _open(page, f"/boxes/{shoebox}", ".empty")
+
+    page.locator(".empty button").click()
+
+    expect(page.locator("#picker-search")).to_be_focused()
+    bolts = page.locator("#picker-cards .picker-card", has_text="Bolt")
+    expect(bolts.locator(".own")).to_have_text("3 free")
+
+
 def test_copies_are_added_to_a_box_and_removed_from_it(page, db_path):  # noqa: F811
     shoebox = make(db_path, "boxes", "Shoebox")
     _open(page, f"/boxes/{shoebox}", ".empty")
     page.locator(".empty button").click()
     page.fill("#picker-search", "bolt")
-    page.click("#picker-dropdown .ac-item")
+    page.click("#picker-cards .picker-card")
     expect(page.locator("#add-picked")).to_have_text("Add 3 cards")
     page.click("#add-picked")
     page.wait_for_selector(".ctable .trow")
@@ -183,9 +194,33 @@ def test_cards_a_row_sort_and_group_are_remembered_for_boxes(page, db_path, box)
 
     _open(page, f"/boxes/{box}", ".tiles-wrap")
 
-    assert page.evaluate("""() => ['dd-gcols-box', 'boxSort', 'boxGroup', 'dd-gcols-binder', 'binderSort']
-        .map(k => localStorage.getItem(k))""") == ["7", "price", "type", None, None]
+    assert page.evaluate("""() => ['dd-gcols', 'boxSort', 'boxGroup', 'binderSort']
+        .map(k => localStorage.getItem(k))""") == ["7", "price", "type", None]
     assert page.locator(".tiles-wrap .tiles").first.evaluate("t => t.style.getPropertyValue('--gcols')") == "7"
+
+    # The count is every list's: a binder's Grid has it too.
+    binder = make(db_path, "binders", "Rares")
+    status, out = call(db_path, "POST", f"/api/binders/{binder}/cards/move", {"collection_ids": [1]})
+    assert status == 200, out
+    _open(page, f"/binders/{binder}", ".loose .tile")
+    page.click("#view-grid-btn")
+    assert page.locator(".tiles-wrap .tiles").first.evaluate("t => t.style.getPropertyValue('--gcols')") == "7"
+
+
+def test_the_finish_header_sorts_a_boxs_list(page, db_path, box):  # noqa: F811
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE collection SET finish = 'foil' WHERE id = 2")
+    conn.execute("UPDATE collection SET finish = 'etched' WHERE id = 3")
+    conn.commit()
+    conn.close()
+    _open(page, f"/boxes/{box}")
+    header = page.locator('.chead [data-sort="fin"]')
+    finishes = page.locator(".ctable .trow .c-fin")
+
+    header.click()
+    expect(finishes).to_have_text(["Etched", "Foil", "Non-foil"])
+    header.click()
+    expect(finishes).to_have_text(["Non-foil", "Foil", "Etched"])
 
 
 @pytest.mark.parametrize("view", ["compact", "list", "grid"])

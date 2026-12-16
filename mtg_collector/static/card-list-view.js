@@ -90,6 +90,8 @@ const CARD_COMPARE = {
   status: (a, b) => cardNum(b.counts && b.counts.to_buy, 0) - cardNum(a.counts && a.counts.to_buy, 0)
     || cardNum(b.counts && b.counts.short, 0) - cardNum(a.counts && a.counts.short, 0)
     || (a.status || '').localeCompare(b.status || '') || cardByName(a, b),
+  // Etched, foil, non-foil.
+  fin: (a, b) => a.finish.localeCompare(b.finish) || cardByName(a, b),
   // A binder's copies: page then slot, those with no position last.
   position: (a, b) => (a.page == null) - (b.page == null) || a.page - b.page || a.slot - b.slot
     || cardByName(a, b),
