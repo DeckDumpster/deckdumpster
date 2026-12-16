@@ -63,6 +63,7 @@
 
 @media (min-width: 600px) { .only-phone { display: none !important; } }
 @media (max-width: 599px) {
+  .loose .tiles { grid-template-columns: repeat(3, 1fr); }
   .not-phone { display: none !important; }
   .pages { grid-template-columns: minmax(0, 1fr); padding: var(--space-2) var(--space-3) var(--space-12); }
   .selbar { left: var(--space-2); right: var(--space-2); transform: none; padding-left: var(--space-3); }
