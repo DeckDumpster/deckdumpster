@@ -26,12 +26,14 @@
   // o.tags(c) gives the tags; each column with `under` gives its line on a tablet; the type line shows on a phone.
   function nameCell(c, o) {
     const img = (c.image_uri || '').replace('/normal/', '/small/');
+    // A list of things that are not cards (decks, cubes, binders) gives o.lead(c) in place of the art, and o.phoneLine(c) in place of the type line.
+    const lead = o.lead ? o.lead(c) : `<span class="thumb"><img src="${esc(img)}" alt="" loading="lazy"></span>`;
     const faces = c.name.split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
     // A column that has nothing to say for a row adds no line.
     const unders = o.cols.filter(col => col.under).map(col => col.under(c, o)).filter(Boolean).map(h => `<span class="under u-tablet">${h}</span>`).join('');
-    return `<span class="thumb"><img src="${esc(img)}" alt="" loading="lazy"></span><span class="txt">
+    return `${lead}<span class="txt">
       <span class="line1"><span class="nm">${faces}</span>${o.tags ? o.tags(c) : ''}</span>
-      <span class="under u-phone">${esc(c.type_line)}</span>${unders}</span>`;
+      <span class="under u-phone">${o.phoneLine ? o.phoneLine(c) : esc(c.type_line)}</span>${unders}</span>`;
   }
 
   // The columns every list has. w is the width in the grid; r: right-aligned; sort: the sort key when it isn't the column key.
@@ -66,19 +68,21 @@
   function render(o) {
     const cols = o.cols, all = o.groups ? o.groups.flatMap(g => g.rows) : o.rows;
     const template = [...(o.select ? ['24px'] : []), ...cols.map(c => c.w)].join(' ');
-    const phoneTemplate = `${o.select ? '24px ' : ''}minmax(0, 1fr) 72px`;
+    // A tablet drops the columns that go under the name (under) and those only a desktop has room for (wide).
+    const tabletTemplate = [...(o.select ? ['24px'] : []), ...cols.filter(c => !c.under && !c.wide).map(c => c.w)].join(' ');
+    const phoneTemplate = `${o.select ? '24px ' : ''}minmax(0, 1fr) ${o.phoneEnd || '72px'}`;
     const head = (o.select ? `<span class="c-sel"><input type="checkbox" aria-label="Select all" data-selall ${o.sel.size && o.sel.size === all.length ? 'checked' : ''}></span>` : '') +
       cols.map(c => {
         const k = sortKey(c), on = o.sort === k;
-        return `<span class="c-${c.key}${c.r ? ' r' : ''}${c.under ? ' c-under' : ''}">${c.nosort ? c.label : `<button data-sort="${k}"${on ? ` aria-sort="${o.dir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${c.label}${on ? `<span class="arrow">${o.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</button>`}</span>`;
+        return `<span class="c-${c.key}${c.r ? ' r' : ''}${c.under ? ' c-under' : ''}${c.wide ? ' c-wide' : ''}">${c.nosort ? c.label : `<button data-sort="${k}"${on ? ` aria-sort="${o.dir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${c.label}${on ? `<span class="arrow">${o.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</button>`}</span>`;
       }).join('');
     const row = c => `<div class="trow${o.sel?.has(c.i) ? ' sel' : ''}${o.rowClass ? ' ' + o.rowClass(c) : ''}" data-i="${c.i}" tabindex="0">${
       o.select ? `<span class="c-sel"><input type="checkbox" data-pick="${c.i}" ${o.sel.has(c.i) ? 'checked' : ''} aria-label="Select ${esc(c.name)}"></span>` : ''}${
-      cols.map(col => `<span class="c-${col.key}${col.r ? ' r' : ''}${col.under ? ' c-under' : ''}">${col.cell(c, o)}</span>`).join('')}</div>`;
+      cols.map(col => `<span class="c-${col.key}${col.r ? ' r' : ''}${col.under ? ' c-under' : ''}${col.wide ? ' c-wide' : ''}${col.phone ? ' ph' : ''}">${col.cell(c, o)}</span>`).join('')}</div>`;
     const body = o.groups
-      ? o.groups.map(g => `<div class="tgroup" id="g-${esc(g.id)}"><h2>${g.icon || ''}${esc(g.name)}<span class="num">${g.n ?? g.rows.length}</span></h2></div>${g.rows.map(row).join('')}`).join('')
+      ? o.groups.map(g => `<div class="tgroup" id="g-${esc(g.id)}"><h2>${g.icon || ''}${esc(g.name)}<span class="num">${g.n ?? g.rows.length}</span>${g.end ? `<span class="end">${g.end}</span>` : ''}</h2></div>${g.rows.map(row).join('')}`).join('')
       : o.rows.map(row).join('');
-    return `<div class="ctable" style="--cols:${template};--cols-phone:${phoneTemplate}"><div class="chead">${head}</div>${body}${o.foot || ''}</div>`;
+    return `<div class="ctable" style="--cols:${template};--cols-tablet:${tabletTemplate};--cols-phone:${phoneTemplate}"><div class="chead">${head}</div>${body}${o.foot || ''}</div>`;
   }
 
   DD.ctable = { COLUMNS, SORTERS, resolve, sort, sortKey, render, typeCell, money, sfUrl, ckUrl };

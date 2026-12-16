@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — index pages</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. One index page for decks, cubes, binders and boxes (?k=), as the live pages are one widget
+   (container-list.js) given each kind's columns. It keeps every field and action of the live pages; see the inventory in the epic. */
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; background: var(--surface); padding-left: var(--space-2); }
+.toolbar .tcount b { color: var(--text); }
+.toolbar .search:has(.tcount:not(:empty)) .field { padding-right: 84px; }
+@media (max-width: 1023px) { .toolbar .search { max-width: none; } }
+#list { --ctable-top: calc(52px + var(--stickyh, 57px)); }
+/* The lead stands where a card list shows the art: a deck's colours, a cube's set, a binder's colour. */
+.ctable .lead { flex: none; width: 76px; display: flex; gap: 2px; align-items: center; color: var(--text-muted); }
+.lead .ms { font-size: 15px; }
+.lead .ss { font-size: 22px; }
+.lead .swatch { width: 22px; height: 28px; border-radius: 3px; border: 1px solid var(--border); }
+.lead .nocol { font-size: var(--text-xs); }
+.ctable .c-name .nm a { color: inherit; text-decoration: none; }
+.ctable .c-name .loc { font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
+@media (max-width: 599px) { .ctable .c-name .loc { display: none; } .ctable .tgroup h2 { flex-wrap: wrap; } }
+.ctable .c-notes { color: var(--text-muted); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctable .c-changed { color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.ctable .c-price .sub { display: none; font-size: var(--text-xs); color: var(--text-muted); }
+@media (max-width: 599px) { .ctable .c-price .sub { display: block; } }
+.ctable .c-num { font-variant-numeric: tabular-nums; }
+.ctable .trow.empty0 .nm { color: var(--text-muted); }
+.ctable .tgroup h2 .end a { color: var(--text-muted); text-decoration: none; } .ctable .tgroup h2 .end a:hover { color: var(--text); text-decoration: underline; }
+.ctable .tgroup h2 .end button { all: unset; cursor: pointer; color: var(--accent); }
+/* Tiles. */
+.itiles-wrap { padding: 0 var(--space-4) var(--space-12); }
+.itiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
+.itiles-wrap .group > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+.itiles-wrap .group > h2 .end { margin-left: auto; font-weight: var(--weight); font-size: var(--text-xs); display: flex; gap: var(--space-2); }
+.itiles-wrap .group > h2 .end a { color: var(--text-muted); } .itiles-wrap .group > h2 .end button { all: unset; cursor: pointer; color: var(--accent); }
+.itiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: var(--space-3); }
+.itile { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; min-width: 0; }
+.itile:hover { border-color: var(--accent); }
+.itile .top { display: flex; gap: var(--space-2); align-items: flex-start; justify-content: space-between; }
+.itile h3 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-strong); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.itile .lead { width: auto; flex: none; }
+.itile .meta { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.itile .notes { color: var(--text-muted); font-size: var(--text-sm); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.itile .foot { margin-top: auto; display: flex; gap: var(--space-3); font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.itile .foot b { color: var(--text); }
+.itile .foot .v { margin-left: auto; color: var(--text); }
+/* The form sheet. */
+.form { display: grid; gap: var(--space-3); }
+.form .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.form .three { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-3); }
+.form label { display: block; min-width: 0; }
+.form .field, .form .select { width: 100%; }
+.form textarea.field { min-height: 64px; resize: vertical; }
+.form .preview { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface-2); color: var(--text-muted); font-size: var(--text-sm); }
+.form .chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.form .inline { display: flex; gap: var(--space-2); align-items: center; }
+.form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: var(--space-3); }
+.form details summary { cursor: pointer; color: var(--text-muted); font-size: var(--text-sm); }
+.form details[open] summary { margin-bottom: var(--space-3); }
+.sheet .foot { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-4); }
+.sheet .err { color: var(--danger); font-size: var(--text-sm); margin: 0; }
+@media (max-width: 599px) { .form .two, .form .three { grid-template-columns: 1fr 1fr; } .ctable .lead { width: 40px; } .ctable .lead .ms:nth-child(n+3) { display: none; } }
+.popover .menu-list { box-shadow: 0 8px 24px #0006; }
+/* design-review dock: not part of the page */
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; max-width: calc(100vw - 2 * var(--space-3));
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav id="nav"><a href="collection.html">Collection</a><a href="lists.html?k=decks" data-k="decks">Decks</a><a href="lists.html?k=cubes" data-k="cubes">Cubes</a><a href="lists.html?k=binders" data-k="binders">Binders</a><a href="lists.html?k=boxes" data-k="boxes">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="#">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<div class="phead">
+  <div class="titles"><h1 id="title"></h1><div class="stats" id="facts"></div></div>
+  <div class="actions" id="actions"></div>
+</div>
+
+<div class="stickybar" id="stickybar">
+<div class="toolbar">
+  <!-- The search is the only filter: state, format, colour and the rest are terms in it. -->
+  <div class="search"><input class="field" id="q" aria-label="Search"><span class="tcount" id="tcount" aria-live="polite"></span></div>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <button class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div>
+</div>
+
+<main id="list"></main>
+
+<div class="popover" id="pop" hidden></div>
+<div class="toast-host" id="toasts"></div>
+
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <button class="btn" id="sample" aria-pressed="false" title="Binders, boxes and deck groups are empty in the collection; this fills them with sample rows">Sample rows</button>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script src="card-parts.js"></script>
+<script src="card-table.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc, ctl = DD.ctable, money = v => v == null ? '—' : '$' + (+v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const params = new URLSearchParams(location.search);
+const K = ['decks', 'cubes', 'binders', 'boxes'].includes(params.get('k')) ? params.get('k') : 'decks';
+const EMBED = params.has('embed'), SAMPLE = params.has('sample');
+if (EMBED) $('dock').hidden = true;
+const phone = matchMedia('(max-width: 599px)');
+
+// ── Shared vocabulary ──────────────────────────────────────
+const FORMATS = [['commander', 'Commander'], ['jumpstart', 'Jumpstart'], ['standard', 'Standard'], ['modern', 'Modern'], ['pioneer', 'Pioneer'], ['legacy', 'Legacy'], ['vintage', 'Vintage'], ['pauper', 'Pauper']];
+const FMT = Object.fromEntries(FORMATS);
+// Constructed is what most decks are, so it carries no badge; an idea or a deck ready to build stands out.
+const STATES = [['idea', 'Idea', 'badge'], ['ready', 'Ready', 'badge-accent'], ['constructed', 'Constructed', '']];
+const stateChip = d => ST[d.state][2] ? `<span class="badge ${ST[d.state][2]}" data-q="state:${d.state}">${ST[d.state][1]}</span>` : `<span class="muted" data-q="state:${d.state}">${ST[d.state][1]}</span>`;
+const ST = Object.fromEntries(STATES.map(s => [s[0], s]));
+const WUBRG = ['W', 'U', 'B', 'R', 'G'], CNAME = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', M: 'Multicolour', C: 'Colourless' };
+// "R:27,B:25,U:20": the pips of each colour among the deck's cards. A colour counts as the deck's when it is a sixth of the pips or more; the rest is a splash.
+const pips = s => (s || '').split(',').filter(Boolean).map(x => x.split(':')).map(([c, n]) => [c, +n]).sort((a, b) => b[1] - a[1]);
+const mainColours = s => { const p = pips(s), t = p.reduce((a, [, n]) => a + n, 0); return p.filter(([, n]) => n / t >= 1 / 6).map(([c]) => c).sort((a, b) => WUBRG.indexOf(a) - WUBRG.indexOf(b)); };
+const colourLead = s => { const p = pips(s), main = mainColours(s);
+  return `<span class="lead" title="${p.length ? p.map(([c, n]) => `${CNAME[c]} ${n}`).join(', ') : 'No coloured cards'}">${p.length ? [...main, ...p.map(([c]) => c).filter(c => !main.includes(c))].map(c => `<i class="ms ms-${c.toLowerCase()} ms-cost${main.includes(c) ? '' : ' splash'}" style="${main.includes(c) ? '' : 'opacity:.4'}"></i>`).join('') : '<span class="nocol">—</span>'}</span>`; };
+const day = iso => { if (!iso) return '—'; const d = new Date(iso); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }); };
+const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
+
+// ── The kinds: each kind's columns, groups, search terms, tile and form; the page around them is one ──
+// Search terms (mock): each kind names its field terms; plain words match the name and description. The real page filters the list it already holds.
+const KINDS = {
+  decks: {
+    title: 'Decks', noun: 'deck', ph: 'Search decks (e.g. f:commander c:b)', link: d => 'deck.html',
+    facts: rows => [plural(rows.length, 'deck'), plural(rows.reduce((s, d) => s + d.card_count, 0), 'card'), money(rows.reduce((s, d) => s + d.total_value, 0))],
+    actions: [['new', 'New deck', 'btn-primary'], ['newgroup', 'New group', '']],
+    lead: d => colourLead(d.deck_colors),
+    terms: {
+      f: (d, v) => v === 'none' ? !d.format : (d.format || '').startsWith(v), format: (d, v) => KINDS.decks.terms.f(d, v),
+      state: (d, v) => d.state.startsWith(v),
+      c: (d, v) => v === 'c' ? !mainColours(d.deck_colors).length : [...v.toUpperCase()].every(c => mainColours(d.deck_colors).includes(c)),
+      group: (d, v) => (d.deck_group || '').toLowerCase().includes(v), cube: (d, v) => (d.cube_name || '').toLowerCase().includes(v),
+      s: (d, v) => (d.origin_set_code || '').toLowerCase() === v,
+    },
+    flags: { precon: d => !!d.is_precon, custom: d => !d.is_precon, grouped: d => !!(d.deck_group || d.cube_id), empty: d => !d.card_count },
+    words: d => [d.name, d.description, d.origin_theme],
+    // Decks in a deck group or a cube are filed under it, first, folded; the rest by the chosen grouping.
+    folders: d => d.deck_group ? { id: 'g-' + d.deck_group, name: d.deck_group, end: `<a href="#">Open<span class="not-phone"> group</span> →</a>` } : d.cube_id ? { id: 'cube-' + d.cube_id, name: d.cube_name, kind: 'cube', end: `<a href="cube.html">Open<span class="not-phone"> cube</span> →</a>` } : null,
+    groups: {
+      format: { label: 'Format', key: d => d.format || 'none', order: [...FORMATS.map(f => f[0]), 'none'], name: k => k === 'none' ? 'No format' : FMT[k] },
+      state: { label: 'State', key: d => d.state, order: STATES.map(s => s[0]), name: k => ST[k][1] },
+      colour: { label: 'Colours', key: d => { const m = mainColours(d.deck_colors); return m.length > 1 ? 'M' : m[0] || 'C'; }, order: [...WUBRG, 'M', 'C'], name: k => CNAME[k] },
+      none: { label: 'None', key: () => 'all', order: ['all'], name: () => 'All decks' },
+    },
+    group: 'format',
+    cols: () => ['name', 'format', 'state', 'cards', 'price', 'notes', 'changed'],
+    own: {
+      name: { label: 'Deck' },
+      format: { label: 'Format', w: '104px', cell: d => d.format ? `<span data-q="f:${d.format}">${esc(FMT[d.format] || d.format)}</span>` : '<span class="muted">—</span>',
+ },
+      state: { label: 'State', w: '112px', cell: stateChip },
+      notes: { label: 'Notes', w: 'minmax(0, 1fr)', nosort: true, wide: true, cell: d => `<span title="${esc(d.description || '')}">${esc(d.description || '')}</span>` },
+    },
+    phoneLine: d => esc([d.format ? FMT[d.format] : 'No format', ST[d.state][1], d.is_precon ? 'precon' : ''].filter(Boolean).join(' · ')),
+    tags: d => d.is_precon ? `<span class="tag" data-q="is:precon" title="Preconstructed">P</span>` : '',
+    cards: d => d.card_count || (d.state !== 'constructed' ? d.expected_card_count : 0),
+    meta: d => `${d.format ? `<span class="badge" data-q="f:${d.format}">${esc(FMT[d.format])}</span>` : ''}${ST[d.state][2] ? stateChip(d) : ''}${d.is_precon ? '<span class="badge" data-q="is:precon">Precon</span>' : ''}${d.storage_location ? `<span class="badge">${esc(d.storage_location)}</span>` : ''}`,
+  },
+  cubes: {
+    title: 'Cubes', noun: 'cube', ph: 'Search cubes (e.g. is:rule)', link: () => 'cube.html',
+    facts: rows => [plural(rows.length, 'cube'), plural(rows.reduce((s, c) => s + c.card_count, 0), 'card'), money(rows.reduce((s, c) => s + c.total_value, 0))],
+    actions: [['new', 'New cube', 'btn-primary']],
+    lead: c => c.source_rule ? `<span class="lead" title="${esc(c.source_rule.set_name)}"><i class="ss ss-${esc(c.source_rule.set_code)}"></i></span>` : colourLead(c.colours),
+    terms: { s: (c, v) => c.source_rule?.set_code === v },
+    flags: { rule: c => !!c.source_rule, packs: c => c.packs > 0, short: c => c.to_buy > 0 || c.on_order > 0 },
+    words: c => [c.name, c.description],
+    groups: { none: { label: 'None', key: () => 'all', order: ['all'], name: () => 'All cubes' }, kind: { label: 'Kind', key: c => c.source_rule ? 'rule' : 'packs', order: ['rule', 'packs'], name: k => k === 'rule' ? 'Set cubes' : 'Pack cubes' } },
+    group: 'none',
+    cols: () => ['name', 'notes', 'cards', 'held', 'need', 'packs', 'price', 'changed'],
+    own: {
+      name: { label: 'Cube' },
+      notes: { label: 'Description', w: 'minmax(0, 1fr)', nosort: true, wide: true, cell: c => `<span title="${esc(c.description || '')}">${esc(c.description || '')}</span>` },
+      held: { label: 'Held', w: '64px', r: true, cell: c => `<span class="num">${c.held.toLocaleString()}</span>` },
+      need: { label: 'To get', w: '108px', r: true, sort: 'need', cell: c => standing(c) || '<span class="muted">—</span>', under: c => standing(c) },
+      packs: { label: 'Packs', w: '64px', r: true, cell: c => c.packs ? `<span class="num">${c.packs}</span>` : '<span class="muted">—</span>' },
+    },
+    phoneLine: c => esc([c.source_rule ? 'Set cube' : plural(c.packs, 'pack'), `${c.held} held`].join(' · ')),
+    tags: c => c.storage_location ? `<span class="loc">${esc(c.storage_location)}</span>` : '',
+    cards: c => c.card_count,
+    meta: c => `${c.source_rule ? `<span class="badge">Set rule · ${esc(c.source_rule.set_code.toUpperCase())}</span>` : `<span class="badge">${plural(c.packs, 'pack')}</span>`}${standing(c)}${c.storage_location ? `<span class="badge">${esc(c.storage_location)}</span>` : ''}`,
+  },
+  binders: {
+    title: 'Binders', noun: 'binder', ph: 'Search binders (e.g. type:9)', link: () => '#',
+    facts: rows => [plural(rows.length, 'binder'), plural(rows.reduce((s, b) => s + b.card_count, 0), 'card'), money(rows.reduce((s, b) => s + b.total_value, 0))],
+    actions: [['new', 'New binder', 'btn-primary']],
+    lead: b => `<span class="lead">${b.color && CSS.supports('color', b.color) ? `<span class="swatch" style="background:${esc(b.color)}" title="${esc(b.color)}"></span>` : '<span class="swatch" title="No colour"></span>'}</span>`,
+    terms: { type: (b, v) => (b.binder_type || '').toLowerCase().includes(v), color: (b, v) => (b.color || '').toLowerCase().includes(v) },
+    flags: {}, words: b => [b.name, b.description, b.storage_location],
+    groups: { none: { label: 'None', key: () => 'all', order: ['all'], name: () => 'All binders' } }, group: 'none',
+    cols: () => ['name', 'btype', 'notes', 'cards', 'price', 'changed'],
+    own: {
+      name: { label: 'Binder' },
+      btype: { label: 'Type', w: '128px', cell: b => b.binder_type ? `<span data-q="type:${esc(b.binder_type.toLowerCase())}">${esc(b.binder_type)}</span>${b.slots_per_page ? ` <span class="muted">· ${b.slots_per_page}/page</span>` : ''}` : '<span class="muted">—</span>' },
+      notes: { label: 'Description', w: 'minmax(0, 1fr)', nosort: true, wide: true, cell: b => esc(b.description || '') },
+    },
+    phoneLine: b => esc([b.binder_type, b.storage_location].filter(Boolean).join(' · ') || 'Binder'),
+    tags: b => b.storage_location ? `<span class="loc">${esc(b.storage_location)}</span>` : '',
+    cards: b => b.card_count,
+    meta: b => `${b.binder_type ? `<span class="badge">${esc(b.binder_type)}</span>` : ''}${b.color ? `<span class="badge">${esc(b.color)}</span>` : ''}${b.storage_location ? `<span class="badge">${esc(b.storage_location)}</span>` : ''}`,
+  },
+  boxes: {
+    title: 'Boxes', noun: 'box', plural: 'boxes', ph: 'Search boxes', link: () => '#',
+    facts: rows => [plural(rows.length, 'box').replace('boxs', 'boxes'), plural(rows.reduce((s, b) => s + b.card_count, 0), 'card'), money(rows.reduce((s, b) => s + b.total_value, 0))],
+    actions: [['new', 'New box', 'btn-primary']],
+    lead: null, terms: {}, flags: {}, words: b => [b.name, b.description],
+    groups: { none: { label: 'None', key: () => 'all', order: ['all'], name: () => 'All boxes' } }, group: 'none',
+    cols: () => ['name', 'notes', 'cards', 'price', 'changed'],
+    own: { name: { label: 'Box' }, notes: { label: 'Description', w: 'minmax(0, 1fr)', nosort: true, wide: true, cell: b => esc(b.description || '') } },
+    phoneLine: b => esc(b.description || 'Box'),
+    cards: b => b.card_count, meta: () => '',
+  },
+};
+const KD = KINDS[K];
+function standing(c) {
+  return [c.to_buy ? `<span class="badge badge-danger-soft">${c.to_buy} to buy</span>` : '', c.on_order ? `<span class="badge badge-accent">${c.on_order} on order</span>` : ''].join('');
+}
+// The columns every kind shares: the name with its lead, the card count, the value (with the count under it on a phone) and the last change.
+const SHARED = {
+  name: { w: 'minmax(0, 1.4fr)', cell: (r, o) => { const h = ctl.COLUMNS.name.cell({ ...r, name: r.name }, o); return h.replace(`<span class="face">${esc(r.name)}</span>`, `<a class="face" href="${KD.link(r)}">${esc(r.name)}</a>`); } },
+  cards: { label: 'Cards', w: '64px', r: true, sort: 'cards', cell: r => `<span class="num">${KD.cards(r).toLocaleString()}</span>` },
+  price: { label: 'Value', w: '84px', r: true, sort: 'value', phone: false, cell: r => `<span class="num">${money(r.total_value)}</span><span class="sub u-phonecards">${plural(KD.cards(r), 'card')}</span>` },
+  changed: { label: 'Changed', w: '76px', wide: true, sort: 'updated_at', cell: r => day(r.updated_at) },
+};
+const SORTERS = { cards: r => KD.cards(r), value: r => r.total_value, updated_at: r => r.updated_at || '', format: d => FORMATS.findIndex(f => f[0] === d.format) + 1 || 99,
+  state: d => STATES.findIndex(s => s[0] === d.state), need: c => (c.to_buy || 0) * 1000 + (c.on_order || 0), packs: c => c.packs, held: c => c.held, btype: b => b.binder_type || '' };
+const SORTS = { name: ['name', 'asc', 'Name'], value: ['value', 'desc', 'Value'], cards: ['cards', 'desc', 'Cards'], changed: ['updated_at', 'desc', 'Last changed'] };
+
+const S = { view: 'list', q: '', group: KD.group, sort: 'name', lsort: 'name', ldir: 'asc', open: new Set() };
+// The view and sort are kept per page, as the live pages keep them.
+try { Object.assign(S, JSON.parse(localStorage.getItem('dd-list-' + K) || '{}'), { q: '', open: new Set() }); } catch {}
+const save = () => localStorage.setItem('dd-list-' + K, JSON.stringify({ view: S.view, group: S.group, sort: S.sort, lsort: S.lsort, ldir: S.ldir }));
+let ROWS = [], sheet;
+
+// ── Search (mock) ──────────────────────────────────────────
+function visible() {
+  const terms = S.q.trim().toLowerCase().match(/(?:[a-z-]+[:=])?"[^"]*"|\S+/g) || [];
+  const hit = (r, t) => { t = t.replace(/"/g, ''); let m, neg = t.startsWith('-'); if (neg) t = t.slice(1);
+    let ok;
+    if ((m = t.match(/^is:(.+)/)) && KD.flags[m[1]]) ok = KD.flags[m[1]](r);
+    else if ((m = t.match(/^is:(.+)/)) && ST[m[1]]) ok = r.state === m[1];
+    else if ((m = t.match(/^([a-z]+)[:=](.+)/)) && KD.terms[m[1]]) ok = KD.terms[m[1]](r, m[2]);
+    else ok = KD.words(r).some(w => (w || '').toLowerCase().includes(t));
+    return neg ? !ok : ok; };
+  return ROWS.filter(r => terms.every(t => hit(r, t)));
+}
+
+// ── Groups: folders first (a deck group, a cube's packs), folded unless opened or searched; then the chosen grouping ──
+function groups(rows) {
+  const out = [], g = KD.groups[S.group] || Object.values(KD.groups)[0], sorted = l => ctl.sort(l, S.lsort, S.ldir, SORTERS), searching = !!S.q.trim();
+  const loose = [];
+  if (KD.folders) {
+    const f = {};
+    for (const r of rows) { const k = KD.folders(r); if (k) (f[k.id] ||= { ...k, rows: [] }).rows.push(r); else loose.push(r); }
+    for (const x of Object.values(f)) {
+      const open = searching || S.open.has(x.id), n = x.rows.length;
+      out.push({ id: x.id, name: x.name, icon: `<span class="muted" style="font-weight:var(--weight)">${x.kind === 'cube' ? 'Cube' : 'Group'}</span>`, n,
+        end: `<span class="not-phone">${plural(x.rows.reduce((s, r) => s + r.card_count, 0), 'card')} · ${money(x.rows.reduce((s, r) => s + r.total_value, 0))}</span>${x.end}${searching ? '' : `<button data-fold="${esc(x.id)}" aria-expanded="${open}">${open ? 'Hide' : `Show ${n}`}</button>`}`,
+        rows: open ? sorted(x.rows) : [] });
+    }
+  } else loose.push(...rows);
+  const by = {};
+  for (const r of loose) (by[g.key(r)] ||= []).push(r);
+  const many = Object.keys(by).length > 1 || out.length;
+  for (const k of g.order.filter(k => by[k])) out.push({ id: k, name: many || S.group !== 'none' ? g.name(k) : '', n: by[k].length, rows: sorted(by[k]) });
+  return out;
+}
+function columns() { return ctl.resolve(KD.cols(), Object.fromEntries(KD.cols().map(k => [k, { ...(SHARED[k] || {}), ...(KD.own[k] || {}) }]))); }
+function renderTable(rows) {
+  const gs = groups(rows), solo = gs.length === 1 && !gs[0].name;
+  return ctl.render({ ...(solo ? { rows: gs[0].rows } : { groups: gs }), cols: columns(), sort: S.lsort, dir: S.ldir, tags: KD.tags, phoneEnd: '84px',
+    lead: KD.lead || (() => ''), phoneLine: KD.phoneLine, rowClass: r => KD.cards(r) ? '' : 'empty0' });
+}
+function renderTiles(rows) {
+  return `<div class="itiles-wrap">${groups(rows).map(g => `<section class="group">${g.name ? `<h2>${g.icon || ''}${esc(g.name)}<span class="num">${g.n}</span>${g.end ? `<span class="end">${g.end}</span>` : ''}</h2>` : ''}
+    ${g.rows.length ? `<div class="itiles">${g.rows.map(r => `<a class="itile" href="${KD.link(r)}" data-i="${r.i}">
+      <div class="top"><h3>${esc(r.name)}</h3>${KD.lead ? KD.lead(r) : ''}</div>
+      ${KD.meta(r) ? `<div class="meta">${KD.meta(r)}</div>` : ''}${r.description ? `<div class="notes">${esc(r.description)}</div>` : ''}
+      <div class="foot"><span><b class="num">${KD.cards(r).toLocaleString()}</b> cards</span><span>${day(r.updated_at)}</span><span class="v num">${money(r.total_value)}</span></div></a>`).join('')}</div>` : ''}</section>`).join('')}</div>`;
+}
+const EMPTY = {
+  decks: 'A deck is a list of cards, built from your copies or planned to buy. Start blank, from a preconstructed decklist, or from a Jumpstart theme.',
+  cubes: 'A cube is a list of cards to draft or deal packs from: build one from a set rule, or from packs.',
+  binders: 'A binder holds copies by page and slot. Add copies from the collection, or from an order as it arrives.',
+  boxes: 'A box holds copies loose: bulk, overflow, things to sort.',
+};
+function renderList() {
+  const rows = visible(), n = S.q.trim() ? rows.length : null;
+  $('tcount').innerHTML = n == null ? '' : `<b class="num">${n}</b> of ${ROWS.length}`;
+  $('list').innerHTML = !ROWS.length ? `<div class="empty"><p><b>No ${KD.plural || KD.noun + 's'} yet.</b></p><p>${EMPTY[K]}</p><button class="btn btn-primary" data-act="new">${KD.actions[0][1]}</button></div>`
+    : !rows.length ? `<div class="empty"><p>No ${KD.plural || KD.noun + 's'} match <b>${esc(S.q.trim())}</b>.</p><button class="btn" data-reset>Clear search</button></div>`
+    : S.view === 'tiles' ? renderTiles(rows) : renderTable(rows);
+  document.documentElement.style.setProperty('--stickyh', $('stickybar').offsetHeight + 'px');
+}
+function render() {
+  document.title = `${KD.title} — deckdumpster`;
+  for (const a of $('nav').querySelectorAll('a')) a.toggleAttribute('aria-current', a.dataset.k === K), a.dataset.k === K && a.setAttribute('aria-current', 'page');
+  $('title').textContent = KD.title;
+  $('facts').innerHTML = ROWS.length ? KD.facts(ROWS).map((f, j) => `<span>${j ? f : `<b class="num">${f}</b>`}</span>`).join('') : '';
+  $('actions').innerHTML = KD.actions.map(([k, l, cls], j) => `<button class="btn ${cls}${j ? ' not-phone' : ''}" data-act="${k}">${l}</button>`).join('') +
+    (KD.actions.length > 1 ? `<button class="btn btn-icon only-phone" data-act="more" aria-label="More actions">⋯</button>` : '');
+  $('q').placeholder = KD.ph;
+  $('view').innerHTML = [['list', '☰', 'List'], ['tiles', '▦', 'Tiles']].map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
+  renderList();
+}
+const VIEWMENU = () => `<div class="menu-list" role="menu">${Object.keys(KD.groups).length > 1 ? `<div class="mhead">Group by</div>${Object.entries(KD.groups).map(([k, g]) => `<button role="menuitemradio" aria-checked="${S.group === k}" data-group="${k}">${S.group === k ? '✓ ' : ''}${g.label}</button>`).join('')}<hr>` : ''}
+  <div class="mhead">Sort by</div>${Object.entries(SORTS).map(([k, [, , l]]) => `<button role="menuitemradio" aria-checked="${S.sort === k}" data-sortby="${k}">${S.sort === k ? '✓ ' : ''}${l}</button>`).join('')}</div>`;
+
+// ── Forms: one form sheet for every create ─────────────────
+const PRECON = { ltc: ['Tales of Middle-earth Commander', ['Elven Council', 'Food and Fellowship', 'Hosts of Mordor', 'Riders of Rohan']], otc: ['Outlaws of Thunder Junction Commander', ['Desert Bloom', 'Grand Larceny', 'Most Wanted', 'Quick Draw']] };
+const JUMP = { j25: ['Foundations Jumpstart', [['Angels', 2], ['Armed', 4], ['Cats', 3], ['Goblins', 4]]], msh: ['Marvel Super Heroes', [['Analyzed', 1], ['Mutants', 2]]] };
+const opt = (v, l, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(l)}</option>`;
+const F = {
+  newdeck: (mode = 'blank') => `<h2>New deck</h2><form class="form" data-form="deck" data-mode="${mode}">
+    <div class="seg" role="group" aria-label="Start from">${[['blank', 'Blank'], ['precon', 'Preconstructed'], ['jump', 'Jumpstart']].map(([k, l]) => `<button type="button" data-mode="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
+    ${mode === 'blank' ? `<label><span class="label">Name</span><input class="field" name="name" required autofocus></label>
+      <div class="two"><label><span class="label">Format</span><select class="select" name="format">${opt('', 'None')}${FORMATS.map(([k, l]) => opt(k, l, k === 'commander')).join('')}</select></label>
+        <label><span class="label">Group</span><select class="select" name="group">${opt('', 'None')}${GROUPS.map(g => opt(g.name, g.name)).join('')}</select></label></div>
+      <label><span class="label">Description</span><textarea class="field" name="description"></textarea></label>`
+    : mode === 'precon' ? `<div class="two"><label><span class="label">Set</span><select class="select" name="set">${Object.entries(PRECON).map(([k, [n]]) => opt(k, `${n} (${k.toUpperCase()})`)).join('')}</select></label>
+        <label><span class="label">Deck</span><select class="select" name="deck">${PRECON.ltc[1].map(d => opt(d, d)).join('')}</select></label></div>
+      <label><span class="label">Name <span class="muted">(optional)</span></span><input class="field" name="name" placeholder="Elven Council"></label>
+      <p class="preview">Imports 100 cards from Elven Council (LTC), assigning copies you own and planning the rest to buy.</p>`
+    : `<div class="two"><label><span class="label">Set</span><select class="select" name="set">${Object.entries(JUMP).map(([k, [n]]) => opt(k, `${n} (${k.toUpperCase()})`)).join('')}</select></label>
+        <label><span class="label">Theme</span><select class="select" name="theme">${JUMP.j25[1].map(([t, v]) => opt(t, `${t}${v > 1 ? ` (${v} variants)` : ''}`)).join('')}</select></label></div>
+      <div><span class="label">Variation</span><div class="chips">${[1, 2].map(v => `<button type="button" class="chip" aria-pressed="${v === 1}">#${v} · Seraph of the Scales</button>`).join('')}</div></div>
+      <label><span class="label">Name <span class="muted">(optional)</span></span><input class="field" name="name" placeholder="Angels (1)"></label>
+      <p class="preview">Imports 20 cards from Angels (1) (J25).</p>`}
+    <div><span class="label">State</span><div class="seg" role="group" aria-label="State">${STATES.map(([k, l]) => `<button type="button" data-state="${k}" aria-pressed="${k === (mode === 'blank' ? 'idea' : 'constructed')}">${l}</button>`).join('')}</div></div>
+    <details><summary>Sleeves, deck box, storage</summary><div class="three" style="grid-template-columns:repeat(3,1fr)"><label><span class="label">Sleeve colour</span><input class="field" name="sleeve"></label>
+      <label><span class="label">Deck box</span><input class="field" name="box"></label><label><span class="label">Storage</span><input class="field" name="loc"></label></div></details>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">${mode === 'blank' ? 'Create deck' : 'Import deck'}</button></div></form>`,
+  newgroup: () => `<h2>New group</h2><form class="form" data-form="group"><p class="muted" style="margin:0">A group files decks together: a set of packs, a gauntlet, a cube's decks.</p>
+    <label><span class="label">Name</span><input class="field" name="name" required autofocus></label>
+    <label><span class="label">Description</span><textarea class="field" name="description"></textarea></label>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Create group</button></div></form>`,
+  newcube: (mode = 'empty') => `<h2>New cube</h2><form class="form" data-form="cube" data-mode="${mode}">
+    <label><span class="label">Name</span><input class="field" name="name" required autofocus></label>
+    <label><span class="label">Description</span><textarea class="field" name="description"></textarea></label>
+    <div><span class="label">List</span><div class="seg" role="group" aria-label="List">${[['empty', 'Empty'], ['rule', 'From a set rule']].map(([k, l]) => `<button type="button" data-mode="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div></div>
+    ${mode === 'rule' ? `<fieldset><div class="two"><label><span class="label">Set code</span><input class="field" name="set" placeholder="isd" maxlength="6" required></label>
+        <label class="inline" style="align-self:end;padding-bottom:var(--space-2)"><input type="checkbox" name="nobasics" checked> No basic lands</label></div>
+      <div><span class="label">Copies of each card, by rarity</span><div class="three">${[['common', 2], ['uncommon', 2], ['rare', 1], ['mythic', 1]].map(([r, n]) => `<label><span class="label" style="font-weight:var(--weight)">${r[0].toUpperCase() + r.slice(1)}</span><input class="field num" type="number" min="0" step="1" name="${r}" value="${n}"></label>`).join('')}</div></div></fieldset>` : ''}
+    <p class="err" id="ferr" hidden></p>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">${mode === 'rule' ? 'Create and build' : 'Create cube'}</button></div></form>`,
+  newbinder: () => `<h2>New binder</h2><form class="form" data-form="binder">
+    <label><span class="label">Name</span><input class="field" name="name" required autofocus></label>
+    <div class="two"><label><span class="label">Type</span><select class="select" name="type">${opt('', 'None')}${['9-Pocket', '4-Pocket', 'Side-Loading'].map(t => opt(t, t)).join('')}</select></label>
+      <label><span class="label">Slots per page <span class="muted">(optional)</span></span><input class="field num" type="number" min="1" name="slots"></label></div>
+    <div class="two"><label><span class="label">Colour</span><input class="field" name="color"></label><label><span class="label">Storage</span><input class="field" name="loc"></label></div>
+    <label><span class="label">Description</span><textarea class="field" name="description"></textarea></label>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Create binder</button></div></form>`,
+  newbox: () => `<h2>New box</h2><form class="form" data-form="box">
+    <label><span class="label">Name</span><input class="field" name="name" required autofocus></label>
+    <label><span class="label">Description</span><textarea class="field" name="description"></textarea></label>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Create box</button></div></form>`,
+};
+const NEWFORM = { decks: 'newdeck', cubes: 'newcube', binders: 'newbinder', boxes: 'newbox' };
+function openForm(k, mode) { DD.openSheet(sheet, F[k](mode)); sheet.querySelector('[autofocus]')?.focus(); }
+
+// ── Menus and toasts ───────────────────────────────────────
+function showMenu(anchor, html) {
+  if (phone.matches) { DD.openSheet(sheet, html); return; }
+  const r = anchor.getBoundingClientRect(), pop = $('pop');
+  pop.innerHTML = html; pop.hidden = false;
+  pop.style.top = r.bottom + scrollY + 4 + 'px';
+  pop.style.left = Math.max(8, r.right + scrollX - pop.offsetWidth) + 'px';
+  pop.querySelector('button')?.focus();
+}
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2600);
+}
+function setQuery(q) { S.q = q; $('q').value = q; $('pop').hidden = true; sheet.hidden = true; renderList(); }
+
+// ── Wiring ─────────────────────────────────────────────────
+function wire() {
+  sheet = DD.sheetHost();
+  $('q').oninput = e => { S.q = e.target.value; renderList(); };
+  $('view').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; save(); render(); } };
+  $('viewmore').onclick = e => { e.stopPropagation(); showMenu($('viewmore'), VIEWMENU()); };
+  document.addEventListener('submit', e => {
+    const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault();
+    if (f.dataset.form === 'cube' && f.dataset.mode === 'rule' && !/^[a-z0-9]{3,6}$/i.test(f.set.value)) { $('ferr').hidden = false; $('ferr').textContent = 'A set code is three to six letters or digits, as on the card: isd, mkm, j25.'; return; }
+    sheet.hidden = true;
+    toast({ deck: f.dataset.mode === 'blank' ? 'Creates the deck and opens it' : 'Imports the decklist and opens the deck', group: 'Creates the group and opens it',
+      cube: f.dataset.mode === 'rule' ? 'Creates the cube, builds its list from the set, and opens it; if the build fails it removes the cube' : 'Creates the cube and opens it',
+      binder: 'Creates the binder and opens it', box: 'Creates the box and opens it' }[f.dataset.form]);
+  });
+  document.addEventListener('click', e => {
+    const t = e.target;
+    const mode = t.closest('form [data-mode]'); if (mode) { const f = mode.closest('form'); return openForm(f.dataset.form === 'deck' ? 'newdeck' : 'newcube', mode.dataset.mode); }
+    const seg = t.closest('form .seg [data-state], form .chips .chip'); if (seg) { for (const b of seg.parentNode.children) b.setAttribute('aria-pressed', b === seg); return; }
+    if (t.closest('[data-close]')) { sheet.hidden = true; return; }
+    const g = t.closest('[data-group]'), so = t.closest('[data-sortby]');
+    if (g || so) { if (g) S.group = g.dataset.group; else { S.sort = so.dataset.sortby; [S.lsort, S.ldir] = SORTS[S.sort]; } save(); $('pop').hidden = true; sheet.hidden = true; return renderList(); }
+    const fold = t.closest('[data-fold]'); if (fold) { e.preventDefault(); e.stopPropagation(); const id = fold.dataset.fold; S.open.has(id) ? S.open.delete(id) : S.open.add(id); return renderList(); }
+    const a = t.closest('[data-act]');
+    if (a) { e.preventDefault(); e.stopPropagation(); const k = a.dataset.act; $('pop').hidden = true;
+      if (k === 'more') return showMenu(a, DD.card.menuHtml(KD.actions.slice(1).map(([k, l]) => [k, l])));
+      if (k === 'new') return openForm(NEWFORM[K]);
+      if (k === 'newgroup') return openForm('newgroup'); }
+    const sortb = t.closest('[data-sort]');
+    if (sortb) { const k = sortb.dataset.sort; S.ldir = S.lsort === k ? (S.ldir === 'asc' ? 'desc' : 'asc') : (['value', 'cards', 'updated_at', 'need', 'held', 'packs'].includes(k) ? 'desc' : 'asc'); S.lsort = k;
+      S.sort = Object.entries(SORTS).find(([, [c, d]]) => c === k && d === S.ldir)?.[0] || S.sort; save(); return renderList(); }
+    const q = t.closest('[data-q]'); if (q) { e.preventDefault(); e.stopPropagation(); return setQuery(q.dataset.q); }
+    if (t.closest('[data-reset]')) return setQuery('');
+    const row = t.closest('.trow[data-i]');
+    if (row && !t.closest('a')) { location.href = KD.link(ROWS[+row.dataset.i]); return; }
+    if (!t.closest('#pop')) $('pop').hidden = true;
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; if (e.key === 'Enter' && e.target.matches('.trow')) e.target.click(); });
+}
+
+// ── Design dock ────────────────────────────────────────────
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('sample').setAttribute('aria-pressed', SAMPLE);
+$('sample').onclick = () => { params[SAMPLE ? 'delete' : 'set']('sample', ''); location.search = params.toString().replace(/=(?=&|$)/g, ''); };
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = `lists.html?k=${K}&embed${SAMPLE ? '&sample' : ''}`; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+// Design review only: the collection has no binders, boxes or deck groups, so these sample rows stand in for them. Not data.
+const SAMPLES = {
+  binders: [
+    { name: 'Trade binder', binder_type: '9-Pocket', slots_per_page: 18, color: 'rebeccapurple', storage_location: 'Shelf, top', description: 'Doubles and anything over $5 I would trade.', card_count: 214, total_value: 1186.4, updated_at: '2026-12-12T18:00:00Z' },
+    { name: 'Innistrad rares', binder_type: 'Side-Loading', slots_per_page: 9, color: 'darkslategray', storage_location: 'Shelf, top', description: 'One of each rare and mythic, by number.', card_count: 64, total_value: 412.9, updated_at: '2026-12-06T18:00:00Z' },
+    { name: 'Commander staples', binder_type: '4-Pocket', color: 'firebrick', description: '', card_count: 31, total_value: 286.15, updated_at: '2026-11-21T18:00:00Z' },
+  ],
+  boxes: [
+    { name: 'Bulk commons', description: 'Sorted by colour, unsleeved.', card_count: 3120, total_value: 141.2, updated_at: '2026-12-10T18:00:00Z' },
+    { name: 'Jumpstart overflow', description: 'Cards cut from packs, waiting to go back.', card_count: 188, total_value: 37.65, updated_at: '2026-12-05T18:00:00Z' },
+    { name: 'Tokens and emblems', description: '', card_count: 96, total_value: 0, updated_at: '2026-10-30T18:00:00Z' },
+  ],
+  groups: [{ name: 'Jumpstart gauntlet' }],
+};
+let GROUPS = [];
+
+fetch('data/indexes.json').then(r => r.json()).then(d => {
+  GROUPS = SAMPLE ? SAMPLES.groups : d.groups;
+  if (K === 'decks') {
+    ROWS = d.decks.map(x => ({ ...x }));
+    // Sample rows: file the Avatar beginner decks in a deck group, as the collection could.
+    if (SAMPLE) for (const x of ROWS) if (/^Beginner Box/.test(x.name)) x.deck_group = 'Jumpstart gauntlet';
+  } else if (K === 'cubes') {
+    // A pack cube's colours are its packs' colours.
+    ROWS = d.cubes.map(c => { const packs = d.decks.filter(x => x.cube_id === c.id);
+      const sum = {}; for (const p of packs) for (const [k, n] of pips(p.deck_colors)) sum[k] = (sum[k] || 0) + n;
+      return { ...c, packs: packs.length, colours: Object.entries(sum).map(([k, n]) => `${k}:${n}`).join(',') }; });
+  } else ROWS = SAMPLE ? SAMPLES[K].map(x => ({ ...x })) : d[K];
+  ROWS.forEach((r, i) => r.i = i);
+  const q0 = params.get('q'); if (q0) { S.q = q0; $('q').value = q0; }
+  wire(); render();
+  phone.addEventListener('change', render);
+});
+</script>
+</body>
+</html>
