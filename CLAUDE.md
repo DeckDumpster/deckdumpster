@@ -736,7 +736,7 @@ It comes as a form (Collection, Card detail, the cube page's name box) and as th
 finish pips plus a stepper per finish in the card modal, for a page that shows cards you may
 not own. A page that adds a copy loads it rather than building its own. Set browse adds
 by pip through `static/shared-pip-add.js` (`createPipAdder`: optimistic add, rollback, the
-sticky condition, the modal's steppers); Boosters draws its own tiles and card sheet. Both
+sticky condition, the modal's steppers); Boosters draws the card parts' binder tile and card sheet. Both
 send through `createCopyQueue` in `shared-add-copy.js`;
 the Boosters page gets each card's `owned` per finish from `db/browse_cards.py`
 (`/api/generate` and `/api/sheets`, each card with `owned` and its total `owned_qty`). The endpoint and the /mcp

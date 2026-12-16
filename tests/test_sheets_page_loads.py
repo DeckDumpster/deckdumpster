@@ -80,7 +80,7 @@ def _sheets_payload(product):
     }
 
 
-def _fulfill(route, sheets_requests):
+def _fulfill(route, sheets_requests, settings=None):
     url = urlparse(route.request.url)
     path = url.path
     if path == "/api/sets":
@@ -319,7 +319,7 @@ def open_owned(browser):
     pages = []
 
     def open_page(url, refuse=None, requests=None, cards=None, sets=None,
-                  refuse_sheet=None, priced_at=None, **context):
+                  refuse_sheet=None, priced_at=None, settings=None, **context):
         context.setdefault("viewport", {"width": 1200, "height": 800})
         page = browser.new_context(**context).new_page()
         pages.append(page)
@@ -343,6 +343,8 @@ def open_owned(browser):
             elif path == "/api/collection/41":
                 writes.append(f"{request.method} {path}")
                 reply(route, {"ok": True})
+            elif path == "/api/settings" and settings:
+                reply(route, settings)
             elif path == "/api/sets" and sets:
                 reply(route, sets)
             elif path == "/api/prices-status" and priced_at:
@@ -516,8 +518,47 @@ def test_a_seeded_link_reopens_its_pack_as_it_was_left(open_owned):
     page, _, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=41&surprise=1&revealed=1")
     page.wait_for_selector("#pack-grid .bt.down")
 
-    assert [t.get_attribute("class") == "bt down" for t in page.locator("#pack-grid .bt").all()] == [True, False]
+    assert ["down" in t.get_attribute("class").split() for t in page.locator("#pack-grid .bt").all()] == [True, False]
     assert page.url.endswith("#set=blb&product=play&seed=41&surprise=1&revealed=1")
+    assert errors == []
+
+
+def test_turning_cards_over_is_kept_in_the_address(open_owned):
+    page, _, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=41&surprise=1&revealed=")
+    page.wait_for_selector("#pack-grid .bt.down")
+
+    def down():
+        return ["down" in t.get_attribute("class").split() for t in page.locator("#pack-grid .bt").all()]
+
+    page.locator("#pack-grid .art").nth(1).click()
+    assert page.url.endswith("&revealed=1")
+    page.reload()
+    page.wait_for_selector("#pack-grid .bt.down")
+    assert down() == [True, False]
+
+    page.click("#reveal-all-btn")
+    assert page.url.endswith("&revealed=0,1")
+    page.reload()
+    page.wait_for_selector("#pack-grid .bt")
+    assert down() == [False, False] and errors == []
+
+
+@pytest.mark.parametrize("sources, shown, total", [
+    ("ck", ["$0.75", "$2.00"], "$2.75"),
+    ("tcg", ["$1.25"], "$1.25"),
+])
+def test_a_price_source_turned_off_is_not_shown_or_counted(open_owned, sources, shown, total):
+    page, _, errors = open_owned(
+        CRACK_URL + "#set=blb&product=play&seed=1&surprise=0", cards=_priced(),
+        settings={"price_sources": sources})
+    page.wait_for_selector("#pack-grid .bt")
+
+    page.locator("#pack-grid .art").nth(0).click()
+    page.locator("#pack-grid .art").nth(1).click()
+
+    assert page.locator("#pack-grid .pr").all_inner_texts() == shown
+    assert total in page.inner_text("#pack-header")
+    assert page.inner_text("#pick-total") == total
     assert errors == []
 
 
@@ -830,9 +871,10 @@ def test_the_page_is_built_from_the_shared_parts(server, path):  # noqa: F811
     for asset in ("tokens.css", "components.css", "theme.js", "components.js", "card-parts.js"):
         stem, _, suffix = asset.rpartition(".")
         assert re.search(rf'="/static/{stem}(\.[0-9a-f]+)?\.{suffix}"', html), asset
-    for part in ('class="btn', 'class="tabs"', 'class="bt', 'class="pips"', 'class="pip',
-                 "DD.card.sheet.open("):
+    # The tile and the card sheet are the card parts', never the page's own markup.
+    for part in ('class="btn', 'class="tabs"', "DD.card.binderTile(", "DD.card.sheet.open("):
         assert part in html, part
+    assert 'class="bt' not in html and 'class="pips"' not in html
     styles = "".join(re.findall(r"<style>(.*?)</style>", html, re.S))
     assert styles and ":hover" not in _media_free(styles)
     assert [f for f in lint(STATIC) if f.file == "boosters.html"] == []
