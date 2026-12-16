@@ -84,7 +84,7 @@
     const template = [...lead, ...cols.map(c => c.w)].join(' ');
     // A tablet drops the columns that go under the name (under) and those only a desktop has room for (wide).
     const tabletTemplate = [...lead, ...cols.filter(c => !c.under && !c.wide).map(c => c.w)].join(' ');
-    const phoneTemplate = `${o.select ? '24px ' : ''}minmax(0, 1fr) ${o.phoneEnd || '80px'}`;
+    const phoneTemplate = `${o.select ? '24px ' : ''}minmax(0, 1fr) ${o.phoneEnd || '72px'}`;
     const classes = c => `c-${c.key}${c.r ? ' r' : ''}${c.under ? ' c-under' : ''}${c.wide ? ' c-wide' : ''}`;
     const head = (o.select ? `<span class="c-sel"><input type="checkbox" aria-label="Select all" data-selall ${o.sel.size && o.sel.size === all.length ? 'checked' : ''}></span>` : '') +
       cols.map(c => {

@@ -19,8 +19,8 @@
 .toolbar .count { margin-left: auto; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; background: none; border: 0; cursor: pointer; padding: 0 var(--space-2); min-height: var(--tap); }
 .toolbar .count b { color: var(--text); font-weight: var(--weight-strong); }
 @media (hover: hover) { .toolbar .count:hover { color: var(--text); } }
-/* The clear button sits left of the help button, inside the field. */
-.search .field { padding-right: calc(2 * var(--tap)); }
+/* The clear button sits left of the help button, inside the field, which makes room for it once it shows. */
+.search .field:not(:placeholder-shown) { padding-right: calc(2 * var(--tap)); }
 .search-clear { position: absolute; right: var(--tap); top: 0; width: var(--tap); height: 100%; border: 0; background: none; color: var(--text-muted); cursor: pointer; }
 .search-clear::before { content: "×"; }
 .search-error { margin: 0; padding: 0 var(--space-4); color: var(--danger); }
@@ -590,11 +590,15 @@ function renderSkeleton() {
     '<div class="trow skeleton-row" aria-hidden="true"><div class="skeleton-cell"></div></div>'.repeat(20));
 }
 
+function showChosenView() {
+  for (const b of $('view-toggle-group').children) b.setAttribute('aria-pressed', String(b.dataset.view === currentView));
+}
+
 function render() {
   dropScroll?.();
   dropScroll = repaint = null;
   document.body.classList.toggle('contain', _settings.image_display === 'contain');
-  for (const b of $('view-toggle-group').children) b.setAttribute('aria-pressed', String(b.dataset.view === currentView));
+  showChosenView();
   const grid = currentView === 'grid';
   $('grid-size').hidden = !grid;
   $('cols-btn').hidden = grid;
@@ -1567,8 +1571,10 @@ function restoreFiltersFromURL() {
 }
 
 (async () => {
-  [_settings] = await Promise.all([api('/api/settings'), loadWishlist()]);
+  // The URL's view is marked at once, whatever the reads below take.
   restoreFiltersFromURL();
+  showChosenView();
+  [_settings] = await Promise.all([api('/api/settings'), loadWishlist()]);
   fetchCollection();
   await loadContainerData();
 })();

@@ -859,6 +859,34 @@ MIXED = {"kind": "mixed", "id": None, "name": "mixed", "places": [
     {"kind": "unassigned", "id": None, "name": "Unassigned", "count": 1}]}
 
 
+def test_a_phone_shows_the_whole_search_hint_and_the_whole_status_line(page, monkeypatch):
+    monkeypatch.setitem(CARD, "location", MIXED)
+    monkeypatch.setitem(CARD, "status", "owned")
+    _on_a_phone(page)
+
+    hint_room, hint_width = page.locator("#search-input").evaluate("""el => {
+        const s = getComputedStyle(el), c = document.createElement('canvas').getContext('2d');
+        c.font = s.font;
+        return [el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight),
+                c.measureText(el.placeholder).width];
+    }""")
+    assert hint_width <= hint_room
+    # The row's end is the design's 72px, which leaves the name column the rest.
+    columns = page.locator("#vtbody .trow").first.evaluate("el => getComputedStyle(el).gridTemplateColumns")
+    assert columns.split()[-1] == "72px"
+
+
+def test_the_view_toggle_shows_the_chosen_view_while_the_rows_load(browser):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    p = ctx.new_page()
+    p.route("**/*", _fulfill)
+    p.route("**/api/settings", lambda route: None)  # never answered
+    p.goto("https://collection.test/collection?view=grid")
+
+    expect(p.locator('[data-view="grid"]')).to_have_attribute("aria-pressed", "true")
+    ctx.close()
+
+
 def test_a_phone_says_mixed_once_when_status_and_location_both_differ(page, monkeypatch):
     monkeypatch.setitem(CARD, "location", MIXED)
     monkeypatch.setitem(CARD, "status", "mixed")
