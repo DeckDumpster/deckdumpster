@@ -84,18 +84,13 @@
   const res = await fetch('/api/cubes');
   if (!res.ok) throw new Error('/api/cubes: HTTP ' + res.status);
   const cubes = await res.json();
-  const docs = await Promise.all(cubes.map(async c => {
-    const r = await fetch(`/api/cubes/${c.id}`);
-    if (!r.ok) throw new Error(`/api/cubes/${c.id}: HTTP ${r.status}`);
-    return r.json();
-  }));
-  rows = docs.map(d => ({
-    id: d.id, name: d.name, description: d.description || '', location: d.storage_location || '',
-    card_count: d.card_count,
-    held: d.lines.reduce((n, l) => n + l.counts.held, 0),
-    toBuy: d.lines.reduce((n, l) => n + l.counts.to_buy, 0),
-    total_value: d.total_value,
-    updated_at: d.updated_at,
-    packs: d.packs.length ? d.packs.map(p => p.name).join(', ') : 'no packs'}));
+  rows = cubes.map(c => ({
+    id: c.id, name: c.name, description: c.description || '', location: c.storage_location || '',
+    card_count: c.card_count,
+    held: c.held,
+    toBuy: c.to_buy,
+    total_value: c.total_value,
+    updated_at: c.updated_at,
+    packs: c.packs.length ? c.packs.map(p => p.name).join(', ') : 'no packs'}));
   render();
 })();

@@ -542,3 +542,34 @@ def test_the_v65_migration_gives_a_v64_database_cubes_empty_metadata(db_path):
     assert cube == before
     assert (cube["name"], cube["description"], cube["storage_location"]) == ("C", "d", "shelf")
     assert cube["source_rule"]["set_code"] == "tst" and cube["lines"][0]["qty"] == 3
+
+
+def test_the_cube_list_totals_each_cubes_lines_and_names_its_packs(db_path):
+    conn = sqlite3.connect(db_path)
+    ts = "2026-01-01T00:00:00Z"
+    conn.execute("INSERT INTO decks (name, state_id, created_at, updated_at) "
+                 "VALUES ('Pack', 1, ?, ?)", (ts, ts))
+    for status in ("owned", "ordered", "ordered", "owned"):
+        conn.execute("INSERT INTO collection (printing_id, finish, acquired_at, source, status) "
+                     "VALUES ('p1', 'nonfoil', ?, 'test', ?)", (ts, status))
+    ids = [r[0] for r in conn.execute("SELECT id FROM collection ORDER BY id")]
+    deck_id = conn.execute("SELECT id FROM decks").fetchone()[0]
+    conn.execute("INSERT INTO deck_cards (deck_id, collection_id, printing_id) VALUES (?, ?, 'p1')",
+                 (deck_id, ids[3]))
+    conn.commit()
+    conn.close()
+    full = call(db_path, "POST", "/api/cubes", {"name": "Full"})[1]["id"]
+    empty = call(db_path, "POST", "/api/cubes", {"name": "Empty"})[1]["id"]
+    call(db_path, "PUT", f"/api/cubes/{full}/lines/o1", {"qty": 9})
+    call(db_path, "POST", f"/api/cubes/{full}/add-packs", {"deck_ids": [deck_id]})
+    call(db_path, "POST", f"/api/cubes/{full}/hold", {"copy_ids": ids[:2]})
+
+    listed = {c["id"]: c for c in call(db_path, "GET", "/api/cubes")[1]}
+
+    for cube_id in (full, empty):
+        cube = call(db_path, "GET", f"/api/cubes/{cube_id}")[1]
+        for total, count in (("held", "held"), ("on_order", "held_on_order"), ("to_buy", "to_buy")):
+            assert listed[cube_id][total] == sum(ln["counts"][count] for ln in cube["lines"]), total
+        assert listed[cube_id]["packs"] == cube["packs"]
+    assert (listed[full]["held"], listed[full]["on_order"], listed[full]["to_buy"]) == (2, 1, 5)
+    assert [(p["id"], p["name"]) for p in listed[full]["packs"]] == [(deck_id, "Pack")]

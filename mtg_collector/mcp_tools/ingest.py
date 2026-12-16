@@ -259,10 +259,6 @@ def _commit_corners(tenant: _Tenant, args: dict) -> dict:
     # The page always sends one: a commit is always one batch.
     batch_uuid = args.get("batch_uuid") or str(uuid.uuid4())
     with _ingest_transaction(tenant) as conn:
-        printings = PrintingRepository(conn)
-        for card in args["cards"]:
-            if printings.get(card["printing_id"]) is None:
-                raise Refusal(f"unknown printing_id {card['printing_id']!r}")
         result = commit_corner_cards(conn, tenant.tenant_id, {**args, "batch_uuid": batch_uuid})
     return {**result, "batch_uuid": batch_uuid}
 
@@ -293,6 +289,8 @@ _COMMIT_PROPERTIES = {
     "commit": {"type": "boolean", "default": False},
     "deck_id": _ID,
     "binder_id": _ID,
+    "box_id": _ID,
+    "deck_zone": {**_STRING, "enum": ZONES},
 }
 _BATCH_PROPERTIES = {
     **_COMMIT_PROPERTIES,
@@ -300,12 +298,16 @@ _BATCH_PROPERTIES = {
     "product_type": _STRING,
     "batch_set_code": _STRING,
 }
+_DESTINATION_HELP = (
+    "deck_id, binder_id or box_id (at most one) puts the new copies there; with deck_id, "
+    "deck_zone is mainboard (the default), sideboard or commander."
+)
 _IMPORT_HELP = (
     "Without commit: true nothing is stored: each line comes back with what it resolved "
     "to, resolved and error, so it can be checked. To correct, edit the input or pass "
     "corrections, each naming a line's index and the printing_id it should be, or null "
     "to leave it out; then call again with commit: true. Lines that resolve to nothing "
-    "are not added. deck_id or binder_id (not both) puts the new copies there."
+    f"are not added. {_DESTINATION_HELP}"
 )
 _BATCH_IMPORT_HELP = (
     "A commit files the copies in one batch (batch_name, default dated; see "
@@ -332,14 +334,16 @@ TOOLS = (
         "card has card_idx, name, ocr_name, confidence (how sure OCR was of the least "
         "certain text it read, 0 to 1), notes, state (pending, chosen, skipped, filed, or "
         "already_ingested when the same image was filed before), printing_id and finish, "
-        "copy_id once filed, and candidates, most likely first.",
+        "copy_id once filed, crop (the card's box {x, y, w, h} in photo pixels, or null) and "
+        "candidates, most likely first. image_url is the path that serves the photo.",
         _object({"id": _ID}, ("id",)), _get_photo),
     ToolSpec(
         "list_photos",
         "Photos not yet in the collection, newest first, as the Recent page lists them "
-        "(under photos). With disambiguation true, instead every undecided card across "
+        "(under photos), each with image_url and each card with crop and confidence (as "
+        "get_photo gives them). With disambiguation true, instead every undecided card across "
         "all photos, as the Disambiguate page lists them (under cards: image_id, card_idx, "
-        "card_info, candidates).",
+        "card_info, candidates, crop, confidence, image_url).",
         _object({"disambiguation": {"type": "boolean"}}), _list_photos),
     ToolSpec(
         "confirm_photo_cards",
@@ -392,8 +396,12 @@ TOOLS = (
         "detect_corners",
         "Read a photo of card corners (rarity, number and set, bottom left), as Corner "
         "ingest does: image is the file's bytes in base64 and filename its name. Returns "
-        "cards, each resolved to a printing_id with foil and condition, skipped readings, "
-        "errors, and the image_key to give commit_corners. Nothing is added yet.",
+        "cards, each resolved to a printing_id with foil and condition; unresolved, every "
+        "other reading (rarity, collector_number, set and foil as read) with its reason: "
+        "incomplete, unknown_set, card_not_found or token_not_found; skipped readings, "
+        "errors, and the image_key to give commit_corners. Each card and unresolved "
+        "reading has corner_idx, its place in the reader's reply, and box {x, y, w, h} "
+        "in the upright photo's pixels, or null. Nothing is added yet.",
         _object({"filename": _STRING, "image": _STRING}, ("filename", "image")),
         _detect_corners),
     ToolSpec(
@@ -401,16 +409,20 @@ TOOLS = (
         "Add reviewed corner cards to the collection as one batch. image_key is from "
         "detect_corners; each card needs printing_id and may set foil and condition "
         "(detect_corners' card objects can be passed as they are). batch_uuid adds to "
-        "that batch, and without one a new batch is made; deck_id puts the copies in a "
-        "deck, in deck_zone. Returns added, batch_id and batch_uuid.",
+        "that batch, and without one a new batch is made. At most one of deck_id (in "
+        "deck_zone), binder_id, box_id and cube_id puts the copies there as well. A card "
+        "whose printing_id is missing or unknown is refused by its card_index, its "
+        "0-based place in cards. A refusal adds nothing. Returns added, batch_id and "
+        "batch_uuid.",
         _object(
             {"image_key": _STRING,
              "cards": {"type": "array", "minItems": 1, "items": {
-                 "type": "object", "required": ["printing_id"],
+                 "type": "object",
                  "properties": {"printing_id": _STRING, "foil": {"type": "boolean"},
                                 "condition": {**_STRING, "enum": list(CONDITIONS)}}}},
              "batch_uuid": _STRING, "deck_id": _ID,
-             "deck_zone": {**_STRING, "enum": ZONES}},
+             "deck_zone": {**_STRING, "enum": ZONES},
+             "binder_id": _ID, "box_id": _ID, "cube_id": _ID},
             ("image_key", "cards")),
         _commit_corners),
     ToolSpec(
@@ -435,7 +447,7 @@ TOOLS = (
         "commit: true. A commit creates each new order with its copies, ordered unless "
         "status says owned, in the order's batch; an order already stored gains only the "
         "copies it lacks. committed.order_ids names the orders that gained copies. "
-        "deck_id or binder_id (not both) puts the new copies there.",
+        f"{_DESTINATION_HELP}",
         _object({"text": _STRING,
                  "format": {**_STRING, "enum": list(ORDER_FORMATS)},
                  "corrections": {"type": "array", "items": _object(

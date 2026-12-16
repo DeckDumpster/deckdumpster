@@ -7,6 +7,8 @@ setting MTGC_FAKE_AGENT=1 in the environment.
 import hashlib
 from pathlib import Path
 
+from mtg_collector.services.corner_reading import split_corners
+
 RESPONSES = {
     "d6e51a55cb0d624587ae3ea8ddb6d360": {  # Brimstone Mage
         "cards": [
@@ -86,10 +88,11 @@ RESPONSES = {
 }
 
 
-#: Corner detections, as ``ClaudeVision.read_card_corners`` returns them.
+#: Corner readings, one object per corner as the model replies, box already in pixels.
 CORNER_RESPONSES = {
     "d6e51a55cb0d624587ae3ea8ddb6d360": [  # Brimstone Mage
-        {"rarity": "U", "collector_number": "0137", "set": "ROE", "foil": False},
+        {"rarity": "U", "collector_number": "0137", "set": "ROE", "foil": False,
+         "box": {"x": 24, "y": 600, "w": 110, "h": 40}},
     ],
 }
 
@@ -103,7 +106,7 @@ def read_card_corners(image_path: str) -> tuple[list[dict], list[dict]]:
     data = CORNER_RESPONSES.get(md5)
     if data is None:
         raise ValueError(f"No fake corner data for MD5={md5}")
-    return [dict(d) for d in data], []
+    return split_corners(data)
 
 
 def run_agent(

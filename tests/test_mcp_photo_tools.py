@@ -8,15 +8,21 @@ and a test waits on the pool's own idle signal.
 import base64
 import contextlib
 import hashlib
+import json
 import sqlite3
 import threading
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 from mtg_collector.cli import crack_pack_server as cps
+from mtg_collector.cli import ingest_corners
 from mtg_collector.services import fake_agent, ocr
+from mtg_collector.services.claude import ClaudeVision
+from mtg_collector.services.corner_reading import split_corners
 from mtg_collector.tenancy import images
 from mtg_collector.tenancy.apikey import NO_KEY_MESSAGE
 from mtg_collector.tenancy.fairpool import FairPool
@@ -168,6 +174,49 @@ def test_get_photo_shows_each_card_with_candidates_and_confidence(photos):
     assert card["confidence"] == 0.97
     assert card["state"] == "chosen" and card["printing_id"] == BRIMSTONE_ROE
     assert [c["printing_id"] for c in card["candidates"]] == [BRIMSTONE_ROE]
+
+
+def stored_crop(world, image_id):  # noqa: F811
+    [(crops,)] = mcp_world.query(
+        world.db, "SELECT crops FROM ingest_images WHERE id = ?", (image_id,))
+    return json.loads(crops)[0]
+
+
+def test_get_photo_gives_the_photos_url_and_each_cards_crop(photos):
+    image_id = recognised(photos)
+
+    photo = photos.ok("get_photo", id=image_id)
+
+    assert photo["image_url"] == "/api/ingest/image/brimstone.jpg"
+    box = stored_crop(photos, image_id)
+    assert set(box) == {"x", "y", "w", "h"}
+    assert photo["cards"][0]["crop"] == box
+
+
+def test_image_url_serves_the_photo_whatever_its_filename(photos, monkeypatch):
+    name = "my card #1? 100%.jpg"
+    monkeypatch.setattr(images, "exists", lambda *key: key in photos.store)
+    monkeypatch.setattr(images, "link", lambda tenant_id, kind, held: f"/held/{kind}/{len(held)}")
+    photo = photos.ok("get_photo", id=recognised(photos, name=name))
+
+    served = photos.client.get(
+        photo["image_url"], headers={"Authorization": f"Bearer {photos.tokens['alice']}"},
+        follow_redirects=False)
+
+    assert (served.status_code, served.headers["location"]) == (302, f"/held/ingest/{len(name)}")
+
+
+def test_list_photos_and_the_recent_route_give_each_cards_crop_and_confidence(photos):
+    image_id = recognised(photos)
+
+    [listed] = photos.ok("list_photos")["photos"]
+    [page] = photos.api("GET", "/api/ingest2/recent")
+
+    for photo in (listed, page):
+        [card] = photo["cards"]
+        assert card["confidence"] == 0.97
+        assert card["crop"] == stored_crop(photos, image_id)
+        assert photo["image_url"] == "/api/ingest/image/brimstone.jpg"
 
 
 def test_get_photo_lists_only_the_cards_that_can_be_decided(photos, monkeypatch):
@@ -376,6 +425,44 @@ def test_confirm_photo_cards_refuses_a_bad_choice_and_changes_nothing(photos, ca
     assert filed(photos) == []
 
 
+@pytest.mark.parametrize("kind,zone", [
+    ("box", None), ("binder", None), ("deck", None), ("deck", "sideboard")])
+def test_batch_ingest_puts_its_new_copies_where_named(photos, kind, zone):
+    image_id = recognised(photos)
+    holder = (photos.built_deck() if kind == "deck" else photos.api(
+        "POST", "/api/boxes" if kind == "box" else "/api/binders",
+        json={"name": "Shoebox"})["id"])
+
+    photos.api("POST", "/api/ingest2/batch-ingest", json={
+        "image_id": image_id, "assign_target": f"{kind}:{holder}",
+        **({"assign_zone": zone} if zone else {})})
+
+    [held] = mcp_world.query(
+        photos.db,
+        """SELECT c.box_id, c.binder_id, dc.deck_id, dc.zone FROM collection c
+           JOIN ingest_lineage il ON il.collection_id = c.id
+           LEFT JOIN deck_cards dc ON dc.collection_id = c.id""")
+    assert held == {
+        "box": (holder, None, None, None), "binder": (None, holder, None, None),
+        "deck": (None, None, holder, zone or "mainboard")}[kind]
+
+
+@pytest.mark.parametrize("fields,status", [
+    ({"assign_target": "box:999"}, 404),
+    ({"assign_target": "shelf:1"}, 400),
+    ({"assign_zone": "sideboard"}, 400),
+])
+def test_batch_ingest_refuses_a_destination_and_files_nothing(photos, fields, status):
+    image_id = recognised(photos)
+
+    r = photos.client.post(
+        "/api/ingest2/batch-ingest", json={"image_id": image_id, **fields},
+        headers={"Authorization": f"Bearer {photos.tokens['alice']}"})
+
+    assert r.status_code == status, r.text
+    assert filed(photos) == []
+
+
 def test_correct_photo_card_changes_the_printing_before_it_is_filed(photos):
     image_id = recognised(photos)
     other = photos.one["printing_id"]
@@ -427,6 +514,18 @@ def test_list_photos_narrowed_to_disambiguation_is_the_pages_list(photos, monkey
 
     assert cards == photos.api("GET", "/api/ingest2/pending-disambiguation")
     assert [(c["image_id"], c["card_idx"]) for c in cards] == [(image_id, 0)]
+
+
+def test_the_disambiguation_list_gives_each_cards_confidence_and_photo_url(photos, monkeypatch):
+    monkeypatch.setattr(cps, "_ingest_executor", None)
+    image_id = web_upload(photos)
+    web_process(photos, image_id)
+
+    cards = photos.ok("list_photos", disambiguation=True)["cards"]
+
+    assert cards[0]["confidence"] == 0.97
+    assert cards[0]["image_url"] == "/api/ingest/image/brimstone.jpg"
+    assert cards == photos.api("GET", "/api/ingest2/pending-disambiguation")
 
 
 # --- delete, reset, refinish -----------------------------------------------------
@@ -552,6 +651,103 @@ def test_detect_corners_returns_what_the_page_gets(photos):
     assert detected["image_key"] != web["image_key"]
 
 
+def web_detect(world):  # noqa: F811
+    return world.api("POST", "/api/corners/detect",
+                     files={"file": ("corners.jpg", BRIMSTONE.read_bytes(), "image/jpeg")})
+
+
+def reading(monkeypatch, *corners):
+    """Make the fake agent read these corners in BRIMSTONE."""
+    md5 = hashlib.md5(BRIMSTONE.read_bytes()).hexdigest()
+    monkeypatch.setitem(fake_agent.CORNER_RESPONSES, md5, list(corners))
+
+
+def test_detect_corners_says_where_in_the_photo_each_card_was_read(photos, monkeypatch):
+    first = {"x": 10, "y": 20, "w": 120, "h": 40}
+    second = {"x": 200, "y": 20, "w": 118, "h": 42}
+    brimstone = {"rarity": "U", "collector_number": "0137", "set": "ROE", "foil": False}
+    reading(monkeypatch, {**brimstone, "box": first}, {**brimstone, "box": second})
+
+    detected = detect(photos)
+
+    assert [(c["corner_idx"], c["box"]) for c in detected["cards"]] == [(0, first), (1, second)]
+    assert web_detect(photos)["cards"] == detected["cards"]
+
+
+def test_detect_corners_gives_every_unresolved_reading_as_data(photos, monkeypatch):
+    box = {"x": 1, "y": 2, "w": 3, "h": 4}
+    reading(
+        monkeypatch,
+        {"rarity": "C", "set": "ROE", "foil": False, "box": box},
+        {"rarity": "U", "collector_number": "0137", "set": "ZZZ", "foil": True},
+        {"rarity": "U", "collector_number": "0137", "set": "ROE", "foil": False},
+        {"rarity": "U", "collector_number": "9999", "set": "ROE", "foil": False},
+        {"rarity": "T", "collector_number": "9998", "set": "ROE", "foil": False},
+    )
+
+    detected = detect(photos)
+
+    fields = ("corner_idx", "box", "rarity", "collector_number", "set", "foil", "reason")
+    assert detected["unresolved"] == [dict(zip(fields, row)) for row in (
+        (0, box, "C", None, "ROE", False, "incomplete"),
+        (1, None, "U", "0137", "ZZZ", True, "unknown_set"),
+        (3, None, "U", "9999", "ROE", False, "card_not_found"),
+        (4, None, "T", "9998", "ROE", False, "token_not_found"),
+    )]
+    assert [c["corner_idx"] for c in detected["cards"]] == [2]
+    assert web_detect(photos)["unresolved"] == detected["unresolved"]
+    assert detected["skipped"] == [{"rarity": "C", "set": "ROE", "foil": False}]
+    assert detected["errors"] == [
+        "Unknown set code: ZZZ (run `mtg cache all` to populate)",
+        "Card not found: U 9999 ROE (run `mtg cache all` to populate)",
+        "Token not found: T 9998 in troe (run `mtg cache all` to refresh token data)",
+    ]
+
+
+def test_the_corner_reader_gives_each_box_in_the_upright_photos_pixels(tmp_path):
+    photo = tmp_path / "sideways.jpg"
+    exif = Image.Exif()
+    exif[0x0112] = 6  # stored sideways: shown upright it is 103 wide and 200 tall
+    Image.new("RGB", (200, 103)).save(photo, exif=exif)
+    corner = {"rarity": "U", "collector_number": "0137", "set": "ROE", "foil": False}
+    reply = json.dumps([
+        {**corner, "box": {"x": 0.1, "y": 0.5, "w": 0.25, "h": 0.1}},
+        corner,
+        {**corner, "box": {"x": 40, "y": 100, "w": 25, "h": 20}},  # not fractions
+        {**corner, "box": {"x": 0.5, "y": 0.5, "w": 0.5, "h": 0.5}},  # touches two edges
+    ])
+    sent = {}
+
+    def create(**request):
+        sent.update(request["messages"][0]["content"][0]["source"])
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=reply)])
+
+    reader = ClaudeVision(api_key="unused")
+    reader.client = SimpleNamespace(messages=SimpleNamespace(create=create))
+
+    detections, skipped = reader.read_card_corners(str(photo))
+
+    assert [d["box"] for d in detections] == [
+        {"x": 10, "y": 100, "w": 26, "h": 20}, None, None,
+        {"x": 52, "y": 100, "w": 51, "h": 100}]
+    model_saw = tmp_path / "sent.jpg"
+    model_saw.write_bytes(base64.b64decode(sent["data"]))
+    assert Image.open(model_saw).size == (103, 200)
+
+
+def test_the_ingest_corners_command_names_each_incomplete_reading(monkeypatch, capsys):
+    class Reader:
+        def read_card_corners(self, path):
+            return split_corners([{"rarity": "C", "set": "ROE", "foil": False}])
+
+    monkeypatch.setattr(ingest_corners, "ClaudeVision", Reader)
+
+    with pytest.raises(SystemExit):
+        ingest_corners.run(SimpleNamespace(images=[str(BRIMSTONE)]))
+
+    assert f"{BRIMSTONE}: {{'rarity': 'C', 'set': 'ROE'}}" in capsys.readouterr().out
+
+
 def test_commit_corners_commits_the_detected_cards_as_one_batch(photos):
     detected = detect(photos)
     cards = detected["cards"] + [{**detected["cards"][0], "foil": True}]
@@ -597,5 +793,85 @@ def test_commit_corners_refuses_and_adds_nothing(photos, change, message):
     arguments = {"image_key": detected["image_key"], "cards": detected["cards"], **change}
 
     assert message in photos.refused("commit_corners", **arguments)
+    assert filed(photos) == []
+    assert photos.api("GET", "/api/batches") == []
+
+
+#: Destination argument -> (the tool that makes one, the tool that lists it).
+CONTAINERS = {
+    "binder_id": ("create_binder", "get_binder", "binder"),
+    "box_id": ("create_box", "get_box", "box"),
+    "cube_id": ("create_cube", "get_cube", "cube"),
+}
+
+
+def make_container(world, key, name="Target"):  # noqa: F811
+    create, _, kind = CONTAINERS[key]
+    return world.ok(create, name=name)[kind]["id"]
+
+
+def held(world, key, container_id):  # noqa: F811
+    result = world.ok(CONTAINERS[key][1], id=container_id)
+    # A cube's copies are part of the cube; a binder's and box's sit beside it.
+    return {c["copy_id"] for c in result.get("copies", result.get("cube", {}).get("copies"))}
+
+
+def web_commit(world, **body):  # noqa: F811
+    return world.client.post("/api/corners/commit", json=body,
+                             headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+
+
+@pytest.mark.parametrize("key", CONTAINERS)
+def test_corner_commit_files_the_copies_in_the_named_container(photos, key):
+    detected = detect(photos)
+    cards = detected["cards"] * 2
+    container = make_container(photos, key)
+
+    tool = photos.ok("commit_corners", image_key=detected["image_key"], cards=cards,
+                     **{key: container})
+    by_tool = {a["entry_id"] for a in tool["added"]}
+    assert len(by_tool) == 2 and held(photos, key, container) == by_tool
+
+    web = web_commit(photos, image_key=detected["image_key"], cards=cards, **{key: container})
+    assert web.status_code == 200, web.text
+    by_web = {a["entry_id"] for a in web.json()["added"]}
+    assert len(by_web) == 2 and held(photos, key, container) == by_tool | by_web
+
+
+@pytest.mark.parametrize("destination", [
+    {"binder_id": 999},
+    {"box_id": 999},
+    {"cube_id": 999},
+    {"binder_id": "binder", "box_id": "box"},
+    {"deck_id": "deck", "cube_id": "cube"},
+])
+def test_corner_commit_to_a_bad_destination_adds_nothing(photos, destination):
+    detected = detect(photos)
+    made = {"binder": lambda: make_container(photos, "binder_id"),
+            "box": lambda: make_container(photos, "box_id"),
+            "cube": lambda: make_container(photos, "cube_id"),
+            "deck": lambda: photos.built_deck("Deck")}
+    destination = {k: made[v]() if isinstance(v, str) else v for k, v in destination.items()}
+    arguments = {"image_key": detected["image_key"], "cards": detected["cards"],
+                 "batch_uuid": "b-1", **destination}
+
+    photos.refused("commit_corners", **arguments)
+    assert web_commit(photos, **arguments).is_client_error
+    assert filed(photos) == []
+    assert photos.api("GET", "/api/batches") == []
+
+
+@pytest.mark.parametrize("bad", [{"printing_id": "no-such"}, {}])
+def test_corner_commit_names_the_card_it_cannot_resolve(photos, bad):
+    detected = detect(photos)
+    arguments = {"image_key": detected["image_key"], "cards": [*detected["cards"], bad],
+                 "batch_uuid": "b-1"}
+
+    web = web_commit(photos, **arguments)
+    refusal = photos.refused("commit_corners", **arguments)
+
+    assert web.status_code == 400, web.text
+    assert (web.json()["card_index"], web.json()["printing_id"]) == (1, bad.get("printing_id"))
+    assert "card_index 1" in refusal and repr(bad.get("printing_id")) in refusal
     assert filed(photos) == []
     assert photos.api("GET", "/api/batches") == []
