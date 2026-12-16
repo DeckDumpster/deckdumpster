@@ -78,6 +78,14 @@ def load(harness, theme=None):
     harness.wait_for_visible("#recent a")
 
 
+def no_callout(harness):
+    harness.db_exec("import sqlite3; c = sqlite3.connect('/data/collection.sqlite'); "
+                    "c.execute(\"UPDATE collection SET status = 'owned' WHERE status = 'ordered'\"); c.commit()")
+    harness.navigate("/")
+    harness.wait_for_text("0 awaiting delivery")
+    harness.assert_hidden("#callout")
+
+
 def themes(harness):
     seen = {}
     for theme in ("dark", "light"):
@@ -143,7 +151,9 @@ def price_source(harness):
     check(harness, page.inner_text("#value-label"),
           "Your collection, at TCGplayer market", "value label")
     harness.click_by_selector("#price-sources [data-v='tcg']")
-    harness.wait_for_visible(".toast")
+    # The page redraws the value and its line in place, and again from scratch.
+    harness.wait_for_text("at Card Kingdom buylist")
+    harness.wait_for_visible("#series-label")
     load(harness)
     check(harness, page.inner_text("#value-label"),
           "Your collection, at Card Kingdom buylist", "value label")
@@ -199,6 +209,7 @@ def phone(harness):
 
 
 def steps(harness):
+    no_callout(harness)
     harness.db_exec(_SEED)
     themes(harness)
     figures(harness)

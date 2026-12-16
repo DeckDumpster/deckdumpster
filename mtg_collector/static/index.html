@@ -122,7 +122,12 @@
 const $ = id => document.getElementById(id);
 const esc = DD.esc;
 const n = v => Number(v).toLocaleString('en-US');
-const money = v => '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// shared.js's formatPrice, verbatim: this page takes its parts from components.js, not shared.js.
+function formatPrice(value) {
+  const n = parseFloat(value);
+  if (!Number.isFinite(n)) return '$0.00';
+  return '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
 const plural = (count, word) => `${n(count)} ${word}${count === 1 ? '' : 's'}`;
 const shortDate = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const KIND = {
@@ -144,14 +149,14 @@ async function showValue(settings, summary) {
   const history = await read('/api/collection/growth?range=30');
   const ck = (settings.price_sources || '').split(',')[0] === 'ck';
   $('value-label').textContent = `Your collection, at ${ck ? 'Card Kingdom buylist' : 'TCGplayer market'}`;
-  $('value').textContent = money(summary.total_value);
+  $('value').textContent = formatPrice(summary.total_value);
   $('series-label').hidden = !ck;
   const vals = ck ? history.ck_values : [...history.tcg_values.slice(0, -1), summary.total_value];
   $('change').hidden = !history.dates.length;
   $('spark').innerHTML = '';
   if (!history.dates.length) return;
   const change = vals.at(-1) - vals[0];
-  $('change').innerHTML = `<b class="${change < 0 ? 'down' : ''}">${change < 0 ? '−' : '+'}${money(Math.abs(change))}</b> in 30 days`;
+  $('change').innerHTML = `<b class="${change < 0 ? 'down' : ''}">${change < 0 ? '−' : '+'}${formatPrice(Math.abs(change))}</b> in 30 days`;
   drawLine(vals, history.dates.map(d => shortDate(new Date(d + 'T12:00'))));
 }
 
@@ -163,7 +168,7 @@ function drawLine(vals, days) {
   const d = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
   const spark = $('spark');
   spark.dataset.vals = vals.join(',');
-  spark.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Collection value, last 30 days: ${money(vals[0])} to ${money(vals.at(-1))}">
+  spark.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Collection value, last 30 days: ${formatPrice(vals[0])} to ${formatPrice(vals.at(-1))}">
     <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
     <line y1="0" y2="${H}" stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke" visibility="hidden"/></svg><span class="tip" hidden></span>`;
   const cross = spark.querySelector('line'), tip = spark.querySelector('.tip');
@@ -175,7 +180,7 @@ function drawLine(vals, days) {
     cross.setAttribute('visibility', 'visible');
     tip.hidden = false;
     tip.style.left = Math.max(50, Math.min(box.width - 50, x(i) / W * box.width)) + 'px';
-    tip.innerHTML = `${esc(days[i])}: <b>${money(vals[i])}</b>`;
+    tip.innerHTML = `${esc(days[i])}: <b>${formatPrice(vals[i])}</b>`;
   };
   spark.onpointerdown = spark.onpointermove = show;
   // A lifted finger leaves its reading on screen; a mouse moving away takes it.
@@ -211,7 +216,7 @@ async function showListCount(kind) {
 async function showSealed() {
   const stats = await read('/api/sealed/collection/stats');
   $('n-sealed').textContent = n(stats.total_quantity);
-  $('d-sealed').textContent = `Worth ${money(stats.market_value)}`;
+  $('d-sealed').textContent = `Worth ${formatPrice(stats.market_value)}`;
 }
 
 async function showOrders() {
