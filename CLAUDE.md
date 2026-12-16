@@ -729,6 +729,13 @@ the booster pages get each card's `owned` per finish from `db/browse_cards.py`
 ### Rarity / set border gradients
 Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. The shared tile has its own `getSetColor`; `crack_pack.html` keeps `buildCardBadges` for its picks list only.
 
+### Design tokens
+A rebuilt page is written in `static/tokens.css`'s variables and loads `static/theme.js` in
+`<head>` before it (dark by default; `ddTheme.set('dark'|'light'|'system')`). A page that loads
+`tokens.css` comes under the lint for literal colours, type sizes and radii, as does everything it
+loads (`tests/design_lint.py`, run by `tests/test_design_lint.py`). `/static/tokens.html` shows
+the tokens in both themes.
+
 ### Price formatting
 Use `formatPrice(value)` from `shared.js` for any USD display — it returns `"$3,667.51"` (thousands separators, two decimals). Pages that don't yet import `shared.js` define an inline copy at the top of their script block. The four-decimal API-cost label in `recent.html` is the only deliberate exception.
 
