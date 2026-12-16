@@ -117,10 +117,7 @@ body.contain .thumb img, body.contain .tile img { object-fit: contain; object-po
 .field-row .select, .field-row .field { width: 100%; }
 .add-collection-form { display: grid; gap: var(--space-2); }
 .add-collection-form > * { min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); color: var(--text); }
-.printing-list { display: grid; gap: var(--space-2); }
-.printing-option { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--space-3); align-items: center; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
-.printing-option.current { border-color: var(--accent); cursor: default; }
-.printing-option img { width: 48px; border-radius: var(--radius-sm); }
+.pick-list { display: grid; gap: var(--space-2); }
 </style>
 </head>
 <body>
@@ -956,7 +953,7 @@ async function openCard(card, opener) {
     oracle_text: detail.oracle_text, power: detail.power, toughness: detail.toughness, keywords: detail.keywords };
   const series = Object.fromEntries(Object.entries(history).map(([k, points]) => [k, points.map(p => [p.date, p.price])]));
   const ctx = {
-    copies: () => seen.copies.map(sheetCopy),
+    copies: () => seen.copies.map(DD.card.copyOf),
     history: () => series,
     flavor: () => [detail.flavor_text],
     wish: () => {
@@ -971,17 +968,6 @@ async function openCard(card, opener) {
     }, copies: seen.copies }),
   };
   DD.card.sheet.open(shown, ctx, { opener });
-}
-
-// A copy as /api/collection/copies gives it, in the sheet's shape.
-function sheetCopy(c) {
-  const where = c.cube_id ? { kind: 'cube', name: c.cube_name } : c.deck_id ? { kind: 'deck', name: c.deck_name }
-    : c.binder_id ? { kind: 'binder', name: c.binder_name } : c.box_id ? { kind: 'box', name: c.box_name }
-    : c.status === 'ordered' && c.order_id ? { kind: 'order', name: c.seller_name || `#${c.order_number}` } : { kind: 'unassigned' };
-  return { id: c.id, finish: c.finish, cond: CONDITION[c.condition] || c.condition, status: c.status, where,
-    paid: c.purchase_price, seller: c.seller_name, sale: c.sale_price,
-    order: c.order_id && { id: c.order_id,
-      label: `${c.seller_name || ''} #${c.order_number || ''}${c.order_date ? ` (${c.order_date})` : ''}` }, allowed_statuses: c.allowed_statuses, status_allows_delete: c.status_allows_delete };
 }
 
 // A copy still in the collection: it can be filed, refinished or given another printing.
@@ -1039,10 +1025,10 @@ function openSheetOf(html) {
 // Which of the owned copies is to be marked.
 function pickCopySheet(copies, to, reload) {
   const rows = copies.map(c => {
-    const { cond, where } = sheetCopy(c);
+    const { cond, where } = DD.card.copyOf(c);
     return `<button type="button" class="btn copy-pick" data-c="${c.id}">#${c.id} · ${esc(finishLabel(c.finish))} · ${esc(cond)} · ${esc(where.name || 'Free')}</button>`;
   }).join('');
-  const { host, layer } = openSheetOf(`<h2>Which copy?</h2><div class="printing-list">${rows}</div>
+  const { host, layer } = openSheetOf(`<h2>Which copy?</h2><div class="pick-list">${rows}</div>
     <div class="foot"><button type="button" class="btn" data-close>Cancel</button></div>`);
   host.addEventListener('click', e => {
     const picked = e.target.closest('.copy-pick');
@@ -1086,15 +1072,11 @@ function finishSheet(copy, reload) {
 
 async function printingSheet(card, copy, reload) {
   const printings = await api(`/api/printings/by-oracle/${card.oracle_id}`);
-  const { host, layer } = openSheetOf(`<h2>Change printing</h2><div class="printing-list">${printings.map(p => `
-    <div class="printing-option${p.printing_id === copy.printing_id ? ' current' : ''}" data-pid="${esc(p.printing_id)}" tabindex="0">
-    <img src="${esc((p.image_uri || '').replace('/large/', '/small/'))}" alt="" loading="lazy">
-    <div><div><i class="ss ss-${esc(DD.keyrune(p.set_code))} r-${esc(p.rarity)}"></i> ${esc(p.set_name)} (${esc(p.set_code.toUpperCase())}) #${esc(p.collector_number)}</div>
-    <div class="muted">${p.owned_count > 0 ? `Owned: ${p.owned_count}` : 'Not owned'}${p.printing_id === copy.printing_id ? ' · Current' : ''}</div></div></div>`).join('')}</div>`);
+  const { host, layer } = openSheetOf(`<h2>Change printing</h2>${DD.card.printingPicker(printings, copy.printing_id)}`);
   host.addEventListener('click', async e => {
-    const option = e.target.closest('.printing-option:not(.current)');
+    const option = e.target.closest('[data-printing][aria-current="false"]');
     if (!option) return;
-    await send(`/api/collection/${copy.id}`, 'PUT', { printing_id: option.dataset.pid });
+    await send(`/api/collection/${copy.id}`, 'PUT', { printing_id: option.dataset.printing });
     layer.close();
     await reload();
   });
@@ -1320,6 +1302,9 @@ function openWishlist(opener) {
       draw();
       repaint?.();
     }
+  });
+  host.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.matches('.wl-entry')) e.target.click();
   });
   draw();
 }

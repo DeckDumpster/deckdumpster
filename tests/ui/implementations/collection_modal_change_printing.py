@@ -26,12 +26,12 @@ def steps(harness):
     harness.click_by_selector(".copyrow >> nth=0")
     harness.click_by_selector(".copysheet [data-act='copymore']")
     harness.click_by_text("Change printing")
-    harness.wait_for_visible(".printing-list")
-    # Verify printings are listed with Current badge
-    harness.assert_text_present("Current")
+    harness.wait_for_visible(".printings")
+    # The printing the copy has now is marked
+    harness.assert_visible('.printings [data-printing][aria-current="true"]')
     harness.screenshot("picker_open_in_modal")
     # Click a different printing
-    harness.click_by_selector(".printing-option:not(.current)")
+    harness.click_by_selector('.printings [data-printing][aria-current="false"] >> nth=0')
     # After changing, the modal refreshes — only 1 copy remains
     harness.wait_for_text("1 of ", timeout=5_000)
     harness.assert_element_count(".copyrow", 1)

@@ -1421,7 +1421,7 @@ def test_a_sold_copy_is_not_offered_to_another_printing(page):
     _menu(page, "copymore").filter(has_text="Change printing").click()
 
     expect(page.get_by_text("A sold copy can't change printing")).to_be_visible()
-    assert page.locator(".printing-list").count() == 0
+    assert page.locator(".printings").count() == 0
 
 
 def test_a_received_copy_still_links_its_order_and_says_what_it_sold_for(page):
@@ -1585,6 +1585,65 @@ def test_a_refusal_is_said_in_a_toast_not_a_browser_alert(page):
     # The refusal still stops the action loudly, as it did behind the alert.
     assert page.errors == ["/api/collection/5/receive: HTTP 400"]
     page.errors.clear()
+
+
+def test_another_printing_is_chosen_by_its_art(page):
+    printing = {"set_code": "m11", "set_name": "Magic 2011", "collector_number": "149",
+                "image_uri": "https://img.test/b.jpg", "owned_count": 0}
+    _serve_json(page, "**/api/printings/by-oracle/*",
+                [{**printing, "printing_id": COPY.get("printing_id", "p-bolt")}, {**printing, "printing_id": "p-new"}])
+    seen = _writes(page, "**/api/collection/5")
+    _open_copy(page)
+    _copy_menu(page, "copymore").filter(has_text="Change printing").click()
+
+    page.locator('.printings [data-printing="p-new"]').click()
+    expect(page.locator(".printings")).to_have_count(0)
+
+    assert seen == [("PUT", "/api/collection/5", {"printing_id": "p-new"})]
+
+
+@pytest.mark.parametrize("cell, term", [(".c-set [data-q^='s:']", "s:m10"), (".c-set [data-q^='r:']", "r:")])
+def test_a_tap_on_a_value_in_a_row_searches_for_it_without_opening_the_card(page, cell, term):
+    asked = _asked_for(page, lambda: page.locator(f"#vtbody {cell}").first.click())
+
+    assert asked.startswith(term)
+    expect(page.locator("#search-input")).to_have_value(asked)
+    assert page.locator(".cardsheet").count() == 0
+
+
+def test_share_links_the_selected_printings_and_want_adds_only_the_unwanted(page):
+    wanted = {**CARD, "printing_id": "p-0", "name": "Card 0", "collector_number": "1"}
+    other = {**CARD, "printing_id": "p-1", "name": "Card 1", "collector_number": "2"}
+    _serve_json(page, "**/api/wishlist?*", [{"id": 1, "name": "Card 0", "oracle_id": "x", "printing_id": "p-0"}])
+    _serve_json(page, "**/api/shorten?*", {"short_url": "https://s.test/abc"})
+    seen = _writes(page, "**/api/wishlist/bulk", {"added": [], "errors": []})
+    _rows(page, [wanted, other])
+    page.reload()
+    page.locator("#vtbody .trow .nm").first.wait_for()
+    _more(page, "Select cards")
+    page.locator("[data-selall]").check()
+
+    with page.expect_request("**/api/shorten?*") as shortened:
+        page.locator("#sel-share-btn").click()
+    expect(page.locator("#sel-share-result a")).to_have_attribute("href", "https://s.test/abc")
+    url = parse_qs(urlparse(shortened.value.url).query)["url"][0]
+    assert parse_qs(urlparse(url).query)["q"] == ["(s:m10 cn:1) or (s:m10 cn:2)"]
+
+    with page.expect_response("**/api/wishlist/bulk"):
+        page.locator("#sel-want-btn").click()
+    assert seen == [("POST", "/api/wishlist/bulk",
+                     {"cards": [{"name": "Card 1", "set_code": "m10", "collector_number": "2"}]})]
+
+
+def test_enter_on_a_wishlist_row_opens_the_card(page):
+    _serve_json(page, "**/api/wishlist?*", [{"id": 1, "name": "Bolt", "oracle_id": "x", "printing_id": "p-bolt"}])
+    page.reload()
+    page.locator("#vtbody .trow .nm").first.wait_for()
+    _more(page, re.compile("Wishlist"))
+
+    page.locator(".wl-entry").press("Enter")
+
+    expect(page.locator(".cardsheet")).to_be_visible()
 
 
 def test_a_set_keyrune_has_no_symbol_for_borrows_its_parents(page):

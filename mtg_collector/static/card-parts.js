@@ -403,6 +403,8 @@
     const href = id && `/${{ deck: 'decks', cube: 'cubes', binder: 'binders', box: 'boxes', order: 'orders' }[kind]}/${id}`;
     const cond = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'D' }[c.condition] || c.condition;
     return { id: c.id, finish: c.finish, cond, status: c.status, where: { kind, name, href }, paid: c.purchase_price, seller: c.seller_name,
+      sale: c.sale_price,
+      order: c.order_id && { id: c.order_id, label: `${c.seller_name || ''} #${c.order_number || ''}${c.order_date ? ` (${c.order_date})` : ''}` },
       allowed_statuses: c.allowed_statuses, status_allows_delete: c.status_allows_delete };
   }
 

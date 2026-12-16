@@ -572,7 +572,7 @@ TODAY = {
 
 
 @pytest.mark.parametrize("path", [
-    "/binders/1", "/boxes/1", "/cubes/1", "/deck-builder/1", "/disambiguate", "/recent"])
+    "/binders/1", "/boxes/1", "/collection", "/cubes/1", "/deck-builder/1", "/disambiguate", "/recent"])
 def test_the_card_dropdown_looks_as_before_on_a_page_outside_the_tokens(browser, server, path):
     # The stylesheets alone decide this, so the page's scripts stay off.
     ctx = browser.new_context(java_script_enabled=False)

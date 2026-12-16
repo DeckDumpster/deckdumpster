@@ -5,7 +5,7 @@ involves:
   - 'copies container in modal (id #copies-container)'
   - '"Change" button in copy section (class .change-printing-btn)'
   - 'printing picker list (class .printing-picker-list)'
-  - 'printing option for a different set (class .printing-option)'
+  - 'printing option for a different set ([data-printing] in .printings)'
 fixture_data:
   card_name: "Unstoppable Slasher"
   search_term: "Unstoppable"
