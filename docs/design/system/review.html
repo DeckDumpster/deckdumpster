@@ -312,6 +312,7 @@ function act(k, el) {
   if (k === 'reprocess') return DD.openSheet(sheet, `<h2>Read ${esc(x.filename)} again?</h2><p>The photo is recognised from the start. Its decision${x.state === 'chosen' ? `, ${esc(cand(x).name)},` : ''} is dropped${x.copy ? ', and the copy it filed is removed' : ''}.</p><div class="foot"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" data-do="reprocess">Read again</button></div>`);
   if (k === 'delete') return DD.openSheet(sheet, `<h2>Delete ${esc(x.filename)}?</h2><p>The photo and its reading are deleted. Copies already filed from it stay in the collection.</p><div class="foot"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" data-do="delete">Delete photo</button></div>`);
   if (k === 'upload') { location.href = 'upload.html'; return; }
+  if (k === 'corners') { location.href = 'corners.html'; return; }
   toast({ corners: 'Opens Add by corners: read a row of card corners at once', batches: 'Opens Batches', usage: 'Tokens and cost by model, this month' }[k] || k);
 }
 

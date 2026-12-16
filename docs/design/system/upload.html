@@ -208,6 +208,7 @@ function wire() {
     if (k === 'stopcam') return stopcam();
     if (k === 'shoot') return shoot();
     if (k === 'review') { location.href = 'review.html'; return; }
+    if (k === 'corners') { location.href = 'corners.html'; return; }
     toast({ corners: 'Opens Add by corners: read a row of card corners at once', batches: 'Opens Batches' }[k] || k);
   });
   addEventListener('keydown', e => { if (STREAM && (e.key === ' ' || e.key === 'Enter') && !e.target.matches('input')) { e.preventDefault(); shoot(); } });
