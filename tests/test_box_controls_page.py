@@ -52,7 +52,7 @@ def page(browser, db_path):  # noqa: F811
             file = STATIC / url.path.removeprefix("/static/")
         elif url.path.startswith("/card/"):
             file = STATIC / "card_detail.html"
-        elif url.path.startswith("/deck-builder/"):
+        elif url.path.startswith("/decks/"):
             file = STATIC / "deck_builder.html"
         elif url.path.startswith("/binders/"):
             file = STATIC / "binder.html"
@@ -155,7 +155,7 @@ def test_the_completeness_panel_names_a_boxed_copy_and_leaves_it_boxed(page, db_
                  "VALUES (?, 'p1', 'mainboard', 3)", (deck,))
     conn.commit()
     conn.close()
-    page.goto(f"{ORIGIN}/deck-builder/{deck}")
+    page.goto(f"{ORIGIN}/decks/{deck}")
     page.wait_for_selector("#btn-reassemble-all", state="attached")
 
     assert page.locator('.location-tag[data-cid="2"]').text_content() == "Box: Bulk"
@@ -187,7 +187,7 @@ def test_the_deck_picker_offers_no_boxed_copy(page, db_path):  # noqa: F811
     conn.execute("UPDATE decks SET state_id = ? WHERE id = ?", (DECK_STATE_CONSTRUCTED, deck))
     conn.commit()
     conn.close()
-    page.goto(f"{ORIGIN}/deck-builder/{deck}")
+    page.goto(f"{ORIGIN}/decks/{deck}")
     page.click("#add-card-btn")
 
     page.fill("#picker-search", "bolt")

@@ -1,12 +1,10 @@
 # Scenario: Add and remove cards from a commander deck
 #
 # Related:
-#   issues: []
+#   issues: [846]
 #   pull_requests: []
 
 description: >
-  In the deck builder, I can click "+ Add Card" to open a search modal.
-  Typing a card name shows matching owned cards. Clicking "Add" on a
-  result adds it to the deck list grouped by card type. The card count
-  increments. I can then remove the card by clicking the X button on
-  its row, which decrements the count back to 0.
+  In the deck builder, typing an owned card's name offers it under the search
+  box. Adding it raises the deck's count; opening its row and choosing "Remove
+  from the deck" lowers the count again.

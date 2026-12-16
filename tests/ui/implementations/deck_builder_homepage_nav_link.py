@@ -14,7 +14,7 @@ def steps(harness):
     # Click the Deck builder link
     harness.click_by_text("Deck builder")
     # Wait for the deck builder page to load
-    harness.wait_for_text("New Commander Deck")
+    harness.wait_for_text("New Commander deck")
     # Verify the create form rendered
-    harness.assert_text_present("Create Deck")
+    harness.assert_visible("#create")
     harness.screenshot("final_state")

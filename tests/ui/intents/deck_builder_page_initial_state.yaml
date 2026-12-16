@@ -1,12 +1,11 @@
-# Scenario: Deck builder create form renders correctly
+# Scenario: The start-a-deck page renders correctly
 #
 # Related:
-#   issues: []
+#   issues: [846]
 #   pull_requests: []
 
 description: >
-  When I navigate to /deck-builder, I see a centered create form with
-  a "New Commander Deck" heading, a commander search input with placeholder
-  "Search your collection...", a deck state dropdown (Idea/Ready/Constructed)
-  defaulting to Idea, and a disabled Create Deck button. The
-  site header includes a "Build" nav link.
+  When I navigate to /deck-builder, I see a "New Commander deck" heading, a
+  search box, the commanders I own as card images, a name field, a "Start from"
+  choice that begins at an empty plan, and a Create button naming the chosen
+  commander.

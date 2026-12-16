@@ -2556,6 +2556,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 self._api_builder_search(int(did), params)
             else:
                 self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/deck-builder/") and path.endswith(("/build", "/owned")):
+            did, _, what = path[len("/api/deck-builder/"):].rpartition("/")
+            if did.isdigit():
+                self._api_builder_page_read(int(did), what, params)
+            else:
+                self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/deck-builder/") and path.endswith("/mana-analysis"):
             did = path[len("/api/deck-builder/"):-len("/mana-analysis")]
             if did.isdigit():
@@ -3046,6 +3052,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._boxes_route("PUT", path)
         elif path.startswith("/api/cubes"):
             self._cubes_route("PUT", path)
+        elif path.startswith("/api/deck-builder/") and path.endswith("/basics"):
+            did = path[len("/api/deck-builder/"):-len("/basics")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_builder_set_basics(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/deck-builder/") and path.endswith("/category"):
             did = path[len("/api/deck-builder/"):-len("/category")]
             if did.isdigit():
@@ -5991,6 +6006,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         printing_id = data.get("printing_id")
         zone = data.get("zone", "mainboard")
         categories = data.get("categories")
+        new = bool(data.get("new"))
         if bool(collection_id) == bool(printing_id):
             self._send_json({"error": "collection_id or printing_id is required"}, 400)
             return
@@ -6005,9 +6021,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 if printing_id:
                     result = svc.add_planned(deck_id, printing_id, categories)
                 elif categories:
-                    result = svc.add_card(deck_id, collection_id, categories, zone)
-                elif deck["format"] == "commander":
-                    svc.add_card(deck_id, collection_id, zone=zone)
+                    result = svc.add_card(deck_id, collection_id, categories, zone, new=new)
+                elif new or deck["format"] == "commander":
+                    svc.add_card(deck_id, collection_id, zone=zone, new=new)
                     result = {"ok": True, "added": 1}
                 else:
                     result = {"ok": True,
@@ -6042,8 +6058,56 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             conn.close()
         self._send_json(result)
 
+    def _api_builder_page_read(self, deck_id: int, what: str, params: dict):
+        """The builder page's two reads: the deck as it draws it, and owned cards by name."""
+        from mtg_collector.services.deck_builder import DeckBuilderService
+
+        conn = self._get_conn()
+        try:
+            svc = DeckBuilderService(conn)
+            result = (svc.build_view(deck_id) if what == "build"
+                      else svc.owned_by_name(deck_id, params.get("q", [""])[0].strip()))
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 404)
+            return
+        finally:
+            conn.close()
+        self._send_json(result)
+
+    def _api_builder_set_basics(self, deck_id: int, data: dict):
+        """Set how many of each basic land the deck has."""
+        from mtg_collector.services.deck_builder import CardRefused, DeckBuilderService
+
+        conn = self._get_conn()
+        try:
+            short = DeckBuilderService(conn).set_basics(
+                deck_id, {name: int(n) for name, n in data.items()})
+        except CardRefused as e:
+            self._send_json({"error": str(e), "refusal": e.refusal}, 409)
+            return
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 400)
+            return
+        finally:
+            conn.close()
+        self._send_json({"ok": True, "short": short})
+
     def _api_builder_remove_card(self, deck_id: int, data: dict):
-        """Remove a card from the deck."""
+        """Remove a copy from the deck, or a card with its planned lines."""
+        oracle_id = data.get("oracle_id")
+        if oracle_id:
+            from mtg_collector.services.deck_builder import DeckBuilderService
+
+            conn = self._get_conn()
+            try:
+                removed = DeckBuilderService(conn).cut(deck_id, oracle_id)
+            except ValueError as e:
+                self._send_json({"error": str(e)}, 409)
+                return
+            finally:
+                conn.close()
+            self._send_json({"ok": True, "removed": removed})
+            return
         collection_id = data.get("collection_id")
         if not collection_id:
             self._send_json({"error": "collection_id is required"}, 400)

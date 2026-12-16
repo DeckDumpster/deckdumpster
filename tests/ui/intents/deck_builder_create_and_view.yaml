@@ -1,13 +1,10 @@
-# Scenario: Create a commander deck and view builder layout
+# Scenario: Create a commander deck and view the builder
 #
 # Related:
-#   issues: []
+#   issues: [846]
 #   pull_requests: []
 
 description: >
-  After selecting a commander and clicking Create Deck, the page
-  transitions to builder mode showing a two-column layout. The left
-  column displays the commander's card image. The right column shows
-  the deck name (defaulting to the commander name), a card count
-  badge showing "0/100", and a "Commander" section listing the
-  commander. An "+ Add Card" button is available.
+  After choosing a commander and clicking Create, the builder page shows the
+  commander's art, a deck named "<first name>’s deck", its count of 100, that it
+  is planning, and the template's categories.

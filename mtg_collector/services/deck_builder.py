@@ -6,6 +6,7 @@ import re
 import sqlite3
 
 from mtg_collector.db.card_entry import owned_copies, shown_printing
+from mtg_collector.db.enrich import enrich_columns, enrich_joins
 from mtg_collector.db.models import (
     DECK_STATE_CONSTRUCTED,
     FREE_COPY_SQL,
@@ -13,6 +14,9 @@ from mtg_collector.db.models import (
     STATE_NAME_TO_ID,
     Deck,
     DeckRepository,
+    _empty_copies,
+    _short_and_to_buy,
+    _sorted_copies,
     touch_containers,
 )
 from mtg_collector.utils import now_iso
@@ -150,6 +154,12 @@ def parse_basic_counts(data: dict) -> dict[str, int]:
     if not counts:
         raise ValueError("Specify at least one basic land count")
     return counts
+
+
+def _is_land(type_line: str | None) -> bool:
+    """A land the mana curve leaves out; a land creature is a spell."""
+    words = (type_line or "").lower()
+    return "land" in words and "creature" not in words
 
 
 class DeckBuilderService:
@@ -421,7 +431,7 @@ class DeckBuilderService:
         """
         rows = self.conn.execute(
             """SELECT p.oracle_id, c.name, c.type_line, c.oracle_text, x.planned,
-                      SUM(x.quantity) AS total, SUM(x.main) AS main
+                      MIN(p.printing_id) AS printing_id, SUM(x.quantity) AS total, SUM(x.main) AS main
                FROM (
                  SELECT printing_id, 1 AS planned, quantity,
                         CASE WHEN zone = 'sideboard' THEN 0 ELSE quantity END AS main
@@ -440,7 +450,8 @@ class DeckBuilderService:
         for r in rows:
             card = cards.setdefault(r["oracle_id"], {
                 "oracle_id": r["oracle_id"], "name": r["name"], "type_line": r["type_line"],
-                "oracle_text": r["oracle_text"], "planned": 0, "held": 0,
+                "oracle_text": r["oracle_text"], "printing_id": r["printing_id"],
+                "planned": 0, "held": 0,
                 "planned_main": 0, "held_main": 0})
             kind = "planned" if r["planned"] else "held"
             card[kind] = r["total"]
@@ -525,7 +536,9 @@ class DeckBuilderService:
         have = cards.get(card["oracle_id"], {"planned": 0, "held": 0, "quantity": 0})
         is_commander = card["oracle_id"] == deck["commander_oracle_id"]
         if card["name"] not in self.BASIC_LAND_NAMES:
-            present = have["held"] if copy else have["held"] or have["planned"] or is_commander
+            # A plan that names a card more than once takes a copy for each.
+            present = (have["held"] >= max(have["planned"], 1) if copy
+                       else have["held"] or have["planned"] or is_commander)
             if present:
                 raise CardRefused(
                     f"Singleton violation: {card['name']} is already in the deck",
@@ -617,8 +630,7 @@ class DeckBuilderService:
         nonland_count = 0
         curve: dict[int, int] = {}
         for card in cards:
-            type_line = (card.get("type_line") or "").lower()
-            if "land" in type_line and "creature" not in type_line:
+            if _is_land(card.get("type_line")):
                 continue
             nonland_count += card["quantity"]
             cmc = int(card.get("cmc") or 0)
@@ -810,8 +822,12 @@ class DeckBuilderService:
         )
 
     def add_card(self, deck_id: int, collection_id: int,
-                 categories: list[str] | None = None, zone: str = "mainboard") -> dict:
-        """Put a copy in the deck, unless the deck refuses the card."""
+                 categories: list[str] | None = None, zone: str = "mainboard",
+                 new: bool = False) -> dict:
+        """Put a copy in the deck, unless the deck refuses the card.
+
+        ``new`` adds a card to the deck rather than a copy to one of its lines, so a
+        card the deck already lists is a second copy even with no copy held."""
         deck = self.repo.get(deck_id)
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
@@ -832,7 +848,7 @@ class DeckBuilderService:
         card = dict(card_row)
         # Before the copy moves: assigning afterwards would refuse with it already in.
         self._check_categories(deck, categories)
-        self._check_new_card(deck, card, zone, copy=True)
+        self._check_new_card(deck, card, zone, copy=not new)
 
         self.hold_copy(deck_id, collection_id, zone)
         self.conn.commit()
@@ -913,7 +929,7 @@ class DeckBuilderService:
         """Browse owned legendary creatures with rich filtering.
 
         Filters: colors, colors_min, colors_max, cmc_max, set_before, set_after,
-                 type, text, name, sort (name|cmc|set-date|colors), limit.
+                 type, text, name, sort (name|cmc|set-date|colors|recent), limit.
         """
         conditions = [
             "col.status = 'owned'",
@@ -968,6 +984,7 @@ class DeckBuilderService:
             "cmc": "c.cmc, c.name",
             "set-date": "MIN(s.released_at), c.name",
             "colors": "json_array_length(c.color_identity) DESC, c.name",
+            "recent": "MAX(col.acquired_at) DESC, c.name",
         }
         order_by = sort_map.get(filters.get("sort", "name"), "c.name")
         limit = int(filters.get("limit", 25))
@@ -997,6 +1014,289 @@ class DeckBuilderService:
             shown = shown_printing(self.conn, result["oracle_id"], owned[result["oracle_id"]])
             result.update(dict(shown))
         return results
+
+    # ===== The builder page =====
+
+    #: How many free copies the page offers for a category that is short.
+    SUGGESTIONS_SHOWN = 3
+
+    def build_view(self, deck_id: int) -> dict:
+        """What the builder page draws: the commander, one line per card with where its
+        copy stands, and each template category's count with free copies for a gap.
+
+        A line that is ``short`` can be filled by copies on order (``ordered`` of
+        them), then by free ones (``free_ids``), then by ones a deck, cube, binder or
+        box holds; ``to_buy`` is what no owned copy can fill.  Its ``status`` is the
+        first of those that applies: ``free``, ``order``, ``away`` (``place`` says
+        which) or ``buy``; a line with nothing short is ``in``.  The commander is not
+        a line.  Reading moves no copy."""
+        deck = self.repo.get(deck_id)
+        if not deck:
+            raise ValueError(f"Deck not found: {deck_id}")
+        cards = self._deck_cards(deck_id)
+        filed = self._filed(deck)
+        commander_id = deck["commander_oracle_id"]
+        wanted = set(cards) | ({commander_id} if commander_id else set())
+        by_card, _ = _sorted_copies(
+            self.conn,
+            "p.oracle_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(sorted(wanted)),),
+            lambda r: r["deck_id"] == deck_id,
+            lambda r: {"zone": r["deck_zone"]})
+
+        planned: dict[str, list] = {}
+        for row in self.repo.get_expected_cards(deck_id):
+            planned.setdefault(row["oracle_id"], []).append(row)
+
+        lines = []
+        for oracle_id, card in cards.items():
+            if oracle_id == commander_id:
+                continue
+            copies = by_card.get(oracle_id) or _empty_copies()
+            held = copies["held"]
+            plan_rows = planned.get(oracle_id, [])
+            # A card planned or held only in the sideboard is listed and not counted.
+            quantity = card["quantity"]
+            asked = quantity or card["planned"] or card["held"]
+            on_order = len(copies["held_on_order"]) + len(copies["on_order"])
+            short, to_buy = _short_and_to_buy(
+                asked, len(held), on_order + len(copies["free"]) + len(copies["elsewhere"]))
+            ordered = min(short, on_order)
+            free_ids = [c["copy_id"] for c in copies["free"][:short - ordered]]
+            line = {"oracle_id": oracle_id, "name": card["name"], "quantity": quantity,
+                    "sideboard": not quantity, "category": self._category(card, filed),
+                    "basic": card["name"] in self.BASIC_LAND_NAMES,
+                    "land": _is_land(card["type_line"]),
+                    "planned": card["planned"], "held": len(held),
+                    "held_ids": [c["copy_id"] for c in held], "short": short,
+                    "ordered": ordered, "to_buy": to_buy,
+                    "off_plan": bool(planned) and len(held) > card["planned"],
+                    "free_ids": free_ids, "place": None, "status": "in"}
+            if short:
+                if free_ids:
+                    line["status"] = "free"
+                elif ordered:
+                    line["status"] = "order"
+                elif copies["elsewhere"]:
+                    line["status"], line["place"] = "away", self._place(copies["elsewhere"])
+                else:
+                    line["status"] = "buy"
+            shown = plan_rows[0] if plan_rows else None
+            own = held or copies["held_on_order"] or copies["free"]
+            line["_shown"] = ((shown["printing_id"], shown["finish"]) if shown
+                              else (own[0]["printing_id"], own[0]["finish"]) if own
+                              else (card["printing_id"], "nonfoil"))
+            lines.append(line)
+
+        commander = None
+        if commander_id:
+            copies = by_card.get(commander_id) or _empty_copies()
+            printing_id = deck["commander_printing_id"] or shown_printing(
+                self.conn, commander_id,
+                owned_copies(self.conn, [commander_id])[commander_id])["printing_id"]
+            commander = {"oracle_id": commander_id, "assigned": bool(copies["held"]),
+                         "_shown": (printing_id, copies["held"][0]["finish"]
+                                    if copies["held"] else "nonfoil")}
+
+        self._describe(lines + ([commander] if commander else []))
+
+        # The template is the ninety-nine: the commander is not counted against it.
+        categories = [
+            {**c, "suggestions": []} for c in self._category_counts(
+                deck, {o: c for o, c in cards.items() if o != commander_id}, filed)]
+        if any(c["gap"] > 0 for c in categories):
+            found = self._suggestions(deck, cards, filed)
+            for c in categories:
+                if c["gap"] > 0:
+                    c["suggestions"] = found[c["name"]][:self.SUGGESTIONS_SHOWN]
+        return {"deck": deck, "commander": commander,
+                "color_identity": self._commander_colors(deck),
+                "has_plan": bool(planned), "lines": lines, "categories": categories}
+
+    @staticmethod
+    def _place(elsewhere: list[dict]) -> dict:
+        """The one place to take a short line's copy from: a binder or box before a
+        deck, and a cube, which gives none up, last."""
+        def kind(holder):
+            return "cube" if holder.get("cube_id") else holder["kind"]
+
+        rank = {"binder": 0, "box": 0, "deck": 1, "cube": 2}
+        copy = min(elsewhere, key=lambda c: (rank[kind(c["holder"])], c["copy_id"]))
+        holder = copy["holder"]
+        return {"kind": kind(holder), "copy_id": copy["copy_id"],
+                "name": holder["cube_name"] if holder.get("cube_id") else holder["name"]}
+
+    def _describe(self, rows: list[dict]) -> None:
+        """Give each row with a ``_shown`` (printing, finish) what a card list draws:
+        the card's facts, the printing's, and its prices in that finish."""
+        shown = [row.pop("_shown") for row in rows]
+        foil = "json_extract(j.value, '$[1]') IN ('foil', 'etched')"
+        found = self.conn.execute(
+            f"""SELECT j.key AS at, p.printing_id, c.name, c.type_line, c.mana_cost, c.cmc,
+                       c.color_identity, c.oracle_text, p.set_code, s.set_name,
+                       p.collector_number, p.rarity, p.image_uri, p.layout, p.artist, p.finishes,
+                       p.border_color, p.frame_effects, p.full_art, p.promo,
+                       {enrich_columns(foil)}
+               FROM json_each(?) j
+               JOIN printings p ON p.printing_id = json_extract(j.value, '$[0]')
+               JOIN cards c ON c.oracle_id = p.oracle_id
+               JOIN sets s ON s.set_code = p.set_code
+               {' '.join(enrich_joins(foil))}""",
+            (json.dumps(shown),),
+        ).fetchall()
+        for facts in found:
+            row = rows[facts["at"]]
+            row.update({k: facts[k] for k in facts.keys() if k != "at"})
+            row["color_identity"] = _colors(row["color_identity"])
+
+    def owned_by_name(self, deck_id: int, query: str) -> list[dict]:
+        """Cards the caller owns whose name holds ``query``, each with a free copy's id
+        where there is one, those first.  The deck's colours do not narrow them: the
+        add says why it refuses one."""
+        if not self.repo.get(deck_id):
+            raise ValueError(f"Deck not found: {deck_id}")
+        free = f"MIN(CASE WHEN {FREE_COPY_SQL} THEN col.id END)"
+        rows = self.conn.execute(
+            f"""SELECT c.oracle_id, c.name, c.type_line, c.mana_cost, c.color_identity,
+                       {free} AS collection_id, MIN(col.id) AS any_copy
+               FROM cards c
+               JOIN printings p ON p.oracle_id = c.oracle_id
+               JOIN collection col ON col.printing_id = p.printing_id
+               WHERE c.name LIKE ? ESCAPE '\\' AND col.status = 'owned'
+               GROUP BY c.oracle_id
+               ORDER BY collection_id IS NULL, c.name
+               LIMIT 6""",
+            ("%" + re.sub(r"([\\%_])", r"\\\1", query) + "%",),
+        ).fetchall()
+        results = []
+        for r in rows:
+            card = dict(r)
+            copy = card["collection_id"] or card["any_copy"]
+            del card["any_copy"]
+            card.update(self.conn.execute(
+                "SELECT p.printing_id, p.image_uri FROM collection col"
+                " JOIN printings p ON p.printing_id = col.printing_id WHERE col.id = ?",
+                (copy,)).fetchone())
+            card["color_identity"] = _colors(card["color_identity"])
+            results.append(card)
+        return results
+
+    def cut(self, deck_id: int, oracle_id: str) -> int:
+        """Take a card off the deck: its planned lines and the copies it holds, which
+        are free again.  Returns how many copies were released."""
+        if not self.repo.get(deck_id):
+            raise ValueError(f"Deck not found: {deck_id}")
+        held = [r["collection_id"] for r in self.conn.execute(
+            """SELECT dc.collection_id FROM deck_cards dc
+               JOIN printings p ON p.printing_id = dc.printing_id
+               WHERE dc.deck_id = ? AND p.oracle_id = ? AND dc.collection_id IS NOT NULL""",
+            (deck_id, oracle_id)).fetchall()]
+        for zone in ("mainboard", "sideboard", "commander"):
+            self.repo.remove_expected_cards_by_oracle(deck_id, oracle_id, zone)
+        released = self.repo.remove_cards(deck_id, held)
+        self.conn.execute(
+            """DELETE FROM deck_cards WHERE deck_id = ? AND collection_id IS NULL
+               AND printing_id IN (SELECT printing_id FROM printings WHERE oracle_id = ?)""",
+            (deck_id, oracle_id))
+        self.repo.update(deck_id, {})
+        self.conn.commit()
+        return released
+
+    def set_basics(self, deck_id: int, counts: dict[str, int]) -> dict[str, int]:
+        """Make the deck's mainboard hold each named basic land ``counts`` times.
+
+        Copies past the count are released; a higher count takes free copies, and
+        what none can fill stays on the plan.  A constructed deck with no plan gets
+        copies only, and the answer is how many of each it holds that came out short.
+        Raises ``CardRefused`` when the deck would pass 100 cards."""
+        deck = self.repo.get(deck_id)
+        if not deck:
+            raise ValueError(f"Deck not found: {deck_id}")
+        unknown = set(counts) - self.BASIC_LAND_NAMES
+        if unknown or any(n < 0 for n in counts.values()):
+            raise ValueError(f"Counts are of basic lands, none negative: {counts}")
+        cards = self._deck_cards(deck_id)
+        named = {name: self.conn.execute(
+            "SELECT oracle_id FROM cards WHERE name = ?", (name,)).fetchone() for name in counts}
+        total = bool(deck["commander_oracle_id"]) + sum(
+            c["quantity"] for o, c in cards.items() if o != deck["commander_oracle_id"])
+        unchanged = set()
+        for name, n in counts.items():
+            have = cards.get(named[name]["oracle_id"], {}).get("quantity", 0) if named[name] else 0
+            total += n - have
+            if n == have:
+                unchanged.add(name)
+        if deck["format"] == "commander" and total > DECK_SIZE:
+            raise CardRefused(f"The deck would have {total} cards", "deck_full", count=total)
+
+        plans = (deck["state_id"] != DECK_STATE_CONSTRUCTED
+                 or bool(self.repo.get_expected_cards(deck_id)))
+        short = {}
+        # A count left alone leaves that land's printings and copies as they are.
+        for name, n in counts.items():
+            if name in unchanged:
+                continue
+            if not named[name]:
+                if n:
+                    raise ValueError(f"Card not found: {name}")
+                continue
+            oracle_id = named[name]["oracle_id"]
+            held = [r["collection_id"] for r in self.conn.execute(
+                """SELECT dc.collection_id FROM deck_cards dc
+                   JOIN printings p ON p.printing_id = dc.printing_id
+                   WHERE dc.deck_id = ? AND p.oracle_id = ? AND dc.zone = 'mainboard'
+                     AND dc.collection_id IS NOT NULL ORDER BY dc.id""",
+                (deck_id, oracle_id)).fetchall()]
+            self.repo.remove_cards(deck_id, held[n:])
+            free = [r["id"] for r in self._free_copies(name, max(0, n - len(held)))]
+            self.repo.add_cards(deck_id, free)
+            if plans:
+                self._plan_basic(deck_id, oracle_id, n)
+            elif len(held[:n]) + len(free) < n:
+                short[name] = len(held[:n]) + len(free)
+        self.repo.update(deck_id, {})
+        self.conn.commit()
+        return short
+
+    def _plan_basic(self, deck_id: int, oracle_id: str, quantity: int) -> None:
+        """Make the mainboard plan ``quantity`` of a basic land.
+
+        Planned lines keep their printings: more goes on the first of them, fewer
+        comes off the last.  With none yet, the line is in a printing the deck holds,
+        else one the caller owns, else the newest."""
+        planned = self.conn.execute(
+            """SELECT e.id, e.quantity FROM deck_expected_cards e
+               JOIN printings p ON p.printing_id = e.printing_id
+               WHERE e.deck_id = ? AND p.oracle_id = ? AND e.zone = 'mainboard'
+               ORDER BY e.id""",
+            (deck_id, oracle_id)).fetchall()
+        if planned:
+            more = quantity - sum(line["quantity"] for line in planned)
+            if more > 0:
+                planned = [planned[0]]
+            for line in reversed(planned):
+                new = max(0, line["quantity"] + more)
+                more -= new - line["quantity"]
+                if new:
+                    self.conn.execute("UPDATE deck_expected_cards SET quantity = ? WHERE id = ?",
+                                      (new, line["id"]))
+                else:
+                    self.conn.execute("DELETE FROM deck_expected_cards WHERE id = ?", (line["id"],))
+            return
+        if not quantity:
+            return
+        held = {r["printing_id"] for r in self.conn.execute(
+            """SELECT dc.printing_id FROM deck_cards dc
+               JOIN printings p ON p.printing_id = dc.printing_id
+               WHERE dc.deck_id = ? AND p.oracle_id = ?""",
+            (deck_id, oracle_id))}
+        pick = shown_printing(
+            self.conn, oracle_id, held or owned_copies(self.conn, [oracle_id])[oracle_id])
+        self.repo.add_expected_cards(deck_id, [pick["printing_id"]])
+        self.conn.execute(
+            "UPDATE deck_expected_cards SET quantity = ? WHERE deck_id = ?"
+            " AND printing_id = ? AND zone = 'mainboard'",
+            (quantity, deck_id, pick["printing_id"]))
 
     def _commander_colors(self, deck: dict) -> list[str] | None:
         """The commander's colour identity, which bounds the deck; None with no
@@ -1333,11 +1633,8 @@ class DeckBuilderService:
         curve = {}
 
         for card in cards:
-            type_line = (card["type_line"] or "").lower()
-            is_land = "land" in type_line and "creature" not in type_line
-
             quantity = card["quantity"]
-            if is_land:
+            if _is_land(card["type_line"]):
                 land_count += quantity
                 continue
 
