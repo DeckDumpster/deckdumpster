@@ -49,7 +49,7 @@ function wirePosition(sheet, id, after) {
   const say = text => {
     const line = sheet.el.querySelector('#poserr');
     line.textContent = text;
-    line.classList.toggle('error', !!text);
+    line.style.color = text ? 'var(--danger)' : '';
   };
   // One save at a time, so an earlier pair never lands after a later one.
   let saving = Promise.resolve();
@@ -65,7 +65,7 @@ function wirePosition(sheet, id, after) {
     try {
       await binderPage.request(`/api/binders/${binderPage.row().id}/cards/${id}`, 'PUT', pair);
     } catch (e) {
-      say(e.message);
+      say('');
       DD.toast(e.message);
       return;
     }

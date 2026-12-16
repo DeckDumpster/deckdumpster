@@ -615,8 +615,8 @@ It owns the header, the search (the only filter, applied in the page), the views
 group and sort, selecting, the move (which warns when a copy leaves a deck), Add cards, Edit, Delete
 and the card sheet. `binder.js` and `box.js` pass what differs: the form, the headed facts, and the
 binder's Pages view (its default: pockets, empty ones fillable, copies in no pocket after), Page and
-slot sort, and page/slot fields in the card sheet. Cards a row, view, sort and group are remembered
-per kind.
+slot sort, and page/slot fields in the card sheet. View, sort and group are remembered per kind; cards
+a row is the one count every list shares. A refusal is said in a toast and nowhere else.
 
 ### Binder writes
 The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:

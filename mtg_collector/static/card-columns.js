@@ -4,6 +4,7 @@
 //
 //   DD.cols.row(c, { cls, title, qty, nm })  one line; c needs i, qty, name, mana_cost
 //   DD.cols.render(sections, row)            sections: [{ id, name, n, icon, subs: [{ name, icon, rows }] } or { …, rows }]
+//                                            (a section with no name has no heading)
 //   DD.cols.measure(rowsHtml)                the column width the rows need, at the 95th percentile (one name in twenty truncates)
 //   DD.cols.layout(el, host, colw)           columns as many as fit, never so many a short list spreads to a few rows each
 (function () {
@@ -15,7 +16,7 @@
   }
 
   function render(sections, rowFn) {
-    return `<div class="colcards">${sections.map(g => `<section class="cgroup"><h2 id="g-${esc(g.id)}">${g.icon || ''}${esc(g.name)}<span class="num">${g.n ?? g.rows.length}</span></h2>
+    return `<div class="colcards">${sections.map(g => `<section class="cgroup">${g.name ? `<h2 id="g-${esc(g.id)}">${g.icon || ''}${esc(g.name)}<span class="num">${g.n ?? g.rows.length}</span></h2>` : ''}
       ${g.subs ? g.subs.map(s => `<h3>${s.icon || ''}${esc(s.name)} · ${s.n ?? s.rows.length}</h3>${s.rows.map(rowFn).join('')}`).join('') : g.rows.map(rowFn).join('')}</section>`).join('')}</div>`;
   }
 
