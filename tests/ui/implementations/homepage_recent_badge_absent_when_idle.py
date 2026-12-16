@@ -1,29 +1,31 @@
 """
 Hand-written implementation for homepage_recent_badge_absent_when_idle.
-Verifies that when no cards are in READY_FOR_OCR or PROCESSING state,
-no processing badge appears next to the Recent link, and the link
-is still navigable.
+With no photo processing no link carries a badge; with one waiting, the
+Photos (upload) link shows the count and Recent photos carries none.
+"""
+
+_SEED = """
+import sqlite3
+col = sqlite3.connect('/data/collection.sqlite')
+col.execute("INSERT INTO ingest_images (filename, stored_name, md5, status, created_at, updated_at) "
+            "VALUES ('h.jpg', 'h.jpg', 'home-badge', 'READY_FOR_OCR', '2099-01-01', '2099-01-01')")
+col.commit()
 """
 
 
 def steps(harness):
-    # Navigate to homepage
     harness.navigate("/")
+    harness.wait_for_visible("#image-display [aria-pressed='true']")
+    harness.assert_element_count(".lk .badge", 0)
+    harness.assert_text_absent("reading")
 
-    # Wait for page to fully load (settings pills become active)
-    harness.wait_for_visible("#image-display-pills .pill.active")
+    harness.db_exec(_SEED)
+    harness.navigate("/")
+    harness.wait_for_visible("a[href='/upload'] .badge")
+    harness.assert_element_count("a[href='/upload'] .badge:text-is('1 reading')", 1)
+    harness.assert_element_count("a[href='/recent'] .badge", 0)
 
-    # Verify Recent link is visible
-    harness.assert_text_present("Recent")
-
-    # Verify no badge element exists (no READY_FOR_OCR or PROCESSING)
-    harness.assert_hidden("#recent-badge-wrap .badge")
-
-    # Verify the word "processing" does not appear on the page
-    harness.assert_text_absent("processing")
-
-    # Click Recent link to confirm it is navigable
     harness.click_by_selector("a[href='/recent']")
-    harness.wait_for_text("Recent")
+    harness.wait_for_text("Review")
 
     harness.screenshot("final_state")

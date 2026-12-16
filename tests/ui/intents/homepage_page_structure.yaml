@@ -1,6 +1,8 @@
-# Scenario: Homepage displays all navigation groups and settings
+# Scenario: Homepage shows the collection, its links and its settings
 
 description: >
-  When I visit the homepage, I can see three navigation groups labeled
-  "Collection", "Analysis", and "Add Cards", each containing their expected
-  links with subtitle descriptions, and a Settings section below.
+  When I visit the homepage I see my collection's value with its 30-day
+  line, my counts, the orders awaiting delivery, every link grouped under
+  Collection, Add cards and Analysis, my last five batches and my settings,
+  in either theme. At phone width the links go two a row without their
+  lines.

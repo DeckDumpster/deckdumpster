@@ -56,7 +56,7 @@ ASSET_CACHE = "public, max-age=31536000, immutable"
 
 #: The element that says "this is the app". A 200 alone proves nothing: an error
 #: page, a maintenance shell and an Access interstitial are all 200s.
-MARKER = "<title>MTG Collection Tools</title>"
+MARKER = "<title>deckdumpster</title>"
 DOCUMENT_BODY = f'<!doctype html>{MARKER}<link rel="stylesheet" href="{ASSET_URL}">'
 #: The asset bytes, which are what the two sides are compared on now.
 ASSET_BYTES = "body{color:#e0e0e0}\n"

@@ -1,0 +1,4 @@
+start_page: /recent
+involves:
+  - "#item [data-act='itemmore']"
+  - "delete sheet"
