@@ -655,3 +655,83 @@ def test_commit_corners_refuses_and_adds_nothing(photos, change, message):
     assert message in photos.refused("commit_corners", **arguments)
     assert filed(photos) == []
     assert photos.api("GET", "/api/batches") == []
+
+
+#: Destination argument -> (the tool that makes one, the tool that lists it).
+CONTAINERS = {
+    "binder_id": ("create_binder", "get_binder", "binder"),
+    "box_id": ("create_box", "get_box", "box"),
+    "cube_id": ("create_cube", "get_cube", "cube"),
+}
+
+
+def make_container(world, key, name="Target"):  # noqa: F811
+    create, _, kind = CONTAINERS[key]
+    return world.ok(create, name=name)[kind]["id"]
+
+
+def held(world, key, container_id):  # noqa: F811
+    result = world.ok(CONTAINERS[key][1], id=container_id)
+    # A cube's copies are part of the cube; a binder's and box's sit beside it.
+    return {c["copy_id"] for c in result.get("copies", result.get("cube", {}).get("copies"))}
+
+
+def web_commit(world, **body):  # noqa: F811
+    return world.client.post("/api/corners/commit", json=body,
+                             headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+
+
+@pytest.mark.parametrize("key", CONTAINERS)
+def test_corner_commit_files_the_copies_in_the_named_container(photos, key):
+    detected = detect(photos)
+    cards = detected["cards"] * 2
+    container = make_container(photos, key)
+
+    tool = photos.ok("commit_corners", image_key=detected["image_key"], cards=cards,
+                     **{key: container})
+    by_tool = {a["entry_id"] for a in tool["added"]}
+    assert len(by_tool) == 2 and held(photos, key, container) == by_tool
+
+    web = web_commit(photos, image_key=detected["image_key"], cards=cards, **{key: container})
+    assert web.status_code == 200, web.text
+    by_web = {a["entry_id"] for a in web.json()["added"]}
+    assert len(by_web) == 2 and held(photos, key, container) == by_tool | by_web
+
+
+@pytest.mark.parametrize("destination", [
+    {"binder_id": 999},
+    {"box_id": 999},
+    {"cube_id": 999},
+    {"binder_id": "binder", "box_id": "box"},
+    {"deck_id": "deck", "cube_id": "cube"},
+])
+def test_corner_commit_to_a_bad_destination_adds_nothing(photos, destination):
+    detected = detect(photos)
+    made = {"binder": lambda: make_container(photos, "binder_id"),
+            "box": lambda: make_container(photos, "box_id"),
+            "cube": lambda: make_container(photos, "cube_id"),
+            "deck": lambda: photos.built_deck("Deck")}
+    destination = {k: made[v]() if isinstance(v, str) else v for k, v in destination.items()}
+    arguments = {"image_key": detected["image_key"], "cards": detected["cards"],
+                 "batch_uuid": "b-1", **destination}
+
+    photos.refused("commit_corners", **arguments)
+    assert web_commit(photos, **arguments).is_client_error
+    assert filed(photos) == []
+    assert photos.api("GET", "/api/batches") == []
+
+
+@pytest.mark.parametrize("bad", [{"printing_id": "no-such"}, {}])
+def test_corner_commit_names_the_card_it_cannot_resolve(photos, bad):
+    detected = detect(photos)
+    arguments = {"image_key": detected["image_key"], "cards": [*detected["cards"], bad],
+                 "batch_uuid": "b-1"}
+
+    web = web_commit(photos, **arguments)
+    refusal = photos.refused("commit_corners", **arguments)
+
+    assert web.status_code == 400, web.text
+    assert (web.json()["card_index"], web.json()["printing_id"]) == (1, bad.get("printing_id"))
+    assert "card_index 1" in refusal and repr(bad.get("printing_id")) in refusal
+    assert filed(photos) == []
+    assert photos.api("GET", "/api/batches") == []

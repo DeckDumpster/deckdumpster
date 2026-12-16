@@ -259,10 +259,6 @@ def _commit_corners(tenant: _Tenant, args: dict) -> dict:
     # The page always sends one: a commit is always one batch.
     batch_uuid = args.get("batch_uuid") or str(uuid.uuid4())
     with _ingest_transaction(tenant) as conn:
-        printings = PrintingRepository(conn)
-        for card in args["cards"]:
-            if printings.get(card["printing_id"]) is None:
-                raise Refusal(f"unknown printing_id {card['printing_id']!r}")
         result = commit_corner_cards(conn, tenant.tenant_id, {**args, "batch_uuid": batch_uuid})
     return {**result, "batch_uuid": batch_uuid}
 
@@ -403,16 +399,20 @@ TOOLS = (
         "Add reviewed corner cards to the collection as one batch. image_key is from "
         "detect_corners; each card needs printing_id and may set foil and condition "
         "(detect_corners' card objects can be passed as they are). batch_uuid adds to "
-        "that batch, and without one a new batch is made; deck_id puts the copies in a "
-        "deck, in deck_zone. Returns added, batch_id and batch_uuid.",
+        "that batch, and without one a new batch is made. At most one of deck_id (in "
+        "deck_zone), binder_id, box_id and cube_id puts the copies there as well. A card "
+        "whose printing_id is missing or unknown is refused by its card_index, its "
+        "0-based place in cards. A refusal adds nothing. Returns added, batch_id and "
+        "batch_uuid.",
         _object(
             {"image_key": _STRING,
              "cards": {"type": "array", "minItems": 1, "items": {
-                 "type": "object", "required": ["printing_id"],
+                 "type": "object",
                  "properties": {"printing_id": _STRING, "foil": {"type": "boolean"},
                                 "condition": {**_STRING, "enum": list(CONDITIONS)}}}},
              "batch_uuid": _STRING, "deck_id": _ID,
-             "deck_zone": {**_STRING, "enum": ZONES}},
+             "deck_zone": {**_STRING, "enum": ZONES},
+             "binder_id": _ID, "box_id": _ID, "cube_id": _ID},
             ("image_key", "cards")),
         _commit_corners),
     ToolSpec(
