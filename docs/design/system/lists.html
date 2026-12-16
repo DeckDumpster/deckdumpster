@@ -53,6 +53,27 @@
 .itiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: var(--space-3); }
 .itile { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; min-width: 0; }
 .itile:hover { border-color: var(--accent); }
+/* Sealed: a product image leads a row; a tile is the product image, its count and standing. */
+.ctable .lead.sl { width: 40px; } .lead.sl img { width: 36px; height: 36px; object-fit: contain; display: block; }
+.stile { padding: var(--space-2); } .stile .simg { position: relative; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; background: var(--surface-2); border-radius: var(--radius-sm); overflow: hidden; }
+.stile .simg img { width: 100%; height: 100%; object-fit: contain; } .stile .simg .q { position: absolute; right: 6px; top: 6px; } .stile .simg .st { position: absolute; left: 6px; top: 6px; }
+.stile h3 { font-size: var(--text-sm); }
+@media (max-width: 599px) { body[data-k=sealed] .ctable .c-price .sub { display: none; } }
+/* The sealed product sheet. */
+.sl-head { display: flex; gap: var(--space-3); align-items: flex-start; } .sl-head img { width: 88px; height: 88px; object-fit: contain; flex: none; background: var(--surface-2); border-radius: var(--radius-sm); }
+.sl-head h2 { margin: 0 0 var(--space-1); } .sl-head p { margin: 0; font-size: var(--text-sm); }
+.sl-facts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin: var(--space-3) 0; } .sl-facts > div { display: grid; gap: 2px; padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius); }
+.sl-facts b { font-size: var(--text-lg); } .sl-facts small { font-size: var(--text-xs); }
+.sl-h { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); } .sl-p { margin: 0; font-size: var(--text-sm); }
+.contents { margin: 0; padding-left: var(--space-4); font-size: var(--text-sm); display: grid; gap: 2px; }
+.entries { display: grid; gap: var(--space-2); }
+.entry { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); font-size: var(--text-sm); }
+.entry .em { flex: 1 1 140px; min-width: 0; font-size: var(--text-xs); } .entry .end { display: flex; gap: var(--space-1); margin-left: auto; } .entry .end .btn { height: 30px; padding: 0 var(--space-2); }
+.entry .enote { flex-basis: 100%; margin: 0; font-size: var(--text-xs); }
+.picks { display: grid; gap: var(--space-1); margin-top: var(--space-2); max-height: 50vh; overflow: auto; }
+.pick { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2); border: 1px solid transparent; border-radius: var(--radius); background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.pick:hover { background: var(--surface-2); } .pick.on { border-color: var(--border); } .pick img, .pick > span:first-child:empty { width: 40px; height: 40px; object-fit: contain; flex: none; }
+.pick > span:last-of-type { display: grid; min-width: 0; } .pick small { font-size: var(--text-xs); } .pick .btn { margin-left: auto; }
 .itile .top { display: flex; gap: var(--space-2); align-items: flex-start; justify-content: space-between; }
 .itile h3 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-strong); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .itile .lead { width: auto; flex: none; }
@@ -91,7 +112,7 @@
 <header class="site">
   <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
   <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
-  <nav id="nav"><a href="collection.html">Collection</a><a href="lists.html?k=decks" data-k="decks">Decks</a><a href="lists.html?k=cubes" data-k="cubes">Cubes</a><a href="lists.html?k=binders" data-k="binders">Binders</a><a href="lists.html?k=boxes" data-k="boxes">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="lists.html?k=sets" data-k="sets">Sets</a><a href="upload.html" data-k="batches">Add cards</a></nav>
+  <nav id="nav"><a href="collection.html">Collection</a><a href="lists.html?k=decks" data-k="decks">Decks</a><a href="lists.html?k=cubes" data-k="cubes">Cubes</a><a href="lists.html?k=binders" data-k="binders">Binders</a><a href="lists.html?k=boxes" data-k="boxes">Boxes</a><a href="lists.html?k=sealed" data-k="sealed">Sealed</a><a href="lists.html?k=orders" data-k="orders">Orders</a><a href="lists.html?k=sets" data-k="sets">Sets</a><a href="upload.html" data-k="batches">Add cards</a></nav>
   <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
 </header>
 
@@ -129,7 +150,7 @@
 const $ = id => document.getElementById(id);
 const esc = DD.esc, ctl = DD.ctable, money = v => v == null ? '—' : '$' + (+v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const params = new URLSearchParams(location.search);
-const K = ['decks', 'group', 'cubes', 'binders', 'boxes', 'batches', 'sets'].includes(params.get('k')) ? params.get('k') : 'decks';
+const K = ['decks', 'group', 'cubes', 'binders', 'boxes', 'batches', 'sets', 'orders', 'sealed'].includes(params.get('k')) ? params.get('k') : 'decks';
 // The collection has no deck groups, so the group page always shows the sample group.
 const EMBED = params.has('embed'), SAMPLE = params.has('sample') || K === 'group';
 if (EMBED) $('dock').hidden = true;
@@ -312,6 +333,109 @@ KINDS.sets = {
   meta: s => `<span class="badge">${esc(s.set_code.toUpperCase())}</span><span class="badge">${s.released_at ? day(s.released_at) : 'Unreleased'}</span>`,
   foot: s => `<span style="flex:1">${s.total_base ? meter(s.owned_base, s.total_base, 'Base set') : meter(s.owned_all, s.total_all, 'All printings')}</span>`,
 };
+// Orders: every order, as list_orders returns them, the ones still awaiting delivery first. The live page's All / Pending /
+// Received pills are search terms (is:pending, is:received); its Expected delivery sort is a sort. Receive N on a row turns the
+// order's ordered copies to owned (receive_order), as the live Receive All.
+const TODAY = new Date('2026-12-15T12:00:00');
+const SRC = { tcgplayer: ['TCGplayer', 'tcg'], cardkingdom: ['Card Kingdom', 'ck'], other: ['Other', 'other'] };
+const dueOf = o => o.estimated_delivery ? new Date(o.estimated_delivery) : null;
+const overdue = o => o.ordered_count > 0 && dueOf(o) && dueOf(o) < TODAY;
+const orderDay = o => o.order_date ? new Date(o.order_date) : new Date(o.created_at);
+const shortDay = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === TODAY.getFullYear() ? {} : { year: 'numeric' }) });
+KINDS.orders = {
+  title: 'Orders', noun: 'order', ph: 'Search orders (e.g. is:pending seller:arts src:ck)', link: o => `order.html?id=${o.id}`,
+  facts: rows => { const p = rows.reduce((s, o) => s + o.ordered_count, 0); return [plural(rows.length, 'order'), p ? `<b class="num">${p}</b> cards awaiting delivery` : 'nothing awaiting delivery', `${money(rows.reduce((s, o) => s + (o.total || 0), 0))} spent`]; },
+  actions: [['importorder', 'Import an order', 'btn-primary'], ['neworder', 'Record an order by hand…', '', 'more']],
+  lead: null,
+  terms: { seller: (o, v) => (o.seller_name || '').toLowerCase().includes(v), src: (o, v) => (SRC[o.source] || [o.source, o.source])[1].startsWith(v) || (o.source || '').startsWith(v), year: (o, v) => String(orderDay(o).getFullYear()) === v },
+  flags: { pending: o => o.ordered_count > 0, received: o => !o.ordered_count && o.card_count > 0, overdue, empty: o => !o.card_count },
+  words: o => [o.seller_name, o.order_number, o.notes],
+  groups: {
+    state: { label: 'Delivery', key: o => o.ordered_count ? 'pending' : 'received', order: ['pending', 'received'], name: k => k === 'pending' ? 'Awaiting delivery' : 'Received',
+      end: l => l[0]?.ordered_count ? `<span class="muted">${plural(l.reduce((s, o) => s + o.ordered_count, 0), 'card')} coming</span>` : '' },
+    month: { label: 'Month', key: o => { const d = orderDay(o); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }, order: null, name: k => month(k + '-15') },
+    seller: { label: 'Seller', key: o => o.seller_name || 'Unknown seller', order: null, name: k => k },
+    none: { label: 'None', key: () => 'all', order: ['all'], name: () => 'All orders' },
+  }, group: 'state', sort: ['made', 'created_at', 'desc'],
+  cols: () => ['name', 'onum', 'odate', 'odue', 'cards', 'ototal', 'orecv'], phoneCol: 'odue', phoneEnd: '104px',
+  own: {
+    name: { label: 'Seller' },
+    onum: { label: 'Order', w: 'minmax(0, .7fr)', wide: true, nosort: true, cell: o => o.order_number ? `<span class="num muted" title="${esc(o.order_number)}">${esc(o.order_number)}</span>` : '<span class="muted">—</span>' },
+    odate: { label: 'Ordered', w: '84px', sort: 'created_at', cell: o => shortDay(orderDay(o)) },
+    odue: { label: 'Expected', w: '112px', sort: 'due_at', cell: o => !o.ordered_count ? '<span class="muted">Received</span>'
+      : overdue(o) ? `<span class="badge badge-danger-soft" title="Expected ${esc(o.estimated_delivery)}">Overdue</span>`
+      : `<span title="${o.ordered_count} of ${o.card_count} cards not yet arrived">${dueOf(o) ? shortDay(dueOf(o)) : 'No date'} <span class="badge badge-accent num">${o.ordered_count}</span></span>` },
+    cards: { label: 'Cards', w: '56px', r: true, sort: 'cards', cell: o => `<span class="num">${o.card_count}</span>` },
+    ototal: { label: 'Total', w: '72px', r: true, sort: 'total', wide: true, cell: o => `<span class="num">${money(o.total)}</span>` },
+    orecv: { label: '', w: '116px', nosort: true, phone: false, cell: o => o.ordered_count ? `<button class="btn" style="height:28px" data-act="receive" data-id="${o.id}">Receive ${o.ordered_count}</button>` : '' },
+  },
+  phoneLine: o => esc([(SRC[o.source] || [o.source])[0], shortDay(orderDay(o)), plural(o.card_count, 'card'), o.total != null ? money(o.total) : ''].filter(Boolean).join(' · ')),
+  tags: () => '',
+  cards: o => o.card_count,
+  meta: o => `<span class="badge">${esc((SRC[o.source] || [o.source])[0])}</span>${o.ordered_count ? (overdue(o) ? '<span class="badge badge-danger-soft">Overdue</span>' : `<span class="badge badge-accent">${o.ordered_count} coming${dueOf(o) ? ' ' + shortDay(dueOf(o)) : ''}</span>`) : ''}`,
+  foot: o => `<span><b class="num">${o.card_count}</b> cards</span><span>${shortDay(orderDay(o))}</span><span class="v num">${money(o.total)}</span>`,
+};
+// Sealed: the sealed products, one row a product and a standing (held, opened, gone), its entries counted, as the live page
+// rolls entries up by product. The live sidebar's set, category, status, price and date filters are search terms; its
+// default (owned and listed) is the open group, opened and gone are folded. A product opens its sheet: its facts, prices,
+// contents and entries, each with the moves the server allows. The live Select mode is the search: narrow it, then ⋯ marks
+// the shown products opened or sold.
+const BUCKET = { owned: 'held', listed: 'held', opened: 'opened', sold: 'gone', traded: 'gone', gifted: 'gone' };
+const MOVES = { owned: ['opened', 'sold', 'listed', 'traded', 'gifted'], listed: ['sold', 'owned'], opened: ['owned'] };
+const STATUS = { owned: 'Owned', listed: 'Listed', opened: 'Opened', sold: 'Sold', traded: 'Traded', gifted: 'Gifted' };
+const CAT = { booster_box: 'Booster box', booster_pack: 'Booster pack', booster_case: 'Booster case', bundle: 'Bundle', bundle_case: 'Bundle case', box_set: 'Box set',
+  deck: 'Deck', commander_deck: 'Commander deck', starter_kit: 'Starter kit', limited_aid_tool: 'Draft kit', case: 'Case', other: 'Other', unknown: 'Other' };
+const sub = s => s ? s.replace(/_/g, ' ') : '';
+const kindOf = r => { const c = CAT[r.category] || sub(r.category) || 'Other', s = sub(r.subtype); return (!s || c.toLowerCase().includes(s) ? c : s.includes(c.toLowerCase()) ? s : `${s} ${c.toLowerCase()}`).replace(/^./, x => x.toUpperCase()); };
+let SEALED = { entries: [], totals: {} };
+function sealedRows() {
+  const by = {};
+  for (const e of SEALED.entries) {
+    const k = `${e.sealed_product_uuid}|${BUCKET[e.status]}`;
+    const r = by[k] ||= { id: k, uuid: e.sealed_product_uuid, bucket: BUCKET[e.status], name: e.name, set_code: e.set_code, set_name: e.set_name, category: e.category, subtype: e.subtype,
+      image_url: e.image_url, market_price: e.market_price, low_price: e.low_price, mid_price: e.mid_price, high_price: e.high_price, release_date: e.release_date, card_count: e.card_count,
+      contents_json: e.contents_json, tcg: e.purchase_url_tcgplayer, entries: [], qty: 0, added_at: e.added_at };
+    r.entries.push(e); r.qty += e.quantity; if (e.added_at < r.added_at) r.added_at = e.added_at;
+  }
+  return Object.values(by).map(r => { const paid = r.entries.filter(e => e.purchase_price != null), pq = paid.reduce((s, e) => s + e.quantity, 0);
+    const cnt = {}; for (const e of r.entries) cnt[e.status] = (cnt[e.status] || 0) + e.quantity;
+    const spent = paid.reduce((s, e) => s + e.purchase_price * e.quantity, 0);
+    return { ...r, cost: pq ? spent / pq : null, paid: spent, allpaid: pq === r.qty, total_value: r.market_price ? r.market_price * r.qty : 0,
+      status: Object.entries(cnt).sort((a, b) => b[1] - a[1])[0][0], counts: cnt, updated_at: r.added_at }; });
+}
+const gain = v => v == null ? '' : `<span class="num" style="color:var(${v >= 0 ? '--ok' : '--danger'})">${v >= 0 ? '+' : '−'}${money(Math.abs(v))}</span>`;
+KINDS.sealed = {
+  title: 'Sealed', noun: 'product', ph: 'Search sealed (e.g. t:booster s:fin is:opened)', link: () => '#', open: r => openSealed(r),
+  facts: rows => { const h = rows.filter(r => r.bucket === 'held'), q = h.reduce((s, r) => s + r.qty, 0), paid = h.reduce((s, r) => s + r.paid, 0), mkt = h.reduce((s, r) => s + r.total_value, 0);
+    return [plural(q, 'item'), `${money(paid)} paid`, `${money(mkt)} market`, gain(mkt - paid)]; },
+  actions: [['addsealed', 'Add sealed', 'btn-primary'], ['opensealed', 'Open a product…', ''], ['bulkopened', 'Mark the shown as opened…', '', 'more'], ['bulksold', 'Mark the shown as sold…', '', 'more']],
+  lead: r => `<span class="lead sl">${r.image_url ? `<img src="${esc(r.image_url)}" alt="" loading="lazy">` : ''}</span>`,
+  terms: { s: (r, v) => r.set_code === v, t: (r, v) => (r.category || '').startsWith(v) || (r.subtype || '').startsWith(v) || kindOf(r).toLowerCase().includes(v.replace(/_/g, ' ')),
+    year: (r, v) => r.added_at.startsWith(v) },
+  flags: { ...Object.fromEntries(Object.keys(STATUS).map(s => [s, r => !!r.counts[s]])), priced: r => !!r.market_price, unpriced: r => !r.market_price, paid: r => r.cost != null },
+  words: r => [r.name, r.set_name, r.set_code, ...r.entries.flatMap(e => [e.source, e.seller_name, e.notes])],
+  groups: {
+    standing: { label: 'Standing', key: r => r.bucket, order: ['held', 'opened', 'gone'], name: k => ({ held: 'In the collection', opened: 'Opened', gone: 'Sold, traded or given' })[k], folded: k => k !== 'held',
+      end: l => l[0]?.bucket === 'held' ? `<span class="muted num">${money(l.reduce((s, r) => s + r.total_value, 0))}</span>` : '' },
+    set: { label: 'Set', key: r => r.set_name || 'No set', order: null, name: k => k },
+    type: { label: 'Type', key: r => r.category || 'other', order: Object.keys(CAT), name: k => CAT[k] || sub(k) },
+    none: { label: 'None', key: () => 'all', order: ['all'], name: () => 'All products' },
+  }, group: 'standing', sort: ['added', 'added_at', 'desc'],
+  cols: () => ['name', 'skind', 'sqty', 'scost', 'smkt', 'price'], phoneCol: 'price',
+  own: {
+    name: { label: 'Product' },
+    skind: { label: 'Type', w: 'minmax(0, .6fr)', wide: true, sort: 'skind', cell: r => `<span data-q="t:${esc(r.category)}">${esc(kindOf(r))}</span>` },
+    sqty: { label: 'Qty', w: '48px', r: true, sort: 'qty', cell: r => `<span class="num">${r.qty}</span>` },
+    scost: { label: 'Paid each', w: '84px', r: true, sort: 'cost', wide: true, cell: r => r.cost != null ? `<span class="num">${money(r.cost)}</span>` : '<span class="muted">—</span>' },
+    smkt: { label: 'Market each', w: '92px', r: true, sort: 'mkt', wide: true, cell: r => r.market_price ? `<span class="num">${money(r.market_price)}</span>` : '<span class="muted">—</span>' },
+    price: { label: 'Market', w: '92px', r: true, sort: 'value', cell: r => r.market_price ? `<span class="num">${money(r.total_value)}</span>${r.allpaid && r.bucket === 'held' ? `<span class="sub">${gain(r.total_value - r.paid)}</span>` : ''}` : '<span class="muted">No price</span>' },
+  },
+  phoneLine: r => esc([r.qty > 1 ? `${r.qty}×` : '', r.set_name, kindOf(r)].filter(Boolean).join(' · ')),
+  tags: r => r.bucket === 'held' && r.counts.listed ? '<span class="tag">Listed</span>' : '',
+  cards: r => r.qty,
+  tile: r => `<a class="itile stile" href="#" data-i="${r.i}"><div class="simg">${r.image_url ? `<img src="${esc(r.image_url)}" alt="" loading="lazy">` : `<span class="muted">${esc(r.name)}</span>`}${r.qty > 1 ? `<span class="badge q num">${r.qty}×</span>` : ''}${r.bucket !== 'held' ? `<span class="badge st">${STATUS[r.status]}</span>` : ''}</div>
+    <h3>${esc(r.name)}</h3><div class="foot"><span>${esc(kindOf(r))}</span><span class="v num">${r.market_price ? money(r.total_value) : '—'}</span></div></a>`,
+};
 // A deck group: its decks, in one list (no folders), with the group's own verbs; the rare ones in ⋯.
 KINDS.group = { ...KINDS.decks, title: 'Group', ph: 'Search this group (e.g. c:r)', folders: null, group: 'none',
   actions: [['new', 'New deck', 'btn-primary'], ['editgroup', 'Edit', ''], ['release', 'Release all decks…', '', 'more'], ['delgroup', 'Delete group…', 'danger', 'more']] };
@@ -331,6 +455,9 @@ const SORTERS = { released_at: s => s.released_at || '9999', cbase: s => pct(s.o
   state: d => STATES.findIndex(s => s[0] === d.state), need: c => (c.to_buy || 0) * 1000 + (c.on_order || 0), packs: c => c.packs, held: c => c.held, btype: b => b.binder_type || '' };
 const SORTS = { name: ['name', 'asc', 'Name'], value: ['value', 'desc', 'Value'], cards: ['cards', 'desc', 'Cards'], changed: ['updated_at', 'desc', 'Last changed'] };
 if (K === 'batches') { delete SORTS.value; delete SORTS.changed; SORTS.made = ['created_at', 'desc', 'Newest']; }
+Object.assign(SORTERS, { due_at: o => o.ordered_count ? (dueOf(o)?.toISOString() || '9998') : '9999', total: o => o.total ?? -1, skind: kindOf, qty: r => r.qty, cost: r => r.cost ?? -1, mkt: r => r.market_price ?? -1, added_at: r => r.added_at });
+if (K === 'orders') { for (const k of ['value', 'changed']) delete SORTS[k]; Object.assign(SORTS, { made: ['created_at', 'desc', 'Newest'], due: ['due_at', 'asc', 'Expected delivery'], total: ['total', 'desc', 'Total'] }); }
+if (K === 'sealed') { delete SORTS.changed; SORTS.cards[2] = 'Quantity'; SORTS.cards[0] = 'qty'; Object.assign(SORTS, { added: ['added_at', 'desc', 'Newest'], value: ['value', 'desc', 'Market value'] }); }
 if (K === 'sets') { for (const k of ['value', 'changed', 'cards']) delete SORTS[k]; Object.assign(SORTS, { released: ['released_at', 'desc', 'Newest'], completion: ['cbase', 'desc', 'Completion'] }); }
 
 const S = { view: 'list', q: '', group: KD.group, sort: KD.sort?.[0] || 'name', lsort: KD.sort?.[1] || 'name', ldir: KD.sort?.[2] || 'asc', open: new Set() };
@@ -386,7 +513,7 @@ function renderTable(rows) {
 }
 function renderTiles(rows) {
   return `<div class="itiles-wrap">${groups(rows).map(g => `<section class="group">${g.name ? `<h2>${g.icon || ''}${esc(g.name)}<span class="num">${g.n}</span>${g.end ? `<span class="end">${g.end}</span>` : ''}</h2>` : ''}
-    ${g.rows.length ? `<div class="itiles">${g.rows.map(r => `<a class="itile" href="${KD.link(r)}" data-i="${r.i}">
+    ${g.rows.length ? `<div class="itiles">${g.rows.map(r => KD.tile ? KD.tile(r) : `<a class="itile" href="${KD.link(r)}" data-i="${r.i}">
       <div class="top"><h3>${esc(r.name)}</h3>${KD.lead ? KD.lead(r) : ''}</div>
       ${KD.meta(r) ? `<div class="meta">${KD.meta(r)}</div>` : ''}${r.description ? `<div class="notes">${esc(r.description)}</div>` : ''}
       <div class="foot">${KD.foot ? KD.foot(r) : `<span><b class="num">${KD.cards(r).toLocaleString()}</b> cards</span><span>${day(r.updated_at)}</span><span class="v num">${money(r.total_value)}</span>`}</div></a>`).join('')}</div>` : ''}</section>`).join('')}</div>`;
@@ -397,6 +524,8 @@ const EMPTY = {
   binders: 'A binder holds copies by page and slot. Add copies from the collection, or from an order as it arrives.',
   boxes: 'A box holds copies loose: bulk, overflow, things to sort.',
   group: 'No decks in this group yet. A new deck made here is filed in the group.',
+  orders: 'An order is cards bought from a seller, on their way or arrived. Import one from TCGplayer or Card Kingdom, by pasting the order page or dropping its saved HTML.',
+  sealed: 'Sealed products: boxes, bundles, packs and decks you keep closed, with what you paid and what they are worth.',
 };
 function renderList() {
   const rows = visible(), n = S.q.trim() ? rows.length : null;
@@ -409,6 +538,7 @@ function renderList() {
 function render() {
   document.title = `${K === 'group' ? GROUP.name : KD.title} — deckdumpster`;
   const navK = K === 'group' ? 'decks' : K;
+  document.body.dataset.k = K;
   for (const a of $('nav').querySelectorAll('a')) a.toggleAttribute('aria-current', a.dataset.k === navK), a.dataset.k === navK && a.setAttribute('aria-current', 'page');
   // A group's page is the group: Decks / its name, its totals and its description.
   $('title').innerHTML = K === 'group' ? `<span class="crumb"><a href="lists.html?k=decks">Decks</a> /</span> ${esc(GROUP.name)}` : esc(KD.title);
@@ -513,6 +643,7 @@ function wire() {
   $('viewmore').onclick = e => { e.stopPropagation(); showMenu($('viewmore'), VIEWMENU()); };
   document.addEventListener('submit', e => {
     const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault();
+    if (COMMERCE.submit(f)) return;
     if (f.dataset.form === 'cube' && f.dataset.mode === 'rule' && !/^[a-z0-9]{3,6}$/i.test(f.set.value)) { $('ferr').hidden = false; $('ferr').textContent = 'A set code is three to six letters or digits, as on the card: isd, mkm, j25.'; return; }
     sheet.hidden = true;
     toast({ deck: f.dataset.mode === 'blank' ? 'Creates the deck and opens it' : 'Imports the decklist and opens the deck', group: 'Creates the group and opens it',
@@ -535,6 +666,7 @@ function wire() {
       if (k === 'editgroup' || k === 'release' || k === 'delgroup') return openForm(k);
       if (k === 'new') return openForm(NEWFORM[K]);
       if (k === 'newgroup') return openForm('newgroup');
+      if (COMMERCE.act(k, a)) return;
       if (k === 'corners' || k === 'upload' || k === 'value') { location.href = (k === 'value' ? 'set-value' : k) + '.html'; return; } }
     const sortb = t.closest('[data-sort]');
     if (sortb) { const k = sortb.dataset.sort; S.ldir = S.lsort === k ? (S.ldir === 'asc' ? 'desc' : 'asc') : (['value', 'cards', 'updated_at', 'need', 'held', 'packs'].includes(k) ? 'desc' : 'asc'); S.lsort = k;
@@ -542,11 +674,140 @@ function wire() {
     const q = t.closest('[data-q]'); if (q) { e.preventDefault(); e.stopPropagation(); return setQuery(q.dataset.q); }
     if (t.closest('[data-reset]')) return setQuery('');
     const row = t.closest('.trow[data-i]');
+    // A sealed product opens its sheet, from a row or a tile, its name included.
+    const own = KD.open && t.closest('.trow[data-i], .itile[data-i]');
+    if (own && !t.closest('.sheet')) { e.preventDefault(); return KD.open(ROWS[+own.dataset.i]); }
     if (row && !t.closest('a')) { location.href = KD.link(ROWS[+row.dataset.i]); return; }
     if (!t.closest('#pop')) $('pop').hidden = true;
   });
   addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; if (e.key === 'Enter' && e.target.matches('.trow')) e.target.click(); });
 }
+
+// ── Orders and sealed: their verbs, forms and the product sheet ──
+const COND5 = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
+const condSel = (name, v = 'Near Mint') => `<select class="select" name="${name}">${COND5.map(c => opt(c, c, c === v)).join('')}</select>`;
+const contentsOf = r => { try { return JSON.parse(r.contents_json || 'null'); } catch { return null; } };
+// What opening a product adds: its cards (a booster's are generated, so counted by pack), the sealed products inside it (to
+// the sealed list) and the other items, skipped.
+function contentsHtml(r) {
+  const c = contentsOf(r); if (!c) return '<p class="muted sl-p">No contents are known for this product, so it cannot be opened here.</p>';
+  const li = [...(c.sealed || []).map(x => `<b class="num">${x.count || 1}×</b> ${esc(x.name)} <span class="muted">to sealed</span>`), ...(c.pack || []).map(x => `A ${esc(x.code.replace(/-/g, ' '))} booster of ${esc(x.set.toUpperCase())} <span class="muted">cards</span>`),
+    ...(c.deck || []).map(x => `${esc(x.name)} <span class="muted">deck, cards</span>`), ...(c.card || []).map(x => `${esc(x.name)}${x.foil ? ' (foil)' : ''} <span class="muted">card</span>`), ...(c.other || []).map(x => `<span class="muted">${esc(x.name)}, skipped</span>`)];
+  return `<ul class="contents">${li.map(x => `<li>${x}</li>`).join('')}</ul>`;
+}
+const canOpen = r => !!contentsOf(r);
+const entry = id => SEALED.entries.find(e => e.id === +id);
+const rowOf = e => ROWS.find(r => r.uuid === e.sealed_product_uuid && r.bucket === BUCKET[e.status]);
+function entryHtml(e, r) {
+  const moves = MOVES[e.status] || [], js = r.subtype === 'jumpstart';
+  return `<div class="entry"><span class="badge${e.status === 'owned' ? '' : e.status === 'listed' ? ' badge-accent' : ' badge-other'}">${STATUS[e.status]}</span>
+    <span class="num">${e.quantity} × ${e.purchase_price != null ? money(e.purchase_price) : '<span class="muted">no price</span>'}</span>
+    <span class="muted em">${esc([e.condition !== 'Near Mint' ? e.condition : '', [e.source, e.seller_name].filter(Boolean).join(' / '), day(e.purchase_date || e.added_at), e.sale_price != null ? `sold for ${money(e.sale_price)}` : ''].filter(Boolean).join(' · '))}</span>
+    <span class="end">${moves.includes('opened') && canOpen(r) ? `<button class="btn" data-act="sopen" data-e="${e.id}">${js ? 'Crack…' : 'Open…'}</button>` : ''}${moves.includes('sold') ? `<button class="btn" data-act="sdispose" data-e="${e.id}" data-to="sold">Sold…</button>` : ''}<button class="btn" data-act="sedit" data-e="${e.id}">Edit</button></span>
+    ${e.notes ? `<p class="muted enote">${esc(e.notes)}</p>` : ''}</div>`;
+}
+function openSealed(r) {
+  // Every entry of the product, whatever its standing, as the live detail lists them.
+  const all = SEALED.entries.filter(e => e.sealed_product_uuid === r.uuid), held = all.filter(e => BUCKET[e.status] === 'held'), hq = held.reduce((s, e) => s + e.quantity, 0);
+  const paid = held.filter(e => e.purchase_price != null).reduce((s, e) => s + e.purchase_price * e.quantity, 0);
+  DD.openSheet(sheet, `<div class="sl-head">${r.image_url ? `<img src="${esc(r.image_url)}" alt="">` : ''}<div><h2>${esc(r.name)}</h2>
+      <p class="muted">${esc([r.set_name, kindOf(r), r.release_date ? 'released ' + day(r.release_date) : '', r.card_count ? plural(r.card_count, 'card') : ''].filter(Boolean).join(' · '))}</p></div></div>
+    <div class="sl-facts"><div><span class="label">Market each</span><b class="num">${r.market_price ? money(r.market_price) : '—'}</b><small class="muted">${r.low_price ? `low ${money(r.low_price)} · mid ${money(r.mid_price)}` : 'No TCGplayer price'}</small></div>
+      <div><span class="label">${hq} held</span><b class="num">${r.market_price ? money(r.market_price * hq) : '—'}</b><small>${paid ? `${money(paid)} paid ${r.market_price ? gain(r.market_price * hq - paid) : ''}` : '<span class="muted">No price paid recorded</span>'}</small></div></div>
+    <h3 class="sl-h">Contents</h3>${contentsHtml(r)}
+    <h3 class="sl-h">Entries <span class="muted num">${all.length}</span></h3><div class="entries">${all.map(e => entryHtml(e, r)).join('')}</div>
+    <p class="muted sl-p" style="font-size:var(--text-xs)">Price history (low, mid, market, high by day) loads from the product's prices on the real page.</p>
+    <div class="foot">${r.tcg ? `<a class="btn btn-ghost" href="${esc(r.tcg)}" target="_blank" rel="noopener">TCGplayer ↗</a>` : ''}<span style="flex:1"></span><button class="btn" data-act="saddmore" data-u="${esc(r.uuid)}">Add another</button><button class="btn btn-ghost" data-close>Close</button></div>`);
+}
+// The catalogue to add from: the products in the sample, standing in for search_sealed_products.
+const PRODUCTS = () => Object.values(Object.fromEntries(SEALED.entries.map(e => [e.sealed_product_uuid, e])));
+const pickList = (q, verb) => { q = q.trim().toLowerCase(); const l = PRODUCTS().filter(p => q.length >= 2 && (p.name.toLowerCase().includes(q) || p.set_code === q || (p.tcgplayer_product_id && q.includes(p.tcgplayer_product_id)))).slice(0, 8);
+  return q.length < 2 ? '<p class="muted sl-p">Type two letters of the name, or paste the product\'s TCGplayer link or number.</p>' : l.length ? l.map(p => `<button type="button" class="pick" data-act="${verb}" data-u="${esc(p.sealed_product_uuid)}">${p.image_url ? `<img src="${esc(p.image_url)}" alt="">` : '<span></span>'}<span><b>${esc(p.name)}</b><small class="muted">${esc([p.set_name, kindOf(p)].join(' · '))}</small></span></button>`).join('') : '<p class="muted sl-p">No sealed product matches. A TCGplayer link finds it by its product number.</p>'; };
+const SF = {
+  add: (u) => { const p = u && PRODUCTS().find(x => x.sealed_product_uuid === u);
+    return `<h2>Add sealed</h2><form class="form" data-form="sadd" data-u="${esc(u || '')}">${p ? `<div class="pick on">${p.image_url ? `<img src="${esc(p.image_url)}" alt="">` : '<span></span>'}<span><b>${esc(p.name)}</b><small class="muted">${esc([p.set_name, kindOf(p)].join(' · '))}</small></span><button type="button" class="btn btn-ghost" data-act="addsealed">Change</button></div>
+      <div class="two"><label><span class="label">Quantity</span><input class="field num" type="number" min="1" name="qty" value="1"></label><label><span class="label">Condition</span>${condSel('cond')}</label></div>
+      <div class="two"><label><span class="label">Price paid, each</span><input class="field num" type="number" min="0" step="0.01" name="price" placeholder="0.00"></label><label><span class="label">Date</span><input class="field" type="date" name="date" value="2026-12-15"></label></div>
+      <div class="two"><label><span class="label">Source</span><input class="field" name="source" placeholder="TCGplayer, a store"></label><label><span class="label">Seller</span><input class="field" name="seller"></label></div>
+      <label><span class="label">Notes</span><textarea class="field" name="notes"></textarea></label>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Add to sealed</button></div>`
+    : `<input class="field" id="psearch" data-verb="saddpick" placeholder="Search by name, or paste a TCGplayer link" autofocus autocomplete="off"><div class="picks" id="presults">${pickList('', 'saddpick')}</div>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button></div>`}</form>`; },
+  openpick: () => { const l = ROWS.filter(r => r.bucket === 'held' && r.counts.owned && canOpen(r));
+    return `<h2>Open a product</h2><p class="muted sl-p">The sealed products you own whose contents are known. Opening adds the cards to the collection in one batch.</p><div class="picks">${l.map(r => `<button type="button" class="pick" data-act="sopen" data-e="${r.entries.find(e => e.status === 'owned').id}">${r.image_url ? `<img src="${esc(r.image_url)}" alt="">` : '<span></span>'}<span><b>${esc(r.name)}</b><small class="muted">${esc([r.set_name, r.qty > 1 ? `${r.qty} held` : ''].filter(Boolean).join(' · '))}</small></span></button>`).join('')}</div>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button></div>`; },
+  open: e => { const r = rowOf(e), c = contentsOf(r) || {}, subs = (c.sealed || []).reduce((s, x) => s + (x.count || 1), 0), js = r.subtype === 'jumpstart';
+    return `<h2>${js ? 'Crack' : 'Open'} ${esc(r.name)}</h2><form class="form" data-form="sopen" data-e="${e.id}">
+      ${js ? `<label><span class="label">The theme on the face card you pulled</span><select class="select" name="theme"><option>Themes of ${esc(r.set_code.toUpperCase())} load here (stand-in)</option></select></label>
+        <p class="muted sl-p">A theme with variations asks which, showing the cards that differ. The deck's 20 cards are added.</p>`
+      : `<div class="chips">${subs ? `<span class="badge badge-accent">${subs} sealed products to sealed</span>` : ''}${(c.pack || c.deck || c.card) ? `<span class="badge badge-accent">cards to the collection</span>` : ''}${c.other ? `<span class="badge">${c.other.length} other items skipped</span>` : ''}</div>${contentsHtml(r)}`}
+      <div class="two"><label><span class="label">Condition of the cards</span>${condSel('cond')}</label>${e.quantity > 1 ? `<label><span class="label">How many to open</span><input class="field num" type="number" min="1" max="${e.quantity}" name="qty" value="1"></label>` : ''}</div>
+      <label class="inline"><input type="checkbox" name="track" checked> Keep it in sealed as opened</label>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">${js ? 'Add 20 cards and open' : 'Open and add'}</button></div></form>`; },
+  dispose: (e, to) => `<h2>Mark ${esc(rowOf(e).name)} ${STATUS[to].toLowerCase()}</h2><form class="form" data-form="sdispose" data-e="${e.id}" data-to="${to}">
+      <div class="two">${e.quantity > 1 ? `<label><span class="label">How many, of ${e.quantity}</span><input class="field num" type="number" min="1" max="${e.quantity}" name="qty" value="${e.quantity}"></label>` : ''}${to === 'sold' ? `<label><span class="label">Sale price, each</span><input class="field num" type="number" min="0" step="0.01" name="price" placeholder="0.00"></label>` : ''}</div>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Mark ${STATUS[to].toLowerCase()}</button></div></form>`,
+  edit: e => `<h2>Edit entry</h2><form class="form" data-form="sedit" data-e="${e.id}">
+      <div class="two"><label><span class="label">Quantity</span><input class="field num" type="number" min="1" name="qty" value="${e.quantity}"></label><label><span class="label">Condition</span>${condSel('cond', e.condition)}</label></div>
+      <div class="two"><label><span class="label">Price paid, each</span><input class="field num" type="number" min="0" step="0.01" name="price" value="${e.purchase_price ?? ''}"></label><label><span class="label">Date</span><input class="field" type="date" name="date" value="${esc(e.purchase_date || '')}"></label></div>
+      <div class="two"><label><span class="label">Source</span><input class="field" name="source" value="${esc(e.source || '')}"></label><label><span class="label">Seller</span><input class="field" name="seller" value="${esc(e.seller_name || '')}"></label></div>
+      <label><span class="label">Notes</span><textarea class="field" name="notes">${esc(e.notes || '')}</textarea></label>
+      ${(MOVES[e.status] || []).length ? `<label><span class="label">Standing</span><select class="select" name="to">${opt('', `${STATUS[e.status]} (unchanged)`)}${MOVES[e.status].map(s => opt(s, STATUS[s])).join('')}</select></label>` : ''}
+      <div class="foot"><button type="button" class="btn btn-danger" data-act="sdelete" data-e="${e.id}">Delete…</button><span style="flex:1"></span><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
+  del: e => `<h2>Delete this entry?</h2><form class="form" data-form="sdelete" data-e="${e.id}"><p style="margin:0">${e.quantity} × ${esc(rowOf(e).name)} leaves the sealed list. This cannot be undone; to record that it was opened, sold or given, mark it instead.</p>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger">Delete entry</button></div></form>`,
+  bulk: to => { const l = visible().filter(r => r.bucket === 'held').flatMap(r => r.entries.filter(e => (MOVES[e.status] || []).includes(to))), q = l.reduce((s, e) => s + e.quantity, 0);
+    return `<h2>Mark ${plural(q, 'item')} ${STATUS[to].toLowerCase()}?</h2><form class="form" data-form="sbulk" data-to="${to}"><p style="margin:0">${l.length ? `The ${plural(l.length, 'entry').replace('entrys', 'entries')} shown by <b>${esc(S.q.trim() || 'the whole list')}</b> that can be ${STATUS[to].toLowerCase()}: ${esc([...new Set(l.map(e => e.name))].slice(0, 4).join(', '))}${l.length > 4 ? '…' : ''}.` : 'None of the products shown can be marked so.'}</p>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary"${l.length ? '' : ' disabled'}>Mark ${STATUS[to].toLowerCase()}</button></div></form>`; },
+  neworder: () => `<h2>Record an order</h2><form class="form" data-form="neworder"><p class="muted sl-p">For an order with no page to import: its cards are added as ordered, and arrive when you receive them.</p>
+      <div class="two"><label><span class="label">Seller</span><input class="field" name="seller" required autofocus></label><label><span class="label">Source</span><select class="select" name="source">${Object.entries(SRC).map(([k, [l]]) => opt(k, l)).join('')}</select></label></div>
+      <div class="two"><label><span class="label">Order number</span><input class="field" name="num"></label><label><span class="label">Date</span><input class="field" type="date" name="date" value="2026-12-15"></label></div>
+      <label><span class="label">Cards, one a line</span><textarea class="field" name="lines" rows="5" placeholder="1 Laboratory Maniac (ISD) 61 2.13"></textarea></label>
+      <div class="two"><label><span class="label">Expected delivery</span><input class="field" type="date" name="due"></label><label><span class="label">Total</span><input class="field num" type="number" step="0.01" name="total"></label></div>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Record order</button></div></form>`,
+};
+function dispose(e, to, q = e.quantity, price) {
+  if (q < e.quantity) { e.quantity -= q; SEALED.entries.push({ ...e, id: Math.max(...SEALED.entries.map(x => x.id)) + 1, quantity: q, status: to, sale_price: price ?? null }); }
+  else Object.assign(e, { status: to, sale_price: price ?? e.sale_price });
+}
+function refresh() { ROWS = sealedRows(); ROWS.forEach((r, i) => r.i = i); render(); }
+const COMMERCE = {
+  act(k, a) {
+    const e = a.dataset.e && entry(a.dataset.e), form = h => { DD.openSheet(sheet, h); sheet.querySelector('[autofocus]')?.focus(); };
+    if (k === 'receive') { const o = ROWS.find(x => x.id === +a.dataset.id), n = o.ordered_count; o.ordered_count = 0; render(); toast(`Received ${plural(n, 'card')} from ${o.seller_name}`); return true; }
+    if (k === 'importorder') { location.href = 'import-order.html'; return true; }
+    if (k === 'neworder') { form(SF.neworder()); return true; }
+    if (k === 'addsealed') { form(SF.add()); return true; }
+    if (k === 'saddpick' || k === 'saddmore') { form(SF.add(a.dataset.u)); return true; }
+    if (k === 'opensealed') { form(SF.openpick()); return true; }
+    if (k === 'sopen') { form(SF.open(e)); return true; }
+    if (k === 'sdispose') { form(SF.dispose(e, a.dataset.to)); return true; }
+    if (k === 'sedit') { form(SF.edit(e)); return true; }
+    if (k === 'sdelete') { form(SF.del(e)); return true; }
+    if (k === 'bulkopened' || k === 'bulksold') { form(SF.bulk(k === 'bulkopened' ? 'opened' : 'sold')); return true; }
+    return false;
+  },
+  submit(f) {
+    const k = f.dataset.form, e = f.dataset.e && entry(f.dataset.e), v = n => f.elements[n]?.value;
+    if (!['sadd', 'sopen', 'sdispose', 'sedit', 'sdelete', 'sbulk', 'neworder'].includes(k)) return false;
+    sheet.hidden = true;
+    if (k === 'neworder') { toast(`Records the order from ${v('seller')}, its cards as ordered, and opens it`); return true; }
+    if (k === 'sadd') { const p = PRODUCTS().find(x => x.sealed_product_uuid === f.dataset.u);
+      SEALED.entries.push({ ...p, id: Math.max(...SEALED.entries.map(x => x.id)) + 1, quantity: +v('qty') || 1, condition: v('cond'), purchase_price: v('price') ? +v('price') : null, purchase_date: v('date') || null,
+        source: v('source') || null, seller_name: v('seller') || null, notes: v('notes') || null, status: 'owned', sale_price: null, added_at: new Date().toISOString() });
+      refresh(); toast(`Added ${v('qty')} × ${p.name}`); return true; }
+    const r = e && rowOf(e);
+    if (k === 'sopen') { const q = +(v('qty') || 1); if (f.elements.track.checked) dispose(e, 'opened', q); else { e.quantity -= q; if (!e.quantity) SEALED.entries.splice(SEALED.entries.indexOf(e), 1); }
+      refresh(); toast(r.subtype === 'jumpstart' ? `Cracked ${r.name}: adds the theme's 20 cards in a new batch` : `Opened ${r.name}: adds its cards in a new batch${(contentsOf(r)?.sealed || []).length ? ', and its packs to sealed' : ''}`); return true; }
+    if (k === 'sdispose') { dispose(e, f.dataset.to, +(v('qty') || e.quantity), v('price') ? +v('price') : null); refresh(); toast(`Marked ${r.name} ${f.dataset.to}`); return true; }
+    if (k === 'sedit') { Object.assign(e, { quantity: +v('qty') || e.quantity, condition: v('cond'), purchase_price: v('price') ? +v('price') : null, purchase_date: v('date') || null, source: v('source') || null, seller_name: v('seller') || null, notes: v('notes') || null });
+      if (v('to')) dispose(e, v('to')); refresh(); toast('Saved'); return true; }
+    if (k === 'sdelete') { SEALED.entries.splice(SEALED.entries.indexOf(e), 1); refresh(); toast(`Deleted the entry for ${r.name}`); return true; }
+    if (k === 'sbulk') { const to = f.dataset.to, l = visible().filter(x => x.bucket === 'held').flatMap(x => x.entries.filter(y => (MOVES[y.status] || []).includes(to)));
+      l.forEach(y => dispose(y, to)); refresh(); toast(`Marked ${plural(l.length, 'entry').replace('entrys', 'entries')} ${to}`); return true; }
+  },
+};
+document.addEventListener('input', ev => { if (ev.target.id === 'psearch') $('presults').innerHTML = pickList(ev.target.value, ev.target.dataset.verb); });
 
 // ── Design dock ────────────────────────────────────────────
 for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
@@ -573,7 +834,7 @@ const SAMPLES = {
 };
 let GROUPS = [], GROUP = null;
 
-Promise.all([fetch('data/indexes.json').then(r => r.json()), K === 'batches' ? fetch('data/batches.json').then(r => r.json()) : K === 'sets' ? fetch('data/sets.json').then(r => r.json()) : null]).then(([d, bt]) => {
+Promise.all([fetch('data/indexes.json').then(r => r.json()), ({ batches: 'batches', sets: 'sets', orders: 'orders', sealed: 'sealed' })[K] ? fetch(`data/${K}.json`).then(r => r.json()) : null]).then(([d, bt]) => {
   GROUPS = SAMPLE ? SAMPLES.groups : d.groups;
   if (K === 'group') {
     GROUP = GROUPS.find(g => String(g.id) === params.get('g')) || GROUPS[0];
@@ -585,6 +846,10 @@ Promise.all([fetch('data/indexes.json').then(r => r.json()), K === 'batches' ? f
   } else if (K === 'batches') {
     // An unnamed batch takes its type and number, as the live page's Batch #id.
     ROWS = bt.batches.map(b => ({ ...b, name: b.name || `${btype(b)[0]} #${b.id}`, total_value: 0, updated_at: b.created_at }));
+  } else if (K === 'orders') {
+    ROWS = bt.orders.map(o => ({ ...o, name: o.seller_name || 'Unknown seller', total_value: o.total || 0, updated_at: o.created_at }));
+  } else if (K === 'sealed') {
+    SEALED = bt; ROWS = sealedRows();
   } else if (K === 'sets') {
     ROWS = bt.sets.map(s => ({ ...s, name: s.set_name || s.set_code.toUpperCase(), total_value: 0, card_count: s.owned_all, updated_at: s.released_at }));
   } else if (K === 'cubes') {
