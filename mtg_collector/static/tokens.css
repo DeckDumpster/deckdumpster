@@ -50,6 +50,8 @@
   --pip-foil: linear-gradient(125deg, #ff9b9b, #ffe27a, #8fffb4, #8fc8ff, #e09bff);
   --pip-etched: #c9b37a;
   --pip-ink: #222222;
+  /* the same wash laid thin behind a foil or etched tag, under the tag's own ink */
+  --foil-wash: linear-gradient(120deg, #ff8a8a55, #ffe08a55, #8affc155, #8ab4ff55, #d48aff55);
 
   /* data colours: Magic's own, for mana, colour identity and rarity only — never chrome */
   --mana-w: #e9dfb8;

@@ -290,10 +290,6 @@
     }
     const side = cards.filter(c => c.zone === 'sideboard' && !c.promoted);
     if (side.length) out.push({ id: 'sideboard', name: 'Sideboard', n: sum(side), rows: sortRows(side) });
-    // The mainboard is split by the grouping, so its count goes on its first heading.
-    const main = sum(cards.filter(c => c.zone === 'mainboard' && !isCmd(c)));
-    const first = out.find(x => x.id !== 'commander' && x.id !== 'sideboard');
-    if (first && inZones().length > 1) first.end = `Mainboard ${main}`;
     return out;
   }
   const rowClass = c => [needOf(c) ? 'need' : '', c.offlist ? 'offlist' : '', c.basicsRow ? `basics${S.basics ? ' open' : ''}` : ''].join(' ');
@@ -824,6 +820,6 @@
 
   wire();
   load().catch(e => {
-    $('title').textContent = e.message;
+    $('cards').innerHTML = `<div class="empty"><p>Deck not loaded: ${esc(e.message)}</p><a class="btn" href="/decks">All decks</a></div>`;
   });
 })();

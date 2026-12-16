@@ -9,6 +9,7 @@ To run: uv run pytest tests/test_deck_status_filter.py -v
 
 import io
 import json
+import re
 import sqlite3
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -1097,3 +1098,46 @@ def test_a_buy_list_too_long_for_one_link_is_shown_as_parts(world, visit):
     page.locator("#buy").click()
     page.locator(".popover [role=menuitem]", has_text="TCGplayer").click()
     assert page.locator("#tcg-parts a").count() > 1
+
+
+def test_a_deck_that_cannot_be_read_says_so_in_the_cards_area_with_a_way_back(browser, world):
+    ctx = browser.new_context(viewport=DESKTOP)
+    page = ctx.new_page()
+    page.set_default_timeout(5000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+
+    def fulfill(route):
+        url = urlparse(route.request.url)
+        if url.path.startswith("/api/"):
+            status, body = _request(world.path, "GET", url.path + (f"?{url.query}" if url.query else ""))
+            route.fulfill(status=status, content_type="application/json", body=body)
+            return
+        file = (STATIC / match_page_route(url.path).template if match_page_route(url.path)
+                else STATIC / url.path.removeprefix("/static/"))
+        route.fulfill(status=200, body=file.read_bytes(),
+                      content_type=_CONTENT_TYPES.get(file.suffix, "application/octet-stream"))
+
+    page.route("**/*", fulfill)
+    status, body = _request(world.path, "GET", "/api/decks/999")
+    message = json.loads(body)["error"]
+    assert status == 404
+    page.goto("https://deck.test/decks/999")
+    state = page.locator("#cards .empty")
+    expect(state).to_contain_text(f"Deck not loaded: {message}")
+    assert state.get_by_role("link", name="All decks").get_attribute("href") == "/decks"
+    assert message not in page.locator("#title").inner_text()
+    ctx.close()
+    assert not errors, errors
+
+
+@pytest.mark.parametrize("finish", ["foil", "etched"])
+def test_a_foil_or_etched_tag_wears_a_translucent_wash(world, visit, finish):
+    world.card("bolt", "Bolt", "Instant", finishes=(finish,))
+    world.deck("constructed")
+    world.own("bolt", "mainboard", finish=finish)
+    page = visit()
+    image = page.locator(".trow .tag.foil").evaluate("n => getComputedStyle(n).backgroundImage")
+    assert "gradient" in image
+    stops = re.findall(r"rgba?\(([^)]*)\)", image)
+    assert stops and all(len(s.split(",")) == 4 and float(s.split(",")[3]) < 1 for s in stops), image
