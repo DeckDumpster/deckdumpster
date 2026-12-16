@@ -594,6 +594,15 @@ def test_on_a_phone_the_toolbar_leaves_the_group_select_out(gallery):
     assert not gallery(**PHONE).locator("[data-part=toolbar] .select").is_visible()
 
 
+def test_on_a_phone_chips_and_a_long_title_wrap(gallery):
+    page = gallery(**PHONE)
+    row = page.locator("[data-part=chips].chips")
+    assert row.evaluate("e => e.scrollWidth <= e.clientWidth")
+    title = page.locator("[data-part=page-header] .phead h1")
+    title.evaluate("e => e.textContent = 'Innistrad Remastered Set Cube With A Very Long Name'")
+    assert title.evaluate("e => e.scrollWidth <= e.clientWidth && e.offsetHeight > 1.5 * parseFloat(getComputedStyle(e).lineHeight)")
+
+
 @pytest.mark.parametrize("shape, opened, absent", [
     ({}, ".popover", ".scrim:not(.inline-sheet)"),
     (PHONE, ".scrim:not(.inline-sheet) .sheet", ".popover"),
