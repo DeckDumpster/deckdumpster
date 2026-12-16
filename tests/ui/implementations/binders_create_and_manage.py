@@ -14,7 +14,7 @@ def steps(harness):
     harness.wait_for_visible('#binder-name:text-is("Test Binder")')
     harness.click_by_selector('.phead button:has-text("Add cards")')
     harness.fill_by_selector("#picker-search", "Preacher")
-    harness.click_by_selector('#picker-dropdown :text("Preacher of the Schism")')
+    harness.click_by_selector('#picker-cards .picker-card:has-text("Preacher of the Schism")')
     harness.click_by_selector("#add-picked")
     harness.wait_for_hidden("#add-cards-form")
     harness.screenshot("final_state")
