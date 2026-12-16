@@ -161,7 +161,7 @@ function renderHead() {
       { label: 'Add photos', href: '/upload' },
       { label: 'Review', href: '/disambiguate' },
       { label: 'Batches', href: '/batches' },
-      ...(n && phone.matches ? ['-', { label: `Discard ${many(n, 'card')}`, danger: true, onSelect: discard }] : []),
+      ...(n && !S.committing && phone.matches ? ['-', { label: `Discard ${many(n, 'card')}`, danger: true, onSelect: discard }] : []),
     ],
   });
 }
@@ -241,7 +241,7 @@ function renderResults() {
     ${n ? `<div class="rows">${r.cards.map(rowHtml).join('')}</div>` : `<p class="nothing">${none}</p>`}
     <div class="commit"><label class="label" for="dest">Put them in</label><select class="select" id="dest">${destOptions()}</select>
       ${deck ? `<div class="seg" role="group" aria-label="Zone">${ZONES.map(([k, label]) => `<button data-zone="${k}" aria-pressed="${S.zone === k}">${label}</button>`).join('')}</div>` : ''}
-      <span class="go"><button class="btn btn-ghost" data-act="discard">Discard</button><button class="btn btn-primary" data-act="commit"${n && !S.committing ? '' : ' disabled'}>${S.committing ? 'Adding…' : `Add ${many(n, 'card')}`}</button></span></div>`;
+      <span class="go"><button class="btn btn-ghost" data-act="discard"${S.committing ? ' disabled' : ''}>Discard</button><button class="btn btn-primary" data-act="commit"${n && !S.committing && !S.waiting ? '' : ' disabled'}>${S.committing ? 'Adding…' : `Add ${many(n, 'card')}`}</button></span></div>`;
 }
 
 function render() { renderHead(); renderCapture(); renderResults(); }
@@ -252,7 +252,11 @@ function dropPhoto() {
   S.photo = null;
 }
 
+const sayReplaced = n => { if (n) DD.toast(`${many(n, 'card')} not yet added ${n === 1 ? 'was' : 'were'} replaced`); };
+
 async function readPhoto(file) {
+  // A refused commit must still have its cards, so no reading may replace them until it answers.
+  if (S.committing) return DD.toast('The cards are still being added: take the photo again in a moment');
   const number = ++S.sent, session = S.session;
   dropPhoto();
   S.photo = URL.createObjectURL(file);
@@ -274,7 +278,9 @@ async function readPhoto(file) {
     S.read = { cards: data.cards, unresolved: data.unresolved, imageKey: data.image_key, found: data.cards.length > 0 };
     // Every other sentence in `errors` is about a reading that `unresolved` holds.
     if (!data.unresolved.length) S.errors.push(...data.errors);
-    if (replaced) DD.toast(`${many(replaced, 'card')} not yet added ${replaced === 1 ? 'was' : 'were'} replaced`);
+    sayReplaced(replaced);
+  } else {
+    sayReplaced(data.cards.length);
   }
   render();
   if (data?.jumpstart && number === S.applied) await chooseJumpstartDeck(data.jumpstart, S.read);
@@ -435,7 +441,7 @@ async function commit() {
   S.errors = [];
   read.refused = null;
   const sent = [...read.cards];
-  renderResults();
+  render();
   try {
     const data = await post('/api/corners/commit', {
       image_key: read.imageKey, batch_uuid: batch,

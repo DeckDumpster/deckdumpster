@@ -1655,6 +1655,126 @@ def test_the_camera_stays_open_and_counts_each_capture(page):
     assert len(corners.detects) == 2
 
 
+def _unanswered(page, url):
+    """Leaves requests to `url` unanswered; the returned function waits for the nth one."""
+    held = []
+    page.route(url, lambda route: held.append(route))
+
+    def nth(n):
+        while len(held) < n:
+            page.wait_for_timeout(10)  # hands control to Playwright, which runs the route
+        return held[n - 1]
+
+    return nth
+
+
+def test_nothing_can_replace_or_discard_the_cards_while_they_are_being_added(page):
+    corners = Corners(page)
+    corners.read()
+    held = _unanswered(page, "**/api/corners/commit")
+    page.locator('[data-act="commit"]').click()
+    commit = held(1)
+
+    expect(page.get_by_role("button", name="Discard")).to_be_disabled()
+    corners.photo()
+    expect(page.locator(".toast")).to_contain_text("still being added")
+    _json(commit, {"error": "the database is locked"}, 500)
+
+    expect(page.locator(".note.bad")).to_contain_text("the database is locked")
+    expect(corners.rows()).to_have_count(3)
+    assert len(corners.detects) == 1
+
+
+def test_an_earlier_photo_answering_late_says_its_cards_were_replaced(page):
+    corners = Corners(page)
+    held = _unanswered(page, "**/api/corners/detect")
+    corners.photo()
+    first = held(1)
+    corners.photo()
+
+    _json(held(2), _reading([ALPHA], "corners_2.jpg"))
+    page.wait_for_function("S.applied === 2")
+    _json(first, _reading())
+
+    expect(page.locator(".toast")).to_contain_text("3 cards not yet added were replaced")
+    expect(corners.rows()).to_have_count(1)
+
+
+def test_cards_cannot_be_added_while_another_photo_is_being_read(page):
+    page.add_init_script(_STAND_IN_CAMERA)
+    corners = Corners(page)
+    page.get_by_role("button", name="Use camera").click()
+    page.wait_for_function("document.querySelector('.shotimg video')?.videoWidth > 0")
+    with page.expect_response("**/api/corners/detect"):
+        page.get_by_role("button", name="Capture").click()
+    expect(corners.rows()).to_have_count(3)
+
+    held = _unanswered(page, "**/api/corners/detect")
+    page.get_by_role("button", name="Capture").click()
+    reading = held(1)
+
+    expect(page.locator('[data-act="commit"]')).to_be_disabled()
+    _json(reading, _reading([ALPHA]))
+    expect(page.locator('[data-act="commit"]')).to_be_enabled()
+
+
+@pytest.mark.parametrize("face", [None, {"set_code": "j25", "theme": "Clerics"}])
+def test_a_deck_that_cannot_be_made_shows_the_servers_words(page, face):
+    corners = Corners(page, _reading(jumpstart=face) if face else _reading())
+    page.route("**/api/decks", lambda r: _json(r, {"error": "that name is taken"}, 409)
+               if r.request.method == "POST" else r.fallback())
+    corners.read()
+    if not face:
+        page.locator("#dest").select_option("new")
+        page.locator('.newdeck [name="name"]').fill("Fresh")
+        page.get_by_role("button", name="Create").click()
+
+    expect(page.locator(".note.bad")).to_contain_text("that name is taken")
+
+
+def test_a_dropped_photo_is_read(page):
+    corners = Corners(page)
+    with page.expect_response("**/api/corners/detect"):
+        page.evaluate("""() => {
+            const files = new DataTransfer();
+            files.items.add(new File(['x'], 'dropped.jpg', { type: 'image/jpeg' }));
+            document.querySelector('.drop').dispatchEvent(
+                new DragEvent('drop', { dataTransfer: files, bubbles: true, cancelable: true }));
+        }""")
+
+    expect(corners.rows()).to_have_count(3)
+
+
+def test_a_device_with_no_live_camera_opens_its_camera_app(page):
+    page.add_init_script("Object.defineProperty(navigator, 'mediaDevices', { value: undefined });")
+    corners = Corners(page)
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("button", name="Use camera").click()
+    assert chooser.value.element.get_attribute("capture") == "environment"
+    with page.expect_response("**/api/corners/detect"):
+        chooser.value.set_files(files=[{"name": "c.jpg", "mimeType": "image/jpeg", "buffer": b"x"}])
+
+    expect(corners.rows()).to_have_count(3)
+
+
+def test_a_new_session_clears_the_cards_notes_deck_and_photo_count(page):
+    page.add_init_script(_STAND_IN_CAMERA)
+    corners = Corners(page, _reading(unresolved=[_unread("incomplete", "R", None, None)]))
+    page.get_by_role("button", name="Use camera").click()
+    page.wait_for_function("document.querySelector('.shotimg video')?.videoWidth > 0")
+    with page.expect_response("**/api/corners/detect"):
+        page.get_by_role("button", name="Capture").click()
+    page.locator("#dest").select_option("3")
+
+    page.get_by_role("button", name="New session").click()
+
+    expect(corners.rows()).to_have_count(0)
+    expect(page.locator(".note")).to_have_count(0)
+    expect(page.locator(".shotimg .badge")).to_have_text("0 captured")
+    corners.read()
+    expect(page.locator("#dest")).to_have_value("")
+
+
 def test_on_a_phone_the_page_fits_and_its_menu_holds_every_header_action(page):
     page.set_viewport_size({"width": 390, "height": 844})
     corners = Corners(page, _reading([ALPHA, _read_card("p-long", "Long " * 30, "4", 1)]))
