@@ -758,6 +758,13 @@ of that or today's `.site-header`. `DD.pageHeader` (actions given once; ⋯ take
 phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast`, `DD.stepper`,
 `DD.progress`. Hover styles go inside `@media (hover: hover)`.
 
+### Shared card parts
+A rebuilt page lists cards with these, after `components.js`: `static/card-parts.js` (the card sheet,
+grid and binder tiles, the cards-a-row control), `card-table.js` (the one table of cards, its List
+view) and `card-columns.js` (Compact). Each file's head comment states the row shape it takes and what
+the page supplies; `/static/components.html` shows them. Today's pages keep their own renderers until
+rebuilt.
+
 ### Price formatting
 Use `formatPrice(value)` from `shared.js` for any USD display — it returns `"$3,667.51"` (thousands separators, two decimals). Pages that don't yet import `shared.js` define an inline copy at the top of their script block. The four-decimal API-cost label in `recent.html` is the only deliberate exception.
 

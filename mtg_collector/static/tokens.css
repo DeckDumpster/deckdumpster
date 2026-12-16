@@ -38,6 +38,12 @@
   --mask-show: #fff;  /* an SVG mask's luminance, not a colour anyone sees */
   --mask-hide: #000;
 
+  /* finish pips: the foil wash and its edge, etched's gold, and the ink that reads on both */
+  --pip-foil-edge: #d36bff;
+  --pip-foil: linear-gradient(125deg, #ff9b9b, #ffe27a, #8fffb4, #8fc8ff, #e09bff);
+  --pip-etched: #c9b37a;
+  --pip-ink: #222222;
+
   /* data colours: Magic's own, for mana, colour identity and rarity only — never chrome */
   --mana-w: #e9dfb8;
   --mana-u: #4a90d9;
@@ -88,6 +94,7 @@
   --radius:    8px;   /* buttons, cards, panels */
   --radius-lg: 12px;  /* sheets, dialogs */
   --radius-pill: 999px;
+  --radius-card: 4.75% / 3.5%;  /* a bare card image's own corner */
 
   --tap: 44px;        /* minimum touch target */
   --row: 36px;        /* desktop row height */

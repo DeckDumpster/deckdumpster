@@ -15,6 +15,8 @@
     return to === 'owned' ? TO_OWNED[from] || 'Back to owned' : LABELS[to];
   }
 
+  window.copyStatusLabel = label;
+
   window.copyStatusControls = function (copy) {
     const allowed = copy.allowed_statuses;
     const price = allowed.includes('sold')
