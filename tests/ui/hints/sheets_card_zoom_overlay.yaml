@@ -1,21 +1,13 @@
 start_page: "/sheets#set=blb&product=play"
 involves:
-  - "card elements .sheet-card (clickable)"
-  - "card modal .card-modal-overlay (.active to show), closed by .card-modal-close"
-  - "add steppers in the modal, .binder-step"
-  - "section headers .section-header (click to expand)"
-  - "status #status showing sheet/card counts (8 sheets for blb play)"
+  - "card art .sec[data-sheet='common'] .bt .art"
+  - "card sheet .cardsheet, closed by Escape"
+  - "add steppers in the sheet, [data-step]"
+  - "sheet headers .sec[data-sheet] > button"
 fixture_data:
   set: "blb"
   product: "play"
 notes: >
-  Load BLB play sheets via the deep link so the sheet render happens under
-  the page-load budget rather than mid-scenario: reaching play through the
-  set input and the product pills makes the page load the auto-selected
-  first product (collector) and then throw that render away, so the first
-  assertion has to wait out a second full 535 KB fetch and re-render.
-  Wait on "8 sheets" (play has 8, collector has 6) rather than
-  .section-header, which cannot tell the two products apart. Then expand a
-  sheet section by clicking its header, click the first .sheet-card to
-  open the card modal, verify .card-modal-overlay has .active and holds
-  .binder-step, click .card-modal-close, and verify .active is gone.
+  Load BLB play via the deep link, wait for the rareMythicWithShowcase sheet,
+  open Common, click a card's art, verify .cardsheet holds [data-step], press
+  Escape and verify it is gone.

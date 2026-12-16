@@ -1,4 +1,4 @@
-# Crack-a-Pack -- Approved Intents
+# Boosters, Open a pack tab -- Approved Intents
 
 Reviewed: 2026-03-09
 Existing intents: 3 (`crack_pack_normal_mode`, `crack_pack_surprise_mode`, `crack_pack_pick_cards`)
@@ -15,11 +15,11 @@ is `crack_pack_initial_empty_state`.
 
 ## Implement Now
 
-- `crack_pack_initial_empty_state` -- Load `/crack` and verify all disabled-state elements: set input shows "Search sets..." after load, Open Pack / Reveal All / Explore Sheets buttons are disabled, pack header reads "Select a set and open a pack", picks panel shows "(0)" and placeholder text. This is the single highest-value new intent because it validates page load correctness with zero API interaction beyond `/api/sets`.
+- `crack_pack_initial_empty_state` -- When I load /crack, the set field reads "Search sets" once the sets have loaded, Open a pack and Reveal all are disabled, the Sheets tab stands beside the selected Open a pack tab, the pack facts read "Select a set and open a pack", and the picks panel shows a count of 0 with the text "Tap a card face up to pick it."
 
-- `crack_pack_set_search_filter` -- Type a partial set name into the search input, verify the dropdown opens and filters in real time, use keyboard arrows + Enter to select a set, confirm input shows "Name (code)" and dropdown closes. Merge the proposed `crack_pack_set_search_reselect` into this: after selection, click back into the input and confirm it clears and reopens the dropdown. This tests the core prerequisite flow for everything else on the page.
+- `crack_pack_set_search_filter` -- I can type a partial set name to filter the list as I type, then use the arrow keys and Enter to choose a set. The field reads "Name (CODE)" and the list closes. When I go back into the field, its text is selected and the whole list reopens, so typing replaces it.
 
-- `crack_pack_product_selection` -- After selecting a set, verify product radio pills appear with the first auto-selected (red background), confirm Open Pack and Explore Sheets buttons become enabled, switch to a different product pill and verify the highlight moves. Small and self-contained.
+- `crack_pack_product_selection` -- After choosing a set, its products appear as buttons with the first selected. Open a pack is enabled and the Sheets tab is there beside it. I can switch to another product and the selection moves to it.
 
 - `crack_pack_unpick_card` -- Open a pack in normal mode, pick a card, then click the same card again. Verify the red glow and PICKED badge are removed, the card is removed from the picks panel, and the count decreases. This covers the pick toggle path not exercised by the existing `crack_pack_pick_cards`.
 

@@ -6,7 +6,6 @@
 # Prerequisites: none — BLB play sheets come from the test fixture.
 
 description: >
-  On the sheets page, each card tile carries SF / CK price badges that are
-  links to the vendor's page. When I click one of those badges I expect only
-  the link to be followed — the card modal must stay closed, because
-  I asked for one action and should get one.
+  On the Sheets tab each card tile shows one price, which is a link to the
+  vendor. When I click it I expect only the link to be followed: the card
+  sheet stays closed, because I asked for one action.

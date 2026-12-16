@@ -4,6 +4,6 @@
 #   issues: [200]
 
 description: >
-  I can open a Crack-a-Pack surprise mode pack by selecting a set and clicking
-  Open Pack. Cards appear face-down in the grid. I can click individual cards
-  to reveal them, then click Reveal All to flip the remaining cards face-up.
+  I can open a surprise pack by choosing a set and clicking Open a pack. The
+  cards are face down. I can turn single cards over by tapping them, then
+  click Reveal all to turn the rest.

@@ -289,7 +289,7 @@ def test_the_booster_sheet_action_focuses_the_set_search(browser_page):
     browser_page.goto("/sheets")
     browser_page.wait_for_selector("#set-input:enabled")
     browser_page.evaluate("document.activeElement.blur()")
-    _act(browser_page, "No booster sheets yet.")
+    browser_page.locator(".empty", has_text="No booster sheets yet.").locator("button").click()
     assert browser_page.evaluate("document.activeElement.id") == "set-input"
 
 

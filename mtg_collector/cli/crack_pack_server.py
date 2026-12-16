@@ -3385,10 +3385,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         `PackGenerator.list_sets()` reads `mtgjson_booster_configs`, so a set
         with no booster config is silently absent: Commander decks, Secret
         Lairs, Jumpstart-style products, most supplemental releases. That is
-        correct for the two callers, which both need a set you can open a pack
-        from — `crack_pack.html:812` (/crack) and `explore_sheets.html:488`
-        (/sheets). Both would break on a rename, which is why this endpoint
-        kept its path when `/api/sets/index` was added under it.
+        correct for its caller, which needs a set you can open a pack from:
+        `boosters.html` (/crack and /sheets). It would break on a rename,
+        which is why this endpoint kept its path when `/api/sets/index` was added under it.
 
         For "every set the app has cards for", use `/api/sets/index` (whole
         rows, completion counts) or `/api/cached-sets` (code + name only).

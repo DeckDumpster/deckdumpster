@@ -1,7 +1,7 @@
 """
 Hand-written implementation for crack_pack_product_selection.
 
-Selects a set, verifies product pills appear with first auto-selected,
+Selects a set, verifies product buttons appear with first auto-selected,
 buttons become enabled, then switches to a different product.
 """
 
@@ -11,27 +11,29 @@ def steps(harness):
     harness.wait_for_visible("#set-input")
 
     # Wait for sets to finish loading (placeholder changes from "Loading sets...")
-    harness.wait_for_visible('#set-input[placeholder="Search sets..."]')
+    harness.wait_for_visible('#set-input[placeholder="Search sets"]:enabled')
 
     # Search for and select Foundations
     harness.fill_by_selector("#set-input", "Foundations")
-    harness.wait_for_visible("#set-dropdown li")
-    harness.click_by_selector("#set-dropdown li")
+    harness.wait_for_visible("#set-dropdown button")
+    harness.click_by_selector("#set-dropdown button")
 
-    # Wait for product radio labels to load
-    harness.wait_for_visible("#product-radios label")
+    # Wait for the product buttons
+    harness.wait_for_visible("#products button")
 
-    # Verify Open Pack and Explore Sheets buttons are enabled
+    # Open a pack is enabled and the Sheets tab is there
     harness.assert_hidden("#open-btn[disabled]")
-    harness.assert_hidden("#sheets-btn[disabled]")
+    harness.assert_visible('[data-tab="sheets"]')
 
-    # Verify first product label text is present
-    harness.assert_text_present("beginner")
+    # The first product is selected
+    harness.assert_visible('[data-product="beginner"][aria-pressed="true"]')
+    harness.assert_text_present("Beginner")
 
-    # Click a different product label to switch (click label since input is hidden)
-    harness.click_by_selector("label[for='product-collector']")
+    # Click a different product to switch
+    harness.click_by_selector('[data-product="collector"]')
 
-    # Verify the new product label text is present
-    harness.assert_text_present("collector")
+    # The selection moved
+    harness.assert_visible('[data-product="collector"][aria-pressed="true"]')
+    harness.assert_text_present("Collector")
 
     harness.screenshot("final_state")

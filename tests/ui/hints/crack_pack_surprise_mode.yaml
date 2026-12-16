@@ -1,18 +1,15 @@
 start_page: /crack
 involves:
-  - "set search input #set-input"
-  - "set dropdown #set-dropdown with li items"
-  - "surprise mode checkbox #open-mode (checked by default)"
-  - "open pack button #open-btn"
-  - "pack grid #pack-grid with .card-slot elements"
-  - "reveal all button #reveal-all-btn"
+  - "set field #set-input"
+  - "set list #set-dropdown button"
+  - "surprise checkbox #surprise (checked by default)"
+  - "open button #open-btn"
+  - "face-down tiles #pack-grid .bt.down"
+  - "reveal button #reveal-all-btn"
 fixture_data:
   set: "fdn"
   set_name: "Foundations"
 notes: >
-  Navigate to /crack. Wait for #set-input. Type "Foundations" to filter sets.
-  Wait for #set-dropdown li. Click first dropdown item. Wait for
-  #product-radios input. Surprise mode is checked by default. Click #open-btn.
-  Wait for .card-slot.face-down. Screenshot. Click one .card-slot.face-down
-  to reveal it. Click #reveal-all-btn. Wait for .card-slot.face-down to
-  disappear.
+  Choose Foundations, wait for #products button, click #open-btn, wait for
+  .bt.down. Screenshot. Click one .bt.down .art to turn it over, click
+  #reveal-all-btn, wait for .bt.down to disappear.

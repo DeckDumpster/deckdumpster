@@ -1,15 +1,15 @@
 start_page: /crack
 involves:
-  - "set search input #set-input"
-  - "set dropdown #set-dropdown with li items"
-  - "keyboard navigation (ArrowDown + Enter)"
-  - "dropdown close on selection"
-  - "input clear and dropdown reopen on re-focus"
+  - "set field #set-input"
+  - "set list #set-dropdown (class open while shown) of buttons"
+  - "keyboard (ArrowDown + Enter)"
+  - "list closes on choosing"
+  - "going back to the field selects its text and reopens the list"
 fixture_data:
   set: "fdn"
   set_name: "Foundations"
 notes: >
-  Navigate to /crack. Wait for #set-input. Wait for "Search sets..." text.
-  Type "Found" into #set-input. Wait for #set-dropdown li. Press ArrowDown
-  then Enter to select. Verify input shows "Foundations (fdn)" and dropdown
-  is closed. Click #set-input again. Verify input clears and dropdown reopens.
+  Wait for #set-input to be enabled. Type "Found", wait for #set-dropdown
+  button, press ArrowDown then Enter. The field's value is "Foundations (FDN)"
+  and #set-dropdown.open is gone. Click #pack-header, then #set-input: the text
+  is selected and the list reopens.

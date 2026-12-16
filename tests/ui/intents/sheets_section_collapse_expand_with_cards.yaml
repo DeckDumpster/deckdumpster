@@ -4,7 +4,6 @@
 #   pages: [sheets]
 
 description: >
-  After loading sheets for a set and product, I can see the Variants section
-  expanded and all sheet sections collapsed. Clicking a sheet header expands
-  it to reveal card images in a grid with pull-rate badges. Clicking the
-  header again collapses the section and hides the cards.
+  On the Sheets tab the Variants section is expanded and every booster sheet
+  is folded. Tapping a sheet's header opens it to show its cards in a grid
+  with pull rates, and tapping it again folds it.
