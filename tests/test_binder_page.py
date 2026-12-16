@@ -469,6 +469,46 @@ def test_a_list_column_header_sorts_by_it_and_again_reverses(page):
     assert _order(page) == ["Zebra", "Grizzly Bears", LONG]
 
 
+def test_the_finish_header_sorts_by_finish_and_again_reverses(page, store):
+    store.cards.append(_copy(4, "Aardvark", finish="etched"))
+    page.reload()
+    _view(page, "list")
+    header = page.locator('.chead [data-sort="fin"]')
+
+    header.click()
+    assert _order(page) == ["Aardvark", LONG, "Grizzly Bears", "Zebra"]
+    header.click()
+    assert _order(page) == ["Zebra", "Grizzly Bears", LONG, "Aardvark"]
+
+    page.reload()
+    page.wait_for_selector(".ctable .trow")
+    assert _order(page) == ["Zebra", "Grizzly Bears", LONG, "Aardvark"]
+    expect(header).to_have_attribute("aria-sort", "descending")
+
+
+def test_a_reversed_sort_is_still_reversed_after_a_reload_until_one_is_picked_from_the_menu(page):
+    _view(page, "list")
+    header = page.locator('.chead [data-sort="name"]')
+    header.click()
+    header.click()
+
+    page.reload()
+    page.wait_for_selector(".ctable .trow")
+
+    assert _order(page) == ["Zebra", "Grizzly Bears", LONG]
+    expect(header).to_have_attribute("aria-sort", "descending")
+    expect(header.locator(".arrow")).to_have_text("▼")
+
+    # Grouping chooses no sort, so the direction stays.
+    _group(page, "Type")
+    expect(header).to_have_attribute("aria-sort", "descending")
+
+    _sort(page, "Name")
+    page.reload()
+    page.wait_for_selector(".ctable .trow")
+    expect(header).to_have_attribute("aria-sort", "ascending")
+
+
 # ── Actions ──────────────────────────────────────────────────
 
 

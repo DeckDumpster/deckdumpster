@@ -188,6 +188,22 @@ def test_cards_a_row_sort_and_group_are_remembered_for_boxes(page, db_path, box)
     assert page.locator(".tiles-wrap .tiles").first.evaluate("t => t.style.getPropertyValue('--gcols')") == "7"
 
 
+def test_the_finish_header_sorts_a_boxs_list(page, db_path, box):  # noqa: F811
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE collection SET finish = 'foil' WHERE id = 2")
+    conn.execute("UPDATE collection SET finish = 'etched' WHERE id = 3")
+    conn.commit()
+    conn.close()
+    _open(page, f"/boxes/{box}")
+    header = page.locator('.chead [data-sort="fin"]')
+    finishes = page.locator(".ctable .trow .c-fin")
+
+    header.click()
+    expect(finishes).to_have_text(["Etched", "Foil", "Non-foil"])
+    header.click()
+    expect(finishes).to_have_text(["Non-foil", "Foil", "Etched"])
+
+
 @pytest.mark.parametrize("view", ["compact", "list", "grid"])
 def test_the_box_page_fits_a_phone(page, db_path, box, view):  # noqa: F811
     page.set_viewport_size({"width": 390, "height": 844})

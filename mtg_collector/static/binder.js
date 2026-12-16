@@ -114,7 +114,7 @@ const binderPage = containerPage({
         : `<span class="num" title="Page ${c.page}, slot ${c.slot}">p${c.page} · ${c.slot}</span>`),
     },
     fin: {
-      label: 'Finish', w: '64px', wide: true, nosort: true,
+      label: 'Finish', w: '64px', wide: true,
       cell: c => (c.finish === 'nonfoil' ? '<span class="muted">Non-foil</span>' : capitalised(c.finish)),
     },
   },

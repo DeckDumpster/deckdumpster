@@ -60,14 +60,16 @@ function containerPage({
   const { plural: path, title, group: crumb } = CONTAINER_KINDS[kind];
   const id = Number(location.pathname.split('/')[2]);
   const api = `/api/${path}/${id}`;
-  const keys = { sort: `${kind}Sort`, group: `${kind}Group` };
+  const keys = { sort: `${kind}Sort`, reversed: `${kind}Reversed`, group: `${kind}Group` };
+  // Finish sorts by its header alone; the view menu does not offer it.
+  const sortable = [...sorts.map(s => s[0]), 'fin'];
   const allViews = [...views, ...CONTAINER_VIEWS];
   const stored = localStorage.getItem(viewKey);
   const state = {
     view: allViews.some(v => v[0] === stored) ? stored : defaultView,
-    sort: sorts.some(s => s[0] === localStorage.getItem(keys.sort)) ? localStorage.getItem(keys.sort) : defaultSort,
+    sort: sortable.includes(localStorage.getItem(keys.sort)) ? localStorage.getItem(keys.sort) : defaultSort,
     group: CONTAINER_GROUPS.some(g => g[0] === localStorage.getItem(keys.group)) ? localStorage.getItem(keys.group) : 'none',
-    reversed: false, q: '', selecting: false,
+    reversed: localStorage.getItem(keys.reversed) === 'true', q: '', selecting: false,
   };
   let container = null;
   let cards = [];
@@ -524,10 +526,18 @@ function containerPage({
   }
 
   // ── Menus and controls ──
+  function setSort(sort, reversed) {
+    state.sort = sort;
+    state.reversed = reversed;
+    localStorage.setItem(keys.sort, sort);
+    localStorage.setItem(keys.reversed, reversed);
+    draw();
+  }
+
   function viewMenu() {
     const choose = (key, value) => {
+      if (key === 'sort') return setSort(value, false);
       state[key] = value;
-      state.reversed = false;
       localStorage.setItem(keys[key], value);
       draw();
     };
@@ -582,10 +592,7 @@ function containerPage({
       const head = t.closest('.chead [data-sort]');
       if (head) {
         const sort = COLUMN_SORTS[head.dataset.sort] || head.dataset.sort;
-        state.reversed = state.sort === sort && !state.reversed;
-        state.sort = sort;
-        localStorage.setItem(keys.sort, sort);
-        return draw();
+        return setSort(sort, state.sort === sort && !state.reversed);
       }
       if (t.closest('[data-pick], [data-selall], a')) return;
       if (t.closest('[data-add]')) return openAdd();
