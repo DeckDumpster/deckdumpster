@@ -106,7 +106,6 @@ const binderPage = containerPage({
   sorts: [['position', 'Page and slot'], ...CARD_SORTS],
   defaultSort: 'position',
   // Page order runs across every type and set, so it is shown as one list.
-  wholeList: ['position'],
   columns: ['position', 'name', 'type', 'mana', 'set', 'cn', 'fin', 'price'],
   ownColumns: {
     position: {

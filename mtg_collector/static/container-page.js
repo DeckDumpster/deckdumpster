@@ -26,7 +26,7 @@ const byId = id => document.getElementById(id);
 // Whether a card passes one term of the search box.
 function containerTermMatches(c, term) {
   let m;
-  if (term === 'is:foil') return c.finish === 'foil';
+  if (term === 'is:foil' || term === 'is:etched') return c.finish === term.slice(3);
   if (term === 'is:placed') return c.page != null;
   if (term === 'is:loose') return c.page == null;
   if ((m = term.match(/^t:(.+)/))) return (c.type_line || '').toLowerCase().includes(m[1]);
@@ -48,13 +48,13 @@ function containerTermMatches(c, term) {
    facts(row): the header's facts after the count and value, each {label, colour?}.
    views: the views this page adds before Compact, List and Grid, each [key, icon, label, render],
    render(shown, cards) giving its html.  viewKey/defaultView: the view remembered.
-   sorts: the sort options; a sort in `wholeList` runs across groups, so it shows one list.
+   sorts: the sort options, which order the cards within each group.
    columns: the list view's column keys; ownColumns: the specs of those card-table.js lacks.
    cardSection(card): what this page adds to a copy's sheet; wireSheet(sheet, id) listens in it.
    Returns the page's handle: {request, row(), cards(), card(id), load(), openAdd(slot)}. */
 function containerPage({
   kind, form, facts = () => [], views = [], viewKey = `${kind}View`, defaultView = 'list',
-  sorts = CARD_SORTS, defaultSort = 'name', wholeList = [], columns, ownColumns = {},
+  sorts = CARD_SORTS, defaultSort = 'name', columns, ownColumns = {},
   cardSection = () => '', wireSheet = () => {}, onClick = () => false,
 }) {
   const { plural: path, title, group: crumb } = CONTAINER_KINDS[kind];
@@ -150,13 +150,13 @@ function containerPage({
     return state.reversed ? out.reverse() : out;
   };
   const sections = list => {
-    if (state.group === 'none' || wholeList.includes(state.sort)) return [{ key: 'all', label: '', cards: list }];
+    if (state.group === 'none') return [{ key: 'all', label: '', cards: list }];
     return cardSections(list, state.group);
   };
   const pickBox = c => (state.selecting
     ? `<input type="checkbox" class="pick" data-pick="${c.i}" ${selected.has(c.id) ? 'checked' : ''} aria-label="Select ${DD.esc(c.name)}">` : '');
   const tags = c => (c.finish === 'nonfoil' ? ''
-    : `<span class="tag" data-q="is:foil" title="${c.finish === 'foil' ? 'Foil' : 'Etched'}">${c.finish === 'foil' ? 'F' : 'E'}</span>`);
+    : `<span class="tag" data-q="is:${c.finish}" title="${c.finish === 'foil' ? 'Foil' : 'Etched'}">${c.finish === 'foil' ? 'F' : 'E'}</span>`);
   const pocket = c => (c.page == null ? '' : ` · page ${c.page}, slot ${c.slot}`);
 
   function listHtml(shown) {

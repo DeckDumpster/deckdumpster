@@ -173,6 +173,21 @@ def test_the_search_narrows_every_view_of_a_box(page, db_path, box, view, items)
     assert page.locator("select:visible").count() == 0
 
 
+def test_cards_a_row_sort_and_group_are_remembered_for_boxes(page, db_path, box):  # noqa: F811
+    _open(page, f"/boxes/{box}")
+    page.click("#view-grid-btn")
+    page.locator('#gridsize [aria-label="More a row"]').click()
+    for choice in ("Price", "Type"):  # "Type" is first a group, "Price" only a sort
+        page.click("#viewmore")
+        page.get_by_role("menuitemradio", name=choice).first.click()
+
+    _open(page, f"/boxes/{box}", ".tiles-wrap")
+
+    assert page.evaluate("""() => ['dd-gcols-box', 'boxSort', 'boxGroup', 'dd-gcols-binder', 'binderSort']
+        .map(k => localStorage.getItem(k))""") == ["7", "price", "type", None, None]
+    assert page.locator(".tiles-wrap .tiles").first.evaluate("t => t.style.getPropertyValue('--gcols')") == "7"
+
+
 @pytest.mark.parametrize("view", ["compact", "list", "grid"])
 def test_the_box_page_fits_a_phone(page, db_path, box, view):  # noqa: F811
     page.set_viewport_size({"width": 390, "height": 844})

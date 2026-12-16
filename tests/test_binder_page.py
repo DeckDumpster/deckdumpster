@@ -8,6 +8,7 @@ To run: uv run pytest tests/test_binder_page.py -v
 
 import copy
 import json
+import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -314,6 +315,44 @@ def test_grouping_by_type_heads_the_list(page):
     assert "Creatures" in page.locator(".tgroup h2").inner_text()
 
 
+def _group(page, label):
+    page.click("#viewmore")
+    page.get_by_role("menuitemradio", name=label).first.click()
+
+
+def test_grouping_applies_under_the_binders_default_page_and_slot_sort(page):
+    _view(page, "list")
+    _group(page, "Type")
+
+    assert "Creatures" in page.locator(".tgroup h2").inner_text()
+
+
+def test_the_tag_of_an_etched_copy_searches_for_the_etched_copies(page, store):
+    store.cards[2]["finish"] = "etched"
+    page.reload()
+    _view(page, "list")
+
+    _row(page, "Zebra").locator('.tag[title="Etched"]').click()
+
+    expect(page.locator(".ctable .trow")).to_have_count(1)
+    assert page.locator("#q").input_value() == "is:etched"
+
+
+def test_cards_a_row_sort_and_group_are_remembered_for_binders(page):
+    _view(page, "grid")
+    page.locator('#gridsize [aria-label="More a row"]').click()
+    _sort(page, "Name")
+    _group(page, "Type")
+
+    page.reload()
+    page.wait_for_selector(".tiles-wrap")
+
+    assert page.evaluate("""() => [localStorage.getItem('dd-gcols-binder'), localStorage.getItem('binderSort'),
+        localStorage.getItem('binderGroup'), localStorage.getItem('dd-gcols-box')]""") == ["7", "name", "type", None]
+    assert page.locator(".tiles-wrap .tiles").first.evaluate("t => t.style.getPropertyValue('--gcols')") == "7"
+    assert "Creatures" in page.locator(".tiles-wrap h2").first.inner_text()
+
+
 def test_columns_start_in_the_same_place_on_every_row(page):
     _view(page, "list")
     starts = page.evaluate("""() => [...document.querySelectorAll('.ctable .trow')]
@@ -539,3 +578,58 @@ def test_the_page_fits_a_phone(page, view):
     if view == "list":
         row = _row(page, "Grizzly Bears")
         assert row.locator(".c-price a:visible").all_inner_texts() == ["$1.50"]
+
+
+def test_removing_from_the_sheet_takes_the_copy_out_of_the_binder(page, store):
+    sheet = _open_card(page, "Zebra")
+    sheet.locator('[data-act="remove1"]').click()
+
+    expect(page.locator(".cardsheet")).to_have_count(0)
+    expect(_row(page, "Zebra")).to_have_count(0)
+    assert store.writes == [("DELETE", "/api/binders/1/cards", {"collection_ids": [3]})]
+
+
+def _copy_pane(page, name, copy_id):
+    sheet = _open_card(page, name)
+    sheet.locator(f'.copyrow[data-c="{copy_id}"]').click()
+    return sheet
+
+
+def test_a_status_picked_in_the_sheet_is_sent(page, store):
+    sheet = _copy_pane(page, "Zebra", 3)
+    sheet.locator('[data-act="status"]').click()
+    with page.expect_response("**/api/collection/3/dispose"):
+        page.get_by_role("menuitem").filter(has_text=re.compile("sold", re.I)).click()
+
+    assert store.writes == [("POST", "/api/collection/3/dispose", {"new_status": "sold"})]
+
+
+def test_an_ordered_copy_is_marked_received_from_the_sheet(page, store):
+    sheet = _copy_pane(page, LONG, 2)
+    with page.expect_response("**/api/collection/2/receive"):
+        sheet.locator('[data-act="receive"]').click()
+
+    assert store.writes == [("POST", "/api/collection/2/receive", None)]
+
+
+def test_a_copy_is_deleted_from_the_sheet_only_once_confirmed(page, store):
+    sheet = _copy_pane(page, "Zebra", 3)
+    page.once("dialog", lambda d: d.dismiss())
+    sheet.locator('[data-act="copymore"]').click()
+    page.get_by_role("menuitem", name="Delete copy").click()
+    assert store.writes == []
+
+    page.once("dialog", lambda d: d.accept())
+    sheet.locator('[data-act="copymore"]').click()
+    with page.expect_response("**/api/collection/3?confirm=true"):
+        page.get_by_role("menuitem", name="Delete copy").click()
+
+    assert store.writes == [("DELETE", "/api/collection/3", None)]
+
+
+def test_a_copy_is_added_from_the_sheet(page, store):
+    sheet = _open_card(page, "Zebra")
+    with page.expect_response(lambda r: r.url.endswith("/api/collection") and r.request.method == "POST"):
+        sheet.locator(".cardsheet-foot [data-act='add-one']").click()
+
+    assert store.writes == [("POST", "/api/collection", {"printing_id": "p3", "finish": "nonfoil"})]
