@@ -5,7 +5,7 @@ involves:
   - "chips #chips .chip"
   - "totals #stats .stat"
   - "chart #chart g.bin"
-  - "list #top tbody tr"
+  - "list #top .trow"
 fixture_data:
   set: "blb"
   set_name: "Bloomburrow"

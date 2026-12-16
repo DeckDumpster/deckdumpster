@@ -84,7 +84,7 @@ class Site:
         return int(self.fact("Printings"))
 
     def names(self):
-        return self.page.locator("#top tbody tr .nm").all_inner_texts()
+        return self.page.locator("#top .trow .nm").all_inner_texts()
 
     def narrow(self, terms):
         self.page.fill("#q", terms)
@@ -353,7 +353,7 @@ def test_the_list_opens_with_twenty_dearest_and_shows_all_on_request(site):
 
 def test_a_row_names_its_printing_and_links_to_it(site):
     site.open()
-    row = site.page.locator("#top tbody tr").first
+    row = site.page.locator("#top .trow").first
     text = " ".join(row.inner_text().split())
     for part in (LONG, "BBB 2", "M", "EA", "FA", "Foil", "Etched", "3", "$60.00"):
         assert part in text
@@ -362,9 +362,23 @@ def test_a_row_names_its_printing_and_links_to_it(site):
     assert price.get_attribute("href") == "https://scryfall.com/card/bbb/2"
 
 
+def test_a_price_is_shown_in_full_and_a_header_sum_in_whole_dollars(site):
+    site.rows = [_row("aaa", "1", "Lotus", "rare", "[]", 3667.51, owned=1)]
+    site.open("?s=aaa")
+    assert site.page.locator("#top .trow .c-price").inner_text() == "$3,667.51"
+    assert "owned $3,668" in " ".join(site.page.locator(".phead .stats").inner_text().split())
+
+
+def test_a_row_opens_its_card(site):
+    site.open()
+    site.page.locator("#top .trow").first.locator(".c-rarity").click()
+    site.page.wait_for_url("**/card/bbb/2")
+
+
 def _column_starts(page):
     return page.eval_on_selector_all(
-        "#top tr", "rows => rows.map(r => [...r.cells].map(c => Math.round(c.getBoundingClientRect().x)))")
+        "#top .chead, #top .trow",
+        "rows => rows.map(r => [...r.children].map(c => Math.round(c.getBoundingClientRect().x)))")
 
 
 def test_the_list_columns_do_not_move_with_what_the_cells_hold(site):
@@ -393,7 +407,7 @@ def test_a_phone_never_scrolls_sideways(phone):
     assert phone.names() == ["Green Elf", "Golem"]
     phone.table("Colour")
     assert (_sideways(phone.page), _off_screen(phone.page)) == (0, [])
-    for row in phone.page.locator("#top tbody tr").all_inner_texts():
+    for row in phone.page.locator("#top .trow").all_inner_texts():
         assert row.count("$") == 1
 
 

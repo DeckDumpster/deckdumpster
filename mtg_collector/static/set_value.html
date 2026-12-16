@@ -71,34 +71,25 @@ table.t { width: 100%; table-layout: fixed; border-collapse: collapse; font-size
 table.t th { text-align: left; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 table.t td { padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 table.t .r { text-align: right; font-variant-numeric: tabular-nums; }
-table.t a { color: inherit; text-decoration: none; }
-table.t .tag { margin-left: 2px; }
 table.t tr.bin { cursor: pointer; }
 table.t tr.bin.on { background: var(--accent-soft); }
 table.bins th:first-child { width: 120px; }
 table.bins .brief { display: none; }
-table.dear .c-rank { width: 54px; }
-table.dear .c-set { width: 149px; }
-table.dear .c-rarity { width: 83px; }
-table.dear .c-treat { width: 144px; }
-table.dear .c-owned { width: 85px; }
-table.dear .c-price { width: 106px; }
+/* The shared card table, inside the panel: the panel gives the padding, and the header stays put. */
+#top .ctable { padding: 0; font-size: var(--text-sm); }
+#top .ctable .chead { position: static; background: var(--surface); }
+#top .ctable .chead, #top .ctable .trow { padding: 0 var(--space-2); }
+#top .ctable .trow { min-height: 29px; }
+#top .ctable .c-name { padding: 0; }
 .more { margin-top: var(--space-2); }
 @media (hover: hover) {
   .pick .chip button:hover { color: var(--text); }
   .sugg button:hover { background: var(--surface-2); }
   .chart .bin:hover rect.hit { fill: color-mix(in srgb, var(--text) 6%, transparent); }
   .chart .bin.on:hover rect.hit { fill: var(--accent-soft); }
-  table.t a:hover { text-decoration: underline; }
 }
 @media (max-width: 899px) {
   .stats4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  table.dear .c-rank { width: 36px; }
-  table.dear .c-set { width: 96px; }
-  table.dear .c-rarity { width: 56px; }
-  table.dear .c-treat { width: 100px; }
-  table.dear .c-owned { width: 60px; }
-  table.dear .c-price { width: 72px; }
 }
 @media (max-width: 599px) {
   .wrap { padding: 0 var(--space-3) var(--space-12); }
@@ -108,9 +99,8 @@ table.dear .c-price { width: 106px; }
   .sugg { min-width: 240px; }
   .panel { padding: var(--space-3); }
   .chart svg { height: 220px; }
-  table.t .np { display: none; }
   table.bins th, table.bins td { padding: var(--space-1) 2px; }
-  table.dear .c-owned { width: 64px; }
+  #top .ctable .trow { padding: var(--space-2) 0; }
   table.bins { font-size: var(--text-xs); }
   table.bins th:first-child { width: 72px; }
   table.bins .full { display: none; }
@@ -163,6 +153,7 @@ table.dear .c-price { width: 106px; }
 
 <script src="/static/shared.js"></script>
 <script src="/static/components.js"></script>
+<script src="/static/card-table.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const phone = matchMedia('(max-width: 599px)');
@@ -205,7 +196,8 @@ const treatments = c => {
 };
 // An even count takes the higher of the two middle prices.
 const median = prices => prices.length ? [...prices].sort((a, b) => a - b)[prices.length >> 1] : null;
-const money = v => v == null ? '—' : v >= 100 ? `$${Math.round(v)}` : `$${v.toFixed(2)}`;
+// The header's two sums are round figures from $100 up; every price is shown in full.
+const total = v => DD.money(v, { whole: true });
 const inBin = (c, [a, b]) => c.price != null && c.price >= a && c.price < b;
 
 function matches(c, t) {
@@ -255,7 +247,7 @@ function renderHeader(rows) {
     const toBuy = rows.filter(c => !c.owned).reduce((sum, c) => sum + (c.price || 0), 0);
     const held = rows.reduce((sum, c) => sum + (c.price || 0) * c.owned, 0);
     stats.push({ label: `${S.sets.length} set${S.sets.length === 1 ? '' : 's'}` }, { value: rows.length, label: 'printings' },
-      { label: `owned ${money(held)}` }, { label: `the rest ${money(toBuy)}` });
+      { label: `owned ${total(held)}` }, { label: `the rest ${total(toBuy)}` });
   }
   DD.pageHeader($('phead'), { crumb: [{ href: '/sets', label: 'Sets' }], title: 'Set value', stats });
 }
@@ -265,7 +257,7 @@ function renderTotals(rows) {
   const share = n => priced.length ? Math.round(n / priced.length * 100) : 0;
   const ramp = j => `var(--ramp-${j + 1})`;
   $('stats').innerHTML = `<div class="stat"><div class="l">Printings</div><div class="v">${rows.length}</div><div class="s">${priced.length} with a price</div></div>
-    <div class="stat"><div class="l">Median price</div><div class="v">${money(median(priced.map(c => c.price)))}</div><div class="s">of the priced</div></div>
+    <div class="stat"><div class="l">Median price</div><div class="v">${DD.money(median(priced.map(c => c.price)))}</div><div class="s">of the priced</div></div>
     <div class="stat wide"><div class="l">Price tiers, as shares of the priced</div>
       <div class="tiers" role="img" aria-label="${tiers.map(t => `${t.label} ${share(t.n)}%`).join(', ')}">${tiers.map((t, j) => t.n ? `<i style="width:${share(t.n)}%;background:${ramp(j)}" title="${t.label}: ${t.n} (${share(t.n)}%)"></i>` : '').join('')}</div>
       <div class="s tierkey">${tiers.map((t, j) => `<span><i style="background:${ramp(j)}"></i>${t.label} <b class="num">${share(t.n)}%</b></span>`).join('')}</div></div>`;
@@ -318,6 +310,23 @@ function renderChart(rows) {
   const q = `(${S.sets.map(k => `s:${k}`).join(' or ')}) ${price}>=${a}${b === Infinity ? '' : ` ${price}<${b}`}`;
   $('binnote').innerHTML = `<span>Showing the <b>${d.total}</b> printings at ${binLabel(d.bin)}</span><button type="button" class="btn" data-act="clearbin">Show every price</button><a class="btn btn-ghost" href="https://scryfall.com/search?q=${encodeURIComponent(q)}" target="_blank" rel="noopener">These on Scryfall ↗</a>`;
 }
+// The list is the shared card table; these are its columns.
+const cardPath = c => `${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.collector_number)}`;
+const DEAR_COLS = {
+  rank: { label: '#', w: '40px', r: true, cell: c => `<span class="muted num">${c.i + 1}</span>` },
+  name: { w: 'minmax(0, 1fr)' },
+  printing: { label: 'Set', w: '112px', cell: c => `<i class="ss ss-${DD.esc(c.set_code)} r-${DD.esc(c.rarity)}"></i> <span class="num">${DD.esc(c.set)} ${DD.esc(c.cn)}</span>` },
+  rarity: { label: 'Rarity', w: '56px', cell: c => DD.esc(c.rarity[0].toUpperCase()) },
+  treat: { label: 'Treatments', w: '144px', cell: c => treatments(c).map(t => `<span class="tag">${DD.esc(t)}</span>`).join(' ') },
+  owned: { label: 'Owned', w: '56px', r: true, cell: c => c.owned ? `<span class="badge badge-ok">${c.owned}</span>` : '<span class="muted">—</span>' },
+  price: { w: '88px', cell: c => `<a href="https://scryfall.com/card/${cardPath(c)}" target="_blank" rel="noopener">${DD.money(c.price)}</a>` },
+};
+const DEAR_TABLE = {
+  lead: () => '',
+  href: c => `/card/${cardPath(c)}`,
+  // A phone's row: what the hidden columns say, under the name.
+  phoneLine: c => [DD.setmark(c), DD.esc(c.rarity[0].toUpperCase()), ...treatments(c).map(DD.esc), c.owned ? `owned ${c.owned}` : ''].filter(Boolean).join(' · '),
+};
 function renderTop(rows) {
   const bin = S.bin == null ? null : BINS[S.bin];
   const list = rows.filter(c => c.price != null && (!bin || inBin(c, bin))).sort((a, b) => b.price - a.price);
@@ -326,12 +335,10 @@ function renderTop(rows) {
     $('top').innerHTML = '<p class="muted">No printing with a price matches.</p>';
     return;
   }
-  const card = c => `${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.collector_number)}`;
-  $('top').innerHTML = `<table class="t dear"><thead><tr><th class="r np c-rank">#</th><th>Card</th><th class="np c-set">Set</th><th class="np c-rarity">Rarity</th><th class="np c-treat">Treatments</th><th class="r c-owned">Owned</th><th class="r c-price">Price</th></tr></thead><tbody>
-    ${list.slice(0, S.top).map((c, j) => `<tr><td class="r np muted">${j + 1}</td><td><a class="nm" href="/card/${card(c)}">${esc(c.name)}</a></td><td class="np"><i class="ss ss-${esc(c.set_code)} r-${esc(c.rarity)}"></i> <span class="num">${esc(c.set_code.toUpperCase())} ${esc(c.collector_number)}</span></td>
-      <td class="np">${esc(c.rarity[0].toUpperCase())}</td><td class="np">${treatments(c).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</td><td class="r">${c.owned ? `<span class="badge badge-ok">${c.owned}</span>` : '<span class="muted">—</span>'}</td>
-      <td class="r"><a href="https://scryfall.com/card/${card(c)}" target="_blank" rel="noopener">${money(c.price)}</a></td></tr>`).join('')}</tbody></table>
-    ${list.length > S.top ? `<div class="more"><button type="button" class="btn" data-act="more">Show all ${list.length}</button></div>` : ''}`;
+  const shown = list.slice(0, S.top).map((c, i) => ({ ...c, i, set: c.set_code.toUpperCase(), cn: c.collector_number }));
+  const cols = DD.ctable.resolve(Object.keys(DEAR_COLS), DEAR_COLS).map(col => ({ ...col, nosort: true }));
+  $('top').innerHTML = DD.ctable.render({ ...DEAR_TABLE, cols, rows: shown,
+    foot: list.length > S.top ? `<div class="more"><button type="button" class="btn" data-act="more">Show all ${list.length}</button></div>` : '' });
 }
 function render() {
   renderPick();
@@ -415,6 +422,13 @@ function help() {
 function wire() {
   $('q').addEventListener('input', () => { S.bin = null; render(); });
   $('set-search').addEventListener('input', suggest);
+  // A row of the card table opens its card, as its name does.
+  const openRow = e => {
+    const row = e.target.closest('.trow');
+    if (row && !e.target.closest('a')) location.assign(row.querySelector('a.nm').href);
+  };
+  $('top').addEventListener('click', openRow);
+  $('top').addEventListener('keydown', e => { if (e.key === 'Enter') openRow(e); });
   $('set-search').addEventListener('keydown', e => {
     if (e.key === 'Escape') $('sugg').hidden = true;
     const first = $('sugg').querySelector('.hl');

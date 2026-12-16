@@ -19,7 +19,7 @@ source or the finish reads again by itself. One search box narrows everything. T
 | Search | `#q`, `#tcount` | Terms applied as typed; `?` lists them in a sheet. |
 | Totals | `#stats .stat` | Printings (and how many have a price), Median price, the four price tiers as shares of the priced (`.tiers`). |
 | Prices panel | `#split`, `#cview`, `#legend`, `#chart`, `#binnote` | Split by None, Set, Rarity, Colour or Owned; Chart or Table; ten price bins. |
-| Dearest panel | `#toph`, `#top` | Rank, card, set and number, rarity, treatments, copies owned, price. Twenty rows, then "Show all N". |
+| Dearest panel | `#toph`, `#top` | The shared card table (`.trow` rows). Rank, card, set and number, rarity, treatments, copies owned, price. Twenty rows, then "Show all N". |
 
 ## Adding a set
 
@@ -40,8 +40,8 @@ showcase or full-art frame effect, borderless, promo or any promo type), `is:nor
 
 Only common, uncommon, rare and mythic printings count. The median of an even count is the
 higher of the two middle prices. Value owned is price times copies owned; value to buy is one
-of each printing with no copy. A price on a bin's edge falls in the upper bin. Amounts from
-$100 up show in whole dollars.
+of each printing with no copy. A price on a bin's edge falls in the upper bin. The two value
+sums in the header show in whole dollars from $100 up; every other price shows in full.
 
 ## The chart and a bin
 
@@ -54,7 +54,7 @@ bin again, or typing in the search box, clears it.
 
 ## Links
 
-A card's name opens `/card/:set/:cn`. Its price opens the card on Scryfall in a new tab.
+A card's name, or its row, opens `/card/:set/:cn`. Its price opens the card on Scryfall in a new tab.
 
 ## Data
 
@@ -67,5 +67,6 @@ A card's name opens `/card/:set/:cn`. Its price opens the card on Scryfall in a 
 
 ## Phone
 
-No sideways scroll. The dearest list keeps card, copies owned and price. The table view uses
+No sideways scroll. A row of the dearest list is the name, one price, and a line with set,
+rarity, treatments and copies owned. The table view uses
 short series names, and wraps each bin's counts when there are more than seven series.

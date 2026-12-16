@@ -13,6 +13,6 @@ def steps(harness):
     harness.assert_element_count("#chips .chip", 1)
     harness.assert_element_count("#stats .stat", 3)
     harness.assert_element_count("#chart g.bin", 10)
-    harness.assert_element_count("#top tbody tr", 20)
+    harness.assert_element_count("#top .trow", 20)
     harness.assert_hidden("#empty .empty-state")
     harness.screenshot("final_state")

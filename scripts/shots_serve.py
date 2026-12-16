@@ -3,7 +3,8 @@
 The `[shots]` argv of .spira/testenv.toml (`testenv shots`). Everything it needs is
 in the test image: it makes a throwaway database from the test fixture plus
 tests/fixtures/shots-seed.json (a deck and a cube; a capture of `/` alone is filled by
-shots_home.py instead), serves it with the tree's own
+shots_home.py instead, and one of `/set-value`
+alone by shots_set_value.py), serves it with the tree's own
 server (single-tenant mode: the one configured tenant, no production data), checks
 every page answers 200, then runs $SHOTS_CAPTURE on Playwright's bundled node.
 No network, podman or systemd.
@@ -24,6 +25,7 @@ import urllib.error
 import urllib.request
 from contextlib import closing
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 SEED = ROOT / "tests" / "fixtures" / "shots-seed.json"
@@ -33,7 +35,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def build_db(path: Path, pages: list[str] | None = None) -> None:
-    """The database the captures are served from; `/` alone has its own figures."""
+    """The database the captures are served from; `/` and `/set-value` alone have their own figures."""
     from mtg_collector.db.models import (
         STATE_NAME_TO_ID,
         CollectionEntry,
@@ -48,9 +50,11 @@ def build_db(path: Path, pages: list[str] | None = None) -> None:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     init_db(conn)
-    if pages == ["/"]:
+    alone = {urlsplit(page).path for page in pages or []}
+    if alone in ({"/"}, {"/set-value"}):
         import shots_home  # beside this script
-        shots_home.fill(conn)
+        import shots_set_value
+        (shots_home if alone == {"/"} else shots_set_value).fill(conn)
         conn.commit()
         conn.close()
         return
