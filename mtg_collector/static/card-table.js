@@ -54,7 +54,7 @@
     mana: { label: 'Cost', w: '96px', sort: 'cmc', cell: c => `<span data-q="mv=${esc(c.cmc)}">${DD.cost(c.mana_cost)}</span>` },
     set: { label: 'Set', w: '72px', cell: c => `<i class="ss ss-${esc(DD.keyrune(c.set_code))} ss-fw r-${esc(c.rarity)}" data-q="r:${esc((c.rarity || '').slice(0, 1))}" title="${esc(c.rarity)}"></i><span data-q="s:${esc(c.set_code)}">${esc(c.set)}</span>` },
     cn: { label: '#', w: '52px', cell: c => esc(String(c.cn).padStart(4, '0')) },
-    price: { label: 'Price', w: '80px', r: true,
+    price: { label: 'Price', w: '72px', r: true,
       cell: c => `<a href="${esc(sfUrl(c))}" target="_blank" rel="noopener" title="TCGplayer market, on Scryfall">${DD.money(c.tcg)}</a>${c.ck != null ? priceLink(ckUrl(c), c.ck, 'ck', 'CK ') : ''}<span class="u-set"><i class="ss ss-${esc(DD.keyrune(c.set_code))} r-${esc(c.rarity)}"></i> ${esc(c.set)} ${esc(c.cn)}</span>` },
     ck: { label: 'CK Buy $', w: '80px', r: true, cell: c => c.ck != null ? priceLink(ckUrl(c), c.ck, 'num') : '' },
     tcg: { label: 'TCG $', w: '80px', r: true, cell: c => c.tcg != null ? priceLink(sfUrl(c), c.tcg, 'num') : '' },

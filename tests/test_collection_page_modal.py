@@ -888,6 +888,11 @@ def test_a_foil_tag_is_drawn_as_the_design_draws_it(page, monkeypatch):
     assert drawn[2].startswith("linear-gradient(120deg, rgba(255, 138, 138, 0.333)")
 
 
+def test_the_price_column_is_the_width_the_design_gives_it(page):
+    cell = page.locator("#vtbody .trow > .c-price").first
+    assert cell.bounding_box()["width"] == 72
+
+
 def test_the_view_toggle_shows_the_chosen_view_while_the_rows_load(browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 900})
     p = ctx.new_page()
