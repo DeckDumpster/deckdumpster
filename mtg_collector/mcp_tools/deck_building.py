@@ -24,11 +24,13 @@ _BASIC_COUNT = {"type": "integer", "minimum": 0, "maximum": 1000}
 @contextlib.contextmanager
 def _deck_builder(tenant: _Tenant):
     """The commander deck service; its refusals are the tool's."""
-    from mtg_collector.services.deck_builder import DeckBuilderService
+    from mtg_collector.services.deck_builder import CardRefused, DeckBuilderService
 
     with tenant.transaction() as conn:
         try:
             yield DeckBuilderService(conn)
+        except CardRefused as e:
+            raise Refusal(str(e), {"error": str(e), "refusal": e.refusal}) from None
         except ValueError as e:
             raise Refusal(str(e)) from None
 
@@ -45,12 +47,23 @@ def _browse_commanders(tenant: _Tenant, args: dict) -> dict:
 
 def _start_commander_deck(tenant: _Tenant, args: dict) -> dict:
     with _deck_builder(tenant) as svc:
-        return svc.create_deck(args["commander_oracle_id"])
+        return svc.create_deck(
+            args["commander_oracle_id"], args.get("name"), args.get("commander_printing_id"),
+            args.get("state", "idea"), args.get("start", "empty"))
 
 
 def _get_commander_deck(tenant: _Tenant, args: dict) -> dict:
     with _deck_builder(tenant) as svc:
-        return svc.search_context(int(args["id"]))
+        deck_id = int(args["id"])
+        context = svc.search_context(deck_id)
+        if svc.repo.get(deck_id)["format"] == "commander":
+            context.update(svc.deck_read(deck_id))
+        return context
+
+
+def _set_card_category(tenant: _Tenant, args: dict) -> dict:
+    with _deck_builder(tenant) as svc:
+        return svc.set_category(int(args["id"]), args["oracle_id"], args.get("category"))
 
 
 def _save_deck_plan(tenant: _Tenant, args: dict) -> dict:
@@ -66,7 +79,15 @@ def _save_deck_plan(tenant: _Tenant, args: dict) -> dict:
 
 def _add_commander_card(tenant: _Tenant, args: dict) -> dict:
     with _deck_builder(tenant) as svc:
-        return svc.add_card(int(args["id"]), int(args["collection_id"]), args["categories"])
+        if "printing_id" in args:
+            return svc.add_planned(int(args["id"]), args["printing_id"], args.get("categories"))
+        return svc.add_card(int(args["id"]), int(args["collection_id"]), args.get("categories"))
+
+
+def _one_card_named(args: dict) -> str | None:
+    if ("collection_id" in args) == ("printing_id" in args):
+        return "give collection_id (a copy) or printing_id (the plan, no copy), not both"
+    return None
 
 
 def _add_basic_lands(tenant: _Tenant, args: dict) -> dict:
@@ -159,16 +180,33 @@ TOOLS = (
         _browse_commanders),
     ToolSpec(
         "start_commander_deck",
-        "Create an idea Commander deck for a commander (oracle_id, see find_commanders), "
-        "named after it, with the Command Zone template categories.",
-        _object({"commander_oracle_id": _STRING}, ("commander_oracle_id",)),
+        "Create a Commander deck for a commander (oracle_id, see find_commanders), with the "
+        "Command Zone template categories. name defaults to the commander's; state is idea "
+        "(default), ready or constructed; start is empty (default) or collection, which "
+        "fills it with free owned copies up to each category's target, 38 lands and 100 "
+        "cards at most.",
+        _object({"commander_oracle_id": _STRING, "name": _STRING,
+                 "commander_printing_id": _STRING,
+                 "state": {**_STRING, "enum": ["idea", "ready", "constructed"]},
+                 "start": {**_STRING, "enum": ["empty", "collection"]}},
+                ("commander_oracle_id",)),
         _start_commander_deck),
     ToolSpec(
         "get_commander_deck",
         "What narrows a card search for a commander deck: color_identity (the "
         "commander's), held_oracle_ids (the cards the deck holds) and edhrec "
-        "(inclusion_rate and synergy_score by oracle_id, when the data exists).",
+        "(inclusion_rate and synergy_score by oracle_id, when the data exists). For a "
+        "commander deck also categories (each with count, target, gap and, when short, "
+        "suggestions: free copies that could fill it) and cards (each planned or held "
+        "card with its one category).",
         _DECK_ID, _get_commander_deck),
+    ToolSpec(
+        "set_card_category",
+        "Put a card a commander deck plans or holds (oracle_id) in one template category; "
+        "without category, clear it back to the category its rules text gives. Returns the "
+        "card's category and the deck's category counts.",
+        _object({"id": _ID, "oracle_id": _STRING, "category": _STRING}, ("id", "oracle_id")),
+        _set_card_category),
     ToolSpec(
         "save_deck_plan",
         "Save a commander deck's plan text and its sub-plan categories (each with name, "
@@ -184,14 +222,16 @@ TOOLS = (
         _save_deck_plan),
     ToolSpec(
         "add_commander_card",
-        "Put one copy (copy_id from get_card) in a commander deck and file it under "
+        "Put one copy (collection_id: a copy_id from get_card) in a commander deck, or with "
+        "printing_id instead put a card on its plan without a copy, and file it under "
         "categories, template roles or sub-plan names. Refused for a second copy of a "
-        "card (basic lands exempt), a card outside the commander's color identity, a "
-        "copy already placed, or an unknown category. Returns the card's roles, the "
-        "deck's card count and its audit.",
-        _object({"id": _ID, "collection_id": _ID, "categories": _STRING_LIST},
-                ("id", "collection_id", "categories")),
-        _add_commander_card),
+        "card (basic lands exempt), a card outside the commander's color identity or a "
+        "101st card, each with structured refusal.kind (second_copy, outside_colors, "
+        "deck_full); also for a copy already placed or an unknown category. Returns the "
+        "card's roles, the deck's card count and its audit.",
+        _object({"id": _ID, "collection_id": _ID, "printing_id": _STRING,
+                 "categories": _STRING_LIST}, ("id",)),
+        _add_commander_card, check=_one_card_named),
     ToolSpec(
         "add_basic_lands",
         "Fill a deck with owned basic lands that no deck or cube holds, full art first, "

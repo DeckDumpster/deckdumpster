@@ -56,7 +56,14 @@ _SQLITE_INT_MAX = 2**63 - 1
 
 
 class Refusal(Exception):
-    """The call was well formed and the answer is no: an ``isError`` result."""
+    """The call was well formed and the answer is no: an ``isError`` result.
+
+    ``data``, when given, is the result's structured content beside the sentence.
+    """
+
+    def __init__(self, message: str, data: dict | None = None):
+        super().__init__(message)
+        self.data = data
 
 
 class _Tenant:
@@ -304,7 +311,8 @@ def build_server(db_path: str, generator: PackGenerator | None) -> Server:
             value = await anyio.to_thread.run_sync(tool.handler, tenant, arguments)
         except Refusal as refusal:
             return CallToolResult(
-                content=[TextContent(type="text", text=str(refusal))], is_error=True)
+                content=[TextContent(type="text", text=str(refusal))], is_error=True,
+                structured_content=refusal.data)
         return _result(value)
 
     return Server(SERVER_NAME, on_list_tools=list_tools, on_call_tool=call_tool)

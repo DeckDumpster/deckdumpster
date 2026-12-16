@@ -586,6 +586,14 @@ the set, not the view. Both count printings, never copies.
 `limit` defaults to 250 and caps at `COLLECTION_LIMIT_MAX`; a bad `limit`, `sort`, `order`,
 `filter` or `sections` is a 400 via `PageParamError`, never a silent clamp or fallback.
 
+### Commander deck categories and refusals
+`services/deck_builder.py` holds both. A card of a commander deck is in one template category:
+the first in template order of those it is filed under (`sub_plans` entries, by copy id in
+`cards` or card in `oracle_ids`), else `RoleClassifier`'s. `_check_new_card` is the one
+second-copy, colour and hundred-card rule; a `CardRefused` carries `refusal.kind` and its
+facts to both the route (409) and the tool. A card is held only through a `deck_cards` row
+naming a copy.
+
 ### Lists of containers
 Decks, Cubes, Binders, Boxes and a deck group's decks are one list: `static/container-list.js` owns
 tiles, table, view toggle, sort control, the Value and Last changed columns and the New button,
