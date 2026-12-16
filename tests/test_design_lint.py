@@ -126,6 +126,15 @@ def test_layout_and_variables_pass(tmp_path, css):
     ("""h = `<i style="border-radius:${r}px"></i>`;""", {"¤px"}),
     ("""h = '<svg><rect fill="red" stroke="none"/></svg>';""", {"red"}),
     ("s.textContent = `.x { color: red; }`;", {"red"}),
+    ("""h = `<i style="color:${on ? "red" : "blue"}">`;""", {"red", "blue"}),
+    ("""h = `<i style="font-size:${big ? '20px' : '12px'}">`;""", {"20px", "12px"}),
+    ("""h = '<i style="color:' + (on ? 'red' : 'var(--ok)') + '">';""", {"red"}),
+    ("""h = `<svg><rect fill="${c || 'red'}"/></svg>`;""", {"red"}),
+    ("el.style.color = a\n  ? 'red'\n  : 'blue';", {"red", "blue"}),
+    ("el.style.color = on ?\n  'red' :\n  'var(--ok)'\nrest();", {"red"}),
+    ("el.style.setProperty('color', a\n  ? 'red'\n  : 'blue');", {"red", "blue"}),
+    ("""h = "<i style=color:red>";""", {"red"}),
+    ("""h = '<svg><rect fill=red stroke=none/></svg>';""", {"red"}),
 ])
 def test_what_a_script_writes_is_read(tmp_path, script, literals):
     found = _found(_tree(tmp_path, VARIABLES, **{"page.js": script}))

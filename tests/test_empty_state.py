@@ -328,7 +328,7 @@ def themed(browser, server):  # noqa: F811
     contexts = []
     errors = []
 
-    def open_page(scheme, choice=None, width=1440):
+    def open_page(scheme, choice=None, width=1440, init_script=None):
         context = browser.new_context(
             base_url="http://%s:%d" % server.server_address,
             color_scheme=scheme, viewport={"width": width, "height": 812},
@@ -336,6 +336,8 @@ def themed(browser, server):  # noqa: F811
         contexts.append(context)
         if choice:
             context.add_init_script(f"localStorage.setItem('dd-theme', '{choice}')")
+        if init_script:
+            context.add_init_script(init_script)
         page = context.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto("/static/tokens.html")
@@ -360,6 +362,17 @@ def test_the_stored_choice_picks_the_theme(themed, scheme, choice, bg):
     assert _variable(page, "--bg") == bg
     assert _variable(page, "--accent-ink") == INK[bg]
     assert page.evaluate("ddTheme.get()") == (choice or "dark")
+
+
+def test_the_stored_choice_is_applied_before_there_is_anything_to_paint(themed):
+    page = themed("dark", "light", init_script="""
+        new MutationObserver((_, observer) => {
+            if (!document.body) return;
+            window.themeAtBody = document.documentElement.dataset.theme || "dark";
+            observer.disconnect();
+        }).observe(document, { childList: true, subtree: true });
+    """)
+    assert page.evaluate("window.themeAtBody") == "light"
 
 
 def test_system_follows_the_device_while_the_page_is_open(themed):

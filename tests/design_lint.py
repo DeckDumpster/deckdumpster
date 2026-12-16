@@ -334,10 +334,26 @@ def _operand(code: str, at: int) -> int:
     return i
 
 
+def _choices(code: str, start: int, end: int, strings: list) -> list[str]:
+    """The strings `code[start:end]` can evaluate to: ternary arms and `||` fallbacks.
+
+    A string compared against, or handed to a call, is a key rather than a value.
+    """
+    found = []
+    for match in re.compile(r"§(\d+)§").finditer(code, start, end):
+        before = code[start : match.start()].rstrip()
+        chosen = not before.strip(" (") and not re.search(r"[\w$]\s*\(", before)
+        chosen = chosen or re.search(r"(?:[?:]|\|\||&&)[\s(]*$", before)
+        if chosen and not re.match(r"\s*[=!]=", code[match.end() : end]):
+            found.append(strings[int(match[1])][1])
+    return found
+
+
 def _concatenations(code: str, strings: list):
     """Each run of `'…' + x + '…'` as one string, a hole for each part that is not a literal.
 
-    Yields (position in the code, the joined string, the line of each offset in it).
+    Yields (position in the code, the joined string, the line of each offset in it, and for
+    each hole that chooses among strings its offset and those strings).
     """
     literal = re.compile(r"§(\d+)§")
     absorbed = set()
@@ -345,18 +361,21 @@ def _concatenations(code: str, strings: list):
         if first.start() in absorbed:
             continue
         leading = HOLE if code[: first.start()].rstrip().endswith("+") else ""
-        parts, lines = [leading], []
+        parts, lines, holes = [leading], [], []
         match, at = first, first.start()
         while True:
             if match:
                 absorbed.add(match.start())
                 line, string = strings[int(match[1])]
-                lines.append((sum(map(len, parts)), line))
+                offset = sum(map(len, parts))
+                lines.append((offset, line))
                 parts.append(string)
                 at = match.end()
-                # A template's `${...}` code follows its placeholder.
+                # A template's `${...}` code follows its placeholder, one group per hole.
+                marks = (offset + i for i, c in enumerate(string) if c == HOLE)
                 while (group := re.compile(r"\s*\(").match(code, at)) is not None:
                     at = _operand(code, group.end() - 1)
+                    holes.append((next(marks, None), _choices(code, group.end(), at - 1, strings)))
             plus = re.compile(r"\s*\+(?![+=])\s*").match(code, at)
             if not plus:
                 break
@@ -365,13 +384,76 @@ def _concatenations(code: str, strings: list):
                 at = _operand(code, plus.end())
                 if at == plus.end():
                     break
+                holes.append((sum(map(len, parts)), _choices(code, plus.end(), at, strings)))
                 parts.append(HOLE)
-        yield first.start(), "".join(parts), lines
+        yield first.start(), "".join(parts), lines, [(o, c) for o, c in holes if o is not None and c]
+
+
+def _variants(joined: str, lines: list, holes: list):
+    """The string as written, then with each choice of each hole filled in."""
+    yield joined, lines
+    for offset, choices in holes:
+        for choice in choices:
+            grown = len(choice) - 1
+            yield (
+                joined[:offset] + choice + joined[offset + 1 :],
+                [(s + grown if s > offset else s, n) for s, n in lines],
+            )
+
+
+def _statement_end(code: str, at: int) -> int:
+    """Where the expression starting at `at` ends, following it across lines."""
+    depth = 0
+    for i in range(at, len(code)):
+        c = code[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                return i
+            depth -= 1
+        elif depth == 0 and c == ";":
+            return i
+        elif depth == 0 and c == "\n":
+            before, after = code[at:i].rstrip(), code[i:].lstrip()
+            if before and not before.endswith(tuple("?:+|&=,")) and not after.startswith(tuple("?:+|&.")):
+                return i
+    return len(code)
 
 
 def _line_of(joined: str, lines: list, offset: int) -> int:
     start, line = max((s, n) for s, n in lines if s <= offset or s == lines[0][0])
     return line + joined.count("\n", start, offset)
+
+
+def _attribute(name: str) -> str:
+    """`name="value"`, `name='value'` or `name=value`; the value is group 2 or 3."""
+    return rf"""(?<![\w-]){name}\s*=\s*(?:(["'])(.*?)(?:\1|$)|([^\s"'=<>`]+))"""
+
+
+def _markup(joined: str, lines: list):
+    """(line in the script, kind, literal) for the markup or stylesheet one string holds."""
+
+    def at(offset):
+        return _line_of(joined, lines, offset)
+
+    blocks = []
+    for match in re.finditer(r"<style([^>]*)>(.*?)(?:</style>|$)", joined, re.S):
+        blocks.append((match.start(2), match[2]))
+    for match in re.finditer(_attribute("style"), joined, re.S):
+        if match[1] or joined.rfind("<", 0, match.start()) > joined.rfind(">", 0, match.start()):
+            group = 2 if match[1] else 3
+            blocks.append((match.start(group), match[group]))
+    if re.match(r"""\s*[.#:@*\w\s,>+~\-\[\]="'()]*\{[^{}]*[\w-]\s*:[^{}]*\}""", joined):
+        blocks.append((0, joined))
+    for start, css in blocks:
+        for line, kind, literal in _css(css):
+            yield at(start) + line - 1, kind, literal
+    for tag in re.finditer(r"<[a-zA-Z][^<>]*", joined):
+        for name in PAINT:
+            for match in re.finditer(rf"\s{_attribute(name)}", tag[0]):
+                group = 2 if match[1] else 3
+                yield from _assigned(name, match[group], at(tag.start() + match.start(group)))
 
 
 def _js(text: str, first_line: int = 1):
@@ -386,27 +468,14 @@ def _js(text: str, first_line: int = 1):
             yield first_line + line - 1, "colour", whole
 
     chains = list(_concatenations(code, strings))
-    for _, joined, lines in chains:
-        def at(offset):
-            return first_line + _line_of(joined, lines, offset) - 1
-
-        blocks = [
-            *re.finditer(r"""(?<![\w-])style\s*=\s*(["'])(.*?)(?:\1|$)""", joined, re.S),
-            *re.finditer(r"<style([^>]*)>(.*?)(?:</style>|$)", joined, re.S),
-        ]
-        for match in blocks:
-            for line, kind, literal in _css(match[2]):
-                yield at(match.start(2)) + line - 1, kind, literal
-        if re.match(r"""\s*[.#:@*\w\s,>+~\-\[\]="'()]*\{[^{}]*[\w-]\s*:[^{}]*\}""", joined):
-            for line, kind, literal in _css(joined):
-                yield at(0) + line - 1, kind, literal
-        for tag in re.finditer(r"<[a-zA-Z][^<>]*", joined):
-            for match in re.finditer(rf"""\s({"|".join(PAINT)})\s*=\s*(["'])(.*?)\2""", tag[0]):
-                yield from _assigned(match[1], match[3], at(tag.start() + match.start(3)))
+    for _, joined, lines, holes in chains:
+        for variant, starts in _variants(joined, lines, holes):
+            for offset_line, kind, literal in _markup(variant, starts):
+                yield first_line + offset_line - 1, kind, literal
 
     def written(prop, start, end):
         """The values a statement's right-hand side can write to `prop`."""
-        for position, joined, lines in chains:
+        for position, joined, lines, _ in chains:
             if start <= position < end:
                 yield from _assigned(prop, joined, first_line + lines[0][1] - 1)
 
@@ -416,22 +485,23 @@ def _js(text: str, first_line: int = 1):
     # `el.style.x = …`, `el.style['x'] = …`, `Object.assign(el.style, …)`, `setProperty`,
     # `setAttribute('style', …)`, and the same names as object keys or variables (a chart's
     # `color`, a canvas's `fillStyle`).
-    for match in re.finditer(r"\.style(?:\.(\w+)|\[\s*§(\d+)§\s*\])\s*\+?=(?!=)\s*([^;\n]*)", code):
+    for match in re.finditer(r"\.style(?:\.(\w+)|\[\s*§(\d+)§\s*\])\s*\+?=(?!=)\s*", code):
         prop = match[1] or strings[int(match[2])][1]
-        yield from written(kebab(prop), match.start(3), match.end(3))
+        yield from written(kebab(prop), match.end(), _statement_end(code, match.end()))
     for match in re.finditer(r"Object\.assign\(\s*[\w$.]*\.style\s*,\s*\{([^{}]*)\}", code):
         for entry in re.finditer(r"(?:(\w+)|§(\d+)§)\s*:\s*([^,]*)", match[1]):
             prop = entry[1] or strings[int(entry[2])][1]
             start = match.start(1)
             yield from written(kebab(prop), start + entry.start(3), start + entry.end(3))
-    for match in re.finditer(r"\.(setProperty|setAttribute)\(\s*§(\d+)§\s*,\s*([^;\n]*)", code):
+    for match in re.finditer(r"\.(setProperty|setAttribute)\(\s*§(\d+)§\s*,\s*", code):
         name = strings[int(match[2])][1]
+        start, end = match.end(), _statement_end(code, match.end())
         if match[1] == "setProperty":
-            yield from written(name, match.start(3), match.end(3))
+            yield from written(name, start, end)
         elif name == "style":
-            yield from written("css-text", match.start(3), match.end(3))
+            yield from written("css-text", start, end)
         elif name in PAINT:
-            yield from written(name, match.start(3), match.end(3))
+            yield from written(name, start, end)
     named = re.compile(
         r"(?<!\.style\.)\b(\w*[cC]olor|fillStyle|strokeStyle|fontSize|borderRadius|font)\s*[:=](?!=)\s*"
         r"(?:§(\d+)§|(\d*\.?\d+)\b)"
