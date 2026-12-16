@@ -23,26 +23,12 @@ def steps(harness):
         });
     }""")
 
-    # Navigate to deck 2
     harness.navigate("/decks/2")
-    harness.wait_for_text("Phlage")
-
-    # Click Edit button
-    harness.click_by_text("Edit")
-    harness.wait_for_visible("#deck-modal.active")
-
-    # Clear commander by selecting "-- None --"
+    harness.wait_for_visible('#commander:has-text("Phlage")')
+    harness.click_by_selector("#more")
+    harness.click_by_selector('[role^=menuitem]:has-text("Deck details")')
     harness.select_by_label("#f-commander", "-- None --")
-
-    # Save
     harness.click_by_selector("#btn-save-deck")
-    harness.wait_for_hidden("#deck-modal.active")
-
-    # After clearing, the preview should show the deck name as fallback
-    harness.wait_for_text("Eldrazi Ramp")
-    # The preview-name should show "Eldrazi Ramp" not a commander name
-    harness.assert_visible("#preview-name")
-    # Commander image should not be present
-    harness.assert_hidden("#preview-img")
-
+    harness.wait_for_hidden(".sheet")
+    harness.wait_for_visible('#commander:has-text("No commander set")')
     harness.screenshot("final_state")

@@ -198,8 +198,8 @@ def test_an_empty_deck_offers_to_add_a_card(browser_page):
     assert deck.ok
     try:
         browser_page.goto(f"/decks/{deck.json()['id']}")
-        browser_page.locator(".empty-state-action").filter(visible=True).click()
-        browser_page.wait_for_selector("#add-cards-modal.active")
+        browser_page.locator("#cards .empty [data-add]").click()
+        browser_page.wait_for_selector(".sheet #picker-search")
     finally:
         browser_page.request.delete(f"/api/decks/{deck.json()['id']}")
 

@@ -31,8 +31,8 @@ def steps(harness):
     # NOTE: target the button by ID, not text — the live preview ("Will import...")
     # also contains the substring "Import" and would match first.
     harness.click_by_selector("#modal-save-btn")
-    # Wait for the standalone deck-builder page to finish hydrating, then
-    # confirm the auto-generated deck name appears in the H2.
-    harness.wait_for_visible("#deck-builder-root h2", timeout=10000)
+    # Wait for the deck page to finish hydrating, then
+    # confirm the auto-generated deck name appears in the heading.
+    harness.wait_for_visible("h1#title:not(:empty)", timeout=10000)
     harness.assert_text_present("Red Deck (Marvel's Spider-Man)")
     harness.screenshot("final_state")

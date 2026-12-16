@@ -1363,3 +1363,38 @@ def test_a_line_move_leaves_the_recorded_commander(world, how, from_zone, zone):
     assert mcp_world.query(
         world.db, "SELECT commander_printing_id, commander_oracle_id FROM decks WHERE id = ?",
         (deck,)) == [(world.one["printing_id"], world.one["oracle_id"])]
+
+
+def test_the_release_route_answers_as_release_deck_does(world):
+    answers = []
+    for release in (lambda deck: world.api("POST", f"/api/decks/{deck}/release"),
+                    lambda deck: world.ok("release_deck", id=deck)):
+        deck = world.deck("Pack")
+        world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
+        answer = release(deck)
+        assert world.ok("get_deck", id=deck)["lines"] == []
+        for key in ("id", "created_at", "updated_at"):
+            answer["deck"].pop(key)
+        answers.append(answer)
+        world.ok("delete_deck", id=deck)
+    assert answers[0] == answers[1]
+    assert (answers[0]["released"], answers[0]["deck"]["state"]) == (1, "ready")
+
+
+def test_the_validate_route_answers_as_validate_deck_does(world):
+    deck = world.deck(format="Commander")
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
+    mcp_world.execute(
+        world.db, "UPDATE cards SET legalities = json_set(legalities, '$.commander', 'banned') "
+                  "WHERE oracle_id = ?", (world.one["oracle_id"],))
+    answer = world.api("GET", f"/api/decks/{deck}/validate")
+    assert answer == world.ok("validate_deck", id=deck)
+    assert answer["valid"] is False
+
+
+@pytest.mark.parametrize("method,path", [("POST", "release"), ("GET", "validate")])
+def test_the_release_and_validate_routes_refuse_an_unknown_deck(world, method, path):
+    response = world.client.request(
+        method, f"/api/decks/999/{path}",
+        headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert (response.status_code, response.json()) == (404, {"error": "Deck not found"})
