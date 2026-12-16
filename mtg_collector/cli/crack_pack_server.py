@@ -2354,12 +2354,13 @@ def booster_pack(generator: PackGenerator, conn, set_code: str, product: str,
 
 
 def booster_sheets(generator: PackGenerator, conn, set_code: str, product: str,
-                   sheet: str | None = None) -> dict:
+                   sheet: str | None = None, cards: bool = True) -> dict:
     """What /api/sheets and the MCP get_booster_sheets serve."""
-    result = generator.get_sheet_data(set_code, product, sheet=sheet)
-    cards = [c for sheet in result["sheets"].values() for c in sheet["cards"]]
-    _bulk_attach_prices(conn, cards)
-    attach_browse_fields(conn, cards)
+    result = generator.get_sheet_data(set_code, product, sheet=sheet, cards=cards)
+    if cards:
+        found = [c for entry in result["sheets"].values() for c in entry["cards"]]
+        _bulk_attach_prices(conn, found)
+        attach_browse_fields(conn, found)
     return result
 
 
@@ -2431,7 +2432,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             product = params.get("product", [""])[0]
             # A blank `sheet=` names no sheet, so it must not read as absent.
             sheet = parse_qs(parsed.query, keep_blank_values=True).get("sheet", [None])[0]
-            self._api_sheets(set_code, product, sheet)
+            cards = params.get("cards", [""])[0] != "0"
+            self._api_sheets(set_code, product, sheet, cards)
         elif path.startswith("/api/collection/") and path.endswith("/history"):
             cid = path[len("/api/collection/"):-len("/history")]
             if cid.isdigit():
@@ -3527,7 +3529,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         products = self.generator.list_products(set_code)
         self._send_json(products)
 
-    def _api_sheets(self, set_code: str, product: str, sheet: str | None = None):
+    def _api_sheets(self, set_code: str, product: str, sheet: str | None = None,
+                    cards: bool = True):
         if not self.generator:
             self._send_json({"error": NO_BOOSTER_DATA}, 503)
             return
@@ -3536,7 +3539,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             return
         conn = self._get_conn()
         try:
-            result = booster_sheets(self.generator, conn, set_code, product, sheet=sheet)
+            result = booster_sheets(self.generator, conn, set_code, product,
+                                    sheet=sheet, cards=cards)
         except UnknownSheet as e:
             self._send_json({"error": str(e)}, 400)
             return

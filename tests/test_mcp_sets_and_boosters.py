@@ -108,6 +108,20 @@ def test_a_named_sheet_is_returned_alone_as_it_is_in_the_whole_answer(world):
     assert one == world.api("GET", f"/api/sheets?set=fdn&product=play&sheet={name}")
 
 
+def test_sheets_asked_for_without_cards_are_their_headers_alone(world):
+    whole = world.ok("get_booster_sheets", set_code="fdn", product="play")
+    bare = world.ok("get_booster_sheets", set_code="fdn", product="play", cards=False)
+    headers = {name: {k: v for k, v in entry.items() if k != "cards"}
+               for name, entry in whole["sheets"].items()}
+    assert bare == {**whole, "sheets": headers}
+    assert bare == world.api("GET", "/api/sheets?set=fdn&product=play&cards=0")
+
+    name = sorted(headers)[0]
+    one = world.ok("get_booster_sheets", set_code="fdn", product="play", sheet=name, cards=False)
+    assert one == {**whole, "sheets": {name: headers[name]}}
+    assert one == world.api("GET", f"/api/sheets?set=fdn&product=play&sheet={name}&cards=0")
+
+
 def test_an_unknown_sheet_is_refused_naming_the_products_sheets(world):
     name = sorted(world.ok("get_booster_sheets", set_code="fdn", product="play")["sheets"])[0]
     assert name in world.refused(
