@@ -241,7 +241,7 @@ function renderResults() {
     ${n ? `<div class="rows">${r.cards.map(rowHtml).join('')}</div>` : `<p class="nothing">${none}</p>`}
     <div class="commit"><label class="label" for="dest">Put them in</label><select class="select" id="dest">${destOptions()}</select>
       ${deck ? `<div class="seg" role="group" aria-label="Zone">${ZONES.map(([k, label]) => `<button data-zone="${k}" aria-pressed="${S.zone === k}">${label}</button>`).join('')}</div>` : ''}
-      <span class="go"><button class="btn btn-ghost" data-act="discard"${S.committing ? ' disabled' : ''}>Discard</button><button class="btn btn-primary" data-act="commit"${n && !S.committing && !S.waiting ? '' : ' disabled'}>${S.committing ? 'Adding…' : `Add ${many(n, 'card')}`}</button></span></div>`;
+      <span class="go"><button class="btn btn-ghost" data-act="discard"${S.committing ? ' disabled' : ''}>Discard</button><button class="btn btn-primary" data-act="commit"${n && !S.committing && !S.waiting && !r.choosing ? '' : ' disabled'}>${S.committing ? 'Adding…' : `Add ${many(n, 'card')}`}</button></span></div>`;
 }
 
 function render() { renderHead(); renderCapture(); renderResults(); }
@@ -275,7 +275,7 @@ async function readPhoto(file) {
   } else if (number > S.applied) {  // an earlier photo answering late has been replaced already
     S.applied = number;
     const replaced = S.read?.cards.length;
-    S.read = { cards: data.cards, unresolved: data.unresolved, imageKey: data.image_key, found: data.cards.length > 0 };
+    S.read = { cards: data.cards, unresolved: data.unresolved, imageKey: data.image_key, found: data.cards.length > 0, choosing: !!data.jumpstart };
     // Every other sentence in `errors` is about a reading that `unresolved` holds.
     if (!data.unresolved.length) S.errors.push(...data.errors);
     sayReplaced(replaced);
@@ -302,9 +302,11 @@ async function chooseJumpstartDeck(js, read) {
     if (S.read !== read) return;
     S.dest = String(deck.id);
     read.jumpstart = { ...js, made };
-    renderResults();
   } catch (e) {
     fail(`The deck for the Jumpstart face card was not chosen: ${e.message}`);
+  } finally {
+    read.choosing = false;
+    if (S.read === read) renderResults();
   }
 }
 
@@ -476,6 +478,7 @@ function discard() {
 }
 
 function newSession() {
+  if (S.committing) return DD.toast('The cards are still being added: start a new session in a moment');
   Object.assign(S, {
     batch: crypto.randomUUID(), batchId: null, session: [], taken: 0,
     read: null, waiting: 0, errors: [], dest: '', zone: 'mainboard',

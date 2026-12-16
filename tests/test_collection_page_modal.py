@@ -1775,6 +1775,58 @@ def test_a_new_session_clears_the_cards_notes_deck_and_photo_count(page):
     expect(page.locator("#dest")).to_have_value("")
 
 
+def test_a_new_session_waits_for_the_cards_being_added(page):
+    corners = Corners(page)
+    corners.read()
+    held = _unanswered(page, "**/api/corners/commit")
+    page.locator('[data-act="commit"]').click()
+    commit = held(1)
+
+    page.get_by_role("button", name="New session").click()
+    expect(page.locator(".toast")).to_contain_text("still being added")
+    _json(commit, {"error": "the database is locked"}, 500)
+
+    expect(page.locator(".note.bad")).to_contain_text("the database is locked")
+    expect(corners.rows()).to_have_count(3)
+
+
+def test_cards_cannot_be_added_until_the_jumpstart_deck_is_chosen(page):
+    corners = Corners(page, _reading(jumpstart={"set_code": "j25", "theme": "Clerics"}))
+    held = _unanswered(page, "**/api/decks/by-origin?*")
+    corners.read()
+    lookup = held(1)
+
+    expect(corners.rows()).to_have_count(3)
+    expect(page.locator('[data-act="commit"]')).to_be_disabled()
+    _json(lookup, {"id": 9})
+
+    expect(page.locator('[data-act="commit"]')).to_be_enabled()
+    expect(page.locator("#dest")).to_have_value("9")
+
+
+def test_space_and_enter_capture_and_closing_the_camera_stops_it(page):
+    page.add_init_script(_STAND_IN_CAMERA)
+    corners = Corners(page)
+    page.get_by_role("button", name="Use camera").click()
+    page.wait_for_function("document.querySelector('.shotimg video')?.videoWidth > 0")
+
+    for key in ("Space", "Enter"):
+        page.evaluate("document.activeElement.blur()")
+        with page.expect_response("**/api/corners/detect"):
+            page.keyboard.press(key)
+    expect(page.locator(".shotimg .badge")).to_have_text("2 captured")
+    page.locator("#dest").focus()
+    page.keyboard.press("Space")
+    page.keyboard.press("Escape")
+    expect(page.locator(".shotimg .badge")).to_have_text("2 captured")
+
+    page.evaluate("window.tracks = S.stream.getTracks()")
+    page.get_by_role("button", name="Close camera").click()
+
+    expect(page.locator(".shotimg video")).to_have_count(0)
+    assert page.evaluate("window.tracks.map(t => t.readyState)") == ["ended"]
+
+
 def test_on_a_phone_the_page_fits_and_its_menu_holds_every_header_action(page):
     page.set_viewport_size({"width": 390, "height": 844})
     corners = Corners(page, _reading([ALPHA, _read_card("p-long", "Long " * 30, "4", 1)]))
