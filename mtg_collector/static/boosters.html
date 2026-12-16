@@ -84,6 +84,7 @@
 .addrows .err { color: var(--danger); font-size: var(--text-xs); }
 .prices { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-sm); }
 .prices a { color: var(--accent); }
+@media (pointer: coarse) { .pick .x, .setpick .sugg button, .packbar label.inline { min-height: var(--tap); } .pick .x { min-width: var(--tap); text-align: center; } }
 @media (max-width: 899px) { .open { grid-template-columns: minmax(0, 1fr); } .picks { position: static; } }
 @media (max-width: 599px) {
   .bhead, .packbar, .visit { padding-left: var(--space-3); padding-right: var(--space-3); }
@@ -148,7 +149,10 @@ const step = createCopyQueue();
 /* One batch a visit, fixed by the first add; its id is known once an add lands. */
 let batch = null, batchId = null;
 const added = new Map();   // "printing|finish" -> copies this visit added and still holds
-let sheetCard = null, sheetView = null;
+/* The open card sheet: its tile's card, and what the store says about that printing. */
+let sheetCard = null, sheetView = null, sheetData = null, sheetOpening = false;
+/* Ids of the copies this visit added, so deleting one from the sheet uncounts it. */
+const visitIds = new Set();
 
 const setOf = code => SETS.find(s => s.code.toLowerCase() === String(code).toLowerCase());
 
@@ -439,7 +443,7 @@ function redraw(printingId) {
   if (sheetCard?.printing_id === printingId && sheetView.el.isConnected) sheetView.refresh();
 }
 
-async function change(card, finish, delta) {
+async function change(card, finish, delta, { undoable = true } = {}) {
   const entry = card.owned.find(o => o.finish === finish);
   if (!entry || (delta < 0 && !entry.qty)) return;
   const id = card.printing_id;
@@ -463,11 +467,19 @@ async function change(card, finish, delta) {
   /* A removal takes the newest copy: it is one of the visit's only while the visit holds one. */
   const copy = `${id}|${finish}`, mine = added.get(copy) || 0;
   if (delta > 0 || mine) added.set(copy, mine + delta);
-  if (delta > 0) batchId = result.result.batch_id ?? batchId;
+  if (delta > 0) {
+    batchId = result.result.batch_id ?? batchId;
+    visitIds.add(result.result.id);
+  }
+  showVisit();
+  DD.toast(delta > 0 ? `Added ${card.name}, ${FINISH[finish].toLowerCase()}, ${S.cond}`
+    : `Removed a ${FINISH[finish].toLowerCase()} ${card.name}: the copy added last`,
+  undoable ? { undo: () => change(card, finish, -delta, { undoable: false }) } : {});
+  if (sheetCard?.printing_id === id && sheetView.el.isConnected) await reread();
+}
+function showVisit() {
   const line = document.querySelector('.visit-line');
   if (line) line.innerHTML = visitLine();
-  DD.toast(delta > 0 ? `Added ${card.name}, ${FINISH[finish].toLowerCase()}, ${S.cond}`
-    : `Removed a ${FINISH[finish].toLowerCase()} ${card.name}: the copy added last`);
 }
 
 // ── The card sheet ─────────────────────────────────────────
@@ -482,10 +494,125 @@ function sheetExtra() {
     <div class="addrows">${conditionSelect('sheet-cond')}${rows}${error ? `<div class="err">${esc(error)}</div>` : ''}
     ${c.index != null && pack?.cards[c.index] === c ? `<button type="button" class="btn" data-pickone>${pickAt(c.index) >= 0 ? 'Unpick' : 'Pick'}</button>` : ''}</div></section>`;
 }
-function openCard(c, opener) {
+/* The statuses a copy the collection still holds can have. */
+const HELD = ['owned', 'ordered', 'listed', 'lost'];
+async function api(url, method = 'GET', body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+const copiesOf = async c => (await api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`)).filter(x => HELD.includes(x.status));
+const cardName = c => c.name.split(' // ')[0];
+async function wishFor(c, info) {
+  const entries = await api(`/api/wishlist?fulfilled=false&name=${encodeURIComponent(cardName(c))}`);
+  const wish = entries.find(w => w.oracle_id === info.oracle_id && (!w.printing_id || w.printing_id === c.printing_id));
+  return wish ? { ...wish, added_at: wish.added_at.slice(0, 10) } : null;
+}
+
+async function openCard(c, opener) {
+  if (sheetOpening) return;
+  sheetOpening = true;
+  const set = c.set_code.toLowerCase(), cn = c.collector_number;
+  let info, copies, series, wish;
+  try {
+    [info, copies, series] = await Promise.all([
+      api(`/api/card/by-set-cn?set=${encodeURIComponent(set)}&cn=${encodeURIComponent(cn)}`),
+      copiesOf(c),
+      api(`/api/price-history/${encodeURIComponent(set)}/${encodeURIComponent(cn)}`),
+    ]);
+    wish = await wishFor(c, info);
+  } catch (e) {
+    DD.toast(e.message);
+    return;
+  } finally {
+    sheetOpening = false;
+  }
+  const history = Object.fromEntries(Object.entries(series).map(([k, points]) => [k, points.map(p => [p.date, p.price])]));
   sheetCard = c;
-  sheetView = DD.card.sheet.open({ ...c, set: c.set_code.toUpperCase(), set_code: c.set_code.toLowerCase(), cn: c.collector_number, full_art: c.is_full_art },
-    { extra: sheetExtra }, { opener });
+  sheetData = { info, copies, wish };
+  const card = { ...info, ...c, set: c.set_code.toUpperCase(), set_code: set, cn, full_art: c.is_full_art,
+    tcg: c.tcg_price ? +c.tcg_price : null, ck: c.ck_price ? +c.ck_price : null };
+  sheetView = DD.card.sheet.open(card, {
+    copies: () => sheetData.copies.map(DD.card.copyOf),
+    history: () => history,
+    flavor: () => (info.flavor_text ? [info.flavor_text] : null),
+    wish: () => sheetData.wish,
+    extra: sheetExtra,
+    act: (name, { copy, sheet }) => sheetAct(name, copy, sheet, card).catch(e => DD.toast(e.message)),
+  }, { opener });
+}
+
+/* The sheet's copies as the store now has them. */
+async function reread() {
+  const c = sheetCard, copies = await copiesOf(c);
+  if (sheetCard !== c) return;
+  sheetData.copies = copies;
+  sheetView.refresh();
+}
+/* A write to one copy from the sheet: then the sheet and the pips say what is owned now. */
+async function write(request) {
+  const c = sheetCard;
+  await request();
+  await reread();
+  for (const other of new Set([...CARDS.values(), c])) {
+    if (other.printing_id !== c.printing_id) continue;
+    for (const o of other.owned) o.qty = sheetData.copies.filter(x => x.status === 'owned' && x.finish === o.finish).length;
+  }
+  redraw(c.printing_id);
+}
+function deleteCopy(copy) {
+  const ask = DD.sheet(`<h2>Delete copy #${esc(copy.id)}?</h2><p>This cannot be undone.</p>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-danger" data-yes>Delete</button></div>`);
+  ask.el.querySelector('[data-yes]').addEventListener('click', () => {
+    ask.close();
+    const c = sheetCard;
+    write(async () => {
+      await api(`/api/collection/${copy.id}?confirm=true`, 'DELETE');
+      const mine = `${c.printing_id}|${copy.finish}`;
+      if (visitIds.delete(copy.id)) added.set(mine, added.get(mine) - 1);
+      showVisit();
+    }).catch(e => DD.toast(e.message));
+  });
+}
+
+async function sheetAct(name, copy, sheet, card) {
+  const c = sheetCard, button = at => sheet.el.querySelector(`[data-act="${at}"]`);
+  const dispose = (id, status) => write(() => api(`/api/collection/${id}/dispose`, 'POST', { new_status: status }));
+  if (name.startsWith('status-')) return dispose(copy.id, name.slice('status-'.length));
+  if (name === 'marklisted' || name === 'marksold') {
+    const status = name === 'marklisted' ? 'listed' : 'sold', owned = sheetData.copies.filter(x => x.status === 'owned');
+    if (owned.length === 1) return dispose(owned[0].id, status);
+    return DD.menu(button('sell'), owned.map(x => ({ label: `#${x.id} · ${x.finish} · ${x.condition}`, onSelect: () => dispose(x.id, status).catch(e => DD.toast(e.message)) })));
+  }
+  if (name === 'receive') return write(() => api(`/api/collection/${copy.id}/receive`, 'POST'));
+  if (name === 'delete') return deleteCopy(copy);
+  if (name === 'add-one') {
+    const finishes = c.owned.map(o => o.finish);
+    if (finishes.length === 1) return change(c, finishes[0], 1);
+    return DD.menu(button('add-one'), finishes.map(f => ({ label: FINISH[f], onSelect: () => change(c, f, 1) })));
+  }
+  if (name === 'want' || name === 'want-one') {
+    await api('/api/wishlist', 'POST', { name: cardName(c), set_code: card.set_code, collector_number: card.cn });
+    sheetData.wish = await wishFor(c, sheetData.info);
+    sheet.refresh();
+    return DD.toast(`${c.name} is on your wishlist`);
+  }
+  if (name === 'wl-remove') {
+    await api(`/api/wishlist/${sheetData.wish.id}`, 'DELETE');
+    sheetData.wish = null;
+    sheet.refresh();
+    return DD.toast(`${c.name} is off your wishlist`);
+  }
+  const external = {
+    tcg: () => tcgUrl(c), tcglist: () => tcgUrl(c),
+    ck: () => c.ck_url || `https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D=${encodeURIComponent(cardName(c))}`,
+    cksell: () => `https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bsearch%5D=mtg_advanced&filter%5Bname%5D=${encodeURIComponent(cardName(c))}`,
+  }[name];
+  if (external) return window.open(external(), '_blank', 'noopener');
+  if (name === 'go' && copy.where.href) { location.href = copy.where.href; return; }
+  /* Moving a copy, editing it and re-reading its photo are the card page's. */
+  location.href = `/card/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.cn)}`;
 }
 
 // ── Events ─────────────────────────────────────────────────
@@ -527,7 +654,11 @@ document.addEventListener('click', e => {
   const act = t.closest('[data-act]')?.dataset.act;
   if (act === 'reveal') { pack.down.clear(); writeAddress(); return render(); }
   if (act === 'openpack') return openPack();
-  if (act === 'clearpicks') { picks = []; savePicks(); return render(); }
+  if (act === 'clearpicks') {
+    const kept = picks;
+    picks = []; savePicks(); render();
+    return DD.toast(`Cleared ${kept.length} pick${kept.length === 1 ? '' : 's'}`, { undo: () => { picks = kept; savePicks(); render(); } });
+  }
   if (act === 'copypicks') {
     const lines = picks.map(c => `1 ${c.name} (${c.set_code.toUpperCase()}) ${c.collector_number}`);
     return navigator.clipboard.writeText(lines.join('\n')).then(() => DD.toast(`Copied ${lines.length} pick${lines.length === 1 ? '' : 's'}`));

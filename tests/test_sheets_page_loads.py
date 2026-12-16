@@ -300,6 +300,16 @@ def _card(number, printing_id, owned, **extra):
     }
 
 
+def _copy(copy_id):
+    return {"id": copy_id, "finish": "nonfoil", "status": "owned", "condition": "Near Mint",
+            "allowed_statuses": ["listed"], "status_allows_delete": True}
+
+
+def _wish():
+    return {"id": 5, "oracle_id": "o-one", "printing_id": "p-one", "set_code": "blb", "name": "Card 1",
+            "added_at": "2026-01-02T00:00:00Z", "notes": None}
+
+
 def _owned_sheets_payload():
     """`p-one` sits on two sheets: adding it must fill both of its pips."""
     sheet = lambda cards: {"foil": False, "total_weight": len(cards), "card_count": len(cards),
@@ -323,7 +333,7 @@ def open_owned(browser):
         context.setdefault("viewport", {"width": 1200, "height": 800})
         page = browser.new_context(**context).new_page()
         pages.append(page)
-        writes, errors = [], []
+        writes, errors, wishes = [], [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
 
         def reply(route, body, status=200):
@@ -339,7 +349,17 @@ def open_owned(browser):
                 else:
                     reply(route, {"id": 90, "ids": [90], "batch_id": 7})
             elif path == "/api/collection/copies":
-                reply(route, [{"id": 41}, {"id": 7}])
+                reply(route, [_copy(41), _copy(7)])
+            elif path == "/api/card/by-set-cn":
+                reply(route, {"oracle_id": "o-one", "oracle_text": "Trample", "flavor_text": "It grows."})
+            elif path.startswith("/api/price-history/"):
+                reply(route, {"tcgplayer_normal": [{"date": "2026-01-01", "price": 1.0},
+                                                   {"date": "2026-02-01", "price": 2.0}]})
+            elif path.startswith("/api/wishlist"):
+                if request.method != "GET":
+                    writes.append(f"{request.method} {path}")
+                    wishes[:] = [] if request.method == "DELETE" else [_wish()]
+                reply(route, wishes if request.method == "GET" else {"ok": True})
             elif path == "/api/collection/41":
                 writes.append(f"{request.method} {path}")
                 reply(route, {"ok": True})
@@ -714,6 +734,74 @@ def test_a_phone_holds_the_page_without_scrolling_sideways(open_owned):
     page.locator('.sec[data-sheet="playCommon"] > button').tap()
     page.wait_for_selector(".sec .bt")
     assert fits() and errors == []
+
+
+# ── The card sheet and the toast, as the design's parts behave ──
+
+
+def _open_details(open_owned):
+    page, writes, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=1&surprise=0")
+    page.locator(".bt [data-info]").first.click()
+    page.wait_for_selector(".sheet .cardsheet")
+    return page, writes, errors
+
+
+def test_the_card_sheet_shows_the_printings_copies_price_history_and_flavor(open_owned):
+    page, _, errors = _open_details(open_owned)
+
+    assert page.locator(".sheet .copyrow").count() == 2
+    assert page.locator(".sheet .pricebox svg").count() == 1
+    assert page.inner_text(".sheet .flavor") == "It grows."
+    page.locator(".sheet .copyrow").first.click()
+    assert "Copy #41" in page.inner_text(".sheet .copysheet")
+    assert errors == []
+
+
+def test_the_card_sheet_wants_a_card_and_takes_it_off_again(open_owned):
+    page, writes, errors = _open_details(open_owned)
+
+    page.click('.sheet [data-act="want-one"]')
+    page.click('.sheet [data-act="wl-remove"]')
+    page.wait_for_selector('.sheet [data-act="want-one"]')
+
+    assert writes == ["POST /api/wishlist", "DELETE /api/wishlist/5"]
+    assert errors == []
+
+
+def test_a_copy_is_deleted_only_once_the_sheet_confirms_it(open_owned):
+    page, writes, errors = _open_details(open_owned)
+
+    page.locator(".sheet .copyrow").first.click()
+    page.click('.sheet [data-act="copymore"]')
+    page.click('.menu-list button:has-text("Delete copy")')
+    assert writes == []
+    with page.expect_response("**/api/collection/41*"):
+        page.click(".sheet [data-yes]")
+
+    assert writes == ["DELETE /api/collection/41"] and errors == []
+
+
+def test_an_add_can_be_undone_from_its_toast(open_owned):
+    page, writes, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=1&surprise=0")
+    page.locator(".bt .pip.foil").first.click()
+
+    with page.expect_response("**/api/collection/41*"):
+        page.click('.toast button:has-text("Undo")')
+
+    assert writes[-1] == "DELETE /api/collection/41"
+    assert _filled(page, "foil") == [False, False]
+    assert errors == []
+
+
+def test_cleared_picks_can_be_undone_from_the_toast(open_owned):
+    page, _, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=1&surprise=0")
+    page.locator(".bt .art").first.click()
+    page.click('[data-act="clearpicks"]')
+    assert page.inner_text("#pick-count") == "0"
+
+    page.click('.toast button:has-text("Undo")')
+
+    assert page.inner_text("#pick-count") == "1" and errors == []
 
 
 # ── What outlasts a change of choice ─────────────────────────
