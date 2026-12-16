@@ -210,8 +210,12 @@ def _fulfill(route):
         route.fulfill(status=200, content_type="application/json", body="[]")
         return
     if path == "/api/cubes":
-        route.fulfill(status=200, content_type="application/json",
-                      body=json.dumps([{"id": 7, "name": STATE["cube"]["name"], "line_count": 2}]))
+        cube = STATE["cube"]
+        row = {k: v for k, v in cube.items() if k != "lines"}
+        row.update(held=sum(line["counts"]["held"] for line in cube["lines"]),
+                   on_order=sum(line["counts"]["held_on_order"] for line in cube["lines"]),
+                   to_buy=sum(line["counts"]["to_buy"] for line in cube["lines"]))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps([row]))
         return
     file = (STATIC / "cube.html" if path.startswith("/cubes/")
             else STATIC / "deck_builder.html" if path == "/decks/3"
