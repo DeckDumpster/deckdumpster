@@ -6102,13 +6102,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(result)
 
     def _api_builder_set_basics(self, deck_id: int, data: dict):
-        """Set how many of each basic land the deck has."""
+        """Set how many of each basic land the deck has: ``{name: count}``, and
+        optionally ``plan_shortfall`` (see ``set_basics``)."""
         from mtg_collector.services.deck_builder import CardRefused, DeckBuilderService
 
         conn = self._get_conn()
         try:
+            plan_shortfall = bool(data.pop("plan_shortfall", False))
             short = DeckBuilderService(conn).set_basics(
-                deck_id, {name: int(n) for name, n in data.items()})
+                deck_id, {name: int(n) for name, n in data.items()}, plan_shortfall)
         except CardRefused as e:
             self._send_json({"error": str(e), "refusal": e.refusal}, 409)
             return

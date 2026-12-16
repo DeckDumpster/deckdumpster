@@ -12,7 +12,7 @@ from tests.mcp_world import provider, template, world  # noqa: F401 — fixtures
 
 EXPECTED_TOOLS = {
     "find_commanders", "browse_commanders", "start_commander_deck", "get_commander_deck",
-    "save_deck_plan", "add_commander_card", "add_basic_lands", "bling_deck", "analyze_mana",
+    "save_deck_plan", "add_commander_card", "add_basic_lands", "set_basic_lands", "bling_deck", "analyze_mana",
     "find_cards_by_name", "find_jumpstart_cards", "find_printings_by_name",
     "insert_jumpstart_deck", "remove_planned_cards", "set_card_category",
 }
@@ -113,6 +113,16 @@ def test_add_basic_lands_answers_as_the_add_basics_endpoint_does(world, commande
     assert added == posted
     assert added["total_added"] == 2
     assert "at least one" in world.refused("add_basic_lands", id=one)
+
+
+def test_set_basic_lands_sets_each_named_count_and_leaves_the_rest(world, commander):
+    deck = make_deck(world, commander)
+    world.ok("set_basic_lands", id=deck, forest=5, swamp=3)
+    world.ok("set_basic_lands", id=deck, forest=2)
+    planned = {line["name"]: line["quantity"]
+               for line in world.api("GET", f"/api/decks/{deck}/expected")}
+    assert (planned["Forest"], planned["Swamp"]) == (2, 3)
+    assert "at least one" in world.refused("set_basic_lands", id=deck)
 
 
 def test_add_basic_lands_refuses_a_deck_with_no_lands_category(world, commander):

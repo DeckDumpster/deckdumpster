@@ -94,6 +94,22 @@ def test_added_basics_count_as_lands(conn):
     assert svc.audit(deck_id)["template"]["Lands"]["have"] == 3
 
 
+def test_the_basics_split_does_not_move_when_it_is_applied(conn):
+    """Only nonbasic lands leave less of the 38 to basics."""
+    svc = DeckBuilderService(conn)
+    deck_id = idea_deck(conn)
+    repo = DeckRepository(conn)
+    elves = {"printing_id": printing(conn, ELVES), "zone": "mainboard", "quantity": 1}
+    repo.set_expected_cards(deck_id, [elves])
+    split = svc.mana_analysis(deck_id)["basics_split"]
+    assert split["Forest"]["count"] == 38
+
+    repo.set_expected_cards(
+        deck_id, [elves, {"printing_id": printing(conn, "Forest"), "zone": "mainboard", "quantity": 38}])
+
+    assert svc.mana_analysis(deck_id)["basics_split"] == split
+
+
 def test_each_planned_copy_counts_once(conn):
     svc = DeckBuilderService(conn)
     deck_id = idea_deck(conn)
