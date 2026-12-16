@@ -246,22 +246,16 @@ def test_the_card_modals_copy_summary_names_a_sold_copys_status(page, monkeypatc
 
 def test_removing_a_held_card_from_an_order_shows_the_servers_refusal(page):
     refusal = "copy 5 is held by cube 'Keeper' (id 1); release it from the cube first"
-    alerts = []
-
-    def answer(dialog):
-        if dialog.type == "alert":
-            alerts.append(dialog.message)
-        dialog.accept()
-
     page.route("**/api/collection/5*", lambda route: route.fulfill(
         status=400, content_type="application/json", body=json.dumps({"error": refusal})))
-    page.on("dialog", answer)
+    page.on("dialog", lambda dialog: dialog.accept())
     page.goto("https://collection.test/orders/1")
+    page.locator(".ctable .trow .nm").click()
 
-    with page.expect_event("dialog", lambda d: d.type == "alert"):
-        page.locator('[title="Remove card"]').click()
+    page.locator(".sheet button", has_text="Remove from order").click()
 
-    assert alerts == [refusal]
+    expect(page.locator(".toast")).to_have_text(refusal)
+    expect(page.locator(".ctable .trow")).to_have_count(1)
 
 
 def _hold(monkeypatch):
@@ -1295,6 +1289,17 @@ def test_the_header_menu_holds_the_pages_and_the_recognition_cost(page, ingest):
 
     expect(page.locator(".menu-list [role=menuitem]")).to_have_text(
         ["Add photos…", "Add by corners…", "Batches", "Recognition cost: ~$0.4200"])
+
+
+def test_the_header_menu_shows_no_recognition_cost_before_it_is_known(page, ingest):
+    page.route("**/api/ingest2/usage-stats", lambda route: None)  # never answers
+    ingest.add(1, _slot())
+    _review(page)
+
+    page.locator("#head").get_by_role("button", name="More").click()
+
+    expect(page.locator(".menu-list [role=menuitem]")).to_have_text(
+        ["Add photos…", "Add by corners…", "Batches"])
 
 
 def test_on_a_phone_review_does_not_scroll_and_its_menu_and_compare_work_by_tap(browser):

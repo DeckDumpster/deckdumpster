@@ -1,45 +1,36 @@
 """
-Hand-written implementation for set_value_remove_set_pill.
-
-Selects two sets, verifies pills appear, removes them one by one,
-and verifies the Analyze button disables when all pills are removed.
+Two sets chosen, then removed one at a time.
 """
 
 
+def printings(harness):
+    return int(harness.page.inner_text("#stats .stat:has-text('Printings') .v"))
+
+
 def steps(harness):
-    # start_page: /set-value — auto-navigated by test runner.
-    harness.wait_for_visible("#set-search")
-
-    # Select first set: Bloomburrow
+    harness.navigate("/set-value")
     harness.fill_by_selector("#set-search", "Bloom")
-    harness.wait_for_visible("#set-dropdown.open li", timeout=5_000)
-    harness.click_by_selector("#set-dropdown li")
-    harness.wait_for_visible(".selected-pill")
+    harness.wait_for_visible("#sugg button")
+    harness.click_by_selector("#sugg button[data-addset='blb']")
+    harness.wait_for_visible("#chart g.bin")
+    alone = printings(harness)
 
-    # Clear search and select second set: Foundations
     harness.fill_by_selector("#set-search", "Foundations")
-    harness.wait_for_visible("#set-dropdown.open li", timeout=5_000)
-    harness.click_by_selector("#set-dropdown li")
+    harness.click_by_selector("#sugg button[data-addset='fdn']")
+    harness.wait_for_visible("#split [data-split='set'][aria-pressed='true']")
+    harness.wait_for_visible("#legend span >> text=Foundations")
+    harness.assert_element_count("#chips .chip", 2)
+    both = printings(harness)
+    assert both > alone, (both, alone)
+    harness.screenshot("two_sets")
 
-    # Verify two pills are present
-    harness.assert_element_count(".selected-pill", 2)
+    harness.click_by_selector("#chips [data-rm='fdn']")
+    harness.wait_for_hidden("#loading")
+    harness.assert_element_count("#chips .chip", 1)
+    assert printings(harness) == alone
 
-    # Clear search input and click elsewhere to close any dropdown
-    harness.fill_by_selector("#set-search", "")
-    harness.click_by_selector(".page-bar h2")
-    harness.screenshot("two_pills")
-
-    # Remove the first pill by clicking its x button
-    harness.click_by_selector(".selected-pill .remove-pill")
-
-    # Verify one pill remains
-    harness.assert_element_count(".selected-pill", 1)
-    harness.screenshot("one_pill")
-
-    # Remove the last pill
-    harness.click_by_selector(".selected-pill .remove-pill")
-
-    # Verify no pills remain and Analyze is disabled
-    harness.assert_element_count(".selected-pill", 0)
-
+    harness.click_by_selector("#chips [data-rm='blb']")
+    harness.assert_element_count("#chips .chip", 0)
+    harness.assert_visible("#empty .empty-state")
+    harness.assert_hidden("#results")
     harness.screenshot("final_state")

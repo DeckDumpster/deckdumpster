@@ -3229,6 +3229,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         elif path.startswith("/api/wishlist/"):
             wid = path[len("/api/wishlist/"):]
             self._api_wishlist_delete(int(wid))
+        elif path.startswith("/api/orders/"):
+            oid = path[len("/api/orders/"):]
+            if oid.isdigit():
+                self._api_order_delete(int(oid))
+            else:
+                self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/deck-builder/") and path.endswith("/cards"):
             did = path[len("/api/deck-builder/"):-len("/cards")]
             if did.isdigit():
@@ -4632,9 +4638,29 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         from mtg_collector.routes import collection as route
         self._send_result(route.collection_update(self._get_conn, entry_id, data))
 
+    def _api_order_delete(self, order_id: int):
+        """Delete an order under the rule the /mcp `delete_order` tool follows."""
+        from mtg_collector.db.models import OrderRepository
+        from mtg_collector.db.schema import init_db
+        conn = self._get_conn()
+        try:
+            init_db(conn)
+            try:
+                deleted = OrderRepository(conn).delete(order_id)
+            except ValueError as e:
+                self._send_json({"error": str(e)}, 409)
+                return
+            if not deleted:
+                self._send_json({"error": "order not found"}, 404)
+                return
+            conn.commit()
+        finally:
+            conn.close()
+        self._send_json({"deleted": order_id})
+
     def _api_order_add_card(self, order_id: int):
         """Add a new card to an existing order."""
-        from mtg_collector.db.models import OrderRepository
+        from mtg_collector.db.models import OrderRepository, PrintingRepository
         from mtg_collector.db.schema import init_db
         data = self._read_json_body()
         if data is None:
@@ -4647,8 +4673,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             init_db(conn)
             try:
+                finish = data.get("finish")
+                if finish is None:
+                    # Non-foil unless the printing comes only otherwise; an unknown
+                    # printing is add_card's to refuse.
+                    printing = PrintingRepository(conn).get(printing_id)
+                    finishes = printing.finishes if printing else []
+                    finish = finishes[0] if finishes and "nonfoil" not in finishes else "nonfoil"
                 new_id = OrderRepository(conn).add_card(
-                    order_id, printing_id, data.get("finish", "nonfoil"),
+                    order_id, printing_id, finish,
                     data.get("condition", "Near Mint"), data.get("purchase_price"))
             except LookupError as e:
                 self._send_json({"error": str(e)}, 404)
