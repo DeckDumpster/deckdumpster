@@ -749,7 +749,7 @@ def test_edit_mode_steps_swaps_and_removes_lines(world, visit):
     page.wait_for_selector(".trow .stepper .num:text-is('2')")
     assert ("bolt", "mainboard", 2, "nonfoil") in world.expected()
     row.locator("[data-swap]").click()
-    page.locator('.sheet .swap-option[data-pid="bolt2"]').click()
+    page.locator('.sheet [data-printing="bolt2"]').click()
     page.wait_for_selector(".trow [data-swap]:has-text('TST 2')")
     assert "bolt2" in [p for p, *_ in world.expected()]
     page.locator(".trow", has_text="Bears").locator("[data-cut]").click()
@@ -826,7 +826,12 @@ def test_add_to_collection_adds_every_expected_card_and_warns_before_a_repeat(wo
     _menu(page, "#more", "Add expected cards")
     assert "Add another 3?" in page.locator(".sheet").inner_text()
     page.locator(".sheet [data-close]").click()
+    page.wait_for_selector(".sheet", state="detached")
     assert world.run("SELECT COUNT(*) FROM collection") == [(3,)]
+    _menu(page, "#more", "Add expected cards")
+    with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/acquire")):
+        page.locator(".sheet #confirm").click()
+    assert world.run("SELECT COUNT(*) FROM collection") == [(6,)]
 
 
 def test_delete_asks_then_removes_the_deck_and_keeps_its_copies(world, visit):
@@ -928,3 +933,78 @@ def test_the_page_wears_the_token_and_component_sheets(world, visit):
     page = visit()
     assert page.locator('link[href="/static/tokens.css"]').count() == 1
     assert page.locator('link[href="/static/components.css"]').count() == 1
+
+
+def test_bling_says_so_when_there_is_nothing_better(world, visit):
+    world.card("bears", "Bears")
+    world.deck("constructed")
+    world.own("bears", "mainboard")
+    page = visit()
+    _menu(page, "#more", "Bling")
+    page.locator(".sheet").filter(has_text="There are no better printings you own.").wait_for()
+
+
+def test_a_copy_is_deleted_from_its_sheet_once_confirmed(world, visit):
+    world.card("bears", "Bears")
+    world.deck()
+    world.plan(("bears", 1, "mainboard"))
+    [copy] = world.own("bears")
+    page = visit()
+    page.on("dialog", lambda d: d.accept())
+    _open_line(page, "Bears", "Creatures")
+    page.locator(".sheet .copyrow").click()
+    page.locator('.sheet [data-act="copymore"]').click()
+    with page.expect_response(lambda r: r.request.method == "DELETE") as deleted:
+        page.get_by_role("menuitem", name="Delete copy").click()
+    assert deleted.value.status == 200
+    assert world.run("SELECT COUNT(*) FROM collection WHERE id = ?", copy) == [(0,)]
+
+
+def test_a_line_with_no_copy_cannot_be_stepped_down(world, visit):
+    world.card("bears", "Bears")
+    world.deck("constructed")
+    world.plan(("bears", 1, "mainboard"))
+    page = visit()
+    page.locator("#edit").click()
+    assert page.locator('.trow [data-step="-1"]').is_disabled()
+    assert page.locator('.trow [data-step="1"]').is_enabled()
+
+
+def test_adding_a_card_through_the_picker_plans_it(world, visit):
+    world.card("bears", "Grizzly Bears")
+    world.deck()
+    world.own("bears")
+    page = visit()
+    page.locator("#addbtn").click()
+    page.locator("#picker-search").fill("Grizzly")
+    page.locator(".picker-card").click()
+    page.locator("#btn-add-picker").click()
+    page.wait_for_selector("#cards .trow")
+    assert world.expected() == [("bears", "mainboard", 1, "nonfoil")]
+
+
+def test_the_details_form_saves_the_name_format_and_commander(world, visit):
+    world.card("aaa", "Aaa Chief", "Legendary Creature — Goblin")
+    world.deck()
+    world.plan(("aaa", 1, "mainboard"))
+    page = visit()
+    _menu(page, "#more", "Deck details")
+    page.locator("#f-name").fill("Renamed")
+    page.locator("#f-description").fill("why")
+    page.locator("#f-commander").select_option("o-aaa|aaa")
+    page.locator("#btn-save-deck").click()
+    page.locator("h1", has_text="Renamed").wait_for()
+    deck = world.get("/api/decks/1")
+    assert (deck["name"], deck["description"], deck["commander_printing_id"]) == ("Renamed", "why", "aaa")
+    assert "Aaa Chief" in page.locator("#commander").inner_text()
+
+
+def test_a_buy_list_too_long_for_one_link_is_shown_as_parts(world, visit):
+    for i in range(160):
+        world.card(f"c{i}", f"A Very Long Planned Card Name Number {i:03}")
+    world.deck()
+    world.plan(*[(f"c{i}", 1, "mainboard") for i in range(160)])
+    page = visit()
+    page.locator("#buy").click()
+    page.locator(".popover [role=menuitem]", has_text="TCGplayer").click()
+    assert page.locator("#tcg-parts a").count() > 1

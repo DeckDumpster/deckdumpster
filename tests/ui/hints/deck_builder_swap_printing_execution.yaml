@@ -2,8 +2,8 @@ start_page: /decks/3
 involves:
   - '#edit'
   - '#cards .trow [data-swap]'
-  - '.sheet .swap-option'
-  - '.swap-option[aria-current="page"]'
+  - '.sheet [data-printing]'
+  - '[data-printing][aria-current="true"]'
 fixture_data:
   deck_id: "3"
   deck_name: "Swap Test Deck"

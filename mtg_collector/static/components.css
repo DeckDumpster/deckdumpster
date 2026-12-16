@@ -457,3 +457,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .chart .tip i { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius-pill); margin-right: var(--space-1); }
 .serieskey .k1, .chart .tip .k1 { background: var(--series-1); }
 .serieskey .k2, .chart .tip .k2 { background: var(--series-2); }
+
+/* The printing picker (card-parts.js printingPicker). */
+.printings { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--space-2); }
+.printings img { width: 100%; aspect-ratio: 488 / 680; border-radius: var(--radius); }
+.printings button[aria-current="true"] img { outline: 3px solid var(--accent); }

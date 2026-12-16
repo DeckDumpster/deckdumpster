@@ -2,7 +2,7 @@ start_page: /decks/3
 involves:
   - '#edit'
   - '#cards .trow [data-swap]'
-  - '.sheet .swap-option'
+  - '.sheet [data-printing]'
   - '.sheet [data-close]'
 fixture_data:
   deck_id: "3"

@@ -238,7 +238,7 @@
     step: {
       label: 'Qty', w: '92px', nosort: true,
       cell: c => !editable(c) ? `<span class="num">${qtyText(c)}</span>`
-        : `<span class="stepper"><button type="button" data-step="-1" aria-label="One fewer">−</button><span class="num">${c.qty}</span><button type="button" data-step="1" aria-label="One more">+</button></span>`,
+        : `<span class="stepper"><button type="button" data-step="-1" aria-label="One fewer"${c.qty ? '' : ' disabled'}>−</button><span class="num">${c.qty}</span><button type="button" data-step="1" aria-label="One more">+</button></span>`,
     },
     standing: { label: 'Standing', w: '132px', cell: c => standing(c) || '<span class="muted">Held</span>', under: c => standing(c) },
     zone: { label: 'Zone', w: '88px', cell: c => esc(zoneName(c.zone)) },
@@ -450,12 +450,11 @@
 
   async function printingSheet(c) {
     const printings = await api(`/api/printings/by-oracle/${c.oracle_id}`);
-    const f = form(`Another printing of ${c.name}`, `<div class="menu-list">${printings.map(p =>
-      `<button type="button" class="swap-option${p.printing_id === c.printing_id ? ' current' : ''}" data-pid="${p.printing_id}"${p.printing_id === c.printing_id ? ' aria-current="page"' : ''}>${esc(p.set_name)} #${esc(p.collector_number)}<span class="end">${p.owned_count} owned</span></button>`).join('')}</div>`, CANCEL);
+    const f = form(`Another printing of ${c.name}`, DD.card.printingPicker(printings, c.printing_id), CANCEL);
     f.el.addEventListener('click', act(async e => {
-      const option = e.target.closest('.swap-option:not(.current)');
-      if (!option) return;
-      await post('/expected-cards/swap', { old_printing_id: c.printing_id, new_printing_id: option.dataset.pid });
+      const pick = e.target.closest('[data-printing]');
+      if (!pick || pick.dataset.printing === c.printing_id) return;
+      await post('/expected-cards/swap', { old_printing_id: c.printing_id, new_printing_id: pick.dataset.printing });
       f.close();
       await reload();
     }));
@@ -653,33 +652,24 @@
   const BUY = {
     tcg: async () => {
       const { urls, tooLong } = splitTCGMassEntry(buildTCGList(wanted()).split('\n'));
-      if (tooLong.length) DD.toast(`Too long for any link: ${tooLong.join('; ')}`);
-      if (urls.length > 1) DD.toast(`Opening ${urls.length} TCGplayer links`);
-      urls.forEach(u => window.open(u, '_blank'));
+      if (urls.length < 2 && !tooLong.length) { window.open(urls[0], '_blank'); return; }
+      // A popup blocker lets one window through, so several parts are links to follow.
+      const f = form('Buy on TCGplayer', '<p id="tcg-parts"></p>', '<button type="button" class="btn btn-primary" data-close>Done</button>');
+      renderTcgParts(f.q('#tcg-parts'), urls, tooLong);
     },
     ck: () => copyAndOpen(buildCKList(wanted()), 'https://www.cardkingdom.com/builder'),
     copy: async () => { await navigator.clipboard.writeText(buildTCGList(wanted())); DD.toast('Copied the buy list'); },
   };
 
   // ── The card sheet: the shared one, with the deck's own section ──
-  const CONDITION = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'D' };
   const HELD = ['owned', 'ordered', 'listed', 'lost'];
   const cardPage = c => `/card/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`;
-  function copyOf(c) {
-    const place = c.deck_id ? ['deck', c.deck_name, `/decks/${c.deck_id}`] : c.cube_id ? ['cube', c.cube_name, `/cubes/${c.cube_id}`]
-      : c.binder_id ? ['binder', c.binder_name, `/binders/${c.binder_id}`] : c.box_id ? ['box', c.box_name, `/boxes/${c.box_id}`]
-      : c.status === 'ordered' && c.order_id ? ['order', c.seller_name || c.order_number || 'order', `/orders/${c.order_id}`] : ['unassigned'];
-    return {
-      id: c.id, finish: c.finish, cond: CONDITION[c.condition] || c.condition, status: c.status, paid: c.purchase_price, seller: c.seller_name,
-      where: { kind: place[0], name: place[1], url: place[2] }, allowed_statuses: c.allowed_statuses, status_allows_delete: c.status_allows_delete,
-    };
-  }
   function deckSection(c) {
     if (c.cardOnly) return '';
     const commanderable = DECK.format === 'commander' && isLegend(c) && c.zone !== 'commander';
     const button = (name, label, cls = '') => `<button type="button" class="btn${cls}" data-act="${name}"${name === 'deck-zone' ? ' aria-haspopup="menu"' : ''}>${label}</button>`;
     return `<section class="sect deck-sect"><div class="sect-head"><h2>In this deck</h2><span class="stats"><b>${c.qty}</b> in the ${esc(zoneName(c.zone).toLowerCase())}${standing(c) ? ' · ' + standing(c) : ''}</span></div>
-      <div class="buyrow">${editable(c) ? `<span class="stepper"><button type="button" data-act="deck-dec" aria-label="One fewer">−</button><span class="num">${c.qty}</span><button type="button" data-act="deck-inc" aria-label="One more">+</button></span>` : ''}
+      <div class="buyrow">${editable(c) ? `<span class="stepper"><button type="button" data-act="deck-dec" aria-label="One fewer"${c.qty ? '' : ' disabled'}>−</button><span class="num">${c.qty}</span><button type="button" data-act="deck-inc" aria-label="One more">+</button></span>` : ''}
         ${swappable(c) ? button('deck-swap', 'Another printing…') : ''}${button('deck-zone', 'Move to ▾')}${commanderable ? button('deck-mkcmd', 'Make commander') : ''}${editable(c) ? button('deck-cut', 'Remove', ' btn-ghost') : ''}</div></section>`;
   }
   async function openCard(c, opener) {
@@ -687,11 +677,11 @@
       detail(c.printing_id), api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`),
       api(`/api/price-history/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`),
     ]);
-    let held = copies.filter(x => HELD.includes(x.status)).map(copyOf);
+    let held = copies.filter(x => HELD.includes(x.status)).map(DD.card.copyOf);
     const card = { ...c, ...info, name: c.name, set: c.set, set_code: c.set_code, cn: c.cn, finish: c.finish, tcg: c.tcg, ck: c.ck, ck_url: c.ck_url };
     const history = Object.fromEntries(Object.entries(series).map(([k, points]) => [k, points.map(p => [p.date, p.price])]));
     const refresh = async sheet => {
-      held = (await api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`)).filter(x => HELD.includes(x.status)).map(copyOf);
+      held = (await api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`)).filter(x => HELD.includes(x.status)).map(DD.card.copyOf);
       await reload();
       sheet.refresh();
     };
@@ -713,13 +703,13 @@
         DD.menu(sheet.el.querySelector('[data-act="deck-zone"]'), ZONES.filter(([z]) => z !== c.zone).map(([z, label]) => ({ label, onSelect: act(() => then(() => move(c, z))) })));
         return;
       }
-      if (name === 'go') { location.href = copy.where.url; return; }
+      if (name === 'go') { location.href = copy.where.href; return; }
       if (name === 'receive') { await api(`/api/collection/${copy.id}/receive`, 'POST'); return refresh(sheet); }
       if (name.startsWith('status-')) { await dispose(copy.id, name.slice(7)); return refresh(sheet); }
       if (name === 'marklisted' || name === 'marksold') { await dispose(owned().id, name === 'marklisted' ? 'listed' : 'sold'); return refresh(sheet); }
       if (name === 'delete') {
         if (!confirm(`Delete copy #${copy.id}?`)) return;
-        await api(`/api/collection/${copy.id}`, 'DELETE');
+        await api(`/api/collection/${copy.id}?confirm=true`, 'DELETE');
         return refresh(sheet);
       }
       if (name === 'want' || name === 'want-one') return want();
