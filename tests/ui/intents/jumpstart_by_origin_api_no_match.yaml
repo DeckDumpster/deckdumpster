@@ -1,13 +1,9 @@
-# Scenario: By-origin endpoint returns null for non-existent deck
+# Scenario: No Jumpstart note before a face card is read
 #
 # Related:
-#   issues: []
-#   pull_requests: []
+#   issues: [856]
 
 description: >
-  When I navigate to the Ingest Corners page and the jumpstart-banner
-  element exists but is hidden by default, I know the Jumpstart
-  auto-detection UI is wired up. The page loads with the banner
-  hidden, the deck selector present, and the results section hidden —
-  confirming the new Jumpstart detection elements are in place
-  alongside the existing corner ingest UI.
+  When I open Add by corners and have read no photo, no Jumpstart face card
+  note is shown and no deck is chosen: the page shows only the drop zone, the
+  empty results line and "New session".

@@ -2,797 +2,557 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ingest Corners - MTG Collection</title>
-<link rel="stylesheet" href="/static/site-header.css">
+<title>deckdumpster — add by corners</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  min-height: 100vh;
+/* Page layout only, in tokens; every part is components.css's. */
+.cn { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--space-4); padding: 0 var(--space-4) var(--space-12); align-items: start; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
+.capture { display: grid; gap: var(--space-3); position: sticky; top: calc(52px + var(--space-3)); }
+.drop { border: 2px dashed var(--border); border-radius: var(--radius); min-height: 200px; display: grid; place-items: center; text-align: center; padding: var(--space-4); color: var(--text-muted); cursor: pointer; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.drop b { color: var(--text); }
+.drop .btns { display: flex; gap: var(--space-2); justify-content: center; margin-top: var(--space-3); flex-wrap: wrap; }
+.tip { margin: 0; font-size: var(--text-xs); color: var(--text-muted); }
+.shotimg { position: relative; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); }
+.shotimg img, .shotimg video { width: 100%; display: block; }
+.shotimg .badge { position: absolute; top: var(--space-2); left: var(--space-2); }
+.btnrow { display: flex; gap: var(--space-2); }
+.btnrow .grow { flex: 1; }
+.reading { display: flex; gap: var(--space-2); align-items: center; color: var(--text-muted); font-size: var(--text-sm); }
+.spin { width: 14px; height: 14px; border-radius: var(--radius-pill); border: 2px solid var(--border); border-top-color: var(--accent); animation: sp .8s linear infinite; flex: none; }
+@keyframes sp { to { transform: rotate(360deg); } }
+.session { font-size: var(--text-xs); color: var(--text-muted); display: grid; gap: var(--space-1); }
+.session h3 { margin: 0; font-size: var(--text-xs); color: var(--text); }
+.session li { list-style: none; display: flex; justify-content: space-between; gap: var(--space-2); }
+.session li span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.session ul { margin: 0; padding: 0; display: grid; gap: 2px; }
+/* What the photo held: notes first (errors, a Jumpstart deck, not found, skipped), then the cards. */
+.note { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; padding: var(--space-2) var(--space-3); border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface-2); font-size: var(--text-sm); margin-bottom: var(--space-2); overflow-wrap: anywhere; }
+.note.bad { border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); }
+.note.js { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.note .read { font-family: var(--font-mono); font-size: var(--text-xs); padding: 1px var(--space-1); border-radius: var(--radius-sm); background: var(--surface); }
+.note .end { margin-left: auto; display: flex; gap: var(--space-2); }
+.reshead { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-2); }
+.reshead h2 { margin: 0; font-size: var(--text-md); }
+.reshead .hint { font-size: var(--text-xs); }
+.reshead .all { margin-left: auto; display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-xs); color: var(--text-muted); }
+.rows { display: grid; }
+.rrow { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 76px 36px; gap: var(--space-3); align-items: center; padding: var(--space-1) 0; border-top: 1px solid var(--border); }
+.rrow.refused { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.rrow .thumb img { width: 40px; border-radius: var(--radius-sm); display: block; }
+.rrow .nm { display: block; font-weight: var(--weight-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rrow .sub { font-size: var(--text-xs); color: var(--text-muted); display: flex; gap: var(--space-2); align-items: center; }
+.rrow .fix { all: unset; cursor: pointer; color: var(--accent); font-size: var(--text-xs); }
+.rrow .fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rrow .seg button { min-height: 28px; padding: 0 var(--space-2); font-size: var(--text-xs); }
+.rrow .select { min-height: 32px; font-size: var(--text-xs); padding: 0 var(--space-2); }
+.rrow.fixed .nm::after { content: " ✎"; color: var(--text-muted); font-weight: var(--weight); }
+/* Where they go, and the commit. */
+.commit { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.commit .label { margin: 0; }
+.commit .select { max-width: 260px; }
+.commit .go { margin-left: auto; display: flex; gap: var(--space-2); }
+.nothing { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.found { display: grid; gap: var(--space-2); }
+.found .cand { grid-template-columns: 40px minmax(0, 1fr) auto; background: var(--surface); text-align: left; color: inherit; }
+.found .cand img { width: 40px; border-radius: var(--radius-sm); }
+.found .meta { font-size: var(--text-xs); }
+.findform { gap: var(--space-2); margin-bottom: var(--space-3); }
+.findform .field { flex: 1; min-width: 0; }
+.newdeck { display: grid; gap: var(--space-3); }
+.newdeck .field, .newdeck .select { width: 100%; }
+@media (hover: hover) { .rrow .fix:hover { text-decoration: underline; } .found .cand:hover { border-color: var(--accent); } }
+@media (max-width: 899px) { .cn { grid-template-columns: minmax(0, 1fr); } .capture { position: static; } .drop { min-height: 140px; } }
+/* Phone: the camera first; each card two lines (name, then finish and condition); where they go and Add in a bar at the thumb. */
+@media (max-width: 599px) {
+  .not-phone, .drop .desk { display: none; }
+  .cn { padding: 0 var(--space-3) 120px; gap: var(--space-3); }
+  .panel { border: 0; background: none; padding: 0; }
+  .drop { min-height: 0; padding: var(--space-6) var(--space-3); }
+  .rrow { grid-template-columns: 40px minmax(0, 1fr) 36px; grid-template-areas: "t n x" "t c c"; row-gap: var(--space-1); }
+  .rrow .thumb { grid-area: t; align-self: start; } .rrow .who { grid-area: n; } .rrow .x { grid-area: x; }
+  .rrow .ctl { grid-area: c; display: flex; gap: var(--space-2); }
+  .reshead .all { margin-left: 0; width: 100%; }
+  .commit { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0; padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); }
+  .commit .label { display: none; }
+  .commit .select { flex: 1 1 0; min-width: 0; max-width: none; }
+  .commit .go { margin: 0; } .commit .go .btn-ghost { display: none; }
+  .commit .seg { order: 3; width: 100%; } .commit .seg button { flex: 1; }
+  .toast-host { bottom: 140px; }
 }
-.page-bar {
-  background: #16213e;
-  padding: 10px 16px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border-bottom: 2px solid #0f3460;
-}
-.page-bar h2 { font-size: 1.1rem; color: #e94560; }
-.page-bar a { color: #888; text-decoration: none; font-size: 0.8rem; }
-.page-bar a:hover { color: #e94560; }
-
-button {
-  padding: 8px 16px;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-  background: #e94560;
-  border-color: #e94560;
-  color: #fff;
-  font-weight: 600;
-  cursor: pointer;
-  font-size: 0.9rem;
-}
-button:hover { background: #c73651; }
-button:disabled { opacity: 0.5; cursor: not-allowed; }
-button.secondary { background: #333; border-color: #555; }
-button.secondary:hover { background: #444; }
-button.danger { background: #c62828; border-color: #c62828; }
-button.danger:hover { background: #b71c1c; }
-
-#camera-view {
-  margin: 8px;
-  background: #0d1117;
-  border: 1px solid #0f3460;
-  border-radius: 8px;
-  overflow: hidden;
-  position: relative;
-}
-#camera-view video {
-  width: 100%;
-  max-height: 55vh;
-  object-fit: cover;
-  display: block;
-}
-#camera-view .camera-controls {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
-  padding: 8px;
-  background: rgba(0,0,0,0.5);
-}
-#camera-view .camera-controls button {
-  padding: 15px 30px;
-  font-size: 1.4rem;
-}
-#camera-view canvas { display: none; }
-#camera-view .photo-count {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  background: rgba(0,0,0,0.6);
-  color: #4caf50;
-  padding: 4px 10px;
-  border-radius: 12px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  display: none;
-}
-
-#camera-placeholder {
-  text-align: center;
-  padding: 40px 24px;
-}
-#camera-placeholder button {
-  padding: 14px 32px;
-  font-size: 1.1rem;
-}
-
-#drop-zone {
-  border: 2px dashed #0f3460;
-  border-radius: 8px;
-  padding: 16px;
-  text-align: center;
-  margin: 8px;
-  cursor: pointer;
-  transition: border-color 0.2s, background 0.2s;
-  font-size: 0.85rem;
-}
-#drop-zone.dragover {
-  border-color: #e94560;
-  background: rgba(233, 69, 96, 0.05);
-}
-#drop-zone span { color: #666; }
-
-#processing {
-  display: none;
-  text-align: center;
-  padding: 24px;
-}
-.spinner {
-  display: inline-block;
-  width: 20px; height: 20px;
-  border: 3px solid #555;
-  border-top-color: #e94560;
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
-  vertical-align: middle;
-  margin-right: 8px;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
-#results-section {
-  display: none;
-  margin: 8px;
-}
-#results-section h2 {
-  font-size: 1rem;
-  margin-bottom: 8px;
-  color: #e94560;
-}
-.results-table {
-  width: 100%;
-  border-collapse: collapse;
-  background: #16213e;
-  border-radius: 8px;
-  overflow: hidden;
-}
-.results-table th, .results-table td {
-  padding: 8px 12px;
-  text-align: left;
-  border-bottom: 1px solid #0f3460;
-  font-size: 0.85rem;
-}
-.results-table th {
-  background: #0f3460;
-  color: #888;
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-.results-table .thumb {
-  width: 40px;
-  height: 56px;
-  object-fit: cover;
-  border-radius: 3px;
-}
-.results-table select, .results-table input[type="checkbox"] {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  border: 1px solid #0f3460;
-  border-radius: 4px;
-  padding: 4px 6px;
-  font-size: 0.8rem;
-}
-.results-table .remove-btn {
-  background: none;
-  border: none;
-  color: #e94560;
-  font-size: 1.1rem;
-  cursor: pointer;
-  padding: 2px 6px;
-}
-.results-table .remove-btn:hover { color: #ff6b8a; }
-
-.actions {
-  margin: 12px 8px;
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-
-#deck-selector {
-  margin: 8px;
-  padding: 12px;
-  background: #16213e;
-  border: 1px solid #0f3460;
-  border-radius: 8px;
-  display: none;
-}
-#deck-selector label {
-  font-size: 0.85rem;
-  color: #888;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 600;
-}
-#deck-selector select {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  border: 1px solid #0f3460;
-  border-radius: 4px;
-  padding: 6px 8px;
-  font-size: 0.85rem;
-  margin-left: 8px;
-}
-#deck-selector .deck-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-#new-deck-form {
-  display: none;
-  margin-top: 8px;
-  padding: 8px;
-  background: #1a1a2e;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-}
-#new-deck-form input, #new-deck-form select {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  border: 1px solid #0f3460;
-  border-radius: 4px;
-  padding: 6px 8px;
-  font-size: 0.85rem;
-}
-#new-deck-form .form-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.skipped-info {
-  margin: 8px;
-  padding: 8px 12px;
-  background: #5e1b1b;
-  border: 1px solid #e94560;
-  border-radius: 6px;
-  font-size: 0.85rem;
-  color: #e94560;
-}
-
-.success-msg {
-  margin: 8px;
-  padding: 12px 16px;
-  background: #1b3e1b;
-  border: 1px solid #4caf50;
-  border-radius: 6px;
-  font-size: 0.9rem;
-  color: #4caf50;
-}
-
-.error-msg {
-  margin: 8px;
-  padding: 12px 16px;
-  background: #5e1b1b;
-  border: 1px solid #e94560;
-  border-radius: 6px;
-  font-size: 0.9rem;
-  color: #e94560;
-}
-
-#jumpstart-banner {
-  display: none;
-  margin: 8px;
-  padding: 10px 16px;
-  background: #1b2e4a;
-  border: 1px solid #42a5f5;
-  border-radius: 6px;
-  font-size: 0.9rem;
-  color: #42a5f5;
-  font-weight: 600;
-}
-
-@media (max-width: 768px) {
-  .results-table { font-size: 0.75rem; }
-  .results-table th, .results-table td { padding: 6px 8px; }
-  .results-table .thumb { width: 30px; height: 42px; }
-  .results-table select { font-size: 0.75rem; padding: 3px 4px; }
-  #camera-placeholder { padding: 24px 16px; }
-  #drop-zone { margin: 8px; padding: 12px; }
-  .actions { flex-wrap: wrap; }
-}
+@media (min-width: 600px) { .only-phone { display: none; } .rrow .ctl { display: contents; } }
 </style>
 </head>
 <body>
+<div class="site" data-current="/upload"></div>
+<div id="head"></div>
 
-<div class="site-header">
-  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
-  <a href="/collection">Collection</a>
-  <a href="/decks">Decks</a>
-  <a href="/cubes">Cubes</a>
-  <a href="/deck-builder">Build</a>
-  <a href="/binders">Binders</a>
-  <a href="/boxes">Boxes</a>
-  <a href="/sealed">Sealed</a>
-  <a href="/orders">Orders</a>
-  <a href="/sets">Sets</a>
+<div class="cn">
+  <section class="panel capture" id="capture"></section>
+  <section class="panel" id="results" aria-live="polite"></section>
 </div>
-<div class="page-bar">
-  <h2>Ingest Corners</h2>
-  <a href="/upload">Upload OCR</a>
-  <a href="/collection">Collection</a>
-  <a href="/batches">Batches</a>
-  <button class="secondary" onclick="newSession()" style="margin-left:auto;padding:4px 10px;font-size:0.75rem;">New Session</button>
-</div>
+<input type="file" id="file-input" accept="image/jpeg,image/png,image/webp" hidden>
+<input type="file" id="snap-input" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
 
-<div id="camera-placeholder">
-  <button id="camera-btn">Open Camera</button>
-</div>
-
-<div id="camera-view" style="display:none">
-  <video id="camera-video" autoplay playsinline></video>
-  <canvas id="camera-canvas"></canvas>
-  <span class="photo-count" id="photo-count"></span>
-  <div class="camera-controls">
-    <button onclick="captureAndDetect()">Capture</button>
-    <button class="secondary" onclick="stopCamera()">Close Camera</button>
-  </div>
-</div>
-
-<div id="drop-zone">
-  <span>Drop or select a photo of card corners</span>
-  <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp" style="display:none">
-</div>
-
-<div id="processing">
-  <div class="spinner"></div>
-  <span>Analyzing card corners with Claude Vision...</span>
-</div>
-
-<div id="messages"></div>
-<div id="jumpstart-banner"></div>
-
-<div id="results-section">
-  <h2>Detected Cards</h2>
-  <table class="results-table">
-    <thead>
-      <tr>
-        <th></th>
-        <th>Card Name</th>
-        <th>Set / CN</th>
-        <th>Rarity</th>
-        <th>Foil</th>
-        <th>Condition</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody id="results-body"></tbody>
-  </table>
-  <div id="deck-selector">
-    <div class="deck-row">
-      <label>Assign to Deck</label>
-      <select id="deck-select" onchange="onDeckSelectChange()">
-        <option value="">None</option>
-        <option value="__new__">+ Create new deck...</option>
-      </select>
-      <select id="zone-select">
-        <option value="mainboard">Mainboard</option>
-        <option value="sideboard">Sideboard</option>
-        <option value="commander">Commander</option>
-      </select>
-    </div>
-    <div id="new-deck-form">
-      <div class="form-row">
-        <input type="text" id="new-deck-name" placeholder="Deck name">
-        <select id="new-deck-format">
-          <option value="">No format</option>
-          <option value="standard">Standard</option>
-          <option value="modern">Modern</option>
-          <option value="commander">Commander</option>
-          <option value="pioneer">Pioneer</option>
-          <option value="legacy">Legacy</option>
-          <option value="vintage">Vintage</option>
-          <option value="pauper">Pauper</option>
-        </select>
-        <button onclick="createDeck()" style="padding:4px 12px;font-size:0.8rem;">Create</button>
-        <button class="secondary" onclick="cancelNewDeck()" style="padding:4px 12px;font-size:0.8rem;">Cancel</button>
-      </div>
-    </div>
-  </div>
-  <div class="actions" id="results-actions">
-    <button id="commit-btn" onclick="commitCards()">Add to Collection</button>
-    <button class="danger" onclick="discardResults()">Discard</button>
-    <span id="results-count" style="color:#888;font-size:0.85rem;"></span>
-  </div>
-</div>
-
+<script src="/static/components.js"></script>
+<script src="/static/card-entry.js"></script>
 <script>
-const dropZone = document.getElementById('drop-zone');
-const fileInput = document.getElementById('file-input');
-const processing = document.getElementById('processing');
-const resultsSection = document.getElementById('results-section');
-const resultsBody = document.getElementById('results-body');
-const messagesDiv = document.getElementById('messages');
+const $ = id => document.getElementById(id);
+const esc = DD.esc;
+const phone = matchMedia('(max-width: 599px)');
+const CONDS = [['Near Mint', 'NM'], ['Lightly Played', 'LP'], ['Moderately Played', 'MP'], ['Heavily Played', 'HP'], ['Damaged', 'DMG']];
+const FORMATS = ['standard', 'modern', 'commander', 'pioneer', 'legacy', 'vintage', 'pauper'];
+const ZONES = [['mainboard', 'Main'], ['sideboard', 'Side'], ['commander', 'Commander']];
+const LIVE = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-let cameraStream = null;
-let photoCounter = 0;
-let currentCards = [];
-let currentImageKey = null;
-let batchUuid = crypto.randomUUID();
-let decks = [];
+// ── State ──────────────────────────────────────────────────
+// A session is one batch: every photo added in it goes into that batch. `read` is the photo
+// whose cards are waiting to be added; a later photo replaces it.
+const S = {
+  batch: crypto.randomUUID(), batchId: null, session: [], taken: 0,
+  read: null, photo: null, sent: 0, applied: 0, waiting: 0, errors: [],
+  dest: '', zone: 'mainboard', decks: [], stream: null, committing: false,
+};
+const video = document.createElement('video');
+video.autoplay = video.playsInline = video.muted = true;
 
-// ── Load decks for selector ──
+// ── Server ─────────────────────────────────────────────────
+// A refusal is thrown with the server's own text and the rest of its body.
+async function api(url, options) {
+  const resp = await fetch(url, options);
+  const body = await resp.text();
+  let data = null;
+  try { data = JSON.parse(body); } catch (e) { if (resp.ok) throw e; }
+  if (!resp.ok) throw Object.assign(new Error(data?.error || `${resp.status} ${resp.statusText}`), { data });
+  return data;
+}
+const post = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
 async function loadDecks() {
-  try {
-    const resp = await fetch('/api/decks');
-    decks = await resp.json();
-    const sel = document.getElementById('deck-select');
-    // Remove old deck options (keep None and + Create)
-    while (sel.options.length > 2) sel.remove(2);
-    for (const d of decks) {
-      const opt = document.createElement('option');
-      opt.value = d.id;
-      opt.textContent = d.name + (d.format ? ` (${d.format})` : '');
-      sel.appendChild(opt);
-    }
-  } catch (e) { /* ignore */ }
+  // A cube's packs are filled from its own page, not from here.
+  S.decks = (await api('/api/decks')).filter(d => !d.cube_id);
 }
 
-function onDeckSelectChange() {
-  const val = document.getElementById('deck-select').value;
-  document.getElementById('new-deck-form').style.display = val === '__new__' ? 'block' : 'none';
-}
-
-async function createDeck() {
-  const name = document.getElementById('new-deck-name').value.trim();
-  if (!name) return;
-  const format = document.getElementById('new-deck-format').value || null;
-  try {
-    const resp = await fetch('/api/decks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, format }),
-    });
-    if (!resp.ok) { showError('Failed to create deck'); return; }
-    const data = await resp.json();
-    await loadDecks();
-    document.getElementById('deck-select').value = data.id;
-    document.getElementById('new-deck-form').style.display = 'none';
-    document.getElementById('new-deck-name').value = '';
-  } catch (e) { showError('Network error: ' + e.message); }
-}
-
-function cancelNewDeck() {
-  document.getElementById('deck-select').value = '';
-  document.getElementById('new-deck-form').style.display = 'none';
-}
-
-function newSession() {
-  batchUuid = crypto.randomUUID();
-  currentCards = [];
-  currentImageKey = null;
-  photoCounter = 0;
-  resultsSection.style.display = 'none';
-  document.getElementById('jumpstart-banner').style.display = 'none';
-  clearMessages();
-  showSuccess('New session started');
-}
-
-loadDecks();
-
-// ── Drop zone ──
-dropZone.addEventListener('click', () => fileInput.click());
-dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
-dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
-dropZone.addEventListener('drop', e => {
-  e.preventDefault();
-  dropZone.classList.remove('dragover');
-  if (e.dataTransfer.files.length > 0) detectFromFile(e.dataTransfer.files[0]);
-});
-fileInput.addEventListener('change', () => {
-  if (fileInput.files.length > 0) detectFromFile(fileInput.files[0]);
-  fileInput.value = '';
-});
-
-// ── Camera ──
-async function startCamera() {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
-  });
-  cameraStream = stream;
-  const video = document.getElementById('camera-video');
-  video.srcObject = stream;
-  document.getElementById('camera-view').style.display = 'block';
-  document.getElementById('camera-placeholder').style.display = 'none';
-}
-
-if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-  const captureInput = document.createElement('input');
-  captureInput.type = 'file';
-  captureInput.accept = 'image/jpeg,image/png,image/webp';
-  captureInput.capture = 'environment';
-  captureInput.style.display = 'none';
-  document.body.appendChild(captureInput);
-  captureInput.addEventListener('change', () => {
-    if (captureInput.files.length > 0) detectFromFile(captureInput.files[0]);
-    captureInput.value = '';
-  });
-  document.getElementById('camera-btn').addEventListener('click', () => captureInput.click());
-} else {
-  document.getElementById('camera-btn').addEventListener('click', () => {
-    startCamera().catch(e => alert('Camera error: ' + e.message));
-  });
-}
-
-function captureAndDetect() {
-  const video = document.getElementById('camera-video');
-  const canvas = document.getElementById('camera-canvas');
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  canvas.getContext('2d').drawImage(video, 0, 0);
-
-  canvas.toBlob(blob => {
-    if (blob) {
-      photoCounter++;
-      const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const filename = `corners_${ts}_${photoCounter}.jpg`;
-      const file = new File([blob], filename, { type: 'image/jpeg' });
-      detectFromFile(file);
-
-      const badge = document.getElementById('photo-count');
-      badge.textContent = `${photoCounter} captured`;
-      badge.style.display = 'block';
-    }
-  }, 'image/jpeg', 0.92);
-}
-
-function stopCamera() {
-  if (cameraStream) {
-    cameraStream.getTracks().forEach(t => t.stop());
-    cameraStream = null;
-  }
-  document.getElementById('camera-video').srcObject = null;
-  document.getElementById('camera-view').style.display = 'none';
-  document.getElementById('camera-placeholder').style.display = 'block';
-  document.getElementById('photo-count').style.display = 'none';
-}
-
-// ── Jumpstart auto-detection ──
-async function handleJumpstartDetection(jumpstart) {
-  const banner = document.getElementById('jumpstart-banner');
-  const deckSelect = document.getElementById('deck-select');
-  try {
-    // Check if a deck with this origin already exists
-    const params = new URLSearchParams({ set_code: jumpstart.set_code, theme: jumpstart.theme });
-    const resp = await fetch('/api/decks/by-origin?' + params);
-    const existing = await resp.json();
-    if (existing && existing.id) {
-      // Select the existing deck
-      await loadDecks();
-      deckSelect.value = existing.id;
-      onDeckSelectChange();
-      banner.textContent = `Jumpstart Deck Detected: ${jumpstart.theme} (${jumpstart.set_code.toUpperCase()}) — existing deck selected`;
-    } else {
-      // Create a new deck
-      const name = `${jumpstart.theme} (${jumpstart.product_name || jumpstart.set_code.toUpperCase()})`;
-      const createResp = await fetch('/api/decks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name,
-          origin_set_code: jumpstart.set_code,
-          origin_theme: jumpstart.theme,
-          is_precon: true,
-        }),
-      });
-      if (createResp.ok) {
-        const created = await createResp.json();
-        await loadDecks();
-        deckSelect.value = created.id;
-        onDeckSelectChange();
-        banner.textContent = `Jumpstart Deck Detected: ${jumpstart.theme} (${jumpstart.set_code.toUpperCase()}) — new deck created`;
-      }
-    }
-    banner.style.display = 'block';
-    showSuccess(`Jumpstart face card detected — deck auto-selected for "${jumpstart.theme}"`);
-  } catch (e) { /* non-critical — user can still pick a deck manually */ }
-}
-
-// ── Detection ──
-async function detectFromFile(file) {
-  processing.style.display = 'block';
-  resultsSection.style.display = 'none';
-  clearMessages();
-
-  const formData = new FormData();
-  formData.append('file', file);
-
-  try {
-    const resp = await fetch('/api/corners/detect', { method: 'POST', body: formData });
-    const data = await resp.json();
-
-    processing.style.display = 'none';
-
-    if (!resp.ok) {
-      showError(data.error || 'Detection failed');
-      return;
-    }
-
-    if (data.skipped && data.skipped.length > 0) {
-      showSkipped(data.skipped);
-    }
-
-    if (data.errors && data.errors.length > 0) {
-      for (const err of data.errors) {
-        showError(err);
-      }
-    }
-
-    if (!data.cards || data.cards.length === 0) {
-      showError('No cards detected in image. Make sure the bottom-left corners are visible.');
-      return;
-    }
-
-    currentCards = data.cards;
-    currentImageKey = data.image_key;
-    renderResults();
-
-    if (data.jumpstart) {
-      handleJumpstartDetection(data.jumpstart);
-    }
-  } catch (e) {
-    processing.style.display = 'none';
-    showError('Network error: ' + e.message);
-  }
-}
-
-// ── Render results table ──
-function renderResults() {
-  resultsBody.innerHTML = '';
-  for (let i = 0; i < currentCards.length; i++) {
-    const c = currentCards[i];
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td><img class="thumb" src="${c.image_uri || '/static/card_back.jpeg'}" alt="${c.name}"></td>
-      <td>${c.name}</td>
-      <td>${(c.set_code || '???').toUpperCase()} #${c.collector_number || '???'}</td>
-      <td>${c.rarity || '?'}</td>
-      <td>
-        <label style="cursor:pointer;">
-          <input type="checkbox" data-idx="${i}" class="foil-toggle" ${c.foil ? 'checked' : ''}>
-          Foil
-        </label>
-      </td>
-      <td>
-        <select data-idx="${i}" class="condition-select">
-          <option value="Near Mint" ${c.condition === 'Near Mint' ? 'selected' : ''}>Near Mint</option>
-          <option value="Lightly Played" ${c.condition === 'Lightly Played' ? 'selected' : ''}>Lightly Played</option>
-          <option value="Moderately Played" ${c.condition === 'Moderately Played' ? 'selected' : ''}>Moderately Played</option>
-          <option value="Heavily Played" ${c.condition === 'Heavily Played' ? 'selected' : ''}>Heavily Played</option>
-          <option value="Damaged" ${c.condition === 'Damaged' ? 'selected' : ''}>Damaged</option>
-        </select>
-      </td>
-      <td><button class="remove-btn" onclick="removeCard(${i})" title="Remove">&times;</button></td>
-    `;
-    resultsBody.appendChild(tr);
-  }
-
-  // Wire up foil toggles
-  document.querySelectorAll('.foil-toggle').forEach(cb => {
-    cb.addEventListener('change', () => {
-      const idx = parseInt(cb.dataset.idx);
-      currentCards[idx].foil = cb.checked;
-    });
-  });
-
-  // Wire up condition selects
-  document.querySelectorAll('.condition-select').forEach(sel => {
-    sel.addEventListener('change', () => {
-      const idx = parseInt(sel.dataset.idx);
-      currentCards[idx].condition = sel.value;
-    });
-  });
-
-  document.getElementById('results-count').textContent = `${currentCards.length} card(s)`;
-  resultsSection.style.display = 'block';
-  document.getElementById('deck-selector').style.display = 'block';
-}
-
-function removeCard(idx) {
-  currentCards.splice(idx, 1);
-  if (currentCards.length === 0) {
-    resultsSection.style.display = 'none';
-    return;
-  }
+function fail(message) {
+  S.errors.push(message);
   renderResults();
 }
 
-function discardResults() {
-  currentCards = [];
-  currentImageKey = null;
-  resultsSection.style.display = 'none';
-  document.getElementById('deck-selector').style.display = 'none';
-  document.getElementById('jumpstart-banner').style.display = 'none';
+// ── Render ─────────────────────────────────────────────────
+function renderHead() {
+  const added = S.session.reduce((sum, x) => sum + x.n, 0);
+  const n = S.read?.cards.length;
+  DD.pageHeader($('head'), {
+    title: 'Add by corners',
+    stats: S.session.length
+      ? [{ value: added, label: `added this session, from ${many(S.session.length, 'photo')}` }, { label: 'one batch' }]
+      : [{ label: 'Photograph a row of cards fanned so each bottom-left corner shows: the set, number and rarity identify each one.' }],
+    actions: [{ label: 'New session', onSelect: newSession }],
+    more: [
+      { label: 'Add photos', href: '/upload' },
+      { label: 'Review', href: '/disambiguate' },
+      { label: 'Batches', href: '/batches' },
+      ...(n && !S.committing && phone.matches ? ['-', { label: `Discard ${many(n, 'card')}`, danger: true, onSelect: discard }] : []),
+    ],
+  });
 }
 
-// ── Commit ──
-async function commitCards() {
-  if (currentCards.length === 0) return;
-
-  const commitBtn = document.getElementById('commit-btn');
-  commitBtn.disabled = true;
-  commitBtn.textContent = 'Adding...';
-
-  const deckSelect = document.getElementById('deck-select');
-  const deckId = deckSelect.value && deckSelect.value !== '__new__' ? parseInt(deckSelect.value) : null;
-  const deckZone = document.getElementById('zone-select').value;
-
-  const payload = {
-    image_key: currentImageKey,
-    batch_uuid: batchUuid,
-    cards: currentCards.map(c => ({
-      printing_id: c.printing_id,
-      foil: c.foil,
-      condition: c.condition || 'Near Mint',
-    })),
-  };
-  if (deckId) {
-    payload.deck_id = deckId;
-    payload.deck_zone = deckZone;
+function renderCapture() {
+  const reading = '<div class="reading"><span class="spin"></span>Reading the corners…</div>';
+  const n = S.read?.cards.length;
+  let top;
+  if (S.stream) {
+    top = `<div class="shotimg"><span class="badge">${S.taken} captured</span></div>
+      <div class="btnrow"><button class="btn btn-primary grow" data-act="shoot">Capture</button><button class="btn" data-act="stopcam">Close camera</button></div>
+      ${S.waiting ? reading : ''}`;
+  } else if (S.photo) {
+    top = `<div class="shotimg"><img src="${esc(S.photo)}" alt="The photo read"><span class="badge">${S.waiting ? 'Reading' : 'Read'}</span></div>
+      ${S.waiting ? reading : ''}
+      <div class="btnrow"><button class="btn${n ? '' : ' btn-primary'} grow" data-act="camera">${n ? 'Next photo' : 'Take another'}</button><button class="btn" data-act="choose">Choose…</button></div>`;
+  } else {
+    top = `<div class="drop" data-act="choose"><div><p style="margin:0"><b class="not-phone">Drop a photo of card corners</b><b class="only-phone">Photograph the corners</b></p>
+      <p class="tip desk" style="margin-top:var(--space-1)">or choose one: JPEG, PNG or WebP</p>
+      <div class="btns"><button class="btn btn-primary" data-act="camera">${phone.matches ? 'Open camera' : 'Use camera'}</button><button class="btn" data-act="choose">Choose photo…</button></div></div></div>`;
   }
+  const tip = '<p class="tip">Fan the cards so every bottom-left corner shows: the set code, the number, the rarity letter, and ★ for a foil.</p>';
+  const session = S.session.length ? `<div class="session"><h3>This session</h3><ul>${S.session.map(x =>
+    `<li><span>${many(x.n, 'card')} → ${esc(x.to)}</span><span>${esc(x.at)}</span></li>`).join('')}</ul><a href="/batches/${S.batchId}">Open the batch →</a></div>` : '';
+  $('capture').innerHTML = top + tip + session;
+  if (S.stream) {
+    $('capture').querySelector('.shotimg').prepend(video);
+    video.play();
+  }
+}
 
+const readingOf = (u, order) => order.map(k => u[k]).filter(Boolean).join(' ');
+
+function errorHtml() {
+  return S.errors.map((message, i) => `<div class="note bad" role="alert"><span>${esc(message)}</span><span class="end"><button class="btn btn-ghost" data-droperror="${i}">Dismiss</button></span></div>`).join('');
+}
+
+function noteHtml(r) {
+  const js = r.jumpstart;
+  const incomplete = r.unresolved.filter(u => u.reason === 'incomplete');
+  return (js ? `<div class="note js"><span>Jumpstart face card: <b>${esc(js.theme)}</b> (${esc(js.set_code.toUpperCase())}). ${js.made ? 'A new deck was made for it' : 'Its deck is chosen'} below.</span></div>` : '')
+    + r.unresolved.map((u, i) => u.reason === 'incomplete' ? '' :
+      `<div class="note bad"><span>Read <span class="read">${esc(readingOf(u, ['rarity', 'collector_number', 'set']))}</span> but no such card was found.</span><span class="end"><button class="btn" data-findnf="${i}">Find it…</button><button class="btn btn-ghost" data-dropnf="${i}">Dismiss</button></span></div>`).join('')
+    + (incomplete.length ? `<div class="note bad"><span>${many(incomplete.length, 'corner')} read without a set or number: ${incomplete.map(u =>
+      `<span class="read">${esc([readingOf(u, ['rarity', 'collector_number', 'set']), '·'].filter(Boolean).join(' '))}</span>`).join(' ')}</span><span class="end"><button class="btn" data-act="addhand">Add by hand…</button><button class="btn btn-ghost" data-act="dropskip">Dismiss</button></span></div>` : '');
+}
+
+function rowHtml(c, i) {
+  return `<div class="rrow${c.fixed ? ' fixed' : ''}${c === S.read.refused ? ' refused' : ''}" data-r="${i}">
+    <span class="thumb"><img src="${esc(c.image_uri || '/static/card_back.jpeg')}" alt="${esc(c.name)}" loading="lazy"></span>
+    <span class="who"><span class="nm">${esc(c.name)}</span><span class="sub">${DD.setmark({ set: c.set_code.toUpperCase(), cn: c.collector_number, rarity: c.rarity })}<button class="fix" data-fix="${i}">Wrong card?</button></span></span>
+    <span class="ctl"><span class="seg" role="group" aria-label="Finish"><button data-finish="nonfoil" aria-pressed="${!c.foil}">Non-foil</button><button data-finish="foil" aria-pressed="${!!c.foil}">Foil</button></span>
+    <select class="select" data-cond aria-label="Condition">${CONDS.map(([v, short]) => `<option value="${v}"${c.condition === v ? ' selected' : ''} title="${v}">${short}</option>`).join('')}</select></span>
+    <button class="btn btn-icon btn-ghost x" data-rm="${i}" aria-label="Remove ${esc(c.name)}">✕</button></div>`;
+}
+
+function destOptions() {
+  return `<option value="">Collection only</option><optgroup label="A deck">${S.decks.map(d =>
+    `<option value="${d.id}"${S.dest == d.id ? ' selected' : ''}>${esc(d.name)}${d.format ? ` (${esc(d.format)})` : ''}</option>`).join('')}</optgroup><option value="new">+ New deck…</option>`;
+}
+
+function renderResults() {
+  const r = S.read, box = $('results');
+  if (S.waiting && !S.stream) {
+    box.innerHTML = errorHtml() + '<div class="reading"><span class="spin"></span>Reading the corners…</div>';
+    return;
+  }
+  if (!r) {
+    box.innerHTML = errorHtml() + '<p class="nothing">The cards in a photo show here to check before they are added: fix a wrong one, set foil and condition, and choose where they go.</p>';
+    return;
+  }
+  const n = r.cards.length, deck = S.decks.find(d => d.id == S.dest);
+  const none = r.found ? 'No cards left to add.' : 'No card found in this photo. Make sure every bottom-left corner shows.';
+  box.innerHTML = `${errorHtml()}${noteHtml(r)}
+    <div class="reshead"><h2>${many(n, 'card')} read</h2><span class="muted hint">from the photo, in the order of the corners</span>
+      ${n ? '<span class="all">All: <button class="btn" data-act="allfoil">Finish ▾</button><button class="btn" data-act="allcond">Condition ▾</button></span>' : ''}</div>
+    ${n ? `<div class="rows">${r.cards.map(rowHtml).join('')}</div>` : `<p class="nothing">${none}</p>`}
+    <div class="commit"><label class="label" for="dest">Put them in</label><select class="select" id="dest">${destOptions()}</select>
+      ${deck ? `<div class="seg" role="group" aria-label="Zone">${ZONES.map(([k, label]) => `<button data-zone="${k}" aria-pressed="${S.zone === k}">${label}</button>`).join('')}</div>` : ''}
+      <span class="go"><button class="btn btn-ghost" data-act="discard"${S.committing ? ' disabled' : ''}>Discard</button><button class="btn btn-primary" data-act="commit"${n && !S.committing && !S.waiting && !r.choosing ? '' : ' disabled'}>${S.committing ? 'Adding…' : `Add ${many(n, 'card')}`}</button></span></div>`;
+}
+
+function render() { renderHead(); renderCapture(); renderResults(); }
+
+// ── Reading a photo ────────────────────────────────────────
+function dropPhoto() {
+  if (S.photo) URL.revokeObjectURL(S.photo);
+  S.photo = null;
+}
+
+const sayReplaced = n => { if (n) DD.toast(`${many(n, 'card')} not yet added ${n === 1 ? 'was' : 'were'} replaced`); };
+
+async function readPhoto(file) {
+  // A refused commit must still have its cards, so no reading may replace them until it answers.
+  if (S.committing) return DD.toast('The cards are still being added: take the photo again in a moment');
+  const number = ++S.sent, session = S.session;
+  dropPhoto();
+  S.photo = URL.createObjectURL(file);
+  S.waiting++;
+  S.errors = [];
+  render();
+  const form = new FormData();
+  form.append('file', file);
+  let data, refusal;
+  try { data = await api('/api/corners/detect', { method: 'POST', body: form }); }
+  catch (e) { refusal = e.message; }
+  if (session !== S.session) return;  // a New session since: this photo belongs to the old one
+  S.waiting--;
+  if (refusal !== undefined) {
+    S.errors.push(refusal);
+  } else if (number > S.applied) {  // an earlier photo answering late has been replaced already
+    S.applied = number;
+    const replaced = S.read?.cards.length;
+    S.read = { cards: data.cards, unresolved: data.unresolved, imageKey: data.image_key, found: data.cards.length > 0, choosing: !!data.jumpstart };
+    // Every other sentence in `errors` is about a reading that `unresolved` holds.
+    if (!data.unresolved.length) S.errors.push(...data.errors);
+    sayReplaced(replaced);
+  } else {
+    sayReplaced(data.cards.length);
+  }
+  render();
+  if (data?.jumpstart && number === S.applied) await chooseJumpstartDeck(data.jumpstart, S.read);
+}
+
+// A Jumpstart face card: its theme's deck, made now if there is none.
+async function chooseJumpstartDeck(js, read) {
   try {
-    const resp = await fetch('/api/corners/commit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await resp.json();
-
-    if (!resp.ok) {
-      showError(data.error || 'Commit failed');
-      commitBtn.disabled = false;
-      commitBtn.textContent = 'Add to Collection';
-      return;
+    const origin = new URLSearchParams({ set_code: js.set_code, theme: js.theme });
+    let deck = await api('/api/decks/by-origin?' + origin);
+    const made = !deck;
+    if (made) {
+      deck = await post('/api/decks', {
+        name: `${js.theme} (${js.product_name || js.set_code.toUpperCase()})`,
+        origin_set_code: js.set_code, origin_theme: js.theme, is_precon: true,
+      });
     }
-
-    const names = data.added.map(a => a.name).join(', ');
-    let msg = `Added ${data.added.length} card(s) to collection: ${names}`;
-    if (deckId) {
-      const deckName = deckSelect.options[deckSelect.selectedIndex].textContent;
-      msg += ` — assigned to ${deckName}`;
-    }
-    showSuccess(msg);
-    currentCards = [];
-    currentImageKey = null;
-    resultsSection.style.display = 'none';
-    document.getElementById('deck-selector').style.display = 'none';
+    await loadDecks();
+    if (S.read !== read) return;
+    S.dest = String(deck.id);
+    read.jumpstart = { ...js, made };
   } catch (e) {
-    showError('Network error: ' + e.message);
+    fail(`The deck for the Jumpstart face card was not chosen: ${e.message}`);
+  } finally {
+    read.choosing = false;
+    if (S.read === read) renderResults();
   }
-
-  commitBtn.disabled = false;
-  commitBtn.textContent = 'Add to Collection';
 }
 
-// ── Messages ──
-function clearMessages() {
-  messagesDiv.innerHTML = '';
+// ── Camera ─────────────────────────────────────────────────
+// It stays open after a capture and through the reading, for the next photo.
+async function openCamera() {
+  if (!LIVE) return $('snap-input').click();
+  try {
+    S.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+    });
+  } catch (e) { return fail(`Camera error: ${e.message}`); }
+  video.srcObject = S.stream;
+  renderCapture();
 }
 
-function showError(msg) {
-  const div = document.createElement('div');
-  div.className = 'error-msg';
-  div.textContent = msg;
-  messagesDiv.appendChild(div);
-  setTimeout(() => div.remove(), 10000);
+function closeCamera() {
+  S.stream?.getTracks().forEach(t => t.stop());
+  S.stream = null;
+  video.srcObject = null;
+  render();
 }
 
-function showSuccess(msg) {
-  const div = document.createElement('div');
-  div.className = 'success-msg';
-  div.textContent = msg;
-  messagesDiv.appendChild(div);
-  setTimeout(() => div.remove(), 10000);
+function shoot() {
+  if (!video.videoWidth) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  canvas.toBlob(blob => {
+    S.taken++;
+    const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    readPhoto(new File([blob], `corners_${ts}_${S.taken}.jpg`, { type: 'image/jpeg' }));
+  }, 'image/jpeg', 0.92);
 }
 
-function showSkipped(skipped) {
-  const div = document.createElement('div');
-  div.className = 'skipped-info';
-  div.textContent = `${skipped.length} card(s) skipped (missing set code or collector number)`;
-  messagesDiv.appendChild(div);
-  setTimeout(() => div.remove(), 10000);
+// ── Finding a printing ─────────────────────────────────────
+// By name, or set and number, over the whole catalogue.
+function findSheet(title, query, onPick) {
+  const sheet = DD.sheet(`<h2>${esc(title)}</h2>
+    <form class="search findform"><input class="field" name="q" value="${esc(query)}" placeholder="Name, or set and number (FIN 182)" autocomplete="off"><button class="btn">Search</button></form>
+    <div class="found"></div>`);
+  const form = sheet.el.querySelector('form'), found = sheet.el.querySelector('.found');
+  let cards = [], asked = 0;
+  async function search() {
+    const text = form.q.value.trim();
+    if (!text) return;
+    const number = ++asked;
+    found.innerHTML = '<div class="reading"><span class="spin"></span>Searching…</div>';
+    let results, refusal;
+    try { results = await findPrintings(text); } catch (e) { refusal = e.message; }
+    if (number !== asked) return;
+    if (refusal !== undefined) { found.innerHTML = `<div class="note bad"><span>${esc(refusal)}</span></div>`; return; }
+    cards = results;
+    found.innerHTML = cards.length ? cards.map((c, i) => `<button type="button" class="cand" data-pick="${i}"><img src="${esc(c.image_uri || '/static/card_back.jpeg')}" alt="" loading="lazy"><span><b>${esc(c.name)}</b><br><span class="muted meta">${esc(c.set_code.toUpperCase())} ${esc(c.collector_number)} · ${esc(c.rarity)}</span></span><span class="muted">Pick</span></button>`).join('')
+      : '<p class="nothing">No printing found.</p>';
+  }
+  form.addEventListener('submit', e => { e.preventDefault(); search(); });
+  found.addEventListener('click', e => {
+    const pick = e.target.closest('[data-pick]');
+    if (!pick) return;
+    sheet.close();
+    onPick(cards[pick.dataset.pick]);
+    render();
+  });
+  form.q.focus();
+  search();
 }
+
+const printingOf = c => ({
+  printing_id: c.printing_id, name: c.name, set_code: c.set_code,
+  collector_number: c.collector_number, rarity: c.rarity, image_uri: c.image_uri,
+});
+
+// A card found for a reading the photo did not resolve, or added by hand.
+function addFound(read, reading, c) {
+  read.cards.push({
+    ...printingOf(c), fixed: true, condition: 'Near Mint',
+    foil: reading.foil || !c.finishes.includes('nonfoil'),
+  });
+  read.found = true;
+  read.unresolved.splice(read.unresolved.indexOf(reading), 1);
+}
+
+function fixCard(i) {
+  const read = S.read, card = read.cards[i];
+  findSheet(`Instead of ${card.name}`, `${card.set_code.toUpperCase()} ${card.collector_number}`, c => {
+    Object.assign(card, printingOf(c), { fixed: true });
+    if (read.refused === card) read.refused = null;
+  });
+}
+
+function findUnresolved(i) {
+  const read = S.read, reading = read.unresolved[i];
+  findSheet(`Read ${readingOf(reading, ['rarity', 'collector_number', 'set'])}`,
+    readingOf(reading, ['set', 'collector_number', 'rarity']), c => addFound(read, reading, c));
+}
+
+function addByHand() {
+  const read = S.read, reading = read.unresolved.find(u => u.reason === 'incomplete');
+  findSheet('Add a card by hand', '', c => addFound(read, reading, c));
+}
+
+// ── New deck ───────────────────────────────────────────────
+function newDeckSheet() {
+  const sheet = DD.sheet(`<h2>New deck</h2><form class="newdeck">
+    <label><span class="label">Name</span><input class="field" name="name" required autocomplete="off"></label>
+    <label><span class="label">Format</span><select class="select" name="format"><option value="">No format</option>${FORMATS.map(f => `<option>${f}</option>`).join('')}</select></label>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Create</button></div></form>`, $('dest'));
+  const form = sheet.el.querySelector('form');
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = form.elements.name.value.trim();
+    if (!name) return;
+    sheet.close();
+    try {
+      const deck = await post('/api/decks', { name, format: form.elements.format.value || null });
+      await loadDecks();
+      S.dest = String(deck.id);
+      renderResults();
+      DD.toast(`Made the deck ${name}`);
+    } catch (err) {
+      fail(`The deck was not created: ${err.message}`);
+    }
+  });
+  form.elements.name.focus();
+}
+
+// ── Adding, discarding, starting over ──────────────────────
+async function commit() {
+  const read = S.read, session = S.session, batch = S.batch;
+  const deck = S.decks.find(d => d.id == S.dest), zone = S.zone;
+  S.committing = true;
+  S.errors = [];
+  read.refused = null;
+  const sent = [...read.cards];
+  render();
+  try {
+    const data = await post('/api/corners/commit', {
+      image_key: read.imageKey, batch_uuid: batch,
+      cards: sent.map(c => ({ printing_id: c.printing_id, foil: !!c.foil, condition: c.condition })),
+      ...(deck ? { deck_id: deck.id, deck_zone: zone } : {}),
+    });
+    session.unshift({
+      n: data.added.length,
+      to: deck ? deck.name + (zone === 'mainboard' ? '' : ` · ${zone}`) : 'Collection',
+      at: new Date().toTimeString().slice(0, 5),
+    });
+    if (session === S.session) S.batchId = data.batch_id;
+    if (S.read === read) { S.read = null; dropPhoto(); }
+    DD.toast(`Added ${many(data.added.length, 'card')}${deck ? ` to ${deck.name}` : ''}`);
+  } catch (e) {
+    const at = e.data?.card_index;
+    if (at !== undefined) read.refused = sent[at];
+    S.errors.push(at === undefined ? e.message : `Card ${at + 1}, ${sent[at].name}, was refused: ${e.message}`);
+  } finally {
+    S.committing = false;
+    render();
+  }
+}
+
+function discard() {
+  const n = S.read.cards.length;
+  S.read = null;
+  S.errors = [];
+  dropPhoto();
+  render();
+  DD.toast(`Discarded ${many(n, 'card')}`);
+}
+
+function newSession() {
+  if (S.committing) return DD.toast('The cards are still being added: start a new session in a moment');
+  Object.assign(S, {
+    batch: crypto.randomUUID(), batchId: null, session: [], taken: 0,
+    read: null, waiting: 0, errors: [], dest: '', zone: 'mainboard',
+  });
+  dropPhoto();
+  render();
+  DD.toast('New session: the next cards go in a new batch');
+}
+
+// ── Wiring ─────────────────────────────────────────────────
+function setAll(anchor, items) { DD.menu(anchor, items.map(([label, change]) => ({ label, onSelect: () => { S.read.cards.forEach(change); renderResults(); } }))); }
+
+const ACTS = {
+  choose: () => $('file-input').click(),
+  camera: openCamera,
+  stopcam: closeCamera,
+  shoot,
+  addhand: addByHand,
+  dropskip: () => { S.read.unresolved = S.read.unresolved.filter(u => u.reason !== 'incomplete'); renderResults(); },
+  allfoil: a => setAll(a, [['All non-foil', c => c.foil = false], ['All foil', c => c.foil = true]]),
+  allcond: a => setAll(a, CONDS.map(([v]) => [`All ${v}`, c => c.condition = v])),
+  commit,
+  discard,
+};
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  let b;
+  if ((b = t.closest('[data-finish]'))) { S.read.cards[b.closest('[data-r]').dataset.r].foil = b.dataset.finish === 'foil'; return renderResults(); }
+  if ((b = t.closest('[data-zone]'))) { S.zone = b.dataset.zone; return renderResults(); }
+  if ((b = t.closest('[data-rm]'))) {
+    const [card] = S.read.cards.splice(+b.dataset.rm, 1);
+    renderHead(); renderCapture(); renderResults();
+    return DD.toast(`Removed ${card.name}`);
+  }
+  if ((b = t.closest('[data-fix]'))) return fixCard(+b.dataset.fix);
+  if ((b = t.closest('[data-findnf]'))) return findUnresolved(+b.dataset.findnf);
+  if ((b = t.closest('[data-dropnf]'))) { S.read.unresolved.splice(+b.dataset.dropnf, 1); return renderResults(); }
+  if ((b = t.closest('[data-droperror]'))) { S.errors.splice(+b.dataset.droperror, 1); return renderResults(); }
+  if ((b = t.closest('[data-act]'))) ACTS[b.dataset.act](b);
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'dest') {
+    if (e.target.value === 'new') { e.target.value = S.dest; return newDeckSheet(); }
+    S.dest = e.target.value;
+    return renderResults();
+  }
+  if (e.target.matches('[data-cond]')) S.read.cards[e.target.closest('[data-r]').dataset.r].condition = e.target.value;
+});
+for (const input of [$('file-input'), $('snap-input')]) {
+  input.addEventListener('change', () => {
+    if (input.files.length) readPhoto(input.files[0]);
+    input.value = '';
+  });
+}
+const files = e => e.dataTransfer.types.includes('Files');
+const over = on => document.querySelector('.drop')?.classList.toggle('over', on);
+document.addEventListener('dragover', e => { if (files(e)) { e.preventDefault(); over(true); } });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) over(false); });
+document.addEventListener('drop', e => {
+  if (!files(e)) return;
+  e.preventDefault();
+  over(false);
+  readPhoto(e.dataTransfer.files[0]);
+});
+addEventListener('keydown', e => {
+  if (!S.stream || (e.key !== ' ' && e.key !== 'Enter') || e.target.closest('input, select, textarea, button, a, .scrim')) return;
+  e.preventDefault();
+  shoot();
+});
+phone.addEventListener('change', render);
+
+render();
+loadDecks().then(renderResults, e => fail(`The decks could not be listed: ${e.message}`));
 </script>
 </body>
 </html>

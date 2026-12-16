@@ -616,24 +616,27 @@ def _local_name_search(conn, name, set_code=None, limit=20):
     return results
 
 
+#: A printing as it is typed, or as its corner reads: set, number, and maybe the rarity letter.
+_SET_AND_NUMBER = re.compile(r"([A-Za-z0-9]+)\s+#?([^\s#]*\d[^\s#]*)(?:\s+([A-Za-z]))?")
+
+
 def _local_set_number_search(conn, query):
-    """The printing a query like "ECL 221" names, as _local_name_search gives it, or none."""
+    """The printing a query names by set and number ("ECL 221"), as _local_name_search
+    gives it, or none. The number resolves as a corner's does, rarity letter and all."""
+    from mtg_collector.cli.ingest_ids import RARITY_MAP, lookup_card
     from mtg_collector.db.models import PrintingRepository, SetRepository
 
-    words = query.split()
-    if len(words) != 2 or not any(c.isdigit() for c in words[1]):
-        return []
-    named_set = SetRepository(conn).get(words[0].lower())
+    named = _SET_AND_NUMBER.fullmatch(query)
+    named_set = named and SetRepository(conn).get(named[1].lower())
     if not named_set:
         return []
-    printings = PrintingRepository(conn)
-    # As typed, else without the zeros a card prints in front of its number.
-    printing = (printings.get_by_set_cn(named_set.set_code, words[1])
-                or printings.get_by_set_cn(named_set.set_code, words[1].lstrip("0")))
-    data = printing and printing.get_card_data()
+    printing_repo = PrintingRepository(conn)
+    number = named[2]
+    data = lookup_card(named_set.set_code, number, number.lstrip("0") or "0",
+                       RARITY_MAP.get((named[3] or "").upper()), printing_repo)
     if not data:
         return []
-    data["oracle_id"] = printing.oracle_id
+    data["oracle_id"] = printing_repo.get(data["id"]).oracle_id
     return [data]
 
 
