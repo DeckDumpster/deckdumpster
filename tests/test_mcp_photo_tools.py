@@ -425,6 +425,44 @@ def test_confirm_photo_cards_refuses_a_bad_choice_and_changes_nothing(photos, ca
     assert filed(photos) == []
 
 
+@pytest.mark.parametrize("kind,zone", [
+    ("box", None), ("binder", None), ("deck", None), ("deck", "sideboard")])
+def test_batch_ingest_puts_its_new_copies_where_named(photos, kind, zone):
+    image_id = recognised(photos)
+    holder = (photos.built_deck() if kind == "deck" else photos.api(
+        "POST", "/api/boxes" if kind == "box" else "/api/binders",
+        json={"name": "Shoebox"})["id"])
+
+    photos.api("POST", "/api/ingest2/batch-ingest", json={
+        "image_id": image_id, "assign_target": f"{kind}:{holder}",
+        **({"assign_zone": zone} if zone else {})})
+
+    [held] = mcp_world.query(
+        photos.db,
+        """SELECT c.box_id, c.binder_id, dc.deck_id, dc.zone FROM collection c
+           JOIN ingest_lineage il ON il.collection_id = c.id
+           LEFT JOIN deck_cards dc ON dc.collection_id = c.id""")
+    assert held == {
+        "box": (holder, None, None, None), "binder": (None, holder, None, None),
+        "deck": (None, None, holder, zone or "mainboard")}[kind]
+
+
+@pytest.mark.parametrize("fields,status", [
+    ({"assign_target": "box:999"}, 404),
+    ({"assign_target": "shelf:1"}, 400),
+    ({"assign_zone": "sideboard"}, 400),
+])
+def test_batch_ingest_refuses_a_destination_and_files_nothing(photos, fields, status):
+    image_id = recognised(photos)
+
+    r = photos.client.post(
+        "/api/ingest2/batch-ingest", json={"image_id": image_id, **fields},
+        headers={"Authorization": f"Bearer {photos.tokens['alice']}"})
+
+    assert r.status_code == status, r.text
+    assert filed(photos) == []
+
+
 def test_correct_photo_card_changes_the_printing_before_it_is_filed(photos):
     image_id = recognised(photos)
     other = photos.one["printing_id"]

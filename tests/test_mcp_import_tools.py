@@ -273,23 +273,136 @@ def test_an_order_batch_can_be_deleted_once_its_order_and_copies_are_gone(world)
     assert world.ok("list_batches", type="order") == {"batches": []}
 
 
-@pytest.mark.parametrize("tool,arguments", [
+IMPORTS = [
     ("import_list", {"text": CSV}),
     ("import_order", {"text": ORDER_TEXT}),
     ("import_ids", {"lines": [{"set_code": "tmp", "collector_number": "57"}]}),
-])
-@pytest.mark.parametrize("target", ["deck_id", "binder_id"])
+]
+ROUTES = ["/api/import/commit", "/api/order/commit", "/api/ingest-ids/commit"]
+
+
+def _new_box(world, name="Shoebox"):
+    return world.api("POST", "/api/boxes", json={"name": name})["id"]
+
+
+def _route_body(world, route):
+    """What the route's page posts to commit one import."""
+    if route == "/api/import/commit":
+        parsed = world.api("POST", "/api/import/parse", json={"text": CSV, "format": "auto"})
+        resolved = world.api("POST", "/api/import/resolve",
+                             json={"format": parsed["format"], "rows": parsed["rows"]})
+        return {"format": parsed["format"], "batch_name": "By route",
+                "cards": [c for c in resolved["resolved"] if c["resolved"]]}
+    if route == "/api/order/commit":
+        parsed = world.api("POST", "/api/order/parse",
+                           json={"text": ORDER_TEXT, "format": "auto"})
+        return {"orders": world.api("POST", "/api/order/resolve", json={"orders": parsed})}
+    found = world.api("POST", "/api/ingest-ids/resolve",
+                      json={"entries": [{"set_code": "tmp", "collector_number": "57"}]})
+    return {"cards": found["resolved"], "batch_name": "By route"}
+
+
+def _deck_places_since(world, copy_id):
+    return mcp_world.query(
+        world.db, "SELECT dc.deck_id, dc.zone FROM collection c LEFT JOIN deck_cards dc "
+                  "ON dc.collection_id = c.id WHERE c.id > ?", (copy_id,))
+
+
+def _everything(world):
+    return [mcp_world.query(world.db, f"SELECT * FROM {table} ORDER BY id")
+            for table in ("collection", "batches", "orders", "movement_log")]
+
+
+@pytest.mark.parametrize("tool,arguments", IMPORTS)
+@pytest.mark.parametrize("target", ["deck_id", "binder_id", "box_id"])
 def test_every_import_puts_its_new_copies_on_the_deck_or_binder_named(
         world, tool, arguments, target):
     holder = (world.built_deck() if target == "deck_id"
+              else _new_box(world) if target == "box_id"
               else world.api("POST", "/api/binders", json={"name": "Box"})["id"])
     start = _last_copy(world)
     world.ok(tool, commit=True, **arguments, **{target: holder})
     sql = {"deck_id": "SELECT (SELECT deck_id FROM deck_cards WHERE collection_id = c.id) "
                       "FROM collection c WHERE c.id > ?",
-           "binder_id": "SELECT binder_id FROM collection WHERE id > ?"}[target]
+           "binder_id": "SELECT binder_id FROM collection WHERE id > ?",
+           "box_id": "SELECT box_id FROM collection WHERE id > ?"}[target]
     held = mcp_world.query(world.db, sql, (start,))
     assert held and set(held) == {(holder,)}
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_every_commit_route_puts_its_new_copies_in_the_box_named(world, route):
+    box = _new_box(world)
+    body = _route_body(world, route)
+    start = _last_copy(world)
+    world.api("POST", route, json={**body, "assign_target": f"box:{box}"})
+    copies = mcp_world.query(
+        world.db, "SELECT id, box_id FROM collection WHERE id > ? ORDER BY id", (start,))
+    assert copies and {box_id for _, box_id in copies} == {box}
+    ids = [copy_id for copy_id, _ in copies]
+    assert sorted(c["id"] for c in world.api("GET", f"/api/boxes/{box}/cards")) == ids
+    # The history a copy put in a box from the box's own page has.
+    assert mcp_world.query(
+        world.db, "SELECT collection_id, to_box_id FROM movement_log WHERE collection_id > ? "
+                  "ORDER BY collection_id", (start,)) == [(copy_id, box) for copy_id in ids]
+
+
+@pytest.mark.parametrize("tool,arguments", IMPORTS)
+def test_every_import_tool_puts_its_new_copies_in_the_deck_zone_named(world, tool, arguments):
+    deck = world.built_deck()
+    start = _last_copy(world)
+    world.ok(tool, commit=True, deck_id=deck, deck_zone="sideboard", **arguments)
+    held = _deck_places_since(world, start)
+    assert held and set(held) == {(deck, "sideboard")}
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_every_commit_route_puts_its_new_copies_in_the_deck_zone_named(world, route):
+    deck = world.built_deck()
+    body = _route_body(world, route)
+    start = _last_copy(world)
+    world.api("POST", route,
+              json={**body, "assign_target": f"deck:{deck}", "assign_zone": "sideboard"})
+    held = _deck_places_since(world, start)
+    assert held and set(held) == {(deck, "sideboard")}
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("fields,status,message", [
+    ({"assign_target": "box:999"}, 404, "box not found"),
+    ({"assign_target": "binder:999"}, 404, "binder not found"),
+    ({"assign_target": "deck:999"}, 404, "deck not found"),
+    ({"assign_target": "shelf:1"}, 400, "unknown assign_target"),
+    ({"assign_target": "box:"}, 400, "unknown assign_target"),
+    ({"assign_target": "deck:DECK", "assign_zone": "maybeboard"}, 400, "zone must be"),
+    ({"assign_target": "box:BOX", "assign_zone": "sideboard"}, 400, "zone needs a deck"),
+    ({"assign_zone": "sideboard"}, 400, "zone needs a deck"),
+])
+def test_a_commit_route_refuses_a_destination_it_does_not_understand(
+        world, route, fields, status, message):
+    ids = {"DECK": world.built_deck(), "BOX": _new_box(world)}
+    fields = {k: v.replace("DECK", str(ids["DECK"])).replace("BOX", str(ids["BOX"]))
+              for k, v in fields.items()}
+    body = _route_body(world, route)
+    before = _everything(world)
+    r = world.client.post(route, json={**body, **fields},
+                          headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    assert (r.status_code, message in r.json().get("error", "")) == (status, True), r.text
+    assert _everything(world) == before
+
+
+@pytest.mark.parametrize("tool,arguments", IMPORTS)
+@pytest.mark.parametrize("destination,message", [
+    ({"box_id": 999}, "box not found"),
+    ({"box_id": 1, "deck_id": 1}, "not both"),
+    ({"box_id": 1, "binder_id": 1}, "not both"),
+    ({"deck_zone": "sideboard"}, "zone needs a deck"),
+])
+def test_an_import_tool_refuses_a_destination_and_adds_nothing(
+        world, tool, arguments, destination, message):
+    before = _everything(world)
+    assert message in world.refused(tool, commit=True, **arguments, **destination)
+    assert _everything(world) == before
 
 
 def test_delete_batch_takes_back_the_copies_typed_by_set_and_number(world):
