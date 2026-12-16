@@ -641,6 +641,12 @@ def test_a_phone_holds_the_page_without_scrolling_sideways(open_owned):
         return page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
     assert fits()
+    # Three equal columns: no tile is widened by its pips into its neighbour.
+    widths = page.locator("#pack-grid .art").evaluate_all(
+        "els => els.map(e => [e.getBoundingClientRect().width, e.closest('.bt').getBoundingClientRect().width])")
+    assert all(art <= column + 0.5 for art, column in widths)
+    assert page.evaluate("Math.max(...[...document.querySelectorAll('#pack-grid .art')]"
+                         ".map(e => e.getBoundingClientRect().right))") <= 390 - 8
     for label in ("Reveal all", "Open a pack"):
         assert page.locator(f"button.btn:has-text('{label}')").is_visible()
     assert page.locator("#surprise").is_visible()
