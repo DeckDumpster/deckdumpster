@@ -6,712 +6,578 @@
 <link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Order Detail - MTG Collection</title>
-<link rel="stylesheet" href="/static/site-header.css">
-<link rel="stylesheet" href="/static/shared.css">
+<title>deckdumpster — order</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
 <link rel="stylesheet" href="/static/card-entry.css">
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-.page-bar {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 16px 24px;
-  background: #16213e;
-  border-bottom: 1px solid #0f3460;
-  flex-wrap: wrap;
-}
-.page-bar a { color: #e94560; text-decoration: none; font-weight: 600; }
-.page-bar a.nav-link { color: #888; font-weight: normal; font-size: 0.85rem; }
-.page-bar a.nav-link:hover { color: #e94560; }
-.page-bar h2 { font-size: 1.2rem; color: #e0e0e0; }
-.page-bar .header-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-.page-bar .pending-badge {
-  background: #f0a030;
-  color: #1a1a2e;
-  padding: 3px 10px;
-  border-radius: 12px;
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-.page-bar .overdue-badge {
-  background: #e94560;
-  color: #fff;
-  padding: 3px 10px;
-  border-radius: 12px;
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-.page-bar button.receive-all-btn {
-  background: #f0a030;
-  border: 1px solid #f0a030;
-  color: #1a1a2e;
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-weight: 600;
-  cursor: pointer;
-  font-size: 0.9rem;
-}
-.page-bar button.receive-all-btn:hover { background: #e89520; }
-.page-bar button.receive-all-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-.page-bar button.receive-all-btn.received {
-  background: #4caf50;
-  border-color: #4caf50;
-  color: #fff;
-  cursor: default;
-}
-.container {
-  display: flex;
-  flex: 1;
-  gap: 0;
-}
-.input-panel {
-  width: 400px;
-  min-width: 350px;
-  padding: 24px;
-  background: #16213e;
-  border-right: 1px solid #0f3460;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  overflow-y: auto;
-}
-.input-panel label {
-  font-size: 0.85rem;
-  color: #888;
-  font-weight: 600;
-}
-.input-panel input, .input-panel select, .input-panel textarea {
-  background: #1a1a2e;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-  color: #e0e0e0;
-  padding: 8px 12px;
-  font-size: 0.85rem;
-}
-.input-panel input:focus, .input-panel select:focus, .input-panel textarea:focus {
-  outline: none;
-  border-color: #e94560;
-}
-.input-panel textarea {
-  min-height: 60px;
-  resize: vertical;
-  font-family: inherit;
-}
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.form-row {
-  display: flex;
-  gap: 12px;
-}
-.form-row .form-group { flex: 1; }
-.btn-primary {
-  background: #e94560;
-  color: #fff;
-  border: none;
-  padding: 10px 20px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-.btn-primary:hover { background: #d63851; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary {
-  background: transparent;
-  color: #e94560;
-  border: 1px solid #e94560;
-  padding: 6px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-.btn-secondary:hover { background: rgba(233,69,96,0.1); }
-.result-panel {
-  flex: 1;
-  padding: 24px;
-  overflow-y: auto;
-}
-.status-msg {
-  padding: 12px 16px;
-  border-radius: 6px;
-  margin-bottom: 12px;
-  font-size: 0.9rem;
-}
-.status-msg.info { background: rgba(126,200,227,0.1); border: 1px solid rgba(126,200,227,0.3); color: #7ec8e3; }
-.status-msg.error { background: rgba(233,69,96,0.1); border: 1px solid rgba(233,69,96,0.3); color: #e94560; }
-.status-msg.success { background: rgba(76,175,80,0.1); border: 1px solid rgba(76,175,80,0.3); color: #4caf50; }
-.spinner {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  border: 2px solid rgba(126,200,227,0.3);
-  border-top-color: #7ec8e3;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  vertical-align: middle;
-  margin-right: 8px;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* Summary bar */
-.summary-bar {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 16px;
-  background: #16213e;
-  border-radius: 6px;
-  margin-bottom: 16px;
-  font-size: 0.85rem;
-  color: #888;
-}
-.summary-bar .count { color: #e0e0e0; font-weight: 600; }
-
-/* Card list */
-.card-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.card-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  background: #16213e;
-  border-radius: 6px;
-  border: 1px solid #0f3460;
-}
-.card-row:hover { border-color: #1a3a6e; }
-.card-thumb {
-  width: 40px;
-  height: 56px;
-  border-radius: 3px;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-.card-info {
-  flex: 1;
-  min-width: 0;
-}
-.card-name {
-  font-weight: 600;
-  font-size: 0.9rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.card-meta {
-  font-size: 0.75rem;
-  color: #888;
-  margin-top: 2px;
-}
-.card-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.card-controls select, .card-controls input {
-  background: #1a1a2e;
-  border: 1px solid #0f3460;
-  border-radius: 4px;
-  color: #e0e0e0;
-  padding: 4px 6px;
-  font-size: 0.8rem;
-}
-.card-controls input[type="number"] { width: 70px; }
-.card-controls select:focus, .card-controls input:focus {
-  outline: none;
-  border-color: #e94560;
-}
-.btn-icon {
-  background: transparent;
-  border: 1px solid #0f3460;
-  color: #888;
-  width: 28px;
-  height: 28px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 0.85rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.btn-icon:hover { border-color: #e94560; color: #e94560; }
-.btn-icon.danger:hover { border-color: #e94560; color: #e94560; }
-
-/* Search overlay */
-.search-overlay {
-  display: none;
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.7);
-  z-index: 100;
-  align-items: center;
-  justify-content: center;
-}
-.search-overlay.active { display: flex; }
-/* Held near the top so the field's dropdown has room below it. */
-.search-overlay { align-items: flex-start; padding-top: 10vh; }
-.search-modal {
-  background: #16213e;
-  border: 1px solid #0f3460;
-  border-radius: 8px;
-  width: 700px;
-  max-width: 90vw;
-  max-height: 80vh;
-  display: flex;
-  flex-direction: column;
-}
-.search-header {
-  padding: 16px;
-  border-bottom: 1px solid #0f3460;
-  display: flex;
-  gap: 8px;
-}
-.search-header .card-entry { flex: 1; min-width: 0; }
-.search-header input {
-  width: 100%;
-  background: #1a1a2e;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-  color: #e0e0e0;
-  padding: 8px 12px;
-  font-size: 0.9rem;
-}
-.search-header input:focus { outline: none; border-color: #e94560; }
-.search-header button {
-  background: transparent;
-  border: 1px solid #0f3460;
-  color: #888;
-  padding: 8px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 0.85rem;
-}
-.search-header button:hover { border-color: #e94560; color: #e94560; }
-/* Save status indicator */
-.save-status {
-  font-size: 0.8rem;
-  margin-top: 4px;
-}
-
-@media (max-width: 768px) {
-  .container { flex-direction: column; }
-  .input-panel { width: 100%; min-width: 0; border-right: none; border-bottom: 1px solid #0f3460; }
-  .card-row { flex-wrap: wrap; }
-  .card-controls { width: 100%; justify-content: flex-end; }
-}
+/* Page layout only, in tokens. */
+.onum { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text-muted); }
+.receipt { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); padding: 0 var(--space-4) var(--space-3); font-size: var(--text-sm); color: var(--text-muted); }
+.receipt b { color: var(--text); font-weight: var(--weight-strong); }
+.notes { padding: 0 var(--space-4) var(--space-3); color: var(--text-muted); font-size: var(--text-sm); max-width: 72ch; margin: 0; white-space: pre-line; }
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--text-xs); color: var(--text-muted); }
+.tiles-wrap { padding: 0 var(--space-4) var(--space-12); }
+.tiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); }
+.tiles-wrap .group > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+.form { display: grid; gap: var(--space-3); }
+.form p { margin: 0; }
+.form .hint { font-size: var(--text-sm); }
+.form .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.form .four { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-3); }
+@media (max-width: 599px) { .form .four { grid-template-columns: 1fr 1fr; } }
+.form label { min-width: 0; }
+.form .field, .form .select { width: 100%; }
+/* In a sheet the dropdown takes its place in the flow, so the sheet cannot clip it. */
+.form .card-entry .ac-dropdown { position: static; }
+.copyed { display: grid; gap: var(--space-2); }
+.copyed .line { display: grid; grid-template-columns: 1fr 1fr 96px; gap: var(--space-2); align-items: end; }
+.copyed .line label { min-width: 0; }
+.copyed .line .field, .copyed .line .select { width: 100%; }
+.copyed .acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* The mockup's sort arrow is smaller than the type scale's smallest. */
+.ctable .chead .arrow { scale: .75; }
+@media (max-width: 599px) { #view .view-name { display: none; } }
 </style>
 </head>
 <body>
-<div class="site-header">
-  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
-  <a href="/collection">Collection</a>
-  <a href="/decks">Decks</a>
-  <a href="/cubes">Cubes</a>
-  <a href="/deck-builder">Build</a>
-  <a href="/binders">Binders</a>
-  <a href="/boxes">Boxes</a>
-  <a href="/sealed">Sealed</a>
-  <a href="/orders">Orders</a>
-  <a href="/sets">Sets</a>
-</div>
-<div class="page-bar">
-  <a href="/orders" class="nav-link">&larr; All Orders</a>
-  <h2 id="page-title">Order</h2>
-  <div class="header-actions" id="header-actions"></div>
-</div>
+<div class="site" data-current="/orders"></div>
 
-<div class="container">
-  <div class="input-panel" id="meta-panel">
-    <div class="status-msg info"><span class="spinner"></span>Loading order...</div>
-  </div>
-  <div class="result-panel" id="cards-panel">
-    <div class="status-msg info"><span class="spinner"></span>Loading cards...</div>
-  </div>
-</div>
+<div id="head"></div>
+<div class="receipt" id="receipt" hidden></div>
+<p class="notes" id="notes" hidden></p>
 
-<div class="search-overlay" id="search-overlay">
-  <div class="search-modal">
-    <div class="search-header">
-      <input type="text" id="search-input" placeholder="Search for a card..." autocomplete="off">
-      <button id="search-close">&times;</button>
-    </div>
-  </div>
-</div>
+<div class="stickybar" id="bar" hidden><div class="toolbar">
+  <div class="search"><input class="field" id="q" placeholder="Search this order (e.g. is:ordered r:r)" aria-label="Search this order"><span class="tcount" id="tcount"></span></div>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <button type="button" class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div></div>
+<main id="cards"></main>
 
-<script src="/static/shared.js"></script>
+<script src="/static/components.js"></script>
+<script src="/static/copy-status.js"></script>
+<script src="/static/card-parts.js"></script>
+<script src="/static/card-table.js"></script>
 <script src="/static/card-entry.js"></script>
 <script src="/static/order-delivery.js"></script>
 <script>
 // URL shape: /orders/:id
-const pathMatch = location.pathname.match(/^\/orders\/(\d+)$/);
-const orderId = pathMatch ? pathMatch[1] : null;
-if (!orderId) {
-  document.getElementById('meta-panel').innerHTML = '<div class="status-msg error">No order ID specified. URL must be /orders/:id</div>';
-  document.getElementById('cards-panel').innerHTML = '';
+const orderId = Number(location.pathname.split('/')[2]);
+const $ = id => document.getElementById(id);
+const esc = DD.esc, ctl = DD.ctable, money = DD.money;
+
+const COND = {'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'DMG'};
+const FIN = {nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched'};
+const SRC = {tcgplayer: 'TCGplayer', cardkingdom: 'Card Kingdom', other: 'Other'};
+const AMOUNTS = ['subtotal', 'shipping', 'tax', 'total'];
+const WHERE_PAGES = {deck: '/decks', cube: '/cubes', binder: '/binders', box: '/boxes', order: '/orders'};
+
+let O, ROWS = [];
+const S = {view: 'table', q: '', group: 'none', lsort: 'name', ldir: 'asc'};
+const pending = () => ROWS.filter(c => c.status === 'ordered');
+const plural = n => `${n} card${n === 1 ? '' : 's'}`;
+
+// ── The server ─────────────────────────────────────────────
+// A refusal is thrown in the server's own words.
+async function request(url, method = 'GET', body) {
+  const res = await fetch(url, body === undefined ? {method}
+    : {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
 }
 
-let orderData = null;
-let orderCards = [];
-let searchMode = null;  // { action: 'replace', cardId: N } or { action: 'add' }
-
-async function loadOrder() {
-  const [orderRes, cardsRes] = await Promise.all([
-    fetch(`/api/orders/${orderId}`),
-    fetch(`/api/orders/${orderId}/cards`),
-  ]);
-  if (!orderRes.ok) {
-    document.getElementById('meta-panel').innerHTML = '<div class="status-msg error">Order not found</div>';
-    document.getElementById('cards-panel').innerHTML = '';
-    return;
-  }
-  orderData = await orderRes.json();
-  orderCards = await cardsRes.json();
-  renderTitle();
-  renderHeaderActions();
-  renderMeta();
-  renderCards();
-}
-
-function renderTitle() {
-  const title = document.getElementById('page-title');
-  const parts = [];
-  if (orderData.seller_name) parts.push(orderData.seller_name);
-  if (orderData.order_number) parts.push('#' + orderData.order_number);
-  title.textContent = parts.length ? parts.join(' ') : `Order #${orderId}`;
-  document.title = `${title.textContent} - MTG Collection`;
-}
-
-function renderHeaderActions() {
-  const el = document.getElementById('header-actions');
-  const pending = orderCards.filter(c => c.status === 'ordered').length;
-  if (pending > 0) {
-    el.innerHTML = `
-      <span class="pending-badge">${pending} pending</span>
-      <button class="receive-all-btn" id="receive-all-btn">Receive All</button>
-    `;
-    document.getElementById('receive-all-btn').addEventListener('click', receiveAll);
-  } else if (orderCards.some(c => c.status === 'owned')) {
-    el.innerHTML = '<button class="receive-all-btn received" disabled>All Received</button>';
-  } else {
-    el.innerHTML = '';
-  }
-  if (isOverdue(orderData.estimated_delivery, pending)) {
-    el.insertAdjacentHTML('afterbegin', '<span class="overdue-badge">Overdue</span>');
-  }
-}
-
-async function receiveAll() {
-  const btn = document.getElementById('receive-all-btn');
-  btn.disabled = true;
-  btn.textContent = 'Receiving...';
+async function attempt(fn) {
   try {
-    const res = await fetch(`/api/orders/${orderId}/receive`, { method: 'POST' });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || 'Receive failed');
-    }
-    await refreshCards();
-    renderHeaderActions();
-  } catch (err) {
-    btn.disabled = false;
-    btn.textContent = 'Receive All';
-    alert('Receive failed: ' + err.message);
-  }
-}
-
-function renderMeta() {
-  const p = document.getElementById('meta-panel');
-  p.innerHTML = `
-    <div class="form-group">
-      <label>Seller Name</label>
-      <input type="text" id="meta-seller" value="${esc(orderData.seller_name || '')}">
-    </div>
-    <div class="form-row">
-      <div class="form-group">
-        <label>Order #</label>
-        <input type="text" id="meta-order-num" value="${esc(orderData.order_number || '')}">
-      </div>
-      <div class="form-group">
-        <label>Date</label>
-        <input type="date" id="meta-date" value="${esc(orderData.order_date || '')}">
-      </div>
-    </div>
-    <div class="form-group">
-      <label>Source</label>
-      <select id="meta-source">
-        <option value="tcgplayer" ${orderData.source === 'tcgplayer' ? 'selected' : ''}>TCGPlayer</option>
-        <option value="cardkingdom" ${orderData.source === 'cardkingdom' ? 'selected' : ''}>Card Kingdom</option>
-        <option value="other" ${orderData.source === 'other' ? 'selected' : ''}>Other</option>
-      </select>
-    </div>
-    <div class="form-row">
-      <div class="form-group">
-        <label>Shipping Status</label>
-        <input type="text" id="meta-shipping-status" data-order-field="shipping_status"
-               value="${esc(orderData.shipping_status || '')}">
-      </div>
-      <div class="form-group">
-        <label>Expected Delivery</label>
-        <input type="text" id="meta-delivery" data-order-field="estimated_delivery"
-               value="${esc(orderData.estimated_delivery || '')}">
-      </div>
-    </div>
-    <div id="delivery-save-status"></div>
-    <div class="form-group">
-      <label>Notes</label>
-      <textarea id="meta-notes" rows="3">${esc(orderData.notes || '')}</textarea>
-    </div>
-    <div class="form-row">
-      <div class="form-group">
-        <label>Subtotal</label>
-        <input type="number" step="0.01" id="meta-subtotal" value="${orderData.subtotal ?? ''}">
-      </div>
-      <div class="form-group">
-        <label>Shipping</label>
-        <input type="number" step="0.01" id="meta-shipping" value="${orderData.shipping ?? ''}">
-      </div>
-    </div>
-    <div class="form-row">
-      <div class="form-group">
-        <label>Tax</label>
-        <input type="number" step="0.01" id="meta-tax" value="${orderData.tax ?? ''}">
-      </div>
-      <div class="form-group">
-        <label>Total</label>
-        <input type="number" step="0.01" id="meta-total" value="${orderData.total ?? ''}">
-      </div>
-    </div>
-    <button class="btn-primary" id="save-meta-btn">Save Order Details</button>
-    <div id="meta-save-status"></div>
-  `;
-  document.getElementById('save-meta-btn').addEventListener('click', saveMeta);
-  p.querySelectorAll('input[data-order-field]').forEach(el => {
-    el.addEventListener('change', () => saveDeliveryField(el));
-  });
-}
-
-// Shipping status and expected delivery save on change, each on its own.
-async function saveDeliveryField(el) {
-  const field = el.dataset.orderField;
-  const value = el.value.trim() || null;
-  const status = document.getElementById('delivery-save-status');
-  status.innerHTML = '';
-  try {
-    const res = await putOrder({ [field]: value });
-    if (!res.ok) throw new Error((await res.json()).error);
-    orderData[field] = value;
-    status.innerHTML = '<div class="status-msg success">Saved</div>';
-    renderHeaderActions();
-  } catch (err) {
-    status.innerHTML = `<div class="status-msg error">Not saved: ${esc(err.message)}</div>`;
+    await fn();
+    return true;
+  } catch (e) {
+    DD.toast(e.message);
+    return false;
   }
 }
 
 // The server rewrites every column on each PUT, so one is sent only after the last answered.
 let lastOrderSave = Promise.resolve();
 function putOrder(body) {
-  const sent = lastOrderSave.then(() => fetch(`/api/orders/${orderId}`, {
-    method: 'PUT',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(body),
-  }));
+  const sent = lastOrderSave.then(() => request(`/api/orders/${orderId}`, 'PUT', body));
   // The caller reports a failed save; the next one still goes.
   lastOrderSave = sent.catch(() => {});
   return sent;
 }
 
-async function saveMeta() {
-  const btn = document.getElementById('save-meta-btn');
-  const status = document.getElementById('meta-save-status');
-  btn.disabled = true;
-  btn.textContent = 'Saving...';
-  const body = {
-    seller_name: document.getElementById('meta-seller').value,
-    order_number: document.getElementById('meta-order-num').value,
-    order_date: document.getElementById('meta-date').value,
-    source: document.getElementById('meta-source').value,
-    notes: document.getElementById('meta-notes').value,
-    subtotal: parseFloat(document.getElementById('meta-subtotal').value) || null,
-    shipping: parseFloat(document.getElementById('meta-shipping').value) || null,
-    tax: parseFloat(document.getElementById('meta-tax').value) || null,
-    total: parseFloat(document.getElementById('meta-total').value) || null,
-  };
-  try {
-    const res = await putOrder(body);
-    if (!res.ok) throw new Error('Failed to save');
-    status.innerHTML = '<div class="status-msg success">Saved</div>';
-    setTimeout(() => { status.innerHTML = ''; }, 2000);
-  } catch (err) {
-    status.innerHTML = `<div class="status-msg error">${err.message}</div>`;
-  }
-  btn.disabled = false;
-  btn.textContent = 'Save Order Details';
+async function loadCards() {
+  const cards = await request(`/api/orders/${orderId}/cards`);
+  ROWS = cards.map((c, i) => ({...c, i, qty: 1, owned: true, set: c.set_code.toUpperCase(), cn: c.collector_number,
+    type_line: c.type_line || '', rarity: c.rarity || '', tcg: c.tcg_price, ck: c.ck_price}));
+  render();
 }
 
+// ── Header ─────────────────────────────────────────────────
+const shortDay = d => new Date(d).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
+// A stored date is free text; one that names no day is shown as stored.
+const dayText = text => Number.isNaN(deliveryTime(text)) ? text : shortDay(deliveryTime(text));
+
+function standing() {
+  const waiting = pending().length;
+  if (!waiting) return ROWS.length ? '<span class="badge badge-ok">All arrived</span>' : '';
+  if (isOverdue(O.estimated_delivery, waiting)) {
+    return `<span class="badge badge-danger-soft" title="Expected ${esc(O.estimated_delivery)}">Overdue</span>`;
+  }
+  const day = deliveryTime(O.estimated_delivery);
+  const by = Number.isNaN(day) ? '' : ' by ' + new Date(day).toLocaleDateString('en-US', {month: 'short', day: 'numeric'});
+  return `<span><span class="badge badge-accent num">${waiting} coming</span>${esc(by)}</span>`;
+}
+
+function renderHead() {
+  const waiting = pending().length;
+  const title = O.seller_name || `Order #${O.id}`;
+  document.title = `${title} — deckdumpster`;
+  DD.pageHeader($('head'), {
+    crumb: [{label: 'Orders', href: '/orders'}],
+    title,
+    stats: [{label: ''}],
+    actions: [...(waiting ? [{label: `Receive ${waiting}`, primary: true, onSelect: openReceive}] : []),
+      {label: 'Edit', onSelect: openEdit}],
+    more: [{label: 'Add a card…', onSelect: openAdd}, {label: 'Copy the card list', onSelect: copyList}, '-',
+      {label: 'Delete order…', danger: true, onSelect: openDelete}],
+  });
+  $('head').querySelector('.crumb').append(' /');
+  $('head').querySelector('.stats').innerHTML = [
+    O.order_number ? `<span class="onum" title="Order number">${esc(O.order_number)}</span>` : '',
+    O.source ? `<span>${esc(SRC[O.source] || O.source)}</span>` : '',
+    `<span>${esc(O.order_date ? dayText(O.order_date) : shortDay(O.created_at))}</span>`,
+    `<span><b class="num">${ROWS.length}</b> card${ROWS.length === 1 ? '' : 's'}</span>`,
+    standing(),
+  ].join('');
+  const paid = ROWS.reduce((s, c) => s + (c.purchase_price || 0), 0);
+  $('receipt').hidden = false;
+  $('receipt').innerHTML = [['Cards', paid], ['Subtotal', O.subtotal], ['Shipping', O.shipping], ['Tax', O.tax], ['Total', O.total]]
+    .filter(([, v]) => v != null).map(([label, v]) => `<span>${label} <b class="num">${money(v)}</b></span>`).join('')
+    + (O.shipping_status ? `<span>${esc(O.shipping_status)}</span>` : '');
+  $('notes').hidden = !O.notes;
+  $('notes').textContent = O.notes || '';
+}
+
+// ── Cards: one row a copy, since each copy has its own condition, finish and price ──
+const OWN = {
+  ost: {label: 'Standing', w: '84px', sort: 'ost', cell: c => c.status === 'ordered'
+    ? '<span class="badge badge-accent" data-q="is:ordered">Ordered</span>'
+    : '<span class="muted" data-q="is:arrived">Arrived</span>'},
+  cond: {label: 'Cond.', w: '52px', sort: 'cond', wide: true,
+    cell: c => `<span title="${esc(c.condition)}">${esc(COND[c.condition] || c.condition)}</span>`},
+  paid: {label: 'Paid', w: '64px', r: true, sort: 'paid',
+    cell: c => c.purchase_price != null ? `<span class="num">${money(c.purchase_price)}</span>` : '<span class="muted">—</span>'},
+};
+OWN.price = {w: '72px'};  // the mockup's width; the Paid column sits beside it
+const SORTERS = {ost: c => c.status, cond: c => Object.keys(COND).indexOf(c.condition), paid: c => c.purchase_price ?? -1};
+const tags = c => c.finish !== 'nonfoil'
+  ? `<span class="tag foil" title="${FIN[c.finish]}" data-q="is:${esc(c.finish)}">${c.finish === 'foil' ? 'F' : 'E'}</span>` : '';
+const GROUPS = {
+  none: {label: 'None', key: () => 'all', order: ['all'], name: () => ''},
+  standing: {label: 'Standing', key: c => c.status === 'ordered' ? 'ordered' : 'arrived', order: ['ordered', 'arrived'],
+    name: k => k === 'ordered' ? 'On the way' : 'Arrived'},
+  rarity: {label: 'Rarity', key: c => c.rarity, name: k => k.charAt(0).toUpperCase() + k.slice(1),
+    order: ['mythic', 'rare', 'uncommon', 'common', 'special', 'bonus']},
+};
+const SORT_BY = [['name', 'Name'], ['paid', 'Price paid'], ['price', 'Price now'], ['ost', 'Standing']];
+
+function matches(c, term) {
+  let m;
+  if (term === 'is:ordered') return c.status === 'ordered';
+  if (term === 'is:arrived' || term === 'is:owned') return c.status !== 'ordered';
+  if (term === 'is:foil' || term === 'is:etched') return c.finish === term.slice(3);
+  if ((m = term.match(/^t:(.+)/))) return c.type_line.toLowerCase().includes(m[1]);
+  if ((m = term.match(/^r:(.)/))) return c.rarity.charAt(0) === m[1];
+  if ((m = term.match(/^s:(.+)/))) return c.set_code.toLowerCase() === m[1];
+  if ((m = term.match(/^mv=(.+)/))) return c.cmc === Number(m[1]);
+  return c.name.toLowerCase().includes(term);
+}
+const visible = () => {
+  const terms = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return ROWS.filter(c => terms.every(t => matches(c, t)));
+};
+const sorted = cards => ctl.sort(cards, S.lsort, S.ldir, SORTERS);
+function groups(cards) {
+  const g = GROUPS[S.group], by = {};
+  for (const c of cards) (by[g.key(c)] ||= []).push(c);
+  return g.order.filter(k => by[k]).map(k => ({id: k, name: g.name(k), n: by[k].length, rows: sorted(by[k])}));
+}
+
+const tile = c => `<div class="tile" tabindex="0" data-i="${c.i}">${DD.frame(c)}${c.status === 'ordered' ? '<span class="badge badge-accent q">Ordered</span>' : ''}</div>`;
+
 function renderCards() {
-  const p = document.getElementById('cards-panel');
-  const totalValue = orderCards.reduce((s, c) => s + (parseFloat(c.purchase_price) || 0), 0);
-  let html = `
-    <div class="summary-bar">
-      <span><span class="count">${orderCards.length}</span> card${orderCards.length !== 1 ? 's' : ''}</span>
-      <span>Total value: <span class="count">${formatPrice(totalValue)}</span></span>
-      <span style="margin-left:auto"><button class="btn-secondary" id="add-card-btn">+ Add Card</button></span>
-    </div>
-    <div class="card-list">
-  `;
-  for (const card of orderCards) {
-    const imgSrc = card.image_uri
-      ? card.image_uri.replace('/normal/', '/small/')
-      : '';
-    html += `
-      <div class="card-row" data-card-id="${card.id}">
-        ${imgSrc ? `<img class="card-thumb" src="${imgSrc}" alt="" loading="lazy">` : '<div class="card-thumb" style="background:#0f3460"></div>'}
-        <div class="card-info">
-          <div class="card-name">${esc(card.name)}</div>
-          <div class="card-meta">${esc(card.set_code?.toUpperCase() || '')} #${esc(card.collector_number || '')}</div>
-        </div>
-        <div class="card-controls">
-          <select data-field="condition" data-id="${card.id}">
-            ${conditionOptions(card.condition)}
-          </select>
-          <select data-field="finish" data-id="${card.id}">
-            ${finishOptions(card.finish)}
-          </select>
-          <input type="number" step="0.01" placeholder="Price" value="${card.purchase_price ?? ''}"
-                 data-field="purchase_price" data-id="${card.id}">
-          <button class="btn-icon" title="Replace card" onclick="openSearch('replace', ${card.id})">&#x21C4;</button>
-          <button class="btn-icon danger" title="Remove card" onclick="removeCard(${card.id})">&#x2715;</button>
-        </div>
-      </div>
-    `;
+  $('view').innerHTML = [['compact', '≡', 'Compact'], ['table', '☰', 'List'], ['grid', '▦', 'Grid']]
+    .map(([k, icon, l]) => `<button type="button" data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="view-name"> ${l}</span></button>`).join('');
+  const cards = visible();
+  $('tcount').innerHTML = S.q.trim() ? `<b class="num">${cards.length}</b> of ${ROWS.length}` : '';
+  if (!ROWS.length) {
+    $('cards').innerHTML = '<div class="empty"><p>No cards on this order yet.</p><button type="button" class="btn btn-primary" data-add>Add a card</button></div>';
+    return;
   }
-  html += '</div>';
-  if (!orderCards.length) {
-    html += emptyState('No cards in this order yet.', {label: 'Add a card', onclick: "openSearch('add')"});
+  if (!cards.length) {
+    $('cards').innerHTML = `<div class="empty"><p>No cards match <b>${esc(S.q.trim())}</b>.</p><button type="button" class="btn" data-reset>Clear search</button></div>`;
+    return;
   }
-  p.innerHTML = html;
-
-  document.getElementById('add-card-btn').addEventListener('click', () => openSearch('add'));
-
-  // Wire inline edits
-  p.querySelectorAll('select[data-field], input[data-field]').forEach(el => {
-    el.addEventListener('change', () => inlineUpdate(el));
+  if (S.view === 'grid') {
+    $('cards').innerHTML = `<div class="tiles-wrap">${groups(cards).map(g => `<section class="group">${g.name ? `<h2>${esc(g.name)}<span class="num">${g.n}</span></h2>` : ''}<div class="tiles">${g.rows.map(tile).join('')}</div></section>`).join('')}</div>`;
+    return;
+  }
+  $('cards').innerHTML = ctl.render({
+    ...(S.group === 'none' ? {rows: sorted(cards)} : {groups: groups(cards)}),
+    cols: ctl.resolve(['name', 'type', 'mana', 'set', 'cn', 'cond', 'ost', 'paid', 'price'], OWN),
+    sort: S.lsort, dir: S.ldir, tags, compact: S.view === 'compact', phoneCol: 'paid', phoneEnd: '72px',
+    phoneLine: c => `${esc(c.set)} #${esc(c.cn)} · ${esc(COND[c.condition] || c.condition)} · ${c.status === 'ordered' ? 'ordered' : 'arrived'}`,
   });
 }
 
-async function inlineUpdate(el) {
-  const id = el.dataset.id;
-  const field = el.dataset.field;
-  let value = el.value;
-  if (field === 'purchase_price') {
-    value = parseFloat(value) || null;
-  }
-  try {
-    await fetch(`/api/collection/${id}`, {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ [field]: value }),
-    });
-  } catch (err) {
-    console.error('Failed to update:', err);
-  }
-}
-
-async function removeCard(cardId) {
-  if (!confirm('Remove this card from the order?')) return;
-  try {
-    const r = await fetch(`/api/collection/${cardId}?confirm=true`, { method: 'DELETE' });
-    if (!r.ok) alert((await r.json()).error);
-    await refreshCards();
-  } catch (err) {
-    console.error('Failed to remove card:', err);
-  }
-}
-
-function openSearch(action, cardId) {
-  searchMode = action === 'replace' ? { action: 'replace', cardId } : { action: 'add' };
-  document.getElementById('search-overlay').classList.add('active');
-  const input = document.getElementById('search-input');
-  input.value = '';
-  input.focus();
-}
-
-function closeSearch() {
-  document.getElementById('search-overlay').classList.remove('active');
-  searchMode = null;
-}
-
-document.getElementById('search-close').addEventListener('click', closeSearch);
-document.getElementById('search-overlay').addEventListener('click', (e) => {
-  if (e.target === e.currentTarget) closeSearch();
-});
-
-cardEntry(document.getElementById('search-input'), {
-  listId: 'search-dropdown',
-  search: text => searchPrintings(text),
-  onPick: row => selectCandidate(row.card.printing_id),
-});
-
-async function selectCandidate(printingId) {
-  if (!searchMode) return;
-  const mode = searchMode;
-  closeSearch();
-  if (mode.action === 'replace') {
-    await fetch(`/api/collection/${mode.cardId}`, {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ printing_id: printingId }),
-    });
-  } else {
-    await fetch(`/api/orders/${orderId}/add-card`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ printing_id: printingId }),
-    });
-  }
-  await refreshCards();
-}
-
-async function refreshCards() {
-  const res = await fetch(`/api/orders/${orderId}/cards`);
-  orderCards = await res.json();
-  renderHeaderActions();
+function render() {
+  $('bar').hidden = false;
+  renderHead();
   renderCards();
 }
 
-function conditionOptions(current) {
-  const conditions = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
-  return conditions.map(c => `<option value="${c}" ${c === current ? 'selected' : ''}>${c}</option>`).join('');
+function search(q) {
+  S.q = q;
+  $('q').value = q;
+  renderCards();
 }
 
-function finishOptions(current) {
-  const finishes = ['nonfoil', 'foil', 'etched'];
-  return finishes.map(f => `<option value="${f}" ${f === current ? 'selected' : ''}>${f}</option>`).join('');
+function viewMenu() {
+  DD.menu($('viewmore'), [
+    {heading: 'Group by'},
+    ...Object.entries(GROUPS).map(([k, g]) => ({label: g.label, checked: S.group === k, onSelect: () => { S.group = k; renderCards(); }})),
+    '-', {heading: 'Sort by'},
+    ...SORT_BY.map(([k, label]) => ({label, checked: S.lsort === k, onSelect: () => {
+      S.lsort = k;
+      S.ldir = k === 'price' || k === 'paid' ? 'desc' : 'asc';
+      renderCards();
+    }})),
+  ]);
 }
 
-function esc(s) {
-  if (s == null) return '';
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// ── Sheets ─────────────────────────────────────────────────
+const opt = (v, label, selected) => `<option value="${esc(v)}"${selected ? ' selected' : ''}>${esc(label)}</option>`;
+const foot = (label, cls = 'btn-primary', disabled = false) => `<div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn ${cls}"${disabled ? ' disabled' : ''}>${label}</button></div>`;
+
+function formSheet(title, body, onSubmit) {
+  const sheet = DD.sheet(`<h2>${esc(title)}</h2><form class="form">${body}</form>`);
+  sheet.el.querySelector('form').addEventListener('submit', e => {
+    e.preventDefault();
+    onSubmit(sheet, e.target);
+  });
+  return sheet;
 }
 
-if (orderId) loadOrder();
+const isoDay = t => {
+  const d = new Date(t), two = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+};
+const longDay = iso => new Date(`${iso}T12:00`).toLocaleDateString('en-US', {month: 'long', day: '2-digit', year: 'numeric'});
+
+// A date picker shows any text that names a day; other text gets a text box, so it is seen.
+function dateField(name, label) {
+  const text = O[name] || '';
+  const day = deliveryTime(text);
+  const [type, value] = !text ? ['date', ''] : Number.isNaN(day) ? ['text', text] : ['date', isoDay(day)];
+  return `<label><span class="label">${label}</span><input class="field" type="${type}" name="${name}" value="${esc(value)}"></label>`;
+}
+
+function openEdit() {
+  const textField = (name, label) => `<label><span class="label">${label}</span><input class="field" name="${name}" value="${esc(O[name] || '')}"></label>`;
+  const sources = Object.entries(SRC);
+  if (!(O.source in SRC)) sources.push([O.source || '', O.source || '—']);
+  const body = `
+    <div class="two">${textField('seller_name', 'Seller')}<label><span class="label">Source</span><select class="select" name="source">${sources.map(([k, l]) => opt(k, l, k === (O.source || ''))).join('')}</select></label></div>
+    <div class="two">${textField('order_number', 'Order number')}${dateField('order_date', 'Date')}</div>
+    <div class="two">${textField('shipping_status', 'Shipping status')}${dateField('estimated_delivery', 'Expected delivery')}</div>
+    <div class="four">${AMOUNTS.map(k => `<label><span class="label">${k[0].toUpperCase() + k.slice(1)}</span><input class="field num" type="number" step="any" name="${k}" value="${esc(O[k] ?? '')}"></label>`).join('')}</div>
+    <label><span class="label">Notes</span><textarea class="field" name="notes">${esc(O.notes || '')}</textarea></label>
+    ${foot('Save')}`;
+  let shown;
+  const fields = form => [...form.elements].filter(el => el.name);
+  const sheet = formSheet('Edit order', body, async (open, form) => {
+    // Only what the person changed is sent, so stored text a field cannot show survives.
+    const changes = {};
+    for (const el of fields(form)) {
+      if (el.value === shown.get(el.name)) continue;
+      const text = el.value.trim();
+      if (AMOUNTS.includes(el.name)) changes[el.name] = text === '' ? null : Number(text);
+      else if (el.name === 'estimated_delivery' && el.type === 'date' && text) changes[el.name] = longDay(text);
+      else changes[el.name] = text || null;
+    }
+    if (!Object.keys(changes).length) { open.close(); return; }
+    const saved = await attempt(() => putOrder(changes));
+    if (!saved) return;
+    Object.assign(O, changes);
+    open.close();
+    render();
+    DD.toast('Saved');
+  });
+  shown = new Map(fields(sheet.el.querySelector('form')).map(el => [el.name, el.value]));
+}
+
+function openReceive() {
+  const waiting = pending();
+  const names = waiting.slice(0, 4).map(c => c.name).join(', ') + (waiting.length > 4 ? '…' : '');
+  formSheet(`Receive ${plural(waiting.length)}?`,
+    `<p>They turn from ordered to owned: ${esc(names)}. Any a cube holds count as held there.</p>${foot(`Receive ${waiting.length}`)}`,
+    async sheet => {
+      sheet.close();
+      await attempt(async () => {
+        const {received} = await request(`/api/orders/${orderId}/receive`, 'POST');
+        await loadCards();
+        DD.toast(`Received ${plural(received)}`);
+      });
+    });
+}
+
+// The shared card-entry field over every printing. `onPick` gets the printing chosen.
+function printingField(input, onPick) {
+  input.addEventListener('keydown', e => {
+    // Escape closes the dropdown first, not the sheet around it.
+    if (e.key === 'Escape' && input.parentElement.querySelector('.ac-dropdown.open')) e.stopPropagation();
+  });
+  cardEntry(input, {listId: 'search-dropdown', search: text => searchPrintings(text), onPick: row => onPick(row.card)});
+  input.focus();
+}
+
+const CARD_FIELD = '<label><span class="label">Card</span><input class="field" name="q" placeholder="Search printings by name"></label>';
+
+function openAdd() {
+  let picked = null;
+  const sheet = formSheet('Add a card', `${CARD_FIELD}
+    <div class="two"><label><span class="label">Condition</span><select class="select" name="condition">${Object.keys(COND).map(c => opt(c, c)).join('')}</select></label><label><span class="label">Price paid</span><input class="field num" type="number" step="any" name="price" placeholder="0.00"></label></div>
+    <p class="muted hint">Added as ordered, non-foil unless the printing comes only in foil, in the order's batch.</p>
+    ${foot('Add to order', 'btn-primary', true)}`,
+  async (open, form) => {
+    if (!picked) return;
+    const price = form.elements.price.value;
+    const added = await attempt(async () => {
+      await request(`/api/orders/${orderId}/add-card`, 'POST', {printing_id: picked,
+        condition: form.elements.condition.value, purchase_price: price === '' ? null : Number(price)});
+      await loadCards();
+    });
+    if (added) open.close();
+  });
+  const input = sheet.el.querySelector('[name=q]');
+  const submit = sheet.el.querySelector('.btn-primary');
+  input.addEventListener('input', () => { picked = null; submit.disabled = true; });
+  printingField(input, card => {
+    picked = card.printing_id;
+    input.value = `${card.name} (${card.set_code.toUpperCase()} #${card.collector_number})`;
+    submit.disabled = false;
+  });
+}
+
+// Today's Replace: the copy takes the printing chosen.
+function openReplace(copyId, done) {
+  const sheet = formSheet('Another printing', `${CARD_FIELD}<div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button></div>`, () => {});
+  printingField(sheet.el.querySelector('[name=q]'), async card => {
+    sheet.close();
+    await done(() => request(`/api/collection/${copyId}`, 'PUT', {printing_id: card.printing_id}));
+  });
+}
+
+function openDelete() {
+  const waiting = pending().length;
+  const why = waiting
+    ? `<p>${waiting} of its cards ${waiting === 1 ? 'is' : 'are'} still on the way, so it cannot be deleted: receive ${waiting === 1 ? 'it' : 'them'}, or remove ${waiting === 1 ? 'it' : 'them'} from the order, first.</p>`
+    : `<p>The order record goes; its ${plural(ROWS.length)} stay in the collection, no longer linked to an order.</p>`;
+  formSheet('Delete this order?', why + foot('Delete order', 'btn-danger', waiting > 0), async sheet => {
+    sheet.close();
+    await attempt(async () => {
+      await request(`/api/orders/${orderId}`, 'DELETE');
+      location.href = '/orders';
+    });
+  });
+}
+
+async function copyList() {
+  const lines = new Map();
+  for (const c of ROWS) {
+    const line = `${c.name} (${c.set}) ${c.cn}`;
+    lines.set(line, (lines.get(line) || 0) + 1);
+  }
+  await attempt(async () => {
+    await navigator.clipboard.writeText([...lines].map(([line, n]) => `${n} ${line}`).join('\n'));
+    DD.toast(`Copied ${plural(ROWS.length)}`);
+  });
+}
+
+// ── A copy's card sheet ────────────────────────────────────
+function sheetCopy(c) {
+  const where = c.deck_id ? {kind: 'deck', id: c.deck_id, name: c.deck_name}
+    : c.cube_id ? {kind: 'cube', id: c.cube_id, name: c.cube_name}
+      : c.binder_id ? {kind: 'binder', id: c.binder_id, name: c.binder_name}
+        : c.box_id ? {kind: 'box', id: c.box_id, name: c.box_name}
+          : c.status === 'ordered' && c.order_id ? {kind: 'order', id: c.order_id, name: c.seller_name || 'Order'}
+            : {kind: 'unassigned'};
+  return {id: c.id, finish: c.finish, cond: COND[c.condition] || c.condition, status: c.status, paid: c.purchase_price,
+    seller: c.seller_name, allowed_statuses: c.allowed_statuses, status_allows_delete: c.status_allows_delete, where};
+}
+
+function onThisOrder(row) {
+  return `<section class="sect"><div class="sect-head"><h2>On this order</h2><span class="stats">copy ${row.id}</span></div><div class="copyed">
+    <div class="line"><label><span class="label">Condition</span><select class="select" data-ed="condition">${Object.keys(COND).map(k => opt(k, k, k === row.condition)).join('')}</select></label>
+      <label><span class="label">Finish</span><select class="select" data-ed="finish">${Object.entries(FIN).map(([k, l]) => opt(k, l, k === row.finish)).join('')}</select></label>
+      <label><span class="label">Paid</span><input class="field num" type="number" step="any" data-ed="purchase_price" value="${esc(row.purchase_price ?? '')}"></label></div>
+    <div class="acts">${row.status === 'ordered' ? '<button type="button" class="btn" data-act="recv1">Mark arrived</button>' : ''}<button type="button" class="btn" data-act="replace">Another printing…</button><button type="button" class="btn btn-danger" data-act="remove">Remove from order…</button></div></div></section>`;
+}
+
+let opening = false;
+async function openCard(row, opener) {
+  if (opening) return;
+  opening = true;
+  const setCn = `${encodeURIComponent(row.set_code)}/${encodeURIComponent(row.cn)}`;
+  const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(row.printing_id)}`;
+  let detail, copies, series;
+  const loaded = await attempt(async () => {
+    [detail, copies, series] = await Promise.all([
+      request(`/api/card/by-set-cn?set=${encodeURIComponent(row.set_code)}&cn=${encodeURIComponent(row.cn)}`),
+      request(copiesUrl),
+      request(`/api/price-history/${setCn}`),
+    ]);
+  });
+  opening = false;
+  if (!loaded) return;
+  const history = Object.fromEntries(Object.entries(series).map(([k, v]) => [k, v.map(p => [p.date, p.price])]));
+  const card = {...detail, ...row};
+  const onOrder = () => ROWS.find(c => c.id === row.id);
+  let sheet;
+
+  // A write, then the page and the sheet as the store now has them. The sheet leaves
+  // with its copy: removed, or now another printing.
+  async function after(write) {
+    await attempt(write);
+    await attempt(async () => {
+      await loadCards();
+      copies = await request(copiesUrl);
+    });
+    const now = onOrder();
+    if (!now || now.printing_id !== row.printing_id) { sheet.close(); return; }
+    Object.assign(card, now);
+    sheet.refresh();
+  }
+  const receive = id => ROWS.some(c => c.id === id)
+    ? request(`/api/orders/${orderId}/receive`, 'POST', {card_ids: [id]})
+    : request(`/api/collection/${id}/receive`, 'POST');
+  const remove = (id, question) => {
+    if (!confirm(question)) return;
+    after(() => request(`/api/collection/${id}?confirm=true`, 'DELETE'));
+  };
+  const dispose = (id, status) => after(() => request(`/api/collection/${id}/dispose`, 'POST', {new_status: status}));
+  const menuAt = (name, items) => DD.menu(sheet.el.querySelector(`[data-act="${name}"]`), items);
+  const addCopy = finish => after(async () => {
+    await request('/api/collection', 'POST', {printing_id: row.printing_id, finish});
+    DD.toast(`Added a ${finish} copy of ${row.name}`);
+  });
+  const open = url => window.open(url, '_blank', 'noopener');
+
+  function act(name, {copy}) {
+    if (name.startsWith('status-')) return dispose(copy.id, name.slice('status-'.length));
+    const owned = () => copies.filter(c => c.status === 'owned');
+    const mark = status => (owned().length === 1 ? dispose(owned()[0].id, status)
+      : menuAt('sell', owned().map(c => ({label: `#${c.id} · ${c.finish} · ${c.condition}`, onSelect: () => dispose(c.id, status)}))));
+    const actions = {
+      recv1: () => after(async () => {
+        await receive(row.id);
+        DD.toast(`${row.name} arrived`);
+      }).then(() => sheet.close()),
+      receive: () => after(() => receive(copy.id)),
+      replace: () => openReplace(row.id, after),
+      printing: () => openReplace(copy.id, after),
+      remove: () => remove(row.id, 'Remove this card from the order?'),
+      delete: () => remove(copy.id, `Delete copy #${copy.id}? This cannot be undone.`),
+      go: () => {
+        const where = sheetCopy(copies.find(c => c.id === copy.id)).where;
+        location.href = `${WHERE_PAGES[where.kind]}/${where.id}`;
+      },
+      'add-one': () => {
+        const finishes = JSON.parse(detail.finishes || '["nonfoil"]');
+        if (finishes.length === 1) return addCopy(finishes[0]);
+        return menuAt('add-one', finishes.map(f => ({label: f, onSelect: () => addCopy(f)})));
+      },
+      'want-one': () => attempt(async () => {
+        await request('/api/wishlist', 'POST', {name: row.name, set_code: row.set_code, collector_number: row.cn});
+        DD.toast(`${row.name} is on your wishlist`);
+      }),
+      want: () => actions['want-one'](),
+      tcg: () => open(ctl.sfUrl(card)),
+      ck: () => open(ctl.ckUrl(card)),
+      cksell: () => open(`https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bsearch%5D=mtg_advanced&filter%5Bname%5D=${encodeURIComponent(row.name)}`),
+      tcglist: () => open(ctl.sfUrl(card)),
+      marklisted: () => mark('listed'),
+      marksold: () => mark('sold'),
+    };
+    // Moving a copy, editing it and re-reading its photo are the card page's.
+    const run = actions[name] || (() => { location.href = `/card/${setCn}`; });
+    return run();
+  }
+
+  sheet = DD.card.sheet.open(card, {
+    copies: () => copies.map(sheetCopy),
+    history: () => history,
+    flavor: () => (detail.flavor_text ? [detail.flavor_text] : null),
+    extra: () => (onOrder() ? onThisOrder(onOrder()) : ''),
+    act,
+  }, {opener});
+  // A copy's fields save as they change.
+  sheet.el.addEventListener('change', e => {
+    const field = e.target.closest('[data-ed]');
+    if (!field) return;
+    const name = field.dataset.ed;
+    const value = name !== 'purchase_price' ? field.value : field.value === '' ? null : Number(field.value);
+    after(async () => {
+      await request(`/api/collection/${row.id}`, 'PUT', {[name]: value});
+      DD.toast('Saved');
+    });
+  });
+}
+
+// ── Wiring ─────────────────────────────────────────────────
+$('q').addEventListener('input', e => { S.q = e.target.value; renderCards(); });
+$('view').addEventListener('click', e => {
+  const b = e.target.closest('[data-view]');
+  if (b) { S.view = b.dataset.view; renderCards(); }
+});
+$('viewmore').addEventListener('click', viewMenu);
+$('cards').addEventListener('click', e => {
+  const head = e.target.closest('[data-sort]');
+  if (head) {
+    const key = head.dataset.sort;
+    S.ldir = S.lsort === key && S.ldir === 'asc' ? 'desc' : 'asc';
+    S.lsort = key;
+    renderCards();
+    return;
+  }
+  const term = e.target.closest('[data-q]');
+  if (term) { search(term.dataset.q); return; }
+  if (e.target.closest('[data-reset]')) { search(''); return; }
+  if (e.target.closest('[data-add]')) { openAdd(); return; }
+  if (e.target.closest('a')) return;
+  const row = e.target.closest('[data-i]');
+  if (row) openCard(ROWS[Number(row.dataset.i)], row);
+});
+$('cards').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('[data-i]')) openCard(ROWS[Number(e.target.dataset.i)], e.target);
+});
+
+async function load() {
+  try {
+    O = await request(`/api/orders/${orderId}`);
+    await loadCards();
+  } catch (e) {
+    $('cards').innerHTML = `<div class="empty"><p>Order not loaded: ${esc(e.message)}</p><a class="btn" href="/orders">All orders</a></div>`;
+  }
+}
+load();
 </script>
 </body>
 </html>
