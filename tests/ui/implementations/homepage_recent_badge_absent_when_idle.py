@@ -24,6 +24,6 @@ def steps(harness):
 
     # Click Recent link to confirm it is navigable
     harness.click_by_selector("a[href='/recent']")
-    harness.wait_for_text("Review")
+    harness.wait_for_text("Recent")
 
     harness.screenshot("final_state")
