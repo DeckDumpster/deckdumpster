@@ -751,6 +751,25 @@ def _peeks_at_the_line_under_the_pointer(page, rows):
     expect(page.locator(".sheet")).to_have_count(0)
 
 
+def _peeks_at_the_line_scrolled_under_the_pointer(page):
+    size = page.viewport_size
+    page.set_viewport_size({"width": size["width"], "height": 500})
+    first = page.locator("#cards .trow .nm").first
+    first.hover()
+    image = page.locator(".peek .frame img")
+    expect(image).to_have_attribute("src", "https://img.test/normal/c0.jpg")
+    box = first.bounding_box()
+    page.mouse.wheel(0, box["height"] * 4)
+    expect(image).not_to_have_attribute("src", "https://img.test/normal/c0.jpg")
+    under = page.evaluate(
+        "([x, y]) => document.elementFromPoint(x, y).closest('.trow').querySelector('.nm').textContent",
+        [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2])
+    expect(image).to_have_attribute("src", f"https://img.test/normal/c{int(under.split()[1])}.jpg")
+    page.mouse.move(1, 1)
+    page.mouse.wheel(0, -10000)
+    page.set_viewport_size(size)
+
+
 def test_the_three_views_draw_the_lines_and_grid_keeps_its_cards_a_row(world, visit):
     for i in range(12):
         world.card(f"c{i}", f"Card {i:02}")
@@ -760,6 +779,7 @@ def test_the_three_views_draw_the_lines_and_grid_keeps_its_cards_a_row(world, vi
     page = visit()
     assert page.locator("#cards .trow").count() == 12
     _peeks_at_the_line_under_the_pointer(page, "#cards .trow")
+    _peeks_at_the_line_scrolled_under_the_pointer(page)
     page.locator('#view [data-view="compact"]').click()
     assert page.locator("#cards .crow").count() == 12
     _peeks_at_the_line_under_the_pointer(page, "#cards .crow")
