@@ -39,8 +39,8 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/sheets", "explore_sheets.html"),
     PageRoute("/collection", "collection.html"),
     PageRoute("/sealed", "sealed.html"),
-    PageRoute("/deck-builder", "deck_builder.html"),
-    PageRoute("/deck-builder/", "deck_builder.html", parametrized=True),
+    PageRoute("/deck-builder", "builder.html"),
+    PageRoute("/deck-builder/", "builder.html", parametrized=True),
     PageRoute("/decks", "decks.html", init_data="_decks_init_data"),
     PageRoute("/decks/", "deck_builder.html", parametrized=True),
     # /deck-groups/:id → one group and the decks in it (JS reads pathname)
@@ -89,9 +89,9 @@ _PREFIXES = tuple(
 def match_page_route(path: str) -> PageRoute | None:
     """The page route serving `path`, or None if `path` is not a page.
 
-    Exact routes win over prefixes, which is what keeps `/deck-builder` (the
-    empty builder) distinct from `/deck-builder/:id` even though both end up
-    at the same file.
+    Exact routes win over prefixes, which is what keeps `/deck-builder` (starting
+    a deck) distinct from `/deck-builder/:id` even though both end up at the
+    same file.
     """
     exact = _EXACT.get(path)
     if exact is not None:
