@@ -500,3 +500,52 @@ def test_a_deck_started_from_the_collection_takes_free_copies_to_the_targets(wor
         world.db, "SELECT collection_id FROM deck_cards WHERE deck_id = ?", (deck,))}
     assert len(held & set(ramp)) == 10 and taken not in held
     assert not {"Blue", "Taken"} & {c["name"] for c in read["cards"]}
+
+
+def test_a_fill_stops_at_its_limits_and_splits_basics_by_pips(world, commander):
+    """61 cards besides commander and lands, 12 nonbasic lands, basics by pips."""
+    def offer(prefix, count, type_line="Creature", text="", cost="{B}{B}{G}"):
+        for i in range(count):
+            name = f"{prefix}{i:02}"
+            add_card_row(world, name, ["B", "G"], type_line=type_line, oracle_text=text,
+                         rate=0.9, commander=commander)
+            mcp_world.execute(world.db, "UPDATE cards SET mana_cost = ? WHERE name = ?",
+                              (cost, name))
+
+    offer("Ramp", 11, text="{T}: Add {G}.")
+    offer("Draw", 13, text="Draw a card.")
+    offer("Kill", 13, text="Destroy target creature.")
+    offer("Wipe", 7, text="Destroy all creatures.")
+    offer("Plan", 31)
+    offer("Land", 15, type_line="Land", cost="")
+    own(world, "Swamp", qty=40)
+    own(world, "Forest", qty=40)
+
+    deck = world.ok("start_commander_deck", commander_oracle_id=commander,
+                    start="collection")["deck_id"]
+    read = read_both(world, deck)
+    assert counts(read) == {"Ramp": 10, "Card Advantage": 12, "Targeted Disruption": 12,
+                            "Mass Disruption": 6, "Plan Cards": 21, "Lands": 38}
+    lands = {c["name"]: c["quantity"] for c in read["cards"] if c["category"] == "Lands"}
+    assert sum(q for name, q in lands.items() if name.startswith("Land")) == 12
+    # Two black pips to one green, over the 26 lands left.
+    assert (lands["Swamp"], lands["Forest"]) == (17, 9)
+
+
+def test_a_category_filed_on_add_outlives_the_copy(world, commander):
+    deck = make_deck(world, commander)
+    (copy,), oracle = add_card_row(world, "Bear", ["G"])
+    world.ok("add_commander_card", id=deck, collection_id=copy, categories=["Ramp"])
+    world.api("DELETE", f"/api/deck-builder/{deck}/cards", json={"collection_id": copy})
+    mcp_world.execute(world.db, "DELETE FROM collection WHERE id = ?", (copy,))
+    assert [(c["oracle_id"], c["category"]) for c in read_both(world, deck)["cards"]] \
+        == [(oracle, "Ramp")]
+
+
+def test_only_a_commander_deck_plans_a_card_without_a_copy(world, commander):
+    add_card_row(world, "Bear", ["G"])
+    deck = world.deck("Modern")
+    before = world.snapshot()
+    assert "commander deck" in world.refused(
+        "add_commander_card", id=deck, printing_id="printing-Bear")
+    assert world.snapshot() == before

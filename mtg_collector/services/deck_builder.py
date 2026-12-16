@@ -315,10 +315,13 @@ class DeckBuilderService:
     def assign_categories(self, deck_id: int, collection_id: int,
                           category_names: list[str]) -> list[str]:
         """Assign a card to template roles and/or sub-plan categories. Returns matched names."""
-        return self._file(deck_id, "cards", collection_id, category_names)
+        oracle_id = self._cards_of_copies([collection_id]).get(collection_id)
+        return self._file(deck_id, oracle_id, collection_id, category_names)
 
-    def _file(self, deck_id: int, key: str, value, category_names: list[str]) -> list[str]:
-        """File a copy id (``cards``) or a card's oracle id (``oracle_ids``)."""
+    def _file(self, deck_id: int, oracle_id: str, collection_id: int | None,
+              category_names: list[str]) -> list[str]:
+        """A template role is filed under the card, so it outlives the copy; a
+        sub-plan under the copy, when there is one."""
         deck = self.repo.get(deck_id)
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
@@ -330,7 +333,9 @@ class DeckBuilderService:
         matched = []
         for sp in sub_plans:
             if sp["name"] in category_names:
-                values = sp.setdefault(key, [])
+                by_card = sp["name"] in DeckTemplate.TARGETS or collection_id is None
+                value = oracle_id if by_card else collection_id
+                values = sp.setdefault("oracle_ids" if by_card else "cards", [])
                 if value not in values:
                     values.append(value)
                 matched.append(sp["name"])
@@ -847,6 +852,8 @@ class DeckBuilderService:
         deck = self.repo.get(deck_id)
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
+        if deck["format"] != "commander":
+            raise ValueError("Only a commander deck's plan takes a card without a copy")
         card_row = self.conn.execute(
             """SELECT c.name, c.type_line, c.oracle_id, c.color_identity, c.oracle_text
                FROM printings p JOIN cards c ON p.oracle_id = c.oracle_id
@@ -871,7 +878,7 @@ class DeckBuilderService:
 
         assigned = []
         if categories:
-            assigned = self._file(deck_id, "oracle_ids", card["oracle_id"], categories)
+            assigned = self._file(deck_id, card["oracle_id"], None, categories)
         return self._added(deck_id, card, {"printing_id": printing_id}, assigned)
 
     def _check_categories(self, deck: dict, categories: list[str] | None) -> None:
@@ -1387,11 +1394,9 @@ class DeckBuilderService:
         if active_colors:
             nonbasic_estimate = min(land_count, recommended_lands // 3)
             basics_budget = recommended_lands - nonbasic_estimate
-            basic_name_map = {"W": "Plains", "U": "Island", "B": "Swamp",
-                              "R": "Mountain", "G": "Forest"}
             for color, count in sorted(active_colors.items(), key=lambda x: -x[1]):
                 weight = count / total_colored_pips if total_colored_pips else 0
-                basics_split[basic_name_map[color]] = {
+                basics_split[BASIC_BY_COLOR[color]] = {
                     "count": round(basics_budget * weight),
                     "weight": weight,
                 }
