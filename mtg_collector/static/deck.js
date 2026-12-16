@@ -290,10 +290,6 @@
     }
     const side = cards.filter(c => c.zone === 'sideboard' && !c.promoted);
     if (side.length) out.push({ id: 'sideboard', name: 'Sideboard', n: sum(side), rows: sortRows(side) });
-    // The mainboard is split by the grouping, so its count goes on its first heading.
-    const main = sum(cards.filter(c => c.zone === 'mainboard' && !isCmd(c)));
-    const first = out.find(x => x.id !== 'commander' && x.id !== 'sideboard');
-    if (first && inZones().length > 1) first.end = `Mainboard ${main}`;
     return out;
   }
   const rowClass = c => [needOf(c) ? 'need' : '', c.offlist ? 'offlist' : '', c.basicsRow ? `basics${S.basics ? ' open' : ''}` : ''].join(' ');
@@ -841,11 +837,13 @@
       await openCard(c, entry);
     }));
     addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.trow, .tile, .crow')) e.target.click(); });
-    phone.addEventListener('change', render);
+    phone.addEventListener('change', () => { if (DECK) render(); });
   }
 
   wire();
   load().catch(e => {
-    $('title').textContent = e.message;
+    // Nothing was read, so nothing may act on the deck or draw over this.
+    $('tabs').hidden = $('stickybar').hidden = document.querySelector('.phead .actions').hidden = true;
+    $('cards').innerHTML = `<div class="empty"><p>Deck not loaded: ${esc(e.message)}</p><a class="btn" href="/decks">All decks</a></div>`;
   });
 })();
