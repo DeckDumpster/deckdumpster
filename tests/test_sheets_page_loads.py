@@ -653,7 +653,7 @@ def test_a_phone_holds_the_page_without_scrolling_sideways(open_owned):
     # As the mockup: the pip row is one line, its number clear of the first pip, and a row
     # wider than its column widens the art with it rather than wrapping.
     tiles = page.locator("#pack-grid .bt").evaluate_all("""els => els.map(e => {
-        const row = e.querySelector('.pips'), items = [...row.children].map(c => c.getBoundingClientRect());
+        const row = e.querySelector('.pips'), items = [...row.children].map(c => c.getBoundingClientRect()).filter(r => r.width);
         return {column: e.getBoundingClientRect().width, art: e.querySelector('.art').getBoundingClientRect().width,
                 row: row.scrollWidth, gap: items[1].left - items[0].right,
                 drop: Math.max(...items.map(r => r.top + r.height / 2)) - Math.min(...items.map(r => r.top + r.height / 2))};
