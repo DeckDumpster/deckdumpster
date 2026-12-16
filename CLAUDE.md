@@ -750,8 +750,9 @@ Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-
 A rebuilt page is written in `static/tokens.css`'s variables and loads `static/theme.js` in
 `<head>` before it (dark by default; `ddTheme.set('dark'|'light'|'system')`). A page that loads
 `tokens.css` comes under the lint for literal colours, type sizes and radii, as does everything it
-loads (`tests/design_lint.py`, run by `tests/test_design_lint.py`). `/static/tokens.html` shows
-the tokens in both themes.
+loads (`tests/design_lint.py`, run by `tests/test_design_lint.py`). A sheet or script shared with
+pages not yet rebuilt (`shared.css`, `site-header.css`, `shared.js`) writes today's value as the
+fallback of a token, `var(--accent, #e94560)`. `/static/tokens.html` shows the tokens in both themes.
 
 ### Shared page parts
 A rebuilt page takes its parts from `static/components.css` and `static/components.js`, shown at

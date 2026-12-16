@@ -1,17 +1,16 @@
 start_page: /set-value
 involves:
-  - "set search input #set-search"
-  - "set dropdown #set-dropdown with li items"
-  - "selected pills #selected-pills with .selected-pill elements"
-  - "remove pill button .remove-pill (x button inside pill)"
-  - "analyze button #analyze-btn (disabled when no sets selected)"
+  - "set field #set-search"
+  - "suggestions #sugg button"
+  - "chips #chips .chip"
+  - "remove button #chips [data-rm]"
+  - "split #split [data-split]"
 fixture_data:
   set1: "blb"
   set1_name: "Bloomburrow"
   set2: "fdn"
   set2_name: "Foundations"
 notes: >
-  Navigate to /set-value. Select BLB via search. Select FDN via search.
-  Verify two .selected-pill elements. Click .remove-pill on first pill.
-  Verify one pill remains. Click .remove-pill on remaining pill. Verify
-  no pills remain and #analyze-btn is disabled.
+  Add Bloomburrow, then Foundations. Read the printings count before and
+  after removing Foundations; it falls. Remove Bloomburrow and the empty
+  state returns.
