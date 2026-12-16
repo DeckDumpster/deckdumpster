@@ -3126,7 +3126,8 @@ class DeckRepository:
         cube's rules (``_sorted_copies``).  None for a deck with no plan.
 
         ``lines`` is one per card and zone (printings of a card summed), with
-        ``qty``, the held ``held`` copies and ``counts`` {held, short, to_buy}.
+        ``qty``, the held ``held`` copies and ``counts`` {held, short, to_buy, ordered}.
+        ``ordered`` is the part of ``short`` that copies on order fill, ahead of free ones.
         Cards planned in two zones share the copies on order and free.
         ``not_on_list`` is the held copies past their line's qty, or with no line.
         Reading moves no copy."""
@@ -3147,8 +3148,8 @@ class DeckRepository:
             lambda r: r["deck_id"] == deck_id,
             lambda r: {"zone": r["deck_zone"]})
         # A deck counts the ordered copies it holds as supply, not as filling a line.
-        supply = {o: len(b["held_on_order"]) + len(b["on_order"]) + len(b["free"])
-                  for o, b in by_card.items()}
+        on_order = {o: len(b["held_on_order"]) + len(b["on_order"]) for o, b in by_card.items()}
+        supply = {o: n + len(by_card[o]["free"]) for o, n in on_order.items()}
         held: Dict[tuple, list] = {}
         for oracle_id, b in by_card.items():
             for c in b["held"]:
@@ -3158,10 +3159,13 @@ class DeckRepository:
             copies = held.pop(key, [])
             q, oracle_id = line["qty"], line["oracle_id"]
             short, to_buy = _short_and_to_buy(q, len(copies), supply.get(oracle_id, 0))
+            ordered = min(short, on_order.get(oracle_id, 0))
             if oracle_id in supply:
                 supply[oracle_id] -= short - to_buy
+                on_order[oracle_id] -= ordered
             line["held"] = copies[:q]
-            line["counts"] = {"held": len(copies), "short": short, "to_buy": to_buy}
+            line["counts"] = {"held": len(copies), "short": short, "to_buy": to_buy,
+                              "ordered": ordered}
             not_on_list += [{**c, "oracle_id": oracle_id, "name": line["name"]}
                             for c in copies[q:]]
         for (oracle_id, _), copies in held.items():

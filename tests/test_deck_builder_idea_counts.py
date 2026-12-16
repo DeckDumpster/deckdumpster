@@ -222,3 +222,78 @@ def test_a_constructed_deck_gives_the_figures_it_gave_before(conn):
     assert {c: p["count"] for c, p in mana["pip_counts"].items()} == {"B": 2, "G": 2}
     assert (mana["total_colored_pips"], mana["generic_total"]) == (4, 3)
     assert DeckRepository(conn).get_expected_cards(deck_id) == []
+
+
+def order(conn, name, qty=1):
+    """``qty`` new ordered nonfoil copies of one printing; returns their ids."""
+    repo = CollectionRepository(conn)
+    printing_id = printing(conn, name)
+    ids = [repo.add(CollectionEntry(id=None, printing_id=printing_id, finish="nonfoil",
+                                    status="ordered"))
+           for _ in range(qty)]
+    conn.commit()
+    return ids
+
+
+def planned_deck(conn, *lines):
+    """An idea deck whose plan is ``lines`` of (card name, zone, quantity)."""
+    deck_id = idea_deck(conn)
+    DeckRepository(conn).set_expected_cards(
+        deck_id, [{"printing_id": printing(conn, name), "zone": zone, "quantity": qty}
+                  for name, zone, qty in lines])
+    conn.commit()
+    return deck_id
+
+
+def plan_counts(server, deck_id, name):
+    """The counts of each of a card's lines in the deck's plan, by zone."""
+    plan = request(server, "GET", f"/api/deck-builder/{deck_id}")["plan"]
+    return {line["zone"]: line["counts"] for line in plan["lines"] if line["name"] == name}
+
+
+def test_a_line_says_how_much_of_what_it_lacks_is_on_order(conn, server):
+    deck_id = planned_deck(conn, (ELVES, "mainboard", 4))
+    DeckRepository(conn).add_cards(deck_id, own(conn, ELVES) + order(conn, ELVES))
+    conn.commit()
+    order(conn, ELVES)
+    own(conn, ELVES)
+
+    assert plan_counts(server, deck_id, ELVES) == {
+        "mainboard": {"held": 1, "short": 3, "to_buy": 0, "ordered": 2}}
+
+
+def test_a_copy_on_order_for_another_deck_is_not_on_order_for_this_one(conn, server):
+    other = idea_deck(conn)
+    DeckRepository(conn).add_cards(other, order(conn, ELVES))
+    conn.commit()
+    deck_id = planned_deck(conn, (ELVES, "mainboard", 1))
+
+    counts = plan_counts(server, deck_id, ELVES)["mainboard"]
+
+    assert (counts["ordered"], counts["to_buy"]) == (0, 1)
+
+
+def test_a_copy_on_order_fills_only_one_of_a_cards_two_lines(conn, server):
+    deck_id = planned_deck(conn, (ELVES, "mainboard", 1), (ELVES, "sideboard", 1))
+    order(conn, ELVES)
+
+    counts = plan_counts(server, deck_id, ELVES)
+
+    assert sorted(counts) == ["mainboard", "sideboard"]
+    assert sum(c["ordered"] for c in counts.values()) == 1
+    assert sum(c["to_buy"] for c in counts.values()) == 1
+
+
+def test_a_plan_with_nothing_on_order_counts_none_and_keeps_its_figures(conn, server):
+    deck_id = planned_deck(conn, (ELVES, "mainboard", 2), (COOKIE, "mainboard", 1),
+                           (PIE, "sideboard", 1))
+    DeckRepository(conn).add_cards(deck_id, own(conn, ELVES))
+    conn.commit()
+    own(conn, COOKIE)
+
+    plan = request(server, "GET", f"/api/deck-builder/{deck_id}")["plan"]
+
+    assert {line["name"]: line["counts"] for line in plan["lines"]} == {
+        ELVES: {"held": 1, "short": 1, "to_buy": 1, "ordered": 0},
+        COOKIE: {"held": 0, "short": 1, "to_buy": 0, "ordered": 0},
+        PIE: {"held": 0, "short": 1, "to_buy": 1, "ordered": 0}}
