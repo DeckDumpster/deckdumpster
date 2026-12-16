@@ -385,6 +385,9 @@ def test_the_builder_starts_a_commander_deck_and_plans_it(browser, tmp_path):
         # Starting: the commanders owned, narrowed by colours and type.
         page.goto("https://deck.test/deck-builder")
         see("Grand Arbiter", "#cgrid")
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.set_viewport_size({"width": 1280, "height": 900})
         page.locator("#cq").fill("c:uw")
         page.wait_for_function("document.querySelectorAll('.cpick').length === 2")
         page.locator("#cq").fill("c:wu t:advisor")
@@ -503,3 +506,139 @@ def test_the_builder_starts_a_commander_deck_and_plans_it(browser, tmp_path):
     finally:
         ctx.close()
     assert not errors, errors
+
+
+@pytest.fixture
+def builder(browser, tmp_path):
+    """The walk's database, and a page on the builder over it."""
+    db = str(tmp_path / "walk.sqlite")
+    _build_walk(db)
+    errors = []
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    page.set_default_timeout(5000)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/*", lambda route: _fulfill(db, route))
+    yield db, page
+    ctx.close()
+    assert not errors, errors
+
+
+def _call(db, method, path, body=None):
+    status, answer = _api(db, urlparse(path), method, None if body is None else json.dumps(body))
+    return status, json.loads(answer)
+
+
+def _new_deck(db, **extra):
+    status, made = _call(db, "POST", "/api/deck-builder", {"commander_oracle_id": "o-arbiter", **extra})
+    assert status == 201, made
+    return made["deck_id"]
+
+
+def _line(db, deck, name):
+    lines = _call(db, "GET", f"/api/deck-builder/{deck}/build")[1]["lines"]
+    return next(line for line in lines if line["name"] == name)
+
+
+def _sql(db, statement, *args):
+    conn = sqlite3.connect(db)
+    found = conn.execute(statement, args).fetchall()
+    conn.commit()
+    conn.close()
+    return found
+
+
+def _plan(db, deck, *lines):
+    status, out = _call(db, "POST", f"/api/decks/{deck}/expected", {"decklist": "\n".join(lines)})
+    assert status == 200, out
+
+
+def test_a_card_the_deck_only_plans_is_still_a_second_copy(builder):
+    db, page = builder
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Sol Ring (TST) ring")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator("#q").fill("Sol Ring")
+    page.get_by_role("button", name="Add Sol Ring").click()
+    page.locator("#refuse").filter(has_text="Sol Ring is in the deck already.").wait_for()
+    assert _line(db, deck, "Sol Ring")["held"] == 0
+
+
+def test_a_shortfall_free_copies_only_partly_fill_still_says_what_to_buy(builder):
+    db, page = builder
+    conn = sqlite3.connect(db)
+    for _ in range(3):
+        _own(conn, "plains")
+    conn.commit()
+    conn.close()
+    deck = _new_deck(db)
+    _plan(db, deck, "5 Plains (TST) plains")
+    line = _line(db, deck, "Plains")
+    assert (line["status"], len(line["free_ids"]), line["to_buy"]) == ("free", 3, 2)
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator("#phead").filter(has_text="2 to buy").wait_for()
+    page.locator("#basics").filter(has_text="3 free, 2 to buy").wait_for()
+
+
+def test_basic_counts_take_free_copies_and_release_them_again(tmp_path):
+    db = str(tmp_path / "walk.sqlite")
+    _build_walk(db)
+    conn = sqlite3.connect(db)
+    for _ in range(3):
+        _own(conn, "plains")
+    conn.commit()
+    conn.close()
+    deck = _new_deck(db)
+
+    def counts():
+        line = _line(db, deck, "Plains")
+        return line["quantity"], line["held"], line["planned"]
+
+    assert _call(db, "PUT", f"/api/deck-builder/{deck}/basics", {"Plains": 3})[0] == 200
+    assert counts() == (3, 3, 3)
+    assert _call(db, "PUT", f"/api/deck-builder/{deck}/basics", {"Plains": 1})[0] == 200
+    assert counts() == (1, 1, 1)
+    status, out = _call(db, "PUT", f"/api/deck-builder/{deck}/basics", {"Plains": 100})
+    assert (status, out["refusal"]["kind"]) == (409, "deck_full")
+    assert counts() == (1, 1, 1)
+
+    # A constructed deck with no plan gets copies, not a plan.
+    built = _new_deck(db, state="constructed")
+    assert _call(db, "PUT", f"/api/deck-builder/{built}/basics", {"Plains": 2})[0] == 200
+    line = _line(db, built, "Plains")
+    assert (line["held"], line["planned"]) == (2, 0)
+
+
+def test_a_copy_in_a_binder_a_cube_or_the_mail_says_where_it_is(builder):
+    db, page = builder
+    _sql(db, "INSERT INTO binders (id, name, created_at, updated_at) VALUES (1, 'Trades', ?, ?)", NOW, NOW)
+    _sql(db, "UPDATE collection SET binder_id = 1 WHERE printing_id = 'ring'")
+    _sql(db, "INSERT INTO cubes (id, name, created_at, updated_at) VALUES (1, 'Vintage', ?, ?)", NOW, NOW)
+    _sql(db, "INSERT INTO cube_copies (cube_id, collection_id)"
+             " SELECT 1, id FROM collection WHERE printing_id = 'stone'")
+    _sql(db, "UPDATE collection SET status = 'ordered' WHERE printing_id = 'ponder'")
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Sol Ring (TST) ring", "1 Mind Stone (TST) stone", "1 Ponder (TST) ponder")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+
+    def row(name):
+        return page.locator(f'#table .trow:has(.face:text-is("{name}"))')
+
+    row("Sol Ring").filter(has_text="In Trades").wait_for()
+    row("Ponder").filter(has_text="On order").wait_for()
+    row("Mind Stone").filter(has_text="In cube Vintage").wait_for()
+    assert row("Mind Stone").get_by_role("button", name="Take it").count() == 0
+    row("Sol Ring").get_by_role("button", name="Take it").click()
+    page.locator(".toast").filter(has_text="that binder is now short one").wait_for()
+    row("Sol Ring").filter(has_text="Assigned").wait_for()
+
+
+@pytest.mark.parametrize("start, then", [
+    ("collection", "Assigned"), ("list", "Import an expected list")])
+def test_each_other_way_to_start_a_deck(builder, start, then):
+    _, page = builder
+    page.goto("https://deck.test/deck-builder")
+    page.locator("#cq").fill("arbiter")
+    page.locator("#cfrom").select_option(start)
+    page.get_by_role("button", name="Create with Grand Arbiter").click()
+    page.locator("#table .trow, .sheet").filter(has_text=then).first.wait_for()

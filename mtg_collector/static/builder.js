@@ -139,13 +139,13 @@
     const main = () => lines.filter(l => !l.sideboard);
     const constructed = () => view.deck.state === 'constructed';
     const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
-    const freeLines = () => main().filter(l => l.status === 'free');
+    const freeLines = () => main().filter(l => l.free_ids.length);
     const freeCount = () => sum(freeLines(), l => l.free_ids.length);
-    const buyLines = () => main().filter(l => l.status === 'buy');
-    const buyCount = () => sum(buyLines(), l => l.short);
+    const buyLines = () => main().filter(l => l.to_buy);
+    const buyCount = () => sum(buyLines(), l => l.to_buy);
     const total = () => (view.commander ? 1 : 0) + sum(main(), l => l.quantity);
     // One entry per missing copy, in the shape buy-lists.js takes.
-    const missing = () => buyLines().flatMap(l => Array(l.short).fill({ name: l.name, set_code: l.set_code, collector_number: l.collector_number }));
+    const missing = () => buyLines().flatMap(l => Array(l.to_buy).fill({ name: l.name, set_code: l.set_code, collector_number: l.collector_number }));
     const placeName = place => place.kind === 'cube' ? `cube ${place.name}` : place.name;
     const takes = line => line.status === 'away' && line.place.kind !== 'cube';
 
@@ -210,7 +210,7 @@
     function drawHead() {
       const { deck, commander } = view;
       const assigned = (commander?.assigned ? 1 : 0) + sum(main(), l => Math.min(l.held, l.quantity));
-      const dear = sum(buyLines(), l => (l.tcg_price || 0) * l.short);
+      const dear = sum(buyLines(), l => (l.tcg_price || 0) * l.to_buy);
       const free = freeCount(), buy = buyCount();
       document.title = `${deck.name} — deck builder`;
       $('phead').innerHTML = `<div class="titles"><div class="crumb"><a href="/decks">Decks</a> /</div>
@@ -254,7 +254,13 @@
     function drawBasics() {
       const basics = lines.filter(l => BASICS.includes(l.name) && !l.sideboard);
       const pip = Object.fromEntries(Object.entries(BASIC_OF).map(([c, name]) => [name, c.toLowerCase()]));
-      const state = l => l.status === 'in' ? '' : ` <span class="st ${standing(l)[1]}">(${l.short} ${standing(l)[0].toLowerCase()})</span>`;
+      // A count of basics can be short in more than one way at once; each is said.
+      const state = l => {
+        const free = l.free_ids.length, away = l.short - l.ordered - free - l.to_buy;
+        const parts = [[free, 'free', 'free'], [l.ordered, 'on order', ''], [away, 'elsewhere', 'away'], [l.to_buy, 'to buy', 'buy']]
+          .filter(([n]) => n > 0).map(([n, text, cls]) => `<span class="st ${cls}">${n} ${text}</span>`);
+        return parts.length ? ` (${parts.join(', ')})` : '';
+      };
       $('basics').innerHTML = `${basics.map(l => `<span><i class="ms ms-${pip[l.name] || 'c'}"></i> ${l.quantity} ${esc(l.name)}${state(l)}</span>`).join(' ') || '<span>No basic lands</span>'}${basics.length ? ', counted in Lands' : ''} <button type="button" class="btn btn-ghost" data-act="basics">Change…</button>`;
     }
     const addButton = (card, label) => `<button type="button" class="btn" data-add="${esc(card.collection_id || '')}" data-printing="${esc(card.printing_id)}" data-name="${esc(card.name)}" aria-label="Add ${esc(card.name)}">${label}</button>`;

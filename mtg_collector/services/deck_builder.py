@@ -15,6 +15,7 @@ from mtg_collector.db.models import (
     Deck,
     DeckRepository,
     _empty_copies,
+    _short_and_to_buy,
     _sorted_copies,
     touch_containers,
 )
@@ -1016,10 +1017,12 @@ class DeckBuilderService:
         """What the builder page draws: the commander, one line per card with where its
         copy stands, and each template category's count with free copies for a gap.
 
-        A line's ``status`` is ``in`` (the deck holds its copies), ``free`` (a free copy
-        can be assigned), ``order`` (a copy is on order), ``away`` (only a deck, cube,
-        binder or box holds one; ``place`` says which) or ``buy``.  The commander is
-        not a line.  Reading moves no copy."""
+        A line that is ``short`` can be filled by copies on order (``ordered`` of
+        them), then by free ones (``free_ids``), then by ones a deck, cube, binder or
+        box holds; ``to_buy`` is what no owned copy can fill.  Its ``status`` is the
+        first of those that applies: ``free``, ``order``, ``away`` (``place`` says
+        which) or ``buy``; a line with nothing short is ``in``.  The commander is not
+        a line.  Reading moves no copy."""
         deck = self.repo.get(deck_id)
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
@@ -1048,19 +1051,22 @@ class DeckBuilderService:
             # A card planned or held only in the sideboard is listed and not counted.
             quantity = card["quantity"]
             asked = quantity or card["planned"] or card["held"]
-            short = max(0, asked - len(held))
+            on_order = len(copies["held_on_order"]) + len(copies["on_order"])
+            short, to_buy = _short_and_to_buy(
+                asked, len(held), on_order + len(copies["free"]) + len(copies["elsewhere"]))
+            ordered = min(short, on_order)
+            free_ids = [c["copy_id"] for c in copies["free"][:short - ordered]]
             line = {"oracle_id": oracle_id, "name": card["name"], "quantity": quantity,
                     "sideboard": not quantity, "category": self._category(card, filed),
                     "planned": card["planned"], "held": len(held),
                     "held_ids": [c["copy_id"] for c in held], "short": short,
+                    "ordered": ordered, "to_buy": to_buy,
                     "off_plan": bool(planned) and len(held) > card["planned"],
-                    "free_ids": [c["copy_id"] for c in copies["free"][:short]], "place": None,
-                    "status": "in"}
+                    "free_ids": free_ids, "place": None, "status": "in"}
             if short:
-                on_order = copies["held_on_order"] or copies["on_order"]
-                if copies["free"]:
+                if free_ids:
                     line["status"] = "free"
-                elif on_order:
+                elif ordered:
                     line["status"] = "order"
                 elif copies["elsewhere"]:
                     line["status"], line["place"] = "away", self._place(copies["elsewhere"])
@@ -1085,12 +1091,10 @@ class DeckBuilderService:
 
         self._describe(lines + ([commander] if commander else []))
 
-        have = dict.fromkeys(DeckTemplate.ORDER, 0)
-        for line in lines:
-            have[line["category"]] += line["quantity"]
-        categories = [{"name": role, "target": DeckTemplate.TARGETS[role], "count": have[role],
-                       "gap": DeckTemplate.TARGETS[role] - have[role], "suggestions": []}
-                      for role in DeckTemplate.ORDER]
+        # The template is the ninety-nine: the commander is not counted against it.
+        categories = [
+            {**c, "suggestions": []} for c in self._category_counts(
+                deck, {o: c for o, c in cards.items() if o != commander_id}, filed)]
         if any(c["gap"] > 0 for c in categories):
             found = self._suggestions(deck, cards, filed)
             for c in categories:
