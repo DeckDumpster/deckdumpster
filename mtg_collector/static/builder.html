@@ -33,13 +33,15 @@
 @media (hover: hover) { .tmpl:hover .nm { text-decoration: underline; } }
 .tmpl:focus-visible, .cpick:focus-visible { outline: 2px solid var(--accent); }
 .curve { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--space-1); align-items: end; height: 96px; }
-.curve div { display: grid; gap: 2px; justify-items: center; align-content: end; height: 100%; font-size: var(--text-xs); color: var(--text-muted); }
+.curve div { display: grid; gap: 2px; justify-items: center; align-content: end; height: 100%; font-size: calc(var(--text-xs) * 5 / 6); color: var(--text-muted); }
 .curve i { display: block; width: 100%; background: var(--accent); border-radius: var(--radius-sm) var(--radius-sm) 0 0; min-height: 2px; }
 .curve b { color: var(--text); font-weight: var(--weight); font-variant-numeric: tabular-nums; }
 .sugg { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; font-size: var(--text-sm); }
 .sugg img { width: 32px; height: 45px; object-fit: cover; border-radius: var(--radius-sm); cursor: pointer; }
 .sugg small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
 .sugg .btn, .st-act { min-height: 28px; padding: 0 var(--space-2); font-size: var(--text-xs); }
+/* The design's 15px symbol, so a row carrying one is no taller. */
+.cost .ms { font-size: calc(var(--text-md) * 15 / 16); }
 .st { font-size: var(--text-xs); }
 .st.buy { color: var(--warn); } .st.free { color: var(--accent); } .st.away { color: var(--danger); }
 .basics { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); color: var(--text-muted); font-size: var(--text-sm); }
