@@ -935,6 +935,30 @@ def test_the_page_wears_the_token_and_component_sheets(world, visit):
     assert page.locator('link[href="/static/components.css"]').count() == 1
 
 
+@pytest.mark.parametrize("viewport", [DESKTOP, PHONE])
+def test_mana_symbols_are_the_design_sources_sizes(world, visit, viewport):
+    world.card("bolt", "Bolt")
+    world.deck("constructed")
+    world.own("bolt", "mainboard")
+    page = visit(viewport)
+    sizes = page.evaluate(
+        """selectors => Object.fromEntries(selectors.map(selector => {
+            let parent = document.body, node;
+            for (const part of selector.split(' ')) {
+                node = document.createElement(part.startsWith('h3') ? 'h3' : 'span');
+                node.className = part.replace(/^h3/, '').replaceAll('.', ' ').trim();
+                if (part === '.ms') node.className = 'ms ms-r ms-cost';
+                parent.append(node);
+                parent = node;
+            }
+            return [selector, getComputedStyle(node).fontSize];
+        }))""",
+        [".cost .ms", ".crow .cost .ms", ".chip .ms", ".pips .ms", ".colcards h3 .ms", ".oracle .ms"])
+    assert sizes == {".cost .ms": "15px", ".crow .cost .ms": "13px", ".chip .ms": "14px",
+                     ".pips .ms": "16px", ".colcards h3 .ms": "11px", ".oracle .ms": "13px"}
+    assert page.locator(".trow .cost .ms").first.evaluate("n => getComputedStyle(n).fontSize") == "15px"
+
+
 def test_bling_says_so_when_there_is_nothing_better(world, visit):
     world.card("bears", "Bears")
     world.deck("constructed")

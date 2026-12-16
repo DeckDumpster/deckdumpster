@@ -9,6 +9,7 @@
 <title>deckdumpster — tokens</title>
 <script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
 <style>
 /* this page's own layout, written only in tokens */
 * { box-sizing: border-box; }
@@ -99,6 +100,8 @@ th { color: var(--text-muted); font-weight: var(--weight-strong); font-size: var
 <h2 id="type">Type</h2>
 <p>Eight sizes replace 24. Inputs are 16px on phone so iOS does not zoom on focus. Numbers are tabular so prices line up.</p>
 <div class="typescale" id="typescale"></div>
+<h3>Mana symbols</h3>
+<div class="typescale" id="symbols"></div>
 
 <h2 id="space">Space and shape</h2>
 <div class="ruler" id="ruler"></div>
@@ -189,6 +192,8 @@ swatches(document.querySelector('.pane[data-theme="light"]'), document.getElemen
 
 document.getElementById('typescale').innerHTML = STEPS.map(([n, px]) =>
   `<div><code>--text-${n} · ${px}px</code><span style="font-size:var(--text-${n});font-weight:${px >= 20 ? 'var(--weight-strong)' : 'var(--weight)'}">Olivia Voldaren · $3.90</span></div>`).join('');
+document.getElementById('symbols').innerHTML = ['cost','compact','chip','pip','heading','oracle'].map(n =>
+  `<div><code>--ms-${n}</code><i class="ms ms-r ms-cost" style="font-size:var(--ms-${n})"></i></div>`).join('');
 document.getElementById('ruler').innerHTML = [1,2,3,4,6,8,12].map(n =>
   `<div><code style="width:90px">--space-${n}</code><span style="width:var(--space-${n})"></span>${n * 4}px</div>`).join('');
 
