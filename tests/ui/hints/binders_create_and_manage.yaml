@@ -3,18 +3,18 @@ involves:
   - '"New Binder" button opens a creation form/modal'
   - name input and color dropdown in the modal
   - Save opens the new binder's own page at /binders/<id>
-  - the binder page shows card count, total value and "Add Cards" button
-  - '"Add Cards" button opens a card picker modal with a search field'
-  - 'search field placeholder is "Search by name..."'
+  - the binder page shows card count, total value and "Add cards" button
+  - '"Add cards" button opens a card picker modal with a search field'
+  - 'search field placeholder is #picker-search'
   - picker results are clickable rows that toggle selection
-  - '"Add Selected" button confirms the selection'
+  - '"Add N cards" button confirms the selection'
 fixture_data:
   binder_name: "Test Binder"
   binder_color: "red"
-  search_term: "Condemn"
+  search_term: "Preacher of the Schism"
 notes: >
   1. Click "New Binder". 2. Fill in name "Test Binder", select color "red",
-  submit. 3. The new binder's page opens. 4. Click "Add Cards". 5. In the search field, type
-  "Condemn" and wait for results. 6. Click a result row to select it
-  (it highlights). 7. Click "Add Selected" to confirm. 8. The binder
+  submit. 3. The new binder's page opens. 4. Click "Add cards". 5. In the search field, type
+  "Preacher of the Schism" and wait for results. 6. Click a result row to select it
+  (it highlights). 7. Click "Add N cards" to confirm. 8. The binder
   page should now show the card. Done.

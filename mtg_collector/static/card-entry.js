@@ -4,7 +4,7 @@
  * `search(text, input)` runs on every keystroke, and on focus unless the text is the
  * input's prefilled value, and returns (or resolves
  * to) the rows, or `{rows, note}` where the note is a line that cannot be picked. A row is
- * `{label, hint?, cat?}`, or, for a card, `{label, image, set, owned}`; `key` names it in
+ * `{label, hint?, cat?}`, or, for a card, `{label, image, set, owned, ownedWord?}` (the count reads "owned" unless said); `key` names it in
  * the markup. A row's `actions` (`[{id, label}]`) are buttons on it. `onPick(row, action)` gets the
  * row the person chose, and the button's id when they pressed one.
  *
@@ -82,7 +82,7 @@ function cardEntry(input, {search, onPick, listId}) {
       el.append(img);
     }
     const meta = span('ac-meta', '');
-    meta.append(span('ac-set', row.set), span('ac-owned', `${row.owned} owned`));
+    meta.append(span('ac-set', row.set), span('ac-owned', `${row.owned} ${row.ownedWord || 'owned'}`));
     const text = span('ac-text', '');
     text.append(span('ac-label', row.label), meta);
     el.append(text);

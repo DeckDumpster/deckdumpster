@@ -3585,6 +3585,7 @@ const AC_KEYWORDS = [
   {k:'price', label:'price', hint:'Market price',    cat:'collection'},
   {k:'deck:', label:'deck:', hint:'In deck',         cat:'collection'},
   {k:'binder:', label:'binder:', hint:'In binder',   cat:'collection'},
+  {k:'box:', label:'box:', hint:'In box',      cat:'collection'},
   {k:'cube:', label:'cube:', hint:'Held by cube',    cat:'collection'},
   {k:'order:', label:'order:', hint:'Sort by',        cat:'modifier'},
   {k:'direction:', label:'direction:', hint:'Sort direction', cat:'modifier'},
@@ -3644,6 +3645,8 @@ const AC_KEYWORD_SPECS = {
               extra: [{value: '*', label: '*', hint: 'Any deck'}]},
   binder:    {ops: [':','=','!='], kind: 'dynamic', source: 'binder',
               extra: [{value: '*', label: '*', hint: 'Any binder'}]},
+  box:       {ops: [':','=','!='], kind: 'dynamic', source: 'box',
+              extra: [{value: '*', label: '*', hint: 'Any box'}]},
   cube:      {ops: [':','=','!='], kind: 'dynamic', source: 'cube',
               extra: [{value: '*', label: '*', hint: 'Any cube'}]},
 };

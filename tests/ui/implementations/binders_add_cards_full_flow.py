@@ -11,33 +11,23 @@ def steps(harness):
     harness.navigate("/binders")
     harness.wait_for_text("Trade Binder")
 
-    # Click into Trade Binder
+    # Click into Trade Binder, which opens as its pages
     harness.click_by_text("Trade Binder")
-    harness.wait_for_visible(".binder-line")
+    harness.wait_for_visible(".pocket")
 
-    # Click Add Cards
-    harness.click_by_text("Add Cards")
+    # Open Add cards and search the free copies
+    harness.click_by_selector('.phead button:has-text("Add cards")')
+    harness.wait_for_visible("#add-cards-form")
+    harness.fill_by_selector("#picker-search", "pr")
+    harness.click_by_selector('#picker-dropdown :text("Preacher of the Schism")')
 
-    # Wait for add-cards modal
-    harness.wait_for_visible("#add-cards-modal.active")
+    # File the picked copies
+    harness.click_by_selector("#add-picked")
+    harness.wait_for_hidden("#add-cards-form")
 
-    # Type search term
-    harness.fill_by_placeholder("Search by name...", "pr")
-
-    # Wait for picker results to load
-    harness.wait_for_text("Preacher of the Schism")
-
-    # Click to select the card
-    harness.click_by_text("Preacher of the Schism")
-
-    # Click Add Selected
-    harness.click_by_text("Add Selected")
-
-    # Wait for modal to close and binder to refresh
-    harness.wait_for_hidden("#add-cards-modal.active")
-
-    # Verify the card now appears in the binder's card list
-    harness.wait_for_visible('.binder-line[data-card-name="Preacher of the Schism"]')
-    harness.assert_visible('.card-count:text-is("7 cards")')
+    # Verify the card is now listed and counted
+    harness.click_by_selector("#view-list-btn")
+    harness.wait_for_visible('.ctable .trow:has-text("Preacher of the Schism")')
+    harness.assert_visible('.phead .stats:has-text("7 cards")')
 
     harness.screenshot("final_state")

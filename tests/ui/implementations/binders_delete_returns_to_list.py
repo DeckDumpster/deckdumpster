@@ -10,12 +10,14 @@ def steps(harness):
     # start_page: /binders — auto-navigated by test runner.
     harness.wait_for_text("Foil Collection")
 
-    # Click into Foil Collection detail
+    # Click into Foil Collection
     harness.click_by_text("Foil Collection")
-    harness.wait_for_visible("#binder-head")
+    harness.wait_for_visible('#binder-name:text-is("Foil Collection")')
 
-    # Click Delete Binder (confirm dialog auto-accepted)
-    harness.click_by_text("Delete Binder")
+    # Delete it from the header's menu, and confirm in the sheet
+    harness.click_by_selector('[aria-label="More"]')
+    harness.click_by_text("Delete binder…")
+    harness.click_by_selector("#delete-binder")
 
     # Verify we return to the list page, with one binder left
     harness.wait_for_visible("#binder-grid")

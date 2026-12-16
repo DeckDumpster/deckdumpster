@@ -11,6 +11,7 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 from tests.test_page_header import PATHS, STATIC, _get, server  # noqa: F401
+from tests.viewport import resize
 
 #: A selector naming the class: `.empty-state`, its descendants and its action.
 RULE = re.compile(r"\.empty-state")
@@ -135,6 +136,13 @@ def _act(page, sentence):
     state.locator(".empty-state-action").click()
 
 
+def _add_to_an_empty_container(page, kind):
+    """The binder and box pages are built from the shared parts, whose empty state is `.empty`."""
+    state = page.locator(".empty", has_text=f"No cards in this {kind} yet.")
+    state.get_by_role("button", name="Add cards").click()
+    page.wait_for_selector("#add-cards-form")
+
+
 @pytest.mark.parametrize("path, sentence, opened", [
     ("/binders", "No binders yet.", "#binder-modal.active"),
     ("/boxes", "No boxes yet.", "#box-modal.active"),
@@ -209,8 +217,7 @@ def test_an_empty_binder_offers_to_add_a_card(browser_page):
     assert binder.ok
     try:
         browser_page.goto(f"/binders/{binder.json()['id']}")
-        _act(browser_page, "No cards in this binder yet.")
-        browser_page.wait_for_selector("#add-cards-modal.active")
+        _add_to_an_empty_container(browser_page, "binder")
     finally:
         browser_page.request.delete(f"/api/binders/{binder.json()['id']}")
 
@@ -291,8 +298,7 @@ def test_an_empty_box_offers_to_add_a_card(browser_page):
     assert box.ok
     try:
         browser_page.goto(f"/boxes/{box.json()['id']}")
-        _act(browser_page, "No cards in this box yet.")
-        browser_page.wait_for_selector("#add-cards-modal.active")
+        _add_to_an_empty_container(browser_page, "box")
     finally:
         browser_page.request.delete(f"/api/boxes/{box.json()['id']}")
 
@@ -811,7 +817,7 @@ def test_cards_a_row_stops_at_its_ends_and_is_kept_for_each_width(gallery):
     for _ in range(4):
         page.click(f"{wide} button[aria-label='More a row']")
 
-    page.set_viewport_size({"width": 390, "height": 844})
+    resize(page, 390, 844)
     assert not page.locator(f"{wide} .gridsize").is_visible()
     assert _per_row(page) == 2
     page.click(f"{LIST} [data-view-menu]")
@@ -824,7 +830,7 @@ def test_cards_a_row_stops_at_its_ends_and_is_kept_for_each_width(gallery):
     page.wait_for_selector("[data-part=review] .review")
     _view(page, "Grid")
     assert _per_row(page) == 3
-    page.set_viewport_size({"width": 1280, "height": 812})
+    resize(page, 1280, 812)
     assert _per_row(page) == 5
 
 
