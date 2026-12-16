@@ -23,6 +23,7 @@ from mtg_collector.db.models import (
     PrintingRepository,
 )
 
+PATHS = ("/set-value",)
 ROWS = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "shots-set-value.json"
 SEEN = "2026-12-15T00:00:00Z"
 
