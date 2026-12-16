@@ -874,7 +874,7 @@ def test_the_page_is_built_from_the_shared_parts(server, path):  # noqa: F811
     # The tile and the card sheet are the card parts', never the page's own markup.
     for part in ('class="btn', 'class="tabs"', "DD.card.binderTile(", "DD.card.sheet.open("):
         assert part in html, part
-    assert 'class="bt' not in html and 'class="pips"' not in html
+    assert not re.search(r'class="(bt|pips)[ "$]', html)
     styles = "".join(re.findall(r"<style>(.*?)</style>", html, re.S))
     assert styles and ":hover" not in _media_free(styles)
     assert [f for f in lint(STATIC) if f.file == "boosters.html"] == []
