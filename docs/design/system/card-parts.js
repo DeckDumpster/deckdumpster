@@ -199,7 +199,7 @@
   // The market price links to the printing on Scryfall.
   const priceLine = (p, c) => {
     const sf = `https://scryfall.com/card/${(c.set_code || p.set).toLowerCase()}/${p.cn}`;
-    return `<dl class="pprice"><div><dt>Market</dt><dd>${p.tcg != null ? `<a class="num" href="${sf}" target="_blank" rel="noopener" title="TCGplayer market price, on Scryfall">${DD.card.money(p.tcg)}</a>` : '<span class="muted">—</span>'}</dd></div></dl>`;
+    return `<div class="pmeta pprice">Market ${p.tcg != null ? `<a class="num" href="${sf}" target="_blank" rel="noopener" title="TCGplayer market price, on Scryfall">${DD.card.money(p.tcg)}</a>` : '—'}</div>`;
   };
   function html(c, face) {
     const p = pOf(c), card = { name: c.name.split(' // ')[0] }, two = TWO_FACED.includes(c.layout);
@@ -218,8 +218,9 @@
         ${two ? `<button class="btn btn-ghost flip" data-act="flip" title="Show ${esc(faces[face ? 0 : 1])}">↻ Flip</button>` : ''}
         <div class="cap"><div class="pset">${Q.set(p)}</div>
           <div class="pmeta pline">${Q.setmark(p)}${Q.treatments(p)}</div>
-          <div class="pmeta">${Q.rarity(p.rarity)} · ${Q.artist(p.artist)} · ${fin}</div></div>
-        ${priceLine(p, c)}</div>
+          <div class="pmeta">${Q.rarity(p.rarity)} · ${Q.artist(p.artist)} · ${fin}</div>
+          ${priceLine(p, c)}</div>
+        </div>
       <div class="main">
         <div class="oracle"><p class="rules">${DD.card.rules(texts[face] ?? texts[0])}</p>${pt}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${kws}</div>
         ${ctx.extra ? ctx.extra(c) : ''}
