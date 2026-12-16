@@ -1,15 +1,13 @@
 start_page: /orders/1
 involves:
-  - 'condition dropdown (select[data-field="condition"]) on a card row'
-  - 'finish dropdown (select[data-field="finish"]) on a card row'
-  - 'auto-save triggers on change event without explicit save button'
+  - 'a card row (.trow[data-i]) opens the card sheet (.sheet)'
+  - 'condition select (.sheet select[data-ed="condition"])'
+  - 'finish select (.sheet select[data-ed="finish"])'
+  - 'a "Saved" toast (.toast) after each change'
 fixture_data:
   card_name: "Cathar Commando"
-  card_id: 39
   new_condition: "Lightly Played"
-  new_finish: "foil"
+  new_finish: "Foil"
 notes: >
-  Navigate to /orders/1. Wait for card rows to load. Find the
-  condition dropdown for card ID 39 (Cathar Commando) and select
-  "Lightly Played". Find the finish dropdown for the same card and
-  select "foil". Reload the page and verify both values persisted.
+  Open the Cathar Commando row, set both selects, waiting for "Saved"
+  after each. Reload, open the row again and read both selects.

@@ -2,8 +2,8 @@
 
 The `[shots]` argv of .spira/testenv.toml (`testenv shots`). Everything it needs is
 in the test image: it makes a throwaway database from the test fixture plus
-tests/fixtures/shots-seed.json (a deck and a cube; a capture of `/` alone is filled by
-shots_home.py instead), serves it with the tree's own
+tests/fixtures/shots-seed.json (a deck and a cube; a capture of `/` or of `/orders/118`
+alone is filled by shots_home.py or shots_order.py instead), serves it with the tree's own
 server (single-tenant mode: the one configured tenant, no production data), checks
 every page answers 200, then runs $SHOTS_CAPTURE on Playwright's bundled node.
 No network, podman or systemd.
@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def build_db(path: Path, pages: list[str] | None = None) -> None:
-    """The database the captures are served from; `/` alone has its own figures."""
+    """The database the captures are served from; some pages alone have their own figures."""
     from mtg_collector.db.models import (
         STATE_NAME_TO_ID,
         CollectionEntry,
@@ -48,9 +48,12 @@ def build_db(path: Path, pages: list[str] | None = None) -> None:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     init_db(conn)
-    if pages == ["/"]:
-        import shots_home  # beside this script
-        shots_home.fill(conn)
+    import shots_home  # beside this script
+    import shots_order
+
+    own = {"/": shots_home.fill, shots_order.PATH: shots_order.fill}
+    if pages and len(pages) == 1 and pages[0] in own:
+        own[pages[0]](conn)
         conn.commit()
         conn.close()
         return
