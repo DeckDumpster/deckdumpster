@@ -973,6 +973,32 @@ def test_a_correction_makes_the_pick_the_persons_and_it_files(photos, monkeypatc
     assert len(filed(photos)) == 1
 
 
+def test_a_refinished_card_waits_for_a_person_again(photos):
+    image_id = recognised(photos)
+    confirm(photos, image_id)
+    post(photos, "batch-ingest")
+    post(photos, "refinish", image_id=image_id)
+
+    post(photos, "batch-ingest")
+
+    assert filed(photos) == []
+    for photo in both_reads(photos, image_id):
+        assert photo["cards"][0]["picked_by"] == "recognition"
+
+
+def test_removing_a_card_leaves_the_others_who_picked_them(photos):
+    image_id = recognised(photos)
+    mcp_world.execute(
+        photos.db,
+        "UPDATE ingest_images SET disambiguated = ?, picked_by_person = ? WHERE id = ?",
+        (json.dumps([BRIMSTONE_ROE, BRIMSTONE_ROE]), json.dumps([False, True]), image_id))
+
+    post(photos, "remove-card", image_id=image_id, card_idx=0)
+    post(photos, "batch-ingest")
+
+    assert len(filed(photos)) == 1
+
+
 def test_filing_marks_a_resent_image_filed_once_its_first_copy_is_deleted(photos):
     first = recognised(photos)
     [copy_id] = photos.ok("confirm_photo_cards", id=first)["copy_ids"]

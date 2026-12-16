@@ -1289,6 +1289,17 @@ def test_the_header_menu_holds_the_pages_and_the_recognition_cost(page, ingest):
         ["Add photos…", "Add by corners…", "Batches", "Recognition cost: ~$0.4200"])
 
 
+def test_the_header_menu_shows_no_recognition_cost_before_it_is_known(page, ingest):
+    page.route("**/api/ingest2/usage-stats", lambda route: None)  # never answers
+    ingest.add(1, _slot())
+    _review(page)
+
+    page.locator("#head").get_by_role("button", name="More").click()
+
+    expect(page.locator(".menu-list [role=menuitem]")).to_have_text(
+        ["Add photos…", "Add by corners…", "Batches"])
+
+
 def test_on_a_phone_review_does_not_scroll_and_its_menu_and_compare_work_by_tap(browser):
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
     page = ctx.new_page()

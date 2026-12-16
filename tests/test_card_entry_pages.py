@@ -114,7 +114,7 @@ def test_the_printing_search_counts_the_owned_copies_of_each_printing(db):
 
 
 @pytest.mark.parametrize("query,found", [
-    ("M10 2", ["bolt-m10"]), ("isd 3", ["geist-isd"]), ("isd 999", [])])
+    ("M10 2", ["bolt-m10"]), ("M10 0002", ["bolt-m10"]),("isd 3", ["geist-isd"]), ("isd 999", [])])
 def test_the_printing_search_takes_a_set_and_number(db, query, found):
     answer = _ask(db, "POST", "/api/ingest2/search-card", {"query": query})
     assert [c["printing_id"] for c in answer["candidates"]] == found

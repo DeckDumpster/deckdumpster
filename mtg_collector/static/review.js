@@ -173,8 +173,8 @@
       actions: phone.matches ? [file] : [upload, file],
       more: [
         { label: 'Add photos…', href: '/upload' }, { label: 'Add by corners…', href: '/ingest-corners' },
-        { label: 'Batches', href: '/batches' }, '-',
-        { label: `Recognition cost: ~$${(USAGE?.estimated_cost_usd ?? 0).toFixed(4)}`, onSelect: openUsage },
+        { label: 'Batches', href: '/batches' },
+        ...(USAGE ? ['-', { label: `Recognition cost: ~$${USAGE.estimated_cost_usd.toFixed(4)}`, onSelect: openUsage }] : []),
       ],
     });
     if (failed) $('head').querySelector('.stats').lastElementChild.classList.add('bad');

@@ -626,7 +626,10 @@ def _local_set_number_search(conn, query):
     named_set = SetRepository(conn).get(words[0].lower())
     if not named_set:
         return []
-    printing = PrintingRepository(conn).get_by_set_cn(named_set.set_code, words[1])
+    printings = PrintingRepository(conn)
+    # As typed, else without the zeros a card prints in front of its number.
+    printing = (printings.get_by_set_cn(named_set.set_code, words[1])
+                or printings.get_by_set_cn(named_set.set_code, words[1].lstrip("0")))
     data = printing and printing.get_card_data()
     if not data:
         return []
