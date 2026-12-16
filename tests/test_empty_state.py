@@ -135,6 +135,13 @@ def _act(page, sentence):
     state.locator(".empty-state-action").click()
 
 
+def _add_to_an_empty_container(page, kind):
+    """The binder and box pages are built from the shared parts, whose empty state is `.empty`."""
+    state = page.locator(".empty", has_text=f"No cards in this {kind} yet.")
+    state.get_by_role("button", name="Add cards").click()
+    page.wait_for_selector("#add-cards-form")
+
+
 @pytest.mark.parametrize("path, sentence, opened", [
     ("/binders", "No binders yet.", "#binder-modal.active"),
     ("/boxes", "No boxes yet.", "#box-modal.active"),
@@ -209,8 +216,7 @@ def test_an_empty_binder_offers_to_add_a_card(browser_page):
     assert binder.ok
     try:
         browser_page.goto(f"/binders/{binder.json()['id']}")
-        _act(browser_page, "No cards in this binder yet.")
-        browser_page.wait_for_selector("#add-cards-modal.active")
+        _add_to_an_empty_container(browser_page, "binder")
     finally:
         browser_page.request.delete(f"/api/binders/{binder.json()['id']}")
 
@@ -291,8 +297,7 @@ def test_an_empty_box_offers_to_add_a_card(browser_page):
     assert box.ok
     try:
         browser_page.goto(f"/boxes/{box.json()['id']}")
-        _act(browser_page, "No cards in this box yet.")
-        browser_page.wait_for_selector("#add-cards-modal.active")
+        _add_to_an_empty_container(browser_page, "box")
     finally:
         browser_page.request.delete(f"/api/boxes/{box.json()['id']}")
 

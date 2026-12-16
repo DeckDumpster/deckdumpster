@@ -95,8 +95,6 @@ const CARD_COMPARE = {
     || cardByName(a, b),
 };
 
-const CARD_GROUPS = [['type', 'Group: type'], ['set', 'Group: set']];
-
 // The basic lands a list collapses; the same test CubeRepository.build_from_rule applies.
 const isBasicLand = c => (c.type_line || '').startsWith('Basic') && (c.type_line || '').includes('Land');
 
@@ -143,7 +141,7 @@ function renderCardGrid(container, cards, cols, opts) {
   const cardWidthPct = `calc((100% - ${(cols - 1) * gap}px) / ${cols})`;
   container.innerHTML = cards.map((c, idx) => {
     const imgSrc = (c.image_uri || '').replace('/large/', '/normal/');
-    const rarityColor = typeof getRarityColor === 'function' ? getRarityColor(c.rarity) : '#555';
+    const rarityColor = typeof getRarityColor === 'function' ? getRarityColor(c.rarity) : 'var(--border-color)';
     return `<div class="grid-card" data-idx="${idx}" style="width:${cardWidthPct}">
         <div class="grid-card-img" style="--rarity-color:${rarityColor}">
           ${imgSrc ? `<img src="${imgSrc}" loading="lazy" alt="${esc(c.name)}">` : ''}${opts.badgesHtml ? opts.badgesHtml(c) : ''}
@@ -210,43 +208,6 @@ function viewToggleHtml(view) {
       <svg width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="1" width="6" height="6" rx="1" fill="currentColor"/><rect x="1" y="9" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/></svg>
     </button>
   </div>`;
-}
-
-/* ── The list's own controls: view, columns, sort and grouping ── */
-function cardSortSelectsHtml(state, sorts = CARD_SORTS) {
-  const select = (id, value, options) => `<select id="${id}" aria-label="${id}">${options.map(([v, t]) =>
-    `<option value="${v}" ${v === value ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-  return select('sort', state.sort, sorts) + select('group', state.group, CARD_GROUPS);
-}
-
-/* Wire viewToggleHtml, gridColControlHtml and cardSortSelectsHtml: each choice goes into
-   `state` (view, cols, sort, group), is saved under `keys` of the same names, and redraws. */
-function wireCardListControls(state, keys, redraw) {
-  const el = id => document.getElementById(id);
-  const choose = (field, value) => {
-    state[field] = value;
-    localStorage.setItem(keys[field], value);
-  };
-  const setView = v => {
-    choose('view', v);
-    el('view-list-btn').classList.toggle('active', v === 'list');
-    el('view-grid-btn').classList.toggle('active', v === 'grid');
-    el('grid-size-wrap').style.display = v === 'grid' ? '' : 'none';
-    redraw();
-  };
-  const setCols = n => {
-    choose('cols', n);
-    showGridCols(n);
-    redraw();
-  };
-  el('view-list-btn').addEventListener('click', () => setView('list'));
-  el('view-grid-btn').addEventListener('click', () => setView('grid'));
-  el('col-minus').addEventListener('click', () => { if (state.cols > CARD_GRID_COL_MIN) setCols(state.cols - 1); });
-  el('col-plus').addEventListener('click', () => { if (state.cols < CARD_GRID_COL_MAX) setCols(state.cols + 1); });
-  showGridCols(state.cols);
-  for (const field of ['sort', 'group']) {
-    el(field).addEventListener('change', e => { choose(field, e.target.value); redraw(); });
-  }
 }
 
 /* ── The swap-printing modal ── */
@@ -488,8 +449,8 @@ function menuHtml(id, label, items, className = '') {
 
 // One listener for every menu on the page: its button toggles it, any other click closes.
 document.addEventListener('click', e => {
-  const button = e.target.closest('[aria-haspopup="menu"]');
-  for (const open of document.querySelectorAll('[aria-haspopup="menu"]')) {
+  const button = e.target.closest('.menu-wrap > [aria-haspopup="menu"]');
+  for (const open of document.querySelectorAll('.menu-wrap > [aria-haspopup="menu"]')) {
     const show = open === button && open.getAttribute('aria-expanded') !== 'true';
     open.setAttribute('aria-expanded', show);
     open.nextElementSibling.hidden = !show;

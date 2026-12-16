@@ -1,7 +1,7 @@
 start_page: /binders
 involves:
   - "binder-card link for 'Trade Binder' on /binders"
-  - ".binder-line rows, each with a .binder-select checkbox"
+  - "List view rows (.ctable .trow), each with a [data-pick] checkbox once Select is on"
   - "#remove-selected button"
   - "it sends DELETE to /api/binders/{id}/cards"
   - "after remove, the binder page re-reads with the updated card count"
@@ -9,7 +9,6 @@ fixture_data:
   binder: "Trade Binder (id 1) with 6 cards"
   card_to_remove: "Acrobatic Cheerleader (id 9)"
 notes: >
-  1. Click "Trade Binder" in list. 2. Wait for the rows to load.
-  3. Click the checkbox on the Acrobatic Cheerleader row. 4. Click "Remove
-  Selected". 5. Verify the card count decreases and the card is
-  removed from the list.
+  1. Click "Trade Binder" in list; it opens as its pages. 2. Choose the List
+  view. 3. Click "Select" and check the Acrobatic Cheerleader row. 4. Click
+  "Remove". 5. Verify the count decreases and the row is gone.

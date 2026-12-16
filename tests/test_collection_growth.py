@@ -331,6 +331,16 @@ class TestFilteredRequestsGoTheOtherWay:
         assert body["tcg_values"][-1] == 6.00
         assert body["earliest"] == _day(-10)
 
+    def test_a_box_term_narrows_the_series_to_that_box(self, db_path, conn):
+        conn.execute("INSERT INTO boxes (id, name, created_at, updated_at) VALUES (1, 'Shoebox', 'x', 'x')")
+        conn.execute("UPDATE collection SET box_id = 1 WHERE printing_id IN"
+                     " (SELECT printing_id FROM printings WHERE collector_number = '1')")
+        conn.commit()
+
+        body = _growth(db_path, q='box:"Shoebox"')
+        assert body["counts"][-1] == 2
+        assert body["tcg_values"][-1] == 6.00
+
     def test_a_filter_does_not_read_the_stored_table(self, db_path, conn):
         """Sabotage the table, then filter: a filtered answer that changed
         would mean the fast path leaked into a query it cannot serve."""

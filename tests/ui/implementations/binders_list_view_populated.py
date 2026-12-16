@@ -26,10 +26,10 @@ def steps(harness):
     harness.click_by_text("Foil Collection")
     harness.wait_for_visible('#binder-name:text-is("Foil Collection")')
 
-    # A row shows the copy's status and price; the page bar shows the total
-    row = '.binder-line[data-card-name="Artist\'s Talent"]'
-    harness.assert_visible(f'{row} .copy-status:text-is("Owned")')
-    harness.assert_visible(f'{row} .price:text-is("$10.46")')
+    # A List row shows the copy's price; the header shows the total
+    harness.click_by_selector("#view-list-btn")
+    row = '.ctable .trow:has-text("Artist\'s Talent")'
+    harness.assert_visible(f'{row} .c-price:has-text("$10.46")')
     harness.assert_visible('#binder-value:text-is("$10.46")')
 
     harness.screenshot("final_state")

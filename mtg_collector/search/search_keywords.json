@@ -16,6 +16,7 @@
   {"canonical":"added","aliases":["added"],"operators":[":","=","!=","<",">","<=",">="],"help":"Date a card was added to your collection (today, yesterday, 7d, 2024, 2024-03, 2024-01-01), in your local timezone"},
   {"canonical":"deck","aliases":["deck"],"operators":[":","=","!="],"help":"Deck assignment by name (deck:* for any deck, deck!=* for none)"},
   {"canonical":"binder","aliases":["binder"],"operators":[":","=","!="],"help":"Binder assignment by name (binder:* for any binder, binder!=* for none)"},
+  {"canonical":"box","aliases":["box"],"operators":[":","=","!="],"help":"Box assignment by name (box:* for any box, box!=* for none)"},
   {"canonical":"cube","aliases":["cube"],"operators":[":","=","!="],"help":"Cube holding the copy, by name or id (cube:legacy, cube:3, cube:* for any cube, cube!=* for none)"},
   {"canonical":"artist","aliases":["a","artist"],"operators":[":","=","!="],"help":"Artist name"},
   {"canonical":"mana","aliases":["m","mana"],"operators":[":","=","!="],"help":"Mana cost (uses mana symbols, m:{R}{R})"},
