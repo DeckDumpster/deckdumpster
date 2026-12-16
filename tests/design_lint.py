@@ -50,6 +50,8 @@ WORD = re.compile(r"(?<![\w#.-])[a-zA-Z]+(?![\w(-])")
 
 #: A value the script computes (`${...}`): allowed alone, not with a unit of its own.
 HOLE = "¤"
+#: SVG and HTML attributes that paint without CSS.
+PAINT = ("fill", "stroke", "stop-color", "flood-color", "lighting-color", "color", "bgcolor")
 KEYWORDS = frozenset({"inherit", "initial", "unset", "revert", HOLE, "V"})
 SIZE_TOKEN = re.compile(
     rf"^-?(?:\d*\.?\d+|{HOLE})(?:px|rem|em|ex|ch|pt|pc|%|vw|vh|vmin|vmax|cm|mm|in|q|lh|rlh|cqw|cqi)$"
@@ -137,6 +139,7 @@ class _Page(HTMLParser):
     def __init__(self, text: str):
         super().__init__()
         self.loads, self.styles, self.attributes, self.scripts = [], [], [], []
+        self.paints = []
         self._inside = None
         self.feed(text)
         self.close()
@@ -148,10 +151,15 @@ class _Page(HTMLParser):
             self.loads.append(a["href"])
         if tag == "script" and a.get("src"):
             self.loads.append(a["src"])
-        if a.get("style"):
-            raw = self.get_starttag_text()
-            at = re.search(r"\sstyle\s*=", raw, re.I)
-            self.attributes.append((line + raw[: at.end()].count("\n"), a["style"]))
+        for name, value in a.items():
+            if value and (name == "style" or name in PAINT):
+                raw = self.get_starttag_text()
+                at = re.search(rf"\s{name}\s*=", raw, re.I)
+                where = line + raw[: at.end()].count("\n")
+                if name == "style":
+                    self.attributes.append((where, value))
+                else:
+                    self.paints.append((where, name, value))
         if tag in ("style", "script"):
             self._inside = tag
 
@@ -309,43 +317,121 @@ def _tokenize_js(text: str) -> tuple[str, list[tuple[int, str]]]:
     return "".join(code), strings
 
 
+def _operand(code: str, at: int) -> int:
+    """Where the name, call, index or parenthesised expression starting at `at` ends."""
+    depth, i = 0, at
+    while i < len(code):
+        c = code[i]
+        if c in "([":
+            depth += 1
+        elif c in ")]":
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and not (c.isalnum() or c in "_$."):
+            break
+        i += 1
+    return i
+
+
+def _concatenations(code: str, strings: list):
+    """Each run of `'…' + x + '…'` as one string, a hole for each part that is not a literal.
+
+    Yields (position in the code, the joined string, the line of each offset in it).
+    """
+    literal = re.compile(r"§(\d+)§")
+    absorbed = set()
+    for first in literal.finditer(code):
+        if first.start() in absorbed:
+            continue
+        leading = HOLE if code[: first.start()].rstrip().endswith("+") else ""
+        parts, lines = [leading], []
+        match, at = first, first.start()
+        while True:
+            if match:
+                absorbed.add(match.start())
+                line, string = strings[int(match[1])]
+                lines.append((sum(map(len, parts)), line))
+                parts.append(string)
+                at = match.end()
+                # A template's `${...}` code follows its placeholder.
+                while (group := re.compile(r"\s*\(").match(code, at)) is not None:
+                    at = _operand(code, group.end() - 1)
+            plus = re.compile(r"\s*\+(?![+=])\s*").match(code, at)
+            if not plus:
+                break
+            match = literal.match(code, plus.end())
+            if not match:
+                at = _operand(code, plus.end())
+                if at == plus.end():
+                    break
+                parts.append(HOLE)
+        yield first.start(), "".join(parts), lines
+
+
+def _line_of(joined: str, lines: list, offset: int) -> int:
+    start, line = max((s, n) for s, n in lines if s <= offset or s == lines[0][0])
+    return line + joined.count("\n", start, offset)
+
+
 def _js(text: str, first_line: int = 1):
     """(line, kind, literal) for the styling a script writes."""
     code, strings = _tokenize_js(text)
 
-    def at(index, offset=0):
-        line, string = strings[index]
-        return first_line + line - 1 + string.count("\n", 0, offset)
-
-    for index, (_, string) in enumerate(strings):
+    for index, (line, string) in enumerate(strings):
         # A string that is nothing but a colour is one, wherever it ends up.
         whole = string.strip()
         selector = re.search(rf"(?:querySelector(?:All)?|closest|matches|\$)\(\s*§{index}§", code)
         if not selector and (HEX.fullmatch(whole) or COLOUR_FUNCTION.fullmatch(whole)):
-            yield at(index), "colour", whole
-        for match in re.finditer(r"""(?<![\w-])style\s*=\s*(["'])(.*?)(?:\1|$)""", string, re.S):
-            for line, kind, literal in _css(match[2]):
-                yield at(index, match.start(2)) + line - 1, kind, literal
-        for match in re.finditer(r"<style[^>]*>(.*?)(?:</style>|$)", string, re.S):
-            for line, kind, literal in _css(match[1]):
-                yield at(index, match.start(1)) + line - 1, kind, literal
-        if re.match(r"""\s*[.#:@*\w\s,>+~\-\[\]="'()]*\{[^{}]*[\w-]\s*:[^{}]*\}""", string):
-            for line, kind, literal in _css(string):
-                yield at(index) + line - 1, kind, literal
+            yield first_line + line - 1, "colour", whole
 
-    # `el.style.x = …`, `style.setProperty`, `setAttribute('style', …)`, and the same
-    # names as object keys or variables (a chart's `color`, a canvas's `fillStyle`).
-    for match in re.finditer(r"\.style\.(\w+)\s*\+?=(?!=)\s*([^;\n]*)", code):
-        prop = re.sub(r"[A-Z]", lambda m: "-" + m[0].lower(), match[1])
-        for found in re.finditer(r"§(\d+)§", match[2]):
-            index = int(found[1])
-            yield from _assigned(prop, strings[index][1], at(index))
-    for match in re.finditer(r"\.(setProperty|setAttribute)\(\s*§(\d+)§\s*,\s*§(\d+)§", code):
-        name, index = strings[int(match[2])][1], int(match[3])
+    chains = list(_concatenations(code, strings))
+    for _, joined, lines in chains:
+        def at(offset):
+            return first_line + _line_of(joined, lines, offset) - 1
+
+        blocks = [
+            *re.finditer(r"""(?<![\w-])style\s*=\s*(["'])(.*?)(?:\1|$)""", joined, re.S),
+            *re.finditer(r"<style([^>]*)>(.*?)(?:</style>|$)", joined, re.S),
+        ]
+        for match in blocks:
+            for line, kind, literal in _css(match[2]):
+                yield at(match.start(2)) + line - 1, kind, literal
+        if re.match(r"""\s*[.#:@*\w\s,>+~\-\[\]="'()]*\{[^{}]*[\w-]\s*:[^{}]*\}""", joined):
+            for line, kind, literal in _css(joined):
+                yield at(0) + line - 1, kind, literal
+        for tag in re.finditer(r"<[a-zA-Z][^<>]*", joined):
+            for match in re.finditer(rf"""\s({"|".join(PAINT)})\s*=\s*(["'])(.*?)\2""", tag[0]):
+                yield from _assigned(match[1], match[3], at(tag.start() + match.start(3)))
+
+    def written(prop, start, end):
+        """The values a statement's right-hand side can write to `prop`."""
+        for position, joined, lines in chains:
+            if start <= position < end:
+                yield from _assigned(prop, joined, first_line + lines[0][1] - 1)
+
+    def kebab(name):
+        return re.sub(r"[A-Z]", lambda m: "-" + m[0].lower(), name)
+
+    # `el.style.x = …`, `el.style['x'] = …`, `Object.assign(el.style, …)`, `setProperty`,
+    # `setAttribute('style', …)`, and the same names as object keys or variables (a chart's
+    # `color`, a canvas's `fillStyle`).
+    for match in re.finditer(r"\.style(?:\.(\w+)|\[\s*§(\d+)§\s*\])\s*\+?=(?!=)\s*([^;\n]*)", code):
+        prop = match[1] or strings[int(match[2])][1]
+        yield from written(kebab(prop), match.start(3), match.end(3))
+    for match in re.finditer(r"Object\.assign\(\s*[\w$.]*\.style\s*,\s*\{([^{}]*)\}", code):
+        for entry in re.finditer(r"(?:(\w+)|§(\d+)§)\s*:\s*([^,]*)", match[1]):
+            prop = entry[1] or strings[int(entry[2])][1]
+            start = match.start(1)
+            yield from written(kebab(prop), start + entry.start(3), start + entry.end(3))
+    for match in re.finditer(r"\.(setProperty|setAttribute)\(\s*§(\d+)§\s*,\s*([^;\n]*)", code):
+        name = strings[int(match[2])][1]
         if match[1] == "setProperty":
-            yield from _assigned(name, strings[index][1], at(index))
+            yield from written(name, match.start(3), match.end(3))
         elif name == "style":
-            yield from _assigned("css-text", strings[index][1], at(index))
+            yield from written("css-text", match.start(3), match.end(3))
+        elif name in PAINT:
+            yield from written(name, match.start(3), match.end(3))
     named = re.compile(
         r"(?<!\.style\.)\b(\w*[cC]olor|fillStyle|strokeStyle|fontSize|borderRadius|font)\s*[:=](?!=)\s*"
         r"(?:§(\d+)§|(\d*\.?\d+)\b)"
@@ -354,7 +440,7 @@ def _js(text: str, first_line: int = 1):
         name = match[1]
         prop = {"fontSize": "font-size", "borderRadius": "border-radius", "font": "font"}.get(name, "color")
         if match[2] is not None:
-            yield from _assigned(prop, strings[int(match[2])][1], at(int(match[2])))
+            yield from written(prop, match.start(2) - 1, match.start(2))
         elif prop in ("font-size", "border-radius") and float(match[3]) != 0:
             line = first_line + code.count("\n", 0, match.start())
             yield line, "radius" if prop == "border-radius" else "type size", match[3]
@@ -378,6 +464,8 @@ def _html(text: str):
         yield from _css(style, line)
     for line, style in page.attributes:
         yield from _css(style, line)
+    for line, name, value in page.paints:
+        yield from _assigned(name, value, line)
     for line, script in page.scripts:
         yield from _js(script, line)
 

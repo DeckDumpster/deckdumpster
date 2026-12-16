@@ -106,21 +106,35 @@ def test_layout_and_variables_pass(tmp_path, css):
     assert _found(_tree(tmp_path, VARIABLES, **{"page.css": css})) == set()
 
 
-@pytest.mark.parametrize("script", [
-    "el.style.color = on ? 'red' : 'var(--text)';",
-    "el.style.borderRadius = '4px';",
-    "el.style.cssText = 'display:none; font-size:12px';",
-    "el.style.setProperty('border-radius', '4px');",
-    "el.setAttribute('style', 'color: navy');",
-    "const colour = '#e94560';",
-    "ctx.fillStyle = 'white';",
-    "const chart = { borderRadius: 4 };",
-    "el.innerHTML = '<i style=\"color:' + c + '; border-radius:2px\"></i>' + '<b style=\"color: tan\">';",
-    "el.innerHTML = `<i style=\"border-radius:${r}px\"></i>`;",
-    "s.textContent = `.x { color: red; }`;",
+@pytest.mark.parametrize("script, literals", [
+    ("el.style.color = on ? 'red' : 'var(--text)';", {"red"}),
+    ("el.style.borderRadius = '4px';", {"4px"}),
+    ("el.style.borderRadius = r + 'px';", {"¤px"}),
+    ("el.style['borderRadius'] = '4px';", {"4px"}),
+    ("Object.assign(el.style, { background: 'red', 'font-size': '12px' });", {"red", "12px"}),
+    ("el.style.cssText = 'display:none; font-size:12px';", {"12px"}),
+    ("el.style.setProperty('border-radius', '4px');", {"4px"}),
+    ("el.setAttribute('style', 'color: navy');", {"navy"}),
+    ("el.setAttribute('fill', 'red');", {"red"}),
+    ("const colour = '#e94560';", {"#e94560"}),
+    ("ctx.fillStyle = 'white';", {"white"}),
+    ("const chart = { borderRadius: 4 };", {"4"}),
+    ("""h = '<i style="color:' + c + '; border-radius:2px">';""", {"2px"}),
+    ("""h = '<i style="width:' + size(w, 2) + 'px;color:red">';""", {"red"}),
+    ("""h = '<div style="' + 'font-size:12px' + '">';""", {"12px"}),
+    ("""h = f('<b style="color: tan">') + `<i style="color:${c}` + ';border-radius:3px">';""", {"tan", "3px"}),
+    ("""h = `<i style="border-radius:${r}px"></i>`;""", {"¤px"}),
+    ("""h = '<svg><rect fill="red" stroke="none"/></svg>';""", {"red"}),
+    ("s.textContent = `.x { color: red; }`;", {"red"}),
 ])
-def test_what_a_script_writes_is_read(tmp_path, script):
-    assert len(_found(_tree(tmp_path, VARIABLES, **{"page.js": script}))) >= 1
+def test_what_a_script_writes_is_read(tmp_path, script, literals):
+    found = _found(_tree(tmp_path, VARIABLES, **{"page.js": script}))
+    assert {literal for _, _, literal in found} == literals
+
+
+def test_a_paint_attribute_in_a_page_is_read(tmp_path):
+    page = (PAGE % VARIABLES) + '<svg>\n<rect fill="#fff" stroke="currentColor"/></svg>'
+    assert _found(_tree(tmp_path, VARIABLES, **{"page.html": page})) == {("page.html", 13, "#fff")}
 
 
 @pytest.mark.parametrize("script", [
