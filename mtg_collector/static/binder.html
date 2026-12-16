@@ -6,57 +6,38 @@
 <link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Binder - MTG Collection</title>
+<title>Binder — deckdumpster</title>
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
 <link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
-<link rel="stylesheet" href="/static/base.css">
-<link rel="stylesheet" href="/static/shared.css">
-<link rel="stylesheet" href="/static/shared-card-table.css">
-<link rel="stylesheet" href="/static/shared-card-modal.css">
-<link rel="stylesheet" href="/static/card-list-view.css">
-<link rel="stylesheet" href="/static/deck-builder.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
 <link rel="stylesheet" href="/static/card-entry.css">
 <link rel="stylesheet" href="/static/container-page.css">
 </head>
 <body>
 
-<div class="site-header">
-  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
-  <a href="/collection">Collection</a>
-  <a href="/decks">Decks</a>
-  <a href="/cubes">Cubes</a>
-  <a href="/deck-builder">Build</a>
-  <a href="/binders">Binders</a>
-  <a href="/boxes">Boxes</a>
-  <a href="/sealed">Sealed</a>
-  <a href="/orders">Orders</a>
-  <a href="/sets">Sets</a>
-</div>
+<div class="site" data-current="/binders"></div>
 
-<div id="main"><div class="loading-state"><span class="spinner"></span> Loading...</div></div>
+<div id="head"></div>
+<p class="notes" id="notes" hidden></p>
 
-<div class="modal-backdrop" id="binder-modal">
-  <div class="edit-modal">
-    <h3>Edit Binder</h3>
-    <div id="binder-fields"></div>
-    <p class="error" id="edit-error"></p>
-    <div class="form-actions"><button id="save-binder">Save</button><button class="secondary" data-close>Cancel</button></div>
-  </div>
-</div>
+<div class="stickybar"><div class="toolbar">
+  <div class="search"><input class="field" id="q" aria-label="Search"><span class="tcount" id="tcount"></span></div>
+  <button type="button" class="btn" id="selbtn" aria-pressed="false"></button>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <span id="gridsize" hidden></span>
+  <button type="button" class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div></div>
+<p class="error" id="card-error" role="alert"></p>
+<main id="cards"><div class="empty"><p>Loading…</p></div></main>
+<div class="selbar" id="selbar" hidden></div>
 
-<div class="modal-backdrop" id="add-cards-modal">
-  <div class="edit-modal">
-    <h3>Add Cards to Binder</h3>
-    <div class="form-group"><label for="picker-search">Search your collection</label><input type="text" id="picker-search" placeholder="Search by name..."></div>
-    <div class="picker-cards" id="picker-cards"></div>
-    <p class="error" id="add-error"></p>
-    <div class="form-actions"><button id="add-picked">Add Selected</button><button class="secondary" data-close>Cancel</button></div>
-  </div>
-</div>
-
-<script src="/static/shared.js"></script>
-<script src="/static/shared-card-table.js"></script>
-<script src="/static/shared-card-modal.js"></script>
+<script src="/static/components.js"></script>
+<script src="/static/copy-status.js"></script>
+<script src="/static/card-parts.js"></script>
+<script src="/static/card-table.js"></script>
+<script src="/static/card-columns.js"></script>
 <script src="/static/card-list-view.js"></script>
 <script src="/static/binder-form.js"></script>
 <script src="/static/card-entry.js"></script>

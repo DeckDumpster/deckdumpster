@@ -27,8 +27,9 @@
                                            [{finish, qty}], one per finish the printing exists in; a
                                            second argument adds a page's own states (see binderTile)
    DD.card.binder(root, cardOf, onPip)     onPip(card, finish) for a tapped pip
-   DD.card.gridSize(onChange, range?)      the cards-a-row control, kept on this device; range()
-                                           is {key, start, max} where a page has its own */
+   DD.card.gridSize(onChange, store?)      the cards-a-row control, kept on this device; a page
+                                           that remembers its own count passes its key, and one
+                                           with its own range passes a () => {key, start, max} */
 (function () {
   const esc = DD.esc, money = DD.money;
   const phone = matchMedia('(max-width: 599px)');
@@ -63,7 +64,7 @@
     type: line => line.split(/(\s+|—)/).map(w => /^[\w'’-]+$/.test(w) ? ql(`t:${w.toLowerCase()}`, esc(w)) : esc(w)).join(''),
     setmark: c => `<span class="setmark r-${esc(c.rarity)}">${ql(`r:${c.rarity}`, `<i class="ss ss-${esc(c.set_code)} ss-fw"></i>`)}${ql(`s:${c.set_code}`, esc(c.set))} ${ql(`s:${c.set_code} cn:${c.cn}`, esc(c.cn))}</span>`,
     set: c => ql(`s:${c.set_code}`, esc(c.set_name)),
-    rarity: r => ql(`r:${r}`, esc(r[0].toUpperCase() + r.slice(1))),
+    rarity: r => r && ql(`r:${r}`, esc(r[0].toUpperCase() + r.slice(1))),
     treatments: c => TREAT.filter(([t]) => t(c)).map(([, short, , q]) => ql(q, short, 'tag')).join(''),
     artist: a => a ? ql(term('a', a), esc(a)) : '',
     finish: f => ql(f === 'nonfoil' ? 'not:foil' : `is:${f}`, f === 'nonfoil' ? 'non-foil' : esc(f)),
@@ -346,8 +347,9 @@
 
   // ── Cards a row: − n +, one count for a phone and one for a wider screen. ──
   // mount(host) draws the control in a toolbar; menuItems() is the same control for a ⇅ menu.
-  const gridRange = () => phone.matches ? { key: 'dd-gcols-phone', start: 2, max: 4 } : { key: 'dd-gcols', start: 6, max: 12 };
-  function gridSize(onChange, range = gridRange) {
+  function gridSize(onChange, store = 'dd-gcols') {
+    const range = typeof store === 'function' ? store
+      : () => phone.matches ? { key: `${store}-phone`, start: 2, max: 4 } : { key: store, start: 6, max: 12 };
     const read = () => {
       const { key, start, max } = range();
       const kept = parseInt(localStorage.getItem(key), 10);

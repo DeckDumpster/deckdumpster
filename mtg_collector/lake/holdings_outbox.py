@@ -9,6 +9,7 @@ keeps the highest `seq` per (source, row_id): emitting twice changes the log,
 never the folded result.
 """
 
+import json
 import re
 import sqlite3
 
@@ -28,6 +29,12 @@ def _columns(conn: sqlite3.Connection, source: str) -> list[str]:
     return re.findall(r"'(\w+)', NEW\.\w+", row[0].split("json_object(", 1)[1])
 
 
+def _payload_sql(conn: sqlite3.Connection, source: str) -> str:
+    """A row of `source` as the JSON object the triggers ship."""
+    obj = ", ".join(f"'{c}', {c}" for c in _columns(conn, source))
+    return f"json_object({obj})"
+
+
 def shipped_columns(conn: sqlite3.Connection, source: str) -> list[str]:
     return _columns(conn, source)
 
@@ -45,8 +52,6 @@ def emit(conn: sqlite3.Connection, source: str | None = None,
     for src in [source] if source else SOURCES:
         if src not in SOURCES:
             raise ValueError(f"unknown holdings source {src!r}")
-        cols = _columns(conn, src)
-        obj = ", ".join(f"'{c}', {c}" for c in cols)
         only = ""
         if row_ids is not None:
             conn.execute("CREATE TEMP TABLE IF NOT EXISTS emit_ids (id INTEGER PRIMARY KEY)")
@@ -55,7 +60,7 @@ def emit(conn: sqlite3.Connection, source: str | None = None,
             only = " WHERE id IN (SELECT id FROM emit_ids)"
         cur = conn.execute(
             f"INSERT INTO holdings_outbox (source, row_id, op, payload) "
-            f"SELECT '{src}', id, 'upsert', json_object({obj}) FROM {src}{only} ORDER BY id"
+            f"SELECT '{src}', id, 'upsert', {_payload_sql(conn, src)} FROM {src}{only} ORDER BY id"
         )
         written += cur.rowcount
     conn.commit()
@@ -73,9 +78,9 @@ def current(conn: sqlite3.Connection) -> dict[str, dict[int, dict]]:
     """The holdings as the tables hold them now, in the shipped shape."""
     out: dict[str, dict[int, dict]] = {}
     for src in SOURCES:
-        cols = _columns(conn, src)
+        # Through json_object, as the triggers do, so a value compares equal to its shipped form.
         out[src] = {
-            r[0]: dict(zip(cols, r))
-            for r in conn.execute(f"SELECT {', '.join(cols)} FROM {src}")
+            r[0]: json.loads(r[1])
+            for r in conn.execute(f"SELECT id, {_payload_sql(conn, src)} FROM {src}")
         }
     return out

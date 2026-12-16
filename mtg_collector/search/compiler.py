@@ -374,6 +374,18 @@ def _compile_comparison(node: ComparisonNode, ctx: CompiledQuery) -> tuple[str, 
             return "(b.name IS NULL OR b.name != ? COLLATE NOCASE)", [val]
         return "1=1", []
 
+    # --- Collection-specific: box ---
+    if kw == "box":
+        if val == "*":
+            if op == "!=":
+                return "c.box_id IS NULL", []
+            return "c.box_id IS NOT NULL", []
+        if op in (":", "="):
+            return "bx.name LIKE ? COLLATE NOCASE", [f"%{val}%"] if op == ":" else [val]
+        if op == "!=":
+            return "(bx.name IS NULL OR bx.name != ? COLLATE NOCASE)", [val]
+        return "1=1", []
+
     # --- Collection-specific: cube ---
     if kw == "cube":
         return _compile_cube(op, val)
@@ -887,6 +899,8 @@ def _build_full_sql(compiled: CompiledQuery, mode: str = "collection",
         binder_join = ""
         if "b.name" in compiled.where_sql:
             binder_join = "LEFT JOIN binders b ON c.binder_id = b.id"
+        if "bx.name" in compiled.where_sql:
+            binder_join += " LEFT JOIN boxes bx ON c.box_id = bx.id"
 
         return f"""
             SELECT

@@ -283,7 +283,7 @@
       if (basics.length > 1 && !S.q.trim()) {
         const n = sum(basics);
         const names = Object.entries(basics.reduce((m, c) => (m[c.name] = (m[c.name] || 0) + c.qty, m), {})).map(([name, v]) => `${v} ${name}`).join(', ');
-        const fold = { ...basics[0], i: 'basics', name: 'Basic lands', type_line: names, mana_cost: '', cmc: '', qty: n, tcg: basics.reduce((s, c) => s + (c.tcg || 0) * c.qty, 0) / (n || 1), ck: null, basicsRow: true, finish: 'nonfoil' };
+        const fold = { ...basics[0], i: 'basics', name: 'Basic lands', peek: false, type_line: names, mana_cost: '', cmc: '', qty: n, tcg: basics.reduce((s, c) => s + (c.tcg || 0) * c.qty, 0) / (n || 1), ck: null, basicsRow: true, finish: 'nonfoil' };
         rows = [...rows.filter(c => !basics.includes(c)), fold, ...(S.basics ? basics.map(c => ({ ...c, sub: true })) : [])];
       }
       out.push({ id: k, name: g.name(k), n: sum(by.get(k)), rows });

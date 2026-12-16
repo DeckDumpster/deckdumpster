@@ -11,4 +11,6 @@ notes: >
   value and counts with the reads behind them. 4. Hover the line. 5. At
   390px on a touch context check two links a row and no sideways scroll. 6.
   Follow the callout. 7. Make Card Kingdom the first price source and check
-  the labels and the change.
+  the labels and the change. 8. Hold the 30-day history, fail it, and end it
+  yesterday: the value shows regardless, the line's place says it is loading
+  or could not be read, and today's value is added after yesterday.

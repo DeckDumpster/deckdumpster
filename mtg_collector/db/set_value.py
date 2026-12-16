@@ -19,7 +19,7 @@ def set_value_cards(conn, sets: list[str], source: str = "tcgplayer",
         f"""SELECT c.name, p.set_code, s.set_name, p.collector_number,
                    p.rarity, c.colors, lp.price,
                    p.finishes, p.frame_effects, p.border_color,
-                   p.full_art, p.promo, p.promo_types,
+                   p.full_art, p.promo, p.promo_types, p.image_uri,
                    (SELECT COUNT(*) FROM collection col
                     WHERE col.printing_id = p.printing_id) AS owned
             FROM printings p

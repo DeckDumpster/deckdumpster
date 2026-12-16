@@ -4,6 +4,7 @@ import os
 import sqlite3
 import sys
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from mtg_collector.db import registry
 from mtg_collector.lake import crypto, shipper
@@ -31,11 +32,12 @@ def register(subparsers):
     s = sub.add_parser("resolve-gap", help="Repair open gaps by re-emitting current state (run readback first)")
     s.add_argument("--tenant", default=None)
     s.set_defaults(func=run_resolve_gap)
-    s = sub.add_parser("check", help="Three-number check: outbox = shipped = read back. Exit 1 if not")
+    s = sub.add_parser("check", help="Outbox = shipped = read back, and the zone holds what each tenant holds. Exit 1 if not")
     s.add_argument("--tenant", default=None)
     s.set_defaults(func=run_check)
     s = sub.add_parser(
-        "value", help="Value every tenant from the zone and Iceberg prices; --compare checks the online series, else writes")
+        "value", help="Value every tenant from the zone and Iceberg prices; --compare checks the online series, else writes"
+        " (refusing, exit 1, a series that does not count the cards the tenant holds)")
     s.add_argument("--tenant", default=None)
     s.add_argument("--compare", action="store_true",
                    help="Compare with the online series; write nothing. Exit 1 on any disagreement")
@@ -44,7 +46,9 @@ def register(subparsers):
 
 
 def _open_tenant(database_id):
-    return sqlite3.connect(str(paths.tenant_db_file(database_id)), timeout=30.0, isolation_level=None)
+    # mode=rw: a missing tenant file is an error, never a new empty one.
+    path = paths.tenant_db_file(database_id)
+    return sqlite3.connect(f"file:{quote(str(path))}?mode=rw", uri=True, timeout=30.0, isolation_level=None)
 
 
 def _zone(args):
@@ -124,15 +128,21 @@ def run_check(args):
     bad = False
     with closing_registry() as reg:
         for i in _ids(reg, args):
-            t = _open_tenant(i)
             try:
-                c = shipper.check_tenant(t, state, i)
-            finally:
-                t.close()
+                t = _open_tenant(i)
+                try:
+                    c = shipper.check_tenant(t, state, i)
+                finally:
+                    t.close()
+            except Exception as e:
+                bad = True
+                print(f"  [{i}] FAILED: {type(e).__name__}: {e}")
+                continue
             bad |= not c.ok
-            print(f"  [{i}] outbox={c.outbox} shipped={c.shipped} read_back={c.read_back} "
+            held = " ".join(f"{s} zone={h.zone} tenant={h.tenant}" for s, h in c.holdings.items())
+            print(f"  [{i}] {held} outbox={c.outbox} shipped={c.shipped} read_back={c.read_back} "
                   f"expired={c.expired} pending={c.pending} fold={'equal' if c.folded_equal else 'DIFFERS'} "
-                  f"gaps={len(c.open_gaps)} {'OK' if c.ok else 'FAIL'}")
+                  f"gaps={len(c.open_gaps)} {'OK' if c.ok else 'DIFFERS'}")
     return shipper.EXIT_ERROR if bad else 0
 
 
@@ -155,7 +165,7 @@ def run_value(args):
     n = valuation.load_prices(work, catalog.load_table(iceberg_prices.PRICES))
     print(f"  loaded {n} price row(s)")
     state = shipper.open_state()
-    failed, differ = [], []
+    failed, differ, refused = [], [], []
     with closing_registry() as reg:
         ids = _ids(reg, args)
     for i in ids:
@@ -177,14 +187,20 @@ def run_value(args):
                         differ.append(i)
                         print(f"  [{i}] DIFFER on {len(c.differing)} point(s); first: {c.differing[0]}")
                 else:
-                    days = valuation.store(tenant, valuation.series(work, valuation.holdings(state, i)))
+                    result = valuation.series(work, valuation.holdings(state, i))
+                    why = valuation.miscount(tenant, result)
+                    if why:
+                        refused.append(i)
+                        print(f"  [{i}] REFUSED: {why}")
+                        continue
+                    days = valuation.store(tenant, result)
                     print(f"  [{i}] collection value history: {days} day(s) written")
             finally:
                 tenant.close()
         except Exception as e:
             failed.append(i)
             print(f"  [{i}] FAILED: {type(e).__name__}: {e}")
-    if differ:
+    if differ or refused:
         return shipper.EXIT_ERROR
     if failed:
         print(f"PARTIAL: {len(ids) - len(failed)}/{len(ids)} tenants; failed: {', '.join(failed)}")

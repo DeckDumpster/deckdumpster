@@ -165,7 +165,7 @@ def register(subparsers):
     for lake_cmd, lake_help in (
         ("lake-build", "Append new price days to the Iceberg price tables"),
         ("lake-check-age", "Exit 1 if an Iceberg price table's newest day is stale"),
-        ("lake-verify", "Exit 1 if the Iceberg price tables disagree with SQLite"),
+        ("lake-verify", "Exit 1 if the Iceberg price tables disagree with the served catalogue"),
     ):
         data_sub.add_parser(lake_cmd, help=lake_help)
     data_sub.add_parser(
@@ -277,9 +277,7 @@ def _run(args):
     elif args.data_command in (
         "lake-build", "lake-check-age", "lake-verify", "lake-guard-selftest",
     ):
-        from mtg_collector.db.connection import get_db_path
-        sys.exit(_lake_command(
-            args.data_command, get_db_path(getattr(args, "db_path", None))))
+        sys.exit(_lake_command(args.data_command))
     elif args.data_command == "backfill-sets":
         from mtg_collector.db.connection import get_db_path
         db_path = get_db_path(getattr(args, "db_path", None))
@@ -308,11 +306,16 @@ def _run(args):
         print("Usage: mtg data {land|derive|fetch|fetch-prices|rebuild-growth|import|import-prices|check-prices|fetch-sealed-prices|import-sealed-products|fetch-edhrec|import-edhrec|lake-build|lake-check-age|lake-verify|lake-guard-selftest|backfill-sets|check-catalog|refresh-catalog|export-price-history} [options]")
 
 
-def _lake_command(command: str, db_path: str) -> int:
+def _lake_command(command: str) -> int:
     """MTGC_LAKE_CATALOG (the SQL catalog file) and MTGC_LAKE_WAREHOUSE (where
-    the Parquet lives) are required; there is no default location."""
+    the Parquet lives) are required; there is no default location.
+
+    lake-build and lake-verify read the catalogue the site serves,
+    MTGC_SHARED_DB, and refuse without it: an instance's own database may hold
+    a catalogue that stopped being written, which verifies against itself."""
     from datetime import date
 
+    from mtg_collector.db.connection import get_shared_db_path, open_catalog_connection
     from mtg_collector.lake import iceberg_prices as lake
     from mtg_collector.lake.zone_guard import selftest
 
@@ -321,16 +324,21 @@ def _lake_command(command: str, db_path: str) -> int:
         print("guard self-test: every planted violation was flagged")
         return 0
 
+    if command != "lake-check-age":
+        shared = get_shared_db_path()
+        if not shared:
+            print("no catalogue: MTGC_SHARED_DB is unset or missing", file=sys.stderr)
+            return 1
     catalog = lake.open_catalog(os.environ["MTGC_LAKE_CATALOG"], os.environ["MTGC_LAKE_WAREHOUSE"])
     if command == "lake-build":
-        conn = sqlite3.connect(db_path)
+        conn = open_catalog_connection(shared)
         for table, n in lake.build(conn, catalog).items():
             print(f"  {table}: {n} rows landed")
         return 0
     if command == "lake-check-age":
         problems = lake.check_age(catalog, date.today())
     else:
-        problems = lake.verify(sqlite3.connect(db_path), catalog)
+        problems = lake.verify(open_catalog_connection(shared), catalog)
     for p in problems:
         print(f"  {p}")
     return 1 if problems else 0
@@ -372,7 +380,7 @@ def fetch_allprintings(force: bool = False, db_path: str | None = None):
     # Store the MTGJSON version we just imported
     version = _fetch_mtgjson_version()
     if version:
-        conn = sqlite3.connect(db_path)
+        conn = sqlite3.connect(get_shared_write_path(db_path))
         conn.execute(
             "INSERT OR REPLACE INTO settings (key, value) VALUES ('mtgjson_version', ?)",
             (version,),
@@ -1042,7 +1050,7 @@ def _ensure_allprintings_fresh():
 
     try:
         from mtg_collector.db.connection import get_db_path
-        conn = sqlite3.connect(get_db_path())
+        conn = sqlite3.connect(get_shared_write_path(get_db_path()))
         row = conn.execute(
             "SELECT value FROM settings WHERE key = 'mtgjson_version'"
         ).fetchone()
@@ -1273,9 +1281,13 @@ def import_prices(db_path: str):
 
 
 def check_prices(db_path: str, sample: int = 10):
-    """Spot-check SQLite prices against AllPricesToday.json source."""
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
+    """Spot-check SQLite prices against AllPricesToday.json source.
+
+    The sample is of this database's collection; the printings, prices and uuid
+    map are the served catalogue's, which get_connection() shadows in."""
+    from mtg_collector.db.connection import get_connection
+
+    conn = get_connection(db_path)
 
     # Pick N random cards from collection that have printings
     cards = conn.execute("""
@@ -1288,14 +1300,12 @@ def check_prices(db_path: str, sample: int = 10):
 
     if not cards:
         print("No cards in collection to check.")
-        conn.close()
         return
 
     # Load AllPricesToday.json for comparison
     prices_path = get_allpricestoday_path()
     if not prices_path.exists():
         print(f"AllPricesToday.json not found at {prices_path}")
-        conn.close()
         return
 
     with open(prices_path) as f:
@@ -1342,8 +1352,6 @@ def check_prices(db_path: str, sample: int = 10):
             js = json_prices.get(provider)
             match = "MATCH" if sq == js else "MISMATCH"
             print(f"    {provider}: sqlite={sq}  json={js}  [{match}]")
-
-    conn.close()
 
 
 TCGCSV_GROUPS_URL = "https://tcgcsv.com/tcgplayer/1/groups"
@@ -1710,8 +1718,9 @@ def fetch_edhrec(db_path: str, force: bool = False):
     """Download EDHREC recommendation data for every legal commander."""
     t0 = time.time()
 
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
+    from mtg_collector.db.connection import open_catalog_connection
+
+    conn = open_catalog_connection(db_path)
 
     rows = edhrec_fetch_set(conn)
     conn.close()
