@@ -159,7 +159,7 @@ def run(args):
     if all_skipped:
         print(f"\nError: {len(all_skipped)} card(s) detected but missing required fields:")
         for s in all_skipped:
-            fields = {k: v for k, v in s.items() if v and k != "_source_image"}
+            fields = {k: v for k, v in s["raw"].items() if v}
             print(f"  {s['_source_image']}: {fields}")
         print("Re-take the photo so all card corners are fully visible.")
         sys.exit(1)

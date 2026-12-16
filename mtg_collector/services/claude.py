@@ -2,12 +2,28 @@
 
 import base64
 import json
+import tempfile
 import time
 from pathlib import Path
 from typing import Dict, List
 
 import anthropic
 import httpx
+
+from mtg_collector.services.corner_reading import split_corners
+
+
+def _pixel_box(box, width: int, height: int) -> dict | None:
+    """A model's box (fractions of the image) in pixels; None when it gave no usable one."""
+    if not isinstance(box, dict):
+        return None
+    values = [box.get(key) for key in ("x", "y", "w", "h")]
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
+        return None
+    x, y, w, h = (round(v * side) for v, side in zip(values, (width, height, width, height)))
+    if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > width or y + h > height:
+        return None
+    return {"x": x, "y": y, "w": w, "h": h}
 
 
 class ClaudeVision:
@@ -334,6 +350,24 @@ OCR FRAGMENTS:
         print(f"  Scaled down to {buf.tell()/1024/1024:.1f}MB")
         return base64.b64encode(buf.getvalue()).decode("utf-8")
 
+    def _upright_image(self, image_path: str) -> tuple[str, str, int, int]:
+        """The photo as a viewer shows it: (media type, base64, width, height).
+
+        A camera may store a photo sideways with an EXIF orientation. Such a photo is
+        turned before it is sent, so that what the model locates is what the page draws.
+        """
+        from PIL import ExifTags, Image, ImageOps
+
+        with Image.open(image_path) as img:
+            if img.getexif().get(ExifTags.Base.Orientation, 1) == 1:
+                return (self._get_media_type(image_path), self.encode_image(image_path),
+                        img.width, img.height)
+            upright = ImageOps.exif_transpose(img)
+            with tempfile.NamedTemporaryFile(suffix=".jpg") as turned:
+                upright.convert("RGB").save(turned, format="JPEG", quality=95)
+                turned.flush()
+                return "image/jpeg", self.encode_image(turned.name), upright.width, upright.height
+
     def _get_media_type(self, image_path: str) -> str:
         """Determine media type from file extension."""
         ext = Path(image_path).suffix.lower()
@@ -394,14 +428,12 @@ OCR FRAGMENTS:
             image_path: Path to the image showing card corners
 
         Returns:
-            Tuple of (normalized, skipped) where:
-            - normalized: list of dicts with 'rarity', 'collector_number', 'set', 'foil'
-            - skipped: list of raw card dicts that were missing required fields
+            (detections, skipped), as services.corner_reading.split_corners gives them.
+            A box is in the pixels of the photo as shown upright (EXIF applied).
         """
         print(f"Reading card corners from: {image_path}")
 
-        media_type = self._get_media_type(image_path)
-        image_data = self.encode_image(image_path)
+        media_type, image_data, width, height = self._upright_image(image_path)
 
         last_error = None
         for attempt in range(self.max_retries + 1):
@@ -443,9 +475,13 @@ Where:
 - Dot (·) = nonfoil, star (★) = foil
 
 For EACH card corner, return rarity, collector_number, set (from line 2), and foil status.
+Also return box: where that corner's two lines of text are in the image, as
+{"x", "y", "w", "h"} fractions of the image's width and height (0 to 1), x and y the
+top-left of the box.
 
 Return ONLY a JSON array:
-[{"rarity": "C", "collector_number": "0075", "set": "EOE", "foil": false}, ...]""",
+[{"rarity": "C", "collector_number": "0075", "set": "EOE", "foil": false,
+  "box": {"x": 0.12, "y": 0.4, "w": 0.2, "h": 0.06}}, ...]""",
                                 },
                             ],
                         }
@@ -465,35 +501,19 @@ Return ONLY a JSON array:
                 if not isinstance(cards, list):
                     raise ValueError(f"Expected JSON array, got {type(cards)}")
 
-                # Normalize
-                normalized = []
-                skipped = []
-                for card in cards:
-                    if not isinstance(card, dict):
-                        continue
-                    rarity = card.get("rarity", "").strip().upper()
-                    cn = card.get("collector_number", "").strip()
-                    set_code = card.get("set", "").strip()
-                    foil = bool(card.get("foil", False))
-
-                    if not cn or not set_code:
-                        skipped.append(card)
-                        continue
-
-                    normalized.append({
-                        "rarity": rarity,
-                        "collector_number": cn,
-                        "set": set_code,
-                        "foil": foil,
-                    })
+                detections, skipped = split_corners([
+                    {**c, "box": _pixel_box(c.get("box"), width, height)}
+                    if isinstance(c, dict) else c
+                    for c in cards
+                ])
 
                 if skipped:
                     print(f"  Warning: {len(skipped)} card(s) incomplete (missing set or collector number):")
-                    for s in skipped:
-                        fields = {k: v for k, v in s.items() if v}
+                    for entry in skipped:
+                        fields = {k: v for k, v in entry["raw"].items() if v}
                         print(f"    {fields}")
-                print(f"  Found {len(normalized)} card corner(s)")
-                return normalized, skipped
+                print(f"  Found {len(detections)} card corner(s)")
+                return detections, skipped
 
             except json.JSONDecodeError as e:
                 last_error = f"JSON parse error: {e}"

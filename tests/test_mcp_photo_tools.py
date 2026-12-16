@@ -8,15 +8,20 @@ and a test waits on the pool's own idle signal.
 import base64
 import contextlib
 import hashlib
+import io
+import json
 import sqlite3
 import threading
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.services import fake_agent, ocr
+from mtg_collector.services.claude import ClaudeVision
 from mtg_collector.tenancy import images
 from mtg_collector.tenancy.apikey import NO_KEY_MESSAGE
 from mtg_collector.tenancy.fairpool import FairPool
@@ -550,6 +555,85 @@ def test_detect_corners_returns_what_the_page_gets(photos):
     assert [c["printing_id"] for c in detected["cards"]] == [BRIMSTONE_ROE]
     assert detected["skipped"] == [] and detected["errors"] == []
     assert detected["image_key"] != web["image_key"]
+
+
+def web_detect(world):  # noqa: F811
+    return world.api("POST", "/api/corners/detect",
+                     files={"file": ("corners.jpg", BRIMSTONE.read_bytes(), "image/jpeg")})
+
+
+def reading(monkeypatch, *corners):
+    """Make the fake agent read these corners in BRIMSTONE."""
+    md5 = hashlib.md5(BRIMSTONE.read_bytes()).hexdigest()
+    monkeypatch.setitem(fake_agent.CORNER_RESPONSES, md5, list(corners))
+
+
+def test_detect_corners_says_where_in_the_photo_each_card_was_read(photos, monkeypatch):
+    first = {"x": 10, "y": 20, "w": 120, "h": 40}
+    second = {"x": 200, "y": 20, "w": 118, "h": 42}
+    brimstone = {"rarity": "U", "collector_number": "0137", "set": "ROE", "foil": False}
+    reading(monkeypatch, {**brimstone, "box": first}, {**brimstone, "box": second})
+
+    detected = detect(photos)
+
+    assert [(c["corner_idx"], c["box"]) for c in detected["cards"]] == [(0, first), (1, second)]
+    assert web_detect(photos)["cards"] == detected["cards"]
+
+
+def test_detect_corners_gives_every_unresolved_reading_as_data(photos, monkeypatch):
+    box = {"x": 1, "y": 2, "w": 3, "h": 4}
+    reading(
+        monkeypatch,
+        {"rarity": "C", "set": "ROE", "foil": False, "box": box},
+        {"rarity": "U", "collector_number": "0137", "set": "ZZZ", "foil": True},
+        {"rarity": "U", "collector_number": "0137", "set": "ROE", "foil": False},
+        {"rarity": "U", "collector_number": "9999", "set": "ROE", "foil": False},
+        {"rarity": "T", "collector_number": "9998", "set": "ROE", "foil": False},
+    )
+
+    detected = detect(photos)
+
+    fields = ("corner_idx", "box", "rarity", "collector_number", "set", "foil", "reason")
+    assert detected["unresolved"] == [dict(zip(fields, row)) for row in (
+        (0, box, "C", None, "ROE", False, "incomplete"),
+        (1, None, "U", "0137", "ZZZ", True, "unknown_set"),
+        (3, None, "U", "9999", "ROE", False, "card_not_found"),
+        (4, None, "T", "9998", "ROE", False, "token_not_found"),
+    )]
+    assert [c["corner_idx"] for c in detected["cards"]] == [2]
+    assert web_detect(photos)["unresolved"] == detected["unresolved"]
+    assert detected["skipped"] == [{"rarity": "C", "set": "ROE", "foil": False}]
+    assert detected["errors"] == [
+        "Unknown set code: ZZZ (run `mtg cache all` to populate)",
+        "Card not found: U 9999 ROE (run `mtg cache all` to populate)",
+        "Token not found: T 9998 in troe (run `mtg cache all` to refresh token data)",
+    ]
+
+
+def test_the_corner_reader_gives_each_box_in_the_upright_photos_pixels(tmp_path):
+    photo = tmp_path / "sideways.jpg"
+    exif = Image.Exif()
+    exif[0x0112] = 6  # stored sideways: shown upright it is 100 wide and 200 tall
+    Image.new("RGB", (200, 100)).save(photo, exif=exif)
+    corner = {"rarity": "U", "collector_number": "0137", "set": "ROE", "foil": False}
+    reply = json.dumps([
+        {**corner, "box": {"x": 0.1, "y": 0.5, "w": 0.25, "h": 0.1}},
+        corner,
+        {**corner, "box": {"x": 40, "y": 100, "w": 25, "h": 20}},  # not fractions
+    ])
+    sent = {}
+
+    def create(**request):
+        sent.update(request["messages"][0]["content"][0]["source"])
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=reply)])
+
+    reader = ClaudeVision(api_key="unused")
+    reader.client = SimpleNamespace(messages=SimpleNamespace(create=create))
+
+    detections, skipped = reader.read_card_corners(str(photo))
+
+    assert [d["box"] for d in detections] == [{"x": 10, "y": 100, "w": 25, "h": 20}, None, None]
+    assert Image.open(io.BytesIO(base64.b64decode(sent["data"]))).size == (100, 200)
 
 
 def test_commit_corners_commits_the_detected_cards_as_one_batch(photos):
