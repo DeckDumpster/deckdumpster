@@ -404,9 +404,15 @@
   const post = (path, body) => api(`/api/decks/${DECK_ID}${path}`, 'POST', body);
   const reload = () => { details.clear(); return load(); };
 
+  // The rows a step on c counts: its printing in its zone. A constructed deck counts copies,
+  // those off the list too though they are drawn apart; an idea or ready deck counts its plan.
+  const stepped = c => ROWS.filter(x => x.printing_id === c.printing_id && x.zone === c.zone && !x.cardOnly && editable(x));
   async function step(c, delta) {
-    await post('/cards/quantity', { printing_id: c.printing_id, zone: c.zone, delta });
-    await reload();
+    let count;
+    // A refused step still reads the deck again, so the page shows what the store holds.
+    try { ({ new_qty: count } = await post('/cards/quantity', { printing_id: c.printing_id, zone: c.zone, delta })); }
+    finally { await reload(); }
+    DD.toast(`${c.name}: ${count} in the deck`);
   }
   async function cut(c) {
     if (!c.qty) await post('/expected-cards/remove', { oracle_id: c.oracle_id, zone: c.zone });
@@ -666,10 +672,11 @@
   const cardPage = c => `/card/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`;
   function deckSection(c) {
     if (c.cardOnly) return '';
+    const count = editable(c) ? sum(stepped(c)) : c.qty;
     const commanderable = DECK.format === 'commander' && isLegend(c) && c.zone !== 'commander';
     const button = (name, label, cls = '') => `<button type="button" class="btn${cls}" data-act="${name}"${name === 'deck-zone' ? ' aria-haspopup="menu"' : ''}>${label}</button>`;
-    return `<section class="sect deck-sect"><div class="sect-head"><h2>In this deck</h2><span class="stats"><b>${c.qty}</b> in the ${esc(zoneName(c.zone).toLowerCase())}${standing(c) ? ' · ' + standing(c) : ''}</span></div>
-      <div class="buyrow">${editable(c) ? `<span class="stepper"><button type="button" data-act="deck-dec" aria-label="One fewer"${c.qty ? '' : ' disabled'}>−</button><span class="num">${c.qty}</span><button type="button" data-act="deck-inc" aria-label="One more">+</button></span>` : ''}
+    return `<section class="sect deck-sect"><div class="sect-head"><h2>In this deck</h2><span class="stats"><b>${count}</b> in the ${esc(zoneName(c.zone).toLowerCase())}${standing(c) ? ' · ' + standing(c) : ''}</span></div>
+      <div class="buyrow">${editable(c) ? `<span class="stepper"><button type="button" data-act="deck-dec" aria-label="One fewer"${count ? '' : ' disabled'}>−</button><span class="num">${count}</span><button type="button" data-act="deck-inc" aria-label="One more">+</button></span>` : ''}
         ${swappable(c) ? button('deck-swap', 'Another printing…') : ''}${button('deck-zone', 'Move to ▾')}${commanderable ? button('deck-mkcmd', 'Make commander') : ''}${editable(c) ? button('deck-cut', 'Remove', ' btn-ghost') : ''}</div></section>`;
   }
   async function openCard(c, opener) {
@@ -680,8 +687,11 @@
     let held = copies.filter(x => HELD.includes(x.status)).map(DD.card.copyOf);
     const card = { ...c, ...info, name: c.name, set: c.set, set_code: c.set_code, cn: c.cn, finish: c.finish, tcg: c.tcg, ck: c.ck, ck_url: c.ck_url };
     const history = Object.fromEntries(Object.entries(series).map(([k, points]) => [k, points.map(p => [p.date, p.price])]));
-    const refresh = async sheet => {
+    const readCopies = async () => {
       held = (await api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`)).filter(x => HELD.includes(x.status)).map(DD.card.copyOf);
+    };
+    const refresh = async sheet => {
+      await readCopies();
       await reload();
       sheet.refresh();
     };
@@ -695,7 +705,19 @@
     const sheetAct = act(async (name, { copy, sheet }) => {
       const owned = () => held.find(x => x.status === 'owned');
       const then = async fn => { sheet.close(); await fn(); };
-      if (name === 'deck-inc' || name === 'deck-dec') return then(() => step(c, name === 'deck-inc' ? 1 : -1));
+      if (name === 'deck-inc' || name === 'deck-dec') {
+        try { await step(c, name === 'deck-inc' ? 1 : -1); }
+        finally {
+          // The sheet stays on its line's new row, and closes with a line that has left the deck.
+          const rows = stepped(c);
+          if (rows.length) {
+            c = rows.find(x => x.offlist === c.offlist) || rows[0];
+            await readCopies();
+            sheet.refresh();
+          } else sheet.close();
+        }
+        return;
+      }
       if (name === 'deck-cut') return then(() => cut(c));
       if (name === 'deck-swap') return then(() => printingSheet(c));
       if (name === 'deck-mkcmd') return then(() => makeCommander(c));
