@@ -404,8 +404,9 @@
   const post = (path, body) => api(`/api/decks/${DECK_ID}${path}`, 'POST', body);
   const reload = () => { details.clear(); return load(); };
 
-  // The server counts a printing in a zone, though its copies off the list are drawn as a row of their own.
-  const sameLine = (a, b) => a.printing_id === b.printing_id && a.zone === b.zone;
+  // The rows a step on c counts: its printing in its zone. A constructed deck counts copies,
+  // those off the list too though they are drawn apart; an idea or ready deck counts its plan.
+  const stepped = c => ROWS.filter(x => x.printing_id === c.printing_id && x.zone === c.zone && !x.cardOnly && editable(x));
   async function step(c, delta) {
     let count;
     // A refused step still reads the deck again, so the page shows what the store holds.
@@ -671,7 +672,7 @@
   const cardPage = c => `/card/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`;
   function deckSection(c) {
     if (c.cardOnly) return '';
-    const count = sum(ROWS.filter(x => sameLine(x, c)));
+    const count = editable(c) ? sum(stepped(c)) : c.qty;
     const commanderable = DECK.format === 'commander' && isLegend(c) && c.zone !== 'commander';
     const button = (name, label, cls = '') => `<button type="button" class="btn${cls}" data-act="${name}"${name === 'deck-zone' ? ' aria-haspopup="menu"' : ''}>${label}</button>`;
     return `<section class="sect deck-sect"><div class="sect-head"><h2>In this deck</h2><span class="stats"><b>${count}</b> in the ${esc(zoneName(c.zone).toLowerCase())}${standing(c) ? ' · ' + standing(c) : ''}</span></div>
@@ -708,7 +709,7 @@
         try { await step(c, name === 'deck-inc' ? 1 : -1); }
         finally {
           // The sheet stays on its line's new row, and closes with a line that has left the deck.
-          const rows = ROWS.filter(x => sameLine(x, c));
+          const rows = stepped(c);
           if (rows.length) {
             c = rows.find(x => x.offlist === c.offlist) || rows[0];
             await readCopies();

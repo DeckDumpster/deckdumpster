@@ -841,9 +841,40 @@ def test_a_refused_step_leaves_the_sheet_open_and_says_why(world, visit):
     world.own("bears", zone="mainboard")
     page = visit()
     _open_line(page, "Bears", "Creatures")
+    world.own("bears", zone="mainboard")  # the store moves on under the open sheet
     page.locator('.sheet [data-act="deck-inc"]').click()
     _toast(page, "No unassigned copy available")
+    _sheet_count(page, 2)
+    assert [qty for _, _, qty, _ in _lines(page)] == ["2"]
+
+
+def test_an_idea_decks_sheet_counts_its_plan_not_the_extra_copy_held(world, visit):
+    world.card("bears", "Bears")
+    world.deck()
+    world.plan(("bears", 1, "mainboard"))
+    world.own("bears", zone="mainboard", n=2)
+    page = visit()
+    _open_line(page, "Bears", "Creatures")
     _sheet_count(page, 1)
+    page.locator('.sheet [data-act="deck-inc"]').click()
+    _toast(page, "Bears: 2 in the deck")
+    _sheet_count(page, 2)
+    for count in (1, 0):
+        page.locator('.sheet [data-act="deck-dec"]').click()
+        _toast(page, f"Bears: {count} in the deck")
+    page.locator(".sheet").wait_for(state="detached")
+
+
+def test_stepping_a_recorded_commander_off_its_line_closes_the_sheet(world, visit):
+    world.card("krenko", "Krenko", "Legendary Creature — Goblin")
+    world.deck()
+    world.plan(("krenko", 1, "commander"))
+    _record(world, "krenko")
+    page = visit()
+    _open_line(page, "Krenko", "Commander")
+    page.locator('.sheet [data-act="deck-dec"]').click()
+    _toast(page, "Krenko: 0 in the deck")
+    page.locator(".sheet").wait_for(state="detached")
 
 
 def test_stepping_the_last_planned_copy_off_closes_the_sheet(world, visit):
