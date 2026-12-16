@@ -594,3 +594,7 @@ body.contain .ctable .thumb img { object-fit: contain; object-position: center; 
 .pip.foil.on { background: linear-gradient(125deg, #ff9b9b, #ffe27a, #8fffb4, #8fc8ff, #e09bff); border-color: transparent; color: #222; }
 .pip.etched.on { background: #c9b37a; border-color: transparent; color: #222; }
 .pip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The breadcrumb over a page title: the list a page belongs to. */
+.crumb { font-size: var(--text-sm); color: var(--text-muted); }
+.crumb a { color: inherit; }

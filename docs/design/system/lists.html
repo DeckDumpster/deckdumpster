@@ -178,7 +178,7 @@ const KINDS = {
   decks: {
     title: 'Decks', noun: 'deck', ph: 'Search decks (e.g. f:commander c:b)', link: d => 'deck.html',
     facts: rows => [plural(rows.length, 'deck'), plural(rows.reduce((s, d) => s + d.card_count, 0), 'card'), money(rows.reduce((s, d) => s + d.total_value, 0))],
-    actions: [['new', 'New deck', 'btn-primary'], ['newgroup', 'New group', '']],
+    actions: [['new', 'New deck', 'btn-primary'], ['newcmd', 'New Commander deck…', '', 'more'], ['newgroup', 'New group', '']],
     lead: d => colourLead(d.deck_colors),
     terms: {
       f: (d, v) => v === 'none' ? !d.format : (d.format || '').startsWith(v), format: (d, v) => KINDS.decks.terms.f(d, v),
@@ -776,6 +776,7 @@ const COMMERCE = {
     const e = a.dataset.e && entry(a.dataset.e), form = h => { DD.openSheet(sheet, h); sheet.querySelector('[autofocus]')?.focus(); };
     if (k === 'receive') { const o = ROWS.find(x => x.id === +a.dataset.id), n = o.ordered_count; o.ordered_count = 0; render(); toast(`Received ${plural(n, 'card')} from ${o.seller_name}`); return true; }
     if (k === 'importorder' || k === 'imporder') { location.href = 'import.html?k=order'; return true; }
+    if (k === 'newcmd') { location.href = 'builder.html?new'; return true; }
     if (k === 'implist' || k === 'impids') { location.href = 'import.html?k=' + (k === 'implist' ? 'list' : 'ids'); return true; }
     if (k === 'neworder') { form(SF.neworder()); return true; }
     if (k === 'addsealed') { form(SF.add()); return true; }
