@@ -150,6 +150,10 @@ def price_source(harness):
     page = harness.page
     check(harness, page.inner_text("#value-label"),
           "Your collection, at TCGplayer market", "value label")
+    market = get(harness, "/api/collection/growth?range=30")["tcg_values"]
+    change = get(harness, "/api/collection/summary")["total_value"] - market[0]
+    check(harness, page.inner_text("#change b"),
+          ("−" if change < 0 else "+") + money(abs(change)), "change at TCGplayer market")
     harness.click_by_selector("#price-sources [data-v='tcg']")
     # The page redraws the value and its line in place, and again from scratch.
     harness.wait_for_text("at Card Kingdom buylist")
