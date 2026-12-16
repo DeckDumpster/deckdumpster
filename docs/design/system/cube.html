@@ -95,6 +95,7 @@
 
 <script src="components.js"></script>
 <script src="card-table.js"></script>
+<script src="card-columns.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = DD.esc;
@@ -131,7 +132,8 @@ const SORTS = {
   price: { label: 'Price', fn: (a, b) => (b.price || 0) - (a.price || 0) },
   rarity: { label: 'Rarity', fn: (a, b) => RARITIES.indexOf(a.rarity) - RARITIES.indexOf(b.rarity) || a.cmc - b.cmc },
 };
-const VIEWS = [['columns', '▥', 'Columns'], ['list', '☰', 'List'], ['images', '▦', 'Images']];
+// The same three views as every card list: Compact (a decklist in columns), List (rows with the art), Grid.
+const VIEWS = [['columns', '≡', 'Compact'], ['list', '☰', 'List'], ['images', '▦', 'Grid']];
 
 // ── State ──────────────────────────────────────────────────
 const phone = matchMedia('(max-width: 599px)');
@@ -226,8 +228,7 @@ function grouped(cards, dim) {
 const frameOf = c => DD.frame({ ...c, set: c.other.length ? c.other[0].split(' ')[0] : c.set });
 
 function crow(c) {
-  return `<div class="crow" data-i="${c.i}" tabindex="0" title="${esc(c.name)}${c.top !== 'held' ? ' — ' + esc(stateText(c)) : ''}">
-    <span class="qty num">${c.qty}</span><span class="nm st-${c.top}">${esc(c.name.split(' // ')[0])}</span>${DD.cost(c.mana_cost)}</div>`;
+  return DD.cols.row(c, { nm: 'st-' + c.top, title: c.name + (c.top !== 'held' ? ' — ' + stateText(c) : '') });
 }
 const groupIcon = k => S.group === 'colour' ? `<i class="ms ${COLOURS.find(c => c[0] === k)[2]} ms-cost"></i>` : '';
 function renderColumns(cards) {
@@ -235,45 +236,16 @@ function renderColumns(cards) {
   const sections = grouped(cards, S.group);
   // The chips are a jump index, shown only when the flow is down to one column (see layoutColumns).
   $('colchips').innerHTML = sections.map(g => `<button class="chip" data-jump="${g.k}">${groupIcon(g.k)}${esc(g.name)} <span class="num">${g.list.length}</span></button>`).join('');
-  return `<div class="colcards" id="colcards">${sections.map(g => `<section class="cgroup"><h2 id="g-${g.k}">${groupIcon(g.k)}${esc(g.name)}<span class="num">${g.list.length}</span></h2>
-    ${grouped(g.list, sub).map(s => `<h3>${groupIcon(g.k)}${esc(s.name)} · ${s.list.length}</h3>${s.list.map(crow).join('')}`).join('')}</section>`).join('')}</div>`;
+  return DD.cols.render(sections.map(g => ({ id: g.k, name: g.name, n: g.list.length, icon: groupIcon(g.k),
+    subs: grouped(g.list, sub).map(s => ({ name: s.name, icon: groupIcon(g.k), rows: s.list })) })), crow);
 }
-
-// Column width from the content: measure the width every row needs untruncated, and size columns to the
-// 95th percentile, so about one name in twenty truncates. Measured once over the whole cube so the width
-// doesn't jump between filters.
-const FIT = 0.95, MIN_ROWS_PER_COL = 12;
+// The column width is measured once over the whole cube, so it doesn't jump between filters.
 let COLW = null;
-function measureColw() {
-  const box = document.createElement('div');
-  box.className = 'colcards'; box.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;column-width:auto;column-count:1;width:auto';
-  box.innerHTML = CARDS.map(crow).join('');
-  document.body.append(box);
-  const need = [...box.querySelectorAll('.crow')].map(r => {
-    const cs = getComputedStyle(r), gap = parseFloat(cs.columnGap) || 0;
-    return parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + r.querySelector('.qty').offsetWidth + r.querySelector('.nm').scrollWidth + r.querySelector('.cost').offsetWidth + 2 * gap + 1;
-  }).sort((a, b) => a - b);
-  box.remove();
-  return Math.ceil(need[Math.floor((need.length - 1) * FIT)]);
-}
-// Columns: as many as fit, but never so many that a short list (a filter) spreads to a few rows each.
 function layoutColumns() {
   const el = $('colcards'); if (!el) return;
-  COLW ??= measureColw();
-  const cs = getComputedStyle(el), gap = parseFloat(cs.columnGap) || 24;
-  const inner = $('cards').clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-  const fit = Math.max(1, Math.floor((inner + gap) / (COLW + gap)));
-  const rows = el.querySelectorAll('.crow').length + el.querySelectorAll('h2, h3').length;
-  const cols = Math.max(1, Math.min(fit, Math.ceil(rows / MIN_ROWS_PER_COL)));
-  el.style.setProperty('--colw', COLW + 'px');
-  el.style.setProperty('--cols', cols);
-  // A long list stretches its columns to fill the width; a short one (fewer columns than fit) stops at a
-  // quarter past the measured width, so a six-card filter doesn't become one 1400px-wide column.
-  const pad = parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
-  el.style.maxWidth = cols < fit ? Math.round(cols * (COLW * 1.25 + gap) - gap + pad) + 'px' : '';
+  COLW ??= DD.cols.measure(CARDS.map(crow).join(''));
+  const cols = DD.cols.layout(el, $('cards'), COLW);
   $('colchips').hidden = cols > 1 || el.querySelectorAll('h2').length < 2;
-  const nm = [...el.querySelectorAll('.nm')];
-  el.dataset.truncated = nm.filter(n => n.scrollWidth > n.clientWidth).length + '/' + nm.length;
 }
 function editRow(c) {
   return `<div class="row" data-i="${c.i}" tabindex="0">

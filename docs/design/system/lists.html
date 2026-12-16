@@ -343,7 +343,7 @@ function render() {
     // A phone header shows no text buttons, so its ⋯ holds every action.
     `<button class="btn btn-icon${shown.length === KD.actions.length ? ' only-phone' : ''}" data-act="more" aria-label="Actions">⋯</button>`;
   $('q').placeholder = KD.ph;
-  $('view').innerHTML = [['list', '☰', 'List'], ['tiles', '▦', 'Tiles']].map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
+  $('view').innerHTML = [['list', '☰', 'List'], ['tiles', '▦', 'Grid']].map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
   renderList();
 }
 const VIEWMENU = () => `<div class="menu-list" role="menu">${Object.keys(KD.groups).length > 1 ? `<div class="mhead">Group by</div>${Object.entries(KD.groups).map(([k, g]) => `<button role="menuitemradio" aria-checked="${S.group === k}" data-group="${k}">${S.group === k ? '✓ ' : ''}${g.label}</button>`).join('')}<hr>` : ''}

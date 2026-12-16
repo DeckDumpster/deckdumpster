@@ -32,6 +32,10 @@
 /* Plan standing on a row: what the plan still needs of this line. */
 .ctable .trow.need .c-name .thumb { opacity: .55; }
 .ctable .trow.offlist { box-shadow: inset 3px 0 0 var(--warn); }
+/* Compact: a card still to buy reads muted, one off the list carries the same edge; the basics, opened, indent under their line. */
+.crow.need .nm { color: var(--text-muted); }
+.crow.offlist { box-shadow: inset 3px 0 0 var(--warn); }
+.crow.sub .nm { padding-left: var(--space-3); color: var(--text-muted); }
 .ctable .c-standing .badge + .badge { margin-left: var(--space-1); }
 .tag.foil { background: linear-gradient(120deg, #ff8a8a55, #ffe08a55, #8affc155, #8ab4ff55, #d48aff55); }
 /* Basic lands fold into one row, opened in place. */
@@ -143,6 +147,7 @@
 <script src="components.js"></script>
 <script src="card-parts.js"></script>
 <script src="card-table.js"></script>
+<script src="card-columns.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = DD.esc, ctl = DD.ctable, { money } = ctl;
@@ -212,7 +217,8 @@ function renderHead() {
 
 // ── Toolbar ────────────────────────────────────────────────
 function renderToolbar() {
-  $('view').innerHTML = [['list', '☰', 'List'], ['images', '▦', 'Images']].map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
+  // The same three views as every card list: Compact (a decklist in columns), List (rows with the art), Grid.
+  $('view').innerHTML = [['compact', '≡', 'Compact'], ['list', '☰', 'List'], ['images', '▦', 'Grid']].map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
   const n = S.q.trim() ? visible().reduce((s, c) => s + c.qty, 0) : null;
   $('tcount').innerHTML = n == null ? '' : `<b class="num">${n}</b> of ${total()}`;
   $('addbar').hidden = !S.edit;
@@ -298,14 +304,24 @@ function renderList(cards) {
   return ctl.render({ groups: groups(cards), cols: columns(), sort: S.lsort, dir: S.ldir, tags, phoneCol: 'mana', phoneEnd: 'auto',
     rowClass: c => [needOf(c) ? 'need' : '', c.offlist ? 'offlist' : '', c.basicsRow ? `basics${S.basics ? ' open' : ''}` : ''].join(' ') });
 }
+// Compact: the decklist in columns, basics folded to one line (a tap opens them, as in the list).
+let COLW = null;
+function renderCompact(cards) {
+  const row = c => DD.cols.row(c, { cls: [needOf(c) ? 'need' : '', c.offlist ? 'offlist' : '', c.sub ? 'sub' : ''].join(' ').trim(), title: c.basicsRow ? c.type_line : c.name + (standing(c) ? ' — ' + standing(c).replace(/<[^>]+>/g, '') : '') });
+  return DD.cols.render(groups(cards).map(g => ({ id: g.id, name: g.name, n: g.n ?? g.rows.reduce((s, c) => s + c.qty, 0), rows: g.rows })), row);
+}
+function layoutCompact() { const el = $('colcards'); if (!el) return; COLW ??= DD.cols.measure(ROWS.map(c => DD.cols.row(c)).join('')); DD.cols.layout(el, $('cards'), COLW); }
 function renderImages(cards) {
   return `<div class="tiles-wrap">${groups(cards).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.n ?? g.rows.length}</span></h2>
     <div class="tiles">${g.rows.filter(c => !c.basicsRow).map(c => `<div class="tile${needOf(c) ? ' dim' : ''}" tabindex="0" data-i="${c.i}">${DD.frame({ ...c, image: c.image_uri })}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${standing(c) ? `<span class="stchip">${standing(c)}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
 }
 function renderCards() {
+  // Edit works on rows: Compact switches to the list while editing, as on the cube (steppers don't fit a decklist line).
+  const view = S.edit && S.view === 'compact' ? 'list' : S.view;
   const cards = visible();
   $('cards').innerHTML = !cards.length ? `<div class="empty"><p>No cards match <b>${esc(S.q.trim())}</b>.</p><button class="btn" data-reset>Clear search</button></div>`
-    : S.view === 'images' ? renderImages(cards) : renderList(cards);
+    : view === 'images' ? renderImages(cards) : view === 'compact' ? renderCompact(cards) : renderList(cards);
+  if (view === 'compact') layoutCompact();
   document.documentElement.style.setProperty('--stickyh', $('stickybar').offsetHeight + 'px');
 }
 
@@ -405,6 +421,7 @@ function cut(c) { ROWS = ROWS.filter(x => x !== c); ROWS.forEach((x, i) => x.i =
 
 // ── Wiring ─────────────────────────────────────────────────
 function wire() {
+  new ResizeObserver(layoutCompact).observe($("cards"));
   sheet = DD.sheetHost();
   $('q').oninput = e => { S.q = e.target.value; renderToolbar(); renderCards(); };
   $('view').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; render(); } };
