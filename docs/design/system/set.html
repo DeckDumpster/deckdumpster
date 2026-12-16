@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — set</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. A set keeps every fact and action of the live binder page (/sets/:code): back to Sets, its name
+   and code, the base set and all-printings meters (printings, not copies, and not moved by a search), search by name, Have and
+   Need, the sort (number, name, rarity, price, copies) and its direction, the sections (base, extended, promos), cards a row,
+   each printing's art dimmed when not owned and softer when wanted ("Want"), its copies, treatments and foil kinds, its number,
+   its price, a pip a finish that adds one copy in a tap, the condition taps add (kept for the visit), the batch a visit's adds
+   join and "Review this pass", the card with + and − a finish, and the full card page. Filter and sections are search terms
+   here (is:need section:promo); the grid is one of the three views every card list has. It adds: Buy the printings missing,
+   Copy the missing list, and the set's value. */
+.crumb { font-size: var(--text-sm); color: var(--text-muted); } .crumb a { color: inherit; }
+.titles h1 .ss { font-size: .9em; margin-right: var(--space-2); vertical-align: -2px; }
+.meters { display: flex; gap: var(--space-4); flex-wrap: wrap; margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
+.meter { display: inline-flex; align-items: center; gap: var(--space-2); }
+.meter .bar { width: 140px; height: 6px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
+.meter .bar i { display: block; height: 100%; background: var(--accent); }
+.meter.done .bar i { background: var(--ok); }
+.meter b { color: var(--text); }
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--text-xs); color: var(--text-muted); }
+.gridsize { display: inline-flex; align-items: center; gap: var(--space-1); } .gridsize[hidden] { display: none; } .gridsize .num { min-width: 2ch; text-align: center; }
+/* The visit: what a tap adds, and the batch the adds join. */
+.visit { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; padding: 0 var(--space-4) var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
+.visit .btn { min-height: 28px; font-size: var(--text-xs); padding: 0 var(--space-2); }
+/* The binder: one section after another, the tiles in rows of --gcols. */
+.binder { padding: 0 var(--space-4) var(--space-12); }
+.binder .sec > h2 { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
+.binder .sec > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+.bgrid { display: grid; grid-template-columns: repeat(var(--gcols, 6), minmax(0, 1fr)); gap: var(--space-3); }
+.bt { display: grid; gap: 4px; }
+.bt .art { position: relative; cursor: pointer; border-radius: 4.75% / 3.5%; overflow: hidden; aspect-ratio: 488 / 680; background: var(--surface-2); }
+.bt .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bt.need .art img { opacity: .45; filter: grayscale(.85) brightness(.8); }
+.bt.want .art img { opacity: .8; filter: grayscale(.3); }
+.bt .art .q { position: absolute; top: var(--space-1); right: var(--space-1); }
+.bt .art .w { position: absolute; top: var(--space-1); left: var(--space-1); }
+.bt .art .tr { position: absolute; left: var(--space-1); bottom: var(--space-1); display: flex; gap: 2px; flex-wrap: wrap; }
+.bt .pips { display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-muted); min-height: 24px; }
+.bt .pips .cn { font-variant-numeric: tabular-nums; }
+.bt .pips .pr { margin-left: auto; color: var(--text-muted); text-decoration: none; font-variant-numeric: tabular-nums; }
+.bt .pips .pr:hover { color: var(--text); }
+.pip { all: unset; cursor: pointer; box-sizing: border-box; min-width: 22px; height: 22px; border-radius: var(--radius-pill); border: 1.5px solid var(--border); display: inline-grid; place-items: center; font-size: 10px; font-weight: var(--weight-strong); color: var(--text); padding: 0 4px; }
+.pip:hover { border-color: var(--accent); }
+.pip.on { background: var(--text-muted); border-color: var(--text-muted); color: var(--bg); }
+.pip.foil { border-color: color-mix(in srgb, #d36bff 60%, var(--border)); }
+.pip.foil.on { background: linear-gradient(125deg, #ff9b9b, #ffe27a, #8fffb4, #8fc8ff, #e09bff); border-color: transparent; color: #222; }
+.pip.etched.on { background: #c9b37a; border-color: transparent; color: #222; }
+.pip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Pips in the list views. */
+.ctable .c-pips .pip { margin-right: 2px; }
+@media (pointer: coarse) { .pip { min-width: 30px; height: 30px; font-size: 11px; } }
+@media (max-width: 599px) {
+  .binder { padding: 0 var(--space-2) var(--space-12); }
+  .bgrid { gap: var(--space-2); }
+  .bt .pips .pr { display: none; }
+  .meter .bar { width: 90px; }
+  .gridsize { display: none !important; }
+}
+.popover .menu-list { box-shadow: 0 8px 24px #0006; }
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="collection.html">Collection</a><a href="lists.html?k=decks">Decks</a><a href="lists.html?k=cubes">Cubes</a><a href="lists.html?k=binders">Binders</a><a href="lists.html?k=boxes">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="lists.html?k=sets" aria-current="page">Sets</a><a href="upload.html">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<div class="phead">
+  <div class="titles"><div class="crumb"><a href="lists.html?k=sets">Sets</a> /</div><h1 id="title"></h1><div class="stats" id="facts"></div><div class="meters" id="meters"></div></div>
+  <div class="actions" id="actions"></div>
+</div>
+
+<div class="stickybar"><div class="toolbar">
+  <!-- The search is the only filter: Have and Need, the sections and rarity are terms in it (is:need section:promo r:m). -->
+  <div class="search"><input class="field" id="q" placeholder="Search this set (e.g. is:need r:r)" aria-label="Search this set"><span class="tcount" id="tcount"></span></div>
+  <span class="gridsize" id="gridsize"><button class="btn btn-icon" id="gminus" aria-label="Fewer a row">−</button><span class="num" id="gcount"></span><button class="btn btn-icon" id="gplus" aria-label="More a row">+</button></span>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <button class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div>
+<div class="visit" id="visit"></div></div>
+<main id="cards"></main>
+
+<div class="popover" id="pop" hidden></div>
+<div class="toast-host" id="toasts"></div>
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script src="card-parts.js"></script>
+<script src="card-table.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc, ctl = DD.ctable;
+if (new URLSearchParams(location.search).has('embed')) $('dock').hidden = true;
+const phone = matchMedia('(max-width: 599px)');
+const CONDS = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
+const FIN = { nonfoil: ['N', 'Non-foil'], foil: ['F', 'Foil'], etched: ['E', 'Etched'] };
+const SECTIONS = [['base', 'Base set'], ['extended', 'Extended'], ['promo', 'Promos']];
+const RARITY = ['mythic', 'rare', 'uncommon', 'common', 'special', 'bonus'];
+let SET, ROWS = [], sheet;
+// The view lives in the URL, as on the live page: a reload or a shared link opens the same view.
+const P = new URLSearchParams(location.search);
+const S = { q: P.get('q') || '', view: P.get('view') || 'grid', group: P.get('group') || 'section', sort: P.get('sort') || 'number', dir: P.get('dir') || 'asc',
+  gcols: +(P.get('cols') || localStorage.getItem('dd-set-cols') || (phone.matches ? 3 : 6)), cond: 'Near Mint', added: 0, batch: null };
+const saveUrl = () => { const u = new URLSearchParams(); if (P.get('s')) u.set('s', P.get('s'));
+  for (const [k, d] of [['q', ''], ['view', 'grid'], ['group', 'section'], ['sort', 'number'], ['dir', 'asc']]) if (S[k] !== d) u.set(k, S[k]);
+  if (S.gcols !== (phone.matches ? 3 : 6)) u.set('cols', S.gcols); history.replaceState(null, '', '?' + u); };
+
+// ── Header ─────────────────────────────────────────────────
+const held = c => c.owned.some(o => o.qty > 0);
+function renderHead() {
+  document.title = `${SET.set.set_name} — deckdumpster`;
+  $('title').innerHTML = `<i class="ss ss-${esc(SET.set.set_code)}"></i>${esc(SET.set.set_name)}`;
+  const need = ROWS.filter(c => !held(c)), value = ROWS.reduce((s, c) => s + (c.tcg || 0) * c.qty, 0), toBuy = need.reduce((s, c) => s + (c.tcg || 0), 0);
+  $('facts').innerHTML = [`<span class="num">${esc(SET.set.set_code.toUpperCase())}</span>`, `<span>${new Date(SET.set.released_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>`,
+    `<span><b class="num">${ROWS.reduce((s, c) => s + c.qty, 0)}</b> copies, <span class="num">$${value.toFixed(2)}</span></span>`].join('');
+  // The meters count printings, not copies, and do not move with the search.
+  const m = (o, t, l) => t ? `<span class="meter${o >= t ? ' done' : ''}"><span>${l}</span><span class="bar"><i style="width:${Math.round(o / t * 100)}%"></i></span><span><b class="num">${o}</b> / ${t}</span></span>` : '';
+  const base = ROWS.filter(c => c.section === 'base');
+  $('meters').innerHTML = m(base.filter(held).length, base.length, 'Set') + m(ROWS.filter(held).length, ROWS.length, 'All printings');
+  $('actions').innerHTML = `${need.length ? `<button class="btn btn-primary" data-act="buy" aria-haspopup="menu">Buy ${need.length} missing ▾</button>` : '<span class="badge badge-ok">Complete</span>'}<button class="btn btn-icon" data-act="more" aria-label="Actions" aria-haspopup="menu">⋯</button>`;
+  $('actions').dataset.tobuy = toBuy.toFixed(2);
+}
+function renderVisit() {
+  $('visit').innerHTML = `<span>A tap on a pip adds a copy in</span><button class="btn" data-act="cond" aria-haspopup="menu">${esc(S.cond)} ▾</button>
+    ${S.added ? `<span>· <b class="num" style="color:var(--text)">${S.added}</b> added this visit, in one batch</span><a href="batch.html" class="btn btn-ghost">Review this pass →</a>` : ''}`;
+}
+
+// ── The cards ──────────────────────────────────────────────
+function visible() {
+  const terms = S.q.trim().toLowerCase().match(/(?:[a-z-]+[:=])?"[^"]*"|\S+/g) || [];
+  return ROWS.filter(c => terms.every(t => { let m; t = t.replace(/"/g, '');
+    if (t === 'is:need') return !held(c);
+    if (t === 'is:have') return held(c);
+    if (t === 'is:want') return !held(c) && c.wishlist_id != null;
+    if (t === 'is:foil') return c.owned.some(o => o.finish !== 'nonfoil' && o.qty > 0);
+    if ((m = t.match(/^section:(.+)/))) return c.section.startsWith(m[1]);
+    if ((m = t.match(/^r:(.)/))) return c.rarity[0] === m[1];
+    if ((m = t.match(/^t:(.+)/))) return c.type_line.toLowerCase().includes(m[1]);
+    if ((m = t.match(/^c:([wubrgc]+)$/))) return [...m[1]].some(x => (c.mana_cost || '').toLowerCase().includes(`{${x}}`));
+    if ((m = t.match(/^mv=(\d+)/))) return c.cmc === +m[1];
+    if ((m = t.match(/^cn:(\d+)/))) return c.collector_number === m[1];
+    return c.name.toLowerCase().includes(t); }));
+}
+const SORTERS = { number: c => parseInt(c.collector_number) * 100 + (c.collector_number.match(/\D/) ? 1 : 0), name: c => c.name, rarity: c => RARITY.indexOf(c.rarity), price: c => c.tcg ?? -1, qty: c => c.qty, cmc: c => c.cmc, cn: c => parseInt(c.collector_number) };
+const sorted = l => { const k = SORTERS[S.sort] || SORTERS.number; return [...l].sort((a, b) => { const x = k(a), y = k(b); return (x < y ? -1 : x > y ? 1 : SORTERS.number(a) - SORTERS.number(b)) * (S.dir === 'asc' ? 1 : -1); }); };
+const GROUPS = {
+  section: { label: 'Section', key: c => c.section, order: SECTIONS.map(s => s[0]), name: k => SECTIONS.find(s => s[0] === k)[1] },
+  rarity: { label: 'Rarity', key: c => c.rarity, order: RARITY, name: k => k[0].toUpperCase() + k.slice(1) },
+  have: { label: 'Have / need', key: c => held(c) ? 'have' : 'need', order: ['need', 'have'], name: k => k === 'have' ? 'Have' : 'Need' },
+  none: { label: 'None', key: () => 'all', order: ['all'], name: () => '' },
+};
+function groups(cards) {
+  const g = GROUPS[S.group], by = {};
+  for (const c of cards) (by[g.key(c)] ||= []).push(c);
+  return g.order.filter(k => by[k]).map(k => ({ id: k, name: g.name(k), n: by[k].length, rows: sorted(by[k]) }));
+}
+const pips = c => c.finishes.map(f => { const o = c.owned.find(x => x.finish === f), n = o ? o.qty : 0;
+  return `<button class="pip ${f}${n ? ' on' : ''}" data-pip="${f}" data-i="${c.i}" title="${FIN[f][1]}: ${n} — tap to add one" aria-label="Add a ${FIN[f][1].toLowerCase()} copy (${n} held)">${n > 1 ? n : FIN[f][0]}</button>`; }).join('');
+const treat = c => [c.border_color === 'borderless' ? 'BL' : '', c.full_art ? 'FA' : '', ...(c.foil_kinds || [])].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('');
+function tile(c) {
+  const h = held(c), want = !h && c.wishlist_id != null;
+  return `<div class="bt${h ? '' : want ? ' want' : ' need'}"><div class="art" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
+    <img src="${esc(c.image_uri.replace('/normal/', phone.matches || S.gcols > 7 ? '/small/' : '/normal/'))}" alt="${esc(c.name)}" loading="lazy">
+    ${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${want ? '<span class="badge badge-warn w">Want</span>' : ''}${treat(c) ? `<span class="tr">${treat(c)}</span>` : ''}</div>
+    <div class="pips"><span class="cn">#${esc(c.collector_number)}</span>${pips(c)}${c.tcg != null ? `<a class="pr" href="${ctl.sfUrl(c)}" target="_blank" rel="noopener" title="TCGplayer market, on Scryfall">$${c.tcg.toFixed(2)}</a>` : ''}</div></div>`;
+}
+const OWN_COLUMNS = {
+  qty: { label: 'Held', w: '44px', r: true, sort: 'qty', cell: c => held(c) ? `<span class="num">${c.qty}</span>` : '<span class="muted">—</span>' },
+  pips: { label: 'Add', w: '96px', nosort: true, cell: c => `<span class="c-pips">${pips(c)}</span>` },
+};
+function renderCards() {
+  $('view').innerHTML = [['compact', '≡', 'Compact'], ['list', '☰', 'List'], ['grid', '▦', 'Grid']].map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
+  $('gridsize').hidden = S.view !== 'grid'; $('gcount').textContent = S.gcols;
+  const cards = visible();
+  $('tcount').innerHTML = S.q.trim() ? `<b class="num">${cards.length}</b> of ${ROWS.length}` : '';
+  if (!cards.length) { $('cards').innerHTML = `<div class="empty"><p>No printings match <b>${esc(S.q.trim())}</b>.</p><button class="btn" data-reset>Clear search</button></div>`; return; }
+  if (S.view === 'grid') {
+    $('cards').innerHTML = `<div class="binder" style="--gcols:${S.gcols}">${groups(cards).map(g => `<section class="sec">${g.name ? `<h2>${esc(g.name)}<span class="num">${g.n}</span></h2>` : ''}<div class="bgrid">${g.rows.map(tile).join('')}</div></section>`).join('')}</div>`;
+    return;
+  }
+  const gs = groups(cards), cols = ctl.resolve(['qty', 'name', 'type', 'mana', 'cn', 'price', 'pips'], OWN_COLUMNS);
+  $('cards').innerHTML = ctl.render({ ...(gs.length === 1 && !gs[0].name ? { rows: gs[0].rows } : { groups: gs }), cols, sort: S.sort === 'number' ? 'cn' : S.sort, dir: S.dir, compact: S.view === 'compact',
+    tags: c => (!held(c) && c.wishlist_id != null ? '<span class="tag" title="On the wishlist">Want</span>' : '') + treat(c), rowClass: c => held(c) ? '' : 'unowned', phoneCol: 'pips', phoneEnd: 'auto' });
+}
+function render() { renderHead(); renderVisit(); renderCards(); saveUrl(); }
+
+// ── Adding: a pip adds one copy at once, in the visit's condition; the first add makes the visit's batch ──
+function add(c, finish, d = 1) {
+  const o = c.owned.find(x => x.finish === finish);
+  if (d < 0 && !o?.qty) return;
+  o.qty += d; c.qty += d; S.added += d;
+  render();
+  if (sheet && !sheet.hidden) openCard(c);
+  toast(d > 0 ? `Added ${c.name}, ${FIN[finish][1].toLowerCase()}, ${S.cond}` : `Removed a ${FIN[finish][1].toLowerCase()} ${c.name}: the copy added last`);
+}
+
+// ── Sheets and menus ───────────────────────────────────────
+const openCard = c => DD.card.sheet.open(c, { host: sheet, menu: showMenu, wish: () => null,
+  copies: c => c.owned.flatMap(o => Array.from({ length: o.qty }, (_, j) => ({ id: `${c.collector_number}-${o.finish}-${j + 1}`, finish: o.finish, cond: 'NM', status: 'owned', where: { kind: 'unassigned', name: 'Unassigned' } }))),
+  history: () => null, flavor: () => null, note: 'Copies, history and flavour load from get_card on the real page.',
+  extra: c => `<section class="sect"><header><h2>Add to the collection</h2><span class="stats">in ${esc(S.cond)}</span></header>
+    <div style="display:grid;gap:var(--space-2)">${c.finishes.map(f => { const n = c.owned.find(x => x.finish === f).qty; return `<div style="display:flex;align-items:center;gap:var(--space-3)"><span style="width:72px">${FIN[f][1]}</span>
+      <span class="stepper"><button class="btn btn-icon" data-step="-1" data-fin="${f}" data-ci="${c.i}" aria-label="One fewer ${FIN[f][1]}"${n ? '' : ' disabled'}>−</button><span class="num" style="min-width:3ch;text-align:center">${n}</span><button class="btn btn-icon" data-step="1" data-fin="${f}" data-ci="${c.i}" aria-label="One more ${FIN[f][1]}">+</button></span></div>`; }).join('')}
+      <a href="card.html" class="btn btn-ghost" style="justify-self:start">Full card page →</a></div></section>` });
+function showMenu(anchor, html) {
+  if (phone.matches) { DD.openSheet(sheet, html); return; }
+  const r = anchor.getBoundingClientRect(), pop = $('pop');
+  pop.innerHTML = html; pop.hidden = false;
+  pop.style.top = r.bottom + scrollY + 4 + 'px'; pop.style.left = Math.max(8, Math.min(r.left + scrollX, innerWidth - pop.offsetWidth - 8)) + 'px';
+}
+const VIEWMENU = () => `<div class="menu-list" role="menu"><div class="mhead">Group by</div>${Object.entries(GROUPS).map(([k, g]) => `<button role="menuitemradio" data-group="${k}">${S.group === k ? '✓ ' : ''}${g.label}</button>`).join('')}
+  <hr><div class="mhead">Sort by</div>${[['number', 'Number'], ['name', 'Name'], ['rarity', 'Rarity'], ['price', 'Price'], ['qty', 'Copies']].map(([k, l]) => `<button role="menuitemradio" data-sortby="${k}">${S.sort === k ? '✓ ' : ''}${l}</button>`).join('')}
+  <hr><button data-dir>${S.dir === 'asc' ? '↓ Descending' : '↑ Ascending'}</button>
+  ${phone.matches && S.view === 'grid' ? `<hr><div class="mhead">A row</div><div style="display:flex;gap:var(--space-2);padding:var(--space-2)">${[2, 3, 4].map(n => `<button class="btn${S.gcols === n ? ' btn-primary' : ''}" data-cols="${n}">${n}</button>`).join('')}</div>` : ''}</div>`;
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2600);
+}
+function act(k, a) {
+  const need = ROWS.filter(c => !held(c));
+  if (k === 'buy') return showMenu(a, DD.card.menuHtml([['tcg', `TCGplayer: ${need.length} cards, about $${$('actions').dataset.tobuy}`], ['ck', 'Card Kingdom'], '-', ['wish', `Add the ${need.length} to the wishlist`]]));
+  if (k === 'more') return showMenu(a, DD.card.menuHtml([['copymissing', 'Copy the missing list'], ['value', 'Set value'], ['booster', 'Open a booster…'], ['cube', 'Build a set cube…']]));
+  if (k === 'cond') return showMenu(a, DD.card.menuHtml(CONDS.map(v => ['cond:' + v, (S.cond === v ? '✓ ' : '') + v])));
+  if (k.startsWith('cond:')) { S.cond = k.slice(5); sheet.hidden = true; return renderVisit(); }
+  if (k === 'value') { location.href = `set-value.html?s=${SET.set.set_code}`; return; }
+  toast({ tcg: 'Opens TCGplayer Mass Entry with the missing printings, non-foil Near Mint', ck: 'Opens Card Kingdom with the missing printings', wish: 'Adds each missing printing to the wishlist',
+    copymissing: `Copies ${need.length} lines: 1 ${need[0]?.name} (${SET.set.set_code.toUpperCase()}) ${need[0]?.collector_number}, …`, booster: 'Opens a booster of this set', cube: 'Opens a new set cube of this set' }[k] || k);
+}
+function wire() {
+  sheet = DD.sheetHost();
+  $('q').value = S.q;
+  $('q').oninput = e => { S.q = e.target.value; renderCards(); saveUrl(); };
+  $('view').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; renderCards(); saveUrl(); } };
+  $('viewmore').onclick = e => { e.stopPropagation(); showMenu($('viewmore'), VIEWMENU()); };
+  const cols = n => { S.gcols = Math.max(1, Math.min(12, n)); localStorage.setItem('dd-set-cols', S.gcols); $('gminus').disabled = S.gcols <= 1; $('gplus').disabled = S.gcols >= 12; renderCards(); saveUrl(); };
+  $('gminus').onclick = () => cols(S.gcols - 1); $('gplus').onclick = () => cols(S.gcols + 1);
+  document.addEventListener('click', e => {
+    const t = e.target; let b;
+    if ((b = t.closest('[data-pip]'))) { e.stopPropagation(); return add(ROWS[+b.dataset.i], b.dataset.pip); }
+    if ((b = t.closest('[data-step]')) && b.dataset.ci) { e.stopPropagation(); return add(ROWS[+b.dataset.ci], b.dataset.fin, +b.dataset.step); }
+    if ((b = t.closest('[data-group]'))) { S.group = b.dataset.group; $('pop').hidden = true; sheet.hidden = true; return render(); }
+    if ((b = t.closest('[data-sortby]'))) { S.sort = b.dataset.sortby; S.dir = ['price', 'qty'].includes(S.sort) ? 'desc' : 'asc'; $('pop').hidden = true; sheet.hidden = true; return render(); }
+    if (t.closest('[data-dir]')) { S.dir = S.dir === 'asc' ? 'desc' : 'asc'; $('pop').hidden = true; sheet.hidden = true; return render(); }
+    if ((b = t.closest('[data-cols]'))) { sheet.hidden = true; return cols(+b.dataset.cols); }
+    if ((b = t.closest('[data-sort]'))) { const k = b.dataset.sort === 'cn' ? 'number' : b.dataset.sort; S.dir = S.sort === k && S.dir === 'asc' ? 'desc' : 'asc'; S.sort = k; return render(); }
+    if ((b = t.closest('[data-q]'))) { e.preventDefault(); S.q = b.dataset.q; $('q').value = S.q; return render(); }
+    if (t.closest('[data-reset]')) { S.q = ''; $('q').value = ''; return render(); }
+    const a = t.closest('[data-act]'); if (a) { e.preventDefault(); e.stopPropagation(); $('pop').hidden = true; return act(a.dataset.act, a); }
+    if (DD.card.sheet.click?.(e)) return;
+    if (t.closest('a[target]')) return;
+    const row = t.closest('[data-i]'); if (row && !t.closest('.sheet')) { e.preventDefault(); return openCard(ROWS[+row.dataset.i]); }
+    if (!t.closest('#pop')) $('pop').hidden = true;
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; if (e.key === 'Enter' && e.target.matches('.art')) e.target.click(); });
+}
+
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'set.html?embed'; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+
+// Innistrad, as get_set_cards returns it: every printing with the copies owned of each finish.
+fetch('data/set-isd.json').then(r => r.json()).then(d => {
+  SET = d;
+  ROWS = d.rows.map((c, i) => ({ ...c, i, set: c.set_code.toUpperCase(), cn: c.collector_number, tcg: c.tcg_price != null ? +c.tcg_price : null, ck: c.ck_price != null ? +c.ck_price : null,
+    owned: c.finishes.map(f => ({ finish: f, qty: c.owned.find(o => o.finish === f)?.qty || 0 })) }));
+  wire(); render();
+});
+</script>
+</body>
+</html>
