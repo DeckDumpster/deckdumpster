@@ -415,7 +415,8 @@ TOOLS = (
         "add_deck_card",
         "Put one more of a card in a deck's mainboard, by name (or set code and collector "
         "number). A constructed deck takes a free owned copy; with none, and on an idea or "
-        "ready deck, the card is planned. Refused when the text names no card or several. "
+        "ready deck, the card is planned. A constructed deck's plan is kept to cover what "
+        "it holds. Refused when the text names no card or several. "
         "Returns name, copy_id (null when planned), to_buy, and the deck with its lines.",
         _object({"id": _ID, "name": _STRING}, ("id", "name")),
         _add_deck_card),

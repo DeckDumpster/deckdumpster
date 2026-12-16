@@ -1167,6 +1167,40 @@ def test_a_named_printing_is_the_free_copy_a_constructed_deck_takes(world):
     assert _add_by_name(world, "tst 2")[1]["copy_id"] == wanted
 
 
+@pytest.mark.parametrize("planned", [False, True])
+def test_a_copy_already_held_still_gets_one_more_to_buy(world, planned):
+    world.card("bears", "Grizzly Bears")
+    world.card("shock", "Shock")
+    world.deck("constructed")
+    world.own("bears", zone="mainboard")
+    world.own("shock", zone="sideboard")
+    if planned:
+        world.plan(("shock", 1, "sideboard"))
+    assert _add_by_name(world, "Grizzly Bears")[1]["to_buy"]
+    assert world.expected() == [("bears", "mainboard", 2, "nonfoil"), ("shock", "sideboard", 1, "nonfoil")]
+    assert world.get("/api/deck-builder/1")["plan"]["not_on_list"] == []
+
+
+def test_a_free_copy_of_an_unlisted_card_goes_on_the_plan(world):
+    world.card("bears", "Grizzly Bears")
+    world.card("shock", "Shock")
+    world.deck("constructed")
+    world.plan(("shock", 1, "mainboard"))
+    world.own("bears")
+    assert _add_by_name(world, "Grizzly Bears")[0] == 200
+    assert world.expected() == [("bears", "mainboard", 1, "nonfoil"), ("shock", "mainboard", 1, "nonfoil")]
+    assert world.get("/api/deck-builder/1")["plan"]["not_on_list"] == []
+
+
+def test_a_copy_on_order_is_not_a_free_copy(world):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    copy_id, = world.own("bears")
+    world.run("UPDATE collection SET status = 'ordered' WHERE id = ?", copy_id)
+    added = _add_by_name(world, "Grizzly Bears")[1]
+    assert (added["copy_id"], added["to_buy"]) == (None, True)
+
+
 def test_the_details_form_saves_the_name_format_and_commander(world, visit):
     world.card("aaa", "Aaa Chief", "Legendary Creature — Goblin")
     world.deck()

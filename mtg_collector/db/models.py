@@ -2948,11 +2948,13 @@ class DeckRepository:
         """Put one more of a named card in a deck's mainboard.
 
         ``text`` is a card name, or a set code and collector number. A constructed
-        deck takes a free copy of the card, the named printing first; with none, and
-        on any other deck, the card is planned once more. ``to_buy`` says the plan
-        now lacks a copy that none on order or free can fill. Raises ValueError,
-        having written nothing, when the deck is unknown or the text names no card
-        or several.
+        deck takes a free copy of the card, the named printing first, and raises its
+        plan, if it has one, to cover it. With no free copy the card is planned one
+        past what the deck plans or holds; a deck with no plan yet plans what it
+        holds too, so no other card turns "not on list". Any other deck plans one
+        more. ``to_buy`` says no copy was taken and one is to be bought. Raises
+        ValueError, having written nothing, when the deck is unknown or the text
+        names no card or several.
         """
         # A write that changes nothing: it takes the write lock, so the copy
         # chosen below cannot be taken meanwhile.
@@ -2962,34 +2964,72 @@ class DeckRepository:
         if deck is None:
             raise ValueError("Deck not found")
         oracle_id, name, printing_id = self._named_card(text)
+        constructed = deck["state_id"] == DECK_STATE_CONSTRUCTED
+        has_plan = self.conn.execute(
+            "SELECT 1 FROM deck_expected_cards WHERE deck_id = ?", (deck_id,)).fetchone()
+        preferred = printing_id or self._planned_printing(deck_id, oracle_id)
+        added = {"name": name, "copy_id": None, "to_buy": False}
+        copy = None
+        if constructed:
+            copy = self.conn.execute(
+                "SELECT col.id, col.printing_id, col.finish FROM collection col "
+                "JOIN printings p ON p.printing_id = col.printing_id "
+                f"WHERE p.oracle_id = ? AND {FREE_COPY_SQL} "
+                "ORDER BY col.printing_id IS NOT ?, col.id LIMIT 1",
+                (oracle_id, preferred)).fetchone()
+        if copy:
+            self.add_cards(deck_id, [copy["id"]])
+            added["copy_id"] = copy["id"]
+            if not has_plan:
+                return added
+        elif constructed and not has_plan:
+            self.conn.execute(
+                "INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
+                "SELECT dc.deck_id, dc.printing_id, dc.zone, COUNT(*), MIN(col.finish) "
+                "FROM deck_cards dc JOIN collection col ON col.id = dc.collection_id "
+                "WHERE dc.deck_id = ? GROUP BY dc.printing_id, dc.zone", (deck_id,))
+
         planned = self.conn.execute(
+            "SELECT COALESCE(SUM(e.quantity), 0) FROM deck_expected_cards e "
+            "JOIN printings p ON p.printing_id = e.printing_id "
+            "WHERE e.deck_id = ? AND e.zone = 'mainboard' AND p.oracle_id = ?",
+            (deck_id, oracle_id)).fetchone()[0]
+        if constructed:
+            held = self.conn.execute(
+                "SELECT COUNT(*) FROM deck_cards dc "
+                "JOIN printings p ON p.printing_id = dc.printing_id "
+                "WHERE dc.deck_id = ? AND dc.zone = 'mainboard' AND p.oracle_id = ?",
+                (deck_id, oracle_id)).fetchone()[0]
+            more = max(planned, held + (0 if copy else 1)) - planned
+        else:
+            more = 1
+        if more:
+            printing = (printing_id or self._planned_printing(deck_id, oracle_id)
+                        or (copy and copy["printing_id"]) or self._usual_printing(oracle_id))
+            finish = copy["finish"] if copy else self._resolve_finish(printing, None)
+            self.conn.execute(
+                "INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
+                "VALUES (?, ?, 'mainboard', ?, ?) "
+                "ON CONFLICT (deck_id, printing_id, zone) "
+                "DO UPDATE SET quantity = quantity + excluded.quantity",
+                (deck_id, printing, more, finish))
+        if constructed:
+            added["to_buy"] = not copy
+        else:
+            added["to_buy"] = any(
+                line["counts"]["to_buy"] > 0 for line in self.plan_status(deck_id)["lines"]
+                if line["oracle_id"] == oracle_id and line["zone"] == "mainboard")
+        return added
+
+    def _planned_printing(self, deck_id: int, oracle_id: str) -> Optional[str]:
+        """The printing a deck's mainboard first plans of a card, if it plans any."""
+        row = self.conn.execute(
             "SELECT e.printing_id FROM deck_expected_cards e "
             "JOIN printings p ON p.printing_id = e.printing_id "
             "WHERE e.deck_id = ? AND e.zone = 'mainboard' AND p.oracle_id = ? "
             "ORDER BY e.id LIMIT 1",
             (deck_id, oracle_id)).fetchone()
-        preferred = printing_id or (planned and planned["printing_id"])
-        added = {"name": name, "copy_id": None, "to_buy": False}
-        if deck["state_id"] == DECK_STATE_CONSTRUCTED:
-            copy = self.conn.execute(
-                "SELECT col.id FROM collection col "
-                "JOIN printings p ON p.printing_id = col.printing_id "
-                f"WHERE p.oracle_id = ? AND {FREE_COPY_SQL} "
-                "ORDER BY col.printing_id IS NOT ?, col.id LIMIT 1",
-                (oracle_id, preferred)).fetchone()
-            if copy:
-                self.add_cards(deck_id, [copy["id"]])
-                return {**added, "copy_id": copy["id"]}
-        preferred = preferred or self._usual_printing(oracle_id)
-        self.conn.execute(
-            "INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
-            "VALUES (?, ?, 'mainboard', 1, ?) "
-            "ON CONFLICT (deck_id, printing_id, zone) DO UPDATE SET quantity = quantity + 1",
-            (deck_id, preferred, self._resolve_finish(preferred, None)))
-        added["to_buy"] = any(
-            line["counts"]["to_buy"] > 0 for line in self.plan_status(deck_id)["lines"]
-            if line["oracle_id"] == oracle_id and line["zone"] == "mainboard")
-        return added
+        return row and row["printing_id"]
 
     def _named_card(self, text: str) -> Tuple[str, str, Optional[str]]:
         """(oracle_id, name, printing_id) of the one card ``text`` names; the
