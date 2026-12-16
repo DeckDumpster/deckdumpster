@@ -13,6 +13,11 @@
 <style>
 /* Page layout only, in tokens. One index page for decks, cubes, binders and boxes (?k=), as the live pages are one widget
    (container-list.js) given each kind's columns. It keeps every field and action of the live pages; see the inventory in the epic. */
+.phead .crumb { color: var(--text-muted); font-weight: var(--weight); } .phead .crumb a { color: inherit; text-decoration: none; } .phead .crumb a:hover { color: var(--text); text-decoration: underline; }
+.phead .desc { margin: var(--space-2) 0 0; color: var(--text-muted); max-width: 64ch; }
+.form .choice { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+.form .choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.form .choice small { grid-column: 2; color: var(--text-muted); }
 .stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
 .stickybar .toolbar { position: static; }
 .toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
@@ -90,7 +95,7 @@
 </header>
 
 <div class="phead">
-  <div class="titles"><h1 id="title"></h1><div class="stats" id="facts"></div></div>
+  <div class="titles"><h1 id="title"></h1><div class="stats" id="facts"></div><p class="desc" id="desc" hidden></p></div>
   <div class="actions" id="actions"></div>
 </div>
 
@@ -123,8 +128,9 @@
 const $ = id => document.getElementById(id);
 const esc = DD.esc, ctl = DD.ctable, money = v => v == null ? '—' : '$' + (+v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const params = new URLSearchParams(location.search);
-const K = ['decks', 'cubes', 'binders', 'boxes'].includes(params.get('k')) ? params.get('k') : 'decks';
-const EMBED = params.has('embed'), SAMPLE = params.has('sample');
+const K = ['decks', 'group', 'cubes', 'binders', 'boxes'].includes(params.get('k')) ? params.get('k') : 'decks';
+// The collection has no deck groups, so the group page always shows the sample group.
+const EMBED = params.has('embed'), SAMPLE = params.has('sample') || K === 'group';
 if (EMBED) $('dock').hidden = true;
 const phone = matchMedia('(max-width: 599px)');
 
@@ -162,7 +168,7 @@ const KINDS = {
     flags: { precon: d => !!d.is_precon, custom: d => !d.is_precon, grouped: d => !!(d.deck_group || d.cube_id), empty: d => !d.card_count },
     words: d => [d.name, d.description, d.origin_theme],
     // Decks in a deck group or a cube are filed under it, first, folded; the rest by the chosen grouping.
-    folders: d => d.deck_group ? { id: 'g-' + d.deck_group, name: d.deck_group, end: `<a href="#">Open<span class="not-phone"> group</span> →</a>` } : d.cube_id ? { id: 'cube-' + d.cube_id, name: d.cube_name, kind: 'cube', end: `<a href="cube.html">Open<span class="not-phone"> cube</span> →</a>` } : null,
+    folders: d => d.deck_group ? { id: 'g-' + d.deck_group, name: d.deck_group, end: `<a href="lists.html?k=group&g=${GROUPS.find(g => g.name === d.deck_group)?.id ?? ''}">Open<span class="not-phone"> group</span> →</a>` } : d.cube_id ? { id: 'cube-' + d.cube_id, name: d.cube_name, kind: 'cube', end: `<a href="cube.html">Open<span class="not-phone"> cube</span> →</a>` } : null,
     groups: {
       format: { label: 'Format', key: d => d.format || 'none', order: [...FORMATS.map(f => f[0]), 'none'], name: k => k === 'none' ? 'No format' : FMT[k] },
       state: { label: 'State', key: d => d.state, order: STATES.map(s => s[0]), name: k => ST[k][1] },
@@ -237,6 +243,10 @@ const KINDS = {
     cards: b => b.card_count, meta: () => '',
   },
 };
+// A deck group: its decks, in one list (no folders), with the group's own verbs; the rare ones in ⋯.
+KINDS.group = { ...KINDS.decks, title: 'Group', ph: 'Search this group (e.g. c:r)', folders: null, group: 'none',
+  actions: [['new', 'New deck', 'btn-primary'], ['editgroup', 'Edit', ''], ['release', 'Release all decks…', '', 'more'], ['delgroup', 'Delete group…', 'danger', 'more']] };
+KINDS.group.groups = { none: KINDS.decks.groups.none, ...KINDS.decks.groups };
 const KD = KINDS[K];
 function standing(c) {
   return [c.to_buy ? `<span class="badge badge-danger-soft">${c.to_buy} to buy</span>` : '', c.on_order ? `<span class="badge badge-accent">${c.on_order} on order</span>` : ''].join('');
@@ -309,6 +319,7 @@ const EMPTY = {
   cubes: 'A cube is a list of cards to draft or deal packs from: build one from a set rule, or from packs.',
   binders: 'A binder holds copies by page and slot. Add copies from the collection, or from an order as it arrives.',
   boxes: 'A box holds copies loose: bulk, overflow, things to sort.',
+  group: 'No decks in this group yet. A new deck made here is filed in the group.',
 };
 function renderList() {
   const rows = visible(), n = S.q.trim() ? rows.length : null;
@@ -319,12 +330,18 @@ function renderList() {
   document.documentElement.style.setProperty('--stickyh', $('stickybar').offsetHeight + 'px');
 }
 function render() {
-  document.title = `${KD.title} — deckdumpster`;
-  for (const a of $('nav').querySelectorAll('a')) a.toggleAttribute('aria-current', a.dataset.k === K), a.dataset.k === K && a.setAttribute('aria-current', 'page');
-  $('title').textContent = KD.title;
+  document.title = `${K === 'group' ? GROUP.name : KD.title} — deckdumpster`;
+  const navK = K === 'group' ? 'decks' : K;
+  for (const a of $('nav').querySelectorAll('a')) a.toggleAttribute('aria-current', a.dataset.k === navK), a.dataset.k === navK && a.setAttribute('aria-current', 'page');
+  // A group's page is the group: Decks / its name, its totals and its description.
+  $('title').innerHTML = K === 'group' ? `<span class="crumb"><a href="lists.html?k=decks">Decks</a> /</span> ${esc(GROUP.name)}` : esc(KD.title);
+  $('desc').hidden = !(K === 'group' && GROUP.description); if (K === 'group') $('desc').textContent = GROUP.description || '';
   $('facts').innerHTML = ROWS.length ? KD.facts(ROWS).map((f, j) => `<span>${j ? f : `<b class="num">${f}</b>`}</span>`).join('') : '';
-  $('actions').innerHTML = KD.actions.map(([k, l, cls], j) => `<button class="btn ${cls}${j ? ' not-phone' : ''}" data-act="${k}">${l}</button>`).join('') +
-    (KD.actions.length > 1 ? `<button class="btn btn-icon only-phone" data-act="more" aria-label="More actions">⋯</button>` : '');
+  // On a wide screen the actions not marked more are buttons and the rest go in ⋯.
+  const shown = KD.actions.filter(a => a[3] !== 'more');
+  $('actions').innerHTML = shown.map(([k, l, cls], j) => `<button class="btn ${cls}${j ? ' not-phone' : ''}" data-act="${k}">${l}</button>`).join('') +
+    // A phone header shows no text buttons, so its ⋯ holds every action.
+    `<button class="btn btn-icon${shown.length === KD.actions.length ? ' only-phone' : ''}" data-act="more" aria-label="Actions">⋯</button>`;
   $('q').placeholder = KD.ph;
   $('view').innerHTML = [['list', '☰', 'List'], ['tiles', '▦', 'Tiles']].map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
   renderList();
@@ -341,7 +358,7 @@ const F = {
     <div class="seg" role="group" aria-label="Start from">${[['blank', 'Blank'], ['precon', 'Preconstructed'], ['jump', 'Jumpstart']].map(([k, l]) => `<button type="button" data-mode="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
     ${mode === 'blank' ? `<label><span class="label">Name</span><input class="field" name="name" required autofocus></label>
       <div class="two"><label><span class="label">Format</span><select class="select" name="format">${opt('', 'None')}${FORMATS.map(([k, l]) => opt(k, l, k === 'commander')).join('')}</select></label>
-        <label><span class="label">Group</span><select class="select" name="group">${opt('', 'None')}${GROUPS.map(g => opt(g.name, g.name)).join('')}</select></label></div>
+        <label><span class="label">Group</span><select class="select" name="group">${opt('', 'None')}${GROUPS.map(g => opt(g.name, g.name, K === 'group' && g.name === GROUP.name)).join('')}</select></label></div>
       <label><span class="label">Description</span><textarea class="field" name="description"></textarea></label>`
     : mode === 'precon' ? `<div class="two"><label><span class="label">Set</span><select class="select" name="set">${Object.entries(PRECON).map(([k, [n]]) => opt(k, `${n} (${k.toUpperCase()})`)).join('')}</select></label>
         <label><span class="label">Deck</span><select class="select" name="deck">${PRECON.ltc[1].map(d => opt(d, d)).join('')}</select></label></div>
@@ -360,6 +377,18 @@ const F = {
     <label><span class="label">Name</span><input class="field" name="name" required autofocus></label>
     <label><span class="label">Description</span><textarea class="field" name="description"></textarea></label>
     <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Create group</button></div></form>`,
+  editgroup: () => `<h2>Edit group</h2><form class="form" data-form="editgroup">
+    <label><span class="label">Name</span><input class="field" name="name" value="${esc(GROUP.name)}" required autofocus></label>
+    <label><span class="label">Description</span><textarea class="field" name="description">${esc(GROUP.description || '')}</textarea></label>
+    <label><span class="label">Format label <span class="muted">(optional)</span></span><input class="field" name="format" value="${esc(GROUP.format || '')}" placeholder="Jumpstart"></label>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
+  release: () => `<h2>Release all decks?</h2><form class="form" data-form="release">
+    <p style="margin:0">The ${ROWS.length} decks in ${esc(GROUP.name)} give up their ${ROWS.reduce((s, d) => s + d.card_count, 0).toLocaleString()} cards, which go back to free in the collection. Each deck keeps its list, so it can be built again.</p>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Release ${ROWS.length} decks</button></div></form>`,
+  delgroup: () => `<h2>Delete ${esc(GROUP.name)}?</h2><form class="form" data-form="delgroup">
+    <label class="choice"><input type="radio" name="mode" value="ungroup" checked><span>Keep the decks</span><small>The ${ROWS.length} decks stay, ungrouped, with their cards.</small></label>
+    <label class="choice"><input type="radio" name="mode" value="delete_decks"><span>Delete the decks too</span><small>The ${ROWS.length} decks are deleted; their cards go back to free.</small></label>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger">Delete group</button></div></form>`,
   newcube: (mode = 'empty') => `<h2>New cube</h2><form class="form" data-form="cube" data-mode="${mode}">
     <label><span class="label">Name</span><input class="field" name="name" required autofocus></label>
     <label><span class="label">Description</span><textarea class="field" name="description"></textarea></label>
@@ -381,7 +410,7 @@ const F = {
     <label><span class="label">Description</span><textarea class="field" name="description"></textarea></label>
     <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Create box</button></div></form>`,
 };
-const NEWFORM = { decks: 'newdeck', cubes: 'newcube', binders: 'newbinder', boxes: 'newbox' };
+const NEWFORM = { decks: 'newdeck', group: 'newdeck', cubes: 'newcube', binders: 'newbinder', boxes: 'newbox' };
 function openForm(k, mode) { DD.openSheet(sheet, F[k](mode)); sheet.querySelector('[autofocus]')?.focus(); }
 
 // ── Menus and toasts ───────────────────────────────────────
@@ -411,7 +440,9 @@ function wire() {
     sheet.hidden = true;
     toast({ deck: f.dataset.mode === 'blank' ? 'Creates the deck and opens it' : 'Imports the decklist and opens the deck', group: 'Creates the group and opens it',
       cube: f.dataset.mode === 'rule' ? 'Creates the cube, builds its list from the set, and opens it; if the build fails it removes the cube' : 'Creates the cube and opens it',
-      binder: 'Creates the binder and opens it', box: 'Creates the box and opens it' }[f.dataset.form]);
+      binder: 'Creates the binder and opens it', box: 'Creates the box and opens it', editgroup: 'Saves the name, description and format label',
+      release: `Releases all ${ROWS.length} decks: their cards go back to free, and the decks keep their lists`,
+      delgroup: f.mode?.value === 'delete_decks' ? `Deletes the group and its ${ROWS.length} decks; their cards go back to free` : `Deletes the group; its ${ROWS.length} decks stay, ungrouped` }[f.dataset.form]);
   });
   document.addEventListener('click', e => {
     const t = e.target;
@@ -423,7 +454,8 @@ function wire() {
     const fold = t.closest('[data-fold]'); if (fold) { e.preventDefault(); e.stopPropagation(); const id = fold.dataset.fold; S.open.has(id) ? S.open.delete(id) : S.open.add(id); return renderList(); }
     const a = t.closest('[data-act]');
     if (a) { e.preventDefault(); e.stopPropagation(); const k = a.dataset.act; $('pop').hidden = true;
-      if (k === 'more') return showMenu(a, DD.card.menuHtml(KD.actions.slice(1).map(([k, l]) => [k, l])));
+      if (k === 'more') return showMenu(a, DD.card.menuHtml(KD.actions.filter(x => phone.matches || x[3] === 'more').map(([k, l, cls]) => [k, l, cls === 'danger' ? 'danger' : undefined])));
+      if (k === 'editgroup' || k === 'release' || k === 'delgroup') return openForm(k);
       if (k === 'new') return openForm(NEWFORM[K]);
       if (k === 'newgroup') return openForm('newgroup'); }
     const sortb = t.closest('[data-sort]');
@@ -458,13 +490,17 @@ const SAMPLES = {
     { name: 'Jumpstart overflow', description: 'Cards cut from packs, waiting to go back.', card_count: 188, total_value: 37.65, updated_at: '2026-12-05T18:00:00Z' },
     { name: 'Tokens and emblems', description: '', card_count: 96, total_value: 0, updated_at: '2026-10-30T18:00:00Z' },
   ],
-  groups: [{ name: 'Jumpstart gauntlet' }],
+  // list_decks gives a deck's group by name only; the real page needs deck_group_id (an API gap), so the mock joins on the name here.
+  groups: [{ id: 1, name: 'Jumpstart gauntlet', description: 'Eight 20-card beginner decks to deal out two at a time.', format: 'Jumpstart' }],
 };
-let GROUPS = [];
+let GROUPS = [], GROUP = null;
 
 fetch('data/indexes.json').then(r => r.json()).then(d => {
   GROUPS = SAMPLE ? SAMPLES.groups : d.groups;
-  if (K === 'decks') {
+  if (K === 'group') {
+    GROUP = GROUPS.find(g => String(g.id) === params.get('g')) || GROUPS[0];
+    ROWS = d.decks.filter(x => /^Beginner Box/.test(x.name)).map(x => ({ ...x, deck_group: GROUP.name }));
+  } else if (K === 'decks') {
     ROWS = d.decks.map(x => ({ ...x }));
     // Sample rows: file the Avatar beginner decks in a deck group, as the collection could.
     if (SAMPLE) for (const x of ROWS) if (/^Beginner Box/.test(x.name)) x.deck_group = 'Jumpstart gauntlet';
