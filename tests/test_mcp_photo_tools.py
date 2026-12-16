@@ -962,6 +962,29 @@ def test_filing_every_photo_leaves_an_image_filed_before_as_it_was(photos):
     assert status_of(photos, again) == "DONE"
 
 
+def test_a_correction_makes_the_pick_the_persons_and_it_files(photos, monkeypatch):
+    image_id = photo_of(photos, monkeypatch, "a.jpg", None)
+
+    post(photos, "correct", image_id=image_id, card_idx=0, printing_id=BRIMSTONE_ROE)
+
+    for photo in both_reads(photos, image_id):
+        assert photo["cards"][0]["picked_by"] == "person"
+    post(photos, "batch-ingest")
+    assert len(filed(photos)) == 1
+
+
+def test_filing_marks_a_resent_image_filed_once_its_first_copy_is_deleted(photos):
+    first = recognised(photos)
+    [copy_id] = photos.ok("confirm_photo_cards", id=first)["copy_ids"]
+    again = recognised(photos, name="again.jpg")
+    photos.ok("delete_copy", copy_id=copy_id)
+
+    post(photos, "batch-ingest")
+
+    assert filed(photos) == []
+    assert status_of(photos, again) == "INGESTED"
+
+
 def test_a_reading_that_reports_no_card_is_told_apart_from_an_unmatched_card(
         photos, monkeypatch):
     empty = photo_of(photos, monkeypatch, "empty.jpg", [])

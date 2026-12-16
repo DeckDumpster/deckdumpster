@@ -76,8 +76,13 @@
     if (c.state === 'chosen' && c.picked_by === 'person') return 'ready';
     return 'pending';
   }
-  // Copies filing adds: the cards a person confirmed.
-  const fileable = p => section(p) === 'ready' && card(p).state === 'chosen';
+  // Copies filing adds: the cards a person confirmed, one for each image however often it was
+  // uploaded. The server files the oldest upload's.
+  function copies() {
+    const byImage = new Map();
+    for (const p of PHOTOS) if (section(p) === 'ready' && card(p).state === 'chosen') byImage.set(p.md5, p);
+    return [...byImage.values()];
+  }
   const inSection = s => PHOTOS.filter(p => section(p) === s);
   const queueOrder = () => SECTIONS.flatMap(([s]) => inSection(s));
   const current = () => PHOTOS.find(p => p.id === CUR);
@@ -136,15 +141,17 @@
     if (drawn[id] === html) return;
     drawn[id] = html;
     const host = $(id);
-    const typing = document.activeElement?.name === 'q' && host.contains(document.activeElement);
+    const field = document.activeElement;
+    const caret = field?.name === 'q' && host.contains(field) ? [field.selectionStart, field.selectionEnd] : null;
     host.innerHTML = html;
-    if (typing) host.querySelector('input[name=q]')?.focus();
+    const again = caret && host.querySelector('input[name=q]');
+    if (again) { again.focus(); again.setSelectionRange(...caret); }
     fit(host);
     then?.();
   }
 
   function fileLabel() {
-    const n = PHOTOS.filter(fileable).length;
+    const n = copies().length;
     return n ? `File ${n} card${n === 1 ? '' : 's'}…` : 'File cards…';
   }
 
@@ -186,6 +193,7 @@
   }
 
   function renderQueue() {
+    const counted = new Set(copies().map(p => p.id));
     draw('queue', SECTIONS.map(([s, label]) => {
       const photos = inSection(s);
       if (!photos.length) return '';
@@ -195,7 +203,7 @@
         const title = s === 'ready' && c.name ? c.name : name(p);
         return `<button type="button" class="qi${s === 'ready' || s === 'skipped' ? ' done' : ''}" data-go="${p.id}" aria-current="${p.id === CUR}">${thumb}
           <span style="min-width:0"><span class="nm">${esc(title)}</span><span class="sub">${esc(queueSub(p, s))}</span></span>
-          <span class="end">${s === 'pending' && c.confidence != null ? `${pct(c.confidence)}%` : fileable(p) ? '✓' : ''}</span></button>`;
+          <span class="end">${s === 'pending' && c.confidence != null ? `${pct(c.confidence)}%` : counted.has(p.id) ? '✓' : ''}</span></button>`;
       }).join('')}</section>`;
     }).join(''));
 
@@ -471,11 +479,11 @@
     const ready = PHOTOS.filter(p => section(p) === 'ready');
     if (!ready.length) { DD.toast('No card is ready to file'); return; }
     const [decks, binders] = await Promise.all([getJson('/api/decks'), getJson('/api/binders')]);
-    const copies = PHOTOS.filter(fileable), n = copies.length;
+    const filing = copies(), n = filing.length;
     const group = (label, kind, list) => list.length ? `<optgroup label="${label}">${list.map(x => `<option value="${kind}:${x.id}">${esc(x.name)}</option>`).join('')}</optgroup>` : '';
     const layer = sheet(`<h2>File ${n} card${n === 1 ? '' : 's'}</h2><form class="form">
       <p class="muted" style="margin:0">Each becomes a copy in the collection, Near Mint, in the finish chosen.</p>
-      <div class="filing">${copies.map(p => { const c = card(p); return `<div><span>${esc(c.name)}</span><span class="muted num">${esc(c.set_code)} ${esc(c.collector_number)} · ${FINISH[c.finish]}</span></div>`; }).join('')}</div>
+      <div class="filing">${filing.map(p => { const c = card(p); return `<div><span>${esc(c.name)}</span><span class="muted num">${esc(c.set_code)} ${esc(c.collector_number)} · ${FINISH[c.finish]}</span></div>`; }).join('')}</div>
       <label><span class="label">Put them in</span><select class="select" name="to"><option value="">Nowhere: just the collection</option>${group('Decks', 'deck', decks)}${group('Binders', 'binder', binders)}</select></label>
       <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">File ${n}</button></div></form>`);
     layer.body.querySelector('form').addEventListener('submit', async e => {

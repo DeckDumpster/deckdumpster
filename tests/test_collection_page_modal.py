@@ -847,6 +847,7 @@ class Ingest:
         self.photos[photo_id] = {
             "id": photo_id, "filename": f"IMG_{photo_id}.jpg", "border_status": status,
             "error_message": error, "no_card_found": no_card, "cards": [card] if card else [],
+            "md5": f"md5-{photo_id}",
             "image_url": f"/api/ingest/image/{photo_id}.jpg"}
         return photo_id
 
@@ -1321,3 +1322,32 @@ def test_on_a_phone_review_does_not_scroll_and_its_menu_and_compare_work_by_tap(
 
     assert not errors, errors
     ctx.close()
+
+
+def test_a_recheck_leaves_the_caret_where_the_person_is_typing(page, ingest):
+    ingest.add(2, _slot())
+    ingest.add(1, status="processing")
+    page.clock.install()
+    _review(page)
+    field = page.locator(".searchrow input")
+    field.press_sequentially("Merow")
+    field.press("ArrowLeft")
+    field.press("ArrowLeft")
+
+    ingest.photos[2]["cards"][0]["notes"] = "read again"
+    page.clock.run_for(20100)
+    expect(page.locator(".item .notes")).to_have_text("read again")
+    page.keyboard.type("r")
+
+    expect(field).to_have_value("Merrow")
+
+
+def test_the_file_button_counts_one_copy_for_an_image_uploaded_twice(page, ingest):
+    ingest.add(2, _slot("chosen", "person"))
+    ingest.add(1, _slot("chosen", "person"))
+    for photo in ingest.photos.values():
+        photo["md5"] = "same-bytes"
+    _review(page)
+
+    expect(page.locator("#file")).to_have_text("File 1 card…")
+

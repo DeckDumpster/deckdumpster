@@ -1424,6 +1424,7 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
             "id": d["id"],
             "filename": d["filename"],
             "stored_name": d["stored_name"],
+            "md5": md5_val,
             "image_url": _photo_url(d["stored_name"]),
             "status": status,
             "border_status": border_status,
