@@ -1627,7 +1627,8 @@ def delete_image(conn, tenant_id, image_id):
     _log_ingest(f"Deleted image {image_id}: {img['filename']}")
 
 
-def file_ingest_images(conn, image_id=None, assign_target="") -> tuple[int, list[int]]:
+def file_ingest_images(
+        conn, image_id=None, assign_target="", assign_zone=None) -> tuple[int, list[int]]:
     """Ensure all DONE images (or the one) have collection entries, then mark INGESTED.
 
     Returns the number of images processed and the ids of the copies added.
@@ -1640,7 +1641,8 @@ def file_ingest_images(conn, image_id=None, assign_target="") -> tuple[int, list
     from mtg_collector.utils import now_iso
 
     try:
-        destination = ingest.assign_destination(conn, {"assign_target": assign_target})
+        destination = ingest.assign_destination(
+            conn, {"assign_target": assign_target, "assign_zone": assign_zone})
     except ingest.IngestError as e:
         raise IngestRefused(str(e), e.status) from None
     rows = conn.execute(*_batch_ingest_query(image_id)).fetchall()
@@ -4308,7 +4310,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         def file(conn):
             count, _ = file_ingest_images(
-                conn, data.get("image_id"), data.get("assign_target", ""))
+                conn, data.get("image_id"), data.get("assign_target", ""),
+                data.get("assign_zone"))
             return {"ok": True, "count": count}
 
         self._ingest2_run(file)
