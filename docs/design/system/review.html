@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — review</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. The review page is the live Recent and Disambiguate pages in one: every photo not yet in the
+   collection, and for each card the system read, the printing to file it as. It keeps every field and action of both (see the
+   inventory in the epic): the crop and the full photo, the name read and how sure, the candidates most likely first, the finish,
+   a search for another printing, the trace, reprocess, delete, and filing into the collection with a deck or binder to put the
+   cards in. It adds Skip (skip_photo_card), which the API has and neither page shows. */
+.rv { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--space-4); padding: 0 var(--space-4) var(--space-12); align-items: start; }
+/* The queue: every card, by what it needs. */
+.queue { position: sticky; top: calc(52px + var(--space-3)); max-height: calc(100vh - 52px - var(--space-6)); overflow: auto; display: grid; gap: var(--space-4); }
+.queue section h2 { margin: 0 0 var(--space-1); font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); display: flex; gap: var(--space-2); text-transform: uppercase; letter-spacing: .04em; }
+.queue section h2 .num { font-weight: var(--weight); }
+.qi { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; padding: var(--space-1) var(--space-2); border-radius: var(--radius); cursor: pointer; }
+.qi:hover { background: var(--surface-2); }
+.qi[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.qi img { width: 34px; height: 47px; object-fit: cover; border-radius: 3px; background: var(--surface-2); }
+.qi .ph { width: 34px; height: 47px; border-radius: 3px; background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, var(--surface) 6px 12px); }
+.qi .nm, .qi .sub { display: block; }
+.qi .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qi .sub { font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qi .end { font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.qi.done .nm { color: var(--text-muted); }
+/* The review item: the evidence beside what it was read as and the printings it could be. */
+.item { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--space-6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
+.evidence { position: relative; grid-row: 1 / span 8; align-self: start; }
+.item > :not(.evidence) { grid-column: 2; }
+.item { align-content: start; row-gap: 0; }
+.evidence .crop { display: block; width: 100%; padding: 0; border: 0; cursor: zoom-in; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); aspect-ratio: 63 / 88; }
+.evidence .crop img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.evidence .standin { position: absolute; top: var(--space-2); left: var(--space-2); }
+.evidence .src { margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
+.read h2 { margin: 0; font-size: var(--text-lg); }
+.read .how { color: var(--text-muted); margin-top: var(--space-1); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; }
+.read .notes { margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.conf { font-variant-numeric: tabular-nums; }
+.conf.low { color: var(--warn); font-weight: var(--weight-strong); }
+.mismatch { margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius); border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.mismatch .btn { margin-left: auto; }
+.pick { margin-top: var(--space-4); }
+.pick h3 { margin: 0 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
+.pick h3 .muted { font-weight: var(--weight); font-size: var(--text-xs); }
+.cand { grid-template-columns: 52px minmax(0, 1fr) auto auto; }
+.cand .frame { width: 52px; }
+.cand .what { min-width: 0; }
+.cand .what .sn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cand .what .meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; font-size: var(--text-xs); color: var(--text-muted); margin-top: 2px; }
+.cand .pr { font-variant-numeric: tabular-nums; text-align: right; }
+.cand .key { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 5px; }
+.finishrow { margin-top: var(--space-3); display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.finishrow .label { margin: 0; }
+.searchrow { margin-top: var(--space-3); display: flex; gap: var(--space-2); }
+.searchrow .field { flex: 1; }
+.item .acts { margin-top: var(--space-4); display: flex; gap: var(--space-2); align-items: center; }
+.item .acts .keys { margin-left: auto; font-size: var(--text-xs); color: var(--text-muted); }
+.item .acts .keys kbd { font-family: var(--font-mono); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 4px; }
+.trace { margin-top: var(--space-4); font-family: var(--font-mono); font-size: var(--text-xs); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); white-space: pre-wrap; max-height: 280px; overflow: auto; color: var(--text-muted); }
+.trace b { color: var(--text); font-weight: var(--weight); }
+.state-note { padding: var(--space-6); text-align: center; color: var(--text-muted); }
+.full { max-width: 100%; max-height: 80vh; display: block; margin: 0 auto; border-radius: var(--radius); }
+/* Phone: one card at a time. The queue is a line with the way back and on; the item stacks, the crop small beside what it
+   was read as; Skip and Confirm sit in one bar at the thumb. */
+.phonebar { display: none; }
+@media (max-width: 899px) {
+  .rv { grid-template-columns: minmax(0, 1fr); }
+  .queue { display: none; }
+  .phonebar { display: flex; gap: var(--space-2); align-items: center; padding: 0 var(--space-4) var(--space-3); }
+  .phonebar .pos { flex: 1; text-align: center; color: var(--text-muted); font-size: var(--text-sm); }
+}
+@media (max-width: 599px) {
+  .rv { padding: 0 var(--space-3) calc(var(--space-12) + 56px); }
+  .phonebar { padding: 0 var(--space-3) var(--space-2); }
+  .item { grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3); }
+  .evidence .standin { top: auto; bottom: var(--space-1); left: var(--space-1); font-size: 10px; padding: 0 4px; }
+  .evidence .src { display: none; }
+  .read h2 { font-size: var(--text-md); }
+  .read .notes { display: none; }
+  .evidence { grid-row: auto; }
+  .item > .mismatch, .item > .pick, .item > .finishrow, .item > .searchrow, .item > .trace { grid-column: 1 / -1; }
+  .item { row-gap: var(--space-3); }
+  .mismatch { margin-top: 0; }
+  .pick { margin-top: 0; }
+  .cand { grid-template-columns: 40px minmax(0, 1fr) auto; }
+  .cand .frame { width: 40px; }
+  .cand .key { display: none; }
+  .item .acts { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0; padding: var(--space-2) var(--space-3); background: var(--surface); border-top: 1px solid var(--border); }
+  .item .acts .btn-primary { flex: 1; }
+  .item .acts .keys { display: none; }
+}
+.popover .menu-list { box-shadow: 0 8px 24px #0006; }
+.form { display: grid; gap: var(--space-3); }
+.form .select, .form .field { width: 100%; }
+.sheet .foot { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-4); }
+/* design-review dock: not part of the page */
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+@media (max-width: 599px) { .toast-host { bottom: 72px; } }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="collection.html">Collection</a><a href="lists.html?k=decks">Decks</a><a href="lists.html?k=cubes">Cubes</a><a href="lists.html?k=binders">Binders</a><a href="lists.html?k=boxes">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="review.html" aria-current="page">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<div class="phead">
+  <div class="titles"><h1>Review</h1><div class="stats" id="facts"></div></div>
+  <div class="actions">
+    <button class="btn" data-act="upload">Add photos</button>
+    <button class="btn btn-primary" id="file" data-act="file"></button>
+    <button class="btn btn-icon" data-act="more" aria-label="Actions" aria-haspopup="menu">⋯</button>
+  </div>
+</div>
+<div class="phonebar" id="phonebar"></div>
+<div class="rv"><nav class="queue" id="queue" aria-label="Cards to review"></nav><main id="item"></main></div>
+
+<div class="popover" id="pop" hidden></div>
+<div class="toast-host" id="toasts"></div>
+
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <button class="btn" id="sim" aria-pressed="false" title="Adds a photo being recognised and one that failed, which the sample does not have">Processing and error</button>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script src="card-parts.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc, Q = DD.card.Q;
+const params = new URLSearchParams(location.search);
+const EMBED = params.has('embed'), SIM = params.has('sim');
+if (EMBED) $('dock').hidden = true;
+const phone = matchMedia('(max-width: 599px)');
+
+// ── The queue ──────────────────────────────────────────────
+// One entry per card the system read: its photo, what it read, the candidates, and the decision (pending, chosen, skipped).
+// A photo still being recognised, or that failed, is an entry with no card yet.
+let ITEMS = [], CUR = 0, TRACE = false, sheet;
+const SECTIONS = [['pending', 'To review'], ['chosen', 'Ready to file'], ['skipped', 'Skipped'], ['processing', 'Recognising'], ['error', 'Failed']];
+const pct = c => Math.round(c * 100);
+// How sure the reading was: the least certain text OCR read. Below a half, the name itself is in doubt.
+const LOW = 0.5;
+const confHtml = c => `<span class="conf${c < LOW ? ' low' : ''}" title="How sure the text reading was, for its least certain part">${c < LOW ? 'Unsure read · ' : ''}${pct(c)}% sure</span>`;
+const pendingI = () => ITEMS.map((x, i) => [x, i]).filter(([x]) => x.state === 'pending').map(([, i]) => i);
+const chosen = () => ITEMS.filter(x => x.state === 'chosen');
+const cand = x => x.cands[x.pick ?? 0];
+// No candidate names the card read: the reading and the candidates disagree, and either may be wrong (photo 1 was a
+// Thornado read as Tranquil Path), so the page says so and points at the photo rather than taking a side.
+const mismatch = x => x.cands.length && x.cands.every(c => c.name !== x.name);
+
+function standin(x) { return x.standin; }
+function renderHead() {
+  const n = ITEMS.filter(x => x.state === 'pending').length, r = chosen().length, p = ITEMS.filter(x => x.state === 'processing').length, e = ITEMS.filter(x => x.state === 'error').length;
+  $('facts').innerHTML = [`<span><b class="num">${n}</b> to review</span>`, r ? `<span>${r} ready to file</span>` : '', p ? `<span>${p} recognising</span>` : '', e ? `<span class="bad" style="color:var(--danger)">${e} failed</span>` : ''].join('');
+  $('file').textContent = r ? `File ${r} card${r === 1 ? '' : 's'}…` : 'File cards…';
+  $('file').disabled = !r;
+}
+function renderQueue() {
+  $('queue').innerHTML = SECTIONS.map(([s, l]) => { const xs = ITEMS.map((x, i) => [x, i]).filter(([x]) => x.state === s); return xs.length ? `<section><h2>${l}<span class="num">${xs.length}</span></h2>
+    ${xs.map(([x, i]) => `<button class="qi${s === 'chosen' || s === 'skipped' ? ' done' : ''}" data-go="${i}" aria-current="${i === CUR}">
+      ${x.standin ? `<img src="${esc(x.standin.replace('/normal/', '/small/'))}" alt="">` : '<span class="ph"></span>'}
+      <span style="min-width:0"><span class="nm">${esc(s === 'chosen' ? cand(x).name : x.name || x.filename)}</span><span class="sub">${s === 'chosen' ? `${esc(cand(x).set_code.toUpperCase())} ${esc(cand(x).collector_number)} · ${x.finish}` : s === 'processing' ? 'Reading the card…' : s === 'error' ? esc(x.error) : `${x.cands.length} printing${x.cands.length === 1 ? '' : 's'}${x.confidence < LOW ? ' · unsure read' : ''}`}</span></span>
+      <span class="end">${s === 'pending' ? `${pct(x.confidence)}%` : s === 'chosen' ? '✓' : ''}</span></button>`).join('')}</section>` : ''; }).join('') || '';
+  const all = ITEMS.length, at = CUR + 1;
+  $('phonebar').innerHTML = ITEMS.length ? `<button class="btn btn-icon" data-step="-1" aria-label="Previous" ${CUR ? '' : 'disabled'}>‹</button><span class="pos"><b class="num">${at}</b> of ${all} · ${ITEMS.filter(x => x.state === 'pending').length} to review</span><button class="btn btn-icon" data-step="1" aria-label="Next" ${CUR < all - 1 ? '' : 'disabled'}>›</button>` : '';
+}
+
+function candRow(c, j, x) {
+  const p = { set: c.set_code.toUpperCase(), cn: c.collector_number, rarity: c.rarity, border_color: c.border_color, frame_effects: c.frame_effects, full_art: c.full_art, promo: c.promo };
+  return `<div class="cand" role="radio" tabindex="0" aria-checked="${(x.pick ?? 0) === j}" data-pick="${j}">${DD.frame({ name: c.name, rarity: c.rarity, set: p.set, image: c.image_uri.replace('/normal/', '/small/') }, { small: true })}
+    <div class="what"><div class="sn"><b>${esc(c.name)}</b> <span class="muted">${esc(c.set_name)}</span></div><div class="meta">${DD.setmark(p)}${Q.treatments(p)}${c.artist ? `<span>${esc(c.artist)}</span>` : ''}</div></div>
+    <span class="pr num">${c.price ? '$' + (+c.price).toFixed(2) : '—'}</span><span class="key">${j + 1}</span></div>`;
+}
+const FINISH = { nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched' };
+function renderItem() {
+  const x = ITEMS[CUR];
+  if (!x) { $('item').innerHTML = `<div class="empty"><p><b>Nothing to review.</b></p><p>Photos you add are read here, and each card waits for you to pick its printing.</p><button class="btn btn-primary" data-act="upload">Add photos</button></div>`; return; }
+  if (x.state === 'processing' || x.state === 'error') {
+    $('item').innerHTML = `<div class="item"><div class="evidence"><div class="crop" style="background:repeating-linear-gradient(135deg, var(--surface-2) 0 10px, var(--surface) 10px 20px)"></div><div class="src">${esc(x.filename)}</div></div>
+      <div class="read"><h2>${x.state === 'processing' ? 'Reading the card…' : 'This photo could not be read'}</h2>
+        <div class="how">${x.state === 'processing' ? 'The page checks every few seconds and shows the card when it is read.' : `<span style="color:var(--danger)">${esc(x.error)}</span>`}</div>
+        ${x.state === 'error' ? `<div class="acts"><button class="btn btn-primary" data-act="reprocess">Read it again</button><button class="btn" data-act="delete">Delete photo</button></div>` : ''}</div></div>`;
+    return;
+  }
+  const c = cand(x), fins = c ? c.finishes : ['nonfoil'];
+  if (!fins.includes(x.finish)) x.finish = fins.includes('nonfoil') ? 'nonfoil' : fins[0];
+  const done = x.state === 'chosen';
+  $('item').innerHTML = `<div class="item">
+    <div class="evidence"><button class="crop" data-act="photo" aria-label="Show the whole photo"><img src="${esc(x.standin)}" alt="Crop of the card in the photo"></button><span class="badge standin" title="Design review: the real page shows your photo, cropped to the card">stand-in</span><div class="src">${esc(x.filename)}</div></div>
+    <div class="read"><h2>${esc(x.name || 'Unknown card')}</h2>
+      <div class="how">${x.ocr_name && x.ocr_name !== x.name ? `<span>read as “${esc(x.ocr_name)}”</span> ·` : ''}${confHtml(x.confidence)}${done ? ` · <span class="badge badge-ok">${esc(c.set_code.toUpperCase())} ${esc(c.collector_number)} · ${FINISH[x.finish]}</span>` : x.state === 'skipped' ? ' · <span class="badge">Skipped</span>' : ''}</div>
+      ${x.notes ? `<p class="notes">${esc(x.notes)}</p>` : ''}</div>
+    ${mismatch(x) ? `<div class="mismatch"><span>Read as <b>${esc(x.name)}</b>, but the printings found are <b>${esc(x.cands[0].name)}</b>. Check the photo: pick one, or search.</span><button class="btn" data-act="find" data-q="${esc(x.name)}">Search ${esc(x.name)}</button></div>` : ''}
+    <div class="pick"><h3>Printing <span class="muted">${x.cands.length} found, most likely first</span></h3>
+      <div class="cands" role="radiogroup" aria-label="Printing">${x.cands.map((c, j) => candRow(c, j, x)).join('')}</div></div>
+    <div class="finishrow"><span class="label">Finish</span><div class="seg" role="group" aria-label="Finish">${['nonfoil', 'foil', 'etched'].map(f => `<button data-finish="${f}" aria-pressed="${x.finish === f}" ${fins.includes(f) ? '' : 'disabled title="This printing does not come in this finish"'}>${FINISH[f]}</button>`).join('')}</div></div>
+    <form class="searchrow" data-form="search"><input class="field" name="q" placeholder="Another printing: name, or set and number" aria-label="Search for another printing" value=""><button class="btn">Search</button></form>
+    ${TRACE ? `<div class="trace" style="grid-column:1/-1">${traceOf(x)}</div>` : ''}
+    <div class="acts"><button class="btn btn-ghost" data-act="skip">${x.state === 'skipped' ? 'Unskip' : 'Skip'}</button><button class="btn btn-primary" data-act="confirm">${done ? 'Save change' : 'Confirm'}</button>
+      <span class="keys"><kbd>1</kbd>–<kbd>${Math.min(9, x.cands.length)}</kbd> pick · <kbd>F</kbd> finish · <kbd>Enter</kbd> confirm · <kbd>S</kbd> skip · <kbd>J</kbd>/<kbd>K</kbd> next, previous</span>
+      <button class="btn btn-icon" data-act="itemmore" aria-label="More for this photo" aria-haspopup="menu">⋯</button></div>
+  </div>`;
+}
+function traceOf(x) {
+  return `<b>OCR</b>\n  "${esc(x.ocr_name)}"  conf=${x.confidence.toFixed(3)}\n<b>Agent</b>\n  looked up “${esc(x.name)}”: ${x.cands.length} printing${x.cands.length === 1 ? '' : 's'}\n  ${esc(x.notes || 'no notes')}\n<b>[FINAL OUTPUT]</b>\n  ${esc(JSON.stringify({ name: x.name, set: x.cands[0]?.set_code, cn: x.cands[0]?.collector_number }))}\n<span class="muted">(mock: the real trace lists each OCR fragment with its box and the agent's steps)</span>`;
+}
+function render() { renderHead(); renderQueue(); renderItem(); }
+
+// ── Decisions ──────────────────────────────────────────────
+// Confirm records the choice (confirm, or correct once chosen) and moves on to the next card to review; nothing is in the
+// collection until File.
+function go(i) { CUR = Math.max(0, Math.min(ITEMS.length - 1, i)); TRACE = false; render(); if (!phone.matches) $('item').querySelector('.cand[aria-checked="true"]')?.focus({ preventScroll: true }); }
+function next() { const p = pendingI(); const after = p.find(i => i > CUR) ?? p[0]; go(after ?? CUR); }
+function confirm() {
+  const x = ITEMS[CUR]; if (!x?.cands?.length) return;
+  const was = x.state; x.state = 'chosen';
+  toast(was === 'chosen' ? `Changed to ${cand(x).set_code.toUpperCase()} ${cand(x).collector_number} · ${FINISH[x.finish]}` : `${cand(x).name}: ${cand(x).set_code.toUpperCase()} ${cand(x).collector_number} · ${FINISH[x.finish]}`);
+  next();
+}
+function skip() { const x = ITEMS[CUR]; x.state = x.state === 'skipped' ? 'pending' : 'skipped'; if (x.state === 'skipped') { toast(`Skipped ${x.name}: it stays out of the collection`); next(); } else render(); }
+
+const FILEFORM = () => { const r = chosen(); return `<h2>File ${r.length} card${r.length === 1 ? '' : 's'}</h2><form class="form" data-form="file">
+  <p class="muted" style="margin:0">Each becomes a copy in the collection, Near Mint, in the finish chosen.</p>
+  <div class="rows" style="max-height:200px;overflow:auto">${r.map(x => `<div class="lrow" style="display:flex;justify-content:space-between;gap:var(--space-2);padding:var(--space-1) 0;border-bottom:1px solid var(--border)"><span>${esc(cand(x).name)}</span><span class="muted num">${esc(cand(x).set_code.toUpperCase())} ${esc(cand(x).collector_number)} · ${FINISH[x.finish]}</span></div>`).join('')}</div>
+  <label><span class="label">Put them in</span><select class="select" name="to"><option value="">Nowhere: just the collection</option><optgroup label="Decks"><option>Hosts of Mordor</option><option>Counter Blitz</option></optgroup><optgroup label="Binders"><option>Trade binder</option></optgroup></select></label>
+  <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">File ${r.length}</button></div></form>`; };
+const PAGEMORE = [['upload', 'Add photos…'], ['corners', 'Add by corners…'], ['batches', 'Batches'], ['-'], ['usage', 'Recognition cost: ~$0.42 this month']];
+const ITEMMORE = () => [['trace', TRACE ? 'Hide the trace' : 'Show the trace'], ['photo', 'Show the whole photo'], ['reprocess', 'Read it again…'], ['-'], ['delete', 'Delete photo…', 'danger']];
+
+// ── Menus, sheets, toasts ──────────────────────────────────
+function showMenu(anchor, html) {
+  if (phone.matches) { DD.openSheet(sheet, html); return; }
+  const r = anchor.getBoundingClientRect(), pop = $('pop');
+  pop.innerHTML = html; pop.hidden = false;
+  pop.style.top = Math.min(r.bottom + scrollY + 4, scrollY + innerHeight - pop.offsetHeight - 8) + 'px';
+  pop.style.left = Math.max(8, r.right + scrollX - pop.offsetWidth) + 'px';
+  pop.querySelector('button')?.focus();
+}
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2400);
+}
+function act(k, el) {
+  const x = ITEMS[CUR];
+  if (k === 'more') return showMenu(el, DD.card.menuHtml(phone.matches ? [['file', $('file').textContent], ...PAGEMORE] : PAGEMORE));
+  if (k === 'itemmore') return showMenu(el, DD.card.menuHtml(ITEMMORE()));
+  $('pop').hidden = true; sheet.hidden = true;
+  if (k === 'confirm') return confirm();
+  if (k === 'skip') return skip();
+  if (k === 'file') return chosen().length && DD.openSheet(sheet, FILEFORM());
+  if (k === 'trace') { TRACE = !TRACE; return renderItem(); }
+  if (k === 'photo') return DD.openSheet(sheet, `<h2>${esc(x.filename)}</h2><img class="full" src="${esc(x.standin)}" alt="The whole photo"><p class="muted" style="font-size:var(--text-xs)">Design review: the real sheet shows the whole photo, with the card's crop outlined.</p>`);
+  if (k === 'find') { const f = $('item').querySelector('[data-form=search] input'); f.value = el.dataset.q; f.focus(); return toast(`Searches for ${el.dataset.q} and makes its printings the candidates`); }
+  if (k === 'reprocess') return DD.openSheet(sheet, `<h2>Read ${esc(x.filename)} again?</h2><p>The photo is recognised from the start. Its decision${x.state === 'chosen' ? `, ${esc(cand(x).name)},` : ''} is dropped${x.copy ? ', and the copy it filed is removed' : ''}.</p><div class="foot"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" data-do="reprocess">Read again</button></div>`);
+  if (k === 'delete') return DD.openSheet(sheet, `<h2>Delete ${esc(x.filename)}?</h2><p>The photo and its reading are deleted. Copies already filed from it stay in the collection.</p><div class="foot"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" data-do="delete">Delete photo</button></div>`);
+  toast({ upload: 'Opens Add photos: the camera, or files to drop', corners: 'Opens Add by corners: read a row of card corners at once', batches: 'Opens Batches', usage: 'Tokens and cost by model, this month' }[k] || k);
+}
+
+// ── Wiring ─────────────────────────────────────────────────
+function wire() {
+  sheet = DD.sheetHost();
+  document.addEventListener('submit', e => {
+    const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault();
+    if (f.dataset.form === 'search') return toast(f.q.value.trim() ? `Searches printings of “${f.q.value.trim()}”; a pick from the list becomes the choice` : 'Type a name, or a set and number');
+    if (f.dataset.form === 'file') { const r = chosen(), to = f.to.value; ITEMS = ITEMS.filter(x => x.state !== 'chosen'); sheet.hidden = true; CUR = Math.min(CUR, ITEMS.length - 1); render(); toast(`Filed ${r.length} into the collection${to ? `, in ${to}` : ''}`); }
+  });
+  document.addEventListener('click', e => {
+    const t = e.target;
+    if (t.closest('[data-close]')) { sheet.hidden = true; return; }
+    const d = t.closest('[data-do]'); if (d) { const x = ITEMS[CUR]; sheet.hidden = true;
+      if (d.dataset.do === 'delete') { ITEMS.splice(CUR, 1); CUR = Math.min(CUR, ITEMS.length - 1); render(); return toast('Deleted the photo'); }
+      x.state = 'processing'; render(); return toast('Reading the photo again'); }
+    const q = t.closest('[data-go]'); if (q) return go(+q.dataset.go);
+    const st = t.closest('[data-step]'); if (st) return go(CUR + +st.dataset.step);
+    const p = t.closest('[data-pick]'); if (p) { ITEMS[CUR].pick = +p.dataset.pick; renderItem(); return $('item').querySelector('.cand[aria-checked="true"]')?.focus({ preventScroll: true }); }
+    const f = t.closest('[data-finish]'); if (f && !f.disabled) { ITEMS[CUR].finish = f.dataset.finish; return renderItem(); }
+    const a = t.closest('[data-act]'); if (a) { e.preventDefault(); e.stopPropagation(); return act(a.dataset.act, a); }
+    if (!t.closest('#pop')) $('pop').hidden = true;
+  });
+  // Keys, as the component sheet gives them: 1–9 pick, F the next finish, Enter confirms, S skips, J and K move.
+  addEventListener('keydown', e => {
+    if (e.target.matches?.('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    const x = ITEMS[CUR];
+    if (e.key === 'Escape') { $('pop').hidden = true; return; }
+    if (!sheet.hidden) return;
+    if (/^[1-9]$/.test(e.key) && x?.cands?.[+e.key - 1]) { x.pick = +e.key - 1; renderItem(); return; }
+    if (e.key === 'Enter') { e.preventDefault(); return confirm(); }
+    if (e.key === 's' || e.key === 'S') return skip();
+    if (e.key === 'f' || e.key === 'F') { const fins = cand(x)?.finishes || []; if (fins.length > 1) { x.finish = fins[(fins.indexOf(x.finish) + 1) % fins.length]; renderItem(); } return; }
+    if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); return go(CUR + 1); }
+    if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); return go(CUR - 1); }
+  });
+  phone.addEventListener('change', render);
+}
+
+// ── Design dock ────────────────────────────────────────────
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('sim').setAttribute('aria-pressed', SIM);
+$('sim').onclick = () => { location.search = SIM ? '' : '?sim'; };
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'review.html?embed' + (SIM ? '&sim' : ''); };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+
+fetch('data/review-sample.json').then(r => r.json()).then(d => {
+  // Each card goes back to pending, with the printing it was filed as standing in for the photo's crop.
+  ITEMS = d.photos.flatMap(p => p.cards.map(c => ({ photo: p.id, filename: p.filename, ...c, cands: c.candidates, state: 'pending', pick: 0, finish: c.candidates[0]?.finishes.includes('nonfoil') ? 'nonfoil' : c.candidates[0]?.finishes[0],
+    standin: (c.candidates.find(x => x.printing_id === c.printing_id) || c.candidates[0]).image_uri.replace('/small/', '/normal/') })));
+  // Order the queue as the live page does, newest photo first.
+  ITEMS.reverse();
+  if (SIM) ITEMS.push({ filename: 'camera_2026-12-15T19-04-11_1.jpg', state: 'processing', cands: [] }, { filename: 'IMG_2207.jpeg', state: 'error', error: 'No card found in the photo', cands: [] });
+  wire(); render();
+});
+</script>
+</body>
+</html>
