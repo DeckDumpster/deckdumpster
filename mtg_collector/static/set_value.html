@@ -320,13 +320,13 @@ const cardPath = c => `${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.
 const rarityLetter = c => DD.esc(c.rarity[0].toUpperCase());
 // Each width is the mockup's share of the table, never narrower than what its heading needs.
 const DEAR_COLS = {
-  rank: { label: '#', w: 'minmax(34px, 5.15fr)', r: true, cell: c => `<span class="muted num">${c.i + 1}</span>` },
-  name: { w: 'minmax(0, 43.8fr)' },
-  printing: { label: 'Set', w: 'minmax(58px, 11.56fr)', cell: c => `<i class="ss ss-${DD.esc(c.set_code)} r-${DD.esc(c.rarity)}"></i> <span class="num">${DD.esc(c.set)} ${DD.esc(c.cn)}</span>` },
-  rarity: { label: 'Rarity', w: 'minmax(52px, 7.84fr)', cell: rarityLetter },
-  treat: { label: 'Treatments', w: 'minmax(84px, 12.94fr)', cell: c => treatments(c).map(t => `<span class="tag">${DD.esc(t)}</span>`).join(' ') },
-  owned: { label: 'Owned', w: 'minmax(58px, 8.8fr)', r: true, cell: c => c.owned ? `<span class="badge badge-ok">${c.owned}</span>` : '<span class="muted">—</span>' },
-  price: { w: 'minmax(65px, 9.89fr)', cell: c => `<a href="https://scryfall.com/card/${cardPath(c)}" target="_blank" rel="noopener">${DD.money(c.price)}</a>` },
+  rank: { label: '#', w: 'minmax(34px, 5.02fr)', r: true, cell: c => `<span class="muted num">${c.i + 1}</span>` },
+  name: { w: 'minmax(0, 42.76fr)' },
+  printing: { label: 'Set', w: 'minmax(58px, 13.71fr)', cell: c => `<i class="ss ss-${DD.esc(c.set_code)} r-${DD.esc(c.rarity)}"></i> <span class="num">${DD.esc(c.set)} ${DD.esc(c.cn)}</span>` },
+  rarity: { label: 'Rarity', w: 'minmax(52px, 7.65fr)', cell: rarityLetter },
+  treat: { label: 'Treatments', w: 'minmax(84px, 12.63fr)', cell: c => treatments(c).map(t => `<span class="tag">${DD.esc(t)}</span>`).join(' ') },
+  owned: { label: 'Owned', w: 'minmax(58px, 8.59fr)', r: true, cell: c => c.owned ? `<span class="badge badge-ok">${c.owned}</span>` : '<span class="muted">—</span>' },
+  price: { w: 'minmax(65px, 9.65fr)', cell: c => `<a href="https://scryfall.com/card/${cardPath(c)}" target="_blank" rel="noopener">${DD.money(c.price)}</a>` },
 };
 const DEAR_TABLE = {
   lead: () => '',

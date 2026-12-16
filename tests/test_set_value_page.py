@@ -389,8 +389,10 @@ def test_the_list_columns_do_not_move_with_what_the_cells_hold(site):
     assert _column_starts(site.page)[0] == every[0]
 
 
-# Where each column of the mockup's list starts, as a share of the table's width.
-MOCKUP_STARTS = [0, .0515, .4895, .6051, .6835, .8129, .9011]
+# Where each column of the mockup's list starts, as a share of the table's width. Measured
+# on set-value.html (design/system@caaceff95) with its set symbols loaded, at 900 to 1920 wide:
+# they widen the Set column, and the shares are the same at each of those widths.
+MOCKUP_STARTS = [0, .0502, .4778, .6149, .6914, .8176, .9035]
 
 
 @pytest.mark.parametrize("width", [800, 1152, 1536])
