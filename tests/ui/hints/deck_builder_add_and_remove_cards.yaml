@@ -1,17 +1,13 @@
 start_page: /deck-builder
 involves:
-  - "add button: .add-btn with text '+ Add Card'"
-  - "modal: .modal-overlay with .modal containing search input and results"
-  - "search input: placeholder 'Search cards...' inside modal"
-  - "search results: .search-result with .result-name and .result-add button"
-  - "card row: .card-row with .card-name and .remove-btn (x button)"
-  - "card count: .card-count showing '1/100' after add, '0/100' after remove"
+  - "search box: input#q"
+  - "owned matches: the 'Add to the deck' panel, a button labelled 'Add <name>'"
+  - "card row: .trow, opening the card sheet"
+  - "card sheet: 'Remove from the deck'"
+  - "header stats: '<n> of 100'"
 fixture_data:
   commander: "Judith, Carnage Connoisseur (BR)"
-  searchable_card: "Hollow Marauder (B) - available unassigned in fixture"
+  searchable_card: "Infernal Vessel (B)"
 notes: >
-  1. Create a deck with Judith commander. 2. Click + Add Card.
-  3. Wait for modal. 4. Search for "Hollow". 5. Click Add on Hollow Marauder.
-  6. Verify card appears in deck list. 7. Close modal.
-  8. Verify count is 1/100. 9. Click remove (x) on the card.
-  10. Verify count returns to 0/100.
+  1. Create a deck with Judith. 2. Search "Infernal Vessel". 3. Add it: 2 of 100.
+  4. Open its row. 5. Remove from the deck: 1 of 100.

@@ -1,6 +1,6 @@
 start_page: /
 involves:
   - "a.lk[href='/deck-builder']"
-  - "the 'New Commander Deck' heading on the builder"
+  - "the 'New Commander deck' heading on the builder"
 notes: >
   Click the link and wait for the create form.
