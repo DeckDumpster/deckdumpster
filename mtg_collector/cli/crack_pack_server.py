@@ -593,6 +593,30 @@ def _format_candidates(raw_cards):
 
 
 
+#: A printing as it is typed, or as its corner reads: set, number, and maybe the rarity letter.
+_SET_AND_NUMBER = re.compile(r"([A-Za-z0-9]+)\s+#?([^\s#]*\d[^\s#]*)(?:\s+([A-Za-z]))?")
+
+
+def _local_number_search(conn, query):
+    """The printing ``query`` names by set and number, as a list of at most one card
+    dict, or None when it does not begin with a set code: then it is a name."""
+    from mtg_collector.cli.ingest_ids import RARITY_MAP, lookup_card
+    from mtg_collector.db.models import PrintingRepository, SetRepository
+
+    named = _SET_AND_NUMBER.fullmatch(query)
+    found_set = named and SetRepository(conn).get(named[1].lower())
+    if not found_set:
+        return None
+    printing_repo = PrintingRepository(conn)
+    number = named[2]
+    data = lookup_card(found_set.set_code, number, number.lstrip("0") or "0",
+                       RARITY_MAP.get((named[3] or "").upper()), printing_repo)
+    if not data:
+        return []
+    data["oracle_id"] = printing_repo.get(data["id"]).oracle_id
+    return [data]
+
+
 def _local_name_search(conn, name, set_code=None, limit=20):
     """Search local DB for cards by name, return card dicts for _format_candidates."""
     from mtg_collector.db.models import CardRepository, PrintingRepository
@@ -4319,7 +4343,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if s:
                 resolved_set = s.set_code
 
-        results = _local_name_search(conn, query, set_code=resolved_set)
+        results = None if raw_set else _local_number_search(conn, query)
+        if results is None:
+            results = _local_name_search(conn, query, set_code=resolved_set)
         formatted = _format_candidates(results)
         owned = owned_copies(conn, list({r["oracle_id"] for r in results}))
         per_printing = {pid: n for copies in owned.values() for pid, n in copies.items()}
