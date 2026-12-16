@@ -608,9 +608,14 @@ The four list reads (`/api/{decks,cubes,binders,boxes}?q=` and `list_*(q=…)`) 
 `list_all`. A new term goes there and into its tool's description.
 
 ### Binder and box pages
-`/binders/:id` and `/boxes/:id` are one page, `static/container-page.js` (rows, add, remove, move to
-either kind, edit, delete). `binder.js` and `box.js` pass what differs: the form, the headed facts,
-and the binder's page and slot.
+`/binders/:id` and `/boxes/:id` are one page, `static/container-page.js`, on the design system and
+built from the shared page and card parts, with its own layout in `container-page.css` (tokens only).
+It owns the header, the search (the only filter, applied in the page), the views (Compact, List, Grid),
+group and sort, selecting, the move (which warns when a copy leaves a deck), Add cards, Edit, Delete
+and the card sheet. `binder.js` and `box.js` pass what differs: the form, the headed facts, and the
+binder's Pages view (its default: pockets, empty ones fillable, copies in no pocket after), Page and
+slot sort, and page/slot fields in the card sheet. Cards a row, view, sort and group are remembered
+per kind.
 
 ### Binder writes
 The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:

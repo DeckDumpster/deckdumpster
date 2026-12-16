@@ -6,6 +6,5 @@
 
 description: >
   After creating a new binder (via the "New Binder" modal), I land on
-  its own page. Since it has no cards, the card list shows the message
-  "No cards in this binder yet.". The page shows "Add Cards" and "Remove
-  Selected" buttons.
+  its own page. Since it has no cards, it shows "No cards in this binder
+  yet." with an "Add cards" button, and the toolbar has "Select".

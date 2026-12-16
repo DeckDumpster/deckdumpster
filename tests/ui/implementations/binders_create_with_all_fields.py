@@ -32,7 +32,7 @@ def steps(harness):
     # Verify all metadata fields are visible
     harness.assert_text_present("High-value rares")
     harness.assert_text_present("red")
-    harness.assert_text_present("4-pocket")
+    harness.assert_text_present("4-pocket, ")
     harness.assert_text_present("top shelf")
 
     harness.screenshot("final_state")

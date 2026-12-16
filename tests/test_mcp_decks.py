@@ -436,6 +436,24 @@ def test_a_row_wholly_in_one_deck_or_binder_still_names_it(world):
     assert [(r["binder_id"], r["binder_name"]) for r in found] == [(binder, "Shelf")]
 
 
+def test_box_terms_find_a_boxs_copies_every_boxed_copy_and_the_unboxed(world):
+    shoebox = world.api("POST", "/api/boxes", json={"name": "Shoebox"})["id"]
+    other = world.api("POST", "/api/boxes", json={"name": "Closet"})["id"]
+    one, two = world.one["copy_ids"][0], world.two["copy_ids"][0]
+    world.api("POST", f"/api/boxes/{shoebox}/cards", json={"collection_ids": [one]})
+    world.api("POST", f"/api/boxes/{other}/cards", json={"collection_ids": [two]})
+
+    def found(q):
+        return {(r["printing_id"], r.get("box_name")) for r in world.ok("search_cards", q=q)["results"]}
+
+    assert found('box:"Shoebox"') == {(world.one["printing_id"], "Shoebox")}
+    assert found("box:*") == {(world.one["printing_id"], "Shoebox"),
+                              (world.two["printing_id"], "Closet")}
+    assert not any(box for _, box in found("box!=*"))
+    assert world.api("GET", '/api/collection?q=box:"Shoebox"')["total"] == 1
+    assert "box" in [t["canonical"] for t in world.ok("query_help")["terms"]]
+
+
 def test_delete_deck_leaves_the_copy_in_the_collection(world):
     deck = world.deck()
     world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
