@@ -41,8 +41,6 @@
 .copyed .line label { min-width: 0; }
 .copyed .line .field, .copyed .line .select { width: 100%; }
 .copyed .acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-/* The mockup's sort arrow is smaller than the type scale's smallest. */
-.ctable .chead .arrow { scale: .75; }
 @media (max-width: 599px) { #view .view-name { display: none; } }
 </style>
 </head>
@@ -351,20 +349,24 @@ function printingField(input, onPick) {
 const CARD_FIELD = '<label><span class="label">Card</span><input class="field" name="q" placeholder="Search printings by name"></label>';
 
 function openAdd() {
-  let picked = null;
+  let picked = null, sending = false;
   const sheet = formSheet('Add a card', `${CARD_FIELD}
     <div class="two"><label><span class="label">Condition</span><select class="select" name="condition">${Object.keys(COND).map(c => opt(c, c)).join('')}</select></label><label><span class="label">Price paid</span><input class="field num" type="number" step="any" name="price" placeholder="0.00"></label></div>
     <p class="muted hint">Added as ordered, non-foil unless the printing comes only in foil, in the order's batch.</p>
     ${foot('Add to order', 'btn-primary', true)}`,
   async (open, form) => {
-    if (!picked) return;
+    if (!picked || sending) return;
+    sending = true;
+    submit.disabled = true;
     const price = form.elements.price.value;
     const added = await attempt(async () => {
       await request(`/api/orders/${orderId}/add-card`, 'POST', {printing_id: picked,
         condition: form.elements.condition.value, purchase_price: price === '' ? null : Number(price)});
       await loadCards();
     });
+    sending = false;
     if (added) open.close();
+    else submit.disabled = !picked;
   });
   const input = sheet.el.querySelector('[name=q]');
   const submit = sheet.el.querySelector('.btn-primary');

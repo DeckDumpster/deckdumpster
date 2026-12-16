@@ -72,6 +72,7 @@ class Server:
         self.refusal = None  # the words every write is refused with
         self.puts = []
         self.hold_puts = False
+        self.hold_adds = False
         self.held = []
 
     def answer(self, route):
@@ -86,6 +87,9 @@ class Server:
                 if self.hold_puts:
                     self.held.append(route)
                     return
+            if path == "/api/orders/2/add-card" and self.hold_adds:
+                self.held.append(route)
+                return
             if self.refusal:
                 route.fulfill(status=409, content_type="application/json",
                               body=json.dumps({"error": self.refusal}))
@@ -415,6 +419,69 @@ def test_order_detail_adds_a_card_with_its_condition_and_price(page, server):
     expect(page.locator(".scrim")).to_have_count(0)
     assert server.writes == [("POST", "/api/orders/2/add-card", {
         "printing_id": "new", "condition": "Lightly Played", "purchase_price": 2.25})]
+
+
+def test_order_detail_adds_one_copy_however_often_add_is_pressed(page, server):
+    server.hold_adds = True
+    _open(page)
+    _more(page, "Add a card")
+    sheet = page.locator(".sheet form")
+    sheet.locator("[name=q]").fill("Shock")
+    page.locator("#search-dropdown .ac-item").click()
+    add = sheet.locator("button", has_text="Add to order")
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/add-card")):
+        add.click()
+    expect(add).to_be_disabled()
+    sheet.locator("[name=price]").press("Enter")
+    page.evaluate("1")
+    assert len(server.writes) == 1
+    server.held.pop().fulfill(status=409, content_type="application/json", body='{"error": "database is locked"}')
+    expect(page.locator(".toast")).to_have_text("database is locked")
+    expect(add).to_be_enabled()
+
+
+def test_order_detail_copies_the_card_list_counting_copies_alike(page, server):
+    page.add_init_script(
+        "Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { window.copied = t; }}})")
+    server.cards.append(_copy(13, "Lightning Bolt", collector_number="11"))
+    _open(page)
+    _more(page, "Copy the card list")
+    expect(page.locator(".toast")).to_have_text("Copied 3 cards")
+    assert page.evaluate("window.copied") == (
+        "2 Lightning Bolt (M10) 11\n1 Sphinx of the Unreasonably Long Name // And Its Other Face (M10) 12")
+
+
+def test_order_detail_groups_and_sorts_from_the_menu_and_the_column_heads(page, server):
+    server.cards[0]["status"] = "owned"
+    _open(page)
+    names = page.locator(".ctable .trow .nm")
+    bolt, sphinx = "Lightning Bolt", re.compile("^Sphinx")
+    expect(names).to_have_text([bolt, sphinx])
+    page.click(".ctable .chead button[data-sort=name]")
+    expect(names).to_have_text([sphinx, bolt])
+    page.click("#viewmore")
+    page.locator(".menu-list button", has_text="Price paid").click()
+    expect(names).to_have_text([sphinx, bolt])
+    page.click(".ctable .chead button[data-sort=paid]")
+    expect(names).to_have_text([bolt, sphinx])
+    page.click("#viewmore")
+    page.locator(".menu-list button", has_text="Standing").first.click()
+    expect(page.locator("#cards")).to_contain_text(re.compile("On the way[\\s\\S]*Arrived"))
+    expect(names).to_have_text([sphinx, bolt])
+
+
+def test_order_detail_shows_its_cards_as_a_list_compact_rows_or_tiles(page):
+    _open(page)
+    height = lambda: page.locator(".ctable .trow").first.bounding_box()["height"]
+    listed = height()
+    page.click("#view [data-view=compact]")
+    expect(page.locator(".ctable .trow")).to_have_count(2)
+    assert height() < listed
+    page.click("#view [data-view=grid]")
+    expect(page.locator(".ctable")).to_have_count(0)
+    expect(page.locator(".tile[data-i]")).to_have_count(2)
+    page.locator(".tile[data-i]").first.click()
+    expect(page.locator(".sheet .cardsheet")).to_be_visible()
 
 
 def test_order_detail_deletes_only_an_order_with_nothing_on_the_way(page, server):
