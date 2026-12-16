@@ -1,0 +1,279 @@
+// The shared page parts that draw or behave, styled by components.css. Load theme.js in
+// <head> first: the Settings sheet and the theme control speak to `ddTheme`.
+//
+//   <div class="site" data-current="/cubes"></div>   the site header; filled on load
+//   DD.pageHeader(el, {crumb, title, stats, actions, more})
+//   DD.menu(button, items)     a popover, or a sheet on a phone
+//   DD.sheet(content, opener)  a sheet; returns {el, close}
+//   DD.toast(message, {undo})
+
+const DD = (() => {
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const phone = matchMedia('(max-width: 599px)');
+  const el = (tag, cls, html) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (html != null) node.innerHTML = html;
+    return node;
+  };
+
+  // ── Layers: menus and sheets. Escape or a tap outside closes the top one, and
+  // focus goes back to what opened it.
+  const layers = [];
+
+  function layer(node, opener, { outside, modal, focus }) {
+    const self = {
+      el: node, opener, modal,
+      outside,
+      close() {
+        const at = layers.indexOf(self);
+        if (at < 0) return;
+        layers.splice(at, 1);
+        node.remove();
+        if (opener?.isConnected) opener.focus();
+      },
+    };
+    layers.push(self);
+    document.body.append(node);
+    focus.focus();
+    return self;
+  }
+
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !layers.length) return;
+    e.preventDefault();
+    layers.at(-1).close();
+  });
+  document.addEventListener('click', e => {
+    const top = layers.at(-1);
+    if (top && top.outside(e.target)) top.close();
+  }, true);
+  // Focus stays in a sheet while it is the top layer.
+  document.addEventListener('focusin', e => {
+    const top = layers.at(-1);
+    if (top?.modal && !top.el.contains(e.target)) top.el.querySelector('.sheet').focus();
+  });
+
+  function sheet(content, opener = document.activeElement) {
+    const scrim = el('div', 'scrim', '<div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><div class="grab"></div></div>');
+    const panel = scrim.firstChild;
+    if (typeof content === 'string') panel.insertAdjacentHTML('beforeend', content);
+    else panel.append(content);
+    const self = layer(scrim, opener, { modal: true, focus: panel, outside: t => t === scrim });
+    scrim.addEventListener('click', e => { if (e.target.closest('[data-close]')) self.close(); });
+    return self;
+  }
+
+  // ── Menu. An item is '-', {heading} or {label, href | onSelect, danger, checked, current}.
+  function menuList(items, close) {
+    const list = el('div', 'menu-list');
+    list.setAttribute('role', 'menu');
+    for (const item of items) {
+      if (item === '-') { list.append(el('hr')); continue; }
+      if (item.heading) { list.append(el('div', 'mhead', esc(item.heading))); continue; }
+      const node = el(item.href ? 'a' : 'button', item.danger ? 'danger' : '');
+      const radio = item.checked !== undefined;
+      node.setAttribute('role', radio ? 'menuitemradio' : 'menuitem');
+      if (radio) {
+        node.setAttribute('aria-checked', String(item.checked));
+        node.append(el('span', 'check-mark', item.checked ? '✓' : ''));
+      }
+      node.append(item.label);
+      if (item.current) node.setAttribute('aria-current', 'page');
+      if (item.href) node.href = item.href;
+      else node.type = 'button';
+      node.addEventListener('click', () => { close(); item.onSelect?.(); });
+      list.append(node);
+    }
+    list.addEventListener('keydown', e => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const rows = [...list.querySelectorAll('[role^=menuitem]')];
+      rows[(rows.indexOf(document.activeElement) + step + rows.length) % rows.length].focus();
+    });
+    return list;
+  }
+
+  function menu(anchor, items) {
+    const open = layers.at(-1);
+    if (open && open.opener === anchor && !open.modal) { open.close(); return; }
+    let self;
+    const list = menuList(items, () => self.close());
+    if (phone.matches) { self = sheet(list, anchor); list.querySelector('[role^=menuitem]').focus(); return; }
+    const pop = el('div', 'popover');
+    pop.append(list);
+    pop.style.visibility = 'hidden';
+    document.body.append(pop);
+    const at = anchor.getBoundingClientRect(), { offsetWidth: w, offsetHeight: h } = pop;
+    const above = at.bottom + h + 4 > innerHeight && at.top > h + 4;
+    pop.style.top = (above ? at.top - h - 4 : at.bottom + 4) + scrollY + 'px';
+    pop.style.left = Math.max(8, at.right - w) + scrollX + 'px';
+    pop.style.visibility = '';
+    self = layer(pop, anchor, {
+      focus: list.querySelector('[role^=menuitem]'),
+      outside: t => !pop.contains(t) && !anchor.contains(t),
+    });
+  }
+
+  // ── Theme control: Dark, Light, System.
+  function themeControl(host) {
+    host.classList.add('seg', 'theme-seg');
+    host.setAttribute('role', 'group');
+    host.setAttribute('aria-label', 'Theme');
+    host.innerHTML = ['Dark', 'Light', 'System'].map(l => `<button type="button" data-v="${l.toLowerCase()}">${l}</button>`).join('');
+    const press = () => {
+      for (const b of document.querySelectorAll('.theme-seg button')) b.setAttribute('aria-pressed', String(b.dataset.v === ddTheme.get()));
+    };
+    host.addEventListener('click', e => {
+      const b = e.target.closest('[data-v]');
+      if (b) { ddTheme.set(b.dataset.v); press(); }
+    });
+    for (const b of host.children) b.setAttribute('aria-pressed', String(b.dataset.v === ddTheme.get()));
+  }
+
+  // ── Site header. The links are written here and nowhere else.
+  const NAV = [
+    ['/collection', 'Collection'], ['/decks', 'Decks'], ['/cubes', 'Cubes'], ['/binders', 'Binders'],
+    ['/boxes', 'Boxes'], ['/sealed', 'Sealed'], ['/orders', 'Orders'], ['/sets', 'Sets'], ['/upload', 'Add cards'],
+  ];
+  const BRAND = `<svg width="26" height="26" aria-hidden="true" viewBox="0 0 32 32">
+    <defs><mask id="dd-brand-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" class="mask-show"/>
+    <rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" class="mask-hide" stroke-width="3" stroke-linejoin="round"/></mask></defs>
+    <rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" class="card card-under" mask="url(#dd-brand-mask)"/>
+    <rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" class="card"/></svg>`;
+
+  function siteHeader(host) {
+    const current = host.dataset.current;
+    if (current && !NAV.some(([href]) => href === current)) throw new Error(`no nav link ${current}`);
+    host.innerHTML = `<button type="button" class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+      <a class="brand" href="/">${BRAND}<span>deck<b>dumpster</b></span></a>
+      <nav>${NAV.map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
+      <div class="end"><a class="btn btn-icon btn-ghost" href="/collection" aria-label="Search">⌕</a>
+        <button type="button" class="btn btn-icon btn-ghost settings" aria-label="Settings">⚙</button></div>`;
+    host.querySelector('.menu').addEventListener('click', e => {
+      let self;
+      const list = menuList(NAV.map(([href, label]) => ({ href, label, current: href === current })), () => self.close());
+      self = sheet(list, e.currentTarget);
+    });
+    host.querySelector('.settings').addEventListener('click', e => {
+      const body = el('div', '', '<h2>Settings</h2><span class="label">Theme</span><div></div>');
+      themeControl(body.lastChild);
+      sheet(body, e.currentTarget);
+    });
+  }
+
+  // ── Page header. `actions` are the header's text buttons and `more` is what ⋯ holds;
+  // on a phone the buttons leave the header and ⋯ holds them all.
+  function pageHeader(host, { crumb = [], title, stats = [], actions = [], more = [] }) {
+    const trail = crumb.map(c => `<a href="${esc(c.href)}">${esc(c.label)}</a>`).join(' / ');
+    const facts = stats.map(s => `<span>${s.value != null ? `<b class="num">${esc(s.value)}</b> ` : ''}${esc(s.label)}</span>`).join('');
+    host.innerHTML = `<div class="phead"><div class="titles">${trail ? `<nav class="crumb" aria-label="Breadcrumb">${trail}</nav>` : ''}
+      <h1>${esc(title)}</h1>${facts ? `<div class="stats">${facts}</div>` : ''}</div><div class="actions"></div></div>`;
+    const bar = host.querySelector('.actions');
+    for (const action of actions) {
+      const node = el(action.href ? 'a' : 'button', 'btn' + (action.primary ? ' btn-primary' : '') + (action.danger ? ' btn-danger' : ''));
+      node.textContent = action.label;
+      if (action.href) node.href = action.href;
+      else node.type = 'button';
+      if (action.onSelect) node.addEventListener('click', action.onSelect);
+      bar.append(node);
+    }
+    if (!actions.length && !more.length) return;
+    const dots = el('button', 'btn btn-icon' + (more.length ? '' : ' phone-only'), '⋯');
+    dots.type = 'button';
+    dots.setAttribute('aria-label', 'More');
+    dots.setAttribute('aria-haspopup', 'menu');
+    dots.addEventListener('click', () => {
+      const moved = phone.matches ? actions : [];
+      menu(dots, [...moved, ...(moved.length && more.length ? ['-'] : []), ...more]);
+    });
+    bar.append(dots);
+  }
+
+  // ── Toast: one message at a time, with Undo where there is one; it leaves by itself.
+  let toastTimer;
+  function toast(message, { undo } = {}) {
+    let host = document.querySelector('.toast-host');
+    if (!host) {
+      host = el('div', 'toast-host');
+      host.setAttribute('role', 'status');
+      document.body.append(host);
+    }
+    const note = el('div', 'toast');
+    note.append(el('span', '', esc(message)));
+    const leave = () => { clearTimeout(toastTimer); note.remove(); };
+    if (undo) {
+      const button = el('button', 'btn btn-ghost', 'Undo');
+      button.type = 'button';
+      button.addEventListener('click', () => { leave(); undo(); });
+      note.append(button);
+    }
+    clearTimeout(toastTimer);
+    host.replaceChildren(note);
+    toastTimer = setTimeout(leave, undo ? 7000 : 3000);
+  }
+
+  // ── Stepper: − n +, disabled at the ends.
+  function stepper(host, { value, min = 0, max = Infinity, onChange }) {
+    host.innerHTML = `<span class="stepper"><button type="button" aria-label="One fewer">−</button><span></span><button type="button" aria-label="One more">+</button></span>`;
+    const [fewer, shown, more] = host.firstChild.children;
+    const draw = () => { shown.textContent = value; fewer.disabled = value <= min; more.disabled = value >= max; };
+    const step = d => { value += d; draw(); onChange?.(value); };
+    fewer.addEventListener('click', () => step(-1));
+    more.addEventListener('click', () => step(1));
+    draw();
+  }
+
+  // ── Progress: the text sits beside the bar, never inside it.
+  function progress(done, total, label) {
+    const share = Math.min(100, done / total * 100);
+    return `<span class="progress${done >= total ? ' done' : ''}">${label ? `<span>${esc(label)}</span>` : ''}
+      <span class="bar" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><i style="width:${share}%"></i></span>
+      <span class="num"><b>${done}</b> / ${total}</span></span>`;
+  }
+
+  // ── Cards: mana cost, set mark, frame and the hover peek.
+  // Mana font, as the site's renderMana does: {U/B} → ms-ub, {2} → ms-2.
+  function cost(manaCost) {
+    const syms = [...String(manaCost || '').split('//')[0].matchAll(/\{([^}]+)\}/g)].map(m => m[1]);
+    return `<span class="cost" aria-label="${esc(manaCost)}">${syms.map(s =>
+      `<i class="ms ms-${esc(s.toLowerCase().replace(/\//g, ''))} ms-cost ms-shadow"></i>`).join('')}</span>`;
+  }
+
+  // Keyrune set symbol coloured by rarity, then set code and collector number.
+  const setmark = c => `<span class="setmark r-${esc(c.rarity)}" title="${esc(c.rarity)}"><i class="ss ss-${esc(String(c.set).toLowerCase())} ss-fw"></i>${esc(c.set)} ${esc(c.cn)}</span>`;
+
+  // The card frame: rarity edge on top, set edge below (offset when the card isn't from
+  // the set being browsed).
+  function frame(c, { browsing, small } = {}) {
+    const cls = ['frame', `fr-${esc(c.rarity)}`];
+    if (c.foil ? c.foil === c.qty : c.finish === 'foil') cls.push('foil');
+    if (browsing && String(c.set).toLowerCase() !== browsing.toLowerCase()) cls.push('offset');
+    if (small) cls.push('frame-sm');
+    return `<span class="${cls.join(' ')}"><img loading="lazy" src="${esc(c.image)}" alt="${esc(c.name)}"></span>`;
+  }
+
+  // Over any `[data-i]` in `root`, a pointer that can hover sees that card beside it.
+  function peek(root, cards) {
+    const hovers = matchMedia('(hover: hover) and (pointer: fine)');
+    let shown;
+    const drop = () => { shown?.remove(); shown = null; };
+    root.addEventListener('mousemove', e => {
+      const over = hovers.matches && e.target.closest('[data-i]');
+      if (!over) { drop(); return; }
+      if (!shown) { shown = el('div', 'peek'); document.body.append(shown); }
+      if (shown.dataset.i !== over.dataset.i) { shown.dataset.i = over.dataset.i; shown.innerHTML = frame(cards[over.dataset.i]); }
+      shown.style.left = (e.clientX + 24 + 244 > innerWidth ? e.clientX - 268 : e.clientX + 24) + 'px';
+      shown.style.top = Math.max(8, Math.min(e.clientY - 40, innerHeight - 350)) + 'px';
+    });
+    root.addEventListener('mouseleave', drop);
+    root.addEventListener('click', drop);
+  }
+
+  const mount = () => document.querySelectorAll('.site').forEach(siteHeader);
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
+  else mount();
+
+  return { esc, menu, sheet, toast, pageHeader, themeControl, stepper, progress, cost, setmark, frame, peek };
+})();
