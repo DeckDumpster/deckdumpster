@@ -460,11 +460,13 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 @media (max-width: 599px) {
   .sheet:has(.cardsheet) { max-height: 94vh; }
   .cardsheet { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "side" "main"; }
-  .cardsheet .side { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--space-2) var(--space-3); margin-top: var(--space-3); }
-  .cardsheet .side .frame, .cardsheet .side .flip { grid-column: 1; }
+  /* Beside the image: the caption, then Buy and Sell under it (pushed to the image's foot when the caption is short); Flip under the image. */
+  .cardsheet .side { display: grid; grid-template-columns: 112px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--space-2) var(--space-3); margin-top: var(--space-3); }
+  .cardsheet .side .frame { grid-column: 1; grid-row: 1 / span 2; align-self: start; }
+  .cardsheet .side .flip { grid-column: 1; grid-row: 3; }
   .cardsheet .side .flip { margin-top: 0; }
   .cardsheet .side .cap { grid-column: 2; grid-row: 1; margin-top: 0; }
-  .cardsheet .side .buyrow { grid-column: 2; grid-row: 1; align-self: end; flex-direction: column; margin-top: 0; }
+  .cardsheet .side .buyrow { grid-column: 2; grid-row: 2; align-self: end; flex-direction: column; margin-top: 0; }
   .cardsheet .oracle { margin-top: var(--space-3); }
 }
 /* A search link (card-parts.js Q): reads as the text it is, underlines on hover. */
