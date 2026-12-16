@@ -28,6 +28,7 @@ from mtg_collector.services.deck_builder import DeckTemplate
 
 DATA = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "shots-builder.json"
 ROLES = dict(zip(("lands", "ramp", "draw", "removal", "mass", "plan"), DeckTemplate.ORDER))
+PATHS = ("/deck-builder", "/deck-builder/1")
 PRICES = (("tcg", "tcgplayer", "normal"), ("ck", "cardkingdom", "buylist_normal"))
 
 
