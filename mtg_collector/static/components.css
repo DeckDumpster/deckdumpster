@@ -256,7 +256,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
 .ctable .c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ctable .c-name .line1 { display: flex; gap: var(--space-1); align-items: center; min-width: 0; }
-.ctable .c-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.ctable .c-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
 .ctable .c-name .face + .face::before { content: " // "; color: var(--text-muted); }
 .ctable .under { font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none; }
 .ctable .c-type { display: flex; flex-direction: column; line-height: 1.25; }
@@ -274,6 +274,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 @media (hover: hover) {
   .ctable .chead button:hover { color: var(--text); }
   .ctable .trow:hover { background: var(--surface-2); }
+  .ctable .c-name a.nm:hover { text-decoration: underline; }
   .ctable .c-price a:hover, .ctable .c-ck a:hover, .ctable .c-tcg a:hover { text-decoration: underline; }
   .ctable [data-q]:hover { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; }
 }

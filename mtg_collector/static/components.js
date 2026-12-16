@@ -7,6 +7,7 @@
 //   DD.sheet(content, opener)  a sheet; returns {el, close}
 //   DD.toast(message, {undo})
 //   DD.money(value)            "$3,667.51", or "—" for no price
+//   DD.money(total, {whole: true})   a summary figure: from $100 up, "$3,668"
 
 const DD = (() => {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -237,7 +238,11 @@ const DD = (() => {
       <span class="num"><b>${done}</b> / ${total}</span></span>`;
   }
 
-  const money = v => v == null ? '—' : '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (v, { whole } = {}) => {
+    if (v == null) return '—';
+    const digits = whole && v >= 100 ? 0 : 2;
+    return '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  };
 
   // ── Cards: mana cost, set mark, frame and the hover peek.
   // Mana font, as the site's renderMana does: {U/B} → ms-ub, {2} → ms-2, {T} → ms-tap.

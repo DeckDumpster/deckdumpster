@@ -1,40 +1,28 @@
 """
-Hand-written implementation for set_value_summary_stats.
-
-Runs analysis on BLB and verifies the summary stats row renders
-with correct labels and values (Total Cards nonzero, With Prices 0).
+The totals of one set: printings, priced, median, tiers and the two values.
 """
+
+import re
+
+
+def printings(harness):
+    return int(harness.page.inner_text("#stats .stat:has-text('Printings') .v"))
 
 
 def steps(harness):
-    # Navigate to the Set Value Analysis page
     harness.navigate("/set-value")
-    harness.wait_for_visible("#set-search")
-
-    # Select Bloomburrow
     harness.fill_by_selector("#set-search", "Bloom")
-    harness.wait_for_visible("#set-dropdown li")
-    harness.click_by_selector("#set-dropdown li")
-
-    # Run analysis
-    harness.click_by_selector("#analyze-btn")
-    harness.wait_for_visible("#summary")
-
-    # Verify Total Cards label and nonzero value
-    harness.assert_text_present("Total Cards")
-
-    # Verify With Prices label
-    harness.assert_text_present("With Prices")
-
-    # Verify Median label
-    harness.assert_text_present("Median")
-
-    # Verify tier labels
-    harness.assert_text_present("Chaff")
-    harness.assert_text_present("$10+")
-
-    # Verify stat elements are visible
-    harness.assert_visible("#stat-total")
-    harness.assert_visible("#stat-priced")
-
+    harness.wait_for_visible("#sugg button")
+    harness.click_by_selector("#sugg button[data-addset='blb']")
+    harness.wait_for_visible("#chart g.bin")
+    stats = harness.page.inner_text("#stats")
+    priced = int(re.search(r"(\d+) with a price", stats).group(1))
+    assert 0 < priced < printings(harness), stats
+    harness.assert_text_present("Median price")
+    for tier in ("Under $0.40", "$0.40–2", "$2–10", "$10+"):
+        assert tier in stats
+    shares = [int(n) for n in re.findall(r"(\d+)%", stats)]
+    assert len(shares) == 4 and 98 <= sum(shares) <= 102, shares
+    harness.assert_visible(".phead .stats >> text=/owned \\$/")
+    harness.assert_visible(".phead .stats >> text=/the rest \\$/")
     harness.screenshot("final_state")

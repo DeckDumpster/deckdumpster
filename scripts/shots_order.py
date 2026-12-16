@@ -24,7 +24,7 @@ from mtg_collector.db.models import (
     SetRepository,
 )
 
-PATH = "/orders/118"
+PATHS = ("/orders/118",)
 DATA = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "shots-order.json"
 
 

@@ -26,6 +26,7 @@ from mtg_collector.db.models import (
     SetRepository,
 )
 
+PATHS = ("/decks/1",)
 DATA = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "shots-deck.json"
 PRICES = (("tcg_price", "tcgplayer", "normal"), ("ck_price", "cardkingdom", "normal"))
 
