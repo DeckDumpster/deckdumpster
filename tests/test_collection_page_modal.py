@@ -112,6 +112,8 @@ def _fulfill(route):
         file = STATIC / "disambiguate.html"
     elif path == "/upload":
         file = STATIC / "upload.html"
+    elif path == "/ingest-corners":
+        file = STATIC / "ingest_corners.html"
     elif path.startswith("/static/"):
         file = STATIC / path.removeprefix("/static/")
     else:
@@ -1042,3 +1044,338 @@ def test_a_change_that_takes_a_row_out_of_the_result_removes_it_and_its_selectio
     assert page.locator("#vtbody tr[data-idx]").count() == 4
     assert page.locator("#vtbody tr[data-pending]").count() == 0
     assert not page.locator(".sel-all-cb").is_checked()
+
+
+# -- add by corners ----------------------------------------------------------------------
+
+DECKS = [{"id": 3, "name": "Bolt Tribal", "format": "modern", "cube_id": None},
+         {"id": 4, "name": "Pack 1", "format": None, "cube_id": 7},
+         {"id": 9, "name": "Clerics <J25>", "format": None, "cube_id": None}]
+
+
+def _read_card(printing_id, name, cn, corner_idx=0, **over):
+    return {"printing_id": printing_id, "name": name, "set_code": "fin", "collector_number": cn,
+            "rarity": "common", "foil": False, "condition": "Near Mint",
+            "image_uri": f"https://img.test/{printing_id}.jpg", "corner_idx": corner_idx,
+            "box": [0, 0, 1, 1], **over}
+
+
+ALPHA = _read_card("p-alpha", "Alpha Card", "1")
+BETA = _read_card("p-beta", "Beta Card", "2", 1, rarity="rare", foil=True)
+GAMMA = _read_card("p-gamma", "Gamma Card", "3", 2)
+FOUND = {"printing_id": "p-delta", "name": "Delta Card", "set_code": "fin",
+         "collector_number": "182", "rarity": "uncommon", "finishes": ["nonfoil", "foil"],
+         "image_uri": "https://img.test/delta.jpg", "owned": 0}
+
+
+def _reading(cards=(ALPHA, BETA, GAMMA), image_key="corners_1.jpg", unresolved=(), errors=(),
+             **over):
+    return {"cards": list(cards), "skipped": [], "unresolved": list(unresolved),
+            "errors": list(errors), "image_key": image_key, **over}
+
+
+def _unread(reason, rarity, cn, set_code, corner_idx=5, foil=False):
+    return {"corner_idx": corner_idx, "box": [0, 0, 1, 1], "rarity": rarity,
+            "collector_number": cn, "set": set_code, "foil": foil, "reason": reason}
+
+
+def _json(route, body, status=200):
+    route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
+
+
+class Corners:
+    """The add-by-corners page with its API answered here, and what it sent."""
+
+    def __init__(self, page, *readings, commit=None, origin=None):
+        self.page = page
+        self.readings, self.refusal, self.origin = list(readings) or [_reading()], commit, origin
+        self.decks = list(DECKS)
+        self.detects, self.commits, self.created, self.searched = [], [], [], []
+        page.route("**/api/corners/detect", self._detect)
+        page.route("**/api/corners/commit", self._commit)
+        page.route("**/api/decks", self._decks)
+        page.route("**/api/decks/by-origin?*", lambda r: _json(r, self.origin))
+        page.route("**/api/ingest2/search-card", self._search)
+        page.goto("https://collection.test/ingest-corners")
+
+    def _detect(self, route):
+        reply = self.readings[min(len(self.detects), len(self.readings) - 1)]
+        self.detects.append(route.request.post_data_buffer)
+        _json(route, *(reply if isinstance(reply, tuple) else (reply,)))
+
+    def _commit(self, route):
+        sent = route.request.post_data_json
+        self.commits.append(sent)
+        if self.refusal:
+            _json(route, self.refusal, 400)
+            return
+        added = [{"entry_id": i, "name": "x", "printing_id": c["printing_id"]}
+                 for i, c in enumerate(sent["cards"])]
+        _json(route, {"added": added, "batch_id": 21})
+
+    def _decks(self, route):
+        if route.request.method != "POST":
+            _json(route, self.decks)
+            return
+        sent = route.request.post_data_json
+        self.created.append(sent)
+        deck = {"id": 50, "name": sent["name"], "format": sent.get("format"), "cube_id": None}
+        self.decks.append(deck)
+        _json(route, deck, 201)
+
+    def _search(self, route):
+        self.searched.append(route.request.post_data_json["query"])
+        _json(route, {"candidates": [FOUND]})
+
+    def photo(self):
+        self.page.locator("#file-input").set_input_files(
+            files=[{"name": "corners.jpg", "mimeType": "image/jpeg", "buffer": b"x"}])
+
+    def read(self):
+        sent = len(self.detects)
+        with self.page.expect_response("**/api/corners/detect"):
+            self.photo()
+        assert len(self.detects) == sent + 1
+
+    def rows(self):
+        return self.page.locator(".rrow")
+
+    def add(self):
+        with self.page.expect_response("**/api/corners/commit"):
+            self.page.locator('[data-act="commit"]').click()
+
+    def pick(self):
+        self.page.locator(".found .cand").click()
+
+    def menu(self, button, item):
+        button.click()
+        self.page.get_by_role("menuitem", name=item, exact=True).click()
+
+
+def test_a_photos_cards_are_checked_edited_and_added_as_they_stand(page):
+    corners = Corners(page)
+    corners.read()
+
+    expect(corners.rows()).to_have_count(3)
+    beta = corners.rows().nth(1)
+    expect(beta.locator(".nm")).to_have_text("Beta Card")
+    expect(beta.locator(".thumb img")).to_have_attribute("src", "https://img.test/p-beta.jpg")
+    expect(beta.locator(".setmark")).to_have_text("FIN 2")
+    expect(beta.locator(".setmark")).to_have_attribute("title", "rare")
+    expect(beta.get_by_role("button", name="Foil", exact=True)).to_have_attribute("aria-pressed", "true")
+    expect(beta.locator("select")).to_have_value("Near Mint")
+
+    corners.rows().nth(0).get_by_role("button", name="Wrong card?").click()
+    expect(page.locator(".findform .field")).to_have_value("FIN 1")
+    corners.pick()
+    expect(corners.rows().nth(0).locator(".nm")).to_have_text("Delta Card")
+    expect(page.locator(".rrow.fixed")).to_have_count(1)
+
+    page.get_by_role("button", name="Remove Gamma Card").click()
+    expect(corners.rows()).to_have_count(2)
+
+    corners.menu(page.get_by_role("button", name="Finish ▾"), "All foil")
+    corners.menu(page.get_by_role("button", name="Condition ▾"), "All Lightly Played")
+    corners.rows().nth(1).get_by_role("button", name="Non-foil").click()
+    corners.rows().nth(1).locator("select").select_option("Damaged")
+
+    expect(page.locator('#dest option[value="4"]')).to_have_count(0)
+    page.locator("#dest").select_option("3")
+    page.get_by_role("button", name="Side", exact=True).click()
+    corners.add()
+
+    (sent,) = corners.commits
+    batch = sent.pop("batch_uuid")
+    assert len(batch) == 36
+    assert sent == {
+        "image_key": "corners_1.jpg", "deck_id": 3, "deck_zone": "sideboard",
+        "cards": [{"printing_id": "p-delta", "foil": True, "condition": "Lightly Played"},
+                  {"printing_id": "p-beta", "foil": False, "condition": "Damaged"}]}
+    expect(page.locator(".session li")).to_contain_text("2 cards → Bolt Tribal · sideboard")
+    expect(page.locator(".phead .stats")).to_contain_text("2 added this session, from 1 photo")
+    expect(page.get_by_role("link", name="Open the batch →")).to_have_attribute("href", "/batches/21")
+    expect(corners.rows()).to_have_count(0)
+
+
+def test_a_second_photo_joins_the_batch_and_a_new_session_starts_another(page):
+    corners = Corners(page)
+    for _ in range(2):
+        corners.read()
+        corners.add()
+    expect(page.locator(".session li")).to_have_count(2)
+
+    page.get_by_role("button", name="New session").click()
+
+    expect(page.locator(".session")).to_have_count(0)
+    corners.read()
+    corners.add()
+    first, second, third = [c["batch_uuid"] for c in corners.commits]
+    assert first == second and third != first
+
+
+def test_a_new_photo_replaces_the_cards_not_yet_added_and_says_how_many(page):
+    corners = Corners(page, _reading(), _reading([ALPHA], "corners_2.jpg"))
+    corners.read()
+    corners.read()
+
+    expect(corners.rows()).to_have_count(1)
+    expect(page.locator(".toast")).to_contain_text("3 cards not yet added were replaced")
+
+
+def test_corners_read_but_not_found_are_shown_to_find_add_or_dismiss(page):
+    unread = [_unread("card_not_found", "U", "0412", "FIN", 3),
+              _unread("incomplete", "R", None, None, 4)]
+    corners = Corners(page, _reading([ALPHA], unresolved=unread))
+    corners.read()
+    notes = page.locator(".note.bad")
+
+    expect(notes).to_have_count(2)
+    expect(notes.nth(0)).to_contain_text("Read U 0412 FIN but no such card was found.")
+    expect(notes.nth(1)).to_contain_text("1 corner read without a set or number: R ·")
+
+    page.get_by_role("button", name="Find it…").click()
+    expect(page.locator(".findform .field")).to_have_value("FIN 0412 U")
+    corners.pick()
+    expect(corners.rows()).to_have_count(2)
+    expect(notes).to_have_count(1)
+
+    page.get_by_role("button", name="Add by hand…").click()
+    expect(page.locator(".findform .field")).to_have_value("")
+    page.locator(".findform .field").fill("FIN 182")
+    page.locator(".findform .field").press("Enter")
+    corners.pick()
+    expect(corners.rows()).to_have_count(3)
+    expect(notes).to_have_count(0)
+    assert corners.searched == ["FIN 0412 U", "FIN 182"]
+
+    corners.readings = [_reading([ALPHA], unresolved=unread)]
+    corners.read()
+    page.locator("[data-dropnf]").click()
+    page.locator('[data-act="dropskip"]').click()
+    expect(notes).to_have_count(0)
+    expect(corners.rows()).to_have_count(1)
+
+
+@pytest.mark.parametrize("existing,made,says", [
+    ({"id": 9}, False, "Its deck is chosen below."),
+    (None, True, "A new deck was made for it below."),
+])
+def test_a_jumpstart_face_card_chooses_its_themes_deck(page, existing, made, says):
+    face = {"set_code": "j25", "theme": "Clerics", "product_name": "Jumpstart 2025"}
+    corners = Corners(page, _reading(jumpstart=face), origin=existing)
+    corners.read()
+
+    expect(page.locator(".note.js")).to_contain_text(f"Jumpstart face card: Clerics (J25). {says}")
+    expect(page.locator("#dest")).to_have_value("50" if made else "9")
+    assert corners.created == ([{"name": "Clerics (Jumpstart 2025)", "origin_set_code": "j25",
+                                 "origin_theme": "Clerics", "is_precon": True}] if made else [])
+
+
+def test_a_refused_commit_names_and_marks_the_card_and_keeps_the_edits(page):
+    refusal = {"error": "unknown printing_id 'p-beta' at card_index 1", "card_index": 1,
+               "printing_id": "p-beta"}
+    corners = Corners(page, commit=refusal)
+    corners.read()
+    corners.rows().nth(1).locator("select").select_option("Heavily Played")
+    corners.add()
+
+    expect(page.locator(".note.bad")).to_contain_text("Card 2, Beta Card, was refused")
+    expect(page.locator(".note.bad")).to_contain_text(refusal["error"])
+    expect(page.locator(".rrow.refused .nm")).to_have_text("Beta Card")
+    expect(corners.rows()).to_have_count(3)
+    expect(corners.rows().nth(1).locator("select")).to_have_value("Heavily Played")
+    expect(page.locator('[data-act="commit"]')).to_be_enabled()
+
+
+@pytest.mark.parametrize("reply,says", [
+    (({"error": NO_KEY_MESSAGE}, 503), NO_KEY_MESSAGE),
+    (_reading([], errors=["No card corners detected"]), "No card corners detected"),
+])
+def test_a_reading_with_nothing_to_add_says_why(page, reply, says):
+    Corners(page, reply).read()
+
+    expect(page.locator(".note.bad")).to_contain_text(says)
+
+
+def test_a_new_deck_made_on_the_page_takes_the_next_commit(page):
+    corners = Corners(page)
+    corners.read()
+    page.locator("#dest").select_option("new")
+    page.locator('.newdeck [name="name"]').fill("Fresh")
+    page.locator('.newdeck [name="format"]').select_option("modern")
+    page.get_by_role("button", name="Create").click()
+
+    expect(page.locator("#dest")).to_have_value("50")
+    corners.add()
+    assert corners.created == [{"name": "Fresh", "format": "modern"}]
+    assert (corners.commits[0]["deck_id"], corners.commits[0]["deck_zone"]) == (50, "mainboard")
+
+
+def test_discard_clears_the_cards_and_commits_nothing(page):
+    corners = Corners(page)
+    corners.read()
+    page.get_by_role("button", name="Discard").click()
+
+    expect(corners.rows()).to_have_count(0)
+    expect(page.locator(".drop")).to_be_visible()
+    assert corners.commits == []
+
+
+_STAND_IN_CAMERA = """
+navigator.mediaDevices.getUserMedia = async () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const pen = canvas.getContext('2d');
+  setInterval(() => pen.fillRect(0, 0, 32, 32), 20);
+  return canvas.captureStream();
+};
+"""
+
+
+def test_the_camera_stays_open_and_counts_each_capture(page):
+    page.add_init_script(_STAND_IN_CAMERA)
+    corners = Corners(page)
+    page.get_by_role("button", name="Use camera").click()
+
+    for _ in range(2):
+        page.wait_for_function("document.querySelector('.shotimg video')?.videoWidth > 0")
+        with page.expect_response("**/api/corners/detect"):
+            page.get_by_role("button", name="Capture").click()
+
+    expect(page.locator(".shotimg .badge")).to_have_text("2 captured")
+    expect(page.locator(".shotimg video")).to_be_visible()
+    assert len(corners.detects) == 2
+
+
+def test_on_a_phone_the_page_fits_and_its_menu_holds_every_header_action(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    corners = Corners(page, _reading([ALPHA, _read_card("p-long", "Long " * 30, "4", 1)]))
+    corners.read()
+    expect(corners.rows()).to_have_count(2)
+
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    page.get_by_role("button", name="More").click()
+    assert page.get_by_role("menuitem").all_inner_texts() == [
+        "New session", "Add photos", "Review", "Batches", "Discard 2 cards"]
+
+
+def test_a_rows_controls_do_not_move_with_the_cards_name(page):
+    corners = Corners(page, _reading([_read_card("p-a", "Ox", "1"),
+                                      _read_card("p-b", "Very long name " * 12, "2", 1)]))
+    corners.read()
+    expect(corners.rows()).to_have_count(2)
+
+    for control in (".seg", "select", ".x"):
+        lefts = {corners.rows().nth(i).locator(control).bounding_box()["x"] for i in range(2)}
+        assert len(lefts) == 1, control
+
+
+def test_text_from_a_reading_is_shown_as_text(page):
+    mark = "<img src=x onerror=window.ran=1>"
+    corners = Corners(page, _reading([_read_card("p-a", mark, "1")],
+                                     unresolved=[_unread("unknown_set", "C", mark, "ZZZ")]))
+    corners.read()
+
+    expect(corners.rows().locator(".nm")).to_have_text(mark)
+    expect(page.locator(".note.bad")).to_contain_text(mark)
+    assert page.evaluate("window.ran") is None
