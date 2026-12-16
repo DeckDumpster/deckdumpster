@@ -2648,6 +2648,8 @@ class DeckRepository:
         # may not point at a deck that no longer exists.
         self.conn.execute("UPDATE movement_log SET from_deck_id = NULL WHERE from_deck_id = ?", (deck_id,))
         self.conn.execute("UPDATE movement_log SET to_deck_id = NULL WHERE to_deck_id = ?", (deck_id,))
+        # An ingest batch outlives the deck it filed into; its reference has no cascade.
+        self.conn.execute("UPDATE batches SET deck_id = NULL WHERE deck_id = ?", (deck_id,))
         cursor = self.conn.execute("DELETE FROM decks WHERE id = ?", (deck_id,))
         return cursor.rowcount > 0
 
