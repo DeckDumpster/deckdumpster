@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from socketserver import ThreadingMixIn
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from mtg_collector.access import multitenant_enabled
 from mtg_collector.cli.page_routes import PageRoute, match_page_route
@@ -1210,6 +1210,17 @@ def update_ingest_image(conn, image_id, **updates):
     conn.commit()
 
 
+def _photo_url(stored_name) -> str:
+    """The path that serves a stored photo to its owner."""
+    return f"/api/ingest/image/{quote(stored_name)}"
+
+
+def _card_confidence(fragments, card) -> float | None:
+    """How sure OCR was of the least certain text the card was read from."""
+    return min((fragments[i]["confidence"] for i in card.get("fragment_indices", [])
+                if i < len(fragments)), default=None)
+
+
 def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
     """The Recent page's list: every image not yet in the collection."""
     can_process = _can_process(tenant_id)
@@ -1282,6 +1293,7 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
         # available so corrections are reflected on the recent page.
         scryfall_matches = json.loads(d["scryfall_matches"]) if d.get("scryfall_matches") else []
         ocr_fragments = json.loads(d["ocr_result"]) if d.get("ocr_result") else []
+        crops = _json_list(d, "crops")
         cards_summary = []
         for idx, card in enumerate(claude_result):
             sid = disambiguated[idx] if idx < len(disambiguated) else None
@@ -1315,6 +1327,8 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
             # OCR name: topmost fragments for this card, merging nearby bboxes
             entry["ocr_name"] = _extract_ocr_name(ocr_fragments, card.get("fragment_indices", []))
             entry["claude_name"] = card.get("name", "")
+            entry["crop"] = crops[idx] if idx < len(crops) else None
+            entry["confidence"] = _card_confidence(ocr_fragments, card)
 
             # Detect finish options across ALL candidates for badge UI
             candidates = scryfall_matches[idx] if idx < len(scryfall_matches) else []
@@ -1328,13 +1342,13 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
 
             cards_summary.append(entry)
 
-        crops = json.loads(d["crops"]) if d.get("crops") else []
         crop = crops[0] if crops else None
 
         result.append({
             "id": d["id"],
             "filename": d["filename"],
             "stored_name": d["stored_name"],
+            "image_url": _photo_url(d["stored_name"]),
             "status": status,
             "border_status": border_status,
             "error_message": d["error_message"],
@@ -1352,7 +1366,7 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
 def pending_disambiguation(conn) -> list[dict]:
     """The Disambiguate page's list: every undecided card across all images."""
     rows = conn.execute(
-        """SELECT id, filename, stored_name, claude_result, scryfall_matches,
+        """SELECT id, filename, stored_name, ocr_result, claude_result, scryfall_matches,
                   crops, disambiguated
            FROM ingest_images
            WHERE status = 'READY_FOR_DISAMBIGUATION'
@@ -1366,15 +1380,19 @@ def pending_disambiguation(conn) -> list[dict]:
         scryfall_matches = json.loads(d["scryfall_matches"]) if d.get("scryfall_matches") else []
         crops = json.loads(d["crops"]) if d.get("crops") else []
         disambiguated = json.loads(d["disambiguated"]) if d.get("disambiguated") else []
+        fragments = _json_list(d, "ocr_result")
 
         for card_idx, status in enumerate(disambiguated):
             if status is not None:
                 continue
+            card_info = claude_result[card_idx] if card_idx < len(claude_result) else {}
             pending.append({
                 "image_id": d["id"],
                 "card_idx": card_idx,
                 "image_filename": d["stored_name"],
-                "card_info": claude_result[card_idx] if card_idx < len(claude_result) else {},
+                "image_url": _photo_url(d["stored_name"]),
+                "confidence": _card_confidence(fragments, card_info),
+                "card_info": card_info,
                 "candidates": scryfall_matches[card_idx] if card_idx < len(scryfall_matches) else [],
                 "crop": crops[card_idx] if card_idx < len(crops) else None,
             })
@@ -1393,6 +1411,7 @@ def photo_view(conn, image_id) -> dict:
     disambiguated = _json_list(img, "disambiguated")
     finishes = _json_list(img, "confirmed_finishes")
     fragments = _json_list(img, "ocr_result")
+    crops = _json_list(img, "crops")
     filed = {
         row["card_index"]: row
         for row in conn.execute(
@@ -1427,8 +1446,8 @@ def photo_view(conn, image_id) -> dict:
             "card_idx": idx,
             "name": card.get("name", ""),
             "ocr_name": _extract_ocr_name(fragments, indices),
-            # How sure OCR was of the least certain text the card was read from.
-            "confidence": min((fragments[i]["confidence"] for i in indices), default=None),
+            "confidence": _card_confidence(fragments, card),
+            "crop": crops[idx] if idx < len(crops) else None,
             "notes": card.get("notes", ""),
             "state": state,
             "printing_id": printing_id,
@@ -1442,6 +1461,7 @@ def photo_view(conn, image_id) -> dict:
         "status": img["status"],
         "error": img["error_message"],
         "set_hint": img["set_hint"],
+        "image_url": _photo_url(img["stored_name"]),
         "cards": cards,
     }
 
