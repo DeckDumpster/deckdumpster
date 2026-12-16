@@ -35,6 +35,12 @@
 .inline-sheet { position: static; background: transparent; display: block; }
 .inline-sheet .sheet { margin: 0 auto; }
 .sheet > .frame { max-width: 244px; margin: 0 auto; }
+.viewdemo .toolbar { position: static; }
+.viewdemo .tiles { padding: var(--space-3) var(--space-4); }
+.ctable, .viewdemo .ctable { --ctable-top: 0px; }
+.bgrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-3); }
+@media (max-width: 599px) { .bgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+[data-tapped] { margin: var(--space-2) 0 0; color: var(--text-muted); }
 </style>
 </head>
 <body>
@@ -58,7 +64,7 @@
 <div class="stage flush"><div class="toolbar">
   <div class="search"><input class="field" placeholder="Search: t:creature c:w" aria-label="Search"><a class="btn btn-icon btn-ghost help" href="/search-help" aria-label="Search help">?</a></div>
   <select class="select wide-only" aria-label="Group"><option>Group: Type</option><option>Colour</option></select>
-  <div class="seg" role="group" aria-label="View" id="view"><button type="button" aria-pressed="true" aria-label="Compact" title="Compact">≡</button><button type="button" aria-pressed="false" aria-label="Grid" title="Grid">▦</button><button type="button" class="wide-only" aria-pressed="false" aria-label="List" title="List">▤</button></div>
+  <div class="seg" role="group" aria-label="View" id="view"><button type="button" aria-pressed="true" aria-label="Compact" title="Compact">≡</button><button type="button" aria-pressed="false" aria-label="Grid" title="Grid">▦</button><button type="button" aria-pressed="false" aria-label="List" title="List">▤</button></div>
 </div></div></section>
 <section class="spec" data-part="buttons"><h2>Buttons</h2>
 <p class="why">4 kinds replace 65. Primary is the one action on a screen that moves the work forward; it always carries dark text on violet. Danger is an outline, so it never competes with primary. Height is 44px on touch screens and 36px with a mouse.</p>
@@ -87,6 +93,25 @@
 <section class="spec" data-part="card-frame"><h2>Card frame</h2>
 <p class="why">Kept from today's site: every card image wears a 2px edge, rarity at the top (black, silver, gold, red) fading to the set edge at the bottom. The set edge marks a card from another set than the one being browsed (a reprint in a set cube); it moves from purple to teal so it can't be mistaken for the violet accent. Foils keep the rainbow sheen. Tiles, the card sheet, the hover peek and review candidates all use this one frame.</p>
 <div class="stage"><div class="frames" id="frames"></div></div></section>
+<section class="spec" data-part="card-list"><h2>Card list: three views</h2>
+<p class="why">Every list of cards is Compact (a decklist in columns), List (the card table) or Grid. Grid sets its cards a row with − n + in the toolbar, or in the ⇅ menu on a phone, and keeps a count for each. Hover a row on desktop to peek at the card; tap any card to open its sheet.</p>
+<div class="stage flush viewdemo"><div class="toolbar">
+  <div class="seg" role="group" aria-label="View" id="views"><button type="button" aria-pressed="true" aria-label="Compact" title="Compact">≡</button><button type="button" aria-pressed="false" aria-label="List" title="List">☰</button><button type="button" aria-pressed="false" aria-label="Grid" title="Grid">▦</button></div>
+  <span id="gridsize" hidden></span>
+  <button type="button" class="btn btn-icon" data-view-menu aria-label="Sort" title="Sort" aria-haspopup="menu">⇅</button>
+</div><div id="cardlist"></div></div></section>
+<section class="spec" data-part="cards-a-row"><h2>Cards a row</h2>
+<p class="why">One control for every grid. A phone takes 1 to 4 and a wider screen 1 to 12, each kept on the device.</p>
+<div class="stage"><span id="gridsize-alone"></span></div></section>
+<section class="spec" data-part="card-table"><h2>Card table</h2>
+<p class="why">One grid template for the header and every row, so a column never moves with another cell's content. Click a header to sort. On a tablet a page's place column goes under the name; on a phone a row ends with one price.</p>
+<div class="stage flush" id="ctable"></div></section>
+<section class="spec" data-part="binder-tile"><h2>Binder tile</h2>
+<p class="why">The art, then a pip for each finish that adds a copy with a tap, the number and the price.</p>
+<div class="stage"><div class="bgrid" id="binder"></div><ul data-tapped></ul></div></section>
+<section class="spec" data-part="card-sheet"><h2>Card sheet</h2>
+<p class="why">One card, wherever it is tapped: art, rules and flavor, the printing with Buy and Sell, your copies and where each is, price history, and a section the page adds.</p>
+<div class="stage"><button type="button" class="btn" data-open-card>Open a card</button></div></section>
 <section class="spec" data-part="menu"><h2>Overflow menu and form sheet</h2>
 <p class="why">The overflow menu holds an object's less frequent verbs, with destructive ones last and in red. All create and edit forms (binder, box, deck, cube, group, sealed, add copy) use one form sheet.</p>
 <div class="stage grid2">
@@ -126,6 +151,9 @@
 </div>
 
 <script src="/static/components.js"></script>
+<script src="/static/card-parts.js"></script>
+<script src="/static/card-table.js"></script>
+<script src="/static/card-columns.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const stage = part => document.querySelector(`[data-part=${part}] .stage`);
@@ -162,6 +190,97 @@ function merge(rows) {
     by.set(key, card);
   }
   return [...by.values()];
+}
+
+// The card parts, over the sample cards. What a page would load for a card is made up here.
+function cardParts(sample, set) {
+  const cards = sample.map((c, i) => ({ ...c, i, set: set.toUpperCase(), set_code: set, set_name: 'Innistrad',
+    image_uri: c.image, oracle_text: c.oracle, tcg: c.price, ck: null, finishes: ['nonfoil', 'foil'],
+    owned: [{ finish: 'nonfoil', qty: c.qty - c.ordered - c.foil > 0 ? c.qty - c.ordered - c.foil : 0 }, { finish: 'foil', qty: c.foil }] }));
+  const ctx = {
+    copies: () => [
+      { id: 1, finish: 'nonfoil', cond: 'NM', status: 'owned', where: { kind: 'binder', name: 'Innistrad trade binder' } },
+      { id: 2, finish: 'foil', cond: 'LP', status: 'ordered', where: { kind: 'order', name: 'Card Kingdom' } },
+    ],
+    history: () => ({ tcgplayer_normal: [['2026-06-01', 0.8], ['2026-08-01', 1.1], ['2026-10-01', 0.9], ['2026-12-01', 1.4]] }),
+    flavor: () => ['Sample flavor text.'],
+    extra: () => '<section class="sect" data-extra><div class="sect-head"><h2>In this cube</h2><span class="stats">a section the page adds</span></div></section>',
+    act: (name, { card }) => DD.toast(`${name}: ${card.name}`),
+  };
+  const host = $('cardlist');
+  const cardOf = i => cards[i];
+  DD.card.sheet.attach(host, cardOf, ctx);
+  DD.peek(host, cards);
+  host.addEventListener('click', e => {
+    const q = e.target.closest('[data-q]');
+    if (q) location.href = `/collection?q=${encodeURIComponent(q.dataset.q)}`;
+  });
+
+  const shown = cards.slice(0, 24);
+  let view = 'Compact', sort = 'cmc';
+  const size = DD.card.gridSize(n => host.querySelector('.tiles')?.style.setProperty('--gcols', n));
+  const layout = () => {
+    const el = host.querySelector('.colcards');
+    if (el) DD.cols.layout(el, host, DD.cols.measure(shown.map(c => DD.cols.row(c)).join('')));
+  };
+  function draw() {
+    const rows = DD.ctable.sort(shown, sort, 'asc');
+    host.innerHTML = '';
+    const body = host.appendChild(document.createElement('div'));
+    $('gridsize').hidden = view !== 'Grid';
+    if (view === 'Compact') {
+      body.innerHTML = DD.cols.render([{ id: 'cards', name: 'Cards', rows }], c => DD.cols.row(c));
+      layout();
+    } else if (view === 'List') {
+      body.innerHTML = DD.ctable.render({ rows, cols: DD.ctable.resolve(['qty', 'name', 'type', 'mana', 'set', 'cn', 'price']), sort, dir: 'asc' });
+    } else {
+      body.innerHTML = DD.card.grid(rows);
+      body.firstChild.style.setProperty('--gcols', size.value);
+    }
+  }
+  $('views').addEventListener('click', e => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    view = button.getAttribute('aria-label');
+    for (const b of $('views').children) b.setAttribute('aria-pressed', String(b === button));
+    draw();
+  });
+  // A header of the list sorts the same rows the other two views show.
+  host.addEventListener('click', e => {
+    const head = e.target.closest('[data-sort]');
+    if (head) { sort = head.dataset.sort; draw(); }
+  });
+  document.querySelector('[data-view-menu]').addEventListener('click', e => {
+    const by = [['cmc', 'Mana value'], ['name', 'Name']].map(([k, label]) => ({ label, checked: sort === k, onSelect: () => { sort = k; draw(); } }));
+    DD.menu(e.currentTarget, [{ heading: 'Sort by' }, ...by, ...(view === 'Grid' && matchMedia('(max-width: 599px)').matches ? ['-', ...size.menuItems()] : [])]);
+  });
+  addEventListener('resize', layout);
+  size.mount($('gridsize'));
+  size.mount($('gridsize-alone'));
+  draw();
+
+  const types = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Land'];
+  const groups = types.map(t => ({ id: t.toLowerCase(), name: t, rows: cards.slice(0, 30).filter(c => c.type_line.split('—')[0].includes(t)) }))
+    .filter(g => g.rows.length);
+  for (const g of groups) {
+    g.n = g.rows.reduce((s, c) => s + c.qty, 0);
+    g.end = `${g.rows.filter(c => c.ordered).length} on order`;
+  }
+  const place = c => c.ordered ? 'In the mail' : 'Innistrad trade binder';
+  const own = { location: { label: 'Location', w: 'minmax(0, 1fr)', cell: c => place(c), under: c => place(c) } };
+  DD.ctable.mount($('ctable'), { groups, cols: DD.ctable.resolve(['qty', 'name', 'type', 'mana', 'location', 'price'], own),
+    sorters: { location: place }, sort: 'cmc', dir: 'asc' });
+  DD.card.sheet.attach($('ctable'), cardOf, ctx);
+  DD.peek($('ctable'), cards);
+
+  $('binder').innerHTML = cards.slice(0, 6).map(DD.card.binderTile).join('');
+  DD.card.sheet.attach($('binder'), cardOf, ctx);
+  DD.card.binder($('binder'), cardOf, (card, finish) => {
+    const line = document.createElement('li');
+    line.textContent = `${card.name} · ${finish}`;
+    document.querySelector('[data-tapped]').append(line);
+  });
+  document.querySelector('[data-open-card]').addEventListener('click', () => DD.card.sheet.open(cards.find(c => c.rarity === 'mythic'), ctx));
 }
 
 fetch('/static/gallery/isd-sample.json').then(r => {
@@ -224,6 +343,8 @@ fetch('/static/gallery/isd-sample.json').then(r => {
     else return;
     e.preventDefault();
   });
+
+  cardParts(cards, set);
 
   $('checks').innerHTML = [['Commons', 101, 101, 'done'], ['Uncommons', 54, 60, ''], ['Rares', 9, 9, 'done'], ['Basic lands', 0, 0, ''], ['Over quota', 2, 0, 'over']].map(([k, v, of, s]) =>
     `<div class="check ${s}"><span>${k}</span><span class="num muted">${v}${of ? ' / ' + of : ''}</span><div class="bar"><i style="width:${of ? Math.min(100, v / of * 100) : (v ? 100 : 0)}%"></i></div></div>`).join('');

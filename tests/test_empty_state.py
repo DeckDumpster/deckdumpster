@@ -420,6 +420,8 @@ PARTS = {
     "stats": ".stat", "card-frame": ".frame", "menu": ".menu-list", "sheet": ".sheet",
     "review": ".review", "checks": ".check", "empty": ".empty", "toast": ".toast",
     "breadcrumb": ".crumb", "stepper": ".stepper", "progress": ".progress", "tabs": ".tabs", "chips": ".chip",
+    "card-sheet": "[data-open-card]", "card-list": ".colcards .crow", "card-table": ".ctable .trow",
+    "cards-a-row": ".gridsize .stepper", "binder-tile": ".bt .pip",
 }
 PHONE = {"viewport": {"width": 390, "height": 844}, "has_touch": True, "is_mobile": True}
 
@@ -654,3 +656,174 @@ def test_a_stepper_stops_at_its_ends(gallery):
     assert fewer.is_disabled()
     more.click()
     assert page.evaluate("window.stepped") == 2 and more.is_disabled() and fewer.is_enabled()
+
+
+# ── shared card parts ───────────────────────────────────────────────────────
+
+LIST = "[data-part=card-list]"
+
+
+def _view(page, name):
+    page.click(f"{LIST} .seg button[aria-label={name}]")
+
+
+@pytest.mark.parametrize("view, entry", [("Compact", ".crow[data-i='0']"), ("List", ".trow[data-i='0'] .nm"), ("Grid", ".tile[data-i='0']")])
+def test_a_card_tapped_in_any_view_opens_the_same_sheet(gallery, view, entry):
+    page = gallery()
+    _view(page, view)
+    page.click(f"{LIST} {entry}")
+    sheet = page.locator(".cardsheet")
+    for part in [
+        ".side .frame img", ".oracle .rules", ".oracle .flavor", ".side .cap .pset", "[data-act=buy]",
+        "[data-act=sell]", ".copyrow .where", ".pricebox svg", "[data-extra]",
+    ]:
+        assert sheet.locator(part).first.is_visible(), part
+    assert sheet.locator(".copyrow").count() == 2
+    assert sheet.locator(".copyrow .where").first.inner_text().split() != []
+
+
+#: A card nothing is known about beyond its printing, and what a page hands the sheet for it.
+OPEN_SHEET = """([copies, extras]) => {
+    const card = {name: 'Plain Card', type_line: 'Creature — Zombie', mana_cost: '{B}', cmc: 1, set: 'ISD',
+        set_code: 'isd', set_name: 'Innistrad', cn: '85', rarity: 'common', image_uri: '', tcg: 1.5, ck: 1,
+        oracle_text: 'First strike', artist: 'A', finishes: ['nonfoil']};
+    window.acts = [];
+    DD.card.sheet.open(card, {copies: () => copies, act: (name, what) => window.acts.push([name, what.card.name]), ...extras});
+}"""
+LISTED = {"id": 7, "finish": "nonfoil", "cond": "NM", "status": "listed", "where": {"kind": "binder", "name": "Trades"}}
+
+
+def test_the_sheet_offers_no_sell_without_an_owned_copy_and_opens_without_flavour_or_history(gallery):
+    page = gallery()
+    page.evaluate(OPEN_SHEET, [[LISTED], {}])
+    sheet = page.locator(".cardsheet")
+    assert sheet.locator("[data-act=buy]").is_visible()
+    assert sheet.locator("[data-act=sell]").count() == 0
+    assert sheet.locator(".flavor, .pricebox").count() == 0
+    assert sheet.locator(".oracle .rules").inner_text() == "First strike"
+    assert "Trades" in sheet.locator(".copyrow .where").inner_text()
+
+
+def test_the_sheet_links_to_the_search_and_the_card_page_and_reports_what_is_chosen(gallery):
+    page = gallery()
+    page.evaluate(OPEN_SHEET, [[{**LISTED, "status": "owned"}], {}])
+    sheet = page.locator(".cardsheet")
+    assert sheet.locator(".ctitle a").first.get_attribute("href") == "/collection?q=%22Plain%20Card%22"
+    assert page.locator(".sheet a.btn-primary").get_attribute("href") == "/card/isd/85"
+    sheet.locator("[data-act=sell]").click()
+    page.click("[role=menuitem]:has-text('Mark listed')")
+    sheet.locator(".copyrow").click()
+    page.click(".copysheet [data-act=move]")
+    page.click("[data-act=cs-back]")
+    assert sheet.locator(".side .frame").is_visible()
+    assert page.evaluate("window.acts") == [["marklisted", "Plain Card"], ["move", "Plain Card"]]
+
+
+def test_the_views_and_the_open_sheet_fit_a_phone(gallery):
+    page = gallery(**PHONE)
+    for view in ["Compact", "List", "Grid"]:
+        _view(page, view)
+        assert page.evaluate("document.documentElement.scrollWidth") <= 390, view
+    page.click(f"{LIST} .tile[data-i='0']")
+    assert page.locator(".cardsheet").is_visible()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    assert page.eval_on_selector(".cardsheet", "e => e.closest('.sheet').scrollWidth <= e.closest('.sheet').clientWidth")
+
+
+#: A table of three cards, one with a very long name, grouped, with a column of the page's own.
+MOUNT_TABLE = """() => {
+    document.body.innerHTML = '<div id="t" style="--ctable-top:0px"></div>';
+    const card = (i, name, tcg) => ({i, name, tcg, ck: tcg / 2, qty: 1, owned: true, type_line: 'Creature — Zombie',
+        mana_cost: '{B}', cmc: i, set: 'ISD', set_code: 'isd', cn: String(i + 1), rarity: 'common', image_uri: ''});
+    const rows = [card(0, 'Bbb', 2), card(1, 'A name so long that it could never fit in any column of any table '.repeat(4), 3), card(2, 'Ccc', 1)];
+    const own = {location: {label: 'Location', w: 'minmax(0, 1fr)', under: () => 'In a binder', cell: () => 'In a binder'}};
+    DD.ctable.mount(document.getElementById('t'), {cols: DD.ctable.resolve(['qty', 'name', 'type', 'mana', 'location', 'price'], own),
+        sort: 'cmc', dir: 'asc', groups: [{id: 'g', name: 'Creatures', n: 3, end: 'two short', rows}]});
+}"""
+
+
+def _names(page):
+    return [n[:3] for n in page.locator("#t .trow .nm").all_inner_texts()]
+
+
+def test_a_table_column_never_moves_and_a_header_sorts_then_reverses(gallery):
+    page = gallery()
+    page.evaluate(MOUNT_TABLE)
+    lefts = page.eval_on_selector_all(
+        "#t .chead, #t .trow", "rows => rows.map(r => [...r.children].map(c => Math.round(c.getBoundingClientRect().left)))",
+    )
+    assert len(lefts) == 4 and all(row == lefts[0] for row in lefts)
+    page.click("#t .chead button:has-text('Card')")
+    assert _names(page) == ["A n", "Bbb", "Ccc"]
+    page.click("#t .chead button:has-text('Card')")
+    assert _names(page) == ["Ccc", "Bbb", "A n"]
+    heading = page.locator("#t .tgroup")
+    assert heading.locator(".num").inner_text() == "3"
+    assert heading.locator(".end").inner_text() == "two short"
+    assert page.locator("#t .trow .c-location").first.inner_text() == "In a binder"
+
+
+def test_a_narrow_table_moves_columns_under_the_name_and_a_phone_row_has_one_price(gallery):
+    page = gallery(viewport={"width": 800, "height": 812})
+    page.evaluate(MOUNT_TABLE)
+    row = page.locator("#t .trow").first
+    assert row.locator(".under.u-tablet").is_visible() and not row.locator(".c-location").is_visible()
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert row.locator(".thumb").is_visible() and row.locator(".nm").is_visible()
+    assert row.locator(".under.u-phone").is_visible() and row.locator(".under.u-tablet").is_visible()
+    assert row.inner_text().count("$") == 1
+
+
+def _per_row(page):
+    return page.eval_on_selector_all(
+        f"{LIST} .tile", "tiles => tiles.filter(t => t.offsetTop === tiles[0].offsetTop).length",
+    )
+
+
+def _walk(page, scope, label, stop):
+    """Press one end of the control until it disables; the tiles in a row then."""
+    button = page.locator(f"{scope} .gridsize button[aria-label='{label}']")
+    for _ in range(20):
+        if button.is_disabled():
+            break
+        button.click()
+    assert button.is_disabled()
+    assert _per_row(page) == stop
+
+
+def test_cards_a_row_stops_at_its_ends_and_is_kept_for_each_width(gallery):
+    page = gallery()
+    wide, narrow = f"{LIST} .toolbar", ".sheet"
+    _view(page, "Grid")
+    assert _per_row(page) == 6
+    _walk(page, wide, "More a row", 12)
+    _walk(page, wide, "Fewer a row", 1)
+    for _ in range(4):
+        page.click(f"{wide} button[aria-label='More a row']")
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert not page.locator(f"{wide} .gridsize").is_visible()
+    assert _per_row(page) == 2
+    page.click(f"{LIST} [data-view-menu]")
+    _walk(page, narrow, "More a row", 4)
+    _walk(page, narrow, "Fewer a row", 1)
+    page.click(f"{narrow} button[aria-label='More a row']")
+    page.click(f"{narrow} button[aria-label='More a row']")
+
+    page.reload()
+    page.wait_for_selector("[data-part=review] .review")
+    _view(page, "Grid")
+    assert _per_row(page) == 3
+    page.set_viewport_size({"width": 1280, "height": 812})
+    assert _per_row(page) == 5
+
+
+def test_a_tap_on_a_foil_pip_reports_the_card_and_finish_once_and_opens_no_sheet(gallery):
+    page = gallery()
+    tile = page.locator("[data-part=binder-tile] .bt").first
+    name = tile.locator(".art").get_attribute("title")
+    tile.locator(".pip.foil").click()
+    assert page.locator("[data-part=binder-tile] [data-tapped] li").all_inner_texts() == [f"{name} · foil"]
+    assert page.locator(".cardsheet").count() == 0
+    tile.locator(".art").click()
+    assert page.locator(".cardsheet").is_visible()

@@ -6,6 +6,7 @@
 //   DD.menu(button, items)     a popover, or a sheet on a phone
 //   DD.sheet(content, opener)  a sheet; returns {el, close}
 //   DD.toast(message, {undo})
+//   DD.money(value)            "$3,667.51", or "—" for no price
 
 const DD = (() => {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -70,6 +71,7 @@ const DD = (() => {
     list.setAttribute('role', 'menu');
     for (const item of items) {
       if (item === '-') { list.append(el('hr')); continue; }
+      if (item.node) { list.append(item.node); continue; }
       if (item.heading) { list.append(el('div', 'mhead', esc(item.heading))); continue; }
       const node = el(item.href ? 'a' : 'button', item.danger ? 'danger' : '');
       const radio = item.checked !== undefined;
@@ -100,7 +102,8 @@ const DD = (() => {
     if (open && open.opener === anchor && !open.modal) { open.close(); return; }
     let self;
     const list = menuList(items, () => self.close());
-    if (phone.matches) { self = sheet(list, anchor); list.querySelector('[role^=menuitem]').focus(); return; }
+    const first = () => list.querySelector('[role^=menuitem], button:not([disabled])');
+    if (phone.matches) { self = sheet(list, anchor); first().focus(); return; }
     const pop = el('div', 'popover');
     pop.append(list);
     pop.style.visibility = 'hidden';
@@ -111,7 +114,7 @@ const DD = (() => {
     pop.style.left = Math.max(8, at.right - w) + scrollX + 'px';
     pop.style.visibility = '';
     self = layer(pop, anchor, {
-      focus: list.querySelector('[role^=menuitem]'),
+      focus: first(),
       outside: t => !pop.contains(t) && !anchor.contains(t),
     });
   }
@@ -215,8 +218,8 @@ const DD = (() => {
   }
 
   // ── Stepper: − n +, disabled at the ends.
-  function stepper(host, { value, min = 0, max = Infinity, onChange }) {
-    host.innerHTML = `<span class="stepper"><button type="button" aria-label="One fewer">−</button><span></span><button type="button" aria-label="One more">+</button></span>`;
+  function stepper(host, { value, min = 0, max = Infinity, onChange, labels = ['One fewer', 'One more'] }) {
+    host.innerHTML = `<span class="stepper"><button type="button" aria-label="${esc(labels[0])}">−</button><span></span><button type="button" aria-label="${esc(labels[1])}">+</button></span>`;
     const [fewer, shown, more] = host.firstChild.children;
     const draw = () => { shown.textContent = value; fewer.disabled = value <= min; more.disabled = value >= max; };
     const step = d => { value += d; draw(); onChange?.(value); };
@@ -232,6 +235,8 @@ const DD = (() => {
       <span class="bar" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><i style="width:${share}%"></i></span>
       <span class="num"><b>${done}</b> / ${total}</span></span>`;
   }
+
+  const money = v => v == null ? '—' : '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   // ── Cards: mana cost, set mark, frame and the hover peek.
   // Mana font, as the site's renderMana does: {U/B} → ms-ub, {2} → ms-2.
@@ -251,16 +256,17 @@ const DD = (() => {
     if (c.foil ? c.foil === c.qty : c.finish === 'foil') cls.push('foil');
     if (browsing && String(c.set).toLowerCase() !== browsing.toLowerCase()) cls.push('offset');
     if (small) cls.push('frame-sm');
-    return `<span class="${cls.join(' ')}"><img loading="lazy" src="${esc(c.image)}" alt="${esc(c.name)}"></span>`;
+    return `<span class="${cls.join(' ')}"><img loading="lazy" src="${esc(c.image ?? c.image_uri)}" alt="${esc(c.name)}"></span>`;
   }
 
-  // Over any `[data-i]` in `root`, a pointer that can hover sees that card beside it.
+  // Over any `[data-i]` in `root` that does not already show its art, a pointer that can
+  // hover sees that card beside it.
   function peek(root, cards) {
     const hovers = matchMedia('(hover: hover) and (pointer: fine)');
     let shown;
     const drop = () => { shown?.remove(); shown = null; };
     root.addEventListener('mousemove', e => {
-      const over = hovers.matches && e.target.closest('[data-i]');
+      const over = hovers.matches && e.target.closest('[data-i]:not(.tile, .art)');
       if (!over) { drop(); return; }
       if (!shown) { shown = el('div', 'peek'); document.body.append(shown); }
       if (shown.dataset.i !== over.dataset.i) { shown.dataset.i = over.dataset.i; shown.innerHTML = frame(cards[over.dataset.i]); }
@@ -275,5 +281,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, menu, sheet, toast, pageHeader, themeControl, stepper, progress, cost, setmark, frame, peek };
+  return { esc, menu, sheet, toast, pageHeader, themeControl, stepper, progress, money, cost, setmark, frame, peek };
 })();
