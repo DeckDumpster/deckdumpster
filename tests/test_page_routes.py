@@ -37,7 +37,7 @@ def test_exact_routes_are_unique():
 
 def test_a_longer_prefix_wins_over_a_shorter_one():
     """Prefix order is by length, not declaration order."""
-    assert match_page_route("/decks/12").template == "deck_builder.html"
+    assert match_page_route("/decks/12").template == "deck.html"
     assert match_page_route("/decks").template == "decks.html"
 
 

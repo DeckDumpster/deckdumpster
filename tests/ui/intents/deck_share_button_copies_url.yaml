@@ -5,7 +5,5 @@
 #   pull_requests: [238]
 
 description: >
-  When I view a deck and click the "Share" button, the button text briefly
-  changes to "Copied!" indicating the URL was copied to the clipboard.
-  The Share button is visible in the deck header actions alongside Edit
-  and other action buttons.
+  Copy a link to these cards, under ⋯, copies the collection link to the
+  deck's cards and says so.

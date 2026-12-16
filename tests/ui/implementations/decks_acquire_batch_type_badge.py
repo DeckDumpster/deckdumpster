@@ -25,19 +25,12 @@ def steps(harness):
         '#f-js-variations label[data-name="Angels (1)"]', timeout=INTERACTION_BUDGET_MS
     )
     harness.click_by_selector("#modal-save-btn")
-    harness.wait_for_visible("#deck-builder-root h2", timeout=ROUND_TRIP_BUDGET_MS)
-
-    # Wait for btn-acquire to appear, then click it.
-    harness.wait_for_visible("#btn-acquire", timeout=ROUND_TRIP_BUDGET_MS)
-    harness.click_by_selector("#btn-acquire")
-
-    # After the acquire + reload, navigate to the batches page.
-    harness.wait_for_visible("#btn-acquire", timeout=ROUND_TRIP_BUDGET_MS)
+    harness.wait_for_visible('h1:has-text("Angels (1)")', timeout=ROUND_TRIP_BUDGET_MS)
+    harness.click_by_selector("#more")
+    harness.click_by_selector('[role^=menuitem]:has-text("Add expected cards")')
+    harness.wait_for_text("to your collection", timeout=ROUND_TRIP_BUDGET_MS)
     harness.navigate("/batches")
-
-    # The newest batch should have the "Deck" label, not the raw "deck_acquire" string.
     harness.wait_for_visible(".batch-type-badge", timeout=ROUND_TRIP_BUDGET_MS)
     harness.assert_text_present("Deck")
     harness.assert_text_absent("deck_acquire")
-
     harness.screenshot("final_state")

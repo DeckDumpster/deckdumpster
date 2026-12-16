@@ -59,7 +59,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 
 /* ── Mana, set, rarity: the site's own vector art (Mana, Keyrune) ── */
 .cost { display: inline-flex; gap: 2px; vertical-align: middle; }
-.cost .ms { font-size: var(--text-md); }
+.cost .ms { font-size: var(--ms-cost); }
 .setmark { font: var(--text-xs) var(--font-mono); text-transform: uppercase; white-space: nowrap; }
 .setmark .ss { font-size: var(--text-md); vertical-align: -2px; margin-right: var(--space-1); }
 .r-common { color: var(--rarity-common); } .r-uncommon { color: var(--rarity-uncommon); }
@@ -187,7 +187,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
   border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
   font-weight: var(--weight-strong); white-space: nowrap; cursor: pointer; }
 .chip .num { font-weight: var(--weight); }
-.chip .ms { font-size: var(--text-sm); }
+.chip .ms { font-size: var(--ms-chip); }
+.pips .ms { font-size: var(--ms-pip); }
 .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
 .chip[disabled] { opacity: .4; cursor: default; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; padding: 0; }
@@ -221,12 +222,12 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .colcards h2 .num { margin-left: auto; color: var(--text-muted); font-weight: var(--weight); }
 .colcards h3 { margin: var(--space-2) 0 0; padding: 0 var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-strong); color: var(--text-muted);
   text-transform: uppercase; letter-spacing: .04em; break-after: avoid; break-inside: avoid; }
-.colcards h3 .ms { font-size: var(--text-xs); margin-right: var(--space-1); vertical-align: -1px; }
+.colcards h3 .ms { font-size: var(--ms-heading); margin-right: var(--space-1); vertical-align: -1px; }
 .crow { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; height: 26px; padding: 0 var(--space-1);
   border-radius: var(--radius-sm); cursor: pointer; break-inside: avoid; }
 .crow .qty { color: var(--text-muted); text-align: right; }
 .crow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.crow .cost .ms { font-size: var(--text-xs); }
+.crow .cost .ms { font-size: var(--ms-compact); }
 @media (hover: hover) { .crow:hover { background: var(--surface-2); } }
 @media (pointer: coarse) { .crow { height: 34px; border-bottom: 1px solid var(--border); border-radius: 0; } }
 
@@ -374,7 +375,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 /* Flavor belongs to the printing in view, so it changes with it; rules belong to the card. */
 .oracle .flavor { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border); color: var(--text-muted); font-style: italic; }
 .oracle .pt { margin-top: var(--space-2); }
-.oracle .ms { font-size: var(--text-xs); vertical-align: -1px; }
+.oracle .ms { font-size: var(--ms-oracle); vertical-align: -1px; }
 .cardsheet .keywords { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
 .buyrow { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 .buyrow .btn { flex: 1; }
@@ -458,3 +459,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .chart .tip i { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius-pill); margin-right: var(--space-1); }
 .serieskey .k1, .chart .tip .k1 { background: var(--series-1); }
 .serieskey .k2, .chart .tip .k2 { background: var(--series-2); }
+
+/* The printing picker (card-parts.js printingPicker). */
+.printings { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--space-2); }
+.printings img { width: 100%; aspect-ratio: 488 / 680; border-radius: var(--radius); }
+.printings button[aria-current="true"] img { outline: 3px solid var(--accent); }

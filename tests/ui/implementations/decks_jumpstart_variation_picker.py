@@ -39,6 +39,6 @@ def steps(harness):
     # Import — navigates to /decks/:id with the auto-generated name.
     # NOTE: target the button by ID — the preview text also contains "Import".
     harness.click_by_selector("#modal-save-btn")
-    harness.wait_for_visible("#deck-builder-root h2", timeout=10000)
+    harness.wait_for_visible("h1#title:not(:empty)", timeout=10000)
     harness.assert_text_present("Angels (2) (Foundations Jumpstart)")
     harness.screenshot("final_state")
