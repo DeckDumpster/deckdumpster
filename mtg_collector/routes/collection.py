@@ -120,6 +120,32 @@ def _location(key: str | None, name: str | None) -> dict | None:
     return {"kind": kind, "id": int(holder_id) if holder_id else None, "name": name}
 
 
+def _add_places(conn, cards: list[dict], places_sql: str, sql_params: list, identity: tuple):
+    """Give every mixed card's location the holders of its copies and their counts.
+
+    `places_sql` counts, per row identity and holder, the copies of the
+    printings it is handed that pass the page's own filter. One statement for
+    the whole page, and one bound parameter whatever the page holds.
+    """
+    mixed = {tuple(c.get(k) for k in identity): c["location"] for c in cards
+             if c["location"] and c["location"]["kind"] == "mixed"}
+    if not mixed:
+        return
+    for location in mixed.values():
+        location["places"] = []
+    printing_ids = json.dumps(sorted({c["printing_id"] for c in cards
+                                      if tuple(c.get(k) for k in identity) in mixed}))
+    for row in conn.execute(places_sql, [*sql_params, printing_ids]):
+        location = mixed.get(tuple(row[k] for k in identity))
+        # The printing's other rows are counted too, and are not all mixed.
+        if location is not None:
+            location["places"].append(
+                {**_location(row["holder_key"], row["holder_name"]), "count": row["qty"]})
+    for location in mixed.values():
+        location["places"].sort(
+            key=lambda p: (-p["count"], p["name"].casefold(), p["kind"], p["id"] or 0))
+
+
 def collection_list(get_conn, params: dict):
     """Return aggregated collection data with Scryfall-style search.
 
@@ -401,7 +427,10 @@ def collection_list(get_conn, params: dict):
                 c.purchase_price,
                 {_ENRICH_COLUMNS}
         """
-        def _body(joins: str, *, copies_only: bool = False, agg_select: str = "") -> str:
+        def _body(
+            joins: str, *, copies_only: bool = False, agg_select: str = "",
+            index_hint: str = "", group_by: str = _group_by("p.card_name", "p.printing_id"),
+        ) -> str:
             collection_join = "JOIN" if copies_only else "LEFT JOIN"
             keep = _keep_join if not agg_select else _aggregate_body_joins(
                 agg_select, where_sql, joins, groups=True
@@ -410,7 +439,7 @@ def collection_list(get_conn, params: dict):
             FROM printings p
             {keep('card', 'JOIN cards card ON p.oracle_id = card.oracle_id')}
             {keep('s', 'JOIN sets s ON p.set_code = s.set_code')}
-            {collection_join} collection c ON p.printing_id = c.printing_id
+            {collection_join} collection c{index_hint} ON p.printing_id = c.printing_id
             {keep('o', 'LEFT JOIN orders o ON c.order_id = o.id')}
             {keep('dc', 'LEFT JOIN deck_cards dc ON dc.collection_id = c.id')}
             {keep('d', 'LEFT JOIN decks d ON dc.deck_id = d.id')}
@@ -419,7 +448,7 @@ def collection_list(get_conn, params: dict):
             {keep('cu', _CUBE_JOINS)}
             {joins}
             WHERE ({where_sql}) /*SEEK_W*/
-            {_group_by("p.card_name", "p.printing_id")} /*SEEK_H*/
+            {group_by} /*SEEK_H*/
         """
         agg_qty_sql = "COALESCE(COUNT(DISTINCT c.id), 0)"
         agg_select_sql = f"{agg_qty_sql} as qty, {display_price_sql} as price"
@@ -442,6 +471,15 @@ def collection_list(get_conn, params: dict):
         # ...and so `total` cannot be counted off it: the rows it drops are
         # exactly the ones an is:unowned result is made of.
         totals_body_spans_result = False
+        identity = ("printing_id",)
+        places_sql = f"""
+            SELECT p.printing_id, {_HOLDER_KEY} as holder_key,
+                   MIN({_HOLDER_NAME}) as holder_name, COUNT(DISTINCT c.id) as qty
+        """ + _body(
+            _build_extra_joins(enrich="none"), copies_only=True,
+            index_hint=" INDEXED BY idx_collection_printing",
+            group_by="GROUP BY p.printing_id, holder_key",
+        ).replace("/*SEEK_W*/", "AND p.printing_id IN (SELECT value FROM json_each(?))")
         order_sql = _order_by(
             "p.card_name", "p.printing_id",
             location=_GROUP_HOLDER_NAME, status=_GROUP_STATUS,
@@ -559,7 +597,12 @@ def collection_list(get_conn, params: dict):
         # they are the same values by the join, but only the collection copy
         # is what idx_collection_card_name indexes, and SQLite will not
         # cross the join to prove p.printing_id is c.printing_id.
-        def _body(joins: str, *, index_hint: str = "", agg_select: str = "") -> str:
+        owned_key = ("c.printing_id", "c.finish", "c.condition", "c.status", "c.order_id")
+
+        def _body(
+            joins: str, *, index_hint: str = "", agg_select: str = "",
+            group_by: str = _group_by("c.card_name", *owned_key),
+        ) -> str:
             keep = _keep_join if not agg_select else _aggregate_body_joins(
                 agg_select, where_sql, joins, groups=True
             )
@@ -576,7 +619,7 @@ def collection_list(get_conn, params: dict):
             {keep('cu', _CUBE_JOINS)}
             {joins}
             WHERE ({where_sql}) /*SEEK_W*/
-            {_group_by("c.card_name", "c.printing_id", "c.finish", "c.condition", "c.status", "c.order_id")} /*SEEK_H*/
+            {group_by} /*SEEK_H*/
         """
         # The hint goes on the page query alone. The count and the totals
         # have no ORDER BY, so for them this index is just a scan of every
@@ -595,8 +638,17 @@ def collection_list(get_conn, params: dict):
             _build_extra_joins(enrich="prices"),
             agg_select=agg_select_sql,
         )
+        identity = ("printing_id", "finish", "condition", "status", "order_id")
+        places_sql = f"""
+            SELECT {", ".join(owned_key)}, {_HOLDER_KEY} as holder_key,
+                   MIN({_HOLDER_NAME}) as holder_name, COUNT(DISTINCT c.id) as qty
+        """ + _body(
+            _build_extra_joins(enrich="none"),
+            index_hint=" INDEXED BY idx_collection_printing",
+            group_by=f"GROUP BY {', '.join(owned_key)}, holder_key",
+        ).replace("/*SEEK_W*/", "AND c.printing_id IN (SELECT value FROM json_each(?))")
         order_sql = _order_by(
-            "c.card_name", "c.printing_id", "c.finish", "c.condition", "c.status", "c.order_id",
+            "c.card_name", *owned_key,
             location=_GROUP_HOLDER_NAME, status="c.status",
         )
         totals_body_spans_result = True
@@ -718,6 +770,10 @@ def collection_list(get_conn, params: dict):
         card["ck_price"] = None if row["ck_price"] is None else str(row["ck_price"])
         card["ck_url"] = row["ck_url"]
         results.append(card)
+
+    # The per-copy template has one holder a row, so it is never mixed.
+    if grouped:
+        _add_places(conn, results, places_sql, sql_params, identity)
 
     # total, total_qty and total_value all describe the whole result rather
     # than the page, and none of them can be summed from the page: the client
