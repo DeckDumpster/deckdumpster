@@ -4,6 +4,7 @@ import os
 import sqlite3
 import sys
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from mtg_collector.db import registry
 from mtg_collector.lake import crypto, shipper
@@ -31,7 +32,7 @@ def register(subparsers):
     s = sub.add_parser("resolve-gap", help="Repair open gaps by re-emitting current state (run readback first)")
     s.add_argument("--tenant", default=None)
     s.set_defaults(func=run_resolve_gap)
-    s = sub.add_parser("check", help="Three-number check: outbox = shipped = read back. Exit 1 if not")
+    s = sub.add_parser("check", help="Outbox = shipped = read back, and the zone holds what each tenant holds. Exit 1 if not")
     s.add_argument("--tenant", default=None)
     s.set_defaults(func=run_check)
     s = sub.add_parser(
@@ -45,7 +46,9 @@ def register(subparsers):
 
 
 def _open_tenant(database_id):
-    return sqlite3.connect(str(paths.tenant_db_file(database_id)), timeout=30.0, isolation_level=None)
+    # mode=rw: a missing tenant file is an error, never a new empty one.
+    path = paths.tenant_db_file(database_id)
+    return sqlite3.connect(f"file:{quote(str(path))}?mode=rw", uri=True, timeout=30.0, isolation_level=None)
 
 
 def _zone(args):
@@ -125,15 +128,21 @@ def run_check(args):
     bad = False
     with closing_registry() as reg:
         for i in _ids(reg, args):
-            t = _open_tenant(i)
             try:
-                c = shipper.check_tenant(t, state, i)
-            finally:
-                t.close()
+                t = _open_tenant(i)
+                try:
+                    c = shipper.check_tenant(t, state, i)
+                finally:
+                    t.close()
+            except Exception as e:
+                bad = True
+                print(f"  [{i}] FAILED: {type(e).__name__}: {e}")
+                continue
             bad |= not c.ok
-            print(f"  [{i}] outbox={c.outbox} shipped={c.shipped} read_back={c.read_back} "
+            held = " ".join(f"{s} zone={h.zone} tenant={h.tenant}" for s, h in c.holdings.items())
+            print(f"  [{i}] {held} outbox={c.outbox} shipped={c.shipped} read_back={c.read_back} "
                   f"expired={c.expired} pending={c.pending} fold={'equal' if c.folded_equal else 'DIFFERS'} "
-                  f"gaps={len(c.open_gaps)} {'OK' if c.ok else 'FAIL'}")
+                  f"gaps={len(c.open_gaps)} {'OK' if c.ok else 'DIFFERS'}")
     return shipper.EXIT_ERROR if bad else 0
 
 
