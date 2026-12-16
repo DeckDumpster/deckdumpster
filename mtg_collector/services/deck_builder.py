@@ -1202,12 +1202,17 @@ class DeckBuilderService:
         self.conn.commit()
         return released
 
-    def set_basics(self, deck_id: int, counts: dict[str, int]) -> dict[str, int]:
+    def set_basics(self, deck_id: int, counts: dict[str, int],
+                   plan_shortfall: bool = False) -> dict[str, int]:
         """Make the deck's mainboard hold each named basic land ``counts`` times.
 
         Copies past the count are released; a higher count takes free copies, and
         what none can fill stays on the plan.  A constructed deck with no plan gets
         copies only, and the answer is how many of each it holds that came out short.
+
+        With ``plan_shortfall`` (the deck page's split) every count named is applied,
+        even one the deck already totals; only a constructed deck takes copies; and a
+        shortfall on a deck with no plan starts one: what it holds, plus what it lacks.
         Raises ``CardRefused`` when the deck would pass 100 cards."""
         deck = self.repo.get(deck_id)
         if not deck:
@@ -1234,7 +1239,7 @@ class DeckBuilderService:
         short = {}
         # A count left alone leaves that land's printings and copies as they are.
         for name, n in counts.items():
-            if name in unchanged:
+            if name in unchanged and not plan_shortfall:
                 continue
             if not named[name]:
                 if n:
@@ -1248,15 +1253,29 @@ class DeckBuilderService:
                      AND dc.collection_id IS NOT NULL ORDER BY dc.id""",
                 (deck_id, oracle_id)).fetchall()]
             self.repo.remove_cards(deck_id, held[n:])
-            free = [r["id"] for r in self._free_copies(name, max(0, n - len(held)))]
+            takes = deck["state_id"] == DECK_STATE_CONSTRUCTED or not plan_shortfall
+            free = [r["id"] for r in self._free_copies(name, max(0, n - len(held)))] if takes else []
             self.repo.add_cards(deck_id, free)
             if plans:
                 self._plan_basic(deck_id, oracle_id, n)
             elif len(held[:n]) + len(free) < n:
                 short[name] = len(held[:n]) + len(free)
+        if plan_shortfall and short:
+            self._plan_held(deck_id)
+            for name in short:
+                self._plan_basic(deck_id, named[name]["oracle_id"], counts[name])
         self.repo.update(deck_id, {})
         self.conn.commit()
         return short
+
+    def _plan_held(self, deck_id: int) -> None:
+        """Give a deck with no plan one that lists exactly the copies it holds."""
+        held = self.conn.execute(
+            """SELECT dc.printing_id, dc.zone, COUNT(*) AS quantity, MIN(col.finish) AS finish
+               FROM deck_cards dc JOIN collection col ON col.id = dc.collection_id
+               WHERE dc.deck_id = ? GROUP BY dc.printing_id, dc.zone""",
+            (deck_id,)).fetchall()
+        self.repo.set_expected_cards(deck_id, [dict(line) for line in held])
 
     def _plan_basic(self, deck_id: int, oracle_id: str, quantity: int) -> None:
         """Make the mainboard plan ``quantity`` of a basic land.

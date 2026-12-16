@@ -1797,3 +1797,117 @@ def test_a_held_copy_off_the_plan_is_marked(builder):
     assert status == 200, out
     page.goto(f"https://deck.test/deck-builder/{deck}")
     page.locator('#table .trow:has-text("Mind Stone")').filter(has_text="Not on the plan").wait_for()
+
+
+# ── Set basics to this split (sp-2xcijo) ──
+
+SPLIT_BUTTON = "Set basics to this split"
+
+
+def _split_world(world, state):
+    """A deck of one red and one blue spell, so the split is Island and Mountain."""
+    world.card("bolt", "Bolt", "Instant")
+    world.card("opt", "Opt", "Instant")
+    world.run("UPDATE cards SET mana_cost = '{U}' WHERE oracle_id = 'o-opt'")
+    for pid, name in [("island", "Island"), ("mountain", "Mountain"), ("plains", "Plains")]:
+        world.card(pid, name, f"Basic Land — {name}")
+    world.deck(state, fmt="standard")
+
+
+def _split(world):
+    return {name: basic["count"] for name, basic in
+            world.get("/api/deck-builder/1/mana-analysis")["basics_split"].items()}
+
+
+def _planned(world):
+    """What the mainboard plans of each card, by name."""
+    return dict(world.run(
+        "SELECT c.name, SUM(e.quantity) FROM deck_expected_cards e "
+        "JOIN printings p ON p.printing_id = e.printing_id JOIN cards c ON c.oracle_id = p.oracle_id "
+        "WHERE e.deck_id = 1 AND e.zone = 'mainboard' GROUP BY c.name"))
+
+
+def _copies(world):
+    """The mainboard copies the deck holds of each card, by name."""
+    return dict(world.run(
+        "SELECT c.name, COUNT(*) FROM deck_cards d JOIN printings p ON p.printing_id = d.printing_id "
+        "JOIN cards c ON c.oracle_id = p.oracle_id WHERE d.deck_id = 1 AND d.zone = 'mainboard' "
+        "AND d.collection_id IS NOT NULL GROUP BY c.name"))
+
+
+def _edit_on_stats(page, phone=False):
+    if phone:
+        _menu(page, "#more", "Edit list")
+    else:
+        page.locator("#edit").click()
+    page.locator('#tabs [data-tab="stats"]').click()
+    return page.locator("#p-lands").get_by_role("button", name=SPLIT_BUTTON)
+
+
+@pytest.mark.parametrize("viewport", [DESKTOP, PHONE])
+def test_the_split_button_is_there_only_while_editing(world, visit, viewport):
+    _split_world(world, "idea")
+    world.plan(("bolt", 1, "mainboard"), ("opt", 1, "mainboard"))
+    page = visit(viewport)
+    page.locator('#tabs [data-tab="stats"]').click()
+    page.locator("#p-lands").wait_for()
+    assert page.get_by_role("button", name=SPLIT_BUTTON).count() == 0
+    button = _edit_on_stats(page, phone=viewport is PHONE)
+    button.click(trial=True)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_setting_the_split_on_an_idea_deck_sets_the_plan(world, visit):
+    _split_world(world, "idea")
+    world.plan(("bolt", 1, "mainboard"), ("opt", 1, "mainboard"),
+               ("mountain", 4, "mainboard"), ("plains", 2, "mainboard"))
+    world.own("island", n=3)
+    split = _split(world)
+    assert set(split) == {"Island", "Mountain"}
+    page = visit()
+    _edit_on_stats(page).click()
+    _toast(page, "Basics set: " + ", ".join(f"{n} {name}" for name, n in split.items()))
+    planned = _planned(world)
+    assert {name: planned[name] for name in split} == split
+    assert planned["Plains"] == 2  # the split is silent on it
+    assert _copies(world) == {}  # an idea deck changes its plan, not what is free
+    # The panel still shows what was set, and the new land count.
+    lands = page.locator("#p-lands")
+    expect(lands.locator("h2")).to_contain_text(f"{sum(split.values()) + 2} of")
+    assert _split(world) == split
+
+
+@pytest.mark.parametrize("plan", [True, False])
+def test_setting_the_split_on_a_constructed_deck_takes_free_copies_and_plans_the_rest(world, visit, plan):
+    _split_world(world, "constructed")
+    for pid in ["bolt", "opt"]:
+        world.own(pid, "mainboard")
+    world.own("mountain", "mainboard", n=30)
+    world.own("plains", "mainboard", n=2)
+    world.own("island", n=3)
+    if plan:
+        world.plan(("bolt", 1, "mainboard"), ("opt", 1, "mainboard"),
+                   ("mountain", 30, "mainboard"), ("plains", 2, "mainboard"))
+    split = _split(world)
+    assert split["Mountain"] < 30 and split["Island"] > 3
+    page = visit()
+    _edit_on_stats(page).click()
+    _toast(page, "Basics set:")
+    assert _copies(world) == {"Bolt": 1, "Opt": 1, "Plains": 2, "Mountain": split["Mountain"], "Island": 3}
+    assert {name: _planned(world)[name] for name in split} == split
+    page.locator('#tabs [data-tab="cards"]').click()
+    page.locator("#q").fill("Island")
+    assert _lines(page) == [("Lands", "Island", "3", f"{split['Island'] - 3} to buy")]
+    page.locator("#q").fill("")
+    assert not [line for line in _lines(page) if line[3] == "not on list"]
+
+
+def test_a_refused_split_says_the_servers_message_and_changes_nothing(world, visit):
+    _split_world(world, "idea")
+    world.run("UPDATE decks SET format = 'commander'")
+    world.plan(("bolt", 70, "mainboard"), ("opt", 1, "mainboard"))
+    plan = world.expected()
+    page = visit()
+    _edit_on_stats(page).click()
+    _toast(page, "The deck would have")
+    assert world.expected() == plan
