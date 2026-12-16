@@ -458,7 +458,7 @@ function wire() {
   $('cols').onclick = () => DD.openSheet(sheet, columnsSheet());
   $('more').onclick = e => pop(e.currentTarget, moreMenu());
   $('sortbtn').onclick = e => pop(e.currentTarget, sortMenu());
-  $('help').onclick = () => act('help');
+  $('help').onclick = () => { location.href = 'search-help.html'; };
   document.addEventListener('change', e => {
     const pick = e.target.closest('[data-pick]');
     if (pick) { const i = +pick.dataset.pick; pick.checked ? S.sel.add(i) : S.sel.delete(i); S.last = i; return render(); }

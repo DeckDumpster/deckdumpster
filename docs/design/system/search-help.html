@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>Search help — deckdumpster</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. Search help keeps what the live page explains (the Scryfall keywords, the collection's own terms
+   for status, date added, price and where a copy is, the flags, sorting, and how terms combine) and draws the list from
+   query_help, the server's own registry, so a term the parser knows is never missing from the page: that adds loyalty,
+   pt, ft, st, wm, fo, olen, restricted and not:, which the live page never named, and says which terms are accepted but match
+   nothing. Each example is a link that runs it in the collection; the box at the top finds a term. */
+.help { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-12); display: grid; gap: var(--space-6); }
+.help h1 { margin: 0; font-size: var(--text-xl); }
+.help .lede { color: var(--text-muted); margin: var(--space-1) 0 0; max-width: 64ch; }
+.find { position: sticky; top: 52px; z-index: 5; background: var(--bg); padding: var(--space-2) 0; }
+.find .field { width: 100%; max-width: 480px; }
+.sec h2 { margin: 0 0 var(--space-2); font-size: var(--text-md); }
+.sec > p { margin: 0 0 var(--space-3); color: var(--text-muted); font-size: var(--text-sm); max-width: 72ch; }
+.terms { display: grid; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.term { display: grid; grid-template-columns: 200px minmax(0, 1fr) minmax(0, 260px); gap: var(--space-1) var(--space-4); padding: var(--space-3); align-items: baseline; }
+.term + .term { border-top: 1px solid var(--border); }
+.term .k { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.term code, .syntax code { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-sm); }
+.term .k code:first-child { font-weight: var(--weight-strong); color: var(--text); }
+.term .k code + code { color: var(--text-muted); }
+.term .h { font-size: var(--text-sm); }
+.term .ops { color: var(--text-muted); font-size: var(--text-xs); margin-top: 2px; }
+.term .ex { display: flex; flex-wrap: wrap; gap: 4px; }
+.ex a { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-xs); padding: 2px var(--space-2); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--text); text-decoration: none; white-space: nowrap; }
+.ex a:hover { background: var(--accent); color: var(--accent-ink); }
+.term.dead .h { color: var(--text-muted); }
+.syntax { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2) var(--space-6); font-size: var(--text-sm); }
+.syntax div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--space-2); align-items: baseline; }
+.none { color: var(--text-muted); }
+@media (max-width: 799px) { .term { grid-template-columns: minmax(0, 1fr); } .syntax { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 599px) { .help { padding: var(--space-3) var(--space-3) var(--space-12); } .syntax div { grid-template-columns: 120px minmax(0, 1fr); } }
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="home.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="collection.html">Collection</a><a href="lists.html?k=decks">Decks</a><a href="lists.html?k=cubes">Cubes</a><a href="lists.html?k=binders">Binders</a><a href="lists.html?k=boxes">Boxes</a><a href="lists.html?k=sealed">Sealed</a><a href="lists.html?k=orders">Orders</a><a href="lists.html?k=sets">Sets</a><a href="upload.html">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+<main class="help">
+  <div><h1>Searching your cards</h1><p class="lede">Every list of cards has one search box, and it is the only filter. A search is a few terms with spaces between them; a card must match all of them. Most terms are Scryfall’s; a few are the collection’s own.</p></div>
+  <div class="find"><input class="field" id="find" placeholder="Find a term (e.g. price, deck, foil)" aria-label="Find a term"></div>
+  <section class="sec" id="syntax"><h2>Putting terms together</h2>
+    <div class="syntax">
+      <div><code>t:goblin c:r</code><span>Both: a red goblin. A space means and.</span></div>
+      <div><code>t:goblin or t:elf</code><span>Either one.</span></div>
+      <div><code>-t:creature</code><span>A minus before a term leaves those cards out.</span></div>
+      <div><code>c:r (t:goblin or t:elf)</code><span>Parentheses group terms.</span></div>
+      <div><code>o:"draw a card"</code><span>Quotes keep words together.</span></div>
+      <div><code>!"Lightning Bolt"</code><span>An exact card name.</span></div>
+      <div><code>mv&gt;=4 price&lt;1</code><span>Numbers take <code>=</code> <code>!=</code> <code>&lt;</code> <code>&gt;</code> <code>&lt;=</code> <code>&gt;=</code>; <code>:</code> means equals.</span></div>
+      <div><code>bolt</code><span>A bare word searches the name.</span></div>
+    </div></section>
+  <div id="groups"></div>
+</main>
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+<script src="components.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc;
+if (new URLSearchParams(location.search).has('embed')) $('dock').hidden = true;
+// The groups the page shows the registry in, and examples for each term (the registry's own, where its help gives one).
+const GROUPS = [
+  ['The card', 'What is printed on it.', ['type', 'oracle', 'fulloracle', 'oracle_length', 'color', 'color_identity', 'mana', 'mana_value', 'power', 'toughness', 'powtou', 'loyalty', 'keyword', 'produces', 'flavor', 'artist', 'watermark']],
+  ['The printing', 'Which set and which version.', ['set', 'set_type', 'collector_number', 'rarity', 'year', 'is_flag', 'not_flag', 'has_flag']],
+  ['Formats', 'Where it can be played.', ['format', 'banned', 'restricted']],
+  ['Your collection', 'Terms only deckdumpster has: a copy’s standing, when you added it, what it is worth and where it is.', ['status', 'added', 'price', 'deck', 'binder', 'cube']],
+  ['Sorting', 'Terms that order the results rather than choose them.', ['order', 'direction']],
+  ['Accepted, but match nothing', 'Scryfall has these; deckdumpster reads them without an error and finds no cards.', ['block', 'date', 'unique']]];
+const EX = {
+  type: ['t:legendary', 't:goblin'], oracle: ['o:"draw a card"', 'o:"destroy%creature"'], fulloracle: ['fo:treasure'], oracle_length: ['olen>120'],
+  color: ['c:r', 'c:boros', 'c>=wu', 'c:colorless'], color_identity: ['id<=br', 'ci:esper'], mana: ['m:{R}{R}'], mana_value: ['mv=3', 'mv>=6'],
+  power: ['pow>=4'], toughness: ['tou<=2'], powtou: ['pt>=10'], loyalty: ['loy>=5'], keyword: ['kw:flying'], produces: ['produces:g'], flavor: ['ft:goblin'], artist: ['a:"rebecca guay"'], watermark: ['wm:set'],
+  set: ['s:isd', 's:fin'], set_type: ['st:commander', 'st:masters'], collector_number: ['cn<=100'], rarity: ['r:m', 'r>=uncommon'], year: ['year=2011', 'year>=2024'],
+  is_flag: ['is:foil', 'is:borderless', 'is:commander', 'is:unassigned', 'is:decked', 'is:cubed', 'is:wanted', 'is:unowned'], not_flag: ['not:foil'], has_flag: ['has:watermark', 'has:flavor'],
+  format: ['f:commander', 'f:modern'], banned: ['banned:legacy'], restricted: ['restricted:vintage'],
+  status: ['status:ordered', 'status:sold'], added: ['added:today', 'added:7d', 'added>=2026-11'], price: ['price>=5', 'price<0.25'], deck: ['deck:*', 'deck!=*', 'deck:"Blight Curse"'], binder: ['binder:*', 'binder!=*'], cube: ['cube:*', 'cube:1'],
+  order: ['order:price', 'order:added'], direction: ['order:price direction:desc'], block: [], date: [], unique: [] };
+const OPS = { ':': ':', '=': '=', '!=': '≠', '<': '<', '>': '>', '<=': '≤', '>=': '≥' };
+fetch('data/query-help.json').then(r => r.json()).then(({ terms }) => {
+  const by = Object.fromEntries(terms.map(t => [t.canonical, t]));
+  // A term the registry has and no group names still shows, under its own heading: the page never drops one.
+  const named = new Set(GROUPS.flatMap(g => g[2])), rest = terms.filter(t => !named.has(t.canonical)).map(t => t.canonical);
+  const groups = rest.length ? [...GROUPS, ['Other terms', '', rest]] : GROUPS;
+  const termHtml = t => {
+    const al = [...t.aliases].sort((a, b) => a.length - b.length);
+    return `<div class="term${/matches nothing/.test(t.help) ? ' dead' : ''}" data-text="${esc([...t.aliases, t.canonical, t.help].join(' ').toLowerCase())}">
+      <div><div class="k">${al.map(a => `<code>${esc(a)}:</code>`).join('')}</div><div class="ops">${t.operators.map(o => OPS[o]).join(' ')}</div></div>
+      <div class="h">${esc(t.help)}</div>
+      <div class="ex">${(EX[t.canonical] || []).map(x => `<a href="collection.html?q=${encodeURIComponent(x)}" title="Search the collection for ${esc(x)}">${esc(x)}</a>`).join('')}</div></div>`;
+  };
+  $('groups').innerHTML = groups.map(([h, p, keys]) => `<section class="sec" data-sec><h2>${esc(h)}</h2>${p ? `<p>${esc(p)}</p>` : ''}<div class="terms">${keys.map(k => by[k]).filter(Boolean).map(termHtml).join('')}</div></section>`).join('')
+    + `<p class="none" id="none" hidden>No term matches. The box at the top of a card list takes a card’s name as a bare word.</p>`;
+});
+$('find').oninput = e => {
+  const q = e.target.value.trim().toLowerCase();
+  document.querySelectorAll('.term').forEach(t => t.hidden = q && !t.dataset.text.includes(q));
+  document.querySelectorAll('[data-sec]').forEach(s => s.hidden = ![...s.querySelectorAll('.term')].some(t => !t.hidden));
+  $('syntax').hidden = !!q; $('none').hidden = !q || document.querySelector('.term:not([hidden])');
+};
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'search-help.html?embed'; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+</script>
+</body>
+</html>
