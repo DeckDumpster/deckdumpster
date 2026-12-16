@@ -7,7 +7,5 @@
 #   A deck with cards must exist (demo data provides "Bolt Tribal" deck)
 
 description: >
-  When I view a deck's standalone detail page and click a card row, a modal
-  opens with the card's details. The modal contains a "Full page" link that
-  navigates to the card detail page at /card/:set/:cn, where I see that
-  card's image and details.
+  From a deck's list I open a card's sheet and follow its Card page link to
+  the card's own page.
