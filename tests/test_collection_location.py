@@ -140,6 +140,12 @@ def _link(world, name):
     return f"{row['set_code']}:{row['collector_number']}"
 
 
+def test_a_shared_link_narrowed_by_a_query_still_finds_its_cards(world):
+    rows = _rows(world, cards=_link(world, "two_binders"), q="binder:alpha")
+
+    assert rows[world["p"]["two_binders"]]["qty"] == 1
+
+
 def test_a_card_nobody_owns_has_no_location(world):
     rows = _get(world, q="is:unowned", limit=50)["rows"]
     unowned = [r for r in rows if r["qty"] == 0]
