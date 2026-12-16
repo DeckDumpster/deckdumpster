@@ -100,6 +100,25 @@ def test_get_booster_sheets_returns_what_the_sheets_page_reads(world):
     assert sheets == served and sheets["sheets"] and sheets["variants"]
 
 
+def test_a_named_sheet_is_returned_alone_as_it_is_in_the_whole_answer(world):
+    whole = world.ok("get_booster_sheets", set_code="fdn", product="play")
+    name = sorted(whole["sheets"])[0]
+    one = world.ok("get_booster_sheets", set_code="fdn", product="play", sheet=name)
+    assert one == {**whole, "sheets": {name: whole["sheets"][name]}}
+    assert one == world.api("GET", f"/api/sheets?set=fdn&product=play&sheet={name}")
+
+
+def test_an_unknown_sheet_is_refused_naming_the_products_sheets(world):
+    name = sorted(world.ok("get_booster_sheets", set_code="fdn", product="play")["sheets"])[0]
+    assert name in world.refused(
+        "get_booster_sheets", set_code="fdn", product="play", sheet="nonesuch")
+    for unknown in ("nonesuch", ""):
+        r = world.client.get(
+            f"/api/sheets?set=fdn&product=play&sheet={unknown}",
+            headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+        assert r.status_code == 400 and name in r.json()["error"]
+
+
 @pytest.mark.parametrize("tool", ["generate_booster", "get_booster_sheets"])
 def test_a_booster_that_does_not_exist_is_refused_naming_what_does(world, tool):
     assert "play" in world.refused(tool, set_code="fdn", product="jumbo")

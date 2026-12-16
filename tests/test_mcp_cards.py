@@ -9,6 +9,12 @@ from contextlib import closing
 import pytest
 
 from mtg_collector.db.connection import open_connection
+from mtg_collector.db.models import (
+    Binder,
+    BinderRepository,
+    CollectionEntry,
+    CollectionRepository,
+)
 from mtg_collector.search.keywords import load_keywords
 from tests import mcp_world
 from tests.mcp_world import (  # noqa: F401 (fixtures)
@@ -31,6 +37,51 @@ def test_search_cards_pages_with_next_cursor(world):
     second = world.ok("search_cards", q="t:creature", limit=1, cursor=first["next_cursor"])
     assert second["results"] and second["results"] != first["results"]
     assert world.ok("search_cards", who="bobby", q="t:creature")["results"] == []
+
+
+def _own(world, copies):
+    """Put `copies` nonfoil copies of a printing alice has none of in her collection."""
+    (printing,) = _flavored(world, 1)
+    conn = open_connection(str(world.db))
+    with closing(conn):
+        repo = CollectionRepository(conn)
+        ids = [repo.add(CollectionEntry(
+            id=None, printing_id=printing["printing_id"], finish="nonfoil", source="test"))
+            for _ in range(copies)]
+        conn.commit()
+    return printing, ids
+
+
+def test_a_mixed_row_lists_each_place_and_its_count_largest_first(world):
+    printing, ids = _own(world, 4)
+    conn = open_connection(str(world.db))
+    with closing(conn):
+        binders = BinderRepository(conn)
+        small = binders.add(Binder(id=None, name="alpha binder"))
+        large = binders.add(Binder(id=None, name="zulu binder"))
+        binders.add_cards(small, ids[:1])
+        binders.add_cards(large, ids[1:3])
+        conn.commit()
+
+    row = _row(world, printing)
+
+    assert row["location"]["kind"] == "mixed"
+    assert row["location"].get("places") == [
+        {"kind": "binder", "id": large, "name": "zulu binder", "count": 2},
+        {"kind": "binder", "id": small, "name": "alpha binder", "count": 1},
+        {"kind": "unassigned", "id": None, "name": "Unassigned", "count": 1},
+    ]
+    assert sum(p["count"] for p in row["location"]["places"]) == row["qty"] == 4
+    tools = world.rpc("tools/list")["result"]["tools"]
+    description = next(t for t in tools if t["name"] == "search_cards")["description"]
+    assert "places" in description
+
+
+def test_a_row_held_in_one_place_lists_no_places(world):
+    printing, _ = _own(world, 2)
+
+    assert _row(world, printing)["location"] == {
+        "kind": "unassigned", "id": None, "name": "Unassigned"}
 
 
 def test_a_bad_query_is_refused_with_the_parsers_message_and_position(world):

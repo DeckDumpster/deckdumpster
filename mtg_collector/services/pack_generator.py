@@ -22,6 +22,10 @@ def ck_url_for(conn, printing_id: str, foil: bool = False) -> str:
     return ck_url
 
 
+class UnknownSheet(ValueError):
+    """A sheet name the booster product does not have."""
+
+
 class PackGenerator:
     """Generate virtual booster packs from MTGJSON data stored in SQLite."""
 
@@ -208,8 +212,11 @@ class PackGenerator:
             "cards": pack,
         }
 
-    def get_sheet_data(self, set_code: str, product: str) -> dict:
-        """Return full booster structure: variants, sheets, and per-card pull rates."""
+    def get_sheet_data(self, set_code: str, product: str, sheet: str | None = None) -> dict:
+        """Return booster structure: variants, sheets, and per-card pull rates.
+
+        ``sheet`` narrows ``sheets`` to that one; the variants are the product's.
+        """
         set_code = set_code.lower()
         product_key = product.lower()
 
@@ -251,6 +258,14 @@ class PackGenerator:
                 "probability": v["variant_weight"] / total_weight if total_weight else 0,
                 "contents": contents,
             })
+
+        if sheet is not None:
+            if sheet not in all_sheet_names:
+                conn.close()
+                raise UnknownSheet(
+                    f"set '{set_code}' product '{product_key}' has no sheet '{sheet}'; "
+                    f"it has: {', '.join(sorted(all_sheet_names))}")
+            all_sheet_names = {sheet}
 
         # Build sheet data
         sheet_data = {}

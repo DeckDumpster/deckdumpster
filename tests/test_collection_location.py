@@ -74,7 +74,7 @@ def world(fixture_copy, tmp_path):
     client = TestClient(create_app(None, static, str(fixture_copy)),
                         raise_server_exceptions=False)
     return {"client": client, "p": p, "alpha": alpha, "zulu": zulu, "deck": deck,
-            "cube": cube, "order": order, "box": shoebox}
+            "cube": cube, "order": order, "box": shoebox, "db": fixture_copy}
 
 
 def _get(world, **params):
@@ -116,7 +116,93 @@ def test_an_order_no_longer_holds_a_copy_that_has_arrived(world):
 
 @pytest.mark.parametrize("name", ["two_binders", "half_binder", "binder_and_box"])
 def test_copies_in_different_places_read_mixed_not_as_either_one(world, name):
-    assert _location(world, name) == {"kind": "mixed", "id": None, "name": "mixed"}
+    def binder(key, label):
+        return {"kind": "binder", "id": world[key], "name": label, "count": 1}
+
+    alpha, zulu = binder("alpha", "alpha binder"), binder("zulu", "Zulu binder")
+    places = {
+        "two_binders": [alpha, zulu],
+        "half_binder": [
+            {"kind": "unassigned", "id": None, "name": "Unassigned", "count": 1}, zulu],
+        "binder_and_box": [
+            alpha, {"kind": "box", "id": world["box"], "name": "Shoebox", "count": 1}],
+    }
+
+    assert _location(world, name) == {
+        "kind": "mixed", "id": None, "name": "mixed", "places": places[name]}
+
+
+@pytest.mark.parametrize("params", [
+    {"q": "binder:alpha"},
+    {"cards": "{link}"},
+    {"cards": "{link}", "q": "binder:alpha"},
+], ids=["filtered", "shared-link", "filtered-shared-link"])
+def test_places_count_the_copies_the_row_counts(world, params):
+    """A filter that drops copies from a row drops them from its places too."""
+    link = _link(world, "two_binders")
+    row = _rows(world, **{k: v.replace("{link}", link) for k, v in params.items()}
+                )[world["p"]["two_binders"]]
+    places = row["location"].get("places", [{**row["location"], "count": row["qty"]}])
+
+    assert sum(p["count"] for p in places) == row["qty"]
+    assert [p["name"] for p in places] == (
+        ["alpha binder"] if "q" in params else ["alpha binder", "Zulu binder"])
+
+
+def _spread(world, *copies):
+    """Add (binder name or None, CollectionEntry fields) copies of one unowned printing."""
+    conn = open_connection(str(world["db"]))
+    (printing,) = conn.execute(
+        "SELECT printing_id FROM printings WHERE finishes LIKE '%nonfoil%' "
+        "AND printing_id NOT IN (SELECT printing_id FROM collection) "
+        "ORDER BY printing_id LIMIT 1").fetchone()
+    collection, binders = CollectionRepository(conn), BinderRepository(conn)
+    held = {"alpha": world["alpha"], "zulu": world["zulu"]}
+    for binder, extra in copies:
+        copy = collection.add(CollectionEntry(
+            id=None, printing_id=printing, finish="nonfoil", source="test", **extra))
+        if binder:
+            binders.add_cards(held[binder], [copy])
+    conn.commit()
+    link = conn.execute(
+        "SELECT set_code || ':' || collector_number FROM printings WHERE printing_id = ?",
+        (printing,)).fetchone()[0]
+    conn.close()
+    return printing, link
+
+
+def _counts(row):
+    return [(p["name"], p["count"]) for p in row["location"].get("places", [])]
+
+
+@pytest.mark.parametrize("shared_link", [False, True], ids=["owned", "shared-link"])
+def test_a_filter_drops_its_copies_from_a_row_that_stays_mixed(world, shared_link):
+    new, old = {"acquired_at": "2024-05-01"}, {"acquired_at": "2001-05-01"}
+    printing, link = _spread(
+        world, ("alpha", new), ("alpha", new), ("zulu", old), (None, new))
+    params = {"q": "added>2010", **({"cards": link} if shared_link else {})}
+
+    (row,) = [r for r in _get(world, **params)["rows"] if r["printing_id"] == printing]
+
+    assert row["qty"] == 3
+    assert _counts(row) == [("alpha binder", 2), ("Unassigned", 1)]
+
+
+def test_each_row_of_one_printing_counts_only_its_own_copies(world):
+    near, played = {"condition": "Near Mint"}, {"condition": "Lightly Played"}
+    printing, _ = _spread(
+        world,
+        ("alpha", near), ("zulu", near),
+        ("zulu", played), ("zulu", played), (None, played),
+        ("alpha", {"condition": "Damaged"}))
+
+    rows = {r["condition"]: r for r in _get(world)["rows"] if r["printing_id"] == printing}
+
+    assert {c: (r["qty"], _counts(r)) for c, r in rows.items()} == {
+        "Near Mint": (2, [("alpha binder", 1), ("Zulu binder", 1)]),
+        "Lightly Played": (3, [("Zulu binder", 2), ("Unassigned", 1)]),
+        "Damaged": (1, []),
+    }
 
 
 def test_a_row_of_copies_in_different_states_reads_mixed(world):
@@ -138,6 +224,12 @@ def _link(world, name):
     """The `cards=` shared-link form of one of the world's printings."""
     row = _rows(world)[world["p"][name]]
     return f"{row['set_code']}:{row['collector_number']}"
+
+
+def test_a_shared_link_narrowed_by_a_query_still_finds_its_cards(world):
+    rows = _rows(world, cards=_link(world, "two_binders"), q="binder:alpha")
+
+    assert rows[world["p"]["two_binders"]]["qty"] == 1
 
 
 def test_a_card_nobody_owns_has_no_location(world):
