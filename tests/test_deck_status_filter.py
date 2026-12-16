@@ -1437,6 +1437,107 @@ def test_the_three_views_draw_the_lines_and_grid_keeps_its_cards_a_row(world, vi
     assert per_row() == 5
 
 
+def _sheet_count(page, count, zone="mainboard"):
+    page.locator(".sheet .deck-sect .stats", has_text=f"{count} in the {zone}").wait_for()
+
+
+@pytest.mark.parametrize("viewport", [DESKTOP, PHONE])
+def test_stepping_from_the_card_sheet_keeps_it_open_on_the_new_count(world, visit, viewport):
+    world.card("bears", "Bears")
+    world.deck("constructed")
+    world.own("bears", zone="mainboard")
+    world.own("bears", n=2)
+    page = visit(viewport)
+    _open_line(page, "Bears", "Creatures")
+    for name, count in [("One more", 2), ("One more", 3), ("One fewer", 2)]:
+        page.locator(".sheet .deck-sect .stepper").get_by_role("button", name=name).click()
+        _toast(page, f"Bears: {count} in the deck")
+        _sheet_count(page, count)
+        assert page.locator(".sheet .deck-sect .stepper .num").inner_text() == str(count)
+        assert _lines(page) == [("Creatures", "Bears", str(count), "")]
+        assert len(world.held()) == count
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_a_step_past_the_plan_counts_the_printing_in_the_sheet_and_toast(world, visit):
+    world.card("bears", "Bears")
+    world.deck("constructed")
+    world.plan(("bears", 1, "mainboard"))
+    world.own("bears", zone="mainboard")
+    world.own("bears")
+    page = visit()
+    _open_line(page, "Bears", "Creatures")
+    page.locator('.sheet [data-act="deck-inc"]').click()
+    _toast(page, "Bears: 2 in the deck")
+    _sheet_count(page, 2)
+
+
+def test_a_refused_step_leaves_the_sheet_open_and_says_why(world, visit):
+    world.card("bears", "Bears")
+    world.deck("constructed")
+    world.own("bears", zone="mainboard")
+    page = visit()
+    _open_line(page, "Bears", "Creatures")
+    world.own("bears", zone="mainboard")  # the store moves on under the open sheet
+    page.locator('.sheet [data-act="deck-inc"]').click()
+    _toast(page, "No unassigned copy available")
+    _sheet_count(page, 2)
+    assert [qty for _, _, qty, _ in _lines(page)] == ["2"]
+
+
+def test_an_idea_decks_sheet_counts_its_plan_not_the_extra_copy_held(world, visit):
+    world.card("bears", "Bears")
+    world.deck()
+    world.plan(("bears", 1, "mainboard"))
+    world.own("bears", zone="mainboard", n=2)
+    page = visit()
+    _open_line(page, "Bears", "Creatures")
+    _sheet_count(page, 1)
+    page.locator('.sheet [data-act="deck-inc"]').click()
+    _toast(page, "Bears: 2 in the deck")
+    _sheet_count(page, 2)
+    for count in (1, 0):
+        page.locator('.sheet [data-act="deck-dec"]').click()
+        _toast(page, f"Bears: {count} in the deck")
+    page.locator(".sheet").wait_for(state="detached")
+
+
+def test_stepping_a_recorded_commander_off_its_line_closes_the_sheet(world, visit):
+    world.card("krenko", "Krenko", "Legendary Creature — Goblin")
+    world.deck()
+    world.plan(("krenko", 1, "commander"))
+    _record(world, "krenko")
+    page = visit()
+    _open_line(page, "Krenko", "Commander")
+    page.locator('.sheet [data-act="deck-dec"]').click()
+    _toast(page, "Krenko: 0 in the deck")
+    page.locator(".sheet").wait_for(state="detached")
+
+
+def test_stepping_the_last_planned_copy_off_closes_the_sheet(world, visit):
+    world.card("bears", "Bears")
+    world.deck()
+    world.plan(("bears", 1, "mainboard"))
+    page = visit()
+    _open_line(page, "Bears", "Creatures")
+    page.locator('.sheet [data-act="deck-dec"]').click()
+    _toast(page, "Bears: 0 in the deck")
+    page.locator(".sheet").wait_for(state="detached")
+    assert world.expected() == []
+
+
+def test_a_lines_own_stepper_says_the_new_count(world, visit):
+    world.card("bears", "Bears")
+    world.deck()
+    world.plan(("bears", 1, "mainboard"))
+    page = visit()
+    page.locator("#edit").click()
+    page.locator('#view [data-view="list"]').click()
+    page.locator(".trow", has_text="Bears").locator('[data-step="1"]').click()
+    _toast(page, "Bears: 2 in the deck")
+    assert [qty for _, _, qty, _ in _lines(page)] == ["2"]
+
+
 def test_edit_mode_steps_swaps_and_removes_lines(world, visit):
     world.card("bolt", "Bolt", "Instant")
     world.card("bolt2", "Bolt", "Instant", oracle="o-bolt")
