@@ -1839,6 +1839,163 @@ def test_adding_a_card_through_the_picker_plans_it(world, visit):
     assert world.expected() == [("bears", "mainboard", 1, "nonfoil")]
 
 
+def _enter_in_the_add_box(page, text):
+    page.locator("#edit").click()
+    page.locator("#add").fill(text)
+    page.locator("#add").press("Enter")
+
+
+def test_enter_in_the_add_box_gives_a_constructed_deck_a_free_copy(world, visit):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    copy_id, = world.own("bears")
+    page = visit()
+    _enter_in_the_add_box(page, "grizzly bears")
+    _toast(page, "Added Grizzly Bears")
+    assert world.held() == [(copy_id, "mainboard")]
+    assert [name for _, name, _, _ in _lines(page)] == ["Grizzly Bears"]
+    assert page.locator("#add").input_value() == ""
+    assert page.locator("#add").evaluate("e => e === document.activeElement")
+    assert page.locator(".sheet").count() == 0
+    assert world.expected() == []
+
+
+def test_enter_with_no_free_copy_plans_the_card_to_buy(world, visit):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    page = visit()
+    _enter_in_the_add_box(page, "Grizzly Bears")
+    _toast(page, "Added Grizzly Bears: planned to buy")
+    assert world.expected() == [("bears", "mainboard", 1, "nonfoil")]
+    assert [(name, standing) for _, name, _, standing in _lines(page)] == [("Grizzly Bears", "1 to buy")]
+
+
+def test_enter_on_an_idea_deck_plans_one_more_of_the_card(world, visit):
+    world.card("bears", "Grizzly Bears")
+    world.deck()
+    world.own("bears")
+    world.plan(("bears", 1, "mainboard"))
+    page = visit()
+    _enter_in_the_add_box(page, "Grizzly Bears")
+    _toast(page, "Added Grizzly Bears")
+    assert world.expected() == [("bears", "mainboard", 2, "nonfoil")]
+    assert world.held() == []
+
+
+def test_enter_with_a_name_no_card_has_writes_nothing_and_keeps_the_text(world, visit):
+    world.card("bears", "Grizzly Bears")
+    world.deck()
+    page = visit()
+    _enter_in_the_add_box(page, "Black Lotus")
+    _toast(page, "No card is named Black Lotus")
+    assert world.expected() == []
+    assert page.locator("#add").input_value() == "Black Lotus"
+
+
+def _add_by_name(world, name):
+    status, body = _request(world.path, "POST", "/api/decks/1/cards/by-name",
+                            json.dumps({"name": name}).encode())
+    return status, json.loads(body)
+
+
+@pytest.mark.parametrize("typed, added", [
+    ("shock", "Shock"),                                   # the exact name beats the longer one
+    ("delver of secrets", "Delver of Secrets // Insect"),  # a front face is a name
+    ("mage shock", "Shockmage"),                           # every word, as the search matches
+    ("tst 3", "Delver of Secrets // Insect"),             # a set and collector number
+])
+def test_the_text_names_one_card(world, typed, added):
+    world.card("shock", "Shock")
+    world.card("mage", "Shockmage")
+    world.card("delver", "Delver of Secrets // Insect")
+    world.deck()
+    status, body = _add_by_name(world, typed)
+    assert (status, body.get("name")) == (200, added), body
+
+
+@pytest.mark.parametrize("typed, refusal", [
+    ("sho", "2 cards match sho (Shock, Shockmage): type the full name"),
+    ("sh%ck", "No card is named sh%ck"),
+    ("tst 99", "No card is named tst 99"),
+])
+def test_text_that_names_no_one_card_writes_nothing(world, typed, refusal):
+    world.card("shock", "Shock")
+    world.card("mage", "Shockmage")
+    world.deck()
+    assert _add_by_name(world, typed) == (409, {"error": refusal})
+    assert world.expected() == []
+
+
+def test_a_named_printing_is_the_free_copy_a_constructed_deck_takes(world):
+    world.card("old", "Bolt")
+    world.card("new", "Bolt", oracle="o-old")
+    world.deck("constructed")
+    _, wanted = world.own("old") + world.own("new")
+    assert _add_by_name(world, "tst 2")[1]["copy_id"] == wanted
+
+
+@pytest.mark.parametrize("planned", [False, True])
+def test_a_copy_already_held_still_gets_one_more_to_buy(world, planned):
+    world.card("bears", "Grizzly Bears")
+    world.card("shock", "Shock")
+    world.deck("constructed")
+    world.own("bears", zone="mainboard")
+    world.own("shock", zone="sideboard")
+    if planned:
+        world.plan(("shock", 1, "sideboard"))
+    assert _add_by_name(world, "Grizzly Bears")[1]["to_buy"]
+    assert world.expected() == [("bears", "mainboard", 2, "nonfoil"), ("shock", "sideboard", 1, "nonfoil")]
+    assert world.get("/api/deck-builder/1")["plan"]["not_on_list"] == []
+
+
+def test_a_free_copy_of_an_unlisted_card_goes_on_the_plan(world):
+    world.card("bears", "Grizzly Bears")
+    world.card("shock", "Shock")
+    world.deck("constructed")
+    world.plan(("shock", 1, "mainboard"))
+    world.own("bears")
+    assert _add_by_name(world, "Grizzly Bears")[0] == 200
+    assert world.expected() == [("bears", "mainboard", 1, "nonfoil"), ("shock", "mainboard", 1, "nonfoil")]
+    assert world.get("/api/deck-builder/1")["plan"]["not_on_list"] == []
+
+
+def test_taking_a_free_copy_lists_only_that_one(world):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    world.own("bears", zone="mainboard", n=2)
+    world.plan(("bears", 1, "mainboard"))
+    world.own("bears")
+    assert _add_by_name(world, "Grizzly Bears")[1]["copy_id"]
+    assert world.expected() == [("bears", "mainboard", 2, "nonfoil")]
+    assert len(world.get("/api/deck-builder/1")["plan"]["not_on_list"]) == 1
+
+
+def test_each_add_with_no_free_copy_plans_one_more(world):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    world.plan(("bears", 1, "mainboard"))
+    assert _add_by_name(world, "Grizzly Bears")[1]["to_buy"]
+    assert world.expected() == [("bears", "mainboard", 2, "nonfoil")]
+
+
+@pytest.mark.parametrize("owned", [0, 1])
+def test_an_idea_deck_says_to_buy_only_when_no_copy_can_fill_the_line(world, owned):
+    world.card("bears", "Grizzly Bears")
+    world.deck()
+    world.own("bears", n=owned)
+    added = _add_by_name(world, "Grizzly Bears")[1]
+    assert (added["copy_id"], added["to_buy"]) == (None, not owned)
+
+
+def test_a_copy_on_order_is_not_a_free_copy(world):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    copy_id, = world.own("bears")
+    world.run("UPDATE collection SET status = 'ordered' WHERE id = ?", copy_id)
+    added = _add_by_name(world, "Grizzly Bears")[1]
+    assert (added["copy_id"], added["to_buy"]) == (None, True)
+
+
 def test_the_details_form_saves_the_name_format_and_commander(world, visit):
     world.card("aaa", "Aaa Chief", "Legendary Creature — Goblin")
     world.deck()
