@@ -43,3 +43,4 @@ timeout = 2400
 image = "localhost/deckdumpster-test:41cb706fb5bff468"
 argv = ["python", "scripts/shots_serve.py"]
 widths = [390, 1280]
+theme_key = "dd-theme"
