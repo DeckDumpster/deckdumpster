@@ -74,6 +74,7 @@
   <!-- The search is the only filter: status, colour, type and the rest are terms in it (is:missing c:r t:zombie). -->
   <div class="search"><input class="field" id="q" placeholder="Search this cube (e.g. is:missing c:r)" aria-label="Search this cube"><span class="tcount" id="tcount" aria-live="polite"></span></div>
   <div class="seg" role="group" aria-label="View" id="view"></div>
+  <span class="gridsize" id="gridsize" hidden></span>
   <button class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
 </div>
 <div class="chips" id="colchips" hidden role="group" aria-label="Colour"></div>
@@ -137,7 +138,9 @@ const VIEWS = [['columns', '≡', 'Compact'], ['list', '☰', 'List'], ['images'
 
 // ── State ──────────────────────────────────────────────────
 const phone = matchMedia('(max-width: 599px)');
-const S = { tab: 'cards', view: 'columns', group: 'colour', sort: 'mv', status: 'all', colours: new Set(), q: '', edit: false, lsort: 'cmc', ldir: 'asc', sim: new URLSearchParams(location.search).has('sim') };
+// Cards a row is kept apart for a phone and a wider screen: the same count never suits both.
+const GKEY = () => phone.matches ? 'dd-gcols-phone' : 'dd-gcols';
+const S = { gcols: +localStorage.getItem(GKEY()) || (phone.matches ? 2 : 6), tab: 'cards', view: 'columns', group: 'colour', sort: 'mv', status: 'all', colours: new Set(), q: '', edit: false, lsort: 'cmc', ldir: 'asc', sim: new URLSearchParams(location.search).has('sim') };
 let CUBE, CARDS = [], sheet;
 
 // A cube line, in the shape the components take, with its standing: how many copies are held in the
@@ -195,6 +198,8 @@ function counts() {
   return n;
 }
 function renderToolbar() {
+  const gs = `<button class="btn btn-icon" data-gcols="-1" aria-label="Fewer a row">−</button><span class="num">${S.gcols}</span><button class="btn btn-icon" data-gcols="1" aria-label="More a row">+</button>`;
+  $('gridsize').hidden = S.view !== 'images'; $('gridsize').innerHTML = gs;
   $('view').innerHTML = VIEWS.map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone only-wide"> ${l}</span></button>`).join('');
   // With a search, how many of the cube's cards it leaves.
   const n = S.q.trim() ? visible().length : null;
@@ -202,6 +207,7 @@ function renderToolbar() {
 }
 // Group and sort: one menu, since neither filters anything.
 const VIEWMENU = () => `<div class="menu-list" role="menu"><div class="mhead">Group by</div>${Object.entries(GROUPS).map(([k, g]) => `<button role="menuitemradio" aria-checked="${S.group === k}" data-group="${k}">${S.group === k ? '✓ ' : ''}${g.label}</button>`).join('')}
+  ${S.view === 'images' ? `<hr><div class="mhead">Cards a row</div><span class="gridsize" style="padding:0 var(--space-3)"><button class="btn btn-icon" data-gcols="-1" aria-label="Fewer a row">−</button><span class="num">${S.gcols}</span><button class="btn btn-icon" data-gcols="1" aria-label="More a row">+</button></span>` : ''}
   <hr><div class="mhead">Sort by</div>${Object.entries(SORTS).map(([k, s]) => `<button role="menuitemradio" aria-checked="${S.sort === k}" data-sortby="${k}">${S.sort === k ? '✓ ' : ''}${s.label}</button>`).join('')}</div>`;
 
 // ── Cards ──────────────────────────────────────────────────
@@ -276,7 +282,7 @@ function renderList(cards) {
 function renderImages(cards) {
   const dim = S.group === 'colour' ? 'type' : S.group;
   return `<div class="tiles-wrap">${grouped(cards, dim).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.list.length}</span></h2>
-    <div class="tiles">${g.list.map(c => `<div class="tile${c.dim ? ' dim' : ''}" tabindex="0" data-i="${c.i}">${frameOf(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${c.top !== 'held' ? `<span class="stchip">${c.chip.replace(/<span class="more">.*<\/span>/, '')}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
+    <div class="tiles" style="--gcols:${S.gcols}">${g.list.map(c => `<div class="tile${c.dim ? ' dim' : ''}" tabindex="0" data-i="${c.i}">${frameOf(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${c.top !== 'held' ? `<span class="stchip">${c.chip.replace(/<span class="more">.*<\/span>/, '')}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
 }
 function renderCards() {
   const cards = visible();
@@ -396,6 +402,8 @@ function wire() {
   $('viewmore').onclick = e => { e.stopPropagation(); showMenu($('viewmore'), VIEWMENU()); };
   // Group and sort choices, from the popover or the phone's sheet.
   document.addEventListener('click', e => {
+    const gc = e.target.closest('[data-gcols]');
+    if (gc) { e.stopPropagation(); S.gcols = Math.max(1, Math.min(phone.matches ? 4 : 12, S.gcols + +gc.dataset.gcols)); localStorage.setItem(GKEY(), S.gcols); render(); if (!$('pop').hidden || !sheet.hidden) showMenu($('viewmore'), VIEWMENU()); return; }
     const g = e.target.closest('[data-group]'), so = e.target.closest('[data-sortby]');
     if (!g && !so) return;
     if (g) S.group = g.dataset.group; else setSort(so.dataset.sortby);

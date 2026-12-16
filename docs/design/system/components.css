@@ -598,3 +598,14 @@ body.contain .ctable .thumb img { object-fit: contain; object-position: center; 
 /* The breadcrumb over a page title: the list a page belongs to. */
 .crumb { font-size: var(--text-sm); color: var(--text-muted); }
 .crumb a { color: inherit; }
+
+/* The grid of card images, at a set number of cards a row (--gcols) where the page offers the control; else as many as fit.
+   .gridsize is the control: − n +, in the toolbar on a wide screen and in the group-and-sort menu on a phone. */
+.tiles[style*="--gcols"] { grid-template-columns: repeat(var(--gcols), minmax(0, 1fr)); }
+.gridsize { display: inline-flex; align-items: center; gap: var(--space-1); }
+.gridsize[hidden] { display: none; }
+.gridsize .num { min-width: 2ch; text-align: center; }
+@media (max-width: 599px) { .toolbar .gridsize { display: none; } .menu-list .gridsize, .sheet .gridsize { display: inline-flex; } }
+.tiles > * { min-width: 0; }
+.tile .stchip { max-width: calc(100% - 2 * var(--space-1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile .stchip .badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

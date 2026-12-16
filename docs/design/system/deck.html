@@ -121,6 +121,7 @@
   <!-- The search is the only filter: plan standing, colour and type are terms in it (is:short c:r t:creature). -->
   <div class="search"><input class="field" id="q" placeholder="Search this deck (e.g. is:short t:creature)" aria-label="Search this deck"><span class="tcount" id="tcount" aria-live="polite"></span></div>
   <div class="seg" role="group" aria-label="View" id="view"></div>
+  <span class="gridsize" id="gridsize" hidden></span>
   <button class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
 </div>
 <div class="addbar" id="addbar" hidden>
@@ -154,6 +155,8 @@ const esc = DD.esc, ctl = DD.ctable, { money } = ctl;
 const EMBED = new URLSearchParams(location.search).has('embed');
 if (EMBED) $('dock').hidden = true;
 const phone = matchMedia('(max-width: 599px)');
+// Cards a row is kept apart for a phone and a wider screen: the same count never suits both.
+const GKEY = () => phone.matches ? 'dd-gcols-phone' : 'dd-gcols';
 
 // ── Vocabulary ─────────────────────────────────────────────
 const FORMAT = { commander: ['Commander', 100], standard: ['Standard', 60], modern: ['Modern', 60], pioneer: ['Pioneer', 60], legacy: ['Legacy', 60], vintage: ['Vintage', 60], pauper: ['Pauper', 60], jumpstart: ['Jumpstart', 20] };
@@ -175,7 +178,7 @@ const GROUPS = {
 };
 const SORT_COL = { mv: ['cmc', 'asc', 'Mana value'], name: ['name', 'asc', 'Name'], price: ['price', 'desc', 'Price'], type: ['type', 'asc', 'Type'] };
 
-const S = { tab: 'cards', view: 'list', group: 'type', sort: 'mv', lsort: 'cmc', ldir: 'asc', q: '', edit: false, basics: false,
+const S = { gcols: +localStorage.getItem(GKEY()) || (phone.matches ? 2 : 6), tab: 'cards', view: 'list', group: 'type', sort: 'mv', lsort: 'cmc', ldir: 'asc', q: '', edit: false, basics: false,
   sim: new URLSearchParams(location.search).has('sim') };
 let DECK, MANA, VALID, ROWS = [], FLAVOR = {}, HIST = {}, sheet;
 
@@ -218,13 +221,16 @@ function renderHead() {
 // ── Toolbar ────────────────────────────────────────────────
 function renderToolbar() {
   // The same three views as every card list: Compact (a decklist in columns), List (rows with the art), Grid.
+  $('gridsize').hidden = S.view !== 'images'; $('gridsize').innerHTML = GRIDSIZE();
   $('view').innerHTML = [['compact', '≡', 'Compact'], ['list', '☰', 'List'], ['images', '▦', 'Grid']].map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
   const n = S.q.trim() ? visible().reduce((s, c) => s + c.qty, 0) : null;
   $('tcount').innerHTML = n == null ? '' : `<b class="num">${n}</b> of ${total()}`;
   $('addbar').hidden = !S.edit;
   $('addzone').textContent = zones().length > 1 ? 'to the mainboard' : '';
 }
+const GRIDSIZE = () => `<button class="btn btn-icon" data-gcols="-1" aria-label="Fewer a row">−</button><span class="num">${S.gcols}</span><button class="btn btn-icon" data-gcols="1" aria-label="More a row">+</button>`;
 const VIEWMENU = () => `<div class="menu-list" role="menu"><div class="mhead">Group by</div>${Object.entries(GROUPS).map(([k, g]) => `<button role="menuitemradio" aria-checked="${S.group === k}" data-group="${k}">${S.group === k ? '✓ ' : ''}${g.label}</button>`).join('')}
+  ${S.view === 'images' ? `<hr><div class="mhead">Cards a row</div><span class="gridsize" style="padding:0 var(--space-3)">${GRIDSIZE()}</span>` : ''}
   <hr><div class="mhead">Sort by</div>${Object.entries(SORT_COL).map(([k, [, , l]]) => `<button role="menuitemradio" aria-checked="${S.sort === k}" data-sortby="${k}">${S.sort === k ? '✓ ' : ''}${l}</button>`).join('')}</div>`;
 
 // ── Search (mock): the deck's own terms, the terms a click writes, and words. The real page sends the query to search_cards with deck:ID. ──
@@ -313,7 +319,7 @@ function renderCompact(cards) {
 function layoutCompact() { const el = $('colcards'); if (!el) return; COLW ??= DD.cols.measure(ROWS.map(c => DD.cols.row(c)).join('')); DD.cols.layout(el, $('cards'), COLW); }
 function renderImages(cards) {
   return `<div class="tiles-wrap">${groups(cards).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.n ?? g.rows.length}</span></h2>
-    <div class="tiles">${g.rows.filter(c => !c.basicsRow).map(c => `<div class="tile${needOf(c) ? ' dim' : ''}" tabindex="0" data-i="${c.i}">${DD.frame({ ...c, image: c.image_uri })}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${standing(c) ? `<span class="stchip">${standing(c)}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
+    <div class="tiles" style="--gcols:${S.gcols}">${g.rows.filter(c => !c.basicsRow).map(c => `<div class="tile${needOf(c) ? ' dim' : ''}" tabindex="0" data-i="${c.i}">${DD.frame({ ...c, image: c.image_uri })}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${standing(c) ? `<span class="stchip">${standing(c)}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
 }
 function renderCards() {
   // Edit works on rows: Compact switches to the list while editing, as on the cube (steppers don't fit a decklist line).
@@ -435,6 +441,8 @@ function wire() {
     const t = e.target;
     if (DD.card.sheet.click(e)) return;
     const tab = t.closest('[data-tab]'); if (tab) { S.tab = tab.dataset.tab; return render(); }
+    const gc = t.closest('[data-gcols]');
+    if (gc) { e.stopPropagation(); S.gcols = Math.max(1, Math.min(phone.matches ? 4 : 12, S.gcols + +gc.dataset.gcols)); localStorage.setItem(GKEY(), S.gcols); render(); if (!$('pop').hidden || !sheet.hidden) showMenu($('viewmore'), VIEWMENU()); return; }
     const g = t.closest('[data-group]'), so = t.closest('[data-sortby]');
     if (g || so) { if (g) S.group = g.dataset.group; else { S.sort = so.dataset.sortby; [S.lsort, S.ldir] = SORT_COL[S.sort]; } $('pop').hidden = true; sheet.hidden = true; return render(); }
     if (t.closest('#setcmd')) { e.stopPropagation(); return menu(t.closest('#setcmd'), ROWS.filter(c => /Legendary.*Creature/.test(c.type_line)).map(c => ['mkcmd-' + c.i, esc(c.name)])); }
