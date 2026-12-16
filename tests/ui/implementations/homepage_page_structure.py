@@ -4,6 +4,7 @@ Verifies the home page in both themes, its figures against the reads behind
 them, its value line, the orders callout, and the phone layout.
 """
 
+import datetime as dt
 import re
 
 from tests.ui.budget import ROUND_TRIP_BUDGET_MS
@@ -50,6 +51,10 @@ _PAINT = """([selector, property, token]) => {
   probe.remove();
   return [getComputedStyle(document.querySelector(selector))[property], wanted];
 }"""
+
+GROWTH = "**/api/collection/growth*"
+LOADING = "Loading the last 30 days…"
+UNREADABLE = "The last 30 days could not be read."
 
 PHONE = {"width": 390, "height": 844}
 
@@ -146,6 +151,91 @@ def line(harness):
     assert re.fullmatch(r"[A-Z][a-z]{2} \d{1,2}: \$[\d,]+\.\d\d", read_out), read_out
 
 
+def open_home(harness, answer):
+    """Load the page with `answer` handling the history read. Not load(): a held
+    read never lets the network go idle."""
+    harness.page.route(GROWTH, answer)
+    harness.page.goto(f"{harness.base_url}/", wait_until="domcontentloaded",
+                      timeout=harness._budget(ROUND_TRIP_BUDGET_MS))
+
+
+def reads(harness, selector, text):
+    try:
+        harness.page.wait_for_function(
+            "([s, t]) => document.querySelector(s)?.textContent === t", arg=[selector, text],
+            timeout=harness._budget(ROUND_TRIP_BUDGET_MS))
+    except Exception as error:
+        raise AssertionError(
+            f"{selector}: {harness.page.text_content(selector)!r} != {text!r}") from error
+
+
+def history_pending(harness):
+    page = harness.page
+    value = money(get(harness, "/api/collection/summary")["total_value"])
+    held = []
+    open_home(harness, lambda route: held.append(route))
+    reads(harness, "#value", value)
+    reads(harness, "#spark", LOADING)
+    check(harness, page.is_hidden("#change"), True, "change hidden while loading")
+    # "Prices from" redraws the value while the history is still out, and the
+    # reads it replaced no longer have a say in the line.
+    toggle = "#price-sources [data-v='tcg']"
+    page.click(toggle, timeout=harness._budget(ROUND_TRIP_BUDGET_MS))
+    reads(harness, "#value-label", "Your collection, at Card Kingdom buylist")
+    page.click(toggle, timeout=harness._budget(ROUND_TRIP_BUDGET_MS))
+    reads(harness, "#value-label", "Your collection, at TCGplayer market")
+    reads(harness, "#spark", LOADING)
+    assert len(held) == 3, f"{len(held)} history reads"
+    held[2].continue_()
+    page.wait_for_selector("#spark svg", timeout=harness._budget(ROUND_TRIP_BUDGET_MS))
+    drawn = page.get_attribute("#spark", "data-vals")
+    # The failure reaches the page as an error once the page has dealt with it.
+    with page.expect_event("pageerror", timeout=harness._budget(ROUND_TRIP_BUDGET_MS)):
+        held[0].fulfill(status=500)
+    assert page.is_visible("#spark svg"), "a replaced read's failure drew over the line"
+    today = dt.datetime.now(dt.timezone.utc).date().isoformat()
+    held[1].fulfill(json={"dates": [today], "tcg_values": [1], "ck_values": [1]})
+    # A later round trip: by the time it is back, the stale answer is in.
+    page.evaluate("() => fetch('/api/settings').then(r => r.json())")
+    check(harness, page.get_attribute("#spark", "data-vals"), drawn, "line after a stale answer")
+    page.unroute(GROWTH)
+
+
+def history_failed(harness):
+    page = harness.page
+    value = money(get(harness, "/api/collection/summary")["total_value"])
+    open_home(harness, lambda route: route.fulfill(status=500))
+    reads(harness, "#value", value)
+    reads(harness, "#spark", UNREADABLE)
+    check(harness, page.is_hidden("#change"), True, "change hidden after a failed read")
+    page.unroute(GROWTH)
+
+
+def history_ends_yesterday(harness):
+    page = harness.page
+    history = get(harness, "/api/collection/growth?range=30")
+    today = dt.datetime.now(dt.timezone.utc).date()
+    check(harness, history["dates"][-1], today.isoformat(), "last day")
+    # A history that reaches today has that day replaced, not repeated.
+    load(harness)
+    vals = [float(v) for v in page.get_attribute("#spark", "data-vals").split(",")]
+    check(harness, len(vals), len(history["dates"]), "points when the history ends today")
+    check(harness, vals[-2], history["tcg_values"][-2], "the day before today")
+
+    history = {k: v[:-1] if isinstance(v, list) else v for k, v in history.items()}
+    open_home(harness, lambda route: route.fulfill(json=history))
+    page.wait_for_selector("#spark svg", timeout=harness._budget(ROUND_TRIP_BUDGET_MS))
+    vals = [float(v) for v in page.get_attribute("#spark", "data-vals").split(",")]
+    check(harness, len(vals), len(history["dates"]) + 1, "points")
+    check(harness, vals[-2], history["tcg_values"][-1], "the history's last day")
+    check(harness, money(vals[-1]), page.inner_text("#value"), "today's point")
+    box = page.locator("#spark").bounding_box()
+    page.mouse.move(box["x"] + box["width"] - 1, box["y"] + box["height"] / 2)
+    check(harness, page.inner_text("#spark .tip"),
+          f"{today:%b} {today.day}: {page.inner_text('#value')}", "today's label")
+    page.unroute(GROWTH)
+
+
 def price_source(harness):
     page = harness.page
     check(harness, page.inner_text("#value-label"),
@@ -218,6 +308,10 @@ def steps(harness):
     themes(harness)
     figures(harness)
     line(harness)
+    history_pending(harness)
+    history_failed(harness)
+    history_ends_yesterday(harness)
+    load(harness)
     phone(harness)
     callout(harness)
     load(harness)
