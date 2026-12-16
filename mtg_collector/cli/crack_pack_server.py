@@ -1143,11 +1143,13 @@ def _recover_pending_images_for(db_path, tenant_id):
 
 
 class IngestRefused(ValueError):
-    """An ingest step that answers no. ``status`` is what the route sends."""
+    """An ingest step that answers no. ``status`` is what the route sends, and
+    ``details`` are the facts of the refusal it sends beside the message."""
 
-    def __init__(self, message: str, status: int = 400):
+    def __init__(self, message: str, status: int = 400, details: dict | None = None):
         super().__init__(message)
         self.status = status
+        self.details = details or {}
 
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
@@ -1851,6 +1853,41 @@ def detect_card_corners(connect, tenant_id, original_name, file_content) -> dict
     return result
 
 
+#: Where a corner commit may put its copies, besides the collection.
+_CORNER_DESTINATIONS = ("deck_id", "binder_id", "box_id", "cube_id")
+
+
+def _corner_destination(conn, data):
+    """What puts the new copies where ``data`` names, or None for the collection
+    alone. Refuses a second destination and one that does not exist."""
+    from mtg_collector.db.models import (
+        BinderRepository,
+        BoxRepository,
+        CubeRepository,
+        DeckRepository,
+    )
+
+    given = [key for key in _CORNER_DESTINATIONS if data.get(key) is not None]
+    if not given:
+        return None
+    if len(given) > 1:
+        raise IngestRefused(f"give at most one destination, not {' and '.join(given)}")
+    [key] = given
+    container_id = int(data[key])
+    zone = data.get("deck_zone", "mainboard")
+    decks, binders = DeckRepository(conn), BinderRepository(conn)
+    boxes, cubes = BoxRepository(conn), CubeRepository(conn)
+    repo, add = {
+        "deck_id": (decks, lambda ids: decks.add_cards(container_id, ids, zone=zone)),
+        "binder_id": (binders, lambda ids: binders.add_cards(container_id, ids)),
+        "box_id": (boxes, lambda ids: boxes.add_cards(container_id, ids)),
+        "cube_id": (cubes, lambda ids: cubes.hold_copies(container_id, ids)),
+    }[key]
+    if repo.get(container_id) is None:
+        raise IngestRefused(f"{key.removesuffix('_id')} not found", 404)
+    return add
+
+
 def commit_corner_cards(conn, tenant_id, data) -> dict:
     """Commit reviewed corner-detected cards to collection, and commit the connection."""
     from mtg_collector.db.models import (
@@ -1858,7 +1895,6 @@ def commit_corner_cards(conn, tenant_id, data) -> dict:
         BatchRepository,
         CollectionEntry,
         CollectionRepository,
-        DeckRepository,
         PrintingRepository,
     )
     from mtg_collector.db.schema import init_db
@@ -1881,11 +1917,21 @@ def commit_corner_cards(conn, tenant_id, data) -> dict:
     try:
         init_db(conn)
 
-        if deck_id and DeckRepository(conn).get(int(deck_id)) is None:
-            raise IngestRefused("deck not found", 404)
+        place = _corner_destination(conn, data)
+
+        # Every card is resolved before anything is written.
+        printing_repo = PrintingRepository(conn)
+        printings = []
+        for i, card in enumerate(cards):
+            printing_id = card.get("printing_id")
+            printing = printing_repo.get(printing_id) if printing_id else None
+            if printing is None:
+                raise IngestRefused(
+                    f"unknown printing_id {printing_id!r} at card_index {i}",
+                    details={"card_index": i, "printing_id": printing_id})
+            printings.append(printing)
 
         collection_repo = CollectionRepository(conn)
-        printing_repo = PrintingRepository(conn)
         batch_repo = BatchRepository(conn)
 
         # Look up or create batch by UUID
@@ -1916,15 +1962,8 @@ def commit_corner_cards(conn, tenant_id, data) -> dict:
 
         added = []
         entry_ids = []
-        for i, card in enumerate(cards):
-            printing_id = card.get("printing_id")
-            if not printing_id:
-                continue
-
-            printing = printing_repo.get(printing_id)
-            if not printing:
-                continue
-
+        for i, (card, printing) in enumerate(zip(cards, printings)):
+            printing_id = printing.printing_id
             foil = card.get("foil", False)
             finish = normalize_finish("foil" if foil else "nonfoil")
             condition = normalize_condition(card.get("condition", "Near Mint"))
@@ -1964,13 +2003,10 @@ def commit_corner_cards(conn, tenant_id, data) -> dict:
         if batch_id and entry_ids:
             batch_repo.increment_card_count(batch_id, len(entry_ids))
 
-        # Assign cards to deck if requested
-        if deck_id and entry_ids:
-            deck_repo = DeckRepository(conn)
+        if place:
             try:
-                deck_repo.add_cards(int(deck_id), entry_ids, zone=deck_zone)
+                place(entry_ids)
             except ValueError as e:
-                conn.rollback()
                 raise IngestRefused(str(e), 409) from None
 
         conn.commit()
@@ -4587,7 +4623,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             result = commit_corner_cards(conn, self.tenant_id, data)
         except IngestRefused as e:
-            self._send_json({"error": str(e)}, e.status)
+            self._send_json({"error": str(e), **e.details}, e.status)
             return
         finally:
             conn.close()
