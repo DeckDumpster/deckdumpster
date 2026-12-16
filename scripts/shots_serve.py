@@ -2,7 +2,8 @@
 
 The `[shots]` argv of .spira/testenv.toml (`testenv shots`). Everything it needs is
 in the test image: it makes a throwaway database from the test fixture plus
-tests/fixtures/shots-seed.json (a deck and a cube), serves it with the tree's own
+tests/fixtures/shots-seed.json (a deck and a cube; a capture of `/` alone is filled by
+shots_home.py instead), serves it with the tree's own
 server (single-tenant mode: the one configured tenant, no production data), checks
 every page answers 200, then runs $SHOTS_CAPTURE on Playwright's bundled node.
 No network, podman or systemd.
@@ -31,7 +32,8 @@ SERVER_WAIT_S = 120
 sys.path.insert(0, str(ROOT))
 
 
-def build_db(path: Path) -> None:
+def build_db(path: Path, pages: list[str] | None = None) -> None:
+    """The database the captures are served from; `/` alone has its own figures."""
     from mtg_collector.db.models import (
         STATE_NAME_TO_ID,
         CollectionEntry,
@@ -42,11 +44,17 @@ def build_db(path: Path) -> None:
     )
     from mtg_collector.db.schema import init_db
 
-    seed = json.loads(SEED.read_text())
     shutil.copyfile(FIXTURE, path)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     init_db(conn)
+    if pages == ["/"]:
+        import shots_home  # beside this script
+        shots_home.fill(conn)
+        conn.commit()
+        conn.close()
+        return
+    seed = json.loads(SEED.read_text())
 
     def printing(ref: str) -> sqlite3.Row:
         set_code, cn = ref.split("/")
@@ -111,11 +119,11 @@ def main() -> int:
     server = None
     try:
         db = work / "collection.sqlite"
-        build_db(db)
+        build_db(db, pages)
         port = free_port()
         base = f"http://127.0.0.1:{port}"
         env = {**os.environ, "MTGC_HOME": str(work), "MTGC_DB": str(db)}
-        for var in ("MTGC_MULTITENANT", "MTGC_HTTP_PORT", "MTGC_SHARED_DB"):
+        for var in ("MTGC_MULTITENANT", "MTGC_HTTP_PORT", "MTGC_SHARED_DB", "ANTHROPIC_API_KEY"):
             env.pop(var, None)
         server = subprocess.Popen(
             [sys.executable, "-m", "mtg_collector", "crack-pack-server",

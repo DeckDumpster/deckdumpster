@@ -1,11 +1,6 @@
-# Scenario: Navigate to Deck Builder from the homepage
-#
-# Related:
-#   issues: []
-#   pull_requests: []
+# Scenario: Navigate to Deck builder from the homepage
 
 description: >
-  I can see a "Deck Builder" link in the Collection section of the
-  homepage navigation with the subtitle "Build Commander decks from
-  your collection". Clicking it takes me to the deck builder page
-  showing the create form.
+  I can see a Deck builder link in the Collection section of the homepage
+  with the line 'Start a Commander deck'. Clicking it takes me to the create
+  form.

@@ -11,22 +11,22 @@ def steps(harness):
     # Click Cards link and verify navigation.
     # The collection page no longer has a "Collection" h1; wait for the
     # search input which is the most stable marker on the new layout.
-    harness.click_by_selector("a[href='/collection']")
+    harness.click_by_selector("a.lk[href='/collection']")
     harness.wait_for_visible("#search-input")
     harness.navigate("/")
 
     # Click Decks link and verify navigation
-    harness.click_by_selector("a[href='/decks']")
+    harness.click_by_selector("a.lk[href='/decks']")
     harness.wait_for_text("Decks")
     harness.navigate("/")
 
     # Click Binders link and verify navigation
-    harness.click_by_selector("a[href='/binders']")
+    harness.click_by_selector("a.lk[href='/binders']")
     harness.wait_for_text("Binders")
     harness.navigate("/")
 
     # Click Sealed link and verify navigation
-    harness.click_by_selector("a[href='/sealed']")
+    harness.click_by_selector("a.lk[href='/sealed']")
     harness.wait_for_text("Sealed Collection")
 
     harness.screenshot("final_state")
