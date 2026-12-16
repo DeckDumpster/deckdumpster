@@ -58,6 +58,7 @@ class Store:
         self.cards = copy.deepcopy(COPIES)
         self.writes = []
         self.queries = []
+        self.total = 1  # what the server says the whole result holds
         self.elsewhere = []  # copies of a held printing that are not in this binder
         self.refuse = {}  # path -> error text
 
@@ -77,8 +78,13 @@ class Store:
             self._apply(req.method, path, body)
             return answer({"ok": True, "count": 1})
         if path == "/api/collection":
-            self.queries.append(query["q"][0])
-            return answer({"total": 1, "rows": [{**_copy(8, "Ornithopter"), "qty": 2}]})
+            q = query["q"][0]
+            self.queries.append(q)
+            if q.startswith("(("):
+                return answer({"error": "unbalanced parenthesis"}, 400)
+            found = q.startswith(("is:", "(orni)"))
+            return answer({"total": self.total if found else 0,
+                           "rows": [{**_copy(8, "Ornithopter"), "qty": 2}] if found else []})
         if path == "/api/collection/copies":
             if "finish" in query:
                 return answer(self.picked)
@@ -563,11 +569,15 @@ def test_filling_a_pocket_lists_the_free_copies_before_anything_is_typed(page):
     _sheet_lists_the_free_copy(page)
 
 
-def test_a_picked_row_stays_marked_as_the_list_narrows_and_pressing_it_again_unpicks_it(page):
+def test_typing_narrows_the_list_and_a_pick_stays_marked_until_pressed_again(page):
     page.get_by_role("button", name="Add cards").click()
     row = page.locator("#picker-cards .picker-card")
     row.click()
     expect(page.locator("#add-picked")).to_have_text("Add 1 card")
+
+    page.fill("#picker-search", "zzz")
+    expect(row).to_have_count(0)
+    expect(page.locator("#picker-note")).to_have_text("No free copies match.")
     page.fill("#picker-search", "orni")
     expect(row).to_have_attribute("aria-pressed", "true")
 
@@ -575,6 +585,25 @@ def test_a_picked_row_stays_marked_as_the_list_narrows_and_pressing_it_again_unp
 
     expect(row).to_have_attribute("aria-pressed", "false")
     expect(page.locator("#add-picked")).to_be_disabled()
+
+
+def test_more_matches_than_one_page_are_counted_under_the_list(page, store):
+    store.total = 1200
+
+    page.get_by_role("button", name="Add cards").click()
+
+    expect(page.locator("#picker-note")).to_have_text(
+        "Showing 1 of 1,200 matches — narrow the search to see the rest")
+
+
+def test_a_failed_search_says_why_and_leaves_no_earlier_row_to_pick(page):
+    page.get_by_role("button", name="Add cards").click()
+    expect(page.locator("#picker-cards .picker-card")).to_have_count(1)
+
+    page.fill("#picker-search", "(")
+
+    expect(page.locator("#picker-note")).to_have_text("Search failed: unbalanced parenthesis")
+    expect(page.locator("#picker-cards .picker-card")).to_have_count(0)
 
 
 def test_the_free_copies_can_be_tapped_on_a_phone(browser, store):
