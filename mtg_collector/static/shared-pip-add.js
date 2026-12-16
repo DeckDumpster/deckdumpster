@@ -33,11 +33,7 @@ function createPipAdder(page) {
      the overlay is still active. */
   let _modalCard = null;
 
-  /* Serialises network requests per (printing_id, finish) so that a minus fired
-     before a preceding plus has settled cannot issue its GET-copies against an
-     empty server-side collection and spuriously fail. Optimistic DOM updates
-     still happen synchronously before queueing, so the UI remains instant. */
-  const _stepQueue = new Map();
+  const send = createCopyQueue();
 
   function open(card) {
     _modalCard = card;
@@ -135,13 +131,7 @@ function createPipAdder(page) {
   /* One step of one finish: +1 from a pip click or the modal's +, -1 from the
      modal's -. Optimistic, because a pass over a binder is a run of these and
      waiting on each one is what makes a four-click flow unusable for it. A
-     failure rolls the step back and says so where it was clicked.
-
-     The network portion is serialised via _stepQueue: each request waits for
-     the previous one on the same (printing_id, finish) to settle before
-     issuing. Without this a minus fired before a preceding plus's POST has
-     landed calls GET /api/collection/copies against an empty collection, gets
-     nothing, and rolls back — painting the count back to 2 instead of 1. */
+     failure rolls the step back and says so where it was clicked. */
   async function change(card, finish, delta) {
     const entry = card.owned.find(o => o.finish === finish);
     if (!entry) return;
@@ -151,63 +141,24 @@ function createPipAdder(page) {
     applyDelta(card, finish, delta);
     syncModal(card);
 
-    const key = `${card.printing_id}:${finish}`;
-    const prev = _stepQueue.get(key) ?? Promise.resolve();
-    let settle;
-    _stepQueue.set(key, new Promise(r => (settle = r)));
-
-    try {
-      await prev;
-      const result = delta > 0 ? await postAdd(card, finish) : await postRemove(card, finish);
-      if (result.ok) {
-        if (delta > 0 && page.onAdded) page.onAdded(result.result);
-        return;
-      }
-
-      const tiles = applyDelta(card, finish, -delta);
-      syncModal(card);
-
-      if (showing(card)) modalError(result.message);
-      for (const tile of tiles) {
-        const note = document.createElement('div');
-        note.className = 'pip-error';
-        note.textContent = result.message;
-        tile.appendChild(note);
-      }
-    } finally {
-      settle();
-    }
-  }
-
-  function postAdd(card, finish) {
-    return postAddCopy({
-      printing_id: card.printing_id,
-      finish,
+    const result = await send(card.printing_id, finish, delta, {
       condition: _condition,
       ...(page.addFields ? page.addFields() : {}),
     });
-  }
+    if (result.ok) {
+      if (delta > 0 && page.onAdded) page.onAdded(result.result);
+      return;
+    }
 
-  /* The minus step. There is no "remove one copy of this printing" endpoint and
-     there should not be one: a copy is a row with its own condition, price,
-     order and history, so the copy to remove has to be named. Name the most
-     recently acquired one of that finish — /api/collection/copies orders by
-     acquired_at DESC — which is the copy the plus step just added, so a mis-step
-     undoes itself. */
-  async function postRemove(card, finish) {
-    const p = new URLSearchParams({printing_id: card.printing_id, finish, status: 'owned'});
-    try {
-      const res = await fetch(`/api/collection/copies?${p}`);
-      const copies = await res.json();
-      if (!res.ok) return {ok: false, message: copies.error || `HTTP ${res.status}`};
-      if (!copies.length) return {ok: false, message: 'No copy to remove'};
+    const tiles = applyDelta(card, finish, -delta);
+    syncModal(card);
 
-      const del = await fetch(`/api/collection/${copies[0].id}?confirm=true`, {method: 'DELETE'});
-      const body = await del.json();
-      if (!del.ok) return {ok: false, message: body.error || `HTTP ${del.status}`};
-      return {ok: true};
-    } catch (err) {
-      return {ok: false, message: 'Network error'};
+    if (showing(card)) modalError(result.message);
+    for (const tile of tiles) {
+      const note = document.createElement('div');
+      note.className = 'pip-error';
+      note.textContent = result.message;
+      tile.appendChild(note);
     }
   }
 

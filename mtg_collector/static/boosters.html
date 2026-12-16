@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>Boosters — deckdumpster</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* Page layout only, in tokens. One page for /crack and /sheets, as two tabs that share the
+   set and product. */
+.bhead { padding: var(--space-4) var(--space-4) 0; display: flex; gap: var(--space-3); align-items: end; flex-wrap: wrap; }
+.bhead h1 { margin: 0; font-size: var(--text-xl); flex-basis: 100%; }
+.setpick { position: relative; flex: 0 1 300px; }
+.setpick .field { width: 100%; padding-left: 38px; }
+.setpick .ss { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: var(--text-md); scale: 1.125; }
+.setpick .sugg { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px var(--shadow); max-height: 320px; overflow: auto; }
+.setpick .sugg button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; gap: var(--space-2); align-items: center; width: 100%; padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
+.setpick .sugg button.on { background: var(--surface-2); }
+@media (hover: hover) { .setpick .sugg button:hover { background: var(--surface-2); } }
+.setpick .sugg .ss { position: static; transform: none; scale: 1; }
+.setpick .sugg .muted { margin-left: auto; font-size: var(--text-xs); }
+.setpick .sugg p { padding: var(--space-3); margin: 0; }
+.tabs { margin-top: var(--space-3); }
+.packbar { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; padding: var(--space-3) var(--space-4); }
+.packbar .facts { color: var(--text-muted); font-size: var(--text-sm); margin-right: auto; display: flex; gap: var(--space-1) var(--space-3); flex-wrap: wrap; }
+.packbar .facts b { color: var(--text); font-weight: var(--weight-strong); }
+.packbar label.inline { display: flex; gap: var(--space-1); align-items: center; font-size: var(--text-sm); }
+.cols { display: inline-flex; align-items: center; gap: 2px; }
+.cols .num { min-width: 2ch; text-align: center; font-size: var(--text-sm); }
+.visit { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; padding: 0 var(--space-4) var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
+.visit .select { min-height: 28px; font-size: var(--text-xs); }
+.open { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--space-4); padding: 0 var(--space-4) var(--space-12); align-items: start; }
+.bgrid { display: grid; grid-template-columns: repeat(var(--gcols, 5), minmax(0, 1fr)); gap: var(--space-3); }
+.bt .art .frame { height: 100%; border-radius: inherit; }
+.bt .art .frame > img { height: 100%; border-radius: inherit; }
+.bt .art .back { position: absolute; inset: 0; background: var(--card-back); border: 6px solid var(--card-back-edge); border-radius: inherit; }
+.bt.picked .art { outline: 3px solid var(--accent); outline-offset: 2px; }
+.bt .art .pk { position: absolute; z-index: 2; left: 0; right: 0; top: 40%; text-align: center; background: var(--accent); color: var(--accent-ink); font-size: var(--text-xs); font-weight: var(--weight-strong); padding: 2px 0; letter-spacing: .08em; }
+.bt .art .tr { z-index: 2; }
+.bt .art.foilwash::after { content: ''; position: absolute; inset: 0; background: var(--pip-foil); opacity: .2; mix-blend-mode: screen; pointer-events: none; }
+.bt .art .rate { position: absolute; z-index: 2; right: var(--space-1); top: var(--space-1); }
+.bt .pip-error { color: var(--danger); font-size: var(--text-xs); }
+.picks { position: sticky; top: 64px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); display: grid; gap: var(--space-2); }
+.picks h2 { margin: 0; font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
+.picks h2 .end { margin-left: auto; }
+.picks .none { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.picks .acts { display: flex; gap: var(--space-2); }
+.pick { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto; gap: var(--space-2); align-items: center; font-size: var(--text-sm); }
+.pick img { width: 28px; height: 39px; object-fit: cover; border-radius: var(--radius-sm); }
+.pick small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.pick .x { all: unset; cursor: pointer; color: var(--text-muted); padding: 0 var(--space-1); }
+/* Sheets. */
+.sheets { padding: var(--space-2) var(--space-4) var(--space-12); display: grid; gap: var(--space-3); }
+.vtable { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.vtable th, .vtable td { text-align: left; padding: var(--space-2); border-top: 1px solid var(--border); vertical-align: top; }
+.vtable th { color: var(--text-muted); font-size: var(--text-xs); font-weight: var(--weight-strong); border-top: 0; }
+.vpill { display: inline-flex; gap: 4px; margin: 0 4px 4px 0; padding: 2px var(--space-2); border-radius: var(--radius-pill); background: var(--surface-2); font-size: var(--text-xs); }
+.vpill.foil { background: color-mix(in srgb, var(--pip-foil-edge) 22%, transparent); }
+.sec { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.sec > button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; width: 100%; padding: var(--space-3) var(--space-4); }
+.sec > button:focus-visible { outline: 2px solid var(--accent); }
+.sec > button h2 { margin: 0; font-size: var(--text-md); }
+.sec > button .meta { color: var(--text-muted); font-size: var(--text-xs); }
+.sec > button .meta .badge { height: 16px; }
+.sec > button .arrow { margin-left: auto; color: var(--text-muted); }
+.sec .body { padding: 0 var(--space-4) var(--space-4); display: grid; gap: var(--space-3); }
+.sec .sub h3 { margin: 0 0 var(--space-2); font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
+/* What this page adds to the card sheet. */
+.addrows { display: grid; gap: var(--space-2); justify-items: start; }
+.addrow { display: flex; align-items: center; gap: var(--space-3); }
+.addrow .fin { width: 72px; }
+.addrows .err { color: var(--danger); font-size: var(--text-xs); }
+.prices { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-sm); }
+.prices a { color: var(--accent); }
+@media (max-width: 899px) { .open { grid-template-columns: minmax(0, 1fr); } .picks { position: static; } }
+@media (max-width: 599px) {
+  .bhead, .packbar, .visit { padding-left: var(--space-3); padding-right: var(--space-3); }
+  .setpick { flex: 1 1 100%; }
+  .open, .sheets { padding: 0 var(--space-3) var(--space-12); }
+  .bgrid { gap: var(--space-2); }
+  .bt .pips .pr { display: none; }
+  .pip { min-width: 26px; height: 26px; }
+  .packbar .cols { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="site" data-current="/sets"></div>
+
+<div class="bhead">
+  <h1>Boosters</h1>
+  <div class="setpick"><i class="ss" id="setmark"></i><input class="field" id="set-input" autocomplete="off" aria-label="Set" placeholder="Loading sets..." disabled><div class="sugg" id="set-dropdown" hidden></div></div>
+  <div class="seg" role="group" aria-label="Product" id="products" hidden></div>
+</div>
+<div class="tabs" role="tablist" id="tabs"></div>
+<main id="main"></main>
+
+<script src="/static/components.js"></script>
+<script src="/static/copy-status.js"></script>
+<script src="/static/card-parts.js"></script>
+<script src="/static/shared-add-copy.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc, money = DD.money;
+const phone = matchMedia('(max-width: 599px)');
+const FINISH = { nonfoil: ['N', 'Non-foil'], foil: ['F', 'Foil'], etched: ['E', 'Etched'] };
+const RORDER = ['mythic', 'rare', 'uncommon', 'common', 'special', 'bonus'];
+const SHEETNAME = { sfcCommon: 'Common', basic: 'Basic land', sfcUncommon: 'Uncommon', dfc: 'Double-faced', sfcRareMythic: 'Rare and mythic', foil: 'Foil' };
+const pretty = k => SHEETNAME[k] || k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase());
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const PICKS_KEY = 'crackPackPicks', COLS_KEY = 'crackPackGridCols', COLS_MAX = 12;
+
+/* A link names its state after the # (today's form) or in the query string. */
+const query = new URLSearchParams(location.search);
+const link = new URLSearchParams([...query, ...new URLSearchParams(location.hash.slice(1))]);
+let K = query.get('k') || (location.pathname === '/sheets' ? 'sheets' : 'open');
+
+let SETS = [], settings = {}, prices = 'Prices:';
+const S = { set: null, product: '', products: [], surprise: true, cond: ADD_COPY_CONDITIONS[0],
+  cols: +localStorage.getItem(COLS_KEY) || (phone.matches ? 3 : 5) };
+let pack = null, opening = false;
+/* The sheets on screen: the folded read, plus each opened sheet's cards once they arrive. */
+let sheets = null, sheetsError = null, sheetsAsked = '', sheetsAbort = null;
+const openSheets = new Set();
+let variantsShut = false;
+let picks = JSON.parse(localStorage.getItem(PICKS_KEY) || '[]');
+/* Every card a tile draws, by the tile's data-k. */
+const CARDS = new Map();
+const errors = new Map();
+const step = createCopyQueue();
+/* One batch a visit, fixed by the first add; its id is known once an add lands. */
+let batch = null, batchId = null, added = 0;
+let sheetCard = null, sheetView = null;
+
+const setOf = code => SETS.find(s => s.code.toLowerCase() === String(code).toLowerCase());
+
+// ── Prices ─────────────────────────────────────────────────
+const sources = () => (settings.price_sources || 'tcg,ck').split(',');
+const tcgUrl = c => `https://www.tcgplayer.com/search/magic/product?q=${encodeURIComponent(c.name)}`;
+/* The one price a tile, the pack's total and a pick show. */
+function price(c) {
+  if (sources().includes('tcg') && c.tcg_price) return { value: +c.tcg_price, url: tcgUrl(c), vendor: 'TCGplayer market' };
+  if (sources().includes('ck') && c.ck_price) return { value: +c.ck_price, url: c.ck_url, vendor: 'Card Kingdom' };
+  return null;
+}
+const total = cards => cards.reduce((sum, c) => sum + (price(c)?.value || 0), 0);
+function priceLink(c) {
+  const p = price(c);
+  if (!p) return '';
+  return p.url ? `<a class="pr num" href="${esc(p.url)}" target="_blank" rel="noopener" title="${p.vendor}">${money(p.value)}</a>`
+    : `<span class="pr num" title="${p.vendor}">${money(p.value)}</span>`;
+}
+
+function age(iso) {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 864e5);
+  return days < 1 ? 'today' : `${days}d ago`;
+}
+
+// ── The set and product ────────────────────────────────────
+const label = s => `${s.name} (${s.code.toUpperCase()})`;
+function showSet() {
+  const s = S.set && setOf(S.set);
+  $('set-input').value = s ? label(s) : '';
+  $('setmark').className = s ? `ss ss-${s.code.toLowerCase()}` : 'ss';
+}
+function renderProducts() {
+  $('products').hidden = !S.products.length;
+  $('products').innerHTML = S.products.map(p => `<button type="button" data-product="${esc(p)}" aria-pressed="${S.product === p}">${esc(cap(p))}</button>`).join('');
+}
+function renderTabs() {
+  $('tabs').innerHTML = [['open', 'Open a pack'], ['sheets', 'Sheets']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${K === k}" data-tab="${k}">${l}</button>`).join('');
+  document.title = `${K === 'open' ? 'Open a pack' : 'Booster sheets'} — deckdumpster`;
+}
+function suggest(q) {
+  q = q.trim().toLowerCase();
+  const found = q ? SETS.filter(s => s.code.toLowerCase().includes(q) || s.name.toLowerCase().includes(q))
+    .sort((a, b) => (b.code.toLowerCase() === q) - (a.code.toLowerCase() === q)) : SETS;
+  const box = $('set-dropdown');
+  box.hidden = false;
+  box.classList.add('open');
+  box.innerHTML = found.map(s => `<button type="button" tabindex="-1" data-set="${esc(s.code)}"><i class="ss ss-${esc(s.code.toLowerCase())}"></i>${esc(s.name)}<span class="muted">${esc(s.code.toUpperCase())}</span></button>`).join('')
+    || '<p class="muted">No set with booster data matches.</p>';
+}
+function shutList() {
+  $('set-dropdown').hidden = true;
+  $('set-dropdown').classList.remove('open');
+}
+
+async function chooseSet(code, preferred) {
+  S.set = code;
+  S.products = [];
+  S.product = '';
+  showSet();
+  shutList();
+  render();
+  const res = await fetch(`/api/products?set=${encodeURIComponent(code)}`);
+  const products = await res.json();
+  if (S.set !== code) return;
+  if (!res.ok) { DD.toast(products.error); return; }
+  S.products = products;
+  chooseProduct(products.includes(preferred) ? preferred : products[0] || '');
+}
+function chooseProduct(product) {
+  S.product = product;
+  writeAddress();
+  render();
+}
+
+// ── The address ────────────────────────────────────────────
+function writeAddress() {
+  if (!S.set || !S.product) return;
+  let hash = `set=${encodeURIComponent(S.set)}&product=${encodeURIComponent(S.product)}`;
+  if (pack && pack.set === S.set && pack.product === S.product) {
+    const up = pack.cards.map((_, i) => i).filter(i => !pack.down.has(i));
+    hash += `&seed=${pack.seed}&surprise=${pack.surprise ? 1 : 0}&revealed=${up.join(',')}`;
+  }
+  history.replaceState(null, '', `${location.pathname}${location.search}#${hash}`);
+}
+
+// ── A tile: the art (face down until turned over), then the pips ──
+const isDown = c => c.index != null && pack.down.has(c.index);
+function tile(c) {
+  const key = c.key;
+  if (isDown(c)) {
+    return `<div class="bt down" data-k="${key}"><div class="art" data-art tabindex="0" title="Turn it over" aria-label="Turn a card over"><span class="back"></span></div><div class="pips"></div></div>`;
+  }
+  const inPack = c.index != null, picked = inPack && pickAt(c.index) >= 0;
+  const treat = DD.card.treatTags({ ...c, full_art: c.is_full_art });
+  const marks = (c.foil ? '<span class="badge">Foil</span>' : '') + treat;
+  const pips = (c.owned || []).map(({ finish, qty }) => {
+    const [letter, name] = FINISH[finish];
+    return `<button type="button" class="pip ${finish}${qty ? ' on' : ''}" data-pip="${finish}" title="${name}: ${qty} owned. Tap to add one" aria-label="Add a ${name.toLowerCase()} copy (${qty} held)">${qty > 1 ? qty : letter}</button>`;
+  }).join('');
+  const rate = c.pull_rate == null ? '' : `<span class="badge rate num">${(c.pull_rate * 100).toFixed(c.pull_rate < .01 ? 2 : 1)}%</span>`;
+  const error = errors.get(c.printing_id);
+  return `<div class="bt${picked ? ' picked' : ''}" data-k="${key}" data-printing-id="${esc(c.printing_id)}"><div class="art${c.foil ? ' foilwash' : ''}" data-art tabindex="0" title="${esc(c.name)}">
+      ${DD.frame({ ...c, set: c.set_code, foil: 0 }, { browsing: c.browsing })}
+      ${picked ? '<span class="pk">PICKED</span>' : ''}${marks ? `<span class="tr">${marks}</span>` : ''}${rate}</div>
+    <div class="pips"><span class="cn">#${esc(c.collector_number)}</span>${pips}${inPack ? `<button type="button" class="pip" data-info title="Card details" aria-label="Details of ${esc(c.name)}">i</button>` : ''}${priceLink(c)}</div>
+    ${error ? `<div class="pip-error">${esc(error)}</div>` : ''}</div>`;
+}
+function repaint(match) {
+  for (const node of document.querySelectorAll('.bt[data-k]')) {
+    const c = CARDS.get(node.dataset.k);
+    if (match(c)) node.outerHTML = tile(c);
+  }
+}
+
+// ── Picks ──────────────────────────────────────────────────
+const pickAt = index => picks.findIndex(p => p.printing_id === pack.cards[index].printing_id && p._packIndex === index);
+function savePicks() { localStorage.setItem(PICKS_KEY, JSON.stringify(picks)); }
+function pickOf(c) { return { ...c, key: undefined, _packIndex: c.index, _packSetCode: c.browsing }; }
+function togglePick(c) {
+  const at = pickAt(c.index);
+  if (at >= 0) picks.splice(at, 1);
+  else picks.push(pickOf(c));
+  savePicks();
+  render();
+}
+function picksPanel() {
+  const sum = total(picks);
+  return `<aside class="picks"><h2>Picks <span class="muted num" id="pick-count">${picks.length}</span>${sum ? `<span class="end num" id="pick-total">${money(sum)}</span>` : ''}</h2>
+    ${picks.length ? picks.map((c, i) => `<div class="pick"><img src="${esc(c.image_uri.replace('/normal/', '/small/'))}" alt=""><span>${esc(c.name)}<small>${esc(c.set_code.toUpperCase())} #${esc(c.collector_number)}${c.foil ? ' · foil' : ''}</small></span><span class="num muted">${price(c) ? money(price(c).value) : ''}</span><button type="button" class="x" data-unpick="${i}" aria-label="Remove ${esc(c.name)}">✕</button></div>`).join('')
+      + '<div class="acts"><button type="button" class="btn" data-act="copypicks">Copy</button><button type="button" class="btn btn-ghost" data-act="clearpicks">Clear all</button></div>'
+      : '<p class="none">Tap a card face up to pick it. Picks are kept on this device until you clear them.</p>'}</aside>`;
+}
+
+// ── Open a pack ────────────────────────────────────────────
+function packFacts() {
+  if (!pack) return 'Select a set and open a pack';
+  const sum = total(pack.cards);
+  return `<span><b>${esc(pack.set.toUpperCase())}</b> ${esc(pack.product)}</span><span><b class="num">${pack.cards.length}</b> cards</span>
+    <span title="This pack's make-up comes up ${pack.weight} times in ${pack.totalWeight}">variant ${pack.variant + 1}, ${Math.round(pack.weight / pack.totalWeight * 100)}%</span>${sum ? `<span class="num">${money(sum)}</span>` : ''}<span id="prices-status">${prices}</span>`;
+}
+function visitLine() {
+  return added || batchId != null
+    ? `<b class="num">${added}</b> added this visit, in one batch${batchId != null ? ` · <a id="batch-link" href="/batches/${batchId}">Review this pass →</a>` : ''}`
+    : 'Nothing added yet';
+}
+const conditionSelect = id => conditionSelectHtml(id, S.cond).replace('<select ', '<select class="select" data-cond ');
+function renderOpen() {
+  return `<div class="packbar"><span class="facts" id="pack-header">${packFacts()}</span>
+      <label class="inline"><input type="checkbox" id="surprise"${S.surprise ? ' checked' : ''}> Surprise</label>
+      <button type="button" class="btn" data-act="reveal" id="reveal-all-btn"${pack?.down.size ? '' : ' disabled'}>Reveal all</button>
+      <span class="cols" role="group" aria-label="Cards a row"><button type="button" class="btn btn-icon btn-ghost" data-cols="-1" aria-label="Fewer a row"${S.cols > 1 ? '' : ' disabled'}>−</button><span class="num" id="col-count">${S.cols}</span><button type="button" class="btn btn-icon btn-ghost" data-cols="1" aria-label="More a row"${S.cols < COLS_MAX ? '' : ' disabled'}>+</button></span>
+      <button type="button" class="btn btn-primary" data-act="openpack" id="open-btn"${S.product && !opening ? '' : ' disabled'}>Open a pack</button></div>
+    <div class="visit"><span>A tap on a pip adds a copy in</span>${conditionSelect('cond')}<span class="visit-line">${visitLine()}</span></div>
+    <div class="open"><div class="bgrid" id="pack-grid" style="--gcols:${S.cols}">${pack ? pack.cards.map(tile).join('') : ''}</div>${picksPanel()}</div>`;
+}
+
+async function openPack(seed, revealed) {
+  const set = S.set, product = S.product;
+  if (!product || opening) return;
+  opening = true;
+  render();
+  const body = { set_code: set, product };
+  if (seed != null) body.seed = seed;
+  const res = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const result = await res.json();
+  opening = false;
+  if (!res.ok) { DD.toast(result.error); render(); return; }
+  if (S.set !== set || S.product !== product) { render(); return; }
+  for (const key of CARDS.keys()) if (key.startsWith('p')) CARDS.delete(key);
+  errors.clear();
+  const cards = result.cards.map((c, i) => ({ ...c, key: `p${i}`, index: i, browsing: result.set_code }));
+  cards.forEach(c => CARDS.set(c.key, c));
+  const down = new Set(cards.map(c => c.index).filter(i => revealed ? !revealed.has(i) : S.surprise));
+  pack = { set, product, seed: result.seed, surprise: S.surprise, variant: result.variant_index,
+    weight: result.variant_weight, totalWeight: result.total_weight, cards, down };
+  writeAddress();
+  render();
+}
+
+// ── Sheets ─────────────────────────────────────────────────
+const sheetsUrl = (set, product, more) => `/api/sheets?set=${encodeURIComponent(set)}&product=${encodeURIComponent(product)}&${more}`;
+
+/* The folded sheets of the chosen product, read once. The newest choice wins, and what is on
+   screen stays until it arrives. */
+async function loadSheets() {
+  const set = S.set, product = S.product, asked = `${set} ${product}`;
+  if (!product || sheetsAsked === asked) return;
+  sheetsAsked = asked;
+  sheetsAbort?.abort();
+  const controller = sheetsAbort = new AbortController();
+  let data, ok;
+  try {
+    const res = await fetch(sheetsUrl(set, product, 'cards=0'), { signal: controller.signal });
+    ok = res.ok;
+    data = await res.json();
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    throw e;
+  }
+  if (sheetsAsked !== asked) return;
+  for (const key of CARDS.keys()) if (key.startsWith('s')) CARDS.delete(key);
+  openSheets.clear();
+  variantsShut = false;
+  sheetsError = ok ? null : data.error;
+  sheets = ok ? { set, product, data, cards: new Map() } : null;
+  render();
+  const wanted = (link.get('open') || '').split(',').filter(k => sheets?.data.sheets[k]);
+  link.delete('open');
+  wanted.forEach(openSheet);
+}
+
+/* One sheet's cards, read the first time it is opened. */
+async function openSheet(name) {
+  openSheets.add(name);
+  const shown = sheets;
+  render();
+  if (shown.cards.has(name)) return;
+  shown.cards.set(name, null);
+  let res, data;
+  try {
+    res = await fetch(sheetsUrl(shown.set, shown.product, `sheet=${encodeURIComponent(name)}`), { signal: sheetsAbort.signal });
+    data = await res.json();
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    throw e;
+  }
+  /* A later choice of product wins, whether or not its sheets have arrived. */
+  if (sheets !== shown || sheetsAsked !== `${shown.set} ${shown.product}`) return;
+  if (!res.ok) { shown.cards.delete(name); DD.toast(data.error); return; }
+  const cards = data.sheets[name].cards.map((c, i) => ({ ...c, key: `s-${name}-${i}`, browsing: data.set_code }));
+  cards.forEach(c => CARDS.set(c.key, c));
+  shown.cards.set(name, cards);
+  render();
+}
+
+/* Within a sheet, cards by set, rarity and weight: the main set first, then by rarity, the
+   heavier first. */
+function subgroups(cards, sheet) {
+  const by = new Map();
+  for (const c of cards) {
+    const key = `${c.set_code}|${c.rarity}|${c.weight}`;
+    if (!by.has(key)) by.set(key, { set: c.set_code, rarity: c.rarity, weight: c.weight, cards: [] });
+    by.get(key).cards.push(c);
+  }
+  const main = sheets.set.toLowerCase();
+  const guest = g => g.set.toLowerCase() !== main;
+  return [...by.values()].sort((a, b) => guest(a) - guest(b) || RORDER.indexOf(a.rarity) - RORDER.indexOf(b.rarity) || b.weight - a.weight)
+    .map(g => ({ ...g, label: `${guest(g) ? g.set.toUpperCase() + ' ' : ''}${cap(g.rarity)}: ${g.weight}/${sheet.total_weight} each (${(g.weight / sheet.total_weight * 100).toFixed(2)}%) · ${g.cards.length} cards` }));
+}
+
+function sheetSection(name, sheet) {
+  const open = openSheets.has(name);
+  const used = sheets.data.variants.filter(v => v.contents[name]).map(v => v.index + 1);
+  const cards = sheets.cards.get(name);
+  const body = !open ? '' : `<div class="body">${cards ? subgroups(cards, sheet).map(g => `<div class="sub"><h3>${esc(g.label)}</h3><div class="bgrid" style="--gcols:${S.cols + 1}">${g.cards.map(tile).join('')}</div></div>`).join('') : '<p class="muted">Loading…</p>'}</div>`;
+  return `<section class="sec" data-sheet="${esc(name)}"><button type="button" data-sec="${esc(name)}" aria-expanded="${open}"><h2>${esc(pretty(name))}</h2><span class="meta">${sheet.card_count} cards${sheet.foil ? ' · <span class="badge">Foil</span>' : ''} · ${used.length > 5 ? `${used.length} variants` : `variant${used.length === 1 ? '' : 's'} ${used.join(', ')}`}</span><span class="arrow">${open ? '▾' : '▸'}</span></button>${body}</section>`;
+}
+
+function renderSheets() {
+  if (sheetsError) return `<div class="empty"><p>${esc(sheetsError)}</p></div>`;
+  if (!sheets) {
+    return S.set ? '' : '<div class="empty"><p>No booster sheets yet.</p><button type="button" class="btn" data-act="chooseset">Choose a set</button></div>';
+  }
+  const { variants, sheets: all } = sheets.data;
+  const table = variantsShut ? '' : `<div class="body"><table class="vtable"><thead><tr><th>#</th><th>Chance</th><th>Contents</th></tr></thead><tbody>${variants.map(v => `<tr><td class="num">${v.index + 1}</td><td class="num">${(v.probability * 100).toFixed(1)}%</td>
+    <td>${Object.entries(v.contents).map(([k, n]) => `<span class="vpill${all[k]?.foil ? ' foil' : ''}"><b class="num">${n}×</b> ${esc(pretty(k))}</span>`).join('')}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="sheets"><section class="sec" data-variants><button type="button" data-sec="" aria-expanded="${!variantsShut}"><h2>Variants</h2><span class="meta">${variants.length} make-ups of a pack</span><span class="arrow">${variantsShut ? '▸' : '▾'}</span></button>${table}</section>
+    ${Object.entries(all).map(([k, sheet]) => sheetSection(k, sheet)).join('')}</div>`;
+}
+
+function render() {
+  renderProducts();
+  renderTabs();
+  $('main').innerHTML = K === 'open' ? renderOpen() : renderSheets();
+  if (K === 'sheets') loadSheets();
+}
+
+// ── Adding ─────────────────────────────────────────────────
+/* Repaint the printing's tiles, and the card sheet if it is showing that printing. */
+function redraw(printingId) {
+  repaint(c => c.printing_id === printingId);
+  if (sheetCard?.printing_id === printingId && sheetView.el.isConnected) sheetView.refresh();
+}
+
+async function change(card, finish, delta) {
+  const entry = card.owned.find(o => o.finish === finish);
+  if (!entry || (delta < 0 && !entry.qty)) return;
+  const id = card.printing_id;
+  const set = setOf(S.set);
+  batch ||= { batch_uuid: crypto.randomUUID(), batch_type: 'binder_click', name: `${set.name} boosters`, set_code: set.code.toLowerCase() };
+  errors.delete(id);
+  /* The sheet's card may not be in CARDS after a new pack: count it once. */
+  const held = new Set([...CARDS.values(), card].filter(c => c.printing_id === id).map(c => c.owned));
+  const bump = d => held.forEach(owned => { owned.find(o => o.finish === finish).qty += d; });
+  bump(delta);
+  redraw(id);
+  const result = await step(id, finish, delta, { condition: S.cond, source: 'binder', batch });
+  if (!result.ok) {
+    bump(-delta);
+    errors.set(id, result.message);
+    redraw(id);
+    return;
+  }
+  added = Math.max(0, added + delta);
+  if (delta > 0) batchId = result.result.batch_id ?? batchId;
+  const line = document.querySelector('.visit-line');
+  if (line) line.innerHTML = visitLine();
+  DD.toast(delta > 0 ? `Added ${card.name}, ${FINISH[finish][1].toLowerCase()}, ${S.cond}`
+    : `Removed a ${FINISH[finish][1].toLowerCase()} ${card.name}: the copy added last`);
+}
+
+// ── The card sheet ─────────────────────────────────────────
+function sheetExtra() {
+  const c = sheetCard;
+  const links = [c.tcg_price && `<a href="${esc(tcgUrl(c))}" target="_blank" rel="noopener">TCGplayer ${money(c.tcg_price)}</a>`,
+    c.ck_url && `<a href="${esc(c.ck_url)}" target="_blank" rel="noopener">Card Kingdom${c.ck_price ? ' ' + money(c.ck_price) : ''}</a>`].filter(Boolean);
+  const rows = c.owned.map(({ finish, qty }) => `<div class="addrow"><span class="fin">${FINISH[finish][1]}</span><span class="stepper"><button type="button" data-step="-1" data-fin="${finish}" aria-label="One fewer ${finish}"${qty ? '' : ' disabled'}>−</button><span data-count="${finish}">${qty}</span><button type="button" data-step="1" data-fin="${finish}" aria-label="One more ${finish}">+</button></span></div>`).join('');
+  const error = errors.get(c.printing_id);
+  return `${links.length ? `<section class="sect"><div class="prices">${links.join('')}</div></section>` : ''}
+    <section class="sect"><div class="sect-head"><h2>Add to the collection</h2></div>
+    <div class="addrows">${conditionSelect('sheet-cond')}${rows}${error ? `<div class="err">${esc(error)}</div>` : ''}
+    ${c.index != null && pack?.cards[c.index] === c ? `<button type="button" class="btn" data-pickone>${pickAt(c.index) >= 0 ? 'Unpick' : 'Pick'}</button>` : ''}</div></section>`;
+}
+function openCard(c, opener) {
+  sheetCard = c;
+  sheetView = DD.card.sheet.open({ ...c, set: c.set_code.toUpperCase(), set_code: c.set_code.toLowerCase(), cn: c.collector_number, full_art: c.is_full_art },
+    { extra: sheetExtra }, { opener });
+}
+
+// ── Events ─────────────────────────────────────────────────
+function turnOver(c) {
+  pack.down.delete(c.index);
+  writeAddress();
+  render();
+}
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (sheetView?.el.contains(t)) {
+    const stp = t.closest('[data-step]');
+    if (stp) change(sheetCard, stp.dataset.fin, +stp.dataset.step);
+    else if (t.closest('[data-pickone]')) { togglePick(sheetCard); sheetView.close(); }
+    return;
+  }
+  const set = t.closest('[data-set]');
+  if (set) { $('set-input').blur(); return chooseSet(set.dataset.set); }
+  if (!t.closest('.setpick')) shutList();
+  const product = t.closest('[data-product]');
+  if (product) return chooseProduct(product.dataset.product);
+  const tab = t.closest('[data-tab]');
+  if (tab) {
+    K = tab.dataset.tab;
+    query.set('k', K);
+    history.replaceState(null, '', `${location.pathname}?${query}${location.hash}`);
+    return render();
+  }
+  const sec = t.closest('[data-sec]');
+  if (sec) {
+    const name = sec.dataset.sec;
+    if (!name) variantsShut = !variantsShut;
+    else if (!openSheets.delete(name)) return openSheet(name);
+    return render();
+  }
+  const cols = t.closest('[data-cols]');
+  if (cols) {
+    S.cols = Math.max(1, Math.min(COLS_MAX, S.cols + +cols.dataset.cols));
+    localStorage.setItem(COLS_KEY, S.cols);
+    return render();
+  }
+  const unpick = t.closest('[data-unpick]');
+  if (unpick) { picks.splice(+unpick.dataset.unpick, 1); savePicks(); return render(); }
+  const act = t.closest('[data-act]')?.dataset.act;
+  if (act === 'reveal') { pack.down.clear(); writeAddress(); return render(); }
+  if (act === 'openpack') return openPack();
+  if (act === 'clearpicks') { picks = []; savePicks(); return render(); }
+  if (act === 'copypicks') {
+    const lines = picks.map(c => `1 ${c.name} (${c.set_code.toUpperCase()}) ${c.collector_number}`);
+    return navigator.clipboard.writeText(lines.join('\n')).then(() => DD.toast(`Copied ${lines.length} pick${lines.length === 1 ? '' : 's'}`));
+  }
+  if (act === 'chooseset') return $('set-input').focus();
+  const node = t.closest('.bt[data-k]');
+  if (!node || t.closest('a')) return;
+  const card = CARDS.get(node.dataset.k);
+  const pip = t.closest('[data-pip]');
+  if (pip) return change(card, pip.dataset.pip, 1);
+  if (t.closest('[data-info]')) return openCard(card, t.closest('[data-info]'));
+  if (!t.closest('[data-art]')) return;
+  if (card.index == null) return openCard(card, t.closest('[data-art]'));
+  return isDown(card) ? turnOver(card) : togglePick(card);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('.bt [data-art]')) { e.preventDefault(); e.target.click(); }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'surprise') S.surprise = e.target.checked;
+  if (e.target.matches('[data-cond]')) {
+    S.cond = e.target.value;
+    document.querySelectorAll('[data-cond]').forEach(select => { select.value = S.cond; });
+  }
+});
+
+const input = $('set-input');
+const openList = () => { input.select(); suggest(''); };
+input.addEventListener('focus', openList);
+input.addEventListener('click', () => { if ($('set-dropdown').hidden) openList(); });
+input.addEventListener('input', () => suggest(input.value));
+input.addEventListener('blur', () => { shutList(); showSet(); });
+/* A press on the list must not blur the field before its click lands. */
+$('set-dropdown').addEventListener('mousedown', e => e.preventDefault());
+input.addEventListener('keydown', e => {
+  const items = [...$('set-dropdown').querySelectorAll('button')], at = items.findIndex(b => b.classList.contains('on'));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!items.length) return;
+    const next = items[at < 0 ? 0 : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
+    items[at]?.classList.remove('on');
+    next.classList.add('on');
+    next.scrollIntoView({ block: 'nearest' });
+  }
+  if (e.key === 'Enter') { e.preventDefault(); if (!$('set-dropdown').hidden) (items[at] || items[0])?.click(); }
+  if (e.key === 'Escape') { shutList(); input.blur(); }
+});
+
+// ── Init ───────────────────────────────────────────────────
+async function init() {
+  render();
+  const json = url => fetch(url).then(r => r.json());
+  const [sets, config, status] = await Promise.all([json('/api/sets'), json('/api/settings'), json('/api/prices-status')]);
+  SETS = sets;
+  settings = config;
+  prices = `Prices: ${status.available ? age(status.last_modified) : 'not loaded'}`;
+  input.disabled = false;
+  input.placeholder = 'Search sets';
+  const found = link.get('set') && setOf(link.get('set'));
+  if (!found) return render();
+  S.surprise = link.get('surprise') !== '0';
+  await chooseSet(found.code, link.get('product'));
+  const seed = link.get('seed');
+  if (seed == null || !link.get('product') || !S.product) return;
+  const revealed = link.get('revealed');
+  await openPack(+seed, revealed ? new Set(revealed.split(',').map(Number)) : null);
+  const wanted = (link.get('pick') || '').split(',').filter(Boolean).map(Number).filter(i => pack?.cards[i] && pickAt(i) < 0);
+  if (!wanted.length) return;
+  picks.push(...wanted.map(i => pickOf(pack.cards[i])));
+  savePicks();
+  render();
+}
+init();
+</script>
+</body>
+</html>

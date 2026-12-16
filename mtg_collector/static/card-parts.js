@@ -8,7 +8,8 @@
    DD.card.sheet.open(card, ctx)          opens the sheet; returns {el, close, refresh}
    DD.card.sheet.attach(root, cardOf, ctx) a tap or Enter on any [data-i] in root opens it
    ctx, what the page supplies:
-     copies(card)    the copies of the card's printing:
+     copies(card)?   without it the sheet draws no copy list and offers no Buy, Sell, Want or
+                     Add. The copies of the card's printing:
                      [{id, finish, cond, status, where: {kind, name}, paid?, seller?,
                        allowed_statuses, status_allows_delete}], the last two as
                      /api/collection/copies gives them
@@ -19,6 +20,7 @@
      wish(card)?          the wishlist entry, {set_code, added_at, name, notes}, or null
      extra(card)?         html of a section the page adds
 
+   DD.card.treatTags(card)                 a tag per treatment the printing has
    DD.card.grid(cards)                     the grid of card images
    DD.card.binderTile(card)                art, finish pips, number, price; card.owned is
                                            [{finish, qty}], one per finish the printing exists in
@@ -222,20 +224,20 @@
         <div class="cap"><div class="pset">${Q.set(card)}</div>
           <div class="pmeta pline">${Q.setmark(card)}${Q.treatments(card)}</div>
           <div class="pmeta">${[Q.rarity(card.rarity), Q.artist(card.artist), fin].filter(Boolean).join(' · ')}</div>
-          ${buyRow(card, copies)}</div>
+          ${copies ? buyRow(card, copies) : ''}</div>
         </div>
       <div class="main">
         <div class="oracle"><p class="rules">${rules(texts[face] ?? texts[0])}</p>${pt}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${keywords}</div>
         ${ctx.extra ? ctx.extra(card) : ''}
-        <section class="sect"><div class="sect-head"><h2>Your copies</h2><span class="stats">${copies.length ? `<b>${copies.length}</b> of ${esc(card.set)} #${esc(card.cn)}` : 'none of this printing'}</span></div>
-          ${copies.length ? `<div class="rows" role="grid">${copies.map(copyRow).join('')}</div>` : '<div class="none">You have no copy of this printing.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div>'}</section>
+        ${copies ? `<section class="sect"><div class="sect-head"><h2>Your copies</h2><span class="stats">${copies.length ? `<b>${copies.length}</b> of ${esc(card.set)} #${esc(card.cn)}` : 'none of this printing'}</span></div>
+          ${copies.length ? `<div class="rows" role="grid">${copies.map(copyRow).join('')}</div>` : '<div class="none">You have no copy of this printing.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div>'}</section>` : ''}
         ${wish ? `<section class="sect lists"><div class="sect-head"><h2>On your wishlist</h2><span class="stats">${wish.set_code ? 'this printing' : 'any printing'} · added ${esc(wish.added_at)}</span></div>
           <div class="rows"><div class="lrow"><span class="k">Want</span><div>${esc(wish.name)}${wish.notes ? `<small>${esc(wish.notes)}</small>` : ''}</div></div></div></section>` : ''}
         ${history ? `<section class="sect"><div class="sect-head"><h2>Price</h2><span class="stats">${DD.setmark(card)}</span><div class="end"><div class="seg cs-range" role="group" aria-label="Range"></div></div></div>
           <div class="pricebox"></div></section>` : ''}
       </div></div>
-    <div class="cardsheet-foot">${wish ? '<button type="button" class="btn" data-act="wl-remove">Remove from wishlist</button>' : '<button type="button" class="btn" data-act="want-one">Want</button>'}
-      <button type="button" class="btn" data-act="add-one">Add a copy…</button><a class="btn btn-primary" href="/card/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.cn)}">Card page →</a></div>`;
+    <div class="cardsheet-foot">${!copies ? '' : `${wish ? '<button type="button" class="btn" data-act="wl-remove">Remove from wishlist</button>' : '<button type="button" class="btn" data-act="want-one">Want</button>'}
+      <button type="button" class="btn" data-act="add-one">Add a copy…</button>`}<a class="btn btn-primary" href="/card/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.cn)}">Card page →</a></div>`;
   }
 
   function open(card, ctx, { opener } = {}) {
@@ -247,7 +249,7 @@
     const sheet = { el: layer.el, close: layer.close, refresh: () => draw() };
     const act = (name, copy) => ctx.act(name, { card, copy, sheet });
     // The copy in view is remembered by id: the page's list may have moved by the next draw.
-    const byId = id => copies.find(c => String(c.id) === String(id)) ?? null;
+    const byId = id => copies?.find(c => String(c.id) === String(id)) ?? null;
 
     // A printing with no series has no Price section.
     const history = () => {
@@ -259,8 +261,8 @@
       if (box) drawHistory(box, body.querySelector('.cs-range'), history(), state);
     };
     function draw() {
-      copies = ctx.copies(card);
-      const viewed = byId(state.copy);
+      copies = ctx.copies?.(card) ?? null;
+      const viewed = copies && byId(state.copy);
       if (!viewed) state.copy = null;
       const held = body.contains(document.activeElement);
       body.innerHTML = viewed ? copyPane(card, viewed) : cardPane(card, ctx, copies, history(), state.face);
@@ -308,13 +310,15 @@
   const tile = c => `<div class="tile${c.status === 'ordered' ? ' dim' : ''}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">${DD.frame(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}</div>`;
   const grid = cards => `<div class="tiles">${cards.map(tile).join('')}</div>`;
 
+  const treatTags = c => TREAT.filter(([t]) => t(c)).map(([, short, label]) => `<span class="tag" title="${label}">${short}</span>`).join('');
+
   function binderTile(c) {
     const held = c.owned.reduce((n, o) => n + o.qty, 0), wanted = !held && c.wishlist_id != null;
     const pips = c.owned.map(({ finish, qty }) => {
       const [letter, label] = FINISH[finish];
       return `<button type="button" class="pip ${finish}${qty ? ' on' : ''}" data-pip="${finish}" title="${label}: ${qty} — tap to add one" aria-label="Add a ${label.toLowerCase()} copy (${qty} held)">${qty > 1 ? qty : letter}</button>`;
     }).join('');
-    const treat = TREAT.filter(([t]) => t(c)).map(([, short, label]) => `<span class="tag" title="${label}">${short}</span>`).join('');
+    const treat = treatTags(c);
     return `<div class="bt${held ? '' : wanted ? ' want' : ' need'}" data-tile="${c.i}"><div class="art" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
       <img src="${esc(c.image_uri)}" alt="${esc(c.name)}" loading="lazy">
       ${held > 1 ? `<span class="badge q">${held}×</span>` : ''}${wanted ? '<span class="badge badge-warn w">Want</span>' : ''}${treat ? `<span class="tr">${treat}</span>` : ''}</div>
@@ -359,5 +363,5 @@
     };
   }
 
-  DD.card = { Q, term, rules, copyRow, buyRow, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  DD.card = { Q, term, rules, copyRow, buyRow, treatTags, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();

@@ -1,6 +1,6 @@
-"""The /sheets page's loading rules: one fetch per selection, newest wins.
+"""The Boosters page (/crack and /sheets): its loading rules, its two tabs, adding and picks.
 
-Tier 1 — no container, no network. The real `explore_sheets.html` runs in a
+Tier 1 — no container, no network. The template the route table names runs in a
 browser against synthetic `/api/sets`, `/api/products` and `/api/sheets`
 payloads, the way `test_sets_page.py` drives the real `/sets` page.
 
@@ -19,7 +19,9 @@ states, which is why the responses here are delayed from inside the page
 rather than served at whatever speed a container happens to manage.
 """
 
+import http.client
 import json
+import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -28,6 +30,8 @@ from playwright.sync_api import sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.cli.page_routes import match_page_route
+from tests.design_lint import lint
+from tests.test_page_header import server  # noqa: F401  (the real handler)
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 
@@ -50,10 +54,22 @@ PRODUCTS = ["collector", "play"]
 SHEETS = {"collector": ("collectorRare", 7), "play": ("playCommon", 9)}
 
 
+def _narrow(payload, query):
+    """Answer as the real route does: `sheet=` that one alone, `cards=0` headers only."""
+    sheets = payload["sheets"]
+    if "sheet" in query:
+        sheets = {query["sheet"][0]: sheets[query["sheet"][0]]}
+    if query.get("cards") == ["0"]:
+        sheets = {k: {f: v for f, v in s.items() if f != "cards"} for k, s in sheets.items()}
+    return {**payload, "sheets": sheets}
+
+
+def _template(path):
+    return STATIC / match_page_route(path).template
+
+
 def _sheets_payload(product):
-    """One sheet, no cards. `buildCardTile` is the card grid's business and has
-    its own coverage; an empty sheet still renders the section header and the
-    status line, which is all these tests read."""
+    """One sheet, no cards: a folded sheet's header is all the loading tests read."""
     name, card_count = SHEETS[product]
     return {
         "set_code": "blb",
@@ -77,16 +93,22 @@ def _fulfill(route, sheets_requests):
         route.fulfill(status=200, content_type="application/json", body=json.dumps(PRODUCTS))
         return
     if path == "/api/sheets":
-        product = parse_qs(url.query)["product"][0]
+        query = parse_qs(url.query)
+        product = query["product"][0]
         sheets_requests.append(product)
         route.fulfill(
             status=200,
             content_type="application/json",
-            body=json.dumps(_sheets_payload(product)),
+            body=json.dumps(_narrow(_sheets_payload(product), query)),
         )
         return
-    file = STATIC / "explore_sheets.html" if path == "/sheets" else STATIC / path.removeprefix("/static/")
-    if (path.startswith("/static/") or path == "/sheets") and file.is_file():
+    if path == "/api/prices-status":
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"available": False, "last_modified": None}))
+        return
+    page_path = path in ("/sheets", "/crack")
+    file = _template(path) if page_path else STATIC / path.removeprefix("/static/")
+    if (path.startswith("/static/") or page_path) and file.is_file():
         route.fulfill(
             status=200,
             content_type=_CONTENT_TYPES.get(file.suffix, "application/octet-stream"),
@@ -97,9 +119,18 @@ def _fulfill(route, sheets_requests):
 
 
 def _wait_for_sheets(page):
-    """`#status` is written last, after the section-render loop finishes, so it
-    is the only signal that a load has fully landed."""
-    page.wait_for_function("document.getElementById('status').textContent.includes('sheets,')")
+    """A finished load is told by the folded sheets on screen."""
+    page.wait_for_selector(".sec[data-sheet]")
+
+
+def _product(page):
+    return page.locator('#products button[aria-pressed="true"]').get_attribute("data-product")
+
+
+def _one_sheet(page, count):
+    page.wait_for_function(
+        """n => { const s = document.querySelectorAll('.sec[data-sheet]');
+                  return s.length === 1 && s[0].innerText.includes(n + ' cards'); }""", arg=count)
 
 
 @pytest.fixture(scope="module")
@@ -131,7 +162,6 @@ def load_sheets(browser):
         # No hash means no selection, so there are no sheets to wait for —
         # the set input becoming enabled is where that page is ready.
         if hash_part:
-            page.wait_for_selector(".section-header")
             _wait_for_sheets(page)
         else:
             page.wait_for_selector("#set-input:not([disabled])")
@@ -150,8 +180,8 @@ def test_deep_link_fetches_only_the_product_it_names(load_sheets):
     page, requests, errors = load_sheets("#set=blb&product=play")
 
     assert requests == ["play"], f"expected one fetch for `play`, got {requests}"
-    assert page.eval_on_selector('input[name="product"]:checked', "e => e.value") == "play"
-    assert "Play Common" in page.inner_text("#content")
+    assert _product(page) == "play"
+    assert "Play Common" in page.inner_text("#main")
     assert errors == []
 
 
@@ -162,7 +192,7 @@ def test_deep_link_to_an_absent_product_falls_back_to_the_first(load_sheets):
     page, requests, errors = load_sheets("#set=blb&product=nonesuch")
 
     assert requests == ["collector"], f"expected one fetch for `collector`, got {requests}"
-    assert page.eval_on_selector('input[name="product"]:checked', "e => e.value") == "collector"
+    assert _product(page) == "collector"
     assert errors == []
 
 
@@ -172,7 +202,7 @@ def test_selecting_a_set_by_hand_fetches_one_product(load_sheets):
     page, requests, errors = load_sheets()
 
     page.fill("#set-input", "Bloom")
-    page.click("#set-dropdown li")
+    page.click("#set-dropdown button")
     _wait_for_sheets(page)
 
     assert requests == ["collector"], f"expected one fetch, got {requests}"
@@ -196,22 +226,22 @@ _DELAY_PRODUCT = """
 
 
 def test_a_load_in_flight_does_not_blank_the_sheets_on_screen(load_sheets):
-    """`loadSheets` used to open by writing "Loading sheets..." over `content`,
+    """The page used to open a load by writing "Loading sheets..." over `content`,
     so switching product flashed an empty page over sheets that were still
     perfectly valid. The replacement is built off-document and swapped in whole."""
     page, requests, errors = load_sheets("#set=blb&product=play")
 
-    before = page.inner_text("#content")
+    before = page.inner_text("#main")
     assert "Play Common" in before
 
     page.evaluate(_DELAY_PRODUCT, ["collector", 500])
-    page.click('label[for="product-collector"]')
+    page.click('[data-product="collector"]')
 
-    assert page.inner_text("#content") == before, "content was blanked before the replacement arrived"
+    assert page.inner_text("#main") == before, "content was blanked before the replacement arrived"
 
-    page.wait_for_function("document.getElementById('status').textContent === '1 sheets, 7 cards'")
-    assert "Collector Rare" in page.inner_text("#content")
-    assert "Play Common" not in page.inner_text("#content")
+    _one_sheet(page, 7)
+    assert "Collector Rare" in page.inner_text("#main")
+    assert "Play Common" not in page.inner_text("#main")
     assert errors == []
 
 
@@ -229,24 +259,25 @@ def test_the_newest_load_wins_even_when_it_answers_first(load_sheets):
     page, requests, errors = load_sheets("#set=blb&product=play")
 
     page.evaluate(_DELAY_PRODUCT, ["collector", 500])
-    page.click('label[for="product-collector"]')
-    page.click('label[for="product-play"]')
+    page.click('[data-product="collector"]')
+    page.click('[data-product="play"]')
 
     # Long enough that the superseded `collector` response has come and gone.
     page.wait_for_timeout(1200)
 
-    assert "Play Common" in page.inner_text("#content")
-    assert "Collector Rare" not in page.inner_text("#content")
-    assert page.inner_text("#status") == "1 sheets, 9 cards"
+    assert "Play Common" in page.inner_text("#main")
+    assert "Collector Rare" not in page.inner_text("#main")
+    _one_sheet(page, 9)
     assert errors == []
 
 
-def test_sheets_route_serves_the_page():
-    """The tests above drive `explore_sheets.html` directly, so the route that
-    reaches it in the real server is asserted separately."""
-    route = match_page_route("/sheets")
+@pytest.mark.parametrize("path", ["/sheets", "/crack"])
+def test_sheets_route_serves_the_page(path):
+    """The tests above drive the template directly, so the route that reaches it in
+    the real server is asserted separately."""
+    route = match_page_route(path)
     assert route is not None
-    assert route.template == "explore_sheets.html"
+    assert route.template == "boosters.html"
     assert not route.parametrized
 
 
@@ -287,8 +318,9 @@ def open_owned(browser):
     """A real page over synthetic booster payloads; `writes` is what it sent."""
     pages = []
 
-    def open_page(url, refuse=None):
-        page = browser.new_page(viewport={"width": 1200, "height": 800})
+    def open_page(url, refuse=None, requests=None, cards=None, **context):
+        context.setdefault("viewport", {"width": 1200, "height": 800})
+        page = browser.new_context(**context).new_page()
         pages.append(page)
         writes, errors = [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -304,23 +336,22 @@ def open_owned(browser):
                 if refuse:
                     reply(route, {"error": refuse}, 400)
                 else:
-                    reply(route, {"id": 90, "ids": [90]})
+                    reply(route, {"id": 90, "ids": [90], "batch_id": 7})
             elif path == "/api/collection/copies":
                 reply(route, [{"id": 41}, {"id": 7}])
             elif path == "/api/collection/41":
                 writes.append(f"{request.method} {path}")
                 reply(route, {"ok": True})
             elif path == "/api/sheets":
-                reply(route, _owned_sheets_payload())
+                query = parse_qs(urlparse(request.url).query)
+                if requests is not None:
+                    requests.append({k: v[0] for k, v in query.items()})
+                reply(route, _narrow(_owned_sheets_payload(), query))
             elif path == "/api/generate":
-                reply(route, {"set_code": "blb", "seed": 1, "variant_index": 0,
+                seed = json.loads(request.post_data).get("seed", 2)
+                reply(route, {"set_code": "blb", "seed": seed, "variant_index": 0,
                               "variant_weight": 1, "total_weight": 1,
-                              "cards": [_card(1, "p-one", 1), _card(2, "p-two", 0)]})
-            elif path == "/api/prices-status":
-                reply(route, {"available": False, "last_modified": None})
-            elif path == "/crack":
-                route.fulfill(status=200, content_type="text/html",
-                              body=(STATIC / "crack_pack.html").read_bytes())
+                              "cards": cards or [_card(1, "p-one", 1), _card(2, "p-two", 0)]})
             else:
                 _fulfill(route, [])
 
@@ -330,20 +361,26 @@ def open_owned(browser):
 
     yield open_page
     for page in pages:
-        page.close()
+        page.context.close()
 
 
 def _open_common(open_owned, **kwargs):
     page, writes, errors = open_owned(PAGE_URL + "#set=blb&product=play", **kwargs)
     _wait_for_sheets(page)
-    page.locator(".section-header", has_text="Play Common").click()
+    for name in ("playCommon", "playWildcard"):
+        page.locator(f'.sec[data-sheet="{name}"] > button').click()
+        page.wait_for_selector(f'.sec[data-sheet="{name}"] .bt')
     return page, writes, errors
+
+
+def _posted(write):
+    return write["printing_id"], write["finish"], write["condition"]
 
 
 def _filled(page, finish):
     """Which tiles, in page order, show `finish` as held."""
-    return [tile.locator(f'.finish-pip[data-finish="{finish}"].filled').count() == 1
-            for tile in page.locator(".sheet-card").all()]
+    return [tile.locator(f'.pip[data-pip="{finish}"].on').count() == 1
+            for tile in page.locator(".bt").all()]
 
 
 def test_a_sheet_card_shows_what_is_owned_and_a_pip_adds_that_finish(open_owned):
@@ -353,28 +390,29 @@ def test_a_sheet_card_shows_what_is_owned_and_a_pip_adds_that_finish(open_owned)
     assert _filled(page, "foil") == [False, False, False]
 
     with page.expect_response("**/api/collection"):
-        page.locator(".sheet-card .finish-pip.foil").first.click()
+        page.locator(".bt .pip.foil").first.click()
 
-    assert writes == [{"printing_id": "p-one", "finish": "foil", "condition": "Near Mint"}]
+    assert [_posted(w) for w in writes] == [("p-one", "foil", "Near Mint")]
+    assert writes[0]["batch"]["batch_type"] == "binder_click"
     assert _filled(page, "foil") == [True, False, True]
-    assert page.locator(".sheet-card.unowned").count() == 1
-    # A pip is not the card: it must not also open the modal.
-    assert page.locator(".card-modal-overlay.active").count() == 0
+    assert page.locator(".bt:not(:has(.pip.on))").count() == 1
+    # A pip is not the card: it must not also open the card sheet.
+    assert page.locator(".cardsheet").count() == 0
     assert errors == []
 
 
 def test_the_condition_chosen_in_the_modal_is_what_every_add_posts(open_owned):
     page, writes, errors = _open_common(open_owned)
 
-    page.locator(".sheet-card .sheet-card-img-wrap").first.click()
-    page.select_option("#binder-condition", "Lightly Played")
+    page.locator(".bt .art").first.click()
+    page.select_option("#sheet-cond", "Lightly Played")
     with page.expect_response("**/api/collection"):
-        page.click('.binder-step[data-finish="foil"][data-delta="1"]')
+        page.click('[data-fin="foil"][data-step="1"]')
 
-    assert page.inner_text('.binder-count[data-finish="foil"]') == "1"
-    page.click(".card-modal-close")
+    assert page.inner_text('[data-count="foil"]') == "1"
+    page.keyboard.press("Escape")
     with page.expect_response("**/api/collection"):
-        page.locator(".sheet-card").nth(1).locator(".finish-pip.foil").click()
+        page.locator(".bt").nth(1).locator(".pip.foil").click()
 
     assert [(w["printing_id"], w["finish"], w["condition"]) for w in writes] == [
         ("p-one", "foil", "Lightly Played"), ("p-two", "foil", "Lightly Played")]
@@ -384,9 +422,9 @@ def test_the_condition_chosen_in_the_modal_is_what_every_add_posts(open_owned):
 def test_the_modal_minus_removes_the_newest_copy_of_that_finish(open_owned):
     page, writes, errors = _open_common(open_owned)
 
-    page.locator(".sheet-card .sheet-card-img-wrap").first.click()
+    page.locator(".bt .art").first.click()
     with page.expect_response("**/api/collection/41*"):
-        page.click('.binder-step[data-finish="nonfoil"][data-delta="-1"]')
+        page.click('[data-fin="nonfoil"][data-step="-1"]')
 
     assert writes == ["DELETE /api/collection/41"]
     assert _filled(page, "nonfoil") == [False, False, False]
@@ -396,51 +434,250 @@ def test_the_modal_minus_removes_the_newest_copy_of_that_finish(open_owned):
 def test_a_refused_add_is_undone_and_said_on_the_card(open_owned):
     page, _, errors = _open_common(open_owned, refuse="No such finish")
 
-    page.locator(".sheet-card .finish-pip.foil").first.click()
+    page.locator(".bt .pip.foil").first.click()
 
-    page.locator(".sheet-card .pip-error").first.wait_for()
-    assert page.locator(".sheet-card .pip-error").first.inner_text().lower() == "no such finish"
+    page.locator(".bt .pip-error").first.wait_for()
+    assert page.locator(".bt .pip-error").first.inner_text().lower() == "no such finish"
     assert _filled(page, "foil") == [False, False, False]
     assert errors == []
 
 
 def test_a_cracked_card_adds_by_pip_without_being_picked(open_owned):
     page, writes, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=1&surprise=0")
-    page.wait_for_selector(".card-slot .sheet-card")
+    page.wait_for_selector("#pack-grid .bt")
 
     assert _filled(page, "nonfoil") == [True, False]
 
     with page.expect_response("**/api/collection"):
-        page.locator(".card-slot .finish-pip.foil").first.click()
+        page.locator(".bt .pip.foil").first.click()
 
-    assert writes == [{"printing_id": "p-one", "finish": "foil", "condition": "Near Mint"}]
+    assert [_posted(w) for w in writes] == [("p-one", "foil", "Near Mint")]
+    assert writes[0]["batch"]["batch_type"] == "binder_click"
     assert _filled(page, "foil") == [True, False]
-    assert page.locator(".card-slot.picked").count() == 0
+    assert page.locator(".bt.picked").count() == 0
     # The art still picks.
-    page.locator(".card-slot .sheet-card-img-wrap").first.click()
-    assert page.locator(".card-slot.picked").count() == 1
+    page.locator(".bt .art").first.click()
+    assert page.locator(".bt.picked").count() == 1
     assert errors == []
 
 
 def test_a_cracked_card_is_viewed_in_the_shared_modal_without_being_picked(open_owned):
     page, writes, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=1&surprise=0")
 
-    page.locator(".card-slot .tile-view").first.click()
+    page.locator(".bt [data-info]").first.click()
 
-    page.wait_for_selector(".card-modal-overlay.active .binder-step")
-    assert page.locator(".card-slot.picked").count() == 0
+    page.wait_for_selector(".sheet .cardsheet [data-step]")
+    assert page.locator(".bt.picked").count() == 0
     assert writes == [] and errors == []
+
+
+# ── One page, two tabs ───────────────────────────────────────
+
+
+def _selected_tab(page):
+    return page.locator('[role="tab"][aria-selected="true"]').inner_text()
+
+
+@pytest.mark.parametrize("url, tab", [
+    (CRACK_URL, "Open a pack"), (PAGE_URL, "Sheets"),
+    (CRACK_URL + "?k=sheets", "Sheets"), (PAGE_URL + "?k=open", "Open a pack"),
+])
+def test_each_address_opens_its_tab(open_owned, url, tab):
+    page, _, errors = open_owned(url)
+    page.wait_for_selector("#set-input:enabled")
+
+    assert _selected_tab(page) == tab
+    assert errors == []
+
+
+def test_changing_tab_keeps_the_set_and_product(open_owned):
+    page, _, errors = open_owned(CRACK_URL + "#set=blb&product=play")
+    page.wait_for_selector("#open-btn:enabled")
+
+    page.click('[data-tab="sheets"]')
+    _wait_for_sheets(page)
+
+    assert page.input_value("#set-input") == "Bloomburrow (BLB)"
+    assert _product(page) == "play"
+    page.click('[data-tab="open"]')
+    assert page.locator("#open-btn:enabled").count() == 1
+    assert "set=blb&product=play" in page.url and errors == []
+
+
+def test_a_seeded_link_reopens_its_pack_as_it_was_left(open_owned):
+    page, _, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=41&surprise=1&revealed=1")
+    page.wait_for_selector("#pack-grid .bt.down")
+
+    assert [t.get_attribute("class") == "bt down" for t in page.locator("#pack-grid .bt").all()] == [True, False]
+    assert page.url.endswith("#set=blb&product=play&seed=41&surprise=1&revealed=1")
+    assert errors == []
+
+
+def test_before_a_set_is_chosen_nothing_can_be_opened(open_owned):
+    page, _, errors = open_owned(CRACK_URL)
+    page.wait_for_selector("#set-input:enabled")
+
+    assert page.inner_text("#pack-header") == "Select a set and open a pack"
+    assert page.inner_text("#pick-count") == "0"
+    assert "Tap a card face up to pick it." in page.inner_text(".picks")
+    assert page.locator("#open-btn").is_disabled() and page.locator("#reveal-all-btn").is_disabled()
+    page.click('[data-tab="sheets"]')
+    assert "No booster sheets yet." in page.inner_text("#main")
+    assert errors == []
+
+
+def test_folded_sheets_are_read_without_cards_and_a_sheet_is_read_once(open_owned):
+    requests = []
+    page, _, errors = open_owned(PAGE_URL, requests=requests)
+    page.wait_for_selector("#set-input:enabled")
+    page.fill("#set-input", "Bloom")
+    page.click("#set-dropdown button")
+    _wait_for_sheets(page)
+
+    assert [(r.get("cards"), r.get("sheet")) for r in requests] == [("0", None)]
+    common = page.locator('.sec[data-sheet="playCommon"]')
+    assert "2 cards" in common.inner_text() and "Foil" not in common.inner_text()
+    assert page.locator(".bt").count() == 0
+
+    common.locator("> button").click()
+    common.locator(".bt").first.wait_for()
+    assert [(r.get("cards"), r.get("sheet")) for r in requests[1:]] == [(None, "playCommon")]
+    common.locator("> button").click()
+    common.locator("> button").click()
+    assert common.locator(".bt").count() == 2 and len(requests) == 2
+    assert errors == []
+
+
+# ── One batch a visit ────────────────────────────────────────
+
+
+def test_adds_from_both_tabs_go_into_one_batch_that_can_be_reviewed(open_owned):
+    page, writes, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=1&surprise=0")
+    with page.expect_response("**/api/collection"):
+        page.locator("#pack-grid .pip.foil").first.click()
+
+    page.click('[data-tab="sheets"]')
+    page.locator('.sec[data-sheet="playCommon"] > button').click()
+    with page.expect_response("**/api/collection"):
+        page.locator('.sec[data-sheet="playCommon"] .pip.nonfoil').first.click()
+
+    first, second = (w["batch"] for w in writes)
+    assert first == second
+    assert first["batch_type"] == "binder_click" and first["batch_uuid"]
+    assert (first["name"], first["set_code"]) == ("Bloomburrow boosters", "blb")
+    assert [w["source"] for w in writes] == ["binder", "binder"]
+    page.click('[data-tab="open"]')
+    assert page.get_attribute("#batch-link", "href") == "/batches/7"
+    assert errors == []
+
+
+# ── Picks ────────────────────────────────────────────────────
+
+
+def _priced():
+    return [_card(1, "p-one", 1, tcg_price="1.25", ck_price="0.75", ck_url="https://ck.test/1"),
+            _card(2, "p-two", 0, tcg_price=None, ck_price="2.00", ck_url="https://ck.test/2")]
+
+
+def test_picks_show_their_total_copy_as_lines_and_are_kept(open_owned):
+    page, _, errors = open_owned(
+        CRACK_URL + "#set=blb&product=play&seed=1&surprise=0", cards=_priced(),
+        permissions=["clipboard-read", "clipboard-write"])
+    page.wait_for_selector("#pack-grid .bt")
+
+    page.locator("#pack-grid .art").nth(0).click()
+    page.locator("#pack-grid .art").nth(1).click()
+
+    assert page.inner_text("#pick-total") == "$3.25"
+    page.click('[data-act="copypicks"]')
+    page.wait_for_selector(".toast")
+    assert page.evaluate("navigator.clipboard.readText()") == "1 Card 1 (BLB) 1\n1 Card 2 (BLB) 2"
+    with page.expect_response("**/api/generate"):
+        page.click("#open-btn")
+    assert page.inner_text("#pick-count") == "2"
+    page.reload()
+    page.wait_for_selector("#pack-grid .bt")
+    assert page.inner_text("#pick-count") == "2" and page.inner_text("#pick-total") == "$3.25"
+    assert errors == []
+
+
+# ── Face down ────────────────────────────────────────────────
 
 
 def test_a_face_down_card_gives_away_nothing_until_it_is_turned_over(open_owned):
-    page, writes, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=1&surprise=1&revealed=1")
-    page.wait_for_selector(".card-slot.face-down")
-    first = page.locator(".card-slot").first
-    assert not first.locator(".finish-pip").first.is_visible()
-    assert not first.locator(".tile-view").is_visible()
+    secret = _card(7, "p-secret", 3, name="Secret Dragon", foil=True, rarity="mythic",
+                   border_color="borderless", tcg_price="12.34")
+    page, writes, errors = open_owned(
+        CRACK_URL + "#set=blb&product=play&seed=1&surprise=1", cards=[secret])
+    page.wait_for_selector("#pack-grid .bt.down")
+    tile = page.locator("#pack-grid .bt").first
 
-    first.click()
+    html = tile.evaluate("e => e.outerHTML")
+    for fact in ("Secret Dragon", "p-secret", "#7", "12.34", "Foil", "foil", "mythic",
+                 "data-pip", "BL", "<img"):
+        assert fact not in html, fact
 
-    first.locator(".finish-pip").first.wait_for()
-    assert page.locator(".card-slot.picked").count() == 0
+    tile.locator(".art").click()
+
+    turned = tile.inner_text()
+    assert "#7" in turned and "$12.34" in turned and "Foil" in turned and "BL" in turned
+    assert tile.locator(".frame.fr-mythic").count() == 1
+    assert tile.locator("[data-pip]").count() == 2
+    assert page.locator(".bt.picked").count() == 0
     assert writes == [] and errors == []
+
+
+# ── On a phone ───────────────────────────────────────────────
+
+
+def test_a_phone_holds_the_page_without_scrolling_sideways(open_owned):
+    page, _, errors = open_owned(
+        CRACK_URL + "#set=blb&product=play&seed=1&surprise=0", cards=_priced(),
+        viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    page.wait_for_selector("#pack-grid .bt")
+    page.locator("#pack-grid .art").first.tap()
+
+    def fits():
+        return page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    assert fits()
+    for label in ("Reveal all", "Open a pack"):
+        assert page.locator(f"button.btn:has-text('{label}')").is_visible()
+    assert page.locator("#surprise").is_visible()
+    assert page.locator("text=⋯").count() == 0
+    row = page.locator(".pick").first.inner_text()
+    assert "$1.25" in row and "0.75" not in row
+
+    page.tap('[data-tab="sheets"]')
+    page.locator('.sec[data-sheet="playCommon"] > button').tap()
+    page.wait_for_selector(".sec .bt")
+    assert fits() and errors == []
+
+
+# ── Built from the shared parts ──────────────────────────────
+
+
+def _media_free(css):
+    """The stylesheet without its `(hover: hover)` blocks."""
+    return re.sub(r"@media \(hover: hover\)\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
+
+
+@pytest.mark.parametrize("path", ["/crack", "/sheets"])
+def test_the_page_is_built_from_the_shared_parts(server, path):  # noqa: F811
+    conn = http.client.HTTPConnection(*server.server_address, timeout=10)
+    conn.request("GET", path)
+    response = conn.getresponse()
+    html = response.read().decode()
+    conn.close()
+    assert response.status == 200
+
+    assert 'class="site" data-current="/sets"' in html
+    for asset in ("tokens.css", "components.css", "theme.js", "components.js", "card-parts.js"):
+        stem, _, suffix = asset.rpartition(".")
+        assert re.search(rf'="/static/{stem}(\.[0-9a-f]+)?\.{suffix}"', html), asset
+    for part in ('class="btn', 'class="tabs"', 'class="bt', 'class="pips"', 'class="pip',
+                 "DD.card.sheet.open("):
+        assert part in html, part
+    styles = "".join(re.findall(r"<style>(.*?)</style>", html, re.S))
+    assert styles and ":hover" not in _media_free(styles)
+    assert [f for f in lint(STATIC) if f.file == "boosters.html"] == []

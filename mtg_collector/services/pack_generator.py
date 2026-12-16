@@ -269,9 +269,14 @@ class PackGenerator:
                     f"it has: {', '.join(sorted(all_sheet_names))}")
             all_sheet_names = {sheet}
 
-        # Build sheet data
+        # Build sheet data, the sheets in the order they were imported
         sheet_data = {}
-        for sheet_name in all_sheet_names:
+        imported = conn.execute(
+            "SELECT sheet_name FROM mtgjson_booster_sheets "
+            "WHERE set_code = ? AND product = ? GROUP BY sheet_name ORDER BY MIN(id)",
+            (set_code, product_key),
+        ).fetchall()
+        for sheet_name in [r["sheet_name"] for r in imported if r["sheet_name"] in all_sheet_names]:
             sheet_cards = conn.execute(
                 "SELECT bs.uuid, bs.weight, bs.is_foil, "
                 "p.printing_id, p.name, p.set_code, p.number, p.rarity, "
