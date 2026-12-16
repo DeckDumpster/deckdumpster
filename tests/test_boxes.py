@@ -23,6 +23,7 @@ from mtg_collector.db.models import (
 )
 from mtg_collector.db.schema import SCHEMA_VERSION, get_current_version, init_db
 from tests.legacy_handler import bare_handler
+from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
 
 
 def call(db_path, method, url, body=None):
@@ -424,3 +425,16 @@ def test_a_box_is_valued_at_the_shown_prices_of_the_copies_you_still_have(db_pat
     rows = call(db_path, "GET", f"/api/boxes/{box}/cards")[1]
     assert [(r["id"], r["status"], r["tcg_price"]) for r in rows] == [
         (1, "owned", "2.5"), (2, "sold", "2.5")]
+
+
+def test_the_boxes_route_searches_as_list_boxes_does(world):  # noqa: F811
+    shoebox = world.ok("create_box", name="Shoebox", description="bulk commons")["box"]["id"]
+    world.ok("create_box", name="Tin")
+
+    def ids(url):
+        return [b["id"] for b in world.api("GET", url)]
+
+    assert ids("/api/boxes?q=%22bulk+commons%22") == [shoebox]
+    searched = world.ok("list_boxes", q='"bulk commons"')["boxes"]
+    assert [b["id"] for b in searched] == [shoebox]
+    assert len(ids("/api/boxes")) == 2

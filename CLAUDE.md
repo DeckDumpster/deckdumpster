@@ -593,6 +593,10 @@ A deck's or binder's Last changed moves with the copies it holds: a repository w
 or takes one out calls `touch_containers` (`db/models.py`) for every deck and binder it changed, and
 `tests/test_container_last_changed.py` is the gate. Boxes and a deck's expected list are not counted.
 
+The four list reads (`/api/{decks,cubes,binders,boxes}?q=` and `list_*(q=…)`) search server-side:
+`db/container_search.py` holds the one query language and each kind's terms, applied by each repository's
+`list_all`. A new term goes there and into its tool's description.
+
 ### Binder and box pages
 `/binders/:id` and `/boxes/:id` are one page, `static/container-page.js` (rows, add, remove, move to
 either kind, edit, delete). `binder.js` and `box.js` pass what differs: the form, the headed facts,

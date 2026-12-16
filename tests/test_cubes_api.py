@@ -11,6 +11,7 @@ import pytest
 from mtg_collector.db.collector_number import number_sortable
 from mtg_collector.db.schema import init_db
 from tests.legacy_handler import bare_handler
+from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
 
 
 @pytest.fixture
@@ -573,3 +574,14 @@ def test_the_cube_list_totals_each_cubes_lines_and_names_its_packs(db_path):
         assert listed[cube_id]["packs"] == cube["packs"]
     assert (listed[full]["held"], listed[full]["on_order"], listed[full]["to_buy"]) == (2, 1, 5)
     assert [(p["id"], p["name"]) for p in listed[full]["packs"]] == [(deck_id, "Pack")]
+
+
+def test_the_cubes_route_searches_as_list_cubes_does(world):  # noqa: F811
+    _, bravo = [world.ok("create_cube", name=n)["cube"]["id"] for n in ("Alpha", "Bravo")]
+
+    def ids(url):
+        return [c["id"] for c in world.api("GET", url)]
+
+    assert ids("/api/cubes?q=-alpha") == [bravo]
+    assert [c["id"] for c in world.ok("list_cubes", q="-alpha")["cubes"]] == [bravo]
+    assert len(ids("/api/cubes")) == 2

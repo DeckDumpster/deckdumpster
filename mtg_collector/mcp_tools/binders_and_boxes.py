@@ -60,7 +60,7 @@ def _binder_document(repo: BinderRepository, binder_id: int) -> dict:
 
 def _list_binders(tenant: _Tenant, args: dict) -> dict:
     with _binder_transaction(tenant) as repo:
-        return {"binders": repo.list_all()}
+        return {"binders": repo.list_all(args.get("q"))}
 
 
 def _get_binder(tenant: _Tenant, args: dict) -> dict:
@@ -150,7 +150,7 @@ def _box_document(repo: BoxRepository, box_id: int) -> dict:
 
 def _list_boxes(tenant: _Tenant, args: dict) -> dict:
     with _box_transaction(tenant) as repo:
-        return {"boxes": repo.list_all()}
+        return {"boxes": repo.list_all(args.get("q"))}
 
 
 def _get_box(tenant: _Tenant, args: dict) -> dict:
@@ -215,8 +215,11 @@ TOOLS = (
     ToolSpec(
         "list_binders",
         "Every binder by name, as the Binders page lists them: its fields, card_count and "
-        "total_value.",
-        _object(), _list_binders),
+        "total_value. q searches them: space-separated terms, case-insensitive, every one "
+        "to match; \"a quoted run\" is one term and a leading - negates. A plain term is "
+        "looked for in name, description and storage_location. type: (binder_type contains "
+        "it), color: (color contains it). Any other key: or is: is a plain term.",
+        _object({"q": _STRING}), _list_binders),
     ToolSpec(
         "get_binder",
         "One binder: its fields, card_count and total_value under binder, and under copies "
@@ -274,8 +277,11 @@ TOOLS = (
     ToolSpec(
         "list_boxes",
         "The user's boxes, each with its description, card_count and total_value. A copy "
-        "is in at most one binder or box.",
-        _object(), _list_boxes),
+        "is in at most one binder or box. q searches the boxes: space-separated terms, "
+        "case-insensitive, every one to match; \"a quoted run\" is one term and a leading "
+        "- negates. Each term is looked for in name and description; there are no key: or "
+        "is: terms.",
+        _object({"q": _STRING}), _list_boxes),
     ToolSpec(
         "get_box",
         "One box and the copies in it, each with copy_id, "

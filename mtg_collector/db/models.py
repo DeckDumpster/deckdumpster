@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from mtg_collector.db.card_rules import card_texts
 from mtg_collector.db.collector_number import number_sortable
+from mtg_collector.db.container_search import BINDERS, BOXES, CUBES, DECKS, search
 from mtg_collector.db.enrich import (
     COPY_IS_FOIL,
     PRINTING_IS_FOIL,
@@ -2604,7 +2605,8 @@ class DeckRepository:
         cursor = self.conn.execute("DELETE FROM decks WHERE id = ?", (deck_id,))
         return cursor.rowcount > 0
 
-    def list_all(self) -> List[Dict[str, Any]]:
+    def list_all(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Every deck by name, or those ``q`` matches (db/container_search.py)."""
         cursor = self.conn.execute(
             f"""SELECT d.*, ds.name AS state,
                       (SELECT cp.cube_id FROM cube_packs cp WHERE cp.deck_id = d.id) AS cube_id,
@@ -2638,7 +2640,7 @@ class DeckRepository:
                JOIN deck_states ds ON d.state_id = ds.id
                ORDER BY d.name"""
         )
-        return sort_by_name([dict(row) for row in cursor])
+        return search(DECKS, sort_by_name([dict(row) for row in cursor]), q)
 
     def find_by_origin(self, origin_set_code: str, origin_theme: str,
                        origin_variation: Optional[int] = None) -> Optional[Dict[str, Any]]:
@@ -3983,10 +3985,10 @@ class BinderRepository:
         cursor = self.conn.execute("DELETE FROM binders WHERE id = ?", (binder_id,))
         return cursor.rowcount > 0
 
-    def list_all(self) -> List[Dict[str, Any]]:
+    def list_all(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
         cursor = self.conn.execute(
             _container_select_sql(self.conn, "binders", "binder_id") + " ORDER BY b.name")
-        return sort_by_name([dict(row) for row in cursor])
+        return search(BINDERS, sort_by_name([dict(row) for row in cursor]), q)
 
     def get_cards(self, binder_id: int) -> List[Dict[str, Any]]:
         """The binder's copies in page and slot order, those with no position
@@ -4089,10 +4091,10 @@ class BoxRepository:
             (box_id,)).fetchone()
         return dict(row) if row else None
 
-    def list_all(self) -> List[Dict[str, Any]]:
+    def list_all(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
         rows = self.conn.execute(
             _container_select_sql(self.conn, "boxes", "box_id") + " ORDER BY b.name")
-        return sort_by_name([dict(row) for row in rows])
+        return search(BOXES, sort_by_name([dict(row) for row in rows]), q)
 
     def update(self, box_id: int, data: Dict[str, Any]) -> bool:
         """Change the keys of name and description that ``data`` holds."""
@@ -4633,10 +4635,11 @@ class CubeRepository:
         cubes = self._read(" WHERE cu.id = ?", [cube_id])
         return cubes[0] if cubes else None
 
-    def list_all(self, metadata: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    def list_all(self, metadata: Optional[Dict[str, Any]] = None,
+                 q: Optional[str] = None) -> List[Dict[str, Any]]:
         """Every cube by name, or those holding each pair of ``metadata`` with a value
         of the same JSON type, each with its ``held``, ``on_order`` and ``to_buy``
-        totals and its ``packs``."""
+        totals and its ``packs``; ``q`` narrows them (db/container_search.py)."""
         rows = [] if metadata is None else self.metadata_rows(metadata)
         where = " AND ".join(
             ["cu.id IN (SELECT cube_id FROM cube_metadata "
@@ -4644,7 +4647,7 @@ class CubeRepository:
         cubes = sort_by_name(self._read(f" WHERE {where}" if where else "",
                                         [p for row in rows for p in row]))
         self._add_totals_and_packs(cubes)
-        return cubes
+        return search(CUBES, cubes, q)
 
     def _add_totals_and_packs(self, cubes: List[Dict[str, Any]]) -> None:
         """What ``view``'s line counts and ``packs`` say, summed for every cube of

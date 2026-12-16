@@ -37,7 +37,7 @@ _GROUP_DELETE_MODES = {"ungroup": "ungroup", "delete": "delete_decks"}
 def _list_decks(tenant: _Tenant, args: dict) -> dict:
     group = args.get("group")
     with tenant.transaction() as conn:
-        decks = DeckRepository(conn).list_all()
+        decks = DeckRepository(conn).list_all(args.get("q"))
     if group is not None:
         decks = [d for d in decks if d["deck_group"] == group]
     return {"decks": decks}
@@ -290,8 +290,17 @@ TOOLS = (
     ToolSpec(
         "list_decks",
         "Every deck in the collection, or with group only the decks of the group of that "
-        "exact name.",
-        _object({"group": _STRING}), _list_decks),
+        "exact name. q searches them, and with group both must hold: space-separated terms, "
+        "case-insensitive, every one to match; \"a quoted run\" is one term and a leading - "
+        "negates. A plain term is looked for in name, description and origin_theme. "
+        "f: or format: (format starts with it; f:none is no format), state: (starts with "
+        "it), c: (all these colour letters are among the main colours, those with a sixth "
+        "or more of the pips in deck_colors; c:c is no main colour), group: (deck_group "
+        "contains it), cube: (cube_name contains it), s: (origin_set_code equals it), "
+        "is:precon, is:custom (not precon), is:grouped (in a deck group or cube), "
+        "is:empty (card_count 0), is:idea, is:ready, is:constructed. Any other key: or is: "
+        "is a plain term.",
+        _object({"group": _STRING, "q": _STRING}), _list_decks),
     ToolSpec(
         "get_deck",
         "One deck: its lines, the copies each line has reserved, and under cards the full "

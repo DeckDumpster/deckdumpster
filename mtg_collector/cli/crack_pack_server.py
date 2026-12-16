@@ -2411,9 +2411,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("GET", path, params)
         elif path == "/api/boxes" or path.startswith("/api/boxes/"):
-            self._boxes_route("GET", path)
+            self._boxes_route("GET", path, params)
         elif path.startswith("/api/cubes"):
-            self._cubes_route("GET", path)
+            self._cubes_route("GET", path, params)
         elif path == "/api/sets":
             self._api_sets()
         elif path == "/api/sets/index":
@@ -2571,7 +2571,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         elif path == "/api/decks/by-origin":
             self._api_deck_by_origin(params)
         elif path == "/api/decks":
-            self._api_decks_list()
+            self._api_decks_list(params)
         elif path.startswith("/api/decks/") and path.endswith("/expected"):
             did = path[len("/api/decks/"):-len("/expected")]
             if did.isdigit():
@@ -2609,7 +2609,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._api_precons_decks(params)
         # Binder API routes
         elif path == "/api/binders":
-            self._api_binders_list()
+            self._api_binders_list(params)
         elif path.startswith("/api/binders/") and path.endswith("/cards"):
             bid = path[len("/api/binders/"):-len("/cards")]
             if bid.isdigit():
@@ -4787,11 +4787,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     # ===== Deck API handlers =====
 
-    def _api_decks_list(self):
+    def _api_decks_list(self, params: dict | None = None):
         conn = self._get_conn()
         from mtg_collector.db.models import DeckRepository
         repo = DeckRepository(conn)
-        self._send_json(repo.list_all())
+        self._send_json(repo.list_all((params or {}).get("q", [None])[0]))
         conn.close()
 
     def _cubes_route(self, method: str, path: str, params: dict | None = None):
@@ -4820,7 +4820,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             try:
                 status, out = self._cubes_dispatch(
                     repo, method, int(cid) if cid else None, action, oracle_id, body,
-                    (params or {}).get("packs", [None])[0])
+                    (params or {}).get("packs", [None])[0],
+                    (params or {}).get("q", [None])[0])
             except CubePasteError as e:
                 conn.rollback()
                 self._send_json({"error": "Some lines could not be resolved",
@@ -4836,13 +4837,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(out, status)
 
     @staticmethod
-    def _cubes_dispatch(repo, method, cid, action, oracle_id, body, packs=None):
+    def _cubes_dispatch(repo, method, cid, action, oracle_id, body, packs=None, q=None):
         not_allowed = (405, {"error": "Method not allowed"})
         if method in ("POST", "PUT") and not isinstance(body, dict):
             raise ValueError("the body must be a JSON object")
         if cid is None:
             if method == "GET":
-                return 200, repo.list_all()
+                return 200, repo.list_all(q=q)
             if method == "POST":
                 return 201, repo.document(repo.add(body))
             return not_allowed
@@ -6174,11 +6175,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     # ===== Binder API handlers =====
 
-    def _api_binders_list(self):
+    def _api_binders_list(self, params: dict | None = None):
         conn = self._get_conn()
         from mtg_collector.db.models import BinderRepository
         repo = BinderRepository(conn)
-        self._send_json(repo.list_all())
+        self._send_json(repo.list_all((params or {}).get("q", [None])[0]))
         conn.close()
 
     def _api_binder_get(self, binder_id: int):
@@ -6304,7 +6305,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     # ===== Box API handlers =====
 
-    def _boxes_route(self, method: str, path: str):
+    def _boxes_route(self, method: str, path: str, params: dict | None = None):
         """/api/boxes[/:id[/cards[/move]]] -- CRUDL plus the copies in a box.  A move
         targets the box named; POST /api/binders/:id/cards/move targets a binder."""
         parts = path[len("/api/boxes"):].strip("/").split("/")
@@ -6322,7 +6323,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             try:
                 status, out = self._boxes_dispatch(
-                    BoxRepository(conn), method, int(bid) if bid else None, rest, body)
+                    BoxRepository(conn), method, int(bid) if bid else None, rest, body,
+                    (params or {}).get("q", [None])[0])
             except BoxNotFound:
                 status, out = 404, {"error": "Box not found"}
             except ValueError as e:
@@ -6337,7 +6339,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(out, status)
 
     @staticmethod
-    def _boxes_dispatch(repo, method, bid, rest, body):
+    def _boxes_dispatch(repo, method, bid, rest, body, q=None):
         from mtg_collector.db.models import Box, BoxNotFound
 
         not_allowed = (405, {"error": "Method not allowed"})
@@ -6345,7 +6347,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             return 400, {"error": "the body must be a JSON object"}
         if bid is None:
             if method == "GET":
-                return 200, repo.list_all()
+                return 200, repo.list_all(q)
             if method == "POST":
                 new_id = repo.add(Box(id=None, name=body.get("name"),
                                       description=body.get("description")))

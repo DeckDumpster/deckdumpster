@@ -323,3 +323,38 @@ def test_the_box_tools_refuse_and_change_nothing(world):
         "move_box_copies", copy_ids=[first], box_id=other, binder_id=1)
     assert "not found" in world.refused("move_box_copies", copy_ids=[first], binder_id=999)
     assert world.ok("list_boxes", who="bobby") == {"boxes": []}
+
+
+def _matched(world, tool, key, q):
+    return [r["name"] for r in world.ok(tool, q=q)[key]]
+
+
+def test_list_binders_returns_only_the_binders_a_query_matches(world):
+    _binder(world, "Alpha", description="spare rares", color="Dark Blue",
+            binder_type="9-pocket", storage_location="hall shelf")
+    _binder(world, "Bravo", binder_type="4-pocket", color="red",
+            storage_location="closet")
+    every = ["Alpha", "Bravo"]
+    for q, expected in (
+        ("", every), ("alp", ["Alpha"]), ("rares", ["Alpha"]), ("closet", ["Bravo"]),
+        ('"HALL SHELF"', ["Alpha"]), ("type:9", ["Alpha"]), ("type=pocket", every),
+        ("color:blue", ["Alpha"]), ("color:red", ["Bravo"]), ("-type:9", ["Bravo"]),
+        ("pocket", []), ("type:pocket closet", ["Bravo"]), ("is:empty", []),
+    ):
+        assert _matched(world, "list_binders", "binders", q) == expected, q
+    listed = world.ok("list_binders")["binders"]
+    assert world.ok("list_binders", q="closet")["binders"] == listed[1:]
+
+
+def test_list_boxes_returns_only_the_boxes_a_query_matches(world):
+    world.ok("create_box", name="Shoebox", description="bulk commons")
+    world.ok("create_box", name="Tin")
+    every = ["Shoebox", "Tin"]
+    for q, expected in (
+        ("", every), ("shoe", ["Shoebox"]), ("commons", ["Shoebox"]),
+        ('"bulk commons"', ["Shoebox"]), ("-commons", ["Tin"]), ("bulk tin", []),
+        ("type:9", []),
+    ):
+        assert _matched(world, "list_boxes", "boxes", q) == expected, q
+    listed = world.ok("list_boxes")["boxes"]
+    assert world.ok("list_boxes", q="tin")["boxes"] == listed[1:]
