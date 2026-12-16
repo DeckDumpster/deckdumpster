@@ -43,8 +43,8 @@ query = argv[2]
 
 context = call("get_commander_deck", id=deck_id)
 narrowed = f"status:owned ({query}) order:cmc"
-if context["color_identity"]:
-    narrowed += f" id<={''.join(context['color_identity']).lower()}"
+# A colourless commander takes only colourless cards.
+narrowed += f" id<={''.join(context['color_identity']).lower() or 'c'}"
 
 held = set(context["held_oracle_ids"])
 results, seen = [], set()

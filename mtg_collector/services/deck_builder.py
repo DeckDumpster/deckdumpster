@@ -4,11 +4,12 @@ import json
 import re
 import sqlite3
 
-from mtg_collector.db.card_entry import owned_copies
+from mtg_collector.db.card_entry import owned_copies, shown_printing
 from mtg_collector.db.models import (
     DECK_STATE_CONSTRUCTED,
-    DECK_STATE_IDEA,
+    FREE_COPY_SQL,
     NOT_CUBE_HELD_SQL,
+    STATE_NAME_TO_ID,
     Deck,
     DeckRepository,
     touch_containers,
@@ -107,6 +108,36 @@ class DeckTemplate:
         return result
 
 
+class CardRefused(ValueError):
+    """A card a commander deck will not take; ``refusal`` says why as data."""
+
+    def __init__(self, message: str, kind: str, **facts):
+        super().__init__(message)
+        self.refusal = {"kind": kind, **facts}
+
+
+DECK_SIZE = 100
+#: A deck started from the collection: cards besides the commander and lands,
+#: and how many of its Lands are nonbasic at most.
+FILL_NONLAND = DECK_SIZE - 1 - DeckTemplate.TARGETS["Lands"]
+FILL_NONBASIC_LANDS = 12
+BASIC_BY_COLOR = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
+
+
+def _colors(raw) -> list[str]:
+    return json.loads(raw) if raw else []
+
+
+def _apportion(total: int, weights: dict[str, float]) -> dict[str, int]:
+    """``total`` split by ``weights``, summing to it exactly (largest remainder)."""
+    scale = total / sum(weights.values())
+    shares = {name: int(w * scale) for name, w in weights.items()}
+    by_remainder = sorted(weights, key=lambda n: shares[n] - weights[n] * scale)
+    for name in by_remainder[:total - sum(shares.values())]:
+        shares[name] += 1
+    return shares
+
+
 def parse_basic_counts(data: dict) -> dict[str, int]:
     """``{"plains": N, ...}`` as ``add_basics`` takes it; zero and absent are dropped."""
     names = ("Plains", "Island", "Swamp", "Mountain", "Forest")
@@ -158,14 +189,24 @@ class DeckBuilderService:
             result["owned"] = sum(owned[oracle_id].values())
         return list(results.values())
 
-    def create_deck(self, oracle_id: str) -> dict:
-        """Create an idea commander deck for the given commander."""
+    def create_deck(self, oracle_id: str, name: str | None = None,
+                    printing_id: str | None = None, state: str = "idea",
+                    start: str = "empty") -> dict:
+        """Create a commander deck, empty or filled from the collection."""
         card = self.conn.execute(
             "SELECT oracle_id, name, color_identity FROM cards WHERE oracle_id = ?",
             (oracle_id,),
         ).fetchone()
         if not card:
             raise ValueError(f"Card not found: {oracle_id}")
+        if state not in STATE_NAME_TO_ID:
+            raise ValueError(f"Unknown state: {state}")
+        if start not in ("empty", "collection"):
+            raise ValueError(f"Unknown start: {start}; use empty or collection")
+        if printing_id and not self.conn.execute(
+                "SELECT 1 FROM printings WHERE printing_id = ? AND oracle_id = ?",
+                (printing_id, oracle_id)).fetchone():
+            raise ValueError(f"Printing {printing_id} is not a printing of {card['name']}")
 
         # Pre-populate template role categories
         template_categories = [
@@ -174,16 +215,73 @@ class DeckBuilderService:
         ]
         deck = Deck(
             id=None,
-            name=card["name"],
+            name=name or card["name"],
             format="commander",
-            state_id=DECK_STATE_IDEA,
+            state_id=STATE_NAME_TO_ID[state],
             commander_oracle_id=oracle_id,
+            commander_printing_id=printing_id,
             sub_plans=json.dumps(template_categories),
         )
         deck_id = self.repo.add(deck)
+        if start == "collection":
+            self._fill_from_collection(deck_id)
         self.conn.commit()
-        return {"deck_id": deck_id, "name": card["name"],
+        return {"deck_id": deck_id, "name": deck.name,
                 "color_identity": card["color_identity"]}
+
+    def _fill_from_collection(self, deck_id: int) -> None:
+        """Free copies to each category's target in template order, up to
+        FILL_NONLAND cards, then nonbasic lands, then basics, to the Lands target."""
+        deck = self.repo.get(deck_id)
+        found = self._suggestions(deck, self._deck_cards(deck_id), self._filed(deck))
+        filed: dict[str, list[str]] = {role: [] for role in DeckTemplate.ORDER}
+
+        def take(role, limit):
+            for card in found[role][:max(0, limit)]:
+                self.hold_copy(deck_id, card["collection_id"])
+                filed[role].append(card["oracle_id"])
+
+        nonland = 0
+        for role in DeckTemplate.ORDER:
+            if role == "Lands":
+                continue
+            take(role, min(DeckTemplate.TARGETS[role], FILL_NONLAND - nonland))
+            nonland += len(filed[role])
+        take("Lands", FILL_NONBASIC_LANDS)
+        self._fill_basics(deck_id, DeckTemplate.TARGETS["Lands"] - len(filed["Lands"]), filed)
+        self._file_cards(deck_id, filed)
+
+    def _fill_basics(self, deck_id: int, need: int, filed: dict[str, list[str]]) -> None:
+        """Basics in analyze_mana's split; a colour the collection runs out of is
+        made up from the others."""
+        colors = self._commander_colors(self.repo.get(deck_id)) or []
+        names = [BASIC_BY_COLOR[c] for c in colors] or ["Wastes"]
+        split = {name: entry["weight"]
+                 for name, entry in self.mana_analysis(deck_id)["basics_split"].items()
+                 if name in names}
+        weights = split or {name: 1 for name in names}
+        wanted = _apportion(need, weights)
+        free = {name: self._free_copies(name, need) for name in names}
+        take = {name: free[name][:wanted.get(name, 0)] for name in names}
+        short = need - sum(len(t) for t in take.values())
+        for name in sorted(names, key=lambda n: -weights.get(n, 0)):
+            extra = free[name][len(take[name]):][:short]
+            take[name] += extra
+            short -= len(extra)
+        for copies in take.values():
+            for copy in copies:
+                self.hold_copy(deck_id, copy["id"])
+                filed["Lands"].append(copy["oracle_id"])
+
+    def _free_copies(self, name: str, limit: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            f"""SELECT col.id, p.oracle_id FROM cards c
+               JOIN printings p ON p.oracle_id = c.oracle_id
+               JOIN collection col ON col.printing_id = p.printing_id
+               WHERE c.name = ? AND {FREE_COPY_SQL}
+               ORDER BY p.full_art DESC, col.id LIMIT ?""",
+            (name, limit),
+        ).fetchall()
 
     def save_plan(self, deck_id: int, plan: str) -> None:
         """Save the deck plan/theme."""
@@ -213,6 +311,10 @@ class DeckBuilderService:
     def assign_categories(self, deck_id: int, collection_id: int,
                           category_names: list[str]) -> list[str]:
         """Assign a card to template roles and/or sub-plan categories. Returns matched names."""
+        return self._file(deck_id, "cards", collection_id, category_names)
+
+    def _file(self, deck_id: int, key: str, value, category_names: list[str]) -> list[str]:
+        """File a copy id (``cards``) or a card's oracle id (``oracle_ids``)."""
         deck = self.repo.get(deck_id)
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
@@ -224,9 +326,9 @@ class DeckBuilderService:
         matched = []
         for sp in sub_plans:
             if sp["name"] in category_names:
-                cards = sp.setdefault("cards", [])
-                if collection_id not in cards:
-                    cards.append(collection_id)
+                values = sp.setdefault(key, [])
+                if value not in values:
+                    values.append(value)
                 matched.append(sp["name"])
 
         unknown = set(category_names) - set(matched)
@@ -236,6 +338,203 @@ class DeckBuilderService:
         self.repo.update(deck_id, {"sub_plans": json.dumps(sub_plans)})
         self.conn.commit()
         return matched
+
+    def _file_cards(self, deck_id: int, by_role: dict[str, list[str]]) -> None:
+        sub_plans = json.loads(self.repo.get(deck_id)["sub_plans"])
+        for sp in sub_plans:
+            sp["oracle_ids"] = by_role.get(sp["name"], [])
+        self.repo.update(deck_id, {"sub_plans": json.dumps(sub_plans)})
+
+    def _filed(self, deck: dict) -> dict[str, str]:
+        """The template category each filed card is in, by oracle id: the first in
+        template order of those it was filed under, by copy or by card."""
+        entries = {e["name"]: e for e in json.loads(deck.get("sub_plans") or "[]")}
+        card_of = self._cards_of_copies(
+            [i for role in DeckTemplate.ORDER if role in entries
+             for i in entries[role].get("cards", [])])
+        filed: dict[str, str] = {}
+        for role in DeckTemplate.ORDER:
+            entry = entries.get(role, {})
+            copies = [card_of[i] for i in entry.get("cards", []) if i in card_of]
+            for oracle_id in entry.get("oracle_ids", []) + copies:
+                filed.setdefault(oracle_id, role)
+        return filed
+
+    def _cards_of_copies(self, copy_ids: list[int]) -> dict[int, str]:
+        rows = self.conn.execute(
+            """SELECT col.id, p.oracle_id FROM collection col
+               JOIN printings p ON col.printing_id = p.printing_id
+               WHERE col.id IN (SELECT value FROM json_each(?))""",
+            (json.dumps(copy_ids),),
+        ).fetchall()
+        return {r["id"]: r["oracle_id"] for r in rows}
+
+    def _category(self, card: dict, filed: dict[str, str]) -> str:
+        return filed.get(card["oracle_id"]) or self.classifier.primary_role(card)
+
+    def set_category(self, deck_id: int, oracle_id: str, category: str | None) -> dict:
+        """File a card of the deck under one template category; None clears it
+        back to the classifier's."""
+        deck = self.repo.get(deck_id)
+        if not deck:
+            raise ValueError(f"Deck not found: {deck_id}")
+        if category is not None and category not in DeckTemplate.ORDER:
+            raise ValueError(f"Unknown category(s): {category}")
+        cards = self._deck_cards(deck_id)
+        if oracle_id not in cards:
+            raise ValueError("The card is not in the deck")
+
+        sub_plans = json.loads(deck.get("sub_plans") or "[]")
+        present = {e["name"] for e in sub_plans}
+        sub_plans += [{"name": role, "target": DeckTemplate.TARGETS[role], "cards": []}
+                      for role in DeckTemplate.ORDER if role not in present]
+        entries = [e for e in sub_plans if e["name"] in DeckTemplate.TARGETS]
+        card_of = self._cards_of_copies([i for e in entries for i in e.get("cards", [])])
+        for entry in entries:
+            entry["cards"] = [i for i in entry.get("cards", []) if card_of.get(i) != oracle_id]
+            entry["oracle_ids"] = [o for o in entry.get("oracle_ids", []) if o != oracle_id]
+            if entry["name"] == category:
+                entry["oracle_ids"].append(oracle_id)
+        self.repo.update(deck_id, {"sub_plans": json.dumps(sub_plans)})
+        self.conn.commit()
+
+        deck = self.repo.get(deck_id)
+        filed = self._filed(deck)
+        return {"oracle_id": oracle_id,
+                "category": self._category(cards[oracle_id], filed),
+                "categories": self._category_counts(deck, cards, filed)}
+
+    def _deck_cards(self, deck_id: int) -> dict[str, dict]:
+        """Every card the deck plans or holds, by oracle id.
+
+        ``planned`` and ``held`` count all zones, ``quantity`` (the larger of the
+        two) leaves the sideboard out: a card both planned and held counts once.
+        """
+        rows = self.conn.execute(
+            """SELECT p.oracle_id, c.name, c.type_line, c.oracle_text, x.planned,
+                      SUM(x.quantity) AS total, SUM(x.main) AS main
+               FROM (
+                 SELECT printing_id, 1 AS planned, quantity,
+                        CASE WHEN zone = 'sideboard' THEN 0 ELSE quantity END AS main
+                   FROM deck_expected_cards WHERE deck_id = :deck
+                 UNION ALL
+                 SELECT printing_id, 0, 1, zone != 'sideboard'
+                   FROM deck_cards WHERE deck_id = :deck AND collection_id IS NOT NULL
+               ) x
+               JOIN printings p ON p.printing_id = x.printing_id
+               JOIN cards c ON c.oracle_id = p.oracle_id
+               GROUP BY p.oracle_id, x.planned
+               ORDER BY c.name""",
+            {"deck": deck_id},
+        ).fetchall()
+        cards: dict[str, dict] = {}
+        for r in rows:
+            card = cards.setdefault(r["oracle_id"], {
+                "oracle_id": r["oracle_id"], "name": r["name"], "type_line": r["type_line"],
+                "oracle_text": r["oracle_text"], "planned": 0, "held": 0,
+                "planned_main": 0, "held_main": 0})
+            kind = "planned" if r["planned"] else "held"
+            card[kind] = r["total"]
+            card[f"{kind}_main"] = r["main"]
+        for card in cards.values():
+            card["quantity"] = max(card.pop("planned_main"), card.pop("held_main"))
+        return cards
+
+    def _category_counts(self, deck: dict, cards: dict, filed: dict) -> list[dict]:
+        have = dict.fromkeys(DeckTemplate.ORDER, 0)
+        for card in cards.values():
+            have[self._category(card, filed)] += card["quantity"]
+        return [{"name": role, "target": DeckTemplate.TARGETS[role], "count": have[role],
+                 "gap": DeckTemplate.TARGETS[role] - have[role]}
+                for role in DeckTemplate.ORDER]
+
+    def deck_read(self, deck_id: int) -> dict:
+        """A commander deck by category: the cards with theirs, and each category's
+        count, target, gap and, when short, the free copies that could fill it."""
+        deck = self.repo.get(deck_id)
+        if not deck:
+            raise ValueError(f"Deck not found: {deck_id}")
+        cards = self._deck_cards(deck_id)
+        filed = self._filed(deck)
+        categories = self._category_counts(deck, cards, filed)
+        found = self._suggestions(deck, cards, filed) \
+            if any(c["gap"] > 0 for c in categories) else {}
+        for c in categories:
+            c["suggestions"] = found[c["name"]] if c["gap"] > 0 else []
+        return {"categories": categories,
+                "cards": [{"oracle_id": c["oracle_id"], "name": c["name"],
+                           "quantity": c["quantity"], "category": self._category(c, filed)}
+                          for c in cards.values()]}
+
+    def _suggestions(self, deck: dict, cards: dict, filed: dict) -> dict[str, list[dict]]:
+        """One free owned copy of each card the deck could take, by category, the
+        highest EDHREC inclusion rate first, then name."""
+        cmd_colors = self._commander_colors(deck)
+        rows = self.conn.execute(
+            f"""SELECT MIN(col.id) AS collection_id, col.printing_id, col.finish,
+                       c.oracle_id, c.name, c.mana_cost, c.cmc, c.type_line,
+                       c.oracle_text, c.color_identity,
+                       p.set_code, p.collector_number, p.image_uri
+               FROM collection col
+               JOIN printings p ON col.printing_id = p.printing_id
+               JOIN cards c ON p.oracle_id = c.oracle_id
+               WHERE {FREE_COPY_SQL}
+               GROUP BY c.oracle_id"""
+        ).fetchall()
+        rates = self._edhrec_rates(deck["commander_oracle_id"])
+        skip = set(cards) | {deck["commander_oracle_id"]}
+        found: dict[str, list[dict]] = {role: [] for role in DeckTemplate.ORDER}
+        for r in rows:
+            if r["oracle_id"] in skip or r["name"] in self.BASIC_LAND_NAMES:
+                continue
+            if cmd_colors is not None and not set(_colors(r["color_identity"])) <= set(cmd_colors):
+                continue
+            card = dict(r)
+            oracle_text = card.pop("oracle_text")
+            card["edhrec_rate"] = rates.get(r["oracle_id"], {}).get("inclusion_rate")
+            role = self._category({**card, "oracle_text": oracle_text}, filed)
+            found[role].append(card)
+        for listed in found.values():
+            listed.sort(key=lambda c: (c["edhrec_rate"] is None, -(c["edhrec_rate"] or 0),
+                                       c["name"]))
+        return found
+
+    def _check_new_card(self, deck: dict, card: dict, zone: str, *, copy: bool) -> None:
+        """Refuse a card the deck will not take: a second copy, one outside the
+        commander's colours, or one past the hundredth.  ``copy`` is whether a
+        copy is being held, rather than the plan raised."""
+        cards = self._deck_cards(deck["id"])
+        have = cards.get(card["oracle_id"], {"planned": 0, "held": 0, "quantity": 0})
+        is_commander = card["oracle_id"] == deck["commander_oracle_id"]
+        if card["name"] not in self.BASIC_LAND_NAMES:
+            present = have["held"] if copy else have["held"] or have["planned"] or is_commander
+            if present:
+                raise CardRefused(
+                    f"Singleton violation: {card['name']} is already in the deck",
+                    "second_copy", card=card["name"])
+
+        cmd_colors = self._commander_colors(deck)
+        card_ci = _colors(card["color_identity"])
+        outside = [c for c in card_ci if cmd_colors is not None and c not in cmd_colors]
+        if outside:
+            commander = self.conn.execute(
+                "SELECT name FROM cards WHERE oracle_id = ?",
+                (deck["commander_oracle_id"],)).fetchone()["name"]
+            raise CardRefused(
+                f"Color identity violation: {card['name']} ({card_ci}) "
+                f"not within commander identity ({cmd_colors})",
+                "outside_colors", card=card["name"], colors_outside=outside,
+                commander=commander, commander_colors=cmd_colors)
+
+        if deck["format"] != "commander" or zone == "sideboard" or is_commander:
+            return
+        # A copy that fills a planned line adds nothing to the count.
+        if copy and have["held"] < have["quantity"]:
+            return
+        count = bool(deck["commander_oracle_id"]) + sum(
+            c["quantity"] for o, c in cards.items() if o != deck["commander_oracle_id"])
+        if count >= DECK_SIZE:
+            raise CardRefused(f"The deck is full: it has {count} cards", "deck_full", count=count)
 
     def _get_cards_with_text(self, deck_id: int) -> list[dict]:
         """The cards the audit and mana analysis count, each with a ``quantity``.
@@ -316,17 +615,18 @@ class DeckBuilderService:
         # Category tracking (template roles + sub-plans, all explicit assignments)
         template_status = {}
         sub_plan_status = []
-        # Assignments name copies, so they are matched against the held ones.
-        held_by_id = {c["id"]: c for c in self.repo.get_cards(deck_id)}
+        # Filings name copies or cards, and count the held copies they name.
+        held_by_id = {c["id"]: c for c in self.repo.get_cards(deck_id) if c["id"] is not None}
         sub_plans_raw = deck.get("sub_plans")
         template_names = set(DeckTemplate.TARGETS.keys())
 
         if sub_plans_raw:
             all_categories = json.loads(sub_plans_raw)
             for cat in all_categories:
-                assigned_ids = cat.get("cards", [])
-                matched_names = [held_by_id[cid]["name"]
-                                 for cid in assigned_ids if cid in held_by_id]
+                copy_ids = set(cat.get("cards", []))
+                oracle_ids = set(cat.get("oracle_ids", []))
+                matched_names = [c["name"] for cid, c in held_by_id.items()
+                                 if cid in copy_ids or c["oracle_id"] in oracle_ids]
                 count = len(matched_names)
                 target = cat.get("target", 0)
                 gap = target - count
@@ -391,13 +691,6 @@ class DeckBuilderService:
 
     def _get_edhrec_recs(self, deck_id: int, commander_oracle_id: str) -> list[dict]:
         """Get EDHREC recommendations that are owned but not in this deck."""
-        # Check if table exists
-        table_check = self.conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='edhrec_recommendations'"
-        ).fetchone()
-        if not table_check:
-            return []
-
         in_deck_oracle = {c["oracle_id"] for c in self.repo.get_cards(deck_id)
                           if c.get("oracle_id")}
 
@@ -441,109 +734,6 @@ class DeckBuilderService:
         ).fetchone()
         return row["id"] if row else None
 
-    def search(self, deck_id: int, query: str, role: str = None,
-               card_type: str = None, max_cmc: int = None) -> list[dict]:
-        """Search owned cards matching commander color identity, not already in deck."""
-        deck = self.repo.get(deck_id)
-        if not deck:
-            raise ValueError(f"Deck not found: {deck_id}")
-
-        # Commander color identity
-        cmd_colors = []
-        if deck["commander_oracle_id"]:
-            row = self.conn.execute(
-                "SELECT color_identity FROM cards WHERE oracle_id = ?",
-                (deck["commander_oracle_id"],),
-            ).fetchone()
-            if row and row["color_identity"]:
-                ci_raw = row["color_identity"]
-                cmd_colors = json.loads(ci_raw) if isinstance(ci_raw, str) else ci_raw
-
-        # Cards already in deck (by oracle_id for singleton check)
-        in_deck_oracle = {c["oracle_id"] for c in self.repo.get_cards(deck_id)
-                          if c.get("oracle_id")}
-
-        search = f"%{query}%"
-        # Hypothetical: search all owned cards regardless of assignment
-        rows = self.conn.execute(
-            """SELECT col.id, col.printing_id, col.finish, col.condition,
-                      p.set_code, p.collector_number, p.rarity, p.image_uri,
-                      p.frame_effects, p.border_color, p.full_art, p.promo, p.promo_types,
-                      c.name, c.type_line, c.mana_cost, c.cmc,
-                      c.color_identity, c.oracle_id, c.oracle_text
-               FROM collection col
-               JOIN printings p ON col.printing_id = p.printing_id
-               JOIN cards c ON p.oracle_id = c.oracle_id
-               WHERE col.status = 'owned'
-                 AND (c.name LIKE ? OR c.type_line LIKE ? OR c.oracle_text LIKE ?)
-               ORDER BY c.name
-               LIMIT 200""",
-            (search, search, search),
-        ).fetchall()
-
-        # EDHREC data lookup
-        edhrec_map = {}
-        table_check = self.conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='edhrec_recommendations'"
-        ).fetchone()
-        if table_check and deck["commander_oracle_id"]:
-            erecs = self.conn.execute(
-                "SELECT card_oracle_id, inclusion_rate, synergy_score FROM edhrec_recommendations WHERE commander_oracle_id = ?",
-                (deck["commander_oracle_id"],),
-            ).fetchall()
-            edhrec_map = {r["card_oracle_id"]: dict(r) for r in erecs}
-
-        results = []
-        seen_oracle = set()
-        for r in rows:
-            card = dict(r)
-            oid = card["oracle_id"]
-
-            is_basic = card.get("name", "") in self.BASIC_LAND_NAMES
-
-            # Skip cards already in deck (singleton rule, basics exempt)
-            if oid in in_deck_oracle and not is_basic:
-                continue
-
-            # Skip duplicates (same oracle_id, different printing; basics exempt)
-            if oid in seen_oracle and not is_basic:
-                continue
-
-            # Color identity filter
-            card_ci = json.loads(card["color_identity"]) if isinstance(card["color_identity"], str) and card["color_identity"] else []
-            if card_ci and cmd_colors:
-                if not set(card_ci).issubset(set(cmd_colors)):
-                    continue
-
-            # Optional filters
-            if card_type:
-                if card_type.lower() not in (card.get("type_line") or "").lower():
-                    continue
-            if max_cmc is not None:
-                if (card.get("cmc") or 0) > max_cmc:
-                    continue
-
-            # Classify roles
-            card["roles"] = self.classifier.classify(card)
-            card["primary_role"] = card["roles"][0]
-
-            # Optional role filter
-            if role and role not in card["roles"]:
-                continue
-
-            # Attach EDHREC data if available
-            erec = edhrec_map.get(oid)
-            if erec:
-                card["edhrec_rate"] = erec.get("inclusion_rate")
-                card["edhrec_synergy"] = erec.get("synergy_score")
-
-            seen_oracle.add(oid)
-            results.append(card)
-            if len(results) >= 50:
-                break
-
-        return results
-
     def hold_copy(self, deck_id: int, collection_id: int,
                   zone: str = "mainboard") -> int:
         """Put a copy in the deck; a deck that is not constructed also plans it.
@@ -551,9 +741,25 @@ class DeckBuilderService:
         Returns how many copies were added. The caller commits.
         """
         added = self.repo.add_cards(deck_id, [collection_id], zone)
+        if added:
+            self._drop_placeholder(deck_id, collection_id, zone)
         if added and self.repo.get(deck_id)["state_id"] != DECK_STATE_CONSTRUCTED:
             self._plan_held_card(deck_id, collection_id, zone)
         return added
+
+    def _drop_placeholder(self, deck_id: int, collection_id: int, zone: str) -> None:
+        """A copy takes the place of a row that names its card but no copy, as
+        choosing another printing leaves."""
+        self.conn.execute(
+            """DELETE FROM deck_cards WHERE id = (
+                 SELECT dc.id FROM deck_cards dc
+                 JOIN printings p ON p.printing_id = dc.printing_id
+                 WHERE dc.deck_id = ? AND dc.collection_id IS NULL AND dc.zone = ?
+                   AND p.oracle_id = (SELECT p2.oracle_id FROM collection col
+                                      JOIN printings p2 ON p2.printing_id = col.printing_id
+                                      WHERE col.id = ?)
+                 LIMIT 1)""",
+            (deck_id, zone, collection_id))
 
     def _plan_held_card(self, deck_id: int, collection_id: int, zone: str) -> None:
         """Raise the plan until it lists every copy of this card the deck holds."""
@@ -586,8 +792,8 @@ class DeckBuilderService:
         )
 
     def add_card(self, deck_id: int, collection_id: int,
-                 categories: list[str] | None = None) -> dict:
-        """Add a card to the deck. Validates singleton and color identity."""
+                 categories: list[str] | None = None, zone: str = "mainboard") -> dict:
+        """Put a copy in the deck, unless the deck refuses the card."""
         deck = self.repo.get(deck_id)
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
@@ -606,43 +812,11 @@ class DeckBuilderService:
             raise ValueError(f"Collection entry not found: {collection_id}")
 
         card = dict(card_row)
-
         # Before the copy moves: assigning afterwards would refuse with it already in.
-        if categories:
-            known = {sp["name"] for sp in json.loads(deck.get("sub_plans") or "[]")}
-            unknown = set(categories) - known
-            if unknown:
-                raise ValueError(f"Unknown category(s): {', '.join(sorted(unknown))}")
+        self._check_categories(deck, categories)
+        self._check_new_card(deck, card, zone, copy=True)
 
-        # Singleton check (basic lands exempt)
-        if card["name"] not in self.BASIC_LAND_NAMES:
-            existing = self.conn.execute(
-                """SELECT dc.id FROM deck_cards dc
-                   JOIN printings p ON dc.printing_id = p.printing_id
-                   JOIN cards c ON p.oracle_id = c.oracle_id
-                   WHERE dc.deck_id = ? AND c.oracle_id = ?""",
-                (deck_id, card["oracle_id"]),
-            ).fetchone()
-            if existing:
-                raise ValueError(f"Singleton violation: {card['name']} is already in the deck")
-
-        # Color identity check
-        if deck["commander_oracle_id"]:
-            cmd_row = self.conn.execute(
-                "SELECT color_identity FROM cards WHERE oracle_id = ?",
-                (deck["commander_oracle_id"],),
-            ).fetchone()
-            if cmd_row:
-                cmd_ci = json.loads(cmd_row["color_identity"]) if isinstance(cmd_row["color_identity"], str) and cmd_row["color_identity"] else []
-                card_ci = json.loads(card["color_identity"]) if isinstance(card["color_identity"], str) and card["color_identity"] else []
-                if card_ci and cmd_ci:
-                    if not set(card_ci).issubset(set(cmd_ci)):
-                        raise ValueError(
-                            f"Color identity violation: {card['name']} ({card_ci}) "
-                            f"not within commander identity ({cmd_ci})"
-                        )
-
-        self.hold_copy(deck_id, collection_id)
+        self.hold_copy(deck_id, collection_id, zone)
         self.conn.commit()
 
         # Assign to categories (template roles and/or sub-plans)
@@ -651,6 +825,50 @@ class DeckBuilderService:
             assigned_categories = self.assign_categories(
                 deck_id, collection_id, categories)
 
+        return self._added(deck_id, card, {"collection_id": collection_id},
+                           assigned_categories)
+
+    def add_planned(self, deck_id: int, printing_id: str,
+                    categories: list[str] | None = None) -> dict:
+        """Put a card on a commander deck's plan without a copy."""
+        deck = self.repo.get(deck_id)
+        if not deck:
+            raise ValueError(f"Deck not found: {deck_id}")
+        card_row = self.conn.execute(
+            """SELECT c.name, c.type_line, c.oracle_id, c.color_identity, c.oracle_text
+               FROM printings p JOIN cards c ON p.oracle_id = c.oracle_id
+               WHERE p.printing_id = ?""",
+            (printing_id,),
+        ).fetchone()
+        if not card_row:
+            raise ValueError(f"Printing not found: {printing_id}")
+        card = dict(card_row)
+        self._check_categories(deck, categories)
+        self._check_new_card(deck, card, "mainboard", copy=False)
+
+        self.conn.execute(
+            """INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish)
+               VALUES (?, ?, 'mainboard', 1, ?)
+               ON CONFLICT (deck_id, printing_id, zone)
+               DO UPDATE SET quantity = quantity + 1""",
+            (deck_id, printing_id, self.repo._resolve_finish(printing_id, None)),
+        )
+        self.repo.update(deck_id, {})
+        self.conn.commit()
+
+        assigned = []
+        if categories:
+            assigned = self._file(deck_id, "oracle_ids", card["oracle_id"], categories)
+        return self._added(deck_id, card, {"printing_id": printing_id}, assigned)
+
+    def _check_categories(self, deck: dict, categories: list[str] | None) -> None:
+        if categories:
+            known = {sp["name"] for sp in json.loads(deck.get("sub_plans") or "[]")}
+            unknown = set(categories) - known
+            if unknown:
+                raise ValueError(f"Unknown category(s): {', '.join(sorted(unknown))}")
+
+    def _added(self, deck_id: int, card: dict, what: dict, categories: list[str]) -> dict:
         # Get updated count
         count = self.conn.execute(
             "SELECT COUNT(*) FROM deck_cards WHERE deck_id = ?", (deck_id,)
@@ -663,11 +881,11 @@ class DeckBuilderService:
 
         return {
             "name": card["name"],
-            "collection_id": collection_id,
+            **what,
             "roles": roles,
             "primary_role": roles[0],
             "deck_card_count": count,
-            "categories": assigned_categories,
+            "categories": categories,
             "audit": audit,
         }
 
@@ -685,11 +903,13 @@ class DeckBuilderService:
         params = []
 
         if filters.get("colors"):
-            color_order = "WUBRG"
-            target = sorted([c for c in filters["colors"].upper() if c in color_order],
-                            key=lambda c: color_order.index(c))
-            conditions.append("c.color_identity = ?")
-            params.append(json.dumps(target))
+            # The same colours in any order; C, like any other letter, names none.
+            target = sorted(set(filters["colors"].upper()) & set("WUBRG"))
+            conditions.append(
+                "json_array_length(c.color_identity) = ? AND NOT EXISTS (SELECT 1"
+                " FROM json_each(c.color_identity) WHERE value NOT IN"
+                f" ({','.join('?' * len(target))}))")
+            params += [len(target), *target]
 
         if filters.get("colors_min") is not None:
             conditions.append("json_array_length(c.color_identity) >= ?")
@@ -751,31 +971,29 @@ class DeckBuilderService:
         """
         params.append(limit)
 
-        rows = self.conn.execute(sql, params).fetchall()
-        return [dict(r) for r in rows]
+        results = [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+        owned = owned_copies(self.conn, [r["oracle_id"] for r in results])
+        for result in results:
+            shown = shown_printing(self.conn, result["oracle_id"], owned[result["oracle_id"]])
+            result.update(dict(shown))
+        return results
 
-    def _commander_colors(self, deck: dict) -> list[str]:
+    def _commander_colors(self, deck: dict) -> list[str] | None:
+        """The commander's colour identity, which bounds the deck; None with no
+        commander, and an empty list for a colourless one."""
         if not deck["commander_oracle_id"]:
-            return []
+            return None
         row = self.conn.execute(
             "SELECT color_identity FROM cards WHERE oracle_id = ?",
             (deck["commander_oracle_id"],),
         ).fetchone()
-        if not row or not row["color_identity"]:
-            return []
-        raw = row["color_identity"]
-        return json.loads(raw) if isinstance(raw, str) else raw
+        return None if row is None else _colors(row["color_identity"])
 
     def _held_oracle_ids(self, deck_id: int) -> set[str]:
-        return {c["oracle_id"] for c in self.repo.get_cards(deck_id) if c.get("oracle_id")}
+        return {c["oracle_id"] for c in self.repo.get_cards(deck_id) if c["id"] is not None}
 
     def _edhrec_rates(self, commander_oracle_id: str | None) -> dict[str, dict]:
         """EDHREC inclusion and synergy by card oracle_id, when the data is there."""
-        table = self.conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='edhrec_recommendations'"
-        ).fetchone()
-        if not table or not commander_oracle_id:
-            return {}
         rows = self.conn.execute(
             "SELECT card_oracle_id, inclusion_rate, synergy_score"
             " FROM edhrec_recommendations WHERE commander_oracle_id = ?",
@@ -790,7 +1008,7 @@ class DeckBuilderService:
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
         return {
-            "color_identity": self._commander_colors(deck),
+            "color_identity": self._commander_colors(deck) or [],
             "held_oracle_ids": sorted(self._held_oracle_ids(deck_id)),
             "edhrec": self._edhrec_rates(deck["commander_oracle_id"]),
         }
@@ -846,9 +1064,8 @@ class DeckBuilderService:
                 continue
 
             card_ci = json.loads(card["color_identity"]) if isinstance(card["color_identity"], str) and card["color_identity"] else []
-            if card_ci and cmd_colors:
-                if not set(card_ci).issubset(set(cmd_colors)):
-                    continue
+            if cmd_colors is not None and not set(card_ci) <= set(cmd_colors):
+                continue
 
             card["roles"] = self.classifier.classify(card)
             erec = edhrec_map.get(oid)
@@ -911,6 +1128,9 @@ class DeckBuilderService:
                     added += 1
                     if row["full_art"]:
                         full_art_count += 1
+                except CardRefused as e:
+                    if e.refusal["kind"] == "deck_full":
+                        break
                 except ValueError:
                     continue
 
