@@ -815,11 +815,13 @@
       await openCard(c, entry);
     }));
     addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.trow, .tile, .crow')) e.target.click(); });
-    phone.addEventListener('change', render);
+    phone.addEventListener('change', () => { if (DECK) render(); });
   }
 
   wire();
   load().catch(e => {
+    // Nothing was read, so nothing may act on the deck or draw over this.
+    $('tabs').hidden = $('stickybar').hidden = document.querySelector('.phead .actions').hidden = true;
     $('cards').innerHTML = `<div class="empty"><p>Deck not loaded: ${esc(e.message)}</p><a class="btn" href="/decks">All decks</a></div>`;
   });
 })();
