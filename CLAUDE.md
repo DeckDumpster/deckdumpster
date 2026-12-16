@@ -173,7 +173,7 @@ a user can reach.
 | `/search-help` | Full Scryfall-style search syntax reference |
 
 ### Key API namespaces
-- `/api/collection`, `/api/collection/copies`, `/api/collection/:id/*`, `/api/collection/bulk-delete`
+- `/api/collection`, `/api/collection/copies`, `/api/collection/summary` (the `collection_summary` tool's answer), `/api/collection/:id/*`, `/api/collection/bulk-delete`
 - `/api/search`, `/api/search-suggest`, `/api/cards/by-name`, `/api/card/by-set-cn`, `/api/set-browse/:set_code`
 - `/api/decks`, `/api/decks/:id/*`, `/api/deck-builder/*`
 - `/api/binders`, `/api/binders/:id/*`

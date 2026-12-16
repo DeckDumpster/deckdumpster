@@ -8,13 +8,12 @@ Navigates from the homepage to the set index via the Analysis-group nav link.
 def steps(harness):
     # Start on the homepage
     harness.navigate("/")
-    # Verify the Browse Sets nav link is visible, subtitle and all
-    harness.assert_visible("a[href='/sets']")
-    harness.assert_text_present("Browse Sets")
-    harness.assert_text_present("Every set as a binder grid, with completion")
+    # Verify the Sets link is visible, line and all
+    harness.assert_visible("a.lk[href='/sets']")
+    harness.assert_text_present("Every set, and how much you have")
 
-    # Click the Browse Sets nav link
-    harness.click_by_text("Browse Sets")
+    # Click the Sets link
+    harness.click_by_selector("a.lk[href='/sets']")
 
     # The index is populated from /api/sets/index, so the first tile is what
     # says the page arrived — it renders no heading of its own.

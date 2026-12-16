@@ -201,3 +201,18 @@ def test_every_page_reaches_the_site_header_rules(server):
         if re.search(r'class="site"', html):
             continue  # _header_problems holds it to components.css
         assert re.search(r'href="/static/(site-header|shared)(\.[0-9a-f]+)?\.css"', html), path
+
+
+def test_home_opens_with_the_new_site_header_and_no_page_header(server):
+    """Home draws no page header: the shared site header is the only bar it has."""
+    _, html = _get(server, "/")
+    scan = _Scan()
+    scan.feed(html)
+    assert (scan.new_headers, scan.site_headers) == (1, 0)
+    assert not _header_problems(html)
+    assert not re.search(r'class="(?:[^"]* )?phead(?: [^"]*)?"', html)
+    assert not re.search(r"<button[^>]*>\s*⋯", html)
+    for asset, suffix in [("tokens", "css"), ("components", "css"), ("theme", "js")]:
+        assert re.search(rf'="/static/{asset}(\.[0-9a-f]+)?\.{suffix}"', html), asset
+    # The `.site` is empty markup; the link to / is the one components.js writes into it.
+    assert '<a class="brand" href="/">' in (STATIC / "components.js").read_text()

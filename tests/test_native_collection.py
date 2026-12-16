@@ -49,6 +49,13 @@ def test_growth_unfiltered_is_native(client):
     assert client.get("/api/collection/growth").status_code == 200
 
 
+def test_summary_is_native(client):
+    assert client.get("/api/collection/summary").json() == {
+        "owned_copies": 0, "reserved_copies": 0, "available_copies": 0,
+        "decks": 0, "deck_groups": 0, "total_value": 0,
+    }
+
+
 def test_history_of_nothing_is_empty(client):
     r = client.get("/api/collection/7/history")
     assert r.json() == {"status_history": [], "movement_history": [], "combined": []}
