@@ -143,7 +143,7 @@ function renderCardGrid(container, cards, cols, opts) {
   const cardWidthPct = `calc((100% - ${(cols - 1) * gap}px) / ${cols})`;
   container.innerHTML = cards.map((c, idx) => {
     const imgSrc = (c.image_uri || '').replace('/large/', '/normal/');
-    const rarityColor = typeof getRarityColor === 'function' ? getRarityColor(c.rarity) : '#555';
+    const rarityColor = typeof getRarityColor === 'function' ? getRarityColor(c.rarity) : 'var(--border-color)';
     return `<div class="grid-card" data-idx="${idx}" style="width:${cardWidthPct}">
         <div class="grid-card-img" style="--rarity-color:${rarityColor}">
           ${imgSrc ? `<img src="${imgSrc}" loading="lazy" alt="${esc(c.name)}">` : ''}${opts.badgesHtml ? opts.badgesHtml(c) : ''}
@@ -488,8 +488,8 @@ function menuHtml(id, label, items, className = '') {
 
 // One listener for every menu on the page: its button toggles it, any other click closes.
 document.addEventListener('click', e => {
-  const button = e.target.closest('[aria-haspopup="menu"]');
-  for (const open of document.querySelectorAll('[aria-haspopup="menu"]')) {
+  const button = e.target.closest('.menu-wrap > [aria-haspopup="menu"]');
+  for (const open of document.querySelectorAll('.menu-wrap > [aria-haspopup="menu"]')) {
     const show = open === button && open.getAttribute('aria-expanded') !== 'true';
     open.setAttribute('aria-expanded', show);
     open.nextElementSibling.hidden = !show;
