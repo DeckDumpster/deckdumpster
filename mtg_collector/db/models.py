@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from mtg_collector.db.card_rules import card_texts
 from mtg_collector.db.collector_number import number_sortable
+from mtg_collector.db.container_search import BINDERS, BOXES, CUBES, DECKS, search
 from mtg_collector.db.enrich import (
     COPY_IS_FOIL,
     PRINTING_IS_FOIL,
@@ -2459,6 +2460,49 @@ def _add_display(conn: sqlite3.Connection, lines: List[Dict[str, Any]],
         c.update(display(c["oracle_id"], c["printing_id"], c["finish"] in ("foil", "etched")))
 
 
+class LineMoveInvalid(ValueError):
+    """A line move whose request is wrong whatever the deck holds."""
+
+
+def line_move_problem(printing_id, from_zone, zone, not_on_list) -> Optional[str]:
+    """What is wrong with the arguments naming a deck line and its new zone, or None."""
+    if not isinstance(printing_id, str) or not printing_id:
+        return "printing_id is required"
+    zones = ("mainboard", "sideboard", "commander")
+    if from_zone not in zones or zone not in zones:
+        return "from_zone and zone must each be mainboard, sideboard or commander"
+    if from_zone == zone:
+        return "zone must differ from from_zone"
+    if not isinstance(not_on_list, bool):
+        return "not_on_list must be true or false"
+    return None
+
+
+def _fill_planned_rows(rows, owned, ordered) -> Dict[int, int]:
+    """Which planned row each of one card's copies in a zone fills: {copy_id: row id}.
+
+    ``owned`` (those on the list) fill before ``ordered``.  Within each, a copy
+    first fills the row of its own printing, then leftovers any row with room.
+    Rows and copies are taken by printing id, then copy id; finish plays no part.
+    """
+    rows = sorted(rows, key=lambda r: r["printing_id"])
+    room = {r["id"]: r["quantity"] for r in rows}
+    fills: Dict[int, int] = {}
+    for group in (owned, ordered):
+        group = sorted(group, key=lambda c: (c["printing_id"], c["copy_id"]))
+        for own_printing in (True, False):
+            for copy in group:
+                if copy["copy_id"] in fills:
+                    continue
+                for row in rows:
+                    if room[row["id"]] and (not own_printing
+                                            or row["printing_id"] == copy["printing_id"]):
+                        room[row["id"]] -= 1
+                        fills[copy["copy_id"]] = row["id"]
+                        break
+    return fills
+
+
 class DeckRepository:
     """CRUD operations for decks table."""
 
@@ -2604,7 +2648,8 @@ class DeckRepository:
         cursor = self.conn.execute("DELETE FROM decks WHERE id = ?", (deck_id,))
         return cursor.rowcount > 0
 
-    def list_all(self) -> List[Dict[str, Any]]:
+    def list_all(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Every deck by name, or those ``q`` matches (db/container_search.py)."""
         cursor = self.conn.execute(
             f"""SELECT d.*, ds.name AS state,
                       (SELECT cp.cube_id FROM cube_packs cp WHERE cp.deck_id = d.id) AS cube_id,
@@ -2638,7 +2683,7 @@ class DeckRepository:
                JOIN deck_states ds ON d.state_id = ds.id
                ORDER BY d.name"""
         )
-        return sort_by_name([dict(row) for row in cursor])
+        return search(DECKS, sort_by_name([dict(row) for row in cursor]), q)
 
     def find_by_origin(self, origin_set_code: str, origin_theme: str,
                        origin_variation: Optional[int] = None) -> Optional[Dict[str, Any]]:
@@ -3030,6 +3075,157 @@ class DeckRepository:
                           binders=[r["binder_id"] for r in rows])
         return count
 
+    def move_line(self, deck_id: int, printing_id: str, from_zone: str, zone: str,
+                  not_on_list: bool = False) -> Dict[str, int]:
+        """Move one line of a deck, as the deck page draws it, to another zone.
+
+        The line is ``printing_id``'s listed line in ``from_zone``, or its "not on
+        list" line.  Its copies and its part of the plan move together; the card's
+        other lines stay.  Returns {planned, copies}, the numbers moved.  The
+        caller commits; on a refusal (ValueError) nothing has been written.
+        """
+        problem = line_move_problem(printing_id, from_zone, zone, not_on_list)
+        if problem:
+            raise LineMoveInvalid(problem)
+        # Takes the write lock, so the line read below is the line moved.
+        self.conn.execute("UPDATE decks SET id = id WHERE 0")
+        self._check_deck(deck_id)
+        planned, copy_ids = self._line_parts(deck_id, printing_id, from_zone, not_on_list)
+        self._move_planned(deck_id, planned, from_zone, zone)
+        self.move_cards(copy_ids, deck_id, zone=zone)
+        return {"planned": sum(n for _, n in planned), "copies": len(copy_ids)}
+
+    def _line_parts(self, deck_id: int, printing_id: str, from_zone: str,
+                    not_on_list: bool) -> tuple:
+        """What one line is made of: ([(planned row, quantity of it)], [copy ids])."""
+        card_sql = "(SELECT oracle_id FROM printings WHERE printing_id = ?)"
+        rows = self.conn.execute(
+            "SELECT e.id, e.printing_id, e.quantity, e.finish, c.name "
+            "FROM deck_expected_cards e "
+            "JOIN printings p ON p.printing_id = e.printing_id "
+            "JOIN cards c ON c.oracle_id = p.oracle_id "
+            f"WHERE e.deck_id = ? AND e.zone = ? AND p.oracle_id = {card_sql} "
+            "ORDER BY e.printing_id",
+            (deck_id, from_zone, printing_id),
+        ).fetchall()
+        copies = self.conn.execute(
+            "SELECT col.id AS copy_id, col.printing_id, col.status "
+            "FROM deck_cards dc "
+            "JOIN collection col ON col.id = dc.collection_id "
+            "JOIN printings p ON p.printing_id = col.printing_id "
+            f"WHERE dc.deck_id = ? AND dc.zone = ? AND p.oracle_id = {card_sql} "
+            "ORDER BY col.id",
+            (deck_id, from_zone, printing_id),
+        ).fetchall()
+        plan = self.plan_status(deck_id)
+        kind = '"not on list" line' if not_on_list else "line"
+        no_line = ValueError(
+            f"the deck has no {kind} of printing_id {printing_id!r} in the {from_zone}")
+
+        if plan is None:
+            found = [c["copy_id"] for c in copies if c["printing_id"] == printing_id]
+            if not_on_list or not found:
+                raise no_line
+            return [], found
+
+        # Which owned copies are "not on list" is the plan read's answer; here
+        # every other copy of a card this zone does not plan is too.
+        off = {c["copy_id"] for c in plan["not_on_list"]}
+        if not rows:
+            off |= {c["copy_id"] for c in copies}
+        fills = _fill_planned_rows(
+            rows, *([c for c in copies if c["status"] == status and c["copy_id"] not in off]
+                    for status in ("owned", "ordered")))
+
+        if not_on_list:
+            found = [c["copy_id"] for c in copies
+                     if c["printing_id"] == printing_id and c["copy_id"] in off]
+            if not found:
+                raise no_line
+            return [], found
+
+        constructed = self.conn.execute(
+            "SELECT state_id FROM decks WHERE id = ?", (deck_id,)
+        ).fetchone()["state_id"] == DECK_STATE_CONSTRUCTED
+        if not constructed:
+            row = next((r for r in rows if r["printing_id"] == printing_id), None)
+            if row is None:
+                raise no_line
+            return [(row, row["quantity"])], [
+                copy_id for copy_id, row_id in fills.items() if row_id == row["id"]]
+
+        listed = sorted({c["printing_id"] for c in copies if c["copy_id"] not in off})
+        planned_printings = [r["printing_id"] for r in rows]
+        if not listed:
+            # The card is one line, named by any of its planned printings.
+            if printing_id not in planned_printings:
+                raise no_line
+            return [(r, r["quantity"]) for r in rows], []
+        if printing_id not in listed:
+            raise no_line
+        found = [c["copy_id"] for c in copies
+                 if c["printing_id"] == printing_id and c["copy_id"] not in off]
+        takes_unfilled = printing_id == next(
+            (p for p in listed if p in planned_printings), listed[0])
+        moved = []
+        for row in rows:
+            filled = [copy_id for copy_id, row_id in fills.items() if row_id == row["id"]]
+            n = sum(1 for copy_id in filled if copy_id in found)
+            if takes_unfilled:
+                n += row["quantity"] - len(filled)
+            if n:
+                moved.append((row, n))
+        return moved, found
+
+    def _move_planned(self, deck_id: int, planned: list, from_zone: str, zone: str) -> None:
+        """Move (planned row, quantity) pairs to ``zone``, merging with the row
+        that already plans the printing there."""
+        moves = []
+        for row, n in planned:
+            dest = self.conn.execute(
+                "SELECT id, finish FROM deck_expected_cards "
+                "WHERE deck_id = ? AND printing_id = ? AND zone = ?",
+                (deck_id, row["printing_id"], zone),
+            ).fetchone()
+            if dest:
+                here = self._resolve_finish(row["printing_id"], row["finish"])
+                there = self._resolve_finish(row["printing_id"], dest["finish"])
+                if here != there:
+                    raise ValueError(
+                        f"{row['name']} is planned {here} in the {from_zone} and {there} "
+                        f"in the {zone}; a zone plans one finish of a printing. Remove one "
+                        "of the two lines, then move the other.")
+            moves.append((row, n, dest))
+        # Every finish is checked above, so a refusal writes nothing.
+        for row, n, dest in moves:
+            whole = n == row["quantity"]
+            if whole:
+                self.conn.execute(
+                    "UPDATE deck_cards SET zone = ? WHERE deck_id = ? AND printing_id = ? "
+                    "AND zone = ? AND collection_id IS NULL",
+                    (zone, deck_id, row["printing_id"], from_zone))
+            if whole and not dest:
+                self.conn.execute(
+                    "UPDATE deck_expected_cards SET zone = ? WHERE id = ?", (zone, row["id"]))
+                continue
+            if whole:
+                self.conn.execute(
+                    "DELETE FROM deck_expected_cards WHERE id = ?", (row["id"],))
+            else:
+                self.conn.execute(
+                    "UPDATE deck_expected_cards SET quantity = quantity - ? WHERE id = ?",
+                    (n, row["id"]))
+            if dest:
+                self.conn.execute(
+                    "UPDATE deck_expected_cards SET quantity = quantity + ?, "
+                    "finish = COALESCE(finish, ?) WHERE id = ?",
+                    (n, row["finish"], dest["id"]))
+            else:
+                self.conn.execute(
+                    "INSERT INTO deck_expected_cards "
+                    "(deck_id, printing_id, zone, quantity, finish) VALUES (?, ?, ?, ?, ?)",
+                    (deck_id, row["printing_id"], zone, n, row["finish"]))
+
 
     def set_expected_cards(self, deck_id: int, cards: List[Dict]) -> int:
         """Replace the expected card list for a deck.
@@ -3131,7 +3327,8 @@ class DeckRepository:
         cube's rules (``_sorted_copies``).  None for a deck with no plan.
 
         ``lines`` is one per card and zone (printings of a card summed), with
-        ``qty``, the held ``held`` copies and ``counts`` {held, short, to_buy}.
+        ``qty``, the held ``held`` copies and ``counts`` {held, short, to_buy, ordered}.
+        ``ordered`` is the part of ``short`` that copies on order fill, ahead of free ones.
         Cards planned in two zones share the copies on order and free.
         ``not_on_list`` is the held copies past their line's qty, or with no line.
         Reading moves no copy."""
@@ -3152,8 +3349,8 @@ class DeckRepository:
             lambda r: r["deck_id"] == deck_id,
             lambda r: {"zone": r["deck_zone"]})
         # A deck counts the ordered copies it holds as supply, not as filling a line.
-        supply = {o: len(b["held_on_order"]) + len(b["on_order"]) + len(b["free"])
-                  for o, b in by_card.items()}
+        on_order = {o: len(b["held_on_order"]) + len(b["on_order"]) for o, b in by_card.items()}
+        supply = {o: n + len(by_card[o]["free"]) for o, n in on_order.items()}
         held: Dict[tuple, list] = {}
         for oracle_id, b in by_card.items():
             for c in b["held"]:
@@ -3163,10 +3360,13 @@ class DeckRepository:
             copies = held.pop(key, [])
             q, oracle_id = line["qty"], line["oracle_id"]
             short, to_buy = _short_and_to_buy(q, len(copies), supply.get(oracle_id, 0))
+            ordered = min(short, on_order.get(oracle_id, 0))
             if oracle_id in supply:
                 supply[oracle_id] -= short - to_buy
+                on_order[oracle_id] -= ordered
             line["held"] = copies[:q]
-            line["counts"] = {"held": len(copies), "short": short, "to_buy": to_buy}
+            line["counts"] = {"held": len(copies), "short": short, "to_buy": to_buy,
+                              "ordered": ordered}
             not_on_list += [{**c, "oracle_id": oracle_id, "name": line["name"]}
                             for c in copies[q:]]
         for (oracle_id, _), copies in held.items():
@@ -3983,10 +4183,10 @@ class BinderRepository:
         cursor = self.conn.execute("DELETE FROM binders WHERE id = ?", (binder_id,))
         return cursor.rowcount > 0
 
-    def list_all(self) -> List[Dict[str, Any]]:
+    def list_all(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
         cursor = self.conn.execute(
             _container_select_sql(self.conn, "binders", "binder_id") + " ORDER BY b.name")
-        return sort_by_name([dict(row) for row in cursor])
+        return search(BINDERS, sort_by_name([dict(row) for row in cursor]), q)
 
     def get_cards(self, binder_id: int) -> List[Dict[str, Any]]:
         """The binder's copies in page and slot order, those with no position
@@ -4089,10 +4289,10 @@ class BoxRepository:
             (box_id,)).fetchone()
         return dict(row) if row else None
 
-    def list_all(self) -> List[Dict[str, Any]]:
+    def list_all(self, q: Optional[str] = None) -> List[Dict[str, Any]]:
         rows = self.conn.execute(
             _container_select_sql(self.conn, "boxes", "box_id") + " ORDER BY b.name")
-        return sort_by_name([dict(row) for row in rows])
+        return search(BOXES, sort_by_name([dict(row) for row in rows]), q)
 
     def update(self, box_id: int, data: Dict[str, Any]) -> bool:
         """Change the keys of name and description that ``data`` holds."""
@@ -4633,10 +4833,11 @@ class CubeRepository:
         cubes = self._read(" WHERE cu.id = ?", [cube_id])
         return cubes[0] if cubes else None
 
-    def list_all(self, metadata: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    def list_all(self, metadata: Optional[Dict[str, Any]] = None,
+                 q: Optional[str] = None) -> List[Dict[str, Any]]:
         """Every cube by name, or those holding each pair of ``metadata`` with a value
         of the same JSON type, each with its ``held``, ``on_order`` and ``to_buy``
-        totals and its ``packs``."""
+        totals and its ``packs``; ``q`` narrows them (db/container_search.py)."""
         rows = [] if metadata is None else self.metadata_rows(metadata)
         where = " AND ".join(
             ["cu.id IN (SELECT cube_id FROM cube_metadata "
@@ -4644,7 +4845,7 @@ class CubeRepository:
         cubes = sort_by_name(self._read(f" WHERE {where}" if where else "",
                                         [p for row in rows for p in row]))
         self._add_totals_and_packs(cubes)
-        return cubes
+        return search(CUBES, cubes, q)
 
     def _add_totals_and_packs(self, cubes: List[Dict[str, Any]]) -> None:
         """What ``view``'s line counts and ``packs`` say, summed for every cube of

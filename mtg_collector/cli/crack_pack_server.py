@@ -2411,9 +2411,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("GET", path, params)
         elif path == "/api/boxes" or path.startswith("/api/boxes/"):
-            self._boxes_route("GET", path)
+            self._boxes_route("GET", path, params)
         elif path.startswith("/api/cubes"):
-            self._cubes_route("GET", path)
+            self._cubes_route("GET", path, params)
         elif path == "/api/sets":
             self._api_sets()
         elif path == "/api/sets/index":
@@ -2571,7 +2571,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         elif path == "/api/decks/by-origin":
             self._api_deck_by_origin(params)
         elif path == "/api/decks":
-            self._api_decks_list()
+            self._api_decks_list(params)
         elif path.startswith("/api/decks/") and path.endswith("/expected"):
             did = path[len("/api/decks/"):-len("/expected")]
             if did.isdigit():
@@ -2609,7 +2609,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._api_precons_decks(params)
         # Binder API routes
         elif path == "/api/binders":
-            self._api_binders_list()
+            self._api_binders_list(params)
         elif path.startswith("/api/binders/") and path.endswith("/cards"):
             bid = path[len("/api/binders/"):-len("/cards")]
             if bid.isdigit():
@@ -2926,6 +2926,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 self._api_deck_expected_swap(int(did), data)
             else:
                 self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/lines/move"):
+            did = path[len("/api/decks/"):-len("/lines/move")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_move_line(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/decks/") and path.endswith("/cards/move"):
             did = path[len("/api/decks/"):-len("/cards/move")]
             if did.isdigit():
@@ -3020,6 +3029,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._boxes_route("PUT", path)
         elif path.startswith("/api/cubes"):
             self._cubes_route("PUT", path)
+        elif path.startswith("/api/deck-builder/") and path.endswith("/category"):
+            did = path[len("/api/deck-builder/"):-len("/category")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_builder_set_category(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/deck-builder/") and path.endswith("/plan"):
             did = path[len("/api/deck-builder/"):-len("/plan")]
             if did.isdigit():
@@ -4787,11 +4805,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     # ===== Deck API handlers =====
 
-    def _api_decks_list(self):
+    def _api_decks_list(self, params: dict | None = None):
         conn = self._get_conn()
         from mtg_collector.db.models import DeckRepository
         repo = DeckRepository(conn)
-        self._send_json(repo.list_all())
+        self._send_json(repo.list_all((params or {}).get("q", [None])[0]))
         conn.close()
 
     def _cubes_route(self, method: str, path: str, params: dict | None = None):
@@ -4820,7 +4838,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             try:
                 status, out = self._cubes_dispatch(
                     repo, method, int(cid) if cid else None, action, oracle_id, body,
-                    (params or {}).get("packs", [None])[0])
+                    (params or {}).get("packs", [None])[0],
+                    (params or {}).get("q", [None])[0])
             except CubePasteError as e:
                 conn.rollback()
                 self._send_json({"error": "Some lines could not be resolved",
@@ -4836,13 +4855,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(out, status)
 
     @staticmethod
-    def _cubes_dispatch(repo, method, cid, action, oracle_id, body, packs=None):
+    def _cubes_dispatch(repo, method, cid, action, oracle_id, body, packs=None, q=None):
         not_allowed = (405, {"error": "Method not allowed"})
         if method in ("POST", "PUT") and not isinstance(body, dict):
             raise ValueError("the body must be a JSON object")
         if cid is None:
             if method == "GET":
-                return 200, repo.list_all()
+                return 200, repo.list_all(q=q)
             if method == "POST":
                 return 201, repo.document(repo.add(body))
             return not_allowed
@@ -5334,6 +5353,25 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             conn.close()
         self._send_json({"ok": True, "count": count})
 
+    def _api_deck_move_line(self, deck_id: int, data: dict):
+        conn = self._get_conn()
+        from mtg_collector.db.models import DeckRepository, LineMoveInvalid
+        repo = DeckRepository(conn)
+        try:
+            moved = repo.move_line(
+                deck_id, data.get("printing_id"), data.get("from_zone"), data.get("zone"),
+                data.get("not_on_list", False))
+            conn.commit()
+        except LineMoveInvalid as e:
+            self._send_json({"error": str(e)}, 400)
+            return
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 409)
+            return
+        finally:
+            conn.close()
+        self._send_json({"ok": True, **moved})
+
     def _api_deck_expected_get(self, deck_id: int):
         conn = self._get_conn()
         from mtg_collector.db.models import DeckRepository
@@ -5654,42 +5692,25 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     def _api_builder_create(self, data: dict):
         """Create a new commander deck."""
+        from mtg_collector.services.deck_builder import DeckBuilderService
+
         commander_oracle_id = data.get("commander_oracle_id")
         if not commander_oracle_id:
             self._send_json({"error": "commander_oracle_id is required"}, 400)
             return
         conn = self._get_conn()
         try:
-            card = conn.execute("SELECT name FROM cards WHERE oracle_id = ?",
-                                (commander_oracle_id,)).fetchone()
-            if not card:
+            if not conn.execute("SELECT 1 FROM cards WHERE oracle_id = ?",
+                                (commander_oracle_id,)).fetchone():
                 self._send_json({"error": "Commander not found"}, 404)
                 return
-            from mtg_collector.db.models import DECK_STATE_CONSTRUCTED
-            state_id = _resolve_state_id(data.get("state", "idea"))
-            if state_id != DECK_STATE_CONSTRUCTED:
-                # Use DeckBuilderService for idea/ready decks to pre-populate
-                # template role categories (Lands, Ramp, etc.)
-                from mtg_collector.services.deck_builder import DeckBuilderService
-                svc = DeckBuilderService(conn)
-                try:
-                    result = svc.create_deck(commander_oracle_id)
-                except ValueError as e:
-                    self._send_json({"error": str(e)}, 400)
-                    return
-            else:
-                from mtg_collector.db.models import Deck, DeckRepository
-                repo = DeckRepository(conn)
-                deck_name = data.get("name") or card["name"]
-                deck = Deck(
-                    id=None, name=deck_name, format="commander",
-                    state_id=DECK_STATE_CONSTRUCTED,
-                    commander_oracle_id=commander_oracle_id,
-                    commander_printing_id=data.get("commander_printing_id"),
-                )
-                deck_id = repo.add(deck)
-                conn.commit()
-                result = repo.get(deck_id)
+            try:
+                result = DeckBuilderService(conn).create_deck(
+                    commander_oracle_id, data.get("name"), data.get("commander_printing_id"),
+                    data.get("state", "idea"), data.get("start", "empty"))
+            except ValueError as e:
+                self._send_json({"error": str(e)}, 400)
+                return
         finally:
             conn.close()
         self._send_json(result, 201)
@@ -5774,12 +5795,17 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if t in groups:
                 ordered_groups[t] = list(groups[t].values())
         plan = repo.plan_status(deck_id)
+        by_category = {}
+        if deck["format"] == "commander":
+            from mtg_collector.services.deck_builder import DeckBuilderService
+            by_category = DeckBuilderService(conn).deck_read(deck_id)
         conn.close()
         self._send_json({
             "deck": deck,
             "commander": commander,
             "groups": ordered_groups,
             "plan": plan,
+            **by_category,
         })
 
     def _api_builder_search(self, deck_id: int, params: dict):
@@ -5796,7 +5822,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Deck not found"}, 404)
             return
         # Get commander color identity for filtering
-        cmd_colors = []
+        cmd_colors = None
         if deck["commander_oracle_id"]:
             row = conn.execute("SELECT color_identity FROM cards WHERE oracle_id = ?",
                                (deck["commander_oracle_id"],)).fetchone()
@@ -5853,52 +5879,72 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if r["printing_id"] in in_deck:
                 continue
             card_ci = json.loads(r["color_identity"]) if isinstance(r["color_identity"], str) and r["color_identity"] else []
-            # Lands and colorless cards always pass; otherwise check subset
-            if card_ci and cmd_colors:
-                if not set(card_ci).issubset(set(cmd_colors)):
-                    continue
+            # Colorless cards always pass; otherwise check subset
+            if cmd_colors is not None and not set(card_ci) <= set(cmd_colors):
+                continue
             results.append(dict(r))
             if len(results) >= 30:
                 break
         self._send_json(results)
 
     def _api_builder_add_card(self, deck_id: int, data: dict):
-        """Add a card to the deck. Supports optional categories and audit return."""
+        """Add a copy to the deck, or a card to its plan. Categories are optional."""
+        from mtg_collector.services.deck_builder import CardRefused, DeckBuilderService
+
         collection_id = data.get("collection_id")
+        printing_id = data.get("printing_id")
         zone = data.get("zone", "mainboard")
         categories = data.get("categories")
-        if not collection_id:
-            self._send_json({"error": "collection_id is required"}, 400)
+        if bool(collection_id) == bool(printing_id):
+            self._send_json({"error": "collection_id or printing_id is required"}, 400)
             return
         conn = self._get_conn()
         try:
-            # If categories provided, use DeckBuilderService for full add+audit
-            if categories:
-                from mtg_collector.services.deck_builder import DeckBuilderService
-                svc = DeckBuilderService(conn)
-                try:
-                    result = svc.add_card(deck_id, collection_id, categories)
-                except ValueError as e:
-                    self._send_json({"error": str(e)}, 409)
-                    return
-                self._send_json(result)
-                return
-            # Legacy path: simple add without categories
-            deck = conn.execute("SELECT id, state_id FROM decks WHERE id = ?",
-                                (deck_id,)).fetchone()
+            svc = DeckBuilderService(conn)
+            deck = conn.execute("SELECT format FROM decks WHERE id = ?", (deck_id,)).fetchone()
             if not deck:
                 self._send_json({"error": "Deck not found"}, 404)
                 return
-            from mtg_collector.services.deck_builder import DeckBuilderService
             try:
-                count = DeckBuilderService(conn).hold_copy(deck_id, collection_id, zone)
-                conn.commit()
+                if printing_id:
+                    result = svc.add_planned(deck_id, printing_id, categories)
+                elif categories:
+                    result = svc.add_card(deck_id, collection_id, categories, zone)
+                elif deck["format"] == "commander":
+                    svc.add_card(deck_id, collection_id, zone=zone)
+                    result = {"ok": True, "added": 1}
+                else:
+                    result = {"ok": True,
+                              "added": svc.hold_copy(deck_id, collection_id, zone)}
+                    conn.commit()
+            except CardRefused as e:
+                self._send_json({"error": str(e), "refusal": e.refusal}, 409)
+                return
             except ValueError as e:
                 self._send_json({"error": str(e)}, 409)
                 return
         finally:
             conn.close()
-        self._send_json({"ok": True, "added": count})
+        self._send_json(result)
+
+    def _api_builder_set_category(self, deck_id: int, data: dict):
+        """Set a card's template category in a deck, or clear it."""
+        from mtg_collector.services.deck_builder import DeckBuilderService
+
+        oracle_id = data.get("oracle_id")
+        if not oracle_id:
+            self._send_json({"error": "oracle_id is required"}, 400)
+            return
+        conn = self._get_conn()
+        try:
+            result = DeckBuilderService(conn).set_category(
+                deck_id, oracle_id, data.get("category"))
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 400)
+            return
+        finally:
+            conn.close()
+        self._send_json(result)
 
     def _api_builder_remove_card(self, deck_id: int, data: dict):
         """Remove a card from the deck."""
@@ -6174,11 +6220,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     # ===== Binder API handlers =====
 
-    def _api_binders_list(self):
+    def _api_binders_list(self, params: dict | None = None):
         conn = self._get_conn()
         from mtg_collector.db.models import BinderRepository
         repo = BinderRepository(conn)
-        self._send_json(repo.list_all())
+        self._send_json(repo.list_all((params or {}).get("q", [None])[0]))
         conn.close()
 
     def _api_binder_get(self, binder_id: int):
@@ -6304,7 +6350,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     # ===== Box API handlers =====
 
-    def _boxes_route(self, method: str, path: str):
+    def _boxes_route(self, method: str, path: str, params: dict | None = None):
         """/api/boxes[/:id[/cards[/move]]] -- CRUDL plus the copies in a box.  A move
         targets the box named; POST /api/binders/:id/cards/move targets a binder."""
         parts = path[len("/api/boxes"):].strip("/").split("/")
@@ -6322,7 +6368,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             try:
                 status, out = self._boxes_dispatch(
-                    BoxRepository(conn), method, int(bid) if bid else None, rest, body)
+                    BoxRepository(conn), method, int(bid) if bid else None, rest, body,
+                    (params or {}).get("q", [None])[0])
             except BoxNotFound:
                 status, out = 404, {"error": "Box not found"}
             except ValueError as e:
@@ -6337,7 +6384,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(out, status)
 
     @staticmethod
-    def _boxes_dispatch(repo, method, bid, rest, body):
+    def _boxes_dispatch(repo, method, bid, rest, body, q=None):
         from mtg_collector.db.models import Box, BoxNotFound
 
         not_allowed = (405, {"error": "Method not allowed"})
@@ -6345,7 +6392,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             return 400, {"error": "the body must be a JSON object"}
         if bid is None:
             if method == "GET":
-                return 200, repo.list_all()
+                return 200, repo.list_all(q)
             if method == "POST":
                 new_id = repo.add(Box(id=None, name=body.get("name"),
                                       description=body.get("description")))

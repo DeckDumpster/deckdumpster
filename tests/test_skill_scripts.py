@@ -27,6 +27,8 @@ from tests import mcp_world
 from tests.mcp_world import provider, template, world  # noqa: F401 — fixtures
 from tests.test_mcp_skill_tools import (  # noqa: F401 — fixtures
     COMMANDER,
+    add_card_row,
+    add_commander,
     commander,
     make_deck,
     own,
@@ -180,6 +182,16 @@ def test_commander_search_shows_free_copies_in_color_and_not_held(signed_in, com
     assert "Island" not in out
     assert "No cards found" in run("commander-search", deck, "o:nothingsaysthis")
     assert "oracle" in run("commander-search", "--syntax")
+
+
+def test_commander_search_offers_a_colourless_commander_no_coloured_card(signed_in, run):
+    deck = make_deck(signed_in, add_commander(signed_in, "No Colour", []))
+    add_card_row(signed_in, "Grey Thing", [])
+    add_card_row(signed_in, "Green Thing", ["G"])
+
+    out = run("commander-search", deck, "thing")
+
+    assert "Grey Thing" in out and "Green Thing" not in out
 
 
 def test_commander_search_prefers_a_free_copy_to_a_boxed_one(signed_in, commander, run):

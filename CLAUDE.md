@@ -450,7 +450,8 @@ add, update, open, Jumpstart crack and themes); dispose and delete are
 `sealed_collection_id` that is not an owned entry of the product.
 `update_copy`, `get_copy_history`, `receive_copy` and `get_price_history` share
 `update_copy_entry`, `copy_history`, `receive_card` and `price_history` with the card page's
-routes. `add_deck_copies` / `remove_deck_copies` / `move_deck_copies` place named copies
+routes. `move_deck_line` and `POST /api/decks/<id>/lines/move` (`DeckRepository.move_line`) move one line of a deck, as the deck page draws it, to another zone: its copies and its part of the plan together.
+`add_deck_copies` / `remove_deck_copies` / `move_deck_copies` place named copies
 through `DeckRepository.add_cards` / `remove_cards` / `move_cards`, whose refusals (unknown
 deck or copy, cube-held) are the HTTP routes' 409s too.
 The order tools and the `/api/orders` routes share `OrderRepository`: `add_card` (one
@@ -585,6 +586,14 @@ the set, not the view. Both count printings, never copies.
 `limit` defaults to 250 and caps at `COLLECTION_LIMIT_MAX`; a bad `limit`, `sort`, `order`,
 `filter` or `sections` is a 400 via `PageParamError`, never a silent clamp or fallback.
 
+### Commander deck categories and refusals
+`services/deck_builder.py` holds both. A card of a commander deck is in one template category:
+the first in template order of those it is filed under (`sub_plans` entries, by copy id in
+`cards` or card in `oracle_ids`), else `RoleClassifier`'s. `_check_new_card` is the one
+second-copy, colour and hundred-card rule; a `CardRefused` carries `refusal.kind` and its
+facts to both the route (409) and the tool. A card is held only through a `deck_cards` row
+naming a copy.
+
 ### Lists of containers
 Decks, Cubes, Binders, Boxes and a deck group's decks are one list: `static/container-list.js` owns
 tiles, table, view toggle, sort control, the Value and Last changed columns and the New button,
@@ -593,6 +602,10 @@ what a list of decks shows is `static/deck-list.js`. A new column is also a sort
 A deck's or binder's Last changed moves with the copies it holds: a repository write that puts one in
 or takes one out calls `touch_containers` (`db/models.py`) for every deck and binder it changed, and
 `tests/test_container_last_changed.py` is the gate. Boxes and a deck's expected list are not counted.
+
+The four list reads (`/api/{decks,cubes,binders,boxes}?q=` and `list_*(q=…)`) search server-side:
+`db/container_search.py` holds the one query language and each kind's terms, applied by each repository's
+`list_all`. A new term goes there and into its tool's description.
 
 ### Binder and box pages
 `/binders/:id` and `/boxes/:id` are one page, `static/container-page.js` (rows, add, remove, move to

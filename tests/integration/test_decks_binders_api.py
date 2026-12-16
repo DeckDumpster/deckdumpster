@@ -78,6 +78,22 @@ class TestDeckCRUD:
             api.delete(f"/api/decks/{d1['id']}")
             api.delete(f"/api/decks/{d2['id']}")
 
+    def test_list_decks_searches_as_the_mcp_tool_does(self, api):
+        _, d1 = api.post("/api/decks", {"name": "Qsearch Deck A", "format": "modern"})
+        _, d2 = api.post("/api/decks", {"name": "Qsearch Deck B"})
+
+        try:
+            status, found = api.get("/api/decks?q=qsearch+f%3Amodern")
+            assert status == 200
+            assert [d["id"] for d in found] == [d1["id"]]
+            listed = api.tool("list_decks", {"q": "qsearch f:modern"})["decks"]
+            assert [d["id"] for d in listed] == [d1["id"]]
+            _, every = api.get("/api/decks")
+            assert {d1["id"], d2["id"]} <= {d["id"] for d in every}
+        finally:
+            api.delete(f"/api/decks/{d1['id']}")
+            api.delete(f"/api/decks/{d2['id']}")
+
     def test_update_deck(self, api):
         _, deck = api.post("/api/decks", {"name": "Before Update"})
         deck_id = deck["id"]
@@ -381,6 +397,22 @@ class TestBinderCRUD:
             names = {b["name"] for b in binders}
             assert "Binder A" in names
             assert "Binder B" in names
+        finally:
+            api.delete(f"/api/binders/{b1['id']}")
+            api.delete(f"/api/binders/{b2['id']}")
+
+    def test_list_binders_searches_as_the_mcp_tool_does(self, api):
+        _, b1 = api.post("/api/binders", {"name": "Qsearch Binder A", "color": "teal"})
+        _, b2 = api.post("/api/binders", {"name": "Qsearch Binder B"})
+
+        try:
+            status, found = api.get("/api/binders?q=qsearch+color%3Ateal")
+            assert status == 200
+            assert [b["id"] for b in found] == [b1["id"]]
+            listed = api.tool("list_binders", {"q": "qsearch color:teal"})["binders"]
+            assert [b["id"] for b in listed] == [b1["id"]]
+            _, every = api.get("/api/binders")
+            assert {b1["id"], b2["id"]} <= {b["id"] for b in every}
         finally:
             api.delete(f"/api/binders/{b1['id']}")
             api.delete(f"/api/binders/{b2['id']}")
