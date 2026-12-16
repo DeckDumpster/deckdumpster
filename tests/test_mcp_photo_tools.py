@@ -1039,3 +1039,20 @@ def test_reading_a_photo_again_drops_the_persons_decision(photos):
     idle(photos)
 
     assert photos.ok("get_photo", id=image_id)["cards"][0]["picked_by"] == "recognition"
+
+
+def test_the_recent_route_lists_every_candidate_agreeing_first_with_the_notes(photos):
+    image_id = recognised(photos)
+    conn = sqlite3.connect(photos.db)
+    conn.execute(
+        "UPDATE ingest_images SET scryfall_matches = ?, claude_result = ? WHERE id = ?",
+        (json.dumps([[{"printing_id": "other", "set_code": "xxx"},
+                      {"printing_id": "read", "set_code": "fdn"}]]),
+         json.dumps([{"name": "Brimstone", "set_code": "FDN", "notes": "a clear photo"}]), image_id))
+    conn.commit()
+    conn.close()
+
+    [card] = photos.api("GET", f"/api/ingest2/recent?id={image_id}")[0]["cards"]
+
+    assert [c["printing_id"] for c in card["candidates"]] == ["read", "other"]
+    assert card["notes"] == "a clear photo"

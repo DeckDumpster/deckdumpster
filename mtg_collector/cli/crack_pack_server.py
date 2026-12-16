@@ -1296,7 +1296,7 @@ def _filed_copies(conn, md5) -> dict:
 
 
 def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
-    """The Recent page's list: every image not yet in the collection."""
+    """The Review page's list: every image not yet in the collection."""
     can_process = _can_process(tenant_id)
     where = ("WHERE (status NOT IN ('INGESTED', 'DONE')"
              " OR (status = 'DONE' AND md5 NOT IN (SELECT DISTINCT image_md5 FROM ingest_lineage)))")
@@ -1407,18 +1407,14 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
             entry["claude_name"] = card.get("name", "")
             entry["crop"] = crops[idx] if idx < len(crops) else None
             entry["confidence"] = _card_confidence(ocr_fragments, card)
+            entry["notes"] = card.get("notes", "")
             entry["state"], entry["printing_id"], entry["picked_by"] = _card_state(
                 d, idx, sid, filed.get(idx))
 
-            # Detect finish options across ALL candidates for badge UI
+            # Every candidate, those that agree with what was read first.
             candidates = scryfall_matches[idx] if idx < len(scryfall_matches) else []
-            if candidates:
-                unique_ids = {c.get("printing_id") or c.get("scryfall_id") for c in candidates}
-                per_candidate = [frozenset(c.get("finishes", ["nonfoil"])) for c in candidates]
-                if per_candidate and all(fs == per_candidate[0] for fs in per_candidate):
-                    entry["finish_options"] = sorted(per_candidate[0])
-                    if len(unique_ids) == 1:
-                        entry["finish_printing_id"] = next(iter(unique_ids))
+            agreeing = _narrow_candidates(candidates, card)
+            entry["candidates"] = agreeing + [c for c in candidates if c not in agreeing]
 
             cards_summary.append(entry)
 
@@ -7353,8 +7349,7 @@ def run(args):
     print(f"Explore Sheets: {scheme}://localhost:{args.port}/sheets")
     print(f"Collection: {scheme}://localhost:{args.port}/collection")
     print(f"Upload: {scheme}://localhost:{args.port}/upload")
-    print(f"Recent: {scheme}://localhost:{args.port}/recent")
-    print(f"Disambiguate: {scheme}://localhost:{args.port}/disambiguate")
+    print(f"Review: {scheme}://localhost:{args.port}/recent")
     print(f"Ingestor (Manual ID): {scheme}://localhost:{args.port}/ingestor-ids")
     print(f"Ingestor (Orders): {scheme}://localhost:{args.port}/ingestor-order")
     if plain_server is not None:

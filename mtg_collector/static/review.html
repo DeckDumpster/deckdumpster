@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>deckdumpster — review</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* Page layout only, in tokens. Every photo not yet in the collection, and for each card read,
+   the printing to file it as. */
+.rv { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--space-4); padding: 0 var(--space-4) var(--space-12); align-items: start; }
+.phead .stats .bad { color: var(--danger); }
+/* The queue: every card, by what it needs. */
+.queue { position: sticky; top: calc(52px + var(--space-3)); max-height: calc(100vh - 52px - var(--space-6)); overflow: auto; display: grid; gap: var(--space-4); }
+.queue section h2 { margin: 0 0 var(--space-1); font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); display: flex; gap: var(--space-2); text-transform: uppercase; letter-spacing: .04em; }
+.queue section h2 .num { font-weight: var(--weight); }
+.qi { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; padding: var(--space-1) var(--space-2); border-radius: var(--radius); cursor: pointer; }
+.qi:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) { .qi:hover { background: var(--surface-2); } }
+.qi[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.qi svg, .qi .ph { width: 34px; height: 47px; border-radius: calc(var(--radius-sm) - 1px); background: var(--surface-2); }
+.qi .ph { background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, var(--surface) 6px 12px); }
+.qi .nm, .qi .sub { display: block; }
+.qi .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qi .sub { font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qi .end { font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.qi.done .nm { color: var(--text-muted); }
+/* The review item: the evidence beside what it was read as and the printings it could be. */
+.item { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--space-6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
+.evidence { position: relative; grid-row: 1 / span 8; align-self: start; }
+.item > :not(.evidence) { grid-column: 2; }
+.item { align-content: start; row-gap: 0; }
+.evidence .crop { display: block; width: 100%; padding: 0; border: 0; cursor: zoom-in; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); aspect-ratio: 63 / 88; }
+.evidence .crop.blank { background: repeating-linear-gradient(135deg, var(--surface-2) 0 10px, var(--surface) 10px 20px); }
+.evidence .crop svg { width: 100%; height: 100%; display: block; }
+.evidence .src { margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
+.read h2 { margin: 0; font-size: var(--text-lg); }
+.read .how { color: var(--text-muted); margin-top: var(--space-1); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; }
+.read .how .bad { color: var(--danger); }
+.read .notes { margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.conf { font-variant-numeric: tabular-nums; }
+.conf.low { color: var(--warn); font-weight: var(--weight-strong); }
+.mismatch { margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius); border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.mismatch .btn { margin-left: auto; }
+.pick { margin-top: var(--space-4); }
+.pick h3 { margin: 0 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
+.pick h3 .muted { font-weight: var(--weight); font-size: var(--text-xs); }
+.cand { grid-template-columns: 52px minmax(0, 1fr) auto auto; }
+.cand .frame { width: 52px; }
+.cand .what { min-width: 0; }
+.cand .what .sn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cand .what .meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; font-size: var(--text-xs); color: var(--text-muted); margin-top: 2px; }
+/* The mockup's set symbol and treatment tags are a pixel off the shared parts'. */
+.cand .setmark .ss { font-size: calc(var(--text-md) - 1px); }
+.cand .tag { padding: 0 5px; }
+.cand .pr { font-variant-numeric: tabular-nums; text-align: right; }
+.cand .key { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 5px; }
+.finishrow { margin-top: var(--space-3); display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.finishrow .label { margin: 0; }
+.searchrow { margin-top: var(--space-3); display: flex; gap: var(--space-2); }
+.searchrow .field { flex: 1; min-width: 0; }
+.item .acts { margin-top: var(--space-4); display: flex; gap: var(--space-2); align-items: center; }
+.item .acts.wrap { flex-wrap: wrap; }
+.item .acts .keys { margin-left: auto; font-size: var(--text-xs); color: var(--text-muted); }
+.item .acts .keys kbd { font-family: var(--font-mono); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 4px; }
+.item .acts .more { margin-left: auto; }
+.item .acts .keys + .more { margin-left: 0; }
+/* A candidate's thumbnail opens the compare sheet; on a desktop a hover shows it large first. */
+.cand .zoom { all: unset; cursor: zoom-in; display: block; border-radius: var(--radius-sm); }
+.cand .zoom:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sheet:has(.cmp) { max-width: 760px; }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.cmp figure { margin: 0; min-width: 0; }
+.cmp img, .cmp svg { width: 100%; aspect-ratio: 63 / 88; object-fit: cover; border-radius: var(--radius-lg); display: block; background: var(--surface-2); }
+.cmp figcaption { margin-top: var(--space-2); font-size: var(--text-xs); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; }
+.cmpfoot { display: flex; gap: var(--space-2); align-items: center; margin-top: var(--space-3); }
+.cmpfoot .btn-primary { margin-left: auto; }
+@media (max-width: 599px) { .cmp { gap: var(--space-2); } .cmp img, .cmp svg { border-radius: var(--radius); } .cmpfoot .btn-primary { flex: 1; } }
+.trace { margin-top: var(--space-4); font-family: var(--font-mono); font-size: var(--text-xs); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; color: var(--text-muted); }
+.trace b { color: var(--text); font-weight: var(--weight); }
+.full { max-width: 100%; max-height: 70vh; width: 100%; display: block; margin: 0 auto; border-radius: var(--radius); }
+.full .cardbox { fill: none; stroke: var(--accent); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.form { display: grid; gap: var(--space-3); }
+.form .select, .form .field { width: 100%; }
+.filing { max-height: 200px; overflow: auto; }
+.filing > div { display: flex; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) 0; border-bottom: 1px solid var(--border); }
+.sheet .note { font-size: var(--text-xs); color: var(--text-muted); }
+/* Phone: one card at a time. The queue is a line with the way back and on; the item stacks, the crop small beside what it
+   was read as; Skip and Confirm sit in one bar at the thumb. */
+.phonebar { display: none; }
+@media (max-width: 899px) {
+  .rv { grid-template-columns: minmax(0, 1fr); }
+  .queue { display: none; }
+  .phonebar { display: flex; gap: var(--space-2); align-items: center; padding: 0 var(--space-4) var(--space-3); }
+  .phonebar .pos { flex: 1; text-align: center; color: var(--text-muted); font-size: var(--text-sm); }
+}
+@media (max-width: 599px) {
+  .rv { padding: 0 var(--space-3) calc(var(--space-12) + 56px); }
+  .phonebar { padding: 0 var(--space-3) var(--space-2); }
+  .item { grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3); }
+  .evidence .src { display: none; }
+  .read h2 { font-size: var(--text-md); }
+  .read .notes { display: none; }
+  .evidence { grid-row: auto; }
+  .item > .mismatch, .item > .pick, .item > .finishrow, .item > .searchrow, .item > .trace { grid-column: 1 / -1; }
+  .item { row-gap: var(--space-3); }
+  .mismatch { margin-top: 0; }
+  .pick { margin-top: 0; }
+  .cand { grid-template-columns: 40px minmax(0, 1fr) auto; }
+  .cand .frame { width: 40px; }
+  .cand .key { display: none; }
+  .item .acts { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0; padding: var(--space-2) var(--space-3); background: var(--surface); border-top: 1px solid var(--border); }
+  .item .acts .btn-primary { flex: 1; }
+  .item .acts .keys { display: none; }
+  .toast-host { bottom: 72px; }
+}
+</style>
+</head>
+<body>
+<div class="site" data-current="/upload"></div>
+<div id="head"></div>
+<div class="phonebar" id="phonebar"></div>
+<div class="rv"><nav class="queue" id="queue" aria-label="Cards to review"></nav><main id="item"></main></div>
+
+<script src="/static/components.js"></script>
+<script src="/static/card-parts.js"></script>
+<script src="/static/card-entry.js"></script>
+<script src="/static/review.js"></script>
+</body>
+</html>

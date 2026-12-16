@@ -28,11 +28,9 @@ PAGES = {
     "/collection": [],
     "/cubes/1": ["cube.js"],
     "/orders/1": [],
-    "/recent": [],
     "/binders/1": ["container-page.js", "binder.js"],
     "/boxes/1": ["container-page.js", "box.js"],
     "/deck-builder": ["deck-builder.js"],
-    "/disambiguate": [],
 }
 
 #: What a page's own dropdown was made of before the field was shared.
