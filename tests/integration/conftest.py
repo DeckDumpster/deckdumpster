@@ -241,6 +241,18 @@ class APIClient:
             body = json.loads(e.read())
             return e.code, body
 
+    def tool(self, name: str, arguments: dict) -> dict:
+        """Call one /mcp tool and return its structured result."""
+        req = urllib.request.Request(
+            f"{self.base_url}/mcp", method="POST",
+            data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                             "params": {"name": name, "arguments": arguments}}).encode(),
+            headers={"Content-Type": "application/json", "Accept": "application/json"})
+        resp = urllib.request.urlopen(req, context=self._ctx, timeout=30)
+        result = json.loads(resp.read())["result"]
+        assert not result.get("isError"), result
+        return result["structuredContent"]
+
     def _json_request(self, method: str, path: str, data: dict, timeout: int = 30) -> tuple:
         url = f"{self.base_url}{path}"
         body = json.dumps(data).encode()

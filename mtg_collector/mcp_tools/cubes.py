@@ -53,7 +53,7 @@ def _prepare_metadata(args: dict) -> dict:
 
 def _list_cubes(tenant: _Tenant, args: dict) -> dict:
     with _cube_transaction(tenant) as repo:
-        return {"cubes": repo.list_all(args.get("metadata"))}
+        return {"cubes": repo.list_all(args.get("metadata"), args.get("q"))}
 
 
 def _get_cube(tenant: _Tenant, args: dict) -> dict:
@@ -181,8 +181,13 @@ TOOLS = (
         "metadata is a flat map set by create_cube and update_cube; the server does not "
         "interpret it. The optional metadata argument keeps only the cubes whose metadata "
         "holds every given key with an equal value of the same JSON type (2 does not match "
-        '"2", true does not match 1); absent or {} keeps every cube.',
-        _object({"metadata": _METADATA}), _list_cubes, _prepare_metadata),
+        '"2", true does not match 1); absent or {} keeps every cube. q searches the cubes, '
+        "and with metadata both must hold: space-separated terms, case-insensitive, every "
+        'one to match; "a quoted run" is one term and a leading - negates. A plain term is '
+        "looked for in name and description. s: (the source rule's set_code equals it), "
+        "is:rule (has a source rule), is:packs (packs is not empty), is:short (to_buy or "
+        "on_order above 0). Any other key: or is: is a plain term.",
+        _object({"metadata": _METADATA, "q": _STRING}), _list_cubes, _prepare_metadata),
     ToolSpec(
         "get_cube",
         "One cube: its description, storage_location, metadata (a flat map its owner's "

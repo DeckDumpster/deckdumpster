@@ -775,3 +775,41 @@ def test_the_store_refuses_a_metadata_row_that_is_not_a_scalar(world, key, type_
         mcp_world.execute(
             world.db, "INSERT INTO cube_metadata (cube_id, key, type, value) VALUES (?, ?, ?, ?)",
             (cube, key, type_, value))
+
+
+def test_list_cubes_returns_only_the_cubes_a_query_matches(world):
+    _cube_set(world)
+
+    def make(name, **fields):
+        return world.ok("create_cube", name=name, **fields)["cube"]["id"]
+
+    rule = make("Alpha Set", description="one of each", metadata={"v": 2})
+    world.ok("build_cube_list", id=rule, set_code="zcb", no_basics=True,
+             qty={"common": 1, "uncommon": 1, "rare": 1, "mythic": 1})
+    packed = make("Bravo Packs", description="draft night", metadata={"v": 2})
+    world.ok("add_cube_packs", id=packed, deck_ids=[world.built_deck()])
+    ordered = make("Charlie Ordered")
+    copy_id = world.one["copy_ids"][0]
+    world.ok("set_cube_line", id=ordered, oracle_id=_oracle(world, world.one), qty=1)
+    world.ok("hold_cube_copies", id=ordered, copy_ids=[copy_id])
+    mcp_world.execute(world.db, "UPDATE collection SET status = 'ordered' WHERE id = ?",
+                      (copy_id,))
+
+    def names(**arguments):
+        return [c["name"] for c in world.ok("list_cubes", **arguments)["cubes"]]
+
+    every = ["Alpha Set", "Bravo Packs", "Charlie Ordered"]
+    a, b, c = every
+    for q, expected in (
+        ("", every), ("bravo", [b]), ('"draft night"', [b]), ("each", [a]),
+        ("s:ZCB", [a]), ("s:zc", []), ("is:rule", [a]), ("is:packs", [b]),
+        # Alpha has copies to buy; Charlie has one on order.
+        ("is:short", [a, c]), ("-is:short", [b]), ("-is:rule", [b, c]),
+        ("is:short -is:rule", [c]), ("type:9", []),
+    ):
+        assert names(q=q) == expected, q
+    assert names(q="draft", metadata={"v": 2}) == [b]
+    assert names(q="is:short", metadata={"v": 2}) == [a]
+    assert names(q="charlie", metadata={"v": 2}) == []
+    listed = world.ok("list_cubes")["cubes"]
+    assert world.ok("list_cubes", q="is:short")["cubes"] == [listed[0], listed[2]]

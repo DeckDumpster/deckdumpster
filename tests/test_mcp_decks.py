@@ -633,7 +633,7 @@ def test_tools_list_carries_the_group_and_batch_schemas(world):
         "update_deck": ({"id", "name", "description", "format", "deck_group",
                          "commander_printing_id"}, {"id"}),
         "get_cards": ({"ids"}, {"ids"}),
-        "list_decks": ({"group"}, set()),
+        "list_decks": ({"group", "q"}, set()),
     }
     for name, (properties, required) in expected.items():
         assert set(schemas[name]["properties"]) == properties, name
@@ -741,6 +741,69 @@ def test_list_decks_filters_to_exactly_one_groups_decks(world):
     assert _names(world.ok("list_decks", group="Cube")["decks"]) == ["A"]
     assert world.ok("list_decks", group="cube") == {"decks": []}
     assert _names(world.ok("list_decks")["decks"]) == ["A", "B", "C"]
+
+
+def _coloured_plan(world, deck, **pips):
+    """Plan one card per pip, e.g. R=6 plans six red cards."""
+    for colour, count in pips.items():
+        for n in range(count):
+            key = f"q{deck}{colour}{n}"
+            mcp_world.execute(
+                world.db, "INSERT INTO cards (oracle_id, name, type_line, colors) "
+                          "VALUES (?, ?, 'Creature', ?)", (key, key, f'["{colour}"]'))
+            mcp_world.execute(
+                world.db, "INSERT INTO printings (printing_id, oracle_id, set_code, "
+                          "collector_number, finishes) VALUES (?, ?, 'zqd', ?, '[\"nonfoil\"]')",
+                (key, key, key))
+            world.plan(deck, {"printing_id": key})
+
+
+def _searchable_decks(world):
+    mcp_world.execute(world.db, "INSERT INTO sets (set_code, set_name) VALUES ('zqd', 'Q')")
+    world.ok("create_group", name="Cube Night")
+    alpha = world.deck("Alpha Burn", format="commander", description="fast red aggro",
+                       deck_group="Cube Night")
+    # One blue pip in seven is a splash; one black pip in six is a main colour.
+    _coloured_plan(world, alpha, R=6, U=1)
+    bravo = world.deck("Bravo Knights", format="modern")
+    _coloured_plan(world, bravo, W=5, B=1)
+    mcp_world.execute(
+        world.db, "UPDATE decks SET origin_theme = 'Angel Host', origin_set_code = 'j25', "
+                  "is_precon = 1, state_id = 2 WHERE id = ?", (bravo,))
+    charlie = world.built_deck("Charlie Shell")
+    world.add_copies(charlie, world.one["copy_ids"][:1])
+    mcp_world.execute(
+        world.db, "UPDATE cards SET colors = '[]' WHERE oracle_id = "
+                  "(SELECT oracle_id FROM printings WHERE printing_id = ?)",
+        (world.one["printing_id"],))
+    cube = world.ok("create_cube", name="Vintage Stew")["cube"]["id"]
+    world.ok("add_cube_packs", id=cube, deck_ids=[charlie])
+
+
+def test_list_decks_returns_only_the_decks_a_query_matches(world):
+    _searchable_decks(world)
+    every = ["Alpha Burn", "Bravo Knights", "Charlie Shell"]
+    a, b, c = every
+    for q, expected in (
+        ("", every), ("   ", every),
+        ("KNIGHTS", [b]), ("aggro", [a]), ("angel", [b]), ('"red aggro"', [a]),
+        ('"aggro red"', []),
+        ("f:commander", [a]), ("format:mod", [b]), ("f=modern", [b]), ("f:none", [c]),
+        ('f:"commander"', [a]),
+        ("state:idea", [a]), ("state:con", [c]),
+        ("c:r", [a]), ("c:u", []), ("c:wb", [b]), ("c:b", [b]), ("c:wr", []), ("c:c", [c]),
+        ('group:"cube ni"', [a]), ("cube:stew", [c]), ("s:J25", [b]), ("s:j2", []),
+        ("is:precon", [b]), ("is:custom", [a, c]), ("is:grouped", [a, c]),
+        ("is:empty", [a, b]), ("is:idea", [a]), ("is:ready", [b]), ("is:constructed", [c]),
+        ("-is:precon", [a, c]), ('-"red aggro"', [b, c]), ("-f:commander", [b, c]),
+        ("is:custom c:c", [c]), ("alpha knights", []),
+        ("is:foil", []), ("name:alpha", []),
+    ):
+        assert _names(world.ok("list_decks", q=q)["decks"]) == expected, q
+    assert _names(world.ok("list_decks", group="Cube Night", q="is:custom")["decks"]) == [a]
+    assert world.ok("list_decks", group="Cube Night", q="is:precon") == {"decks": []}
+    listed = world.ok("list_decks")["decks"]
+    assert world.ok("list_decks", q="f:commander")["decks"] == listed[:1]
 
 
 def test_one_tenants_groups_are_unknown_to_another(world):
