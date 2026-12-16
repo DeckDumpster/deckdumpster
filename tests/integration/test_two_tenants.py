@@ -69,6 +69,7 @@ LIST_FAMILIES = {
     "collection-total": ("/api/collection?limit=1", lambda b: b["total"] + b["total_qty"]),
     "search-alias": ("/api/search?q=&limit=50", _rows),
     "growth": ("/api/collection/growth", _growth_points),
+    "summary": ("/api/collection/summary", lambda b: b["owned_copies"]),
     "decks": ("/api/decks", len),
     "deck-groups": ("/api/deck-groups", len),
     "cubes": ("/api/cubes", len),

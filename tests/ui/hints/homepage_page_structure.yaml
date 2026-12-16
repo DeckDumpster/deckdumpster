@@ -1,17 +1,14 @@
 start_page: /
 involves:
-  - "page header h2.page-header under the DeckDumpster site header"
-  - "nav-group with .group-label 'Collection' containing links: Cards, Decks, Binders, Sealed, Batches"
-  - "nav-group with .group-label 'Analysis' containing links: Crack-a-Pack, Explore Sheets, Set Value"
-  - "nav-group with .group-label 'Add Cards' containing links: Upload, Recent, Corners, Manual ID, Orders, CSV Import"
-  - "settings section .settings-col with h2 'Settings'"
-  - "Image Display pill-row #image-display-pills with Crop and Contain pills"
-  - "Price Sources check-row #price-source-checks with TCG and CK pills"
+  - "the shared site header div.site, and no page header"
+  - "#value, #value-label, #change and the line in #spark"
+  - "#counts and the figure on each a.lk"
+  - "#callout linking to /orders?status=pending"
+  - "#recent: the five newest batches, then All N batches"
 notes: >
-  1. Navigate to /. 2. Assert site header text "DeckDumpster" and h2.page-header visible.
-  3. Assert group labels "Collection", "Analysis", "Add Cards" are present.
-  4. Assert each link text (Cards, Decks, Binders, Sealed, Batches,
-  Crack-a-Pack, Explore Sheets, Set Value, Upload, Recent, Corners,
-  Manual ID, Orders, CSV Import) is present. 5. Assert "Settings" heading
-  is visible. 6. Assert "Image Display" and "Price Sources" labels visible.
-  7. Assert pill texts "Crop", "Contain", "TCG", "CK" are present.
+  1. Seed batches, orders and older holdings. 2. Load with dd-theme dark,
+  then light, and compare the painted colours with the tokens. 3. Compare
+  value and counts with the reads behind them. 4. Hover the line. 5. At
+  390px on a touch context check two links a row and no sideways scroll. 6.
+  Follow the callout. 7. Make Card Kingdom the first price source and check
+  the labels and the change.

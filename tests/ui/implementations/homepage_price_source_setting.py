@@ -1,37 +1,34 @@
 """
 Hand-written implementation for homepage_price_source_setting.
-Verifies Price Sources pills reflect saved state, toggles independently,
-checks the Saved indicator, and confirms persistence on reload.
+Verifies TCGplayer and Card Kingdom reflect the saved state, toggle
+independently, acknowledge the save, and persist across a reload.
 """
 
 
 def steps(harness):
-    # Navigate to homepage
     harness.navigate("/")
 
-    # Wait for settings to load (both TCG and CK pills active by default)
-    harness.wait_for_visible("#price-source-checks .pill.active")
+    # Both sources are on by default
+    harness.wait_for_visible("#price-sources [data-v='tcg'][aria-pressed='true']")
+    harness.assert_visible("#price-sources [data-v='ck'][aria-pressed='true']")
 
-    # Verify both pills are active
-    harness.assert_visible("#price-source-checks .pill[data-value='tcg'].active")
-    harness.assert_visible("#price-source-checks .pill[data-value='ck'].active")
+    harness.click_by_selector("#price-sources [data-v='tcg']")
+    harness.wait_for_visible(".toast")
 
-    # Click TCG pill to deactivate it
-    harness.click_by_selector("#price-source-checks .pill[data-value='tcg']")
-
-    # Verify Saved indicator appears
-    harness.wait_for_visible("#save-status.visible")
-
-    # Reload page to verify persistence
     harness.navigate("/")
-    harness.wait_for_visible("#price-source-checks .pill.active")
+    harness.wait_for_visible("#price-sources [data-v='ck'][aria-pressed='true']")
+    harness.assert_visible("#price-sources [data-v='tcg'][aria-pressed='false']")
 
-    # Verify only CK is active after reload (TCG was deactivated)
-    harness.assert_visible("#price-source-checks .pill[data-value='ck'].active")
-    harness.assert_hidden("#price-source-checks .pill[data-value='tcg'].active")
+    # Back on, then Card Kingdom off by itself
+    harness.click_by_selector("#price-sources [data-v='tcg']")
+    harness.wait_for_visible(".toast")
+    harness.click_by_selector("#price-sources [data-v='ck']")
+    harness.assert_visible("#price-sources [data-v='tcg'][aria-pressed='true']")
+    harness.assert_visible("#price-sources [data-v='ck'][aria-pressed='false']")
+    harness.wait_for_visible(".toast")
 
-    # Re-enable TCG pill
-    harness.click_by_selector("#price-source-checks .pill[data-value='tcg']")
-    harness.wait_for_visible("#save-status.visible")
+    harness.navigate("/")
+    harness.wait_for_visible("#price-sources [data-v='tcg'][aria-pressed='true']")
+    harness.assert_visible("#price-sources [data-v='ck'][aria-pressed='false']")
 
     harness.screenshot("final_state")
