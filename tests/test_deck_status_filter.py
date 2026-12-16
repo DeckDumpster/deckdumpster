@@ -885,3 +885,59 @@ def test_a_copys_status_is_changed_from_its_sheet(builder, status, action, becom
     with page.expect_response(lambda r: r.request.method == "POST"):
         button.click()
     assert _sql(db, "SELECT status FROM collection WHERE printing_id = 'counter'") == [(becomes,)]
+
+
+def test_a_refused_change_from_a_copys_sheet_is_said_where_it_can_be_read(builder):
+    db, page = builder
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Counterspell (TST) counter")
+    copy_id = _line(db, deck, "Counterspell")["free_ids"][0]
+    assert _call(db, "POST", f"/api/deck-builder/{deck}/cards", {"collection_id": copy_id})[0] < 300
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator("#table .trow .nm").click()
+    page.locator(".copyrow").click()
+    page.locator('[data-act="status"]').click()
+    page.get_by_role("menuitem", name="Lost").click()
+    page.locator("#refuse [role=alert]").wait_for()
+    page.locator("#refuse button").click(timeout=2000)  # nothing lies over the sentence
+    assert _sql(db, "SELECT status FROM collection WHERE id = ?", copy_id) == [("owned",)]
+
+
+@pytest.mark.parametrize("state, said", [
+    ("idea", "Built from your collection: 1 card matched. 1 missing: Rhystic Study (1 short)"),
+    ("constructed", "Assigned 1 free copy. 1 card is still to buy")])
+def test_assigning_the_free_copies_says_what_is_still_missing(builder, state, said):
+    db, page = builder
+    deck = _new_deck(db, state=state)
+    _plan(db, deck, "1 Counterspell (TST) counter", "1 Rhystic Study (TST) study")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator("#phead").get_by_role("button", name="Assign 1 free copy").click()
+    page.get_by_text(said).wait_for()
+    assert _line(db, deck, "Counterspell")["status"] == "in"
+
+
+def test_a_phones_menu_assigns_and_buys_at_each_shop(builder):
+    db, page = builder
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.add_init_script("window.opened = []; window.open = url => window.opened.push(url)")
+    page.set_viewport_size({"width": 390, "height": 844})
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Counterspell (TST) counter", "1 Rhystic Study (TST) study")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+
+    def menu(*items):
+        page.get_by_role("button", name="More", exact=True).click()
+        for item in items:
+            page.locator(".sheet, .menu-list").get_by_text(item, exact=True).click()
+
+    menu("Buy the 1 missing…", "TCGplayer")
+    page.wait_for_function("window.opened.length === 1")
+    assert page.evaluate("window.opened[0]") == (
+        "https://www.tcgplayer.com/massentry?productline=Magic&c=1%20Rhystic%20Study%20%5BTST%5D")
+    menu("Buy the 1 missing…", "Card Kingdom")
+    page.wait_for_function("window.opened.length === 2")
+    assert page.evaluate("window.opened[1]") == "https://www.cardkingdom.com/builder"
+    assert page.evaluate("navigator.clipboard.readText()") == "1 Rhystic Study"
+    menu("Assign 1 free copy")
+    page.get_by_text("1 missing: Rhystic Study").wait_for()
+    assert _line(db, deck, "Counterspell")["status"] == "in"

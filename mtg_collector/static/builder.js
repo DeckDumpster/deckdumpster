@@ -525,7 +525,12 @@
         extra: inDeck,
         act(name, { copy: held, sheet }) {
           const l = oracleId && lineOf(oracleId);
-          const after = async work => { if (await change(work)) { await reread(); sheet.refresh(); } };
+          // A refusal is said in the page's bar, so the sheet gets out of its way.
+          const after = async work => {
+            let done = false;
+            try { done = await change(work); } finally { if (!done) sheet.close(); }
+            if (done) { await reread(); sheet.refresh(); }
+          };
           if (name === 'line-assign') { sheet.close(); assign(l); }
           else if (name === 'line-take') { sheet.close(); take(l); }
           else if (name === 'line-cut') { sheet.close(); cut(l); }
