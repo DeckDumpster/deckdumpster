@@ -138,7 +138,7 @@
   user-select: none;
 }
 
-/* The rotating caret from explore_sheets.html's collapsible sections. A
+/* A rotating caret for collapsible sections. A
    ::before rather than the <span class="arrow"> it uses there, so the
    heading's own text still starts with the set type's label. */
 .set-group h2::before {

@@ -4,8 +4,7 @@
 #   approved-intents: crack.approved-intents.md
 
 description: >
-  I can type a partial set name into the search input to filter the dropdown
-  in real time, then use keyboard arrows and Enter to select a set. The input
-  updates to show "Name (code)" and the dropdown closes. When I click back
-  into the input, it clears the selection and reopens the dropdown for
-  reselection.
+  I can type a partial set name to filter the list as I type, then use the
+  arrow keys and Enter to choose a set. The field reads "Name (CODE)" and the
+  list closes. When I go back into the field, its text is selected and the
+  whole list reopens, so typing replaces it.

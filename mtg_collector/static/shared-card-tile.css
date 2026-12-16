@@ -1,7 +1,7 @@
 /* shared-card-tile.css — The card tile: grid, gradient border, foil, badges,
    ownership states. Paired with shared-card-tile.js.
 
-   Extracted verbatim from explore_sheets.html, which is the visual contract
+   Extracted verbatim from the first sheets page, which was the visual contract
    (TODO.md 7.5: "card display should be the same as the Sheet interface").
    The ownership states below are copied from collection.html:1014-1061 rather
    than moved — collection.html does not load this file yet, and migrating it

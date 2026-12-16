@@ -171,7 +171,7 @@ def test_clicking_a_pip_through_its_wrapper_still_adds_that_finish(load):
 
 
 def test_tiles_that_ask_for_neither_option_render_no_footer(load):
-    """explore_sheets.html passes neither showPips nor showNumber."""
+    """A tile asking for neither."""
     page = load(1280)
     html = page.evaluate(
         "buildCardTile({name:'x', collector_number:'5', set_code:'fra',"

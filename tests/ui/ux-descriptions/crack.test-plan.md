@@ -1,7 +1,7 @@
 # Crack-a-Pack (`/crack`) -- Test Plan
 
 **UX Description:** `tests/ui/ux-descriptions/crack.md`
-**Page:** `/crack` (`mtg_collector/static/crack_pack.html`)
+**Page:** `/crack` (`mtg_collector/static/boosters.html`; the plan predates the merged page, see `crack.md`)
 **Generated:** 2026-03-09
 
 ---

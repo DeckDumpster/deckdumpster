@@ -163,8 +163,8 @@ a user can reach.
 | `/boxes`, `/boxes/:id` | Box list, and the page of one box |
 | `/sealed` | Sealed product inventory and open-pack flow |
 | `/orders`, `/orders/:id` | Order list + per-order detail |
-| `/crack` | Virtual booster pack cracker |
-| `/sheets`, `/set-value` | Booster sheet explorer and per-set price reports |
+| `/crack`, `/sheets` | Boosters (`boosters.html`): one page, tabs Open a pack and Sheets (`?k=open\|sheets`), with one set and product |
+| `/set-value` | Per-set price reports |
 | `/upload`, `/recent`, `/process`, `/disambiguate` | OCR ingest pipeline (drop → background → status → resolve ambiguous matches) |
 | `/ingest-corners` | Corner-photo ingest UI |
 | `/ingestor-ids` | Manual rarity / CN / set entry |
@@ -442,6 +442,7 @@ Every card object (`search_cards` rows included) carries `oracle_text`, `power`/
 `list_sets`, `get_set_cards`, `generate_booster` and `get_booster_sheets` are the read side of the
 Sets, set, /crack and /sheets pages: `set_index`, `set_browse_page`, `booster_pack` and
 `booster_sheets` serve both, and the booster tools use the server's own `PackGenerator`.
+Sheets come back in the order they were imported.
 `add_copy` adds owned, unassigned copies of a printing through `add_copy_entry`, the same
 path `POST /api/collection` uses (insert plus wishlist fulfilment).
 The sealed tools and the `/api/sealed` routes share `services/sealed.py` (catalogue, list,
@@ -733,15 +734,16 @@ writes no dropdown of its own; `tests/test_card_entry_pages.py` fails a page tha
 preselected only when there is one), condition and quantity, posted to `POST /api/collection`.
 It comes as a form (Collection, Card detail, the cube page's name box) and as the tile's
 finish pips plus a stepper per finish in the card modal, for a page that shows cards you may
-not own. A page that adds a copy loads it rather than building its own. Set browse,
-Crack-a-pack and Explore sheets all add by pip through `static/shared-pip-add.js`
-(`createPipAdder`: optimistic add, rollback, the sticky condition, the modal's steppers);
-the booster pages get each card's `owned` per finish from `db/browse_cards.py`
+not own. A page that adds a copy loads it rather than building its own. Set browse adds
+by pip through `static/shared-pip-add.js` (`createPipAdder`: optimistic add, rollback, the
+sticky condition, the modal's steppers); Boosters draws its own tiles and card sheet. Both
+send through `createCopyQueue` in `shared-add-copy.js`;
+the Boosters page gets each card's `owned` per finish from `db/browse_cards.py`
 (`/api/generate` and `/api/sheets`, each card with `owned` and its total `owned_qty`). The endpoint and the /mcp
 `add_copy` tool share one finish rule, `routes/collection.py::offered_finish`.
 
 ### Rarity / set border gradients
-Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. The shared tile has its own `getSetColor`; `crack_pack.html` keeps `buildCardBadges` for its picks list only.
+Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. The shared tile has its own `getSetColor`.
 
 ### Design tokens
 A rebuilt page is written in `static/tokens.css`'s variables and loads `static/theme.js` in
@@ -761,7 +763,7 @@ phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast`, `DD.stepp
 ### Shared card parts
 A rebuilt page lists cards with these, after `components.js`: `static/card-parts.js` (the card sheet,
 grid and binder tiles, the cards-a-row control), `card-table.js` (the one table of cards, its List
-view) and `card-columns.js` (Compact). Each file's head comment states the row shape it takes and what
+view) and `card-columns.js` (Compact). A card sheet given no `copies` draws no copy list or copy actions. Each file's head comment states the row shape it takes and what
 the page supplies; `/static/components.html` shows them. Today's pages keep their own renderers until
 rebuilt.
 

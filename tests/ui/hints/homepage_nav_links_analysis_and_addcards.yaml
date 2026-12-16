@@ -3,5 +3,6 @@ involves:
   - "a.lk links to /crack, /sheets, /sets, /set-value"
   - "a.lk links to /upload, /recent, /ingest-corners, /ingestor-ids, /ingestor-order, /import-csv"
 notes: >
-  Pin the size of both groups, then click each link, wait for its page, and
+  Pin the size of both groups, then click each link, wait for its page (both booster links open Boosters,
+  on the Open a pack and Sheets tabs), and
   navigate back to /.

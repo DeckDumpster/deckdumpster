@@ -1,4 +1,4 @@
-# Sheets Page -- Approved Intents
+# Boosters, Sheets tab -- Approved Intents
 
 ## Analysis Notes
 
@@ -12,19 +12,19 @@ Fixture data (test container at localhost:36437):
 
 ## Implement Now
 
-- `sheets_initial_load_and_set_select` -- Navigate to /sheets, confirm the set input transitions from disabled "Loading sets..." to enabled "Search sets...", type a partial name to filter the dropdown, click a result, and verify product radio pills appear with the first auto-selected. Merges proposed intents 1 (initial_load_state) and 2 (set_search_and_select) since they form one continuous flow and the initial state is only interesting as a precondition for set selection.
+- `sheets_initial_load_and_set_select` -- I can visit /sheets, wait for the set field to go from disabled "Loading sets..." to enabled "Search sets", type part of a name, choose a result, and see the product buttons appear with the first selected.
 
-- `sheets_product_switch_reloads_sheets` -- With BLB selected, confirm the first product (collector) is auto-selected and sheets render. Click the "play" product pill, confirm it highlights red, the URL hash updates to include `product=play`, and sheet content reloads with different sheet names (e.g., "common" appears in play but not in collector). Validates product switching and hash synchronization in one pass.
+- `sheets_product_switch_reloads_sheets` -- With a set chosen, choosing another product replaces the folded sheets with that product's and rewrites the address to name it. Choosing the first product again brings its sheets back.
 
-- `sheets_section_collapse_expand_with_cards` -- After sheets load for BLB play, confirm the Variants section is expanded by default and all sheet sections are collapsed. Click the "common" sheet header to expand it, confirm card images appear in a grid with pull-rate badges below each card. Click the header again to collapse it and confirm cards are hidden. Merges proposed intents 6 (collapse/expand) and 7 (card_grid_and_badges) since expanding a section is the prerequisite for seeing cards, and badge verification is the natural assertion once cards are visible.
+- `sheets_section_collapse_expand_with_cards` -- On the Sheets tab the Variants section is expanded and every booster sheet is folded. Tapping a sheet's header opens it to show its cards in a grid with pull rates, and tapping it again folds it.
 
-- `sheets_card_zoom_overlay` -- Expand a sheet section, click a card image, confirm the card modal appears with a large card image and the add steppers. Close it with its close button and confirm it disappears.
+- `sheets_card_zoom_overlay` -- After opening a booster sheet, I can tap a card to open its card sheet, with a large card image and the steppers to add a copy. Closing it returns to the booster sheets.
 
-- `sheets_deep_link_url_hash` -- Navigate directly to /sheets#set=blb&product=play, confirm the set input auto-fills with "Bloomburrow (blb)", the play product radio is selected, and sheet content renders without any manual interaction. Critical for shareability and bookmarking.
+- `sheets_deep_link_url_hash` -- I can go straight to /sheets#set=blb&product=play and have the page fill itself in: the set field reads "Bloomburrow (BLB)", Play is selected, and the folded sheets appear without any interaction, so the view can be shared and bookmarked.
 
-- `sheets_variants_table_content` -- After loading BLB play sheets, confirm the Variants section shows a table with probability values and pill-shaped sheet labels for each variant row. Verify status text shows sheet/card counts (e.g., "8 sheets"). Validates the primary data display on the page.
+- `sheets_variants_table_content` -- The Variants section is a table with each variant's chance and pills naming the sheets it draws from, and each folded booster sheet shows how many cards it holds.
 
-- `sheets_foil_sheet_indicators` -- Load BLB play sheets, confirm foil sheets (e.g., "Foil", "Foil Land") show a foil tag in their section headers. Expand the "Foil" sheet and confirm card wrappers have the `foil` class. Also confirm variant pills for foil sheets use the `.foil-pill` styling. Merges proposed intent 13 (foil_card_treatment) but scoped to class/attribute assertions, not visual CSS effects.
+- `sheets_foil_sheet_indicators` -- Foil booster sheets show a Foil badge in their headers and a foil-styled pill in the variants table. Opening a foil sheet shows its cards with the foil wash.
 
 ## Deferred
 

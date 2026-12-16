@@ -4,7 +4,6 @@
 #   approved-intents: crack.approved-intents.md
 
 description: >
-  After selecting a set, product radio pills appear with the first option
-  auto-selected (highlighted). The Open Pack and Explore Sheets buttons become
-  enabled. I can switch to a different product pill and verify the highlight
-  moves to the newly selected option.
+  After choosing a set, its products appear as buttons with the first
+  selected. Open a pack is enabled and the Sheets tab is there beside it. I
+  can switch to another product and the selection moves to it.

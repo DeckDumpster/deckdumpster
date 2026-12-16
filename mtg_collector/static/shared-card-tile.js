@@ -4,7 +4,7 @@
 
    Not to be confused with shared-card-table.js, which renders table CELLS.
 
-   Extracted from explore_sheets.html, the visual contract named by TODO.md 7.5
+   Extracted from the first sheets page, the visual contract named by TODO.md 7.5
    ("card display should be the same as the Sheet interface"). */
 
 /* Cards from another set than the one being browsed get a purple outer edge,

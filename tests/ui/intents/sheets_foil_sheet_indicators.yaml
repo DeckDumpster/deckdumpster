@@ -4,7 +4,6 @@
 #   pages: [sheets]
 
 description: >
-  After loading sheets, foil sheets show a foil tag in their section headers.
-  Expanding a foil sheet reveals card wrappers with the foil class for the
-  rainbow wash effect. Variant pills for foil sheets use the foil-pill
-  styling in the variants table.
+  Foil booster sheets show a Foil badge in their headers and a foil-styled
+  pill in the variants table. Opening a foil sheet shows its cards with the
+  foil wash.

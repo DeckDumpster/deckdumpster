@@ -4,6 +4,5 @@
 #   issues: [200]
 
 description: >
-  When I open a pack in normal mode, I can click on cards to add them to my
-  pick list. Picked cards show a visual indicator and appear in the picks
-  sidebar panel with a count badge.
+  When I open a pack in normal mode, I can tap a card to add it to my picks. A
+  picked card is marked, and appears in the picks panel, whose count goes up.

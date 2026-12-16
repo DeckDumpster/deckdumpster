@@ -4,6 +4,6 @@
 #   pages: [sheets]
 
 description: >
-  After expanding a sheet section, I can click a card image to open the card
-  modal, showing a large card image and the steppers to add a copy. Closing it
-  returns to the normal sheet view.
+  After opening a booster sheet, I can tap a card to open its card sheet, with
+  a large card image and the steppers to add a copy. Closing it returns to the
+  booster sheets.

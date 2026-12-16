@@ -1,15 +1,15 @@
 start_page: /crack
 involves:
-  - "set search input #set-input"
-  - "surprise mode checkbox #open-mode (unchecked)"
-  - "open pack button #open-btn"
-  - "pack grid #pack-grid with .card-slot elements (all face-up)"
-  - "pack header #pack-header showing set and card count"
+  - "set field #set-input"
+  - "set list #set-dropdown button"
+  - "surprise checkbox #surprise (unchecked)"
+  - "open button #open-btn"
+  - "card tiles #pack-grid .bt (all face up)"
+  - "pack facts #pack-header"
 fixture_data:
   set: "fdn"
   set_name: "Foundations"
 notes: >
-  Navigate to /crack. Wait for #set-input. Type "Foundations". Click first
-  #set-dropdown li. Wait for product radios. Click #open-mode to uncheck
-  surprise. Click #open-btn. Wait for .card-slot. Verify no
-  .card-slot.face-down exist. Verify pack header shows "fdn".
+  Type "Foundations" in #set-input, click the first #set-dropdown button, wait
+  for #products button. Click #surprise to uncheck it, click #open-btn, wait for
+  #pack-grid .bt. No .bt.down exists. The facts name FDN.
