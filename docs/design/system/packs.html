@@ -146,7 +146,7 @@ function suggest(q) {
 // ── A tile: the art (face down until revealed), then the pips ──
 function tile(c, i, rate) {
   const down = K === 'open' && S.surprise && !S.revealed.has(i), fins = Object.keys(c.owned), on = S.picked.has(i);
-  return `<div class="bt${down ? ' down' : ''}${on ? ' picked' : ''}"><div class="art${c.foil ? ' foilwash' : ''}" data-i="${i}" title="${down ? 'Turn it over' : esc(c.name)}">
+  return `<div class="bt${down ? ' down' : ''}${on ? ' picked' : ''}"><div class="art${c.foil && !down ? ' foilwash' : ''}" data-i="${i}" title="${down ? 'Turn it over' : esc(c.name)}">
       <img src="${imgOf(c.pid)}" alt="${esc(c.name)}" loading="lazy">${down ? '<span class="back"></span>' : ''}
       ${!down && on ? '<span class="pk">PICKED</span>' : ''}${!down && c.foil ? '<span class="badge sh">Foil</span>' : ''}${rate != null ? `<span class="badge rate num">${(rate * 100).toFixed(rate < .01 ? 2 : 1)}%</span>` : ''}</div>
     <div class="pips">${down ? "" : `<span class="cn">#${esc(c.cn)}</span>${fins.map(f => `<button class="pip${f === 'foil' ? ' foil' : ''}${c.owned[f] ? ' on' : ''}" data-pip="${f}" data-ci="${i}" title="${FIN[f][1]}: ${c.owned[f]} owned. Tap to add one">${c.owned[f] > 1 ? c.owned[f] : FIN[f][0]}</button>`).join('')}
