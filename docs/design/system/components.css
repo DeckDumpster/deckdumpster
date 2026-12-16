@@ -448,7 +448,10 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .cardsheet .side .pset { font-weight: var(--weight-strong); }
 .cardsheet .side .pmeta { color: var(--text-muted); font-size: var(--text-xs); margin-top: var(--space-1); }
 .cardsheet .side .pline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 6px; min-height: 18px; }
-.cardsheet .side .buyrow { margin-top: var(--space-3); flex-direction: column; }
+.cardsheet .side .pprice { margin: var(--space-3) 0 0; display: flex; gap: var(--space-4); }
+.cardsheet .side .pprice dt { font-size: var(--text-xs); color: var(--text-muted); }
+.cardsheet .side .pprice dd { margin: 0; font-weight: var(--weight-strong); }
+.cardsheet .side .pprice a { color: var(--text); text-decoration: none; } .cardsheet .side .pprice a:hover { text-decoration: underline; }
 .cardsheet .ctitle { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
 .cardsheet .ctitle h2 { margin: 0; }
 .cardsheet .ctype { color: var(--text-muted); margin-top: var(--space-1); }
@@ -460,13 +463,13 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 @media (max-width: 599px) {
   .sheet:has(.cardsheet) { max-height: 94vh; }
   .cardsheet { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "side" "main"; }
-  /* Beside the image: the caption, then Buy and Sell under it (pushed to the image's foot when the caption is short); Flip under the image. */
+  /* Beside the image: the caption, then the prices under it (at the image's foot when the caption is short); Flip under the image. */
   .cardsheet .side { display: grid; grid-template-columns: 112px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--space-2) var(--space-3); margin-top: var(--space-3); }
   .cardsheet .side .frame { grid-column: 1; grid-row: 1 / span 2; align-self: start; }
   .cardsheet .side .flip { grid-column: 1; grid-row: 3; }
   .cardsheet .side .flip { margin-top: 0; }
   .cardsheet .side .cap { grid-column: 2; grid-row: 1; margin-top: 0; }
-  .cardsheet .side .buyrow { grid-column: 2; grid-row: 2; align-self: end; flex-direction: column; margin-top: 0; }
+  .cardsheet .side .pprice { grid-column: 2; grid-row: 2; align-self: end; margin-top: 0; }
   .cardsheet .oracle { margin-top: var(--space-3); }
 }
 /* A search link (card-parts.js Q): reads as the text it is, underlines on hover. */

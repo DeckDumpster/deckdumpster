@@ -179,7 +179,7 @@
 })();
 
 /* ── The card sheet: a short card page, opened from any list of cards (collection, deck, cube) ──
-   DD.card.sheet.open(row, ctx) shows the row's printing: the card with its search links and flavor text, Buy and Sell, every copy
+   DD.card.sheet.open(row, ctx) shows the row's printing: the card with its search links and flavor text, its prices, every copy
    of the printing (each opens the copy sheet), the wishlist entry, and the price history. The page gives ctx:
      host      the sheet host (DD.sheetHost())
      copies(c) the copies of the row's printing, in copyRow's shape; a copy with guessed: true is one the mock built from the row
@@ -195,6 +195,14 @@
   const pOf = c => ({ set: c.set, cn: c.cn, set_name: c.set_name, rarity: c.rarity, image: c.image_uri, tcg: c.tcg, ck_buy: c.ck, artist: c.artist,
     finishes: arr(c.finishes || '["nonfoil"]'), border_color: c.border_color, frame_effects: arr(c.fe || c.frame_effects), full_art: c.full_art, promo: c.promo, copies: ctx.copies(c) });
 
+  // The sheet shows what the printing is worth; buying and selling are the card page's (its Buy and Sell menus).
+  // Each price links where it comes from: the market price to the printing on Scryfall, the buylist price to Card Kingdom.
+  const priceLine = (p, c) => {
+    const sf = `https://scryfall.com/card/${(c.set_code || p.set).toLowerCase()}/${p.cn}`;
+    const ck = c.ck_url || `https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D=${encodeURIComponent(c.name.split(' // ')[0])}`;
+    return `<dl class="pprice"><div><dt>Market</dt><dd>${p.tcg != null ? `<a class="num" href="${sf}" target="_blank" rel="noopener" title="TCGplayer market price, on Scryfall">${DD.card.money(p.tcg)}</a>` : '<span class="muted">—</span>'}</dd></div>
+      <div><dt>CK buys at</dt><dd>${p.ck_buy != null ? `<a class="num" href="${ck}" target="_blank" rel="noopener" title="Card Kingdom buylist price">${DD.card.money(p.ck_buy)}</a>` : '<span class="muted">—</span>'}</dd></div></dl>`;
+  };
   function html(c, face) {
     const p = pOf(c), card = { name: c.name.split(' // ')[0] }, two = TWO_FACED.includes(c.layout);
     CS = { c, p, card, face, range: CS?.c === c ? CS.range : 'All' };
@@ -213,7 +221,7 @@
         <div class="cap"><div class="pset">${Q.set(p)}</div>
           <div class="pmeta pline">${Q.setmark(p)}${Q.treatments(p)}</div>
           <div class="pmeta">${Q.rarity(p.rarity)} · ${Q.artist(p.artist)} · ${fin}</div></div>
-        ${DD.card.buyRow(p, !p.copies.length)}</div>
+        ${priceLine(p, c)}</div>
       <div class="main">
         <div class="oracle"><p class="rules">${DD.card.rules(texts[face] ?? texts[0])}</p>${pt}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${kws}</div>
         ${ctx.extra ? ctx.extra(c) : ''}
@@ -241,7 +249,7 @@
   function click(e) {
     if (!CS || ctx.host.hidden) return false;
     const t = e.target, a = t.closest('[data-act]'), k = a?.dataset.act;
-    const m = { buy: () => DD.card.BUY(CS.p), sell: () => DD.card.SELL(CS.p), status: () => DD.card.STATUSES, copymore: () => DD.card.COPYMORE }[k];
+    const m = { status: () => DD.card.STATUSES, copymore: () => DD.card.COPYMORE }[k];
     if (m) { e.preventDefault(); e.stopPropagation(); ctx.menu(a, DD.card.menuHtml(m())); return true; }
     if (k === 'flip') { e.stopPropagation(); open(CS.c, null, CS.face ? 0 : 1); return true; }
     if (k === 'cs-back') { e.stopPropagation(); open(CS.c, null, CS.face); return true; }
