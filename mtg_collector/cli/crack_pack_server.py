@@ -46,7 +46,7 @@ from mtg_collector.http_cache import (
     parse_range,
 )
 from mtg_collector.services import ingest
-from mtg_collector.services.pack_generator import PackGenerator, ck_url_for
+from mtg_collector.services.pack_generator import PackGenerator, UnknownSheet, ck_url_for
 from mtg_collector.services.sealed import JUMPSTART_TYPES
 from mtg_collector.static_assets import hasher_for
 from mtg_collector.tenancy import current_tenant
@@ -2353,9 +2353,10 @@ def booster_pack(generator: PackGenerator, conn, set_code: str, product: str,
     return result
 
 
-def booster_sheets(generator: PackGenerator, conn, set_code: str, product: str) -> dict:
+def booster_sheets(generator: PackGenerator, conn, set_code: str, product: str,
+                   sheet: str | None = None) -> dict:
     """What /api/sheets and the MCP get_booster_sheets serve."""
-    result = generator.get_sheet_data(set_code, product)
+    result = generator.get_sheet_data(set_code, product, sheet=sheet)
     cards = [c for sheet in result["sheets"].values() for c in sheet["cards"]]
     _bulk_attach_prices(conn, cards)
     attach_browse_fields(conn, cards)
@@ -2428,7 +2429,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         elif path == "/api/sheets":
             set_code = params.get("set", [""])[0]
             product = params.get("product", [""])[0]
-            self._api_sheets(set_code, product)
+            # A blank `sheet=` names no sheet, so it must not read as absent.
+            sheet = parse_qs(parsed.query, keep_blank_values=True).get("sheet", [None])[0]
+            self._api_sheets(set_code, product, sheet)
         elif path.startswith("/api/collection/") and path.endswith("/history"):
             cid = path[len("/api/collection/"):-len("/history")]
             if cid.isdigit():
@@ -3506,7 +3509,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         products = self.generator.list_products(set_code)
         self._send_json(products)
 
-    def _api_sheets(self, set_code: str, product: str):
+    def _api_sheets(self, set_code: str, product: str, sheet: str | None = None):
         if not self.generator:
             self._send_json({"error": NO_BOOSTER_DATA}, 503)
             return
@@ -3514,8 +3517,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Missing 'set' or 'product' parameter"}, 400)
             return
         conn = self._get_conn()
-        result = booster_sheets(self.generator, conn, set_code, product)
-        conn.close()
+        try:
+            result = booster_sheets(self.generator, conn, set_code, product, sheet=sheet)
+        except UnknownSheet as e:
+            self._send_json({"error": str(e)}, 400)
+            return
+        finally:
+            conn.close()
 
         self._send_json(result)
 
