@@ -750,6 +750,14 @@ A rebuilt page is written in `static/tokens.css`'s variables and loads `static/t
 loads (`tests/design_lint.py`, run by `tests/test_design_lint.py`). `/static/tokens.html` shows
 the tokens in both themes.
 
+### Shared page parts
+A rebuilt page takes its parts from `static/components.css` and `static/components.js`, shown at
+`/static/components.html`. Its site header is an empty `<div class="site" data-current="/decks">`;
+the links are written only in `components.js`, and `tests/test_page_header.py` accepts exactly one
+of that or today's `.site-header`. `DD.pageHeader` (actions given once; ⋯ takes the buttons on a
+phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast`, `DD.stepper`,
+`DD.progress`. Hover styles go inside `@media (hover: hover)`.
+
 ### Price formatting
 Use `formatPrice(value)` from `shared.js` for any USD display — it returns `"$3,667.51"` (thousands separators, two decimals). Pages that don't yet import `shared.js` define an inline copy at the top of their script block. The four-decimal API-cost label in `recent.html` is the only deliberate exception.
 

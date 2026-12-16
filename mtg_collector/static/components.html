@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>deckdumpster — components</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* gallery layout only, in tokens */
+.g { max-width: 1100px; margin: 0 auto; padding: 0 var(--space-4) var(--space-12); }
+.g-head { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-6) 0 var(--space-2); }
+.g-head h1 { margin: 0; font-size: var(--text-xl); }
+.g-head .end { margin-left: auto; display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.spec { margin-top: var(--space-8); }
+.spec > h2 { font-size: var(--text-lg); margin: 0; }
+.spec > .why { color: var(--text-muted); margin: var(--space-1) 0 var(--space-3); max-width: 75ch; }
+.stage { border: 1px dashed var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }
+.stage.flush { padding: 0; overflow: hidden; }
+.line { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.line + .line { margin-top: var(--space-3); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+@media (max-width: 599px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+.stats4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-3); }
+@media (max-width: 599px) { .stats4 { grid-template-columns: repeat(2, 1fr); } }
+.frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--space-3); }
+.frames figure { margin: 0; cursor: pointer; }
+.frames figcaption { font-size: var(--text-xs); margin-top: var(--space-1); }
+.inline-sheet { position: static; background: transparent; display: block; }
+.inline-sheet .sheet { margin: 0 auto; }
+.sheet > .frame { max-width: 244px; margin: 0 auto; }
+</style>
+</head>
+<body>
+<div class="g">
+<div class="g-head">
+  <h1>Components</h1><span class="muted" id="sample">v1</span>
+  <div class="end">
+    <div id="theme"></div>
+    <a class="btn btn-ghost" href="/cubes">Cube page</a><a class="btn btn-ghost" id="card-page">Card page</a><a class="btn btn-ghost" href="/static/tokens.html">Tokens</a><a class="btn btn-ghost" href="https://github.com/DeckDumpster/deckdumpster/tree/design/system/docs/design/system/inventory">Inventory</a>
+  </div>
+</div>
+<p class="muted">Every component is built from tokens only, and each one replaces a cluster of variants from the census. Hover a row on desktop to peek at the card; tap any card to open its sheet.</p>
+<section class="spec" data-part="site-header"><h2>Site header</h2>
+<p class="why">Replaces a nav that wraps to three lines on a phone. Desktop shows the sections inline; below 1024px they fold into a menu sheet, so the header is always one 52px line. The menu, settings and search sit in fixed places.</p>
+<div class="stage flush"><div class="site" data-current="/cubes"></div></div></section>
+<section class="spec" data-part="page-header"><h2>Page header</h2>
+<p class="why">Name, the stats line, one primary action and the overflow menu for the object's other verbs. On a phone the primary action moves into the overflow menu, and the title steps down to 20px.</p>
+<div class="stage flush" id="phead"></div></section>
+<section class="spec" data-part="toolbar"><h2>Toolbar</h2>
+<p class="why">One sticky toolbar per card page: search with the syntax help on <b>?</b>, group, sort and view. Today search, filters and view toggles are scattered across two or three bars.</p>
+<div class="stage flush"><div class="toolbar">
+  <div class="search"><input class="field" placeholder="Search: t:creature c:w" aria-label="Search"><a class="btn btn-icon btn-ghost help" href="/search-help" aria-label="Search help">?</a></div>
+  <select class="select wide-only" aria-label="Group"><option>Group: Type</option><option>Colour</option></select>
+  <div class="seg" role="group" aria-label="View" id="view"><button type="button" aria-pressed="true" aria-label="Compact" title="Compact">≡</button><button type="button" aria-pressed="false" aria-label="Grid" title="Grid">▦</button><button type="button" class="wide-only" aria-pressed="false" aria-label="List" title="List">▤</button></div>
+</div></div></section>
+<section class="spec" data-part="buttons"><h2>Buttons</h2>
+<p class="why">4 kinds replace 65. Primary is the one action on a screen that moves the work forward; it always carries dark text on violet. Danger is an outline, so it never competes with primary. Height is 44px on touch screens and 36px with a mouse.</p>
+<div class="stage">
+  <div class="line"><button class="btn btn-primary">Receive all</button><button class="btn">Edit</button><button class="btn btn-ghost">Cancel</button><button class="btn btn-danger">Delete</button><button class="btn" disabled>Disabled</button></div>
+  <div class="line"><button class="btn btn-icon" aria-label="More">⋯</button><button class="btn btn-icon btn-ghost" aria-label="Close">✕</button><button class="btn btn-primary btn-icon" aria-label="Add">＋</button></div>
+</div></section>
+<section class="spec" data-part="fields"><h2>Segmented control, fields, select</h2>
+<p class="why">One segmented control replaces four constructions. Fields and selects have one shape each (11 and 12 variants today); 16px text on a phone, so iOS doesn't zoom in on focus.</p>
+<div class="stage" data-part="segmented">
+  <div class="line"><div class="seg" role="group"><button aria-pressed="true">List</button><button>Tiles</button><button>Table</button></div>
+    <div class="seg" role="group"><button aria-pressed="true">TCGplayer</button><button>Card Kingdom</button></div></div>
+  <div class="line"><input class="field" placeholder="Binder name"><select class="select"><option>Group: Type</option><option>Colour</option><option>Rarity</option></select></div>
+  <div class="line" style="max-width:420px"><label style="width:100%"><span class="label">Paste a list</span><textarea class="field" placeholder="4 Delver of Secrets"></textarea></label></div>
+</div></section>
+<section class="spec" data-part="badges"><h2>Badges, mana, set and rarity</h2>
+<p class="why">Status badges say where a copy stands; there are 5 fills instead of 10. Mana costs use the Mana font and set symbols use Keyrune, the vector art the site already ships. Rarity colours are data, never decoration: the set mark is the Keyrune symbol, set code and collector number, coloured by rarity.</p>
+<div class="stage">
+  <div class="line"><span class="badge badge-ok">owned</span><span class="badge badge-accent">ordered</span><span class="badge badge-warn">needs review</span><span class="badge badge-danger">lost</span><span class="badge">wanted</span><span class="badge">foil</span></div>
+  <div class="line" id="pips"></div>
+  <div class="line" id="marks"></div>
+</div></section>
+<section class="spec" data-part="stats"><h2>Stat tiles</h2>
+<p class="why">For the headline figures of an index page or a cube: value, count, completion.</p>
+<div class="stage"><div class="stats4" id="stats"></div></div></section>
+<section class="spec" data-part="card-frame"><h2>Card frame</h2>
+<p class="why">Kept from today's site: every card image wears a 2px edge, rarity at the top (black, silver, gold, red) fading to the set edge at the bottom. The set edge marks a card from another set than the one being browsed (a reprint in a set cube); it moves from purple to teal so it can't be mistaken for the violet accent. Foils keep the rainbow sheen. Tiles, the card sheet, the hover peek and review candidates all use this one frame.</p>
+<div class="stage"><div class="frames" id="frames"></div></div></section>
+<section class="spec" data-part="menu"><h2>Overflow menu and form sheet</h2>
+<p class="why">The overflow menu holds an object's less frequent verbs, with destructive ones last and in red. All create and edit forms (binder, box, deck, cube, group, sealed, add copy) use one form sheet.</p>
+<div class="stage grid2">
+  <div class="menu-list" role="menu"><button>Rename</button><button>Export list</button><button>Duplicate</button><button>Hold missing copies</button><hr><button class="danger">Delete cube</button></div>
+  <div class="scrim inline-sheet" data-part="sheet"><div class="sheet"><h2>New binder</h2>
+    <label><span class="label">Name</span><input class="field" style="width:100%" value="Innistrad trade binder"></label>
+    <div style="height:var(--space-3)"></div>
+    <label><span class="label">Pages</span><select class="select" style="width:100%"><option>9-pocket</option><option>12-pocket</option></select></label>
+    <div class="foot"><button class="btn btn-ghost">Cancel</button><button class="btn btn-primary">Create binder</button></div></div></div>
+</div>
+<div class="line" style="margin-top:var(--space-3)"><button class="btn" id="open-sheet">Open a form sheet</button></div></section>
+<section class="spec" data-part="review"><h2>Review item <span class="badge badge-accent">review template</span></h2>
+<p class="why">One recognised card awaiting a decision. The evidence (the crop from the photo) sits beside the candidate printings, most likely first; confirm, correct and skip are within thumb reach. Keyboard: Enter confirms, 1–3 picks a candidate, S skips.</p>
+<div class="stage" id="review"></div></section>
+<section class="spec" data-part="checks"><h2>Checks rail <span class="badge badge-accent">builder template</span></h2>
+<p class="why">Live checks beside a list being built: quotas filled, curve, legality. Violet while in progress, green when met, red when over. On a phone it collapses to one status line above the list. (Figures here are illustrative.)</p>
+<div class="stage" style="max-width:360px"><div class="checks" id="checks"></div></div></section>
+<section class="spec" data-part="empty"><h2>Empty state and toast</h2>
+<p class="why">An empty state says what's missing and offers the one action that fills it. A toast confirms an action and offers Undo, so most actions don't need a confirmation dialog.</p>
+<div class="stage grid2">
+  <div class="empty"><p>No photos waiting for review.</p><a class="btn btn-primary" href="#">Upload photos</a></div>
+  <div data-part="toast" style="display:flex;align-items:center;justify-content:center"><div class="toast" data-toast>Released 6 copies from the cube <button class="btn btn-ghost">Undo</button></div></div>
+</div></section>
+<section class="spec" data-part="breadcrumb"><h2>Breadcrumb</h2>
+<p class="why">The list a page belongs to, above its name.</p>
+<div class="stage flush" id="crumbed"></div></section>
+<section class="spec" data-part="stepper"><h2>Stepper</h2>
+<p class="why">A small count changed one at a time. It stops at its ends.</p>
+<div class="stage"></div></section>
+<section class="spec" data-part="progress"><h2>Progress meter</h2>
+<p class="why">How much of a whole there is, with the count beside the bar. It turns green when complete.</p>
+<div class="stage"><div class="line" id="meters"></div></div></section>
+<section class="spec" data-part="tabs"><h2>Tabs and chips</h2>
+<p class="why">Tabs switch between the views of one object. Chips are one choice from a row, which wraps on a phone.</p>
+<div class="stage flush"><div class="tabs" role="tablist"><button type="button" role="tab" aria-selected="true">Cards<span class="num">76</span></button><button type="button" role="tab" aria-selected="false">Change history</button></div>
+<div class="chips" data-part="chips" role="group" aria-label="Colour"><button type="button" class="chip" aria-pressed="true">All</button><button type="button" class="chip" aria-pressed="false"><i class="ms ms-w ms-cost"></i>White</button><button type="button" class="chip" aria-pressed="false"><i class="ms ms-u ms-cost"></i>Blue</button><button type="button" class="chip" aria-pressed="false"><i class="ms ms-b ms-cost"></i>Black</button><button type="button" class="chip" aria-pressed="false"><i class="ms ms-r ms-cost"></i>Red</button><button type="button" class="chip" aria-pressed="false"><i class="ms ms-g ms-cost"></i>Green</button></div></div></section>
+</div>
+
+<script src="/static/components.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const stage = part => document.querySelector(`[data-part=${part}] .stage`);
+
+DD.themeControl($('theme'));
+
+// Single choices: the pressed (or selected) one in a row moves to the one tapped.
+for (const [row, state] of [['#view', 'aria-pressed'], ['.chips', 'aria-pressed'], ['.tabs', 'aria-selected']]) {
+  const box = document.querySelector(row);
+  box.addEventListener('click', e => {
+    const hit = e.target.closest('button');
+    if (hit) for (const b of box.children) b.setAttribute(state, String(b === hit));
+  });
+}
+
+$('open-sheet').addEventListener('click', () => DD.sheet(`<h2>New binder</h2>
+  <label><span class="label">Name</span><input class="field" style="width:100%" autofocus></label>
+  <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-primary" data-close>Create binder</button></div>`, $('open-sheet')));
+
+document.querySelector('[data-toast] button').addEventListener('click', () => DD.toast('6 copies are back in the cube'));
+DD.pageHeader($('crumbed'), { crumb: [{ label: 'Cubes', href: '/cubes' }], title: 'Innistrad (Set)' });
+DD.stepper(stage('stepper'), { value: 2, min: 0, max: 4 });
+$('meters').innerHTML = DD.progress(212, 264, 'Owned') + DD.progress(264, 264, 'Base set');
+
+// search_cards returns one row per printing × finish × condition × status; this shows one per printing.
+function merge(rows) {
+  const by = new Map();
+  for (const r of rows) {
+    const key = `${r.name}|${r.set}|${r.cn}`;
+    const card = by.get(key) || { ...r, qty: 0, foil: 0, ordered: 0 };
+    card.qty += r.qty;
+    if (r.finish === 'foil') card.foil += r.qty;
+    if (r.status === 'ordered') card.ordered += r.qty;
+    by.set(key, card);
+  }
+  return [...by.values()];
+}
+
+fetch('/static/gallery/isd-sample.json').then(r => {
+  if (!r.ok) throw new Error(`sample cards: ${r.status}`);
+  return r.json();
+}).then(rows => {
+  const cards = merge(rows);
+  const set = cards[0].set;
+  const n = cards.reduce((s, c) => s + c.qty, 0), ordered = cards.reduce((s, c) => s + c.ordered, 0);
+  const value = cards.reduce((s, c) => s + c.qty * (c.price || 0), 0);
+  $('sample').textContent = `v1 · real data: ${rows.length} cards of the ${set.toUpperCase()} cube`;
+  const mythic = cards.find(c => c.rarity === 'mythic');
+  $('card-page').href = `/card/${mythic.set}/${mythic.cn}`;
+
+  DD.pageHeader(stage('page-header'), {
+    title: 'Innistrad (Set)',
+    stats: [{ value: n, label: 'cards' }, { value: ordered, label: 'on order' }, { value: `$${value.toFixed(2)}`, label: '' }, { label: 'set cube · 2 per common' }],
+    actions: [{ label: 'Edit' }],
+    more: [{ label: 'Rename' }, { label: 'Export list' }, { label: 'Duplicate' }, { label: 'Hold missing copies' }, '-', { label: 'Delete cube', danger: true }],
+  });
+
+  $('pips').innerHTML = ['{W}', '{1}{U}{U}', '{2}{B}{R}', '{G}{G}', '{3}'].map(DD.cost).join('<span class="muted">·</span>');
+  $('marks').innerHTML = ['common', 'uncommon', 'rare', 'mythic'].map(r => cards.find(c => c.rarity === r)).map(c => DD.setmark(c) + ` <span class="muted">${c.rarity}</span>`).join('&nbsp;&nbsp;');
+  stage('stats').querySelector('.stats4').innerHTML = [[`$${value.toFixed(0)}`, 'Value'], [n, 'Cards'], [ordered, 'On order'], [cards.length, 'Printings']]
+    .map(([v, k]) => `<div class="stat"><div class="k">${k}</div><div class="v num">${v}</div></div>`).join('');
+
+  const pick = r => cards.find(c => c.rarity === r && !c.foil);
+  const foil = cards.find(c => c.foil);
+  const shown = [[pick('common'), 'common'], [pick('uncommon'), 'uncommon'], [pick('rare'), 'rare'], [pick('mythic'), 'mythic'],
+    [foil, `foil ${foil.rarity}`], [pick('uncommon'), 'another set (shown as if browsing SOI)', 'soi']];
+  $('frames').innerHTML = shown.map(([c, label, browsing], i) => `<figure data-i="${i}" tabindex="0">${DD.frame(c, { browsing: browsing || set })}<figcaption class="muted">${label}</figcaption></figure>`).join('');
+  DD.peek($('frames'), shown.map(([c]) => c));
+  const open = figure => DD.sheet(`<h2>${DD.esc(shown[figure.dataset.i][0].name)}</h2>${DD.frame(shown[figure.dataset.i][0], { browsing: set })}`, figure);
+  $('frames').addEventListener('click', e => { const f = e.target.closest('[data-i]'); if (f) open(f); });
+  $('frames').addEventListener('keydown', e => { if (e.key === 'Enter') open(e.target); });
+
+  // The crop is a card image standing in for a photo crop.
+  const [a, b, c] = cards.filter(x => x.rarity === 'common');
+  $('review').innerHTML = `<div class="review"><div class="crop"><img src="${DD.esc(a.image)}" alt="photo crop"></div><div>
+    <div class="muted" style="margin-bottom:var(--space-2)">Card 2 of 3 · read as “${DD.esc(a.name)}” · 94% sure</div>
+    <div class="cands" role="radiogroup">${[a, b, c].map((x, i) => `<div class="cand" data-i="${i}" role="radio" tabindex="0" aria-checked="${i === 0}">${DD.frame(x, { small: true })}<div><b>${DD.esc(x.name)}</b><div>${DD.setmark(x)} <span class="muted">${DD.esc(x.finish)}</span></div></div><span class="badge">${i + 1}</span></div>`).join('')}</div>
+    <div class="acts"><button type="button" class="btn btn-primary">Confirm</button><button type="button" class="btn">Search…</button><button type="button" class="btn btn-ghost">Skip</button></div></div></div>`;
+  // Enter confirms, 1–3 picks a candidate (as does a tap, or Space on one), S skips.
+  const candidates = document.querySelector('.cands');
+  const chosen = () => [a, b, c][candidates.querySelector('[aria-checked=true]').dataset.i];
+  const pickRow = row => { for (const x of candidates.children) x.setAttribute('aria-checked', String(x === row)); };
+  const confirm = () => DD.toast(`${chosen().name} confirmed`);
+  const skip = () => DD.toast(`${chosen().name} skipped`);
+  DD.peek(candidates, [a, b, c]);
+  candidates.addEventListener('click', e => { const row = e.target.closest('.cand'); if (row) pickRow(row); });
+  const [yes, , no] = document.querySelector('.review .acts').children;
+  yes.addEventListener('click', confirm);
+  no.addEventListener('click', skip);
+  $('review').addEventListener('keydown', e => {
+    if (e.target.closest('button')) return;  // a button answers its own keys
+    if (candidates.children[e.key - 1]) pickRow(candidates.children[e.key - 1]);
+    else if (e.key === ' ' && e.target.matches('.cand')) pickRow(e.target);
+    else if (e.key === 'Enter') confirm();
+    else if (e.key === 's' || e.key === 'S') skip();
+    else return;
+    e.preventDefault();
+  });
+
+  $('checks').innerHTML = [['Commons', 101, 101, 'done'], ['Uncommons', 54, 60, ''], ['Rares', 9, 9, 'done'], ['Basic lands', 0, 0, ''], ['Over quota', 2, 0, 'over']].map(([k, v, of, s]) =>
+    `<div class="check ${s}"><span>${k}</span><span class="num muted">${v}${of ? ' / ' + of : ''}</span><div class="bar"><i style="width:${of ? Math.min(100, v / of * 100) : (v ? 100 : 0)}%"></i></div></div>`).join('');
+});
+</script>
+</body>
+</html>
