@@ -1,5 +1,6 @@
 """Commander deck building service using Command Zone 2025 template."""
 
+import functools
 import json
 import re
 import sqlite3
@@ -52,27 +53,30 @@ class RoleClassifier:
 
     def classify(self, card: dict) -> list[str]:
         """Return all matching roles for a card. Lands detected by type_line."""
-        roles = []
-        type_line = (card.get("type_line") or "").lower()
-
-        if "land" in type_line and "creature" not in type_line:
-            roles.append("Lands")
-
-        oracle = (card.get("oracle_text") or "").lower()
-        for role_name, patterns in self.ROLE_PATTERNS:
-            for pat in patterns:
-                if re.search(pat, oracle):
-                    roles.append(role_name)
-                    break
-
-        if not roles:
-            roles.append("Plan Cards")
-
-        return roles
+        return list(_roles(card.get("type_line") or "", card.get("oracle_text") or ""))
 
     def primary_role(self, card: dict) -> str:
         """Return the first (highest priority) matching role."""
         return self.classify(card)[0]
+
+
+# Kept between reads: a deck's read classifies every card with a free copy.
+@functools.lru_cache(maxsize=65536)
+def _roles(type_line: str, oracle_text: str) -> tuple[str, ...]:
+    roles = []
+    type_line = type_line.lower()
+
+    if "land" in type_line and "creature" not in type_line:
+        roles.append("Lands")
+
+    oracle = oracle_text.lower()
+    for role_name, patterns in RoleClassifier.ROLE_PATTERNS:
+        for pat in patterns:
+            if re.search(pat, oracle):
+                roles.append(role_name)
+                break
+
+    return tuple(roles) or ("Plan Cards",)
 
 
 class DeckTemplate:
@@ -470,24 +474,33 @@ class DeckBuilderService:
         """One free owned copy of each card the deck could take, by category, the
         highest EDHREC inclusion rate first, then name."""
         cmd_colors = self._commander_colors(deck)
+        within, args = "1", []
+        if cmd_colors is not None:
+            within = ("NOT EXISTS (SELECT 1 FROM json_each(c.color_identity) WHERE value"
+                      f" NOT IN ({','.join('?' * len(cmd_colors))}))")
+            args = cmd_colors
+        # Copies are reduced to one per printing before any join, and the table is
+        # read in order: an index here fetches its rows at random, at twice the cost.
         rows = self.conn.execute(
-            f"""SELECT MIN(col.id) AS collection_id, col.printing_id, col.finish,
+            f"""SELECT MIN(f.id) AS collection_id, f.printing_id, f.finish,
                        c.oracle_id, c.name, c.mana_cost, c.cmc, c.type_line,
                        c.oracle_text, c.color_identity,
                        p.set_code, p.collector_number, p.image_uri
-               FROM collection col
-               JOIN printings p ON col.printing_id = p.printing_id
-               JOIN cards c ON p.oracle_id = c.oracle_id
-               WHERE {FREE_COPY_SQL}
-               GROUP BY c.oracle_id"""
+               FROM (SELECT col.printing_id, MIN(col.id) AS id, col.finish
+                       FROM collection col NOT INDEXED
+                      WHERE {FREE_COPY_SQL}
+                      GROUP BY col.printing_id) f
+               JOIN printings p ON p.printing_id = f.printing_id
+               JOIN cards c ON c.oracle_id = p.oracle_id
+               WHERE {within}
+               GROUP BY c.oracle_id""",
+            args,
         ).fetchall()
         rates = self._edhrec_rates(deck["commander_oracle_id"])
         skip = set(cards) | {deck["commander_oracle_id"]}
         found: dict[str, list[dict]] = {role: [] for role in DeckTemplate.ORDER}
         for r in rows:
             if r["oracle_id"] in skip or r["name"] in self.BASIC_LAND_NAMES:
-                continue
-            if cmd_colors is not None and not set(_colors(r["color_identity"])) <= set(cmd_colors):
                 continue
             card = dict(r)
             oracle_text = card.pop("oracle_text")
