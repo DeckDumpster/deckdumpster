@@ -8,6 +8,7 @@ and a test waits on the pool's own idle signal.
 import base64
 import contextlib
 import hashlib
+import json
 import sqlite3
 import threading
 from contextlib import closing
@@ -168,6 +169,49 @@ def test_get_photo_shows_each_card_with_candidates_and_confidence(photos):
     assert card["confidence"] == 0.97
     assert card["state"] == "chosen" and card["printing_id"] == BRIMSTONE_ROE
     assert [c["printing_id"] for c in card["candidates"]] == [BRIMSTONE_ROE]
+
+
+def stored_crop(world, image_id):  # noqa: F811
+    [(crops,)] = mcp_world.query(
+        world.db, "SELECT crops FROM ingest_images WHERE id = ?", (image_id,))
+    return json.loads(crops)[0]
+
+
+def test_get_photo_gives_the_photos_url_and_each_cards_crop(photos):
+    image_id = recognised(photos)
+
+    photo = photos.ok("get_photo", id=image_id)
+
+    assert photo["image_url"] == "/api/ingest/image/brimstone.jpg"
+    box = stored_crop(photos, image_id)
+    assert set(box) == {"x", "y", "w", "h"}
+    assert photo["cards"][0]["crop"] == box
+
+
+def test_image_url_serves_the_photo_whatever_its_filename(photos, monkeypatch):
+    name = "my card #1? 100%.jpg"
+    monkeypatch.setattr(images, "exists", lambda *key: key in photos.store)
+    monkeypatch.setattr(images, "link", lambda tenant_id, kind, held: f"/held/{kind}/{len(held)}")
+    photo = photos.ok("get_photo", id=recognised(photos, name=name))
+
+    served = photos.client.get(
+        photo["image_url"], headers={"Authorization": f"Bearer {photos.tokens['alice']}"},
+        follow_redirects=False)
+
+    assert (served.status_code, served.headers["location"]) == (302, f"/held/ingest/{len(name)}")
+
+
+def test_list_photos_and_the_recent_route_give_each_cards_crop_and_confidence(photos):
+    image_id = recognised(photos)
+
+    [listed] = photos.ok("list_photos")["photos"]
+    [page] = photos.api("GET", "/api/ingest2/recent")
+
+    for photo in (listed, page):
+        [card] = photo["cards"]
+        assert card["confidence"] == 0.97
+        assert card["crop"] == stored_crop(photos, image_id)
+        assert photo["image_url"] == "/api/ingest/image/brimstone.jpg"
 
 
 def test_get_photo_lists_only_the_cards_that_can_be_decided(photos, monkeypatch):
@@ -427,6 +471,18 @@ def test_list_photos_narrowed_to_disambiguation_is_the_pages_list(photos, monkey
 
     assert cards == photos.api("GET", "/api/ingest2/pending-disambiguation")
     assert [(c["image_id"], c["card_idx"]) for c in cards] == [(image_id, 0)]
+
+
+def test_the_disambiguation_list_gives_each_cards_confidence_and_photo_url(photos, monkeypatch):
+    monkeypatch.setattr(cps, "_ingest_executor", None)
+    image_id = web_upload(photos)
+    web_process(photos, image_id)
+
+    cards = photos.ok("list_photos", disambiguation=True)["cards"]
+
+    assert cards[0]["confidence"] == 0.97
+    assert cards[0]["image_url"] == "/api/ingest/image/brimstone.jpg"
+    assert cards == photos.api("GET", "/api/ingest2/pending-disambiguation")
 
 
 # --- delete, reset, refinish -----------------------------------------------------
