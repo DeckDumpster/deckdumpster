@@ -33,7 +33,7 @@
 .pocket .pick { position: absolute; left: var(--space-1); top: var(--space-1); z-index: 2; }
 .pocket.dimmed { opacity: .25; }
 .loose { grid-column: 1 / -1; }
-.loose h2 { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
+.loose h2 { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
 .loose h2 .muted { font-weight: var(--weight); }
 
 /* Selecting: a bar fixed at the foot, with the count and the two moves. */

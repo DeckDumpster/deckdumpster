@@ -74,7 +74,7 @@ function containerPage({
   let moveTargets = [];
   const selected = new Set();
   const phone = matchMedia('(max-width: 599px)');
-  const size = DD.card.gridSize(n => document.querySelectorAll('#cards .tiles')
+  const size = DD.card.gridSize(n => document.querySelectorAll('#cards .tiles-wrap .tiles')
     .forEach(t => t.style.setProperty('--gcols', n)), `dd-gcols-${kind}`);
 
   // A refusal is the Error message, read from the server's {"error": ...}.
