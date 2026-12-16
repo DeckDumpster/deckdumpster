@@ -190,10 +190,13 @@ def collection_list(get_conn, params: dict):
     # Explicit card list filter (shared links)
     if card_pairs:
         pair_clauses = []
+        pair_params = []
         for sc, cn in card_pairs:
             pair_clauses.append("(p.set_code = ? AND p.collector_number = ?)")
-            sql_params.extend([sc, cn])
+            pair_params.extend([sc, cn])
         card_filter = f"({' OR '.join(pair_clauses)})"
+        # The card filter goes ahead of the query's clause, so do its values.
+        sql_params = pair_params + sql_params
         where_sql = f"{card_filter} AND ({where_sql})" if where_sql != "1=1" else card_filter
 
     # The price column the client renders follows the price_sources
