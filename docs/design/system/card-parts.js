@@ -196,12 +196,10 @@
     finishes: arr(c.finishes || '["nonfoil"]'), border_color: c.border_color, frame_effects: arr(c.fe || c.frame_effects), full_art: c.full_art, promo: c.promo, copies: ctx.copies(c) });
 
   // The sheet shows what the printing is worth; buying and selling are the card page's (its Buy and Sell menus).
-  // Each price links where it comes from: the market price to the printing on Scryfall, the buylist price to Card Kingdom.
+  // The market price links to the printing on Scryfall.
   const priceLine = (p, c) => {
     const sf = `https://scryfall.com/card/${(c.set_code || p.set).toLowerCase()}/${p.cn}`;
-    const ck = c.ck_url || `https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D=${encodeURIComponent(c.name.split(' // ')[0])}`;
-    return `<dl class="pprice"><div><dt>Market</dt><dd>${p.tcg != null ? `<a class="num" href="${sf}" target="_blank" rel="noopener" title="TCGplayer market price, on Scryfall">${DD.card.money(p.tcg)}</a>` : '<span class="muted">—</span>'}</dd></div>
-      <div><dt>CK buys at</dt><dd>${p.ck_buy != null ? `<a class="num" href="${ck}" target="_blank" rel="noopener" title="Card Kingdom buylist price">${DD.card.money(p.ck_buy)}</a>` : '<span class="muted">—</span>'}</dd></div></dl>`;
+    return `<dl class="pprice"><div><dt>Market</dt><dd>${p.tcg != null ? `<a class="num" href="${sf}" target="_blank" rel="noopener" title="TCGplayer market price, on Scryfall">${DD.card.money(p.tcg)}</a>` : '<span class="muted">—</span>'}</dd></div></dl>`;
   };
   function html(c, face) {
     const p = pOf(c), card = { name: c.name.split(' // ')[0] }, two = TWO_FACED.includes(c.layout);

@@ -39,8 +39,8 @@
 .hero .pmeta { color: var(--text-muted); font-size: var(--text-xs); margin-top: var(--space-1); }
 .hero .pline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 6px; min-height: 18px; } /* a treatment badge's height, so the line is the same height with or without badges */
 .hero .buyrow { margin-top: var(--space-3); }
-/* Phone: Buy and Sell stack in the caption beside the thumbnail, filling the space under the printing details. */
-@media (max-width: 599px) { .hero .buyrow { flex-direction: column; margin-top: var(--space-2); } }
+/* Phone: Buy and Sell share one row across the hero, under the thumbnail and its caption. */
+@media (max-width: 599px) { .hero .buyrow { grid-column: 1 / -1; margin-top: 0; } }
 
 .popover .menu-list { box-shadow: 0 8px 24px #0006; }
 /* design-review dock: not part of the page */
@@ -156,8 +156,8 @@ function render() {
       ${p.printed_name ? `<div class="pmeta">Printed as <i>${esc(p.printed_name)}</i></div>` : ''}
       <div class="pmeta pline">${DD.card.Q.setmark(p)}${DD.card.Q.treatments(p)}</div>
       <div class="pmeta">${DD.card.Q.rarity(p.rarity)} · ${DD.card.Q.artist(p.artist)} · ${p.finishes.map(DD.card.Q.finish).join(', ')}</div>
-      ${DD.card.buyRow(p, !owned)}
-    </div>`;
+    </div>
+    ${DD.card.buyRow(p, !owned)}`;
   // One primary action: Buy while you have none, Add a copy once you do.
   $('add').className = owned ? 'btn btn-primary' : 'btn';
 
