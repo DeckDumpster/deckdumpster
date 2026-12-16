@@ -7,29 +7,14 @@ page renders with deck name, metadata, zone tabs, and card table.
 
 
 def steps(harness):
-    # Navigate directly to deck detail page
     harness.navigate("/decks/1")
-
-    # Wait for the deck name to appear
-    harness.wait_for_text("Bolt Tribal")
-
-    # Verify deck name is displayed
-    harness.assert_text_present("Bolt Tribal")
-
-    # Verify metadata is shown (format)
-    harness.assert_text_present("modern")
-
-    # Verify zone tabs are visible
-    harness.assert_text_present("Mainboard")
+    harness.wait_for_visible('h1:has-text("Bolt Tribal")')
+    harness.assert_text_present("Modern")
+    harness.assert_text_present("Constructed")
     harness.assert_text_present("Sideboard")
-    harness.assert_text_present("Commander")
-
-    # Verify card table has content (a card from the deck)
-    harness.assert_text_present("Beast-Kin Ranger")
-
-    # Verify action buttons are present
-    harness.assert_text_present("Edit")
-    harness.assert_text_present("+ Add Card")
-    harness.assert_text_present("Delete")
-
+    harness.assert_visible('#cards .trow:has-text("Beast-Kin Ranger")')
+    harness.assert_visible('#tabs [data-tab="stats"]')
+    harness.assert_visible("#addbtn")
+    harness.assert_visible("#edit")
+    harness.assert_visible("#more")
     harness.screenshot("final_state")

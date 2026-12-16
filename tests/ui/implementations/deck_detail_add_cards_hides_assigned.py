@@ -8,24 +8,16 @@ verifies the empty state, then searches for a partially-assigned card
 
 
 def steps(harness):
-    # Navigate to deck 2
     harness.navigate("/decks/2")
     harness.wait_for_text("Eldrazi Ramp")
-
-    # Open add-cards modal via button
-    harness.click_by_selector("#add-card-btn")
-    harness.wait_for_visible("#add-cards-modal.active")
-
-    # Search for Condemn — all copies are in deck 1
-    harness.fill_by_placeholder("Search by name...", "Condemn")
+    harness.click_by_selector("#addbtn")
+    harness.wait_for_visible(".sheet #picker-search")
+    # every copy of Condemn is in deck 1
+    harness.fill_by_placeholder("Search by name, or set and number", "Condemn")
     harness.wait_for_text("No unassigned copies found")
     harness.screenshot("condemn_no_unassigned")
-
-    # Clear and search for Unstoppable Slasher — 1 in binder, 1 unassigned
-    harness.fill_by_placeholder("Search by name...", "Unstoppable")
+    # one Unstoppable Slasher is in a binder, one is free
+    harness.fill_by_placeholder("Search by name, or set and number", "Unstoppable")
     harness.wait_for_text("Unstoppable Slasher")
-
-    # Only the unassigned copy should appear
     harness.assert_element_count(".picker-card", 1)
-
     harness.screenshot("final_state")

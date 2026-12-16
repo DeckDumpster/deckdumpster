@@ -7,25 +7,10 @@ type-grouped list renders card names with mana symbols.
 
 
 def steps(harness):
-    # Navigate to deck detail page
     harness.navigate("/decks/1")
-
-    # Wait for grid to render (default view for small decks)
-    harness.wait_for_visible(".grid-card")
-
-    # Switch to list view
-    harness.click_by_selector("#view-list-btn")
-
-    # Verify type group headers render
+    harness.wait_for_visible("#cards .trow")
     harness.assert_text_present("Creatures")
-
-    # Verify card names are visible in list view
-    harness.assert_visible("#type-groups .card-row")
-
-    # Verify mana symbols render (mana-font ms icon)
-    harness.assert_visible("#type-groups .mana-icons .ms")
-
-    # Verify card links exist
-    harness.assert_visible("#type-groups .card-name a")
-
+    harness.assert_visible("#cards .trow .c-mana .ms")
+    harness.assert_visible("#cards .trow .c-set")
+    harness.assert_visible("#cards .trow .c-price a")
     harness.screenshot("final_state")
