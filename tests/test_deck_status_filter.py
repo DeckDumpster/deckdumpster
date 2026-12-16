@@ -7,6 +7,7 @@ Lightning Bolt and holds no copy of it, and holds a Grizzly Bears it does not pl
 To run: uv run pytest tests/test_deck_status_filter.py -v
 """
 
+import io
 import json
 import sqlite3
 from pathlib import Path
@@ -75,33 +76,46 @@ def _build(path, state, planned, pack):
     conn.close()
 
 
-def _api(db_path, url, post=None):
-    """What the real handler answers for a deck read, or a quantity change."""
+def _api(db_path, url, method="GET", post=None):
+    """What the real handler answers for a request the page makes."""
     sent = {}
+
     def get_conn():
         conn = sqlite3.connect(db_path)
         conn.row_factory = sqlite3.Row
         return conn
 
-    parts = url.path.strip("/").split("/")
-    deck_id = int(parts[2])
     with bind(SingleTenantResolver().resolve(None)):
         handler = bare_handler()
+        handler.db_path = db_path
         handler._get_conn = get_conn
+        handler.path = url.path + (f"?{url.query}" if url.query else "")
+        raw = (post or "").encode()
+        handler.headers = {"Content-Length": str(len(raw))}
+        handler.rfile = io.BytesIO(raw)
         handler._send_json = lambda data, status=200: sent.update(data=data, status=status)
-        if parts[1] == "deck-builder":
-            handler._api_builder_get(deck_id)
-        elif post is not None and parts[3] == "expected":
-            handler._api_deck_expected_set(deck_id, post)
-        elif post is not None:
-            handler._api_deck_adjust_quantity(deck_id, post)
-        elif parts[3] == "cards":
-            handler._api_deck_cards(deck_id, parse_qs(url.query))
-        elif parts[3] == "expected":
-            handler._api_deck_expected_get(deck_id)
-        else:
-            handler._api_deck_completeness(deck_id)
+        getattr(handler, f"do_{method}")()
     return sent["status"], json.dumps(sent["data"])
+
+
+def _fulfill(db, route):
+    """Pages and their assets from disk, /api from the real handler."""
+    url = urlparse(route.request.url)
+    if url.path.startswith("/api/"):
+        status, body = _api(db, url, route.request.method, route.request.post_data)
+        route.fulfill(status=status, content_type="application/json", body=body)
+        return
+    name = url.path.removeprefix("/static/")
+    if url.path.startswith("/decks/"):
+        name = "deck_builder.html"
+    elif url.path.split("/")[1] == "deck-builder":
+        name = "builder.html"
+    file = STATIC / name.lstrip("/")
+    if not file.is_file():
+        route.fulfill(status=404, body="")
+        return
+    route.fulfill(status=200, body=file.read_bytes(),
+                  content_type=_CONTENT_TYPES.get(file.suffix, "application/octet-stream"))
 
 
 @pytest.fixture(scope="module")
@@ -120,26 +134,11 @@ def open_deck(browser, tmp_path):
         db = str(tmp_path / "deck.sqlite")
         _build(db, state, planned, pack)
 
-        def fulfill(route):
-            url = urlparse(route.request.url)
-            if url.path.startswith("/api/"):
-                post = route.request.post_data
-                status, body = _api(db, url, json.loads(post) if post else None)
-                route.fulfill(status=status, content_type="application/json", body=body)
-                return
-            file = (STATIC / "deck_builder.html" if url.path == "/decks/1"
-                    else STATIC / url.path.removeprefix("/static/"))
-            if not file.is_file():
-                route.fulfill(status=404, body="")
-                return
-            route.fulfill(status=200, body=file.read_bytes(),
-                          content_type=_CONTENT_TYPES.get(file.suffix, "application/octet-stream"))
-
         ctx = browser.new_context(viewport={"width": 390, "height": 844})
         contexts.append(ctx)
         page = ctx.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.route("**/*", fulfill)
+        page.route("**/*", lambda route: _fulfill(db, route))
         page.add_init_script(f"localStorage.setItem('deckDetailView', '{view}')")
         page.goto("https://deck.test/decks/1")
         page.wait_for_selector("#filter-status")
@@ -303,3 +302,204 @@ def test_an_imported_list_is_filtered_at_once(open_deck):
     page.wait_for_selector("#type-groups .line-badge")
     _choose(page, "short")
     assert _names(page) == ["Shock"]
+
+
+# -- the builder: /deck-builder and /deck-builder/:id (sp-55jrnr) -----------------------
+
+#: name, type line, rules text, cost, mana value, colour identity
+_WALK_CARDS = {
+    "arbiter": ("Grand Arbiter", "Legendary Creature — Human Advisor", "", "{2}{W}{U}", 4, "WU"),
+    "brago": ("Brago", "Legendary Creature — Spirit", "Flying", "{2}{W}{U}", 4, "WU"),
+    "olivia": ("Olivia", "Legendary Creature — Vampire", "Flying", "{2}{B}{R}", 4, "BR"),
+    "ring": ("Sol Ring", "Artifact", "{T}: Add {C}{C}.", "{1}", 1, ""),
+    "stone": ("Mind Stone", "Artifact", "{T}: Add {C}.", "{2}", 2, ""),
+    "bolt": ("Lightning Bolt", "Instant", "Lightning Bolt deals 3 damage to any target.", "{R}", 1, "R"),
+    "wrath": ("Wrath of God", "Sorcery", "Destroy all creatures.", "{2}{W}{W}", 4, "W"),
+    "counter": ("Counterspell", "Instant", "Counter target spell.", "{U}{U}", 2, "U"),
+    "swords": ("Swords to Plowshares", "Instant", "Exile target creature.", "{W}", 1, "W"),
+    "ponder": ("Ponder", "Sorcery", "Draw a card.", "{U}", 1, "U"),
+    "study": ("Rhystic Study", "Enchantment", "Draw a card.", "{2}{U}", 3, "U"),
+    "plains": ("Plains", "Basic Land — Plains", "", "", 0, "W"),
+}
+
+
+def _build_walk(path):
+    """Owned white-blue and black-red commanders, a few spells, and Swords in another deck."""
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    init_db(conn)
+    conn.execute("INSERT INTO sets (set_code, set_name) VALUES ('tst', 'Test Set')")
+    for pid, (name, type_line, text, cost, cmc, colors) in _WALK_CARDS.items():
+        identity = json.dumps(list(colors))
+        conn.execute(
+            "INSERT INTO cards (oracle_id, name, type_line, oracle_text, mana_cost, cmc, colors,"
+            " color_identity) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (f"o-{pid}", name, type_line, text, cost, cmc, identity, identity))
+        for printing in [pid] + (["counter2"] if pid == "counter" else []):
+            conn.execute(
+                "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity,"
+                " finishes, card_name) VALUES (?, ?, 'tst', ?, 'common', '[\"nonfoil\"]', ?)",
+                (printing, f"o-{pid}", printing, name))
+    for pid in ["arbiter", "brago", "olivia", "ring", "stone", "bolt", "wrath", "counter", "ponder"]:
+        _own(conn, pid)
+    conn.execute("INSERT INTO decks (id, name, state_id, created_at, updated_at) "
+                 "VALUES (1, 'Blight Curse', ?, ?, ?)", (DECK_STATE_CONSTRUCTED, NOW, NOW))
+    DeckRepository(conn).add_cards(1, [_own(conn, "swords")])
+    conn.commit()
+    conn.close()
+
+
+def test_the_builder_starts_a_commander_deck_and_plans_it(browser, tmp_path):
+    db = str(tmp_path / "walk.sqlite")
+    _build_walk(db)
+    errors = []
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900},
+                              permissions=["clipboard-read", "clipboard-write"])
+    page = ctx.new_page()
+    page.set_default_timeout(5000)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/*", lambda route: _fulfill(db, route))
+
+    def see(text, within="body"):
+        page.locator(within).filter(has_text=text).first.wait_for()
+
+    def names(group=None):
+        inside = f"#g-{group} ~ .trow" if group else "#table .trow"
+        return sorted(page.locator(f"{inside} .nm").all_inner_texts())
+
+    def row(name):
+        return page.locator(f'#table .trow:has(.face:text-is("{name}"))')
+
+    def menu(item):
+        page.get_by_role("button", name="More", exact=True).click()
+        page.get_by_role("menuitem", name=item).click()
+
+    def add(name):
+        page.locator("#q").fill(name)
+        page.get_by_role("button", name=f"Add {name}").click()
+
+    def dismiss():
+        page.get_by_role("button", name="Dismiss").click()
+
+    try:
+        # Starting: the commanders owned, narrowed by colours and type.
+        page.goto("https://deck.test/deck-builder")
+        see("Grand Arbiter", "#cgrid")
+        page.locator("#cq").fill("c:uw")
+        page.wait_for_function("document.querySelectorAll('.cpick').length === 2")
+        page.locator("#cq").fill("c:wu t:advisor")
+        page.wait_for_function("document.querySelectorAll('.cpick').length === 1")
+        see("Grand Arbiter", "#cgrid")
+        assert page.locator("#cname").input_value() == "Grand Arbiter’s deck"
+        page.locator("#cname").fill("Arbiter control")
+        page.get_by_role("button", name="Create with Grand Arbiter").click()
+        see("Arbiter control")
+        see("1 of 100", "#phead")
+
+        # A card from the search box takes a free copy; the template counts it.
+        see("0 / 10", '.tmpl[data-cat="ramp"]')
+        add("Sol Ring")
+        see("1 / 10", '.tmpl[data-cat="ramp"]')
+        see("9 short", "#g-ramp")
+        see("Assigned", "#table")
+
+        # The refusals, in words.
+        add("Lightning Bolt")
+        see("Lightning Bolt is red, outside Grand Arbiter’s white and blue.", "#refuse")
+        dismiss()
+        add("Sol Ring")
+        see("Sol Ring is in the deck already. A Commander deck holds one of each card,"
+            " basic lands aside.", "#refuse")
+        dismiss()
+        page.locator("#q").fill("")
+
+        # A suggestion for a short category, and the curve.
+        page.locator(".side").get_by_role("button", name="Add Mind Stone").click()
+        see("2 / 10", '.tmpl[data-cat="ramp"]')
+        assert "1 at 1, 1 at 2" in page.locator(".curve").get_attribute("aria-label")
+
+        # Basic lands are one line, counted in Lands; the hundredth card is the last.
+        page.get_by_role("button", name="Change…").click()
+        page.locator('[data-basic="Plains"]').fill("97")
+        page.get_by_role("button", name="Save").click()
+        see("97 Plains", "#basics")
+        see("97 / 38", '.tmpl[data-cat="lands"]')
+        see("100 of 100", "#phead")
+        assert "Plains" not in names()
+        add("Wrath of God")
+        see("The deck has 100 cards. Take one out first.", "#refuse")
+        dismiss()
+        page.locator("#q").fill("")
+
+        # A category tapped in the panel is the search for it; a sheet changes a card's.
+        page.locator('.tmpl[data-cat="ramp"]').click()
+        assert page.locator("#q").input_value() == "cat:ramp"
+        assert names() == ["Mind Stone", "Sol Ring"]
+        page.locator('.tmpl[data-cat="ramp"]').click()
+        row("Sol Ring").locator(".nm").click()
+        page.locator("[data-setcat]").select_option("Card Advantage")
+        see("1 / 12", '.tmpl[data-cat="draw"]')
+        assert names("draw") == ["Sol Ring"]
+        page.keyboard.press("Escape")
+
+        # An expected list gives the other three standings a line can have.
+        menu("Import an expected list…")
+        page.locator("#f-list").fill("\n".join([
+            "1 Counterspell (TST) counter", "1 Ponder (TST) ponder",
+            "1 Swords to Plowshares (TST) swords", "1 Rhystic Study (TST) study",
+            "1 Sol Ring (TST) ring", "1 Mind Stone (TST) stone", "5 Plains (TST) plains"]))
+        page.get_by_role("button", name="Import", exact=True).click()
+        see("Free copy", "#table")
+        see("Free copy", '#table .trow:has-text("Counterspell")')
+        see("In Blight Curse", '#table .trow:has-text("Swords to Plowshares")')
+        see("To buy", '#table .trow:has-text("Rhystic Study")')
+        see("Assigned", '#table .trow:has-text("Sol Ring")')
+
+        row("Counterspell").get_by_role("button", name="Assign").click()
+        see("Assigned", '#table .trow:has-text("Counterspell")')
+        row("Swords to Plowshares").get_by_role("button", name="Take it").click()
+        see("that deck is now short one", ".toast")
+        see("Assigned", '#table .trow:has-text("Swords to Plowshares")')
+
+        # Another printing of a planned card.
+        row("Counterspell").locator(".nm").click()
+        page.get_by_role("button", name="Another printing…").click()
+        with page.expect_response(lambda r: r.url.endswith("/expected-cards/swap")):
+            page.get_by_role("button", name="Test Set counter2").click()
+        see("counter2", '#table .trow:has-text("Counterspell")')
+
+        menu("Reassemble from my collection")
+        see("Assigned", '#table .trow:has-text("Ponder")')
+
+        menu("Copy a link to these cards")
+        see("Copied a link", ".toast")
+        assert "/collection?cards=" in page.evaluate("navigator.clipboard.readText()")
+
+        menu("Add the expected cards to the collection…")
+        see("to your collection", ".toast")
+        see("Free copy", '#table .trow:has-text("Rhystic Study")')
+
+        # Build from the collection; the deck is then constructed.
+        page.locator("#phead").get_by_role("button", name="Assign").click()
+        see("Constructed", "#phead")
+        see("Assigned", '#table .trow:has-text("Rhystic Study")')
+
+        # A column is where it is, whatever any cell holds.
+        places = page.locator("#table .trow").evaluate_all(
+            "rows => rows.map(r => [...r.children].map(c => Math.round(c.getBoundingClientRect().x)).join())")
+        assert len(set(places)) == 1 and len(places) > 4, places
+
+        # On a phone: no sideways scroll, ⋯ holds the header's actions, one value ends a row.
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert page.locator("#phead .actions button:visible, #phead .actions a:visible").all_inner_texts() == ["⋯"]
+        page.get_by_role("button", name="More", exact=True).click()
+        see("Open the deck", ".sheet")
+        see("Deck details…", ".sheet")
+        page.keyboard.press("Escape")
+        shown = page.locator("#table .trow").evaluate_all(
+            "rows => rows.map(r => [...r.children].filter(c => c.offsetParent).map(c => c.className))")
+        assert all(cells == ["c-name", "c-bst ph"] for cells in shown), shown
+    finally:
+        ctx.close()
+    assert not errors, errors
