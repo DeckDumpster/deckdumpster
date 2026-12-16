@@ -12,9 +12,8 @@ fix alike.
 
 The bug (de-l5l): `/sets/:set_code` is the fifth copy of the +/- cards-per-row
 control, and it was the only one of the five with no narrow-viewport term. Its
-four siblings all pick a smaller opening value on a phone when nothing is
-stored (`collection.html` 2, `crack_pack.html` 3, `explore_sheets.html` 3,
-`recent.html` 2), and nothing compensated for its absence here: the only
+siblings all pick a smaller opening value on a phone when nothing is
+stored (`collection.html` 2, `crack_pack.html` 3, `explore_sheets.html` 3), and nothing compensated for its absence here: the only
 `--grid-cols` consumer is `shared-card-tile.css`, unconditional. A phone opened
 the binder at six columns of card art, on the page whose whole job -- counting
 a physical binder against what you own -- is the one you do phone-in-hand.

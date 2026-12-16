@@ -1441,7 +1441,7 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
 
 
 def pending_disambiguation(conn) -> list[dict]:
-    """The Disambiguate page's list: every undecided card across all images."""
+    """Every undecided card across all images."""
     rows = conn.execute(
         """SELECT id, filename, stored_name, ocr_result, claude_result, scryfall_matches,
                   crops, disambiguated

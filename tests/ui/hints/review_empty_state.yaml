@@ -1,0 +1,4 @@
+start_page: /recent
+involves:
+  - "empty state .empty"
+  - "#file disabled"

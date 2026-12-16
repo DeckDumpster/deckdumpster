@@ -50,7 +50,7 @@ def steps(harness):
 
     # Click Recent and verify
     harness.click_by_selector("a[href='/recent']")
-    harness.wait_for_text("Recent")
+    harness.wait_for_text("Review")
     harness.navigate("/")
 
     # Click Corners and verify
