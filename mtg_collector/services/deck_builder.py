@@ -156,6 +156,12 @@ def parse_basic_counts(data: dict) -> dict[str, int]:
     return counts
 
 
+def _is_land(type_line: str | None) -> bool:
+    """A land the mana curve leaves out; a land creature is a spell."""
+    words = (type_line or "").lower()
+    return "land" in words and "creature" not in words
+
+
 class DeckBuilderService:
     """Orchestrates commander deck building operations."""
 
@@ -622,8 +628,7 @@ class DeckBuilderService:
         nonland_count = 0
         curve: dict[int, int] = {}
         for card in cards:
-            type_line = (card.get("type_line") or "").lower()
-            if "land" in type_line and "creature" not in type_line:
+            if _is_land(card.get("type_line")):
                 continue
             nonland_count += card["quantity"]
             cmc = int(card.get("cmc") or 0)
@@ -1058,6 +1063,8 @@ class DeckBuilderService:
             free_ids = [c["copy_id"] for c in copies["free"][:short - ordered]]
             line = {"oracle_id": oracle_id, "name": card["name"], "quantity": quantity,
                     "sideboard": not quantity, "category": self._category(card, filed),
+                    "basic": card["name"] in self.BASIC_LAND_NAMES,
+                    "land": _is_land(card["type_line"]),
                     "planned": card["planned"], "held": len(held),
                     "held_ids": [c["copy_id"] for c in held], "short": short,
                     "ordered": ordered, "to_buy": to_buy,
@@ -1153,11 +1160,11 @@ class DeckBuilderService:
                FROM cards c
                JOIN printings p ON p.oracle_id = c.oracle_id
                JOIN collection col ON col.printing_id = p.printing_id
-               WHERE c.name LIKE ? AND col.status = 'owned'
+               WHERE c.name LIKE ? ESCAPE '\\' AND col.status = 'owned'
                GROUP BY c.oracle_id
                ORDER BY collection_id IS NULL, c.name
                LIMIT 6""",
-            (f"%{query}%",),
+            ("%" + re.sub(r"([\\%_])", r"\\\1", query) + "%",),
         ).fetchall()
         results = []
         for r in rows:
@@ -1202,7 +1209,7 @@ class DeckBuilderService:
         deck = self.repo.get(deck_id)
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
-        unknown = set(counts) - set(BASIC_BY_COLOR.values()) - {"Wastes"}
+        unknown = set(counts) - self.BASIC_LAND_NAMES
         if unknown or any(n < 0 for n in counts.values()):
             raise ValueError(f"Counts are of basic lands, none negative: {counts}")
         cards = self._deck_cards(deck_id)
@@ -1210,15 +1217,21 @@ class DeckBuilderService:
             "SELECT oracle_id FROM cards WHERE name = ?", (name,)).fetchone() for name in counts}
         total = bool(deck["commander_oracle_id"]) + sum(
             c["quantity"] for o, c in cards.items() if o != deck["commander_oracle_id"])
+        unchanged = set()
         for name, n in counts.items():
             have = cards.get(named[name]["oracle_id"], {}).get("quantity", 0) if named[name] else 0
             total += n - have
+            if n == have:
+                unchanged.add(name)
         if deck["format"] == "commander" and total > DECK_SIZE:
             raise CardRefused(f"The deck would have {total} cards", "deck_full", count=total)
 
         plans = (deck["state_id"] != DECK_STATE_CONSTRUCTED
                  or bool(self.repo.get_expected_cards(deck_id)))
+        # A count left alone leaves that land's printings and copies as they are.
         for name, n in counts.items():
+            if name in unchanged:
+                continue
             if not named[name]:
                 if n:
                     raise ValueError(f"Card not found: {name}")
@@ -1239,28 +1252,48 @@ class DeckBuilderService:
         self.conn.commit()
 
     def _plan_basic(self, deck_id: int, oracle_id: str, quantity: int) -> None:
-        """One mainboard line of ``quantity`` for a basic land, in the printing it was
-        planned in, else one the deck holds, else one the caller owns, else the newest."""
+        """Make the mainboard plan ``quantity`` of a basic land.
+
+        Planned lines keep their printings: more goes on the first of them, fewer
+        comes off the last.  With none yet, the line is in a printing the deck holds,
+        else one the caller owns, else the newest."""
+        planned = self.conn.execute(
+            """SELECT e.id, e.quantity FROM deck_expected_cards e
+               JOIN printings p ON p.printing_id = e.printing_id
+               WHERE e.deck_id = ? AND p.oracle_id = ? AND e.zone = 'mainboard'
+               ORDER BY e.id""",
+            (deck_id, oracle_id)).fetchall()
+        if planned:
+            more = quantity - sum(line["quantity"] for line in planned)
+            if more > 0:
+                planned = [planned[0]]
+            for line in reversed(planned):
+                new = max(0, line["quantity"] + more)
+                more -= new - line["quantity"]
+                if new:
+                    self.conn.execute("UPDATE deck_expected_cards SET quantity = ? WHERE id = ?",
+                                      (new, line["id"]))
+                else:
+                    self.conn.execute("DELETE FROM deck_expected_cards WHERE id = ?", (line["id"],))
+            return
+        if not quantity:
+            return
         pick = self.conn.execute(
             """SELECT p.printing_id FROM printings p
                JOIN sets s ON s.set_code = p.set_code
-               LEFT JOIN deck_expected_cards e ON e.printing_id = p.printing_id
-                    AND e.deck_id = :deck AND e.zone = 'mainboard'
                LEFT JOIN deck_cards dc ON dc.printing_id = p.printing_id AND dc.deck_id = :deck
                WHERE p.oracle_id = :oracle
-               ORDER BY e.id IS NULL, dc.id IS NULL,
+               ORDER BY dc.id IS NULL,
                         NOT EXISTS (SELECT 1 FROM collection col
                                     WHERE col.printing_id = p.printing_id AND col.status = 'owned'),
                         s.digital, s.released_at DESC, p.printing_id
                LIMIT 1""",
             {"deck": deck_id, "oracle": oracle_id}).fetchone()
-        self.repo.remove_expected_cards_by_oracle(deck_id, oracle_id, "mainboard")
-        if quantity:
-            self.repo.add_expected_cards(deck_id, [pick["printing_id"]])
-            self.conn.execute(
-                "UPDATE deck_expected_cards SET quantity = ? WHERE deck_id = ?"
-                " AND printing_id = ? AND zone = 'mainboard'",
-                (quantity, deck_id, pick["printing_id"]))
+        self.repo.add_expected_cards(deck_id, [pick["printing_id"]])
+        self.conn.execute(
+            "UPDATE deck_expected_cards SET quantity = ? WHERE deck_id = ?"
+            " AND printing_id = ? AND zone = 'mainboard'",
+            (quantity, deck_id, pick["printing_id"]))
 
     def _commander_colors(self, deck: dict) -> list[str] | None:
         """The commander's colour identity, which bounds the deck; None with no

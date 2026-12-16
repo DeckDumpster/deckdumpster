@@ -13,7 +13,6 @@
   const CAT_KEY = Object.fromEntries(CATEGORIES.map(([k, server]) => [server, k]));
   const CAT_NAME = Object.fromEntries(CATEGORIES.map(([, server, name]) => [server, name]));
   const COLOR = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
-  const BASICS = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes'];
   const BASIC_OF = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' };
   const PLACE_KIND = { deck: 'deck', binder: 'binder', box: 'box' };
   const colorWords = colors => [...'WUBRG'].filter(c => colors.includes(c)).map(c => COLOR[c]).join(' and ') || 'colourless';
@@ -128,7 +127,7 @@
     async function load() {
       view = await api(`/api/deck-builder/${deckId}/build`);
       lines = view.lines;
-      rows = lines.filter(l => !BASICS.includes(l.name)).map((l, i) => ({ ...cardRow(l), i, line: l }));
+      rows = lines.filter(l => !l.basic).map((l, i) => ({ ...cardRow(l), i, line: l }));
       draw();
     }
     const cardRow = c => ({
@@ -252,8 +251,9 @@
       drawBasics();
     }
     function drawBasics() {
-      const basics = lines.filter(l => BASICS.includes(l.name) && !l.sideboard);
-      const pip = Object.fromEntries(Object.entries(BASIC_OF).map(([c, name]) => [name, c.toLowerCase()]));
+      const basics = lines.filter(l => l.basic && !l.sideboard);
+      const pip = Object.fromEntries(Object.entries(BASIC_OF).flatMap(([c, name]) =>
+        [name, `Snow-Covered ${name}`].map(n => [n, c.toLowerCase()])));
       // A count of basics can be short in more than one way at once; each is said.
       const state = l => {
         const free = l.free_ids.length, away = l.short - l.ordered - free - l.to_buy;
@@ -265,7 +265,7 @@
     }
     const addButton = (card, label) => `<button type="button" class="btn" data-add="${esc(card.collection_id || '')}" data-printing="${esc(card.printing_id)}" data-name="${esc(card.name)}" aria-label="Add ${esc(card.name)}">${label}</button>`;
     function drawSide() {
-      const spells = main().filter(l => l.category !== 'Lands');
+      const spells = main().filter(l => !l.land);
       const curve = [0, 1, 2, 3, 4, 5, 6, 7].map(n => sum(spells.filter(l => n === 7 ? l.cmc >= 7 : Math.floor(l.cmc) === n), l => l.quantity));
       const count = sum(spells, l => l.quantity);
       const tallest = Math.max(1, ...curve);
@@ -401,8 +401,9 @@
     }
     async function basics() {
       const colors = view.color_identity || [];
-      const have = Object.fromEntries(lines.filter(l => BASICS.includes(l.name) && !l.sideboard).map(l => [l.name, l.quantity]));
-      const names = BASICS.filter(name => name in have || (colors.length ? colors.some(c => BASIC_OF[c] === name) : name === 'Wastes'));
+      // A field for each basic the deck lists, and for each its colours use.
+      const have = Object.fromEntries(lines.filter(l => l.basic && !l.sideboard).map(l => [l.name, l.quantity]));
+      const names = [...new Set([...(colors.length ? colors.map(c => BASIC_OF[c]) : ['Wastes']), ...Object.keys(have)])];
       const { body, submit } = form('Basic lands',
         names.map(name => `<label>${name}<input class="field" type="number" min="0" inputmode="numeric" data-basic="${name}" value="${have[name] || 0}"></label>`).join(''),
         '<button type="button" class="btn" id="f-recommend">Recommended</button><button type="button" class="btn btn-primary" id="f-save">Save</button>');

@@ -720,3 +720,144 @@ def test_deleting_a_copy_from_its_sheet_asks_first(builder):
     with page.expect_response(lambda r: r.request.method == "DELETE"):
         page.get_by_role("button", name="Delete", exact=True).click()
     assert copies() == 0
+
+
+def test_saving_the_basics_unchanged_keeps_each_planned_printing_and_copy(builder):
+    db, _ = builder
+    _sql(db, "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity,"
+             " finishes, card_name) VALUES ('plains2', 'o-plains', 'tst', 'plains2', 'common',"
+             " '[\"nonfoil\"]', 'Plains')")
+    deck = _new_deck(db)
+    _plan(db, deck, "2 Plains (TST) plains", "3 Plains (TST) plains2")
+
+    def planned():
+        return _sql(db, "SELECT printing_id, quantity FROM deck_expected_cards WHERE deck_id = ?"
+                        " ORDER BY printing_id", deck)
+
+    def save(n):
+        assert _call(db, "PUT", f"/api/deck-builder/{deck}/basics", {"Plains": n})[0] == 200
+
+    save(5)
+    assert planned() == [("plains", 2), ("plains2", 3)]
+    save(6)
+    assert sorted(q for _, q in planned()) == [3, 3]
+    save(2)
+    assert sum(q for _, q in planned()) == 2 and len(planned()) == 1
+
+
+def test_a_snow_basic_is_counted_in_the_basics_line(builder):
+    db, page = builder
+    _sql(db, "INSERT INTO cards (oracle_id, name, type_line, color_identity) VALUES"
+             " ('o-snow', 'Snow-Covered Plains', 'Basic Snow Land — Plains', '[\"W\"]')")
+    _sql(db, "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity,"
+             " finishes, card_name) VALUES ('snow', 'o-snow', 'tst', 'snow', 'common',"
+             " '[\"nonfoil\"]', 'Snow-Covered Plains')")
+    deck = _new_deck(db)
+    _plan(db, deck, "4 Snow-Covered Plains (TST) snow")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator("#basics").filter(has_text="4 Snow-Covered Plains").wait_for()
+    assert page.locator("#table .trow").count() == 0
+    page.get_by_role("button", name="Change…").click()
+    page.locator('[data-basic="Snow-Covered Plains"]').fill("2")
+    page.get_by_role("button", name="Save").click()
+    page.locator("#basics").filter(has_text="2 Snow-Covered Plains").wait_for()
+
+
+def test_the_curve_counts_cards_by_type_not_by_the_category_they_are_filed_in(builder):
+    db, page = builder
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Sol Ring (TST) ring", "1 Counterspell (TST) counter")
+    assert _call(db, "PUT", f"/api/deck-builder/{deck}/category",
+                 {"oracle_id": "o-ring", "category": "Lands"})[0] == 200
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator(".side").filter(has_text="2 spells").wait_for()
+
+
+def test_a_search_for_cards_to_add_takes_percent_as_a_letter(builder):
+    db, _ = builder
+    deck = _new_deck(db)
+    assert _call(db, "GET", f"/api/deck-builder/{deck}/owned?q=S%25g")[1] == []
+
+
+def test_lines_group_and_sort_as_chosen_and_the_view_is_remembered(builder):
+    db, page = builder
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Sol Ring (TST) ring", "1 Counterspell (TST) counter",
+          "1 Swords to Plowshares (TST) swords")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+
+    def choose(item):
+        page.get_by_role("button", name="Group and sort").click()
+        page.get_by_role("menuitemcheckbox", name=item).or_(
+            page.get_by_role("menuitemradio", name=item)).or_(
+            page.get_by_role("menuitem", name=item)).click()
+
+    def names():
+        return page.locator("#table .trow .nm").all_inner_texts()
+
+    page.locator("#table .trow").nth(2).wait_for()
+    choose("Group by type")
+    page.locator("#g-instant").wait_for()
+    choose("Group by copy")
+    page.locator("#g-free").wait_for()
+    choose("Group by category")
+    choose("Sort by name")
+    page.locator('.tmpl[data-cat="lands"]').wait_for()
+    by_name = names()
+    page.locator('#table [data-sort="name"]').click()
+    assert names() != by_name
+    page.get_by_role("button", name="Compact").click()
+    page.reload()
+    page.locator("#table .trow").nth(2).wait_for()
+    assert page.get_by_role("button", name="Compact").get_attribute("aria-pressed") == "true"
+
+
+def test_adding_the_expected_cards_again_warns_and_the_list_can_be_copied(builder):
+    db, page = builder
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Counterspell (TST) counter")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+
+    def menu(item):
+        page.get_by_role("button", name="More", exact=True).click()
+        page.get_by_role("menuitem", name=item).click()
+
+    def copies():
+        return _sql(db, "SELECT COUNT(*) FROM collection WHERE printing_id = 'counter'")[0][0]
+
+    menu("Copy the list")
+    page.locator(".toast").filter(has_text="Copied the list").wait_for()
+    assert page.evaluate("navigator.clipboard.readText()").split("\n") == [
+        "1 Grand Arbiter (TST) arbiter", "1 Counterspell (TST) counter"]
+
+    menu("Add the expected cards to the collection…")
+    page.locator(".toast").filter(has_text="to your collection").wait_for()
+    assert copies() == 2
+    menu("Add the expected cards to the collection…")
+    page.get_by_text("You already added this deck's cards").wait_for()
+    page.get_by_role("button", name="Cancel").click()
+    assert copies() == 2
+    menu("Add the expected cards to the collection…")
+    with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/acquire")):
+        page.get_by_role("button", name="Add anyway").click()
+    assert copies() == 3
+
+
+@pytest.mark.parametrize("status, action, becomes", [
+    ("ordered", "Mark received", "owned"), ("owned", "Lost", "lost")])
+def test_a_copys_status_is_changed_from_its_sheet(builder, status, action, becomes):
+    db, page = builder
+    _sql(db, "UPDATE collection SET status = ? WHERE printing_id = 'counter'", status)
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Counterspell (TST) counter")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator("#table .trow .nm").click()
+    page.locator(".copyrow").click()
+    button = page.get_by_role("button", name=action)
+    if not button.count():
+        page.locator('[data-act="status"]').click()
+        button = page.get_by_role("menuitem", name=action)
+    with page.expect_response(lambda r: r.request.method == "POST"):
+        button.click()
+    assert _sql(db, "SELECT status FROM collection WHERE printing_id = 'counter'") == [(becomes,)]
