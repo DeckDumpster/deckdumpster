@@ -1,0 +1,5 @@
+{"_source":"get_cards for the printings of order 118, 2026-12-15; fields the card table needs",
+"b9c09887-6d2b-48b4-a483-16b8a45babd0":{"type_line":"Creature — Vampire Warrior","mana_cost":"{3}{R}{R}","cmc":5,"tcg":0.23,"ck":0.03,"artist":"James Ryman"},
+"809205f3-acf5-4244-b360-09ce4ba76795":{"type_line":"Creature — Human Wizard","mana_cost":"{2}{U}","cmc":3,"tcg":1.95,"ck":1.15,"artist":"Jason Felix"},
+"bd8f179a-f6ab-4d4c-8195-ed077a7770d3":{"type_line":"Creature — Human Soldier","mana_cost":"{2}{W}","cmc":3,"tcg":0.29,"ck":0.07,"artist":"Jana Schirmer & Johannes Voss"},
+"f77e0f88-2285-4b59-9165-9948c75d77a3":{"type_line":"Instant","mana_cost":"{2}{B}","cmc":3,"tcg":0.13,"ck":0.01,"artist":"Dave Kendall"}}

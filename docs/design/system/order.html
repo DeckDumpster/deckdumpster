@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — order</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. An order keeps every field and action of the live order page (/orders/:id): back to Orders,
+   seller and order number, Overdue, N pending and Receive All, the order's details (seller, number, date, source, shipping
+   status, expected delivery, notes, subtotal, shipping, tax, total) with Save, its cards with each copy's condition, finish
+   and price paid, Replace and Remove, and + Add Card. The details are a form sheet (Edit), as every page's Edit; a copy's
+   fields are in its card sheet. It adds: each copy's standing (ordered or arrived) and receiving one copy (receive_order with
+   copy_ids); Delete order (delete_order), refused while copies are on their way; the cards as every card list shows them. */
+.crumb { font-size: var(--text-sm); color: var(--text-muted); }
+.crumb a { color: inherit; }
+.onum { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-sm); color: var(--text-muted); }
+.receipt { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); padding: 0 var(--space-4) var(--space-3); font-size: var(--text-sm); color: var(--text-muted); }
+.receipt b { color: var(--text); font-weight: var(--weight-strong); }
+.notes { padding: 0 var(--space-4) var(--space-3); color: var(--text-muted); font-size: var(--text-sm); max-width: 72ch; margin: 0; }
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--text-xs); color: var(--text-muted); }
+.tiles-wrap { padding: 0 var(--space-4) var(--space-12); }
+.tiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); }
+.tiles-wrap .group > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+.form { display: grid; gap: var(--space-3); }
+.form .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.form .four { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-3); }
+@media (max-width: 599px) { .form .four { grid-template-columns: 1fr 1fr; } }
+.form .field, .form .select { width: 100%; }
+.copyed { display: grid; gap: var(--space-2); }
+.copyed .line { display: grid; grid-template-columns: 1fr 1fr 96px; gap: var(--space-2); align-items: end; }
+.copyed .acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.popover .menu-list { box-shadow: 0 8px 24px #0006; }
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="collection.html">Collection</a><a href="lists.html?k=decks">Decks</a><a href="lists.html?k=cubes">Cubes</a><a href="lists.html?k=binders">Binders</a><a href="lists.html?k=boxes">Boxes</a><a href="lists.html?k=sealed">Sealed</a><a href="lists.html?k=orders" aria-current="page">Orders</a><a href="lists.html?k=sets">Sets</a><a href="upload.html">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<div class="phead">
+  <div class="titles"><div class="crumb"><a href="lists.html?k=orders">Orders</a> /</div><h1 id="title"></h1><div class="stats" id="facts"></div></div>
+  <div class="actions" id="actions"></div>
+</div>
+<div class="receipt" id="receipt"></div>
+<p class="notes" id="notes" hidden></p>
+
+<div class="stickybar"><div class="toolbar">
+  <div class="search"><input class="field" id="q" placeholder="Search this order (e.g. is:ordered r:r)" aria-label="Search this order"><span class="tcount" id="tcount"></span></div>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <button class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div></div>
+<main id="cards"></main>
+
+<div class="popover" id="pop" hidden></div>
+<div class="toast-host" id="toasts"></div>
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <button class="btn" data-act="overdue">Overdue / not</button>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script src="card-parts.js"></script>
+<script src="card-table.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc, ctl = DD.ctable, money = v => v == null ? '—' : '$' + (+v).toFixed(2);
+if (new URLSearchParams(location.search).has('embed')) $('dock').hidden = true;
+const phone = matchMedia('(max-width: 599px)');
+const TODAY = new Date('2026-12-15T12:00:00');
+const COND = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'DMG' };
+const FIN = { nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched' };
+const SRC = { tcgplayer: 'TCGplayer', cardkingdom: 'Card Kingdom', other: 'Other' };
+let O, ROWS = [], sheet;
+const S = { view: 'table', q: '', group: 'none', lsort: 'name', ldir: 'asc' };
+const pending = () => ROWS.filter(c => c.status === 'ordered');
+const due = () => O.estimated_delivery ? new Date(O.estimated_delivery) : null;
+const isOverdue = () => pending().length && due() && due() < TODAY;
+const shortDay = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+// ── Header ─────────────────────────────────────────────────
+function renderHead() {
+  const p = pending().length, n = ROWS.length;
+  document.title = `${O.seller_name || 'Order #' + O.id} — deckdumpster`;
+  $('title').textContent = O.seller_name || `Order #${O.id}`;
+  $('facts').innerHTML = [O.order_number ? `<span class="onum" title="Order number">${esc(O.order_number)}</span>` : '', `<span>${esc(SRC[O.source] || O.source || '')}</span>`,
+    `<span>${O.order_date ? esc(shortDay(new Date(O.order_date))) : shortDay(new Date(O.created_at))}</span>`, `<span><b class="num">${n}</b> cards</span>`,
+    p ? (isOverdue() ? `<span class="badge badge-danger-soft" title="Expected ${esc(O.estimated_delivery)}">Overdue</span>` : `<span><span class="badge badge-accent num">${p} coming</span> ${due() ? 'by ' + esc(due().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) : ''}</span>`)
+      : n ? '<span class="badge badge-ok">All arrived</span>' : ''].join('');
+  // Receive is the one verb; Edit beside it; the rest in ⋯, which on a phone holds Edit too.
+  $('actions').innerHTML = `${p ? `<button class="btn btn-primary" data-act="receive">Receive ${p}</button>` : ''}<button class="btn not-phone" data-act="edit">Edit</button><button class="btn btn-icon" data-act="more" aria-label="Actions" aria-haspopup="menu">⋯</button>`;
+  const paid = ROWS.reduce((s, c) => s + (c.purchase_price || 0), 0);
+  $('receipt').innerHTML = [['Cards', paid], ['Subtotal', O.subtotal], ['Shipping', O.shipping], ['Tax', O.tax], ['Total', O.total]].filter(([, v]) => v != null).map(([l, v]) => `<span>${l} <b class="num">${money(v)}</b></span>`).join('')
+    + (O.shipping_status ? `<span>${esc(O.shipping_status)}</span>` : '');
+  $('notes').hidden = !O.notes; $('notes').textContent = O.notes || '';
+}
+
+// ── Cards: one row a copy, since each copy has its own condition, finish and price ──
+const OWN = {
+  ost: { label: 'Standing', w: '84px', sort: 'ost', cell: c => c.status === 'ordered' ? '<span class="badge badge-accent" data-q="is:ordered">Ordered</span>' : '<span class="muted" data-q="is:arrived">Arrived</span>' },
+  cond: { label: 'Cond.', w: '52px', sort: 'cond', wide: true, cell: c => `<span title="${esc(c.condition)}">${COND[c.condition] || esc(c.condition)}</span>` },
+  paid: { label: 'Paid', w: '64px', r: true, sort: 'paid', cell: c => c.purchase_price != null ? `<span class="num">${money(c.purchase_price)}</span>` : '<span class="muted">—</span>' },
+};
+const SORTERS = { ost: c => c.status, cond: c => Object.keys(COND).indexOf(c.condition), paid: c => c.purchase_price ?? -1 };
+const columns = () => ctl.resolve(['name', 'type', 'mana', 'set', 'cn', 'cond', 'ost', 'paid', 'price'], OWN);
+const tags = c => c.finish !== 'nonfoil' ? `<span class="tag foil" title="${FIN[c.finish]}" data-q="is:${c.finish}">${c.finish === 'foil' ? 'F' : 'E'}</span>` : '';
+const GROUPS = {
+  none: { label: 'None', key: () => 'all', order: ['all'], name: () => '' },
+  standing: { label: 'Standing', key: c => c.status, order: ['ordered', 'owned'], name: k => k === 'ordered' ? 'On the way' : 'Arrived' },
+  rarity: { label: 'Rarity', key: c => c.rarity, order: ['mythic', 'rare', 'uncommon', 'common'], name: k => k[0].toUpperCase() + k.slice(1) },
+};
+function visible() {
+  const terms = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return ROWS.filter(c => terms.every(t => { let m;
+    if (t === 'is:ordered') return c.status === 'ordered';
+    if (t === 'is:arrived' || t === 'is:owned') return c.status !== 'ordered';
+    if (t === 'is:foil' || t === 'is:etched') return c.finish === t.slice(3);
+    if ((m = t.match(/^t:(.+)/))) return c.type_line.toLowerCase().includes(m[1]);
+    if ((m = t.match(/^r:(.)/))) return c.rarity[0] === m[1];
+    if ((m = t.match(/^s:(.+)/))) return c.set_code === m[1];
+    return c.name.toLowerCase().includes(t); }));
+}
+function groups(cards) {
+  const g = GROUPS[S.group], by = {};
+  for (const c of cards) (by[g.key(c)] ||= []).push(c);
+  return (g.order || Object.keys(by).sort()).filter(k => by[k]).map(k => ({ id: k, name: g.name(k), n: by[k].length, rows: ctl.sort(by[k], S.lsort, S.ldir, SORTERS) }));
+}
+function renderCards() {
+  $('view').innerHTML = [['compact', '≡', 'Compact'], ['table', '☰', 'List'], ['grid', '▦', 'Grid']].map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
+  const cards = visible();
+  $('tcount').innerHTML = S.q.trim() ? `<b class="num">${cards.length}</b> of ${ROWS.length}` : '';
+  if (!ROWS.length) { $('cards').innerHTML = `<div class="empty"><p>No cards on this order yet.</p><button class="btn btn-primary" data-act="add">Add a card</button></div>`; return; }
+  if (!cards.length) { $('cards').innerHTML = `<div class="empty"><p>No cards match <b>${esc(S.q.trim())}</b>.</p><button class="btn" data-reset>Clear search</button></div>`; return; }
+  $('cards').innerHTML = S.view === 'grid'
+    ? `<div class="tiles-wrap">${groups(cards).map(g => `<section class="group">${g.name ? `<h2>${esc(g.name)}<span class="num">${g.n}</span></h2>` : ''}<div class="tiles">${g.rows.map(c => `<div class="tile${c.finish === 'foil' ? ' foil' : ''}" tabindex="0" data-i="${c.i}">${DD.frame({ ...c, image: c.image_uri })}${c.status === 'ordered' ? '<span class="badge badge-accent q">Ordered</span>' : ''}</div>`).join('')}</div></section>`).join('')}</div>`
+    : ctl.render({ ...(S.group === 'none' ? { rows: ctl.sort(cards, S.lsort, S.ldir, SORTERS) } : { groups: groups(cards) }), cols: columns(), sort: S.lsort, dir: S.ldir, tags, compact: S.view === 'compact',
+      phoneLine: c => `${esc(c.set)} #${esc(c.cn)} · ${COND[c.condition]} · ${c.status === 'ordered' ? 'ordered' : 'arrived'}`, phoneCol: 'paid' });
+}
+function render() { renderHead(); renderCards(); }
+
+// ── Sheets, forms and menus ────────────────────────────────
+const opt = (v, l, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(l)}</option>`;
+const F = {
+  edit: () => `<h2>Edit order</h2><form class="form" data-form="edit">
+    <div class="two"><label><span class="label">Seller</span><input class="field" name="seller_name" value="${esc(O.seller_name || '')}"></label><label><span class="label">Source</span><select class="select" name="source">${Object.entries(SRC).map(([k, l]) => opt(k, l, k === O.source)).join('')}</select></label></div>
+    <div class="two"><label><span class="label">Order number</span><input class="field" name="order_number" value="${esc(O.order_number || '')}"></label><label><span class="label">Date</span><input class="field" type="date" name="order_date" value="${O.order_date ? new Date(O.order_date).toISOString().slice(0, 10) : ''}"></label></div>
+    <div class="two"><label><span class="label">Shipping status</span><input class="field" name="shipping_status" value="${esc(O.shipping_status || '')}"></label><label><span class="label">Expected delivery</span><input class="field" type="date" name="estimated_delivery" value="${due() ? due().toISOString().slice(0, 10) : ''}"></label></div>
+    <div class="four">${['subtotal', 'shipping', 'tax', 'total'].map(k => `<label><span class="label">${k[0].toUpperCase() + k.slice(1)}</span><input class="field num" type="number" step="0.01" name="${k}" value="${O[k] ?? ''}"></label>`).join('')}</div>
+    <label><span class="label">Notes</span><textarea class="field" name="notes">${esc(O.notes || '')}</textarea></label>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
+  receive: () => { const p = pending();
+    return `<h2>Receive ${p.length} cards?</h2><form class="form" data-form="receive"><p style="margin:0">They turn from ordered to owned: ${esc(p.slice(0, 4).map(c => c.name).join(', '))}${p.length > 4 ? '…' : ''}. Any a cube holds count as held there.</p>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Receive ${p.length}</button></div></form>`; },
+  add: () => `<h2>Add a card</h2><form class="form" data-form="add"><label><span class="label">Card</span><input class="field" name="q" placeholder="Search printings: name, or SET number" autofocus></label>
+    <div class="two"><label><span class="label">Condition</span><select class="select" name="cond">${Object.keys(COND).map(c => opt(c, c)).join('')}</select></label><label><span class="label">Price paid</span><input class="field num" type="number" step="0.01" name="price" placeholder="0.00"></label></div>
+    <p class="muted" style="margin:0;font-size:var(--text-sm)">Added as ordered, non-foil unless the printing comes only in foil, in the order's batch.</p>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Add to order</button></div></form>`,
+  del: () => { const p = pending().length;
+    return `<h2>Delete this order?</h2><form class="form" data-form="del">${p ? `<p style="margin:0">${p} of its cards are still on the way, so it cannot be deleted: receive them, or remove them from the order, first.</p>`
+      : `<p style="margin:0">The order record goes; its ${ROWS.length} cards stay in the collection, no longer linked to an order.</p>`}
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger"${p ? ' disabled' : ''}>Delete order</button></div></form>`; },
+};
+const openForm = k => { DD.openSheet(sheet, F[k]()); sheet.querySelector('[autofocus]')?.focus(); };
+function showMenu(anchor, html) {
+  if (phone.matches) { DD.openSheet(sheet, html); return; }
+  const r = anchor.getBoundingClientRect(), pop = $('pop');
+  pop.innerHTML = html; pop.hidden = false;
+  pop.style.top = r.bottom + scrollY + 4 + 'px'; pop.style.left = Math.max(8, r.right + scrollX - pop.offsetWidth) + 'px';
+}
+const VIEWMENU = () => `<div class="menu-list" role="menu"><div class="mhead">Group by</div>${Object.entries(GROUPS).map(([k, g]) => `<button role="menuitemradio" data-group="${k}">${S.group === k ? '✓ ' : ''}${g.label}</button>`).join('')}
+  <hr><div class="mhead">Sort by</div>${[['name', 'Name'], ['paid', 'Price paid'], ['price', 'Price now'], ['ost', 'Standing']].map(([k, l]) => `<button role="menuitemradio" data-sortby="${k}">${S.lsort === k ? '✓ ' : ''}${l}</button>`).join('')}</div>`;
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2600);
+}
+// A copy's own fields, edited in its card sheet: they save as they change, as the live row's selects do.
+const openCard = c => DD.card.sheet.open(c, { host: sheet, menu: showMenu, wish: () => null,
+  copies: c => [{ id: c.copy_id, finish: c.finish, cond: COND[c.condition], status: c.status, where: { kind: 'unassigned', name: 'Unassigned' } }],
+  history: () => null, flavor: () => null, note: 'Price history and flavour load from get_card on the real page.',
+  extra: c => `<section class="sect"><header><h2>On this order</h2><span class="stats">copy ${c.copy_id}</span></header><div class="copyed">
+    <div class="line"><label><span class="label">Condition</span><select class="select" data-ed="condition" data-ci="${c.i}">${Object.keys(COND).map(k => opt(k, k, k === c.condition)).join('')}</select></label>
+      <label><span class="label">Finish</span><select class="select" data-ed="finish" data-ci="${c.i}">${Object.entries(FIN).map(([k, l]) => opt(k, l, k === c.finish)).join('')}</select></label>
+      <label><span class="label">Paid</span><input class="field num" type="number" step="0.01" data-ed="purchase_price" data-ci="${c.i}" value="${c.purchase_price ?? ''}"></label></div>
+    <div class="acts">${c.status === 'ordered' ? `<button class="btn" data-act="recv1" data-ci="${c.i}">Mark arrived</button>` : ''}<button class="btn" data-act="replace" data-ci="${c.i}">Another printing…</button><button class="btn btn-danger" data-act="remove" data-ci="${c.i}">Remove from order…</button></div></div></section>` });
+
+function act(k, a) {
+  const c = a.dataset.ci != null ? ROWS[+a.dataset.ci] : null;
+  if (k === 'more') return showMenu(a, DD.card.menuHtml([...(phone.matches ? [...(pending().length ? [['receive', `Receive ${pending().length}…`]] : []), ['edit', 'Edit…'], '-'] : []), ['add', 'Add a card…'], ['copylist', 'Copy the card list'], '-', ['del', 'Delete order…', 'danger']]));
+  if (k === 'edit' || k === 'receive' || k === 'add' || k === 'del') return openForm(k);
+  if (k === 'recv1') { c.status = 'owned'; sheet.hidden = true; render(); return toast(`${c.name} arrived`); }
+  if (k === 'replace') return toast('Opens a printing search; the copy takes the printing chosen');
+  if (k === 'remove') { ROWS.splice(ROWS.indexOf(c), 1); ROWS.forEach((r, i) => r.i = i); sheet.hidden = true; render(); return toast(`Removed ${c.name}: the copy is deleted`); }
+  if (k === 'copylist') return toast('Copies the list: 1 Falkenrath Marauders (ISD) 141, …');
+  if (k === 'overdue') { O.estimated_delivery = isOverdue() ? 'December 29, 2026' : 'December 10, 2026'; return render(); }
+}
+function wire() {
+  sheet = DD.sheetHost();
+  $('q').oninput = e => { S.q = e.target.value; renderCards(); };
+  $('view').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; renderCards(); } };
+  $('viewmore').onclick = e => { e.stopPropagation(); showMenu($('viewmore'), VIEWMENU()); };
+  document.addEventListener('change', e => { const ed = e.target.closest('[data-ed]'); if (!ed) return; const c = ROWS[+ed.dataset.ci], k = ed.dataset.ed;
+    c[k] = k === 'purchase_price' ? (ed.value === '' ? null : +ed.value) : ed.value; renderHead(); renderCards(); toast('Saved'); });
+  document.addEventListener('submit', e => {
+    e.preventDefault(); const f = e.target, k = f.dataset.form; sheet.hidden = true;
+    if (k === 'edit') { for (const el of f.elements) if (el.name) O[el.name] = ['subtotal', 'shipping', 'tax', 'total'].includes(el.name) ? (el.value === '' ? null : +el.value) : (el.value || null);
+      if (O.order_date) O.order_date = new Date(O.order_date + 'T12:00').toLocaleDateString('en-US', { month: 'long', day: '2-digit', year: 'numeric' });
+      if (O.estimated_delivery) O.estimated_delivery = new Date(O.estimated_delivery + 'T12:00').toLocaleDateString('en-US', { month: 'long', day: '2-digit', year: 'numeric' }); render(); return toast('Saved'); }
+    if (k === 'receive') { const n = pending().length; pending().forEach(c => c.status = 'owned'); render(); return toast(`Received ${n} cards`); }
+    if (k === 'add') return toast('Adds the printing chosen as ordered');
+    if (k === 'del') return toast('Deletes the order and opens Orders');
+  });
+  document.addEventListener('click', e => {
+    const t = e.target;
+    if (t.closest('[data-close]')) { sheet.hidden = true; return; }
+    const g = t.closest('[data-group]'); if (g) { S.group = g.dataset.group; $('pop').hidden = true; sheet.hidden = true; return renderCards(); }
+    const sb = t.closest('[data-sortby]'); if (sb) { S.lsort = sb.dataset.sortby; S.ldir = ['price', 'paid'].includes(S.lsort) ? 'desc' : 'asc'; $('pop').hidden = true; sheet.hidden = true; return renderCards(); }
+    const srt = t.closest('[data-sort]'); if (srt) { const k = srt.dataset.sort; S.ldir = S.lsort === k && S.ldir === 'asc' ? 'desc' : 'asc'; S.lsort = k; return renderCards(); }
+    const q = t.closest('[data-q]'); if (q && !t.closest('.sheet')) { e.preventDefault(); S.q = q.dataset.q; $('q').value = S.q; return renderCards(); }
+    if (t.closest('[data-reset]')) { S.q = ''; $('q').value = ''; return renderCards(); }
+    const a = t.closest('[data-act]'); if (a) { e.preventDefault(); e.stopPropagation(); $('pop').hidden = true; return act(a.dataset.act, a); }
+    if (DD.card.sheet.click?.(e)) return;
+    if (t.closest('a[target]') || t.closest('.sheet')) return;
+    const row = t.closest('[data-i]'); if (row) { e.preventDefault(); return openCard(ROWS[+row.dataset.i]); }
+    if (!t.closest('#pop')) $('pop').hidden = true;
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; });
+}
+
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'order.html?embed'; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+
+// Order 118 (four Innistrad singles from JohnsMagicCards, on the way) from get_order; its printings' details from get_cards.
+Promise.all(['data/order-118.json', 'data/order-118-cards.json'].map(u => fetch(u).then(r => r.json()))).then(([od, info]) => {
+  O = od.order;
+  ROWS = od.copies.map((c, i) => ({ ...c, ...info[c.printing_id], i, qty: 1, set: c.set_code.toUpperCase(), cn: c.collector_number, owned: true, image: c.image_uri }));
+  wire(); render();
+});
+</script>
+</body>
+</html>
