@@ -437,7 +437,8 @@ in `services/ingest.py`, which the `/api` routes and the tools (`import_list`,
 `import_order`, `import_ids`, `*_batch`) both call. Deleting a batch takes back its copies
 (`csv_import`, `manual_id`, `deck_acquire`, `jumpstart_crack`), refused once any has moved.
 Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
-`keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
+`keywords`, `min_rarity` and the printing's `flavor_text` (null when none) from
+`mtg_collector/db/card_rules.py`.
 `list_sets`, `get_set_cards`, `generate_booster` and `get_booster_sheets` are the read side of the
 Sets, set, /crack and /sheets pages: `set_index`, `set_browse_page`, `booster_pack` and
 `booster_sheets` serve both, and the booster tools use the server's own `PackGenerator`.

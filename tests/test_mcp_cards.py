@@ -335,3 +335,59 @@ def test_search_cards_narrows_to_cube_held_copies(world):
         (row,) = world.ok("search_cards", q=term)["results"]
         assert (row["printing_id"], row["qty"], row["cube_name"]) == (
             world.one["printing_id"], 1, "Keeper"), term
+
+
+def _flavored(world, count):
+    """Printings nobody holds that have flavor text stored, with that text."""
+    rows = mcp_world.query(
+        world.db,
+        "SELECT printing_id, set_code, collector_number, flavor_text FROM printings p "
+        "WHERE flavor_text != '' AND finishes LIKE '%\"nonfoil\"%' AND NOT EXISTS "
+        "(SELECT 1 FROM collection c WHERE c.printing_id = p.printing_id) "
+        "ORDER BY set_code, collector_number LIMIT ?", (count,))
+    assert len(rows) == count
+    return [dict(zip(("printing_id", "set", "cn", "text"), row, strict=True)) for row in rows]
+
+
+def _row(world, printing, *terms):
+    q = " ".join((*terms, f"s:{printing['set']}", f"cn:{printing['cn']}"))
+    (row,) = [r for r in world.ok("search_cards", q=q)["results"]
+              if r["printing_id"] == printing["printing_id"]]
+    return row
+
+
+def test_every_card_read_returns_the_printings_flavor_text(world):
+    (printing,) = _flavored(world, 1)
+    pid, text = printing["printing_id"], printing["text"]
+    assert world.ok("get_card", printing_id=pid)["flavor_text"] == text
+    assert world.ok("get_cards", ids=[pid])["cards"][pid]["flavor_text"] == text
+    for url in (f"/api/card/{pid}",
+                f"/api/card/by-set-cn?set={printing['set']}&cn={printing['cn']}"):
+        assert world.api("GET", url)["flavor_text"] == text, url
+
+
+def test_search_cards_returns_flavor_text_for_owned_and_unowned_printings(world):
+    owned, unowned = _flavored(world, 2)
+    world.ok("add_copy", printing_id=owned["printing_id"], finish="nonfoil")
+    assert _row(world, owned)["flavor_text"] == owned["text"]
+    row = _row(world, unowned, "is:unowned")
+    assert row["owned"] is False
+    assert row["flavor_text"] == unowned["text"]
+
+
+@pytest.mark.parametrize("stored", [None, ""])
+def test_a_printing_without_flavor_text_reads_null(world, stored):
+    printing_id = world.one["printing_id"]
+    mcp_world.execute(world.db, "UPDATE printings SET flavor_text = ? WHERE printing_id = ?",
+                      (stored, printing_id))
+    card = world.ok("get_card", printing_id=printing_id)
+    assert card["flavor_text"] is None
+    (row,) = [r for r in world.ok("search_cards", q="t:creature")["results"]
+              if r["printing_id"] == printing_id]
+    assert row["flavor_text"] is None
+
+
+def test_the_tool_descriptions_name_flavor_text(world):
+    tools = {t["name"]: t["description"] for t in world.rpc("tools/list")["result"]["tools"]}
+    for name in ("search_cards", "get_card"):
+        assert "flavor_text" in tools[name], name

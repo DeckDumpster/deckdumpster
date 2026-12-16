@@ -27,6 +27,7 @@ _RULES_FIELDS = (
     "min_rarity (the lowest rarity of any printing of the card, common < uncommon < rare "
     "< mythic; special or bonus only when it has no other)"
 )
+_FLAVOR_FIELD = "flavor_text (the printing's flavor text, null when it has none)"
 
 
 def _search_description() -> str:
@@ -63,6 +64,7 @@ def _search_description() -> str:
         "copies' statuses differ.",
     ]
     lines += ["", f"Each result also carries the card's rules fields: {_RULES_FIELDS}."]
+    lines += [f"It carries {_FLAVOR_FIELD} too."]
     return "\n".join(lines)
 
 
@@ -151,7 +153,8 @@ TOOLS = (
     ToolSpec(
         "get_card",
         "One printing's card data and prices, named either by printing_id or by set and "
-        f"collector_number together. The card's rules fields are {_RULES_FIELDS}. Also "
+        f"collector_number together. The card's rules fields are {_RULES_FIELDS}. It carries "
+        f"{_FLAVOR_FIELD}. Also "
         "copies: the caller's copies of this printing, each with copy_id, finish, "
         "condition, status, purchase_price, deck_id and deck_name (null when on no deck), binder_id and "
         "binder_name (null when in no binder), box_id and box_name (null when in no box), "
