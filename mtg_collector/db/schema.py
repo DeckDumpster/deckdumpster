@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 65
+SCHEMA_VERSION = 66
 
 
 class SchemaIntegrityError(Exception):
@@ -383,6 +383,7 @@ CREATE TABLE IF NOT EXISTS ingest_images (
     names_disambiguated TEXT,
     user_card_edits TEXT,
     confirmed_finishes TEXT,
+    picked_by_person TEXT,          -- JSON per card slot: true where a person chose
     error_message TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -1372,6 +1373,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v63_to_v64(conn)
         if current < 65:
             _migrate_v64_to_v65(conn)
+        if current < 66:
+            _migrate_v65_to_v66(conn)
 
     # Record schema version
     conn.execute(
@@ -3483,6 +3486,15 @@ def _migrate_v63_to_v64(conn: sqlite3.Connection):
     for column in ("from_box_id", "to_box_id"):
         if column not in columns:
             conn.execute(f"ALTER TABLE movement_log ADD COLUMN {column} INTEGER")
+
+
+def _migrate_v65_to_v66(conn: sqlite3.Connection):
+    """Record who picked each card of a photo.  NULL is recognition: nothing
+    stored before this can tell a person's pick from its own."""
+    # An old database may not have the table yet: SCHEMA_SQL creates it, column included.
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(ingest_images)")}
+    if columns and "picked_by_person" not in columns:
+        conn.execute("ALTER TABLE ingest_images ADD COLUMN picked_by_person TEXT")
 
 
 def _migrate_v64_to_v65(conn: sqlite3.Connection):

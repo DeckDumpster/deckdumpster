@@ -115,6 +115,13 @@ def test_the_printing_search_counts_the_owned_copies_of_each_printing(db):
         "bolt-isd": 0, "bolt-m10": 2}
 
 
+@pytest.mark.parametrize("query,found", [
+    ("M10 2", ["bolt-m10"]), ("isd 3", ["geist-isd"]), ("isd 999", [])])
+def test_the_printing_search_takes_a_set_and_number(db, query, found):
+    answer = _ask(db, "POST", "/api/ingest2/search-card", {"query": query})
+    assert [c["printing_id"] for c in answer["candidates"]] == found
+
+
 def test_the_commander_search_row_carries_the_cards_owned_count(db):
     (geist,) = _ask(db, "GET", "/api/deck-builder/commanders?q=geist")
     assert (geist["set_code"], geist["image_uri"], geist["owned"]) == ("isd", "/geist-isd.jpg", 1)
