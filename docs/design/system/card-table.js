@@ -27,7 +27,8 @@
   function nameCell(c, o) {
     const img = (c.image_uri || '').replace('/normal/', '/small/');
     // A list of things that are not cards (decks, cubes, binders) gives o.lead(c) in place of the art, and o.phoneLine(c) in place of the type line.
-    const lead = o.lead ? o.lead(c) : `<span class="thumb"><img src="${esc(img)}" alt="" loading="lazy"></span>`;
+    // Compact rows (o.compact) carry no art: one short line a card.
+    const lead = o.lead ? o.lead(c) : o.compact ? '' : `<span class="thumb"><img src="${esc(img)}" alt="" loading="lazy"></span>`;
     const faces = c.name.split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
     // A column that has nothing to say for a row adds no line.
     const unders = o.cols.filter(col => col.under).map(col => col.under(c, o)).filter(Boolean).map(h => `<span class="under u-tablet">${h}</span>`).join('');
@@ -64,7 +65,7 @@
   const sortKey = col => col.sort || col.key;
 
   /* render(o): o.rows, or o.groups [{ id, name, n, rows }]; o.cols (from resolve); o.sort, o.dir; o.select and o.sel (a Set of i);
-     o.phoneCol: the column a phone shows at the row's end in place of the price, with o.phoneEnd its width;
+     o.phoneCol: the column a phone shows at the row's end in place of the price, with o.phoneEnd its width; o.compact: one line a row, no art;
      o.tags(c); o.rowClass(c); o.foot (html under the table). The header's buttons carry data-sort; checkboxes data-pick and data-selall. */
   function render(o) {
     const cols = o.cols, all = o.groups ? o.groups.flatMap(g => g.rows) : o.rows;
@@ -83,7 +84,7 @@
     const body = o.groups
       ? o.groups.map(g => `<div class="tgroup" id="g-${esc(g.id)}"><h2>${g.icon || ''}${esc(g.name)}<span class="num">${g.n ?? g.rows.length}</span>${g.end ? `<span class="end">${g.end}</span>` : ''}</h2></div>${g.rows.map(row).join('')}`).join('')
       : o.rows.map(row).join('');
-    return `<div class="ctable${o.phoneCol ? ' pcol' : ''}" style="--cols:${template};--cols-tablet:${tabletTemplate};--cols-phone:${phoneTemplate}"><div class="chead">${head}</div>${body}${o.foot || ''}</div>`;
+    return `<div class="ctable${o.phoneCol ? ' pcol' : ''}${o.compact ? ' compact' : ''}" style="--cols:${template};--cols-tablet:${tabletTemplate};--cols-phone:${phoneTemplate}"><div class="chead">${head}</div>${body}${o.foot || ''}</div>`;
   }
 
   DD.ctable = { COLUMNS, SORTERS, resolve, sort, sortKey, render, typeCell, money, sfUrl, ckUrl };

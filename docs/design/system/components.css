@@ -546,3 +546,17 @@ body.contain .ctable .thumb img { object-fit: contain; object-position: center; 
 }
 /* A heading inside a menu, over a set of choices (Group by, Sort by). */
 .menu-list .mhead, .panel .mhead { padding: var(--space-2) var(--space-3) var(--space-1); font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
+
+/* Compact rows: the same table, one short line a card and no art, for scanning a long list. The type and price keep
+   their first line; the subtype follows the type on that line; the phone keeps the name and the price. */
+.ctable.compact .trow { min-height: 32px; }
+.ctable.compact .c-name { padding: 0; align-self: center; }
+.ctable.compact .c-type { flex-direction: row; gap: var(--space-1); align-items: baseline; }
+.ctable.compact .c-type .sub::before { content: "— "; }
+.ctable.compact .c-type .main + .sub { overflow: hidden; text-overflow: ellipsis; }
+.ctable.compact .c-price a.ck { display: none; }
+.ctable.compact .tgroup { padding-top: var(--space-4); }
+@media (max-width: 599px) {
+  .ctable.compact .trow { min-height: 0; padding: var(--space-1) var(--space-3); align-items: center; }
+  .ctable.compact .under, .ctable.compact .under.u-tablet, .ctable.compact .c-price .u-set, .ctable.compact .c-price .sub { display: none; }
+}

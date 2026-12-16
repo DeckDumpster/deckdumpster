@@ -272,12 +272,13 @@ const onCols = () => COLUMNS.filter(c => S.cols.has(c.key));
 const { sortKey } = ctl;
 function render() {
   document.body.classList.toggle('contain', S.display === 'contain');
-  $('view').innerHTML = [['table', '☰', 'Table'], ['grid', '▦', 'Grid']].map(([k, g, l]) => `<button data-v="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l} view">${g}</button>`).join('');
+  // Three views, as the cube page has: compact rows, rows with the art, and the grid of cards.
+  $('view').innerHTML = [['compact', '≡', 'Compact'], ['table', '☰', 'Table'], ['grid', '▦', 'Grid']].map(([k, g, l]) => `<button data-v="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l} view">${g}</button>`).join('');
   $('gridsize').hidden = S.view !== 'grid';
   $('gcount').textContent = S.gcols;
-  $('cols').hidden = S.view !== 'table';
+  $('cols').hidden = S.view === 'grid';
   // The table sorts from its headers; the grid, and the phone's table, which has none, sort from this button.
-  $('sortbtn').classList.toggle('only-narrow', S.view === 'table');
+  $('sortbtn').classList.toggle('only-narrow', S.view !== 'grid');
   const list = visible();
   const shownAll = !query();
   $('count').innerHTML = shownAll
@@ -290,7 +291,7 @@ function render() {
     $('cards').innerHTML = `<div class="gridwrap"><div class="cgrid" style="--gcols:${S.gcols}">${list.map(tile).join('')}</div>${foot}</div>`;
     return;
   }
-  $('cards').innerHTML = ctl.render({ rows: list, cols: onCols(), sort: S.sort, dir: S.dir, select: S.select, sel: S.sel, tags, foot,
+  $('cards').innerHTML = ctl.render({ rows: list, cols: onCols(), sort: S.sort, dir: S.dir, select: S.select, sel: S.sel, tags, foot, compact: S.view === 'compact',
     rowClass: c => `${c.status === 'ordered' ? 'ordered' : ''}${c.owned ? '' : ' unowned'}` });
 }
 function tile(c) {
