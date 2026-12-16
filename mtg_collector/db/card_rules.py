@@ -1,4 +1,5 @@
-"""The rules fields of a /mcp card object: what a card does, and its lowest rarity.
+"""The looked-up fields of a /mcp card object: what a card does, its lowest rarity, and
+the printing's flavor text.
 
 ``card_detail`` (get_card, get_cards, the deck documents and /api/card) and the MCP
 ``search_cards`` both merge these in, so one printing reads the same through either.
@@ -16,16 +17,18 @@ _RANK = "CASE other.rarity {} END".format(
 
 
 def card_rules(conn, printing_ids) -> dict[str, dict]:
-    """{printing_id: rules fields} for the ids that are printings.
+    """{printing_id: rules fields and flavor text} for the ids that are printings.
 
     ``power`` and ``toughness`` are absent when the card has none. ``min_rarity`` is the
-    lowest rarity of any printing of the card in the catalog. One statement binding one
+    lowest rarity of any printing of the card in the catalog. ``flavor_text`` is the
+    printing's own, as stored (a double-faced card's is its first face's), or None.
+    One statement binding one
     parameter per id: callers pass at most a page (1000).
     """
     ids = list(printing_ids)
     rows = conn.execute(
         f"""
-        SELECT p.printing_id, p.power, p.toughness, p.raw_json,
+        SELECT p.printing_id, p.power, p.toughness, p.flavor_text, p.raw_json,
                card.oracle_text, card.keywords,
                (SELECT other.rarity FROM printings other
                 WHERE other.oracle_id = p.oracle_id AND {_RANK} IS NOT NULL
@@ -42,6 +45,7 @@ def card_rules(conn, printing_ids) -> dict[str, dict]:
             "oracle_text": _oracle_text(row["oracle_text"], row["raw_json"]),
             "keywords": json.loads(row["keywords"]) if row["keywords"] else [],
             "min_rarity": row["min_rarity"],
+            "flavor_text": row["flavor_text"] or None,
         }
         for stat in ("power", "toughness"):
             if row[stat] is not None:

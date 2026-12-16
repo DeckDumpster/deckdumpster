@@ -295,3 +295,113 @@ def test_an_empty_box_offers_to_add_a_card(browser_page):
         browser_page.wait_for_selector("#add-cards-modal.active")
     finally:
         browser_page.request.delete(f"/api/boxes/{box.json()['id']}")
+
+
+# ── design tokens and theme ─────────────────────────────────────────────────
+
+DARK_BG, LIGHT_BG = "#0f1012", "#f7f7f8"
+DARK_INK, LIGHT_INK = "#0f1012", "#ffffff"
+INK = {DARK_BG: DARK_INK, LIGHT_BG: LIGHT_INK}
+
+
+@pytest.mark.parametrize("path, kind", [
+    ("/static/tokens.html", "Tokens"),
+    ("/static/tokens.css", "--accent-ink"),
+    ("/static/theme.js", "dd-theme"),
+    ("/static/inventory/census.json", '"kinds"'),
+])
+def test_the_design_system_is_served(server, path, kind):  # noqa: F811
+    status, body = _get(server, path)
+    assert status == 200
+    assert kind in body
+
+
+def _variable(page, name, selector="html"):
+    return page.evaluate(
+        "([s, n]) => getComputedStyle(document.querySelector(s)).getPropertyValue(n).trim()", [selector, name],
+    )
+
+
+@pytest.fixture
+def themed(browser, server):  # noqa: F811
+    """Open the tokens page on a device of one colour scheme, with a stored choice or none."""
+    contexts = []
+    errors = []
+
+    def open_page(scheme, choice=None, width=1440, init_script=None):
+        context = browser.new_context(
+            base_url="http://%s:%d" % server.server_address,
+            color_scheme=scheme, viewport={"width": width, "height": 812},
+        )
+        contexts.append(context)
+        if choice:
+            context.add_init_script(f"localStorage.setItem('dd-theme', '{choice}')")
+        if init_script:
+            context.add_init_script(init_script)
+        page = context.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto("/static/tokens.html")
+        page.wait_for_selector("#sizemap tbody tr")  # the census has been read and drawn
+        return page
+
+    yield open_page
+    for context in contexts:
+        context.close()
+    assert errors == []
+
+
+@pytest.mark.parametrize("scheme, choice, bg", [
+    ("light", None, DARK_BG),
+    ("dark", "light", LIGHT_BG),
+    ("light", "dark", DARK_BG),
+    ("light", "system", LIGHT_BG),
+    ("dark", "system", DARK_BG),
+])
+def test_the_stored_choice_picks_the_theme(themed, scheme, choice, bg):
+    page = themed(scheme, choice)
+    assert _variable(page, "--bg") == bg
+    assert _variable(page, "--accent-ink") == INK[bg]
+    assert page.evaluate("ddTheme.get()") == (choice or "dark")
+
+
+def test_the_stored_choice_is_applied_before_there_is_anything_to_paint(themed):
+    page = themed("dark", "light", init_script="""
+        new MutationObserver((_, observer) => {
+            if (!document.body) return;
+            window.themeAtBody = document.documentElement.dataset.theme || "dark";
+            observer.disconnect();
+        }).observe(document, { childList: true, subtree: true });
+    """)
+    assert page.evaluate("window.themeAtBody") == "light"
+
+
+def test_system_follows_the_device_while_the_page_is_open(themed):
+    page = themed("dark", "system")
+    page.emulate_media(color_scheme="light")
+    page.wait_for_function("document.documentElement.dataset.theme === 'light'")
+    assert _variable(page, "--bg") == LIGHT_BG
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_function("!document.documentElement.dataset.theme")
+    assert _variable(page, "--bg") == DARK_BG
+
+
+def test_setting_a_choice_keeps_it_and_applies_it(themed):
+    page = themed("dark")
+    page.evaluate("ddTheme.set('light')")
+    assert page.evaluate("localStorage.getItem('dd-theme')") == "light"
+    assert _variable(page, "--bg") == LIGHT_BG
+
+
+@pytest.mark.parametrize("choice", ["dark", "light"])
+def test_the_tokens_page_shows_both_themes_whatever_is_chosen(themed, choice):
+    page = themed("dark", choice)
+    for pane, bg in [("dark", DARK_BG), ("light", LIGHT_BG)]:
+        assert _variable(page, "--bg", f".pane[data-theme={pane}]") == bg
+        assert _variable(page, "--accent-ink", f".pane[data-theme={pane}]") == INK[bg]
+    assert _variable(page, "--rarity-common", ".pane[data-theme=light]") == "#5f626b"
+    assert _variable(page, "--rarity-common", ".pane[data-theme=dark]") == "#9a9ca3"
+
+
+def test_the_tokens_page_does_not_scroll_sideways_on_a_phone(themed):
+    page = themed("dark", width=390)
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390

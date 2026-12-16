@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>deckdumpster — tokens</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/tokens.css">
+<style>
+/* this page's own layout, written only in tokens */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: var(--weight) var(--text-sm)/var(--leading) var(--font); }
+main { max-width: 1200px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-12); }
+h1 { font-size: var(--text-xl); font-weight: var(--weight-strong); margin: 0 0 var(--space-2); }
+h2 { font-size: var(--text-lg); font-weight: var(--weight-strong); margin: var(--space-12) 0 var(--space-4); }
+h3 { font-size: var(--text-sm); font-weight: var(--weight-strong); color: var(--text-muted); margin: var(--space-6) 0 var(--space-2); text-transform: uppercase; letter-spacing: .04em; }
+p { margin: 0 0 var(--space-3); max-width: 70ch; }
+.muted { color: var(--text-muted); }
+a { color: var(--accent); }
+header.top { display: flex; gap: var(--space-4); align-items: baseline; flex-wrap: wrap; }
+header.top nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: var(--space-4); }
+
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--space-3); }
+.sw { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+.sw .chip { height: 56px; display: flex; align-items: center; justify-content: center; font-weight: var(--weight-strong); }
+.sw .meta { padding: var(--space-2) var(--space-3); font-size: var(--text-xs); }
+.sw code { font-family: var(--font-mono); }
+.pass { color: var(--ok); } .fail { color: var(--danger); }
+
+.themes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+@media (max-width: 599px) { .themes { grid-template-columns: 1fr; } }
+.pane { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }
+.pane > .label { font-size: var(--text-xs); color: var(--text-muted); margin-bottom: var(--space-3); }
+
+.typescale div { display: flex; gap: var(--space-4); align-items: baseline; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.typescale code { width: 150px; flex: none; color: var(--text-muted); font: var(--text-xs) var(--font-mono); }
+
+.ruler div { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-1) 0; font: var(--text-xs) var(--font-mono); color: var(--text-muted); }
+.ruler span { display: block; height: 12px; background: var(--accent); border-radius: var(--radius-sm); }
+.radii { display: flex; gap: var(--space-4); flex-wrap: wrap; }
+.radii div { width: 80px; height: 56px; border: 2px solid var(--accent); display: flex; align-items: end; padding: var(--space-1); font: var(--text-xs) var(--font-mono); color: var(--text-muted); }
+
+/* specimen components: sketches only, the gallery will own them */
+.row { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; margin-bottom: var(--space-3); }
+.btn { min-height: var(--tap); padding: 0 var(--space-4); border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: var(--weight-strong) var(--text-sm) var(--font); }
+@media (pointer: fine) { .btn { min-height: var(--row); } }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn.danger { background: transparent; color: var(--danger); border-color: var(--danger); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
+.badge { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-sm); font: var(--weight-strong) var(--text-xs) var(--font); background: var(--surface-2); color: var(--text-muted); }
+.badge.ok { background: var(--ok); color: var(--status-ink); }
+.badge.warn { background: var(--warn); color: var(--status-ink); }
+.badge.danger { background: var(--danger); color: var(--status-ink); }
+.badge.accent { background: var(--accent-soft); color: var(--accent); }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: var(--radius); padding: 2px; }
+.seg button { border: 0; background: transparent; color: var(--text-muted); font: var(--weight-strong) var(--text-sm) var(--font); padding: var(--space-1) var(--space-3); border-radius: calc(var(--radius) - 2px); min-height: 32px; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); }
+.field { min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); font: var(--text-md) var(--font); width: 220px; }
+.field:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.list { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.list .gh { padding: var(--space-2) var(--space-3); font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); border-bottom: 1px solid var(--border); }
+.list .r { display: flex; align-items: center; gap: var(--space-3); min-height: var(--row); padding: 0 var(--space-3); border-bottom: 1px solid var(--border); }
+.list .r:last-child { border-bottom: 0; }
+.list .r.sel { background: var(--accent-soft); }
+.list .n { flex: 1; min-width: 0; }
+.list .p { font-variant-numeric: tabular-nums; color: var(--text-muted); width: 56px; text-align: right; }
+.pip { width: 12px; height: 12px; border-radius: var(--radius-pill); display: inline-block; margin-right: 2px; vertical-align: -1px; }
+.set { font: var(--text-xs) var(--font-mono); width: 64px; }
+
+.map { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); }
+.map .grp { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); }
+.map .grp b { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.map .dots { display: flex; flex-wrap: wrap; gap: 3px; }
+.map .dots i { width: 16px; height: 16px; border-radius: var(--radius-sm); border: 1px solid var(--border); }
+.dot { width: 14px; height: 14px; border-radius: var(--radius-sm); display: inline-block; border: 1px solid var(--border); }
+table { border-collapse: collapse; }
+td, th { padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border); text-align: left; font-variant-numeric: tabular-nums; }
+th { color: var(--text-muted); font-weight: var(--weight-strong); font-size: var(--text-xs); }
+</style>
+</head>
+<body>
+<main>
+<header class="top">
+  <h1>Tokens</h1><span class="muted">proposal · fresh palette</span>
+  <nav><a href="inventory/census.json">Inventory</a><a href="#colour">Colour</a><a href="#type">Type</a><a href="#space">Space</a><a href="#specimen">Specimen</a><a href="#map">Census mapping</a></nav>
+</header>
+<p class="muted">Every page and component is written in these variables and nothing else. Colours are 21 in each theme: 4 surfaces, 2 text, 3 accent, 4 status, 7 mana; plus 4 rarity aliases. Type is 6 sizes and 2 weights. A lint fails any literal colour, size or radius outside <code>tokens.css</code>.</p>
+
+<h2 id="colour">Colour</h2>
+<p>Neutral, near-black surfaces so card art supplies the colour. One violet accent marks what you can act on; it carries dark text in both the dark and light themes, so a primary button can never come out two ways. Status colours say what happened. Mana and rarity colours are data: they appear on pips, identity bars and rarity marks, never on buttons or chrome.</p>
+<div class="themes">
+  <div class="pane" data-theme="dark"><div class="label">Dark (default)</div><div class="swatches" id="sw-dark"></div></div>
+  <div class="pane" data-theme="light"><div class="label">Light</div><div class="swatches" id="sw-light"></div></div>
+</div>
+
+<h2 id="type">Type</h2>
+<p>Six sizes replace 24. Inputs are 16px on phone so iOS does not zoom on focus. Numbers are tabular so prices line up.</p>
+<div class="typescale" id="typescale"></div>
+
+<h2 id="space">Space and shape</h2>
+<div class="ruler" id="ruler"></div>
+<h3>Radius</h3>
+<div class="radii">
+  <div style="border-radius:var(--radius-sm)">sm 4</div><div style="border-radius:var(--radius)">base 8</div><div style="border-radius:var(--radius-lg)">lg 12</div><div style="border-radius:var(--radius-pill)">pill</div>
+</div>
+<h3>Targets and breakpoints</h3>
+<p>Every control is at least 44px tall on touch screens and 36px with a mouse. Phone is under 600px, tablet 600 to 1023, desktop 1024 and up.</p>
+
+<h2 id="specimen">Specimen</h2>
+<p class="muted">Sketches to judge the palette on real-looking content; the component gallery comes next and owns the real versions.</p>
+<div class="themes">
+  <div class="pane" id="spec-dark" data-theme="dark"><div class="label">Dark</div></div>
+  <div class="pane" id="spec-light" data-theme="light"><div class="label">Light</div></div>
+</div>
+
+<h2 id="map">Census mapping</h2>
+<p>The palette is new, so old colours map by role rather than by hue: the top row of each box is what that kind of control uses today, the bottom row the tokens it is allowed. Font sizes map to the nearest step.</p>
+<div id="mapsum" class="muted"></div>
+<div class="map" id="colmap"></div>
+<h3>Font sizes</h3>
+<table id="sizemap"><thead><tr><th>Step</th><th>Replaces</th><th>Uses</th></tr></thead><tbody></tbody></table>
+</main>
+
+<template id="specimen-tpl">
+  <div class="row"><button class="btn primary">Receive all</button><button class="btn">Edit</button><button class="btn ghost">Cancel</button><button class="btn danger">Delete</button></div>
+  <div class="row"><span class="badge ok">owned</span><span class="badge accent">ordered</span><span class="badge warn">needs review</span><span class="badge danger">lost</span><span class="badge">wanted</span></div>
+  <div class="row"><div class="seg"><button aria-pressed="true">List</button><button>Tiles</button><button>Table</button></div><input class="field" placeholder="Search cards"></div>
+  <div class="list">
+    <div class="gh">Creatures · 3</div>
+    <div class="r"><span class="n">Thraben Inspector</span><span><i class="pip" style="background:var(--mana-w)"></i></span><span class="set" style="color:var(--rarity-common)">SOI 44</span><span class="p">$0.12</span></div>
+    <div class="r sel"><span class="n">Delver of Secrets</span><span><i class="pip" style="background:var(--mana-u)"></i></span><span class="set" style="color:var(--rarity-common)">ISD 51</span><span class="p">$0.48</span></div>
+    <div class="r"><span class="n">Olivia Voldaren</span><span><i class="pip" style="background:var(--mana-b)"></i><i class="pip" style="background:var(--mana-r)"></i></span><span class="set" style="color:var(--rarity-mythic)">ISD 215</span><span class="p">$3.90</span></div>
+    <div class="gh">Instants · 1</div>
+    <div class="r"><span class="n">Travel Preparations</span><span><i class="pip" style="background:var(--mana-g)"></i><i class="pip" style="background:var(--mana-w)"></i></span><span class="set" style="color:var(--rarity-common)">ISD 206</span><span class="p">$0.25</span></div>
+  </div>
+</template>
+
+<script>
+const COLOUR_TOKENS = ['bg','surface','surface-2','border','text','text-muted','accent','accent-ink','accent-soft','ok','warn','danger','other','series-1','series-2','status-ink','mana-w','mana-u','mana-b','mana-r','mana-g','mana-c','mana-m','rarity-uncommon','rarity-rare','rarity-mythic','frame-common','frame-uncommon','frame-rare','frame-mythic','frame-offset'];
+const STEPS = [['xs',12],['sm',14],['md',16],['lg',20],['xl',24],['2xl',32]];
+
+function rgb(s) {
+  s = s.trim();
+  if (s.startsWith('#')) { const h = s.slice(1); return [0,2,4].map(i => parseInt(h.slice(i, i + 2), 16)); }
+  const m = s.match(/[\d.]+/g); return m ? m.slice(0, 3).map(Number) : [0, 0, 0];
+}
+function lum([r, g, b]) {
+  const f = c => (c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }
+function lab([r, g, b]) {
+  const f = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  const [R, G, B] = [f(r), f(g), f(b)];
+  let X = (R * .4124 + G * .3576 + B * .1805) / .95047, Y = R * .2126 + G * .7152 + B * .0722, Z = (R * .0193 + G * .1192 + B * .9505) / 1.08883;
+  const t = v => v > .008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
+  [X, Y, Z] = [t(X), t(Y), t(Z)];
+  return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+}
+const dist = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+
+function tokensIn(el) {
+  const cs = getComputedStyle(el), out = {};
+  for (const t of COLOUR_TOKENS) out[t] = cs.getPropertyValue('--' + t).trim();
+  return out;
+}
+
+function swatches(pane, target) {
+  const tk = tokensIn(pane), bg = rgb(tk.bg), sf = rgb(tk.surface);
+  target.innerHTML = COLOUR_TOKENS.map(t => {
+    const c = rgb(tk[t]);
+    const isText = ['text','text-muted','accent','ok','warn','danger','other'].includes(t) || t.startsWith('mana') || t.startsWith('rarity');
+    let note = '';
+    if (isText) {
+      const a = contrast(c, bg), b = contrast(c, sf), min = Math.min(a, b);
+      const need = t.startsWith('mana') ? 3 : 4.5; // pips are graphics (3:1); everything else is text (4.5:1)
+      note = `on surfaces <span class="${min >= need ? 'pass' : 'fail'}">${min.toFixed(1)}:1</span> <span class="muted">needs ${need}</span>`;
+    }
+    if (t === 'accent-ink') note = `on accent <span class="${contrast(c, rgb(tk.accent)) >= 4.5 ? 'pass' : 'fail'}">${contrast(c, rgb(tk.accent)).toFixed(1)}:1</span>`;
+    if (t === 'status-ink') note = ['ok','warn','danger'].map(s => { const r = contrast(c, rgb(tk[s])); return `<span class="${r >= 4.5 ? 'pass' : r >= 3 ? '' : 'fail'}">${s} ${r.toFixed(1)}</span>`; }).join(' ');
+    return `<div class="sw"><div class="chip" style="background:var(--${t})"></div><div class="meta"><b>--${t}</b><br><code>${tk[t]}</code><br>${note}</div></div>`;
+  }).join('');
+}
+swatches(document.querySelector('.pane[data-theme="dark"]'), document.getElementById('sw-dark'));
+swatches(document.querySelector('.pane[data-theme="light"]'), document.getElementById('sw-light'));
+
+document.getElementById('typescale').innerHTML = STEPS.map(([n, px]) =>
+  `<div><code>--text-${n} · ${px}px</code><span style="font-size:var(--text-${n});font-weight:${px >= 20 ? 'var(--weight-strong)' : 'var(--weight)'}">Olivia Voldaren · $3.90</span></div>`).join('');
+document.getElementById('ruler').innerHTML = [1,2,3,4,6,8,12].map(n =>
+  `<div><code style="width:90px">--space-${n}</code><span style="width:var(--space-${n})"></span>${n * 4}px</div>`).join('');
+
+for (const id of ['spec-dark', 'spec-light']) document.getElementById(id).append(document.getElementById("specimen-tpl").content.cloneNode(true));
+
+fetch('inventory/census.json').then(r => r.json()).then(census => {
+  // A fresh palette maps by role, not by hue: what fills and inks each kind of control uses today, against what it may use.
+  const PROPOSED = {
+    button: { fill: ['accent', 'surface-2', null], ink: ['accent-ink', 'text', 'text-muted', 'danger'] },
+    select: { fill: ['surface'], ink: ['text'] },
+    field:  { fill: ['surface'], ink: ['text'] },
+    badge:  { fill: ['ok', 'warn', 'danger', 'accent-soft', 'surface-2'], ink: ['status-ink', 'accent', 'text-muted'] },
+    heading: { fill: [null], ink: ['text', 'text-muted'] },
+  };
+  const today = {};
+  for (const [sig, k] of Object.entries(census.kinds)) {
+    const p = sig.split(' | '), role = /^h\d/.test(p[0]) ? 'heading' : p[0];
+    if (!PROPOSED[role]) continue;
+    const r = today[role] ||= { fill: {}, ink: {}, kinds: 0 };
+    r.kinds++;
+    r.fill[p[5]] = (r.fill[p[5]] || 0) + k.count;
+    r.ink[p[6]] = (r.ink[p[6]] || 0) + k.count;
+  }
+  const clear = c => /rgba\(.*,\s*0\)$/.test(c);
+  const dots = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<i title="${c} · ${n}" style="background:${clear(c) ? 'transparent' : c}${clear(c) ? ';border-style:dashed' : ''}"></i>`).join('');
+  const tdots = l => l.map(t => t ? `<i title="--${t}" style="background:var(--${t})"></i>` : `<i title="none" style="background:transparent;border-style:dashed"></i>`).join('');
+  document.getElementById('mapsum').textContent = `${Object.keys(census.colours).length} colours in use today. Per kind of control, the fills and text colours in use today, and the tokens each may use instead (dashed: no fill).`;
+  document.getElementById('colmap').innerHTML = Object.keys(PROPOSED).filter(r => today[r]).map(r => {
+    const t = today[r], f = Object.keys(t.fill).length, i = Object.keys(t.ink).length;
+    return `<div class="grp"><b>${r}<span class="muted">${t.kinds} kinds today</span></b>
+      <div class="muted">fill: ${f} today → ${PROPOSED[r].fill.length}</div><div class="dots">${dots(t.fill)}</div><div class="dots" style="margin:4px 0 8px">${tdots(PROPOSED[r].fill)}</div>
+      <div class="muted">text: ${i} today → ${PROPOSED[r].ink.length}</div><div class="dots">${dots(t.ink)}</div><div class="dots" style="margin-top:4px">${tdots(PROPOSED[r].ink)}</div></div>`;
+  }).join('');
+
+  const sizes = {};
+  for (const [k, n] of Object.entries(census.fonts)) { const px = parseFloat(k); sizes[px] = (sizes[px] || 0) + n; }
+  const bySteps = {};
+  for (const [px, n] of Object.entries(sizes)) {
+    const s = STEPS.reduce((b, x) => Math.abs(x[1] - px) < Math.abs(b[1] - px) ? x : b);
+    (bySteps[s[0]] ||= []).push([+px, n]);
+  }
+  document.querySelector('#sizemap tbody').innerHTML = STEPS.filter(([n]) => bySteps[n]).map(([n, px]) => {
+    const g = bySteps[n].sort((a, b) => a[0] - b[0]);
+    return `<tr><td>--text-${n} · ${px}px</td><td>${g.map(x => +x[0].toFixed(2) + 'px').join(', ')}</td><td>${g.reduce((s, x) => s + x[1], 0).toLocaleString()}</td></tr>`;
+  }).join('');
+});
+</script>
+</body>
+</html>

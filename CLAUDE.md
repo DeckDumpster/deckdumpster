@@ -437,7 +437,8 @@ in `services/ingest.py`, which the `/api` routes and the tools (`import_list`,
 `import_order`, `import_ids`, `*_batch`) both call. Deleting a batch takes back its copies
 (`csv_import`, `manual_id`, `deck_acquire`, `jumpstart_crack`), refused once any has moved.
 Every card object (`search_cards` rows included) carries `oracle_text`, `power`/`toughness`,
-`keywords` and `min_rarity` from `mtg_collector/db/card_rules.py`.
+`keywords`, `min_rarity` and the printing's `flavor_text` (null when none) from
+`mtg_collector/db/card_rules.py`.
 `list_sets`, `get_set_cards`, `generate_booster` and `get_booster_sheets` are the read side of the
 Sets, set, /crack and /sheets pages: `set_index`, `set_browse_page`, `booster_pack` and
 `booster_sheets` serve both, and the booster tools use the server's own `PackGenerator`.
@@ -728,6 +729,13 @@ the booster pages get each card's `owned` per finish from `db/browse_cards.py`
 
 ### Rarity / set border gradients
 Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. The shared tile has its own `getSetColor`; `crack_pack.html` keeps `buildCardBadges` for its picks list only.
+
+### Design tokens
+A rebuilt page is written in `static/tokens.css`'s variables and loads `static/theme.js` in
+`<head>` before it (dark by default; `ddTheme.set('dark'|'light'|'system')`). A page that loads
+`tokens.css` comes under the lint for literal colours, type sizes and radii, as does everything it
+loads (`tests/design_lint.py`, run by `tests/test_design_lint.py`). `/static/tokens.html` shows
+the tokens in both themes.
 
 ### Price formatting
 Use `formatPrice(value)` from `shared.js` for any USD display — it returns `"$3,667.51"` (thousands separators, two decimals). Pages that don't yet import `shared.js` define an inline copy at the top of their script block. The four-decimal API-cost label in `recent.html` is the only deliberate exception.
