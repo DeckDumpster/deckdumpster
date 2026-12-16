@@ -49,6 +49,12 @@ def test_the_roles_are_split_by_zone():
         assert "tenant-master.key" not in (DEPLOY / f"{name}.service").read_text()
 
 
+def test_the_prices_unit_checks_the_lakes_age_after_the_build():
+    """sp-ef7mye: a lake that stopped advancing must fail the unit, so its alert fires."""
+    steps = [ln.split(" data ", 1)[1] for ln in _lines("mtgc-prices", "service", "ExecStart=")]
+    assert "lake-check-age" in steps[steps.index("lake-build") + 1:]
+
+
 def test_derive_touches_no_network_role():
     assert "AWS_PROFILE" not in (DEPLOY / "mtgc-derive.service").read_text()
 

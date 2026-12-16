@@ -1,8 +1,10 @@
+import argparse
 import sqlite3
 from datetime import date
 
 import pytest
 
+from mtg_collector.cli import data_cmd
 from mtg_collector.lake import iceberg_prices as lake
 from mtg_collector.lake.zone_guard import assert_clean
 
@@ -81,3 +83,79 @@ def test_catalog_columns_pass_the_guard(catalog):
 def test_partitioned_on_observed_date(catalog):
     prices, _ = lake.ensure_tables(catalog)
     assert [f.name for f in prices.spec().fields] == ["observed_date"]
+
+
+# ── The commands read the catalogue the site serves (sp-ef7mye) ──
+
+
+def _price_file(path, days):
+    c = sqlite3.connect(path)
+    c.executescript("""
+    CREATE TABLE mtgjson_uuid_map (uuid TEXT, set_code TEXT, collector_number TEXT);
+    CREATE TABLE prices (set_code TEXT, collector_number TEXT, source TEXT,
+                         price_type TEXT, price REAL, observed_at TEXT);
+    CREATE TABLE sealed_prices (tcgplayer_product_id TEXT, low_price REAL, mid_price REAL,
+        high_price REAL, market_price REAL, direct_low_price REAL, observed_at TEXT);
+    INSERT INTO mtgjson_uuid_map VALUES ('u-a','lci','1');
+    """)
+    for day in days:
+        c.execute("INSERT INTO prices VALUES ('lci','1','tcgplayer','normal',1.0,?)", (day,))
+        c.execute("INSERT INTO sealed_prices VALUES ('55',1.0,2.0,3.0,1.5,0.5,?)", (day,))
+    c.commit()
+    c.close()
+
+
+@pytest.fixture
+def served(tmp_path, monkeypatch):
+    """A retired collection.sqlite ending one day in, beside a catalogue two days ahead."""
+    retired, shared = tmp_path / "collection.sqlite", tmp_path / "shared.sqlite"
+    _price_file(retired, ["2026-10-26"])
+    _price_file(shared, ["2026-10-26", "2026-10-27", "2026-10-28"])
+    wh = tmp_path / "wh"
+    wh.mkdir()
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path))
+    monkeypatch.setenv("MTGC_SHARED_DB", str(shared))
+    monkeypatch.delenv("MTGC_DB", raising=False)
+    monkeypatch.setenv("MTGC_LAKE_CATALOG", str(tmp_path / "cat.sqlite"))
+    monkeypatch.setenv("MTGC_LAKE_WAREHOUSE", f"file://{wh}")
+    return retired, lambda: lake.open_catalog(str(tmp_path / "cat.sqlite"), f"file://{wh}")
+
+
+def _command(name):
+    parser = argparse.ArgumentParser()
+    data_cmd.register(parser.add_subparsers())
+    with pytest.raises(SystemExit) as e:
+        data_cmd._run(parser.parse_args(["data", name]))
+    return e.value.code
+
+
+def test_lake_build_lands_every_day_the_served_catalogue_holds(served, capsys):
+    assert _command("lake-build") == 0
+    assert _command("lake-verify") == 0
+    catalog = served[1]()
+    for ident in (lake.PRICES, lake.SEALED_PRICES):
+        days = catalog.load_table(ident).scan().to_arrow().column("observed_date")
+        assert sorted(days.to_pylist()) == ["2026-10-26", "2026-10-27", "2026-10-28"]
+
+
+def test_lake_verify_reports_the_days_the_lake_lacks(served, capsys):
+    retired, catalog = served
+    conn = sqlite3.connect(retired)
+    lake.build(conn, catalog())
+    conn.close()
+
+    assert _command("lake-verify") == 1
+    out = capsys.readouterr().out
+    for ident in (lake.PRICES, lake.SEALED_PRICES):
+        for day in ("2026-10-27", "2026-10-28"):
+            assert f"{ident} {day}" in out
+        assert f"{ident} 2026-10-26" not in out
+
+
+@pytest.mark.parametrize("command", ["lake-build", "lake-verify"])
+def test_lake_commands_refuse_without_the_served_catalogue(served, monkeypatch, capsys, command):
+    lake.ensure_tables(served[1]())
+    monkeypatch.delenv("MTGC_SHARED_DB")
+
+    assert _command(command) != 0
+    assert "MTGC_SHARED_DB" in capsys.readouterr().err

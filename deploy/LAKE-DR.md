@@ -9,7 +9,7 @@ pokedumpster's chain runs 06:00-07:30 on the same box; this one does not overlap
 |---|---|---|---|---|
 | land | `mtgc-land` | `mtg data land`, `fetch-edhrec`; then `lake-sync.sh raw` | `mtgc-lake` | `raw/` only; **no catalogue byte** |
 | derive | `mtgc-derive` | `mtg data derive`, `import-edhrec` | none (offline) | `shared.sqlite`, its sole writer |
-| prices | `mtgc-prices` | `import-sealed-products`, `fetch-prices`, `fetch-sealed-prices`, `lake-build`, `lake-verify`; then `lake-sync.sh raw`, `catalog` | `mtgc-lake` | `raw/`, Iceberg `prices` / `sealed_prices` |
+| prices | `mtgc-prices` | `import-sealed-products`, `fetch-prices`, `fetch-sealed-prices`, `lake-build`, `lake-check-age`, `lake-verify`; then `lake-sync.sh raw`, `catalog` | `mtgc-lake` | `raw/`, Iceberg `prices` / `sealed_prices` |
 | ship | `mtgc-ship` | `mtg lake ship` | `mtgc-tenant` | `tenant/` |
 | value | `mtgc-value` | `mtg lake value` | `mtgc-tenant` | each tenant's `collection_value_history` |
 
@@ -81,7 +81,8 @@ password manager, and the pinned litestream binary (`deploy/litestream-install.s
    `ReplayMiss` means the partition is incomplete: choose another, never the network.
 4. **Prices.** Restore `s3://<lake>/lake/catalog/` into
    `~/.local/share/mtgc-lake/<inst>/iceberg`; `mtg data lake-verify` agrees with
-   SQLite, or `mtg data lake-build` re-appends the days SQLite holds.
+   the served catalogue, or `mtg data lake-build` appends the days that catalogue
+   holds and the lake lacks. Both read `MTGC_SHARED_DB` and refuse without it.
 5. **Zone, reconciled by emit.** The zone is the source of truth for holdings and
    `zone.sqlite` is derived: `mtg lake readback` rebuilds `zone_holdings` from the
    bucket alone. A tenant whose database is newer than the zone is repaired by
