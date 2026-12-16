@@ -1192,6 +1192,17 @@ def test_a_free_copy_of_an_unlisted_card_goes_on_the_plan(world):
     assert world.get("/api/deck-builder/1")["plan"]["not_on_list"] == []
 
 
+def test_taking_a_free_copy_lists_only_that_one(world):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    world.own("bears", zone="mainboard", n=2)
+    world.plan(("bears", 1, "mainboard"))
+    world.own("bears")
+    assert _add_by_name(world, "Grizzly Bears")[1]["copy_id"]
+    assert world.expected() == [("bears", "mainboard", 2, "nonfoil")]
+    assert len(world.get("/api/deck-builder/1")["plan"]["not_on_list"]) == 1
+
+
 def test_each_add_with_no_free_copy_plans_one_more(world):
     world.card("bears", "Grizzly Bears")
     world.deck("constructed")

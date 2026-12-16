@@ -2986,7 +2986,8 @@ class DeckRepository:
                 "JOIN printings p ON p.printing_id = dc.printing_id "
                 "WHERE dc.deck_id = ? AND dc.zone = 'mainboard' AND p.oracle_id = ?",
                 (deck_id, oracle_id)).fetchone()[0]
-            more = max(planned, held) + (0 if copy else 1) - planned
+            # A copy taken lists only itself, not older copies already past the line.
+            more = int(held > planned) if copy else max(planned, held) + 1 - planned
         else:
             more = 1
         if more:
