@@ -15,6 +15,11 @@
 <style>
 /* Page layout only, in tokens. */
 .viz { --grid: color-mix(in srgb, var(--text) 10%, transparent); }
+/* The mockup's trail ends in a slash. */
+.phead .crumb::after { content: " /"; }
+/* No header actions, so their column takes no room from the facts. */
+.phead .actions:empty { display: none; }
+#empty:empty { display: none; }
 .wrap { padding: 0 var(--space-4) var(--space-12); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .wrap-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
@@ -72,12 +77,12 @@ table.t tr.bin { cursor: pointer; }
 table.t tr.bin.on { background: var(--accent-soft); }
 table.bins th:first-child { width: 120px; }
 table.bins .brief { display: none; }
-table.dear .c-rank { width: 48px; }
-table.dear .c-set { width: 130px; }
-table.dear .c-rarity { width: 64px; }
-table.dear .c-treat { width: 240px; }
-table.dear .c-owned { width: 72px; }
-table.dear .c-price { width: 96px; }
+table.dear .c-rank { width: 54px; }
+table.dear .c-set { width: 149px; }
+table.dear .c-rarity { width: 83px; }
+table.dear .c-treat { width: 144px; }
+table.dear .c-owned { width: 85px; }
+table.dear .c-price { width: 106px; }
 .more { margin-top: var(--space-2); }
 @media (hover: hover) {
   .pick .chip button:hover { color: var(--text); }
@@ -104,8 +109,8 @@ table.dear .c-price { width: 96px; }
   .panel { padding: var(--space-3); }
   .chart svg { height: 220px; }
   table.t .np { display: none; }
-  table.t th, table.t td { padding: var(--space-1) 2px; }
-  table.dear .c-owned { width: 56px; }
+  table.bins th, table.bins td { padding: var(--space-1) 2px; }
+  table.dear .c-owned { width: 64px; }
   table.bins { font-size: var(--text-xs); }
   table.bins th:first-child { width: 72px; }
   table.bins .full { display: none; }
