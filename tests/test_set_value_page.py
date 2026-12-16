@@ -109,6 +109,14 @@ class Site:
             "#chart g.bin", "gs => gs.map(g => g.getAttribute('aria-label'))")
         return [int(label.split(": ")[1].split()[0]) for label in labels]
 
+    def chart_segments(self):
+        """The series colours each bar draws, baseline up."""
+        self.button("Chart or table", "Chart")
+        return self.page.eval_on_selector_all(
+            "#chart g.bin",
+            "gs => gs.map(g => [...g.querySelectorAll('[fill^=\\'var(--series-\\']')]"
+            ".map(e => e.getAttribute('fill')))")
+
 
 def _site(browser, server, **options):  # noqa: F811
     context = browser.new_context(base_url="http://%s:%d" % server.server_address, **options)
@@ -305,6 +313,9 @@ def test_each_split_counts_its_series_in_ten_bins(site, split, series):
     assert total == _bins(0, 1, 2, 4, 5, 7, 7, 9)  # a price on an edge is in the upper bin
     assert (table or {"all": total}) == series
     assert site.chart_counts() == total
+    columns = list(table.values()) or [total]
+    assert site.chart_segments() == [
+        [f"var(--series-{j + 1})" for j, column in enumerate(columns) if column[i]] for i in range(10)]
 
 
 def test_two_sets_start_split_by_set_and_one_does_not(site):
