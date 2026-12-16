@@ -642,3 +642,81 @@ def test_each_other_way_to_start_a_deck(builder, start, then):
     page.locator("#cfrom").select_option(start)
     page.get_by_role("button", name="Create with Grand Arbiter").click()
     page.locator("#table .trow, .sheet").filter(has_text=then).first.wait_for()
+
+
+def test_each_kind_of_search_term_narrows_the_lines(builder):
+    db, page = builder
+    deck = _new_deck(db)
+    _sql(db, "INSERT INTO deck_cards (deck_id, printing_id, collection_id, zone)"
+             " SELECT ?, printing_id, id, 'mainboard' FROM collection WHERE printing_id = 'ring'", deck)
+    _plan(db, deck, "1 Sol Ring (TST) ring", "1 Counterspell (TST) counter",
+          "1 Swords to Plowshares (TST) swords", "1 Rhystic Study (TST) study")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator("#table .trow").nth(3).wait_for()
+    for term, expected in [
+            ("is:assigned", ["Sol Ring"]), ("is:free", ["Counterspell"]),
+            ("is:away", ["Swords to Plowshares"]), ("is:buy", ["Rhystic Study"]),
+            ("t:instant", ["Counterspell", "Swords to Plowshares"]), ("mv:3", ["Rhystic Study"]),
+            ("mv<2", ["Sol Ring", "Swords to Plowshares"]), ("ring", ["Sol Ring"]),
+            ("t:instant is:free", ["Counterspell"])]:
+        page.locator("#q").fill(term)
+        assert sorted(page.locator("#table .trow .nm").all_inner_texts()) == expected, term
+
+
+def test_the_deck_is_saved_bought_for_and_deleted(builder):
+    db, page = builder
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Counterspell (TST) counter", "1 Rhystic Study (TST) study")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+
+    def menu(item):
+        page.get_by_role("button", name="More", exact=True).click()
+        page.get_by_role("menuitem", name=item).click()
+
+    page.locator("#phead").get_by_role("button", name="Buy 1").click()
+    with page.expect_response(lambda r: r.url.endswith("/api/wishlist/bulk")):
+        page.get_by_role("menuitem", name="Add them to the wishlist").click()
+    assert _sql(db, "SELECT oracle_id FROM wishlist") == [("o-study",)]
+
+    menu("Basic lands…")
+    page.get_by_role("button", name="Recommended").click()
+    page.wait_for_function("+document.querySelector('[data-basic=\"Island\"]').value > 0")
+    page.get_by_role("button", name="Cancel").click()
+
+    menu("Deck details…")
+    page.locator("#f-name").fill("Renamed")
+    page.locator("#f-state").select_option("ready")
+    page.get_by_role("button", name="Save").click()
+    page.locator("#phead h1").filter(has_text="Renamed").wait_for()
+    assert _call(db, "GET", f"/api/decks/{deck}")[1]["state"] == "ready"
+
+    menu("Delete deck…")
+    page.get_by_role("button", name="Delete", exact=True).click()
+    page.wait_for_url("https://deck.test/decks")
+    assert _sql(db, "SELECT COUNT(*) FROM decks WHERE id = ?", deck) == [(0,)]
+
+
+def test_deleting_a_copy_from_its_sheet_asks_first(builder):
+    db, page = builder
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Counterspell (TST) counter")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator("#table .trow .nm").click()
+
+    def copies():
+        return _sql(db, "SELECT COUNT(*) FROM collection WHERE printing_id = 'counter'")[0][0]
+
+    def ask():
+        page.locator(".copyrow").click()
+        page.locator('[data-act="copymore"]').click()
+        page.get_by_role("menuitem", name="Delete copy…").click()
+        page.get_by_text("This cannot be undone.").wait_for()
+
+    ask()
+    page.get_by_role("button", name="Cancel").click()
+    assert copies() == 1
+    page.locator('[data-act="cs-back"]').click()
+    ask()
+    with page.expect_response(lambda r: r.request.method == "DELETE"):
+        page.get_by_role("button", name="Delete", exact=True).click()
+    assert copies() == 0

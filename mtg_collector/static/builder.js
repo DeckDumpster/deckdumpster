@@ -534,7 +534,14 @@
           else if (name === 'want' || name === 'want-one') buyFrom([{ name: card.name, set_code: card.set_code, collector_number: card.cn }], 'wish');
           else if (name.startsWith('status-')) after(() => api(`/api/collection/${held.id}/dispose`, 'POST', { new_status: name.slice(7) }));
           else if (name === 'receive') after(() => api(`/api/collection/${held.id}/receive`, 'POST'));
-          else if (name === 'delete') after(() => api(`/api/collection/${held.id}?confirm=true`, 'DELETE'));
+          else if (name === 'delete') {
+            const confirm = form('Delete copy', `<p>Delete copy #${esc(held.id)}? This cannot be undone.</p>`,
+              '<button type="button" class="btn btn-danger" id="f-delete">Delete</button>');
+            confirm.body.querySelector('#f-delete').addEventListener('click', () => {
+              confirm.sheet.close();
+              after(() => api(`/api/collection/${held.id}?confirm=true`, 'DELETE'));
+            });
+          }
           else if (name === 'go' && held) location.href = held.where.href;
           // Everything else a copy can have done to it is the card page's.
           else location.href = cardPage;
