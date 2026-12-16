@@ -2,376 +2,289 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MTG Collection Tools</title>
-<link rel="stylesheet" href="/static/site-header.css">
+<title>deckdumpster</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  min-height: 100vh;
+/* Page layout only, in tokens. */
+.home { max-width: 1180px; margin: 0 auto; padding: var(--space-4); display: grid; gap: var(--space-6); }
+.hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-6); align-items: end; }
+.hero .big { font-size: var(--text-3xl); font-weight: var(--weight-strong); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1; }
+.hero .lbl { color: var(--text-muted); font-size: var(--text-sm); margin-bottom: var(--space-1); }
+.hero .chg { font-size: var(--text-sm); color: var(--text-muted); margin-top: var(--space-2); font-variant-numeric: tabular-nums; }
+.hero .chg b { color: var(--ok); font-weight: var(--weight-strong); }
+.hero .chg b.down { color: var(--danger); }
+.spark { position: relative; height: 72px; touch-action: pan-y; }
+.spark svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.spark .tip { position: absolute; top: -6px; transform: translate(-50%, -100%); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 2px var(--space-2); font-size: var(--text-xs); white-space: nowrap; pointer-events: none; }
+.counts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); color: var(--text-muted); font-size: var(--text-sm); }
+.counts b { color: var(--text); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
+.callout { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font-size: var(--text-sm); }
+.callout .end { margin-left: auto; display: flex; gap: var(--space-2); }
+.sec h2 { margin: 0 0 var(--space-2); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); font-weight: var(--weight-strong); }
+.links { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-2); }
+.lk { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); text-decoration: none; min-height: 64px; align-content: start; }
+.lk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lk .nm { font-weight: var(--weight-strong); }
+.lk .n { color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.lk .d { grid-column: 1 / -1; color: var(--text-muted); font-size: var(--text-xs); }
+.lk .badge { height: 18px; }
+.cols2 { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--space-6); align-items: start; }
+.col { display: grid; gap: var(--space-6); }
+.recent { display: grid; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.recent a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-2); padding: var(--space-2) var(--space-3); color: var(--text); text-decoration: none; font-size: var(--text-sm); }
+.recent a + a { border-top: 1px solid var(--border); }
+.recent small { color: var(--text-muted); font-size: var(--text-xs); grid-column: 1 / -1; }
+.recent .n { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.prefs { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font-size: var(--text-sm); }
+.prefs .row { display: flex; align-items: center; gap: var(--space-3); justify-content: space-between; min-height: var(--tap); padding: 0 var(--space-3); }
+.prefs .row + .row { border-top: 1px solid var(--border); }
+.prefs .note { font-size: var(--text-xs); }
+@media (hover: hover) {
+  .lk:hover { border-color: var(--accent); }
+  .recent a:hover { background: var(--surface-2); }
 }
-.home { padding: 32px; }
-.page-header {
-  font-size: 1.6rem;
-  color: #e94560;
-  margin-bottom: 16px;
-}
-.nav-row {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  margin-bottom: 32px;
-}
-.nav-col {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex: 0 0 auto;
-}
-.nav-col a {
-  display: block;
-  padding: 10px 20px;
-  background: #16213e;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-  color: #e0e0e0;
-  text-decoration: none;
-  font-size: 0.95rem;
-  font-weight: 600;
-  transition: border-color 0.15s, background 0.15s;
-}
-.nav-col a:hover {
-  border-color: #e94560;
-  background: #1a1a3e;
-}
-.nav-col a span {
-  display: block;
-  font-size: 0.75rem;
-  font-weight: 400;
-  color: #888;
-  margin-top: 2px;
-}
-.nav-col a .badge {
-  display: inline-block;
-  background: #e94560;
-  color: #fff;
-  font-size: 0.7rem;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 8px;
-  margin-left: 6px;
-  vertical-align: middle;
-}
-.nav-col .nav-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px;
-  background: #16213e;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-}
-.nav-col .nav-group .group-label {
-  font-size: 0.7rem;
-  color: #888;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 2px 8px;
-}
-.nav-col .nav-group a {
-  padding: 7px 16px;
-  border: 1px solid transparent;
-  font-size: 0.9rem;
-  background: transparent;
-}
-.nav-col .nav-group a:hover {
-  border-color: #e94560;
-}
-.nav-col .nav-group a span {
-  font-size: 0.7rem;
-}
-.nav-subgroup {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px;
-  margin: 2px 4px;
-  background: #1a1a2e;
-  border: 1px solid #0f3460;
-  border-radius: 4px;
-}
-.nav-subgroup .sub-label {
-  font-size: 0.65rem;
-  color: #666;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 1px 6px;
-}
-.nav-subgroup a {
-  padding: 5px 12px;
-}
-
-.settings-col {
-  max-width: 320px;
-}
-.settings-col h2 {
-  font-size: 1.2rem;
-  color: #888;
-  margin-bottom: 16px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 600;
-}
-.setting-group {
-  margin-bottom: 20px;
-}
-.setting-group label.group-label {
-  display: block;
-  font-size: 0.85rem;
-  color: #888;
-  margin-bottom: 8px;
-  font-weight: 600;
-}
-.pill-row {
-  display: flex;
-  gap: 0;
-}
-.pill-row .pill {
-  padding: 8px 20px;
-  border: 1px solid #0f3460;
-  background: #16213e;
-  color: #888;
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-  user-select: none;
-}
-.pill-row .pill:first-child { border-radius: 8px 0 0 8px; }
-.pill-row .pill:last-child { border-radius: 0 8px 8px 0; }
-.pill-row .pill + .pill { border-left: none; }
-.pill-row .pill.active {
-  background: #e94560;
-  border-color: #e94560;
-  color: #fff;
-}
-.pill-row .pill:hover:not(.active) {
-  border-color: #e94560;
-  color: #e0e0e0;
-}
-
-/* Checkbox pills for multi-select */
-.check-row {
-  display: flex;
-  gap: 8px;
-}
-.check-row .pill {
-  padding: 8px 20px;
-  border: 1px solid #0f3460;
-  border-radius: 8px;
-  background: #16213e;
-  color: #888;
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-  user-select: none;
-}
-.check-row .pill.active {
-  background: #e94560;
-  border-color: #e94560;
-  color: #fff;
-}
-.check-row .pill:hover:not(.active) {
-  border-color: #e94560;
-  color: #e0e0e0;
-}
-
-.save-status {
-  font-size: 0.8rem;
-  color: #4caf50;
-  margin-top: 12px;
-  opacity: 0;
-  transition: opacity 0.3s;
-}
-.save-status.visible { opacity: 1; }
-
-@media (max-width: 768px) {
-  body { padding: 20px; }
-  .nav-row { flex-direction: column; gap: 10px; }
-  .nav-col { width: 100%; }
+@media (pointer: fine) { .prefs .row { min-height: var(--row); } }
+@media (max-width: 899px) { .cols2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 599px) {
+  .home { padding: var(--space-3); gap: var(--space-5); }
+  .hero { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .hero .big { font-size: var(--text-2xl); }
+  .links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lk { min-height: 56px; padding: var(--space-2) var(--space-3); }
+  .lk .d { display: none; }
+  .callout { flex-wrap: wrap; }
+  .callout .end { margin-left: 0; }
 }
 </style>
 </head>
 <body>
-<div class="site-header">
-  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
-  <a href="/collection">Collection</a>
-  <a href="/decks">Decks</a>
-  <a href="/cubes">Cubes</a>
-  <a href="/deck-builder">Build</a>
-  <a href="/binders">Binders</a>
-  <a href="/boxes">Boxes</a>
-  <a href="/sealed">Sealed</a>
-  <a href="/orders">Orders</a>
-  <a href="/sets">Sets</a>
-</div>
+<div class="site"></div>
 <main class="home">
-<h2 class="page-header">Tools</h2>
-
-<div class="nav-row">
-  <div class="nav-col">
-    <div class="nav-group">
-      <div class="group-label">Collection</div>
-      <a href="/collection">Cards<span>Browse with search, filters, and prices</span></a>
-      <a href="/decks">Decks<span>Organize into decks with zones</span></a>
-      <a href="/deck-builder">Deck Builder<span>Build Commander decks from your collection</span></a>
-      <a href="/cubes">Cubes<span>Card lists with held, free and to-buy counts</span></a>
-      <a href="/binders">Binders<span>Organize into binders</span></a>
-      <a href="/boxes">Boxes<span>Store cards in boxes</span></a>
-      <a href="/sealed">Sealed<span>Track boxes, bundles, and sealed decks</span></a>
-      <a href="/orders">Orders<span>Track vendor orders and mark deliveries</span></a>
-      <a href="/batches">Batches<span>View import batches from OCR, CSV, manual ID</span></a>
+  <section class="hero">
+    <div>
+      <div class="lbl" id="value-label"></div>
+      <div class="big" id="value"></div>
+      <div class="chg" id="change" hidden></div>
+    </div>
+    <div>
+      <div class="lbl" id="series-label" hidden>Card Kingdom retail</div>
+      <div class="spark" id="spark"></div>
+    </div>
+  </section>
+  <div class="counts" id="counts"></div>
+  <div class="callout" id="callout" hidden></div>
+  <div class="cols2">
+    <div class="col">
+      <section class="sec"><h2>Collection</h2><div class="links">
+        <a class="lk" href="/collection"><span class="nm">Cards</span><span class="n" id="n-cards"></span><span class="d">Every copy, searchable</span></a>
+        <a class="lk" href="/decks"><span class="nm">Decks</span><span class="n" id="n-decks"></span><span class="d">Built, planned and precons</span></a>
+        <a class="lk" href="/deck-builder"><span class="nm">Deck builder</span><span class="n"></span><span class="d">Start a Commander deck</span></a>
+        <a class="lk" href="/cubes"><span class="nm">Cubes</span><span class="n" id="n-cubes"></span><span class="d">Lists and their held copies</span></a>
+        <a class="lk" href="/binders"><span class="nm">Binders</span><span class="n" id="n-binders"></span><span class="d">Pages and pockets</span></a>
+        <a class="lk" href="/boxes"><span class="nm">Boxes</span><span class="n" id="n-boxes"></span><span class="d">Storage</span></a>
+        <a class="lk" href="/sealed"><span class="nm">Sealed</span><span class="n" id="n-sealed"></span><span class="d" id="d-sealed"></span></a>
+        <a class="lk" href="/orders"><span class="nm">Orders</span><span class="n" id="n-orders"></span><span class="d" id="d-orders"></span></a>
+        <a class="lk" href="/batches"><span class="nm">Batches</span><span class="n" id="n-batches"></span><span class="d">Every pass of adding cards</span></a>
+      </div></section>
+      <section class="sec"><h2>Add cards</h2><div class="links">
+        <a class="lk" href="/upload"><span class="nm">Photos</span><span class="n" id="n-upload"></span><span class="d">Read cards from pictures</span></a>
+        <a class="lk" href="/recent"><span class="nm">Recent photos</span><span class="n"></span><span class="d">Check what was read</span></a>
+        <a class="lk" href="/ingest-corners"><span class="nm">Corners</span><span class="n"></span><span class="d">Read a stack by its corners</span></a>
+        <a class="lk" href="/ingestor-ids"><span class="nm">By number</span><span class="n"></span><span class="d">Rarity, number and set</span></a>
+        <a class="lk" href="/ingestor-order"><span class="nm">Import an order</span><span class="n"></span><span class="d">TCGplayer or Card Kingdom</span></a>
+        <a class="lk" href="/import-csv"><span class="nm">Import a card list</span><span class="n"></span><span class="d">CSV, Moxfield, Archidekt, a deck list</span></a>
+      </div></section>
+      <section class="sec"><h2>Analysis</h2><div class="links">
+        <a class="lk" href="/crack"><span class="nm">Open a pack</span><span class="n"></span><span class="d">A virtual booster of any set</span></a>
+        <a class="lk" href="/sheets"><span class="nm">Booster sheets</span><span class="n"></span><span class="d">What a pack is made of, and the odds</span></a>
+        <a class="lk" href="/sets"><span class="nm">Sets</span><span class="n" id="n-sets"></span><span class="d">Every set, and how much you have</span></a>
+        <a class="lk" href="/set-value"><span class="nm">Set value</span><span class="n"></span><span class="d">Which sets are worth finishing</span></a>
+      </div></section>
+    </div>
+    <div class="col">
+      <section class="sec"><h2>Recent batches</h2><div class="recent" id="recent"></div></section>
+      <section class="sec"><h2>Settings</h2><div class="prefs">
+        <div class="row"><span>Card images</span><div class="seg" role="group" aria-label="Card images" id="image-display"><button type="button" data-v="crop" aria-pressed="false">Crop</button><button type="button" data-v="contain" aria-pressed="false">Whole card</button></div></div>
+        <div class="row"><span>Prices from</span><div class="seg" role="group" aria-label="Prices from" id="price-sources"><button type="button" data-v="tcg" aria-pressed="false">TCGplayer</button><button type="button" data-v="ck" aria-pressed="false">Card Kingdom</button></div></div>
+        <span class="muted note">Saved to your account.</span>
+      </div></section>
     </div>
   </div>
-
-  <div class="nav-col">
-    <div class="nav-group">
-      <div class="group-label">Analysis</div>
-      <a href="/crack">Crack-a-Pack<span>Open virtual boosters with prices</span></a>
-      <a href="/sheets">Explore Sheets<span>Booster structure and pull rates</span></a>
-      <a href="/sets">Browse Sets<span>Every set as a binder grid, with completion</span></a>
-      <a href="/set-value">Set Value<span>Value distribution across sets</span></a>
-    </div>
-  </div>
-
-  <div class="nav-col">
-    <div class="nav-group">
-      <div class="group-label">Add Cards</div>
-      <div class="nav-subgroup">
-        <div class="sub-label">OCR</div>
-        <a href="/upload">Upload<span id="upload-badge-wrap"></span></a>
-        <a href="/recent">Recent<span id="recent-badge-wrap"></span></a>
-      </div>
-      <a href="/ingest-corners">Corners<span>Photograph bottom-left corner text</span></a>
-      <a href="/ingestor-ids">Manual ID<span>Enter rarity, collector number, set code</span></a>
-      <a href="/ingestor-order">Orders<span>Import from TCGPlayer or Card Kingdom</span></a>
-      <a href="/import-csv">CSV Import<span>Import from Moxfield, Archidekt, Deckbox</span></a>
-    </div>
-  </div>
-</div>
-
-<div class="settings-col">
-  <h2>Settings</h2>
-
-  <div class="setting-group">
-    <label class="group-label">Image Display</label>
-    <div class="pill-row" id="image-display-pills">
-      <div class="pill" data-value="crop">Crop</div>
-      <div class="pill" data-value="contain">Contain</div>
-    </div>
-  </div>
-
-  <div class="setting-group">
-    <label class="group-label">Price Sources</label>
-    <div class="check-row" id="price-source-checks">
-      <div class="pill" data-value="tcg">TCG</div>
-      <div class="pill" data-value="ck">CK</div>
-    </div>
-  </div>
-
-  <div class="save-status" id="save-status">Saved</div>
-</div>
 </main>
-
+<script src="/static/components.js"></script>
 <script>
-let settings = {};
+const $ = id => document.getElementById(id);
+const esc = DD.esc;
+const n = v => Number(v).toLocaleString('en-US');
+const money = v => '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const plural = (count, word) => `${n(count)} ${word}${count === 1 ? '' : 's'}`;
+const shortDate = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const KIND = {
+  binder_click: 'Set page', deck_acquire: 'Deck acquired', ocr: 'Photos', corner: 'Corners',
+  csv_import: 'Import', manual_id: 'By number', jumpstart_crack: 'Jumpstart', sealed_open: 'Sealed opened',
+};
 
-async function loadSettings() {
-  const res = await fetch('/api/settings');
-  settings = await res.json();
-  applyToUI();
+async function read(url, options) {
+  const res = await fetch(url, options);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  return res.json();
 }
 
-function applyToUI() {
-  // Image display
-  document.querySelectorAll('#image-display-pills .pill').forEach(p => {
-    p.classList.toggle('active', p.dataset.value === settings.image_display);
-  });
-  // Price sources
+// ── The value and its last 30 days ─────────────────────────
+// The headline is collection_summary's value, priced from the first source in Settings. The history
+// holds TCGplayer market and Card Kingdom retail only, so under Card Kingdom (whose headline is
+// buylist) the line and its change stay in retail throughout.
+async function showValue(settings, summary) {
+  const history = await read('/api/collection/growth?range=30');
+  const ck = (settings.price_sources || '').split(',')[0] === 'ck';
+  $('value-label').textContent = `Your collection, at ${ck ? 'Card Kingdom buylist' : 'TCGplayer market'}`;
+  $('value').textContent = money(summary.total_value);
+  $('series-label').hidden = !ck;
+  const vals = ck ? history.ck_values : [...history.tcg_values.slice(0, -1), summary.total_value];
+  $('change').hidden = !history.dates.length;
+  $('spark').innerHTML = '';
+  if (!history.dates.length) return;
+  const change = vals.at(-1) - vals[0];
+  $('change').innerHTML = `<b class="${change < 0 ? 'down' : ''}">${change < 0 ? '−' : '+'}${money(Math.abs(change))}</b> in 30 days`;
+  drawLine(vals, history.dates.map(d => shortDate(new Date(d + 'T12:00'))));
+}
+
+// One series, one line: no legend. A pointer, or a finger, reads any day.
+function drawLine(vals, days) {
+  const W = 600, H = 72, min = Math.min(...vals), max = Math.max(...vals);
+  const x = i => i / (vals.length - 1 || 1) * W;
+  const y = v => H - 4 - (v - min) / (max - min || 1) * (H - 8);
+  const d = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+  const spark = $('spark');
+  spark.dataset.vals = vals.join(',');
+  spark.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Collection value, last 30 days: ${money(vals[0])} to ${money(vals.at(-1))}">
+    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    <line y1="0" y2="${H}" stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke" visibility="hidden"/></svg><span class="tip" hidden></span>`;
+  const cross = spark.querySelector('line'), tip = spark.querySelector('.tip');
+  const show = e => {
+    const box = spark.getBoundingClientRect();
+    const i = Math.round(Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * (vals.length - 1));
+    cross.setAttribute('x1', x(i));
+    cross.setAttribute('x2', x(i));
+    cross.setAttribute('visibility', 'visible');
+    tip.hidden = false;
+    tip.style.left = Math.max(50, Math.min(box.width - 50, x(i) / W * box.width)) + 'px';
+    tip.innerHTML = `${esc(days[i])}: <b>${money(vals[i])}</b>`;
+  };
+  spark.onpointerdown = spark.onpointermove = show;
+  // A lifted finger leaves its reading on screen; a mouse moving away takes it.
+  spark.onpointerleave = e => {
+    if (e.pointerType !== 'mouse') return;
+    tip.hidden = true;
+    cross.setAttribute('visibility', 'hidden');
+  };
+}
+
+// ── Counts and the links' figures ──────────────────────────
+async function showCounts(summary) {
+  const sets = await read('/api/sets/index');
+  const begun = sets.filter(s => s.owned_all > 0).length;
+  const finished = sets.filter(s => s.total_all > 0 && s.owned_all === s.total_all).length;
+  const fact = (count, label) => `<span><b>${n(count)}</b> ${label}</span>`;
+  $('counts').innerHTML = [
+    fact(summary.owned_copies, 'cards'),
+    fact(summary.reserved_copies, 'in decks and cubes'),
+    fact(summary.available_copies, 'free'),
+    fact(summary.decks, 'decks'),
+    `<span><b>${n(begun)}</b> sets begun, <b>${n(finished)}</b> finished</span>`,
+  ].join('');
+  $('n-cards').textContent = n(summary.owned_copies);
+  $('n-decks').textContent = n(summary.decks);
+  $('n-sets').textContent = n(sets.length);
+}
+
+async function showListCount(kind) {
+  $(`n-${kind}`).textContent = n((await read(`/api/${kind}`)).length);
+}
+
+async function showSealed() {
+  const stats = await read('/api/sealed/collection/stats');
+  $('n-sealed').textContent = n(stats.total_quantity);
+  $('d-sealed').textContent = `Worth ${money(stats.market_value)}`;
+}
+
+async function showOrders() {
+  const orders = await read('/api/orders');
+  const pending = orders.filter(o => o.ordered_count > 0);
+  const coming = pending.reduce((sum, o) => sum + o.ordered_count, 0);
+  $('n-orders').textContent = n(orders.length);
+  $('d-orders').textContent = `${n(pending.length)} awaiting delivery`;
+  if (!coming) return;
+  $('callout').innerHTML = `<span><b>${plural(coming, 'card')}</b> ${coming === 1 ? 'is on its' : 'are on their'} way, in ${plural(pending.length, 'order')}.</span>
+    <span class="end"><a class="btn" href="/orders?status=pending">See them</a></span>`;
+  $('callout').hidden = false;
+}
+
+async function showBatches() {
+  const batches = await read('/api/batches');
+  $('n-batches').textContent = n(batches.length);
+  const rows = batches.slice(0, 5).map(b => `<a href="/batches/${b.id}"><span>${esc(b.name || `Batch #${b.id}`)}</span><span class="n">${plural(b.card_count, 'card')}</span><small>${esc(KIND[b.batch_type] || b.batch_type)} · ${shortDate(new Date(b.created_at))}</small></a>`);
+  $('recent').innerHTML = `${rows.join('')}<a href="/batches"><span class="muted">All ${n(batches.length)} ${batches.length === 1 ? 'batch' : 'batches'} →</span></a>`;
+}
+
+// Photos still being read.
+async function showReading() {
+  const counts = await read('/api/ingest2/counts');
+  const reading = (counts.READY_FOR_OCR || 0) + (counts.PROCESSING || 0);
+  if (reading) $('n-upload').innerHTML = `<span class="badge" title="Photos still being read">${n(reading)} reading</span>`;
+}
+
+// ── Settings ───────────────────────────────────────────────
+function press(settings) {
+  for (const b of $('image-display').children) b.setAttribute('aria-pressed', String(b.dataset.v === settings.image_display));
   const sources = (settings.price_sources || '').split(',');
-  document.querySelectorAll('#price-source-checks .pill').forEach(p => {
-    p.classList.toggle('active', sources.includes(p.dataset.value));
-  });
+  for (const b of $('price-sources').children) b.setAttribute('aria-pressed', String(sources.includes(b.dataset.v)));
 }
 
-async function saveSetting(key, value) {
-  settings[key] = value;
-  await fetch('/api/settings', {
+async function save(change) {
+  const settings = await read('/api/settings', {
     method: 'PUT',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({[key]: value}),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
   });
-  const el = document.getElementById('save-status');
-  el.classList.add('visible');
-  setTimeout(() => el.classList.remove('visible'), 1500);
+  DD.toast('Saved');
+  return settings;
 }
 
-// Radio-style pills
-function initRadioPills(containerId, settingKey) {
-  document.querySelectorAll(`#${containerId} .pill`).forEach(pill => {
-    pill.addEventListener('click', () => {
-      document.querySelectorAll(`#${containerId} .pill`).forEach(p => p.classList.remove('active'));
-      pill.classList.add('active');
-      saveSetting(settingKey, pill.dataset.value);
-    });
-  });
-}
+$('image-display').addEventListener('click', async e => {
+  const b = e.target.closest('[data-v]');
+  if (!b) return;
+  for (const x of $('image-display').children) x.setAttribute('aria-pressed', String(x === b));
+  await save({ image_display: b.dataset.v });
+});
 
-// Checkbox-style pills
-function initCheckPills(containerId, settingKey) {
-  document.querySelectorAll(`#${containerId} .pill`).forEach(pill => {
-    pill.addEventListener('click', () => {
-      pill.classList.toggle('active');
-      const active = [];
-      document.querySelectorAll(`#${containerId} .pill.active`).forEach(p => {
-        active.push(p.dataset.value);
-      });
-      saveSetting(settingKey, active.join(','));
-    });
-  });
-}
+// Each source toggles by itself; the list is saved in the order the buttons stand.
+$('price-sources').addEventListener('click', async e => {
+  const b = e.target.closest('[data-v]');
+  if (!b) return;
+  b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+  const on = [...$('price-sources').children].filter(x => x.getAttribute('aria-pressed') === 'true');
+  const settings = await save({ price_sources: on.map(x => x.dataset.v).join(',') });
+  await showValue(settings, await read('/api/collection/summary'));
+});
 
-initRadioPills('image-display-pills', 'image_display');
-initCheckPills('price-source-checks', 'price_sources');
-
-loadSettings();
-
-// Load ingest counts for badges
-async function loadIngestCounts() {
-  try {
-    const resp = await fetch('/api/ingest2/counts');
-    const counts = await resp.json();
-    const readyForOcr = counts['READY_FOR_OCR'] || 0;
-    const processing = counts['PROCESSING'] || 0;
-    const inProgress = readyForOcr + processing;
-
-    if (inProgress > 0) {
-      document.getElementById('recent-badge-wrap').innerHTML =
-        `<span class="badge">${inProgress}</span> processing`;
-    }
-  } catch (e) {}
-}
-loadIngestCounts();
+// Each part fills as its own read answers, and a failed read leaves only its part empty.
+const settingsRead = read('/api/settings');
+const summaryRead = read('/api/collection/summary');
+settingsRead.then(press);
+Promise.all([settingsRead, summaryRead]).then(([settings, summary]) => showValue(settings, summary));
+summaryRead.then(showCounts);
+for (const kind of ['cubes', 'binders', 'boxes']) showListCount(kind);
+showSealed();
+showOrders();
+showBatches();
+showReading();
 </script>
 </body>
 </html>

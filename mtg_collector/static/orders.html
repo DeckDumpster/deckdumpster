@@ -380,6 +380,13 @@ document.getElementById('sort-order').addEventListener('change', e => {
   render();
 });
 
+// `?status=pending` opens on that filter; the home page links here with it.
+const askedStatus = new URLSearchParams(location.search).get('status');
+if (askedStatus) {
+  currentFilter = askedStatus;
+  document.querySelectorAll('#status-filter .pill').forEach(p => p.classList.toggle('active', p.dataset.status === askedStatus));
+}
+
 function showSuccess(msg) {
   const el = document.getElementById('messages');
   const div = document.createElement('div');

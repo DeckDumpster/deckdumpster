@@ -1,11 +1,6 @@
-# Scenario: Navigate to Browse Sets from the homepage
-#
-# Related:
-#   issues: []
-#   pull_requests: []
+# Scenario: Navigate to Sets from the homepage
 
 description: >
-  I can see a "Browse Sets" link in the Analysis section of the homepage
-  navigation with the subtitle "Every set as a binder grid, with completion".
-  Clicking it takes me to the set index, which lists every cached set as a
-  tile linking to that set's binder page.
+  I can see a Sets link in the Analysis section of the homepage with the
+  line 'Every set, and how much you have'. Clicking it takes me to the set
+  index, which lists every cached set as a tile linking to its binder page.
