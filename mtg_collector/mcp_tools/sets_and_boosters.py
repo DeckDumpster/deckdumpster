@@ -87,7 +87,8 @@ def _get_booster_sheets(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
         generator = _booster_source(tenant, set_code, product)
         try:
-            return booster_sheets(generator, conn, set_code, product, sheet=args.get("sheet"))
+            return booster_sheets(generator, conn, set_code, product,
+                                  sheet=args.get("sheet"), cards=args.get("cards", True))
         except UnknownSheet as e:
             raise Refusal(str(e)) from None
 
@@ -144,7 +145,11 @@ TOOLS = (
         "How a booster product is built: variants (each with its probability and how many "
         "cards it draws from each sheet) and sheets (each card with its weight, pull_rate, "
         "prices and the caller's owned copies). sheet, a sheet name as the variants' contents "
-        f"list them, returns that sheet alone, with all the variants. {_BOOSTER_HELP}",
-        _object({**_BOOSTER_PROPERTIES, "sheet": _STRING}, ("set_code", "product")),
+        "list them, returns that sheet alone, with all the variants. cards false returns "
+        "each sheet's foil, total_weight and card_count without its cards. "
+        f"{_BOOSTER_HELP}",
+        _object({**_BOOSTER_PROPERTIES, "sheet": _STRING,
+                 "cards": {"type": "boolean", "default": True}},
+                ("set_code", "product")),
         _get_booster_sheets),
 )
