@@ -270,3 +270,60 @@ def test_the_orders_page_edit_is_partial_and_an_unknown_order_is_404(world):
     r = world.client.put("/api/orders/999", json={"notes": "x"},
                          headers={"Authorization": f"Bearer {world.tokens['alice']}"})
     assert r.status_code == 404, r.text
+
+
+def _web(world, method, url, who="alice", **kwargs):
+    return world.client.request(
+        method, url, headers={"Authorization": f"Bearer {world.tokens[who]}"}, **kwargs)
+
+
+def test_the_orders_page_delete_is_refused_while_copies_are_on_their_way(world):
+    created = _order(world)
+    order_id = created["order"]["id"]
+    world.ok("receive_order", id=order_id, copy_ids=[created["copies"][0]["copy_id"]])
+    before = world.ok("get_order", id=order_id)
+    r = _web(world, "DELETE", f"/api/orders/{order_id}")
+    assert r.status_code == 409, r.text
+    assert "2 copies still ordered" in r.json()["error"]
+    assert world.ok("get_order", id=order_id) == before
+
+
+def test_the_orders_page_delete_keeps_the_copies_that_arrived(world):
+    created = _order(world)
+    order_id = created["order"]["id"]
+    world.ok("receive_order", id=order_id)
+    assert world.api("DELETE", f"/api/orders/{order_id}") == {"deleted": order_id}
+    assert world.ok("list_orders") == {"orders": []}
+    ids = ",".join(str(c["copy_id"]) for c in created["copies"])
+    assert mcp_world.query(
+        world.db, f"SELECT status, order_id FROM collection WHERE id IN ({ids})"
+    ) == [("owned", None)] * 3
+
+
+def test_the_orders_page_delete_of_an_unknown_or_anothers_order_is_404(world):
+    order_id = _order(world)["order"]["id"]
+    world.ok("receive_order", id=order_id)
+    assert _web(world, "DELETE", "/api/orders/999").status_code == 404
+    assert _web(world, "DELETE", f"/api/orders/{order_id}", who="bobby").status_code == 404
+    assert world.ok("get_order", id=order_id)["order"]["id"] == order_id
+
+
+def test_the_orders_page_add_card_makes_a_foil_only_printing_foil(world):
+    order_id = _order(world)["order"]["id"]
+    ((printing,),) = mcp_world.query(
+        world.db, "SELECT printing_id FROM printings WHERE finishes = '[\"foil\"]' LIMIT 1")
+    copy_id = world.api("POST", f"/api/orders/{order_id}/add-card",
+                        json={"printing_id": printing})["id"]
+    assert mcp_world.query(
+        world.db, "SELECT finish FROM collection WHERE id = ?", (copy_id,)) == [("foil",)]
+
+
+def test_the_orders_page_cards_carry_what_a_card_list_shows(world):
+    order_id = _order(world)["order"]["id"]
+    cards = world.api("GET", f"/api/orders/{order_id}/cards")
+    detail = world.ok("get_card", printing_id=cards[0]["printing_id"])
+    for key in ("type_line", "mana_cost", "cmc", "tcg_price", "ck_price", "ck_url"):
+        assert key in cards[0], key
+    assert cards[0]["type_line"] == detail["type_line"]
+    assert cards[0]["tcg_price"] == (
+        None if detail["tcg_price"] is None else float(detail["tcg_price"]))
