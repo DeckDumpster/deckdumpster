@@ -430,9 +430,10 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .sect .after { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
 .sect .after:empty, .sect .after:has(> .btn[hidden]:only-child) { display: none; }
 /* No copies: one quiet line where the copies would be, and the way to change that. */
-.none { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4);
+/* A section's empty state ("You have no copy of this printing"), scoped to sections so a page's own .none is not boxed. */
+.sect .none { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4);
   background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); color: var(--text-muted); }
-.none .btn { margin-left: auto; }
+.sect .none .btn { margin-left: auto; }
 .lists .lrow { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--space-3); align-items: center; min-height: var(--tap); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); }
 .lists .lrow:first-child { border-top: 0; }
 .lists .lrow .k { font-size: var(--text-xs); color: var(--text-muted); }

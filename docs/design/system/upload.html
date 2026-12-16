@@ -44,13 +44,15 @@
 .shot.busy img { opacity: .6; }
 .shot .spin { position: absolute; top: 6px; left: 6px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff6; border-top-color: #fff; animation: sp 0.8s linear infinite; }
 @keyframes sp { to { transform: rotate(360deg); } }
-.shots .none { color: var(--text-muted); font-size: var(--text-sm); padding: var(--space-4) 0; }
+/* The photos added sit in a panel like the capture beside them; on a phone neither is a panel. */
+.shots { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
+.shots .nothing { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
 .shots .next { margin-top: var(--space-3); width: 100%; }
 @media (max-width: 899px) { .up { grid-template-columns: minmax(0, 1fr); } .shotgrid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } }
 /* Phone: the camera first, the shutter at the thumb; the set hint one line; the photos a strip under it. */
 @media (max-width: 599px) {
   .up { padding: 0 var(--space-3) var(--space-12); gap: var(--space-3); }
-  .capture { padding: var(--space-3); border: 0; background: none; padding: 0; }
+  .capture, .shots { border: 0; background: none; padding: 0; }
   .drop { min-height: 0; padding: var(--space-6) var(--space-3); }
   .drop .desk { display: none; }
   .hint .field { max-width: none; flex: 1; }
@@ -142,7 +144,7 @@ function renderShots() {
       <img src="${s.url}" alt="${esc(s.name)}">${busy ? '<span class="spin"></span>' : ''}<span class="st"><span class="badge ${cls}">${l}</span></span>
       <button class="x" data-del="${i}" aria-label="Delete ${esc(s.name)}">✕</button></figure>`; }).join('')}</div>
       ${ready ? `<a class="btn btn-primary next" href="review.html">Review ${ready} →</a>` : ''}`
-    : `<p class="none">Nothing waiting. Photos you add stay here while they are read, and move to Review when they are.</p>`}`;
+    : `<p class="nothing">Nothing waiting. Photos you add stay here while they are read, and move to Review when they are.</p>`}`;
 }
 // The camera is drawn again only when it opens or closes, so a photo's progress never restarts the live view.
 function render() { renderHead(); renderShots(); $('dup').innerHTML = DUP ? `<div class="banner">Already added: <b>${esc(DUP)}</b>. Rename it or delete the stored one first.</div>` : ''; }
