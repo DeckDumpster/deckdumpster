@@ -549,6 +549,38 @@ def test_a_pick_with_no_free_copy_is_said_in_a_toast(page, store):
     expect(page.locator("#add-cards-form .error")).to_have_count(0)
 
 
+def test_a_refused_delete_is_said_in_a_toast(page, store):
+    store.refuse["/api/binders/1"] = "the binder is gone"
+    page.get_by_role("button", name="More").click()
+    page.get_by_role("menuitem", name="Delete binder").click()
+    page.click("#delete-binder")
+
+    expect(page.locator(".toast")).to_have_text("the binder is gone")
+    expect(page.locator("#delete-binder")).to_be_visible()
+
+
+def test_a_refused_read_of_a_picks_copies_is_said_in_a_toast(page):
+    page.route("**/api/collection/copies?*", lambda route: route.fulfill(
+        status=500, content_type="application/json", body='{"error": "database is locked"}'))
+    page.get_by_role("button", name="Add cards").click()
+    page.fill("#picker-search", "orni")
+    page.click("#picker-dropdown .ac-item")
+
+    expect(page.locator(".toast")).to_have_text("database is locked")
+
+
+def test_a_refused_pocket_save_is_said_in_a_toast_and_not_under_the_fields(page, store):
+    store.refuse["/api/binders/1/cards/1"] = "no such pocket"
+    sheet = _open_card(page, "Grizzly Bears")
+    _pos(sheet, "page").fill("1")
+    _pos(sheet, "page").press("Tab")
+    _pos(sheet, "slot").fill("2")
+    _pos(sheet, "slot").press("Enter")
+
+    expect(page.locator(".toast")).to_have_text("no such pocket")
+    expect(sheet.locator("#poserr")).to_have_text("")
+
+
 def test_a_pocket_picked_in_the_pages_view_is_checked_and_outlined(page):
     page.click("#selbtn")
     pocket = _pocket(page, 1, 9)

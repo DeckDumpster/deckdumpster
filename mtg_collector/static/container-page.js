@@ -295,7 +295,12 @@ function containerPage({
       <p>The ${kind} goes; its ${plural(cards.length, 'card')} stay in the collection, in no binder or box.</p>
       <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-danger" id="delete-${kind}">Delete ${kind}</button></div>`);
     sheet.el.querySelector(`#delete-${kind}`).addEventListener('click', async () => {
-      await request(api, 'DELETE');
+      try {
+        await request(api, 'DELETE');
+      } catch (e) {
+        DD.toast(e.message);
+        return;
+      }
       location.href = `/${path}`;
     });
   }
@@ -368,7 +373,13 @@ function containerPage({
     async function pick(row) {
       $('#picker-search').value = '';
       const [printingId, finish] = row.key.split('|');
-      const copies = await request(`/api/collection/copies?printing_id=${printingId}&finish=${finish}&status=owned`);
+      let copies;
+      try {
+        copies = await request(`/api/collection/copies?printing_id=${printingId}&finish=${finish}&status=owned`);
+      } catch (e) {
+        DD.toast(e.message);
+        return;
+      }
       const free = copies.filter(c => !c.deck_id && !c.cube_id && !c.binder_id && !c.box_id).map(c => c.id);
       if (!free.length) { DD.toast('No unassigned copies found'); return; }
       if (slot) picked.clear();
