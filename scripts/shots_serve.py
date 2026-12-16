@@ -129,25 +129,34 @@ def require_ok(base: str, pages: list[str]) -> None:
             raise SystemExit(f"shots: {path} answered {e.code}")
 
 
+@contextlib.contextmanager
+def serve(work: Path, db: Path, pages: list[str]):
+    """The tree's own server over `db`, once it answers; yields its address."""
+    port = free_port()
+    base = f"http://127.0.0.1:{port}"
+    env = {**os.environ, "MTGC_HOME": str(work), "MTGC_DB": str(db)}
+    for var in ("MTGC_MULTITENANT", "MTGC_HTTP_PORT", "MTGC_SHARED_DB", "ANTHROPIC_API_KEY"):
+        env.pop(var, None)
+    with photos(db, pages) as store_env:
+        server = subprocess.Popen(
+            [sys.executable, "-m", "mtg_collector", "crack-pack-server",
+             "--port", str(port), "--db", str(db)],
+            cwd=ROOT, env={**env, **store_env}, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        try:
+            wait_for(base, server)
+            yield base
+        finally:
+            server.terminate()
+            server.wait()
+
+
 def main() -> int:
     pages = [w.split("=", 1)[1] for w in os.environ["SHOTS_PAGES"].split()]
     work = Path(tempfile.mkdtemp(prefix="shots-"))
-    server = None
     try:
         db = work / "collection.sqlite"
         build_db(db, pages)
-        port = free_port()
-        base = f"http://127.0.0.1:{port}"
-        env = {**os.environ, "MTGC_HOME": str(work), "MTGC_DB": str(db)}
-        for var in ("MTGC_MULTITENANT", "MTGC_HTTP_PORT", "MTGC_SHARED_DB", "ANTHROPIC_API_KEY"):
-            env.pop(var, None)
-        with photos(db, pages) as store_env:
-            env.update(store_env)
-            server = subprocess.Popen(
-                [sys.executable, "-m", "mtg_collector", "crack-pack-server",
-                 "--port", str(port), "--db", str(db)],
-                cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-            wait_for(base, server)
+        with serve(work, db, pages) as base:
             require_ok(base, pages)
 
             # The capture script imports `playwright`; the Python package ships the same
@@ -162,9 +171,6 @@ def main() -> int:
             return subprocess.run([str(driver / "node"), str(script)], cwd=shots,
                                   env={**os.environ, "SHOTS_BASE_URL": base}).returncode
     finally:
-        if server is not None:
-            server.terminate()
-            server.wait()
         shutil.rmtree(work, ignore_errors=True)
 
 
