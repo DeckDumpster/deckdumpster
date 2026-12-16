@@ -2729,6 +2729,7 @@ class DeckRepository:
                    p.promo, p.promo_types, p.finishes,
                    card.name, card.type_line, card.mana_cost, card.cmc,
                    card.colors, card.color_identity, p.oracle_id,
+                   card.oracle_text, card.keywords, p.power, p.toughness,
                    p.layout,
                    s.set_name,
                    {_COPY_ENRICH_COLUMNS}
@@ -2882,6 +2883,7 @@ class DeckRepository:
                    p.promo, p.promo_types, p.finishes,
                    card.name, card.type_line, card.mana_cost, card.cmc,
                    card.colors, card.color_identity, p.oracle_id,
+                   card.oracle_text, card.keywords, p.power, p.toughness,
                    p.layout,
                    s.set_name,
                    {_PRINTING_ENRICH_COLUMNS}

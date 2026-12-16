@@ -7,6 +7,7 @@ Lightning Bolt and holds no copy of it, and holds a Grizzly Bears it does not pl
 To run: uv run pytest tests/test_deck_status_filter.py -v
 """
 
+import io
 import json
 import sqlite3
 from pathlib import Path
@@ -16,9 +17,11 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
+from mtg_collector.cli.page_routes import match_page_route
 from mtg_collector.db.models import (
     DECK_STATE_CONSTRUCTED,
     DECK_STATE_IDEA,
+    DECK_STATE_READY,
     DeckRepository,
 )
 from mtg_collector.db.schema import init_db
@@ -303,3 +306,625 @@ def test_an_imported_list_is_filtered_at_once(open_deck):
     page.wait_for_selector("#type-groups .line-badge")
     _choose(page, "short")
     assert _names(page) == ["Shock"]
+
+
+# ── /decks/:id on the design system (sp-em3n9v) ──
+# The page file comes from the route table; every /api request is answered by the real
+# handler, dispatched as the server dispatches it.
+
+DESKTOP = {"width": 1440, "height": 813}
+PHONE = {"width": 390, "height": 844}
+
+
+def _request(db_path, method, target, body=b""):
+    """(status, body) of one request, run through the real handler's own dispatch."""
+    def get_conn():
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    raw = (f"{method} {target} HTTP/1.1\r\nHost: deck.test\r\nContent-Type: application/json\r\n"
+           f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n").encode() + body
+    with bind(SingleTenantResolver().resolve(None)):
+        handler = bare_handler()
+        handler._get_conn = get_conn
+        handler.rfile, handler.wfile = io.BytesIO(raw), io.BytesIO()
+        handler.client_address, handler.server = ("127.0.0.1", 0), None
+        handler.handle_one_request()
+    head, _, payload = handler.wfile.getvalue().partition(b"\r\n\r\n")
+    return int(head.split()[1]), payload
+
+
+class World:
+    """A database built here, and what the handler says about it."""
+
+    def __init__(self, path):
+        self.path = path
+        conn = sqlite3.connect(path)
+        init_db(conn)
+        conn.execute("INSERT INTO sets (set_code, set_name) VALUES ('tst', 'Test Set')")
+        conn.commit()
+        conn.close()
+        self.number = 0
+
+    def run(self, sql, *args):
+        conn = sqlite3.connect(self.path)
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(sql, args).fetchall()
+        conn.commit()
+        conn.close()
+        return [tuple(r) for r in rows]
+
+    def repo(self, fn):
+        conn = sqlite3.connect(self.path)
+        conn.row_factory = sqlite3.Row
+        out = fn(DeckRepository(conn))
+        conn.commit()
+        conn.close()
+        return out
+
+    def card(self, pid, name=None, type_line="Creature — Goblin", finishes=("nonfoil",),
+             oracle=None, border="black", legality="legal", cmc=1):
+        self.number += 1
+        oracle = oracle or f"o-{pid}"
+        legal = json.dumps({"commander": legality, "standard": legality})
+        self.run(
+            "INSERT OR IGNORE INTO cards (oracle_id, name, mana_cost, cmc, type_line, colors, color_identity, legalities) "
+            "VALUES (?, ?, '{R}', ?, ?, '[\"R\"]', '[\"R\"]', ?)", oracle, name or pid, cmc, type_line, legal)
+        self.run(
+            "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes, border_color) "
+            "VALUES (?, ?, 'tst', ?, 'common', ?, ?)", pid, oracle, str(self.number), json.dumps(list(finishes)), border)
+        return pid
+
+    def deck(self, state="idea", fmt="commander", name="Burn", group=None):
+        if group:
+            self.run("INSERT INTO deck_groups (name, created_at, updated_at) VALUES (?, ?, ?)", group, NOW, NOW)
+        self.run("INSERT INTO decks (id, name, format, state_id, deck_group, created_at, updated_at) "
+                 "VALUES (1, ?, ?, ?, ?, ?, ?)",
+                 name, fmt, {**_STATES, "ready": DECK_STATE_READY}[state], group, NOW, NOW)
+
+    def own(self, pid, zone=None, finish="nonfoil", n=1):
+        ids = []
+        for _ in range(n):
+            ids.append(self.repo(lambda repo: _own(repo.conn, pid)))
+            if finish != "nonfoil":
+                self.run("UPDATE collection SET finish = ? WHERE id = ?", finish, ids[-1])
+        if zone:
+            self.repo(lambda repo: repo.add_cards(1, ids, zone=zone))
+        return ids
+
+    def plan(self, *lines):
+        cards = [{"printing_id": p, "quantity": q, "zone": z, "finish": rest[0] if rest else "nonfoil"}
+                 for p, q, z, *rest in lines]
+        self.repo(lambda repo: repo.set_expected_cards(1, cards))
+
+    def get(self, path):
+        status, body = _request(self.path, "GET", path)
+        assert status == 200, (path, status, body)
+        return json.loads(body)
+
+    def expected(self):
+        return sorted((e["printing_id"], e["zone"], e["quantity"], e["finish"])
+                      for e in self.get("/api/decks/1/expected"))
+
+    def held(self):
+        return sorted(self.run("SELECT collection_id, zone FROM deck_cards WHERE collection_id IS NOT NULL"))
+
+
+@pytest.fixture
+def world(tmp_path):
+    return World(str(tmp_path / "design.sqlite"))
+
+
+@pytest.fixture
+def visit(browser, world):
+    contexts, errors = [], []
+
+    def visit_(viewport=DESKTOP, query=""):
+        def fulfill(route):
+            request = route.request
+            url = urlparse(request.url)
+            if url.netloc != "deck.test":
+                route.abort()
+                return
+            if url.path.startswith("/api/"):
+                target = url.path + (f"?{url.query}" if url.query else "")
+                status, body = _request(world.path, request.method, target, request.post_data_buffer or b"")
+                route.fulfill(status=status, content_type="application/json", body=body)
+                return
+            if url.path == "/decks":  # where Delete leads; that page is not under test
+                route.fulfill(status=200, content_type="text/html", body="")
+                return
+            page_route = match_page_route(url.path)
+            file = (STATIC / page_route.template if page_route
+                    else STATIC / url.path.removeprefix("/static/"))
+            if not file.is_file():
+                route.fulfill(status=404, body="")
+                return
+            route.fulfill(status=200, body=file.read_bytes(),
+                          content_type=_CONTENT_TYPES.get(file.suffix, "application/octet-stream"))
+
+        ctx = browser.new_context(viewport=viewport)
+        contexts.append(ctx)
+        page = ctx.new_page()
+        page.set_default_timeout(5000)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route("**/*", fulfill)
+        page.add_init_script(
+            "window.copied = []; Object.defineProperty(navigator, 'clipboard', "
+            "{value: {writeText: async t => { window.copied.push(t); }}});")
+        page.goto("https://deck.test/decks/1" + query)
+        page.wait_for_selector("#tabs button")
+        return page
+
+    yield visit_
+    for ctx in contexts:
+        ctx.close()
+    assert not errors, errors
+
+
+def _lines(page):
+    """[(group, name, qty, standing badges)] as the List view draws them."""
+    return [tuple(line) for line in page.locator("#cards .ctable").evaluate(
+        """table => {
+            let group = '';
+            const out = [];
+            for (const node of table.children) {
+                if (node.classList.contains('tgroup')) group = node.querySelector('h2').childNodes[0].textContent;
+                if (!node.classList.contains('trow')) continue;
+                out.push([group, node.querySelector('.nm').textContent,
+                    node.querySelector('.c-qty, .c-step').textContent.replace(/[−+]/g, '').trim(),
+                    [...node.querySelectorAll('.c-standing .badge')].map(b => b.textContent).join(', ')]);
+            }
+            return out;
+        }""")]
+
+
+def _search(page, term):
+    page.locator("#q").fill(term)
+    return sorted({name for _, name, _, _ in _lines(page)}) if page.locator("#cards .ctable").count() else []
+
+
+def _toast(page, text):
+    page.locator(".toast", has_text=text).wait_for()
+
+
+def _menu(page, button, item):
+    page.locator(button).click()
+    page.locator(".menu-list [role^=menuitem]", has_text=item).click()
+
+
+def _open_line(page, name, group):
+    index = [(g, n) for g, n, _, _ in _lines(page)].index((group, name))
+    page.locator("#cards .trow .c-name").nth(index).click()
+    page.locator(".sheet .cardsheet").wait_for()
+
+
+def _move(page, name, group, to):
+    _open_line(page, name, group)
+    page.locator('.sheet [data-act="deck-zone"]').click()
+    page.locator(".popover [role=menuitem]", has_text=to).click()
+
+
+@pytest.mark.parametrize("fmt, size", [("commander", 100), ("standard", 60)])
+def test_the_header_names_the_deck_its_size_value_state_and_group(world, visit, fmt, size):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed", fmt=fmt, group="Cube packs")
+    world.own("bears", "mainboard", n=2)
+    world.run("INSERT INTO latest_prices (set_code, collector_number, source, price_type, price, observed_at) "
+              "VALUES ('tst', '1', 'tcgplayer', 'normal', 2.5, ?)", NOW)
+    page = visit()
+    assert page.locator("h1").inner_text() == "Burn"
+    facts = page.locator("#facts").inner_text()
+    for part in [f"2 of {size} cards", "$5.00", "Constructed", "Cube packs"]:
+        assert part in " ".join(facts.split()), facts
+    assert page.locator("#facts a#group").get_attribute("href") == "/deck-groups/1"
+
+
+def _record(world, pid):
+    world.run("UPDATE decks SET commander_printing_id = ?, commander_oracle_id = ?", pid, f"o-{pid}")
+
+
+@pytest.mark.parametrize("case", ["zone-only", "recorded-in-mainboard", "recorded-no-line", "two-in-zone", "none"])
+def test_the_commander_is_shown_from_the_zone_or_the_record(world, visit, case):
+    for pid, name in [("aaa", "Aaa Chief"), ("zzz", "Zzz Chief"), ("bears", "Grizzly Bears")]:
+        world.card(pid, name, "Legendary Creature — Goblin" if pid != "bears" else "Creature — Bear")
+    world.deck()
+    lines = [("bears", 1, "mainboard")]
+    if case == "zone-only":
+        lines.append(("zzz", 1, "commander"))
+    if case == "recorded-in-mainboard":
+        lines.append(("zzz", 1, "mainboard"))
+    if case == "two-in-zone":
+        lines += [("aaa", 1, "commander"), ("zzz", 1, "commander")]
+    if case in ("recorded-in-mainboard", "recorded-no-line", "two-in-zone"):
+        world.card("other", "Other")
+        _record(world, "zzz")
+    world.plan(*lines)
+    page = visit()
+    header = page.locator("#commander").inner_text()
+    if case == "none":
+        assert "No commander set" in header and page.locator("#setcmd").count() == 1
+        return
+    assert "Zzz Chief" in header and "No commander set" not in header
+    assert page.locator("#setcmd").count() == 0
+    drawn = _lines(page)
+    assert drawn[0][0] == "Commander"
+    assert [g for g, n, _, _ in drawn if n == "Zzz Chief"] == ["Commander"]
+
+
+@pytest.mark.parametrize("through", ["menu", "sheet"])
+def test_set_commander_moves_the_line_and_records_both_ids(world, visit, through):
+    world.card("aaa", "Aaa Chief", "Legendary Creature — Goblin")
+    world.card("zzz", "Zzz Chief", "Legendary Creature — Goblin")
+    world.card("sword", "Sword", "Legendary Artifact — Equipment")
+    world.card("bears", "Grizzly Bears")
+    world.deck()
+    world.plan(*[(p, 1, "mainboard") for p in ("aaa", "zzz", "sword", "bears")])
+    page = visit()
+    if through == "menu":
+        page.locator("#setcmd").click()
+        assert page.locator(".popover [role=menuitem]").all_inner_texts() == ["Aaa Chief", "Zzz Chief"]
+        page.locator(".popover [role=menuitem]", has_text="Zzz Chief").click()
+    else:
+        _open_line(page, "Zzz Chief", "Creatures")
+        page.locator('.sheet [data-act="deck-mkcmd"]').click()
+    _toast(page, "Zzz Chief is the commander")
+    assert "Zzz Chief" in page.locator("#commander").inner_text()
+    assert _lines(page)[0][:2] == ("Commander", "Zzz Chief")
+    deck = world.get("/api/decks/1")
+    assert (deck["commander_printing_id"], deck["commander_oracle_id"]) == ("zzz", "o-zzz")
+
+
+def test_moving_a_planned_line_of_an_idea_deck_keeps_its_quantity_and_finish(world, visit):
+    world.card("bolt", "Bolt", "Instant", finishes=("nonfoil", "foil"))
+    world.card("bears", "Bears")
+    world.deck(fmt="standard")
+    world.plan(("bolt", 2, "mainboard", "foil"), ("bears", 1, "mainboard"))
+    page = visit()
+    _move(page, "Bolt", "Instants", "Sideboard")
+    _toast(page, "Bolt moved to the sideboard")
+    assert ("Sideboard", "Bolt", "2", "2 to buy") in _lines(page)
+    assert world.expected() == [("bears", "mainboard", 1, "nonfoil"), ("bolt", "sideboard", 2, "foil")]
+
+
+def test_moving_onto_a_zone_that_plans_the_printing_makes_one_line(world, visit):
+    world.card("bolt", "Bolt", "Instant")
+    world.deck(fmt="standard")
+    world.plan(("bolt", 3, "mainboard"), ("bolt", 1, "sideboard"))
+    page = visit()
+    _move(page, "Bolt", "Instants", "Sideboard")
+    _toast(page, "Bolt moved to the sideboard")
+    assert [line[:3] for line in _lines(page)] == [("Sideboard", "Bolt", "4")]
+
+
+def test_moving_a_line_of_a_constructed_deck_with_no_list_moves_its_copies(world, visit):
+    world.card("bears", "Bears")
+    world.deck("constructed", fmt="standard")
+    ids = world.own("bears", "mainboard", n=2)
+    page = visit()
+    _move(page, "Bears", "Creatures", "Sideboard")
+    _toast(page, "Bears moved to the sideboard")
+    assert _lines(page) == [("Sideboard", "Bears", "2", "")]
+    assert world.held() == [(i, "sideboard") for i in ids]
+
+
+@pytest.mark.parametrize("held", ["bolt", "bolt2"])
+def test_moving_a_held_planned_line_takes_the_plan_with_it(world, visit, held):
+    world.card("bolt", "Bolt", "Instant")
+    world.card("bolt2", "Bolt", "Instant", oracle="o-bolt")
+    world.deck("constructed", fmt="standard")
+    world.own(held, "mainboard")
+    world.plan(("bolt", 1, "mainboard"))
+    page = visit()
+    before = _lines(page)
+    _move(page, "Bolt", "Instants", "Sideboard")
+    _toast(page, "Bolt moved to the sideboard")
+    assert _lines(page) == [("Sideboard", "Bolt", "1", before[0][3])]
+    assert world.expected() == [("bolt", "sideboard", 1, "nonfoil")]
+
+
+def test_moving_one_printing_of_a_planned_basic_leaves_the_other(world, visit):
+    world.card("a", "Swamp", "Basic Land — Swamp")
+    world.card("b", "Swamp", "Basic Land — Swamp", oracle="o-a")
+    world.deck("constructed", fmt="standard")
+    world.own("a", "mainboard", n=4)
+    world.own("b", "mainboard", n=4)
+    world.plan(("a", 8, "mainboard"))
+    page = visit()
+    page.locator(".trow.basics").click()
+    index = [(n, q) for _, n, q, _ in _lines(page)].index(("Swamp", "4"))
+    second = [i for i, line in enumerate(_lines(page)) if line[1] == "Swamp"][1]
+    assert index < second
+    page.locator("#cards .trow .c-name").nth(second).click()
+    page.locator('.sheet [data-act="deck-zone"]').click()
+    page.locator(".popover [role=menuitem]", has_text="Sideboard").click()
+    _toast(page, "Swamp moved to the sideboard")
+    assert _lines(page) == [("Lands", "Swamp", "4", ""), ("Sideboard", "Swamp", "4", "")]
+
+
+def test_moving_an_off_list_line_leaves_the_plan_alone(world, visit):
+    world.card("a", "Bolt", "Instant")
+    world.card("b", "Bolt", "Instant", oracle="o-a")
+    world.deck("constructed", fmt="standard")
+    world.own("a", "mainboard", n=8)
+    world.own("b", "mainboard")
+    world.plan(("a", 8, "mainboard"))
+    plan = world.expected()
+    page = visit()
+    off = [i for i, line in enumerate(_lines(page)) if line[3] == "not on list"][0]
+    page.locator("#cards .trow .c-name").nth(off).click()
+    page.locator('.sheet [data-act="deck-zone"]').click()
+    page.locator(".popover [role=menuitem]", has_text="Sideboard").click()
+    _toast(page, "Bolt moved to the sideboard")
+    assert _lines(page) == [("Instants", "Bolt", "8", ""), ("Sideboard", "Bolt", "1", "not on list")]
+    assert world.expected() == plan
+
+
+def test_a_refused_move_shows_the_servers_message_and_changes_nothing(world, visit):
+    world.card("bolt", "Bolt", "Instant", finishes=("nonfoil", "foil"))
+    world.deck(fmt="standard")
+    world.plan(("bolt", 1, "mainboard"), ("bolt", 1, "sideboard", "foil"))
+    page = visit()
+    before, plan = _lines(page), world.expected()
+    _move(page, "Bolt", "Instants", "Sideboard")
+    _toast(page, "a zone plans one finish of a printing")
+    assert (_lines(page), world.expected()) == (before, plan)
+
+
+def test_moving_to_the_commander_zone_shows_the_card_and_records_nothing(world, visit):
+    world.card("aaa", "Aaa Chief", "Legendary Creature — Goblin")
+    world.deck()
+    world.plan(("aaa", 1, "mainboard"))
+    page = visit()
+    _move(page, "Aaa Chief", "Creatures", "Commander")
+    _toast(page, "Aaa Chief moved to the commander")
+    assert "Aaa Chief" in page.locator("#commander").inner_text()
+    deck = world.get("/api/decks/1")
+    assert (deck["commander_oracle_id"], deck["commander_printing_id"]) == (None, None)
+
+
+def test_the_lines_group_by_zone_and_type_and_search_is_the_only_filter(world, visit):
+    for pid, name, kind in [("buy", "Buy", "Instant"), ("ord", "Ordered", "Instant"), ("short", "Short", "Sorcery"),
+                            ("off", "Off", "Creature — Ape"), ("cmd", "Chief", "Legendary Creature — Ape"),
+                            ("side", "Side", "Artifact")]:
+        world.card(pid, name, kind)
+    world.deck("constructed")
+    world.own("off", "mainboard")
+    world.own("cmd", "commander")
+    world.own("side", "sideboard")
+    world.own("short")
+    [ordered] = world.own("ord")
+    world.run("UPDATE collection SET status = 'ordered' WHERE id = ?", ordered)
+    world.plan(("buy", 1, "mainboard"), ("ord", 1, "mainboard"), ("short", 1, "mainboard"),
+               ("cmd", 1, "commander"), ("side", 1, "sideboard"))
+    page = visit()
+    drawn = _lines(page)
+    assert (drawn[0][:2], drawn[-1][:2]) == (("Commander", "Chief"), ("Sideboard", "Side"))
+    badges = {name: standing for _, name, _, standing in drawn}
+    assert (badges["Buy"], badges["Ordered"], badges["Short"], badges["Off"]) == (
+        "1 to buy", "1 on order", "1 short", "not on list")
+    groups = page.locator("#cards .tgroup h2").all_inner_texts()
+    assert any("Commander" in g and "1" in g for g in groups) and any("Sideboard" in g and "1" in g for g in groups)
+    assert [_search(page, t) for t in ("is:tobuy", "is:ordered", "is:short", "is:offlist")] == [
+        ["Buy"], ["Ordered"], ["Short"], ["Off"]]
+    assert _search(page, "t:creature") == ["Chief", "Off"]
+    assert page.locator("select").count() == 0
+
+
+def test_the_three_views_draw_the_lines_and_grid_keeps_its_cards_a_row(world, visit):
+    for i in range(12):
+        world.card(f"c{i}", f"Card {i:02}")
+    world.deck()
+    world.plan(*[(f"c{i}", 1, "mainboard") for i in range(12)])
+    page = visit()
+    assert page.locator("#cards .trow").count() == 12
+    page.locator('#view [data-view="compact"]').click()
+    assert page.locator("#cards .crow").count() == 12
+    page.locator('#view [data-view="images"]').click()
+    assert page.locator("#cards .tile").count() == 12
+
+    def per_row():
+        tops = page.locator("#cards .tile").evaluate_all("ts => ts.map(t => Math.round(t.getBoundingClientRect().top))")
+        return tops.count(tops[0])
+
+    assert per_row() == 6
+    page.locator("#gridsize").get_by_role("button", name="Fewer a row").click()
+    assert per_row() == 5
+    page.reload()
+    page.wait_for_selector("#cards .tile")
+    assert per_row() == 5
+
+
+def test_edit_mode_steps_swaps_and_removes_lines(world, visit):
+    world.card("bolt", "Bolt", "Instant")
+    world.card("bolt2", "Bolt", "Instant", oracle="o-bolt")
+    world.card("bears", "Bears")
+    world.deck()
+    world.plan(("bolt", 1, "mainboard"), ("bears", 1, "mainboard"))
+    page = visit()
+    page.locator("#edit").click()
+    row = page.locator(".trow", has_text="Bolt")
+    row.locator('[data-step="1"]').click()
+    page.wait_for_selector(".trow .stepper .num:text-is('2')")
+    assert ("bolt", "mainboard", 2, "nonfoil") in world.expected()
+    row.locator("[data-swap]").click()
+    page.locator('.sheet .swap-option[data-pid="bolt2"]').click()
+    page.wait_for_selector(".trow [data-swap]:has-text('TST 2')")
+    assert "bolt2" in [p for p, *_ in world.expected()]
+    page.locator(".trow", has_text="Bears").locator("[data-cut]").click()
+    page.wait_for_selector(".trow:has-text('Bears')", state="detached")
+    assert [p for p, *_ in world.expected()] == ["bolt2"]
+
+
+def test_the_stats_tab_shows_the_analysis_and_names_the_card_that_is_not_legal(world, visit):
+    world.card("bolt", "Bolt", "Instant", cmc=2)
+    world.card("banned", "Ancestral Recall", "Instant", legality="banned")
+    world.card("mountain", "Mountain", "Basic Land — Mountain")
+    world.deck(fmt="standard")
+    world.plan(("bolt", 3, "mainboard"), ("banned", 1, "mainboard"), ("mountain", 4, "mainboard"))
+    mana, valid = world.get("/api/deck-builder/1/mana-analysis"), world.get("/api/decks/1/validate")
+    page = visit()
+    assert page.locator("#facts .linkbtn").inner_text() == "1 not legal"
+    page.locator("#facts .linkbtn").click()
+    assert "Ancestral Recall" in page.locator("#p-legality").inner_text()
+    assert [p["name"] for p in valid["problems"]] == ["Ancestral Recall"]
+    assert page.locator("#p-curve .col .v").all_inner_texts() == [
+        str(mana["curve"].get(str(k), 0)) for k in range(8)]
+    assert f"{mana['land_count']} of {mana['recommended_lands']}" in page.locator("#p-lands h2").inner_text()
+    assert page.locator("#p-colours .piprows .num").first.inner_text() == str(mana["pip_counts"]["R"]["count"])
+
+
+def test_share_copies_the_collection_link_to_the_decks_cards(world, visit):
+    world.card("bears", "Bears")
+    world.card("bolt", "Bolt", "Instant")
+    world.deck()
+    world.plan(("bears", 1, "mainboard"), ("bolt", 1, "mainboard"))
+    page = visit()
+    _menu(page, "#more", "Copy a link")
+    _toast(page, "Copied!")
+    assert page.evaluate("window.copied") == ["https://deck.test/collection?cards=tst:1,tst:2&view=grid"]
+
+
+def test_an_imported_list_shows_in_the_expected_list_and_its_completeness(world, visit):
+    world.card("bears", "Bears")
+    world.card("bolt", "Bolt", "Instant")
+    world.deck("constructed", fmt="standard")
+    world.own("bears", "mainboard")
+    page = visit()
+    _menu(page, "#more", "Import expected list")
+    page.locator("#f-expected-list").fill("1 Bears (TST) 1\n1 Bolt (TST) 2")
+    page.locator("#btn-import-expected-confirm").click()
+    page.wait_for_selector(".sheet", state="detached")
+    page.locator('#tabs [data-tab="stats"]').click()
+    panel = page.locator("#p-expected").inner_text()
+    assert "1/2 present, 1 missing, 0 extra" in panel and "Bolt" in panel
+
+
+def test_materialize_is_offered_only_to_a_deck_that_is_not_constructed(world, visit):
+    world.card("bears", "Bears")
+    world.deck("ready")
+    world.plan(("bears", 1, "mainboard"))
+    world.own("bears")
+    page = visit()
+    _menu(page, "#more", "Build from my collection")
+    _toast(page, "Matched 1 card(s).")
+    assert world.get("/api/decks/1")["state"] == "constructed"
+    page.locator("#more").click()
+    assert page.locator(".popover [role=menuitem]", has_text="Build from my collection").count() == 0
+
+
+def test_add_to_collection_adds_every_expected_card_and_warns_before_a_repeat(world, visit):
+    world.card("bears", "Bears")
+    world.card("bolt", "Bolt", "Instant")
+    world.deck()
+    world.plan(("bears", 2, "mainboard"), ("bolt", 1, "mainboard"))
+    page = visit()
+    _menu(page, "#more", "Add expected cards")
+    _toast(page, "Added 3 card(s)")
+    assert world.run("SELECT COUNT(*) FROM collection") == [(3,)]
+    _menu(page, "#more", "Add expected cards")
+    assert "Add another 3?" in page.locator(".sheet").inner_text()
+    page.locator(".sheet [data-close]").click()
+    assert world.run("SELECT COUNT(*) FROM collection") == [(3,)]
+
+
+def test_delete_asks_then_removes_the_deck_and_keeps_its_copies(world, visit):
+    world.card("bears", "Bears")
+    world.deck("constructed")
+    world.own("bears", "mainboard")
+    page = visit()
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+    _menu(page, "#more", "Delete deck")
+    page.wait_for_url("https://deck.test/decks")
+    assert asked == ['Delete "Burn"? Cards will be unassigned but not deleted.']
+    assert world.run("SELECT COUNT(*) FROM decks") == [(0,)]
+    assert world.run("SELECT COUNT(*) FROM collection") == [(1,)]
+
+
+@pytest.mark.parametrize("confirm", [True, False])
+def test_bling_lists_the_better_printing_and_swaps_only_when_confirmed(world, visit, confirm):
+    world.card("plain", "Bears")
+    world.card("fancy", "Bears", oracle="o-plain", border="borderless")
+    world.deck("constructed")
+    [plain] = world.own("plain", "mainboard")
+    [fancy] = world.own("fancy")
+    page = visit()
+    _menu(page, "#more", "Bling")
+    listed = page.locator("#swaps .row-x")
+    listed.first.wait_for()
+    assert listed.count() == 1
+    assert "TST #1 → TST #2" in listed.inner_text() and "Borderless" in listed.inner_text()
+    assert world.held() == [(plain, "mainboard")]
+    page.locator(".sheet #confirm" if confirm else ".sheet [data-close]").click()
+    page.wait_for_selector(".sheet", state="detached")
+    if confirm:
+        page.wait_for_selector(".trow .c-cn:has-text('0002')")
+    assert world.held() == [(fancy if confirm else plain, "mainboard")]
+
+
+@pytest.mark.parametrize("confirm", [True, False])
+def test_release_keeps_the_deck_and_its_list_and_frees_the_copies(world, visit, confirm):
+    world.card("bears", "Bears")
+    world.deck("constructed")
+    [copy] = world.own("bears", "mainboard")
+    world.plan(("bears", 1, "mainboard"))
+    page = visit()
+    _menu(page, "#more", "Release the cards")
+    page.locator(".sheet #confirm" if confirm else ".sheet [data-close]").click()
+    if confirm:
+        _toast(page, "Released 1 card(s).")
+    assert world.held() == ([] if confirm else [(copy, "mainboard")])
+    assert world.get("/api/decks/1")["state"] == ("ready" if confirm else "constructed")
+    assert world.expected() == [("bears", "mainboard", 1, "nonfoil")]
+
+
+def test_a_phone_keeps_every_action_under_the_dots_and_one_value_a_row(world, visit):
+    world.card("bears", "A Very Long Card Name That Cannot Possibly Fit On One Phone Line")
+    world.deck("ready")
+    world.plan(("bears", 2, "mainboard"))
+    page = visit(PHONE)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert page.locator(".phead .actions .btn:visible").all_inner_texts() == ["⋯"]
+    page.locator("#more").click()
+    items = " | ".join(page.locator(".sheet [role=menuitem]").all_inner_texts())
+    for action in ["Add cards", "Edit list", "Deck details", "Copy a link", "Import expected", "Build from",
+                   "Add expected", "Bling", "Release", "Delete"]:
+        assert action in items, items
+    page.keyboard.press("Escape")
+    shown = page.locator(".trow > span:visible").evaluate_all("cells => cells.map(c => c.className)")
+    assert shown == ["c-name", "c-mana ph"]
+
+
+def test_a_columns_position_does_not_depend_on_the_names(browser, visit, world):
+    offsets = []
+    world.card("a", "Ox")
+    world.deck()
+    world.plan(("a", 1, "mainboard"))
+    for name in ["Ox", "An Enormously Long Card Name " * 4]:
+        world.run("UPDATE cards SET name = ?", name)
+        page = visit()
+        offsets.append(page.locator(".chead > span").evaluate_all("cs => cs.map(c => c.getBoundingClientRect().x)"))
+    assert offsets[0] == offsets[1]
+
+
+@pytest.mark.parametrize("viewport, rows", [(DESKTOP, 9), (PHONE, 8)])
+def test_the_list_starts_above_the_fold(world, visit, viewport, rows):
+    for i in range(12):
+        world.card(f"c{i}", f"Card {i:02}")
+    world.deck("constructed")
+    for i in range(12):
+        world.own(f"c{i}", "mainboard")
+    page = visit(viewport)
+    # the desktop image shows its ninth row cut by the fold: a row counts once its name is in view
+    visible = page.locator(".trow .nm").evaluate_all(
+        "ns => ns.filter(n => n.getBoundingClientRect().bottom <= innerHeight).length")
+    assert visible >= rows
+
+
+def test_the_page_wears_the_token_and_component_sheets(world, visit):
+    world.deck()
+    page = visit()
+    assert page.locator('link[href="/static/tokens.css"]').count() == 1
+    assert page.locator('link[href="/static/components.css"]').count() == 1
