@@ -26,9 +26,12 @@ gap and reports it (exit 3); it never ships across one.  `resolve_gap` repairs
 by re-emitting every current row and a delete for every zone row the table no
 longer holds, so the fold is right again, then steps the cursor past the hole.
 
-The three-number check (`check_tenant`): outbox rows up to the cursor, events
+The check (`check_tenant`).  Three numbers: outbox rows up to the cursor, events
 shipped, events read back.  Equal, with the fold of the outbox equal to
-zone_holdings and no open gap, or the check fails.
+zone_holdings and no open gap.  And the holdings themselves: zone_holdings with
+the unshipped outbox rows applied equals the tenant's own tables, row for row.
+Those three numbers only compare the outbox with the zone, so a row the outbox
+never held passes them.
 """
 
 import io
@@ -182,6 +185,15 @@ class ReadbackResult:
 
 
 @dataclass
+class Holdings:
+    """One source's rows: how many the zone (plus the unshipped outbox) and the tenant
+    hold, and how many row ids are on one side only or differ in content."""
+    zone: int
+    tenant: int
+    differing: int
+
+
+@dataclass
 class Check:
     database_id: str
     outbox: int
@@ -189,13 +201,15 @@ class Check:
     read_back: int
     pending: int
     folded_equal: bool
+    holdings: dict[str, Holdings]
     open_gaps: list = field(default_factory=list)
     expired: int = 0    # shipped events whose part has left the zone; the fold decides if that matters
 
     @property
     def ok(self) -> bool:
         return (self.outbox == self.shipped and self.read_back == self.shipped - self.expired
-                and self.folded_equal and not self.open_gaps)
+                and self.folded_equal and not self.open_gaps
+                and not any(h.differing for h in self.holdings.values()))
 
 
 # --- cursor and gaps -------------------------------------------------------
@@ -324,11 +338,15 @@ def resolve_gap(tenant: sqlite3.Connection, state: sqlite3.Connection, database_
     return deleted + emitted
 
 
+def backfilled(state: sqlite3.Connection, database_id: str) -> bool:
+    return state.execute(
+        "SELECT 1 FROM ship_backfill WHERE database_id = ?", (database_id,)).fetchone() is not None
+
+
 def backfill(tenant: sqlite3.Connection, state: sqlite3.Connection, database_id: str, *, again=False) -> int:
     """Append every current row to the outbox, once.  Rows that predate the
     triggers are not in it; a second backfill needs `again`."""
-    if not again and state.execute(
-            "SELECT 1 FROM ship_backfill WHERE database_id = ?", (database_id,)).fetchone():
+    if not again and backfilled(state, database_id):
         raise ZoneError(f"{database_id} was already backfilled; pass again=True to emit a second time")
     n = holdings_outbox.emit(tenant)
     state.execute(
@@ -443,9 +461,41 @@ def _subtract(need, have):
     return out
 
 
-# --- the three-number check -----------------------------------------------
+# --- the check -------------------------------------------------------------
+
+def _compare_holdings(tenant, state, database_id: str, cur: int) -> dict[str, Holdings]:
+    zone: dict[str, dict[int, dict]] = {s: {} for s in holdings_outbox.SOURCES}
+    for source, row_id, payload in state.execute(
+            "SELECT source, row_id, payload FROM zone_holdings WHERE database_id = ?", (database_id,)):
+        zone[source][row_id] = json.loads(payload)
+    for source, row_id, op, payload in tenant.execute(
+            "SELECT source, row_id, op, payload FROM holdings_outbox WHERE seq > ? ORDER BY seq", (cur,)):
+        if op == "delete":
+            zone[source].pop(row_id, None)
+        else:
+            zone[source][row_id] = json.loads(payload)
+    own = holdings_outbox.current(tenant)
+    return {
+        s: Holdings(len(zone[s]), len(own[s]),
+                    sum(zone[s].get(i) != own[s].get(i) for i in zone[s].keys() | own[s].keys()))
+        for s in holdings_outbox.SOURCES
+    }
+
 
 def check_tenant(tenant: sqlite3.Connection, state: sqlite3.Connection, database_id: str) -> Check:
+    # One read transaction, so a write landing mid-check cannot be seen by the tables
+    # and not by the outbox.
+    began = not tenant.in_transaction
+    if began:
+        tenant.execute("BEGIN")
+    try:
+        return _check(tenant, state, database_id)
+    finally:
+        if began:
+            tenant.rollback()
+
+
+def _check(tenant: sqlite3.Connection, state: sqlite3.Connection, database_id: str) -> Check:
     cur = cursor(state, database_id)
     outbox = tenant.execute("SELECT COUNT(*) FROM holdings_outbox WHERE seq <= ?", (cur,)).fetchone()[0]
     pending = tenant.execute("SELECT COUNT(*) FROM holdings_outbox WHERE seq > ?", (cur,)).fetchone()[0]
@@ -465,7 +515,7 @@ def check_tenant(tenant: sqlite3.Connection, state: sqlite3.Connection, database
             "SELECT source, row_id, payload FROM zone_holdings WHERE database_id = ?", (database_id,)):
         got.setdefault(source, {})[row_id] = json.loads(payload)
     return Check(database_id, outbox, shipped, read_back, pending, expect == got,
-                 open_gaps(state, database_id), expired)
+                 _compare_holdings(tenant, state, database_id, cur), open_gaps(state, database_id), expired)
 
 
 # --- walking tenants -------------------------------------------------------

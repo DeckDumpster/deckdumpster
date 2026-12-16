@@ -139,19 +139,50 @@ async function read(url, options) {
 // The headline is collection_summary's value, priced from the first source in Settings. The history
 // holds TCGplayer market and Card Kingdom retail only, so under Card Kingdom (whose headline is
 // buylist) the line and its change stay in retail throughout.
+// The history can be slow or fail, so the value never waits for it: its read draws the line alone.
+let historyReads = 0;
+
 async function showValue(settings, summary) {
-  const history = await read('/api/collection/growth?range=30');
   const ck = (settings.price_sources || '').split(',')[0] === 'ck';
   $('value-label').textContent = `Your collection, at ${ck ? 'Card Kingdom buylist' : 'TCGplayer market'}`;
   $('value').textContent = formatPrice(summary.total_value);
   $('series-label').hidden = !ck;
-  const vals = ck ? history.ck_values : [...history.tcg_values.slice(0, -1), summary.total_value];
-  $('change').hidden = !history.dates.length;
-  $('spark').innerHTML = '';
+
+  const mine = ++historyReads;
+  lineNote('Loading the last 30 days…');
+  let history;
+  try {
+    history = await read('/api/collection/growth?range=30');
+  } catch (error) {
+    if (mine === historyReads) lineNote('The last 30 days could not be read.');
+    throw error;
+  }
+  // A change of "Prices from" has asked again since; that read draws the line.
+  if (mine !== historyReads) return;
+  lineNote('');
   if (!history.dates.length) return;
+
+  const dates = [...history.dates];
+  const vals = [...(ck ? history.ck_values : history.tcg_values)];
+  if (!ck) {
+    // Today's value is the last point. The history's days are UTC, and may stop before today.
+    const today = new Date().toISOString().slice(0, 10);
+    if (dates.at(-1) < today) dates.push(today);
+    vals[dates.length - 1] = summary.total_value;
+  }
   const change = vals.at(-1) - vals[0];
   $('change').innerHTML = `<b class="${change < 0 ? 'down' : ''}">${change < 0 ? '−' : '+'}${formatPrice(Math.abs(change))}</b> in 30 days`;
-  drawLine(vals, history.dates.map(d => shortDate(new Date(d + 'T12:00'))));
+  $('change').hidden = false;
+  drawLine(vals, dates.map(d => shortDate(new Date(d + 'T12:00'))));
+}
+
+// The line's place without a line: its words, and nothing left to point at.
+function lineNote(text) {
+  const spark = $('spark');
+  spark.onpointerdown = spark.onpointermove = spark.onpointerleave = null;
+  delete spark.dataset.vals;
+  spark.innerHTML = text && `<span class="muted">${text}</span>`;
+  $('change').hidden = true;
 }
 
 // One series, one line: no legend. A pointer, or a finger, reads any day.

@@ -49,6 +49,12 @@ def test_the_roles_are_split_by_zone():
         assert "tenant-master.key" not in (DEPLOY / f"{name}.service").read_text()
 
 
+def test_the_prices_unit_checks_the_lakes_age_after_the_build():
+    """sp-ef7mye: a lake that stopped advancing must fail the unit, so its alert fires."""
+    steps = [ln.split(" data ", 1)[1] for ln in _lines("mtgc-prices", "service", "ExecStart=")]
+    assert "lake-check-age" in steps[steps.index("lake-build") + 1:]
+
+
 def test_derive_touches_no_network_role():
     assert "AWS_PROFILE" not in (DEPLOY / "mtgc-derive.service").read_text()
 
@@ -159,3 +165,10 @@ def test_every_chain_container_carries_the_shared_catalogue(name):
     assert runs
     for ln in runs:
         assert "-e MTGC_SHARED_DB=/data/shared.sqlite" in ln, ln
+
+
+def test_the_ship_unit_checks_the_zone_against_the_tenant_after_shipping():
+    """A difference fails the unit, so OnFailure= alerts; the check runs as the ship does."""
+    runs = _lines("mtgc-ship", "service", "ExecStart=")
+    assert [ln.split()[-2:] for ln in runs] == [["lake", "ship"], ["lake", "check"]]
+    assert runs[0].removesuffix("ship") == runs[1].removesuffix("check")
