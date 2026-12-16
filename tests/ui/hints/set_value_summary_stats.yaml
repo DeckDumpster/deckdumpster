@@ -1,21 +1,13 @@
 start_page: /set-value
 involves:
-  - "summary section #summary with .stat elements"
-  - "stat-total #stat-total (Total Cards)"
-  - "stat-priced #stat-priced (With Prices)"
-  - "stat-median #stat-median (Median)"
-  - "stat-chaff #stat-chaff (Chaff tier)"
-  - "stat-modest #stat-modest ($0.40-$2 tier)"
-  - "stat-high #stat-high ($2-$10 tier)"
-  - "stat-premium #stat-premium ($10+ tier)"
+  - "totals #stats .stat"
+  - "tier bar .tiers"
+  - "header facts .phead .stats"
 fixture_data:
   set: "blb"
   total_cards: 398
   priced_cards: 378
 notes: >
-  Navigate to /set-value. Select BLB and click Analyze. Wait for #summary
-  to be visible. Verify #stat-total shows a nonzero value. Verify
-  "Total Cards" label is present. Verify "With Prices" label is present.
-  Verify "Median" label is present. The fixture prices the catalogue
-  (de-9tb), so #stat-priced is nonzero and below #stat-total — the 20 BLB
-  printings with no nonfoil finish have no nonfoil price to show.
+  The fixture prices the catalogue (de-9tb), so the priced count is
+  nonzero and below the printings count: the printings with no nonfoil
+  finish have no nonfoil price.

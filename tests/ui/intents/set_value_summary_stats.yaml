@@ -1,11 +1,9 @@
-# Scenario: Verify summary stats row after analysis
+# Scenario: Read the totals of a set
 #
 # Related:
 #   pages: [set-value]
 
 description: >
-  After running an analysis, the summary row shows Total Cards (nonzero),
-  With Prices (nonzero, and fewer than Total Cards — the fixture leaves the
-  foil-only printings without a nonfoil price), Median as a dollar amount,
-  and four tier percentages (Chaff, Modest, High, Premium) that sum to
-  roughly 100%.
+  After choosing a set I see the printings count, how many have a price,
+  the median price in dollars, the four price tiers as shares of the
+  priced, and the value owned and to buy.

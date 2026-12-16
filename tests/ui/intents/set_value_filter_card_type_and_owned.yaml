@@ -1,10 +1,8 @@
-# Scenario: Filter by card type (Special) and owned status
+# Scenario: Narrow to special printings, then owned ones
 #
 # Related:
 #   pages: [set-value]
 
 description: >
-  After running an analysis, I can switch the Cards toggle to "Special" and
-  see Total Cards decrease. Switching the Owned toggle to "Owned" further
-  reduces the count. Switching both back to "All" restores the original
-  count. This proves card type, owned filters, and filter composition work.
+  I can type is:special and see fewer printings, add is:owned and see
+  fewer still, and clear the box to get the first count back.

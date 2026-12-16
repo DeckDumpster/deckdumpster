@@ -1,10 +1,10 @@
-# Scenario: Verify initial state of the Set Value Analysis page
+# Scenario: Verify initial state of the Set value page
 #
 # Related:
 #   pages: [set-value]
 
 description: >
-  I can load the Set Value Analysis page and see the title, a "Search
-  sets..." input, TCGplayer and Normal toggles active, Analyze button
-  disabled, and an empty state message. The filter bar, chart, summary,
-  and top cards table are all hidden.
+  I can load the Set value page and see its title, the field that adds a
+  set, TCGplayer market and Non-foil chosen, and an empty state whose
+  action puts the cursor in the set field. No search box, totals, chart or
+  list shows until a set is chosen.

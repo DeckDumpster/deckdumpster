@@ -1,10 +1,9 @@
-# Scenario: Select a set and run analysis to see results
+# Scenario: Choose a set and see its figures
 #
 # Related:
 #   pages: [set-value]
 
 description: >
-  I can focus the search input, type a partial name to filter the dropdown,
-  click a set to add it as a pill. The Analyze button enables. Clicking
-  Analyze shows a loading message, then the filter bar, chart, summary
-  stats, and top 20 table all become visible.
+  I can type part of a set's name, pick it from the list, and see a chip
+  for it with the totals, the price chart and the dearest printings, with
+  nothing else to press.

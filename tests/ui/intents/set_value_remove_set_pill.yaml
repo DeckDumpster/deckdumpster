@@ -1,9 +1,9 @@
-# Scenario: Add and remove set pills to control Analyze button state
+# Scenario: Add and remove the sets compared
 #
 # Related:
 #   pages: [set-value]
 
 description: >
-  I can select two sets and see two pills appear. Clicking the "x" on one
-  pill removes it. Removing the second pill disables the Analyze button.
-  This tests multi-select deselection and the enable/disable logic.
+  I can choose two sets and see two chips, with the chart split by set.
+  Removing one takes its printings out, and removing the last brings the
+  empty state back.
