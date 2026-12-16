@@ -19,6 +19,7 @@ from playwright.sync_api import sync_playwright
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.schema import init_db
 from tests.legacy_handler import BoundCrackPackHandler
+from tests.viewport import resize
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 #: get_cube's read of the Innistrad set cube (docs/design/cube-page/data.js on the design
@@ -283,7 +284,7 @@ def _open_card(page, oracle_id):
 
 
 def _narrow(page):
-    page.set_viewport_size({"width": 390, "height": 844})
+    resize(page, 390, 844)
 
 
 def _show_cube(page, cube, ready=".line"):
