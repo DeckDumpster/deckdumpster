@@ -7,9 +7,7 @@ Each step takes the tenant's connection and the tool's arguments, and calls what
 
 from mtg_collector.db.models import (
     BatchRepository,
-    BinderRepository,
     CollectionRepository,
-    DeckRepository,
     PrintingRepository,
     SetRepository,
 )
@@ -55,19 +53,16 @@ def _correct_lines(conn, lines: list[dict], corrections: list[dict], name_key: s
         line.update(fields, resolved=True, error=None)
 
 
-def _commit_target(conn, args: dict) -> dict:
-    """The page's assign_target and batch fields, from the tool's arguments."""
-    if "deck_id" in args and "binder_id" in args:
-        raise IngestError("give deck_id or binder_id, not both")
+def _commit_target(args: dict) -> dict:
+    """The page's assignment and batch fields, from the tool's arguments."""
+    targets = [kind for kind in ("deck", "binder", "box") if f"{kind}_id" in args]
+    if len(targets) > 1:
+        raise IngestError("give one of deck_id, binder_id or box_id, not both")
     data = {k: args[k] for k in ("product_type", "batch_set_code") if k in args}
-    if "deck_id" in args:
-        if DeckRepository(conn).get(int(args["deck_id"])) is None:
-            raise IngestError("deck not found")
-        data["assign_target"] = f"deck:{int(args['deck_id'])}"
-    if "binder_id" in args:
-        if BinderRepository(conn).get(int(args["binder_id"])) is None:
-            raise IngestError("binder not found")
-        data["assign_target"] = f"binder:{int(args['binder_id'])}"
+    for kind in targets:
+        data["assign_target"] = f"{kind}:{int(args[f'{kind}_id'])}"
+    if "deck_zone" in args:
+        data["assign_zone"] = args["deck_zone"]
     return data
 
 
@@ -85,7 +80,7 @@ def import_list(conn, args: dict) -> dict:
     result = {"format": parsed["format"], "lines": lines}
     if args.get("commit"):
         result["committed"] = ingest.commit_csv(conn, {
-            **_commit_target(conn, args),
+            **_commit_target(args),
             "format": parsed["format"],
             "cards": _resolved_cards(lines),
             "batch_name": args.get("batch_name") or f"CSV import {now_iso()[:10]}",
@@ -103,7 +98,7 @@ def import_ids(conn, args: dict) -> dict:
     result = {"lines": lines}
     if args.get("commit"):
         result["committed"] = ingest.commit_ids(conn, {
-            **_commit_target(conn, args),
+            **_commit_target(args),
             "cards": _resolved_cards(lines),
             "condition": args.get("condition", "Near Mint"),
             "batch_name": args.get("batch_name") or f"Manual ID import {now_iso()[:10]}",
@@ -161,7 +156,7 @@ def import_order(conn, args: dict) -> dict:
         if not wanted:
             raise IngestError("nothing to commit: every order is left out")
         result["committed"] = ingest.commit_order_data(conn, {
-            **_commit_target(conn, args), "orders": wanted,
+            **_commit_target(args), "orders": wanted,
             "status": args.get("status", "ordered")})
     return result
 

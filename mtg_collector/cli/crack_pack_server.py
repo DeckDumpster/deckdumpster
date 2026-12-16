@@ -1649,7 +1649,8 @@ def delete_image(conn, tenant_id, image_id):
     _log_ingest(f"Deleted image {image_id}: {img['filename']}")
 
 
-def file_ingest_images(conn, image_id=None, assign_target="") -> tuple[int, list[int]]:
+def file_ingest_images(
+        conn, image_id=None, assign_target="", assign_zone=None) -> tuple[int, list[int]]:
     """Ensure all DONE images (or the one) have collection entries, then mark INGESTED.
 
     Returns the number of images processed and the ids of the copies added.
@@ -1661,6 +1662,11 @@ def file_ingest_images(conn, image_id=None, assign_target="") -> tuple[int, list
     )
     from mtg_collector.utils import now_iso
 
+    try:
+        destination = ingest.assign_destination(
+            conn, {"assign_target": assign_target, "assign_zone": assign_zone})
+    except ingest.IngestError as e:
+        raise IngestRefused(str(e), e.status) from None
     rows = conn.execute(*_batch_ingest_query(image_id)).fetchall()
 
     printing_repo = PrintingRepository(conn)
@@ -1716,16 +1722,7 @@ def file_ingest_images(conn, image_id=None, assign_target="") -> tuple[int, list
 
     conn.commit()
 
-    # Optional deck/binder assignment
-    if assign_target and batch_collection_ids:
-        from mtg_collector.db.models import BinderRepository, DeckRepository
-        if assign_target.startswith("deck:"):
-            did = int(assign_target.split(":")[1])
-            DeckRepository(conn).add_cards(did, batch_collection_ids, zone="mainboard")
-        elif assign_target.startswith("binder:"):
-            bid = int(assign_target.split(":")[1])
-            BinderRepository(conn).add_cards(bid, batch_collection_ids)
-        conn.commit()
+    ingest.assign_copies(conn, destination, batch_collection_ids)
     _log_ingest(f"Batch ingest: processed {count} image(s)")
     return count, batch_collection_ids
 
@@ -4386,7 +4383,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         def file(conn):
             count, _ = file_ingest_images(
-                conn, data.get("image_id"), data.get("assign_target", ""))
+                conn, data.get("image_id"), data.get("assign_target", ""),
+                data.get("assign_zone"))
             return {"ok": True, "count": count}
 
         self._ingest2_run(file)

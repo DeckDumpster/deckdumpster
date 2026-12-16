@@ -41,7 +41,7 @@ from mcp_types import Tool as McpTool
 from starlette.responses import Response
 
 from mtg_collector import mcp_tools
-from mtg_collector.db.models import DECK_STATE_CONSTRUCTED, DeckRepository
+from mtg_collector.db.models import DECK_STATE_CONSTRUCTED, DECK_ZONES, DeckRepository
 from mtg_collector.services.pack_generator import PackGenerator
 from mtg_collector.tenancy.connection import tenant_connection, tenant_db_path
 
@@ -50,7 +50,7 @@ SERVER_NAME = "deckdumpster"
 #: Upload page has no limit of its own; Cloudflare, in front of the site, stops a
 #: request at 100 MB, so this is the same bound.
 MAX_REQUEST_BYTES = 100 * 1024 * 1024
-ZONES = ["mainboard", "sideboard", "commander"]
+ZONES = list(DECK_ZONES)
 MAX_CARD_BATCH = 500
 _SQLITE_INT_MAX = 2**63 - 1
 
