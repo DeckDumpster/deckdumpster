@@ -25,4 +25,4 @@
   text-decoration: none;
   cursor: pointer;
 }
-.empty-state .empty-state-action:hover { background: var(--accent, #c73651); border-color: var(--accent, #c73651); }
+.empty-state .empty-state-action:hover { background: var(--accent-hover, #c73651); border-color: var(--accent-hover, #c73651); }

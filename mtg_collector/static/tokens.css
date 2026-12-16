@@ -17,6 +17,7 @@
   /* the one accent: primary actions, focus, links, selection */
   --accent:      #8b7cff;
   --accent-ink:  #0f1012;   /* text on --accent */
+  --accent-hover: #a398ff;  /* a filled --accent control under the pointer */
   --accent-soft: #8b7cff26; /* selected rows, active segment */
 
   /* status: what happened or must happen */
@@ -118,6 +119,7 @@
   --text-muted: #5f626b;
   --accent:      #5b4be0;
   --accent-ink:  #ffffff;
+  --accent-hover: #4a3bc4;
   --accent-soft: #5b4be01f;
   --ok:     #1a7a4b;
   --warn:   #945700;

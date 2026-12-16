@@ -335,8 +335,8 @@ function renderTop(rows) {
 }
 function render() {
   renderPick();
-  // Figures show only when priced by the chosen source and finish.
-  const current = DATA.source === S.source && DATA.finish === S.finish && S.sets.some(k => DATA.sets.includes(k));
+  // Figures show only when they cover every chosen set, priced by the chosen source and finish.
+  const current = DATA.source === S.source && DATA.finish === S.finish && S.sets.every(k => DATA.sets.includes(k));
   const show = S.sets.length > 0 && current;
   $('empty').innerHTML = S.sets.length ? '' : emptyState('No analysis yet.',
     { label: 'Choose sets', onclick: "document.getElementById('set-search').focus()" });

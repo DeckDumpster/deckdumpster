@@ -193,6 +193,47 @@ def test_an_older_answer_arriving_last_does_not_replace_the_newer_figures(site):
     assert site.fact("Median price") == "$7.00"
 
 
+def test_adding_a_set_shows_no_figures_until_its_answer_arrives(site):
+    site.open("?s=aaa")
+    site.held = []
+    with site.page.expect_request("**/api/set-value-data"):
+        site.add_set("bbb")
+    assert not site.page.locator("#stats").is_visible()
+    assert site.page.locator("#loading").is_visible()
+    site.fulfil(site.held[0])
+    site.page.wait_for_function("answered === 3")
+    assert site.printings() == 9
+
+
+def test_suggestions_put_the_code_then_the_name_start_then_the_main_set_first(site):
+    def named(code, name, kind):
+        return {"set_code": code, "set_name": name, "set_type": kind, "released_at": None}
+
+    sets = [named("s01", "The Ori Vault", "expansion"), named("s02", "Oriole Tokens", "token"),
+            named("s03", "Origins", "core"), named("ori", "Zed Promos", "promo")]
+    site.page.route("**/api/sets/index", lambda route: route.fulfill(json=sets))
+    site.open("")
+    site.page.fill("#set-search", "ori")
+    codes = site.page.eval_on_selector_all("#sugg button", "bs => bs.map(b => b.dataset.addset)")
+    assert codes == ["ori", "s03", "s02", "s01"]
+
+
+def test_pointing_at_a_bar_names_its_counts_by_series(site):
+    site.open()
+    site.page.locator("#chart [data-bin='7']").hover()
+    tip = " ".join(site.page.locator("#tip").inner_text().split())
+    assert tip == "$10–20 · 2 printings Alpha Set 1 Beta Set 1"
+
+
+def test_past_eight_sets_the_series_colours_repeat(site):
+    codes = [f"s{n:02d}" for n in range(9)]
+    site.rows = [_row(c, "1", f"Card {c}", "rare", "[]", 1.5) for c in codes]
+    site.open("?" + "&".join(f"s={c}" for c in codes))
+    colours = site.page.eval_on_selector_all(
+        "#legend i", "is => is.map(i => getComputedStyle(i).backgroundColor)")
+    assert len(set(colours[:8])) == 8 and colours[8] == colours[0]
+
+
 def test_the_switches_sit_in_the_set_row_and_the_dearest_title_has_none(site):
     site.open()
     for group in ("Price source", "Finish"):
