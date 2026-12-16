@@ -876,6 +876,18 @@ def test_a_phone_shows_the_whole_search_hint_and_the_whole_status_line(page, mon
     assert columns.split()[-1] == "72px"
 
 
+def test_a_foil_tag_is_drawn_as_the_design_draws_it(page, monkeypatch):
+    monkeypatch.setitem(CARD, "finish", "foil")
+    page.reload()
+
+    tag = page.locator("#vtbody .trow .tag.foil")
+    drawn = tag.evaluate("el => { const s = getComputedStyle(el);"
+                         " return [s.fontSize, s.paddingLeft, s.backgroundImage]; }")
+
+    assert drawn[:2] == ["11px", "5px"]
+    assert drawn[2].startswith("linear-gradient(120deg, rgba(255, 138, 138, 0.333)")
+
+
 def test_the_view_toggle_shows_the_chosen_view_while_the_rows_load(browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 900})
     p = ctx.new_page()
