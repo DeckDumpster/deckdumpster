@@ -168,3 +168,9 @@ def test_the_tree_as_it_stands_passes():
     assert STATIC / "tokens.html" in covered(STATIC)
     assert STATIC / "theme.js" in covered(STATIC)
     assert [str(f) for f in lint(STATIC)] == []
+
+
+def test_a_fallback_for_a_defined_token_passes_and_any_other_is_reported(tmp_path):
+    sheet = ".a { color: var(--accent, #e94560);\n  font-size: var(--nope, 13px); border-radius: var(--radius, 6px) }"
+    tree = _tree(tmp_path, VARIABLES, **{"page.css": sheet})
+    assert _found(tree) == {("page.css", 2, "13px")}

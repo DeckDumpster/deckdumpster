@@ -29,6 +29,12 @@
      Data marks only; values and labels stay in text inks. */
   --series-1: #338ced;
   --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
   --status-ink: #0f1012;
 
   /* depth: what sits over the page; the same in both themes */
@@ -119,6 +125,12 @@
   --other:  #0f6e63;
   --series-1: #257de0;
   --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
   --status-ink: #ffffff;
   --mana-w: #9a8748;
   --mana-g: #2f8f57;
@@ -129,6 +141,14 @@
   --rarity-rare:     #8a6d10;
   --rarity-mythic:   #b44a17;
   --frame-common:   #1a1a1a;
+}
+
+/* ordered magnitude (price tiers): one hue, light to dark; the same in both themes */
+:root {
+  --ramp-1: #9dc8f7;
+  --ramp-2: #519ced;
+  --ramp-3: #2370cd;
+  --ramp-4: #0e3d7e;
 }
 
 /* foil sheen: a data effect laid over foil card images (the site's own rainbow wash) */

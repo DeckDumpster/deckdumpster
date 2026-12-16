@@ -8,8 +8,8 @@
 .empty-state {
   text-align: center;
   padding: 48px 24px;
-  color: #888;
-  font-size: 1.1rem;
+  color: var(--text-muted, #888);
+  font-size: var(--text-md, 1.1rem);
   list-style: none;
 }
 .empty-state p { margin: 0; }
@@ -17,12 +17,12 @@
   display: inline-block;
   margin-top: 16px;
   padding: 8px 14px;
-  border: 1px solid #e94560;
-  border-radius: 6px;
-  background: #e94560;
-  color: #fff;
-  font: 600 0.9rem/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  border: 1px solid var(--accent, #e94560);
+  border-radius: var(--radius, 6px);
+  background: var(--accent, #e94560);
+  color: var(--accent-ink, #fff);
+  font: var(--weight-strong, 600) var(--text-sm, 0.9rem)/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   text-decoration: none;
   cursor: pointer;
 }
-.empty-state .empty-state-action:hover { background: #c73651; border-color: #c73651; }
+.empty-state .empty-state-action:hover { background: var(--accent, #c73651); border-color: var(--accent, #c73651); }

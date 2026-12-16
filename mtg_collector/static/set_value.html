@@ -2,940 +2,457 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Set Value Analysis</title>
-<script src="/static/vendor/chart.umd.min.js"></script>
-<link rel="stylesheet" href="/static/site-header.css">
+<title>deckdumpster — set value</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/shared.css">
+<link rel="stylesheet" href="/static/components.css">
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  min-height: 100vh;
+/* Page layout only, in tokens. */
+.viz { --grid: color-mix(in srgb, var(--text) 10%, transparent); }
+.wrap { padding: 0 var(--space-4) var(--space-12); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.wrap-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+#chips { display: contents; }
+.pick .chip { display: inline-flex; gap: var(--space-1); align-items: center; }
+.pick .chip button { all: unset; cursor: pointer; padding: 0 2px; color: var(--text-muted); }
+.pick .chip button:focus-visible { outline: 2px solid var(--accent); }
+.pick .add { position: relative; }
+.pick .add .field { width: 220px; min-height: 32px; }
+.sugg { position: absolute; top: 100%; left: 0; z-index: 20; min-width: 280px; max-height: 300px; overflow: auto; margin-top: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px var(--shadow); }
+.sugg button { all: unset; box-sizing: border-box; display: flex; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); cursor: pointer; font-size: var(--text-sm); }
+.sugg button.hl { background: var(--surface-2); }
+.sugg .muted { margin-left: auto; font-size: var(--text-xs); }
+.measure { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-left: auto; }
+.toolbar.inline { position: static; padding: 0; background: none; border: 0; }
+.toolbar .search { flex: 1; max-width: 560px; position: relative; }
+.toolbar .tcount { position: absolute; right: calc(var(--tap) + var(--space-2)); top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--text-xs); color: var(--text-muted); }
+.stats4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+.stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); }
+.stat .l { font-size: var(--text-xs); color: var(--text-muted); }
+.stat .v { font-size: var(--text-lg); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
+.stat .s { font-size: var(--text-xs); color: var(--text-muted); }
+.stat.wide { grid-column: span 2; }
+.tiers { display: flex; height: 8px; border-radius: var(--radius-pill); overflow: hidden; gap: 2px; margin-top: var(--space-2); }
+.tiers i { display: block; height: 100%; }
+.tierkey { display: flex; justify-content: space-between; margin-top: var(--space-1); gap: var(--space-2); flex-wrap: wrap; }
+.tierkey i, .clegend i, .tip i { display: inline-block; width: 8px; height: 8px; border-radius: calc(var(--radius-sm) / 2); }
+.tierkey i { margin-right: 4px; }
+.tierkey b { color: var(--text); }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
+.panel-title { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; margin-bottom: var(--space-3); }
+.panel-title h2 { margin: 0; font-size: var(--text-md); }
+.panel-title .end { margin-left: auto; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.panel-title .note { font-size: var(--text-xs); }
+.clegend { display: flex; gap: var(--space-3); flex-wrap: wrap; font-size: var(--text-xs); color: var(--text-muted); margin-bottom: var(--space-2); }
+.clegend span { display: inline-flex; gap: var(--space-1); align-items: center; }
+.clegend i { width: 10px; height: 10px; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: 260px; overflow: visible; }
+.chart svg text { fill: var(--text-muted); font-size: calc(var(--text-xs) - 1px); font-family: inherit; }
+.chart .bin { cursor: pointer; }
+.chart .bin.on rect.hit { fill: var(--accent-soft); }
+.tip { position: absolute; pointer-events: none; z-index: 5; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-size: var(--text-xs); box-shadow: 0 6px 18px var(--shadow); white-space: nowrap; }
+.tip b { color: var(--text); }
+.tip .row { display: flex; gap: var(--space-2); align-items: center; }
+.binnote { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; margin-top: var(--space-2); font-size: var(--text-sm); }
+.binnote .hint { font-size: var(--text-xs); }
+table.t { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--text-sm); }
+table.t th { text-align: left; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+table.t td { padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+table.t .r { text-align: right; font-variant-numeric: tabular-nums; }
+table.t a { color: inherit; text-decoration: none; }
+table.t .tag { margin-left: 2px; }
+table.t tr.bin { cursor: pointer; }
+table.t tr.bin.on { background: var(--accent-soft); }
+table.bins th:first-child { width: 120px; }
+table.bins .brief { display: none; }
+table.dear .c-rank { width: 48px; }
+table.dear .c-set { width: 130px; }
+table.dear .c-rarity { width: 64px; }
+table.dear .c-treat { width: 240px; }
+table.dear .c-owned { width: 72px; }
+table.dear .c-price { width: 96px; }
+.more { margin-top: var(--space-2); }
+@media (hover: hover) {
+  .pick .chip button:hover { color: var(--text); }
+  .sugg button:hover { background: var(--surface-2); }
+  .chart .bin:hover rect.hit { fill: color-mix(in srgb, var(--text) 6%, transparent); }
+  .chart .bin.on:hover rect.hit { fill: var(--accent-soft); }
+  table.t a:hover { text-decoration: underline; }
 }
-.page-bar {
-  background: #16213e;
-  padding: 16px 24px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  border-bottom: 1px solid #0f3460;
+@media (max-width: 899px) {
+  .stats4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  table.dear .c-rank { width: 36px; }
+  table.dear .c-set { width: 96px; }
+  table.dear .c-rarity { width: 56px; }
+  table.dear .c-treat { width: 100px; }
+  table.dear .c-owned { width: 60px; }
+  table.dear .c-price { width: 72px; }
 }
-.page-bar a {
-  color: #e94560;
-  text-decoration: none;
-  font-size: 0.9rem;
-}
-.page-bar h2 {
-  font-size: 1.4rem;
-  color: #e94560;
-}
-.container {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 24px;
-}
-
-/* Controls row */
-.controls {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-.controls .multi-select-wrap {
-  flex: 1;
-  min-width: 250px;
-}
-.analyze-btn {
-  padding: 8px 24px;
-  background: #e94560;
-  color: #fff;
-  border: none;
-  border-radius: 4px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.analyze-btn:hover { background: #c73651; }
-.analyze-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
-/* Source/type toggles */
-.toggle-group {
-  display: flex;
-  gap: 0;
-}
-.toggle-group .pill {
-  padding: 6px 14px;
-  border: 1px solid #0f3460;
-  background: #16213e;
-  color: #888;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  user-select: none;
-}
-.toggle-group .pill:first-child { border-radius: 4px 0 0 4px; }
-.toggle-group .pill:last-child { border-radius: 0 4px 4px 0; }
-.toggle-group .pill + .pill { border-left: none; }
-.toggle-group .pill.active {
-  background: #e94560;
-  border-color: #e94560;
-  color: #fff;
-}
-.toggle-group .pill:hover:not(.active) {
-  border-color: #e94560;
-  color: #e0e0e0;
-}
-
-/* Multi-select */
-.multi-select-wrap { position: relative; }
-.multi-search-input {
-  width: 100%;
-  padding: 6px 10px;
-  border: 1px solid #0f3460;
-  border-radius: 4px;
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-size: 0.85rem;
-}
-.multi-search-input:focus { outline: 2px solid #e94560; }
-.multi-dropdown {
-  display: none;
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  max-height: 200px;
-  overflow-y: auto;
-  background: #1a1a2e;
-  border: 1px solid #0f3460;
-  border-top: none;
-  border-radius: 0 0 4px 4px;
-  z-index: 50;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.multi-dropdown.open { display: block; }
-.multi-dropdown li {
-  padding: 6px 10px;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-.multi-dropdown li:hover { background: #0f3460; }
-.multi-dropdown li.selected { color: #e94560; }
-
-/* Selected set pills */
-.selected-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-bottom: 12px;
-}
-.selected-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  background: #0f3460;
-  border: 1px solid #e94560;
-  border-radius: 12px;
-  font-size: 0.75rem;
-  color: #e0e0e0;
-}
-.selected-pill .remove-pill {
-  cursor: pointer;
-  color: #e94560;
-}
-
-/* Filter bar */
-.filter-bar {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-  padding: 12px;
-  background: #16213e;
-  border-radius: 6px;
-  border: 1px solid #0f3460;
-}
-.filter-bar label {
-  font-size: 0.8rem;
-  color: #888;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.check-row {
-  display: flex;
-  gap: 4px;
-}
-.check-row .pill {
-  padding: 4px 10px;
-  border: 1px solid #0f3460;
-  border-radius: 4px;
-  background: #16213e;
-  color: #888;
-  font-size: 0.75rem;
-  font-weight: 600;
-  cursor: pointer;
-  user-select: none;
-}
-.check-row .pill.active {
-  background: #e94560;
-  border-color: #e94560;
-  color: #fff;
-}
-.check-row .pill:hover:not(.active) {
-  border-color: #e94560;
-  color: #e0e0e0;
-}
-
-/* Summary stats */
-.summary {
-  display: flex;
-  gap: 24px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-.stat {
-  text-align: center;
-}
-.stat .value {
-  font-size: 1.4rem;
-  font-weight: 700;
-  color: #e94560;
-}
-.stat .label {
-  font-size: 0.7rem;
-  color: #888;
-  text-transform: uppercase;
-}
-
-/* Chart */
-.chart-wrap {
-  position: relative;
-  height: 500px;
-  margin-bottom: 24px;
-  background: #16213e;
-  border-radius: 6px;
-  border: 1px solid #0f3460;
-  padding: 16px;
-}
-
-/* Top cards table */
-.top-cards h3 {
-  font-size: 1rem;
-  color: #e94560;
-  margin-bottom: 8px;
-}
-.top-cards table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.85rem;
-}
-.top-cards th {
-  text-align: left;
-  padding: 6px 10px;
-  border-bottom: 2px solid #0f3460;
-  color: #888;
-  font-weight: 600;
-  font-size: 0.75rem;
-  text-transform: uppercase;
-}
-.top-cards td {
-  padding: 6px 10px;
-  border-bottom: 1px solid #0f3460;
-}
-.top-cards tr:hover { background: #0f3460; }
-.top-cards a {
-  color: #e94560;
-  text-decoration: none;
-}
-.top-cards a:hover { text-decoration: underline; }
-
-/* Treatment tags */
-.treatment-tag {
-  display: inline-block;
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-size: 0.65rem;
-  font-weight: 600;
-  background: #0f3460;
-  color: #e0e0e0;
-  margin-right: 2px;
-}
-.treatment-tag.foil { background: #8b6914; color: #fff; }
-.treatment-tag.etched { background: #5a5a8a; color: #fff; }
-.treatment-tag.borderless { background: #2d6a4f; color: #fff; }
-.treatment-tag.showcase { background: #7b2d8b; color: #fff; }
-.treatment-tag.extendedart { background: #8b4513; color: #fff; }
-.treatment-tag.fullart { background: #1a6b5a; color: #fff; }
-.treatment-tag.promo { background: #b22222; color: #fff; }
-
-/* Price filter */
-.price-filter {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.price-filter input {
-  width: 60px;
-  padding: 4px 8px;
-  border: 1px solid #0f3460;
-  border-radius: 4px;
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-size: 0.8rem;
-  text-align: right;
-}
-.price-filter input:focus { outline: 2px solid #e94560; }
-
-/* Owned count badge */
-.owned-badge {
-  display: inline-block;
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-size: 0.65rem;
-  font-weight: 600;
-  background: #2d6a4f;
-  color: #fff;
-}
-
-/* Loading */
-.loading {
-  text-align: center;
-  padding: 40px;
-  color: #888;
-  display: none;
-}
-.loading.visible { display: block; }
-
-/* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
-@media (max-width: 600px) {
-  .page-bar { padding: 12px; }
-  .container { padding: 12px; }
-  .filter-bar { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 10px; }
-  .check-row { flex-wrap: wrap; }
-  .summary { gap: 12px 16px; }
-  .chart-wrap { height: 360px; padding: 8px; }
-  .top-cards table { font-size: 0.75rem; }
-  .top-cards th, .top-cards td { padding: 6px 2px; }
-  .top-cards td:nth-child(2) { overflow-wrap: anywhere; }
-  .top-cards th { font-size: 0.6rem; text-transform: none; }
-  .treatment-tag { margin-right: 0; }
+@media (max-width: 599px) {
+  .wrap { padding: 0 var(--space-3) var(--space-12); }
+  .measure { margin-left: 0; } .measure .seg button { padding: 0 var(--space-2); font-size: var(--text-xs); }
+  .panel-title .end { margin-left: 0; width: 100%; } .panel-title .end .seg button { padding: 0 var(--space-2); font-size: var(--text-xs); }
+  .pick .add .field { width: 160px; }
+  .sugg { min-width: 240px; }
+  .panel { padding: var(--space-3); }
+  .chart svg { height: 220px; }
+  table.t .np { display: none; }
+  table.t th, table.t td { padding: var(--space-1) 2px; }
+  table.dear .c-owned { width: 56px; }
+  table.bins { font-size: var(--text-xs); }
+  table.bins th:first-child { width: 72px; }
+  table.bins .full { display: none; }
+  table.bins .brief { display: inline; }
+  /* More series than columns fit: each bin wraps, every count beside its series. */
+  table.bins.many, table.bins.many tbody { display: block; }
+  table.bins.many thead { display: none; }
+  table.bins.many tr { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); border-bottom: 1px solid var(--border); }
+  table.bins.many td { border: 0; }
+  table.bins.many td:first-child { width: 100%; font-weight: var(--weight-strong); }
+  table.bins.many td::before { content: attr(data-label) " "; color: var(--text-muted); }
+  table.bins.many td:empty { display: none; }
 }
 </style>
 </head>
 <body>
-<div class="site-header">
-  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
-  <a href="/collection">Collection</a>
-  <a href="/decks">Decks</a>
-  <a href="/cubes">Cubes</a>
-  <a href="/deck-builder">Build</a>
-  <a href="/binders">Binders</a>
-  <a href="/boxes">Boxes</a>
-  <a href="/sealed">Sealed</a>
-  <a href="/orders">Orders</a>
-  <a href="/sets">Sets</a>
-</div>
-<div class="page-bar">
-  <h2>Set Value Analysis</h2>
-</div>
+<div class="site" data-current="/sets"></div>
+<div id="phead"></div>
 
-<div class="container">
-  <!-- Controls -->
-  <div class="controls">
-    <div class="multi-select-wrap">
-      <input type="text" class="multi-search-input" id="set-search" placeholder="Search sets...">
-      <ul class="multi-dropdown" id="set-dropdown"></ul>
-    </div>
-    <div class="toggle-group" id="source-toggle">
-      <div class="pill active" data-value="tcgplayer">TCGplayer</div>
-      <div class="pill" data-value="cardkingdom">Card Kingdom</div>
-    </div>
-    <div class="toggle-group" id="type-toggle">
-      <div class="pill active" data-value="normal">Normal</div>
-      <div class="pill" data-value="foil">Foil</div>
-    </div>
-    <button class="analyze-btn" id="analyze-btn" disabled>Analyze</button>
+<main class="wrap viz">
+  <div class="pick" id="pick">
+    <span id="chips"></span>
+    <span class="add"><input class="field" id="set-search" placeholder="Add a set: name or code" autocomplete="off" aria-label="Add a set"><div class="sugg" id="sugg" hidden></div></span>
+    <span class="measure">
+      <div class="seg" id="source" role="group" aria-label="Price source"><button type="button" data-src="tcgplayer">TCGplayer market</button><button type="button" data-src="cardkingdom">CK buylist</button></div>
+      <div class="seg" id="finish" role="group" aria-label="Finish"><button type="button" data-fin="normal">Non-foil</button><button type="button" data-fin="foil">Foil</button></div>
+    </span>
   </div>
-
-  <div class="selected-pills" id="selected-pills"></div>
-
-  <!-- Filter bar -->
-  <div class="filter-bar" id="filter-bar" style="display:none;">
-    <label>Split by:</label>
-    <div class="toggle-group" id="split-toggle">
-      <div class="pill active" data-value="none">None</div>
-      <div class="pill" data-value="rarity">Rarity</div>
-      <div class="pill" data-value="color">Color</div>
-      <div class="pill" data-value="owned">Owned</div>
+  <div id="empty"></div>
+  <p class="muted" id="loading" hidden>Loading card data...</p>
+  <div class="wrap-results" id="results" hidden>
+    <div class="toolbar inline">
+      <!-- The search is the only filter: printings, ownership, price, rarity and colour are terms in it. -->
+      <div class="search"><input class="field" id="q" placeholder="Narrow (e.g. is:owned r:r price>=1)" aria-label="Narrow the printings"><span class="tcount" id="tcount"></span><button type="button" class="btn btn-icon btn-ghost help" data-act="help" aria-label="Search terms">?</button></div>
     </div>
-
-    <label>Cards:</label>
-    <div class="toggle-group" id="card-type-toggle">
-      <div class="pill active" data-value="all">All</div>
-      <div class="pill" data-value="normal">Normal</div>
-      <div class="pill" data-value="special">Special</div>
-    </div>
-
-    <label>Owned:</label>
-    <div class="toggle-group" id="owned-toggle">
-      <div class="pill active" data-value="all">All</div>
-      <div class="pill" data-value="owned">Owned</div>
-      <div class="pill" data-value="unowned">Not Owned</div>
-    </div>
-
-    <label>Price:</label>
-    <div class="price-filter">
-      <div class="toggle-group" id="price-op-toggle">
-        <div class="pill active" data-value="off">Off</div>
-        <div class="pill" data-value="gte">&ge;</div>
-        <div class="pill" data-value="lte">&le;</div>
-      </div>
-      <span>$</span><input type="number" id="price-filter-val" min="0" value="1" step="1">
-    </div>
-
-    <label>Rarity:</label>
-    <div class="check-row" id="rarity-filters">
-      <div class="pill active" data-value="common">C</div>
-      <div class="pill active" data-value="uncommon">U</div>
-      <div class="pill active" data-value="rare">R</div>
-      <div class="pill active" data-value="mythic">M</div>
-    </div>
-
-    <label>Color:</label>
-    <div class="check-row" id="color-filters">
-      <div class="pill active" data-value="W">W</div>
-      <div class="pill active" data-value="U">U</div>
-      <div class="pill active" data-value="B">B</div>
-      <div class="pill active" data-value="R">R</div>
-      <div class="pill active" data-value="G">G</div>
-      <div class="pill active" data-value="C">C</div>
-      <div class="pill active" data-value="M">Multi</div>
-    </div>
+    <div class="stats4" id="stats"></div>
+    <section class="panel">
+      <div class="panel-title"><h2>Prices</h2><span class="muted note" id="measureNote"></span>
+        <span class="end"><span class="muted note">Split by</span><div class="seg" id="split" role="group" aria-label="Split by"></div><div class="seg" id="cview" role="group" aria-label="Chart or table"><button type="button" data-cv="chart">Chart</button><button type="button" data-cv="table">Table</button></div></span></div>
+      <div class="clegend" id="legend"></div>
+      <div class="chart" id="chart"></div>
+      <div class="binnote" id="binnote"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-title"><h2 id="toph">Dearest</h2><span class="end"><div class="seg" aria-hidden="true"></div></span></div>
+      <div id="top"></div>
+    </section>
   </div>
-
-  <!-- Summary -->
-  <div class="summary" id="summary" style="display:none;">
-    <div class="stat"><div class="value" id="stat-total">0</div><div class="label">Total Cards</div></div>
-    <div class="stat"><div class="value" id="stat-priced">0</div><div class="label">With Prices</div></div>
-    <div class="stat"><div class="value" id="stat-median">$0</div><div class="label">Median</div></div>
-    <div class="stat"><div class="value" id="stat-chaff">0%</div><div class="label">&lt;$0.40 (Chaff)</div></div>
-    <div class="stat"><div class="value" id="stat-modest">0%</div><div class="label">$0.40-$2</div></div>
-    <div class="stat"><div class="value" id="stat-high">0%</div><div class="label">$2-$10</div></div>
-    <div class="stat"><div class="value" id="stat-premium">0%</div><div class="label">$10+</div></div>
-  </div>
-
-  <!-- Chart -->
-  <div class="chart-wrap" id="chart-wrap" style="display:none;">
-    <canvas id="chart"></canvas>
-  </div>
-
-  <!-- Loading -->
-  <div class="loading" id="loading">Loading card data...</div>
-
-  <!-- Empty state -->
-  <div id="empty-state"></div>
-
-  <!-- Top cards -->
-  <div class="top-cards" id="top-cards" style="display:none;">
-    <h3>Top 20 Most Valuable Cards</h3>
-    <table>
-      <thead><tr><th>#</th><th>Card</th><th>Set</th><th>CN</th><th>Rarity</th><th>Finishes</th><th>Owned</th><th>Price</th></tr></thead>
-      <tbody id="top-cards-body"></tbody>
-    </table>
-  </div>
-</div>
+</main>
 
 <script src="/static/shared.js"></script>
+<script src="/static/components.js"></script>
 <script>
-document.getElementById('empty-state').innerHTML = emptyState('No analysis yet.',
-  {label: 'Choose sets', onclick: "document.getElementById('set-search').focus()"});
-function formatPrice(value) {
-  const n = parseFloat(value);
-  if (!Number.isFinite(n)) return '$0.00';
-  return '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-}
-// State
-let allSets = [];
-let selectedSets = new Map(); // code -> name
-let allCards = [];
-let chart = null;
-
-const BINS = [
-  { label: '$0-0.10',   min: 0,    max: 0.10 },
-  { label: '$0.10-0.25', min: 0.10, max: 0.25 },
-  { label: '$0.25-0.50', min: 0.25, max: 0.50 },
-  { label: '$0.50-1',    min: 0.50, max: 1    },
-  { label: '$1-2',       min: 1,    max: 2    },
-  { label: '$2-5',       min: 2,    max: 5    },
-  { label: '$5-10',      min: 5,    max: 10   },
-  { label: '$10-20',     min: 10,   max: 20   },
-  { label: '$20-50',     min: 20,   max: 50   },
-  { label: '$50+',       min: 50,   max: Infinity },
+const $ = id => document.getElementById(id);
+const phone = matchMedia('(max-width: 599px)');
+const BINS = [[0, .1], [.1, .25], [.25, .5], [.5, 1], [1, 2], [2, 5], [5, 10], [10, 20], [20, 50], [50, Infinity]];
+const binLabel = ([a, b]) => b === Infinity ? `$${a}+` : `$${a}–${b}`;
+const TIERS = [['Under $0.40', 0, .4], ['$0.40–2', .4, 2], ['$2–10', 2, 10], ['$10+', 10, Infinity]];
+const COLORS = [['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'], ['G', 'Green'], ['C', 'Colourless'], ['M', 'Multicolour']];
+const RARITY = [['common', 'Common'], ['uncommon', 'Uncommon'], ['rare', 'Rare'], ['mythic', 'Mythic']];
+const SPLITS = [['none', 'None'], ['set', 'Set'], ['rarity', 'Rarity'], ['colour', 'Colour'], ['owned', 'Owned']];
+const SERIES_TOKENS = 8, MANY_SERIES = 7, DEAREST = 20;
+const HELP = [
+  ['is:owned', 'printings you have a copy of'], ['is:unowned', 'printings you have none of (also -is:owned)'],
+  ['is:special', 'extended art, showcase, full-art frame, borderless or promo'], ['is:normal', 'everything else'],
+  ['price>=1', 'also <=, >, < and =; leaves out printings with no price'],
+  ['r:rm', 'rarity: c u r m, any of the letters'],
+  ['c:g', 'colour: w u b r g one colour, c colourless, m multicolour, any of the letters'],
+  ['s:isd', 'one set, by code'], ['dragon', 'words of a name'],
 ];
 
-const CHART_RARITY_COLORS = {
-  common:   '#888888',
-  uncommon: '#c0c0c0',
-  rare:     '#e6c300',
-  mythic:   '#e94560',
+let SETS = [];
+// The last answer: its printings, and the price source and finish they were priced by.
+let DATA = { rows: [], source: null, finish: null, sets: [] };
+let asked = 0;
+const S = {
+  sets: new URLSearchParams(location.search).getAll('s').map(k => k.toLowerCase()),
+  source: 'tcgplayer', finish: 'normal', split: null, cview: 'chart', bin: null, top: DEAREST,
 };
 
-const COLOR_COLORS = {
-  W: '#f9faf4',
-  U: '#0e68ab',
-  B: '#665a7a',
-  R: '#d3202a',
-  G: '#00733e',
-  C: '#888888',
-  M: '#cfb53b',
+const setName = k => SETS.find(s => s.set_code === k)?.set_name || k.toUpperCase();
+const splitNow = () => S.split || (S.sets.length > 1 ? 'set' : 'none');
+const json = v => JSON.parse(v || '[]');
+const colourOf = c => { const k = json(c.colors); return k.length > 1 ? 'M' : k[0] || 'C'; };
+const special = c => json(c.frame_effects).some(e => ['extendedart', 'showcase', 'fullart'].includes(e))
+  || c.border_color === 'borderless' || !!c.promo || json(c.promo_types).length > 0;
+const treatments = c => {
+  const fe = json(c.frame_effects);
+  return [c.border_color === 'borderless' && 'BL', fe.includes('showcase') && 'SC', fe.includes('extendedart') && 'EA',
+    c.full_art && 'FA', c.promo && 'Promo',
+    ...json(c.finishes).filter(f => f !== 'nonfoil').map(f => f[0].toUpperCase() + f.slice(1))].filter(Boolean);
 };
+// An even count takes the higher of the two middle prices.
+const median = prices => prices.length ? [...prices].sort((a, b) => a - b)[prices.length >> 1] : null;
+const money = v => v == null ? '—' : v >= 100 ? `$${Math.round(v)}` : `$${v.toFixed(2)}`;
+const inBin = (c, [a, b]) => c.price != null && c.price >= a && c.price < b;
 
-const SET_PALETTE = [
-  '#e94560', '#4ecdc4', '#f7dc6f', '#8e44ad',
-  '#3498db', '#e67e22', '#2ecc71', '#e74c3c',
-];
-
-// Toggle group (exclusive)
-function initToggle(id) {
-  const el = document.getElementById(id);
-  el.querySelectorAll('.pill').forEach(pill => {
-    pill.addEventListener('click', () => {
-      el.querySelector('.pill.active')?.classList.remove('active');
-      pill.classList.add('active');
-      if (allCards.length) buildChart();
-    });
-  });
-}
-
-function getToggleValue(id) {
-  return document.getElementById(id).querySelector('.pill.active')?.dataset.value;
-}
-
-// Check row (multi-toggle)
-function initCheckRow(id) {
-  document.getElementById(id).querySelectorAll('.pill').forEach(pill => {
-    pill.addEventListener('click', () => {
-      pill.classList.toggle('active');
-      if (allCards.length) buildChart();
-    });
-  });
-}
-
-function getActiveValues(id) {
-  return [...document.getElementById(id).querySelectorAll('.pill.active')]
-    .map(p => p.dataset.value);
-}
-
-// Color classification
-function getColorCategory(colorsJson) {
-  const colors = JSON.parse(colorsJson || '[]');
-  if (colors.length === 0) return 'C';
-  if (colors.length > 1) return 'M';
-  return colors[0];
-}
-
-// Special card classification
-function isSpecial(card) {
-  const fe = JSON.parse(card.frame_effects || '[]');
-  if (fe.some(e => ['extendedart', 'showcase', 'fullart'].includes(e))) return true;
-  if (card.border_color === 'borderless') return true;
-  if (card.promo) return true;
-  const pt = JSON.parse(card.promo_types || '[]');
-  if (pt.length > 0) return true;
-  return false;
-}
-
-// Build treatment tags for table display
-function getTreatmentTags(card) {
-  const tags = [];
-  const finishes = JSON.parse(card.finishes || '[]');
-  if (finishes.includes('foil')) tags.push('<span class="treatment-tag foil">Foil</span>');
-  if (finishes.includes('etched')) tags.push('<span class="treatment-tag etched">Etched</span>');
-  if (card.border_color === 'borderless') tags.push('<span class="treatment-tag borderless">Borderless</span>');
-  const fe = JSON.parse(card.frame_effects || '[]');
-  if (fe.includes('showcase')) tags.push('<span class="treatment-tag showcase">Showcase</span>');
-  if (fe.includes('extendedart')) tags.push('<span class="treatment-tag extendedart">Extended Art</span>');
-  if (card.full_art) tags.push('<span class="treatment-tag fullart">Full Art</span>');
-  if (card.promo) tags.push('<span class="treatment-tag promo">Promo</span>');
-  return tags.join('');
-}
-
-// Multi-select for sets
-function initMultiSelect() {
-  const searchEl = document.getElementById('set-search');
-  const dropdownEl = document.getElementById('set-dropdown');
-  const pillsEl = document.getElementById('selected-pills');
-
-  function renderDropdown(filter) {
-    const q = (filter || '').toLowerCase();
-    const items = allSets.filter(s => {
-      const label = `${s.name} (${s.code})`.toLowerCase();
-      return !q || label.includes(q);
-    });
-    dropdownEl.innerHTML = '';
-    for (const s of items.slice(0, 50)) {
-      const li = document.createElement('li');
-      li.textContent = `${s.name} (${s.code.toUpperCase()})`;
-      if (selectedSets.has(s.code)) li.classList.add('selected');
-      li.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        if (selectedSets.has(s.code)) {
-          selectedSets.delete(s.code);
-        } else {
-          selectedSets.set(s.code, s.name);
-        }
-        renderPills();
-        renderDropdown(searchEl.value);
-        updateAnalyzeBtn();
-      });
-      dropdownEl.appendChild(li);
-    }
+function matches(c, t) {
+  let m;
+  if (t === 'is:owned') return c.owned > 0;
+  if (t === '-is:owned' || t === 'is:unowned') return !c.owned;
+  if (t === 'is:special') return special(c);
+  if (t === 'is:normal') return !special(c);
+  if ((m = t.match(/^price(>=|<=|>|<|=)(\d*\.?\d+)$/))) {
+    const p = c.price, v = +m[2];
+    return p != null && { '>=': p >= v, '<=': p <= v, '>': p > v, '<': p < v, '=': p === v }[m[1]];
   }
-
-  function renderPills() {
-    pillsEl.innerHTML = '';
-    for (const [code, name] of selectedSets) {
-      const pill = document.createElement('span');
-      pill.className = 'selected-pill';
-      pill.innerHTML = `${name} (${code.toUpperCase()}) <span class="remove-pill">&times;</span>`;
-      pill.querySelector('.remove-pill').addEventListener('click', () => {
-        selectedSets.delete(code);
-        renderPills();
-        renderDropdown(searchEl.value);
-        updateAnalyzeBtn();
-      });
-      pillsEl.appendChild(pill);
-    }
-  }
-
-  searchEl.addEventListener('focus', () => {
-    renderDropdown(searchEl.value);
-    dropdownEl.classList.add('open');
-  });
-  searchEl.addEventListener('input', () => {
-    renderDropdown(searchEl.value);
-    dropdownEl.classList.add('open');
-  });
-  searchEl.addEventListener('blur', () => {
-    setTimeout(() => dropdownEl.classList.remove('open'), 150);
-  });
+  if ((m = t.match(/^r:([curm]+)$/))) return m[1].includes(c.rarity[0]);
+  if ((m = t.match(/^c:([wubrgcm]+)$/))) return m[1].includes(colourOf(c).toLowerCase());
+  if ((m = t.match(/^s:(.+)$/))) return c.set_code === m[1];
+  return c.name.toLowerCase().includes(t);
 }
-
-function updateAnalyzeBtn() {
-  document.getElementById('analyze-btn').disabled = selectedSets.size === 0;
+function visible() {
+  const terms = $('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return DATA.rows.filter(c => S.sets.includes(c.set_code) && terms.every(t => matches(c, t)));
 }
-
-// Fetch sets on load
-async function loadSets() {
-  const resp = await fetch('/api/cached-sets');
-  allSets = await resp.json();
-  initMultiSelect();
+function series() {
+  return {
+    none: [{ k: 'all', label: 'Printings', test: () => true }],
+    set: S.sets.map(k => ({ k, label: setName(k), brief: k.toUpperCase(), test: c => c.set_code === k })),
+    rarity: RARITY.map(([k, label]) => ({ k, label, brief: label[0], test: c => c.rarity === k })),
+    colour: COLORS.map(([k, label]) => ({ k, label, brief: k, test: c => colourOf(c) === k })),
+    owned: [{ k: 'owned', label: 'Owned', brief: 'Own', test: c => c.owned > 0 },
+      { k: 'not', label: 'Not owned', brief: 'Not', test: c => !c.owned }],
+  }[splitNow()];
 }
-
-// Fetch card data
-async function analyze() {
-  const sets = [...selectedSets.keys()];
-  if (!sets.length) return;
-
-  const source = getToggleValue('source-toggle');
-  const priceType = getToggleValue('type-toggle');
-
-  document.getElementById('empty-state').style.display = 'none';
-  document.getElementById('loading').classList.add('visible');
-  document.getElementById('filter-bar').style.display = 'none';
-  document.getElementById('summary').style.display = 'none';
-  document.getElementById('chart-wrap').style.display = 'none';
-  document.getElementById('top-cards').style.display = 'none';
-
-  const resp = await fetch('/api/set-value-data', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sets, source, price_type: priceType }),
-  });
-  allCards = await resp.json();
-
-  document.getElementById('loading').classList.remove('visible');
-  document.getElementById('filter-bar').style.display = '';
-  document.getElementById('summary').style.display = 'flex';
-  document.getElementById('chart-wrap').style.display = 'block';
-  document.getElementById('top-cards').style.display = 'block';
-
-  buildChart();
-}
-
-// Filter cards by active rarity/color/card-type/owned/price pills
-function filterCards() {
-  const rarities = getActiveValues('rarity-filters');
-  const colors = getActiveValues('color-filters');
-  const cardType = getToggleValue('card-type-toggle');
-  const ownedFilter = getToggleValue('owned-toggle');
-  const priceOp = getToggleValue('price-op-toggle');
-  const priceVal = parseFloat(document.getElementById('price-filter-val').value) || 0;
-  return allCards.filter(c => {
-    if (!rarities.includes(c.rarity)) return false;
-    if (!colors.includes(getColorCategory(c.colors))) return false;
-    if (cardType === 'normal' && isSpecial(c)) return false;
-    if (cardType === 'special' && !isSpecial(c)) return false;
-    if (ownedFilter === 'owned' && !c.owned) return false;
-    if (ownedFilter === 'unowned' && c.owned) return false;
-    if (priceOp !== 'off' && c.price != null) {
-      const p = parseFloat(c.price);
-      if (priceOp === 'gte' && p < priceVal) return false;
-      if (priceOp === 'lte' && p > priceVal) return false;
-    }
-    if (priceOp !== 'off' && c.price == null) return false;
-    return true;
-  });
-}
-
-// Bin cards into price buckets
-function binCards(cards) {
-  const counts = new Array(BINS.length).fill(0);
-  for (const c of cards) {
-    if (c.price == null) continue;
-    const p = parseFloat(c.price);
-    for (let i = 0; i < BINS.length; i++) {
-      if (p >= BINS[i].min && p < BINS[i].max) {
-        counts[i]++;
-        break;
-      }
-    }
-  }
-  return counts;
-}
-
-// Build Scryfall search URL for a bin
-function buildScryfallUrl(cards, binIdx, splitKey, splitMode) {
-  const bin = BINS[binIdx];
-  const setCodes = [...new Set(cards.map(c => c.set_code))];
-  let q = '';
-  if (setCodes.length === 1) {
-    q = `s:${setCodes[0]}`;
-  } else {
-    q = '(' + setCodes.map(s => `s:${s}`).join(' or ') + ')';
-  }
-
-  if (splitMode === 'rarity' && splitKey) {
-    const rarityChar = splitKey === 'mythic' ? 'm' : splitKey[0];
-    q += ` r:${rarityChar}`;
-  } else if (splitMode === 'color' && splitKey) {
-    if (splitKey === 'C') q += ' c=c';
-    else if (splitKey === 'M') q += ' c>=2';
-    else q += ` c=${splitKey.toLowerCase()}`;
-  }
-
-  const priceType = getToggleValue('type-toggle');
-  const priceField = priceType === 'foil' ? 'usd_foil' : 'usd';
-
-  if (bin.max === Infinity) {
-    q += ` ${priceField}>=${bin.min}`;
-  } else {
-    q += ` ${priceField}>=${bin.min} ${priceField}<${bin.max}`;
-  }
-
-  return `https://scryfall.com/search?q=${encodeURIComponent(q)}`;
-}
-
-// Build/update chart
-function buildChart() {
-  const filtered = filterCards();
-  const splitMode = getToggleValue('split-toggle');
-
-  const labels = BINS.map(b => b.label);
-  let datasets = [];
-
-  if (splitMode === 'none') {
-    // One dataset per set
-    const bySet = new Map();
-    for (const c of filtered) {
-      if (!bySet.has(c.set_code)) bySet.set(c.set_code, []);
-      bySet.get(c.set_code).push(c);
-    }
-    let colorIdx = 0;
-    for (const [setCode, cards] of bySet) {
-      datasets.push({
-        label: `${cards[0]?.set_name || setCode} (${setCode.toUpperCase()})`,
-        data: binCards(cards),
-        backgroundColor: SET_PALETTE[colorIdx % SET_PALETTE.length],
-        _setCode: setCode,
-        _splitKey: null,
-      });
-      colorIdx++;
-    }
-  } else if (splitMode === 'rarity') {
-    const order = ['common', 'uncommon', 'rare', 'mythic'];
-    for (const rarity of order) {
-      const cards = filtered.filter(c => c.rarity === rarity);
-      if (!cards.length) continue;
-      datasets.push({
-        label: rarity.charAt(0).toUpperCase() + rarity.slice(1),
-        data: binCards(cards),
-        backgroundColor: CHART_RARITY_COLORS[rarity],
-        _splitKey: rarity,
-      });
-    }
-  } else if (splitMode === 'color') {
-    const order = ['W', 'U', 'B', 'R', 'G', 'C', 'M'];
-    const colorNames = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'Colorless', M: 'Multicolor' };
-    for (const color of order) {
-      const cards = filtered.filter(c => getColorCategory(c.colors) === color);
-      if (!cards.length) continue;
-      datasets.push({
-        label: colorNames[color],
-        data: binCards(cards),
-        backgroundColor: COLOR_COLORS[color],
-        _splitKey: color,
-      });
-    }
-  } else if (splitMode === 'owned') {
-    const owned = filtered.filter(c => c.owned > 0);
-    const unowned = filtered.filter(c => !c.owned);
-    if (owned.length) {
-      datasets.push({
-        label: 'Owned',
-        data: binCards(owned),
-        backgroundColor: '#2ecc71',
-        _splitKey: 'owned',
-      });
-    }
-    if (unowned.length) {
-      datasets.push({
-        label: 'Not Owned',
-        data: binCards(unowned),
-        backgroundColor: '#555555',
-        _splitKey: 'unowned',
-      });
-    }
-  }
-
-  const stacked = splitMode !== 'none';
-
-  if (chart) chart.destroy();
-  const ctx = document.getElementById('chart').getContext('2d');
-  chart = new Chart(ctx, {
-    type: 'bar',
-    data: { labels, datasets },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      onClick: (evt, elements) => {
-        if (!elements.length) return;
-        const el = elements[0];
-        const ds = datasets[el.datasetIndex];
-        const binIdx = el.index;
-        // Determine which cards were in this dataset
-        let cards;
-        if (splitMode === 'none') {
-          cards = filtered.filter(c => c.set_code === ds._setCode);
-        } else if (splitMode === 'rarity') {
-          cards = filtered.filter(c => c.rarity === ds._splitKey);
-        } else if (splitMode === 'color') {
-          cards = filtered.filter(c => getColorCategory(c.colors) === ds._splitKey);
-        } else if (splitMode === 'owned') {
-          cards = ds._splitKey === 'owned'
-            ? filtered.filter(c => c.owned > 0)
-            : filtered.filter(c => !c.owned);
-        }
-        const url = buildScryfallUrl(cards, binIdx, ds._splitKey, splitMode);
-        window.open(url, '_blank');
-      },
-      plugins: {
-        tooltip: {
-          callbacks: {
-            label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y} cards`,
-          },
-        },
-        legend: {
-          labels: { color: '#e0e0e0' },
-        },
-      },
-      scales: {
-        x: {
-          stacked,
-          ticks: { color: '#888' },
-          grid: { color: '#0f3460' },
-          title: { display: true, text: 'Price Range', color: '#888' },
-        },
-        y: {
-          stacked,
-          ticks: { color: '#888' },
-          grid: { color: '#0f3460' },
-          title: { display: true, text: 'Number of Cards', color: '#888' },
-        },
-      },
-    },
-  });
-
-  updateSummary(filtered);
-  updateTopCards(filtered);
-}
-
-// Summary stats
-function updateSummary(cards) {
-  const total = cards.length;
-  const priced = cards.filter(c => c.price != null);
-  const prices = priced.map(c => parseFloat(c.price)).sort((a, b) => a - b);
-  const median = prices.length ? prices[Math.floor(prices.length / 2)] : 0;
-  const pct = (n) => priced.length ? ((n / priced.length) * 100).toFixed(0) + '%' : '0%';
-
-  document.getElementById('stat-total').textContent = total;
-  document.getElementById('stat-priced').textContent = priced.length;
-  document.getElementById('stat-median').textContent = formatPrice(median);
-  document.getElementById('stat-chaff').textContent = pct(prices.filter(p => p < 0.40).length);
-  document.getElementById('stat-modest').textContent = pct(prices.filter(p => p >= 0.40 && p < 2).length);
-  document.getElementById('stat-high').textContent = pct(prices.filter(p => p >= 2 && p < 10).length);
-  document.getElementById('stat-premium').textContent = pct(prices.filter(p => p >= 10).length);
-}
-
-// Top cards table
-function updateTopCards(cards) {
-  const priced = cards.filter(c => c.price != null)
-    .sort((a, b) => parseFloat(b.price) - parseFloat(a.price))
-    .slice(0, 20);
-  const tbody = document.getElementById('top-cards-body');
-  tbody.innerHTML = '';
-  priced.forEach((c, i) => {
-    const tr = document.createElement('tr');
-    const sfUrl = `https://scryfall.com/card/${c.set_code.toLowerCase()}/${c.collector_number}`;
-    const ownedHtml = c.owned ? `<span class="owned-badge">${c.owned}</span>` : '';
-    tr.innerHTML = `<td>${i + 1}</td>
-      <td><a href="${sfUrl}" target="_blank" rel="noopener">${c.name}</a></td>
-      <td>${c.set_code.toUpperCase()}</td>
-      <td>${c.collector_number}</td>
-      <td>${c.rarity ? c.rarity[0].toUpperCase() : ''}</td>
-      <td>${getTreatmentTags(c)}</td>
-      <td>${ownedHtml}</td>
-      <td>${formatPrice(c.price)}</td>`;
-    tbody.appendChild(tr);
-  });
-}
-
-// Init
-initToggle('source-toggle');
-initToggle('type-toggle');
-initToggle('split-toggle');
-initToggle('card-type-toggle');
-initToggle('owned-toggle');
-initToggle('price-op-toggle');
-initCheckRow('rarity-filters');
-initCheckRow('color-filters');
-document.getElementById('price-filter-val').addEventListener('input', () => {
-  if (allCards.length && getToggleValue('price-op-toggle') !== 'off') buildChart();
+const counts = (rows, ser) => BINS.map(bin => {
+  const held = rows.filter(c => inBin(c, bin));
+  return { bin, total: held.length, parts: ser.map(s => held.filter(s.test).length) };
 });
-document.getElementById('analyze-btn').addEventListener('click', analyze);
-loadSets();
+const seriesColour = j => `var(--series-${j % SERIES_TOKENS + 1})`;
+
+// ── Render ─────────────────────────────────────────────────
+function renderPick() {
+  $('chips').innerHTML = S.sets.map(k => `<span class="chip"><i class="ss ss-${esc(k)}"></i>${esc(setName(k))}<button type="button" data-rm="${esc(k)}" aria-label="Remove ${esc(setName(k))}">✕</button></span>`).join('');
+  for (const b of $('source').children) b.setAttribute('aria-pressed', b.dataset.src === S.source);
+  for (const b of $('finish').children) b.setAttribute('aria-pressed', b.dataset.fin === S.finish);
+}
+function renderHeader(rows) {
+  const stats = [];
+  if (rows) {
+    const toBuy = rows.filter(c => !c.owned).reduce((sum, c) => sum + (c.price || 0), 0);
+    const held = rows.reduce((sum, c) => sum + (c.price || 0) * c.owned, 0);
+    stats.push({ label: `${S.sets.length} set${S.sets.length === 1 ? '' : 's'}` }, { value: rows.length, label: 'printings' },
+      { label: `owned ${money(held)}` }, { label: `the rest ${money(toBuy)}` });
+  }
+  DD.pageHeader($('phead'), { crumb: [{ href: '/sets', label: 'Sets' }], title: 'Set value', stats });
+}
+function renderTotals(rows) {
+  const priced = rows.filter(c => c.price != null);
+  const tiers = TIERS.map(([label, a, b]) => ({ label, n: priced.filter(c => inBin(c, [a, b])).length }));
+  const share = n => priced.length ? Math.round(n / priced.length * 100) : 0;
+  const ramp = j => `var(--ramp-${j + 1})`;
+  $('stats').innerHTML = `<div class="stat"><div class="l">Printings</div><div class="v">${rows.length}</div><div class="s">${priced.length} with a price</div></div>
+    <div class="stat"><div class="l">Median price</div><div class="v">${money(median(priced.map(c => c.price)))}</div><div class="s">of the priced</div></div>
+    <div class="stat wide"><div class="l">Price tiers, as shares of the priced</div>
+      <div class="tiers" role="img" aria-label="${tiers.map(t => `${t.label} ${share(t.n)}%`).join(', ')}">${tiers.map((t, j) => t.n ? `<i style="width:${share(t.n)}%;background:${ramp(j)}" title="${t.label}: ${t.n} (${share(t.n)}%)"></i>` : '').join('')}</div>
+      <div class="s tierkey">${tiers.map((t, j) => `<span><i style="background:${ramp(j)}"></i>${t.label} <b class="num">${share(t.n)}%</b></span>`).join('')}</div></div>`;
+}
+function binsTable(data, ser) {
+  const many = ser.length > 1;
+  const head = s => `<th class="r" data-series="${esc(s.k)}"><span class="full">${esc(s.label)}</span><span class="brief">${esc(s.brief)}</span></th>`;
+  return `<table class="t bins${ser.length > MANY_SERIES ? ' many' : ''}"><thead><tr><th>Price</th>${many ? ser.map(head).join('') : ''}<th class="r" data-series="total"><span class="full">Printings</span><span class="brief">All</span></th></tr></thead>
+    <tbody>${data.map((d, i) => `<tr class="bin${S.bin === i ? ' on' : ''}" data-bin="${i}" tabindex="0"><td>${binLabel(d.bin)}</td>${many ? d.parts.map((n, j) => `<td class="r" data-label="${esc(ser[j].brief)}">${n || ''}</td>`).join('') : ''}<td class="r" data-label="All"><b>${d.total}</b></td></tr>`).join('')}</tbody></table>`;
+}
+function binsChart(data) {
+  const W = Math.max(320, $('chart').clientWidth || 800), H = phone.matches ? 220 : 260, padL = 34, padB = 26, padT = 8, iw = W - padL, ih = H - padB - padT;
+  const max = Math.max(1, ...data.map(d => d.total));
+  const step = max <= 10 ? 2 : max <= 50 ? 10 : max <= 100 ? 20 : max <= 250 ? 50 : 100 * Math.ceil(max / 1000);
+  const top = Math.ceil(max / step) * step;
+  const y = v => padT + ih - v / top * ih, bw = iw / BINS.length, barW = Math.min(56, bw * 0.7);
+  let svg = '';
+  for (let v = 0; v <= top; v += step) svg += `<line x1="${padL}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${padL - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  data.forEach((d, i) => {
+    const x = padL + i * bw + (bw - barW) / 2;
+    let acc = 0, segs = '';
+    // Stacked from the baseline; a 2px surface gap between segments; the top end rounded.
+    const parts = d.parts.map((n, j) => ({ n, j })).filter(p => p.n);
+    parts.forEach((p, k) => {
+      const y0 = y(acc), y1 = y(acc + p.n), gap = k ? 2 : 0;
+      acc += p.n;
+      segs += k === parts.length - 1
+        ? `<path d="M${x},${y0 - gap} V${y1 + 4} Q${x},${y1} ${x + 4},${y1} H${x + barW - 4} Q${x + barW},${y1} ${x + barW},${y1 + 4} V${y0 - gap} Z" fill="${seriesColour(p.j)}"/>`
+        : `<rect x="${x}" y="${y1}" width="${barW}" height="${Math.max(0, y0 - y1 - gap)}" fill="${seriesColour(p.j)}"/>`;
+    });
+    const label = binLabel(d.bin);
+    svg += `<g class="bin${S.bin === i ? ' on' : ''}" data-bin="${i}" tabindex="0" role="button" aria-pressed="${S.bin === i}" aria-label="${label}: ${d.total} printings"><rect class="hit" x="${padL + i * bw}" y="${padT}" width="${bw}" height="${ih}" fill="transparent" rx="4"/>${segs}
+      <text x="${padL + i * bw + bw / 2}" y="${H - 8}" text-anchor="middle">${phone.matches ? label.replace('$', '').replace(/–.*/, '') : label}</text></g>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="Printings by price, in ten bins">${svg}</svg><div class="tip" id="tip" hidden></div>`;
+}
+function renderChart(rows) {
+  const ser = series(), data = counts(rows, ser);
+  $('split').innerHTML = SPLITS.map(([k, label]) => `<button type="button" data-split="${k}" aria-pressed="${splitNow() === k}">${label}</button>`).join('');
+  for (const b of $('cview').children) b.setAttribute('aria-pressed', b.dataset.cv === S.cview);
+  $('measureNote').textContent = `${S.source === 'tcgplayer' ? 'TCGplayer market' : 'Card Kingdom buylist'}, ${S.finish === 'foil' ? 'foil' : 'non-foil'}; printings with no price are left out`;
+  // A legend for two or more series; one series needs none.
+  $('legend').innerHTML = ser.length > 1 ? ser.map((s, j) => `<span><i style="background:${seriesColour(j)}"></i>${esc(s.label)}</span>`).join('') : '';
+  $('chart').innerHTML = S.cview === 'table' ? binsTable(data, ser) : binsChart(data);
+  if (S.bin == null) {
+    $('binnote').innerHTML = '<span class="muted hint">Choose a bar to list its printings below.</span>';
+    return;
+  }
+  const d = data[S.bin], [a, b] = d.bin, price = S.finish === 'foil' ? 'usd_foil' : 'usd';
+  const q = `(${S.sets.map(k => `s:${k}`).join(' or ')}) ${price}>=${a}${b === Infinity ? '' : ` ${price}<${b}`}`;
+  $('binnote').innerHTML = `<span>Showing the <b>${d.total}</b> printings at ${binLabel(d.bin)}</span><button type="button" class="btn" data-act="clearbin">Show every price</button><a class="btn btn-ghost" href="https://scryfall.com/search?q=${encodeURIComponent(q)}" target="_blank" rel="noopener">These on Scryfall ↗</a>`;
+}
+function renderTop(rows) {
+  const bin = S.bin == null ? null : BINS[S.bin];
+  const list = rows.filter(c => c.price != null && (!bin || inBin(c, bin))).sort((a, b) => b.price - a.price);
+  $('toph').textContent = bin ? `At ${binLabel(bin)}` : 'Dearest';
+  if (!list.length) {
+    $('top').innerHTML = '<p class="muted">No printing with a price matches.</p>';
+    return;
+  }
+  const card = c => `${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.collector_number)}`;
+  $('top').innerHTML = `<table class="t dear"><thead><tr><th class="r np c-rank">#</th><th>Card</th><th class="np c-set">Set</th><th class="np c-rarity">Rarity</th><th class="np c-treat">Treatments</th><th class="r c-owned">Owned</th><th class="r c-price">Price</th></tr></thead><tbody>
+    ${list.slice(0, S.top).map((c, j) => `<tr><td class="r np muted">${j + 1}</td><td><a class="nm" href="/card/${card(c)}">${esc(c.name)}</a></td><td class="np"><i class="ss ss-${esc(c.set_code)} r-${esc(c.rarity)}"></i> <span class="num">${esc(c.set_code.toUpperCase())} ${esc(c.collector_number)}</span></td>
+      <td class="np">${esc(c.rarity[0].toUpperCase())}</td><td class="np">${treatments(c).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</td><td class="r">${c.owned ? `<span class="badge badge-ok">${c.owned}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="r"><a href="https://scryfall.com/card/${card(c)}" target="_blank" rel="noopener">${money(c.price)}</a></td></tr>`).join('')}</tbody></table>
+    ${list.length > S.top ? `<div class="more"><button type="button" class="btn" data-act="more">Show all ${list.length}</button></div>` : ''}`;
+}
+function render() {
+  renderPick();
+  // Figures show only when priced by the chosen source and finish.
+  const current = DATA.source === S.source && DATA.finish === S.finish && S.sets.some(k => DATA.sets.includes(k));
+  const show = S.sets.length > 0 && current;
+  $('empty').innerHTML = S.sets.length ? '' : emptyState('No analysis yet.',
+    { label: 'Choose sets', onclick: "document.getElementById('set-search').focus()" });
+  $('loading').hidden = !S.sets.length || show;
+  $('results').hidden = !show;
+  if (!show) { renderHeader(null); return; }
+  const rows = visible();
+  $('tcount').innerHTML = $('q').value.trim() ? `<b class="num">${rows.length}</b> printings` : '';
+  renderHeader(rows);
+  renderTotals(rows);
+  renderChart(rows);
+  renderTop(rows);
+}
+
+// ── Reading ────────────────────────────────────────────────
+// Every change of sets, source or finish reads again; only the last read asked is drawn.
+async function read() {
+  const mine = ++asked;
+  render();
+  if (!S.sets.length) return;
+  const choice = { sets: [...S.sets], source: S.source, price_type: S.finish };
+  const resp = await fetch('/api/set-value-data', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(choice),
+  });
+  if (!resp.ok) throw new Error(`set-value-data answered ${resp.status}`);
+  const rows = await resp.json();
+  if (mine !== asked) return;
+  const counted = new Set(RARITY.map(([k]) => k));
+  DATA = { rows: rows.filter(c => counted.has(c.rarity)), source: choice.source, finish: choice.price_type, sets: choice.sets };
+  render();
+}
+
+// ── Hover: one bin's counts by series ──────────────────────
+function hover(e) {
+  const tip = $('tip');
+  if (!tip) return;
+  const g = e.target.closest('.chart .bin');
+  if (!g) { tip.hidden = true; return; }
+  const ser = series(), d = counts(visible(), ser)[+g.dataset.bin];
+  tip.innerHTML = `<div><b>${binLabel(d.bin)}</b> · ${d.total} printing${d.total === 1 ? '' : 's'}</div>${ser.length > 1 ? ser.map((s, j) => d.parts[j] ? `<div class="row"><i style="background:${seriesColour(j)}"></i>${esc(s.label)} <b style="margin-left:auto">${d.parts[j]}</b></div>` : '').join('') : ''}`;
+  tip.hidden = false;
+  const r = $('chart').getBoundingClientRect(), gr = g.getBoundingClientRect();
+  tip.style.left = Math.min(r.width - tip.offsetWidth, Math.max(0, gr.left - r.left + gr.width / 2 - tip.offsetWidth / 2)) + 'px';
+  tip.style.top = '0px';
+}
+
+// ── Adding a set ───────────────────────────────────────────
+// The set itself before its spin-offs: a code, then a name that starts so, then a main set.
+function suggest() {
+  const box = $('sugg'), v = $('set-search').value.trim().toLowerCase();
+  if (!v) { box.hidden = true; return; }
+  const main = ['expansion', 'core', 'masters', 'commander', 'draft_innovation'];
+  const rank = x => (x.set_code === v ? 0 : 4) + (x.set_name.toLowerCase().startsWith(v) ? 0 : 2) + (main.includes(x.set_type) ? 0 : 1);
+  const hits = SETS.filter(x => !S.sets.includes(x.set_code) && (x.set_code === v || x.set_name.toLowerCase().includes(v)))
+    .sort((a, b) => rank(a) - rank(b)).slice(0, 12);
+  box.innerHTML = hits.length
+    ? hits.map((x, j) => `<button type="button" data-addset="${esc(x.set_code)}"${j ? '' : ' class="hl"'}><i class="ss ss-${esc(x.set_code)}"></i>${esc(x.set_name)}<span class="muted">${esc(x.set_code.toUpperCase())} · ${esc((x.released_at || '').slice(0, 4))}</span></button>`).join('')
+    : '<p class="muted">No set matches.</p>';
+  box.hidden = false;
+}
+function addSet(code) {
+  S.sets.push(code);
+  $('set-search').value = '';
+  $('sugg').hidden = true;
+  $('set-search').focus();
+  read();
+}
+function chooseBin(i) {
+  S.bin = S.bin === i ? null : i;
+  S.top = DEAREST;
+  render();
+}
+function help() {
+  DD.sheet(`<h2>Search terms</h2><p class="muted">Every term must hold.</p><dl class="facts">${HELP.map(([term, what]) => `<dt><code>${esc(term)}</code></dt><dd>${esc(what)}</dd>`).join('')}</dl>`);
+}
+function wire() {
+  $('q').addEventListener('input', () => { S.bin = null; render(); });
+  $('set-search').addEventListener('input', suggest);
+  $('set-search').addEventListener('keydown', e => {
+    if (e.key === 'Escape') $('sugg').hidden = true;
+    const first = $('sugg').querySelector('.hl');
+    if (e.key === 'Enter' && !$('sugg').hidden && first) { e.preventDefault(); addSet(first.dataset.addset); }
+  });
+  $('chart').addEventListener('keydown', e => {
+    const bin = e.target.closest('[data-bin]');
+    if (!bin || !['Enter', ' '].includes(e.key)) return;
+    e.preventDefault();
+    chooseBin(+bin.dataset.bin);
+    $('chart').querySelector(`[data-bin="${bin.dataset.bin}"]`).focus();
+  });
+  $('chart').addEventListener('mousemove', hover);
+  $('chart').addEventListener('mouseleave', () => { if ($('tip')) $('tip').hidden = true; });
+  document.addEventListener('click', e => {
+    const t = e.target;
+    let b;
+    if ((b = t.closest('[data-addset]'))) return addSet(b.dataset.addset);
+    if (!t.closest('.add')) $('sugg').hidden = true;
+    if ((b = t.closest('[data-rm]'))) { S.sets = S.sets.filter(k => k !== b.dataset.rm); return read(); }
+    if ((b = t.closest('[data-src]'))) { if (S.source === b.dataset.src) return; S.source = b.dataset.src; return read(); }
+    if ((b = t.closest('[data-fin]'))) { if (S.finish === b.dataset.fin) return; S.finish = b.dataset.fin; return read(); }
+    if ((b = t.closest('[data-split]'))) { S.split = b.dataset.split; return render(); }
+    if ((b = t.closest('[data-cv]'))) { S.cview = b.dataset.cv; return render(); }
+    if ((b = t.closest('#chart [data-bin]'))) return chooseBin(+b.dataset.bin);
+    const act = t.closest('[data-act]')?.dataset.act;
+    if (act === 'clearbin') { S.bin = null; render(); }
+    if (act === 'more') { S.top = Infinity; render(); }
+    if (act === 'help') help();
+  });
+  let resized;
+  addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(render, 150); });
+  phone.addEventListener('change', render);
+}
+
+async function load() {
+  const resp = await fetch('/api/sets/index');
+  if (!resp.ok) throw new Error(`sets/index answered ${resp.status}`);
+  SETS = await resp.json();
+  wire();
+  read();
+}
+load();
 </script>
 </body>
 </html>
