@@ -116,7 +116,37 @@ def test_an_order_no_longer_holds_a_copy_that_has_arrived(world):
 
 @pytest.mark.parametrize("name", ["two_binders", "half_binder", "binder_and_box"])
 def test_copies_in_different_places_read_mixed_not_as_either_one(world, name):
-    assert _location(world, name) == {"kind": "mixed", "id": None, "name": "mixed"}
+    def binder(key, label):
+        return {"kind": "binder", "id": world[key], "name": label, "count": 1}
+
+    alpha, zulu = binder("alpha", "alpha binder"), binder("zulu", "Zulu binder")
+    places = {
+        "two_binders": [alpha, zulu],
+        "half_binder": [
+            {"kind": "unassigned", "id": None, "name": "Unassigned", "count": 1}, zulu],
+        "binder_and_box": [
+            alpha, {"kind": "box", "id": world["box"], "name": "Shoebox", "count": 1}],
+    }
+
+    assert _location(world, name) == {
+        "kind": "mixed", "id": None, "name": "mixed", "places": places[name]}
+
+
+@pytest.mark.parametrize("params", [
+    {"q": "binder:alpha"},
+    {"cards": "{link}"},
+    {"cards": "{link}", "q": "binder:alpha"},
+], ids=["filtered", "shared-link", "filtered-shared-link"])
+def test_places_count_the_copies_the_row_counts(world, params):
+    """A filter that drops copies from a row drops them from its places too."""
+    link = _link(world, "two_binders")
+    row = _rows(world, **{k: v.replace("{link}", link) for k, v in params.items()}
+                )[world["p"]["two_binders"]]
+    places = row["location"].get("places", [{**row["location"], "count": row["qty"]}])
+
+    assert sum(p["count"] for p in places) == row["qty"]
+    assert [p["name"] for p in places] == (
+        ["alpha binder"] if "q" in params else ["alpha binder", "Zulu binder"])
 
 
 def test_a_row_of_copies_in_different_states_reads_mixed(world):
