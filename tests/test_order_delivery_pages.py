@@ -555,13 +555,15 @@ TODAY = {
 
 
 @pytest.mark.parametrize("path", [
-    "/binders/1", "/boxes/1", "/collection", "/cubes/1", "/disambiguate", "/recent"])
+    "/binders/1", "/boxes/1", "/collection", "/cubes/1", "/deck-builder/1", "/disambiguate", "/recent"])
 def test_the_card_dropdown_looks_as_before_on_a_page_outside_the_tokens(browser, server, path):
     # The stylesheets alone decide this, so the page's scripts stay off.
     ctx = browser.new_context(java_script_enabled=False)
     page = ctx.new_page()
     page.route("**/*", server.answer)
     page.goto(f"{ORIGIN}{path}")
+    if page.locator('link[href*="tokens.css"]').count():
+        pytest.skip('this page is on the design tokens now')
     page.evaluate(DROPDOWN)
     shown = {(part, prop): _style(page, f"#probe {part}".strip(), prop) for part, prop in TODAY}
     ctx.close()
