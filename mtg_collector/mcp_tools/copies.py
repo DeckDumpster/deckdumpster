@@ -5,8 +5,6 @@ from __future__ import annotations
 from mtg_collector.db.models import (
     CollectionEntry,
     CollectionRepository,
-    DeckGroupRepository,
-    DeckRepository,
 )
 from mtg_collector.mcp_server import (
     _ID,
@@ -18,7 +16,7 @@ from mtg_collector.mcp_server import (
     _Tenant,
 )
 from mtg_collector.search.keywords import STATUS_ORDER
-from mtg_collector.services.value import collection_value
+from mtg_collector.services.value import collection_summary
 from mtg_collector.utils import CONDITIONS
 
 _STATUS_RULE = "; ".join(
@@ -114,16 +112,7 @@ def _add_copy(tenant: _Tenant, args: dict) -> dict:
 
 def _collection_summary(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
-        decks = DeckRepository(conn)
-        counts = decks.copy_counts()
-        return {
-            "owned_copies": counts["owned"],
-            "reserved_copies": counts["reserved"],
-            "available_copies": counts["available"],
-            "decks": len(decks.list_all()),
-            "deck_groups": len(DeckGroupRepository(conn).list_all()),
-            "total_value": collection_value(conn)["total_value"],
-        }
+        return collection_summary(conn)
 
 
 TOOLS = (

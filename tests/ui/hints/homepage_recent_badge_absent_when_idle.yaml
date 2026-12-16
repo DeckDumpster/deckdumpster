@@ -1,13 +1,10 @@
 start_page: /
 involves:
-  - "Recent link <a href='/recent'> in Add Cards nav-group"
-  - "badge span .badge inside #recent-badge-wrap (should not exist)"
-  - "ingest counts API /api/ingest2/counts returning zero READY_FOR_OCR and PROCESSING"
+  - "a[href='/upload'] and its .badge"
+  - "a[href='/recent']"
+  - "ingest counts API /api/ingest2/counts"
 fixture_data:
-  ingest_status: "DONE: 2, ERROR: 2, no READY_FOR_OCR or PROCESSING entries"
+  ingest_status: "no READY_FOR_OCR or PROCESSING entries until seeded"
 notes: >
-  1. Navigate to /. 2. Wait for page to fully load (settings pills activate).
-  3. Assert "Recent" link text is visible. 4. Assert no .badge element exists
-  inside #recent-badge-wrap. 5. Assert text "processing" is absent from the
-  page. 6. Click "Recent" to confirm the link is navigable. 7. Wait for
-  Recent page to load. 8. Screenshot.
+  Load with nothing waiting, seed a READY_FOR_OCR image, reload, then follow
+  Recent photos.

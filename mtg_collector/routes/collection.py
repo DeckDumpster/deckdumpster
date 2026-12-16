@@ -10,6 +10,7 @@ status codes and error bodies are unchanged.
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import json
 from dataclasses import dataclass
@@ -42,6 +43,7 @@ from mtg_collector.http_cache import (
     etag_matches,
     negotiate_gzip,
 )
+from mtg_collector.services.value import collection_summary
 from mtg_collector.tenancy.connection import tenant_connection
 
 
@@ -1437,6 +1439,11 @@ def create_router(db_path: str) -> APIRouter:
     @router.get("/api/collection/growth")
     def growth(request: Request):
         return _respond(request, collection_growth(get_conn, _params(request)))
+
+    @router.get("/api/collection/summary")
+    def summary(request: Request):
+        with contextlib.closing(get_conn()) as conn:
+            return _respond(request, Json(collection_summary(conn)))
 
     @router.get("/api/collection")
     def listing(request: Request):
