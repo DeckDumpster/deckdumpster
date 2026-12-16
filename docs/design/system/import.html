@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — import</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. One import page for the three live ones that read text into cards and share a preview and a
+   commit: Order Ingestion (/ingestor-order), CSV Import (/import-csv) and Manual ID (/ingestor-ids), as tabs (?k=order|list|ids).
+   Each keeps every input of its live page: the text or files, the format, the order status (ordered or owned), the batch name,
+   product and set, the quick-add row (rarity, number, set, foil) with its Enter keys, and the condition; and every part of its
+   preview: the counts, the orders new, changed (with their differences) and already imported, the lines read and the lines not
+   found, a rarity that does not match, foil, and where the cards go. It adds what import_list, import_ids and import_order
+   already take and no page offered: a correction for a line not found (Find…, or Leave out), a box or binder as the destination
+   beside a deck, and, once added, links to the batch and the orders made. */
+.ihead { padding: var(--space-4) var(--space-4) 0; }
+.ihead h1 { margin: 0 0 var(--space-1); font-size: var(--text-xl); }
+.ihead p { margin: 0; color: var(--text-muted); font-size: var(--text-sm); max-width: 72ch; }
+.tabs { margin-top: var(--space-3); }
+.imp { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-4) var(--space-4) var(--space-12); align-items: start; }
+.pane { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); display: grid; gap: var(--space-3); min-width: 0; }
+.pane h2 { margin: 0; font-size: var(--text-md); }
+.pane textarea.field { width: 100%; min-height: 180px; padding-top: var(--space-2); font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-sm); }
+.pane .field, .pane .select { width: 100%; }
+.drop { border: 2px dashed var(--border); border-radius: var(--radius); padding: var(--space-3); text-align: center; color: var(--text-muted); font-size: var(--text-sm); cursor: pointer; }
+.drop.has { border-style: solid; border-color: var(--ok); color: var(--text); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.quick { display: grid; grid-template-columns: 60px minmax(0, 1fr) 76px auto auto; gap: var(--space-2); align-items: end; }
+.quick .inline { height: var(--tap); display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-sm); }
+.entries { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.entries .chip { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-xs); }
+details.batch summary { cursor: pointer; font-size: var(--text-sm); color: var(--text-muted); }
+details.batch[open] summary { margin-bottom: var(--space-2); }
+details.batch .grid { display: grid; gap: var(--space-2); grid-template-columns: 1fr 1fr 80px; }
+.tip { margin: 0; font-size: var(--text-xs); color: var(--text-muted); }
+/* The preview. */
+.counts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.commit { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius); }
+.commit label { flex: 1 1 200px; min-width: 0; }
+.commit .seg { flex: none; }
+.ord { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.ord > header { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); background: var(--surface-2); flex-wrap: wrap; }
+.ord > header b { font-weight: var(--weight-strong); }
+.ord > header .meta { color: var(--text-muted); font-size: var(--text-xs); }
+.ord > header .end { margin-left: auto; font-size: var(--text-sm); }
+.diffs { margin: 0; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6); font-size: var(--text-xs); color: var(--warn); border-bottom: 1px solid var(--border); }
+.lines { display: grid; }
+.line { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto; gap: var(--space-2); align-items: center; padding: var(--space-1) var(--space-3); border-top: 1px solid var(--border); font-size: var(--text-sm); min-height: 44px; }
+.line:first-child { border-top: 0; }
+.line img, .line .ph { width: 36px; height: 50px; border-radius: 3px; object-fit: cover; background: var(--surface-2); }
+.line .nm { min-width: 0; } .line .nm b { font-weight: var(--weight-strong); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line .nm small { color: var(--text-muted); font-size: var(--text-xs); }
+.line .q { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.line .acts { display: flex; gap: var(--space-1); }
+.line .acts .btn { height: 30px; padding: 0 var(--space-2); }
+.line.bad { background: color-mix(in srgb, var(--danger) 7%, transparent); }
+.line.bad .nm small { color: var(--danger); }
+.line.out { opacity: .5; } .line.out .nm b { text-decoration: line-through; }
+.warn { color: var(--warn); font-size: var(--text-xs); margin-left: var(--space-2); }
+details.unchanged summary { cursor: pointer; color: var(--text-muted); font-size: var(--text-sm); padding: var(--space-2) 0; }
+.done { padding: var(--space-3); border-radius: var(--radius); border: 1px solid var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); display: grid; gap: var(--space-2); }
+.done p { margin: 0; }
+.done .links { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.waiting { color: var(--text-muted); font-size: var(--text-sm); margin: 0; }
+@media (max-width: 899px) { .imp { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 599px) {
+  .imp { padding: var(--space-3) var(--space-3) var(--space-12); gap: var(--space-3); }
+  .pane { border: 0; background: none; padding: 0; }
+  .quick { grid-template-columns: 56px 1fr 1fr; } .quick .inline { grid-column: 1 / 3; } .quick .btn { grid-column: 3; }
+  .line { grid-template-columns: 32px minmax(0, 1fr) auto; } .line .q { display: none; }
+  .tabs { overflow-x: auto; }
+}
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="collection.html">Collection</a><a href="lists.html?k=decks">Decks</a><a href="lists.html?k=cubes">Cubes</a><a href="lists.html?k=binders">Binders</a><a href="lists.html?k=boxes">Boxes</a><a href="lists.html?k=sealed">Sealed</a><a href="lists.html?k=orders" id="nav-orders">Orders</a><a href="lists.html?k=sets">Sets</a><a href="upload.html" id="nav-add">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<div class="ihead"><h1 id="title"></h1><p id="lede"></p></div>
+<div class="tabs" role="tablist" id="tabs"></div>
+<div class="imp"><section class="pane" id="input"></section><section class="pane" id="preview"></section></div>
+
+<div class="toast-host" id="toasts"></div>
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <button class="btn" data-act="sample">Fill a sample</button>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc, money = v => v == null ? '—' : '$' + (+v).toFixed(2);
+const params = new URLSearchParams(location.search);
+let K = ['order', 'list', 'ids'].includes(params.get('k')) ? params.get('k') : 'order';
+if (params.has('embed')) $('dock').hidden = true;
+const IMG = { 141: "https://cards.scryfall.io/small/front/b/9/b9c09887-6d2b-48b4-a483-16b8a45babd0.jpg?1783940937", 61: "https://cards.scryfall.io/small/front/8/0/809205f3-acf5-4244-b360-09ce4ba76795.jpg?1783940974", 21: "https://cards.scryfall.io/small/front/b/d/bd8f179a-f6ab-4d4c-8195-ed077a7770d3.jpg?1783940991", 119: "https://cards.scryfall.io/small/front/f/7/f77e0f88-2285-4b59-9165-9948c75d77a3.jpg?1783940948" };
+const img = (set, cn) => IMG[cn] && set === 'isd' ? IMG[cn] : `https://api.scryfall.com/cards/${set}/${cn}?format=image&version=small`;
+const opt = (v, l, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(l)}</option>`;
+const COND = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
+const PRODUCTS = [['', 'Product'], ['starter_collection', 'Starter collection'], ['booster_box', 'Booster box'], ['bundle', 'Bundle'], ['precon', 'Precon'], ['singles', 'Singles'], ['other', 'Other']];
+let DECKS = [];
+const KINDS = {
+  order: { tab: 'Order', title: 'Import an order', nav: 'orders',
+    lede: 'Paste a TCGplayer or Card Kingdom order page, or drop its saved HTML. Orders already imported are matched by seller and number: unchanged ones are left out, changed ones show what differs.' },
+  list: { tab: 'Card list', title: 'Import a card list', nav: 'add',
+    lede: 'Paste a deck list (1 Lightning Bolt (M10) 146) or a Moxfield, Archidekt or Deckbox CSV export, or drop the file. The cards are added owned, in one batch.' },
+  ids: { tab: 'By number', title: 'Add by number', nav: 'add',
+    lede: 'Type each card\'s rarity, collector number and set, as printed at the bottom left. P finds the promo, T the token.' },
+};
+const S = { text: '', files: [], fmt: 'auto', status: 'ordered', batch: { name: '', product: '', set: '' }, entries: [], quick: { r: 'C', cn: '', set: '', foil: false }, cond: 'Near Mint',
+  read: null, dest: '', zone: 'mainboard', done: null };
+
+// ── Sample readings: what parse and resolve return, standing in for the server ──
+// Orders: 118 (JohnsMagicCards, from get_order) as new with one line not found; 119 (Arts Card Shop) already imported, unchanged;
+// 116 (Casket Gaming) imported, its total changed since.
+const SAMPLE = {
+  order: () => [
+    { idx: 0, state: 'new', pick: true, seller: 'JohnsMagicCards', num: '582FF23B-656B48-0E2C9', date: 'December 14, 2026', total: 4.86, items: [
+      { name: 'Falkenrath Marauders', set: 'isd', cn: '141', cond: 'Near Mint', qty: 1, price: 0.27 }, { name: 'Laboratory Maniac', set: 'isd', cn: '61', cond: 'Near Mint', qty: 1, price: 2.13 },
+      { name: 'Mentor of the Meek', set: 'isd', cn: '21', cond: 'Near Mint', qty: 1, price: 0.29 }, { name: 'Tribute to Hunger', set: 'isd', cn: '119', cond: 'Near Mint', qty: 1, price: 0.21 },
+      { name: 'Bloodline Keeper', hint: 'Innistrad (Extended Art)', cond: 'Near Mint', qty: 1, price: 4.10, error: 'No printing matches this name and set' }] },
+    { idx: 1, state: 'changed', pick: false, seller: 'Casket Gaming', num: '9AC47FE9-D03A80-8A7FB', date: 'December 14, 2026', total: 4.45, diffs: ['Total: $4.21 → $4.45', 'Shipping: $1.35 → $1.59'], items: [] },
+    { idx: 2, state: 'unchanged', pick: false, seller: 'Arts Card Shop', num: '3DE4DA34-0EEECE-70714', date: 'December 14, 2026', total: 3.08, items: [] },
+  ],
+  list: () => ({ format: 'decklist', lines: [
+    { name: 'Falkenrath Marauders', set: 'isd', cn: '141', qty: 1 }, { name: 'Laboratory Maniac', set: 'isd', cn: '61', qty: 1 }, { name: 'Mentor of the Meek', set: 'isd', cn: '21', qty: 2, foil: true },
+    { name: 'Tribute to Hunger', set: 'isd', cn: '119', qty: 4 }, { name: 'Lightning Bolt', hint: 'XYZ', qty: 1, error: 'Could not find: Lightning Bolt (XYZ)' }] }),
+  ids: () => [{ r: 'R', cn: '141', set: 'isd', foil: false }, { r: 'R', cn: '61', set: 'isd', foil: false }, { r: 'U', cn: '21', set: 'isd', foil: true }, { r: 'C', cn: '999', set: 'isd', foil: false }],
+};
+const NAMES = { 141: ['Falkenrath Marauders', 'rare'], 61: ['Laboratory Maniac', 'rare'], 21: ['Mentor of the Meek', 'rare'], 119: ['Tribute to Hunger', 'uncommon'] };
+const RAR = { C: 'common', U: 'uncommon', R: 'rare', M: 'mythic', P: 'promo', L: 'land', T: 'token' };
+
+// ── Input ──────────────────────────────────────────────────
+const batchFields = () => `<details class="batch"${S.batch.name ? ' open' : ''}><summary>Name the batch <span class="muted">(optional)</span></summary><div class="grid">
+  <input class="field" data-b="name" placeholder="e.g. Foundations starter collection" value="${esc(S.batch.name)}" aria-label="Batch name">
+  <select class="select" data-b="product" aria-label="Product">${PRODUCTS.map(([v, l]) => opt(v, l, v === S.batch.product)).join('')}</select>
+  <input class="field" data-b="set" placeholder="Set" value="${esc(S.batch.set)}" aria-label="Batch set"></div></details>`;
+function renderInput() {
+  const k = KINDS[K];
+  document.title = `${k.title} — deckdumpster`;
+  $('title').textContent = k.title; $('lede').textContent = k.lede;
+  $('nav-orders').toggleAttribute('aria-current', k.nav === 'orders'); $('nav-add').toggleAttribute('aria-current', k.nav === 'add');
+  $('tabs').innerHTML = Object.entries(KINDS).map(([key, x]) => `<button role="tab" aria-selected="${key === K}" data-tab="${key}">${x.tab}</button>`).join('');
+  const drop = (accept, what) => `<label class="drop${S.files.length ? ' has' : ''}" id="drop"><input type="file" hidden multiple accept="${accept}" id="file">${S.files.length ? esc(S.files.join(', ')) : `Drop ${what} here, or <u>choose</u>`}</label>`;
+  if (K === 'order') $('input').innerHTML = `<h2>The order</h2>
+    <textarea class="field" id="text" placeholder="Paste the order page here: the TCGplayer order details, or the Card Kingdom order confirmation" aria-label="Order text">${esc(S.text)}</textarea>
+    ${drop('.html,.htm,.txt', 'saved .html or .txt order pages')}
+    <div class="two"><label><span class="label">Format</span><select class="select" id="fmt">${[['auto', 'Auto-detect'], ['tcg_html', 'TCGplayer HTML'], ['tcg_text', 'TCGplayer text'], ['ck_html', 'Card Kingdom HTML'], ['ck_text', 'Card Kingdom text']].map(([v, l]) => opt(v, l, v === S.fmt)).join('')}</select></label>
+      <div><span class="label">The cards are</span><div class="seg" role="group" aria-label="Status">${[['ordered', 'Ordered'], ['owned', 'Owned']].map(([v, l]) => `<button data-status="${v}" aria-pressed="${S.status === v}">${l}</button>`).join('')}</div></div></div>
+    <p class="tip">${S.status === 'ordered' ? 'Ordered cards count as on the way until you receive the order.' : 'Owned: the cards have arrived.'}</p>
+    <button class="btn btn-primary" data-act="read"${S.text.trim() || S.files.length ? '' : ' disabled'}>Read the order</button>`;
+  if (K === 'list') $('input').innerHTML = `<h2>The list</h2>
+    <textarea class="field" id="text" placeholder="1 Lightning Bolt (M10) 146&#10;4 Counterspell (MH2) 267 *F*&#10;&#10;or a CSV export, header row first" aria-label="Card list">${esc(S.text)}</textarea>
+    ${drop('.csv,.txt', 'a .csv or .txt file')}
+    <label><span class="label">Format</span><select class="select" id="fmt">${[['auto', 'Auto-detect'], ['decklist', 'Deck list (text)'], ['moxfield', 'Moxfield (CSV)'], ['archidekt', 'Archidekt (CSV)'], ['deckbox', 'Deckbox (CSV)']].map(([v, l]) => opt(v, l, v === S.fmt)).join('')}</select></label>
+    ${batchFields()}
+    <button class="btn btn-primary" data-act="read"${S.text.trim() || S.files.length ? '' : ' disabled'}>Read the list</button>`;
+  if (K === 'ids') $('input').innerHTML = `<h2>The cards</h2>
+    <div class="quick"><label><span class="label">Rarity</span><select class="select" id="qr">${Object.keys(RAR).map(r => opt(r, r, r === S.quick.r)).join('')}</select></label>
+      <label><span class="label">Number</span><input class="field num" id="qcn" placeholder="0001" inputmode="numeric" value="${esc(S.quick.cn)}"></label>
+      <label><span class="label">Set</span><input class="field" id="qset" placeholder="NEO" value="${esc(S.quick.set)}"></label>
+      <label class="inline"><input type="checkbox" id="qfoil"${S.quick.foil ? ' checked' : ''}> Foil</label>
+      <button class="btn" data-act="addid">Add</button></div>
+    <p class="tip">Enter in Number moves to Set; Enter in Set adds the card and goes back to Number. Rarity, set and foil stay.</p>
+    <div><span class="label">${S.entries.length} cards</span><div class="entries">${S.entries.map((e, i) => `<button class="chip" data-rm="${i}" title="Remove">${e.r} ${esc(e.cn)} ${esc(e.set.toUpperCase())}${e.foil ? ' F' : ''} ✕</button>`).join('') || '<span class="muted" style="font-size:var(--text-sm)">None yet.</span>'}</div></div>
+    <label><span class="label">Condition</span><select class="select" id="cond">${COND.map(c => opt(c, c, c === S.cond)).join('')}</select></label>
+    ${batchFields()}
+    <button class="btn btn-primary" data-act="read"${S.entries.length ? '' : ' disabled'}>Find ${S.entries.length || ''} cards</button>`;
+}
+
+// ── Preview ────────────────────────────────────────────────
+function destSel() {
+  return `<label><span class="label">Put them in</span><select class="select" id="dest">${opt('', 'The collection only', !S.dest)}
+    <optgroup label="Decks">${DECKS.map(d => opt('deck:' + d.id, d.name, S.dest === 'deck:' + d.id)).join('')}</optgroup>
+    <optgroup label="Binders">${opt('binder:1', 'Trade binder (sample)', S.dest === 'binder:1')}</optgroup><optgroup label="Boxes">${opt('box:1', 'Bulk commons (sample)', S.dest === 'box:1')}</optgroup></select></label>
+    ${S.dest.startsWith('deck:') ? `<div class="seg" role="group" aria-label="Zone">${[['mainboard', 'Main'], ['sideboard', 'Side'], ['commander', 'Commander']].map(([v, l]) => `<button data-zone="${v}" aria-pressed="${S.zone === v}">${l}</button>`).join('')}</div>` : ''}`;
+}
+const lineHtml = (l, j, oi) => {
+  const ok = !l.error || l.fixed, out = l.out;
+  return `<div class="line${ok ? '' : ' bad'}${out ? ' out' : ''}">${ok && l.set ? `<img src="${img(l.set, l.cn)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
+    <span class="nm"><b>${esc(l.name)}</b><small>${ok ? `${esc((l.set || '').toUpperCase())} #${esc(l.cn)}${l.cond && l.cond !== 'Near Mint' ? ' · ' + esc(l.cond) : ''}${l.foil ? ' · foil' : ''}${l.price != null ? ' · ' + money(l.price) : ''}${l.fixed ? ' · <span class="muted">corrected</span>' : ''}` : esc(l.error) + (l.hint ? ` · read as ${esc(l.hint)}` : '')}</small>${l.warn ? `<span class="warn">${esc(l.warn)}</span>` : ''}</span>
+    <span class="q">${l.qty}×</span>
+    <span class="acts">${!ok && !out ? `<button class="btn" data-act="find" data-j="${j}" data-o="${oi ?? ''}">Find…</button><button class="btn btn-ghost" data-act="leaveout" data-j="${j}" data-o="${oi ?? ''}">Leave out</button>`
+      : out ? `<button class="btn btn-ghost" data-act="putback" data-j="${j}" data-o="${oi ?? ''}">Put back</button>`
+      : K === 'ids' ? `<button class="btn btn-ghost" data-act="foil" data-j="${j}" aria-pressed="${!!l.foil}">${l.foil ? 'Foil' : 'Non-foil'}</button><button class="btn btn-ghost" data-act="drop" data-j="${j}" aria-label="Remove">✕</button>` : ''}</span></div>`;
+};
+function renderPreview() {
+  const R = S.read;
+  if (S.done) { $('preview').innerHTML = `<div class="done"><p><b>${esc(S.done.msg)}</b></p>${S.done.left ? `<p class="muted">${esc(S.done.left)}</p>` : ''}<div class="links">${S.done.links.map(([h, l]) => `<a class="btn" href="${h}">${l}</a>`).join('')}<button class="btn btn-ghost" data-act="again">Import more</button></div></div>`; return; }
+  if (!R) { $('preview').innerHTML = `<h2>What will be added</h2><p class="waiting">${K === 'order' ? 'Paste an order or drop its page, then Read the order.' : K === 'list' ? 'Paste a list or drop a file, then Read the list.' : 'Add cards by rarity, number and set, then Find them.'}</p>`; return; }
+  if (K === 'order') {
+    const live = R.filter(o => o.state !== 'unchanged'), un = R.filter(o => o.state === 'unchanged'), picked = R.filter(o => o.pick);
+    const lines = picked.flatMap(o => o.items.filter(l => !l.out && (!l.error || l.fixed))), bad = picked.flatMap(o => o.items.filter(l => l.error && !l.fixed && !l.out)).length;
+    const ordHtml = o => `<div class="ord"><header><input type="checkbox" data-pick="${o.idx}"${o.pick ? ' checked' : ''} aria-label="Import ${esc(o.seller)}"><b>${esc(o.seller)}</b>
+        <span class="badge${o.state === 'new' ? ' badge-accent' : o.state === 'changed' ? ' badge-warn' : ''}">${{ new: 'New', changed: 'Changed', unchanged: 'Already imported' }[o.state]}</span>
+        <span class="meta">${esc(o.num)} · ${esc(o.date)}${o.items.length ? ` · ${o.items.reduce((s, l) => s + l.qty, 0)} cards` : ''}</span><span class="end num">${money(o.total)}</span></header>
+      ${o.diffs ? `<ul class="diffs">${o.diffs.map(d => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}
+      ${o.items.length ? `<div class="lines">${o.items.map((l, j) => lineHtml(l, j, o.idx)).join('')}</div>` : ''}</div>`;
+    $('preview').innerHTML = `<h2>What will be added</h2>
+      <div class="counts"><span class="badge">${plural(R.length, 'order')}</span><span class="badge badge-ok">${R.flatMap(o => o.items).filter(l => !l.error || l.fixed).reduce((s, l) => s + l.qty, 0)} found</span>${bad ? `<span class="badge badge-danger-soft">${bad} not found</span>` : ''}</div>
+      ${live.map(ordHtml).join('')}
+      ${un.length ? `<details class="unchanged"><summary>${plural(un.length, 'order')} already imported, unchanged</summary>${un.map(ordHtml).join('')}</details>` : ''}
+      <div class="commit">${destSel()}<button class="btn btn-primary" data-act="commit"${picked.length ? '' : ' disabled'}>Add ${plural(picked.length, 'order')}${lines.length ? `, ${lines.reduce((s, l) => s + l.qty, 0)} cards` : ''}</button><button class="btn btn-ghost" data-act="cancel">Cancel</button></div>
+      ${bad ? `<p class="tip">A line not found is left out of the order unless you find its printing.</p>` : ''}`;
+    return;
+  }
+  const L = K === 'list' ? R.lines : R, good = L.filter(l => (!l.error || l.fixed) && !l.out), bad = L.filter(l => l.error && !l.fixed && !l.out).length, n = good.reduce((s, l) => s + (l.qty || 1), 0);
+  $('preview').innerHTML = `<h2>What will be added</h2>
+    <div class="counts"><span class="badge badge-ok">${n} found</span>${bad ? `<span class="badge badge-danger-soft">${bad} not found</span>` : ''}${K === 'list' ? `<span class="badge">Read as ${esc({ decklist: 'a deck list', moxfield: 'Moxfield CSV', archidekt: 'Archidekt CSV', deckbox: 'Deckbox CSV' }[R.format])}</span>` : `<span class="badge">${esc(S.cond)}</span>`}</div>
+    <div class="ord"><div class="lines">${L.map((l, j) => lineHtml(l, j)).join('')}</div></div>
+    <div class="commit">${destSel()}<button class="btn btn-primary" data-act="commit"${n ? '' : ' disabled'}>Add ${plural(n, 'card')}</button><button class="btn btn-ghost" data-act="cancel">Cancel</button></div>`;
+}
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function render() { renderInput(); renderPreview(); }
+
+// ── Acting ─────────────────────────────────────────────────
+function read() {
+  if (K === 'order') S.read = SAMPLE.order();
+  if (K === 'list') S.read = SAMPLE.list();
+  if (K === 'ids') S.read = S.entries.map(e => { const n = NAMES[e.cn];
+    return n && e.set === 'isd' ? { name: n[0], set: e.set, cn: e.cn, qty: 1, foil: e.foil, warn: RAR[e.r] !== n[1] ? `Expected ${RAR[e.r]}, got ${n[1]}` : '' }
+      : { name: `${e.r} ${e.cn} ${e.set.toUpperCase()}`, qty: 1, error: `No ${RAR[e.r]} numbered ${e.cn} in ${e.set.toUpperCase()}`, entry: e }; });
+  S.done = null; render();
+}
+const lineOf = a => { const L = K === 'order' ? S.read.find(o => o.idx === +a.dataset.o).items : K === 'list' ? S.read.lines : S.read; return [L, L[+a.dataset.j]]; };
+function act(k, a) {
+  if (k === 'sample') { if (K === 'ids') S.entries = SAMPLE.ids(); else { S.text = K === 'order' ? 'Order Number 582FF23B-656B48-0E2C9 · Sold by JohnsMagicCards · Falkenrath Marauders · Innistrad · Rare, #141 · Near Mint · $0.27 …' : '1 Falkenrath Marauders (ISD) 141\n1 Laboratory Maniac (ISD) 61\n2 Mentor of the Meek (ISD) 21 *F*\n4 Tribute to Hunger (ISD) 119\n1 Lightning Bolt (XYZ) 1'; } S.read = null; S.done = null; return render(); }
+  if (k === 'read') return read();
+  if (k === 'addid') return addId();
+  if (k === 'cancel' || k === 'again') { S.read = null; S.done = null; if (k === 'again') { S.text = ''; S.files = []; S.entries = []; } return render(); }
+  if (k === 'find') { const [, l] = lineOf(a); Object.assign(l, { fixed: true, name: l.name.replace(/^[CURMPLT] \d+ /, 'Stand-in for '), set: 'isd', cn: '119' }); toast('Opens a printing search; the line takes the printing chosen'); return renderPreview(); }
+  if (k === 'leaveout') { lineOf(a)[1].out = true; return renderPreview(); }
+  if (k === 'putback') { lineOf(a)[1].out = false; return renderPreview(); }
+  if (k === 'foil') { const [, l] = lineOf(a); l.foil = !l.foil; return renderPreview(); }
+  if (k === 'drop') { const [L, l] = lineOf(a); L.splice(L.indexOf(l), 1); return renderPreview(); }
+  if (k === 'commit') return commit();
+}
+function commit() {
+  const where = S.dest ? document.querySelector(`#dest option[value="${S.dest}"]`).textContent : '';
+  if (K === 'order') { const picked = S.read.filter(o => o.pick), n = picked.flatMap(o => o.items).filter(l => (!l.error || l.fixed) && !l.out).reduce((s, l) => s + l.qty, 0), left = S.read.length - picked.length;
+    S.done = { msg: `Added ${plural(n, 'card')} across ${plural(picked.length, 'order')}${S.status === 'ordered' ? ', as ordered' : ''}${where ? `, into ${where}` : ''}.`,
+      left: left ? `${plural(left, 'order')} left out: already imported, or not ticked.` : '', links: [['order.html', picked.length === 1 ? 'Open the order →' : 'Open the orders →'], ['lists.html?k=orders', 'All orders']] };
+  } else { const L = K === 'list' ? S.read.lines : S.read, n = L.filter(l => (!l.error || l.fixed) && !l.out).reduce((s, l) => s + (l.qty || 1), 0), skipped = L.filter(l => l.error && !l.fixed && !l.out).length;
+    S.done = { msg: `Added ${plural(n, 'card')} to the collection${where ? `, into ${where}` : ''}, in one batch.`, left: skipped ? `${plural(skipped, 'line')} not found, left out.` : '', links: [['batch.html', 'Open the batch →']] };
+    if (K === 'ids') S.entries = [];
+  }
+  render();
+}
+function addId() {
+  const cn = $('qcn').value.trim(), set = $('qset').value.trim().toLowerCase();
+  if (!cn || !set) { (!cn ? $('qcn') : $('qset')).focus(); return; }
+  S.quick = { r: $('qr').value, cn: '', set, foil: $('qfoil').checked };
+  S.entries.push({ r: S.quick.r, cn, set, foil: S.quick.foil }); renderInput(); $('qcn').focus();
+}
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2600);
+}
+document.addEventListener('click', e => {
+  const t = e.target;
+  const tab = t.closest('[data-tab]'); if (tab) { K = tab.dataset.tab; params.set('k', K); history.replaceState(null, '', '?' + params.toString().replace(/=(?=&|$)/g, '')); Object.assign(S, { text: '', files: [], fmt: 'auto', read: null, done: null }); return render(); }
+  const st = t.closest('[data-status]'); if (st) { S.status = st.dataset.status; return renderInput(); }
+  const z = t.closest('[data-zone]'); if (z) { S.zone = z.dataset.zone; return renderPreview(); }
+  const rm = t.closest('[data-rm]'); if (rm) { S.entries.splice(+rm.dataset.rm, 1); return renderInput(); }
+  const a = t.closest('[data-act]'); if (a) { e.preventDefault(); return act(a.dataset.act, a); }
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'text') { const had = !!S.text.trim(); S.text = e.target.value; if (had !== !!S.text.trim()) { const p = e.target.selectionStart; renderInput(); $('text').focus(); $('text').setSelectionRange(p, p); } }
+  if (e.target.dataset.b) S.batch[e.target.dataset.b] = e.target.value;
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'fmt') S.fmt = t.value;
+  if (t.id === 'cond') { S.cond = t.value; if (S.read) renderPreview(); }
+  if (t.id === 'dest') { S.dest = t.value; renderPreview(); }
+  if (t.id === 'file') { S.files = [...t.files].map(f => f.name); renderInput(); }
+  const p = t.closest('[data-pick]'); if (p) { S.read.find(o => o.idx === +p.dataset.pick).pick = p.checked; renderPreview(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'qcn') { e.preventDefault(); $('qset').focus(); $('qset').select(); }
+  if (e.target.id === 'qset') { e.preventDefault(); addId(); }
+});
+document.addEventListener('dragover', e => { if (e.target.closest('#drop')) { e.preventDefault(); $('drop').classList.add('has'); } });
+document.addEventListener('drop', e => { if (e.target.closest('#drop')) { e.preventDefault(); S.files = [...e.dataTransfer.files].map(f => f.name); renderInput(); } });
+
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = `import.html?k=${K}&embed`; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+fetch('data/indexes.json').then(r => r.json()).then(ix => { DECKS = ix.decks.filter(d => !d.cube_id).map(d => ({ id: d.id, name: d.name })); render(); });
+</script>
+</body>
+</html>

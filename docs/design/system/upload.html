@@ -202,13 +202,14 @@ function wire() {
     const a = t.closest('[data-act]'); if (!a) { if (!t.closest('#pop')) $('pop').hidden = true; return; }
     e.stopPropagation();
     const k = a.dataset.act; $('pop').hidden = true;
-    if (k === 'more') return showMenu(a, DD.card.menuHtml([['corners', 'Add by corners…'], ['review', 'Review'], ['batches', 'Batches']]));
+    if (k === 'more') return showMenu(a, DD.card.menuHtml([['corners', 'Add by corners…'], ['implist', 'Import a card list…'], ['impids', 'Add by number…'], ['imporder', 'Import an order…'], '-', ['review', 'Review'], ['batches', 'Batches']]));
     if (k === 'choose') return $('files').click();
     if (k === 'camera') return camera();
     if (k === 'stopcam') return stopcam();
     if (k === 'shoot') return shoot();
     if (k === 'review') { location.href = 'review.html'; return; }
     if (k === 'corners') { location.href = 'corners.html'; return; }
+    if (k.startsWith('imp')) { location.href = 'import.html?k=' + ({ implist: 'list', impids: 'ids', imporder: 'order' })[k]; return; }
     if (k === 'batches') { location.href = 'lists.html?k=batches'; return; }
     toast(k);
   });

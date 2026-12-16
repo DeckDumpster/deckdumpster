@@ -273,7 +273,7 @@ const month = iso => new Date(iso).toLocaleDateString('en-US', { month: 'long', 
 KINDS.batches = {
   title: 'Batches', noun: 'batch', plural: 'batches', ph: 'Search batches (e.g. type:corner s:fin)', link: b => `batch.html?id=${b.id}`,
   facts: rows => [plural(rows.length, 'batch').replace('batchs', 'batches'), plural(rows.reduce((s, b) => s + b.card_count, 0), 'card')],
-  actions: [['corners', 'Add by corners', 'btn-primary'], ['upload', 'Add photos', '']],
+  actions: [['corners', 'Add by corners', 'btn-primary'], ['upload', 'Add photos', ''], ['implist', 'Import a card list…', '', 'more'], ['impids', 'Add by number…', '', 'more']],
   lead: null,
   terms: { type: (b, v) => btype(b)[1].startsWith(v) || b.batch_type.startsWith(v), s: (b, v) => (b.set_code || '').toLowerCase() === v, deck: (b, v) => (b.deck_name || '').toLowerCase().includes(v) },
   flags: { deck: b => !!b.deck_id, empty: b => !b.card_count },
@@ -775,7 +775,8 @@ const COMMERCE = {
   act(k, a) {
     const e = a.dataset.e && entry(a.dataset.e), form = h => { DD.openSheet(sheet, h); sheet.querySelector('[autofocus]')?.focus(); };
     if (k === 'receive') { const o = ROWS.find(x => x.id === +a.dataset.id), n = o.ordered_count; o.ordered_count = 0; render(); toast(`Received ${plural(n, 'card')} from ${o.seller_name}`); return true; }
-    if (k === 'importorder') { location.href = 'import-order.html'; return true; }
+    if (k === 'importorder' || k === 'imporder') { location.href = 'import.html?k=order'; return true; }
+    if (k === 'implist' || k === 'impids') { location.href = 'import.html?k=' + (k === 'implist' ? 'list' : 'ids'); return true; }
     if (k === 'neworder') { form(SF.neworder()); return true; }
     if (k === 'addsealed') { form(SF.add()); return true; }
     if (k === 'saddpick' || k === 'saddmore') { form(SF.add(a.dataset.u)); return true; }
