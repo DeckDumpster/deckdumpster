@@ -95,6 +95,7 @@ def test_get_set_values_returns_what_the_set_value_page_reads(world, pricing):
     page = world.api("POST", "/api/set-value-data", json={"sets": sets, **pricing})
 
     assert {c["set_code"] for c in page} == set(sets)
+    assert all("image_uri" in c for c in page)  # what a hovered row of the page shows
     assert world.ok("get_set_values", sets=sets, **pricing) == {"cards": page}
 
 

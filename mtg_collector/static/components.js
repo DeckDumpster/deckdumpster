@@ -266,23 +266,51 @@ const DD = (() => {
     return `<span class="${cls.join(' ')}"><img loading="lazy" src="${esc(c.image ?? c.image_uri)}" alt="${esc(c.name)}"></span>`;
   }
 
-  // Over any `[data-i]` in `root` that does not already show its art, a pointer that can
-  // hover sees that card beside it.
-  function peek(root, cards) {
-    const hovers = matchMedia('(hover: hover) and (pointer: fine)');
-    let shown;
-    const drop = () => { shown?.remove(); shown = null; };
-    root.addEventListener('mousemove', e => {
-      const over = hovers.matches && e.target.closest('[data-i]:not(.tile, .art)');
-      if (!over) { drop(); return; }
-      if (!shown) { shown = el('div', 'peek'); document.body.append(shown); }
-      if (shown.dataset.i !== over.dataset.i) { shown.dataset.i = over.dataset.i; shown.innerHTML = frame(cards[over.dataset.i]); }
-      shown.style.left = (e.clientX + 24 + 244 > innerWidth ? e.clientX - 268 : e.clientX + 24) + 'px';
-      shown.style.top = Math.max(8, Math.min(e.clientY - 40, innerHeight - 350)) + 'px';
-    });
-    root.addEventListener('mouseleave', drop);
-    root.addEventListener('click', drop);
+  // ── The hover peek: a pointer that can hover sees the card under it, beside it. A card row
+  // says which card it is with peek.attr(c), so every page that draws the shared rows has it.
+  // peek(root, cards) adds the other [data-i] things of a root that don't already show their art.
+  const hovers = matchMedia('(hover: hover) and (pointer: fine)');
+  const peeked = new WeakMap();
+  let pointer, shown;
+
+  function peek(root, cards) { peeked.set(root, cards); }
+
+  // A line that is not one card says peek: false; a card with no image says nothing either.
+  peek.attr = c => {
+    const image = c.image ?? c.image_uri;
+    if (!image || c.peek === false) return '';
+    const finish = (c.foil ? c.foil === c.qty : c.finish === 'foil') ? 'foil' : 'nonfoil';
+    return ` data-peek="${esc(JSON.stringify({ name: c.name, rarity: c.rarity, image, finish }))}"`;
+  };
+
+  function peekedAt(target) {
+    const row = target?.closest('[data-peek]');
+    if (row) return frame(JSON.parse(row.dataset.peek));
+    const over = target?.closest('[data-i]:not(.tile, .art)');
+    let root = over;
+    while (root && !peeked.has(root)) root = root.parentElement;
+    return root ? frame(peeked.get(root)[over.dataset.i]) : null;
   }
+
+  const unpeek = () => { shown?.remove(); shown = null; };
+  // Read from what is drawn under the pointer now, so a redrawn list never leaves the last card up.
+  function drawPeek() {
+    const card = pointer && hovers.matches ? peekedAt(document.elementFromPoint(pointer.x, pointer.y)) : null;
+    if (!card) { unpeek(); return; }
+    if (!shown) { shown = el('div', 'peek'); document.body.append(shown); }
+    if (shown.card !== card) { shown.card = card; shown.innerHTML = card; }
+    shown.style.left = (pointer.x + 24 + 244 > innerWidth ? pointer.x - 268 : pointer.x + 24) + 'px';
+    shown.style.top = Math.max(8, Math.min(pointer.y - 40, innerHeight - 350)) + 'px';
+  }
+  // Gone until the pointer moves again.
+  const forgetPointer = () => { pointer = null; unpeek(); };
+  addEventListener('mousemove', e => { pointer = { x: e.clientX, y: e.clientY }; drawPeek(); });
+  addEventListener('click', forgetPointer, true);
+  document.documentElement.addEventListener('mouseleave', forgetPointer);
+  // A list redrawn or scrolled under a pointer at rest moves no mouse.
+  const redrawPeek = () => { if (pointer) drawPeek(); };
+  addEventListener('scroll', redrawPeek, { capture: true, passive: true });
+  new MutationObserver(redrawPeek).observe(document.documentElement, { childList: true, subtree: true, attributeFilter: ['hidden'] });
 
   const mount = () => document.querySelectorAll('.site').forEach(siteHeader);
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);

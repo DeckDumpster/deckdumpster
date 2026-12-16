@@ -213,7 +213,6 @@ function cardParts(sample, set) {
   const host = $('cardlist');
   const cardOf = i => cards[i];
   DD.card.sheet.attach(host, cardOf, ctx);
-  DD.peek(host, cards);
   host.addEventListener('click', e => {
     const q = e.target.closest('[data-q]');
     if (q) location.href = `/collection?q=${encodeURIComponent(q.dataset.q)}`;
@@ -274,7 +273,6 @@ function cardParts(sample, set) {
   DD.ctable.mount($('ctable'), { groups, cols: DD.ctable.resolve(['qty', 'name', 'type', 'mana', 'location', 'price'], own),
     sorters: { location: place }, sort: 'cmc', dir: 'asc' });
   DD.card.sheet.attach($('ctable'), cardOf, ctx);
-  DD.peek($('ctable'), cards);
 
   $('binder').innerHTML = cards.slice(0, 6).map(DD.card.binderTile).join('');
   DD.card.sheet.attach($('binder'), cardOf, ctx);
