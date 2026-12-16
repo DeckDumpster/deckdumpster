@@ -414,8 +414,12 @@
         const { basics_split: split } = await api(`/api/deck-builder/${deckId}/mana-analysis`);
         for (const input of inputs) input.value = split[input.dataset.basic]?.count ?? 0;
       }));
-      body.querySelector('#f-save').addEventListener('click', () => submit(() =>
-        api(`/api/deck-builder/${deckId}/basics`, 'PUT', Object.fromEntries(inputs.map(i => [i.dataset.basic, Number(i.value)])))));
+      body.querySelector('#f-save').addEventListener('click', () => submit(async () => {
+        const counts = Object.fromEntries(inputs.map(i => [i.dataset.basic, Number(i.value)]));
+        const { short } = await api(`/api/deck-builder/${deckId}/basics`, 'PUT', counts);
+        const said = Object.entries(short).map(([name, free]) => `Only ${free} of ${counts[name]} ${name} are free.`);
+        if (said.length) say(said.join(' '));
+      }));
     }
     function deleteDeck() {
       const { body } = form('Delete deck', `<p>Delete “${esc(view.deck.name)}”? Its cards are unassigned, not deleted.</p>`,

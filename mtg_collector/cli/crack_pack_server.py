@@ -6070,7 +6070,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         conn = self._get_conn()
         try:
-            DeckBuilderService(conn).set_basics(
+            short = DeckBuilderService(conn).set_basics(
                 deck_id, {name: int(n) for name, n in data.items()})
         except CardRefused as e:
             self._send_json({"error": str(e), "refusal": e.refusal}, 409)
@@ -6080,7 +6080,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             return
         finally:
             conn.close()
-        self._send_json({"ok": True})
+        self._send_json({"ok": True, "short": short})
 
     def _api_builder_remove_card(self, deck_id: int, data: dict):
         """Remove a copy from the deck, or a card with its planned lines."""

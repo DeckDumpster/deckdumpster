@@ -22,7 +22,7 @@ def test_the_builder_urls_serve_the_rebuilt_page_with_no_filter_dropdown(server,
 def test_a_deck_url_keeps_the_deck_page(server):  # noqa: F811
     status, html = _get(server, "/decks/1")
     assert status == 200
-    assert "/static/deck-builder." in html
+    assert "/static/deck." in html
     assert "/static/builder." not in html
 
 

@@ -1690,3 +1690,45 @@ def test_sorting_from_the_keyboard_keeps_the_focus_on_the_header(builder):
     header.focus()
     header.press("Enter")
     page.locator("#table [data-sort='price'][aria-sort='descending']:focus").wait_for()
+
+
+def test_a_line_planned_twice_is_assigned_both_free_copies(builder):
+    """A card a deck may hold several of (Relentless Rats): its own plan is not a second copy."""
+    db, page = builder
+    conn = sqlite3.connect(db)
+    _own(conn, "bolt")
+    conn.commit()
+    conn.close()
+    deck = _new_deck(db, commander_oracle_id="o-olivia")
+    _plan(db, deck, "2 Lightning Bolt (TST) bolt")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator('#table [data-line="assign"]').click()
+    page.locator(".toast").filter(has_text="Assigned a free copy of Lightning Bolt").wait_for()
+    assert _line(db, deck, "Lightning Bolt")["held"] == 2
+
+
+def test_basics_the_free_copies_cannot_fill_are_said_on_a_deck_with_no_plan(builder):
+    db, page = builder
+    conn = sqlite3.connect(db)
+    for _ in range(2):
+        _own(conn, "plains")
+    conn.commit()
+    conn.close()
+    deck = _new_deck(db)
+    _sql(db, "UPDATE decks SET state_id = ? WHERE id = ?", DECK_STATE_CONSTRUCTED, deck)
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator('#basics [data-act="basics"]').click()
+    page.locator('.sheet [data-basic="Plains"]').fill("5")
+    page.locator("#f-save").click()
+    page.locator("#refuse").filter(has_text="Only 2 of 5 Plains are free").wait_for()
+
+
+def test_a_held_copy_off_the_plan_is_marked(builder):
+    db, page = builder
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Sol Ring (TST) ring")
+    stone = _sql(db, "SELECT id FROM collection WHERE printing_id = 'stone'")[0][0]
+    status, out = _call(db, "POST", f"/api/decks/{deck}/cards", {"collection_ids": [stone], "zone": "mainboard"})
+    assert status == 200, out
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator('#table .trow:has-text("Mind Stone")').filter(has_text="Not on the plan").wait_for()

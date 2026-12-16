@@ -536,7 +536,9 @@ class DeckBuilderService:
         have = cards.get(card["oracle_id"], {"planned": 0, "held": 0, "quantity": 0})
         is_commander = card["oracle_id"] == deck["commander_oracle_id"]
         if card["name"] not in self.BASIC_LAND_NAMES:
-            present = have["held"] if copy else have["held"] or have["planned"] or is_commander
+            # A plan that names a card more than once takes a copy for each.
+            present = (have["held"] >= max(have["planned"], 1) if copy
+                       else have["held"] or have["planned"] or is_commander)
             if present:
                 raise CardRefused(
                     f"Singleton violation: {card['name']} is already in the deck",
@@ -1089,9 +1091,9 @@ class DeckBuilderService:
         commander = None
         if commander_id:
             copies = by_card.get(commander_id) or _empty_copies()
-            printing_id = deck["commander_printing_id"] or self.conn.execute(
-                "SELECT printing_id FROM printings WHERE oracle_id = ? ORDER BY printing_id LIMIT 1",
-                (commander_id,)).fetchone()["printing_id"]
+            printing_id = deck["commander_printing_id"] or shown_printing(
+                self.conn, commander_id,
+                owned_copies(self.conn, [commander_id])[commander_id])["printing_id"]
             commander = {"oracle_id": commander_id, "assigned": bool(copies["held"]),
                          "_shown": (printing_id, copies["held"][0]["finish"]
                                     if copies["held"] else "nonfoil")}
@@ -1200,12 +1202,13 @@ class DeckBuilderService:
         self.conn.commit()
         return released
 
-    def set_basics(self, deck_id: int, counts: dict[str, int]) -> None:
+    def set_basics(self, deck_id: int, counts: dict[str, int]) -> dict[str, int]:
         """Make the deck's mainboard hold each named basic land ``counts`` times.
 
         Copies past the count are released; a higher count takes free copies, and
         what none can fill stays on the plan.  A constructed deck with no plan gets
-        copies only.  Raises ``CardRefused`` when the deck would pass 100 cards."""
+        copies only, and the answer is how many of each it holds that came out short.
+        Raises ``CardRefused`` when the deck would pass 100 cards."""
         deck = self.repo.get(deck_id)
         if not deck:
             raise ValueError(f"Deck not found: {deck_id}")
@@ -1228,6 +1231,7 @@ class DeckBuilderService:
 
         plans = (deck["state_id"] != DECK_STATE_CONSTRUCTED
                  or bool(self.repo.get_expected_cards(deck_id)))
+        short = {}
         # A count left alone leaves that land's printings and copies as they are.
         for name, n in counts.items():
             if name in unchanged:
@@ -1248,8 +1252,11 @@ class DeckBuilderService:
             self.repo.add_cards(deck_id, free)
             if plans:
                 self._plan_basic(deck_id, oracle_id, n)
+            elif len(held[:n]) + len(free) < n:
+                short[name] = len(held[:n]) + len(free)
         self.repo.update(deck_id, {})
         self.conn.commit()
+        return short
 
     def _plan_basic(self, deck_id: int, oracle_id: str, quantity: int) -> None:
         """Make the mainboard plan ``quantity`` of a basic land.
@@ -1278,17 +1285,13 @@ class DeckBuilderService:
             return
         if not quantity:
             return
-        pick = self.conn.execute(
-            """SELECT p.printing_id FROM printings p
-               JOIN sets s ON s.set_code = p.set_code
-               LEFT JOIN deck_cards dc ON dc.printing_id = p.printing_id AND dc.deck_id = :deck
-               WHERE p.oracle_id = :oracle
-               ORDER BY dc.id IS NULL,
-                        NOT EXISTS (SELECT 1 FROM collection col
-                                    WHERE col.printing_id = p.printing_id AND col.status = 'owned'),
-                        s.digital, s.released_at DESC, p.printing_id
-               LIMIT 1""",
-            {"deck": deck_id, "oracle": oracle_id}).fetchone()
+        held = {r["printing_id"] for r in self.conn.execute(
+            """SELECT dc.printing_id FROM deck_cards dc
+               JOIN printings p ON p.printing_id = dc.printing_id
+               WHERE dc.deck_id = ? AND p.oracle_id = ?""",
+            (deck_id, oracle_id))}
+        pick = shown_printing(
+            self.conn, oracle_id, held or owned_copies(self.conn, [oracle_id])[oracle_id])
         self.repo.add_expected_cards(deck_id, [pick["printing_id"]])
         self.conn.execute(
             "UPDATE deck_expected_cards SET quantity = ? WHERE deck_id = ?"
@@ -1630,11 +1633,8 @@ class DeckBuilderService:
         curve = {}
 
         for card in cards:
-            type_line = (card["type_line"] or "").lower()
-            is_land = "land" in type_line and "creature" not in type_line
-
             quantity = card["quantity"]
-            if is_land:
+            if _is_land(card["type_line"]):
                 land_count += quantity
                 continue
 
