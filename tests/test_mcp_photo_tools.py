@@ -8,7 +8,6 @@ and a test waits on the pool's own idle signal.
 import base64
 import contextlib
 import hashlib
-import io
 import json
 import sqlite3
 import threading
@@ -638,7 +637,9 @@ def test_the_corner_reader_gives_each_box_in_the_upright_photos_pixels(tmp_path)
     assert [d["box"] for d in detections] == [
         {"x": 10, "y": 100, "w": 26, "h": 20}, None, None,
         {"x": 52, "y": 100, "w": 51, "h": 100}]
-    assert Image.open(io.BytesIO(base64.b64decode(sent["data"]))).size == (103, 200)
+    model_saw = tmp_path / "sent.jpg"
+    model_saw.write_bytes(base64.b64decode(sent["data"]))
+    assert Image.open(model_saw).size == (103, 200)
 
 
 def test_the_ingest_corners_command_names_each_incomplete_reading(monkeypatch, capsys):
