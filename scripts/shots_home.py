@@ -27,6 +27,8 @@ from mtg_collector.db.models import (
     PrintingRepository,
 )
 
+PATHS = ("/",)
+
 # The sample figures of issue #842's home.html (design/system, caaceff95), which its images show.
 VALUE = 6802.95
 LAST_30_DAYS = [
