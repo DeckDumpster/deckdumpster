@@ -3,8 +3,8 @@ involves:
   - "binder-card link for 'Trade Binder' on /binders, leading to /binders/1"
   - '"Add cards" button in the page header'
   - "the Add cards sheet (#add-cards-form) with its search field (#picker-search)"
-  - "results dropdown (#picker-dropdown) with one .ac-item per owned printing and finish, from /api/collection?q=pr&status=owned"
-  - "clicking a row adds it to #picker-cards as a .picker-card; clicking a .picker-card removes it"
+  - "#picker-cards lists the free copies before anything is typed, one .picker-card per printing and finish, from /api/collection?q=is:unassigned status:owned; typing narrows it"
+  - "clicking a .picker-card marks it picked (aria-pressed); clicking it again unpicks it"
   - "#add-picked ('Add N cards') posts the picked copies to /api/binders/<id>/cards"
   - "after add, the binder page re-reads: card count and List view rows"
 fixture_data:
@@ -14,5 +14,5 @@ fixture_data:
 notes: >
   1. Click "Trade Binder" in list. 2. Click "Add cards". 3. Wait for
   modal with picker-search input. 4. Type "pr" in the search field.
-  5. Wait for the dropdown. 6. Click on "Preacher of the Schism" in it. 7. Click "Add N cards". 8. Verify modal closes
+  5. Wait for the list to narrow. 6. Click on "Preacher of the Schism" in it. 7. Click "Add N cards". 8. Verify modal closes
   and card appears in the card list.

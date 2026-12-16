@@ -1,7 +1,7 @@
 // container-page.js: the page of one container of copies (/binders/:id, /boxes/:id), on the
 // shared page and card parts.  The page's own script calls containerPage() with what differs;
 // the binder's pages and its page-and-slot fields are binder.js.
-// Depends on: components.js, card-parts.js, card-table.js, card-columns.js, card-entry.js,
+// Depends on: components.js, card-parts.js, card-table.js, card-columns.js,
 // card-list-view.js (its sorts and type/set sections).
 
 // The kinds a copy can be moved between.
@@ -322,7 +322,7 @@ function containerPage({
   function openAdd(slot) {
     const [page, pocketSlot] = slot ? slot.split('-').map(Number) : [];
     const loose = slot ? cards.filter(c => c.page == null) : [];
-    const picked = new Map(); // printing|finish -> {row, ids}
+    const picked = new Map(); // printing|finish -> the copy ids to add
     const sheet = DD.sheet(`<div id="add-cards-form">
       <h2>${slot ? `Fill page ${page}, slot ${pocketSlot}` : `Add cards to ${DD.esc(container.name)}`}</h2>
       ${loose.length ? `<span class="label">From this ${kind}'s cards in no pocket</span><div class="picklist">${loose.map(c =>
@@ -330,49 +330,70 @@ function containerPage({
           <span>${DD.esc(c.name)}<small>${DD.esc(c.set)} #${DD.esc(c.cn)}</small></span></button>`).join('')}</div>
         <span class="label">Or a free copy from the collection</span>` : ''}
       <label class="sr" for="picker-search">Search your collection</label>
-      <input class="field" id="picker-search" placeholder="Search your collection (e.g. bolt, s:isd r:c)">
+      <input class="field" id="picker-search" placeholder="Search your collection (e.g. bolt, s:isd r:c)" autocomplete="off">
       <div class="picklist" id="picker-cards"></div>
+      <p class="muted note" id="picker-note" hidden></p>
       <p class="muted note">Only copies in no deck, cube, binder or box are listed; to take one from elsewhere, move it from where it is.</p>
       <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-primary" id="add-picked" disabled>Add</button></div></div>`);
     const $ = selector => sheet.el.querySelector(selector);
     const place = copyId => request(`${api}/cards/${copyId}`, 'PUT', { page, slot: pocketSlot });
-    const ids = () => [...picked.values()].flatMap(p => p.ids);
+    const ids = () => [...picked.values()].flat();
 
     // One row per printing and finish; the collection splits them by condition and order too.
-    async function search(text) {
-      const q = text.trim();
-      if (q.length < 2) return [];
-      const query = `(${q}) is:unassigned status:owned`;
-      const data = await request(`/api/collection?q=${encodeURIComponent(query)}&limit=${PICKER_PAGE_SIZE}&offset=0`);
-      if (!data.rows.length) return { rows: [], note: 'No free copies match' };
+    function freeRows(cards) {
       const rows = new Map();
-      for (const c of data.rows) {
+      for (const c of cards) {
         const key = `${c.printing_id}|${c.finish}`;
-        if (rows.has(key)) rows.get(key).owned += c.qty;
-        else rows.set(key, {
-          key, label: c.name, image: c.image_uri, owned: c.qty, ownedWord: 'free',
-          set: `${c.set_code.toUpperCase()} #${c.collector_number} · ${c.finish}`,
-        });
+        if (rows.has(key)) rows.get(key).free += c.qty;
+        else rows.set(key, { ...c, key, free: c.qty });
       }
-      return {
-        rows: [...rows.values()],
-        note: data.total > data.rows.length
-          ? `Showing ${data.rows.length.toLocaleString()} of ${data.total.toLocaleString()} matches — narrow the search to see the rest`
-          : null,
-      };
+      return [...rows.values()];
     }
 
     function drawPicked() {
-      $('#picker-cards').innerHTML = [...picked.values()].map(({ row, ids: copies }) =>
-        `<button type="button" class="picker-card" data-key="${DD.esc(row.key)}" aria-pressed="true"><span>${DD.esc(row.label)}<small>${DD.esc(row.set)}</small></span><span class="own">×${copies.length}</span></button>`).join('');
+      for (const row of sheet.el.querySelectorAll('.picker-card')) {
+        row.setAttribute('aria-pressed', String(picked.has(row.dataset.key)));
+      }
       const n = ids().length;
       $('#add-picked').disabled = !n;
       $('#add-picked').textContent = n ? `Add ${plural(n, 'card')}` : 'Add';
     }
 
-    async function pick(row) {
-      $('#picker-search').value = '';
-      const [printingId, finish] = row.key.split('|');
+    function drawList(rows, note) {
+      $('#picker-cards').innerHTML = rows.map(c =>
+        `<button type="button" class="picker-card" data-key="${DD.esc(c.key)}"><img src="${DD.esc((c.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">
+          <span>${DD.esc(c.name)}<small>${DD.esc(c.set_code.toUpperCase())} #${DD.esc(c.collector_number)} · ${DD.esc(c.finish)}</small></span><span class="own">${c.free} free</span></button>`).join('');
+      $('#picker-note').textContent = note;
+      $('#picker-note').hidden = !note;
+      drawPicked();
+    }
+
+    let asked = 0; // the newest search; an older answer is dropped
+    async function search() {
+      const mine = ++asked;
+      const q = $('#picker-search').value.trim();
+      const query = `${q ? `(${q}) ` : ''}is:unassigned status:owned`;
+      let data;
+      try {
+        data = await request(`/api/collection?q=${encodeURIComponent(query)}&limit=${PICKER_PAGE_SIZE}&offset=0`);
+      } catch (e) {
+        // The earlier text's rows must not stay pickable under this one.
+        if (mine === asked) {
+          drawList([], '');
+          DD.toast(`Search failed: ${e.message}`);
+        }
+        return;
+      }
+      if (mine !== asked) return;
+      drawList(freeRows(data.rows), !data.rows.length ? 'No free copies match.'
+        : data.total > data.rows.length
+          ? `Showing ${data.rows.length.toLocaleString()} of ${data.total.toLocaleString()} matches — narrow the search to see the rest`
+          : '');
+    }
+
+    async function toggle(key) {
+      if (picked.delete(key)) return drawPicked();
+      const [printingId, finish] = key.split('|');
       let copies;
       try {
         copies = await request(`/api/collection/copies?printing_id=${printingId}&finish=${finish}&status=owned`);
@@ -383,14 +404,16 @@ function containerPage({
       const free = copies.filter(c => !c.deck_id && !c.cube_id && !c.binder_id && !c.box_id).map(c => c.id);
       if (!free.length) { DD.toast('No unassigned copies found'); return; }
       if (slot) picked.clear();
-      picked.set(row.key, { row, ids: slot ? free.slice(0, 1) : free });
+      picked.set(key, slot ? free.slice(0, 1) : free);
       drawPicked();
     }
 
-    cardEntry($('#picker-search'), { listId: 'picker-dropdown', search, onPick: pick });
+    $('#picker-search').addEventListener('input', search);
+    $('#picker-search').focus();
+    search();
     sheet.el.addEventListener('click', async e => {
       const chosen = e.target.closest('.picker-card');
-      if (chosen) { picked.delete(chosen.dataset.key); drawPicked(); return; }
+      if (chosen) return toggle(chosen.dataset.key);
       const inPocket = e.target.closest('[data-place]');
       if (inPocket && await change(() => place(Number(inPocket.dataset.place)))) sheet.close();
     });

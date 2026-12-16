@@ -19,7 +19,7 @@ def steps(harness):
     harness.click_by_selector('.phead button:has-text("Add cards")')
     harness.wait_for_visible("#add-cards-form")
     harness.fill_by_selector("#picker-search", "pr")
-    harness.click_by_selector('#picker-dropdown :text("Preacher of the Schism")')
+    harness.click_by_selector('#picker-cards .picker-card:has-text("Preacher of the Schism")')
 
     # File the picked copies
     harness.click_by_selector("#add-picked")

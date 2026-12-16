@@ -115,12 +115,23 @@ def test_a_binders_page_moves_a_copy_into_a_box(page, db_path):  # noqa: F811
     assert places(db_path)[1] == (None, shoebox)
 
 
+def test_add_cards_on_a_box_lists_the_free_copies_before_anything_is_typed(page, db_path):  # noqa: F811
+    shoebox = make(db_path, "boxes", "Shoebox")
+    _open(page, f"/boxes/{shoebox}", ".empty")
+
+    page.locator(".empty button").click()
+
+    expect(page.locator("#picker-search")).to_be_focused()
+    bolts = page.locator("#picker-cards .picker-card", has_text="Bolt")
+    expect(bolts.locator(".own")).to_have_text("3 free")
+
+
 def test_copies_are_added_to_a_box_and_removed_from_it(page, db_path):  # noqa: F811
     shoebox = make(db_path, "boxes", "Shoebox")
     _open(page, f"/boxes/{shoebox}", ".empty")
     page.locator(".empty button").click()
     page.fill("#picker-search", "bolt")
-    page.click("#picker-dropdown .ac-item")
+    page.click("#picker-cards .picker-card")
     expect(page.locator("#add-picked")).to_have_text("Add 3 cards")
     page.click("#add-picked")
     page.wait_for_selector(".ctable .trow")

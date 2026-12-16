@@ -73,15 +73,15 @@ Table columns: Checkbox, Name, Set (code + collector number), Mana, Type, Finish
 | "Save" button | (no ID) button in `.form-actions` | `<button>` | Calls `saveBinder()` -- POST (create) or PUT (edit) | N/A |
 | "Cancel" button | (no ID) button.secondary in `.form-actions` | `<button class="secondary">` | Calls `closeModal('binder-modal')` | N/A |
 
-### Add Cards Modal -- `#add-cards-modal`
+### Add Cards Sheet -- `#add-cards-form`
 
 | Element | ID | Type | Placeholder | Notes |
 |---------|-----|------|-------------|-------|
-| Search input | `#picker-search` | `<input type="text">` | "Search by name..." | The shared card entry field (`card-entry.js`) |
-| Results dropdown | `#picker-dropdown` | `.ac-dropdown` | N/A | One `.ac-item` per owned printing and finish: image, name, set, owned count |
-| Picked cards | `#picker-cards` | `<div class="picker-cards">` | Initial: "Pick cards from the search above." | One `.picker-card` per pick; click removes it |
-| "Add Selected" button | (no ID) button in `.form-actions` | `<button>` | Calls `addSelectedPickerCards()` | N/A |
-| "Cancel" button | (no ID) button.secondary in `.form-actions` | `<button class="secondary">` | Calls `closeModal('add-cards-modal')` | N/A |
+| Search input | `#picker-search` | `<input>` | "Search your collection (e.g. bolt, s:isd r:c)" | Focused on open; typing narrows the list |
+| Free copies | `#picker-cards` | `.picklist` | N/A | One `.picker-card` per printing and finish, listed on open: image, name, set, finish, free count; click picks or unpicks (`aria-pressed`) |
+| Note | `#picker-note` | `<p>` | N/A | No match, a failed search, or "Showing N of M" |
+| Add button | `#add-picked` | `<button>` | "Add" / "Add N cards" | Disabled until something is picked |
+| "Cancel" button | (no ID) `[data-close]` | `<button>` | N/A | |
 
 ### Binder Cards (List View Grid)
 

@@ -48,8 +48,6 @@
 .incontainer .row { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
 #add-cards-form { display: grid; gap: var(--space-3); }
 #add-cards-form .field { width: 100%; }
-/* The dropdown takes its own room in the sheet, which would otherwise clip it. */
-#add-cards-form .ac-dropdown { position: static; }
 .picklist { display: grid; gap: 2px; max-height: 40vh; overflow: auto; }
 .picklist button { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-1) var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: inherit; text-align: left; cursor: pointer; }
 .picklist button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
