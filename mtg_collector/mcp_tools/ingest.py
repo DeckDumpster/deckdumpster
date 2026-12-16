@@ -341,7 +341,7 @@ TOOLS = (
         _object({"id": _ID}, ("id",)), _get_photo),
     ToolSpec(
         "list_photos",
-        "Photos not yet in the collection, newest first, as the Recent page lists them "
+        "Photos not yet in the collection, newest first, as the Review page lists them "
         "(under photos), each with image_url and no_card_found, and each card with crop, "
         "confidence, state, printing_id and picked_by (as get_photo gives them). With disambiguation true, instead every undecided card across "
         "all photos, as the Review page lists them (under cards: image_id, card_idx, "
