@@ -11,7 +11,7 @@ import io
 import json
 import sqlite3
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 import pytest
 from playwright.sync_api import sync_playwright

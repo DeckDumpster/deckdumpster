@@ -52,7 +52,7 @@ def page(browser, db_path):  # noqa: F811
             file = STATIC / url.path.removeprefix("/static/")
         elif url.path.startswith("/card/"):
             file = STATIC / "card_detail.html"
-        elif url.path.startswith("/deck-builder/"):
+        elif url.path.startswith("/decks/"):
             file = STATIC / "deck_builder.html"
         elif url.path.startswith("/binders/"):
             file = STATIC / "binder.html"
