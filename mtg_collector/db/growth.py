@@ -112,6 +112,7 @@ _POP_SQL = """
     LEFT JOIN deck_cards dc ON dc.collection_id = c.id
     LEFT JOIN decks d ON dc.deck_id = d.id
     LEFT JOIN binders b ON c.binder_id = b.id
+    LEFT JOIN boxes bx ON c.box_id = bx.id
     {extra_joins_sql}
     WHERE ({where_sql}) AND c.acquired_at IS NOT NULL
     GROUP BY c.id

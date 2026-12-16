@@ -5,6 +5,6 @@
 #   pull_requests: []
 
 description: >
-  From a binder's page with cards present, I check one card
-  using its per-row checkbox, then click "Remove Selected". The card
-  disappears from the list and the binder's card count decreases by 1.
+  From a binder's page with cards present, I choose the List view, turn on
+  Select, check one card and click "Remove". The card disappears from the
+  list and the binder's card count decreases by 1.

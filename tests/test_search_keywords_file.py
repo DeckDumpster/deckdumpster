@@ -109,7 +109,7 @@ def test_every_entry_is_complete_and_no_alias_is_claimed_twice():
 
 def test_alias_table_is_what_it_was_before_the_file_plus_the_terms_added_since():
     assert len(ALIASES_AT_167B8DC3) == 63
-    added = {"cube": "cube", "olen": "oracle_length"}
+    added = {"cube": "cube", "olen": "oracle_length", "box": "box"}
     assert keywords.KEYWORD_ALIASES == {**ALIASES_AT_167B8DC3, **added}
 
 

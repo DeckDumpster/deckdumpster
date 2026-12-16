@@ -401,6 +401,15 @@ class TestCollectionKeywords:
         c = _compile('binder:"Trade"')
         assert "b.name" in c.where_sql
 
+    def test_box_wildcard(self):
+        assert "box_id IS NOT NULL" in _compile("box:*").where_sql
+
+    def test_box_wildcard_negated(self):
+        assert "box_id IS NULL" in _compile("box!=*").where_sql
+
+    def test_box_named(self):
+        assert "bx.name" in _compile('box:"Bulk"').where_sql
+
     def test_is_unassigned(self):
         c = _compile("is:unassigned")
         assert c.needs_deck_join
@@ -474,6 +483,10 @@ class TestSQLValidity:
             INSERT INTO binders (name, created_at, updated_at)
             VALUES ('Test Binder', '2024-01-01', '2024-01-01')
         """)
+        conn.execute("""
+            INSERT INTO boxes (name, created_at, updated_at)
+            VALUES ('Test Box', '2024-01-01', '2024-01-01')
+        """)
         conn.execute("INSERT INTO cards_fts(cards_fts) VALUES('rebuild')")
         conn.commit()
         yield conn
@@ -507,6 +520,10 @@ class TestSQLValidity:
         'deck:"Test Deck"',
         "binder:*",
         'binder:"Test Binder"',
+        "box:*",
+        "box!=*",
+        'box:"Test Box"',
+        'box!="Test Box"',
         "is:unassigned",
         "is:decked",
         "is:bindered",

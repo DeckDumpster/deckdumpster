@@ -3521,6 +3521,16 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 value = f'"{name}"' if " " in name else name
                 suggestions.append({"value": value, "label": name, "hint": "Binder"})
 
+        elif key == "box":
+            for row in conn.execute(
+                "SELECT id, name FROM boxes WHERE name LIKE ? COLLATE NOCASE "
+                "ORDER BY name LIMIT ?",
+                (f"%{prefix}%", limit),
+            ):
+                name = row["name"]
+                value = f'"{name}"' if " " in name else name
+                suggestions.append({"value": value, "label": name, "hint": "Box"})
+
         elif key == "cube":
             for row in conn.execute(
                 "SELECT id, name FROM cubes WHERE name LIKE ? COLLATE NOCASE "
