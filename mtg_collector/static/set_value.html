@@ -38,9 +38,10 @@
 .toolbar .search { flex: 1; max-width: 560px; position: relative; }
 .toolbar .tcount { position: absolute; right: calc(var(--tap) + var(--space-2)); top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--text-xs); color: var(--text-muted); }
 .stats4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
-.stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); }
-.stat .l { font-size: var(--text-xs); color: var(--text-muted); }
-.stat .v { font-size: var(--text-lg); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
+/* The shared stat tile, at the mockup's smaller size. */
+.stat { padding: var(--space-3); }
+.stat .k { font-weight: var(--weight); }
+.stat .v { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
 .stat .s { font-size: var(--text-xs); color: var(--text-muted); }
 .stat.wide { grid-column: span 2; }
 .tiers { display: flex; height: 8px; border-radius: var(--radius-pill); overflow: hidden; gap: 2px; margin-top: var(--space-2); }
@@ -256,9 +257,9 @@ function renderTotals(rows) {
   const tiers = TIERS.map(([label, a, b]) => ({ label, n: priced.filter(c => inBin(c, [a, b])).length }));
   const share = n => priced.length ? Math.round(n / priced.length * 100) : 0;
   const ramp = j => `var(--ramp-${j + 1})`;
-  $('stats').innerHTML = `<div class="stat"><div class="l">Printings</div><div class="v">${rows.length}</div><div class="s">${priced.length} with a price</div></div>
-    <div class="stat"><div class="l">Median price</div><div class="v">${DD.money(median(priced.map(c => c.price)))}</div><div class="s">of the priced</div></div>
-    <div class="stat wide"><div class="l">Price tiers, as shares of the priced</div>
+  $('stats').innerHTML = `<div class="stat"><div class="k">Printings</div><div class="v">${rows.length}</div><div class="s">${priced.length} with a price</div></div>
+    <div class="stat"><div class="k">Median price</div><div class="v">${DD.money(median(priced.map(c => c.price)))}</div><div class="s">of the priced</div></div>
+    <div class="stat wide"><div class="k">Price tiers, as shares of the priced</div>
       <div class="tiers" role="img" aria-label="${tiers.map(t => `${t.label} ${share(t.n)}%`).join(', ')}">${tiers.map((t, j) => t.n ? `<i style="width:${share(t.n)}%;background:${ramp(j)}" title="${t.label}: ${t.n} (${share(t.n)}%)"></i>` : '').join('')}</div>
       <div class="s tierkey">${tiers.map((t, j) => `<span><i style="background:${ramp(j)}"></i>${t.label} <b class="num">${share(t.n)}%</b></span>`).join('')}</div></div>`;
 }
@@ -312,20 +313,23 @@ function renderChart(rows) {
 }
 // The list is the shared card table; these are its columns.
 const cardPath = c => `${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.collector_number)}`;
+const rarityLetter = c => DD.esc(c.rarity[0].toUpperCase());
 const DEAR_COLS = {
   rank: { label: '#', w: '40px', r: true, cell: c => `<span class="muted num">${c.i + 1}</span>` },
   name: { w: 'minmax(0, 1fr)' },
   printing: { label: 'Set', w: '112px', cell: c => `<i class="ss ss-${DD.esc(c.set_code)} r-${DD.esc(c.rarity)}"></i> <span class="num">${DD.esc(c.set)} ${DD.esc(c.cn)}</span>` },
-  rarity: { label: 'Rarity', w: '56px', cell: c => DD.esc(c.rarity[0].toUpperCase()) },
-  treat: { label: 'Treatments', w: '144px', cell: c => treatments(c).map(t => `<span class="tag">${DD.esc(t)}</span>`).join(' ') },
+  rarity: { label: 'Rarity', w: '56px', wide: true, cell: c => rarityLetter(c) },
+  // Below a desktop's width, rarity and treatments leave the table for a line under the name.
+  treat: { label: 'Treatments', w: '144px', cell: c => treatments(c).map(t => `<span class="tag">${DD.esc(t)}</span>`).join(' '),
+    under: c => [rarityLetter(c), ...treatments(c).map(DD.esc)].join(' · ') },
   owned: { label: 'Owned', w: '56px', r: true, cell: c => c.owned ? `<span class="badge badge-ok">${c.owned}</span>` : '<span class="muted">—</span>' },
   price: { w: '88px', cell: c => `<a href="https://scryfall.com/card/${cardPath(c)}" target="_blank" rel="noopener">${DD.money(c.price)}</a>` },
 };
 const DEAR_TABLE = {
   lead: () => '',
   href: c => `/card/${cardPath(c)}`,
-  // A phone's row: what the hidden columns say, under the name.
-  phoneLine: c => [DD.setmark(c), DD.esc(c.rarity[0].toUpperCase()), ...treatments(c).map(DD.esc), c.owned ? `owned ${c.owned}` : ''].filter(Boolean).join(' · '),
+  // A phone's row also says which printing it is and how many are owned.
+  phoneLine: c => [DD.setmark(c), c.owned ? `owned ${c.owned}` : ''].filter(Boolean).join(' · '),
 };
 function renderTop(rows) {
   const bin = S.bin == null ? null : BINS[S.bin];

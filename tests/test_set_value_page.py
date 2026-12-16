@@ -400,6 +400,33 @@ def _off_screen(page):
             .map(e => e.outerHTML.slice(0, 80))""")
 
 
+@pytest.mark.parametrize("width", [600, 768, 1023])
+def test_a_tablet_never_scrolls_sideways_and_keeps_the_names(site, width):
+    site.page.set_viewport_size({"width": width, "height": 900})
+    site.open()
+    assert (_sideways(site.page), _off_screen(site.page)) == (0, [])
+    assert min(n.bounding_box()["width"] for n in site.page.locator("#top .trow .c-name").all()) > 120
+    row = " ".join(site.page.locator("#top .trow").first.inner_text().split())
+    assert "M · EA · FA · Foil · Etched" in row
+
+
+@pytest.mark.parametrize("key", ["Enter", "Space"])
+def test_a_bin_is_chosen_by_keyboard(site, key):
+    site.open()
+    for view in ("Chart", "Table"):
+        site.button("Chart or table", view)
+        site.page.locator("#chart [data-bin='7']").press(key)
+        assert site.names() == ["Green Elf", "Golem"]
+        site.page.locator("#chart [data-bin='7']").press(key)
+        assert len(site.names()) == 8
+
+
+def test_enter_on_a_row_opens_its_card(site):
+    site.open()
+    site.page.locator("#top .trow").first.press("Enter")
+    site.page.wait_for_url("**/card/bbb/2")
+
+
 def test_a_phone_never_scrolls_sideways(phone):
     phone.open()
     assert (_sideways(phone.page), _off_screen(phone.page)) == (0, [])
