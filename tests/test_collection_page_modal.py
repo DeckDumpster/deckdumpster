@@ -1199,3 +1199,125 @@ def test_a_phone_never_scrolls_sideways_holds_every_header_action_and_one_price(
         expect(sheet.get_by_text(item)).to_be_visible()
     expect(sheet.get_by_role("group", name="Image display")).to_be_visible()
     expect(sheet.locator("#view-select")).to_be_visible()
+
+
+def _json(page, pattern, body):
+    page.route(pattern, lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(body)))
+
+
+def _copy_is(page, **change):
+    _json(page, "**/api/collection/copies?*", [{**COPY, **change}])
+
+
+def _writes(page, pattern, answer=None):
+    """Record every write to `pattern` as (method, path, body); reads pass through."""
+    seen = []
+
+    def handle(route):
+        request = route.request
+        if request.method == "GET":
+            route.fallback()
+            return
+        url = urlparse(request.url)
+        seen.append((request.method, url.path + (f"?{url.query}" if url.query else ""),
+                     request.post_data_json))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(answer or {}))
+
+    page.route(pattern, handle)
+    return seen
+
+
+def test_a_listed_copy_can_still_be_put_in_a_binder(page):
+    _copy_is(page, status="listed")
+    _json(page, "**/api/binders", [{"id": 2, "name": "Rares"}])
+    seen = _writes(page, "**/api/binders/2/cards")
+    page.reload()
+    _open_copy(page)
+
+    page.locator('.copysheet [data-act="move"]').click()
+    page.locator("select.copy-add-to-binder").select_option("2")
+    expect(page.locator("select.copy-add-to-binder")).to_have_count(0)
+
+    assert seen == [("POST", "/api/binders/2/cards", {"collection_ids": [5]})]
+
+
+@pytest.mark.parametrize("act, item, change, expected", [
+    ("receive", None, {"status": "ordered"}, ("POST", "/api/collection/5/receive", None)),
+    ("copymore", "Delete copy", {}, ("DELETE", "/api/collection/5?confirm=true", None)),
+    ("copymore", "Refinish from photo", {"image_id": 7, "image_md5": "abc"},
+     ("POST", "/api/ingest2/refinish", {"image_id": 7})),
+    ("copymore", "Re-run recognition", {"image_id": 7, "image_md5": "abc"},
+     ("POST", "/api/ingest2/reset", {"image_id": 7})),
+], ids=["receive", "delete", "refinish", "reprocess"])
+def test_the_copy_sheet_sends_what_each_copy_action_asks(page, act, item, change, expected):
+    _copy_is(page, **change)
+    seen = _writes(page, re.compile(r".*/api/(collection/5|ingest2/).*"), {"received": True})
+    page.on("dialog", lambda dialog: dialog.accept())
+    _open_copy(page)
+
+    if item:
+        _menu(page, act).filter(has_text=item).click()
+    else:
+        page.locator(f'.copysheet [data-act="{act}"]').click()
+    page.wait_for_timeout(200)
+
+    assert seen == [expected]
+
+
+def test_a_sold_copy_is_not_offered_to_another_printing(page):
+    _copy_is(page, status="sold", allowed_statuses=["owned"])
+    _open_copy(page)
+
+    _menu(page, "copymore").filter(has_text="Change printing").click()
+
+    expect(page.get_by_text("A sold copy can't change printing")).to_be_visible()
+    assert page.locator(".printing-list").count() == 0
+
+
+def test_a_received_copy_still_links_its_order_and_says_what_it_sold_for(page):
+    _copy_is(page, order_id=1, seller_name="Card Shop", order_number="A-1",
+             order_date="May 1, 2026", sale_price=12)
+    _open_copy(page)
+
+    facts = page.locator(".copysheet .facts")
+    assert facts.locator('a[href="/orders/1"]').inner_text() == "Card Shop #A-1 (May 1, 2026)"
+    assert "$12.00" in facts.inner_text()
+
+
+def test_a_wishlist_card_outside_the_result_opens_with_its_prices(page):
+    _json(page, "**/api/wishlist?*", [{"id": 1, "name": "Elsewhere", "oracle_id": "other",
+                                       "printing_id": "p-other", "set_code": "m10",
+                                       "collector_number": "9"}])
+    _json(page, "**/api/card/p-other", {**CARD, **DETAIL, "printing_id": "p-other", "name": "Elsewhere",
+                                        "oracle_id": "other", "tcg_price": "3.50", "ck_price": "1.25"})
+    page.reload()
+    page.locator("#vtbody .trow .nm").first.wait_for()
+
+    _more(page, re.compile("Wishlist"))
+    page.locator(".wl-entry").click()
+
+    expect(page.locator('.sheet [data-act="buy"]')).to_contain_text("$3.50")
+
+
+def test_a_set_keyrune_has_no_symbol_for_borrows_its_parents(page):
+    _json(page, "**/api/collection?*", {"rows": [{**CARD, "set_code": "tsb"}], "total": 1,
+                                        "total_qty": 1, "total_value": 0})
+    page.reload()
+    page.locator("#vtbody .trow .nm").first.wait_for()
+
+    assert page.locator("#vtbody .ss-tsp").count() == 2  # the set and price cells
+    _open_card(page)
+    assert page.locator(".sheet .ss-tsp").count() >= 1
+    assert page.locator(".ss-tsb").count() == 0
+
+
+def test_a_foil_only_printing_still_charts_its_prices(page):
+    days = [{"date": "2026-01-01", "price": 2.0}, {"date": "2026-02-01", "price": 3.0}]
+    _json(page, "**/api/price-history/**", {"tcgplayer_foil": days, "cardkingdom_buylist_foil": days})
+    _open_card(page)
+
+    key = page.locator(".sheet .serieskey")
+    expect(key).to_contain_text("TCGplayer foil")
+    expect(key).to_contain_text("Card Kingdom buys foil at")
+    assert page.locator(".sheet .chart path.line").count() == 2

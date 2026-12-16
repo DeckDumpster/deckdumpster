@@ -939,9 +939,13 @@ function sheetCopy(c) {
     : c.binder_id ? { kind: 'binder', name: c.binder_name } : c.box_id ? { kind: 'box', name: c.box_name }
     : c.status === 'ordered' && c.order_id ? { kind: 'order', name: c.seller_name || `#${c.order_number}` } : { kind: 'unassigned' };
   return { id: c.id, finish: c.finish, cond: CONDITION[c.condition] || c.condition, status: c.status, where,
-    paid: c.purchase_price, seller: c.seller_name, allowed_statuses: c.allowed_statuses, status_allows_delete: c.status_allows_delete };
+    paid: c.purchase_price, seller: c.seller_name, sale: c.sale_price,
+    order: c.order_id && { id: c.order_id,
+      label: `${c.seller_name || ''} #${c.order_number || ''}${c.order_date ? ` (${c.order_date})` : ''}` }, allowed_statuses: c.allowed_statuses, status_allows_delete: c.status_allows_delete };
 }
 
+// A copy still in the collection: it can be filed, refinished or given another printing.
+const isActive = copy => copy.status === 'owned' || copy.status === 'listed';
 const holderUrl = copy => copy.cube_id ? `/cubes/${copy.cube_id}` : copy.deck_id ? `/decks/${copy.deck_id}`
   : copy.binder_id ? `/binders/${copy.binder_id}` : copy.box_id ? `/boxes/${copy.box_id}` : `/orders/${copy.order_id}`;
 const openUrl = url => window.open(url, '_blank', 'noopener');
@@ -967,7 +971,9 @@ async function actOn(name, at) {
     }
     case 'move': return moveSheet(copy, reload);
     case 'edit': return finishSheet(copy, reload);
-    case 'printing': return printingSheet(card, copy, reload);
+    case 'printing':
+      if (!isActive(copy)) { DD.toast(`A ${copy.status} copy can't change printing`); return; }
+      return printingSheet(card, copy, reload);
     case 'refinish': return fromPhoto(copy, at.copies, 'refinish', reload);
     case 'reprocess': return fromPhoto(copy, at.copies, 'reset', reload);
     case 'delete':
@@ -1006,7 +1012,7 @@ function statusSheet(copy, to, reload) {
 
 function finishSheet(copy, reload) {
   const finishes = parseJsonField(copy.available_finishes);
-  const editable = (copy.status === 'owned' || copy.status === 'listed') && finishes.length > 1;
+  const editable = isActive(copy) && finishes.length > 1;
   const { host, layer } = openSheetOf(`<h2>Edit copy #${copy.id}</h2>
     <div class="field-row"><label for="change-finish">Finish</label><select class="select change-finish-select" id="change-finish"${editable ? '' : ' disabled'}>
     ${(editable ? finishes : [copy.finish]).map(f => `<option value="${esc(f)}"${f === copy.finish ? ' selected' : ''}>${esc(finishLabel(f))}</option>`).join('')}</select></div>
@@ -1023,7 +1029,7 @@ async function printingSheet(card, copy, reload) {
   const { host, layer } = openSheetOf(`<h2>Change printing</h2><div class="printing-list">${printings.map(p => `
     <div class="printing-option${p.printing_id === copy.printing_id ? ' current' : ''}" data-pid="${esc(p.printing_id)}" tabindex="0">
     <img src="${esc((p.image_uri || '').replace('/large/', '/small/'))}" alt="" loading="lazy">
-    <div><div><i class="ss ss-${esc(p.set_code.toLowerCase())} r-${esc(p.rarity)}"></i> ${esc(p.set_name)} (${esc(p.set_code.toUpperCase())}) #${esc(p.collector_number)}</div>
+    <div><div><i class="ss ss-${esc(DD.keyrune(p.set_code))} r-${esc(p.rarity)}"></i> ${esc(p.set_name)} (${esc(p.set_code.toUpperCase())}) #${esc(p.collector_number)}</div>
     <div class="muted">${p.owned_count > 0 ? `Owned: ${p.owned_count}` : 'Not owned'}${p.printing_id === copy.printing_id ? ' · Current' : ''}</div></div></div>`).join('')}</div>`);
   host.addEventListener('click', async e => {
     const option = e.target.closest('.printing-option:not(.current)');
@@ -1048,7 +1054,7 @@ async function fromPhoto(copy, copies, endpoint, reload) {
 // Where a copy sits, and where it can go. A cube's copy can only be released from it.
 const KINDS = [['deck', 'decks', 'Deck'], ['binder', 'binders', 'Binder'], ['box', 'boxes', 'Box']];
 function moveSheet(copy, reload) {
-  if (copy.status !== 'owned') { DD.toast(`A ${copy.status} copy can't be put in a deck, binder or box`); return; }
+  if (!isActive(copy)) { DD.toast(`A ${copy.status} copy can't be put in a deck, binder or box`); return; }
   const lists = { deck: allDecks, binder: allBinders, box: allBoxes };
   const held = KINDS.find(([kind]) => copy[`${kind}_id`])?.[0];
   const verb = held ? 'move-to' : 'add-to';
@@ -1238,7 +1244,7 @@ function openWishlist(opener) {
       if (!printingId) return;
       // find() visits holes rather than skipping them.
       const card = allCards.find(c => c && c.printing_id === printingId)
-        || await api(`/api/card/${printingId}`);
+        || toRow(await api(`/api/card/${printingId}`), null);
       layer.close();
       openCard(card, opener);
     } else if (e.target.closest('#wl-copy-ck')) {
