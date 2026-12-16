@@ -81,6 +81,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .site nav a[aria-current="page"] { color: var(--text); background: var(--surface-2); }
 @media (hover: hover) { .site nav a:hover { color: var(--text); } }
 .site .end { margin-left: auto; display: flex; gap: var(--space-1); }
+.site .end .btn-icon { font-size: var(--text-md); }
 .site .menu { display: none; }
 @media (max-width: 1023px) { .site nav { display: none; } .site .menu { display: inline-flex; } }
 
@@ -99,6 +100,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 /* ── Toolbar ─────────────────────────────────────────────── */
 .toolbar { position: sticky; top: 52px; z-index: 10; display: flex; gap: var(--space-2); align-items: center;
   padding: var(--space-2) var(--space-4); background: var(--bg); border-bottom: 1px solid var(--border); }
+@media (max-width: 599px) { .toolbar .wide-only { display: none; } }
 
 /* ── Menu: a popover, or the same list in a sheet on a phone ── */
 .menu-list { min-width: 200px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-1); box-shadow: 0 8px 24px var(--shadow); }

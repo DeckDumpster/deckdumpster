@@ -57,8 +57,8 @@
 <p class="why">One sticky toolbar per card page: search with the syntax help on <b>?</b>, group, sort and view. Today search, filters and view toggles are scattered across two or three bars.</p>
 <div class="stage flush"><div class="toolbar">
   <div class="search"><input class="field" placeholder="Search: t:creature c:w" aria-label="Search"><a class="btn btn-icon btn-ghost help" href="/search-help" aria-label="Search help">?</a></div>
-  <div class="seg" role="group" aria-label="View" id="view"><button type="button" aria-pressed="true" aria-label="Compact" title="Compact">≡</button><button type="button" aria-pressed="false" aria-label="List" title="List">☰</button><button type="button" aria-pressed="false" aria-label="Grid" title="Grid">▦</button></div>
-  <button type="button" class="btn btn-icon" id="group-sort" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+  <select class="select wide-only" aria-label="Group"><option>Group: Type</option><option>Colour</option></select>
+  <div class="seg" role="group" aria-label="View" id="view"><button type="button" aria-pressed="true" aria-label="Compact" title="Compact">≡</button><button type="button" aria-pressed="false" aria-label="Grid" title="Grid">▦</button><button type="button" class="wide-only" aria-pressed="false" aria-label="List" title="List">▤</button></div>
 </div></div></section>
 <section class="spec" data-part="buttons"><h2>Buttons</h2>
 <p class="why">4 kinds replace 65. Primary is the one action on a screen that moves the work forward; it always carries dark text on violet. Danger is an outline, so it never competes with primary. Height is 44px on touch screens and 36px with a mouse.</p>
@@ -140,15 +140,6 @@ for (const [row, state] of [['#view', 'aria-pressed'], ['.chips', 'aria-pressed'
     if (hit) for (const b of box.children) b.setAttribute(state, String(b === hit));
   });
 }
-
-const view = { group: 'Type', sort: 'Mana value' };
-$('group-sort').addEventListener('click', () => {
-  const choices = (key, labels) => labels.map(label => ({ label, checked: view[key] === label, onSelect: () => { view[key] = label; } }));
-  DD.menu($('group-sort'), [
-    { heading: 'Group by' }, ...choices('group', ['Colour', 'Type', 'Mana value', 'Rarity']), '-',
-    { heading: 'Sort by' }, ...choices('sort', ['Mana value', 'Name', 'Price', 'Rarity']),
-  ]);
-});
 
 $('open-sheet').addEventListener('click', () => DD.sheet(`<h2>New binder</h2>
   <label><span class="label">Name</span><input class="field" style="width:100%" autofocus></label>

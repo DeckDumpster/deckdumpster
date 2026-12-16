@@ -583,6 +583,17 @@ def test_with_a_mouse_the_page_header_menu_holds_only_the_rest(gallery):
     assert "Edit" not in page.locator(".popover [role=menuitem]").all_inner_texts()
 
 
+def test_the_toolbar_is_search_group_and_three_views(gallery):
+    bar = gallery().locator("[data-part=toolbar] .toolbar")
+    assert bar.locator(":scope > *").evaluate_all("els => els.map(e => e.classList[0])") == ["search", "select", "seg"]
+    assert bar.locator(".select option:checked").text_content() == "Group: Type"
+    assert bar.locator(".seg button").evaluate_all("els => els.map(e => e.ariaLabel)") == ["Compact", "Grid", "List"]
+
+
+def test_on_a_phone_the_toolbar_leaves_the_group_select_out(gallery):
+    assert not gallery(**PHONE).locator("[data-part=toolbar] .select").is_visible()
+
+
 @pytest.mark.parametrize("shape, opened, absent", [
     ({}, ".popover", ".scrim:not(.inline-sheet)"),
     (PHONE, ".scrim:not(.inline-sheet) .sheet", ".popover"),
