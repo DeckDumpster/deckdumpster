@@ -332,14 +332,16 @@ TOOLS = (
         "card has card_idx, name, ocr_name, confidence (how sure OCR was of the least "
         "certain text it read, 0 to 1), notes, state (pending, chosen, skipped, filed, or "
         "already_ingested when the same image was filed before), printing_id and finish, "
-        "copy_id once filed, and candidates, most likely first.",
+        "copy_id once filed, crop (the card's box {x, y, w, h} in photo pixels, or null) and "
+        "candidates, most likely first. image_url is the path that serves the photo.",
         _object({"id": _ID}, ("id",)), _get_photo),
     ToolSpec(
         "list_photos",
         "Photos not yet in the collection, newest first, as the Recent page lists them "
-        "(under photos). With disambiguation true, instead every undecided card across "
+        "(under photos), each with image_url and each card with crop and confidence (as "
+        "get_photo gives them). With disambiguation true, instead every undecided card across "
         "all photos, as the Disambiguate page lists them (under cards: image_id, card_idx, "
-        "card_info, candidates).",
+        "card_info, candidates, crop, confidence, image_url).",
         _object({"disambiguation": {"type": "boolean"}}), _list_photos),
     ToolSpec(
         "confirm_photo_cards",
