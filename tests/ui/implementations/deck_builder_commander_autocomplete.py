@@ -1,21 +1,15 @@
 """
 Hand-written implementation for deck_builder_commander_autocomplete.
 
-Types a legendary creature name, verifies autocomplete appears,
-selects it, and confirms the Create button becomes enabled.
+Searches the owned commanders by name and picks one.
 """
 
 
 def steps(harness):
-    # Navigate to the deck builder page
     harness.navigate("/deck-builder")
-    harness.wait_for_text("New Commander Deck")
-    # Type a legendary creature name into the search
-    harness.fill_by_placeholder("Search your collection...", "Glarb")
-    # Wait for autocomplete dropdown to show results
-    harness.wait_for_text("Glarb, Calamity's Augur", timeout=5_000)
-    # Click the autocomplete result
-    harness.click_by_text("Glarb, Calamity's Augur")
-    # Verify the Create Deck button is now enabled (text still present)
-    harness.assert_text_present("Create Deck")
+    harness.wait_for_text("New Commander deck")
+    harness.fill_by_placeholder("Search your legendary creatures (e.g. c:br t:vampire)", "Glarb")
+    harness.wait_for_text("Create with Glarb", timeout=5_000)
+    harness.click_by_selector(".cpick")
+    harness.assert_text_present("Glarb, Calamity's Augur")
     harness.screenshot("final_state")

@@ -158,7 +158,8 @@ a user can reach.
 | `/` | Homepage with nav to every section |
 | `/collection` | The main collection browser (search, filter, modal, grid/table) |
 | `/card/:set/:cn` | Standalone card detail page (printings, copies, price chart, history) |
-| `/decks`, `/decks/:id`, `/deck-builder/:id` | Deck list + unified detail/builder page |
+| `/decks`, `/decks/:id` | Deck list + the deck page |
+| `/deck-builder`, `/deck-builder/:id` | Start a Commander deck; plan one |
 | `/binders`, `/binders/:id` | Binder list, and the page of one binder |
 | `/boxes`, `/boxes/:id` | Box list, and the page of one box |
 | `/sealed` | Sealed product inventory and open-pack flow |
@@ -719,7 +720,9 @@ All runtime lookups MUST use the local database. Never Scryfall API. See `archit
 Standalone at `/card/:set/:cn` (e.g. `/card/lci/150`). Served by `card_detail.html`, with `card-detail.css` and `card-detail.js`. Linked from the collection modal via the "Full page" badge. API endpoint: `GET /api/card/by-set-cn?set=X&cn=Y`.
 
 ### Unified deck page
-`/decks/:id` serves `deck.html` with `deck.js`, built on the shared page and card parts: Cards (Compact, List, Grid; the search box is the only filter) and Stats tabs, the commander header, edit mode, the card sheet with Move to, expected-list import and completeness, Bling and Release. Its release and legality reads are `POST /api/decks/:id/release` and `GET /api/decks/:id/validate`. `tests/test_deck_status_filter.py` walks it. `/deck-builder/:id` still serves `deck_builder.html` with `deck-builder.js`. The deck list (`decks.html`) links to `/decks/:id`.
+`/decks/:id` serves `deck.html` with `deck.js`, built on the shared page and card parts: Cards (Compact, List, Grid; the search box is the only filter) and Stats tabs, the commander header, edit mode, the card sheet with Move to, expected-list import and completeness, Bling and Release. Its release and legality reads are `POST /api/decks/:id/release` and `GET /api/decks/:id/validate`. `tests/test_deck_status_filter.py` walks it. The deck list (`decks.html`) links to `/decks/:id`, and its ⋯ starts a Commander deck.
+
+`/deck-builder` (start a Commander deck from a commander you own) and `/deck-builder/:id` (plan it) serve `builder.html` with `builder.js`, built on the shared page parts. It reads the deck whole from `GET /api/deck-builder/:id/build` (`DeckBuilderService.build_view`: each line's standing, the template's counts and the free copies for a gap) and again after every change. `tests/test_deck_status_filter.py` walks it; `testenv shots` fills its captures from `scripts/shots_builder.py`.
 
 ### Sealed product flow
 `/sealed` lists products from `sealed_products` (imported by the chain's `mtgc-prices` link from MTGJSON) and the user's own sealed inventory from `sealed_collection`. Opening a product calls `/api/sealed/open`, which uses pre-resolved `sealed_product_cards` rows to insert real `collection` entries (no Scryfall lookup at runtime). Sealed prices are a separate time series (`sealed_prices` + `latest_sealed_prices` view) so booster-box prices don't collide with single-card prices.

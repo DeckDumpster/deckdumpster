@@ -2,15 +2,12 @@
 const ADD_CARD_ACTION = {label: 'Add Card', onclick: "document.getElementById('add-card-btn').click()"};
 const CLEAR_FILTER_ACTION = {label: 'Clear filters', onclick: "const s = document.getElementById('filter-status'); s.value = 'all'; s.dispatchEvent(new Event('change'))"};
 
-/* deck-builder.js — Unified deck builder + detail page */
+/* deck-builder.js — the deck page, /decks/:id */
 (async function() {
   const root = document.getElementById('deck-builder-root');
   const pathParts = window.location.pathname.split('/').filter(Boolean);
 
-  // Accept /deck-builder, /deck-builder/123, /decks/123
-  let deckId = null;
-  if (pathParts[0] === 'deck-builder' && pathParts.length > 1) deckId = pathParts[1];
-  else if (pathParts[0] === 'decks' && pathParts.length > 1) deckId = pathParts[1];
+  const deckId = pathParts[1];
 
   // State — declared before loadBuilder call to avoid temporal dead zone
   let currentZone = 'mainboard';
@@ -24,87 +21,7 @@ const CLEAR_FILTER_ACTION = {label: 'Clear filters', onclick: "const s = documen
   let pickerSelected = new Set();
   let cardModal = null;
 
-  if (deckId) {
-    await loadBuilder(deckId);
-  } else {
-    showCreateForm();
-  }
-
-  // ── Create mode ──
-
-  function showCreateForm() {
-    root.innerHTML = `
-      <div class="builder-create">
-        <h2>New Commander Deck</h2>
-        <div class="form-group">
-          <label>Commander</label>
-          <input type="text" id="cmd-input" placeholder="Search your collection..." autocomplete="off">
-        </div>
-        <div class="form-group">
-          <label>Deck State</label>
-          <select id="deck-state">
-            <option value="idea">Idea</option>
-            <option value="ready">Ready</option>
-            <option value="constructed">Constructed</option>
-          </select>
-        </div>
-        <button id="create-btn" disabled>Create Deck</button>
-      </div>`;
-
-    const input = document.getElementById('cmd-input');
-    const createBtn = document.getElementById('create-btn');
-    let selectedCommander = null;
-
-    input.addEventListener('input', () => {
-      selectedCommander = null;
-      createBtn.disabled = true;
-    });
-
-    cardEntry(input, {
-      listId: 'cmd-autocomplete',
-      search: async text => {
-        const q = text.trim();
-        if (q.length < 2) return [];
-        const res = await fetch('/api/deck-builder/commanders?q=' + encodeURIComponent(q));
-        return (await res.json()).map(c => ({
-          key: c.oracle_id, label: c.name, image: c.image_uri,
-          set: `${c.set_code.toUpperCase()} #${c.collector_number}`, owned: c.owned, card: c,
-        }));
-      },
-      onPick: row => {
-        selectedCommander = row.card;
-        input.value = selectedCommander.name;
-        createBtn.disabled = false;
-      },
-    });
-
-    createBtn.addEventListener('click', async () => {
-      if (!selectedCommander) return;
-      createBtn.disabled = true;
-      createBtn.textContent = 'Creating...';
-      const deckState = document.getElementById('deck-state').value;
-      const res = await fetch('/api/deck-builder', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          commander_oracle_id: selectedCommander.oracle_id,
-          commander_printing_id: selectedCommander.printing_id,
-          state: deckState,
-        }),
-      });
-      const deck = await res.json();
-      if (deck.error) {
-        createBtn.textContent = 'Create Deck';
-        createBtn.disabled = false;
-        alert(deck.error);
-        return;
-      }
-      const newDeckId = deck.id || deck.deck_id;
-      history.pushState(null, '', '/decks/' + newDeckId);
-      document.title = deck.name + ' — Deck Builder';
-      await loadBuilder(newDeckId);
-    });
-  }
+  await loadBuilder(deckId);
 
   // ── Builder mode ──
 
