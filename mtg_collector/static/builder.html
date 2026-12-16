@@ -50,12 +50,10 @@
 .refuse.note { background: var(--accent-soft); }
 .refuse button { all: unset; cursor: pointer; margin-left: auto; color: var(--text-muted); min-width: var(--tap); text-align: center; }
 .sheet-form { display: grid; gap: var(--space-3); }
-.sheet-form label { display: grid; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-muted); }
-.sheet-form .row { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
+.sheet-form h2, .sheet-form .foot { margin: 0; }
+.sheet-form label { display: grid; }
+.sheet-form .foot { flex-wrap: wrap; }
 .sheet-form .err { color: var(--danger); white-space: pre-line; font-size: var(--text-sm); }
-.printings { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--space-2); }
-.printings img { width: 100%; aspect-ratio: 488 / 680; border-radius: var(--radius); }
-.printings button[aria-current="true"] img { outline: 3px solid var(--accent); }
 .in-deck { display: grid; gap: var(--space-2); }
 .in-deck label { display: grid; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-muted); }
 .in-deck .row { display: flex; gap: var(--space-2); flex-wrap: wrap; }

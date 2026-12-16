@@ -343,7 +343,7 @@
     function form(title, html, buttons) {
       const body = document.createElement('div');
       body.className = 'sheet-form';
-      body.innerHTML = `<h2>${esc(title)}</h2>${html}<div class="err" role="alert"></div><div class="row"><button type="button" class="btn" data-close>Cancel</button>${buttons}</div>`;
+      body.innerHTML = `<h2>${esc(title)}</h2>${html}<div class="err" role="alert"></div><div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button>${buttons}</div>`;
       const sheet = DD.sheet(body);
       // A refusal stays in the sheet, so what was typed is still there to fix.
       const submit = async work => {
@@ -360,7 +360,7 @@
     }
     function importList() {
       const { body, submit } = form('Import an expected list',
-        '<label>One card a line<textarea class="field" id="f-list" placeholder="1 Sol Ring (C21) 263"></textarea></label>',
+        '<label><span class="label">One card a line</span><textarea class="field" id="f-list" placeholder="1 Sol Ring (C21) 263"></textarea></label>',
         '<button type="button" class="btn btn-primary" id="f-import">Import</button>');
       body.querySelector('#f-import').addEventListener('click', () => submit(() =>
         api(`/api/decks/${deckId}/expected`, 'POST', { decklist: body.querySelector('#f-list').value })));
@@ -382,14 +382,14 @@
       const d = view.deck;
       const commanders = [...(view.commander ? [view.commander] : []), ...[...lines].sort((a, b) => a.name.localeCompare(b.name))];
       const option = (value, label, chosen) => `<option value="${esc(value)}"${value === chosen ? ' selected' : ''}>${esc(label)}</option>`;
-      const input = (id, label, value) => `<label>${label}<input class="field" id="${id}" value="${esc(value)}"></label>`;
+      const input = (id, label, value) => `<label><span class="label">${label}</span><input class="field" id="${id}" value="${esc(value)}"></label>`;
       const { body, submit } = form('Deck details',
         `${input('f-name', 'Name', d.name)}${input('f-description', 'Description', d.description)}
-        <label>State<select class="select" id="f-state">${['idea', 'ready', 'constructed'].map(s => option(s, s[0].toUpperCase() + s.slice(1), d.state)).join('')}</select></label>
-        <label>Commander<select class="select" id="f-commander">${option('', 'None', '')}${commanders.map(c =>
+        <label><span class="label">State</span><select class="select" id="f-state">${['idea', 'ready', 'constructed'].map(s => option(s, s[0].toUpperCase() + s.slice(1), d.state)).join('')}</select></label>
+        <label><span class="label">Commander</span><select class="select" id="f-commander">${option('', 'None', '')}${commanders.map(c =>
           option(`${c.oracle_id}|${c.printing_id}`, c.name, view.commander && c.oracle_id === view.commander.oracle_id ? `${c.oracle_id}|${c.printing_id}` : null)).join('')}</select></label>
         ${input('f-sleeve', 'Sleeve', d.sleeve_color)}${input('f-box', 'Deck box', d.deck_box)}${input('f-storage', 'Storage', d.storage_location)}
-        <label>Group<select class="select" id="f-group">${option('', 'No group', '')}${groups.map(g => option(g.name, g.name, d.deck_group)).join('')}</select></label>`,
+        <label><span class="label">Group</span><select class="select" id="f-group">${option('', 'No group', '')}${groups.map(g => option(g.name, g.name, d.deck_group)).join('')}</select></label>`,
         '<button type="button" class="btn btn-primary" id="f-save">Save</button>');
       const value = id => body.querySelector(`#${id}`).value.trim() || null;
       body.querySelector('#f-save').addEventListener('click', () => submit(() => {
@@ -406,7 +406,7 @@
       const have = Object.fromEntries(lines.filter(l => l.basic && !l.sideboard).map(l => [l.name, l.quantity]));
       const names = [...new Set([...(colors.length ? colors.map(c => BASIC_OF[c]) : ['Wastes']), ...Object.keys(have)])];
       const { body, submit } = form('Basic lands',
-        names.map(name => `<label>${name}<input class="field" type="number" min="0" inputmode="numeric" data-basic="${name}" value="${have[name] || 0}"></label>`).join(''),
+        names.map(name => `<label><span class="label">${name}</span><input class="field" type="number" min="0" inputmode="numeric" data-basic="${name}" value="${have[name] || 0}"></label>`).join(''),
         '<button type="button" class="btn" id="f-recommend">Recommended</button><button type="button" class="btn btn-primary" id="f-save">Save</button>');
       const inputs = [...body.querySelectorAll('[data-basic]')];
       // The split the mana analysis recommends, by the colour pips of the spells.
@@ -427,9 +427,7 @@
     }
     async function printings(line) {
       const found = await api(`/api/printings/by-oracle/${line.oracle_id}`);
-      const { body, sheet } = form(`Another printing of ${line.name}`, `<div class="printings">${found.map(p =>
-        `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === line.printing_id}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
-          <span><img src="${esc(small(p.image_uri))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`, '');
+      const { body, sheet } = form(`Another printing of ${line.name}`, DD.card.printingPicker(found, line.printing_id), '');
       body.querySelector('.printings').addEventListener('click', e => {
         const pick = e.target.closest('[data-printing]');
         if (!pick || pick.dataset.printing === line.printing_id) return;
@@ -501,7 +499,7 @@
       const full = await api(`/api/card/by-set-cn?set=${encodeURIComponent(set)}&cn=${encodeURIComponent(cn)}`);
       let copies = [], history = {};
       const reread = async () => {
-        copies = (await api(`/api/collection/copies?printing_id=${full.printing_id}`)).map(copyShape);
+        copies = (await api(`/api/collection/copies?printing_id=${full.printing_id}`)).map(DD.card.copyOf);
       };
       await reread();
       for (const [series, points] of Object.entries(await api(`/api/price-history/${full.set_code}/${encodeURIComponent(full.collector_number)}`))) {
@@ -522,6 +520,7 @@
       const ctx = {
         copies: () => copies,
         history: () => history,
+        flavor: () => [full.flavor_text],
         extra: inDeck,
         act(name, { copy: held, sheet }) {
           const l = oracleId && lineOf(oracleId);
@@ -555,15 +554,6 @@
         },
       };
       DD.card.sheet.open(card, ctx);
-    }
-    function copyShape(c) {
-      const [kind, id, name] = c.deck_id ? ['deck', c.deck_id, c.deck_name] : c.cube_id ? ['cube', c.cube_id, c.cube_name]
-        : c.binder_id ? ['binder', c.binder_id, c.binder_name] : c.box_id ? ['box', c.box_id, c.box_name]
-        : c.status === 'ordered' && c.order_id ? ['order', c.order_id, c.seller_name || c.order_number] : ['unassigned', null, ''];
-      const href = id && `/${{ deck: 'decks', cube: 'cubes', binder: 'binders', box: 'boxes', order: 'orders' }[kind]}/${id}`;
-      const cond = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'D' }[c.condition] || c.condition;
-      return { id: c.id, finish: c.finish, cond, status: c.status, where: { kind, name, href }, paid: c.purchase_price, seller: c.seller_name,
-        allowed_statuses: c.allowed_statuses, status_allows_delete: c.status_allows_delete };
     }
 
     // ── Listening ──
@@ -599,6 +589,7 @@
         S.dir = S.sort === k ? (S.dir === 'asc' ? 'desc' : 'asc') : k === 'price' ? 'desc' : 'asc';
         S.sort = k;
         drawTable();
+        page.querySelector(`[data-sort="${k}"]`).focus();
         return;
       }
       const term = t.closest('[data-q]');

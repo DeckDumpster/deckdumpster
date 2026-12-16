@@ -1669,3 +1669,24 @@ def test_a_buy_list_too_long_for_one_link_is_shown_as_parts(world, visit):
     page.locator("#buy").click()
     page.locator(".popover [role=menuitem]", has_text="TCGplayer").click()
     assert page.locator("#tcg-parts a").count() > 1
+
+
+def test_the_builders_card_sheet_shows_the_flavor_text(builder):
+    db, page = builder
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Sol Ring (TST) ring")
+    _sql(db, "UPDATE printings SET flavor_text = 'One ring to tap them.' WHERE printing_id = 'ring'")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator("#table .trow .nm").click()
+    page.locator(".sheet .oracle .flavor").filter(has_text="One ring to tap them.").wait_for()
+
+
+def test_sorting_from_the_keyboard_keeps_the_focus_on_the_header(builder):
+    db, page = builder
+    deck = _new_deck(db)
+    _plan(db, deck, "1 Sol Ring (TST) ring")
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    header = page.locator("#table .chead [data-sort='price']")
+    header.focus()
+    header.press("Enter")
+    page.locator("#table [data-sort='price'][aria-sort='descending']:focus").wait_for()
