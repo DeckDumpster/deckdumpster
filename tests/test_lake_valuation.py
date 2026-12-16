@@ -1,5 +1,6 @@
 """Offline valuation from the zone (lakehouse 12): row-identical to the online series."""
 
+import argparse
 import datetime as dt
 import json
 import shutil
@@ -7,14 +8,17 @@ import sqlite3
 
 import pytest
 
-from mtg_collector.db import growth
+from mtg_collector.cli import lake_cmd
+from mtg_collector.db import growth, registry
 from mtg_collector.db.schema import init_db
 from mtg_collector.lake import holdings_outbox, shipper, valuation
 from mtg_collector.lake import iceberg_prices as lake
+from mtg_collector.tenancy import paths
 
 _PRICE = ("INSERT INTO prices (set_code, collector_number, source, price_type, price, observed_at)"
           " VALUES (?,?,?,?,?,?)")
 A = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+B = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
 
 
 def _day(offset):
@@ -124,6 +128,112 @@ def test_store_writes_the_series(tenant, work_and_state):
     assert growth.history_is_current(c)
     assert growth.read_history(c) == growth.payload(*growth.series_rows(
         c, where_sql=growth.UNFILTERED_WHERE, params=[]))
+
+
+@pytest.fixture
+def nightly(tenant, tmp_path, monkeypatch):
+    """`mtg lake value` over real tenant files; returns a runner and a tenant adder."""
+    c, path = tenant
+    home = tmp_path / "home"
+    wh = tmp_path / "wh"
+    wh.mkdir()
+    cat = str(tmp_path / "cat.sqlite")
+    lake.build(c, lake.open_catalog(cat, f"file://{wh}"))
+    shared = tmp_path / "shared.sqlite"
+    shutil.copy(path, shared)
+    for k, v in (("MTGC_HOME", str(home)), ("MTGC_SHARED_DB", str(shared)),
+                 ("MTGC_LAKE_CATALOG", cat), ("MTGC_LAKE_WAREHOUSE", f"file://{wh}")):
+        monkeypatch.setenv(k, v)
+    reg = registry.open_registry()
+
+    def add(database_id, *, zone_rows_dropped=0):
+        reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES (?, ?, 'x')",
+                    (database_id[-3:].lower(), database_id))
+        reg.commit()
+        db = paths.tenant_db_file(database_id)
+        db.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(path, db)
+        rows = holdings_outbox.fold(c)["collection"]
+        held = [i for i, p in rows.items() if p["status"] in valuation.STATUSES]
+        for i in held[:zone_rows_dropped]:
+            del rows[i]
+        state = shipper.open_state()
+        for row_id, payload in rows.items():
+            state.execute("INSERT INTO zone_holdings VALUES (?,?,?,?)",
+                          (database_id, "collection", row_id, json.dumps(payload)))
+        state.close()
+        return db
+
+    def run():
+        with pytest.raises(SystemExit) as e:
+            lake_cmd.run_value(argparse.Namespace(tenant=None, compare=False))
+        return e.value.code
+
+    return run, add
+
+
+def _stored(db):
+    c = sqlite3.connect(db)
+    try:
+        return (c.execute("SELECT * FROM collection_value_history ORDER BY d").fetchall(),
+                c.execute("SELECT * FROM collection_value_history_meta").fetchall())
+    finally:
+        c.close()
+
+
+def _seed_history(db):
+    c = sqlite3.connect(db)
+    c.execute("INSERT INTO collection_value_history VALUES ('2000-01-01', 4, 100, 90)")
+    c.execute("INSERT INTO collection_value_history_meta"
+              " (id, built_at, collection_rev, price_log_id, earliest, through_d)"
+              " VALUES (1, 'then', 0, 0, '2000-01-01', '2000-01-01')")
+    c.commit()
+    c.close()
+    return _stored(db)
+
+
+@pytest.mark.parametrize("dropped, counted", [(1, 3), (4, 0)])
+def test_short_zone_keeps_the_stored_series(nightly, capsys, dropped, counted):
+    run, add = nightly
+    db = add(A, zone_rows_dropped=dropped)
+    before = _seed_history(db)
+    assert run() == shipper.EXIT_ERROR
+    assert _stored(db) == before
+    newest = _day(0) if counted else "none"
+    assert f"[{A}] REFUSED: newest day {newest} counts {counted} card(s); the tenant holds 4" in capsys.readouterr().out
+
+
+def test_one_short_tenant_does_not_stop_the_others(nightly, capsys):
+    run, add = nightly
+    short = add(A, zone_rows_dropped=1)
+    good = add(B)
+    before = _seed_history(short)
+    assert run() == shipper.EXIT_ERROR
+    assert _stored(short) == before
+    assert _stored(good)[0][-1][:2] == (_day(0), 4)
+    out = capsys.readouterr().out
+    assert f"[{A}] REFUSED" in out
+    assert f"[{B}] collection value history: 21 day(s) written" in out
+
+
+def test_matching_zone_is_written(nightly, capsys):
+    run, add = nightly
+    db = add(A)
+    assert run() == 0
+    assert _stored(db)[0][-1][:2] == (_day(0), 4)
+    assert "REFUSED" not in capsys.readouterr().out
+
+
+def test_tenant_holding_nothing_takes_an_empty_series(nightly):
+    run, add = nightly
+    db = add(A, zone_rows_dropped=4)
+    c = sqlite3.connect(db)
+    c.execute("DELETE FROM collection WHERE status IN ('owned', 'ordered')")
+    c.commit()
+    c.close()
+    _seed_history(db)
+    assert run() == 0
+    assert _stored(db)[0] == []
 
 
 _PEAK_PROBE = """

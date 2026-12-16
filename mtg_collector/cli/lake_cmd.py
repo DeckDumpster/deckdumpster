@@ -35,7 +35,8 @@ def register(subparsers):
     s.add_argument("--tenant", default=None)
     s.set_defaults(func=run_check)
     s = sub.add_parser(
-        "value", help="Value every tenant from the zone and Iceberg prices; --compare checks the online series, else writes")
+        "value", help="Value every tenant from the zone and Iceberg prices; --compare checks the online series, else writes"
+        " (refusing, exit 1, a series that does not count the cards the tenant holds)")
     s.add_argument("--tenant", default=None)
     s.add_argument("--compare", action="store_true",
                    help="Compare with the online series; write nothing. Exit 1 on any disagreement")
@@ -155,7 +156,7 @@ def run_value(args):
     n = valuation.load_prices(work, catalog.load_table(iceberg_prices.PRICES))
     print(f"  loaded {n} price row(s)")
     state = shipper.open_state()
-    failed, differ = [], []
+    failed, differ, refused = [], [], []
     with closing_registry() as reg:
         ids = _ids(reg, args)
     for i in ids:
@@ -177,14 +178,20 @@ def run_value(args):
                         differ.append(i)
                         print(f"  [{i}] DIFFER on {len(c.differing)} point(s); first: {c.differing[0]}")
                 else:
-                    days = valuation.store(tenant, valuation.series(work, valuation.holdings(state, i)))
+                    result = valuation.series(work, valuation.holdings(state, i))
+                    why = valuation.miscount(tenant, result)
+                    if why:
+                        refused.append(i)
+                        print(f"  [{i}] REFUSED: {why}")
+                        continue
+                    days = valuation.store(tenant, result)
                     print(f"  [{i}] collection value history: {days} day(s) written")
             finally:
                 tenant.close()
         except Exception as e:
             failed.append(i)
             print(f"  [{i}] FAILED: {type(e).__name__}: {e}")
-    if differ:
+    if differ or refused:
         return shipper.EXIT_ERROR
     if failed:
         print(f"PARTIAL: {len(ids) - len(failed)}/{len(ids)} tenants; failed: {', '.join(failed)}")

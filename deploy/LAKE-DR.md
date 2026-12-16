@@ -11,7 +11,7 @@ pokedumpster's chain runs 06:00-07:30 on the same box; this one does not overlap
 | derive | `mtgc-derive` | `mtg data derive`, `import-edhrec` | none (offline) | `shared.sqlite`, its sole writer |
 | prices | `mtgc-prices` | `import-sealed-products`, `fetch-prices`, `fetch-sealed-prices`, `lake-build`, `lake-verify`; then `lake-sync.sh raw`, `catalog` | `mtgc-lake` | `raw/`, Iceberg `prices` / `sealed_prices` |
 | ship | `mtgc-ship` | `mtg lake ship` | `mtgc-tenant` | `tenant/` |
-| value | `mtgc-value` | `mtg lake value` | `mtgc-tenant` | each tenant's `collection_value_history` |
+| value | `mtgc-value` | `mtg lake value` | `mtgc-tenant` | each tenant's `collection_value_history`; a series that does not count the tenant's held cards is `REFUSED` (unit fails, stored one kept) |
 
 Every link is a one-off `podman run` of `localhost/mtgc:<instance>`, the image
 `deploy.sh` rebuilds and tags on every redeploy, so a deploy rebuilds the job image
