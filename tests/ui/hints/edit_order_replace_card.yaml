@@ -1,16 +1,12 @@
 start_page: /orders/1
 involves:
-  - 'replace button (.btn-icon with swap icon &#x21C4;) on each card row'
-  - 'search overlay (#search-overlay) opens with class "active"'
-  - 'search input (#search-input) is focused'
-  - 'results dropdown (#search-dropdown) with one row per printing (.ac-item)'
-  - 'clicking a row replaces the card and closes the overlay'
+  - '"Another printing" button (.sheet [data-act="replace"])'
+  - 'search field (.sheet input[name="q"])'
+  - 'results dropdown (#search-dropdown .ac-item)'
+  - 'picking a result replaces the copy and closes the sheets'
 fixture_data:
   original_card: "Witness Protection"
-  search_query: "Lightning Bolt"
+  search_query: "Beast-Kin Ranger"
 notes: >
-  Navigate to /orders/1. Wait for cards to load. Note the last
-  card name. Click the replace button on the last card row. Wait for the
-  search overlay to become active. Type a card name in the search input.
-  Wait for results. Click the first result. Verify the overlay closes
-  and the card list refreshes with the new card name visible.
+  Open the Witness Protection row, press Another printing, type the query,
+  click the first result, and verify the old name is gone.

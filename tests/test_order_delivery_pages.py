@@ -1,4 +1,5 @@
-"""Orders and Order detail show shipping status and expected delivery (sp-0146mt).
+"""Orders shows shipping status and expected delivery (sp-0146mt); Order detail is the
+design-system page over one order (sp-rxn5ys).
 
 Tier 1 -- no container, no network. The real `orders.html` / `order_detail.html` and the
 scripts they name run in Chromium with `/api/orders*` answered by `page.route`, as
@@ -21,6 +22,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
+from mtg_collector.cli.page_routes import match_page_route
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 ORIGIN = "http://mtgc.test"
@@ -47,48 +49,105 @@ ORDERS = [
 ]
 
 
+def _copy(cid, name, **extra):
+    return {"id": cid, "printing_id": f"p{cid}", "order_id": 2, "name": name, "set_code": "m10",
+            "set_name": "Magic 2010", "collector_number": str(cid), "rarity": "common",
+            "condition": "Near Mint", "finish": "nonfoil", "purchase_price": 1.0, "status": "ordered",
+            "type_line": "Instant", "mana_cost": "{R}", "cmc": 1, "image_uri": "",
+            "tcg_price": 2.5, "ck_price": 0.8, "ck_url": "", **extra}
+
+
 class Server:
     def __init__(self):
         self.order = _order(2, "Late", "In transit", "June 14, 2026")
-        self.status = "ordered"
+        self.order["order_date"] = "June 1, 2026"
+        self.cards = [
+            _copy(11, "Lightning Bolt"),
+            _copy(12, "Sphinx of the Unreasonably Long Name // And Its Other Face",
+                  type_line="Legendary Creature — Sphinx Wizard", mana_cost="{4}{U}{U}", cmc=6,
+                  rarity="mythic", finish="foil", condition="Moderately Played",
+                  purchase_price=1234.5, tcg_price=5000.0, ck_price=None),
+        ]
+        self.writes = []  # (method, path, body) of every request that changes something
+        self.refusal = None  # the words every write is refused with
         self.puts = []
-        self.put_status = 200
         self.hold_puts = False
+        self.hold_adds = False
         self.held = []
 
     def answer(self, route):
         req = route.request
-        path = urlparse(req.url).path
-        code = 200
-        if path == "/api/orders":
-            body = ORDERS
-        elif path == "/api/orders/2" and req.method == "PUT":
-            self.puts.append(json.loads(req.post_data))
-            if self.hold_puts:
+        url = urlparse(req.url)
+        path = url.path
+        if req.method != "GET" and path != "/api/ingest2/search-card":
+            body = json.loads(req.post_data) if req.post_data else None
+            self.writes.append((req.method, path, body))
+            if path == "/api/orders/2" and req.method == "PUT":
+                self.puts.append(body)
+                if self.hold_puts:
+                    self.held.append(route)
+                    return
+            if path == "/api/orders/2/add-card" and self.hold_adds:
                 self.held.append(route)
                 return
-            code = self.put_status
-            body = {"ok": True} if code == 200 else {"error": "database is locked"}
-        elif path == "/api/orders/2":
-            body = self.order
-        elif path == "/api/orders/2/cards":
-            body = [{"id": 11, "name": "Lightning Bolt", "set_code": "m10", "collector_number": "1",
-                     "condition": "Near Mint", "finish": "nonfoil", "purchase_price": 1.0,
-                     "image_uri": None, "status": self.status}]
-        elif path == "/api/orders/2/receive":
-            self.status = "owned"
-            body = {"received": 1}
+            if self.refusal:
+                route.fulfill(status=409, content_type="application/json",
+                              body=json.dumps({"error": self.refusal}))
+                return
+            self._json(route, self._write(req.method, path, body))
+        elif path.startswith("/api/"):
+            self._json(route, self._read(path))
         else:
-            name = {"/orders": "orders.html", "/orders/2": "order_detail.html"}.get(path)
-            file = STATIC / (name or path.removeprefix("/static/"))
+            routed = match_page_route(path)
+            file = STATIC / (routed.template if routed else path.removeprefix("/static/"))
             if not file.is_file():
                 route.fulfill(status=404, body="")
                 return
             kind = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
             route.fulfill(status=200, body=file.read_bytes(),
                           content_type=kind.get(file.suffix, "application/octet-stream"))
-            return
-        route.fulfill(status=code, content_type="application/json", body=json.dumps(body))
+
+    def _json(self, route, body):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+
+    def _write(self, method, path, body):
+        if path == "/api/orders/2/receive":
+            ids = (body or {}).get("card_ids") or [c["id"] for c in self.cards]
+            arrived = [c for c in self.cards if c["id"] in ids and c["status"] == "ordered"]
+            for c in arrived:
+                c["status"] = "owned"
+            return {"received": len(arrived)}
+        copy_path = re.fullmatch(r"/api/collection/(\d+)", path)
+        if copy_path:
+            cid = int(copy_path[1])
+            if method == "DELETE":
+                self.cards = [c for c in self.cards if c["id"] != cid]
+            else:
+                next(c for c in self.cards if c["id"] == cid).update(body)
+        return {"ok": True}
+
+    def _read(self, path):
+        if path == "/api/orders":
+            return ORDERS
+        if path == "/api/orders/2":
+            return self.order
+        if path == "/api/orders/2/cards":
+            return self.cards
+        if path == "/api/card/by-set-cn":
+            return {"name": "Lightning Bolt", "set_code": "m10", "set_name": "Magic 2010",
+                    "collector_number": "11", "rarity": "common", "type_line": "Instant",
+                    "mana_cost": "{R}", "cmc": 1, "oracle_text": "Deal 3 damage.", "keywords": [],
+                    "finishes": '["nonfoil","foil"]', "layout": "normal", "image_uri": "",
+                    "printing_id": "p11"}
+        if path == "/api/collection/copies":
+            return [{**c, "seller_name": "Late", "allowed_statuses": ["owned"],
+                     "status_allows_delete": True} for c in self.cards if c["id"] == 11]
+        return {}
+
+    def search(self, route):
+        route.fulfill(json={"candidates": [{
+            "printing_id": "new", "name": "Shock", "set_code": "m10", "collector_number": "155",
+            "image_uri": "", "owned": 0, "finishes": ["nonfoil"]}]})
 
 
 @pytest.fixture(scope="module")
@@ -112,6 +171,7 @@ def page(browser, server):
     errors = []
     p.on("pageerror", lambda e: errors.append(str(e)))
     p.route("**/*", server.answer)
+    p.route("**/api/ingest2/search-card", server.search)
     yield p
     ctx.close()
     assert errors == []
@@ -151,52 +211,370 @@ def test_orders_sorts_by_expected_delivery_with_undated_orders_last(page):
     assert _sellers(page) == [o["seller_name"] for o in ORDERS]
 
 
-def test_order_detail_shows_both_fields_and_the_overdue_mark(page):
-    page.goto(f"{ORIGIN}/orders/2")
-    expect(page.locator("#meta-shipping-status")).to_have_value("In transit")
-    expect(page.locator("#meta-delivery")).to_have_value("June 14, 2026")
-    expect(page.locator(".overdue-badge")).to_be_visible()
+def _open(page, path="/orders/2"):
+    page.goto(f"{ORIGIN}{path}")
+    expect(page.locator(".ctable .trow").first).to_be_visible()
 
 
-def test_order_detail_edit_puts_only_the_changed_field_and_updates_overdue(page, server):
-    page.goto(f"{ORIGIN}/orders/2")
-    page.fill("#meta-delivery", 'June 30, 2026')
-    page.press("#meta-delivery", "Tab")
-    expect(page.locator("#delivery-save-status")).to_contain_text("Saved")
-    expect(page.locator(".overdue-badge")).to_have_count(0)
-    with page.expect_response(lambda r: r.request.method == "PUT"):
-        page.fill("#meta-shipping-status", "")
-        page.press("#meta-shipping-status", "Tab")
-    assert server.puts == [{"estimated_delivery": "June 30, 2026"}, {"shipping_status": None}]
+def _line(page, name):
+    return page.locator(".ctable .trow", has_text=name)
+
+
+def _edit(page):
+    page.click(".phead .actions >> text=Edit")
+    return page.locator(".sheet form")
+
+
+def _save(page, sheet):
+    sheet.locator("button", has_text="Save").click()
+
+
+def _card_sheet(page, name="Lightning Bolt"):
+    _line(page, name).locator(".c-name .nm").click()
+    expect(page.locator(".sheet .cardsheet")).to_be_visible()
+    return page.locator(".sheet")
+
+
+def _more(page, label):
+    page.click(".phead [aria-label=More]")
+    page.locator(".menu-list button", has_text=label).click()
+
+
+def _receive_all(page):
+    page.click(".phead >> text=/^Receive \\d+$/")
+    page.locator(".sheet button", has_text="Receive").click()
+    expect(page.locator(".phead")).to_contain_text("All arrived")
+
+
+def test_order_detail_is_built_on_the_shared_parts():
+    html = (STATIC / match_page_route("/orders/2").template).read_text()
+    for sheet in ("tokens.css", "components.css", "card-entry.css"):
+        assert f'href="/static/{sheet}"' in html
+    for script in ("components.js", "card-parts.js", "card-table.js", "card-entry.js"):
+        assert f'src="/static/{script}"' in html
+
+
+def test_order_detail_receives_one_copy_and_then_the_rest(page, server):
+    _open(page)
+    expect(page.locator(".phead")).to_contain_text("Orders /")
+    expect(page.locator(".phead h1")).to_have_text("Late")
+    expect(page.locator(".phead .stats")).to_contain_text("N-2")
+    expect(page.locator(".phead .stats")).to_contain_text("Jun 1, 2026")
+    expect(page.locator(".phead .stats")).to_contain_text("2 cards")
+    _card_sheet(page).locator("button", has_text="Mark arrived").click()
+    expect(page.locator(".scrim")).to_have_count(0)
+    assert server.writes == [("POST", "/api/orders/2/receive", {"card_ids": [11]})]
+    expect(_line(page, "Lightning Bolt")).to_contain_text("Arrived")
+    expect(_line(page, "Sphinx")).to_contain_text("Ordered")
+    page.click(".phead >> text=Receive 1")
+    assert len(server.writes) == 1  # asks first
+    page.locator(".sheet button", has_text="Receive 1").click()
+    expect(page.locator(".phead")).to_contain_text("All arrived")
+    assert server.writes[1] == ("POST", "/api/orders/2/receive", None)
+    expect(page.locator(".phead >> text=/^Receive/")).to_have_count(0)
+
+
+def test_order_detail_shows_stored_dates_and_saves_only_what_changed(page, server):
+    server.order.update(order_date="December 14, 2026", estimated_delivery="December 29, 2026")
+    _open(page)
+    sheet = _edit(page)
+    expect(sheet.locator("[name=order_date]")).to_have_value("2026-12-14")
+    expect(sheet.locator("[name=estimated_delivery]")).to_have_value("2026-12-29")
+    sheet.locator("[name=notes]").fill("signed for")
+    _save(page, sheet)
+    expect(page.locator(".notes")).to_have_text("signed for")
+    assert server.puts == [{"notes": "signed for"}]
+
+
+def test_order_detail_keeps_text_that_names_no_day_and_stores_a_cleared_field_and_a_zero(page, server):
+    server.order["estimated_delivery"] = "sometime soon"
+    _open(page)
+    expect(page.locator(".badge-danger-soft")).to_have_count(0)
+    sheet = _edit(page)
+    expect(sheet.locator("[name=estimated_delivery]")).to_have_value("sometime soon")
+    sheet.locator("[name=shipping_status]").fill("")
+    sheet.locator("[name=tax]").fill("")
+    sheet.locator("[name=total]").fill("0")
+    _save(page, sheet)
+    expect(page.locator(".receipt")).to_contain_text("Total $0.00")
+    assert server.puts == [{"shipping_status": None, "tax": None, "total": 0}]
+
+
+def test_order_detail_marks_overdue_until_the_day_moves_or_the_order_arrives(page, server):
+    _open(page)
+    expect(page.locator(".phead")).to_contain_text("Overdue")
+    sheet = _edit(page)
+    sheet.locator("[name=estimated_delivery]").fill("2026-06-30")
+    _save(page, sheet)
+    expect(page.locator(".phead")).to_contain_text("2 coming by Jun 30")
+    expect(page.locator(".phead")).not_to_contain_text("Overdue")
+    assert server.puts == [{"estimated_delivery": "June 30, 2026"}]
+    sheet = _edit(page)
+    sheet.locator("[name=estimated_delivery]").fill("2026-06-01")
+    _save(page, sheet)
+    expect(page.locator(".phead")).to_contain_text("Overdue")
+    _receive_all(page)
+    expect(page.locator(".phead")).not_to_contain_text("Overdue")
+
+
+def test_order_detail_shows_a_refused_save_and_keeps_the_stored_overdue_mark(page, server):
+    server.refusal = "database is locked"
+    _open(page)
+    sheet = _edit(page)
+    sheet.locator("[name=estimated_delivery]").fill("2026-06-30")
+    _save(page, sheet)
+    expect(page.locator(".toast")).to_have_text("database is locked")
+    expect(page.locator(".phead")).to_contain_text("Overdue")
 
 
 def test_order_detail_sends_a_second_save_only_after_the_first_answers(page, server):
     # Each PUT rewrites every column of the order, so two in flight can undo one another.
     server.hold_puts = True
-    page.goto(f"{ORIGIN}/orders/2")
-    page.fill("#meta-delivery", "June 30, 2026")
+    _open(page)
+    sheet = _edit(page)
+    sheet.locator("[name=notes]").fill("first")
     with page.expect_request(lambda r: r.method == "PUT"):
-        page.click("#save-meta-btn")
+        _save(page, sheet)
+    sheet.locator("[name=notes]").fill("second")
+    _save(page, sheet)
     page.evaluate("1")  # a round trip, so the route handler has been dispatched
-    assert server.puts == [{"estimated_delivery": "June 30, 2026"}]
+    assert server.puts == [{"notes": "first"}]
     server.hold_puts = False
-    with page.expect_response(lambda r: r.request.method == "PUT" and "seller_name" in r.request.post_data):
+    with page.expect_response(lambda r: r.request.method == "PUT" and "second" in r.request.post_data):
         server.held.pop().fulfill(status=200, content_type="application/json", body='{"ok": true}')
-    assert len(server.puts) == 2
+    assert server.puts == [{"notes": "first"}, {"notes": "second"}]
 
 
-def test_order_detail_shows_a_refused_edit_and_keeps_the_stored_overdue_mark(page, server):
-    server.put_status = 500
-    page.goto(f"{ORIGIN}/orders/2")
-    page.fill("#meta-delivery", "June 30, 2026")
-    page.press("#meta-delivery", "Tab")
-    expect(page.locator("#delivery-save-status")).to_contain_text("database is locked")
-    expect(page.locator(".overdue-badge")).to_be_visible()
+def test_order_detail_rows_show_each_copy_and_search_is_the_only_filter(page, server):
+    server.cards[0]["status"] = "owned"
+    _open(page)
+    sphinx = _line(page, "Sphinx")
+    for text in ("Legendary Creature", "Sphinx", "Ordered", "$1,234.50", "$5,000.00", "0012", "MP"):
+        expect(sphinx).to_contain_text(text)
+    expect(sphinx.locator(".c-mana .cost")).to_have_attribute("aria-label", "{4}{U}{U}")
+    expect(_line(page, "Lightning Bolt")).to_contain_text("Arrived")
+    page.fill("#q", "is:ordered")
+    expect(page.locator(".ctable .trow")).to_have_count(1)
+    expect(sphinx).to_be_visible()
+    page.fill("#q", "is:arrived")
+    expect(page.locator(".ctable .trow .nm")).to_have_text(["Lightning Bolt"])
+    expect(page.locator("select")).to_have_count(0)
 
 
-def test_order_detail_drops_the_overdue_mark_once_the_order_is_received(page):
-    page.goto(f"{ORIGIN}/orders/2")
-    expect(page.locator(".overdue-badge")).to_be_visible()
-    page.click("#receive-all-btn")
-    expect(page.locator(".received")).to_be_visible()
-    expect(page.locator(".overdue-badge")).to_have_count(0)
+def test_order_detail_columns_start_at_the_same_place_in_every_row(page):
+    _open(page)
+    lefts = page.locator(".ctable .trow").evaluate_all(
+        "rows => rows.map(r => [...r.children].map(c => Math.round(c.getBoundingClientRect().left)))")
+    assert len(lefts) == 2 and lefts[0] == lefts[1]
+
+
+def test_order_detail_saves_a_copys_fields_from_its_card_sheet(page, server):
+    _open(page)
+    sheet = _card_sheet(page)
+    sheet.locator("[data-ed=condition]").select_option("Damaged")
+    expect(_line(page, "Lightning Bolt")).to_contain_text("DMG")
+    sheet.locator("[data-ed=finish]").select_option("foil")
+    expect(_line(page, "Lightning Bolt").locator(".tag")).to_have_text("F")
+    sheet.locator("[data-ed=purchase_price]").fill("0")
+    sheet.locator("[data-ed=purchase_price]").press("Tab")
+    expect(_line(page, "Lightning Bolt")).to_contain_text("$0.00")
+    assert server.writes == [("PUT", "/api/collection/11", {"condition": "Damaged"}),
+                             ("PUT", "/api/collection/11", {"finish": "foil"}),
+                             ("PUT", "/api/collection/11", {"purchase_price": 0})]
+
+
+def test_order_detail_shows_a_refused_copy_change_and_what_is_stored(page, server):
+    server.refusal = "copy 11 has no such finish"
+    _open(page)
+    sheet = _card_sheet(page)
+    sheet.locator("[data-ed=finish]").select_option("etched")
+    expect(page.locator(".toast")).to_have_text("copy 11 has no such finish")
+    expect(sheet.locator("[data-ed=finish]")).to_have_value("nonfoil")
+
+
+def test_order_detail_replaces_and_removes_a_copy(page, server):
+    _open(page)
+    _card_sheet(page).locator("button", has_text="Another printing").click()
+    page.locator(".sheet [name=q]").fill("Shock")
+    page.locator("#search-dropdown .ac-item").click()
+    expect(page.locator(".scrim")).to_have_count(0)
+    assert server.writes == [("PUT", "/api/collection/11", {"printing_id": "new"})]
+    page.on("dialog", lambda d: d.accept())
+    _card_sheet(page, "Sphinx").locator("button", has_text="Remove from order").click()
+    expect(page.locator(".ctable .trow")).to_have_count(1)
+    assert server.writes[1] == ("DELETE", "/api/collection/12", None)
+
+
+def test_order_detail_adds_a_card_with_its_condition_and_price(page, server):
+    _open(page)
+    _more(page, "Add a card")
+    sheet = page.locator(".sheet form")
+    add = sheet.locator("button", has_text="Add to order")
+    expect(add).to_be_disabled()
+    sheet.locator("[name=q]").fill("Shock")
+    page.locator("#search-dropdown .ac-item").click()
+    sheet.locator("[name=condition]").select_option("Lightly Played")
+    sheet.locator("[name=price]").fill("2.25")
+    add.click()
+    expect(page.locator(".scrim")).to_have_count(0)
+    assert server.writes == [("POST", "/api/orders/2/add-card", {
+        "printing_id": "new", "condition": "Lightly Played", "purchase_price": 2.25})]
+
+
+def test_order_detail_adds_one_copy_however_often_add_is_pressed(page, server):
+    server.hold_adds = True
+    _open(page)
+    _more(page, "Add a card")
+    sheet = page.locator(".sheet form")
+    sheet.locator("[name=q]").fill("Shock")
+    page.locator("#search-dropdown .ac-item").click()
+    add = sheet.locator("button", has_text="Add to order")
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/add-card")):
+        add.click()
+    expect(add).to_be_disabled()
+    sheet.locator("[name=price]").press("Enter")
+    page.evaluate("1")
+    assert len(server.writes) == 1
+    server.held.pop().fulfill(status=409, content_type="application/json", body='{"error": "database is locked"}')
+    expect(page.locator(".toast")).to_have_text("database is locked")
+    expect(add).to_be_enabled()
+
+
+def test_order_detail_copies_the_card_list_counting_copies_alike(page, server):
+    page.add_init_script(
+        "Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { window.copied = t; }}})")
+    server.cards.append(_copy(13, "Lightning Bolt", collector_number="11"))
+    _open(page)
+    _more(page, "Copy the card list")
+    expect(page.locator(".toast")).to_have_text("Copied 3 cards")
+    assert page.evaluate("window.copied") == (
+        "2 Lightning Bolt (M10) 11\n1 Sphinx of the Unreasonably Long Name // And Its Other Face (M10) 12")
+
+
+def test_order_detail_groups_and_sorts_from_the_menu_and_the_column_heads(page, server):
+    server.cards[0]["status"] = "owned"
+    _open(page)
+    names = page.locator(".ctable .trow .nm")
+    bolt, sphinx = "Lightning Bolt", re.compile("^Sphinx")
+    expect(names).to_have_text([bolt, sphinx])
+    page.click(".ctable .chead button[data-sort=name]")
+    expect(names).to_have_text([sphinx, bolt])
+    page.click("#viewmore")
+    page.locator(".menu-list button", has_text="Price paid").click()
+    expect(names).to_have_text([sphinx, bolt])
+    page.click(".ctable .chead button[data-sort=paid]")
+    expect(names).to_have_text([bolt, sphinx])
+    page.click("#viewmore")
+    page.locator(".menu-list button", has_text="Standing").first.click()
+    expect(page.locator("#cards")).to_contain_text(re.compile("On the way[\\s\\S]*Arrived"))
+    expect(names).to_have_text([sphinx, bolt])
+
+
+def test_order_detail_shows_its_cards_as_a_list_compact_rows_or_tiles(page):
+    _open(page)
+    height = lambda: page.locator(".ctable .trow").first.bounding_box()["height"]
+    listed = height()
+    page.click("#view [data-view=compact]")
+    expect(page.locator(".ctable .trow")).to_have_count(2)
+    assert height() < listed
+    page.click("#view [data-view=grid]")
+    expect(page.locator(".ctable")).to_have_count(0)
+    expect(page.locator(".tile[data-i]")).to_have_count(2)
+    page.locator(".tile[data-i]").first.click()
+    expect(page.locator(".sheet .cardsheet")).to_be_visible()
+
+
+def test_order_detail_deletes_only_an_order_with_nothing_on_the_way(page, server):
+    _open(page)
+    _more(page, "Delete order")
+    sheet = page.locator(".sheet")
+    expect(sheet).to_contain_text("2 of its cards are still on the way")
+    expect(sheet.locator("button", has_text="Delete order")).to_be_disabled()
+    sheet.locator("button", has_text="Cancel").click()
+    _receive_all(page)
+    _more(page, "Delete order")
+    page.locator(".sheet button", has_text="Delete order").click()
+    page.wait_for_url(f"{ORIGIN}/orders")
+    assert server.writes[-1] == ("DELETE", "/api/orders/2", None)
+
+
+def _token(page, name):
+    """The computed colour a token paints in the page's theme."""
+    return page.evaluate(
+        "name => { const d = document.body.appendChild(document.createElement('div'));"
+        " d.style.color = `var(${name})`; const c = getComputedStyle(d).color; d.remove(); return c; }",
+        name)
+
+
+def _style(page, selector, prop):
+    return page.locator(selector).first.evaluate(
+        "(el, prop) => getComputedStyle(el)[prop]", prop)
+
+
+@pytest.mark.parametrize("theme,bg", [("light", "rgb(247, 247, 248)"), ("dark", "rgb(15, 16, 18)")])
+def test_order_detail_and_its_card_dropdown_follow_the_theme(page, theme, bg):
+    page.add_init_script(f"localStorage.setItem('dd-theme', '{theme}')")
+    _open(page)
+    assert _style(page, "body", "backgroundColor") == bg
+    _more(page, "Add a card")
+    page.locator(".sheet [name=q]").fill("Shock")
+    expect(page.locator("#search-dropdown .ac-item")).to_be_visible()
+    assert _style(page, "#search-dropdown", "backgroundColor") == _token(page, "--surface")
+    assert _style(page, "#search-dropdown", "borderLeftColor") == _token(page, "--border")
+    assert _style(page, "#search-dropdown .ac-label", "color") == _token(page, "--text")
+    assert _style(page, "#search-dropdown .ac-meta", "color") == _token(page, "--text-muted")
+
+
+#: The dropdown as card-entry.js writes it, one of each part.
+DROPDOWN = """() => document.body.insertAdjacentHTML('beforeend', `<div class="ac-dropdown open" id="probe">
+  <div class="ac-item"><span class="ac-label">a</span><span class="ac-hint">b</span><span class="ac-cat">c</span></div>
+  <div class="ac-item ac-card"><img class="ac-img" alt=""><span class="ac-text"><span class="ac-label">d</span>
+    <span class="ac-meta">e</span></span><span class="ac-actions"><button class="ac-action">f</button></span></div>
+  <div class="ac-note">g</div></div>`)"""
+TODAY = {
+    ("", "backgroundColor"): "rgb(22, 33, 62)",
+    ("", "borderLeftColor"): "rgb(15, 52, 96)",
+    ("", "borderBottomLeftRadius"): "6px",
+    ("", "borderTopLeftRadius"): "0px",
+    (".ac-item", "fontSize"): "13.6px",
+    (".ac-label", "color"): "rgb(224, 224, 224)",
+    (".ac-hint", "color"): "rgb(136, 136, 136)",
+    (".ac-hint", "fontSize"): "12px",
+    (".ac-cat", "color"): "rgb(233, 69, 96)",
+    (".ac-cat", "fontSize"): "11.2px",
+    (".ac-img", "borderTopLeftRadius"): "3px",
+    (".ac-meta", "color"): "rgb(136, 136, 136)",
+    (".ac-action", "color"): "rgb(224, 224, 224)",
+    (".ac-action", "backgroundColor"): "rgb(26, 26, 46)",
+    (".ac-action", "borderTopColor"): "rgb(15, 52, 96)",
+    (".ac-action", "borderTopLeftRadius"): "4px",
+    (".ac-action", "fontSize"): "12px",
+    (".ac-note", "color"): "rgb(136, 136, 136)",
+    (".ac-note", "fontSize"): "12.8px",
+}
+
+
+@pytest.mark.parametrize("path", [
+    "/binders/1", "/boxes/1", "/collection", "/cubes/1", "/deck-builder/1", "/disambiguate", "/recent"])
+def test_the_card_dropdown_looks_as_before_on_a_page_outside_the_tokens(browser, server, path):
+    # The stylesheets alone decide this, so the page's scripts stay off.
+    ctx = browser.new_context(java_script_enabled=False)
+    page = ctx.new_page()
+    page.route("**/*", server.answer)
+    page.goto(f"{ORIGIN}{path}")
+    page.evaluate(DROPDOWN)
+    shown = {(part, prop): _style(page, f"#probe {part}".strip(), prop) for part, prop in TODAY}
+    ctx.close()
+    assert shown == TODAY
+
+
+def test_order_detail_on_a_phone_fits_keeps_its_actions_in_the_menu_and_one_price_a_row(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    _open(page)
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    expect(page.locator(".phead .actions >> text=Edit")).to_be_hidden()
+    page.click(".phead [aria-label=More]")
+    expect(page.locator(".menu-list button")).to_have_text(
+        ["Receive 2", "Edit", "Add a card…", "Copy the card list", "Delete order…"])
+    for row in page.locator(".ctable .trow").all():
+        assert row.inner_text().count("$") == 1
