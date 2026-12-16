@@ -1072,6 +1072,45 @@ def test_a_shortfall_goes_with_one_line(world, how, moved, expected):
     assert _counts(world, deck) == (expected, [])
 
 
+def test_a_shortfall_goes_with_the_planned_printings_line_though_it_sorts_later(world, how):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, b, 4)
+    world.add_copies(deck, _new_copies(world, a, 1) + _new_copies(world, b, 1))
+    _move(world, how, deck, b)
+    assert _plan_rows(world, deck) == [(b, "mainboard", 1, "nonfoil"),
+                                       (b, "sideboard", 3, "nonfoil")]
+    assert _counts(world, deck) == ({"mainboard": (1, 1, 0), "sideboard": (3, 1, 2)}, [])
+
+
+def test_an_ordered_copy_of_an_unplanned_card_is_not_on_list(world, how):
+    deck = world.built_deck()
+    _plan_row(world, deck, world.one["printing_id"], 1)
+    pid = world.two["printing_id"]
+    ids = _new_copies(world, pid, 1, status="ordered")
+    world.add_copies(deck, ids)
+    before = _plan_rows(world, deck)
+    assert "no line" in _refused_move(world, how, deck, {
+        "printing_id": pid, "from_zone": "mainboard", "zone": "sideboard"}, 409)
+    _move(world, how, deck, pid, not_on_list=True)
+    assert _plan_rows(world, deck) == before
+    assert _zones(world, deck) == {ids[0]: "sideboard"}
+
+
+def test_an_ordered_copy_that_fills_nothing_goes_with_its_line(world, how):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, a, 2)
+    of_a, (of_b,) = _new_copies(world, a, 2), _new_copies(world, b, 1, status="ordered")
+    world.add_copies(deck, of_a + [of_b])
+    before = _plan_rows(world, deck)
+    result = _move(world, how, deck, b)
+    if how == "route":
+        assert result == {"ok": True, "planned": 0, "copies": 1}
+    assert _plan_rows(world, deck) == before
+    assert _zones(world, deck) == {**{i: "mainboard" for i in of_a}, of_b: "sideboard"}
+
+
 def test_an_ordered_copy_takes_the_part_of_the_plan_it_fills(world, how):
     a, b = _printings(world, world.two)
     deck = world.built_deck()

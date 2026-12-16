@@ -3110,28 +3110,25 @@ class DeckRepository:
             "ORDER BY col.id",
             (deck_id, from_zone, printing_id),
         ).fetchall()
-        has_plan = self.conn.execute(
-            "SELECT 1 FROM deck_expected_cards WHERE deck_id = ? LIMIT 1", (deck_id,)
-        ).fetchone() is not None
+        plan = self.plan_status(deck_id)
         kind = '"not on list" line' if not_on_list else "line"
         no_line = ValueError(
             f"the deck has no {kind} of printing_id {printing_id!r} in the {from_zone}")
 
-        if not has_plan:
+        if plan is None:
             found = [c["copy_id"] for c in copies if c["printing_id"] == printing_id]
             if not_on_list or not found:
                 raise no_line
             return [], found
 
-        # "Not on list" as plan_status counts it: owned copies past the card's
-        # planned quantity, by copy id, and every copy of a card not planned here.
-        owned = [c for c in copies if c["status"] == "owned"]
-        quantity = sum(r["quantity"] for r in rows)
-        off = {c["copy_id"] for c in (owned[quantity:] if rows else copies)}
+        # Which owned copies are "not on list" is the plan read's answer; here
+        # every other copy of a card this zone does not plan is too.
+        off = {c["copy_id"] for c in plan["not_on_list"]}
+        if not rows:
+            off |= {c["copy_id"] for c in copies}
         fills = _fill_planned_rows(
-            rows,
-            [c for c in owned if c["copy_id"] not in off],
-            [c for c in copies if c["status"] == "ordered" and c["copy_id"] not in off])
+            rows, *([c for c in copies if c["status"] == status and c["copy_id"] not in off]
+                    for status in ("owned", "ordered")))
 
         if not_on_list:
             found = [c["copy_id"] for c in copies
