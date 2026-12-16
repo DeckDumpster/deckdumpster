@@ -3,13 +3,17 @@
 
    A card is a row in card-table.js's shape, and the sheet also reads layout, oracle_text, power,
    toughness, keywords, artist, finishes, finish, border_color, frame_effects, full_art, promo.
+   Load copy-status.js too: it names what a copy may become.
 
    DD.card.sheet.open(card, ctx)          opens the sheet; returns {el, close, refresh}
    DD.card.sheet.attach(root, cardOf, ctx) a tap or Enter on any [data-i] in root opens it
    ctx, what the page supplies:
      copies(card)    the copies of the card's printing:
-                     [{id, finish, cond, status, where: {kind, name}, paid?, seller?}]
-     act(name, {card, copy})  a button or menu item was chosen; the page does it
+                     [{id, finish, cond, status, where: {kind, name}, paid?, seller?,
+                       allowed_statuses, status_allows_delete}], the last two as
+                     /api/collection/copies gives them
+     act(name, {card, copy, sheet})  a button or menu item was chosen; the page does it, and
+                     calls sheet.refresh() or sheet.close()
      history("SET CN")?   {"<source>_<price type>": [[date, price]]}
      flavor("SET CN")?    flavor text, one per face
      wish(card)?          the wishlist entry, {set_code, added_at, name, notes}, or null
@@ -28,7 +32,6 @@
   const STATUS = { owned: '', ordered: 'badge-accent', listed: 'badge-warn', lost: 'badge-danger-soft' };
   const STATUS_LABEL = { owned: 'Owned', ordered: 'On order', listed: 'Listed', lost: 'Lost' };
   const CONDITION = { NM: 'Near Mint', LP: 'Lightly Played', MP: 'Moderately Played', HP: 'Heavily Played', D: 'Damaged' };
-  const STATUSES = [['owned', 'Owned'], ['listed', 'Listed for sale'], ['sold', 'Sold'], ['traded', 'Traded'], ['gifted', 'Gifted'], ['lost', 'Lost']];
   const FINISH = { nonfoil: ['N', 'Non-foil'], foil: ['F', 'Foil'], etched: ['E', 'Etched'] };
   const SERIES = [['tcgplayer_normal', 'TCGplayer market', 'TCG', 1], ['cardkingdom_buylist_normal', 'Card Kingdom buys at', 'CK buys', 2]];
   const RANGES = [['3M', 3], ['6M', 6], ['All', 0]];
@@ -37,7 +40,7 @@
   const statusChip = s => `<span class="badge ${STATUS[s] ?? 'badge-warn'}">${esc(STATUS_LABEL[s] || s)}</span>`;
 
   // Rules text with its symbols: {T} → the tap symbol, {C} → colourless mana.
-  const rules = t => esc(t).replace(/\{([^}]+)\}/g, (_, s) => `<i class="ms ms-${({ T: 'tap', Q: 'untap' })[s] || s.toLowerCase().replace('/', '')} ms-cost" aria-label="{${s}}"></i>`);
+  const rules = t => esc(t).replace(/\{([^}]+)\}/g, (_, s) => `<i class="ms ${DD.symbolClass(s)} ms-cost" aria-label="{${s}}"></i>`);
 
   // ── Search links: every value search_cards can name opens the collection searched for it. ──
   const term = (k, v) => `${k}:${/[\s"]/.test(v) ? `"${String(v).replace(/"/g, '')}"` : v}`;
@@ -65,11 +68,11 @@
 
   // ── Copies ──
   // One copy: id, finish, condition, status (one chip), then where it sits at the right edge.
-  function copyRow(c, key) {
+  function copyRow(c) {
     const w = c.where, free = w.kind === 'unassigned';
     const where = free ? '<span class="where free"><span class="k"></span><span class="n">Free</span></span>'
       : `<span class="where"><span class="k">${WHERE[w.kind]}</span><a href="#" data-go>${esc(w.name)}${w.kind === 'order' ? ' — in the mail' : ''}</a></span>`;
-    return `<div class="copyrow" data-c="${key}" tabindex="0" role="row">
+    return `<div class="copyrow" data-c="${esc(c.id)}" tabindex="0" role="row">
       <span class="cid">#${esc(c.id)}</span>
       <span class="fin${c.finish === 'nonfoil' ? '' : ' foil'}">${c.finish === 'nonfoil' ? '—' : '✦ ' + esc(c.finish)}</span>
       <span class="cond">${esc(c.cond)}</span>${c.status === 'owned' ? '<span class="st">Owned</span>' : statusChip(c.status)}${where}</div>`;
@@ -110,8 +113,9 @@
     sell: (card, copies) => [['cksell', 'Card Kingdom buylist', money(card.ck)], ['tcglist', 'List on TCGplayer'], ['-'],
       ...(owned(copies) > 1 ? [['marklisted', 'Mark a copy listed…', `${owned(copies)} owned`], ['marksold', 'Mark a copy sold…']]
         : [['marklisted', 'Mark listed'], ['marksold', 'Mark sold']])],
-    status: () => STATUSES.map(([k, label]) => [`status-${k}`, label]),
-    copymore: () => [['printing', 'Change printing…'], ['refinish', 'Refinish from photo'], ['reprocess', 'Re-run recognition'], ['-'], ['delete', 'Delete copy…', '', true]],
+    status: (card, copies, copy) => copy.allowed_statuses.map(to => [`status-${to}`, copyStatusLabel(copy.status, to)]),
+    copymore: (card, copies, copy) => [['printing', 'Change printing…'], ['refinish', 'Refinish from photo'], ['reprocess', 'Re-run recognition'],
+      ...(copy.status_allows_delete ? [['-'], ['delete', 'Delete copy…', '', true]] : [])],
   };
   function menuLabel(text, end) {
     const label = document.createDocumentFragment();
@@ -240,6 +244,10 @@
     let copies;
     const layer = DD.sheet(body, opener);
     const panel = layer.el.querySelector('.sheet');
+    const sheet = { el: layer.el, close: layer.close, refresh: () => draw() };
+    const act = (name, copy) => ctx.act(name, { card, copy, sheet });
+    // The copy in view is remembered by id: the page's list may have moved by the next draw.
+    const byId = id => copies.find(c => String(c.id) === String(id)) ?? null;
 
     // A printing with no series has no Price section.
     const history = () => {
@@ -252,9 +260,10 @@
     };
     function draw() {
       copies = ctx.copies(card);
-      if (state.copy != null && !copies[state.copy]) state.copy = null;
+      const viewed = byId(state.copy);
+      if (!viewed) state.copy = null;
       const held = body.contains(document.activeElement);
-      body.innerHTML = state.copy == null ? cardPane(card, ctx, copies, history(), state.face) : copyPane(card, copies[state.copy]);
+      body.innerHTML = viewed ? copyPane(card, viewed) : cardPane(card, ctx, copies, history(), state.face);
       // Measured once it is in the page, since the chart takes its box's width.
       chart();
       if (held) panel.focus();
@@ -264,23 +273,23 @@
       const range = e.target.closest('.cs-range [data-r]');
       if (range) { state.range = range.dataset.r; chart(); return; }
       const row = e.target.closest('.copyrow');
-      const copy = copies[row ? +row.dataset.c : state.copy] ?? null;
-      if (e.target.closest('[data-go]')) { e.preventDefault(); ctx.act('go', { card, copy }); return; }
-      if (row) { state.copy = +row.dataset.c; draw(); panel.focus(); return; }
+      const copy = byId(row ? row.dataset.c : state.copy);
+      if (e.target.closest('[data-go]')) { e.preventDefault(); act('go', copy); return; }
+      if (row) { state.copy = copy.id; draw(); panel.focus(); return; }
       const button = e.target.closest('[data-act]');
       if (!button) return;
       const name = button.dataset.act;
       if (name === 'flip') { state.face = state.face ? 0 : 1; draw(); return; }
       if (name === 'cs-back') { state.copy = null; draw(); return; }
-      if (!MENUS[name]) { ctx.act(name, { card, copy }); return; }
-      DD.menu(button, MENUS[name](card, copies).map(([k, text, end, danger]) =>
-        k === '-' ? '-' : { label: menuLabel(text, end), danger, onSelect: () => ctx.act(k, { card, copy }) }));
+      if (!MENUS[name]) { act(name, copy); return; }
+      DD.menu(button, MENUS[name](card, copies, copy).map(([k, text, end, danger]) =>
+        k === '-' ? '-' : { label: menuLabel(text, end), danger, onSelect: () => act(k, copy) }));
     });
     body.addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.matches('.copyrow')) e.target.click();
     });
     draw();
-    return { el: layer.el, close: layer.close, refresh: draw };
+    return sheet;
   }
 
   // A link, a control or a search term inside an entry keeps its own tap.

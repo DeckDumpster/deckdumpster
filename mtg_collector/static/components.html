@@ -151,6 +151,7 @@
 </div>
 
 <script src="/static/components.js"></script>
+<script src="/static/copy-status.js"></script>
 <script src="/static/card-parts.js"></script>
 <script src="/static/card-table.js"></script>
 <script src="/static/card-columns.js"></script>
@@ -199,8 +200,10 @@ function cardParts(sample, set) {
     owned: [{ finish: 'nonfoil', qty: c.qty - c.ordered - c.foil > 0 ? c.qty - c.ordered - c.foil : 0 }, { finish: 'foil', qty: c.foil }] }));
   const ctx = {
     copies: () => [
-      { id: 1, finish: 'nonfoil', cond: 'NM', status: 'owned', where: { kind: 'binder', name: 'Innistrad trade binder' } },
-      { id: 2, finish: 'foil', cond: 'LP', status: 'ordered', where: { kind: 'order', name: 'Card Kingdom' } },
+      { id: 1, finish: 'nonfoil', cond: 'NM', status: 'owned', where: { kind: 'binder', name: 'Innistrad trade binder' },
+        allowed_statuses: ['listed', 'sold', 'traded', 'gifted', 'lost', 'removed', 'ordered'], status_allows_delete: true },
+      { id: 2, finish: 'foil', cond: 'LP', status: 'ordered', where: { kind: 'order', name: 'Card Kingdom' },
+        allowed_statuses: ['owned'], status_allows_delete: true },
     ],
     history: () => ({ tcgplayer_normal: [['2026-06-01', 0.8], ['2026-08-01', 1.1], ['2026-10-01', 0.9], ['2026-12-01', 1.4]] }),
     flavor: () => ['Sample flavor text.'],

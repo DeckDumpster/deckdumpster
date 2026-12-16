@@ -92,6 +92,7 @@ const DD = (() => {
       if (!step) return;
       e.preventDefault();
       const rows = [...list.querySelectorAll('[role^=menuitem]')];
+      if (!rows.length) return;
       rows[(rows.indexOf(document.activeElement) + step + rows.length) % rows.length].focus();
     });
     return list;
@@ -239,11 +240,12 @@ const DD = (() => {
   const money = v => v == null ? '—' : '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   // ── Cards: mana cost, set mark, frame and the hover peek.
-  // Mana font, as the site's renderMana does: {U/B} → ms-ub, {2} → ms-2.
+  // Mana font, as the site's renderMana does: {U/B} → ms-ub, {2} → ms-2, {T} → ms-tap.
+  const symbolClass = s => `ms-${({ t: 'tap', q: 'untap' })[s.toLowerCase()] || s.toLowerCase().replace(/\//g, '')}`;
   function cost(manaCost) {
     const syms = [...String(manaCost || '').split('//')[0].matchAll(/\{([^}]+)\}/g)].map(m => m[1]);
     return `<span class="cost" aria-label="${esc(manaCost)}">${syms.map(s =>
-      `<i class="ms ms-${esc(s.toLowerCase().replace(/\//g, ''))} ms-cost ms-shadow"></i>`).join('')}</span>`;
+      `<i class="ms ${esc(symbolClass(s))} ms-cost ms-shadow"></i>`).join('')}</span>`;
   }
 
   // Keyrune set symbol coloured by rarity, then set code and collector number.
@@ -281,5 +283,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, menu, sheet, toast, pageHeader, themeControl, stepper, progress, money, cost, setmark, frame, peek };
+  return { esc, menu, sheet, toast, pageHeader, themeControl, stepper, progress, money, symbolClass, cost, setmark, frame, peek };
 })();

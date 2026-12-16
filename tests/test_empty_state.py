@@ -688,9 +688,19 @@ OPEN_SHEET = """([copies, extras]) => {
         set_code: 'isd', set_name: 'Innistrad', cn: '85', rarity: 'common', image_uri: '', tcg: 1.5, ck: 1,
         oracle_text: 'First strike', artist: 'A', finishes: ['nonfoil']};
     window.acts = [];
-    DD.card.sheet.open(card, {copies: () => copies, act: (name, what) => window.acts.push([name, what.card.name]), ...extras});
+    window.copies = copies;
+    window.handle = DD.card.sheet.open(card,
+        {copies: () => window.copies, act: (name, what) => window.acts.push([name, what.card.name]), ...extras});
 }"""
-LISTED = {"id": 7, "finish": "nonfoil", "cond": "NM", "status": "listed", "where": {"kind": "binder", "name": "Trades"}}
+#: A copy as /api/collection/copies describes what it may become.
+LISTED = {
+    "id": 7, "finish": "nonfoil", "cond": "NM", "status": "listed", "where": {"kind": "binder", "name": "Trades"},
+    "allowed_statuses": ["owned", "sold"], "status_allows_delete": False,
+}
+OWNED = {
+    **LISTED, "id": 8, "status": "owned", "status_allows_delete": True,
+    "allowed_statuses": ["listed", "sold", "traded", "gifted", "lost", "removed", "ordered"],
+}
 
 
 def test_the_sheet_offers_no_sell_without_an_owned_copy_and_opens_without_flavour_or_history(gallery):
@@ -706,7 +716,7 @@ def test_the_sheet_offers_no_sell_without_an_owned_copy_and_opens_without_flavou
 
 def test_the_sheet_links_to_the_search_and_the_card_page_and_reports_what_is_chosen(gallery):
     page = gallery()
-    page.evaluate(OPEN_SHEET, [[{**LISTED, "status": "owned"}], {}])
+    page.evaluate(OPEN_SHEET, [[OWNED], {}])
     sheet = page.locator(".cardsheet")
     assert sheet.locator(".ctitle a").first.get_attribute("href") == "/collection?q=%22Plain%20Card%22"
     assert page.locator(".sheet a.btn-primary").get_attribute("href") == "/card/isd/85"
@@ -827,3 +837,103 @@ def test_a_tap_on_a_foil_pip_reports_the_card_and_finish_once_and_opens_no_sheet
     assert page.locator(".cardsheet").count() == 0
     tile.locator(".art").click()
     assert page.locator(".cardsheet").is_visible()
+
+
+def _menu(page):
+    return page.locator(".popover [role=menuitem]").all_inner_texts()
+
+
+def test_a_copy_offers_only_what_its_status_allows(gallery):
+    page = gallery()
+    page.evaluate(OPEN_SHEET, [[LISTED, OWNED], {}])
+    page.click(".copyrow[data-c='7']")
+    page.click("[data-act=status]")
+    assert _menu(page) == ["Unlist", "Sold"]
+    page.keyboard.press("Escape")
+    page.click("[data-act=copymore]")
+    assert "Delete copy…" not in _menu(page)
+    page.keyboard.press("Escape")
+    page.click("[data-act=cs-back]")
+    page.click(".copyrow[data-c='8']")
+    page.click("[data-act=copymore]")
+    assert "Delete copy…" in _menu(page)
+
+
+def test_a_redraw_keeps_the_copy_in_view_and_leaves_one_that_is_gone(gallery):
+    page = gallery()
+    page.evaluate(OPEN_SHEET, [[LISTED, OWNED], {}])
+    page.click(".copyrow[data-c='8']")
+    page.evaluate("window.copies.shift(); window.handle.refresh()")
+    assert "Copy #8" in page.locator(".copysheet").inner_text()
+    page.evaluate("window.copies.length = 0; window.handle.refresh()")
+    assert page.locator(".copysheet").count() == 0
+    assert page.locator(".cardsheet .none").is_visible()
+
+
+def test_an_action_from_a_tapped_card_can_redraw_its_sheet(gallery):
+    page = gallery()
+    page.evaluate("""copy => {
+        document.body.innerHTML = '<div id="t"><div data-i="0" tabindex="0">A card</div></div>';
+        const card = {name: 'Plain Card', set: 'ISD', set_code: 'isd', cn: '85', rarity: 'common', image_uri: '', type_line: 'Land'};
+        const copies = [];
+        DD.card.sheet.attach(document.getElementById('t'), () => card,
+            {copies: () => copies, act: (name, {sheet}) => { copies.push(copy); sheet.refresh(); }});
+    }""", OWNED)
+    page.press("#t [data-i]", "Enter")
+    page.click(".cardsheet [data-act=add-one]:visible >> nth=0")
+    assert page.locator(".cardsheet .copyrow").count() == 1
+    page.press(".copyrow", "Enter")
+    assert page.locator(".copysheet").is_visible()
+
+
+def test_a_two_faced_card_flips_and_a_wished_card_offers_to_leave_the_wishlist(gallery):
+    page = gallery()
+    page.evaluate("""() => {
+        const card = {name: 'Front // Back', layout: 'transform', set: 'ISD', set_code: 'isd', cn: '1', rarity: 'rare',
+            image_uri: 'https://cards.scryfall.io/normal/front/a.jpg', type_line: 'Creature // Creature',
+            oracle_text: '{G/U/P}: Grow\\n//\\n{T}: Howl'};
+        window.acts = [];
+        DD.card.sheet.open(card, {copies: () => [], act: name => window.acts.push(name),
+            wish: () => ({set_code: 'isd', added_at: '2026-01-02', name: 'Front', notes: 'cheap'})});
+    }""")
+    sheet = page.locator(".cardsheet")
+    assert sheet.locator(".rules .ms-gup").count() == 1
+    assert "cheap" in sheet.locator(".lists").inner_text()
+    page.click("[data-act=wl-remove]")
+    page.click("[data-act=flip]")
+    assert sheet.locator(".ctitle h2").inner_text() == "Back"
+    assert "/back/" in sheet.locator(".side img").get_attribute("src")
+    assert sheet.locator(".rules .ms-tap").count() == 1
+    assert page.evaluate("window.acts") == ["wl-remove"]
+
+
+def test_a_price_range_narrows_the_history(gallery):
+    page = gallery()
+    page.evaluate("""() => {
+        const card = {name: 'Old Card', set: 'ISD', set_code: 'isd', cn: '1', rarity: 'rare', image_uri: '', type_line: 'Land'};
+        DD.card.sheet.open(card, {copies: () => [], history: () => ({tcgplayer_normal:
+            [['2025-01-01', 1], ['2025-06-01', 2], ['2025-11-01', 3], ['2025-12-01', 4]]})});
+    }""")
+    rows = page.locator(".pricebox tbody tr")
+    assert rows.count() == 4
+    page.click(".cs-range [data-r='3M']")
+    assert rows.count() == 2
+    assert page.locator(".cs-range [data-r='3M']").get_attribute("aria-pressed") == "true"
+
+
+def test_a_card_that_already_shows_its_art_is_not_peeked_at(gallery):
+    page = gallery()
+    _view(page, "Grid")
+    for shown in [f"{LIST} .tile[data-i='0']", "[data-part=binder-tile] .art >> nth=0"]:
+        page.hover(shown)
+        assert page.locator(".peek").count() == 0, shown
+    _view(page, "List")
+    page.hover(f"{LIST} .trow[data-i='0'] .nm")
+    assert page.locator(".peek").count() == 1
+
+
+def test_a_menu_of_nothing_but_a_control_takes_arrow_keys(gallery):
+    page = gallery()
+    page.evaluate("DD.menu(document.querySelector('[data-view-menu]'), DD.card.gridSize(() => {}).menuItems())")
+    page.keyboard.press("ArrowDown")
+    assert page.locator(".popover .gridsize").is_visible()
