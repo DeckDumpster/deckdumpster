@@ -67,7 +67,7 @@
     type: line => line.split(/(\s+|—)/).map(w => /^[\w'’-]+$/.test(w) ? ql(`t:${w.toLowerCase()}`, esc(w)) : esc(w)).join(''),
     setmark: c => `<span class="setmark r-${esc(c.rarity)}">${ql(`r:${c.rarity}`, `<i class="ss ss-${esc(c.set_code)} ss-fw"></i>`)}${ql(`s:${c.set_code}`, esc(c.set))} ${ql(`s:${c.set_code} cn:${c.cn}`, esc(c.cn))}</span>`,
     set: c => ql(`s:${c.set_code}`, esc(c.set_name)),
-    rarity: r => r && ql(`r:${r}`, esc(r[0].toUpperCase() + r.slice(1))),
+    rarity: r => r ? ql(`r:${r}`, esc(r[0].toUpperCase() + r.slice(1))) : '',
     treatments: c => TREAT.filter(([t]) => t(c)).map(([, short, , q]) => ql(q, short, 'tag')).join(''),
     artist: a => a ? ql(term('a', a), esc(a)) : '',
     finish: f => ql(f === 'nonfoil' ? 'not:foil' : `is:${f}`, f === 'nonfoil' ? 'non-foil' : esc(f)),

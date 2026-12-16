@@ -20,7 +20,7 @@
   const priceLink = (url, value, cls, label = '') => `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener">${label}${DD.money(value)}</a>`;
 
   function typeCell(c) {
-    return c.type_line.split(' // ').map(face => {
+    return (c.type_line || '').split(' // ').map(face => {
       const [main, sub = ''] = face.split(' — ');
       const primary = main.split(/\s+/).reverse().find(w => TYPE_WORDS.includes(w));
       const mainHtml = primary ? `<span data-q="t:${primary.toLowerCase()}">${esc(main)}</span>` : esc(main);
@@ -52,7 +52,7 @@
     name: { label: 'Card', w: 'minmax(0, 1.5fr)', cell: nameCell },
     type: { label: 'Type', w: 'minmax(0, 1fr)', cell: c => typeCell(c) },
     mana: { label: 'Cost', w: '96px', sort: 'cmc', cell: c => `<span data-q="mv=${esc(c.cmc)}">${DD.cost(c.mana_cost)}</span>` },
-    set: { label: 'Set', w: '72px', cell: c => `<i class="ss ss-${esc(c.set_code)} ss-fw r-${esc(c.rarity)}" data-q="r:${esc(c.rarity[0])}" title="${esc(c.rarity)}"></i><span data-q="s:${esc(c.set_code)}">${esc(c.set)}</span>` },
+    set: { label: 'Set', w: '72px', cell: c => `<i class="ss ss-${esc(c.set_code)} ss-fw r-${esc(c.rarity)}" data-q="r:${esc((c.rarity || '').slice(0, 1))}" title="${esc(c.rarity)}"></i><span data-q="s:${esc(c.set_code)}">${esc(c.set)}</span>` },
     cn: { label: '#', w: '52px', cell: c => esc(String(c.cn).padStart(4, '0')) },
     price: { label: 'Price', w: '80px', r: true,
       cell: c => `<a href="${esc(sfUrl(c))}" target="_blank" rel="noopener" title="TCGplayer market, on Scryfall">${DD.money(c.tcg)}</a>${c.ck != null ? priceLink(ckUrl(c), c.ck, 'ck', 'CK ') : ''}<span class="u-set"><i class="ss ss-${esc(c.set_code)} r-${esc(c.rarity)}"></i> ${esc(c.set)} ${esc(c.cn)}</span>` },
