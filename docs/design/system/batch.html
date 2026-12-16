@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — batch</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. A batch keeps every fact and action of the live batch page (/batches/:id): back to Batches, its
+   name (or type and number), when it was made, its card count, type, product, set and notes, Assign to deck (deck and zone) or
+   the deck it went to, Remove from collection, the photos it was read from, and its cards. It adds: Edit (update_batch: name,
+   product, set, notes); the cards as every card list shows them (Compact, List, Grid, search, the card sheet); and Undo this
+   import (delete_batch) for every kind of batch, of which the live page's Remove from collection was the deck kind. */
+.crumb { font-size: var(--text-sm); color: var(--text-muted); }
+.crumb a { color: inherit; }
+.notes { padding: 0 var(--space-4) var(--space-3); color: var(--text-muted); font-size: var(--text-sm); max-width: 72ch; }
+.photos { display: flex; gap: var(--space-2); padding: 0 var(--space-4) var(--space-3); overflow-x: auto; }
+.photos a { flex: none; position: relative; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); }
+.photos img { height: 96px; display: block; }
+.photos .badge { position: absolute; left: 4px; bottom: 4px; }
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--text-xs); color: var(--text-muted); }
+.tiles-wrap { padding: 0 var(--space-4) var(--space-12); }
+.tiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); }
+.tiles-wrap .group > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+.deckline { display: inline-flex; gap: var(--space-1); align-items: baseline; }
+.popover .menu-list { box-shadow: 0 8px 24px #0006; }
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="collection.html">Collection</a><a href="lists.html?k=decks">Decks</a><a href="lists.html?k=cubes">Cubes</a><a href="lists.html?k=binders">Binders</a><a href="lists.html?k=boxes">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="upload.html" aria-current="page">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<div class="phead">
+  <div class="titles"><div class="crumb"><a href="lists.html?k=batches">Batches</a> /</div><h1 id="title"></h1><div class="stats" id="facts"></div></div>
+  <div class="actions" id="actions"></div>
+</div>
+<p class="notes" id="notes" hidden></p>
+<div class="photos" id="photos"></div>
+
+<div class="stickybar"><div class="toolbar">
+  <div class="search"><input class="field" id="q" placeholder="Search this batch (e.g. t:creature is:foil)" aria-label="Search this batch"><span class="tcount" id="tcount"></span></div>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <button class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div></div>
+<main id="cards"></main>
+
+<div class="popover" id="pop" hidden></div>
+<div class="toast-host" id="toasts"></div>
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <button class="btn" data-act="toggledeck">Assigned / not</button>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script src="card-parts.js"></script>
+<script src="card-table.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc, ctl = DD.ctable;
+if (new URLSearchParams(location.search).has('embed')) $('dock').hidden = true;
+const phone = matchMedia('(max-width: 599px)');
+const TYPES = { corner: 'Corners', ocr: 'Photos', csv_import: 'CSV import', manual_id: 'Manual', binder_click: 'Binder', deck_acquire: 'Deck added', sealed_open: 'Sealed opened', order: 'Order' };
+const COND = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'DMG' };
+let B, ROWS = [], DECKS = [], sheet;
+const S = { view: 'table', q: '', group: 'none', lsort: 'name', ldir: 'asc' };
+
+// ── Header ─────────────────────────────────────────────────
+const nameOf = b => b.name || `${TYPES[b.batch_type] || b.batch_type} #${b.id}`;
+const when = iso => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+function renderHead() {
+  const deck = DECKS.find(d => d.id === B.deck_id), n = ROWS.reduce((s, c) => s + c.qty, 0), value = ROWS.reduce((s, c) => s + (c.tcg || 0) * c.qty, 0);
+  document.title = `${nameOf(B)} — deckdumpster`;
+  $('title').textContent = nameOf(B);
+  $('facts').innerHTML = [`<span>${esc(TYPES[B.batch_type] || B.batch_type)}</span>`, `<span>${when(B.created_at)}</span>`, `<span><b class="num">${n}</b> cards</span>`, `<span class="num">$${value.toFixed(2)}</span>`,
+    B.product_type ? `<span>${esc(B.product_type.replace(/_/g, ' '))}</span>` : '', B.set_code ? `<span>${esc(B.set_code.toUpperCase())}</span>` : '',
+    deck ? `<span class="deckline">In <a href="deck.html">${esc(deck.name)}</a>${B.deck_zone && B.deck_zone !== 'mainboard' ? ' · ' + esc(B.deck_zone) : ''}</span>` : ''].join('');
+  // One visible verb at most besides Edit; the rest in ⋯, which on a phone holds them all.
+  $('actions').innerHTML = `${deck ? '' : '<button class="btn btn-primary" data-act="assign">Put in a deck…</button>'}<button class="btn" data-act="edit">Edit</button><button class="btn btn-icon" data-act="more" aria-label="Actions" aria-haspopup="menu">⋯</button>`;
+  $('notes').hidden = !B.notes; $('notes').textContent = B.notes || '';
+  // The photos the batch was read from: the live page shows them from /api/batches/:id/cards; get_batch gives none (api-gaps 15).
+  $('photos').innerHTML = B.batch_type === 'corner' ? `<a href="#" data-act="photo"><img src="${ROWS[0]?.image_uri.replace('/normal/', '/art_crop/')}" alt="The photo read"><span class="badge">stand-in</span></a>` : '';
+}
+
+// ── Cards: the shared table, as every card list ─────────────
+const OWN_COLUMNS = {
+  cond: { label: 'Cond.', w: '56px', sort: 'cond', cell: c => `<span title="${esc(c.condition)}">${COND[c.condition] || esc(c.condition)}</span>` },
+  where: { label: 'Now', w: 'minmax(0, .8fr)', wide: true, nosort: true, cell: c => c.where ? esc(c.where) : '<span class="muted">Unassigned</span>' },
+};
+const OWN_SORTERS = { cond: c => Object.keys(COND).indexOf(c.condition) };
+const columns = () => ctl.resolve(['qty', 'name', 'type', 'mana', 'set', 'cn', 'cond', 'where', 'price'], OWN_COLUMNS);
+const tags = c => (c.qty > 1 ? `<span class="tag only-phone num">${c.qty}×</span>` : '') + (c.finish === 'foil' ? '<span class="tag foil" title="Foil" data-q="is:foil">F</span>' : '');
+const GROUPS = {
+  none: { label: 'None', key: () => 'all', order: ['all'], name: () => '' },
+  type: { label: 'Type', key: c => DD.typeOf ? DD.typeOf(c) : c.type_line.split(' — ')[0].split(' ').pop(), order: null, name: k => k },
+  rarity: { label: 'Rarity', key: c => c.rarity, order: ['mythic', 'rare', 'uncommon', 'common'], name: k => k[0].toUpperCase() + k.slice(1) },
+};
+function visible() {
+  const terms = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return ROWS.filter(c => terms.every(t => { let m;
+    if (t === 'is:foil') return c.finish === 'foil';
+    if ((m = t.match(/^t:(.+)/))) return c.type_line.toLowerCase().includes(m[1]);
+    if ((m = t.match(/^r:(.)/))) return c.rarity[0] === m[1];
+    if ((m = t.match(/^s:(.+)/))) return c.set_code === m[1];
+    return c.name.toLowerCase().includes(t); }));
+}
+function groups(cards) {
+  const g = GROUPS[S.group], by = {};
+  for (const c of cards) (by[g.key(c)] ||= []).push(c);
+  return (g.order || Object.keys(by).sort()).filter(k => by[k]).map(k => ({ id: k, name: g.name(k), n: by[k].reduce((s, c) => s + c.qty, 0), rows: ctl.sort(by[k], S.lsort, S.ldir, OWN_SORTERS) }));
+}
+function renderCards() {
+  $('view').innerHTML = [['compact', '≡', 'Compact'], ['table', '☰', 'List'], ['grid', '▦', 'Grid']].map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
+  const cards = visible(), n = cards.reduce((s, c) => s + c.qty, 0);
+  $('tcount').innerHTML = S.q.trim() ? `<b class="num">${n}</b> of ${ROWS.reduce((s, c) => s + c.qty, 0)}` : '';
+  if (!ROWS.length) { $('cards').innerHTML = `<div class="empty"><p>This batch holds no cards: an import that added none, or whose cards were undone.</p><button class="btn" data-act="undo">Delete the batch</button></div>`; return; }
+  if (!cards.length) { $('cards').innerHTML = `<div class="empty"><p>No cards match <b>${esc(S.q.trim())}</b>.</p><button class="btn" data-reset>Clear search</button></div>`; return; }
+  $('cards').innerHTML = S.view === 'grid'
+    ? `<div class="tiles-wrap">${groups(cards).map(g => `<section class="group">${g.name ? `<h2>${esc(g.name)}<span class="num">${g.n}</span></h2>` : ''}<div class="tiles">${g.rows.map(c => `<div class="tile${c.finish === 'foil' ? ' foil' : ''}" tabindex="0" data-i="${c.i}">${DD.frame({ ...c, image: c.image_uri })}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`
+    : ctl.render({ ...(S.group === 'none' ? { rows: ctl.sort(cards, S.lsort, S.ldir, OWN_SORTERS) } : { groups: groups(cards) }), cols: columns(), sort: S.lsort, dir: S.ldir, tags, compact: S.view === 'compact' });
+}
+function render() { renderHead(); renderCards(); }
+
+// ── Sheets and menus ───────────────────────────────────────
+function form(k) {
+  const deckOpts = DECKS.map(d => `<option value="${d.id}">${esc(d.name)}${d.format ? ` (${esc(d.format)})` : ''}</option>`).join('');
+  const n = ROWS.reduce((s, c) => s + c.qty, 0);
+  return {
+    assign: `<h2>Put the ${n} cards in a deck</h2><form data-form="assign" style="display:grid;gap:var(--space-3)">
+      <label><span class="label">Deck</span><select class="select" name="deck" style="width:100%" required><option value="">Choose a deck…</option>${deckOpts}</select></label>
+      <div><span class="label">Zone</span><div class="seg" role="radiogroup">${[['mainboard', 'Mainboard'], ['sideboard', 'Sideboard'], ['commander', 'Commander']].map(([v, l], j) => `<label class="btn" style="border:0"><input type="radio" name="zone" value="${v}"${j ? '' : ' checked'}> ${l}</label>`).join('')}</div></div>
+      <p class="tip muted" style="margin:0;font-size:var(--text-xs)">Refused, changing nothing, if any of them is already on a deck, cube, binder or box.</p>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Put them in</button></div></form>`,
+    edit: `<h2>Edit batch</h2><form data-form="edit" style="display:grid;gap:var(--space-3)">
+      <label><span class="label">Name</span><input class="field" name="name" style="width:100%" value="${esc(B.name || '')}" placeholder="${esc(nameOf(B))}"></label>
+      <div style="display:grid;grid-template-columns:1fr 120px;gap:var(--space-3)"><label><span class="label">Product</span><input class="field" name="product_type" style="width:100%" value="${esc(B.product_type || '')}" placeholder="e.g. play booster"></label>
+      <label><span class="label">Set</span><input class="field" name="set_code" style="width:100%" value="${esc((B.set_code || '').toUpperCase())}" placeholder="FIN"></label></div>
+      <label><span class="label">Notes</span><textarea class="field" name="notes" rows="3" style="width:100%;padding-top:var(--space-2)">${esc(B.notes || '')}</textarea></label>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
+    undo: `<h2>Undo this import?</h2><p>This deletes the batch and the <b>${n}</b> cards it added to the collection.</p>
+      <p class="muted" style="font-size:var(--text-sm)">If any of them has moved since (sold or traded, or put on a deck, cube, binder or box), nothing is deleted and the page names them, to release first.</p>
+      <div class="foot"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" data-act="undone">Undo import, delete ${n} cards</button></div>`,
+  }[k];
+}
+function openForm(k) { DD.openSheet(sheet, form(k)); }
+function showMenu(anchor, html) {
+  if (phone.matches) { DD.openSheet(sheet, html); return; }
+  const r = anchor.getBoundingClientRect(), pop = $('pop');
+  pop.innerHTML = html; pop.hidden = false;
+  pop.style.top = r.bottom + scrollY + 4 + 'px'; pop.style.left = Math.max(8, r.right + scrollX - pop.offsetWidth) + 'px';
+}
+const VIEWMENU = () => `<div class="menu-list" role="menu"><div class="mhead">Group by</div>${Object.entries(GROUPS).map(([k, g]) => `<button role="menuitemradio" aria-checked="${S.group === k}" data-group="${k}">${S.group === k ? '✓ ' : ''}${g.label}</button>`).join('')}
+  <hr><div class="mhead">Sort by</div>${[['name', 'Name'], ['cmc', 'Mana value'], ['price', 'Price'], ['cond', 'Condition']].map(([k, l]) => `<button role="menuitemradio" data-sortby="${k}">${S.lsort === k ? '✓ ' : ''}${l}</button>`).join('')}</div>`;
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2600);
+}
+const openCard = c => DD.card.sheet.open(c, { host: sheet, menu: showMenu, wish: () => null,
+  copies: c => c.copy_ids.map(id => ({ id, finish: c.finish, cond: COND[c.condition] || c.condition, status: c.status, where: c.where ? { kind: 'deck', name: c.where } : { kind: 'unassigned', name: 'Unassigned' } })),
+  history: () => null, flavor: () => null, note: 'Price history and flavour load from get_card on the real page.' });
+
+function act(k, a) {
+  if (k === 'more') return showMenu(a, DD.card.menuHtml([...(phone.matches ? [...(B.deck_id ? [] : [['assign', 'Put in a deck…']]), ['edit', 'Edit…'], '-'] : []), ['copylist', 'Copy the card list'], '-', ['undo', 'Undo this import…', 'danger']]));
+  if (k === 'assign' || k === 'edit' || k === 'undo') return openForm(k);
+  if (k === 'undone') { sheet.hidden = true; return toast(`Deleted the batch and its ${ROWS.reduce((s, c) => s + c.qty, 0)} cards; opens Batches`); }
+  if (k === 'copylist') return toast('Copies the list: 1 Adventurer\'s Inn (FIN) 271, …');
+  if (k === 'photo') return toast('Opens the photo, full size');
+  if (k === 'toggledeck') { B.deck_id = B.deck_id ? null : DECKS[0].id; return render(); }
+}
+function wire() {
+  sheet = DD.sheetHost();
+  $('q').oninput = e => { S.q = e.target.value; renderCards(); };
+  $('view').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; renderCards(); } };
+  $('viewmore').onclick = e => { e.stopPropagation(); showMenu($('viewmore'), VIEWMENU()); };
+  document.addEventListener('submit', e => {
+    e.preventDefault(); const f = new FormData(e.target), k = e.target.dataset.form; sheet.hidden = true;
+    if (k === 'assign') { const d = DECKS.find(x => x.id == f.get('deck')); B.deck_id = d.id; B.deck_zone = f.get('zone'); ROWS.forEach(c => c.where = d.name); render(); return toast(`Put ${ROWS.reduce((s, c) => s + c.qty, 0)} cards in ${d.name}`); }
+    if (k === 'edit') { B.name = f.get('name') || B.name; B.product_type = f.get('product_type') || null; B.set_code = (f.get('set_code') || '').toLowerCase() || null; B.notes = f.get('notes') || null; render(); return toast('Saved'); }
+  });
+  document.addEventListener('click', e => {
+    const t = e.target;
+    if (t.closest('[data-close]')) { sheet.hidden = true; return; }
+    const g = t.closest('[data-group]'); if (g) { S.group = g.dataset.group; $('pop').hidden = true; sheet.hidden = true; return renderCards(); }
+    const sb = t.closest('[data-sortby]'); if (sb) { S.lsort = sb.dataset.sortby; S.ldir = ['price'].includes(S.lsort) ? 'desc' : 'asc'; $('pop').hidden = true; sheet.hidden = true; return renderCards(); }
+    const srt = t.closest('[data-sort]'); if (srt) { const k = srt.dataset.sort; S.ldir = S.lsort === k && S.ldir === 'asc' ? 'desc' : 'asc'; S.lsort = k; return renderCards(); }
+    const q = t.closest('[data-q]'); if (q) { e.preventDefault(); S.q = q.dataset.q; $('q').value = S.q; return renderCards(); }
+    if (t.closest('[data-reset]')) { S.q = ''; $('q').value = ''; return renderCards(); }
+    const a = t.closest('[data-act]'); if (a) { e.preventDefault(); e.stopPropagation(); $('pop').hidden = true; return act(a.dataset.act, a); }
+    if (DD.card.sheet.click?.(e)) return;
+    if (t.closest('a[target]')) return;
+    const row = t.closest('[data-i]'); if (row && !t.closest('.sheet')) { e.preventDefault(); return openCard(ROWS[+row.dataset.i]); }
+    if (!t.closest('#pop')) $('pop').hidden = true;
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape') $('pop').hidden = true; });
+}
+
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'batch.html?embed'; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+
+// Batch 84 (a corners session of Final Fantasy cards); its printings' details from get_cards. A line is one printing in one
+// finish and condition, its copies counted.
+Promise.all(['data/batch-84.json', 'data/batch-84-cards.json', 'data/indexes.json'].map(u => fetch(u).then(r => r.json()))).then(([bt, info, ix]) => {
+  B = bt.batch; DECKS = ix.decks.filter(d => !d.cube_id).map(d => ({ id: d.id, name: d.name, format: d.format }));
+  const by = {};
+  for (const c of bt.cards) {
+    const k = `${c.printing_id}|${c.finish}|${c.condition}`;
+    if (by[k]) { by[k].qty++; by[k].copy_ids.push(c.copy_id); continue; }
+    by[k] = { ...c, ...info[c.printing_id], set: c.set_code.toUpperCase(), cn: c.collector_number, qty: 1, copy_ids: [c.copy_id], owned: true, where: c.deck_name || c.binder_name || c.box_name || c.cube_name || null };
+  }
+  ROWS = Object.values(by); ROWS.forEach((r, i) => r.i = i);
+  wire(); render();
+});
+</script>
+</body>
+</html>

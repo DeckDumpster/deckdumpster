@@ -268,7 +268,7 @@ function act(k, a) {
   if (k === 'more') return showMenu(a, DD.card.menuHtml([['upload', 'Add photos'], ['review', 'Review'], ['batches', 'Batches'], ...(S.cards.length && phone.matches ? ['-', ['discard', `Discard ${S.cards.length} cards`, 'danger']] : [])]));
   if (k === 'upload') { location.href = 'upload.html'; return; }
   if (k === 'review') { location.href = 'review.html'; return; }
-  if (k === 'batches') return toast('Opens this session’s batch on the Batches page');
+  if (k === 'batches') { location.href = 'lists.html?k=batches'; return; }
   if (k === 'choose') return $('file').click();
   if (k === 'camera') return camera();
   if (k === 'stopcam') return stopcam();

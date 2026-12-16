@@ -518,6 +518,8 @@ body.contain .ctable .thumb img { object-fit: contain; object-position: center; 
 .ctable .c-price { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .ctable .c-price a, .ctable .c-ck a, .ctable .c-tcg a { color: var(--text); text-decoration: none; }
 .ctable .c-price a.ck { font-size: var(--text-xs); color: var(--text-muted); }
+/* A phone row ends with one price, never two (the market price; the buylist price is on the card sheet and wider screens). */
+@media (max-width: 599px) { .ctable .c-price a.ck { display: none; } }
 .ctable .c-price .u-set { display: none; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
 .ctable .c-price a:hover, .ctable .c-ck a:hover, .ctable .c-tcg a:hover { text-decoration: underline; }
 .ctable .c-under { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -209,7 +209,8 @@ function wire() {
     if (k === 'shoot') return shoot();
     if (k === 'review') { location.href = 'review.html'; return; }
     if (k === 'corners') { location.href = 'corners.html'; return; }
-    toast({ corners: 'Opens Add by corners: read a row of card corners at once', batches: 'Opens Batches' }[k] || k);
+    if (k === 'batches') { location.href = 'lists.html?k=batches'; return; }
+    toast(k);
   });
   addEventListener('keydown', e => { if (STREAM && (e.key === ' ' || e.key === 'Enter') && !e.target.matches('input')) { e.preventDefault(); shoot(); } });
   phone.addEventListener('change', () => { renderCapture(); render(); });
