@@ -20,10 +20,13 @@ def _pixel_box(box, width: int, height: int) -> dict | None:
     values = [box.get(key) for key in ("x", "y", "w", "h")]
     if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
         return None
-    x, y, w, h = (round(v * side) for v, side in zip(values, (width, height, width, height)))
-    if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > width or y + h > height:
+    x, y, w, h = values
+    # Edges are rounded, not sizes: two halves rounded up would overrun an odd side.
+    left, right = round(x * width), round((x + w) * width)
+    top, bottom = round(y * height), round((y + h) * height)
+    if left < 0 or top < 0 or right > width or bottom > height or right <= left or bottom <= top:
         return None
-    return {"x": x, "y": y, "w": w, "h": h}
+    return {"x": left, "y": top, "w": right - left, "h": bottom - top}
 
 
 class ClaudeVision:
