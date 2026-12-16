@@ -78,10 +78,14 @@ table.bins th:first-child { width: 120px; }
 table.bins .brief { display: none; }
 /* The shared card table, inside the panel: the panel gives the padding, and the header stays put. */
 #top .ctable { padding: 0; font-size: var(--text-sm); }
-#top .ctable .chead { position: static; background: var(--surface); }
-#top .ctable .chead, #top .ctable .trow { padding: 0 var(--space-2); }
+/* Column headings sit and weigh as the mockup's do, which is also what lets each fit its column. */
+#top .ctable .chead { position: static; background: var(--surface); min-height: 0; padding-block: var(--space-1); font-weight: var(--weight); }
 #top .ctable .trow { min-height: 29px; }
-#top .ctable .c-name { padding: 0; }
+/* The mockup's columns are padded cells with nothing between them. A phone keeps the shared rows. */
+@media (min-width: 600px) {
+  #top .ctable .chead, #top .ctable .trow { gap: 0; padding-inline: 0; }
+  #top .ctable .chead > span, #top .ctable .trow > span { padding: 0 var(--space-2); }
+}
 .more { margin-top: var(--space-2); }
 @media (hover: hover) {
   .pick .chip button:hover { color: var(--text); }
@@ -314,22 +318,22 @@ function renderChart(rows) {
 // The list is the shared card table; these are its columns.
 const cardPath = c => `${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.collector_number)}`;
 const rarityLetter = c => DD.esc(c.rarity[0].toUpperCase());
+// Each width is the mockup's share of the table, never narrower than what its heading needs.
 const DEAR_COLS = {
-  rank: { label: '#', w: '40px', r: true, cell: c => `<span class="muted num">${c.i + 1}</span>` },
-  name: { w: 'minmax(0, 1fr)' },
-  printing: { label: 'Set', w: '112px', cell: c => `<i class="ss ss-${DD.esc(c.set_code)} r-${DD.esc(c.rarity)}"></i> <span class="num">${DD.esc(c.set)} ${DD.esc(c.cn)}</span>` },
-  rarity: { label: 'Rarity', w: '56px', wide: true, cell: c => rarityLetter(c) },
-  // Below a desktop's width, rarity and treatments leave the table for a line under the name.
-  treat: { label: 'Treatments', w: '144px', cell: c => treatments(c).map(t => `<span class="tag">${DD.esc(t)}</span>`).join(' '),
-    under: c => [rarityLetter(c), ...treatments(c).map(DD.esc)].join(' · ') },
-  owned: { label: 'Owned', w: '56px', r: true, cell: c => c.owned ? `<span class="badge badge-ok">${c.owned}</span>` : '<span class="muted">—</span>' },
-  price: { w: '88px', cell: c => `<a href="https://scryfall.com/card/${cardPath(c)}" target="_blank" rel="noopener">${DD.money(c.price)}</a>` },
+  rank: { label: '#', w: 'minmax(34px, 5.15fr)', r: true, cell: c => `<span class="muted num">${c.i + 1}</span>` },
+  name: { w: 'minmax(0, 43.8fr)' },
+  printing: { label: 'Set', w: 'minmax(58px, 11.56fr)', cell: c => `<i class="ss ss-${DD.esc(c.set_code)} r-${DD.esc(c.rarity)}"></i> <span class="num">${DD.esc(c.set)} ${DD.esc(c.cn)}</span>` },
+  rarity: { label: 'Rarity', w: 'minmax(52px, 7.84fr)', cell: rarityLetter },
+  treat: { label: 'Treatments', w: 'minmax(84px, 12.94fr)', cell: c => treatments(c).map(t => `<span class="tag">${DD.esc(t)}</span>`).join(' ') },
+  owned: { label: 'Owned', w: 'minmax(58px, 8.8fr)', r: true, cell: c => c.owned ? `<span class="badge badge-ok">${c.owned}</span>` : '<span class="muted">—</span>' },
+  price: { w: 'minmax(65px, 9.89fr)', cell: c => `<a href="https://scryfall.com/card/${cardPath(c)}" target="_blank" rel="noopener">${DD.money(c.price)}</a>` },
 };
 const DEAR_TABLE = {
   lead: () => '',
   href: c => `/card/${cardPath(c)}`,
-  // A phone's row also says which printing it is and how many are owned.
-  phoneLine: c => [DD.setmark(c), c.owned ? `owned ${c.owned}` : ''].filter(Boolean).join(' · '),
+  // A phone's row has only the name and the price, so two lines under the name say the rest.
+  phoneLine: c => [[DD.setmark(c), c.owned ? `owned ${c.owned}` : ''], [rarityLetter(c), ...treatments(c).map(DD.esc)]]
+    .map(line => line.filter(Boolean).join(' · ')).join('<br>'),
 };
 function renderTop(rows) {
   const bin = S.bin == null ? null : BINS[S.bin];

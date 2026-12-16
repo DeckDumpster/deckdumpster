@@ -389,6 +389,20 @@ def test_the_list_columns_do_not_move_with_what_the_cells_hold(site):
     assert _column_starts(site.page)[0] == every[0]
 
 
+# Where each column of the mockup's list starts, as a share of the table's width.
+MOCKUP_STARTS = [0, .0515, .4895, .6051, .6835, .8129, .9011]
+
+
+@pytest.mark.parametrize("width", [800, 1152, 1536])
+def test_the_list_columns_sit_where_the_mockup_puts_them(site, width):
+    site.page.set_viewport_size({"width": width, "height": 867})
+    site.open()
+    table = site.page.locator("#top .ctable").bounding_box()
+    for starts in _column_starts(site.page):
+        assert [(x - table["x"]) / table["width"] for x in starts] == pytest.approx(
+            MOCKUP_STARTS, abs=2 / table["width"])
+
+
 def _sideways(page):
     return page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
 
@@ -406,8 +420,10 @@ def test_a_tablet_never_scrolls_sideways_and_keeps_the_names(site, width):
     site.open()
     assert (_sideways(site.page), _off_screen(site.page)) == (0, [])
     assert min(n.bounding_box()["width"] for n in site.page.locator("#top .trow .c-name").all()) > 120
-    row = " ".join(site.page.locator("#top .trow").first.inner_text().split())
-    assert "M · EA · FA · Foil · Etched" in row
+    heads = site.page.locator("#top .chead > span")
+    assert [h.is_visible() for h in heads.all()] == [True] * 7
+    edges = [h.evaluate("h => [h.scrollWidth - h.clientWidth, h.textContent]") for h in heads.all()]
+    assert [text for over, text in edges if over > 0] == []
 
 
 @pytest.mark.parametrize("key", ["Enter", "Space"])
@@ -430,6 +446,8 @@ def test_enter_on_a_row_opens_its_card(site):
 def test_a_phone_never_scrolls_sideways(phone):
     phone.open()
     assert (_sideways(phone.page), _off_screen(phone.page)) == (0, [])
+    # The columns a phone has no room for are said on a line under the name.
+    assert "M · EA · FA · Foil · Etched" in phone.page.locator("#top .trow").first.inner_text()
     phone.page.locator("#chart [data-bin='7']").tap()
     assert phone.names() == ["Green Elf", "Golem"]
     phone.table("Colour")
