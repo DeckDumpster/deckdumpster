@@ -861,8 +861,9 @@ def test_an_imported_list_shows_in_the_expected_list_and_its_completeness(world,
     page.locator("#btn-import-expected-confirm").click()
     page.wait_for_selector(".sheet", state="detached")
     page.locator('#tabs [data-tab="stats"]').click()
-    panel = page.locator("#p-expected").inner_text()
-    assert "1/2 present, 1 missing, 0 extra" in panel and "Bolt" in panel
+    panel = page.locator("#p-expected")  # redrawn after the sheet has closed
+    expect(panel).to_contain_text("1/2 present, 1 missing, 0 extra")
+    expect(panel).to_contain_text("Bolt")
 
 
 def test_materialize_is_offered_only_to_a_deck_that_is_not_constructed(world, visit):
