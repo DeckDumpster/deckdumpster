@@ -356,8 +356,8 @@ def open_owned(browser):
                     requests.append({k: v[0] for k, v in query.items()})
                 reply(route, _narrow(_owned_sheets_payload(), query))
             elif path == "/api/generate":
-                seed = json.loads(request.post_data).get("seed", 2)
-                reply(route, {"set_code": "blb", "seed": seed, "variant_index": 0,
+                asked = json.loads(request.post_data)
+                reply(route, {"set_code": asked["set_code"], "seed": asked.get("seed", 2), "variant_index": 0,
                               "variant_weight": 1, "total_weight": 1,
                               "cards": cards or [_card(1, "p-one", 1), _card(2, "p-two", 0)]})
             else:
@@ -839,4 +839,61 @@ def test_the_cards_a_row_control_is_sized_as_the_mockup_draws_it(open_owned):
     row = page.evaluate("parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row'))")
     assert button.bounding_box()["width"] == row
     assert shown.bounding_box()["width"] < row / 2
+    assert errors == []
+
+
+def test_removing_an_older_copy_neither_names_the_batch_nor_lowers_the_visits_count(open_owned):
+    page, writes, errors = open_owned(
+        CRACK_URL + "#set=blb&product=play&seed=1&surprise=0",
+        sets=SETS + [{"code": "dsk", "name": "Duskmourn"}])
+
+    # A copy owned before the visit starts no batch and is not one of its adds.
+    page.locator("#pack-grid [data-info]").first.click()
+    page.locator('.sheet [data-step="-1"][data-fin="nonfoil"]').click()
+    page.wait_for_selector(".toast")
+    assert page.inner_text(".visit-line") == "Nothing added yet"
+    page.keyboard.press("Escape")
+
+    page.fill("#set-input", "Dusk")
+    page.click("#set-dropdown button")
+    with page.expect_response("**/api/generate"):
+        page.click("#open-btn")
+    with page.expect_response("**/api/collection"):
+        page.locator("#pack-grid .pip.foil").first.click()
+    assert writes[-1]["batch"]["set_code"] == "dsk"
+
+    page.locator("#pack-grid [data-info]").first.click()
+    with page.expect_response("**/api/collection/41*"):
+        page.locator('.sheet [data-step="-1"][data-fin="nonfoil"]').click()
+    assert page.inner_text(".visit-line").startswith("1 added this visit")
+    assert errors == []
+
+def test_a_pick_is_removed_from_the_panel_or_the_card_sheet_and_stays_removed(open_owned):
+    page, _, errors = open_owned(
+        CRACK_URL + "#set=blb&product=play&seed=1&surprise=0", cards=_priced())
+    page.wait_for_selector("#pack-grid .bt")
+
+    def held():
+        total = page.locator("#pick-total")
+        return page.inner_text("#pick-count"), total.inner_text() if total.count() else None
+
+    def from_the_sheet(card, label):
+        page.locator("#pack-grid [data-info]").nth(card).click()
+        page.locator(f".sheet [data-pickone]:has-text('{label}')").click()
+
+    from_the_sheet(0, "Pick")
+    from_the_sheet(1, "Pick")
+    assert held() == ("2", "$3.25")
+    from_the_sheet(0, "Unpick")
+    assert held() == ("1", "$2.00")
+    page.locator("#pack-grid .art").nth(0).click()
+    page.click('[data-unpick="0"]')
+    assert held() == ("1", "$1.25")
+    page.reload()
+    page.wait_for_selector("#pack-grid .bt")
+    assert held() == ("1", "$1.25")
+    page.click('[data-act="clearpicks"]')
+    page.reload()
+    page.wait_for_selector("#pack-grid .bt")
+    assert held() == ("0", None)
     assert errors == []

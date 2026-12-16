@@ -150,7 +150,8 @@ const CARDS = new Map();
 const errors = new Map();
 const step = createCopyQueue();
 /* One batch a visit, fixed by the first add; its id is known once an add lands. */
-let batch = null, batchId = null, added = 0;
+let batch = null, batchId = null;
+const added = new Map();   // "printing|finish" -> copies this visit added and still holds
 let sheetCard = null, sheetView = null;
 
 const setOf = code => SETS.find(s => s.code.toLowerCase() === String(code).toLowerCase());
@@ -291,8 +292,9 @@ function packFacts() {
     <span title="This pack's make-up comes up ${pack.weight} times in ${pack.totalWeight}">variant ${pack.variant + 1}, ${Math.round(pack.weight / pack.totalWeight * 100)}%</span>${sum ? `<span class="num">${money(sum)}</span>` : ''}<span id="prices-status">${prices}</span>`;
 }
 function visitLine() {
-  return added || batchId != null
-    ? `<b class="num">${added}</b> added this visit, in one batch${batchId != null ? ` · <a id="batch-link" href="/batches/${batchId}">Review this pass →</a>` : ''}`
+  const count = [...added.values()].reduce((sum, n) => sum + n, 0);
+  return count || batchId != null
+    ? `<b class="num">${count}</b> added this visit, in one batch${batchId != null ? ` · <a id="batch-link" href="/batches/${batchId}">Review this pass →</a>` : ''}`
     : 'Nothing added yet';
 }
 const conditionSelect = id => conditionSelectHtml(id, S.cond).replace('<select ', '<select class="select" data-cond ');
@@ -447,7 +449,8 @@ async function change(card, finish, delta) {
   const id = card.printing_id;
   /* The card's own set: its pack or sheet may outlast the choice of another. */
   const set = setOf(card.browsing);
-  batch ||= { batch_uuid: crypto.randomUUID(), batch_type: 'binder_click', name: `${set.name} boosters`, set_code: set.code.toLowerCase() };
+  /* The visit's batch is named by its first add; a removal starts none. */
+  if (delta > 0) batch ||= { batch_uuid: crypto.randomUUID(), batch_type: 'binder_click', name: `${set.name} boosters`, set_code: set.code.toLowerCase() };
   errors.delete(id);
   /* The sheet's card may not be in CARDS after a new pack: count it once. */
   const held = new Set([...CARDS.values(), card].filter(c => c.printing_id === id).map(c => c.owned));
@@ -461,7 +464,9 @@ async function change(card, finish, delta) {
     redraw(id);
     return;
   }
-  added = Math.max(0, added + delta);
+  /* A removal takes the newest copy: it is one of the visit's only while the visit holds one. */
+  const copy = `${id}|${finish}`, mine = added.get(copy) || 0;
+  if (delta > 0 || mine) added.set(copy, mine + delta);
   if (delta > 0) batchId = result.result.batch_id ?? batchId;
   const line = document.querySelector('.visit-line');
   if (line) line.innerHTML = visitLine();
