@@ -1,0 +1,60 @@
+{
+  "about": "The sample figures of issue #842's home.html (design/system, caaceff95), which its images show.",
+  "value": 6802.95,
+  "last_30_days": [6410.71, 6410.71, 6421.29, 6431.22, 6428.94, 6400.75, 6407.77, 6415.89, 6434.5, 6407.15, 6407.15, 6357.94, 6400.38, 6314.24, 6293.83, 6343.6, 6389.44, 6404.95, 6622.75, 6642.38, 6653.16, 6701.51, 6730.38, 6739.35, 6722.72, 6735.03, 6754.22, 6760.41, 6767.65, 6767.65],
+  "cards": {
+    "owned": 10684,
+    "in_decks": 3238
+  },
+  "decks": 89,
+  "cubes": 2,
+  "sets": {
+    "cached": 1036,
+    "begun": 145,
+    "finished": 2
+  },
+  "sealed": {
+    "quantity": 157,
+    "market_value": 12179.06
+  },
+  "orders": {
+    "total": 70,
+    "awaiting": [3, 3, 3, 3, 3, 3, 2]
+  },
+  "reading": 2,
+  "batches": {
+    "total": 138,
+    "newest": [
+      {
+        "name": "Final Fantasy: Through the Ages binder",
+        "card_count": 0,
+        "batch_type": "binder_click",
+        "created_at": "2026-12-11T16:31:02.013336Z"
+      },
+      {
+        "name": "Added: Clerics (2) (Foundations Jumpstart)",
+        "card_count": 20,
+        "batch_type": "deck_acquire",
+        "created_at": "2026-11-29T23:22:19.695969Z"
+      },
+      {
+        "name": "Added: Avarice",
+        "card_count": 0,
+        "batch_type": "deck_acquire",
+        "created_at": "2026-11-29T21:35:25.636502Z"
+      },
+      {
+        "name": "The Hobbit binder",
+        "card_count": 30,
+        "batch_type": "binder_click",
+        "created_at": "2026-11-28T06:12:04.213315Z"
+      },
+      {
+        "name": "The Hobbit binder",
+        "card_count": 1,
+        "batch_type": "binder_click",
+        "created_at": "2026-11-28T06:11:40.216132Z"
+      }
+    ]
+  }
+}
