@@ -2843,14 +2843,7 @@ class DeckRepository:
                 if not oracle_id:
                     raise ValueError("Unknown printing")
                 oracle_id = oracle_id["oracle_id"]
-                candidate = self.conn.execute(
-                    "SELECT col.id, col.printing_id FROM collection col "
-                    "JOIN printings p ON col.printing_id = p.printing_id "
-                    f"WHERE p.oracle_id = ? AND {FREE_COPY_SQL} "
-                    "ORDER BY CASE WHEN col.printing_id = ? THEN 0 ELSE 1 END, col.id "
-                    "LIMIT 1",
-                    (oracle_id, printing_id),
-                ).fetchone()
+                candidate = self._free_copy(oracle_id, printing_id)
                 if not candidate:
                     raise ValueError("No unassigned copy available")
                 self.add_cards(deck_id, [candidate["id"]], zone=zone)
@@ -2950,7 +2943,7 @@ class DeckRepository:
         ``text`` is a card name, or a set code and collector number. A constructed
         deck takes a free copy of the card, the named printing first, and raises its
         plan, if it has one, to cover it. With no free copy the card is planned one
-        past what the deck plans or holds; a deck with no plan yet plans what it
+        past the more of what the deck plans and holds; a deck with no plan yet plans what it
         holds too, so no other card turns "not on list". Any other deck plans one
         more. ``to_buy`` says no copy was taken and one is to be bought. Raises
         ValueError, having written nothing, when the deck is unknown or the text
@@ -2969,14 +2962,7 @@ class DeckRepository:
             "SELECT 1 FROM deck_expected_cards WHERE deck_id = ?", (deck_id,)).fetchone()
         preferred = printing_id or self._planned_printing(deck_id, oracle_id)
         added = {"name": name, "copy_id": None, "to_buy": False}
-        copy = None
-        if constructed:
-            copy = self.conn.execute(
-                "SELECT col.id, col.printing_id, col.finish FROM collection col "
-                "JOIN printings p ON p.printing_id = col.printing_id "
-                f"WHERE p.oracle_id = ? AND {FREE_COPY_SQL} "
-                "ORDER BY col.printing_id IS NOT ?, col.id LIMIT 1",
-                (oracle_id, preferred)).fetchone()
+        copy = self._free_copy(oracle_id, preferred) if constructed else None
         if copy:
             self.add_cards(deck_id, [copy["id"]])
             added["copy_id"] = copy["id"]
@@ -2985,7 +2971,7 @@ class DeckRepository:
         elif constructed and not has_plan:
             self.conn.execute(
                 "INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
-                "SELECT dc.deck_id, dc.printing_id, dc.zone, COUNT(*), MIN(col.finish) "
+                "SELECT dc.deck_id, dc.printing_id, dc.zone, COUNT(*), MAX(col.finish) "
                 "FROM deck_cards dc JOIN collection col ON col.id = dc.collection_id "
                 "WHERE dc.deck_id = ? GROUP BY dc.printing_id, dc.zone", (deck_id,))
 
@@ -3000,7 +2986,7 @@ class DeckRepository:
                 "JOIN printings p ON p.printing_id = dc.printing_id "
                 "WHERE dc.deck_id = ? AND dc.zone = 'mainboard' AND p.oracle_id = ?",
                 (deck_id, oracle_id)).fetchone()[0]
-            more = max(planned, held + (0 if copy else 1)) - planned
+            more = max(planned, held) + (0 if copy else 1) - planned
         else:
             more = 1
         if more:
@@ -3020,6 +3006,15 @@ class DeckRepository:
                 line["counts"]["to_buy"] > 0 for line in self.plan_status(deck_id)["lines"]
                 if line["oracle_id"] == oracle_id and line["zone"] == "mainboard")
         return added
+
+    def _free_copy(self, oracle_id: str, printing_id: Optional[str]) -> Optional[sqlite3.Row]:
+        """The free copy of a card to take: of ``printing_id`` first, else the oldest."""
+        return self.conn.execute(
+            "SELECT col.id, col.printing_id, col.finish FROM collection col "
+            "JOIN printings p ON p.printing_id = col.printing_id "
+            f"WHERE p.oracle_id = ? AND {FREE_COPY_SQL} "
+            "ORDER BY col.printing_id IS NOT ?, col.id LIMIT 1",
+            (oracle_id, printing_id)).fetchone()
 
     def _planned_printing(self, deck_id: int, oracle_id: str) -> Optional[str]:
         """The printing a deck's mainboard first plans of a card, if it plans any."""

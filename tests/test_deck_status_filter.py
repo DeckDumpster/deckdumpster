@@ -1192,6 +1192,23 @@ def test_a_free_copy_of_an_unlisted_card_goes_on_the_plan(world):
     assert world.get("/api/deck-builder/1")["plan"]["not_on_list"] == []
 
 
+def test_each_add_with_no_free_copy_plans_one_more(world):
+    world.card("bears", "Grizzly Bears")
+    world.deck("constructed")
+    world.plan(("bears", 1, "mainboard"))
+    assert _add_by_name(world, "Grizzly Bears")[1]["to_buy"]
+    assert world.expected() == [("bears", "mainboard", 2, "nonfoil")]
+
+
+@pytest.mark.parametrize("owned", [0, 1])
+def test_an_idea_deck_says_to_buy_only_when_no_copy_can_fill_the_line(world, owned):
+    world.card("bears", "Grizzly Bears")
+    world.deck()
+    world.own("bears", n=owned)
+    added = _add_by_name(world, "Grizzly Bears")[1]
+    assert (added["copy_id"], added["to_buy"]) == (None, not owned)
+
+
 def test_a_copy_on_order_is_not_a_free_copy(world):
     world.card("bears", "Grizzly Bears")
     world.deck("constructed")
