@@ -1,0 +1,385 @@
+"""The lint behind the design tokens: no literal colour, type size or radius outside them.
+
+`lint(static_dir)` covers every page that loads `tokens.css`, and every stylesheet and
+script of ours such a page loads; `tokens.css` and `vendor/` are outside it. Today's
+pages do not load `tokens.css`, so each comes under the lint when it is rebuilt.
+
+It reads stylesheets, `<style>` blocks, `style` attributes, and the markup and style
+assignments that scripts write. `test_design_lint.py` runs it over the tree, so it runs
+wherever the unit tier does (`deploy/ci.sh`).
+"""
+
+import re
+from dataclasses import dataclass
+from html.parser import HTMLParser
+from pathlib import Path
+
+TOKENS = "tokens.css"
+#: Loaded into every document by `static_assets.AssetHasher.rewrite`, not by its markup.
+INJECTED = "session-guard.js"
+
+NAMED_COLOURS = frozenset("""
+aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue
+blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk
+crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki
+darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
+darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue
+dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite
+gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki
+lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
+lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen
+lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen
+magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen
+mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
+mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid
+palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
+powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown
+seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen
+steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow
+yellowgreen
+""".split())
+
+#: Properties whose words can name a colour. Elsewhere `tan` or `gold` is a plain identifier.
+COLOUR_PROPERTY = re.compile(
+    r"^(color|fill|stroke|filter|-webkit-text-stroke)$|color$|^(background|border|outline|box-shadow|"
+    r"text-shadow|text-decoration|column-rule|scrollbar|mask)(?!.*radius)"
+)
+HEX = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])")
+COLOUR_FUNCTION = re.compile(r"(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)?", re.I)
+WORD = re.compile(r"(?<![\w#.-])[a-zA-Z]+(?![\w(-])")
+
+#: A value the script computes (`${...}`): allowed alone, not with a unit of its own.
+HOLE = "¤"
+KEYWORDS = frozenset({"inherit", "initial", "unset", "revert", HOLE, "V"})
+SIZE_TOKEN = re.compile(
+    rf"^-?(?:\d*\.?\d+|{HOLE})(?:px|rem|em|ex|ch|pt|pc|%|vw|vh|vmin|vmax|cm|mm|in|q|lh|rlh|cqw|cqi)$"
+    r"|^(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|smaller|larger)$",
+    re.I,
+)
+
+
+@dataclass(frozen=True, order=True)
+class Finding:
+    file: str
+    line: int
+    kind: str
+    literal: str
+
+    def __str__(self):
+        return f"{self.file}:{self.line}: literal {self.kind} {self.literal!r}"
+
+
+def lint(static_dir: Path) -> list[Finding]:
+    """Every literal in every file the lint covers, in file and line order."""
+    findings = set()
+    for path in sorted(covered(static_dir)):
+        name = path.relative_to(static_dir).as_posix()
+        for line, kind, literal in _READERS[path.suffix](path.read_text(encoding="utf-8-sig")):
+            findings.add(Finding(name, line, kind, literal))
+    return sorted(findings)
+
+
+def covered(static_dir: Path) -> set[Path]:
+    """The pages that load `tokens.css` and what they load, less tokens and vendored files."""
+    static_dir = static_dir.resolve()
+    tokens = static_dir / TOKENS
+    files = set()
+    for page in static_dir.rglob("*.html"):
+        if page.is_relative_to(static_dir / "vendor"):
+            continue
+        loaded = _closure(static_dir, page)
+        if tokens in loaded:
+            files |= loaded | {static_dir / INJECTED}
+    return {f for f in files if f != tokens and not f.is_relative_to(static_dir / "vendor")}
+
+
+def _closure(static_dir: Path, page: Path) -> set[Path]:
+    seen, todo = set(), [page]
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        if path.is_relative_to(static_dir / "vendor"):
+            continue
+        for ref in _references(path.suffix, path.read_text(encoding="utf-8-sig")):
+            url = ref.split("?")[0].split("#")[0]
+            if re.match(r"^([a-z][a-z0-9+.-]*:)?//", url, re.I):
+                continue
+            if url.startswith("/static/"):
+                todo.append(static_dir / url[len("/static/"):])
+            elif not url.startswith("/"):
+                # A script's relative URL resolves against the page, a stylesheet's against itself.
+                base = path.parent if path.suffix == ".css" else page.parent
+                todo.append((base / url).resolve())
+    return seen
+
+
+def _references(suffix: str, text: str) -> list[str]:
+    """The stylesheets and scripts a file loads."""
+    if suffix == ".html":
+        parsed = _Page(text)
+        inline = [r for _, script in parsed.scripts for r in _references(".js", script)]
+        styled = [r for _, style in parsed.styles for r in _references(".css", style)]
+        return parsed.loads + inline + styled
+    if suffix == ".css":
+        return re.findall(r"""@import\s+(?:url\(\s*)?["']?([^"')\s;]+)""", _blank_comments(text))
+    code, strings = _tokenize_js(text)
+    refs = [s for _, s in strings if re.fullmatch(r"/static/[\w./-]+\.(?:js|css)", s)]
+    for match in re.finditer(r"\b(?:import|from)\s*\(?\s*§(\d+)§", code):
+        refs.append(strings[int(match[1])][1])
+    return refs
+
+
+class _Page(HTMLParser):
+    """A page's style blocks, style attributes and scripts, each with the line it starts on."""
+
+    def __init__(self, text: str):
+        super().__init__()
+        self.loads, self.styles, self.attributes, self.scripts = [], [], [], []
+        self._inside = None
+        self.feed(text)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        line = self.getpos()[0]
+        if tag == "link" and "stylesheet" in (a.get("rel") or "").lower().split() and a.get("href"):
+            self.loads.append(a["href"])
+        if tag == "script" and a.get("src"):
+            self.loads.append(a["src"])
+        if a.get("style"):
+            raw = self.get_starttag_text()
+            at = re.search(r"\sstyle\s*=", raw, re.I)
+            self.attributes.append((line + raw[: at.end()].count("\n"), a["style"]))
+        if tag in ("style", "script"):
+            self._inside = tag
+
+    def handle_endtag(self, tag):
+        if tag == self._inside:
+            self._inside = None
+
+    def handle_data(self, data):
+        if self._inside == "style":
+            self.styles.append((self.getpos()[0], data))
+        elif self._inside == "script":
+            self.scripts.append((self.getpos()[0], data))
+
+
+# ── CSS ─────────────────────────────────────────────────────────────────────
+
+
+def _blank(match: re.Match) -> str:
+    return "\n" * match[0].count("\n") or " "
+
+
+def _blank_comments(css: str) -> str:
+    return re.sub(r"/\*.*?(\*/|$)", _blank, css, flags=re.S)
+
+
+def _css(text: str, first_line: int = 1):
+    """(line, kind, literal) for each declaration in a stylesheet or a `style` value."""
+    css = _blank_comments(text)
+    # A string or a url() is not a colour, and may hold the `;` and `{` that delimit.
+    css = re.sub(r"""url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\)""", _blank, css)
+    css = re.sub(r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", _blank, css)
+    for match in re.finditer(r"([^{};]*)([{};]|$)", css):
+        if match[2] == "{":
+            continue  # a selector or an at-rule's prelude
+        declaration = re.match(r"\s*(--[\w-]+|-?[a-zA-Z][\w-]*)\s*:(.*)", match[1], re.S)
+        if not declaration:
+            continue
+        line = first_line + css.count("\n", 0, match.start(1) + declaration.start(2))
+        for offset, kind, literal in _value(declaration[1], declaration[2]):
+            yield line + declaration[2].count("\n", 0, offset), kind, literal
+
+
+def _value(prop: str, value: str):
+    """(offset, kind, literal) for one property's value."""
+    custom = prop.startswith("--")
+    prop = prop if custom else prop.lower()
+    value = value.replace("!important", "")
+    bare = re.sub(r"--[\w-]+", lambda m: " " * len(m[0]), value)
+    for match in HEX.finditer(bare):
+        yield match.start(), "colour", match[0]
+    for match in COLOUR_FUNCTION.finditer(bare):
+        yield match.start(), "colour", match[0]
+    if custom or COLOUR_PROPERTY.search(prop):
+        for match in WORD.finditer(bare):
+            if match[0].lower() in NAMED_COLOURS:
+                yield match.start(), "colour", match[0]
+
+    radius = (custom and "radius" in prop) or re.fullmatch(r"(-\w+-)?border(-\w+){0,2}-radius", prop)
+    size = prop == "font-size" or (custom and re.match(r"--(font-size|text-(xs|sm|md|lg|xl|2xl))\b", prop))
+    if radius or size or prop == "font":
+        yield from _lengths(value, "radius" if radius else "type size", shorthand=prop == "font")
+
+
+def _lengths(value: str, kind: str, *, shorthand: bool):
+    rest = value
+    while True:
+        reduced = re.sub(rf"var\(\s*--[\w{HOLE}-]+\s*\)", "V", rest)  # --text-${{n}} names a token
+        reduced = re.sub(rf"var\(\s*--[\w{HOLE}-]+\s*,([^()]*)\)", r"V \1", reduced)
+        # calc() on a variable is the variable's business; calc() on literals is a literal.
+        reduced = re.sub(r"calc\(([^()]*)\)", lambda m: "V" if "V" in m[1] else f"calc[{m[1]}]", reduced)
+        if reduced == rest:
+            break
+        rest = reduced
+    if shorthand:
+        rest = re.sub(r"/\s*[^\s,]+", "", rest)  # line height
+        literals = [t for t in re.split(r"[\s,()]+", rest) if SIZE_TOKEN.match(t)]
+    else:
+        allowed = KEYWORDS | ({"0", "0px"} if kind == "radius" else set())
+        literals = [t for t in re.split(r"[\s/]+", rest) if t and t not in allowed]
+        if any(t.startswith("calc[") or "(" in t for t in literals):
+            literals = [" ".join(value.split())]
+    for literal in literals:
+        yield max(value.find(literal), 0), kind, literal
+
+
+# ── scripts ─────────────────────────────────────────────────────────────────
+
+_REGEX_MAY_FOLLOW = re.compile(r"(?:^|[(,=:\[!&|?{};+\-*%<>^~}]|\b(?:return|typeof|case|in|of))\s*$")
+
+
+def _tokenize_js(text: str) -> tuple[str, list[tuple[int, str]]]:
+    """The code with each string literal replaced by `§n§` and comments blanked, and the strings.
+
+    A template literal's `${...}` reads as `¤` in its string; the code inside it follows.
+    """
+    strings: list[tuple[int, str]] = []
+    code: list[str] = []
+
+    def line_at(i):
+        return text.count("\n", 0, i) + 1
+
+    def scan(i, closing):
+        depth = 0
+        while i < len(text):
+            c = text[i]
+            if c == closing and depth == 0:
+                return i + 1
+            if text.startswith("//", i):
+                end = text.find("\n", i)
+                i = len(text) if end < 0 else end
+            elif text.startswith("/*", i):
+                end = text.find("*/", i + 2)
+                end = len(text) if end < 0 else end + 2
+                code.append("\n" * text.count("\n", i, end) or " ")
+                i = end
+            elif c in "\"'":
+                match = re.compile(rf"{c}((?:\\.|[^{c}\\\n])*){c}?", re.S).match(text, i)
+                code.append(f"§{len(strings)}§")
+                strings.append((line_at(i), match[1].replace("\\" + c, c)))
+                i = match.end()
+            elif c == "`":
+                i = template(i)
+            elif c == "/" and _REGEX_MAY_FOLLOW.search("".join(code[-12:])):
+                match = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/[a-z]*").match(text, i)
+                code.append("R" if match else c)
+                i = match.end() if match else i + 1
+            else:
+                depth += {"{": 1, "}": -1}.get(c, 0)
+                code.append(c)
+                i += 1
+        return i
+
+    def template(start):
+        index = len(strings)
+        strings.append((line_at(start), ""))
+        code.append(f"§{index}§")
+        parts, i = [], start + 1
+        while i < len(text) and text[i] != "`":
+            if text[i] == "\\":
+                parts.append(text[i + 1] if text[i + 1] in "`\"'$" else text[i : i + 2])
+                i += 2
+            elif text.startswith("${", i):
+                code.append(" (")
+                end = scan(i + 2, "}")
+                code.append(") ")
+                parts.append(HOLE + "\n" * text.count("\n", i, end))
+                i = end
+            else:
+                parts.append(text[i])
+                i += 1
+        strings[index] = (line_at(start), "".join(parts))
+        return i + 1
+
+    scan(0, None)
+    return "".join(code), strings
+
+
+def _js(text: str, first_line: int = 1):
+    """(line, kind, literal) for the styling a script writes."""
+    code, strings = _tokenize_js(text)
+
+    def at(index, offset=0):
+        line, string = strings[index]
+        return first_line + line - 1 + string.count("\n", 0, offset)
+
+    for index, (_, string) in enumerate(strings):
+        # A string that is nothing but a colour is one, wherever it ends up.
+        whole = string.strip()
+        selector = re.search(rf"(?:querySelector(?:All)?|closest|matches|\$)\(\s*§{index}§", code)
+        if not selector and (HEX.fullmatch(whole) or COLOUR_FUNCTION.fullmatch(whole)):
+            yield at(index), "colour", whole
+        for match in re.finditer(r"""(?<![\w-])style\s*=\s*(["'])(.*?)(?:\1|$)""", string, re.S):
+            for line, kind, literal in _css(match[2]):
+                yield at(index, match.start(2)) + line - 1, kind, literal
+        for match in re.finditer(r"<style[^>]*>(.*?)(?:</style>|$)", string, re.S):
+            for line, kind, literal in _css(match[1]):
+                yield at(index, match.start(1)) + line - 1, kind, literal
+        if re.match(r"""\s*[.#:@*\w\s,>+~\-\[\]="'()]*\{[^{}]*[\w-]\s*:[^{}]*\}""", string):
+            for line, kind, literal in _css(string):
+                yield at(index) + line - 1, kind, literal
+
+    # `el.style.x = …`, `style.setProperty`, `setAttribute('style', …)`, and the same
+    # names as object keys or variables (a chart's `color`, a canvas's `fillStyle`).
+    for match in re.finditer(r"\.style\.(\w+)\s*\+?=(?!=)\s*([^;\n]*)", code):
+        prop = re.sub(r"[A-Z]", lambda m: "-" + m[0].lower(), match[1])
+        for found in re.finditer(r"§(\d+)§", match[2]):
+            index = int(found[1])
+            yield from _assigned(prop, strings[index][1], at(index))
+    for match in re.finditer(r"\.(setProperty|setAttribute)\(\s*§(\d+)§\s*,\s*§(\d+)§", code):
+        name, index = strings[int(match[2])][1], int(match[3])
+        if match[1] == "setProperty":
+            yield from _assigned(name, strings[index][1], at(index))
+        elif name == "style":
+            yield from _assigned("css-text", strings[index][1], at(index))
+    named = re.compile(
+        r"(?<!\.style\.)\b(\w*[cC]olor|fillStyle|strokeStyle|fontSize|borderRadius|font)\s*[:=](?!=)\s*"
+        r"(?:§(\d+)§|(\d*\.?\d+)\b)"
+    )
+    for match in named.finditer(code):
+        name = match[1]
+        prop = {"fontSize": "font-size", "borderRadius": "border-radius", "font": "font"}.get(name, "color")
+        if match[2] is not None:
+            yield from _assigned(prop, strings[int(match[2])][1], at(int(match[2])))
+        elif prop in ("font-size", "border-radius") and float(match[3]) != 0:
+            line = first_line + code.count("\n", 0, match.start())
+            yield line, "radius" if prop == "border-radius" else "type size", match[3]
+
+
+def _assigned(prop: str, value: str, line: int):
+    if prop == "css-text":
+        for offset_line, kind, literal in _css(value):
+            yield line + offset_line - 1, kind, literal
+        return
+    for _, kind, literal in _value(prop, value):
+        yield line, kind, literal
+
+
+# ── pages ───────────────────────────────────────────────────────────────────
+
+
+def _html(text: str):
+    page = _Page(text)
+    for line, style in page.styles:
+        yield from _css(style, line)
+    for line, style in page.attributes:
+        yield from _css(style, line)
+    for line, script in page.scripts:
+        yield from _js(script, line)
+
+
+_READERS = {".html": _html, ".css": _css, ".js": _js}
