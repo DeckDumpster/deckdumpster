@@ -178,6 +178,13 @@ def _add_deck_copies(tenant: _Tenant, args: dict) -> dict:
         return _deck_view(repo, deck_id)
 
 
+def _add_deck_card(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with _deck_transaction(tenant, deck_id) as repo:
+        added = repo.add_card_by_name(deck_id, args["name"])
+        return {**added, **_deck_view(repo, deck_id)}
+
+
 def _remove_deck_copies(tenant: _Tenant, args: dict) -> dict:
     deck_id = int(args["id"])
     with _deck_transaction(tenant, deck_id) as repo:
@@ -404,6 +411,14 @@ TOOLS = (
         "Returns what get_deck returns, without the card objects.",
         _object({"id": _ID, "copy_ids": _COPY_IDS, "zone": _ZONE}, ("id", "copy_ids")),
         _add_deck_copies),
+    ToolSpec(
+        "add_deck_card",
+        "Put one more of a card in a deck's mainboard, by name (or set code and collector "
+        "number). A constructed deck takes a free owned copy; with none, and on an idea or "
+        "ready deck, the card is planned. Refused when the text names no card or several. "
+        "Returns name, copy_id (null when planned), to_buy, and the deck with its lines.",
+        _object({"id": _ID, "name": _STRING}, ("id", "name")),
+        _add_deck_card),
     ToolSpec(
         "remove_deck_copies",
         "Take named copies out of a deck; they stay in the collection. A copy that is not "

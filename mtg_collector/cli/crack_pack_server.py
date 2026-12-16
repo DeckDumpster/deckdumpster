@@ -2961,6 +2961,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 self._api_deck_move_cards(int(did), data)
             else:
                 self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/cards/by-name"):
+            did = path[len("/api/decks/"):-len("/cards/by-name")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_add_card_by_name(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/decks/") and path.endswith("/cards"):
             did = path[len("/api/decks/"):-len("/cards")]
             if did.isdigit():
@@ -5360,6 +5369,24 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         finally:
             conn.close()
         self._send_json({"ok": True, "count": count})
+
+    def _api_deck_add_card_by_name(self, deck_id: int, data: dict):
+        name = data.get("name", "").strip()
+        if not name:
+            self._send_json({"error": "name is required"}, 400)
+            return
+        conn = self._get_conn()
+        from mtg_collector.db.models import DeckRepository
+        repo = DeckRepository(conn)
+        try:
+            added = repo.add_card_by_name(deck_id, name)
+            conn.commit()
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 409)
+            return
+        finally:
+            conn.close()
+        self._send_json({"ok": True, **added})
 
     def _api_deck_remove_cards(self, deck_id: int, data: dict):
         collection_ids = data.get("collection_ids", [])

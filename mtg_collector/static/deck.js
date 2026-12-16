@@ -194,7 +194,7 @@
     const n = S.q.trim() ? visible().reduce((s, c) => s + c.qty, 0) : null;
     $('tcount').innerHTML = n == null ? '' : `<b class="num">${n}</b> of ${total()}`;
     $('addbar').hidden = !S.edit;
-    $('addzone').textContent = inZones().length > 1 ? 'to a zone you choose' : '';
+    $('addzone').textContent = inZones().length > 1 ? 'to the mainboard' : '';
   }
 
   // ── Search: the deck's own terms, the terms a click writes, and words. ──
@@ -459,6 +459,22 @@
       await reload();
     }));
   }
+
+  // The add box: one more of the named card. The box empties at once, ready for the
+  // next name, and gets its text back if the add is refused.
+  const quickAdd = act(async input => {
+    const typed = input.value;
+    input.value = '';
+    let added;
+    try {
+      added = await post('/cards/by-name', { name: typed });
+    } catch (e) {
+      input.value ||= typed;
+      throw e;
+    }
+    await reload();
+    DD.toast(`Added ${added.name}${added.to_buy ? ': planned to buy' : ''}`);
+  });
 
   // The picker takes the collection's pages, then drops what the deck cannot take, so it
   // keeps reading until enough rows survive rather than stopping at the first page.
@@ -778,7 +794,7 @@
     $('addbtn').addEventListener('click', () => addCards());
     $('more').addEventListener('click', moreMenu);
     $('add').addEventListener('keydown', e => {
-      if (e.key === 'Enter' && e.target.value.trim()) { addCards(e.target.value.trim()); e.target.value = ''; }
+      if (e.key === 'Enter' && e.target.value.trim()) quickAdd(e.target);
     });
     document.addEventListener('click', act(async e => {
       const t = e.target;
