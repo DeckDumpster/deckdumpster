@@ -7,6 +7,8 @@ from collections import Counter
 
 import pytest
 
+from mtg_collector.db.connection import open_connection
+from mtg_collector.db.models import CollectionEntry, CollectionRepository
 from mtg_collector.mcp_digest import lines_digest
 from tests import mcp_world
 from tests.mcp_world import (  # noqa: F401 (fixtures)
@@ -20,7 +22,8 @@ from tests.mcp_world import (  # noqa: F401 (fixtures)
 
 EXPECTED_TOOLS = {
     "list_decks", "get_deck", "create_deck", "update_deck", "set_deck_lines", "swap_deck_copy",
-    "add_deck_copies", "remove_deck_copies", "move_deck_copies", "release_deck", "delete_deck",
+    "add_deck_copies", "remove_deck_copies", "move_deck_copies", "move_deck_line", "release_deck",
+    "delete_deck",
     "validate_deck", "list_groups", "get_group", "create_group", "update_group", "delete_group",
 }
 
@@ -953,3 +956,347 @@ def test_remove_deck_copies_refuses_an_unknown_deck_and_passes_over_copies_not_i
     r = _page(world, "DELETE", "/api/decks/99999/cards", json={"collection_ids": [copy_id]})
     assert (r.status_code, r.json()) == (409, {"error": "deck not found"})
     assert world.ok("remove_deck_copies", id=world.deck(), copy_ids=[copy_id])["removed"] == 0
+
+
+# ── move_deck_line and POST /api/decks/:id/lines/move ───────────────────────
+
+
+@pytest.fixture(params=["tool", "route"])
+def how(request):
+    return request.param
+
+
+def _move(world, how, deck, printing_id, from_zone="mainboard", zone="sideboard", **extra):
+    arguments = {"printing_id": printing_id, "from_zone": from_zone, "zone": zone, **extra}
+    if how == "tool":
+        world.ok("move_deck_line", id=deck, **arguments)
+        return None
+    r = _page(world, "POST", f"/api/decks/{deck}/lines/move", json=arguments)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _refused_move(world, how, deck, arguments, status):
+    before = world.snapshot()
+    if how == "tool":
+        message = world.refused("move_deck_line", id=deck, **arguments)
+    else:
+        r = _page(world, "POST", f"/api/decks/{deck}/lines/move", json=arguments)
+        assert r.status_code == status, r.text
+        message = r.json()["error"]
+    assert world.snapshot() == before
+    return message
+
+
+def _printings(world, card):
+    """(A, B): two printings of ``card``, both offered in nonfoil, A sorting first."""
+    (other,), = mcp_world.query(
+        world.db, "SELECT printing_id FROM printings WHERE oracle_id NOT IN (?, ?, ?) "
+                  "AND finishes LIKE '%\"nonfoil\"%' AND finishes LIKE '%\"foil\"%' LIMIT 1",
+        tuple(mcp_world._oracle(world, c) for c in (world.two, world.one, world.other)))
+    mcp_world.execute(world.db, "UPDATE printings SET oracle_id = ? WHERE printing_id = ?",
+                      (card["oracle_id"], other))
+    return tuple(sorted((card["printing_id"], other)))
+
+
+def _new_copies(world, printing_id, count, status="owned", finish="nonfoil"):
+    conn = open_connection(world.db, wal=False)
+    try:
+        repo = CollectionRepository(conn)
+        ids = [repo.add(CollectionEntry(id=None, printing_id=printing_id, finish=finish,
+                                        status=status, source="test"))
+               for _ in range(count)]
+        conn.commit()
+    finally:
+        conn.close()
+    return ids
+
+
+def _plan_row(world, deck, printing_id, qty, zone="mainboard", finish="nonfoil"):
+    mcp_world.execute(
+        world.db, "INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
+                  "VALUES (?, ?, ?, ?, ?)", (deck, printing_id, zone, qty, finish))
+
+
+def _plan_rows(world, deck):
+    return sorted(mcp_world.query(
+        world.db, "SELECT printing_id, zone, quantity, finish FROM deck_expected_cards "
+                  "WHERE deck_id = ?", (deck,)))
+
+
+def _zones(world, deck):
+    return dict(mcp_world.query(
+        world.db, "SELECT collection_id, zone FROM deck_cards WHERE deck_id = ? "
+                  "AND collection_id IS NOT NULL", (deck,)))
+
+
+def _counts(world, deck):
+    plan = world.api("GET", f"/api/deck-builder/{deck}")["plan"]
+    return ({line["zone"]: (line["qty"], line["counts"]["held"], line["counts"]["short"])
+             for line in plan["lines"]},
+            [(c["copy_id"], c["zone"]) for c in plan["not_on_list"]])
+
+
+def test_a_planned_line_of_an_idea_deck_moves_its_row_alone(world, how):
+    deck = world.deck()
+    _plan_row(world, deck, world.two["printing_id"], 2)
+    _plan_row(world, deck, world.one["printing_id"], 1)
+    result = _move(world, how, deck, world.two["printing_id"])
+    if how == "route":
+        assert result == {"ok": True, "planned": 2, "copies": 0}
+    assert _plan_rows(world, deck) == sorted([
+        (world.two["printing_id"], "sideboard", 2, "nonfoil"),
+        (world.one["printing_id"], "mainboard", 1, "nonfoil")])
+
+
+@pytest.mark.parametrize("finishes", [
+    ("nonfoil", "nonfoil"), (None, "nonfoil"), ("nonfoil", None)])
+def test_a_line_moved_onto_a_planned_printing_adds_the_quantities(world, how, finishes):
+    deck = world.deck()
+    pid = world.two["printing_id"]
+    _plan_row(world, deck, pid, 3, finish=finishes[0])
+    _plan_row(world, deck, pid, 1, zone="sideboard", finish=finishes[1])
+    _move(world, how, deck, pid)
+    assert _plan_rows(world, deck) == [(pid, "sideboard", 4, "nonfoil")]
+
+
+def test_a_line_of_a_deck_with_no_plan_moves_its_copies_and_logs_each(world, how):
+    deck = world.built_deck()
+    world.add_copies(deck, world.two["copy_ids"])
+    world.add_copies(deck, world.one["copy_ids"])
+    log = "SELECT collection_id, from_deck_id, to_deck_id, from_zone, to_zone " \
+          "FROM movement_log ORDER BY id"
+    before = mcp_world.query(world.db, log)
+    result = _move(world, how, deck, world.two["printing_id"])
+    if how == "route":
+        assert result == {"ok": True, "planned": 0, "copies": 2}
+    assert _zones(world, deck) == {
+        **{i: "sideboard" for i in world.two["copy_ids"]},
+        **{i: "mainboard" for i in world.one["copy_ids"]}}
+    assert sorted(mcp_world.query(world.db, log)[len(before):]) == [
+        (i, deck, deck, "mainboard", "sideboard") for i in sorted(world.two["copy_ids"])]
+
+
+@pytest.mark.parametrize("held_printing", ["planned", "another"])
+def test_a_planned_and_held_line_moves_with_one_call(world, how, held_printing):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, a, 2)
+    ids = _new_copies(world, a if held_printing == "planned" else b, 2)
+    world.add_copies(deck, ids)
+    assert _counts(world, deck) == ({"mainboard": (2, 2, 0)}, [])
+    _move(world, how, deck, a if held_printing == "planned" else b)
+    assert _counts(world, deck) == ({"sideboard": (2, 2, 0)}, [])
+    assert _zones(world, deck) == {i: "sideboard" for i in ids}
+
+
+@pytest.mark.parametrize("moved", ["a", "b"])
+def test_a_planned_row_two_lines_share_splits_between_them(world, how, moved):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, a, 8)
+    of_a, of_b = _new_copies(world, a, 4), _new_copies(world, b, 4)
+    world.add_copies(deck, of_a + of_b)
+    going, staying = (of_a, of_b) if moved == "a" else (of_b, of_a)
+    _move(world, how, deck, a if moved == "a" else b)
+    assert _plan_rows(world, deck) == [(a, "mainboard", 4, "nonfoil"),
+                                       (a, "sideboard", 4, "nonfoil")]
+    assert _zones(world, deck) == {**{i: "sideboard" for i in going},
+                                   **{i: "mainboard" for i in staying}}
+    assert _counts(world, deck) == ({"mainboard": (4, 4, 0), "sideboard": (4, 4, 0)}, [])
+
+
+@pytest.mark.parametrize("moved", ["a", "b"])
+def test_a_not_on_list_line_and_a_listed_line_move_apart(world, how, moved):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, a, 8)
+    of_a, (of_b,) = _new_copies(world, a, 8), _new_copies(world, b, 1)
+    world.add_copies(deck, of_a + [of_b])
+    # held counts every copy in the zone, the one past the plan included.
+    assert _counts(world, deck) == ({"mainboard": (8, 9, 0)}, [(of_b, "mainboard")])
+    expected = world.api("GET", f"/api/decks/{deck}/expected")
+    if moved == "b":
+        result = _move(world, how, deck, b, not_on_list=True)
+        if how == "route":
+            assert result == {"ok": True, "planned": 0, "copies": 1}
+        assert world.api("GET", f"/api/decks/{deck}/expected") == expected
+        assert _counts(world, deck) == ({"mainboard": (8, 8, 0)}, [(of_b, "sideboard")])
+        assert _zones(world, deck)[of_b] == "sideboard"
+    else:
+        _move(world, how, deck, a)
+        assert _plan_rows(world, deck) == [(a, "sideboard", 8, "nonfoil")]
+        assert _zones(world, deck) == {**{i: "sideboard" for i in of_a}, of_b: "mainboard"}
+        assert _counts(world, deck) == ({"sideboard": (8, 8, 0)}, [(of_b, "mainboard")])
+
+
+@pytest.mark.parametrize("moved,expected", [
+    ("b", {"mainboard": (5, 3, 2), "sideboard": (3, 3, 0)}),
+    ("a", {"mainboard": (3, 3, 0), "sideboard": (5, 3, 2)}),
+])
+def test_a_shortfall_goes_with_one_line(world, how, moved, expected):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, a, 8)
+    world.add_copies(deck, _new_copies(world, a, 3) + _new_copies(world, b, 3))
+    _move(world, how, deck, a if moved == "a" else b)
+    assert _counts(world, deck) == (expected, [])
+
+
+def test_a_shortfall_goes_with_the_planned_printings_line_though_it_sorts_later(world, how):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, b, 4)
+    world.add_copies(deck, _new_copies(world, a, 1) + _new_copies(world, b, 1))
+    _move(world, how, deck, b)
+    assert _plan_rows(world, deck) == [(b, "mainboard", 1, "nonfoil"),
+                                       (b, "sideboard", 3, "nonfoil")]
+    assert _counts(world, deck) == ({"mainboard": (1, 1, 0), "sideboard": (3, 1, 2)}, [])
+
+
+def test_an_ordered_copy_of_an_unplanned_card_is_not_on_list(world, how):
+    deck = world.built_deck()
+    _plan_row(world, deck, world.one["printing_id"], 1)
+    pid = world.two["printing_id"]
+    ids = _new_copies(world, pid, 1, status="ordered")
+    world.add_copies(deck, ids)
+    before = _plan_rows(world, deck)
+    assert "no line" in _refused_move(world, how, deck, {
+        "printing_id": pid, "from_zone": "mainboard", "zone": "sideboard"}, 409)
+    _move(world, how, deck, pid, not_on_list=True)
+    assert _plan_rows(world, deck) == before
+    assert _zones(world, deck) == {ids[0]: "sideboard"}
+
+
+def test_an_ordered_copy_that_fills_nothing_goes_with_its_line(world, how):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, a, 2)
+    of_a, (of_b,) = _new_copies(world, a, 2), _new_copies(world, b, 1, status="ordered")
+    world.add_copies(deck, of_a + [of_b])
+    before = _plan_rows(world, deck)
+    result = _move(world, how, deck, b)
+    if how == "route":
+        assert result == {"ok": True, "planned": 0, "copies": 1}
+    assert _plan_rows(world, deck) == before
+    assert _zones(world, deck) == {**{i: "mainboard" for i in of_a}, of_b: "sideboard"}
+
+
+def test_an_ordered_copy_takes_the_part_of_the_plan_it_fills(world, how):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, a, 4)
+    of_a, (of_b,) = _new_copies(world, a, 3), _new_copies(world, b, 1, status="ordered")
+    world.add_copies(deck, of_a + [of_b])
+    result = _move(world, how, deck, b)
+    if how == "route":
+        assert result == {"ok": True, "planned": 1, "copies": 1}
+    assert _plan_rows(world, deck) == [(a, "mainboard", 3, "nonfoil"),
+                                       (a, "sideboard", 1, "nonfoil")]
+    assert _zones(world, deck) == {**{i: "mainboard" for i in of_a}, of_b: "sideboard"}
+    assert _counts(world, deck)[0]["mainboard"] == (3, 3, 0)
+
+
+def test_two_planned_printings_leave_no_line_short(world, how):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, a, 6)
+    _plan_row(world, deck, b, 2)
+    world.add_copies(deck, _new_copies(world, a, 4) + _new_copies(world, b, 4))
+    _move(world, how, deck, b)
+    assert _plan_rows(world, deck) == sorted([
+        (a, "mainboard", 4, "nonfoil"), (a, "sideboard", 2, "nonfoil"),
+        (b, "sideboard", 2, "nonfoil")])
+    assert _counts(world, deck) == ({"mainboard": (4, 4, 0), "sideboard": (4, 4, 0)}, [])
+
+
+def test_a_planned_card_with_no_copy_takes_all_of_its_plan(world, how):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, a, 6)
+    _plan_row(world, deck, b, 2)
+    _move(world, how, deck, b)
+    assert _plan_rows(world, deck) == sorted([
+        (a, "sideboard", 6, "nonfoil"), (b, "sideboard", 2, "nonfoil")])
+
+
+def test_a_ready_decks_line_takes_its_own_row_and_its_copies(world, how):
+    a, c = world.two["printing_id"], world.one["printing_id"]
+    deck = world.deck()
+    mcp_world.execute(world.db, "UPDATE decks SET state_id = 2 WHERE id = ?", (deck,))
+    assert world.ok("get_deck", id=deck)["deck"]["state"] == "ready"
+    _plan_row(world, deck, a, 4)
+    _plan_row(world, deck, c, 4)
+    ids = _new_copies(world, a, 3)
+    world.add_copies(deck, ids)
+    _move(world, how, deck, a)
+    assert _plan_rows(world, deck) == sorted([
+        (a, "sideboard", 4, "nonfoil"), (c, "mainboard", 4, "nonfoil")])
+    assert _zones(world, deck) == {i: "sideboard" for i in ids}
+
+
+@pytest.mark.parametrize("held,moved_zone", [("a", "sideboard"), ("ab", "mainboard")])
+def test_a_row_naming_no_copy_moves_only_with_the_whole_planned_row(world, how, held, moved_zone):
+    a, b = _printings(world, world.two)
+    deck = world.built_deck()
+    _plan_row(world, deck, a, 2)
+    world.add_copies(deck, [i for p in held for i in _new_copies(world, {"a": a, "b": b}[p], 1)])
+    mcp_world.execute(world.db, "INSERT INTO deck_cards (deck_id, printing_id, zone, quantity) "
+                                "VALUES (?, ?, 'mainboard', 2)", (deck, a))
+    # With b held too, a's line takes only the one copy a fills; alone it takes all 2.
+    _move(world, how, deck, a)
+    assert mcp_world.query(world.db, "SELECT zone FROM deck_cards WHERE deck_id = ? "
+                           "AND collection_id IS NULL", (deck,)) == [(moved_zone,)]
+
+
+def test_a_zone_planning_another_finish_refuses_and_changes_nothing(world, how):
+    pid = _printings(world, world.two)[0]
+    mcp_world.execute(
+        world.db, "UPDATE printings SET finishes = '[\"nonfoil\", \"foil\"]' "
+                  "WHERE printing_id = ?", (pid,))
+    deck = world.built_deck()
+    _plan_row(world, deck, pid, 1)
+    _plan_row(world, deck, pid, 1, zone="sideboard", finish="foil")
+    world.add_copies(deck, _new_copies(world, pid, 1))
+    message = _refused_move(world, how, deck, {
+        "printing_id": pid, "from_zone": "mainboard", "zone": "sideboard"}, 409)
+    assert message == (
+        f"{world.two['name']} is planned nonfoil in the mainboard and foil in the sideboard; "
+        "a zone plans one finish of a printing. Remove one of the two lines, then move "
+        "the other.")
+
+
+@pytest.mark.parametrize("change,status,message", [
+    ({"from_zone": "commander"}, 409, "no line"),
+    ({"printing_id": "nope"}, 409, "no line"),
+    ({"not_on_list": True}, 409, 'no "not on list" line'),
+    ({"deck": 99999}, 409, "deck not found"),
+    ({"zone": "maybe"}, 400, "mainboard, sideboard or commander"),
+    ({"from_zone": "maybe"}, 400, "mainboard, sideboard or commander"),
+    ({"zone": "mainboard"}, 400, "differ"),
+    ({"printing_id": None}, 400, "printing_id is required"),
+])
+def test_a_refused_line_move_changes_nothing(world, how, change, status, message):
+    deck = world.built_deck()
+    _plan_row(world, deck, world.two["printing_id"], 2)
+    world.add_copies(deck, world.two["copy_ids"])
+    arguments = {"printing_id": world.two["printing_id"], "from_zone": "mainboard",
+                 "zone": "sideboard", **change}
+    target = arguments.pop("deck", deck)
+    if arguments["printing_id"] is None:
+        del arguments["printing_id"]
+    assert message in _refused_move(world, how, target, arguments, status)
+
+
+@pytest.mark.parametrize("from_zone,zone", [
+    ("mainboard", "commander"), ("commander", "mainboard")])
+def test_a_line_move_leaves_the_recorded_commander(world, how, from_zone, zone):
+    deck = world.deck()
+    _plan_row(world, deck, world.two["printing_id"], 1, zone=from_zone)
+    mcp_world.execute(
+        world.db, "UPDATE decks SET commander_printing_id = ?, commander_oracle_id = ? "
+                  "WHERE id = ?", (world.one["printing_id"], world.one["oracle_id"], deck))
+    _move(world, how, deck, world.two["printing_id"], from_zone, zone)
+    assert mcp_world.query(
+        world.db, "SELECT commander_printing_id, commander_oracle_id FROM decks WHERE id = ?",
+        (deck,)) == [(world.one["printing_id"], world.one["oracle_id"])]

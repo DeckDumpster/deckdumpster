@@ -2926,6 +2926,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 self._api_deck_expected_swap(int(did), data)
             else:
                 self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/lines/move"):
+            did = path[len("/api/decks/"):-len("/lines/move")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_move_line(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/decks/") and path.endswith("/cards/move"):
             did = path[len("/api/decks/"):-len("/cards/move")]
             if did.isdigit():
@@ -5333,6 +5342,25 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         finally:
             conn.close()
         self._send_json({"ok": True, "count": count})
+
+    def _api_deck_move_line(self, deck_id: int, data: dict):
+        conn = self._get_conn()
+        from mtg_collector.db.models import DeckRepository, LineMoveInvalid
+        repo = DeckRepository(conn)
+        try:
+            moved = repo.move_line(
+                deck_id, data.get("printing_id"), data.get("from_zone"), data.get("zone"),
+                data.get("not_on_list", False))
+            conn.commit()
+        except LineMoveInvalid as e:
+            self._send_json({"error": str(e)}, 400)
+            return
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 409)
+            return
+        finally:
+            conn.close()
+        self._send_json({"ok": True, **moved})
 
     def _api_deck_expected_get(self, deck_id: int):
         conn = self._get_conn()
