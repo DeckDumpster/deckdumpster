@@ -3,7 +3,8 @@
 The `[shots]` argv of .spira/testenv.toml (`testenv shots`). Everything it needs is
 in the test image: it makes a throwaway database from the test fixture plus
 tests/fixtures/shots-seed.json (a deck and a cube; a capture of `/` alone is filled by
-shots_home.py instead), serves it with the tree's own
+shots_home.py instead, and one of the deck builder's paths by
+shots_builder.py), serves it with the tree's own
 server (single-tenant mode: the one configured tenant, no production data), checks
 every page answers 200, then runs $SHOTS_CAPTURE on Playwright's bundled node.
 No network, podman or systemd.
@@ -33,7 +34,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def build_db(path: Path, pages: list[str] | None = None) -> None:
-    """The database the captures are served from; `/` alone has its own figures."""
+    """The database the captures are served from; `/` and the builder have their own."""
     from mtg_collector.db.models import (
         STATE_NAME_TO_ID,
         CollectionEntry,
@@ -51,6 +52,12 @@ def build_db(path: Path, pages: list[str] | None = None) -> None:
     if pages == ["/"]:
         import shots_home  # beside this script
         shots_home.fill(conn)
+        conn.commit()
+        conn.close()
+        return
+    if pages and all(p.startswith("/deck-builder") for p in pages):
+        import shots_builder  # beside this script
+        shots_builder.fill(conn)
         conn.commit()
         conn.close()
         return
