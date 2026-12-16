@@ -37,6 +37,10 @@ CARDS, VALUE = 10704, 6767.65
 
 def fill(conn: sqlite3.Connection) -> None:
     """Fill a copy of the test fixture, which holds no copies, with the mockup's rows."""
+    # As a served database is. Left in another mode, the page's first two requests race
+    # to switch it, one is refused as locked, and the capture is of a page still loading.
+    conn.commit()
+    conn.execute("PRAGMA journal_mode = WAL")
     conn.executemany("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
                      [("price_sources", "tcg,ck"), ("image_display", "crop")])
     cards, printings = CardRepository(conn), PrintingRepository(conn)
