@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>deckdumpster — deck</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* Page layout only, in tokens. */
+.phead .commander { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); color: var(--text-muted); }
+.phead .commander:empty { display: none; }
+.phead .commander .cmd { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; }
+.phead .commander .cmd img { width: 46px; height: 34px; object-fit: cover; object-position: top; border-radius: var(--radius-sm); }
+.phead .commander .unset { font-style: italic; }
+.phead .stats .ok { color: var(--ok); }
+.bad { color: var(--danger); }
+.linkbtn { border: 0; background: transparent; padding: 0; cursor: pointer; text-decoration: underline; }
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; background: var(--surface); padding-left: var(--space-2); }
+.toolbar .tcount b { color: var(--text); }
+.toolbar .search:has(.tcount:not(:empty)) .field { padding-right: 84px; }
+@media (max-width: 1023px) { .toolbar .search { max-width: none; } }
+@media (min-width: 600px) { .only-phone { display: none; } }
+@media (max-width: 599px) { .not-phone { display: none; } }
+#cards { --ctable-top: calc(52px + var(--stickyh, 57px)); }
+/* Plan standing on a row: what the plan still needs of this line. */
+.ctable .trow.need .c-name .thumb { opacity: .55; }
+.ctable .trow.offlist, .crow.offlist { box-shadow: inset 3px 0 0 var(--warn); }
+.crow.need .nm { color: var(--text-muted); }
+.crow.sub .nm { padding-left: var(--space-3); color: var(--text-muted); }
+.ctable .c-standing .badge + .badge { margin-left: var(--space-1); }
+.tag.foil { background: var(--pip-foil); color: var(--pip-ink); }
+/* Basic lands fold into one row, opened in place. */
+.ctable .trow.basics .nm { color: var(--text-muted); }
+.ctable .trow.basics .face::after { content: " ▸"; }
+.ctable .trow.basics.open .face::after { content: " ▾"; }
+/* Edit mode: a stepper for the quantity, and the printing and remove controls at the row's end. */
+.ctable .c-step .stepper button { width: 24px; height: 24px; }
+.ctable .c-ctl { display: flex; gap: var(--space-1); justify-content: flex-end; }
+.addbar { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-4); background: var(--accent-soft); border-bottom: 1px solid var(--accent); }
+.addbar .field { max-width: 420px; flex: 1; min-width: 0; }
+.addbar .btn { margin-left: auto; }
+/* Images view. */
+.tiles-wrap { padding: 0 var(--space-4) var(--space-12); }
+.tiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); }
+.tiles-wrap .group > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+.tile .stchip { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
+/* Stats. */
+.stats-pane { padding: var(--space-4) var(--space-4) var(--space-12); display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-4); max-width: 1200px; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); min-width: 0; }
+.panel h2 { margin: 0 0 var(--space-3); font-size: var(--text-sm); font-weight: var(--weight-strong); display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
+.panel h2 .muted { font-weight: var(--weight); font-size: var(--text-xs); }
+.panel h3 { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-xs); color: var(--text-muted); }
+.panel .flush { margin: 0; }
+.panel .note { margin: var(--space-2) 0 0; font-size: var(--text-xs); }
+.panel .mhead { padding: var(--space-3) 0 var(--space-1); font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
+.curve { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--space-2); align-items: end; height: 150px; }
+.curve .col { position: relative; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+.curve .bar { background: var(--series-1); border-radius: var(--radius-sm) var(--radius-sm) 0 0; min-height: 2px; }
+.curve .typ { position: absolute; left: -2px; right: -2px; height: 0; border-top: 2px dashed var(--text-muted); }
+.curve .v { text-align: center; font-size: var(--text-xs); color: var(--text); margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.curve-x { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--space-2); margin-top: var(--space-1); text-align: center; font-size: var(--text-xs); color: var(--text-muted); }
+.curve-table { margin-top: var(--space-2); font-size: var(--text-xs); }
+.curve-table summary { cursor: pointer; }
+.key { display: flex; gap: var(--space-4); font-size: var(--text-xs); color: var(--text-muted); margin-top: var(--space-2); flex-wrap: wrap; }
+.key i { display: inline-block; width: 12px; vertical-align: middle; margin-right: var(--space-1); }
+.key .key-deck { height: 8px; background: var(--series-1); border-radius: calc(var(--radius-sm) / 2); }
+.key .key-typical { border-top: 2px dashed var(--text-muted); }
+.pips { display: flex; height: 10px; border-radius: var(--radius-pill); overflow: hidden; gap: 2px; }
+.pips i { display: block; }
+.pips .pip-w { background: var(--mana-w); }
+.pips .pip-u { background: var(--mana-u); }
+.pips .pip-b { background: var(--mana-b); }
+.pips .pip-r { background: var(--mana-r); }
+.pips .pip-g { background: var(--mana-g); }
+.piprows { margin-top: var(--space-3); display: grid; grid-template-columns: auto 1fr auto auto; gap: var(--space-1) var(--space-3); align-items: center; font-variant-numeric: tabular-nums; }
+.piprows .muted { font-size: var(--text-xs); }
+.warns { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-1); }
+.warns li { display: flex; gap: var(--space-2); align-items: baseline; }
+.warns li::before { content: "!"; flex: none; width: 16px; height: 16px; border-radius: var(--radius-pill); background: var(--warn); color: var(--bg); font-size: var(--text-xs); font-weight: var(--weight-strong); display: grid; place-items: center; }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-4); margin: 0; }
+.kv dt { color: var(--text-muted); } .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.kv a { color: var(--text); text-decoration: none; }
+@media (hover: hover) { .kv a:hover { text-decoration: underline; } }
+.row-x { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-2); align-items: center; padding: var(--space-1) 0; border-bottom: 1px solid var(--border); }
+.location-tag { cursor: pointer; }
+.banner { margin: 0 var(--space-4) var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--accent-soft); border: 1px solid var(--accent); display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.banner .btn { margin-left: auto; }
+/* Sheets: the deck's forms, its pickers and its section of the card sheet. */
+.sheet .label { margin-top: var(--space-3); }
+.sheet .field, .sheet .select { width: 100%; }
+.fields { display: flex; flex-direction: column; }
+.fields .label { margin-top: var(--space-3); }
+.fields > label:not(.label) { margin-top: var(--space-3); }
+.sheet .picker-cards { margin-top: var(--space-2); max-height: 40vh; overflow: auto; }
+.picker-card[aria-pressed="true"] { background: var(--accent-soft); }
+.picker-card .end { font-size: var(--text-xs); }
+.deck-sect .buyrow .btn { flex: 1; }
+.deck-sect .stepper span { min-width: 3ch; }
+@media (max-width: 599px) { .stats-pane { padding: var(--space-3); grid-template-columns: minmax(0, 1fr); } .phead .commander .cmd img { display: none; } }
+</style>
+</head>
+<body>
+<div class="site" data-current="/decks"></div>
+
+<div class="phead">
+  <div class="titles">
+    <h1 id="title"></h1>
+    <div class="stats" id="facts"></div>
+    <div class="commander" id="commander"></div>
+  </div>
+  <div class="actions">
+    <button type="button" class="btn btn-primary" id="addbtn">Add cards</button>
+    <button type="button" class="btn" id="edit">Edit</button>
+    <button type="button" class="btn btn-icon" id="more" aria-label="More actions" aria-haspopup="menu">⋯</button>
+  </div>
+</div>
+<div class="banner" id="banner" hidden></div>
+
+<div class="tabs" role="tablist" id="tabs"></div>
+
+<div class="stickybar" id="stickybar">
+<div class="toolbar" id="toolbar">
+  <!-- The search is the only filter: plan standing, colour and type are terms in it (is:short c:r t:creature). -->
+  <div class="search"><input class="field" id="q" placeholder="Search this deck (e.g. is:short t:creature)" aria-label="Search this deck"><span class="tcount" id="tcount" aria-live="polite"></span></div>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <span id="gridsize" hidden></span>
+  <button type="button" class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div>
+<div class="addbar" id="addbar" hidden>
+  <input class="field" id="add" placeholder="Add a card: name, or set and number" aria-label="Add a card">
+  <span class="muted" id="addzone"></span>
+  <button type="button" class="btn btn-primary" id="done">Done</button>
+</div>
+</div>
+
+<main id="cards"></main>
+<section class="stats-pane" id="statspane" hidden></section>
+
+<script src="/static/components.js"></script>
+<script src="/static/copy-status.js"></script>
+<script src="/static/card-parts.js"></script>
+<script src="/static/card-table.js"></script>
+<script src="/static/card-columns.js"></script>
+<script src="/static/buy-lists.js"></script>
+<script src="/static/deck.js"></script>
+</body>
+</html>

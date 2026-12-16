@@ -94,6 +94,14 @@
   --leading: 1.4;
   --leading-tight: 1.15;
 
+  /* mana symbols: the design source sizes them to their row, between the type sizes */
+  --ms-cost:    15px;  /* a row's cost */
+  --ms-compact: 13px;  /* a Compact view row's cost */
+  --ms-chip:    14px;
+  --ms-pip:     16px;  /* a colour toggle */
+  --ms-heading: 11px;  /* a column head */
+  --ms-oracle:  13px;  /* rules text */
+
   /* space: a 4px grid */
   --space-1: 4px;
   --space-2: 8px;

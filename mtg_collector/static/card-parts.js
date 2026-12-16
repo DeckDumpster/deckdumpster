@@ -368,5 +368,21 @@
     };
   }
 
-  DD.card = { Q, term, rules, copyRow, buyRow, treatTags, finishPips, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  // A row of GET /api/collection/copies as the sheet takes a copy.
+  function copyOf(c) {
+    const [kind, id, name] = c.deck_id ? ['deck', c.deck_id, c.deck_name] : c.cube_id ? ['cube', c.cube_id, c.cube_name]
+      : c.binder_id ? ['binder', c.binder_id, c.binder_name] : c.box_id ? ['box', c.box_id, c.box_name]
+      : c.status === 'ordered' && c.order_id ? ['order', c.order_id, c.seller_name || c.order_number] : ['unassigned', null, ''];
+    const href = id && `/${{ deck: 'decks', cube: 'cubes', binder: 'binders', box: 'boxes', order: 'orders' }[kind]}/${id}`;
+    const cond = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'D' }[c.condition] || c.condition;
+    return { id: c.id, finish: c.finish, cond, status: c.status, where: { kind, name, href }, paid: c.purchase_price, seller: c.seller_name,
+      allowed_statuses: c.allowed_statuses, status_allows_delete: c.status_allows_delete };
+  }
+
+  // Another printing of a card, told apart by art: GET /api/printings/by-oracle's rows, each a button with data-printing.
+  const printingPicker = (printings, currentId) => `<div class="printings">${printings.map(p =>
+    `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === currentId}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
+      <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
+
+  DD.card = { Q, term, rules, copyOf, printingPicker, copyRow, buyRow, treatTags, finishPips, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();

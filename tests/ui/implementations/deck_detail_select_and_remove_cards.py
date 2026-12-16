@@ -7,20 +7,11 @@ then removes a card via the builder's remove button in list view.
 
 
 def steps(harness):
-    # Navigate to deck detail page
     harness.navigate("/decks/1")
-
-    # Wait for the deck to load
     harness.wait_for_text("Bolt Tribal")
-
-    # Switch to list view (needed for remove buttons)
-    harness.click_by_selector("#view-list-btn")
-
-    # The list view shows all zones combined in type groups.
-    # Verify a sideboard card is present in the list.
     harness.assert_text_present("Condemn")
-
-    # Verify quantity controls appear (replaces old remove button)
-    harness.assert_visible("#type-groups .qty-btn")
-
+    harness.click_by_selector("#edit")
+    harness.assert_visible('#cards .trow:has-text("Condemn") [data-step="-1"]')
+    harness.click_by_selector('#cards .trow:has-text("Condemn") [data-cut]')
+    harness.wait_for_hidden('#cards .trow:has-text("Condemn")')
     harness.screenshot("final_state")

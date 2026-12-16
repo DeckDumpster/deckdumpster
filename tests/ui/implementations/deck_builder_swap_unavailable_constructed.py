@@ -26,27 +26,12 @@ def steps(harness):
         }
         return deck.id;
     }""")
-
-    # Navigate to constructed deck
     harness.navigate("/decks/1")
-
-    # Switch to list view
-    harness.click_by_selector("#view-list-btn")
-    harness.wait_for_visible("#type-groups")
-
-    # Verify no swap buttons exist on constructed deck
-    harness.assert_hidden(".swap-btn")
-
+    harness.click_by_selector("#edit")
+    harness.wait_for_visible("#cards .trow .stepper")
+    harness.assert_hidden("[data-swap]")
     harness.screenshot("constructed_no_swap")
-
-    # Navigate to idea deck
     harness.navigate("/decks/" + str(deck_id))
-
-    # Switch to list view
-    harness.click_by_selector("#view-list-btn")
-    harness.wait_for_visible("#type-groups")
-
-    # Verify swap buttons exist on idea deck
-    harness.assert_visible(".swap-btn")
-
+    harness.click_by_selector("#edit")
+    harness.assert_visible("#cards .trow [data-swap]")
     harness.screenshot("final_state")

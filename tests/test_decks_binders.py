@@ -455,6 +455,18 @@ class TestDeckRepository:
             ).fetchone()
             assert dc is None
 
+    def test_deleting_a_deck_an_ingest_batch_filed_into_keeps_the_batch(self, seeded_db):
+        db, _ = seeded_db
+        db.execute("PRAGMA foreign_keys = ON")
+        deck_repo = DeckRepository(db)
+        deck_id = deck_repo.add(Deck(id=None, name="Filed Into"))
+        db.execute("INSERT INTO batches (batch_uuid, batch_type, deck_id, created_at) "
+                   "VALUES ('u1', 'manual_id', ?, '2026-01-01T00:00:00Z')", (deck_id,))
+
+        assert deck_repo.delete(deck_id)
+
+        assert [tuple(r) for r in db.execute("SELECT batch_uuid, deck_id FROM batches")] == [("u1", None)]
+
     @pytest.mark.parametrize("foreign_keys", ["OFF", "ON"])
     def test_deleting_a_copy_drops_its_deck_row(self, seeded_db, foreign_keys):
         db, card_ids = seeded_db
