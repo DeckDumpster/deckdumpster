@@ -490,6 +490,30 @@ def test_the_gallery_fits_a_phone_and_hovers_only_where_a_pointer_can(gallery):
     assert stray == []
 
 
+@pytest.mark.parametrize("shape, peeks", [({}, 1), (PHONE, 0)], ids=["mouse", "touch"])
+def test_a_card_is_peeked_at_only_by_a_pointer_that_hovers(gallery, shape, peeks):
+    page = gallery(**shape)
+    for card in ["[data-part=card-frame] figure", "[data-part=review] .cand"]:
+        page.locator(card).nth(1).hover()
+        assert page.locator(".peek").count() == peeks, card
+        page.mouse.move(0, 0)
+
+
+def test_the_review_item_answers_its_keys(gallery):
+    page = gallery()
+    rows = page.locator("[data-part=review] .cand")
+    rows.nth(0).focus()
+    page.keyboard.press("2")
+    assert rows.nth(1).get_attribute("aria-checked") == "true"
+    rows.nth(2).focus()
+    page.keyboard.press("Space")
+    assert rows.nth(2).get_attribute("aria-checked") == "true"
+    page.keyboard.press("Enter")
+    assert "confirmed" in page.locator(".toast-host").inner_text()
+    page.keyboard.press("s")
+    assert "skipped" in page.locator(".toast-host").inner_text()
+
+
 def _links(locator):
     return [(a.inner_text(), a.get_attribute("href")) for a in locator.all()]
 
@@ -500,6 +524,7 @@ def test_the_site_header_is_one_52px_line(gallery, width):
     header = page.locator("[data-part=site-header] .site")
     assert header.bounding_box()["height"] == 52
     assert header.locator(".brand").get_attribute("href") == "/"
+    assert header.get_by_role("link", name="Search").get_attribute("href") == "/collection"
 
 
 def test_at_1024_every_nav_link_shows_whole(gallery):
@@ -538,7 +563,7 @@ def test_a_theme_chosen_in_settings_survives_a_reload(gallery):
 def test_on_a_phone_the_page_header_keeps_every_action_in_its_menu(gallery):
     page = gallery(**PHONE)
     page.evaluate("""DD.pageHeader(document.querySelector('[data-part=page-header] .stage'), {
-        title: 'T', actions: [{label: 'Receive all', primary: true}, {label: 'Edit'}],
+        title: 'T', actions: [{label: 'Receive all', primary: true, onSelect: () => { window.received = true }}, {label: 'Edit'}],
         more: [{label: 'Rename'}, '-', {label: 'Delete', danger: true}]})""")
     head = page.locator("[data-part=page-header] .phead")
     assert [b.inner_text() for b in head.locator(".btn").all() if b.is_visible()] == ["\u22ef"]
@@ -546,6 +571,8 @@ def test_on_a_phone_the_page_header_keeps_every_action_in_its_menu(gallery):
     assert page.locator(".scrim:not(.inline-sheet) [role=menuitem]").all_inner_texts() == [
         "Receive all", "Edit", "Rename", "Delete",
     ]
+    page.locator(".scrim:not(.inline-sheet)").get_by_role("menuitem", name="Receive all").tap()
+    assert page.evaluate("window.received")
 
 
 def test_with_a_mouse_the_page_header_menu_holds_only_the_rest(gallery):

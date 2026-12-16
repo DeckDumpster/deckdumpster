@@ -211,11 +211,27 @@ fetch('/static/gallery/isd-sample.json').then(r => {
   const [a, b, c] = cards.filter(x => x.rarity === 'common');
   $('review').innerHTML = `<div class="review"><div class="crop"><img src="${DD.esc(a.image)}" alt="photo crop"></div><div>
     <div class="muted" style="margin-bottom:var(--space-2)">Card 2 of 3 · read as “${DD.esc(a.name)}” · 94% sure</div>
-    <div class="cands" role="radiogroup">${[a, b, c].map((x, i) => `<div class="cand" role="radio" tabindex="0" aria-checked="${i === 0}">${DD.frame(x, { small: true })}<div><b>${DD.esc(x.name)}</b><div>${DD.setmark(x)} <span class="muted">${DD.esc(x.finish)}</span></div></div><span class="badge">${i + 1}</span></div>`).join('')}</div>
+    <div class="cands" role="radiogroup">${[a, b, c].map((x, i) => `<div class="cand" data-i="${i}" role="radio" tabindex="0" aria-checked="${i === 0}">${DD.frame(x, { small: true })}<div><b>${DD.esc(x.name)}</b><div>${DD.setmark(x)} <span class="muted">${DD.esc(x.finish)}</span></div></div><span class="badge">${i + 1}</span></div>`).join('')}</div>
     <div class="acts"><button type="button" class="btn btn-primary">Confirm</button><button type="button" class="btn">Search…</button><button type="button" class="btn btn-ghost">Skip</button></div></div></div>`;
-  document.querySelector('.cands').addEventListener('click', e => {
-    const hit = e.target.closest('.cand');
-    if (hit) for (const x of hit.parentNode.children) x.setAttribute('aria-checked', String(x === hit));
+  // Enter confirms, 1–3 picks a candidate (as does a tap, or Space on one), S skips.
+  const candidates = document.querySelector('.cands');
+  const chosen = () => [a, b, c][candidates.querySelector('[aria-checked=true]').dataset.i];
+  const pickRow = row => { for (const x of candidates.children) x.setAttribute('aria-checked', String(x === row)); };
+  const confirm = () => DD.toast(`${chosen().name} confirmed`);
+  const skip = () => DD.toast(`${chosen().name} skipped`);
+  DD.peek(candidates, [a, b, c]);
+  candidates.addEventListener('click', e => { const row = e.target.closest('.cand'); if (row) pickRow(row); });
+  const [yes, , no] = document.querySelector('.review .acts').children;
+  yes.addEventListener('click', confirm);
+  no.addEventListener('click', skip);
+  $('review').addEventListener('keydown', e => {
+    if (e.target.closest('button')) return;  // a button answers its own keys
+    if (candidates.children[e.key - 1]) pickRow(candidates.children[e.key - 1]);
+    else if (e.key === ' ' && e.target.matches('.cand')) pickRow(e.target);
+    else if (e.key === 'Enter') confirm();
+    else if (e.key === 's' || e.key === 'S') skip();
+    else return;
+    e.preventDefault();
   });
 
   $('checks').innerHTML = [['Commons', 101, 101, 'done'], ['Uncommons', 54, 60, ''], ['Rares', 9, 9, 'done'], ['Basic lands', 0, 0, ''], ['Over quota', 2, 0, 'over']].map(([k, v, of, s]) =>

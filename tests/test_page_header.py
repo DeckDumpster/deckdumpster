@@ -186,8 +186,9 @@ def test_every_site_header_carries_one_link_set(server):
             continue  # its links are components.js's: an empty .site is all a page may write
         block = re.search(r'<div class="site-header">(.*?)</div>', html, re.S).group(1)
         sets.add(tuple(re.findall(r'<a href="([^"]+)"', block)))
-    assert len(sets) == 1, sets
-    assert {"/boxes", "/cubes", "/orders", "/sets"} <= set(next(iter(sets)))
+    assert len(sets) <= 1, sets  # none once the last page has moved to `.site`
+    for links in sets:
+        assert {"/boxes", "/cubes", "/orders", "/sets"} <= set(links)
 
 
 def test_every_page_reaches_the_site_header_rules(server):
