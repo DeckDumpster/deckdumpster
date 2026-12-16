@@ -87,7 +87,7 @@ th { color: var(--text-muted); font-weight: var(--weight-strong); font-size: var
   <h1>Tokens</h1><span class="muted">proposal · fresh palette</span>
   <nav><a href="inventory/census.json">Inventory</a><a href="#colour">Colour</a><a href="#type">Type</a><a href="#space">Space</a><a href="#specimen">Specimen</a><a href="#map">Census mapping</a></nav>
 </header>
-<p class="muted">Every page and component is written in these variables and nothing else. Colours are 21 in each theme: 4 surfaces, 2 text, 3 accent, 4 status, 7 mana; plus 4 rarity aliases. Type is 6 sizes and 2 weights. A lint fails any literal colour, size or radius outside <code>tokens.css</code>.</p>
+<p class="muted">Every page and component is written in these variables and nothing else. Colours are 21 in each theme: 4 surfaces, 2 text, 3 accent, 4 status, 7 mana; plus 4 rarity aliases. Type is 8 sizes and 2 weights. A lint fails any literal colour, size or radius outside <code>tokens.css</code>.</p>
 
 <h2 id="colour">Colour</h2>
 <p>Neutral, near-black surfaces so card art supplies the colour. One violet accent marks what you can act on; it carries dark text in both the dark and light themes, so a primary button can never come out two ways. Status colours say what happened. Mana and rarity colours are data: they appear on pips, identity bars and rarity marks, never on buttons or chrome.</p>
@@ -97,7 +97,7 @@ th { color: var(--text-muted); font-weight: var(--weight-strong); font-size: var
 </div>
 
 <h2 id="type">Type</h2>
-<p>Six sizes replace 24. Inputs are 16px on phone so iOS does not zoom on focus. Numbers are tabular so prices line up.</p>
+<p>Eight sizes replace 24. Inputs are 16px on phone so iOS does not zoom on focus. Numbers are tabular so prices line up.</p>
 <div class="typescale" id="typescale"></div>
 
 <h2 id="space">Space and shape</h2>
@@ -140,7 +140,7 @@ th { color: var(--text-muted); font-weight: var(--weight-strong); font-size: var
 
 <script>
 const COLOUR_TOKENS = ['bg','surface','surface-2','border','text','text-muted','accent','accent-ink','accent-hover','accent-soft','ok','warn','danger','other','series-1','series-2','series-3','series-4','series-5','series-6','series-7','series-8','ramp-1','ramp-2','ramp-3','ramp-4','status-ink','mana-w','mana-u','mana-b','mana-r','mana-g','mana-c','mana-m','rarity-uncommon','rarity-rare','rarity-mythic','frame-common','frame-uncommon','frame-rare','frame-mythic','frame-offset'];
-const STEPS = [['xs',12],['sm',14],['md',16],['lg',20],['xl',24],['2xl',32]];
+const STEPS = [['xs',12],['sm',14],['md',16],['lg',20],['xl',24],['2xl',32],['3xl-phone',34],['3xl',40]];
 
 function rgb(s) {
   s = s.trim();

@@ -74,7 +74,7 @@
   --frame-offset:   #1f9e8f;  /* the card is from another set (a reprint in a set cube); was #5c2d91, moved off violet so it can't read as the accent */
   --frame-width:    2px;
 
-  /* type: six sizes, two weights */
+  /* type: eight sizes, two weights */
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
   --text-xs: 0.75rem;   /* 12  meta, badges */
@@ -83,6 +83,8 @@
   --text-lg: 1.25rem;   /* 20  section heads */
   --text-xl: 1.5rem;    /* 24  page title */
   --text-2xl: 2rem;     /* 32  stat figures */
+  --text-3xl: 2.5rem;   /* 40  the collection's value on the home page */
+  --text-3xl-phone: 2.125rem; /* 34  the same value on a phone */
   --weight: 400;
   --weight-strong: 600;
   --leading: 1.4;
@@ -93,6 +95,7 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
   --space-12: 48px;

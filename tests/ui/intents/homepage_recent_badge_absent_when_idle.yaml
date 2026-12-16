@@ -1,6 +1,6 @@
-# Scenario: No processing badge on Recent link when idle
+# Scenario: The processing badge sits on Photos, only when photos wait
 
 description: >
-  When no cards are in READY_FOR_OCR or PROCESSING state, the homepage does
-  not show a processing badge next to the "Recent" link. The link is still
-  visible and navigable.
+  With no photo waiting or processing, no link carries a badge. With one
+  waiting, the Photos link (/upload) shows '1 reading' and Recent photos
+  carries none.

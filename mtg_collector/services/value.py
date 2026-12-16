@@ -27,6 +27,20 @@ def collection_value(conn) -> dict:
     return {"total_value": total, "copy_count": copies}
 
 
+def collection_summary(conn) -> dict:
+    """The counts and value the home page and the `collection_summary` tool both report."""
+    decks = DeckRepository(conn)
+    counts = decks.copy_counts()
+    return {
+        "owned_copies": counts["owned"],
+        "reserved_copies": counts["reserved"],
+        "available_copies": counts["available"],
+        "decks": len(decks.list_all()),
+        "deck_groups": len(DeckGroupRepository(conn).list_all()),
+        "total_value": collection_value(conn)["total_value"],
+    }
+
+
 def container_value(conn, kind: str, container_id: int) -> dict | None:
     """`kind` is a key of CONTAINERS; None when there is no such container."""
     repo = CONTAINERS[kind](conn)

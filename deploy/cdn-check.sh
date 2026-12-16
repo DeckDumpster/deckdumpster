@@ -279,7 +279,7 @@ PUBLIC_STATUS="$(status_of "$PUBLIC_DUMP")"
 # A 200 alone is nearly worthless here: an error page, a maintenance shell and a
 # login interstitial are all 200s. So the document must also CONTAIN something
 # only the real page has. Override with MTGC_PUBLIC_MARKER when the title moves.
-PUBLIC_MARKER="${MTGC_PUBLIC_MARKER:-<title>MTG Collection Tools</title>}"
+PUBLIC_MARKER="${MTGC_PUBLIC_MARKER:-<title>deckdumpster</title>}"
 PUBLIC_BODY="$(curl -sS -k -m 20 "${ACCESS_ARGS[@]}" -H 'Accept-Encoding: identity' \
     "${PUBLIC_URL}${DOC_PATH}" 2>/dev/null)"
 printf '%s' "$PUBLIC_BODY" | grep -qF -- "$PUBLIC_MARKER" \
