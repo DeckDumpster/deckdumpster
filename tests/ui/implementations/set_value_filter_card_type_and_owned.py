@@ -1,40 +1,30 @@
 """
-Hand-written implementation for set_value_filter_card_type_and_owned.
-
-Runs analysis on BLB, filters by Special card type, then by Owned,
-verifies counts decrease, then resets both to All.
+Search terms for special printings and owned ones narrow together.
 """
 
 
+def printings(harness):
+    return int(harness.page.inner_text("#stats .stat:has-text('Printings') .v"))
+
+
 def steps(harness):
-    # Navigate to the Set Value Analysis page
     harness.navigate("/set-value")
-    harness.wait_for_visible("#set-search")
-
-    # Select Bloomburrow and analyze
     harness.fill_by_selector("#set-search", "Bloom")
-    harness.wait_for_visible("#set-dropdown li")
-    harness.click_by_selector("#set-dropdown li")
-    harness.click_by_selector("#analyze-btn")
-    harness.wait_for_visible("#filter-bar")
-
-    # Screenshot with all filters at default
+    harness.wait_for_visible("#sugg button")
+    harness.click_by_selector("#sugg button[data-addset='blb']")
+    harness.wait_for_visible("#chart g.bin")
+    every = printings(harness)
     harness.screenshot("all_cards")
 
-    # Switch Cards toggle to "Special"
-    harness.click_by_selector("#card-type-toggle .pill[data-value='special']")
-
-    # Screenshot showing decreased count for special cards only
+    harness.fill_by_selector("#q", "is:special")
+    special = printings(harness)
+    assert 0 < special < every, (special, every)
     harness.screenshot("special_only")
 
-    # Switch Owned toggle to "Owned"
-    harness.click_by_selector("#owned-toggle .pill[data-value='owned']")
-
-    # Screenshot showing further decreased count (special + owned)
+    harness.fill_by_selector("#q", "is:special is:owned")
+    assert printings(harness) < special
     harness.screenshot("special_and_owned")
 
-    # Reset both filters back to "All"
-    harness.click_by_selector("#card-type-toggle .pill[data-value='all']")
-    harness.click_by_selector("#owned-toggle .pill[data-value='all']")
-
+    harness.fill_by_selector("#q", "")
+    assert printings(harness) == every
     harness.screenshot("final_state")
