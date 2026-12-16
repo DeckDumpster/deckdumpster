@@ -18,6 +18,9 @@ so leaves the whole curve, and a missed night heals on the next run.
 A tenant's value is only comparable to the online series when the zone holds
 every holding change, so `compare_tenant` refuses a tenant with unshipped
 outbox rows rather than reporting a difference the shipper explains.
+
+Storing has its own check, `miscount`: a zone that lacks holdings yields a
+plausible but short series, which must not replace the stored one.
 """
 
 import json
@@ -166,6 +169,20 @@ def pending(tenant: sqlite3.Connection, state: sqlite3.Connection, database_id: 
     from mtg_collector.lake import shipper
     cur = shipper.cursor(state, database_id)
     return tenant.execute("SELECT COUNT(*) FROM holdings_outbox WHERE seq > ?", (cur,)).fetchone()[0]
+
+
+def miscount(tenant: sqlite3.Connection, result) -> str | None:
+    """Why this series must not be stored: its newest day and the tenant's own file
+    count different cards.  None when they agree.
+    """
+    _, rows = result
+    newest, counted = (rows[-1][0], rows[-1][1]) if rows else ("none", 0)
+    held = tenant.execute(
+        f"SELECT COUNT(*) FROM collection c WHERE {growth.UNFILTERED_WHERE} AND c.acquired_at IS NOT NULL"
+    ).fetchone()[0]
+    if counted == held:
+        return None
+    return f"newest day {newest} counts {counted} card(s); the tenant holds {held}"
 
 
 def store(tenant: sqlite3.Connection, result) -> int:
