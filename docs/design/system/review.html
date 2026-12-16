@@ -129,7 +129,7 @@
 <header class="site">
   <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
   <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
-  <nav><a href="collection.html">Collection</a><a href="lists.html?k=decks">Decks</a><a href="lists.html?k=cubes">Cubes</a><a href="lists.html?k=binders">Binders</a><a href="lists.html?k=boxes">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="review.html" aria-current="page">Add cards</a></nav>
+  <nav><a href="collection.html">Collection</a><a href="lists.html?k=decks">Decks</a><a href="lists.html?k=cubes">Cubes</a><a href="lists.html?k=binders">Binders</a><a href="lists.html?k=boxes">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="upload.html" aria-current="page">Add cards</a></nav>
   <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
 </header>
 
@@ -311,7 +311,8 @@ function act(k, el) {
   if (k === 'find') { const f = $('item').querySelector('[data-form=search] input'); f.value = el.dataset.q; f.focus(); return toast(`Searches for ${el.dataset.q} and makes its printings the candidates`); }
   if (k === 'reprocess') return DD.openSheet(sheet, `<h2>Read ${esc(x.filename)} again?</h2><p>The photo is recognised from the start. Its decision${x.state === 'chosen' ? `, ${esc(cand(x).name)},` : ''} is dropped${x.copy ? ', and the copy it filed is removed' : ''}.</p><div class="foot"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" data-do="reprocess">Read again</button></div>`);
   if (k === 'delete') return DD.openSheet(sheet, `<h2>Delete ${esc(x.filename)}?</h2><p>The photo and its reading are deleted. Copies already filed from it stay in the collection.</p><div class="foot"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" data-do="delete">Delete photo</button></div>`);
-  toast({ upload: 'Opens Add photos: the camera, or files to drop', corners: 'Opens Add by corners: read a row of card corners at once', batches: 'Opens Batches', usage: 'Tokens and cost by model, this month' }[k] || k);
+  if (k === 'upload') { location.href = 'upload.html'; return; }
+  toast({ corners: 'Opens Add by corners: read a row of card corners at once', batches: 'Opens Batches', usage: 'Tokens and cost by model, this month' }[k] || k);
 }
 
 // ── Wiring ─────────────────────────────────────────────────
