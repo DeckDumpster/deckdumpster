@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.cli.page_routes import match_page_route
@@ -631,8 +631,13 @@ def test_moving_one_printing_of_a_planned_basic_leaves_the_other(world, visit):
     world.own("a", "mainboard", n=4)
     world.own("b", "mainboard", n=4)
     world.plan(("a", 8, "mainboard"))
+    world.run("UPDATE printings SET image_uri = 'https://img.test/normal/' || printing_id || '.jpg'")
     page = visit()
+    page.locator(".trow.basics .nm").hover()
+    expect(page.locator(".peek")).to_have_count(0)
     page.locator(".trow.basics").click()
+    page.locator("#cards .trow:not(.basics) .nm").first.hover()
+    expect(page.locator(".peek")).to_have_count(1)
     index = [(n, q) for _, n, q, _ in _lines(page)].index(("Swamp", "4"))
     second = [i for i, line in enumerate(_lines(page)) if line[1] == "Swamp"][1]
     assert index < second
@@ -712,17 +717,56 @@ def test_the_lines_group_by_zone_and_type_and_search_is_the_only_filter(world, v
     assert page.locator("select").count() == 0
 
 
+def _peeks_at_the_line_under_the_pointer(page, rows):
+    """A pointer over a line of 'Card NN' (printing cNN) sees that card, and only while it is there."""
+    def peeked(row):
+        name = row.locator(".nm").inner_text()
+        image = page.locator(".peek .frame img")
+        expect(image).to_have_count(1)
+        expect(image).to_have_attribute("src", f"https://img.test/normal/c{int(name.split()[1])}.jpg")
+        return name
+
+    line = page.locator(rows)
+    line.nth(0).locator(".nm").hover()
+    peeked(line.nth(0))
+    line.nth(1).locator(".nm").hover()
+    peeked(line.nth(1))
+    page.mouse.move(1, 1)
+    expect(page.locator(".peek")).to_have_count(0)
+
+    line.nth(0).locator(".nm").hover()
+    was = peeked(line.nth(0))
+    page.locator("#q").fill('"Card 1"')  # the pointer stays; Card 10 takes the first line
+    expect(line).to_have_count(2)
+    assert peeked(line.nth(0)) != was
+    page.locator("#q").fill("")
+    expect(line).to_have_count(12)
+
+    line.nth(0).locator(".nm").hover()
+    peeked(line.nth(0))
+    line.nth(0).locator(".nm").click()
+    page.locator(".sheet .cardsheet").wait_for()
+    expect(page.locator(".peek")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(page.locator(".sheet")).to_have_count(0)
+
+
 def test_the_three_views_draw_the_lines_and_grid_keeps_its_cards_a_row(world, visit):
     for i in range(12):
         world.card(f"c{i}", f"Card {i:02}")
     world.deck()
     world.plan(*[(f"c{i}", 1, "mainboard") for i in range(12)])
+    world.run("UPDATE printings SET image_uri = 'https://img.test/normal/' || printing_id || '.jpg'")
     page = visit()
     assert page.locator("#cards .trow").count() == 12
+    _peeks_at_the_line_under_the_pointer(page, "#cards .trow")
     page.locator('#view [data-view="compact"]').click()
     assert page.locator("#cards .crow").count() == 12
+    _peeks_at_the_line_under_the_pointer(page, "#cards .crow")
     page.locator('#view [data-view="images"]').click()
     assert page.locator("#cards .tile").count() == 12
+    page.locator("#cards .tile").first.hover()
+    assert page.locator(".peek").count() == 0
 
     def per_row():
         tops = page.locator("#cards .tile").evaluate_all("ts => ts.map(t => Math.round(t.getBoundingClientRect().top))")
