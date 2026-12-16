@@ -1578,7 +1578,8 @@ def test_a_refusal_is_said_in_a_toast_not_a_browser_alert(page):
         status=400, content_type="application/json", body=json.dumps({"error": "no such order"})))
     _open_copy(page)
 
-    page.locator('.copysheet [data-act="receive"]').click()
+    with page.expect_event("pageerror"):
+        page.locator('.copysheet [data-act="receive"]').click()
 
     expect(page.locator(".toast")).to_have_text("no such order")
     assert dialogs == []
