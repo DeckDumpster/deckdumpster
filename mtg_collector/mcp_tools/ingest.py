@@ -390,8 +390,12 @@ TOOLS = (
         "detect_corners",
         "Read a photo of card corners (rarity, number and set, bottom left), as Corner "
         "ingest does: image is the file's bytes in base64 and filename its name. Returns "
-        "cards, each resolved to a printing_id with foil and condition, skipped readings, "
-        "errors, and the image_key to give commit_corners. Nothing is added yet.",
+        "cards, each resolved to a printing_id with foil and condition; unresolved, every "
+        "other reading (rarity, collector_number, set and foil as read) with its reason: "
+        "incomplete, unknown_set, card_not_found or token_not_found; skipped readings, "
+        "errors, and the image_key to give commit_corners. Each card and unresolved "
+        "reading has corner_idx, its place in the reader's reply, and box {x, y, w, h} "
+        "in the upright photo's pixels, or null. Nothing is added yet.",
         _object({"filename": _STRING, "image": _STRING}, ("filename", "image")),
         _detect_corners),
     ToolSpec(

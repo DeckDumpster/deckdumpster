@@ -1765,7 +1765,18 @@ def detect_card_corners(connect, tenant_id, original_name, file_content) -> dict
         raise IngestRefused(f"Claude Vision error: {e}", 500) from e
 
     if not detections and not skipped:
-        return {"cards": [], "skipped": [], "errors": ["No card corners detected"], "image_key": image_key}
+        return {"cards": [], "skipped": [], "unresolved": [],
+                "errors": ["No card corners detected"], "image_key": image_key}
+
+    def unresolved_entry(corner, reason):
+        return {
+            "corner_idx": corner["corner_idx"],
+            "box": corner["box"],
+            **{key: corner["raw"].get(key) for key in ("rarity", "collector_number", "set", "foil")},
+            "reason": reason,
+        }
+
+    unresolved = [unresolved_entry(c, "incomplete") for c in skipped]
 
     # Resolve each detection using local DB
     conn = connect()
@@ -1791,6 +1802,7 @@ def detect_card_corners(connect, tenant_id, original_name, file_content) -> dict
     for d in detections:
         raw_set = d["set"]
         if raw_set.lower() not in unique_sets:
+            unresolved.append(unresolved_entry(d, "unknown_set"))
             continue
         set_code = unique_sets[raw_set.lower()]
 
@@ -1804,6 +1816,8 @@ def detect_card_corners(connect, tenant_id, original_name, file_content) -> dict
 
         card_data = lookup_card(set_code, cn_raw, cn_stripped, rarity_expected, printing_repo)
         if not card_data:
+            reason = "token_not_found" if rarity_expected == "token" else "card_not_found"
+            unresolved.append(unresolved_entry(d, reason))
             if rarity_expected == "token":
                 errors.append(f"Token not found: {rarity_code} {cn_raw} in t{set_code} (run `mtg cache all` to refresh token data)")
             else:
@@ -1828,6 +1842,8 @@ def detect_card_corners(connect, tenant_id, original_name, file_content) -> dict
             "rarity": card_data.get("rarity", rarity_expected),
             "foil": d.get("foil", False),
             "condition": "Near Mint",
+            "corner_idx": d["corner_idx"],
+            "box": d["box"],
         })
 
     # Check for Jumpstart face card (rarity "F") and look up deck theme
@@ -1864,7 +1880,8 @@ def detect_card_corners(connect, tenant_id, original_name, file_content) -> dict
 
     result = {
         "cards": resolved_cards,
-        "skipped": skipped,
+        "skipped": [c["raw"] for c in skipped],
+        "unresolved": sorted(unresolved, key=lambda u: u["corner_idx"]),
         "errors": errors,
         "image_key": image_key,
     }

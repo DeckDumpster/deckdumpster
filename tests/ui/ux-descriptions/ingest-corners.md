@@ -251,7 +251,7 @@ The Ingest Corners page provides a streamlined workflow for adding Magic: The Ga
 | Endpoint | Method | When | Request Body | Response |
 |----------|--------|------|-------------|----------|
 | `GET /api/decks` | GET | Page load | N/A | Array of `{id, name, format, ...}` |
-| `POST /api/corners/detect` | POST | On capture/file upload | `FormData` with `file` field (JPEG/PNG/WebP) | `{cards: [{name, set_code, collector_number, rarity, foil, condition, printing_id, image_uri, ...}], skipped: [...], errors: [...], image_key: "corners_YYYYMMDD_HHMMSS.ext"}` |
+| `POST /api/corners/detect` | POST | On capture/file upload | `FormData` with `file` field (JPEG/PNG/WebP) | `{cards: [{name, set_code, collector_number, rarity, foil, condition, printing_id, image_uri, corner_idx, box, ...}], unresolved: [{corner_idx, box, rarity, collector_number, set, foil, reason}], skipped: [...], errors: [...], image_key: "corners_YYYYMMDD_HHMMSS.ext"}` |
 | `POST /api/corners/commit` | POST | On "Add to Collection" click | `{image_key, batch_uuid, cards: [{printing_id, foil, condition}], deck_id?, deck_zone?}` | `{added: [{name, ...}]}` on success |
 | `POST /api/decks` | POST | On "Create" deck click | `{name, format}` | `{id, name, format, ...}` |
 
