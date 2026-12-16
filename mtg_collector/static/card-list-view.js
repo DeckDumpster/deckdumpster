@@ -95,8 +95,6 @@ const CARD_COMPARE = {
     || cardByName(a, b),
 };
 
-const CARD_GROUPS = [['type', 'Group: type'], ['set', 'Group: set']];
-
 // The basic lands a list collapses; the same test CubeRepository.build_from_rule applies.
 const isBasicLand = c => (c.type_line || '').startsWith('Basic') && (c.type_line || '').includes('Land');
 

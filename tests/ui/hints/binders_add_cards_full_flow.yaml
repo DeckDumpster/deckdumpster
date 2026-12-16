@@ -2,10 +2,10 @@ start_page: /binders
 involves:
   - "binder-card link for 'Trade Binder' on /binders, leading to /binders/1"
   - '"Add cards" button in the page header'
-  - "add-cards-modal with picker-search input (#picker-search)"
+  - "the Add cards sheet (#add-cards-form) with its search field (#picker-search)"
   - "results dropdown (#picker-dropdown) with one .ac-item per owned printing and finish, from /api/collection?q=pr&status=owned"
   - "clicking a row adds it to #picker-cards as a .picker-card; clicking a .picker-card removes it"
-  - "Add Selected button calls addPicked()"
+  - "#add-picked ('Add N cards') posts the picked copies to /api/binders/<id>/cards"
   - "after add, the binder page re-reads: card count and List view rows"
 fixture_data:
   binder: "Trade Binder (id 1) with 6 cards"
