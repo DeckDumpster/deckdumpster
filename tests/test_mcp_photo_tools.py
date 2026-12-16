@@ -599,3 +599,28 @@ def test_commit_corners_refuses_and_adds_nothing(photos, change, message):
     assert message in photos.refused("commit_corners", **arguments)
     assert filed(photos) == []
     assert photos.api("GET", "/api/batches") == []
+
+
+# --- the Recent page's destination ------------------------------------------------
+
+def test_batch_ingest_puts_its_new_copies_in_the_box_named(photos):
+    image_id = recognised(photos)
+    box = photos.api("POST", "/api/boxes", json={"name": "Shoebox"})["id"]
+
+    photos.api("POST", "/api/ingest2/batch-ingest",
+               json={"image_id": image_id, "assign_target": f"box:{box}"})
+
+    assert [c["printing_id"] for c in photos.api("GET", f"/api/boxes/{box}/cards")] == [
+        BRIMSTONE_ROE]
+
+
+@pytest.mark.parametrize("target,status", [("box:999", 404), ("shelf:1", 400)])
+def test_batch_ingest_refuses_an_unknown_destination_and_files_nothing(photos, target, status):
+    image_id = recognised(photos)
+
+    r = photos.client.post(
+        "/api/ingest2/batch-ingest", json={"image_id": image_id, "assign_target": target},
+        headers={"Authorization": f"Bearer {photos.tokens['alice']}"})
+
+    assert r.status_code == status, r.text
+    assert filed(photos) == []
