@@ -117,17 +117,11 @@
     </div>
   </div>
 </main>
+<script src="/static/shared.js"></script>
 <script src="/static/components.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const esc = DD.esc;
 const n = v => Number(v).toLocaleString('en-US');
-// shared.js's formatPrice, verbatim: this page takes its parts from components.js, not shared.js.
-function formatPrice(value) {
-  const n = parseFloat(value);
-  if (!Number.isFinite(n)) return '$0.00';
-  return '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-}
 const plural = (count, word) => `${n(count)} ${word}${count === 1 ? '' : 's'}`;
 const shortDate = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const KIND = {

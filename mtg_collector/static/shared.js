@@ -46,9 +46,12 @@ function renderMana(cost) {
   });
 }
 
-/** Rarity → hex color map for border gradients. */
-const RARITY_COLORS = {common: '#111', uncommon: '#6a6a6a', rare: '#c9a816', mythic: '#d4422a'};
-function getRarityColor(rarity) { return RARITY_COLORS[rarity] || '#111'; }
+/** Rarity → CSS color for border gradients: the frame tokens where a page loads them. */
+const RARITY_COLORS = {
+  common: 'var(--frame-common, #111)', uncommon: 'var(--frame-uncommon, #6a6a6a)',
+  rare: 'var(--frame-rare, #c9a816)', mythic: 'var(--frame-mythic, #d4422a)',
+};
+function getRarityColor(rarity) { return RARITY_COLORS[rarity] || RARITY_COLORS.common; }
 
 /** Card layouts that support front/back images. */
 const DFC_LAYOUTS = ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token', 'art_series'];
