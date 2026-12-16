@@ -1,20 +1,16 @@
 """
 Hand-written implementation for edit_order_remove_card.
 
-Removes a card from the order and verifies the summary bar updates.
-Browser confirm() dialogs are auto-accepted.
+Removes a copy from its card sheet; the confirm() is auto-accepted.
 """
 
 
 def steps(harness):
     # start_page: /orders/1 — auto-navigated by test runner.
-    harness.wait_for_visible(".summary-bar", timeout=5_000)
-    harness.wait_for_visible(".card-row", timeout=5_000)
-    # Verify initial card count.
+    harness.wait_for_visible(".trow[data-i]")
     harness.assert_text_present("5 cards")
-    # Click the remove button on the first card row.
-    harness.click_by_selector(".btn-icon.danger")
-    # Confirm dialog is auto-accepted.
-    # Wait for the card list to refresh.
-    harness.wait_for_text("4 cards", timeout=5_000)
+    harness.click_by_selector(".trow[data-i] >> nth=0")
+    harness.click_by_selector(".sheet [data-act='remove']")
+    harness.wait_for_text("4 cards")
+    harness.assert_element_count(".trow[data-i]", 4)
     harness.screenshot("final_state")

@@ -3,6 +3,13 @@
 
 @import url("/static/site-header.css");
 
+/* card-entry.css's dropdown in today's colours; a page on the design tokens leaves these unset. */
+:root {
+  --ac-bg: #16213e; --ac-line: #0f3460; --ac-text: #e0e0e0; --ac-muted: #888; --ac-accent: #e94560;
+  --ac-btn-bg: #1a1a2e; --ac-shadow: rgba(0,0,0,0.4); --ac-radius: 6px; --ac-img-radius: 3px; --ac-btn-radius: 4px;
+  --ac-size: 0.85rem; --ac-small: 0.75rem; --ac-tiny: 0.7rem; --ac-note-size: 0.8rem;
+}
+
 /* Empty state: what is absent, then the one action that fills it. Markup comes from
    emptyState() in shared.js; no page or other stylesheet restyles it. */
 .empty-state {
