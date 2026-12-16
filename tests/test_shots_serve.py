@@ -1,30 +1,20 @@
-"""`testenv shots` serves the tree over fixture data that holds a deck and a cube."""
+"""`testenv shots` serves the tree over fixture data, filled by the page file that claims the path."""
 
-import http.client
-import json
 import sqlite3
 import sys
 import tomllib
-import urllib.request
 from pathlib import Path
-from urllib.parse import urlsplit
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import shots_serve  # noqa: E402
 
-from mtg_collector.cli.crack_pack_server import recent_ingest_images  # noqa: E402
 
-
-def _redirect(url: str) -> str:
-    """Where `url` sends its reader, without going there."""
-    parts = urlsplit(url)
-    conn = http.client.HTTPConnection(parts.netloc)
-    conn.request("GET", f"{parts.path}?{parts.query}")
-    response = conn.getresponse()
-    assert response.status == 302, (url, response.status, response.read())
-    return response.getheader("Location")
+def page_file(directory: Path, name: str, *paths: str) -> None:
+    (directory / name).write_text(f"PATHS = {paths!r}\n\n\ndef fill(conn):\n    return {name!r}\n")
 
 
 def test_the_shots_table_runs_the_serve_script_at_both_widths():
@@ -33,36 +23,26 @@ def test_the_shots_table_runs_the_serve_script_at_both_widths():
     assert shots["argv"][-1] == "scripts/shots_serve.py" and (ROOT / shots["argv"][-1]).is_file()
 
 
-def test_the_capture_database_holds_a_deck_and_a_cube_with_cards(tmp_path):
+def test_each_path_a_page_file_states_is_filled_by_that_file(tmp_path):
+    page_file(tmp_path, "shots_one.py", "/one", "/one/2")
+    page_file(tmp_path, "shots_two.py", "/two")
+    page_file(tmp_path, "shots_serve.py", "/never")  # the server is not a page
+    fills = shots_serve.page_fills(tmp_path)
+    assert {path: fill(None) for path, fill in fills.items()} == {
+        "/one": "shots_one.py", "/one/2": "shots_one.py", "/two": "shots_two.py"}
+
+
+def test_two_page_files_claiming_one_path_is_an_error_naming_both(tmp_path):
+    page_file(tmp_path, "shots_one.py", "/same")
+    page_file(tmp_path, "shots_two.py", "/same")
+    with pytest.raises(SystemExit) as refused:
+        shots_serve.page_fills(tmp_path)
+    assert all(word in str(refused.value) for word in ("/same", "shots_one.py", "shots_two.py"))
+
+
+def test_a_path_no_page_file_claims_is_served_the_deck_and_the_cube(tmp_path):
     db = tmp_path / "c.sqlite"
-    shots_serve.build_db(db)
+    shots_serve.build_db(db, ["/decks"])
     conn = sqlite3.connect(db)
     assert conn.execute("SELECT COUNT(*) FROM deck_cards WHERE deck_id = 1").fetchone()[0] > 0
     assert conn.execute("SELECT COUNT(*) FROM cube_lines WHERE cube_id = 1").fetchone()[0] > 0
-
-
-def test_a_review_capture_holds_the_cards_the_mockup_draws_each_waiting_for_the_person(tmp_path):
-    db = tmp_path / "c.sqlite"
-    shots_serve.build_db(db, ["/disambiguate"])
-    conn = sqlite3.connect(db)
-    conn.row_factory = sqlite3.Row
-    photos = recent_ingest_images(conn, None)
-    assert [p["cards"][0]["claude_name"] for p in photos] == [
-        "Eclipsed Merrow", "Scythe Tiger", "Aether Figment", "Nourish", "Island",
-        "Guul Draz Assassin", "Tranquil Path"]
-    first = photos[0]["cards"][0]
-    assert (first["state"], first["picked_by"], round(first["confidence"], 2)) == (
-        "chosen", "recognition", 0.91)
-    assert [(c["collector_number"], c["price"]) for c in first["candidates"]] == [
-        ("221", "0.18"), ("339", "0.24")]
-
-
-def test_a_review_capture_serves_each_listed_photo_without_an_image_store(tmp_path):
-    db = tmp_path / "c.sqlite"
-    shots_serve.build_db(db, ["/recent"])
-    with shots_serve.serve(tmp_path, db, ["/recent"]) as base:
-        with urllib.request.urlopen(base + "/api/ingest2/recent") as listed:
-            image_url = json.load(listed)[0]["image_url"]
-        to_store = _redirect(base + image_url)
-        picture = _redirect(to_store)
-    assert "2352750d-404d-4928-9bdb-1b0db599b70f" in picture

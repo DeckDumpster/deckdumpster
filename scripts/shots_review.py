@@ -2,22 +2,23 @@
 
 `testenv shots` judges the page against images of issue #855's mockup, which lists these
 cards under To review, so each is stored as a finished reading whose printing only
-recognition picked. A photo is served from the image store, which a capture does not have:
-`photo_store` stands in for it and answers each photo with the picture of the printing the
-mockup stands in for it.
+recognition picked. A photo is served from the image store, which a capture does not have, so `fill` also
+starts a stand-in that answers each photo with the picture of the printing the mockup
+stands in for it. It lives as long as the process that serves the capture, and is named in
+that process's environment, which the server inherits.
 """
 
 from __future__ import annotations
 
-import contextlib
 import json
+import os
 import sqlite3
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-PAGES = {"/recent", "/process", "/disambiguate"}
+PATHS = ("/recent", "/process", "/disambiguate")
 SAMPLE = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "shots-review.json"
 
 
@@ -27,6 +28,7 @@ def _photos() -> list[dict]:
 
 def fill(conn: sqlite3.Connection) -> None:
     """Add the mockup's photos, under their own ids so the newest is listed first."""
+    _serve_photos()
     for photo in _photos():
         card = photo["cards"][0]
         candidates = card["candidates"]
@@ -46,9 +48,8 @@ def fill(conn: sqlite3.Connection) -> None:
              json.dumps([first["printing_id"]]), json.dumps([finish]), stamp, stamp))
 
 
-@contextlib.contextmanager
-def photo_store(db: Path):
-    """Serve the photos filled into `db` as the image store would; yields the server's env."""
+def _serve_photos() -> None:
+    """Stand in for the image store, and point this process's environment at it."""
     pictures = {}
     for photo in _photos():
         card = photo["cards"][0]
@@ -76,12 +77,8 @@ def photo_store(db: Path):
             pass
 
     store = ThreadingHTTPServer(("127.0.0.1", 0), Store)
-    thread = threading.Thread(target=store.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield {"AWS_ENDPOINT_URL": f"http://127.0.0.1:{store.server_address[1]}",
-               "AWS_ACCESS_KEY_ID": "shots", "AWS_SECRET_ACCESS_KEY": "shots",
-               "AWS_DEFAULT_REGION": "us-east-1", "MTGC_LAKE_S3_BUCKET": "shots"}
-    finally:
-        store.shutdown()
-        store.server_close()
+    threading.Thread(target=store.serve_forever, daemon=True).start()
+    os.environ.update({
+        "AWS_ENDPOINT_URL": f"http://127.0.0.1:{store.server_address[1]}",
+        "AWS_ACCESS_KEY_ID": "shots", "AWS_SECRET_ACCESS_KEY": "shots",
+        "AWS_DEFAULT_REGION": "us-east-1", "MTGC_LAKE_S3_BUCKET": "shots"})

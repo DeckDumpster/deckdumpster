@@ -38,8 +38,9 @@
     const faces = c.name.split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
     // A column that has nothing to say for a row adds no line.
     const unders = o.cols.filter(col => col.under).map(col => col.under(c, o)).filter(Boolean).map(h => `<span class="under u-tablet">${h}</span>`).join('');
+    const name = o.href ? `<a class="nm" href="${esc(o.href(c))}">${faces}</a>` : `<span class="nm">${faces}</span>`;
     return `${lead}<span class="txt">
-      <span class="line1"><span class="nm">${faces}</span>${o.tags ? o.tags(c) : ''}</span>
+      <span class="line1">${name}${o.tags ? o.tags(c) : ''}</span>
       <span class="under u-phone">${o.phoneLine ? o.phoneLine(c) : esc(c.type_line)}</span>${unders}</span>`;
   }
 
@@ -74,7 +75,7 @@
   /* render(o): o.rows, or o.groups [{ id, name, icon, n, end, rows }]; o.cols (from resolve);
      o.sort, o.dir; o.select and o.sel (a Set of i); o.phoneCol: the column a phone shows at the
      row's end in place of the price, with o.phoneEnd its width; o.compact: one line a row, no art;
-     o.tags(c); o.rowClass(c); o.foot (html under the table). The header's buttons carry
+     o.tags(c); o.href(c): the page the name links to; o.rowClass(c); o.foot (html under the table). The header's buttons carry
      data-sort; checkboxes data-pick and data-selall. */
   function render(o) {
     const cols = o.cols, all = o.groups ? o.groups.flatMap(g => g.rows) : o.rows;

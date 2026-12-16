@@ -1,38 +1,17 @@
 """
-Hand-written implementation for set_value_initial_state.
-
-Loads the Set Value Analysis page and verifies all initial state
-elements: title, toggles, disabled button, empty state message,
-and hidden results sections.
+The Set value page before any set is chosen: the title, the two switches, the
+empty state and its action, and no results.
 """
 
 
 def steps(harness):
-    # Navigate to the Set Value Analysis page
     harness.navigate("/set-value")
-
-    # Verify page title
-    harness.assert_text_present("Set Value Analysis")
-
-    # Verify set search input is visible
+    harness.assert_text_present("Set value")
     harness.wait_for_visible("#set-search")
-
-    # Verify TCGplayer toggle is active
-    harness.assert_visible("#source-toggle .pill.active")
-
-    # Verify Normal type toggle is active
-    harness.assert_visible("#type-toggle .pill.active")
-
-    # Verify Analyze button is present but disabled
-    harness.assert_visible("#analyze-btn")
-
-    # Verify empty state message is displayed
+    harness.assert_visible("#source [data-src='tcgplayer'][aria-pressed='true']")
+    harness.assert_visible("#finish [data-fin='normal'][aria-pressed='true']")
     harness.assert_text_present("No analysis yet.")
-
-    # Verify results sections are hidden
-    harness.assert_hidden("#filter-bar")
-    harness.assert_hidden("#summary")
-    harness.assert_hidden("#chart-wrap")
-    harness.assert_hidden("#top-cards")
-
+    harness.assert_hidden("#results")
+    harness.click_by_selector("#empty .empty-state-action")
+    harness.assert_visible("#set-search:focus")
     harness.screenshot("final_state")
