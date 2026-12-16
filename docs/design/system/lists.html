@@ -43,6 +43,13 @@
 .ctable .trow.empty0 .nm { color: var(--text-muted); }
 .ctable .tgroup h2 .end a { color: var(--text-muted); text-decoration: none; } .ctable .tgroup h2 .end a:hover { color: var(--text); text-decoration: underline; }
 .ctable .tgroup h2 .end button { all: unset; cursor: pointer; color: var(--accent); }
+/* A completion meter: printings owned of printings, a bar and the count. */
+.meter { display: inline-flex; align-items: center; gap: var(--space-2); width: 100%; font-size: var(--text-xs); }
+.meter .bar { flex: 1; height: 6px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; min-width: 40px; }
+.meter .bar i { display: block; height: 100%; background: var(--accent); }
+.meter.done .bar i { background: var(--ok); }
+.meter .num { white-space: nowrap; }
+.itile .foot .meter { font-size: var(--text-xs); }
 /* Tiles. */
 .itiles-wrap { padding: 0 var(--space-4) var(--space-12); }
 .itiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
@@ -90,7 +97,7 @@
 <header class="site">
   <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
   <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
-  <nav id="nav"><a href="collection.html">Collection</a><a href="lists.html?k=decks" data-k="decks">Decks</a><a href="lists.html?k=cubes" data-k="cubes">Cubes</a><a href="lists.html?k=binders" data-k="binders">Binders</a><a href="lists.html?k=boxes" data-k="boxes">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="#">Sets</a><a href="upload.html" data-k="batches">Add cards</a></nav>
+  <nav id="nav"><a href="collection.html">Collection</a><a href="lists.html?k=decks" data-k="decks">Decks</a><a href="lists.html?k=cubes" data-k="cubes">Cubes</a><a href="lists.html?k=binders" data-k="binders">Binders</a><a href="lists.html?k=boxes" data-k="boxes">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="lists.html?k=sets" data-k="sets">Sets</a><a href="upload.html" data-k="batches">Add cards</a></nav>
   <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
 </header>
 
@@ -128,7 +135,7 @@
 const $ = id => document.getElementById(id);
 const esc = DD.esc, ctl = DD.ctable, money = v => v == null ? '—' : '$' + (+v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const params = new URLSearchParams(location.search);
-const K = ['decks', 'group', 'cubes', 'binders', 'boxes', 'batches'].includes(params.get('k')) ? params.get('k') : 'decks';
+const K = ['decks', 'group', 'cubes', 'binders', 'boxes', 'batches', 'sets'].includes(params.get('k')) ? params.get('k') : 'decks';
 // The collection has no deck groups, so the group page always shows the sample group.
 const EMBED = params.has('embed'), SAMPLE = params.has('sample') || K === 'group';
 if (EMBED) $('dock').hidden = true;
@@ -274,6 +281,43 @@ KINDS.batches = {
   cards: b => b.card_count,
   meta: b => `<span class="badge">${esc(btype(b)[0])}</span>${b.set_code ? `<span class="badge">${esc(b.set_code.toUpperCase())}</span>` : ''}${b.deck_name ? `<span class="badge">${esc(b.deck_name)}</span>` : ''}`,
 };
+// Sets: every set whose cards are known, as list_sets returns them, by type in the live page's order. Expansion, Core,
+// Commander and Masters start open, the rest folded; a search opens them. Completion is printings owned of printings in the set:
+// the base set (its main numbering) and all printings. The live page's Completion sort, which shows only sets with a card
+// owned, is a sort here with is:owned the term to narrow it.
+const SET_TYPES = ['expansion', 'core', 'commander', 'masters', 'draft_innovation', 'masterpiece', 'eternal', 'alchemy', 'box', 'duel_deck', 'from_the_vault', 'planechase',
+  'archenemy', 'spellbook', 'premium_deck', 'arsenal', 'starter', 'funny', 'vanguard', 'treasure_chest', 'minigame', 'memorabilia', 'token', 'promo'];
+const typeLabel = t => t ? t.split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(' ') : 'Other';
+const pct = (o, t) => t ? o / t : 0;
+const meter = (o, t, label) => t ? `<span class="meter${o >= t ? ' done' : ''}" title="${label}: ${o} of ${t} printings"><span class="bar"><i style="width:${Math.round(pct(o, t) * 100)}%"></i></span><span class="num">${o}<span class="muted"> / ${t}</span></span></span>` : '<span class="muted">—</span>';
+KINDS.sets = {
+  title: 'Sets', noun: 'set', ph: 'Search sets (e.g. t:commander is:owned year:2025)', link: s => `set.html?s=${s.set_code}`,
+  facts: rows => [plural(rows.length, 'set'), `${rows.filter(s => s.owned_all).length} with a card owned`, `${rows.filter(s => s.total_base && s.owned_base >= s.total_base).length} base sets complete`],
+  actions: [['value', 'Set value', '']],
+  lead: s => `<span class="lead"><i class="ss ss-${esc(s.set_code)}" title="${esc(s.set_code.toUpperCase())}"></i></span>`,
+  terms: { t: (s, v) => (s.set_type || '').startsWith(v), s: (s, v) => s.set_code === v, year: (s, v) => (s.released_at || '').startsWith(v) },
+  flags: { owned: s => s.owned_all > 0, complete: s => s.total_base > 0 && s.owned_base >= s.total_base, incomplete: s => s.owned_all > 0 && s.owned_base < s.total_base, digital: s => !!s.digital, unreleased: s => !s.released_at || s.released_at > new Date().toISOString().slice(0, 10) },
+  words: s => [s.set_name, s.set_code],
+  groups: {
+    type: { label: 'Type', key: s => s.set_type || 'other', order: [...SET_TYPES, 'other'], name: typeLabel, folded: k => SET_TYPES.indexOf(k) >= 4 || k === 'other',
+      end: l => { const n = l.filter(s => s.owned_all).length; return n ? `<span class="muted" title="Sets in this group with a card owned">${n} owned</span>` : ''; } },
+    year: { label: 'Year', key: s => (s.released_at || 'unreleased').slice(0, 4), order: null, name: k => k },
+    none: { label: 'None', key: () => 'all', order: ['all'], name: () => 'All sets' },
+  }, group: 'type', sort: ['released', 'released_at', 'desc'],
+  cols: () => ['name', 'scode', 'released', 'base', 'all'], phoneCol: 'base', phoneEnd: '112px',
+  own: {
+    name: { label: 'Set' },
+    scode: { label: 'Code', w: '64px', nosort: true, cell: s => `<span class="num">${esc(s.set_code.toUpperCase())}</span>` },
+    released: { label: 'Released', w: '96px', sort: 'released_at', wide: true, cell: s => s.released_at ? `<span data-q="year:${s.released_at.slice(0, 4)}">${day(s.released_at)}</span>` : '<span class="muted">Unreleased</span>' },
+    base: { label: 'Set', w: '150px', sort: 'cbase', cell: s => meter(s.owned_base, s.total_base, 'Base set') },
+    all: { label: 'All printings', w: '150px', sort: 'call', phone: false, cell: s => meter(s.owned_all, s.total_all, 'All printings') },
+  },
+  phoneLine: s => esc([s.set_code.toUpperCase(), s.released_at ? day(s.released_at) : 'unreleased', s.total_all ? `${s.owned_all} / ${s.total_all} of all` : ''].filter(Boolean).join(' · ')),
+  tags: () => '',
+  cards: s => s.owned_all,
+  meta: s => `<span class="badge">${esc(s.set_code.toUpperCase())}</span><span class="badge">${s.released_at ? day(s.released_at) : 'Unreleased'}</span>`,
+  foot: s => `<span style="flex:1">${s.total_base ? meter(s.owned_base, s.total_base, 'Base set') : meter(s.owned_all, s.total_all, 'All printings')}</span>`,
+};
 // A deck group: its decks, in one list (no folders), with the group's own verbs; the rare ones in ⋯.
 KINDS.group = { ...KINDS.decks, title: 'Group', ph: 'Search this group (e.g. c:r)', folders: null, group: 'none',
   actions: [['new', 'New deck', 'btn-primary'], ['editgroup', 'Edit', ''], ['release', 'Release all decks…', '', 'more'], ['delgroup', 'Delete group…', 'danger', 'more']] };
@@ -289,10 +333,11 @@ const SHARED = {
   price: { label: 'Value', w: '84px', r: true, sort: 'value', phone: false, cell: r => `<span class="num">${money(r.total_value)}</span><span class="sub u-phonecards">${plural(KD.cards(r), 'card')}</span>` },
   changed: { label: 'Changed', w: '76px', wide: true, sort: 'updated_at', cell: r => day(r.updated_at) },
 };
-const SORTERS = { created_at: r => r.created_at || '', bkind: b => (BTYPES[b.batch_type] || [b.batch_type])[0], cards: r => KD.cards(r), value: r => r.total_value, updated_at: r => r.updated_at || '', format: d => FORMATS.findIndex(f => f[0] === d.format) + 1 || 99,
+const SORTERS = { released_at: s => s.released_at || '9999', cbase: s => pct(s.owned_base ?? s.owned_all, s.total_base || s.total_all) + s.owned_all / 1e6, call: s => pct(s.owned_all, s.total_all) + s.owned_all / 1e6, created_at: r => r.created_at || '', bkind: b => (BTYPES[b.batch_type] || [b.batch_type])[0], cards: r => KD.cards(r), value: r => r.total_value, updated_at: r => r.updated_at || '', format: d => FORMATS.findIndex(f => f[0] === d.format) + 1 || 99,
   state: d => STATES.findIndex(s => s[0] === d.state), need: c => (c.to_buy || 0) * 1000 + (c.on_order || 0), packs: c => c.packs, held: c => c.held, btype: b => b.binder_type || '' };
 const SORTS = { name: ['name', 'asc', 'Name'], value: ['value', 'desc', 'Value'], cards: ['cards', 'desc', 'Cards'], changed: ['updated_at', 'desc', 'Last changed'] };
 if (K === 'batches') { delete SORTS.value; delete SORTS.changed; SORTS.made = ['created_at', 'desc', 'Newest']; }
+if (K === 'sets') { for (const k of ['value', 'changed', 'cards']) delete SORTS[k]; Object.assign(SORTS, { released: ['released_at', 'desc', 'Newest'], completion: ['cbase', 'desc', 'Completion'] }); }
 
 const S = { view: 'list', q: '', group: KD.group, sort: KD.sort?.[0] || 'name', lsort: KD.sort?.[1] || 'name', ldir: KD.sort?.[2] || 'asc', open: new Set() };
 // The view and sort are kept per page, as the live pages keep them.
@@ -331,13 +376,18 @@ function groups(rows) {
   for (const r of loose) (by[g.key(r)] ||= []).push(r);
   const many = Object.keys(by).length > 1 || out.length;
   // A group with no fixed order (months) runs newest first.
-  for (const k of (g.order || Object.keys(by).sort().reverse()).filter(k => by[k])) out.push({ id: k, name: many || S.group !== 'none' ? g.name(k) : '', n: by[k].length, rows: sorted(by[k]) });
+  // A grouping may fold some of its groups (g.folded): they start closed, open with Show, and a search opens them all.
+  for (const k of (g.order || Object.keys(by).sort().reverse()).filter(k => by[k])) {
+    const fid = 'grp-' + k, canFold = !searching && g.folded?.(k), open = !canFold || S.open.has(fid);
+    out.push({ id: k, name: many || S.group !== 'none' ? g.name(k) : '', n: by[k].length, rows: open ? sorted(by[k]) : [],
+      end: `${g.end ? g.end(by[k]) : ''}${canFold ? `<button data-fold="${esc(fid)}" aria-expanded="${open}">${open ? 'Hide' : `Show ${by[k].length}`}</button>` : ''}` });
+  }
   return out;
 }
 function columns() { return ctl.resolve(KD.cols(), Object.fromEntries(KD.cols().map(k => [k, { ...(SHARED[k] || {}), ...(KD.own[k] || {}) }]))); }
 function renderTable(rows) {
   const gs = groups(rows), solo = gs.length === 1 && !gs[0].name;
-  return ctl.render({ ...(solo ? { rows: gs[0].rows } : { groups: gs }), cols: columns(), sort: S.lsort, dir: S.ldir, tags: KD.tags, phoneEnd: '84px',
+  return ctl.render({ ...(solo ? { rows: gs[0].rows } : { groups: gs }), cols: columns(), sort: S.lsort, dir: S.ldir, tags: KD.tags, phoneEnd: KD.phoneEnd || '84px', ...(KD.phoneCol ? { phoneCol: KD.phoneCol } : {}),
     lead: KD.lead || (() => ''), phoneLine: KD.phoneLine, rowClass: r => KD.cards(r) ? '' : 'empty0' });
 }
 function renderTiles(rows) {
@@ -345,7 +395,7 @@ function renderTiles(rows) {
     ${g.rows.length ? `<div class="itiles">${g.rows.map(r => `<a class="itile" href="${KD.link(r)}" data-i="${r.i}">
       <div class="top"><h3>${esc(r.name)}</h3>${KD.lead ? KD.lead(r) : ''}</div>
       ${KD.meta(r) ? `<div class="meta">${KD.meta(r)}</div>` : ''}${r.description ? `<div class="notes">${esc(r.description)}</div>` : ''}
-      <div class="foot"><span><b class="num">${KD.cards(r).toLocaleString()}</b> cards</span><span>${day(r.updated_at)}</span><span class="v num">${money(r.total_value)}</span></div></a>`).join('')}</div>` : ''}</section>`).join('')}</div>`;
+      <div class="foot">${KD.foot ? KD.foot(r) : `<span><b class="num">${KD.cards(r).toLocaleString()}</b> cards</span><span>${day(r.updated_at)}</span><span class="v num">${money(r.total_value)}</span>`}</div></a>`).join('')}</div>` : ''}</section>`).join('')}</div>`;
 }
 const EMPTY = {
   decks: 'A deck is a list of cards, built from your copies or planned to buy. Start blank, from a preconstructed decklist, or from a Jumpstart theme.',
@@ -491,7 +541,7 @@ function wire() {
       if (k === 'editgroup' || k === 'release' || k === 'delgroup') return openForm(k);
       if (k === 'new') return openForm(NEWFORM[K]);
       if (k === 'newgroup') return openForm('newgroup');
-      if (k === 'corners' || k === 'upload') { location.href = k + '.html'; return; } }
+      if (k === 'corners' || k === 'upload' || k === 'value') { location.href = (k === 'value' ? 'set-value' : k) + '.html'; return; } }
     const sortb = t.closest('[data-sort]');
     if (sortb) { const k = sortb.dataset.sort; S.ldir = S.lsort === k ? (S.ldir === 'asc' ? 'desc' : 'asc') : (['value', 'cards', 'updated_at', 'need', 'held', 'packs'].includes(k) ? 'desc' : 'asc'); S.lsort = k;
       S.sort = Object.entries(SORTS).find(([, [c, d]]) => c === k && d === S.ldir)?.[0] || S.sort; save(); return renderList(); }
@@ -529,7 +579,7 @@ const SAMPLES = {
 };
 let GROUPS = [], GROUP = null;
 
-Promise.all([fetch('data/indexes.json').then(r => r.json()), K === 'batches' ? fetch('data/batches.json').then(r => r.json()) : null]).then(([d, bt]) => {
+Promise.all([fetch('data/indexes.json').then(r => r.json()), K === 'batches' ? fetch('data/batches.json').then(r => r.json()) : K === 'sets' ? fetch('data/sets.json').then(r => r.json()) : null]).then(([d, bt]) => {
   GROUPS = SAMPLE ? SAMPLES.groups : d.groups;
   if (K === 'group') {
     GROUP = GROUPS.find(g => String(g.id) === params.get('g')) || GROUPS[0];
@@ -541,6 +591,8 @@ Promise.all([fetch('data/indexes.json').then(r => r.json()), K === 'batches' ? f
   } else if (K === 'batches') {
     // An unnamed batch takes its type and number, as the live page's Batch #id.
     ROWS = bt.batches.map(b => ({ ...b, name: b.name || `${btype(b)[0]} #${b.id}`, total_value: 0, updated_at: b.created_at }));
+  } else if (K === 'sets') {
+    ROWS = bt.sets.map(s => ({ ...s, name: s.set_name || s.set_code.toUpperCase(), total_value: 0, card_count: s.owned_all, updated_at: s.released_at }));
   } else if (K === 'cubes') {
     // A pack cube's colours are its packs' colours.
     ROWS = d.cubes.map(c => { const packs = d.decks.filter(x => x.cube_id === c.id);
