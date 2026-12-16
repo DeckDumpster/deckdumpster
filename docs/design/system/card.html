@@ -171,7 +171,7 @@ function render() {
   const parts = [['deck', 'in decks'], ['cube', 'in cubes'], ['binder', 'in binders'], ['box', 'in boxes'], ['order', 'on order'], ['unassigned', 'free']]
     .map(([k, l]) => [by(k), l]).filter(([n]) => n).map(([n, l]) => `${n} ${l}`);
   // No copies: the copies section is one line, and every printing is listed below it, cheapest first, to pick one to buy.
-  $('copies').hidden = !owned; $('browsebar').hidden = !owned; $('none').hidden = owned; $('printings').hidden = owned;
+  $('copies').hidden = !owned; $('browsebar').hidden = !owned; $('none').hidden = owned; $('printings').hidden = owned && !S.others;
   if (!owned) {
     const priced = P.filter(x => x.tcg != null);
     $('cstats').innerHTML = '';
@@ -184,8 +184,18 @@ function render() {
     $('lists').hidden = true;
     return renderPrice();
   }
-  $('cstats').innerHTML = `<b>${all.length}</b> ${all.length === 1 ? 'copy' : 'copies'} · <b>${P.length}</b> ${P.length === 1 ? 'printing' : 'printings'} · ${money(value)} · ${parts.join(' · ')}`;
-  $('copies').innerHTML = P.map((x, i) => printingRow(x, i) + x.copies.map((c, j) => DD.card.copyRow(c, `${i}.${j}`)).join('')).join('');
+  const mine = P.filter(x => x.copies.length).length;
+  $('cstats').innerHTML = `<b>${all.length}</b> ${all.length === 1 ? 'copy' : 'copies'} · <b>${mine}</b> ${mine === 1 ? 'printing' : 'printings'} · ${money(value)} · ${parts.join(' · ')}`;
+  // Other printings…: the printings you have none of, listed after your copies, to pick one to buy or add.
+  $('browse').textContent = S.others ? 'Hide other printings' : 'Other printings…';
+  if (S.others) {
+    const others = P.map((x, i) => [x, i]).filter(([x]) => !x.copies.length);
+    $('h-printings').textContent = 'Other printings';
+    $('prstats').innerHTML = others.length ? `<b>${others.length}</b> you have none of${others.some(([x]) => x.tcg == null) ? ' · prices load when you pick one' : ''}` : 'You have every printing';
+    $('prrows').innerHTML = others.map(([x, i]) => printingRow(x, i, { bare: true })).join('');
+    $('more-pr').hidden = !S.othersMore; $('more-pr').textContent = 'Show more';
+  }
+  $('copies').innerHTML = P.map((x, i) => !x.copies.length ? '' : printingRow(x, i) + x.copies.map((c, j) => DD.card.copyRow(c, `${i}.${j}`)).join('')).join('');
 
   // Lists that call for this card, and how each is filled.
   const L = CARD.lists || [];
@@ -252,8 +262,13 @@ function wire() {
   sheet = DD.sheetHost();
   $('add').onclick = () => act('add');
   $('more').onclick = e => menu(e.currentTarget, MORE());
-  $('browse').onclick = () => act('browse');
-  $('more-pr').onclick = () => { S.allPrintings = true; render(); };
+  // The first page of search_cards '!name is:unowned'; the page asks for more with its cursor.
+  $('browse').onclick = () => {
+    if (S.others) { S.others = false; return render(); }
+    if (S.loaded) { S.others = true; return render(); }
+    fetch(`data/card-${KEY}-others.json`).then(r => r.ok ? r.json() : { printings: [] }).then(d => { CARD.printings.push(...d.printings); S.loaded = S.others = true; S.othersMore = d.printings.length >= 12; render(); });
+  };
+  $('more-pr').onclick = () => { if (S.others) return toast('Loads the next page of printings you have none of'); S.allPrintings = true; render(); };
   $('range').onclick = e => { const b = e.target.closest('[data-r]'); if (b) { S.range = b.dataset.r; renderPrice(); } };
   document.addEventListener('click', e => {
     const go = e.target.closest('[data-go]');
