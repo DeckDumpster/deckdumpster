@@ -470,16 +470,33 @@ def test_order_detail_groups_and_sorts_from_the_menu_and_the_column_heads(page, 
     expect(names).to_have_text([sphinx, bolt])
 
 
-def test_order_detail_shows_its_cards_as_a_list_compact_rows_or_tiles(page):
+#: What the preview asks for; a List row's thumbnail asks for the /small/ one.
+IMAGE = "https://img.test/normal/bolt.jpg"
+
+
+def _peeks_at_the_row_with_an_image(page):
+    """Lightning Bolt has IMAGE; the Sphinx has an empty image_uri."""
+    _line(page, "Lightning Bolt").locator(".nm").hover()
+    expect(page.locator(".peek .frame img")).to_have_attribute("src", IMAGE)
+    _line(page, "Sphinx").locator(".nm").hover()
+    expect(page.locator(".peek")).to_have_count(0)
+
+
+def test_order_detail_shows_its_cards_as_a_list_compact_rows_or_tiles(page, server):
+    server.cards[0]["image_uri"] = IMAGE
     _open(page)
     height = lambda: page.locator(".ctable .trow").first.bounding_box()["height"]
     listed = height()
+    _peeks_at_the_row_with_an_image(page)
     page.click("#view [data-view=compact]")
     expect(page.locator(".ctable .trow")).to_have_count(2)
     assert height() < listed
+    _peeks_at_the_row_with_an_image(page)
     page.click("#view [data-view=grid]")
     expect(page.locator(".ctable")).to_have_count(0)
     expect(page.locator(".tile[data-i]")).to_have_count(2)
+    page.locator(".tile[data-i]").first.hover()
+    expect(page.locator(".peek")).to_have_count(0)
     page.locator(".tile[data-i]").first.click()
     expect(page.locator(".sheet .cardsheet")).to_be_visible()
 
@@ -570,7 +587,9 @@ def test_the_card_dropdown_looks_as_before_on_a_page_outside_the_tokens(browser,
     assert shown == TODAY
 
 
-def test_order_detail_on_a_phone_fits_keeps_its_actions_in_the_menu_and_one_price_a_row(page):
+def test_order_detail_on_a_phone_fits_keeps_its_actions_in_the_menu_and_one_price_a_row(
+        page, browser, server):
+    server.cards[0]["image_uri"] = IMAGE
     page.set_viewport_size({"width": 390, "height": 844})
     _open(page)
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
@@ -580,3 +599,22 @@ def test_order_detail_on_a_phone_fits_keeps_its_actions_in_the_menu_and_one_pric
         ["Receive 2", "Edit", "Add a card…", "Copy the card list", "Delete order…"])
     for row in page.locator(".ctable .trow").all():
         assert row.inner_text().count("$") == 1
+    # A mouse sees the card; a touch screen neither shows it nor asks for it.
+    page.keyboard.press("Escape")
+    expect(page.locator(".menu-list")).to_have_count(0)
+    _line(page, "Lightning Bolt").locator(".nm").hover()
+    expect(page.locator(".peek")).to_have_count(1)
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    touch = ctx.new_page()
+    asked = []
+    touch.on("request", lambda r: asked.append(r.url))
+    touch.route("**/*", server.answer)
+    _open(touch)
+    name = _line(touch, "Lightning Bolt").locator(".nm")
+    name.hover()
+    expect(touch.locator(".peek")).to_have_count(0)
+    assert IMAGE not in asked
+    name.tap()
+    expect(touch.locator(".sheet .cardsheet")).to_be_visible()
+    expect(touch.locator(".peek")).to_have_count(0)
+    ctx.close()

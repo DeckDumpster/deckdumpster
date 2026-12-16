@@ -10,7 +10,7 @@
   const esc = DD.esc, FIT = 0.95, MIN_ROWS_PER_COL = 12;
 
   function row(c, o = {}) {
-    return `<div class="crow${o.cls ? ' ' + o.cls : ''}" data-i="${c.i}" tabindex="0" title="${esc(o.title || c.name)}">
+    return `<div class="crow${o.cls ? ' ' + o.cls : ''}" data-i="${c.i}"${DD.peek.attr(c)} tabindex="0" title="${esc(o.title || c.name)}">
       <span class="qty num">${o.qty ?? c.qty}</span><span class="nm${o.nm ? ' ' + o.nm : ''}">${esc(c.name.split(' // ')[0])}</span>${DD.cost(c.mana_cost || '')}</div>`;
   }
 

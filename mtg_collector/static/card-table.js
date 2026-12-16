@@ -6,7 +6,8 @@
 
    A row has the search_cards shape, normalised: i (its index, for data-i), name, type_line,
    mana_cost, cmc, set (upper case), set_code (lower), cn, rarity, image_uri, tcg, ck, ck_url,
-   qty, owned.
+   qty, owned. A row with an image shows its card under a hovering pointer; peek: false on a row
+   that is not one card.
 
    DD.ctable.mount(host, options) draws the table into host and sorts it when a header is
    clicked; options are render's, plus sorters (by sort key, for the page's own columns) and
@@ -90,7 +91,7 @@
         const k = sortKey(c), on = o.sort === k;
         return `<span class="${classes(c)}">${c.nosort ? c.label : `<button type="button" data-sort="${k}"${on ? ` aria-sort="${o.dir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${c.label}${on ? `<span class="arrow">${o.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</button>`}</span>`;
       }).join('');
-    const row = c => `<div class="trow${o.sel?.has(c.i) ? ' sel' : ''}${o.rowClass ? ' ' + o.rowClass(c) : ''}" data-i="${c.i}" tabindex="0">${
+    const row = c => `<div class="trow${o.sel?.has(c.i) ? ' sel' : ''}${o.rowClass ? ' ' + o.rowClass(c) : ''}" data-i="${c.i}"${DD.peek.attr(c)} tabindex="0">${
       o.select ? `<span class="c-sel"><input type="checkbox" data-pick="${c.i}" ${o.sel.has(c.i) ? 'checked' : ''} aria-label="Select ${esc(c.name)}"></span>` : ''}${
       cols.map(col => `<span class="${classes(col)}${col.phone || col.key === o.phoneCol ? ' ph' : ''}">${col.cell(c, o)}</span>`).join('')}</div>`;
     const body = o.groups

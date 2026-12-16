@@ -7,6 +7,7 @@ The real page, scripts and styles come through the real page handler, as in
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from playwright.sync_api import expect
 
 from tests.test_empty_state import browser  # noqa: F401
 from tests.test_page_header import server  # noqa: F401
@@ -381,7 +382,15 @@ def test_a_price_is_shown_in_full_and_a_header_sum_in_whole_dollars(site):
 
 
 def test_a_row_opens_its_card(site):
+    # The dearest printing has no image; the next has one.
+    image = "https://img.test/normal/elf.jpg"
+    site.rows = [{**r, "image_uri": image if r["name"] == "Green Elf" else None} for r in ROWS]
     site.open()
+    rows = site.page.locator("#top .trow")
+    rows.filter(has_text="Green Elf").locator(".c-rarity").hover()
+    expect(site.page.locator(".peek .frame img")).to_have_attribute("src", image)
+    rows.first.locator(".c-rarity").hover()
+    expect(site.page.locator(".peek")).to_have_count(0)
     site.page.locator("#top .trow").first.locator(".c-rarity").click()
     site.page.wait_for_url("**/card/bbb/2")
 
