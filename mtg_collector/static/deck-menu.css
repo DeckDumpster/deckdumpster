@@ -1,0 +1,9 @@
+/* The decks list's ⋯ menu (components.js), in this page's colours until it is rebuilt. */
+.menu-list { min-width: 200px; background: #16213e; border: 1px solid #555; border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px #0006; }
+.menu-list a { display: flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 4px; color: #e0e0e0; text-decoration: none; }
+.menu-list a:focus-visible { background: #333; }
+@media (hover: hover) { .menu-list a:hover { background: #333; } }
+.popover { position: absolute; z-index: 55; }
+.scrim { position: fixed; inset: 0; z-index: 50; background: #0009; display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; max-width: 520px; padding: 16px 16px 24px; }
+.sheet .menu-list { border: 1px solid #555; }
