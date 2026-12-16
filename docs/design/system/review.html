@@ -64,6 +64,20 @@
 .item .acts { margin-top: var(--space-4); display: flex; gap: var(--space-2); align-items: center; }
 .item .acts .keys { margin-left: auto; font-size: var(--text-xs); color: var(--text-muted); }
 .item .acts .keys kbd { font-family: var(--font-mono); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 4px; }
+/* A candidate's thumbnail opens the compare sheet; on a desktop a hover shows it large first. */
+.cand .zoom { all: unset; cursor: zoom-in; display: block; border-radius: 4px; }
+.cand .zoom:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.peek { position: fixed; z-index: 50; width: 300px; pointer-events: none; border-radius: 12px; overflow: hidden; box-shadow: 0 12px 32px #000a; }
+.peek img { display: block; width: 100%; }
+.peek[hidden] { display: none; }
+.sheet:has(.cmp) { max-width: 760px; }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.cmp figure { margin: 0; min-width: 0; }
+.cmp img { width: 100%; aspect-ratio: 63 / 88; object-fit: cover; border-radius: 12px; display: block; background: var(--surface-2); }
+.cmp figcaption { margin-top: var(--space-2); font-size: var(--text-xs); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; }
+.cmpfoot { display: flex; gap: var(--space-2); align-items: center; margin-top: var(--space-3); }
+.cmpfoot .btn-primary { margin-left: auto; }
+@media (max-width: 599px) { .cmp { gap: var(--space-2); } .cmp img { border-radius: 8px; } .cmpfoot .btn-primary { flex: 1; } }
 .trace { margin-top: var(--space-4); font-family: var(--font-mono); font-size: var(--text-xs); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); white-space: pre-wrap; max-height: 280px; overflow: auto; color: var(--text-muted); }
 .trace b { color: var(--text); font-weight: var(--weight); }
 .state-note { padding: var(--space-6); text-align: center; color: var(--text-muted); }
@@ -131,6 +145,7 @@
 <div class="rv"><nav class="queue" id="queue" aria-label="Cards to review"></nav><main id="item"></main></div>
 
 <div class="popover" id="pop" hidden></div>
+<div class="peek" id="peek" hidden></div>
 <div class="toast-host" id="toasts"></div>
 
 <div class="dock" id="dock">
@@ -186,7 +201,7 @@ function renderQueue() {
 
 function candRow(c, j, x) {
   const p = { set: c.set_code.toUpperCase(), cn: c.collector_number, rarity: c.rarity, border_color: c.border_color, frame_effects: c.frame_effects, full_art: c.full_art, promo: c.promo };
-  return `<div class="cand" role="radio" tabindex="0" aria-checked="${(x.pick ?? 0) === j}" data-pick="${j}">${DD.frame({ name: c.name, rarity: c.rarity, set: p.set, image: c.image_uri.replace('/normal/', '/small/') }, { small: true })}
+  return `<div class="cand" role="radio" tabindex="0" aria-checked="${(x.pick ?? 0) === j}" data-pick="${j}"><button class="zoom" data-zoom="${j}" aria-label="Compare ${esc(c.set_name)} #${esc(c.collector_number)} with the photo" title="Compare with the photo">${DD.frame({ name: c.name, rarity: c.rarity, set: p.set, image: c.image_uri.replace('/normal/', '/small/') }, { small: true })}</button>
     <div class="what"><div class="sn"><b>${esc(c.name)}</b> <span class="muted">${esc(c.set_name)}</span></div><div class="meta">${DD.setmark(p)}${Q.treatments(p)}${c.artist ? `<span>${esc(c.artist)}</span>` : ''}</div></div>
     <span class="pr num">${c.price ? '$' + (+c.price).toFixed(2) : '—'}</span><span class="key">${j + 1}</span></div>`;
 }
@@ -216,12 +231,36 @@ function renderItem() {
     <form class="searchrow" data-form="search"><input class="field" name="q" placeholder="Another printing: name, or set and number" aria-label="Search for another printing" value=""><button class="btn">Search</button></form>
     ${TRACE ? `<div class="trace" style="grid-column:1/-1">${traceOf(x)}</div>` : ''}
     <div class="acts"><button class="btn btn-ghost" data-act="skip">${x.state === 'skipped' ? 'Unskip' : 'Skip'}</button><button class="btn btn-primary" data-act="confirm">${done ? 'Save change' : 'Confirm'}</button>
-      <span class="keys"><kbd>1</kbd>–<kbd>${Math.min(9, x.cands.length)}</kbd> pick · <kbd>F</kbd> finish · <kbd>Enter</kbd> confirm · <kbd>S</kbd> skip · <kbd>J</kbd>/<kbd>K</kbd> next, previous</span>
+      <span class="keys"><kbd>1</kbd>–<kbd>${Math.min(9, x.cands.length)}</kbd> pick · <kbd>F</kbd> finish · <kbd>Z</kbd> compare · <kbd>Enter</kbd> confirm · <kbd>S</kbd> skip · <kbd>J</kbd>/<kbd>K</kbd> next, previous</span>
       <button class="btn btn-icon" data-act="itemmore" aria-label="More for this photo" aria-haspopup="menu">⋯</button></div>
   </div>`;
 }
 function traceOf(x) {
   return `<b>OCR</b>\n  "${esc(x.ocr_name)}"  conf=${x.confidence.toFixed(3)}\n<b>Agent</b>\n  looked up “${esc(x.name)}”: ${x.cands.length} printing${x.cands.length === 1 ? '' : 's'}\n  ${esc(x.notes || 'no notes')}\n<b>[FINAL OUTPUT]</b>\n  ${esc(JSON.stringify({ name: x.name, set: x.cands[0]?.set_code, cn: x.cands[0]?.collector_number }))}\n<span class="muted">(mock: the real trace lists each OCR fragment with its box and the agent's steps)</span>`;
+}
+// Compare: the photo and one candidate side by side, large, to match the art against the card in hand; ‹ › steps through
+// the candidates and Pick this chooses the one in view. Opened by the thumbnail (a tap on a phone, a click on a desktop) or Z.
+let CMP = 0;
+const large = u => u.replace('/small/', '/large/').replace('/normal/', '/large/');
+function compare(j) {
+  const x = ITEMS[CUR], n = x.cands.length; CMP = (j + n) % n; const c = x.cands[CMP];
+  const p = { set: c.set_code.toUpperCase(), cn: c.collector_number, rarity: c.rarity, border_color: c.border_color, frame_effects: c.frame_effects, full_art: c.full_art, promo: c.promo };
+  DD.openSheet(sheet, `<div class="cmp"><figure><img src="${esc(x.standin)}" alt="The card in the photo"><figcaption>Your photo <span class="badge">stand-in</span></figcaption></figure>
+    <figure><img src="${esc(large(c.image_uri))}" alt="${esc(c.name)}, ${esc(c.set_name)}"><figcaption>${DD.setmark(p)}${Q.treatments(p)} <span class="muted">${esc(c.set_name)}${c.artist ? ' · ' + esc(c.artist) : ''}</span></figcaption></figure></div>
+    <div class="cmpfoot"><button class="btn btn-icon" data-cmp="-1" aria-label="Previous printing" ${n > 1 ? '' : 'disabled'}>‹</button><span class="muted num">${CMP + 1} of ${n}</span><button class="btn btn-icon" data-cmp="1" aria-label="Next printing" ${n > 1 ? '' : 'disabled'}>›</button>
+      <button class="btn btn-primary" data-cmppick>${(x.pick ?? 0) === CMP ? 'Picked' : 'Pick this'}</button></div>`);
+}
+// Desktop: a hover on a thumbnail shows the printing large beside the pointer, without a click.
+const fine = matchMedia('(pointer: fine)');
+function peek(e) {
+  const z = e.target.closest?.('.zoom'), pk = $('peek');
+  if (!z || !fine.matches) { pk.hidden = true; return; }
+  const c = ITEMS[CUR].cands[+z.dataset.zoom];
+  if (pk.dataset.u !== c.image_uri) { pk.innerHTML = `<img src="${esc(large(c.image_uri))}" alt="">`; pk.dataset.u = c.image_uri; }
+  pk.hidden = false;
+  const w = 300, h = 418, r = z.getBoundingClientRect();
+  pk.style.left = Math.min(innerWidth - w - 12, r.right + 12) + 'px';
+  pk.style.top = Math.max(60, Math.min(innerHeight - h - 12, r.top + r.height / 2 - h / 2)) + 'px';
 }
 function render() { renderHead(); renderQueue(); renderItem(); }
 
@@ -291,6 +330,9 @@ function wire() {
       x.state = 'processing'; render(); return toast('Reading the photo again'); }
     const q = t.closest('[data-go]'); if (q) return go(+q.dataset.go);
     const st = t.closest('[data-step]'); if (st) return go(CUR + +st.dataset.step);
+    const z = t.closest('[data-zoom]'); if (z) { e.stopPropagation(); $('peek').hidden = true; return compare(+z.dataset.zoom); }
+    const cm = t.closest('[data-cmp]'); if (cm) return compare(CMP + +cm.dataset.cmp);
+    if (t.closest('[data-cmppick]')) { ITEMS[CUR].pick = CMP; sheet.hidden = true; return renderItem(); }
     const p = t.closest('[data-pick]'); if (p) { ITEMS[CUR].pick = +p.dataset.pick; renderItem(); return $('item').querySelector('.cand[aria-checked="true"]')?.focus({ preventScroll: true }); }
     const f = t.closest('[data-finish]'); if (f && !f.disabled) { ITEMS[CUR].finish = f.dataset.finish; return renderItem(); }
     const a = t.closest('[data-act]'); if (a) { e.preventDefault(); e.stopPropagation(); return act(a.dataset.act, a); }
@@ -301,14 +343,23 @@ function wire() {
     if (e.target.matches?.('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
     const x = ITEMS[CUR];
     if (e.key === 'Escape') { $('pop').hidden = true; return; }
+    // In the compare sheet the arrows step through the printings and Enter picks the one in view.
+    if (!sheet.hidden && sheet.querySelector('.cmp')) { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); return compare(CMP + (e.key === 'ArrowRight' ? 1 : -1)); } if (e.key === 'Enter') { e.preventDefault(); x.pick = CMP; sheet.hidden = true; return renderItem(); } return; }
     if (!sheet.hidden) return;
     if (/^[1-9]$/.test(e.key) && x?.cands?.[+e.key - 1]) { x.pick = +e.key - 1; renderItem(); return; }
     if (e.key === 'Enter') { e.preventDefault(); return confirm(); }
     if (e.key === 's' || e.key === 'S') return skip();
+    if ((e.key === 'z' || e.key === 'Z') && x?.cands?.length) return compare(x.pick ?? 0);
     if (e.key === 'f' || e.key === 'F') { const fins = cand(x)?.finishes || []; if (fins.length > 1) { x.finish = fins[(fins.indexOf(x.finish) + 1) % fins.length]; renderItem(); } return; }
     if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); return go(CUR + 1); }
     if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); return go(CUR - 1); }
   });
+  // On a phone a swipe across the compare sheet steps through the printings, as ‹ › do.
+  let sx = null;
+  document.addEventListener('touchstart', e => { sx = e.target.closest('.cmp') ? e.touches[0].clientX : null; }, { passive: true });
+  document.addEventListener('touchend', e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 40) compare(CMP + (dx < 0 ? 1 : -1)); }, { passive: true });
+  document.addEventListener('mouseover', peek);
+  document.addEventListener('scroll', () => $('peek').hidden = true, { passive: true });
   phone.addEventListener('change', render);
 }
 
