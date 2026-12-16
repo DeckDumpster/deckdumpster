@@ -1,7 +1,8 @@
 """Local design server for the UI rebuild: serves docs/design/ and accepts
 inventory uploads.
 
-    python3 docs/design/system/serve.py            # http://127.0.0.1:8765/system/
+    python3 docs/design/system/serve.py                       # http://127.0.0.1:8765/system/
+    python3 docs/design/system/serve.py --host 192.168.x.y    # on that address, to open it from a phone
 
 GET  serves files under docs/design/.
 POST /system/inventory/census/<name>.json writes the body there. The census
@@ -56,4 +57,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    http.server.ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
+    import argparse
+    ap = argparse.ArgumentParser(description="Local design server.")
+    ap.add_argument("--host", default="127.0.0.1", help="address to bind (default loopback)")
+    ap.add_argument("--port", type=int, default=8765)
+    a = ap.parse_args()
+    print(f"http://{a.host}:{a.port}/system/", flush=True)
+    http.server.ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()
