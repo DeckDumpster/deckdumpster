@@ -69,7 +69,19 @@ def _create_deck(tenant: _Tenant, args: dict) -> dict:
 
 def _prepare_update_deck(args: dict) -> dict:
     return _refuse_unknown_keys(
-        args, "update_deck", ("id", "name", "description", "format", "deck_group"))
+        args, "update_deck",
+        ("id", "name", "description", "format", "deck_group", "commander_printing_id"))
+
+
+def _commander_oracle_id(conn, deck_id: int, printing_id: str) -> str:
+    """The oracle id of a printing whose card is on one of the deck's lines."""
+    printings = PrintingRepository(conn)
+    printing = printings.get(printing_id)
+    if printing is not None:
+        for line in _deck_view(DeckRepository(conn), deck_id)["lines"]:
+            if printings.get(line["printing_id"]).oracle_id == printing.oracle_id:
+                return printing.oracle_id
+    raise Refusal(f"commander_printing_id {printing_id} is not a card in this deck")
 
 
 def _update_deck(tenant: _Tenant, args: dict) -> dict:
@@ -80,6 +92,11 @@ def _update_deck(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
         repo = DeckRepository(conn)
         _require_deck(repo, deck_id)
+        if "commander_printing_id" in data:
+            printing_id = data["commander_printing_id"]
+            data["commander_oracle_id"] = (
+                None if printing_id is None
+                else _commander_oracle_id(conn, deck_id, printing_id))
         try:
             repo.update(deck_id, data)
         except ValueError as e:
@@ -317,14 +334,17 @@ TOOLS = (
         _create_deck),
     ToolSpec(
         "update_deck",
-        "Rename a deck, change its description or format, or move it to another group "
-        "(deck_group names an existing group, as in create_deck). Partial: an absent key "
-        "is left unchanged, and null (or an empty string) clears description or format, "
-        "or takes the deck out of its group. Its lines and reserved copies are "
-        "untouched. Returns what get_deck returns.",
+        "Rename a deck, change its description or format, move it to another group "
+        "(deck_group names an existing group, as in create_deck), or set its commander. "
+        "commander_printing_id must be a printing of a card in the deck, on any line; "
+        "the deck records it and the card's oracle id. Partial: an absent key "
+        "is left unchanged, and null (or an empty string) clears description, format or "
+        "the commander, or takes the deck out of its group. Its lines and reserved copies "
+        "are untouched. Returns what get_deck returns.",
         _object(
             {"id": _ID, "name": _STRING, "description": _NULLABLE_STRING,
-             "format": _NULLABLE_STRING, "deck_group": _NULLABLE_STRING},
+             "format": _NULLABLE_STRING, "deck_group": _NULLABLE_STRING,
+             "commander_printing_id": _NULLABLE_STRING},
             ("id",)),
         _update_deck, _prepare_update_deck),
     ToolSpec(

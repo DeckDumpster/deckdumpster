@@ -538,7 +538,8 @@ def test_update_deck_clears_with_either_null_or_an_empty_string(world):
     ({"name": "  "}, "name is required"),
     ({"deck_group": "nope"}, "deck group 'nope' does not exist"),
     ({"colour": "red"},
-     "unknown key 'colour'; update_deck takes id, name, description, format, deck_group"),
+     "unknown key 'colour'; update_deck takes id, name, description, format, deck_group, "
+     "commander_printing_id"),
 ])
 def test_a_refused_update_deck_changes_no_row(world, arguments, message):
     world.ok("create_group", name="Cube")
@@ -549,6 +550,75 @@ def test_a_refused_update_deck_changes_no_row(world, arguments, message):
     assert (world.snapshot(), _group_rows(world)) == before
 
 
+def _commander(deck):
+    return deck["commander_printing_id"], deck["commander_oracle_id"]
+
+
+def _commander_deck(world):
+    """A commander deck whose commander-to-be (``world.one``) is a mainboard line."""
+    deck = world.deck("Hosts of Mordor", format="commander")
+    world.ok("set_deck_lines", id=deck,
+             lines=[world.line(world.one), world.line(world.two, 2)])
+    return deck
+
+
+def test_update_deck_sets_the_commander_from_a_mainboard_line_and_every_read_returns_it(world):
+    deck = _commander_deck(world)
+    before = world.ok("get_deck", id=deck)
+    assert _commander(before["deck"]) == (None, None)
+    expected = world.one["printing_id"], world.one["oracle_id"]
+
+    set_ = world.ok("update_deck", id=deck, commander_printing_id=world.one["printing_id"])
+
+    assert _commander(set_["deck"]) == expected
+    assert set_["lines"] == before["lines"]
+    assert world.ok("update_deck", id=deck, name=set_["deck"]["name"])["deck"][
+        "commander_printing_id"] == expected[0]
+    found = world.ok("get_deck", id=deck)
+    assert _commander(found["deck"]) == expected
+    assert found["lines"] == before["lines"]
+    assert [_commander(d) for d in world.ok("list_decks")["decks"]] == [expected]
+    assert _commander(world.api("GET", f"/api/decks/{deck}")) == expected
+    assert [_commander(d) for d in world.api("GET", "/api/decks")] == [expected]
+
+
+def test_update_deck_clears_the_commander_with_null(world):
+    deck = _commander_deck(world)
+    world.ok("update_deck", id=deck, commander_printing_id=world.one["printing_id"])
+    cleared = world.ok("update_deck", id=deck, commander_printing_id=None)
+    assert _commander(cleared["deck"]) == (None, None)
+
+
+def test_update_deck_accepts_a_planned_card_as_commander(world):
+    deck = world.deck(format="commander")
+    world.plan(deck, world.one)
+    found = world.ok("update_deck", id=deck, commander_printing_id=world.one["printing_id"])
+    assert _commander(found["deck"]) == (world.one["printing_id"], world.one["oracle_id"])
+
+
+def test_update_deck_takes_any_printing_of_a_card_in_the_deck_as_commander(world):
+    deck = _commander_deck(world)
+    (reprint,), = mcp_world.query(
+        world.db, "SELECT printing_id FROM printings WHERE oracle_id != ? LIMIT 1",
+        (world.one["oracle_id"],))
+    mcp_world.execute(world.db, "UPDATE printings SET oracle_id = ? WHERE printing_id = ?",
+                      (world.one["oracle_id"], reprint))
+    found = world.ok("update_deck", id=deck, commander_printing_id=reprint)
+    assert _commander(found["deck"]) == (reprint, world.one["oracle_id"])
+    assert reprint not in [line["printing_id"] for line in found["lines"]]
+
+
+@pytest.mark.parametrize("printing", ["other", "unknown"])
+def test_a_commander_not_among_the_decks_cards_is_refused_and_changes_no_row(world, printing):
+    deck = _commander_deck(world)
+    printing_id = world.other["printing_id"] if printing == "other" else "no-such-printing"
+    before = world.snapshot()
+    assert world.refused(
+        "update_deck", id=deck, name="Renamed", commander_printing_id=printing_id
+    ) == f"commander_printing_id {printing_id} is not a card in this deck"
+    assert world.snapshot() == before
+
+
 def test_tools_list_carries_the_group_and_batch_schemas(world):
     schemas = {t["name"]: t["inputSchema"] for t in world.rpc("tools/list")["result"]["tools"]}
     expected = {
@@ -557,7 +627,8 @@ def test_tools_list_carries_the_group_and_batch_schemas(world):
         "create_group": ({"name", "description", "format"}, {"name"}),
         "update_group": ({"id", "name", "description", "format"}, {"id"}),
         "delete_group": ({"id", "decks"}, {"id", "decks"}),
-        "update_deck": ({"id", "name", "description", "format", "deck_group"}, {"id"}),
+        "update_deck": ({"id", "name", "description", "format", "deck_group",
+                         "commander_printing_id"}, {"id"}),
         "get_cards": ({"ids"}, {"ids"}),
         "list_decks": ({"group"}, set()),
     }
