@@ -1,4 +1,4 @@
-"""The box controls on the pages: both copy modals, and the two pickers that skip boxed copies.
+"""The box controls on the pages: both places a copy is filed, and the two pickers that skip boxed copies.
 
 The real pages in Chromium, with their API answered by the real handler over a
 seeded database, so each control is checked by what it leaves in the store.
@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.models import DECK_STATE_CONSTRUCTED
@@ -83,6 +83,21 @@ def _open_card_copy(page):
     page.wait_for_selector(".sheet .copysheet")
 
 
+def _open_collection_copy(page):
+    """The copy sheet of copy 1, and its "Put in…" sheet."""
+    page.goto(f"{ORIGIN}/collection")
+    page.locator("#vtbody .trow .nm").first.click()
+    page.locator('.copyrow[data-c="1"]').click()
+    page.locator('.copysheet [data-act="move"]').click()
+    page.wait_for_selector("select.copy-add-to-box")
+
+
+def _collection_shows(page, where):
+    """Each change closes the move sheet: once the copy sheet says where, open it again."""
+    expect(page.locator(".copysheet .facts")).to_contain_text(where)
+    page.locator('.copysheet [data-act="move"]').click()
+
+
 def _copy_one(page, selector):
     return page.locator(f'{selector}[data-copy-id="1"]')
 
@@ -96,23 +111,27 @@ def _until_place(page, db_path, selector, place):  # noqa: F811
 def test_a_copy_modal_boxes_a_copy_moves_it_and_takes_it_out(page, db_path):  # noqa: F811
     binder = make(db_path, "binders", "Rares")
     page.on("dialog", lambda d: d.accept("Shoebox") if d.type == "prompt" else d.accept())
-    page.goto(f"{ORIGIN}/collection")
-    page.locator(".collection-table tbody tr .card-name").first.click()
+    _open_collection_copy(page)
+    show = _collection_shows
 
     _copy_one(page, "select.copy-add-to-box").select_option("__new__")
-    _copy_one(page, "a.copy-remove-box").wait_for()
+    show(page, "Shoebox")
+    _copy_one(page, ".copy-remove-box").wait_for()
     [box] = query(db_path, "SELECT id, name FROM boxes")
     assert box["name"] == "Shoebox"
     assert places(db_path)[1] == (None, box["id"])
-    assert "Shoebox" in _copy_one(page, "a.copy-remove-box").locator("..").inner_text()
+    assert "Shoebox" in _copy_one(page, ".copy-remove-box").locator("..").inner_text()
 
     _copy_one(page, "select.copy-move-to-binder").select_option(str(binder))
-    _until_place(page, db_path, "a.copy-remove-binder", (binder, None))
+    show(page, "Rares")
+    _until_place(page, db_path, ".copy-remove-binder", (binder, None))
 
     _copy_one(page, "select.copy-move-to-box").select_option(str(box["id"]))
-    _until_place(page, db_path, "a.copy-remove-box", (None, box["id"]))
+    show(page, "Shoebox")
+    _until_place(page, db_path, ".copy-remove-box", (None, box["id"]))
 
-    _copy_one(page, "a.copy-remove-box").click()
+    _copy_one(page, ".copy-remove-box").click()
+    show(page, "Free")
     _until_place(page, db_path, "select.copy-add-to-box", (None, None))
 
 
@@ -192,7 +211,7 @@ def test_the_collection_bulk_assign_passes_over_boxed_copies(page, db_path):  # 
     box = make(db_path, "boxes", "Bulk")
     call(db_path, "POST", f"/api/boxes/{box}/cards", {"collection_ids": [2]})
     page.goto(f"{ORIGIN}/collection")
-    page.wait_for_selector(".collection-table tbody tr .card-name")
+    page.wait_for_selector("#vtbody .trow .nm")
 
     ids = page.evaluate("() => { selectedCards = new Set([0]); return getSelectedCollectionIds(); }")
 

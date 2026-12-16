@@ -9,7 +9,7 @@ render. Then closes the modal via the X button.
 
 def steps(harness):
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=15_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15_000)
 
     # Wait for the inline result count to render its new short format
     harness.wait_for_text("45 cards")
@@ -17,7 +17,7 @@ def steps(harness):
 
     # Click the result-count text to open the stats modal
     harness.click_by_selector("#status")
-    harness.wait_for_visible("#stats-modal-overlay.active", timeout=5_000)
+    harness.wait_for_visible("#stats-modal-content", timeout=5_000)
 
     # Modal heading + each section is present
     harness.assert_text_present("Result statistics")
@@ -36,7 +36,7 @@ def steps(harness):
     harness.screenshot("modal_open")
 
     # Close the modal via the X button
-    harness.click_by_selector("#stats-modal-close")
-    harness.wait_for_hidden("#stats-modal-overlay.active")
+    harness.press_key("Escape")
+    harness.wait_for_hidden("#stats-modal-content")
 
     harness.screenshot("final_state")

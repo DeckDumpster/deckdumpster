@@ -10,15 +10,15 @@ listener accumulation bug).
 
 def steps(harness):
     # Wait for collection to load.
-    harness.wait_for_visible("tr[data-idx]")
+    harness.wait_for_visible("#vtbody .trow")
     # Switch to grid view for direct card click handler.
     harness.click_by_selector("#view-grid-btn")
     # Click the first card in grid view to open the modal.
-    harness.click_by_selector(".sheet-card[data-idx]")
+    harness.click_by_selector("#vgrid .tile[data-i]")
     # Wait for modal to appear.
-    harness.wait_for_visible(".card-modal-overlay.active", timeout=5_000)
+    harness.wait_for_visible(".cardsheet", timeout=5_000)
     # Click the "Add" button to show the add form.
-    harness.click_by_selector("#modal-add-btn")
+    harness.click_by_selector(".sheet [data-act='add-one']")
     # Fill in purchase details for the first card.
     # The printing has two finishes, so one has to be chosen.
     harness.select_by_label("#add-finish", "Nonfoil")
@@ -28,13 +28,13 @@ def steps(harness):
     harness.click_by_selector("#add-confirm-btn")
     harness.screenshot("first_card_added")
     # Close the modal.
-    harness.click_by_selector(".card-modal-close")
+    harness.press_key("Escape")
     # Click the second card in grid view.
-    harness.click_by_selector(".sheet-card[data-idx]:nth-child(2)")
+    harness.click_by_selector("#vgrid .tile[data-i]:nth-child(2)")
     # Wait for the modal to reappear.
-    harness.wait_for_visible(".card-modal-overlay.active", timeout=5_000)
+    harness.wait_for_visible(".cardsheet", timeout=5_000)
     # Click "Add" again — this is the regression check.
-    harness.click_by_selector("#modal-add-btn")
+    harness.click_by_selector(".sheet [data-act='add-one']")
     # The form must appear. Fill in details for the second card.
     # The printing has two finishes, so one has to be chosen.
     harness.select_by_label("#add-finish", "Nonfoil")

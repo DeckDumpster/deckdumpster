@@ -78,6 +78,12 @@ def build_db(path: Path, pages: list[str] | None = None) -> None:
         conn.commit()
         conn.close()
         return
+    if pages == ["/collection"]:
+        import shots_collection  # beside this script
+        shots_collection.fill(conn)
+        conn.commit()
+        conn.close()
+        return
     seed = json.loads(SEED.read_text())
 
     def printing(ref: str) -> sqlite3.Row:

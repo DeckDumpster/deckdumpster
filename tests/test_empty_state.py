@@ -162,9 +162,10 @@ def test_the_set_value_action_focuses_the_set_search(browser_page):
 
 
 def test_clearing_a_collection_search_drops_the_query(browser_page):
+    """Collection is built from the design parts, whose empty state is components.css's."""
     browser_page.goto("/collection?q=zzzz")
-    _act(browser_page, "No matching cards yet.")
-    browser_page.wait_for_selector(".empty-state:has-text('No cards yet.')")
+    browser_page.locator(".empty", has_text="No cards match").get_by_role("button", name="Clear search").click()
+    browser_page.wait_for_selector(".empty:has-text('No cards yet.')")
     assert browser_page.input_value("#search-input") == ""
 
 

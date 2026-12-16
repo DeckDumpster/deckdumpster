@@ -2,7 +2,7 @@ start_page: /collection
 involves:
   - "skeleton rows .skeleton-row"
   - "shimmer cells .skeleton-cell"
-  - "collection table .collection-table"
+  - "collection table #vtbody .trow"
   - "column headers in skeleton thead th"
 fixture_data: {}
 notes: >

@@ -21,5 +21,5 @@ def steps(harness):
     harness.fill_by_placeholder("Search (e.g. t:creature c:r mv>=3)", "")
 
     # Error should be gone, cards should reload
-    harness.wait_for_visible(".collection-table", timeout=15000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15000)
     harness.screenshot("final_state")

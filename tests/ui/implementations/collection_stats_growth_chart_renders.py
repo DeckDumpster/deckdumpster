@@ -57,31 +57,28 @@ def steps(harness):
 
     # Reload so the collection list is served from the seeded DB.
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=15_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15_000)
     harness.wait_for_text("45 cards", timeout=15_000)
 
     # Open the result-stats modal from the inline result count.
     harness.click_by_selector("#status")
-    harness.wait_for_visible("#stats-modal-overlay.active", timeout=10_000)
+    harness.wait_for_visible("#stats-modal-content", timeout=10_000)
 
     # The growth section is the first section in the modal.
     harness.assert_text_present("Growth over time")
 
-    # The chart is fetched lazily when the modal opens, so wait for the canvas.
-    harness.wait_for_visible("#growth-chart-canvas", timeout=15_000)
+    # The chart is fetched lazily when the modal opens, so wait for the chart.
+    harness.wait_for_visible("#growth-chart svg", timeout=15_000)
     harness.assert_visible("#growth-range-pills")
 
     # Neither the empty state nor the fetch-failure state may be showing.
     harness.assert_text_absent("No acquisition history for the current filter")
     harness.assert_text_absent("Failed to load growth history")
 
-    # The canvas element exists in the markup even if Chart.js never drew, so
-    # assert against the live Chart instance. Datasets are arrays of {x, y}
-    # points (there is no labels array): dataset 0 is the card count, dataset 1
-    # is the value series.
+    # The page keeps the series it drew on #growth-chart; check what was drawn.
     chart = harness.page.evaluate(
         "(() => {"
-        "  const c = Chart.getChart('growth-chart-canvas');"
+        "  const c = (s => s && {data: {datasets: [s.counts, s.tcg_values].map(v => ({data: s.dates.map((x, i) => ({x, y: v[i]}))}))}})(document.getElementById('growth-chart')?.series);"
         "  if (!c) return null;"
         "  const ys = i => c.data.datasets[i].data.map(p => Number(p.y));"
         "  return {datasets: c.data.datasets.length,"
@@ -90,7 +87,7 @@ def steps(harness):
         "          maxValue: Math.max(...ys(1))};"
         "})()"
     )
-    assert chart is not None, "Chart.js never instantiated the growth chart"
+    assert chart is not None, "the growth chart never drew"
     assert chart["datasets"] == 2, f"expected count + value datasets, got {chart['datasets']}"
     # The chart opens on the 3M default, so the series is the 90-day window
     # (91 inclusive days) rather than the full 121 days seeded.

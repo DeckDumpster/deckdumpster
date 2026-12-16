@@ -57,46 +57,46 @@ def steps(harness):
     harness.db_exec(_SEED)
 
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=15_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15_000)
     harness.wait_for_text("45 cards", timeout=15_000)
 
     harness.click_by_selector("#status")
-    harness.wait_for_visible("#stats-modal-overlay.active", timeout=10_000)
-    harness.wait_for_visible("#growth-chart-canvas", timeout=15_000)
+    harness.wait_for_visible("#stats-modal-content", timeout=10_000)
+    harness.wait_for_visible("#growth-chart svg", timeout=15_000)
 
     # All five pills exist; 3M is the default selection.
     harness.assert_element_count("#growth-range-pills .price-range-pill", 5)
-    harness.assert_visible("#growth-range-pills .price-range-pill.active[data-range='90']")
-    harness.assert_element_count("#growth-range-pills .price-range-pill.active", 1)
+    harness.assert_visible("#growth-range-pills .price-range-pill[aria-pressed='true'][data-range='90']")
+    harness.assert_element_count("#growth-range-pills .price-range-pill[aria-pressed='true']", 1)
 
     # 6M and 1Y exceed the seeded span, so exactly those two are disabled.
-    harness.assert_element_count("#growth-range-pills .price-range-pill.disabled", 2)
-    harness.assert_visible("#growth-range-pills .price-range-pill.disabled[data-range='180']")
-    harness.assert_visible("#growth-range-pills .price-range-pill.disabled[data-range='365']")
+    harness.assert_element_count("#growth-range-pills .price-range-pill[disabled]", 2)
+    harness.assert_visible("#growth-range-pills .price-range-pill[disabled][data-range='180']")
+    harness.assert_visible("#growth-range-pills .price-range-pill[disabled][data-range='365']")
 
     # 1M, 3M and ALL remain selectable.
-    harness.assert_element_count("#growth-range-pills .price-range-pill:not(.disabled)", 3)
+    harness.assert_element_count("#growth-range-pills .price-range-pill:not([disabled])", 3)
     harness.screenshot("pills_initial")
 
     # Widening to ALL moves the active marker and redraws over the full span.
     # The pill class flips before the fetch resolves, so wait on the chart data.
     harness.click_by_selector("#growth-range-pills .price-range-pill[data-range='0']")
     harness.page.wait_for_function(
-        "() => { const c = Chart.getChart('growth-chart-canvas');"
+        "() => { const c = (s => s && {data: {datasets: [s.counts, s.tcg_values].map(v => ({data: s.dates.map((x, i) => ({x, y: v[i]}))}))}})(document.getElementById('growth-chart')?.series);"
         "        return c && c.data.datasets[0].data.length === 121; }",
         timeout=15_000,
     )
-    harness.assert_visible("#growth-range-pills .price-range-pill.active[data-range='0']")
-    harness.assert_element_count("#growth-range-pills .price-range-pill.active", 1)
+    harness.assert_visible("#growth-range-pills .price-range-pill[aria-pressed='true'][data-range='0']")
+    harness.assert_element_count("#growth-range-pills .price-range-pill[aria-pressed='true']", 1)
 
     # Narrowing to 1M is served from the payload already held.
     harness.click_by_selector("#growth-range-pills .price-range-pill[data-range='30']")
     harness.page.wait_for_function(
-        "() => { const c = Chart.getChart('growth-chart-canvas');"
+        "() => { const c = (s => s && {data: {datasets: [s.counts, s.tcg_values].map(v => ({data: s.dates.map((x, i) => ({x, y: v[i]}))}))}})(document.getElementById('growth-chart')?.series);"
         "        return c && c.data.datasets[0].data.length === 31; }",
         timeout=15_000,
     )
-    harness.assert_visible("#growth-range-pills .price-range-pill.active[data-range='30']")
+    harness.assert_visible("#growth-range-pills .price-range-pill[aria-pressed='true'][data-range='30']")
 
     # A greyed-out range cannot be selected at all: .disabled sets
     # pointer-events: none, so the click never reaches 1Y and 1M stays active.
@@ -104,15 +104,15 @@ def steps(harness):
     # correctly refuses to click an element that cannot receive pointer events.)
     pointer_events = harness.page.eval_on_selector(
         "#growth-range-pills .price-range-pill[data-range='365']",
-        "el => getComputedStyle(el).pointerEvents",
+        "el => el.disabled",
     )
-    assert pointer_events == "none", (
-        f"disabled 1Y pill is still clickable (pointer-events: {pointer_events})"
+    assert pointer_events is True, (
+        f"disabled 1Y pill is still clickable (disabled: {pointer_events})"
     )
-    harness.assert_visible("#growth-range-pills .price-range-pill.active[data-range='30']")
-    harness.assert_element_count("#growth-range-pills .price-range-pill.active", 1)
+    harness.assert_visible("#growth-range-pills .price-range-pill[aria-pressed='true'][data-range='30']")
+    harness.assert_element_count("#growth-range-pills .price-range-pill[aria-pressed='true']", 1)
 
     # The chart is still rendered after the updates.
-    harness.assert_visible("#growth-chart-canvas")
+    harness.assert_visible("#growth-chart svg")
 
     harness.screenshot("final_state")

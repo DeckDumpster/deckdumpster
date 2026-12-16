@@ -10,22 +10,23 @@ without navigating away.
 
 def steps(harness):
     # start_page: /collection
-    harness.wait_for_visible(".card-cell", timeout=5_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=5_000)
     # Filter down to the target card so click_by_text is unambiguous.
     harness.fill_by_placeholder("Search (e.g. t:creature c:r mv>=3)", "Beast-Kin")
     harness.press_key("Enter")
     harness.wait_for_text("Beast-Kin Ranger", timeout=5_000)
     harness.click_by_text("Beast-Kin Ranger")
     # Modal opens and loads copies asynchronously.
-    harness.wait_for_visible(".card-modal-overlay")
-    harness.wait_for_visible("#copies-container .copy-section", timeout=5_000)
-    harness.assert_text_present("Nonfoil Near Mint")
+    harness.wait_for_visible(".cardsheet")
+    harness.wait_for_visible(".copyrow", timeout=5_000)
+    harness.click_by_selector(".copyrow >> nth=0")
+    assert "Non-foil" in harness.page.inner_text(".copysheet .facts")
     harness.screenshot("modal_open_nonfoil")
     # Flip finish to foil — handler PUTs /api/collection/3, then
-    # loadModalCopies(card) + fetchCollection() refresh in place.
+    # reloads the copies and the rows in place.
+    harness.click_by_selector(".copysheet [data-act='edit']")
     harness.select_by_label(".change-finish-select", "Foil")
     # The same modal should now show the updated copy header.
-    harness.wait_for_text("Foil Near Mint", timeout=5_000)
-    harness.assert_visible(".card-modal-overlay")
-    harness.assert_text_absent("Nonfoil Near Mint")
+    harness.page.wait_for_function("() => /Finish\\s+Foil/.test(document.querySelector('.copysheet .facts').innerText)", timeout=5_000)
+    harness.assert_visible(".copysheet")
     harness.screenshot("final_state")

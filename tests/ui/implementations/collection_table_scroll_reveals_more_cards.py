@@ -9,11 +9,11 @@ confirming virtual scroll updates rendered rows on scroll.
 def steps(harness):
     # Navigate to collection page
     harness.navigate("/collection")
-    harness.wait_for_visible("#vtbody tr[data-idx]", timeout=5_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=5_000)
 
     # Capture the first card name before scrolling
     first_card = harness.page.evaluate(
-        "document.querySelector('#vtbody tr[data-idx] .card-name')?.textContent"
+        "document.querySelector('#vtbody .trow .nm')?.textContent"
     )
     harness.screenshot("before_scroll")
 
@@ -23,7 +23,7 @@ def steps(harness):
 
     # Verify the visible cards changed after scrolling
     new_first_card = harness.page.evaluate(
-        "document.querySelector('#vtbody tr[data-idx] .card-name')?.textContent"
+        "document.querySelector('#vtbody .trow .nm')?.textContent"
     )
     assert new_first_card != first_card, (
         f"Expected different cards after scroll, but still showing '{first_card}'"

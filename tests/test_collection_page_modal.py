@@ -1,4 +1,4 @@
-"""The collection page opens a card in the shared card modal, not a modal of its own.
+"""The collection page is built from the design system's shared parts.
 
 Tier 1 -- the served page is read through the real handler, and the page's
 script runs in Chromium with its API answered by `page.route`, as
@@ -10,6 +10,7 @@ To run: uv run pytest tests/test_collection_page_modal.py -v
 import contextlib
 import http.client
 import json
+import re
 import threading
 from functools import partial
 from pathlib import Path
@@ -38,7 +39,12 @@ COPY = {"id": 5, "printing_id": "p-bolt", "status": "owned", "finish": "nonfoil"
         "status_allows_delete": True}
 
 
-def test_the_served_collection_page_uses_the_shared_modal_and_has_none_of_its_own(tmp_path):
+#: What /api/card says of the printing and the collection row does not.
+DETAIL = {"oracle_text": "Lightning Bolt deals 3 damage to any target.",
+          "flavor_text": "The sparkmage shrieked."}
+
+
+def test_the_served_collection_page_is_built_from_the_design_systems_parts(tmp_path):
     handler = partial(BoundCrackPackHandler, None, str(STATIC), str(tmp_path / "nodb.sqlite"))
     httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -56,9 +62,10 @@ def test_the_served_collection_page_uses_the_shared_modal_and_has_none_of_its_ow
             httpd.server_close()
         thread.join(timeout=5)
 
-    assert "shared-card-modal" in body and ".js" in body
-    assert 'src="/static/shared-card-modal' in body
-    assert 'id="card-modal-overlay"' not in body
+    loaded = re.findall(r'(?:src|href)="/static/([\w-]+)(?:\.[0-9a-f]+)?\.(css|js)"', body)
+    assert {("tokens", "css"), ("components", "css"), ("components", "js"),
+            ("card-parts", "js"), ("card-table", "js")} <= set(loaded)
+    assert not {n for n, _ in loaded} & {"shared-card-modal", "shared-card-table"}
 
 
 #: Query strings /api/collection was asked with, per test.
@@ -85,6 +92,10 @@ def _fulfill(route):
         printing = {**CARD, "finishes": json.loads(CARD["finishes"]), "tcg_price": None, "ck_price": None,
                     "copies": [{**COPY, "status_history": [], "value": None}]}
         out = {"card": CARD, "printing_id": "p-bolt", "printings": [printing], "cubes": []}
+    elif path == "/api/card/p-bolt":
+        out = {**CARD, **DETAIL}
+    elif path.startswith("/api/price-history/"):
+        out = {}
     elif path == "/api/settings":
         out = {}
     elif path == "/api/ingest2/search-card":
@@ -97,7 +108,7 @@ def _fulfill(route):
     elif path == "/api/ingest2/usage-stats":
         out = {"usage": {m: {"input": 0, "output": 0} for m in ("haiku", "sonnet", "opus")},
                "estimated_cost_usd": 0}
-    elif path.startswith("/api/") and path != "/api/price-history":
+    elif path.startswith("/api/"):
         out = []
     else:
         out = None
@@ -143,72 +154,89 @@ def page(browser):
     p.on("pageerror", lambda e: errors.append(str(e)))
     p.route("**/*", _fulfill)
     p.goto("https://collection.test/collection")
-    p.wait_for_selector(".collection-table tbody tr .card-name")
+    p.locator("#vtbody .trow .nm").first.wait_for()
     yield p
     assert not errors, errors
     ctx.close()
 
 
-def test_opening_a_collection_card_shows_the_shared_modal_with_its_collection_controls(page):
-    page.locator(".collection-table tbody tr .card-name").first.click()
-
-    page.wait_for_selector(".card-modal-overlay.active")
-    overlay = page.locator(".card-modal-overlay")
-    assert overlay.count() == 1
-    assert overlay.locator('[data-filter-type="set"]').count() == 1
-    assert overlay.locator("#modal-want-btn").count() == 1
-    assert overlay.locator("#modal-add-btn").count() == 1
-    page.wait_for_selector(".card-modal-overlay.active #copies-container .copy-section")
+def _open_card(page, i=0):
+    """Tap the i-th row's name: the shared card sheet."""
+    page.locator(f'#vtbody .trow[data-i="{i}"] .nm').click()
+    page.locator(".cardsheet").wait_for()
 
 
-def test_the_close_button_escape_and_the_backdrop_each_close_the_modal(page):
+def _open_copy(page, copy=5, row=0):
+    """The copy sheet of one copy under "Your copies"."""
+    _open_card(page, row)
+    page.locator(f'.copyrow[data-c="{copy}"]').click()
+    page.locator(".copysheet").wait_for()
+
+
+def _menu(page, button):
+    """Open the copy sheet's menu under `button` and return its items."""
+    page.locator(f'.copysheet [data-act="{button}"]').click()
+    items = page.locator('[role="menu"] [role="menuitem"]')
+    items.first.wait_for()
+    return items
+
+
+def _dispose(page, label):
+    _menu(page, "status").filter(has_text=label).click()
+    page.locator(".dispose-btn").click()
+
+
+def test_opening_a_collection_card_shows_the_card_sheet_and_a_copy_opens_the_copy_sheet(page):
+    _open_card(page)
+
+    sheet = page.locator(".sheet")
+    assert sheet.count() == 1
+    expect(sheet.locator('a[title="Search s:m10"]').first).to_be_visible()
+    expect(sheet.locator('[data-act="want-one"]')).to_be_visible()
+    expect(sheet.locator('[data-act="add-one"]').first).to_be_visible()
+    sheet.locator('.copyrow[data-c="5"]').click()
+    for act in ("status", "edit", "copymore", "move"):
+        expect(page.locator(f'.copysheet [data-act="{act}"]')).to_be_visible()
+
+
+def test_escape_and_the_backdrop_each_close_the_card_sheet(page):
     for close in (
-        lambda: page.locator(".card-modal-close").click(),
         lambda: page.keyboard.press("Escape"),
-        lambda: page.locator(".card-modal-overlay").click(position={"x": 5, "y": 5}),
+        lambda: page.locator(".scrim").click(position={"x": 5, "y": 5}),
     ):
-        page.locator(".collection-table tbody tr .card-name").first.click()
-        page.wait_for_selector(".card-modal-overlay.active")
+        _open_card(page)
         close()
-        page.wait_for_selector(".card-modal-overlay.active", state="detached")
+        page.wait_for_selector(".sheet", state="detached")
 
 
-def test_clicking_the_set_in_the_modal_closes_it_and_filters_the_search(page):
-    page.locator(".collection-table tbody tr .card-name").first.click()
-    page.wait_for_selector(".card-modal-overlay.active")
+def test_clicking_the_set_in_the_card_sheet_searches_the_collection_for_it(page):
+    _open_card(page)
 
-    page.locator('.card-modal-overlay [data-filter-type="set"]').click()
+    page.locator('.cardsheet a[title="Search s:m10"]').first.click()
 
-    page.wait_for_selector(".card-modal-overlay.active", state="detached")
-    assert page.locator("#search-input").input_value() == "s:m10"
-
-
-def _offered(page):
-    select = page.locator(".card-modal-overlay.active #copies-container .dispose-select")
-    select.wait_for()
-    return select.locator("option").evaluate_all(
-        "opts => opts.map(o => o.value).filter(Boolean)")
+    page.wait_for_url("**/collection?q=s%3Am10")
+    expect(page.locator("#search-input")).to_have_value("s:m10")
+    assert page.locator(".sheet").count() == 0
 
 
-def test_a_sold_copy_offers_going_back_to_owned_in_the_card_modal(page, monkeypatch):
+def test_a_sold_copy_offers_going_back_to_owned_in_the_copy_sheet(page, monkeypatch):
     monkeypatch.setitem(COPY, "status", "sold")
     monkeypatch.setitem(COPY, "allowed_statuses", ["owned"])
     monkeypatch.setitem(COPY, "status_allows_delete", False)
+    _open_copy(page)
 
-    page.locator(".collection-table tbody tr .card-name").first.click()
+    assert _menu(page, "status").all_inner_texts() == ["Back to owned"]
+    page.keyboard.press("Escape")
+    assert "Delete copy…" not in _menu(page, "copymore").all_inner_texts()
 
-    assert _offered(page) == ["owned"]
-    assert page.locator(".card-modal-overlay.active .delete-copy-btn").count() == 0
 
-
-def test_the_card_modal_offers_exactly_what_the_server_says_a_copy_may_become(page, monkeypatch):
+def test_the_copy_sheet_offers_exactly_what_the_server_says_a_copy_may_become(page, monkeypatch):
     monkeypatch.setitem(COPY, "status", "listed")
     monkeypatch.setitem(COPY, "allowed_statuses", ["owned", "sold"])
     monkeypatch.setitem(COPY, "status_allows_delete", False)
+    _open_copy(page)
 
-    page.locator(".collection-table tbody tr .card-name").first.click()
-
-    assert _offered(page) == ["owned", "sold"]
+    assert _menu(page, "status").all_inner_texts() == ["Unlist", "Sold"]
 
 
 def _open_copy(page):
@@ -235,15 +263,12 @@ def test_card_detail_offers_a_removed_copy_back_and_shows_the_servers_refusal(pa
     expect(page.locator(".toast")).to_have_text(refusal)
 
 
-def test_the_card_modals_copy_summary_names_a_sold_copys_status(page, monkeypatch):
+def test_the_card_sheets_copy_row_names_a_sold_copys_status(page, monkeypatch):
     monkeypatch.setitem(COPY, "status", "sold")
     monkeypatch.setitem(COPY, "allowed_statuses", ["owned"])
+    _open_card(page)
 
-    page.locator(".collection-table tbody tr .card-name").first.click()
-
-    status = page.locator(".card-modal-overlay.active #modal-copies-container .copy-status")
-    status.wait_for()
-    assert status.inner_text() == "Sold"
+    assert "sold" in page.locator('.copyrow[data-c="5"]').inner_text().lower()
 
 
 def test_removing_a_held_card_from_an_order_shows_the_servers_refusal(page):
@@ -275,17 +300,13 @@ def test_a_cube_held_copy_names_its_cube_and_offers_release_instead_of_a_deck(pa
         route.fulfill(status=200, content_type="application/json", body="{}")
 
     page.route("**/api/cubes/7/release", release)
-    page.locator(".collection-table tbody tr .card-name").first.click()
-    copies = page.locator(".card-modal-overlay.active #copies-container")
-    copies.locator(".copy-section").wait_for()
+    _open_copy(page)
+    assert page.locator(".copysheet a[data-go]").inner_text() == "Vintage <Cube>"
+    page.locator('.copysheet [data-act="move"]').click()
 
-    link = copies.locator('a[href="/cubes/7"]')
-    assert link.inner_text() == "Vintage <Cube>"
-    assert copies.locator(".copy-add-to-deck, .copy-add-to-binder").count() == 0
-
+    assert page.locator(".copy-add-to-deck, .copy-add-to-binder, .copy-add-to-box").count() == 0
     with page.expect_response("**/api/cubes/7/release"):
-        copies.locator(".copy-release-cube").click()
-
+        page.locator(".copy-release-cube").click()
     assert posts == [("https://collection.test/api/cubes/7/release", {"copy_ids": [5]})]
 
 
@@ -308,18 +329,13 @@ def test_card_detail_names_the_holding_cube_and_releases_from_it(page, monkeypat
 
 def test_a_collection_row_names_and_links_its_cube(page, monkeypatch):
     _hold(monkeypatch)
-    page.goto("https://collection.test/collection")
+    monkeypatch.setitem(CARD, "location", {"kind": "cube", "id": 7, "name": "Vintage <Cube>"})
+    page.reload()
 
-    link = page.locator('.collection-table tbody tr a[href="/cubes/7"]')
-    link.wait_for()
-
-    assert link.inner_text() == "Vintage <Cube>"
-
-
-def _cube_select(page):
-    select = page.locator("#cube-filter")
-    select.locator('option[value="8"]').wait_for(state="attached")
-    return select
+    for where in (".c-location a", ".c-name a.tag.cube"):
+        link = page.locator(f'#vtbody {where}[href="/cubes/7"]')
+        link.wait_for()
+        assert link.inner_text() == "Vintage <Cube>"
 
 
 def _asked_for(page, act):
@@ -329,61 +345,17 @@ def _asked_for(page, act):
     return parse_qs(urlparse(asked.value.url).query).get("q", [""])[0]
 
 
-def test_choosing_a_cube_writes_its_term_into_the_query_and_the_url(page):
-    select = _cube_select(page)
-    bar = page.locator("#search-input")
-
-    assert _asked_for(page, lambda: select.select_option("8")) == "cube:8"
-    assert bar.input_value() == "cube:8"
-    page.wait_for_function("() => new URLSearchParams(location.search).get('q') === 'cube:8'")
-
-    page.reload()
-    page.wait_for_function("() => document.getElementById('cube-filter').value === '8'")
-    assert ASKED[-1]["q"] == ["cube:8"]
-
-    assert _asked_for(page, lambda: _cube_select(page).select_option("*")) == "is:cubed"
-    assert _asked_for(page, lambda: page.locator("#cube-filter").select_option("")) == ""
-    assert bar.input_value() == ""
-
-
-@pytest.mark.parametrize("typed,chosen", [
-    ('t:instant o:"deals (3) damage"', 't:instant o:"deals (3) damage" cube:8'),
-    ("t:instant cube:7", "t:instant cube:8"),
-    ('cube="Vintage cube" t:instant', "t:instant cube:8"),
-    ("t:elf or t:goblin", "(t:elf or t:goblin) cube:8"),
-])
-def test_choosing_a_cube_keeps_the_rest_of_the_typed_query(page, typed, chosen):
-    select = _cube_select(page)
-    _asked_for(page, lambda: page.locator("#search-input").fill(typed))
-
-    assert _asked_for(page, lambda: select.select_option("8")) == chosen
-
-
-def test_the_cube_select_shows_the_cube_term_typed_into_the_query(page):
-    select = _cube_select(page)
-    bar = page.locator("#search-input")
-
-    for typed, shown in (("cube:8 t:elf", "8"), ("is:cubed", "*"), ("-is:cubed", ""),
-                         ('cube:"Vintage <Cube>"', "7"), ("cube:paup", "8"), ("cube=Pauper", "8"),
-                         ("cube:*", "*"), ("cube:8 or t:elf", ""), ("t:elf", "")):
-        _asked_for(page, lambda: bar.fill(typed))
-        assert select.input_value() == shown, typed
-
-
-def test_a_cube_name_that_picks_out_no_one_cube_can_still_be_cleared(page):
-    select = _cube_select(page)
-    _asked_for(page, lambda: page.locator("#search-input").fill("t:elf cube:u"))
-
-    assert select.input_value() == ""
-    assert _asked_for(page, lambda: select.select_option("")) == "t:elf"
-
-
 def test_a_value_no_suggestion_matches_is_typed_without_a_page_error(page):
     bar = page.locator("#search-input")
     bar.fill("deck:zzz")
     # Coming back to the bar asks for the same token's suggestions again.
     bar.blur()
     bar.focus()
+
+
+def _more(page, item):
+    page.locator("#more-menu-btn").click()
+    page.get_by_role("menuitem", name=item).click()
 
 
 def test_bulk_add_to_deck_leaves_out_the_copies_a_cube_holds(page):
@@ -399,9 +371,10 @@ def test_bulk_add_to_deck_leaves_out_the_copies_a_cube_holds(page):
         route.fulfill(status=200, content_type="application/json", body="{}")
 
     page.route("**/api/decks/3/cards", assign)
-    page.locator("#more-menu-btn").click()
-    page.locator("#toggle-multiselect-btn").click()
-    page.locator(".collection-table tbody tr .row-sel-cb").check()
+    page.reload()
+    page.locator("#vtbody .trow .nm").wait_for()
+    _more(page, "Select cards")
+    page.locator("#vtbody [data-pick]").check()
     page.locator("#sel-deck-btn").click()
     page.locator("#assign-deck-select").select_option("3")
     with page.expect_response("**/api/decks/3/cards"):
@@ -410,7 +383,7 @@ def test_bulk_add_to_deck_leaves_out_the_copies_a_cube_holds(page):
     assert posted[0]["collection_ids"] == [6]
 
 
-def test_a_saved_view_keeps_the_chosen_cube_and_applying_it_filters_again(page):
+def test_a_saved_view_keeps_a_typed_cube_term_and_applying_it_filters_again(page):
     saved = []
 
     def views(route):
@@ -425,20 +398,20 @@ def test_a_saved_view_keeps_the_chosen_cube_and_applying_it_filters_again(page):
     page.route("**/api/views/1", lambda route: route.fulfill(
         status=200, content_type="application/json", body=json.dumps(saved[0])))
     page.on("dialog", lambda dialog: dialog.accept("Pauper only"))
-    select = page.locator("#cube-filter")
-    select.locator('option[value="8"]').wait_for(state="attached")
-    select.select_option("8")
+    bar = page.locator("#search-input")
+    assert _asked_for(page, lambda: bar.fill("cube:8")) == "cube:8"
 
     page.locator("#more-menu-btn").click()
     with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/views")):
-        page.locator("text=Save Current Query as View").click()
-    page.locator('#view-select option[value="1"]').wait_for(state="attached")
+        page.locator("#save-view").click()
+    page.wait_for_selector("#save-view", state="detached")
     assert json.loads(saved[0]["filters_json"]) == {"q": "cube:8"}
 
-    _asked_for(page, lambda: select.select_option(""))
+    _asked_for(page, lambda: bar.fill(""))
+    page.locator("#more-menu-btn").click()
 
     assert _asked_for(page, lambda: page.locator("#view-select").select_option("1")) == "cube:8"
-    assert select.input_value() == "8"
+    expect(bar).to_have_value("cube:8")
 
 
 @pytest.mark.parametrize("action,endpoint", [
@@ -515,8 +488,8 @@ def _open_add_form(page, where):
     else:
         # The rows were fetched before the test set the card's finishes.
         page.reload()
-        page.locator(".collection-table tbody tr .card-name").first.click()
-        page.locator("#modal-add-btn").click()
+        _open_card(page)
+        page.locator('.sheet [data-act="add-one"]').last.click()
 
 
 ADD_FORMS = ["card detail", "collection"]
@@ -563,14 +536,24 @@ def test_an_add_takes_every_wishlist_entry_it_fulfilled_off_the_collection_page(
                if route.request.method != "POST" else route.fulfill(
                    status=200, content_type="application/json", body=json.dumps(
                        {"id": 9, "fulfilled_wishlist_id": 1, "fulfilled_wishlist_ids": [1, 2]})))
-    _open_add_form(page, "collection")
-    count = page.locator("#wishlist-toggle-btn")
-    assert count.text_content() == "Wishlist (2)"
+
+    def count():
+        page.locator("#more-menu-btn").click()
+        label = page.get_by_role("menuitem", name="Wishlist").text_content()
+        page.keyboard.press("Escape")
+        return label
+
+    page.reload()
+    page.locator("#vtbody .trow .nm").wait_for()
+    assert count() == "Wishlist (2)"
+    _open_card(page)
+    page.locator('.sheet [data-act="add-one"]').last.click()
 
     page.locator("#add-confirm-btn").click()
     page.wait_for_selector(".add-collection-form", state="detached")
+    page.keyboard.press("Escape")
 
-    assert count.text_content() == "Wishlist (0)"
+    assert count() == "Wishlist (0)"
 
 
 _BADGE = """() => {
@@ -801,40 +784,44 @@ def test_a_query_suggestion_already_known_is_offered_while_the_rest_are_still_lo
 
 
 def _toggle(page, *keys):
-    page.locator("#cols-btn").click()
+    wide = page.locator("#cols-btn").is_visible()
+    if wide:
+        page.locator("#cols-btn").click()
+    else:
+        _more(page, "Columns…")
     for key in keys:
-        page.locator(f'label[for="cc-{key}"]').click()
-    # The drawer's backdrop, away from the drawer on the right, closes it.
-    page.locator("#col-drawer-backdrop").click(position={"x": 5, "y": 5})
+        page.locator(f'.chip[data-col="{key}"]').click()
+    page.keyboard.press("Escape")
 
 
 def test_the_column_picker_offers_status_and_location_on_by_default(page):
     page.locator("#cols-btn").click()
 
     for key, label in (("status", "Status"), ("location", "Location")):
-        assert page.locator(f'label[for="cc-{key}"]').inner_text() == label
-        assert page.locator(f"#cc-{key}").is_checked()
+        chip = page.locator(f'.chip[data-col="{key}"]')
+        assert chip.inner_text() == label
+        assert chip.get_attribute("aria-pressed") == "true"
 
 
 def test_a_column_choice_saved_before_status_and_location_existed_gains_them_once(page):
     page.evaluate("""localStorage.clear();
         localStorage.setItem('collectionCols', JSON.stringify(['name', 'price']))""")
     page.reload()
-    page.wait_for_selector(".collection-table tbody tr .card-name")
-    headers = page.locator(".collection-table thead th[data-col]")
-    assert [h.get_attribute("data-col") for h in headers.all()] == ["name", "price", "status", "location"]
+    page.locator("#vtbody .trow .nm").wait_for()
+    headers = page.locator("#main .chead [data-sort]")
+    assert [h.get_attribute("data-sort") for h in headers.all()] == ["name", "price", "status", "location"]
 
     _toggle(page, "location")
     page.reload()
-    page.wait_for_selector(".collection-table tbody tr .card-name")
+    page.locator("#vtbody .trow .nm").wait_for()
 
-    assert [h.get_attribute("data-col") for h in headers.all()] == ["name", "price", "status"]
+    assert [h.get_attribute("data-sort") for h in headers.all()] == ["name", "price", "status"]
 
 
 def _on_a_phone(page):
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload()
-    page.wait_for_selector(".collection-table tbody tr .card-name")
+    page.locator("#vtbody .trow .nm").wait_for()
 
 
 def test_a_phone_shows_status_and_location_under_the_card_name(page, monkeypatch):
@@ -842,7 +829,7 @@ def test_a_phone_shows_status_and_location_under_the_card_name(page, monkeypatch
     monkeypatch.setitem(CARD, "status", "owned")
     _on_a_phone(page)
 
-    line = page.locator('#vtbody td[data-col="name"] .card-where')
+    line = page.locator("#vtbody .c-name .under.u-tablet")
     assert line.inner_text() == "Owned \u00b7 Trade binder"
     box = line.bounding_box()
     assert box["x"] + box["width"] <= 390
@@ -850,7 +837,7 @@ def test_a_phone_shows_status_and_location_under_the_card_name(page, monkeypatch
 
     _toggle(page, "status", "location")
 
-    assert page.locator("#vtbody .card-where").count() == 0
+    assert page.locator("#vtbody .under.u-tablet").count() == 0
 
 
 def test_a_phone_drops_the_two_columns_it_already_says_under_the_name(page, monkeypatch):
@@ -860,57 +847,63 @@ def test_a_phone_drops_the_two_columns_it_already_says_under_the_name(page, monk
     width = "document.documentElement.scrollWidth"
 
     for key in ("status", "location"):
-        assert not page.locator(f'.collection-table th[data-col="{key}"]').is_visible()
-        assert not page.locator(f'#vtbody td[data-col="{key}"]').is_visible()
+        assert not page.locator(f"#vtbody .trow > .c-{key}").is_visible()
     with_them = page.evaluate(width)
     _toggle(page, "status", "location")
 
     assert with_them <= page.evaluate(width)
 
 
+MIXED = {"kind": "mixed", "id": None, "name": "mixed", "places": [
+    {"kind": "binder", "id": 2, "name": "Trade binder", "count": 2},
+    {"kind": "unassigned", "id": None, "name": "Unassigned", "count": 1}]}
+
+
 def test_a_phone_says_mixed_once_when_status_and_location_both_differ(page, monkeypatch):
-    monkeypatch.setitem(CARD, "location", {"kind": "mixed", "id": None, "name": "mixed"})
+    monkeypatch.setitem(CARD, "location", MIXED)
     monkeypatch.setitem(CARD, "status", "mixed")
     _on_a_phone(page)
 
-    assert page.locator("#vtbody .card-where").inner_text() == "mixed"
+    assert page.locator("#vtbody .under.u-tablet").inner_text() == "Mixed \u00b7 2 places"
 
 
 def test_a_wide_screen_leaves_status_and_location_to_their_columns(page, monkeypatch):
     monkeypatch.setitem(CARD, "location", {"kind": "deck", "id": 3, "name": "Burn"})
     monkeypatch.setitem(CARD, "status", "owned")
     page.reload()
-    page.wait_for_selector(".collection-table tbody tr .card-name")
+    page.locator("#vtbody .trow .nm").wait_for()
 
-    assert not page.locator("#vtbody .card-where").is_visible()
+    assert not page.locator("#vtbody .under.u-tablet").is_visible()
 
 
-@pytest.mark.parametrize("location, href", [
-    ({"kind": "deck", "id": 3, "name": "Burn"}, "/decks/3"),
-    ({"kind": "cube", "id": 7, "name": "Vintage <Cube>"}, "/cubes/7"),
-    ({"kind": "binder", "id": 2, "name": 'The "Good" Binder'}, "/binders/2"),
-    ({"kind": "box", "id": 5, "name": "Shoebox"}, "/boxes/5"),
-    ({"kind": "order", "id": 1, "name": "Card Shop #A-1"}, "/orders/1"),
-    ({"kind": "unassigned", "id": None, "name": "Unassigned"}, None),
-    ({"kind": "mixed", "id": None, "name": "mixed"}, None),
+@pytest.mark.parametrize("location, text, href", [
+    ({"kind": "deck", "id": 3, "name": "Burn"}, "Burn", "/decks/3"),
+    ({"kind": "cube", "id": 7, "name": "Vintage <Cube>"}, "Vintage <Cube>", "/cubes/7"),
+    ({"kind": "binder", "id": 2, "name": 'The "Good" Binder'}, 'The "Good" Binder', "/binders/2"),
+    ({"kind": "box", "id": 5, "name": "Shoebox"}, "Shoebox", "/boxes/5"),
+    ({"kind": "order", "id": 1, "name": "Card Shop #A-1"}, "In the mail \u00b7 Card Shop #A-1", "/orders/1"),
+    ({"kind": "unassigned", "id": None, "name": "Unassigned"}, "Unassigned", None),
+    (MIXED, "Mixed \u00b7 2 places", None),
 ], ids=lambda v: v["kind"] if isinstance(v, dict) else "")
-def test_a_location_cell_links_to_the_holder(page, monkeypatch, location, href):
+def test_a_location_cell_links_to_the_holder(page, monkeypatch, location, text, href):
     monkeypatch.setitem(CARD, "location", location)
     monkeypatch.setitem(CARD, "status", "owned")
     page.reload()
 
-    cell = page.locator('#vtbody td[data-col="location"]')
-    assert cell.inner_text() == location["name"]
-    assert page.locator('#vtbody td[data-col="status"]').inner_text() == "Owned"
+    cell = page.locator("#vtbody .trow > .c-location")
+    expect(cell).to_have_text(text)
+    assert page.locator("#vtbody .trow > .c-status").inner_text() == "Owned"
     links = cell.locator("a")
     assert [a.get_attribute("href") for a in links.all()] == ([href] if href else [])
+    if location["kind"] == "mixed":
+        assert cell.locator("[title]").get_attribute("title") == "2\u00d7 Trade binder\n1\u00d7 Unassigned"
 
 
 def test_choosing_the_location_header_sorts_on_the_server(page):
     ASKED.clear()
 
     with page.expect_response(lambda r: "sort=location" in r.url):
-        page.locator('.collection-table th[data-col="location"]').click()
+        page.locator('#main .chead [data-sort="location"]').click()
 
     assert ASKED[-1]["sort"] == ["location"]
 
@@ -930,23 +923,20 @@ def test_a_change_in_the_modal_updates_the_row_where_the_reader_is(page):
 
     page.route("**/api/collection?*", rows)
     page.reload()
-    page.wait_for_selector(".collection-table tbody tr .card-name")
+    page.locator("#vtbody .trow .nm").first.wait_for()
     # Past the first window, so the row on screen came from a later one.
     page.evaluate("window.scrollTo(0, document.body.scrollHeight * 0.6)")
     page.wait_for_function(
-        "() => [...document.querySelectorAll('#vtbody tr[data-idx]:not([data-pending])')]"
-        ".some(tr => +tr.dataset.idx > 300)")
-    page.locator('#vtbody tr[data-idx="360"] .card-name').click()
-    select = page.locator(".card-modal-overlay.active #copies-container .dispose-select")
-    select.select_option("listed")
+        "() => [...document.querySelectorAll('#vtbody .trow[data-i]:not([data-pending])')]"
+        ".some(row => +row.dataset.i > 300)")
+    _open_copy(page, row=360)
+    _menu(page, "status").filter(has_text="Listed").click()
     before = page.evaluate("window.scrollY")
     placed.update(name="Trade binder", kind="binder", id=2)
 
-    page.locator(".card-modal-overlay.active #copies-container .dispose-btn").click()
+    page.locator(".dispose-btn").click()
 
-    page.wait_for_function(
-        "() => document.querySelector('#vtbody tr[data-idx=\"360\"] td[data-col=\"location\"]')"
-        "?.innerText === 'Trade binder'")
+    expect(page.locator('#vtbody .trow[data-i="360"] > .c-location')).to_have_text("Trade binder")
     assert page.evaluate("window.scrollY") == before
 
 
@@ -966,13 +956,12 @@ def test_assigning_a_copy_to_a_binder_in_the_modal_updates_its_row(page):
 
     page.route("**/api/binders/2/cards", assign)
     page.reload()
-    page.locator("#vtbody tr[data-idx='0'] .card-name").click()
+    _open_copy(page)
+    page.locator('.copysheet [data-act="move"]').click()
 
-    page.locator(".card-modal-overlay.active .copy-add-to-binder").select_option("2")
+    page.locator(".copy-add-to-binder").select_option("2")
 
-    page.wait_for_function(
-        """() => document.querySelector('#vtbody td[data-col="location"]')"""
-        "?.innerText === 'Trade binder'")
+    expect(page.locator("#vtbody .trow > .c-location")).to_have_text("Trade binder")
 
 
 def test_a_change_in_the_modal_redraws_the_grid_where_the_reader_is(page):
@@ -989,17 +978,18 @@ def test_a_change_in_the_modal_redraws_the_grid_where_the_reader_is(page):
     page.route("**/api/collection?*", rows)
     page.reload()
     page.locator("#view-grid-btn").click()
-    page.wait_for_selector("#vgrid [data-idx='0']")
+    page.wait_for_selector("#vgrid [data-i='0']")
     page.evaluate("window.scrollTo(0, 3000)")
-    page.wait_for_function("() => !document.querySelector(\"#vgrid [data-idx='0']\")")
+    page.wait_for_function("() => !document.querySelector(\"#vgrid [data-i='0']\")")
     page.evaluate(
-        "[...document.querySelectorAll('#vgrid [data-idx]')]"
+        "[...document.querySelectorAll('#vgrid [data-i]')]"
         ".find(el => el.getBoundingClientRect().top > 200).click()")
-    page.locator(".card-modal-overlay.active #copies-container .dispose-select").select_option("listed")
+    page.locator('.copyrow[data-c="5"]').click()
+    _menu(page, "status").filter(has_text="Listed").click()
     before = page.evaluate("window.scrollY")
     held["image_uri"] = "https://img.test/relisted.jpg"
 
-    page.locator(".card-modal-overlay.active #copies-container .dispose-btn").click()
+    page.locator(".dispose-btn").click()
 
     page.wait_for_selector("#vgrid img[src*='relisted']", state="attached")
     assert page.evaluate("window.scrollY") == before
@@ -1018,17 +1008,194 @@ def test_a_change_that_takes_a_row_out_of_the_result_removes_it_and_its_selectio
         }))
 
     page.route("**/api/collection?*", rows)
-    page.locator("#more-menu-btn").click()
-    page.locator("#toggle-multiselect-btn").click()
-    page.wait_for_selector("#vtbody tr[data-idx='4'] .card-name")
-    page.locator(".sel-all-cb").check()
-    page.locator("#vtbody tr[data-idx='4'] .card-name").click()
-    page.locator(".card-modal-overlay.active #copies-container .dispose-select").select_option("sold")
+    _more(page, "Select cards")
+    page.wait_for_selector("#vtbody .trow[data-i='4'] .nm")
+    page.locator("[data-selall]").check()
+    _open_copy(page, row=4)
+    _menu(page, "status").filter(has_text="Sold").click()
     held["total"] = 4
 
-    page.locator(".card-modal-overlay.active #copies-container .dispose-btn").click()
+    page.locator(".dispose-btn").click()
 
-    page.wait_for_selector("#vtbody tr[data-idx='4']", state="detached")
-    assert page.locator("#vtbody tr[data-idx]").count() == 4
-    assert page.locator("#vtbody tr[data-pending]").count() == 0
-    assert not page.locator(".sel-all-cb").is_checked()
+    page.wait_for_selector("#vtbody .trow[data-i='4']", state="detached")
+    assert page.locator("#vtbody .trow").count() == 4
+    assert page.locator("#vtbody .trow[data-pending]").count() == 0
+    assert not page.locator("[data-selall]").is_checked()
+
+
+# ── The design-system page ──
+
+
+def test_the_search_box_is_the_only_filter(page):
+    assert page.locator("#cube-filter").count() == 0
+    assert page.locator("#toolbar select").count() == 0
+
+    page.locator("#more-menu-btn").click()
+    assert [s.get_attribute("id") for s in page.locator("select").all()] == ["view-select"]
+    page.get_by_role("menuitem", name="Select cards").click()
+    page.locator("#vtbody [data-pick]").check()
+    for button, ids in (("#sel-deck-btn", {"view-select", "assign-deck-select", "assign-deck-zone"}),
+                        ("#sel-binder-btn", {"view-select", "assign-binder-select"})):
+        page.locator(button).click()
+        assert {s.get_attribute("id") for s in page.locator("select").all()} <= ids
+        page.keyboard.press("Escape")
+
+
+def test_compact_list_and_grid_show_lines_table_rows_and_tiles(page):
+    page.locator("#view-compact-btn").click()
+    expect(page.locator("#main .ctable.compact .trow")).to_have_count(1)
+    assert page.locator("#main .trow .thumb").count() == 0
+
+    page.locator("#view-table-btn").click()
+    expect(page.locator("#main .ctable:not(.compact) .trow .thumb")).to_have_count(1)
+
+    page.locator("#view-grid-btn").click()
+    expect(page.locator("#main .tiles .tile")).to_have_count(1)
+    shown = page.locator("#grid-size .stepper span")
+    start = int(shown.inner_text())
+    page.get_by_role("button", name="Fewer a row").click()
+    assert int(shown.inner_text()) == start - 1
+    assert page.locator("#vgrid").get_attribute("style") == f"--gcols:{start - 1}"
+    page.get_by_role("button", name="More a row").click()
+    assert int(shown.inner_text()) == start
+
+
+@pytest.mark.parametrize("view, entry", [("table", ".trow .nm"), ("compact", ".trow .nm"), ("grid", ".tile")])
+def test_a_tap_on_a_card_in_any_view_opens_the_card_sheet(page, view, entry):
+    page.locator(f"#view-{view}-btn").click()
+
+    page.locator(f"#main {entry}").first.click()
+
+    expect(page.locator(".cardsheet")).to_be_visible()
+
+
+def test_the_card_sheet_shows_the_printings_rules_and_flavor_from_the_card_read(page):
+    assert not set(DETAIL) & set(CARD)
+
+    _open_card(page)
+
+    assert page.locator(".cardsheet .rules").inner_text() == DETAIL["oracle_text"]
+    assert page.locator(".cardsheet .flavor").inner_text() == DETAIL["flavor_text"]
+
+
+def test_a_printing_with_no_flavor_text_has_no_flavor_line(page, monkeypatch):
+    monkeypatch.setitem(DETAIL, "flavor_text", None)
+
+    _open_card(page)
+
+    assert page.locator(".cardsheet .flavor").count() == 0
+
+
+def test_flipping_a_double_faced_card_drops_the_front_faces_flavor(page, monkeypatch):
+    monkeypatch.setitem(CARD, "layout", "transform")
+    monkeypatch.setitem(CARD, "name", "Delver of Secrets // Insectile Aberration")
+    page.reload()
+    _open_card(page)
+    expect(page.locator(".cardsheet .flavor")).to_have_count(1)
+
+    page.locator('.cardsheet [data-act="flip"]').click()
+
+    expect(page.locator(".cardsheet h2").first).to_contain_text("Insectile Aberration")
+    assert page.locator(".cardsheet .flavor").count() == 0
+
+
+def _rows(page, rows, **envelope):
+    def fulfill(route):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(
+            {"rows": rows, "total": len(rows), "total_qty": len(rows), "total_value": 0,
+             "limit": 250, "offset": 0, **envelope}))
+
+    page.route("**/api/collection?*", fulfill)
+
+
+_CONTRAST = """el => {
+  const rgb = c => c.match(/[\\d.]+/g).map(Number);
+  const lum = c => c.slice(0, 3).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+    .reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+  let node = el, back;
+  for (; node; node = node.parentElement) {
+    back = rgb(getComputedStyle(node).backgroundColor);
+    if (back.length === 3 || back[3] === 1) break;
+  }
+  const [a, b] = [lum(rgb(getComputedStyle(el).color)), lum(back)].sort((x, y) => y - x);
+  return (a + .05) / (b + .05);
+}"""
+
+
+def _collection_of_thirty(browser, theme, width, height):
+    ctx = browser.new_context(viewport={"width": width, "height": height})
+    ctx.add_init_script(f"localStorage.setItem('dd-theme', '{theme}')")
+    p = ctx.new_page()
+    p.route("**/*", _fulfill)
+    rows = [{**CARD, "status": "owned", "location": {"kind": "unassigned", "id": None, "name": "Unassigned"}}
+            for _ in range(30)]
+    rows[3] = {**rows[3], "status": "mixed", "location": MIXED}
+    _rows(p, rows, total_qty=10704, total_value=6767.65)
+    p.goto("https://collection.test/collection")
+    p.locator("#vtbody .trow .nm").first.wait_for()
+    return ctx, p
+
+
+_ABOVE_FOLD = """() => [...document.querySelectorAll('#vtbody .trow')].filter(row =>
+  row.getBoundingClientRect().top >= 0 && row.querySelector('.nm').getBoundingClientRect().bottom <= innerHeight).length"""
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_both_themes_are_readable_and_keep_the_list_above_the_fold(browser, theme):
+    ctx, p = _collection_of_thirty(browser, theme, 1440, 813)
+    html = p.locator("html")
+    assert html.get_attribute("data-theme") == (theme if theme == "light" else None)
+    background = p.evaluate("getComputedStyle(document.body).backgroundColor")
+    assert (background == "rgb(15, 16, 18)") == (theme == "dark"), background
+    assert p.locator("#vtbody .nm").first.evaluate(_CONTRAST) >= 4.5
+    assert p.locator("#search-input").evaluate(_CONTRAST) >= 4.5
+
+    assert p.evaluate(_ABOVE_FOLD) >= 12
+    boxes = [el.bounding_box() for el in p.locator("#toolbar > :visible").all()]
+    assert max(b["y"] for b in boxes) < min(b["y"] + b["height"] for b in boxes), "toolbar wraps"
+    toolbar = p.locator("#toolbar").bounding_box()
+    assert p.locator("#vtbody .trow").first.bounding_box()["y"] >= toolbar["y"] + toolbar["height"]
+    ctx.close()
+
+    ctx, p = _collection_of_thirty(browser, theme, 390, 780)
+    assert p.evaluate(_ABOVE_FOLD) >= 8
+    expect(p.locator("#status")).to_have_text("10,704 cards, $6,767.65")
+    ctx.close()
+
+
+def test_every_column_starts_where_its_header_does(page):
+    plain = {**CARD, "status": "owned", "tcg_price": "1.00", "ck_price": "0.50",
+             "location": {"kind": "unassigned", "id": None, "name": "Unassigned"}}
+    long = {**plain, "name": "Asmoranomardicadaistinaculdacar, the Underworld Cookbook's Own Chef " * 2,
+            "finish": "foil", "tcg_price": None, "ck_price": None}
+    _rows(page, [plain, long])
+    page.reload()
+    expect(page.locator("#vtbody .trow")).to_have_count(2)
+    lefts = "cells => cells.map(c => Math.round(c.getBoundingClientRect().left))"
+
+    header = page.locator("#main .chead > span").evaluate_all(lefts)
+
+    for row in page.locator("#vtbody .trow").all():
+        assert row.locator(":scope > span").evaluate_all(lefts) == header
+
+
+def test_a_phone_never_scrolls_sideways_holds_every_header_action_and_one_price(page, monkeypatch):
+    monkeypatch.setitem(CARD, "tcg_price", "12.50")
+    monkeypatch.setitem(CARD, "ck_price", "4.25")
+    monkeypatch.setitem(CARD, "name", "Asmoranomardicadaistinaculdacar " * 3)
+    _on_a_phone(page)
+
+    for view in ("table", "compact", "grid"):
+        page.locator(f"#view-{view}-btn").click()
+        assert page.evaluate("document.documentElement.scrollWidth") <= 390, view
+        if view != "grid":
+            row = page.locator("#vtbody .trow").first.inner_text()
+            assert row.count("$") == 1, (view, row)
+
+    page.locator("#view-table-btn").click()
+    page.locator("#more-menu-btn").click()
+    sheet = page.locator(".sheet")
+    for item in ("Wishlist (0)", "Select cards", "Columns…", "Save Current Query as View"):
+        expect(sheet.get_by_text(item)).to_be_visible()
+    expect(sheet.get_by_role("group", name="Image display")).to_be_visible()
+    expect(sheet.locator("#view-select")).to_be_visible()

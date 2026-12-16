@@ -33,7 +33,7 @@ def steps(harness):
     # Search for the card owned in both finishes.
     harness.fill_by_placeholder("Search (e.g. t:creature c:r mv>=3)", "Scrawling Crawler")
     # Default table view groups by finish: a foil row and a non-foil row.
-    harness.wait_for_visible("tr[data-idx]", timeout=15_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15_000)
 
     # Regression guard: the foil price must appear. Before the fix both rows
     # showed the non-foil price ($3.00) and $99.00 never rendered. Waiting on
@@ -43,5 +43,5 @@ def steps(harness):
     # The non-foil row still shows the non-foil price.
     harness.assert_text_present("$3.00")
     # Exactly two rows (foil + non-foil grouping).
-    harness.assert_element_count("tr[data-idx]", 2)
+    harness.assert_element_count("#vtbody .trow", 2)
     harness.screenshot("final_state")
