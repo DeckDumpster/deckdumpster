@@ -71,6 +71,10 @@ def build_db(path: Path, pages: list[str] | None = None) -> None:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     init_db(conn)
+    # As a served database is. Left in another mode, a page's first two requests race to
+    # switch it, one is refused as locked, and the capture is of a page still loading.
+    conn.commit()
+    conn.execute("PRAGMA journal_mode = WAL")
     own = page_fills(Path(__file__).resolve().parent)
     alone = {urlsplit(page).path for page in pages or []}
     if len(alone) == 1 and (path := next(iter(alone))) in own:
