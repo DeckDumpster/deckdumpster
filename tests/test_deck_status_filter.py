@@ -1877,6 +1877,19 @@ def test_setting_the_split_on_an_idea_deck_sets_the_plan(world, visit):
     assert _split(world) == split
 
 
+def test_setting_the_split_releases_an_idea_decks_surplus_basics(world, visit):
+    _split_world(world, "idea")
+    world.plan(("bolt", 1, "mainboard"), ("opt", 1, "mainboard"), ("mountain", 30, "mainboard"))
+    held = world.own("mountain", "mainboard", n=30)
+    split = _split(world)
+    assert split["Mountain"] < 30
+    page = visit()
+    _edit_on_stats(page).click()
+    _toast(page, "Basics set:")
+    assert [copy for copy, _ in world.held()] == held[:split["Mountain"]]
+    assert {name: _planned(world)[name] for name in split} == split
+
+
 @pytest.mark.parametrize("plan", [True, False])
 def test_setting_the_split_on_a_constructed_deck_takes_free_copies_and_plans_the_rest(world, visit, plan):
     _split_world(world, "constructed")

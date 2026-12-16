@@ -1211,7 +1211,8 @@ class DeckBuilderService:
         copies only, and the answer is how many of each it holds that came out short.
 
         With ``plan_shortfall`` (the deck page's split) every count named is applied,
-        even one the deck already totals; only a constructed deck takes copies; and a
+        even one the deck already totals; only a constructed deck takes copies (surplus
+        held ones are still released in every state); and a
         shortfall on a deck with no plan starts one: what it holds, plus what it lacks.
         Raises ``CardRefused`` when the deck would pass 100 cards."""
         deck = self.repo.get(deck_id)

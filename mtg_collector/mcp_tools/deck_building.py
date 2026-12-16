@@ -253,9 +253,9 @@ TOOLS = (
     ToolSpec(
         "set_basic_lands",
         "Make a deck's mainboard hold exactly this many of each basic land named; a basic "
-        "not named is left as it is. A constructed deck takes free owned copies for more "
-        "and releases copies past the count; any other deck changes only its plan. A "
-        "shortfall stays on the plan as cards to buy.",
+        "not named is left as it is. Copies a deck holds past the count are released. A "
+        "constructed deck takes free owned copies for more; any other deck takes none. "
+        "A shortfall stays on the plan as cards to buy.",
         _object({"id": _ID, **{name: _BASIC_COUNT for name in _BASIC_NAMES}}, ("id",)),
         _set_basic_lands),
     ToolSpec(
