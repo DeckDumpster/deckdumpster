@@ -1,11 +1,9 @@
-# Scenario: Remove a card from an order on the edit order page
+# Scenario: Remove a card from an order
 #
 # Related:
-#   issues: []
+#   issues: [853]
 #   pull_requests: []
 
 description: >
-  On the edit order page, I note the current card count in the summary
-  bar, then click the remove button on one of the cards and accept the
-  confirmation dialog. The card disappears from the list and the summary
-  bar updates to show one fewer card.
+  On an order page I open a card, choose "Remove from order" and accept the
+  confirmation. The card leaves the list and the order shows one card fewer.

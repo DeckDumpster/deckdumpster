@@ -1,34 +1,24 @@
 """
-Hand-written implementation for set_value_filter_rarity.
-
-Runs analysis on BLB, deactivates the Common rarity filter, verifies
-Total Cards decreases, reactivates it, and verifies count restores.
+Leaving commons out with a rarity term, then putting them back.
 """
 
 
+def printings(harness):
+    return int(harness.page.inner_text("#stats .stat:has-text('Printings') .v"))
+
+
 def steps(harness):
-    # Navigate to the Set Value Analysis page
     harness.navigate("/set-value")
-    harness.wait_for_visible("#set-search")
-
-    # Select Bloomburrow and analyze
     harness.fill_by_selector("#set-search", "Bloom")
-    harness.wait_for_visible("#set-dropdown li")
-    harness.click_by_selector("#set-dropdown li")
-    harness.click_by_selector("#analyze-btn")
-    harness.wait_for_visible("#filter-bar")
+    harness.wait_for_visible("#sugg button")
+    harness.click_by_selector("#sugg button[data-addset='blb']")
+    harness.wait_for_visible("#chart g.bin")
+    every = printings(harness)
 
-    # Screenshot before filtering to capture initial Total Cards
-    harness.screenshot("before_filter")
+    harness.fill_by_selector("#q", "r:urm")
+    assert 0 < printings(harness) < every
+    harness.screenshot("no_commons")
 
-    # Click the "C" pill to deactivate Common rarity filter
-    harness.click_by_selector("#rarity-filters .pill[data-value='common']")
-
-    # Screenshot after deactivating to show decreased count
-    harness.screenshot("common_deactivated")
-
-    # Click "C" pill again to reactivate Common rarity
-    harness.click_by_selector("#rarity-filters .pill[data-value='common']")
-
-    # Verify the count is restored
+    harness.fill_by_selector("#q", "")
+    assert printings(harness) == every
     harness.screenshot("final_state")

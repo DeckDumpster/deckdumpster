@@ -1,6 +1,6 @@
 """The capture database for the binder page: the binder its mockup and issue images show.
 
-`testenv shots` judges `/binders/2` against images of issue #852's `container.html`, which draw a
+`testenv shots` judges `/binders/1` against images of issue #852's `container.html`, which draw a
 side-loading binder of the 67 Innistrad rares and mythics owned, filed by collector number nine to
 a page with the last four in no pocket. tests/fixtures/shots-binder.json holds those cards. Every
 figure on the page is still computed by the page's own reads from the rows written here.
@@ -25,7 +25,7 @@ from mtg_collector.db.models import (
     PrintingRepository,
 )
 
-PATH = "/binders/2"
+PATHS = ("/binders/1",)
 CARDS = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "shots-binder.json"
 LOOSE = 4
 OBSERVED = "2026-12-15"
@@ -57,13 +57,13 @@ def fill(conn: sqlite3.Connection) -> None:
                     (cn, source, price_type, float(price), OBSERVED))
 
     binders = BinderRepository(conn)
-    binders.add(Binder(id=None, name="Trade binder"))
     rares = binders.add(Binder(
         id=None, name="Innistrad rares", binder_type="side-loading", slots_per_page=9,
         color="darkslategray", storage_location="Shelf, top",
         description="One of each rare and mythic, by number."))
-    binders.add(Binder(id=None, name="Commander staples"))
-    assert PATH == f"/binders/{rares}"
+    assert PATHS == (f"/binders/{rares}",)
+    for name in ("Trade binder", "Commander staples"):
+        binders.add(Binder(id=None, name=name))
     for name in ("Bulk commons", "Jumpstart overflow", "Tokens and emblems"):
         BoxRepository(conn).add(Box(id=None, name=name))
     binders.add_cards(rares, copies)

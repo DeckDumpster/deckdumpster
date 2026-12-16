@@ -235,8 +235,8 @@ def test_an_order_with_no_cards_offers_to_add_one(browser_page):
     browser_page.route("**/api/orders/1", lambda route: route.fulfill(json={"id": 1, "seller_name": "S"}))
     browser_page.route("**/api/orders/1/cards", lambda route: route.fulfill(json=[]))
     browser_page.goto("/orders/1")
-    _act(browser_page, "No cards in this order yet.")
-    browser_page.wait_for_selector("#search-overlay.active")
+    browser_page.locator(".empty", has_text="No cards on this order yet.").locator("button").click()
+    browser_page.wait_for_selector(".sheet [name=q]")
 
 
 def test_clearing_the_set_name_filter_brings_the_sets_back(browser_page):

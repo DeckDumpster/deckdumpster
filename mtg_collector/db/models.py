@@ -1533,15 +1533,18 @@ class OrderRepository:
         return [dict(row) for row in cursor]
 
     def get_order_cards(self, order_id: int) -> List[Dict[str, Any]]:
-        """Get all collection entries for an order."""
+        """Get all collection entries for an order, each priced in its own finish."""
         cursor = self.conn.execute(
-            """
-            SELECT c.*, card.name, p.set_code, p.collector_number, p.rarity,
-                   p.image_uri, s.set_name
+            f"""
+            SELECT c.*, card.name, card.type_line, card.cmc,
+                   COALESCE(NULLIF(card.mana_cost, ''), p.face0_mana_cost, '') AS mana_cost,
+                   p.set_code, p.collector_number, p.rarity, p.image_uri, s.set_name,
+                   {_COPY_ENRICH_COLUMNS}
             FROM collection c
             JOIN printings p ON c.printing_id = p.printing_id
             JOIN cards card ON p.oracle_id = card.oracle_id
             JOIN sets s ON p.set_code = s.set_code
+            {_COPY_ENRICH_JOINS}
             WHERE c.order_id = ?
             ORDER BY card.name, c.id
             """,

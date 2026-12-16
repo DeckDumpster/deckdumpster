@@ -2,15 +2,20 @@
 
 The `[shots]` argv of .spira/testenv.toml (`testenv shots`). Everything it needs is
 in the test image: it makes a throwaway database from the test fixture plus
-tests/fixtures/shots-seed.json (a deck and a cube; a capture of `/` alone is filled by
-shots_home.py instead, and one of `/binders/2` alone by shots_binder.py), serves it with the tree's own
+tests/fixtures/shots-seed.json (a deck and a cube), serves it with the tree's own
 server (single-tenant mode: the one configured tenant, no production data), checks
 every page answers 200, then runs $SHOTS_CAPTURE on Playwright's bundled node.
 No network, podman or systemd.
+
+A page with figures of its own has a file beside this one, scripts/shots_<page>.py, which
+states `PATHS`, the paths it fills, and `fill(conn)`. A capture of one of those paths
+alone is filled by that function instead of the seed. Adding a page adds a file; nothing
+here lists them.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -24,6 +29,8 @@ import urllib.error
 import urllib.request
 from contextlib import closing
 from pathlib import Path
+from typing import Callable
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 SEED = ROOT / "tests" / "fixtures" / "shots-seed.json"
@@ -32,8 +39,24 @@ SERVER_WAIT_S = 120
 sys.path.insert(0, str(ROOT))
 
 
+def page_fills(directory: Path) -> dict[str, Callable[[sqlite3.Connection], None]]:
+    """The `fill` of each path that a shots_<page>.py in `directory` states it fills."""
+    claims = {}
+    for file in sorted(directory.glob("shots_*.py")):
+        if file.name == Path(__file__).name:
+            continue
+        spec = importlib.util.spec_from_file_location(file.stem, file)
+        page = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(page)
+        for claimed in page.PATHS:
+            if claimed in claims:
+                raise SystemExit(f"shots: {claims[claimed][0]} and {file.name} both claim {claimed}")
+            claims[claimed] = (file.name, page.fill)
+    return {claimed: fill for claimed, (_, fill) in claims.items()}
+
+
 def build_db(path: Path, pages: list[str] | None = None) -> None:
-    """The database the captures are served from; `/` and `/binders/2` alone have their own."""
+    """The database the captures are served from; some pages alone have their own figures."""
     from mtg_collector.db.models import (
         STATE_NAME_TO_ID,
         CollectionEntry,
@@ -48,10 +71,10 @@ def build_db(path: Path, pages: list[str] | None = None) -> None:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     init_db(conn)
-    if pages in (["/"], ["/binders/2"]):
-        import shots_binder  # beside this script
-        import shots_home
-        (shots_home if pages == ["/"] else shots_binder).fill(conn)
+    own = page_fills(Path(__file__).resolve().parent)
+    alone = {urlsplit(page).path for page in pages or []}
+    if len(alone) == 1 and (path := next(iter(alone))) in own:
+        own[path](conn)
         conn.commit()
         conn.close()
         return

@@ -1,10 +1,8 @@
-# Scenario: Filter by rarity and observe Total Cards change
+# Scenario: Narrow by rarity
 #
 # Related:
 #   pages: [set-value]
 
 description: >
-  After running an analysis, I can deactivate the "C" (Common) rarity pill
-  in the filter bar. The Total Cards stat decreases, proving the filter
-  took effect. Reactivating it restores the original count. Rarity
-  filtering works even without price data.
+  I can type a rarity term and see the printings count fall, and clear it
+  to get the count back.

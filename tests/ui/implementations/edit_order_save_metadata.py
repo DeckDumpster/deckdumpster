@@ -1,30 +1,23 @@
 """
 Hand-written implementation for edit_order_save_metadata.
 
-Changes seller name, source, and shipping, saves, then reloads to verify
-persistence.
+Changes seller, source and shipping in the Edit sheet, then reloads.
 """
 
 
 def steps(harness):
     # start_page: /orders/1 — auto-navigated by test runner.
-    harness.wait_for_visible("#save-meta-btn", timeout=5_000)
-    # Change seller name.
-    harness.fill_by_selector("#meta-seller", "Test Seller")
-    # Change source to Card Kingdom.
-    harness.select_by_label("#meta-source", "Card Kingdom")
-    # Change shipping cost.
-    harness.fill_by_selector("#meta-shipping", "5.99")
-    # Click Save Order Details.
-    harness.click_by_selector("#save-meta-btn")
-    # Wait for green "Saved" confirmation.
-    harness.wait_for_visible(".status-msg.success", timeout=5_000)
-    harness.assert_text_present("Saved")
-    # Reload and verify persistence.
+    edit = ".phead .actions button:has-text('Edit')"
+    harness.click_by_selector(edit)
+    harness.fill_by_selector(".sheet [name='seller_name']", "Test Seller")
+    harness.select_by_label(".sheet [name='source']", "Card Kingdom")
+    harness.fill_by_selector(".sheet [name='shipping']", "5.99")
+    harness.click_by_selector(".sheet .foot .btn-primary")
+    harness.wait_for_text("Saved")
     harness.navigate("/orders/1")
-    harness.wait_for_visible("#save-meta-btn", timeout=5_000)
-    # Seller name is inside an <input> element, so we verify via input_value
-    # rather than wait_for_text (which only finds visible text content).
-    value = harness.page.input_value("#meta-seller", timeout=5_000)
-    assert value == "Test Seller", f"Expected 'Test Seller', got '{value}'"
+    harness.wait_for_text("Test Seller")
+    harness.assert_text_present("Card Kingdom")
+    harness.click_by_selector(edit)
+    value = harness.page.input_value(".sheet [name='shipping']")
+    assert value == "5.99", f"Expected '5.99', got '{value}'"
     harness.screenshot("final_state")
