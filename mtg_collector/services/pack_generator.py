@@ -212,10 +212,12 @@ class PackGenerator:
             "cards": pack,
         }
 
-    def get_sheet_data(self, set_code: str, product: str, sheet: str | None = None) -> dict:
+    def get_sheet_data(self, set_code: str, product: str, sheet: str | None = None,
+                       cards: bool = True) -> dict:
         """Return booster structure: variants, sheets, and per-card pull rates.
 
         ``sheet`` narrows ``sheets`` to that one; the variants are the product's.
+        ``cards=False`` leaves each sheet its header, with no ``cards``.
         """
         set_code = set_code.lower()
         product_key = product.lower()
@@ -285,8 +287,15 @@ class PackGenerator:
 
             is_foil = bool(sheet_cards[0]["is_foil"])
             sheet_total_weight = sum(c["weight"] for c in sheet_cards)
+            sheet_data[sheet_name] = {
+                "foil": is_foil,
+                "total_weight": sheet_total_weight,
+                "card_count": len(sheet_cards),
+            }
+            if not cards:
+                continue
 
-            cards = []
+            entries = []
             for c in sheet_cards:
                 printing_id = c["printing_id"] or ""
                 image_uri = ""
@@ -302,7 +311,7 @@ class PackGenerator:
 
                 frame_effects = json.loads(c["frame_effects"]) if c["frame_effects"] else []
 
-                cards.append({
+                entries.append({
                     "uuid": c["uuid"],
                     "name": c["name"],
                     "set_code": c["set_code"],
@@ -326,14 +335,8 @@ class PackGenerator:
                 except ValueError:
                     return (1, 0, num)
 
-            cards.sort(key=sort_key)
-
-            sheet_data[sheet_name] = {
-                "foil": is_foil,
-                "total_weight": sheet_total_weight,
-                "card_count": len(cards),
-                "cards": cards,
-            }
+            entries.sort(key=sort_key)
+            sheet_data[sheet_name]["cards"] = entries
 
         conn.close()
 
