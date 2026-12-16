@@ -11,6 +11,7 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 from tests.test_page_header import PATHS, STATIC, _get, server  # noqa: F401
+from tests.viewport import resize
 
 #: A selector naming the class: `.empty-state`, its descendants and its action.
 RULE = re.compile(r"\.empty-state")
@@ -811,7 +812,7 @@ def test_cards_a_row_stops_at_its_ends_and_is_kept_for_each_width(gallery):
     for _ in range(4):
         page.click(f"{wide} button[aria-label='More a row']")
 
-    page.set_viewport_size({"width": 390, "height": 844})
+    resize(page, 390, 844)
     assert not page.locator(f"{wide} .gridsize").is_visible()
     assert _per_row(page) == 2
     page.click(f"{LIST} [data-view-menu]")
@@ -824,7 +825,7 @@ def test_cards_a_row_stops_at_its_ends_and_is_kept_for_each_width(gallery):
     page.wait_for_selector("[data-part=review] .review")
     _view(page, "Grid")
     assert _per_row(page) == 3
-    page.set_viewport_size({"width": 1280, "height": 812})
+    resize(page, 1280, 812)
     assert _per_row(page) == 5
 
 
