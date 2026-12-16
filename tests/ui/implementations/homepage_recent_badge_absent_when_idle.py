@@ -26,6 +26,6 @@ def steps(harness):
     harness.assert_element_count("a[href='/recent'] .badge", 0)
 
     harness.click_by_selector("a[href='/recent']")
-    harness.wait_for_text("Recent")
+    harness.wait_for_text("Review")
 
     harness.screenshot("final_state")

@@ -875,3 +875,233 @@ def test_corner_commit_names_the_card_it_cannot_resolve(photos, bad):
     assert "card_index 1" in refusal and repr(bad.get("printing_id")) in refusal
     assert filed(photos) == []
     assert photos.api("GET", "/api/batches") == []
+
+
+# --- who picked, what was skipped, and what filing takes (sp-jzjqig) -------------
+
+def both_reads(world, image_id):  # noqa: F811
+    """A photo as get_photo and the recent route give it."""
+    [page] = world.api("GET", f"/api/ingest2/recent?id={image_id}")
+    return world.ok("get_photo", id=image_id), page
+
+
+def post(world, path, **body):  # noqa: F811
+    return world.api("POST", f"/api/ingest2/{path}", json=body)
+
+
+def confirm(world, image_id):  # noqa: F811
+    post(world, "confirm", image_id=image_id, card_idx=0, printing_id=BRIMSTONE_ROE)
+
+
+def status_of(world, image_id):  # noqa: F811
+    [(status,)] = mcp_world.query(
+        world.db, "SELECT status FROM ingest_images WHERE id = ?", (image_id,))
+    return status
+
+
+def photo_of(photos, monkeypatch, name, cards):
+    """Upload a photo of its own bytes, whose reading reports `cards`."""
+    data = BRIMSTONE.read_bytes() + name.encode()
+    response = fake_agent.RESPONSES[hashlib.md5(BRIMSTONE.read_bytes()).hexdigest()]
+    monkeypatch.setitem(fake_agent.RESPONSES, hashlib.md5(data).hexdigest(),
+                        {**response, "cards": response["cards"] if cards is None else cards})
+    return recognised(photos, name=name, data=data)
+
+
+def failed_photo(photos, monkeypatch, name="failed.jpg"):
+    def broken(path):
+        raise RuntimeError("the reader broke")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ocr, "run_ocr_with_boxes", broken)
+        image_id = recognised(photos, name=name, data=BRIMSTONE.read_bytes() + name.encode())
+    assert status_of(photos, image_id) == "ERROR"
+    return image_id
+
+
+def test_reads_say_recognition_picked_until_a_person_confirms(photos):
+    image_id = recognised(photos)
+
+    for photo in both_reads(photos, image_id):
+        assert photo["cards"][0]["picked_by"] == "recognition"
+    confirm(photos, image_id)
+
+    for photo in both_reads(photos, image_id):
+        assert photo["cards"][0]["picked_by"] == "person"
+
+
+def test_filing_every_photo_takes_only_what_a_person_confirmed(photos, monkeypatch):
+    confirmed, skipped, unreviewed = (
+        photo_of(photos, monkeypatch, f"{n}.jpg", None) for n in ("a", "b", "c"))
+    confirm(photos, confirmed)
+    post(photos, "skip", image_id=skipped, card_idx=0)
+
+    post(photos, "batch-ingest")
+
+    assert len(filed(photos)) == 1
+    listed = {p["id"]: p for p in photos.api("GET", "/api/ingest2/recent")}
+    assert set(listed) == {skipped, unreviewed}
+    assert listed[skipped]["cards"][0]["state"] == "skipped"
+    assert listed[unreviewed]["cards"][0]["picked_by"] == "recognition"
+    assert [status_of(photos, i) for i in (confirmed, skipped, unreviewed)] == [
+        "INGESTED", "DONE", "DONE"]
+
+
+def test_filing_every_photo_leaves_an_image_filed_before_as_it_was(photos):
+    first = recognised(photos)
+    photos.ok("confirm_photo_cards", id=first)
+    again = recognised(photos, name="again.jpg")
+
+    post(photos, "batch-ingest")
+
+    assert photos.api("GET", "/api/ingest2/recent") == []
+    assert photos.api("GET", f"/api/ingest2/recent?id={again}") == []
+    [card] = photos.ok("get_photo", id=again)["cards"]
+    assert card["state"] == "already_ingested"
+    assert len(filed(photos)) == 1
+    assert status_of(photos, again) == "DONE"
+
+
+def test_a_correction_makes_the_pick_the_persons_and_it_files(photos, monkeypatch):
+    image_id = photo_of(photos, monkeypatch, "a.jpg", None)
+
+    post(photos, "correct", image_id=image_id, card_idx=0, printing_id=BRIMSTONE_ROE)
+
+    for photo in both_reads(photos, image_id):
+        assert photo["cards"][0]["picked_by"] == "person"
+    post(photos, "batch-ingest")
+    assert len(filed(photos)) == 1
+
+
+def test_a_refinished_card_waits_for_a_person_again(photos):
+    image_id = recognised(photos)
+    confirm(photos, image_id)
+    post(photos, "batch-ingest")
+    post(photos, "refinish", image_id=image_id)
+
+    post(photos, "batch-ingest")
+
+    assert filed(photos) == []
+    for photo in both_reads(photos, image_id):
+        assert photo["cards"][0]["picked_by"] == "recognition"
+
+
+def test_removing_a_card_leaves_the_others_who_picked_them(photos):
+    image_id = recognised(photos)
+    mcp_world.execute(
+        photos.db,
+        "UPDATE ingest_images SET disambiguated = ?, picked_by_person = ? WHERE id = ?",
+        (json.dumps([BRIMSTONE_ROE, BRIMSTONE_ROE]), json.dumps([False, True]), image_id))
+
+    post(photos, "remove-card", image_id=image_id, card_idx=0)
+    post(photos, "batch-ingest")
+
+    assert len(filed(photos)) == 1
+
+
+def test_filing_marks_a_resent_image_filed_once_its_first_copy_is_deleted(photos):
+    first = recognised(photos)
+    [copy_id] = photos.ok("confirm_photo_cards", id=first)["copy_ids"]
+    again = recognised(photos, name="again.jpg")
+    photos.ok("delete_copy", copy_id=copy_id)
+
+    post(photos, "batch-ingest")
+
+    assert filed(photos) == []
+    assert status_of(photos, again) == "INGESTED"
+
+
+def test_a_reading_that_reports_no_card_is_told_apart_from_an_unmatched_card(
+        photos, monkeypatch):
+    empty = photo_of(photos, monkeypatch, "empty.jpg", [])
+    unmatched = photo_of(photos, monkeypatch, "unmatched.jpg",
+                         [{"name": "Zzyzx Unknowable", "printing_ids": [],
+                           "fragment_indices": [0]}])
+
+    assert [p["no_card_found"] for p in both_reads(photos, empty)] == [True, True]
+    assert [p["no_card_found"] for p in both_reads(photos, unmatched)] == [False, False]
+
+
+def undecided_photo(photos, monkeypatch, kind):
+    if kind == "failed":
+        return failed_photo(photos, monkeypatch)
+    return photo_of(photos, monkeypatch, "empty.jpg", [])
+
+
+@pytest.mark.parametrize("kind", ["no card found", "failed"])
+def test_a_person_confirming_overrides_no_card_found_and_a_failed_reading(
+        photos, monkeypatch, kind):
+    image_id = undecided_photo(photos, monkeypatch, kind)
+
+    confirm(photos, image_id)
+
+    tool, page = both_reads(photos, image_id)
+    for photo in (tool, page):
+        assert photo["no_card_found"] is False
+        [card] = photo["cards"]
+        assert (card["picked_by"], card["printing_id"]) == ("person", BRIMSTONE_ROE)
+    assert (tool["error"], page["error_message"], page["border_status"]) == (None, None, "done")
+    post(photos, "batch-ingest")
+    assert len(filed(photos)) == 1
+
+
+@pytest.mark.parametrize("kind", ["no card found", "failed"])
+def test_a_skip_is_stored_and_survives_filing(photos, monkeypatch, kind):
+    image_id = undecided_photo(photos, monkeypatch, kind)
+
+    post(photos, "skip", image_id=image_id, card_idx=0)
+
+    def shown():
+        tool, page = both_reads(photos, image_id)
+        for photo in (tool, page):
+            assert photo["no_card_found"] is False
+            assert [c["state"] for c in photo["cards"]] == ["skipped"]
+        assert (tool["error"], page["error_message"]) == (None, None)
+
+    shown()
+    post(photos, "batch-ingest")
+    shown()
+    assert status_of(photos, image_id) == "DONE"
+    assert filed(photos) == []
+
+
+def test_a_person_confirms_and_files_a_photo_with_recognition_off(photos, monkeypatch):
+    monkeypatch.setattr(cps, "_ingest_executor", None)
+    image_id = web_upload(photos)
+    monkeypatch.delenv("MTGC_FAKE_AGENT")
+
+    confirm(photos, image_id)
+
+    for photo in both_reads(photos, image_id):
+        assert [c["picked_by"] for c in photo["cards"]] == ["person"]
+    assert both_reads(photos, image_id)[1]["border_status"] == "done"
+    post(photos, "batch-ingest")
+    assert len(filed(photos)) == 1
+    assert status_of(photos, image_id) == "INGESTED"
+
+
+def test_reading_a_photo_again_drops_the_persons_decision(photos):
+    image_id = recognised(photos)
+    confirm(photos, image_id)
+
+    photos.ok("reset_photo", id=image_id)
+    idle(photos)
+
+    assert photos.ok("get_photo", id=image_id)["cards"][0]["picked_by"] == "recognition"
+
+
+def test_the_recent_route_lists_every_candidate_agreeing_first_with_the_notes(photos):
+    image_id = recognised(photos)
+    conn = sqlite3.connect(photos.db)
+    conn.execute(
+        "UPDATE ingest_images SET scryfall_matches = ?, claude_result = ? WHERE id = ?",
+        (json.dumps([[{"printing_id": "other", "set_code": "xxx"},
+                      {"printing_id": "read", "set_code": "fdn"}]]),
+         json.dumps([{"name": "Brimstone", "set_code": "FDN", "notes": "a clear photo"}]), image_id))
+    conn.commit()
+    conn.close()
+
+    [card] = photos.api("GET", f"/api/ingest2/recent?id={image_id}")[0]["cards"]
+
+    assert [c["printing_id"] for c in card["candidates"]] == ["read", "other"]
+    assert card["notes"] == "a clear photo"

@@ -1,0 +1,4 @@
+start_page: /recent
+involves:
+  - ".phead button[aria-haspopup='menu']"
+  - "Add photos"

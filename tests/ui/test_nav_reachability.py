@@ -48,12 +48,12 @@ NAV_EXEMPT = {
         "query, and it opens in a new tab from there (collection.html)"
     ),
     "/disambiguate": (
-        "only has content mid-ingest, when OCR matched a card ambiguously. "
-        "/upload and /recent link it at the point where there is something to "
-        "resolve; a permanent homepage entry would usually lead to an empty page"
+        "serves the same page as /recent (Review), kept for bookmarks from when "
+        "deciding a card had its own URL. Two nav entries for one page is not "
+        "navigation"
     ),
     "/process": (
-        "serves the same page as /recent (the ingest status list), kept for "
+        "serves the same page as /recent (Review), kept for "
         "bookmarks from when processing had its own URL. Nothing links it and "
         "nothing should: two nav entries for one page is not navigation"
     ),

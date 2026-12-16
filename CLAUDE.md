@@ -165,7 +165,7 @@ a user can reach.
 | `/orders`, `/orders/:id` | Order list + per-order detail |
 | `/crack` | Virtual booster pack cracker |
 | `/sheets`, `/set-value` | Booster sheet explorer and per-set price reports |
-| `/upload`, `/recent`, `/process`, `/disambiguate` | OCR ingest pipeline (drop → background → status → resolve ambiguous matches) |
+| `/upload`, `/recent`, `/process`, `/disambiguate` | OCR ingest pipeline: `/upload` adds photos; the other three are one Review page (every photo not yet filed, and the printing to file it as) |
 | `/ingest-corners` | Corner-photo ingest UI |
 | `/ingestor-ids` | Manual rarity / CN / set entry |
 | `/ingestor-order` | Paste / upload TCGPlayer or Card Kingdom orders |
@@ -778,7 +778,7 @@ Use `formatPrice(value)` from `shared.js` for any USD display — it returns `"$
 `order_parser.py` auto-detects format (`tcg_html`, `tcg_text`, `ck_text`) → `ParsedOrder`. `order_resolver.py` maps vendor set names to DB set codes via `SET_NAME_MAP` + DB lookup, then resolves to specific printings with treatment-aware matching (borderless, extended art, showcase, etched, etc.). Idempotent — duplicate `(order_number, seller_name)` is a no-op.
 
 ### OCR ingest pipeline
-Web upload at `/upload` enqueues an `ingest_images` row with status `READY_FOR_OCR`. A background thread pool (`_ingest_executor` in `crack_pack_server.py`) picks it up, runs OCR + Claude vision, and moves it through `PROCESSING` → `DONE` (or `ERROR`). `/recent` shows status; `/disambiguate` is the resolution UI for ambiguous matches. `services/agent.py` implements the agentic tool-use loop (two tools: `query_local_db`, `analyze_image`). If `ANTHROPIC_API_KEY` is unset, the server logs `pending image(s) waiting — ANTHROPIC_API_KEY not set, skipping processing` and doesn't process — but it does still serve.
+Web upload at `/upload` enqueues an `ingest_images` row with status `READY_FOR_OCR`. A background thread pool (`_ingest_executor` in `crack_pack_server.py`) picks it up, runs OCR + Claude vision, and moves it through `PROCESSING` → `DONE` (or `ERROR`). `/recent` is the Review page (`static/review.html`): status and the choice of printing. Recognition's pick is a suggestion: `/api/ingest2/batch-ingest` with no photo named files only the cards a person confirmed (`picked_by_person`). `services/agent.py` implements the agentic tool-use loop (two tools: `query_local_db`, `analyze_image`). If `ANTHROPIC_API_KEY` is unset, the server logs `pending image(s) waiting — ANTHROPIC_API_KEY not set, skipping processing` and doesn't process — but it does still serve.
 
 ### Claude API retry behaviour
 Exponential backoff at 3s / 6s / 12s / 24s. Bails immediately on 400 (no retry). See `services/claude.py`.
