@@ -650,12 +650,18 @@ def test_a_phone_holds_the_page_without_scrolling_sideways(open_owned):
         return page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
     assert fits()
-    # Three equal columns: no tile is widened by its pips into its neighbour.
-    widths = page.locator("#pack-grid .art").evaluate_all(
-        "els => els.map(e => [e.getBoundingClientRect().width, e.closest('.bt').getBoundingClientRect().width])")
-    assert all(art <= column + 0.5 for art, column in widths)
+    # As the mockup: the pip row is one line, its number clear of the first pip, and a row
+    # wider than its column widens the art with it rather than wrapping.
+    tiles = page.locator("#pack-grid .bt").evaluate_all("""els => els.map(e => {
+        const row = e.querySelector('.pips'), items = [...row.children].map(c => c.getBoundingClientRect());
+        return {column: e.getBoundingClientRect().width, art: e.querySelector('.art').getBoundingClientRect().width,
+                row: row.scrollWidth, gap: items[1].left - items[0].right,
+                drop: Math.max(...items.map(r => r.top + r.height / 2)) - Math.min(...items.map(r => r.top + r.height / 2))};
+    })""")
+    assert all(t["drop"] < 2 and t["gap"] >= 3.9 for t in tiles), tiles
+    assert all(abs(t["art"] - max(t["column"], t["row"])) <= 1 for t in tiles)
     assert page.evaluate("Math.max(...[...document.querySelectorAll('#pack-grid .art')]"
-                         ".map(e => e.getBoundingClientRect().right))") <= 390 - 8
+                         ".map(e => e.getBoundingClientRect().right))") <= 390
     for label in ("Reveal all", "Open a pack"):
         assert page.locator(f"button.btn:has-text('{label}')").is_visible()
     assert page.locator("#surprise").is_visible()
