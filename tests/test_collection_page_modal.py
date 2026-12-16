@@ -888,6 +888,83 @@ def test_a_foil_tag_is_drawn_as_the_design_draws_it(page, monkeypatch):
     assert drawn[2].startswith("linear-gradient(120deg, rgba(255, 138, 138, 0.333)")
 
 
+def test_with_card_kingdom_the_only_price_source_a_row_shows_its_price(page, monkeypatch):
+    monkeypatch.setitem(CARD, "tcg_price", "3.00")
+    monkeypatch.setitem(CARD, "ck_price", "2.00")
+    page.route("**/api/settings", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"price_sources": "ck"})))
+    _on_a_phone(page)
+
+    cell = page.locator("#vtbody .trow > .c-price").first
+    expect(cell).to_contain_text("$2.00")
+    expect(cell).not_to_contain_text("$3.00")
+    expect(cell).not_to_contain_text("\u2014")
+
+
+def _sent(page):
+    """The writes the page makes from here on, as (method, path, body)."""
+    writes = []
+
+    def answer(route):
+        request = route.request
+        if request.method == "GET":
+            route.fallback()
+            return
+        writes.append((request.method, urlparse(request.url).path, request.post_data_json))
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"id": 9, "printing_id": "p-bolt"}))
+
+    page.route("**/api/**", answer)
+    return writes
+
+
+@pytest.mark.parametrize("label,status", [("sold", "sold"), ("listed", "listed")])
+def test_a_status_change_in_the_copy_sheet_sends_the_price_and_note(page, label, status):
+    writes = _sent(page)
+    _open_copy(page)
+    _menu(page, "status").filter(has_text=re.compile(label, re.I)).click()
+    if status == "sold":
+        page.locator(".dispose-price").fill("4.50")
+    page.locator(".dispose-note").fill("at the shop")
+    with page.expect_response("**/api/collection/5/dispose"):
+        page.locator(".dispose-btn").click()
+
+    body = {"new_status": status, "note": "at the shop", **({"sale_price": 4.5} if status == "sold" else {})}
+    assert writes == [("POST", "/api/collection/5/dispose", body)]
+
+
+@pytest.mark.parametrize("act,status", [("marksold", "sold"), ("marklisted", "listed")])
+def test_the_sell_menu_disposes_of_an_owned_copy(page, monkeypatch, act, status):
+    monkeypatch.setitem(CARD, "ck_price", "2.00")
+    page.reload()
+    writes = _sent(page)
+    _open_card(page)
+    page.locator('.cardsheet [data-act="sell"]').click()
+    page.get_by_role("menuitem", name=re.compile(f"mark {status}", re.I)).click()
+    with page.expect_response("**/api/collection/5/dispose"):
+        page.locator(".dispose-btn").click()
+
+    assert writes == [("POST", "/api/collection/5/dispose", {"new_status": status})]
+
+
+def test_want_adds_the_printing_once_and_it_can_be_taken_off(page):
+    writes = _sent(page)
+    _open_card(page)
+    with page.expect_response("**/api/wishlist"):
+        page.locator('[data-act="want-one"]').click()
+    remove = page.locator('[data-act="wl-remove"]')
+    remove.wait_for()
+    page.locator('.cardsheet [data-act="buy"]').click()
+    page.get_by_role("menuitem", name="Add to wishlist").click()
+    with page.expect_response("**/api/wishlist/9"):
+        remove.click()
+
+    assert writes == [
+        ("POST", "/api/wishlist", {"name": "Lightning Bolt", "set_code": "m10", "collector_number": "146"}),
+        ("DELETE", "/api/wishlist/9", None),
+    ]
+
+
 def test_the_price_column_is_the_width_the_design_gives_it(page):
     cell = page.locator("#vtbody .trow > .c-price").first
     assert cell.bounding_box()["width"] == 72

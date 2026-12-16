@@ -82,8 +82,8 @@ def steps(harness):
     # The pill class flips before the fetch resolves, so wait on the chart data.
     harness.click_by_selector("#growth-range-pills .price-range-pill[data-range='0']")
     harness.page.wait_for_function(
-        "() => { const c = (s => s && {data: {datasets: [s.counts, s.tcg_values].map(v => ({data: s.dates.map((x, i) => ({x, y: v[i]}))}))}})(document.getElementById('growth-chart')?.series);"
-        "        return c && c.data.datasets[0].data.length === 121; }",
+        "() => [...document.querySelectorAll('#growth-chart svg path')]"
+        ".map(p => (p.getAttribute('d').match(/[ML]/g) || []).length).join() === '121,121,121'",
         timeout=15_000,
     )
     harness.assert_visible("#growth-range-pills .price-range-pill[aria-pressed='true'][data-range='0']")
@@ -92,8 +92,8 @@ def steps(harness):
     # Narrowing to 1M is served from the payload already held.
     harness.click_by_selector("#growth-range-pills .price-range-pill[data-range='30']")
     harness.page.wait_for_function(
-        "() => { const c = (s => s && {data: {datasets: [s.counts, s.tcg_values].map(v => ({data: s.dates.map((x, i) => ({x, y: v[i]}))}))}})(document.getElementById('growth-chart')?.series);"
-        "        return c && c.data.datasets[0].data.length === 31; }",
+        "() => [...document.querySelectorAll('#growth-chart svg path')]"
+        ".map(p => (p.getAttribute('d').match(/[ML]/g) || []).length).join() === '31,31,31'",
         timeout=15_000,
     )
     harness.assert_visible("#growth-range-pills .price-range-pill[aria-pressed='true'][data-range='30']")

@@ -50,6 +50,11 @@ sh.commit()
 """
 
 
+# The y coordinates of each line the chart draws.
+_DRAWN = r"""(() => [...document.querySelectorAll('#growth-chart svg path')].map(
+  p => [...p.getAttribute('d').matchAll(/[ML]([\d.]+),([\d.]+)/g)].map(m => Number(m[2]))))()"""
+
+
 def steps(harness):
     # The --test fixture has no acquisition spread and almost no prices, so
     # the chart would otherwise be a single point at $0.
@@ -75,27 +80,16 @@ def steps(harness):
     harness.assert_text_absent("No acquisition history for the current filter")
     harness.assert_text_absent("Failed to load growth history")
 
-    # The page keeps the series it drew on #growth-chart; check what was drawn.
-    chart = harness.page.evaluate(
-        "(() => {"
-        "  const c = (s => s && {data: {datasets: [s.counts, s.tcg_values].map(v => ({data: s.dates.map((x, i) => ({x, y: v[i]}))}))}})(document.getElementById('growth-chart')?.series);"
-        "  if (!c) return null;"
-        "  const ys = i => c.data.datasets[i].data.map(p => Number(p.y));"
-        "  return {datasets: c.data.datasets.length,"
-        "          points: c.data.datasets[0].data.length,"
-        "          firstCount: ys(0)[0], lastCount: ys(0).slice(-1)[0],"
-        "          maxValue: Math.max(...ys(1))};"
-        "})()"
-    )
-    assert chart is not None, "the growth chart never drew"
-    assert chart["datasets"] == 2, f"expected count + value datasets, got {chart['datasets']}"
-    # The chart opens on the 3M default, so the series is the 90-day window
+    # Three lines are drawn: the cards owned, then their value at each store.
+    drawn = harness.page.evaluate(_DRAWN)
+    assert len(drawn) == 3, f"expected the count and two value lines, got {len(drawn)}"
+    counts, tcg, ck = drawn
+    # The chart opens on the 3M default, so each line is the 90-day window
     # (91 inclusive days) rather than the full 121 days seeded.
-    assert chart["points"] == 91, f"expected the 91-day 3M window, got {chart['points']}"
-    # The collection grows over the window, and the value series is not flat zero.
-    assert chart["lastCount"] > chart["firstCount"], (
-        f"count series did not grow: {chart['firstCount']} -> {chart['lastCount']}"
-    )
-    assert chart["maxValue"] > 0, "value series is flat zero — prices did not resolve"
+    assert [len(line) for line in drawn] == [91, 91, 91]
+    # An SVG's y grows downward: the collection grows, and neither value is flat zero.
+    assert counts[-1] < counts[0], f"count line did not rise: {counts[0]} -> {counts[-1]}"
+    baseline = max(tcg + ck)
+    assert min(tcg) < baseline and min(ck) < baseline, "a value line is flat"
 
     harness.screenshot("final_state")

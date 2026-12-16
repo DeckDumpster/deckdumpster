@@ -292,8 +292,8 @@ function whereLine(c) {
 
 const OWN_COLUMNS = {
   mana: { sort: 'mana' },
-  price: { cell: c => ctl.COLUMNS.price.cell(priceSources().includes('tcg') && priceSources().includes('ck')
-    ? c : { ...c, tcg: priceSources().includes('tcg') ? c.tcg : null, ck: priceSources().includes('ck') ? c.ck : null }) },
+  price: { cell: c => ctl.COLUMNS.price.cell({ ...c, ck: priceSources().includes('ck') ? c.ck : null,
+    ckOnly: !priceSources().includes('tcg') }) },
   condition: { label: 'Cond.', w: '44px', cell: c => esc(CONDITION[c.condition] || c.condition || '') },
   status: { label: 'Status', w: '72px', cell: c => statusText(c),
     under: c => enabledCols.includes('location') ? '' : statusText(c) },
@@ -961,7 +961,10 @@ async function actOn(name, at) {
     case 'go': location.href = holderUrl(copy); return;
     case 'tcg': case 'tcglist': openUrl(ctl.sfUrl(card)); return;
     case 'ck': case 'cksell': openUrl(ctl.ckUrl(card)); return;
-    case 'want': case 'want-one': await addWant(card); break;
+    case 'want': case 'want-one':
+      if (getWishlistEntry(card)) { DD.toast('Already on your wishlist'); return; }
+      await addWant(card);
+      break;
     case 'wl-remove': await removeWant(getWishlistEntry(card)); break;
     case 'marklisted': case 'marksold': {
       const owned = at.copies.find(c => c.status === 'owned');

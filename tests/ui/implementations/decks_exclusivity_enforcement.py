@@ -9,14 +9,13 @@ Scrawling Crawler has 3 copies: 2 in Bolt Tribal, 1 unassigned (#3).
 def steps(harness):
     # Search for Scrawling Crawler on the collection page.
     harness.fill_by_placeholder("Search (e.g. t:creature c:r mv>=3)", "Scrawling Crawler")
-    # Wait for results and switch to grid view.
-    harness.wait_for_visible("tr[data-idx]")
+    harness.wait_for_visible("#vtbody .trow")
     harness.click_by_selector("#view-grid-btn")
-    # Click the card in grid view.
-    harness.click_by_selector(".sheet-card[data-idx]")
-    # Wait for modal and copies to load.
-    harness.wait_for_visible(".card-modal-overlay.active", timeout=5_000)
-    harness.wait_for_text("Copies")
-    # Assign the unassigned copy to Trade Binder.
+    # Open the card sheet, then the copy sheet of the free copy, where it is filed from.
+    harness.click_by_selector("#vgrid .tile >> nth=0")
+    harness.wait_for_visible(".cardsheet", timeout=5_000)
+    harness.click_by_selector(".copyrow:has(.where.free) >> nth=0")
+    harness.click_by_selector(".copysheet [data-act='move']")
     harness.select_by_label("select.copy-add-to-binder", "Trade Binder")
+    harness.wait_for_text("Trade Binder", timeout=5_000)
     harness.screenshot("final_state")
