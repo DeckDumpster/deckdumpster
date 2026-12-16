@@ -35,9 +35,10 @@ favourites and record copies you own.
 
 ## A card
 
-A tile with a rarity edge, art, Foil and treatment tags, its number, a pip per finish
+A tile with art, Foil and treatment tags, its number, a pip per finish
 (a tap adds a copy), an "i" button for the card sheet, and one price linking to its
-vendor. Face down it shows only the card back. A tap on the art turns it over; a tap on
+vendor. The rarity edge is on the
+card in the card sheet. Face down it shows only the card back. A tap on the art turns it over; a tap on
 a face-up card picks it.
 
 The card sheet shows the card, both prices with their links, the condition, a stepper

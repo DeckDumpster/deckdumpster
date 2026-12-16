@@ -5,5 +5,5 @@
 
 description: >
   I can open a pack in normal mode by unchecking Surprise before clicking Open
-  a pack. All cards appear face up in the grid with rarity-colored edges and
-  treatment tags.
+  a pack. All cards appear face up in the grid with their art and treatment
+  tags.

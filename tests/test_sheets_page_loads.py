@@ -629,7 +629,8 @@ def test_a_face_down_card_gives_away_nothing_until_it_is_turned_over(open_owned)
 
     turned = tile.inner_text()
     assert "#7" in turned and "$12.34" in turned and "Foil" in turned and "BL" in turned
-    assert tile.locator(".frame.fr-mythic").count() == 1
+    # The card sits straight in its tile, as the mockup draws it: no edge around the art.
+    assert tile.locator(".art > img").count() == 1 and tile.locator(".frame").count() == 0
     assert tile.locator("[data-pip]").count() == 2
     assert page.locator(".bt.picked").count() == 0
     assert writes == [] and errors == []
@@ -829,3 +830,13 @@ def test_the_page_is_built_from_the_shared_parts(server, path):  # noqa: F811
     styles = "".join(re.findall(r"<style>(.*?)</style>", html, re.S))
     assert styles and ":hover" not in _media_free(styles)
     assert [f for f in lint(STATIC) if f.file == "boosters.html"] == []
+
+
+def test_the_cards_a_row_control_is_sized_as_the_mockup_draws_it(open_owned):
+    page, _, errors = open_owned(CRACK_URL, viewport={"width": 1440, "height": 813})
+    page.wait_for_selector(".packbar .cols button")
+    button, shown = (page.locator(f".packbar .cols .stepper {tag}").first for tag in ("button", "span"))
+    row = page.evaluate("parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row'))")
+    assert button.bounding_box()["width"] == row
+    assert shown.bounding_box()["width"] < row / 2
+    assert errors == []
