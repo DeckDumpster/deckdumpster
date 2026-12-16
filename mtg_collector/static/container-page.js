@@ -183,14 +183,14 @@ function containerPage({
       ? `<h2>${DD.esc(s.label)}<span class="num">${s.cards.length}</span></h2>` : ''}${DD.card.grid(s.cards)}</section>`).join('')}</div>`;
   }
 
-  // The shared tile, with this page's checkbox and pocket on it.
+  // A tile or a filled pocket, with this page's checkbox on it; a tile also says its pocket.
   function dressTiles(host) {
-    host.querySelectorAll('.tiles .tile[data-i]').forEach(tile => {
+    host.querySelectorAll('.tile[data-i]').forEach(tile => {
       const c = cards[tile.dataset.i];
       tile.style.removeProperty('display');
       tile.classList.toggle('picked', selected.has(c.id));
       tile.insertAdjacentHTML('beforeend', pickBox(c)
-        + (c.page == null ? '' : `<span class="badge pos num">p${c.page} · ${c.slot}</span>`));
+        + (c.page == null || tile.matches('.pocket') ? '' : `<span class="badge pos num">p${c.page} · ${c.slot}</span>`));
     });
     host.querySelectorAll('.tiles-wrap .tiles').forEach(t => t.style.setProperty('--gcols', size.value));
   }

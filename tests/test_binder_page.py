@@ -54,6 +54,7 @@ class Store:
     """The binder API's answers, with the writes applied to the copies."""
 
     def __init__(self):
+        self.picked = PICKED
         self.cards = copy.deepcopy(COPIES)
         self.writes = []
         self.queries = []
@@ -80,7 +81,7 @@ class Store:
             return answer({"total": 1, "rows": [{**_copy(8, "Ornithopter"), "qty": 2}]})
         if path == "/api/collection/copies":
             if "finish" in query:
-                return answer(PICKED)
+                return answer(self.picked)
             cid = int(query["printing_id"][0][1:])
             return answer([{**c, "purchase_price": None, "allowed_statuses": ["listed", "sold"],
                             "status_allows_delete": True, "binder_id": 1, "binder_name": "Trade Binder"}
@@ -237,6 +238,7 @@ def test_filling_a_pocket_from_the_loose_copies_sends_that_page_and_slot(page, s
 
 
 def test_filling_a_pocket_with_a_free_copy_adds_one_and_leaves_it_there(page, store):
+    store.picked = PICKED + [{**PICKED[-1], "id": 10}]
     page.locator('[data-fill="1-3"]').click()
     page.fill("#picker-search", "orni")
     page.click("#picker-dropdown .ac-item")
@@ -498,6 +500,15 @@ def test_removing_selected_copies_sends_their_ids_to_this_binder(page, store):
 
     expect(_row(page, "Zebra")).to_have_count(0)
     assert store.writes == [("DELETE", "/api/binders/1/cards", {"collection_ids": [3]})]
+
+
+def test_a_pocket_picked_in_the_pages_view_is_checked_and_outlined(page):
+    page.click("#selbtn")
+    pocket = _pocket(page, 1, 9)
+    pocket.locator("[data-pick]").check()
+
+    expect(pocket.locator("[data-pick]")).to_be_checked()
+    expect(pocket).to_have_class("pocket tile picked")
 
 
 def test_select_all_selects_every_shown_copy(page):
