@@ -262,7 +262,7 @@ def test_a_refused_fill_says_why_and_shows_what_the_store_holds(page, store):
     page.locator('[data-fill="1-3"]').click()
     page.click("#add-cards-form [data-place='1']")
 
-    expect(page.locator("#add-error")).to_have_text("no such pocket")
+    expect(page.locator(".toast")).to_have_text("no such pocket")
     expect(_pocket(page, 1, 3)).to_have_class("pocket empty")
 
 
@@ -355,10 +355,37 @@ def test_cards_a_row_sort_and_group_are_remembered_for_binders(page):
     page.reload()
     page.wait_for_selector(".tiles-wrap")
 
-    assert page.evaluate("""() => [localStorage.getItem('dd-gcols-binder'), localStorage.getItem('binderSort'),
-        localStorage.getItem('binderGroup'), localStorage.getItem('dd-gcols-box')]""") == ["7", "name", "type", None]
+    assert page.evaluate("""() => [localStorage.getItem('dd-gcols'), localStorage.getItem('binderSort'),
+        localStorage.getItem('binderGroup')]""") == ["7", "name", "type"]
     assert page.locator(".tiles-wrap .tiles").first.evaluate("t => t.style.getPropertyValue('--gcols')") == "7"
     assert "Creatures" in page.locator(".tiles-wrap h2").first.inner_text()
+
+
+def test_an_ungrouped_compact_list_has_no_heading(page):
+    _view(page, "compact")
+
+    expect(page.locator(".crow")).to_have_count(3)
+    expect(page.locator(".cgroup h2")).to_have_count(0)
+
+
+def test_the_search_box_reads_the_same_on_a_phone(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload()
+    page.wait_for_selector(".pocket")
+
+    assert page.locator("#q").get_attribute("placeholder") == "Search (e.g. r:m c:r)"
+    assert _fits(page)
+
+
+def test_a_binder_that_cannot_be_read_shows_the_empty_state(context):
+    context.route("**/api/binders/1", lambda route: route.fulfill(
+        status=404, content_type="application/json", body='{"error": "Binder not found"}'))
+    p = context.new_page()
+    p.goto("https://binder.test/binders/1")
+
+    expect(p.locator("#cards .empty")).to_contain_text("Binder not loaded: Binder not found")
+    assert p.locator("#cards .empty").get_by_role("link", name="All binders").get_attribute("href") == "/binders"
+    expect(p.locator(".error")).to_have_count(0)
 
 
 def test_columns_start_in_the_same_place_on_every_row(page):
@@ -538,7 +565,7 @@ def test_fewer_slots_than_the_highest_in_use_shows_the_refusal_and_keeps_the_siz
     page.fill("#f-slots", "4")
     page.click("#save-binder")
 
-    expect(page.locator("#edit-error")).to_have_text(refusal)
+    expect(page.locator(".toast")).to_have_text(refusal)
     assert "9 a page" in page.locator(".phead .stats").inner_text()
 
 
@@ -548,6 +575,58 @@ def test_removing_selected_copies_sends_their_ids_to_this_binder(page, store):
 
     expect(_row(page, "Zebra")).to_have_count(0)
     assert store.writes == [("DELETE", "/api/binders/1/cards", {"collection_ids": [3]})]
+
+
+def test_a_refused_removal_of_selected_copies_is_said_in_a_toast(page, store):
+    store.refuse["/api/binders/1/cards"] = "that copy has moved"
+    _select(page, "Zebra")
+    page.click("#remove-selected")
+
+    expect(page.locator(".toast")).to_have_text("that copy has moved")
+    expect(page.locator(".error")).to_have_count(0)
+    expect(_row(page, "Zebra")).to_have_count(1)
+
+
+def test_a_pick_with_no_free_copy_is_said_in_a_toast(page, store):
+    store.picked = PICKED[:2]
+    page.get_by_role("button", name="Add cards").click()
+    page.fill("#picker-search", "orni")
+    page.click("#picker-cards .picker-card")
+
+    expect(page.locator(".toast")).to_have_text("No unassigned copies found")
+    expect(page.locator("#add-cards-form .error")).to_have_count(0)
+
+
+def test_a_refused_delete_is_said_in_a_toast(page, store):
+    store.refuse["/api/binders/1"] = "the binder is gone"
+    page.get_by_role("button", name="More").click()
+    page.get_by_role("menuitem", name="Delete binder").click()
+    page.click("#delete-binder")
+
+    expect(page.locator(".toast")).to_have_text("the binder is gone")
+    expect(page.locator("#delete-binder")).to_be_visible()
+
+
+def test_a_refused_read_of_a_picks_copies_is_said_in_a_toast(page):
+    page.route("**/api/collection/copies?*", lambda route: route.fulfill(
+        status=500, content_type="application/json", body='{"error": "database is locked"}'))
+    page.get_by_role("button", name="Add cards").click()
+    page.fill("#picker-search", "orni")
+    page.click("#picker-cards .picker-card")
+
+    expect(page.locator(".toast")).to_have_text("database is locked")
+
+
+def test_a_refused_pocket_save_is_said_in_a_toast_and_not_under_the_fields(page, store):
+    store.refuse["/api/binders/1/cards/1"] = "no such pocket"
+    sheet = _open_card(page, "Grizzly Bears")
+    _pos(sheet, "page").fill("1")
+    _pos(sheet, "page").press("Tab")
+    _pos(sheet, "slot").fill("2")
+    _pos(sheet, "slot").press("Enter")
+
+    expect(page.locator(".toast")).to_have_text("no such pocket")
+    expect(sheet.locator("#poserr")).to_have_text("")
 
 
 def test_a_pocket_picked_in_the_pages_view_is_checked_and_outlined(page):
@@ -644,7 +723,8 @@ def test_a_failed_search_says_why_and_leaves_no_earlier_row_to_pick(page):
 
     page.fill("#picker-search", "(")
 
-    expect(page.locator("#picker-note")).to_have_text("Search failed: unbalanced parenthesis")
+    expect(page.locator(".toast")).to_have_text("Search failed: unbalanced parenthesis")
+    expect(page.locator("#picker-note")).to_be_hidden()
     expect(page.locator("#picker-cards .picker-card")).to_have_count(0)
 
 

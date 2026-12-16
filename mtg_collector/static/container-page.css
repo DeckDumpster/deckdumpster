@@ -6,9 +6,6 @@
 .stickybar .toolbar { position: static; }
 .toolbar .search { flex: 1; max-width: 480px; margin-right: auto; }
 .toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--text-xs); color: var(--text-muted); }
-.error { color: var(--danger); margin: 0; }
-#card-error { padding: 0 var(--space-4); }
-.error:empty { display: none; }
 .note { margin: var(--space-2) 0 0; font-size: var(--text-xs); }
 
 .ctable { --ctable-top: calc(52px + var(--tap) + 2 * var(--space-2)); }

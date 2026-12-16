@@ -194,8 +194,16 @@ def test_cards_a_row_sort_and_group_are_remembered_for_boxes(page, db_path, box)
 
     _open(page, f"/boxes/{box}", ".tiles-wrap")
 
-    assert page.evaluate("""() => ['dd-gcols-box', 'boxSort', 'boxGroup', 'dd-gcols-binder', 'binderSort']
-        .map(k => localStorage.getItem(k))""") == ["7", "price", "type", None, None]
+    assert page.evaluate("""() => ['dd-gcols', 'boxSort', 'boxGroup', 'binderSort']
+        .map(k => localStorage.getItem(k))""") == ["7", "price", "type", None]
+    assert page.locator(".tiles-wrap .tiles").first.evaluate("t => t.style.getPropertyValue('--gcols')") == "7"
+
+    # The count is every list's: a binder's Grid has it too.
+    binder = make(db_path, "binders", "Rares")
+    status, out = call(db_path, "POST", f"/api/binders/{binder}/cards/move", {"collection_ids": [1]})
+    assert status == 200, out
+    _open(page, f"/binders/{binder}", ".loose .tile")
+    page.click("#view-grid-btn")
     assert page.locator(".tiles-wrap .tiles").first.evaluate("t => t.style.getPropertyValue('--gcols')") == "7"
 
 

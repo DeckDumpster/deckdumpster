@@ -77,7 +77,7 @@ function containerPage({
   const selected = new Set();
   const phone = matchMedia('(max-width: 599px)');
   const size = DD.card.gridSize(n => document.querySelectorAll('#cards .tiles-wrap .tiles')
-    .forEach(t => t.style.setProperty('--gcols', n)), `dd-gcols-${kind}`);
+    .forEach(t => t.style.setProperty('--gcols', n)));
 
   // A refusal is the Error message, read from the server's {"error": ...}.
   async function request(url, method = 'GET', body) {
@@ -89,15 +89,14 @@ function containerPage({
     return out;
   }
 
-  // A write the person asked for.  A refusal is shown, and either way the page re-reads
-  // and so shows what the store holds.
-  async function change(fn, error = byId('card-error')) {
-    error.textContent = '';
+  // A write the person asked for.  A refusal is said in a toast, and either way the page
+  // re-reads and so shows what the store holds.
+  async function change(fn) {
     let ok = true;
     try {
       await fn();
     } catch (e) {
-      error.textContent = e.message;
+      DD.toast(e.message);
       ok = false;
     }
     await load();
@@ -178,7 +177,7 @@ function containerPage({
 
   const compactRow = c => DD.cols.row(c, state.selecting ? { qty: pickBox(c) } : {});
   const compactHtml = shown => DD.cols.render(sections(sorted(shown))
-    .map(s => ({ id: s.key, name: s.label || 'Cards', rows: s.cards })), compactRow);
+    .map(s => ({ id: s.key, name: s.label, rows: s.cards })), compactRow);
 
   function gridHtml(shown) {
     return `<div class="tiles-wrap">${sections(sorted(shown)).map(s => `<section class="group">${s.label
@@ -264,8 +263,6 @@ function containerPage({
         ids.forEach(i => selected.delete(i));
         draw();
         DD.toast(`Moved ${plural(ids.length, 'card')} to ${to.name}`);
-      } else {
-        DD.toast(byId('card-error').textContent);
       }
       done(ok);
     };
@@ -282,7 +279,6 @@ function containerPage({
   // ── The header's actions ──
   function openEdit() {
     const sheet = DD.sheet(`<h2>Edit ${kind}</h2><form class="form" id="edit-form"><div id="${kind}-fields">${form.html()}</div>
-      <p class="error" id="edit-error" role="alert"></p>
       <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="save-${kind}">Save</button></div></form>`);
     form.fill(container);
     sheet.el.querySelector('form').addEventListener('submit', async e => {
@@ -291,7 +287,7 @@ function containerPage({
         const data = form.read();
         if (!data.name) throw new Error('Name is required');
         await request(api, 'PUT', data);
-      }, sheet.el.querySelector('#edit-error'));
+      });
       if (ok) sheet.close();
     });
   }
@@ -301,7 +297,12 @@ function containerPage({
       <p>The ${kind} goes; its ${plural(cards.length, 'card')} stay in the collection, in no binder or box.</p>
       <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-danger" id="delete-${kind}">Delete ${kind}</button></div>`);
     sheet.el.querySelector(`#delete-${kind}`).addEventListener('click', async () => {
-      await request(api, 'DELETE');
+      try {
+        await request(api, 'DELETE');
+      } catch (e) {
+        DD.toast(e.message);
+        return;
+      }
       location.href = `/${path}`;
     });
   }
@@ -335,10 +336,8 @@ function containerPage({
       <div class="picklist" id="picker-cards"></div>
       <p class="muted note" id="picker-note" hidden></p>
       <p class="muted note">Only copies in no deck, cube, binder or box are listed; to take one from elsewhere, move it from where it is.</p>
-      <p class="error" id="add-error" role="alert"></p>
       <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-primary" id="add-picked" disabled>Add</button></div></div>`);
     const $ = selector => sheet.el.querySelector(selector);
-    const error = $('#add-error');
     const place = copyId => request(`${api}/cards/${copyId}`, 'PUT', { page, slot: pocketSlot });
     const ids = () => [...picked.values()].flat();
 
@@ -381,7 +380,10 @@ function containerPage({
         data = await request(`/api/collection?q=${encodeURIComponent(query)}&limit=${PICKER_PAGE_SIZE}&offset=0`);
       } catch (e) {
         // The earlier text's rows must not stay pickable under this one.
-        if (mine === asked) drawList([], `Search failed: ${e.message}`);
+        if (mine === asked) {
+          drawList([], '');
+          DD.toast(`Search failed: ${e.message}`);
+        }
         return;
       }
       if (mine !== asked) return;
@@ -392,12 +394,17 @@ function containerPage({
     }
 
     async function toggle(key) {
-      error.textContent = '';
       if (picked.delete(key)) return drawPicked();
       const [printingId, finish] = key.split('|');
-      const copies = await request(`/api/collection/copies?printing_id=${printingId}&finish=${finish}&status=owned`);
+      let copies;
+      try {
+        copies = await request(`/api/collection/copies?printing_id=${printingId}&finish=${finish}&status=owned`);
+      } catch (e) {
+        DD.toast(e.message);
+        return;
+      }
       const free = copies.filter(c => !c.deck_id && !c.cube_id && !c.binder_id && !c.box_id).map(c => c.id);
-      if (!free.length) { error.textContent = 'No unassigned copies found'; return; }
+      if (!free.length) { DD.toast('No unassigned copies found'); return; }
       if (slot) picked.clear();
       picked.set(key, slot ? free.slice(0, 1) : free);
       drawPicked();
@@ -410,7 +417,7 @@ function containerPage({
       const chosen = e.target.closest('.picker-card');
       if (chosen) return toggle(chosen.dataset.key);
       const inPocket = e.target.closest('[data-place]');
-      if (inPocket && await change(() => place(Number(inPocket.dataset.place)), error)) sheet.close();
+      if (inPocket && await change(() => place(Number(inPocket.dataset.place)))) sheet.close();
     });
     $('#add-picked').addEventListener('click', async () => {
       const copies = ids();
@@ -418,7 +425,7 @@ function containerPage({
       const ok = await change(async () => {
         await request(`${api}/cards`, 'POST', { collection_ids: copies });
         if (slot) await place(copies[0]);
-      }, error);
+      });
       if (ok) sheet.close();
       else drawPicked();
     });
@@ -465,8 +472,7 @@ function containerPage({
     // After a write from the sheet: the copies as the store now has them, or no sheet
     // once the copy it was opened on has left.
     async function after(fn) {
-      const ok = await change(fn);
-      if (!ok) DD.toast(byId('card-error').textContent);
+      await change(fn);
       copies = await request(copiesUrl);
       if (!card(entry.id)) sheet.close();
       else sheet.refresh();
@@ -585,7 +591,7 @@ function containerPage({
 
   function wire() {
     size.mount(byId('gridsize'));
-    byId('q').placeholder = phone.matches ? 'Search' : 'Search (e.g. r:m c:r)';
+    byId('q').placeholder = 'Search (e.g. r:m c:r)';
     byId('q').addEventListener('input', e => { state.q = e.target.value; draw(); });
     byId('view').addEventListener('click', e => {
       const button = e.target.closest('[data-view]');
@@ -669,7 +675,7 @@ function containerPage({
 
   wire();
   load().catch(e => {
-    byId('cards').innerHTML = `<p class="error">${DD.esc(e.message)}</p>`;
+    byId('cards').innerHTML = `<div class="empty"><p>${title} not loaded: ${DD.esc(e.message)}</p><a class="btn" href="/${path}">All ${path}</a></div>`;
     throw e;
   });
 
