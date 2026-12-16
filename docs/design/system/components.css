@@ -563,3 +563,12 @@ body.contain .ctable .thumb img { object-fit: contain; object-position: center; 
   .ctable.compact .trow { min-height: 0; padding: var(--space-1) var(--space-3); align-items: center; }
   .ctable.compact .under, .ctable.compact .under.u-tablet, .ctable.compact .c-price .u-set, .ctable.compact .c-price .sub { display: none; }
 }
+
+/* Progress: a label, a bar and its count, in one line, for completion (printings owned of a set). The bar holds nothing; the
+   text sits beside it. .done turns the bar green. Not .meter, the cube's stacked bar, which holds only its segments. */
+.progress { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); line-height: 1.2; }
+.progress .bar { flex: 1 1 auto; width: var(--progress-w, 140px); min-width: 40px; height: 6px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
+.progress .bar i { display: block; height: 100%; background: var(--accent); }
+.progress.done .bar i { background: var(--ok); }
+.progress .num { white-space: nowrap; }
+.progress b { color: var(--text); font-weight: var(--weight-strong); }

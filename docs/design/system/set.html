@@ -22,11 +22,6 @@
 .crumb { font-size: var(--text-sm); color: var(--text-muted); } .crumb a { color: inherit; }
 .titles h1 .ss { font-size: .9em; margin-right: var(--space-2); vertical-align: -2px; }
 .meters { display: flex; gap: var(--space-4); flex-wrap: wrap; margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
-.meter { display: inline-flex; align-items: center; gap: var(--space-2); }
-.meter .bar { width: 140px; height: 6px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
-.meter .bar i { display: block; height: 100%; background: var(--accent); }
-.meter.done .bar i { background: var(--ok); }
-.meter b { color: var(--text); }
 .stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
 .stickybar .toolbar { position: static; }
 .toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
@@ -66,7 +61,7 @@
   .binder { padding: 0 var(--space-2) var(--space-12); }
   .bgrid { gap: var(--space-2); }
   .bt .pips .pr { display: none; }
-  .meter .bar { width: 90px; }
+  .progress { --progress-w: 90px; }
   .gridsize { display: none !important; }
 }
 .popover .menu-list { box-shadow: 0 8px 24px #0006; }
@@ -140,7 +135,7 @@ function renderHead() {
   $('facts').innerHTML = [`<span class="num">${esc(SET.set.set_code.toUpperCase())}</span>`, `<span>${new Date(SET.set.released_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>`,
     `<span><b class="num">${ROWS.reduce((s, c) => s + c.qty, 0)}</b> copies, <span class="num">$${value.toFixed(2)}</span></span>`].join('');
   // The meters count printings, not copies, and do not move with the search.
-  const m = (o, t, l) => t ? `<span class="meter${o >= t ? ' done' : ''}"><span>${l}</span><span class="bar"><i style="width:${Math.round(o / t * 100)}%"></i></span><span><b class="num">${o}</b> / ${t}</span></span>` : '';
+  const m = (o, t, l) => t ? `<span class="progress${o >= t ? ' done' : ''}"><span>${l}</span><span class="bar"><i style="width:${Math.round(o / t * 100)}%"></i></span><span class="num"><b>${o}</b> / ${t}</span></span>` : '';
   const base = ROWS.filter(c => c.section === 'base');
   $('meters').innerHTML = m(base.filter(held).length, base.length, 'Set') + m(ROWS.filter(held).length, ROWS.length, 'All printings');
   $('actions').innerHTML = `${need.length ? `<button class="btn btn-primary" data-act="buy" aria-haspopup="menu">Buy ${need.length} missing ▾</button>` : '<span class="badge badge-ok">Complete</span>'}<button class="btn btn-icon" data-act="more" aria-label="Actions" aria-haspopup="menu">⋯</button>`;

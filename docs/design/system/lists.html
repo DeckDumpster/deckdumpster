@@ -43,13 +43,7 @@
 .ctable .trow.empty0 .nm { color: var(--text-muted); }
 .ctable .tgroup h2 .end a { color: var(--text-muted); text-decoration: none; } .ctable .tgroup h2 .end a:hover { color: var(--text); text-decoration: underline; }
 .ctable .tgroup h2 .end button { all: unset; cursor: pointer; color: var(--accent); }
-/* A completion meter: printings owned of printings, a bar and the count. */
-.meter { display: inline-flex; align-items: center; gap: var(--space-2); width: 100%; font-size: var(--text-xs); }
-.meter .bar { flex: 1; height: 6px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; min-width: 40px; }
-.meter .bar i { display: block; height: 100%; background: var(--accent); }
-.meter.done .bar i { background: var(--ok); }
-.meter .num { white-space: nowrap; }
-.itile .foot .meter { font-size: var(--text-xs); }
+.ctable .progress, .itile .foot .progress { display: flex; width: 100%; --progress-w: auto; }
 /* Tiles. */
 .itiles-wrap { padding: 0 var(--space-4) var(--space-12); }
 .itiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
@@ -289,7 +283,7 @@ const SET_TYPES = ['expansion', 'core', 'commander', 'masters', 'draft_innovatio
   'archenemy', 'spellbook', 'premium_deck', 'arsenal', 'starter', 'funny', 'vanguard', 'treasure_chest', 'minigame', 'memorabilia', 'token', 'promo'];
 const typeLabel = t => t ? t.split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(' ') : 'Other';
 const pct = (o, t) => t ? o / t : 0;
-const meter = (o, t, label) => t ? `<span class="meter${o >= t ? ' done' : ''}" title="${label}: ${o} of ${t} printings"><span class="bar"><i style="width:${Math.round(pct(o, t) * 100)}%"></i></span><span class="num">${o}<span class="muted"> / ${t}</span></span></span>` : '<span class="muted">—</span>';
+const meter = (o, t, label) => t ? `<span class="progress${o >= t ? ' done' : ''}" title="${label}: ${o} of ${t} printings"><span class="bar"><i style="width:${Math.round(pct(o, t) * 100)}%"></i></span><span class="num">${o}<span class="muted"> / ${t}</span></span></span>` : '<span class="muted">—</span>';
 KINDS.sets = {
   title: 'Sets', noun: 'set', ph: 'Search sets (e.g. t:commander is:owned year:2025)', link: s => `set.html?s=${s.set_code}`,
   facts: rows => [plural(rows.length, 'set'), `${rows.filter(s => s.owned_all).length} with a card owned`, `${rows.filter(s => s.total_base && s.owned_base >= s.total_base).length} base sets complete`],
