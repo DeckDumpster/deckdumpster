@@ -171,7 +171,9 @@ def test_the_tree_as_it_stands_passes():
     assert [str(f) for f in lint(STATIC)] == []
 
 
-def test_a_fallback_for_a_defined_token_passes_and_any_other_is_reported(tmp_path):
+def test_only_a_shared_sheet_may_give_a_defined_token_a_fallback(tmp_path):
     sheet = ".a { color: var(--accent, #e94560);\n  font-size: var(--nope, 13px); border-radius: var(--radius, 6px) }"
-    tree = _tree(tmp_path, VARIABLES, **{"page.css": sheet})
-    assert _found(tree) == {("page.css", 2, "13px")}
+    own = "<style>.b { color: var(--accent, #123456) }</style>"
+    page = PAGE % VARIABLES + '<link rel="stylesheet" href="shared.css">' + own
+    tree = _tree(tmp_path, VARIABLES, **{"page.html": page, "shared.css": sheet})
+    assert _found(tree) == {("shared.css", 2, "13px"), ("page.html", page.count("\n") + 1, "#123456")}
