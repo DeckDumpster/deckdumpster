@@ -3,7 +3,8 @@
 The `[shots]` argv of .spira/testenv.toml (`testenv shots`). Everything it needs is
 in the test image: it makes a throwaway database from the test fixture plus
 tests/fixtures/shots-seed.json (a deck and a cube; a capture of `/` alone is filled by
-shots_home.py instead), serves it with the tree's own
+shots_home.py instead, and the Review page's addresses also get the photos of
+shots_review.py), serves it with the tree's own
 server (single-tenant mode: the one configured tenant, no production data), checks
 every page answers 200, then runs $SHOTS_CAPTURE on Playwright's bundled node.
 No network, podman or systemd.
@@ -11,6 +12,7 @@ No network, podman or systemd.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -81,8 +83,22 @@ def build_db(path: Path, pages: list[str] | None = None) -> None:
     cubes.set_list(cube_id, [
         {"oracle_id": printing(line["card"])["oracle_id"], "qty": line["qty"],
          "printing_id": printing(line["card"])["printing_id"]} for line in k["cards"]])
+    if _review(pages):
+        import shots_review  # beside this script
+        shots_review.fill(conn)
     conn.commit()
     conn.close()
+
+
+def _review(pages: list[str] | None) -> bool:
+    import shots_review  # beside this script
+    return any(path.split("?")[0] in shots_review.PAGES for path in pages or [])
+
+
+def photos(db: Path, pages: list[str]):
+    """The server's extra environment: a stand-in image store where photos are captured."""
+    import shots_review  # beside this script
+    return shots_review.photo_store(db) if _review(pages) else contextlib.nullcontext({})
 
 
 def free_port() -> int:
@@ -125,24 +141,26 @@ def main() -> int:
         env = {**os.environ, "MTGC_HOME": str(work), "MTGC_DB": str(db)}
         for var in ("MTGC_MULTITENANT", "MTGC_HTTP_PORT", "MTGC_SHARED_DB", "ANTHROPIC_API_KEY"):
             env.pop(var, None)
-        server = subprocess.Popen(
-            [sys.executable, "-m", "mtg_collector", "crack-pack-server",
-             "--port", str(port), "--db", str(db)],
-            cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-        wait_for(base, server)
-        require_ok(base, pages)
+        with photos(db, pages) as store_env:
+            env.update(store_env)
+            server = subprocess.Popen(
+                [sys.executable, "-m", "mtg_collector", "crack-pack-server",
+                 "--port", str(port), "--db", str(db)],
+                cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+            wait_for(base, server)
+            require_ok(base, pages)
 
-        # The capture script imports `playwright`; the Python package ships the same
-        # driver, so link it where node looks instead of installing a second runtime.
-        import playwright
-        driver = Path(playwright.__file__).parent / "driver"
-        shots = work / "capture"
-        (shots / "node_modules").mkdir(parents=True)
-        (shots / "node_modules" / "playwright").symlink_to(driver / "package")
-        script = shots / "shots-capture.mjs"
-        shutil.copyfile(os.environ["SHOTS_CAPTURE"], script)
-        return subprocess.run([str(driver / "node"), str(script)], cwd=shots,
-                              env={**os.environ, "SHOTS_BASE_URL": base}).returncode
+            # The capture script imports `playwright`; the Python package ships the same
+            # driver, so link it where node looks instead of installing a second runtime.
+            import playwright
+            driver = Path(playwright.__file__).parent / "driver"
+            shots = work / "capture"
+            (shots / "node_modules").mkdir(parents=True)
+            (shots / "node_modules" / "playwright").symlink_to(driver / "package")
+            script = shots / "shots-capture.mjs"
+            shutil.copyfile(os.environ["SHOTS_CAPTURE"], script)
+            return subprocess.run([str(driver / "node"), str(script)], cwd=shots,
+                                  env={**os.environ, "SHOTS_BASE_URL": base}).returncode
     finally:
         if server is not None:
             server.terminate()
