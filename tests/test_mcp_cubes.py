@@ -636,6 +636,53 @@ def test_a_cut_line_and_a_copy_past_the_quantity_are_listed_as_not_on_the_list(w
     assert [c["copy_id"] for c in cut["copies"]] == ids
 
 
+def _totals_of_document(cube):
+    """What ``list_cubes`` should say of a cube, read off its ``get_cube`` document."""
+    return {**{total: sum(ln["counts"][count] for ln in cube["lines"]) for total, count in (
+        ("held", "held"), ("on_order", "held_on_order"), ("to_buy", "to_buy"))},
+        "packs": [(p["id"], p["name"]) for p in cube["packs"]]}
+
+
+def _totals_listed(cube):
+    return {**{total: cube[total] for total in ("held", "on_order", "to_buy")},
+            "packs": [(p["id"], p["name"]) for p in cube["packs"]]}
+
+
+def test_list_cubes_totals_each_cubes_lines_and_names_its_packs(world):
+    a, b, c = _pack_decks(world)
+    full = world.ok("create_cube", name="Full", metadata={"kind": "set"})["cube"]["id"]
+    # Lists the same card and holds its own copies: neither cube is credited with the other's.
+    other = world.ok("create_cube", name="Other")["cube"]["id"]
+    empty = world.ok("create_cube", name="Empty")["cube"]["id"]
+    world.ok("add_cube_packs", id=full, deck_ids=[b, a])
+    oracle = _oracle(world, world.two)
+    held_ordered = _new_copy(world, world.two["printing_id"], "ordered")
+    _new_copy(world, world.two["printing_id"], "ordered")  # on order, held by nothing
+    _new_copy(world, world.two["printing_id"])  # free
+    world.ok("set_cube_line", id=full, oracle_id=oracle, qty=10)
+    world.ok("hold_cube_copies", id=full, copy_ids=[held_ordered])
+    _cube_set(world)
+    world.ok("set_cube_line", id=full, oracle_id="cu-r", qty=2)  # nothing fills it
+    world.ok("set_cube_line", id=other, oracle_id=oracle, qty=10)
+    world.ok("hold_cube_copies", id=other,
+             copy_ids=[_new_copy(world, world.two["printing_id"]) for _ in range(3)])
+    packed = world.deck("Theirs")
+    world.add_copies(packed, [_new_copy(world, world.two["printing_id"])])
+    world.ok("add_cube_packs", id=other, deck_ids=[packed])
+    want = {i: _totals_of_document(world.ok("get_cube", id=i)["cube"])
+            for i in (full, other, empty)}
+    assert want[other]["held"] == 4 and want[full]["held"] != 4
+
+    listed = {c["id"]: _totals_listed(c) for c in world.ok("list_cubes")["cubes"]}
+
+    assert listed == want
+    assert [want[full][k] > 0 for k in ("held", "on_order", "to_buy")] == [True, True, True]
+    assert [i for i, _ in want[full]["packs"]] == sorted([a, b])
+    assert listed[empty] == {"held": 0, "on_order": 0, "to_buy": 0, "packs": []}
+    filtered = world.ok("list_cubes", metadata={"kind": "set"})["cubes"]
+    assert {c["id"]: _totals_listed(c) for c in filtered} == {full: want[full]}
+
+
 _ISD = {"kind": "set", "set_code": "isd"}
 
 

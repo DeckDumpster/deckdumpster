@@ -5,6 +5,7 @@ import math
 import re
 import sqlite3
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -4518,8 +4519,12 @@ class CubeRepository:
     def packs(self, cube_id: int) -> List[Dict[str, Any]]:
         """The cube's packs by deck id: id, name, card count (copies held) and colour
         identity (the union of its cards', in WUBRG order), in one query."""
+        return self._packs_of([cube_id])[cube_id]
+
+    def _packs_of(self, cube_ids: List[int]) -> Dict[int, List[Dict[str, Any]]]:
+        """``packs`` of each of ``cube_ids``, in one query for them all."""
         rows = self.conn.execute(
-            """SELECT d.id, d.name,
+            """SELECT cp.cube_id, d.id, d.name,
                       (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) AS card_count,
                       (SELECT group_concat(ci, '') FROM
                          (SELECT DISTINCT j.value AS ci FROM deck_cards dc
@@ -4528,11 +4533,14 @@ class CubeRepository:
                             JOIN json_each(c.color_identity) j
                            WHERE dc.deck_id = d.id)) AS color_identity
                  FROM cube_packs cp JOIN decks d ON d.id = cp.deck_id
-                WHERE cp.cube_id = ? ORDER BY d.id""", (cube_id,)).fetchall()
-        packs = [dict(r) for r in rows]
-        for pack in packs:
+                WHERE cp.cube_id IN (SELECT value FROM json_each(?)) ORDER BY d.id""",
+            (json.dumps(cube_ids),)).fetchall()
+        packs = {cube_id: [] for cube_id in cube_ids}
+        for r in rows:
+            pack = dict(r)
             have = pack["color_identity"] or ""
             pack["color_identity"] = [c for c in "WUBRG" if c in have]
+            packs[pack.pop("cube_id")].append(pack)
         return packs
 
     def add_packs(self, cube_id: int, deck_ids: List[int]) -> None:
@@ -4623,13 +4631,48 @@ class CubeRepository:
 
     def list_all(self, metadata: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         """Every cube by name, or those holding each pair of ``metadata`` with a value
-        of the same JSON type."""
+        of the same JSON type, each with its ``held``, ``on_order`` and ``to_buy``
+        totals and its ``packs``."""
         rows = [] if metadata is None else self.metadata_rows(metadata)
         where = " AND ".join(
             ["cu.id IN (SELECT cube_id FROM cube_metadata "
              "WHERE key = ? AND type = ? AND value = ?)"] * len(rows))
-        return sort_by_name(self._read(f" WHERE {where}" if where else "",
-                                       [p for row in rows for p in row]))
+        cubes = sort_by_name(self._read(f" WHERE {where}" if where else "",
+                                        [p for row in rows for p in row]))
+        self._add_totals_and_packs(cubes)
+        return cubes
+
+    def _add_totals_and_packs(self, cubes: List[Dict[str, Any]]) -> None:
+        """What ``view``'s line counts and ``packs`` say, summed for every cube of
+        ``cubes`` in three queries: their packs, their lines and one pass over the
+        copies of every listed card.  ``held`` sums ``counts.held``, ``on_order``
+        sums ``counts.held_on_order`` and ``to_buy`` sums ``counts.to_buy``."""
+        by_id = {cube["id"]: cube for cube in cubes}
+        ids = (json.dumps(list(by_id)),)
+        packs = self._packs_of(list(by_id))
+        for cube in cubes:
+            cube.update(held=0, on_order=0, to_buy=0, packs=packs[cube["id"]])
+        in_cubes = "cube_id IN (SELECT value FROM json_each(?))"
+        # Held by any cube, each copy tagged with which; free and on order are
+        # held by nothing, so they are the same supply for every cube.
+        by_card, _ = _sorted_copies(
+            self.conn,
+            f"p.oracle_id IN (SELECT oracle_id FROM cube_lines WHERE {in_cubes})", ids,
+            lambda r: r["direct_cube"] is not None or r["pack_cube"] is not None,
+            lambda r: {"cube_id": r["direct_cube"] or r["pack_cube"]})
+        held = {bucket: Counter((c["cube_id"], oracle_id)
+                                for oracle_id, b in by_card.items() for c in b[bucket])
+                for bucket in ("held", "held_on_order")}
+        for r in self.conn.execute(
+                f"SELECT cube_id, oracle_id, qty FROM cube_lines WHERE {in_cubes}", ids):
+            key = (r["cube_id"], r["oracle_id"])
+            b = by_card.get(r["oracle_id"]) or _empty_copies()
+            owned, ordered = held["held"][key], held["held_on_order"][key]
+            cube = by_id[r["cube_id"]]
+            cube["held"] += owned
+            cube["on_order"] += ordered
+            cube["to_buy"] += _short_and_to_buy(
+                r["qty"], owned + ordered, len(b["on_order"]) + len(b["free"]))[1]
 
     def document(self, cube_id: int) -> Optional[Dict[str, Any]]:
         """The cube with its lines (each card's name) and its change log."""

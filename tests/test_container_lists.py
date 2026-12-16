@@ -55,6 +55,14 @@ PAGES = {
 }
 
 
+def _listed_cube(cube):
+    """A cube as GET /api/cubes lists it."""
+    total = {k: sum(ln["counts"][k] for ln in cube["lines"]) for k in ("held", "to_buy")}
+    keys = ("id", "name", "description", "storage_location", "card_count", "total_value",
+            "updated_at", "packs")
+    return {**{k: cube[k] for k in keys}, **total, "on_order": 0}
+
+
 def _serve(data):
     def serve(route):
         req = route.request
@@ -74,7 +82,7 @@ def _serve(data):
         elif path == "/api/boxes":
             answer(data["boxes"])
         elif path == "/api/cubes":
-            answer([{"id": c["id"]} for c in data["cubes"]])
+            answer([_listed_cube(c) for c in data["cubes"]])
         elif path.startswith("/api/cubes/"):
             answer(next(c for c in data["cubes"] if c["id"] == int(path.rsplit("/", 1)[1])))
         elif path == "/api/deck-groups":
@@ -161,6 +169,11 @@ def test_each_list_also_sorts_by_its_own_fields(open_list, path, fields):
 
 def test_the_cubes_own_counts_sort_as_numbers(open_list):
     p = open_list("/cubes")
+    asked = []
+    p.on("request", lambda r: asked.append(urlparse(r.url).path))
+    p.reload()
+    p.wait_for_selector(".deck-card h3 a", state="attached")
+    assert "/api/cubes" in asked and not [u for u in asked if u.startswith("/api/cubes/")]
     sort_by(p, "held", descending=True)
     assert names(p) == ["C", "B", "A"]
     sort_by(p, "tobuy")
