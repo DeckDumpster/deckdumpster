@@ -4519,8 +4519,12 @@ class CubeRepository:
     def packs(self, cube_id: int) -> List[Dict[str, Any]]:
         """The cube's packs by deck id: id, name, card count (copies held) and colour
         identity (the union of its cards', in WUBRG order), in one query."""
+        return self._packs_of([cube_id])[cube_id]
+
+    def _packs_of(self, cube_ids: List[int]) -> Dict[int, List[Dict[str, Any]]]:
+        """``packs`` of each of ``cube_ids``, in one query for them all."""
         rows = self.conn.execute(
-            """SELECT d.id, d.name,
+            """SELECT cp.cube_id, d.id, d.name,
                       (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) AS card_count,
                       (SELECT group_concat(ci, '') FROM
                          (SELECT DISTINCT j.value AS ci FROM deck_cards dc
@@ -4529,11 +4533,14 @@ class CubeRepository:
                             JOIN json_each(c.color_identity) j
                            WHERE dc.deck_id = d.id)) AS color_identity
                  FROM cube_packs cp JOIN decks d ON d.id = cp.deck_id
-                WHERE cp.cube_id = ? ORDER BY d.id""", (cube_id,)).fetchall()
-        packs = [dict(r) for r in rows]
-        for pack in packs:
+                WHERE cp.cube_id IN (SELECT value FROM json_each(?)) ORDER BY d.id""",
+            (json.dumps(cube_ids),)).fetchall()
+        packs = {cube_id: [] for cube_id in cube_ids}
+        for r in rows:
+            pack = dict(r)
             have = pack["color_identity"] or ""
             pack["color_identity"] = [c for c in "WUBRG" if c in have]
+            packs[pack.pop("cube_id")].append(pack)
         return packs
 
     def add_packs(self, cube_id: int, deck_ids: List[int]) -> None:
@@ -4642,13 +4649,9 @@ class CubeRepository:
         sums ``counts.held_on_order`` and ``to_buy`` sums ``counts.to_buy``."""
         by_id = {cube["id"]: cube for cube in cubes}
         ids = (json.dumps(list(by_id)),)
+        packs = self._packs_of(list(by_id))
         for cube in cubes:
-            cube.update(held=0, on_order=0, to_buy=0, packs=[])
-        for r in self.conn.execute(
-                "SELECT cp.cube_id, d.id, d.name FROM cube_packs cp "
-                "JOIN decks d ON d.id = cp.deck_id "
-                "WHERE cp.cube_id IN (SELECT value FROM json_each(?)) ORDER BY d.id", ids):
-            by_id[r["cube_id"]]["packs"].append({"id": r["id"], "name": r["name"]})
+            cube.update(held=0, on_order=0, to_buy=0, packs=packs[cube["id"]])
         in_cubes = "cube_id IN (SELECT value FROM json_each(?))"
         # Held by any cube, each copy tagged with which; free and on order are
         # held by nothing, so they are the same supply for every cube.

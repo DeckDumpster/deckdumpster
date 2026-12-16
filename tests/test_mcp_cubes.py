@@ -649,8 +649,10 @@ def _totals_listed(cube):
 
 
 def test_list_cubes_totals_each_cubes_lines_and_names_its_packs(world):
-    a, b, _ = _pack_decks(world)
+    a, b, c = _pack_decks(world)
     full = world.ok("create_cube", name="Full", metadata={"kind": "set"})["cube"]["id"]
+    # Lists the same card and holds its own copies: neither cube is credited with the other's.
+    other = world.ok("create_cube", name="Other")["cube"]["id"]
     empty = world.ok("create_cube", name="Empty")["cube"]["id"]
     world.ok("add_cube_packs", id=full, deck_ids=[b, a])
     oracle = _oracle(world, world.two)
@@ -661,7 +663,15 @@ def test_list_cubes_totals_each_cubes_lines_and_names_its_packs(world):
     world.ok("hold_cube_copies", id=full, copy_ids=[held_ordered])
     _cube_set(world)
     world.ok("set_cube_line", id=full, oracle_id="cu-r", qty=2)  # nothing fills it
-    want = {i: _totals_of_document(world.ok("get_cube", id=i)["cube"]) for i in (full, empty)}
+    world.ok("set_cube_line", id=other, oracle_id=oracle, qty=10)
+    world.ok("hold_cube_copies", id=other,
+             copy_ids=[_new_copy(world, world.two["printing_id"]) for _ in range(3)])
+    packed = world.deck("Theirs")
+    world.add_copies(packed, [_new_copy(world, world.two["printing_id"])])
+    world.ok("add_cube_packs", id=other, deck_ids=[packed])
+    want = {i: _totals_of_document(world.ok("get_cube", id=i)["cube"])
+            for i in (full, other, empty)}
+    assert want[other]["held"] == 4 and want[full]["held"] != 4
 
     listed = {c["id"]: _totals_listed(c) for c in world.ok("list_cubes")["cubes"]}
 

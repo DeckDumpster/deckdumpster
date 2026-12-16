@@ -570,7 +570,6 @@ def test_the_cube_list_totals_each_cubes_lines_and_names_its_packs(db_path):
         cube = call(db_path, "GET", f"/api/cubes/{cube_id}")[1]
         for total, count in (("held", "held"), ("on_order", "held_on_order"), ("to_buy", "to_buy")):
             assert listed[cube_id][total] == sum(ln["counts"][count] for ln in cube["lines"]), total
-        assert [(p["id"], p["name"]) for p in listed[cube_id]["packs"]] == [
-            (p["id"], p["name"]) for p in cube["packs"]]
+        assert listed[cube_id]["packs"] == cube["packs"]
     assert (listed[full]["held"], listed[full]["on_order"], listed[full]["to_buy"]) == (2, 1, 5)
-    assert listed[full]["packs"] == [{"id": deck_id, "name": "Pack"}]
+    assert [(p["id"], p["name"]) for p in listed[full]["packs"]] == [(deck_id, "Pack")]

@@ -177,7 +177,7 @@ TOOLS = (
         "lines and number of cards, and three totals over its lines, as get_cube counts them: "
         "held (owned copies the cube or its packs hold), on_order (ordered copies the cube or "
         "its packs hold, get_cube's held_on_order) and to_buy (copies still to buy), and its "
-        "packs (deck id and name). A cube holds copies only through hold_cube_copies. "
+        "packs (deck id, name, card count and colour identity). A cube holds copies only through hold_cube_copies. "
         "metadata is a flat map set by create_cube and update_cube; the server does not "
         "interpret it. The optional metadata argument keeps only the cubes whose metadata "
         "holds every given key with an equal value of the same JSON type (2 does not match "
