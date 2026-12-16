@@ -64,6 +64,7 @@
   const sortKey = col => col.sort || col.key;
 
   /* render(o): o.rows, or o.groups [{ id, name, n, rows }]; o.cols (from resolve); o.sort, o.dir; o.select and o.sel (a Set of i);
+     o.phoneCol: the column a phone shows at the row's end in place of the price, with o.phoneEnd its width;
      o.tags(c); o.rowClass(c); o.foot (html under the table). The header's buttons carry data-sort; checkboxes data-pick and data-selall. */
   function render(o) {
     const cols = o.cols, all = o.groups ? o.groups.flatMap(g => g.rows) : o.rows;
@@ -78,11 +79,11 @@
       }).join('');
     const row = c => `<div class="trow${o.sel?.has(c.i) ? ' sel' : ''}${o.rowClass ? ' ' + o.rowClass(c) : ''}" data-i="${c.i}" tabindex="0">${
       o.select ? `<span class="c-sel"><input type="checkbox" data-pick="${c.i}" ${o.sel.has(c.i) ? 'checked' : ''} aria-label="Select ${esc(c.name)}"></span>` : ''}${
-      cols.map(col => `<span class="c-${col.key}${col.r ? ' r' : ''}${col.under ? ' c-under' : ''}${col.wide ? ' c-wide' : ''}${col.phone ? ' ph' : ''}">${col.cell(c, o)}</span>`).join('')}</div>`;
+      cols.map(col => `<span class="c-${col.key}${col.r ? ' r' : ''}${col.under ? ' c-under' : ''}${col.wide ? ' c-wide' : ''}${col.phone || col.key === o.phoneCol ? ' ph' : ''}">${col.cell(c, o)}</span>`).join('')}</div>`;
     const body = o.groups
       ? o.groups.map(g => `<div class="tgroup" id="g-${esc(g.id)}"><h2>${g.icon || ''}${esc(g.name)}<span class="num">${g.n ?? g.rows.length}</span>${g.end ? `<span class="end">${g.end}</span>` : ''}</h2></div>${g.rows.map(row).join('')}`).join('')
       : o.rows.map(row).join('');
-    return `<div class="ctable" style="--cols:${template};--cols-tablet:${tabletTemplate};--cols-phone:${phoneTemplate}"><div class="chead">${head}</div>${body}${o.foot || ''}</div>`;
+    return `<div class="ctable${o.phoneCol ? ' pcol' : ''}" style="--cols:${template};--cols-tablet:${tabletTemplate};--cols-phone:${phoneTemplate}"><div class="chead">${head}</div>${body}${o.foot || ''}</div>`;
   }
 
   DD.ctable = { COLUMNS, SORTERS, resolve, sort, sortKey, render, typeCell, money, sfUrl, ckUrl };

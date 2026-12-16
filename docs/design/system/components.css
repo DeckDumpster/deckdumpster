@@ -536,6 +536,9 @@ body.contain .ctable .thumb img { object-fit: contain; object-position: center; 
   body.contain .ctable .thumb { width: 36px; height: 50px; }
   .ctable .under.u-phone { display: block; }
   .ctable .c-price .u-set { display: block; }
+  /* A list can show another column at the row's end (a deck: the mana cost), in place of the price. */
+  .ctable.pcol .trow > span.c-price:not(.ph) { display: none; }
+  .ctable.pcol .trow > span.ph { justify-self: end; white-space: nowrap; }
   .ctable .tgroup { padding: var(--space-4) var(--space-3) var(--space-2); }
 }
 /* A heading inside a menu, over a set of choices (Group by, Sort by). */

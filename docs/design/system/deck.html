@@ -265,7 +265,8 @@ function columns() {
   const keys = [S.edit ? 'step' : 'qty', 'name', 'type', 'mana', ...(planned ? ['standing'] : []), ...(many ? ['zone'] : []), 'set', 'cn', 'price', ...(S.edit && !phone.matches ? ['ctl'] : [])];
   return ctl.resolve(keys, OWN_COLUMNS);
 }
-const tags = c => c.finish === 'foil' ? `<span class="tag foil" title="Foil" data-q="is:foil">F</span>` : c.finish === 'etched' ? `<span class="tag foil" title="Etched" data-q="is:etched">E</span>` : '';
+// The phone has no quantity column, so a line of more than one carries its count as a tag there.
+const tags = c => (c.qty > 1 && !c.basicsRow ? `<span class="tag only-phone num">${c.qty}×</span>` : '') + (c.finish === 'foil' ? `<span class="tag foil" title="Foil" data-q="is:foil">F</span>` : c.finish === 'etched' ? `<span class="tag foil" title="Etched" data-q="is:etched">E</span>` : '');
 
 // The groups: the commander first, then the mainboard by the chosen grouping, then the sideboard; basic lands fold into one row.
 function groups(cards) {
@@ -293,7 +294,8 @@ function groups(cards) {
   return out;
 }
 function renderList(cards) {
-  return ctl.render({ groups: groups(cards), cols: columns(), sort: S.lsort, dir: S.ldir, tags,
+  // On a phone a deck row ends with its mana cost: prices matter on the collection, the cost matters in a deck.
+  return ctl.render({ groups: groups(cards), cols: columns(), sort: S.lsort, dir: S.ldir, tags, phoneCol: 'mana', phoneEnd: 'auto',
     rowClass: c => [needOf(c) ? 'need' : '', c.offlist ? 'offlist' : '', c.basicsRow ? `basics${S.basics ? ' open' : ''}` : ''].join(' ') });
 }
 function renderImages(cards) {
