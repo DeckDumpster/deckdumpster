@@ -1,6 +1,6 @@
 /* shared-pip-add.js — Adding from a page that shows cards you may not own: the
    tile's finish pips, and the card modal's condition and per-finish steppers.
-   Set browse, Crack-a-pack and Explore sheets all add through here.
+   Set browse adds through here.
    Depends on: shared.js, shared-card-table.js, shared-card-tile.js,
                shared-card-modal.js, shared-add-copy.js.
 

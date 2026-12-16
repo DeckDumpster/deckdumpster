@@ -318,7 +318,8 @@ def open_owned(browser):
     """A real page over synthetic booster payloads; `writes` is what it sent."""
     pages = []
 
-    def open_page(url, refuse=None, requests=None, cards=None, **context):
+    def open_page(url, refuse=None, requests=None, cards=None, sets=None,
+                  refuse_sheet=None, priced_at=None, **context):
         context.setdefault("viewport", {"width": 1200, "height": 800})
         page = browser.new_context(**context).new_page()
         pages.append(page)
@@ -342,8 +343,15 @@ def open_owned(browser):
             elif path == "/api/collection/41":
                 writes.append(f"{request.method} {path}")
                 reply(route, {"ok": True})
+            elif path == "/api/sets" and sets:
+                reply(route, sets)
+            elif path == "/api/prices-status" and priced_at:
+                reply(route, {"available": True, "last_modified": priced_at})
             elif path == "/api/sheets":
                 query = parse_qs(urlparse(request.url).query)
+                if refuse_sheet and "sheet" in query:
+                    reply(route, {"error": refuse_sheet}, 400)
+                    return
                 if requests is not None:
                     requests.append({k: v[0] for k, v in query.items()})
                 reply(route, _narrow(_owned_sheets_payload(), query))
@@ -658,6 +666,140 @@ def test_a_phone_holds_the_page_without_scrolling_sideways(open_owned):
     page.locator('.sec[data-sheet="playCommon"] > button').tap()
     page.wait_for_selector(".sec .bt")
     assert fits() and errors == []
+
+
+# ── What outlasts a change of choice ─────────────────────────
+
+
+def test_an_add_from_a_pack_left_on_screen_is_filed_under_its_own_set(open_owned):
+    page, writes, errors = open_owned(
+        CRACK_URL + "#set=blb&product=play&seed=1&surprise=0",
+        sets=SETS + [{"code": "dsk", "name": "Duskmourn"}])
+    page.wait_for_selector("#pack-grid .bt")
+
+    page.fill("#set-input", "Dusk")
+    page.click("#set-dropdown button")
+    with page.expect_response("**/api/collection"):
+        page.locator("#pack-grid .pip.foil").first.click()
+
+    assert (writes[0]["batch"]["name"], writes[0]["batch"]["set_code"]) == ("Bloomburrow boosters", "blb")
+    assert errors == []
+
+
+def test_an_opened_sheet_that_answers_after_the_product_changed_draws_nothing(open_owned):
+    page, _, errors = open_owned(PAGE_URL + "#set=blb&product=play")
+    _wait_for_sheets(page)
+    page.evaluate(_DELAY_PRODUCT, ["play&sheet", 500])
+
+    page.click('.sec[data-sheet="playCommon"] > button')
+    page.click('[data-product="collector"]')
+    page.wait_for_timeout(1200)
+
+    assert page.locator(".bt").count() == 0
+    assert page.locator('.sec > button[aria-expanded="true"]').count() == 1  # the variants
+    assert errors == []
+
+
+def test_a_sheet_that_cannot_be_read_folds_again_and_says_why(open_owned):
+    page, _, errors = open_owned(PAGE_URL + "#set=blb&product=play", refuse_sheet="No such sheet")
+    _wait_for_sheets(page)
+
+    page.click('.sec[data-sheet="playCommon"] > button')
+
+    page.wait_for_selector(".toast:has-text('No such sheet')")
+    assert page.get_attribute('.sec[data-sheet="playCommon"] > button', "aria-expanded") == "false"
+    assert "Loading" not in page.inner_text("#main")
+    assert errors == []
+
+
+# ── What the page says and keeps ─────────────────────────────
+
+
+def test_the_pack_header_states_its_facts_and_the_age_of_the_prices(open_owned):
+    url = CRACK_URL + "#set=blb&product=play&seed=1&surprise=0"
+    page, _, errors = open_owned(url, cards=_priced())
+    page.wait_for_selector("#pack-grid .bt")
+
+    facts = page.inner_text("#pack-header")
+    for fact in ("BLB play", "2 cards", "variant 1, 100%", "$3.25", "Prices: not loaded"):
+        assert fact in " ".join(facts.split()), fact
+
+    priced, _, _ = open_owned(url, priced_at="2020-01-01T00:00:00Z")
+    priced.wait_for_selector("#pack-grid .bt")
+    assert re.search(r"Prices: \d+d ago", priced.inner_text("#pack-header"))
+    assert errors == []
+
+
+def test_cards_a_row_changes_both_grids_and_is_kept(open_owned):
+    page, _, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=1&surprise=0")
+    page.wait_for_selector("#pack-grid .bt")
+
+    def columns(selector):
+        return page.locator(selector).first.evaluate("e => e.style.getPropertyValue('--gcols')")
+
+    assert columns("#pack-grid") == "5"
+    page.click('[aria-label="More a row"]')
+    page.click('[aria-label="More a row"]')
+    page.click('[aria-label="Fewer a row"]')
+    assert columns("#pack-grid") == "6"
+
+    page.reload()
+    page.wait_for_selector("#pack-grid .bt")
+    assert columns("#pack-grid") == "6"
+    page.click('[data-tab="sheets"]')
+    page.locator('.sec[data-sheet="playCommon"] > button').click()
+    page.wait_for_selector(".sec .bt")
+    assert columns(".sec .bgrid") == "7" and errors == []
+
+
+def test_the_condition_chosen_in_the_bar_is_what_a_pip_and_the_card_sheet_use(open_owned):
+    page, writes, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=1&surprise=0")
+    page.wait_for_selector("#pack-grid .bt")
+
+    page.select_option("#cond", "Heavily Played")
+    with page.expect_response("**/api/collection"):
+        page.locator("#pack-grid .pip.foil").first.click()
+    page.locator("#pack-grid [data-info]").first.click()
+
+    assert writes[0]["condition"] == "Heavily Played"
+    assert page.input_value("#sheet-cond") == "Heavily Played"
+    assert errors == []
+
+
+def test_a_sheet_lists_the_main_set_first_then_the_rarer_then_the_heavier(open_owned):
+    page, _, errors = open_owned(PAGE_URL)
+    cards = [_card(1, "a", 0, weight=1), _card(2, "b", 0, weight=3),
+             _card(3, "c", 0, rarity="rare"), _card(4, "d", 0, rarity="mythic", set_code="spg")]
+    page.route("**/api/sheets*", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(_narrow(
+            {**_owned_sheets_payload(), "sheets": {"playCommon": {
+                "foil": False, "total_weight": 6, "card_count": 4, "cards": cards}}},
+            parse_qs(urlparse(route.request.url).query)))))
+    page.wait_for_selector("#set-input:enabled")
+    page.fill("#set-input", "Bloom")
+    page.click("#set-dropdown button")
+
+    page.click('.sec[data-sheet="playCommon"] > button')
+    page.wait_for_selector(".sec .bt")
+
+    assert [h.split(" (")[0] for h in page.locator(".sub h3").all_text_contents()] == [
+        "Rare: 1/6 each", "Common: 3/6 each", "Common: 1/6 each", "SPG Mythic: 1/6 each"]
+    assert errors == []
+
+
+def test_a_link_can_name_the_open_sheets_and_the_picks(open_owned):
+    requests = []
+    page, _, errors = open_owned(PAGE_URL + "?open=playWildcard#set=blb&product=play", requests=requests)
+    page.wait_for_selector('.sec[data-sheet="playWildcard"] .bt')
+    assert [r.get("sheet") for r in requests[1:]] == ["playWildcard"]
+
+    linked, _, more = open_owned(
+        CRACK_URL + "?pick=1#set=blb&product=play&seed=1&surprise=0", cards=_priced())
+    linked.wait_for_selector("#pack-grid .bt.picked")
+    assert linked.inner_text("#pick-count") == "1" and "Card 2" in linked.inner_text(".picks")
+    # Following a link alone stores nothing.
+    assert linked.evaluate("localStorage.getItem('crackPackPicks')") is None
+    assert errors == [] and more == []
 
 
 # ── Built from the shared parts ──────────────────────────────

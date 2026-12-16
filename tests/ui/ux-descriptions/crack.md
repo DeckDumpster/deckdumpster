@@ -28,7 +28,7 @@ favourites and record copies you own.
 | Facts | `#pack-header` | "Select a set and open a pack" before a pack; then set, product, card count, variant and its chance, total price, the age of the prices. |
 | Surprise | `#surprise` | The next pack is opened face down. |
 | Reveal all | `#reveal-all-btn` | Disabled while no card is face down. |
-| Cards a row | `[data-cols]`, `#col-count` | 5, or 3 on a phone; kept on the device. |
+| Cards a row | `.cols` stepper ("Fewer a row" / "More a row") | 5, or 3 on a phone; kept on the device. |
 | Open a pack | `#open-btn` | Disabled until a set's products have loaded. |
 | Condition | `#cond` | The same choice as the card sheet's; held for the visit. |
 | Visit | `.visit-line`, `#batch-link` | Copies added this visit, all in one batch; "Review this pass" opens it. |

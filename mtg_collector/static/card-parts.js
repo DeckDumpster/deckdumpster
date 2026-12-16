@@ -21,11 +21,13 @@
      extra(card)?         html of a section the page adds
 
    DD.card.treatTags(card)                 a tag per treatment the printing has
+   DD.card.finishPips(owned)               a pip per finish, owned as binderTile takes it
    DD.card.grid(cards)                     the grid of card images
    DD.card.binderTile(card)                art, finish pips, number, price; card.owned is
                                            [{finish, qty}], one per finish the printing exists in
    DD.card.binder(root, cardOf, onPip)     onPip(card, finish) for a tapped pip
-   DD.card.gridSize(onChange)              the cards-a-row control, kept on this device */
+   DD.card.gridSize(onChange, range?)      the cards-a-row control, kept on this device; range()
+                                           is {key, start, max} where a page has its own */
 (function () {
   const esc = DD.esc, money = DD.money;
   const phone = matchMedia('(max-width: 599px)');
@@ -312,12 +314,15 @@
 
   const treatTags = c => TREAT.filter(([t]) => t(c)).map(([, short, label]) => `<span class="tag" title="${label}">${short}</span>`).join('');
 
+  // A pip per finish the printing exists in; owned is [{finish, qty}].
+  const finishPips = owned => owned.map(({ finish, qty }) => {
+    const [letter, label] = FINISH[finish];
+    return `<button type="button" class="pip ${finish}${qty ? ' on' : ''}" data-pip="${finish}" title="${label}: ${qty} — tap to add one" aria-label="Add a ${label.toLowerCase()} copy (${qty} held)">${qty > 1 ? qty : letter}</button>`;
+  }).join('');
+
   function binderTile(c) {
     const held = c.owned.reduce((n, o) => n + o.qty, 0), wanted = !held && c.wishlist_id != null;
-    const pips = c.owned.map(({ finish, qty }) => {
-      const [letter, label] = FINISH[finish];
-      return `<button type="button" class="pip ${finish}${qty ? ' on' : ''}" data-pip="${finish}" title="${label}: ${qty} — tap to add one" aria-label="Add a ${label.toLowerCase()} copy (${qty} held)">${qty > 1 ? qty : letter}</button>`;
-    }).join('');
+    const pips = finishPips(c.owned);
     const treat = treatTags(c);
     return `<div class="bt${held ? '' : wanted ? ' want' : ' need'}" data-tile="${c.i}"><div class="art" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
       <img src="${esc(c.image_uri)}" alt="${esc(c.name)}" loading="lazy">
@@ -333,8 +338,8 @@
 
   // ── Cards a row: − n +, one count for a phone and one for a wider screen. ──
   // mount(host) draws the control in a toolbar; menuItems() is the same control for a ⇅ menu.
-  function gridSize(onChange) {
-    const range = () => phone.matches ? { key: 'dd-gcols-phone', start: 2, max: 4 } : { key: 'dd-gcols', start: 6, max: 12 };
+  const gridRange = () => phone.matches ? { key: 'dd-gcols-phone', start: 2, max: 4 } : { key: 'dd-gcols', start: 6, max: 12 };
+  function gridSize(onChange, range = gridRange) {
     const read = () => {
       const { key, start, max } = range();
       const kept = parseInt(localStorage.getItem(key), 10);
@@ -363,5 +368,5 @@
     };
   }
 
-  DD.card = { Q, term, rules, copyRow, buyRow, treatTags, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  DD.card = { Q, term, rules, copyRow, buyRow, treatTags, finishPips, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();

@@ -33,7 +33,10 @@
 .packbar .facts { color: var(--text-muted); font-size: var(--text-sm); margin-right: auto; display: flex; gap: var(--space-1) var(--space-3); flex-wrap: wrap; }
 .packbar .facts b { color: var(--text); font-weight: var(--weight-strong); }
 .packbar label.inline { display: flex; gap: var(--space-1); align-items: center; font-size: var(--text-sm); }
-.cols { display: inline-flex; align-items: center; gap: 2px; }
+.cols { display: inline-flex; }
+.cols .stepper { border: 0; gap: 2px; }
+.cols .stepper button { background: transparent; font-size: var(--text-lg); }
+.cols .stepper span { font-size: var(--text-sm); }
 .cols .num { min-width: 2ch; text-align: center; font-size: var(--text-sm); }
 .visit { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; padding: 0 var(--space-4) var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
 .visit .select { min-height: 28px; font-size: var(--text-xs); }
@@ -117,12 +120,12 @@
 const $ = id => document.getElementById(id);
 const esc = DD.esc, money = DD.money;
 const phone = matchMedia('(max-width: 599px)');
-const FINISH = { nonfoil: ['N', 'Non-foil'], foil: ['F', 'Foil'], etched: ['E', 'Etched'] };
+const FINISH = { nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched' };
 const RORDER = ['mythic', 'rare', 'uncommon', 'common', 'special', 'bonus'];
 const SHEETNAME = { sfcCommon: 'Common', basic: 'Basic land', sfcUncommon: 'Uncommon', dfc: 'Double-faced', sfcRareMythic: 'Rare and mythic', foil: 'Foil' };
 const pretty = k => SHEETNAME[k] || k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase());
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-const PICKS_KEY = 'crackPackPicks', COLS_KEY = 'crackPackGridCols', COLS_MAX = 12;
+const PICKS_KEY = 'crackPackPicks';
 
 /* A link names its state after the # (today's form) or in the query string. */
 const query = new URLSearchParams(location.search);
@@ -130,9 +133,13 @@ const link = new URLSearchParams([...query, ...new URLSearchParams(location.hash
 let K = query.get('k') || (location.pathname === '/sheets' ? 'sheets' : 'open');
 
 let SETS = [], settings = {}, prices = 'Prices:';
-const S = { set: null, product: '', products: [], surprise: true, cond: ADD_COPY_CONDITIONS[0],
-  cols: +localStorage.getItem(COLS_KEY) || (phone.matches ? 3 : 5) };
+const S = { set: null, product: '', products: [], surprise: true, cond: ADD_COPY_CONDITIONS[0] };
 let pack = null, opening = false;
+/* One cards-a-row control, moved into each redraw of the pack's bar. */
+const size = DD.card.gridSize(() => render(), () => ({ key: 'crackPackGridCols', start: phone.matches ? 3 : 5, max: 12 }));
+const sizeHost = document.createElement('span');
+sizeHost.className = 'cols';
+size.mount(sizeHost);
 /* The sheets on screen: the folded read, plus each opened sheet's cards once they arrive. */
 let sheets = null, sheetsError = null, sheetsAsked = '', sheetsAbort = null;
 const openSheets = new Set();
@@ -241,10 +248,7 @@ function tile(c) {
   const inPack = c.index != null, picked = inPack && pickAt(c.index) >= 0;
   const treat = DD.card.treatTags({ ...c, full_art: c.is_full_art });
   const marks = (c.foil ? '<span class="badge">Foil</span>' : '') + treat;
-  const pips = (c.owned || []).map(({ finish, qty }) => {
-    const [letter, name] = FINISH[finish];
-    return `<button type="button" class="pip ${finish}${qty ? ' on' : ''}" data-pip="${finish}" title="${name}: ${qty} owned. Tap to add one" aria-label="Add a ${name.toLowerCase()} copy (${qty} held)">${qty > 1 ? qty : letter}</button>`;
-  }).join('');
+  const pips = DD.card.finishPips(c.owned || []);
   const rate = c.pull_rate == null ? '' : `<span class="badge rate num">${(c.pull_rate * 100).toFixed(c.pull_rate < .01 ? 2 : 1)}%</span>`;
   const error = errors.get(c.printing_id);
   return `<div class="bt${picked ? ' picked' : ''}" data-k="${key}" data-printing-id="${esc(c.printing_id)}"><div class="art${c.foil ? ' foilwash' : ''}" data-art tabindex="0" title="${esc(c.name)}">
@@ -296,10 +300,10 @@ function renderOpen() {
   return `<div class="packbar"><span class="facts" id="pack-header">${packFacts()}</span>
       <label class="inline"><input type="checkbox" id="surprise"${S.surprise ? ' checked' : ''}> Surprise</label>
       <button type="button" class="btn" data-act="reveal" id="reveal-all-btn"${pack?.down.size ? '' : ' disabled'}>Reveal all</button>
-      <span class="cols" role="group" aria-label="Cards a row"><button type="button" class="btn btn-icon btn-ghost" data-cols="-1" aria-label="Fewer a row"${S.cols > 1 ? '' : ' disabled'}>−</button><span class="num" id="col-count">${S.cols}</span><button type="button" class="btn btn-icon btn-ghost" data-cols="1" aria-label="More a row"${S.cols < COLS_MAX ? '' : ' disabled'}>+</button></span>
+      <span id="cols-slot"></span>
       <button type="button" class="btn btn-primary" data-act="openpack" id="open-btn"${S.product && !opening ? '' : ' disabled'}>Open a pack</button></div>
     <div class="visit"><span>A tap on a pip adds a copy in</span>${conditionSelect('cond')}<span class="visit-line">${visitLine()}</span></div>
-    <div class="open"><div class="bgrid" id="pack-grid" style="--gcols:${S.cols}">${pack ? pack.cards.map(tile).join('') : ''}</div>${picksPanel()}</div>`;
+    <div class="open"><div class="bgrid" id="pack-grid" style="--gcols:${size.value}">${pack ? pack.cards.map(tile).join('') : ''}</div>${picksPanel()}</div>`;
 }
 
 async function openPack(seed, revealed) {
@@ -374,7 +378,13 @@ async function openSheet(name) {
   }
   /* A later choice of product wins, whether or not its sheets have arrived. */
   if (sheets !== shown || sheetsAsked !== `${shown.set} ${shown.product}`) return;
-  if (!res.ok) { shown.cards.delete(name); DD.toast(data.error); return; }
+  if (!res.ok) {
+    shown.cards.delete(name);
+    openSheets.delete(name);
+    DD.toast(data.error);
+    render();
+    return;
+  }
   const cards = data.sheets[name].cards.map((c, i) => ({ ...c, key: `s-${name}-${i}`, browsing: data.set_code }));
   cards.forEach(c => CARDS.set(c.key, c));
   shown.cards.set(name, cards);
@@ -400,7 +410,7 @@ function sheetSection(name, sheet) {
   const open = openSheets.has(name);
   const used = sheets.data.variants.filter(v => v.contents[name]).map(v => v.index + 1);
   const cards = sheets.cards.get(name);
-  const body = !open ? '' : `<div class="body">${cards ? subgroups(cards, sheet).map(g => `<div class="sub"><h3>${esc(g.label)}</h3><div class="bgrid" style="--gcols:${S.cols + 1}">${g.cards.map(tile).join('')}</div></div>`).join('') : '<p class="muted">Loading…</p>'}</div>`;
+  const body = !open ? '' : `<div class="body">${cards ? subgroups(cards, sheet).map(g => `<div class="sub"><h3>${esc(g.label)}</h3><div class="bgrid" style="--gcols:${size.value + 1}">${g.cards.map(tile).join('')}</div></div>`).join('') : '<p class="muted">Loading…</p>'}</div>`;
   return `<section class="sec" data-sheet="${esc(name)}"><button type="button" data-sec="${esc(name)}" aria-expanded="${open}"><h2>${esc(pretty(name))}</h2><span class="meta">${sheet.card_count} cards${sheet.foil ? ' · <span class="badge">Foil</span>' : ''} · ${used.length > 5 ? `${used.length} variants` : `variant${used.length === 1 ? '' : 's'} ${used.join(', ')}`}</span><span class="arrow">${open ? '▾' : '▸'}</span></button>${body}</section>`;
 }
 
@@ -420,6 +430,7 @@ function render() {
   renderProducts();
   renderTabs();
   $('main').innerHTML = K === 'open' ? renderOpen() : renderSheets();
+  $('cols-slot')?.replaceWith(sizeHost);
   if (K === 'sheets') loadSheets();
 }
 
@@ -434,7 +445,8 @@ async function change(card, finish, delta) {
   const entry = card.owned.find(o => o.finish === finish);
   if (!entry || (delta < 0 && !entry.qty)) return;
   const id = card.printing_id;
-  const set = setOf(S.set);
+  /* The card's own set: its pack or sheet may outlast the choice of another. */
+  const set = setOf(card.browsing);
   batch ||= { batch_uuid: crypto.randomUUID(), batch_type: 'binder_click', name: `${set.name} boosters`, set_code: set.code.toLowerCase() };
   errors.delete(id);
   /* The sheet's card may not be in CARDS after a new pack: count it once. */
@@ -453,8 +465,8 @@ async function change(card, finish, delta) {
   if (delta > 0) batchId = result.result.batch_id ?? batchId;
   const line = document.querySelector('.visit-line');
   if (line) line.innerHTML = visitLine();
-  DD.toast(delta > 0 ? `Added ${card.name}, ${FINISH[finish][1].toLowerCase()}, ${S.cond}`
-    : `Removed a ${FINISH[finish][1].toLowerCase()} ${card.name}: the copy added last`);
+  DD.toast(delta > 0 ? `Added ${card.name}, ${FINISH[finish].toLowerCase()}, ${S.cond}`
+    : `Removed a ${FINISH[finish].toLowerCase()} ${card.name}: the copy added last`);
 }
 
 // ── The card sheet ─────────────────────────────────────────
@@ -462,7 +474,7 @@ function sheetExtra() {
   const c = sheetCard;
   const links = [c.tcg_price && `<a href="${esc(tcgUrl(c))}" target="_blank" rel="noopener">TCGplayer ${money(c.tcg_price)}</a>`,
     c.ck_url && `<a href="${esc(c.ck_url)}" target="_blank" rel="noopener">Card Kingdom${c.ck_price ? ' ' + money(c.ck_price) : ''}</a>`].filter(Boolean);
-  const rows = c.owned.map(({ finish, qty }) => `<div class="addrow"><span class="fin">${FINISH[finish][1]}</span><span class="stepper"><button type="button" data-step="-1" data-fin="${finish}" aria-label="One fewer ${finish}"${qty ? '' : ' disabled'}>−</button><span data-count="${finish}">${qty}</span><button type="button" data-step="1" data-fin="${finish}" aria-label="One more ${finish}">+</button></span></div>`).join('');
+  const rows = c.owned.map(({ finish, qty }) => `<div class="addrow"><span class="fin">${FINISH[finish]}</span><span class="stepper"><button type="button" data-step="-1" data-fin="${finish}" aria-label="One fewer ${finish}"${qty ? '' : ' disabled'}>−</button><span data-count="${finish}">${qty}</span><button type="button" data-step="1" data-fin="${finish}" aria-label="One more ${finish}">+</button></span></div>`).join('');
   const error = errors.get(c.printing_id);
   return `${links.length ? `<section class="sect"><div class="prices">${links.join('')}</div></section>` : ''}
     <section class="sect"><div class="sect-head"><h2>Add to the collection</h2></div>
@@ -507,12 +519,6 @@ document.addEventListener('click', e => {
     const name = sec.dataset.sec;
     if (!name) variantsShut = !variantsShut;
     else if (!openSheets.delete(name)) return openSheet(name);
-    return render();
-  }
-  const cols = t.closest('[data-cols]');
-  if (cols) {
-    S.cols = Math.max(1, Math.min(COLS_MAX, S.cols + +cols.dataset.cols));
-    localStorage.setItem(COLS_KEY, S.cols);
     return render();
   }
   const unpick = t.closest('[data-unpick]');
@@ -589,8 +595,8 @@ async function init() {
   await openPack(+seed, revealed ? new Set(revealed.split(',').map(Number)) : null);
   const wanted = (link.get('pick') || '').split(',').filter(Boolean).map(Number).filter(i => pack?.cards[i] && pickAt(i) < 0);
   if (!wanted.length) return;
+  /* A link's picks are shown, and kept only once the visitor picks or removes one. */
   picks.push(...wanted.map(i => pickOf(pack.cards[i])));
-  savePicks();
   render();
 }
 init();
