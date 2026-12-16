@@ -1,39 +1,15 @@
 start_page: /decks
 involves:
-  - "New Deck button that opens the deck creation modal"
-  - "Jumpstart mode tab in the deck modal (#mode-jumpstart)"
-  - "Foundations Jumpstart set selector (#f-js-set)"
-  - "Angels theme selector (#f-js-theme)"
-  - "Variation chip for Angels (1) (#f-js-variations)"
-  - "Import/Save button (#modal-save-btn)"
-  - "Add to Collection button (#btn-acquire), hidden until expected list loads"
-  - "Flash banner (#deck-flash) shown in-page after acquire completes"
-  - "Materialize button (#btn-materialize)"
-  - "Flash banner (#deck-flash) shown in-page after materialize completes"
-  - "Completeness section (#completeness-section) showing '0 missing' after materialize"
+  - '#more'
+  - '[role^=menuitem] ''Add expected cards…'', ''Build from my collection'''
+  - '.toast'
+  - '#tabs [data-tab="stats"]'
+  - '#p-expected'
 fixture_data:
   set_code: j25
   deck_name: "Angels (1)"
   expected_card_count: 16
 notes: >
-  Open /decks and click "New Deck". Switch to the Jumpstart tab, select
-  "Foundations Jumpstart — 121 decks" from #f-js-set, then select
-  "Angels (2 variants)" from #f-js-theme. The variation chips appear; the
-  default "Angels (1)" is already highlighted. Click #modal-save-btn to
-  import the deck and navigate to /decks/:id.
-
-  Wait for #deck-builder-root h2 to confirm the deck loaded, then wait for
-  #btn-acquire to become visible (loadCompleteness runs asynchronously and
-  sets display="" on the button when expected.length > 0).
-
-  Click #btn-acquire. No confirm dialog fires — the acquire POSTs directly.
-  After success, sessionStorage stores the flash message and JS calls
-  window.location.reload(). After reload, #deck-flash appears with the text
-  "card(s) to your collection" and auto-dismisses after 4 s.
-
-  After the reload, wait for #btn-materialize to be visible. Click it. No
-  confirm dialog fires — the materialize POSTs directly. After success,
-  sessionStorage stores the flash and the page reloads. #deck-flash appears
-  with the match result. The deck is now constructed.
-
-  Wait for #completeness-section to appear, then assert "0 missing" is present.
+  I import a Jumpstart deck, add its expected cards to the collection, build
+  it from my collection, and the Stats tab's completeness shows nothing
+  missing.

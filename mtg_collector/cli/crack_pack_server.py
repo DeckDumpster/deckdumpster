@@ -2601,6 +2601,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 self._api_deck_completeness(int(did))
             else:
                 self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/validate"):
+            did = path[len("/api/decks/"):-len("/validate")]
+            if did.isdigit():
+                self._api_deck_validate(int(did))
+            else:
+                self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/decks/") and path.endswith("/cards"):
             did = path[len("/api/decks/"):-len("/cards")]
             if did.isdigit():
@@ -2884,6 +2890,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             did = path[len("/api/decks/"):-len("/acquire")]
             if did.isdigit():
                 self._api_deck_acquire(int(did))
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/release"):
+            did = path[len("/api/decks/"):-len("/release")]
+            if did.isdigit():
+                self._api_deck_release(int(did))
             else:
                 self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/decks/") and path.endswith("/materialize"):
@@ -5697,6 +5709,35 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             conn.commit()
         finally:
             conn.close()
+        self._send_json(result)
+
+    def _api_deck_release(self, deck_id: int):
+        """POST /api/decks/:id/release — what the /mcp `release_deck` tool does."""
+        conn = self._get_conn()
+        try:
+            from mtg_collector.db.models import DeckRepository
+            repo = DeckRepository(conn)
+            if not repo.get(deck_id):
+                self._send_json({"error": "Deck not found"}, 404)
+                return
+            released = repo.release(deck_id)
+            conn.commit()
+            deck = repo.get(deck_id)
+        finally:
+            conn.close()
+        self._send_json({"released": released, "deck": deck})
+
+    def _api_deck_validate(self, deck_id: int):
+        """GET /api/decks/:id/validate — what the /mcp `validate_deck` tool answers."""
+        conn = self._get_conn()
+        try:
+            from mtg_collector.db.models import DeckRepository
+            result = DeckRepository(conn).validate(deck_id)
+        finally:
+            conn.close()
+        if result is None:
+            self._send_json({"error": "Deck not found"}, 404)
+            return
         self._send_json(result)
 
     def _api_deck_materialize(self, deck_id: int):

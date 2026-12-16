@@ -714,8 +714,8 @@ All runtime lookups MUST use the local database. Never Scryfall API. See `archit
 ### Card detail page
 Standalone at `/card/:set/:cn` (e.g. `/card/lci/150`). Served by `card_detail.html`, with `card-detail.css` and `card-detail.js`. Linked from the collection modal via the "Full page" badge. API endpoint: `GET /api/card/by-set-cn?set=X&cn=Y`.
 
-### Deck page and builder
-`/decks/:id` serves `deck_builder.html` with `deck-builder.js` and `deck-builder.css`: the type-grouped list view, the grid view, zone tabs, edit modal, expected-list import and completeness. The deck list (`decks.html`) links to it, and its ⋯ starts a Commander deck.
+### Unified deck page
+`/decks/:id` serves `deck.html` with `deck.js`, built on the shared page and card parts: Cards (Compact, List, Grid; the search box is the only filter) and Stats tabs, the commander header, edit mode, the card sheet with Move to, expected-list import and completeness, Bling and Release. Its release and legality reads are `POST /api/decks/:id/release` and `GET /api/decks/:id/validate`. `tests/test_deck_status_filter.py` walks it. The deck list (`decks.html`) links to `/decks/:id`, and its ⋯ starts a Commander deck.
 
 `/deck-builder` (start a Commander deck from a commander you own) and `/deck-builder/:id` (plan it) serve `builder.html` with `builder.js`, built on the shared page parts. It reads the deck whole from `GET /api/deck-builder/:id/build` (`DeckBuilderService.build_view`: each line's standing, the template's counts and the free copies for a gap) and again after every change. `tests/test_deck_status_filter.py` walks it; `testenv shots` fills its captures from `scripts/shots_builder.py`.
 

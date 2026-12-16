@@ -16,23 +16,9 @@ def steps(harness):
         });
     }""")
 
-    # Navigate to deck 2 (Eldrazi Ramp, commander format)
     harness.navigate("/decks/2")
-    harness.wait_for_text("Eldrazi Ramp")
-
-    # Click Edit button
-    harness.click_by_text("Edit")
-    harness.wait_for_visible("#deck-modal.active")
-
-    # Select "Bonny Pall, Clearcutter" from the Commander dropdown
-    harness.select_by_label("#f-commander", "Bonny Pall, Clearcutter")
-
-    # Save the deck
-    harness.click_by_selector("#btn-save-deck")
-    harness.wait_for_hidden("#deck-modal.active")
-
-    # Verify the commander name appears in the preview panel
-    harness.wait_for_text("Bonny Pall, Clearcutter")
-    harness.assert_text_present("Bonny Pall, Clearcutter")
-
+    harness.wait_for_text("No commander set")
+    harness.click_by_selector("#setcmd")
+    harness.click_by_selector('[role^=menuitem]:has-text("Bonny Pall, Clearcutter")')
+    harness.wait_for_visible('#commander:has-text("Bonny Pall, Clearcutter")')
     harness.screenshot("final_state")

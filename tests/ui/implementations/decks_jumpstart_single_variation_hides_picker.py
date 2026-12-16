@@ -31,6 +31,6 @@ def steps(harness):
     # Import succeeds; deck name is "Goblins (Foundations)".
     # NOTE: target the button by ID — the preview text also contains "Import".
     harness.click_by_selector("#modal-save-btn")
-    harness.wait_for_visible("#deck-builder-root h2", timeout=10000)
+    harness.wait_for_visible("h1#title:not(:empty)", timeout=10000)
     harness.assert_text_present("Goblins (Foundations)")
     harness.screenshot("final_state")

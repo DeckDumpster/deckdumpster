@@ -5,6 +5,4 @@
 #   pull_requests: []
 
 description: >
-  When I delete the deck Eldrazi Ramp, its cards remain in my
-  collection. After deletion, I can search for Disruptor Flute on the
-  Collection page and find it.
+  Deleting a deck leaves its cards in the collection.

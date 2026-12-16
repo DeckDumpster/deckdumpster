@@ -4,8 +4,5 @@
 #   pull_requests: [231]
 
 description: >
-  When viewing a constructed deck (cards mapped to physical collection
-  entries), the swap button (⇄) does not appear on card rows in list view.
-  Only the remove (×) button is shown. This is correct because constructed
-  decks reference owned cards, not virtual expected-card specs. The swap
-  button only appears on idea/ready state decks.
+  Edit mode offers a printing swap on an idea deck's lines and none on a
+  constructed deck's, whose lines are real copies.

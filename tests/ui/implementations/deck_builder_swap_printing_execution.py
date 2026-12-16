@@ -40,33 +40,13 @@ def steps(harness):
         }
         return deck.id;
     }""")
-
-    # Navigate to the idea deck
     harness.navigate("/decks/" + str(deck_id))
-
-    # Switch to list view
-    harness.click_by_selector("#view-list-btn")
-    harness.wait_for_visible("#type-groups")
-
-    # Click the swap button on first card
-    harness.click_by_selector(".swap-btn")
-    harness.wait_for_visible("#swap-modal.active")
-
-    # Click a non-current printing option to perform the swap
-    harness.click_by_selector(".swap-option:not(.current)")
-
-    # Modal should close and deck should reload
-    harness.wait_for_hidden("#swap-modal.active")
-    harness.wait_for_visible("#type-groups")
-
-    # Verify the deck reloaded (list view still shows cards)
-    harness.assert_visible(".card-row")
-
-    # Open swap modal again to verify the new printing has Current badge
-    harness.click_by_selector("#view-list-btn")
-    harness.wait_for_visible("#type-groups")
-    harness.click_by_selector(".swap-btn")
-    harness.wait_for_visible("#swap-modal.active")
-    harness.assert_text_present("Current")
-
+    harness.click_by_selector("#edit")
+    before = harness.page.locator("#cards .trow [data-swap]").first.inner_text()
+    harness.click_by_selector("#cards .trow [data-swap]")
+    harness.click_by_selector('[data-printing][aria-current="false"] >> nth=0')
+    harness.wait_for_hidden(".sheet")
+    harness.wait_for_hidden(f'#cards .trow [data-swap]:text-is("{before}")')
+    harness.click_by_selector("#cards .trow [data-swap]")
+    harness.wait_for_visible('[data-printing][aria-current="true"]')
     harness.screenshot("final_state")

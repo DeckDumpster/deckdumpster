@@ -20,23 +20,11 @@ def _assert_no_overflow(harness, label):
 
 
 def steps(harness):
-    # Force list view before navigating
-    harness.page.evaluate("localStorage.setItem('deckDetailView', 'list')")
-
-    # Navigate to deck detail page
+    harness.page.evaluate("localStorage.setItem('dd-deck-view', 'list')")
     harness.navigate("/decks/1")
-
-    # Wait for type groups to render
-    harness.wait_for_visible("#type-groups")
-
-    # Verify type groups are visible with card content
-    harness.assert_visible("#type-groups .card-row")
-
-    # Verify no horizontal overflow at desktop width
+    harness.wait_for_visible("#cards .trow")
     _assert_no_overflow(harness, "desktop (1280px)")
     harness.screenshot("desktop")
-
-    # Resize to mobile width and verify no overflow
     harness.page.set_viewport_size({"width": 390, "height": 844})
     _assert_no_overflow(harness, "mobile (390px)")
     harness.screenshot("final_state")
