@@ -3,7 +3,7 @@ involves:
   - "binder-grid div with binder-card divs"
   - "each binder-card has h3 (name), meta div (type badge, color, description), stats div (card count)"
   - "each binder-card is a link to /binders/<id>"
-  - "binder page: #binder-value total, .binder-line rows with .copy-status and .price"
+  - "binder page: #binder-value total, List view rows with .c-price"
 fixture_data:
   binder_1: "Trade Binder - color blue, type 9-pocket, 6 cards"
   binder_2: "Foil Collection - color black, description 'Premium cards', 6 cards"
@@ -11,6 +11,5 @@ notes: >
   1. Navigate to /binders. 2. Verify "Trade Binder" and "Foil Collection"
   are visible. 3. Verify card counts (6 cards each). 4. Verify metadata
   (type badge "9-pocket" on Trade Binder, color info). 5. Click "Foil
-  Collection". 6. Verify the Artist's Talent row shows "Owned" and
-  "$10.46", and the page bar total is "$10.46" (Trade Binder cards have
-  no price in the fixture).
+  Collection" and choose the List view. 6. Verify the Artist's Talent row
+  shows "$10.46" and so does the header's total.

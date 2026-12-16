@@ -6,7 +6,7 @@ involves:
   - "form fields: #f-name, #f-description (textarea), #f-color, #f-type (select), #f-location"
   - "Save button calls createBinder()"
   - "after create, the browser goes to /binders/<id>"
-  - "binder page shows #binder-name and the #binder-meta list with all fields"
+  - "binder page shows #binder-name and the the header facts list with all fields"
 fixture_data:
   new_binder:
     name: "Rare Binder"

@@ -12,16 +12,16 @@ def steps(harness):
 
     # Click into Trade Binder detail
     harness.click_by_text("Trade Binder")
-    harness.wait_for_visible("#binder-head")
+    harness.wait_for_visible("#binder-name")
 
     # Click Edit
     harness.click_by_text("Edit")
 
     # Wait for modal
-    harness.wait_for_visible("#binder-modal.active")
+    harness.wait_for_visible("#edit-form")
 
     # Verify modal title
-    harness.assert_text_present("Edit Binder")
+    harness.assert_text_present("Edit binder")
 
     # Clear and update name
     harness.fill_by_selector("#f-name", "Updated Trade Binder")
@@ -34,6 +34,6 @@ def steps(harness):
 
     # Verify the page updates
     harness.wait_for_visible('#binder-name:text-is("Updated Trade Binder")')
-    harness.assert_visible('#binder-meta dd:text-is("green")')
+    harness.assert_visible('.phead .stats:has-text("green")')
 
     harness.screenshot("final_state")

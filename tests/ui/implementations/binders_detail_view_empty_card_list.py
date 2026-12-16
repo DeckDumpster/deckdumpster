@@ -28,8 +28,7 @@ def steps(harness):
     harness.assert_text_present("No cards in this binder yet.")
 
     # Verify the controls are visible
-    harness.assert_visible("#add-cards")
-    harness.assert_text_present("Add Cards")
-    harness.assert_text_present("Remove Selected")
+    harness.assert_visible('.empty button:has-text("Add cards")')
+    harness.assert_visible("#selbtn")
 
     harness.screenshot("final_state")

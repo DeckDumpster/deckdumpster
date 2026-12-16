@@ -1,8 +1,8 @@
 start_page: /binders
 involves:
   - "binder-card for 'Trade Binder' in list view"
-  - "#edit-binder button in the binder page bar"
-  - "#binder-modal with h3 'Edit Binder'"
+  - ""Edit" button in the page header"
+  - "the edit sheet (#edit-form) with h2 'Edit binder'"
   - "form fields pre-populated: #f-name='Trade Binder', #f-color='blue', #f-type='9-pocket'"
   - "#save-binder sends PUT /api/binders/{id}"
   - "after edit, the binder page re-reads and re-renders"
@@ -13,7 +13,7 @@ fixture_data:
     color: "green"
 notes: >
   1. Click "Trade Binder" in list to open its page. 2. Click "Edit".
-  3. Verify modal title is "Edit Binder". 4. Clear and fill #f-name
+  3. Verify modal title is "Edit binder". 4. Clear and fill #f-name
   with "Updated Trade Binder". 5. Clear and fill #f-color with "green".
   6. Click "Save". 7. Verify the page shows "Updated Trade Binder"
-  and "green" in #binder-meta.
+  and "green" in the header facts.
