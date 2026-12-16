@@ -53,6 +53,8 @@
 /* A pip row too wide for its tile wraps; it never widens the tile past its column. */
 .bt { grid-template-columns: minmax(0, 1fr); }
 .bt .pips { flex-wrap: wrap; }
+/* The mockup's pip letters are a step under the smallest type token. */
+.bt .pips .pip { font-size: calc(var(--text-xs) * 5 / 6); }
 .bt .pip-error { color: var(--danger); font-size: var(--text-xs); }
 .picks { position: sticky; top: 64px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); display: grid; gap: var(--space-2); }
 .picks h2 { margin: 0; font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
