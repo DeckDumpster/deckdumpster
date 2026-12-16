@@ -1630,12 +1630,15 @@ class DeckBuilderService:
         generic_total = 0
         spell_count = 0
         land_count = 0
+        nonbasic_count = 0
         curve = {}
 
         for card in cards:
             quantity = card["quantity"]
             if _is_land(card["type_line"]):
                 land_count += quantity
+                if card["name"] not in self.BASIC_LAND_NAMES:
+                    nonbasic_count += quantity
                 continue
 
             spell_count += quantity
@@ -1689,7 +1692,7 @@ class DeckBuilderService:
         recommended_lands = 38
         basics_split = {}
         if active_colors:
-            nonbasic_estimate = min(land_count, recommended_lands // 3)
+            nonbasic_estimate = min(nonbasic_count, recommended_lands // 3)
             basics_budget = recommended_lands - nonbasic_estimate
             for color, count in sorted(active_colors.items(), key=lambda x: -x[1]):
                 weight = count / total_colored_pips if total_colored_pips else 0
