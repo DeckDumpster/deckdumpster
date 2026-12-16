@@ -31,6 +31,13 @@
   --series-2: #e76624;
   --status-ink: #0f1012;
 
+  /* depth: what sits over the page; the same in both themes */
+  --scrim:         #0009; /* behind a sheet */
+  --shadow:        #0006; /* under a menu */
+  --shadow-strong: #0008; /* under the hover peek */
+  --mask-show: #fff;  /* an SVG mask's luminance, not a colour anyone sees */
+  --mask-hide: #000;
+
   /* data colours: Magic's own, for mana, colour identity and rarity only — never chrome */
   --mana-w: #e9dfb8;
   --mana-u: #4a90d9;

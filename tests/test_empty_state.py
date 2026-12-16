@@ -405,3 +405,205 @@ def test_the_tokens_page_shows_both_themes_whatever_is_chosen(themed, choice):
 def test_the_tokens_page_does_not_scroll_sideways_on_a_phone(themed):
     page = themed("dark", width=390)
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+# ── shared page parts ───────────────────────────────────────────────────────
+
+NAV = [
+    ("Collection", "/collection"), ("Decks", "/decks"), ("Cubes", "/cubes"), ("Binders", "/binders"),
+    ("Boxes", "/boxes"), ("Sealed", "/sealed"), ("Orders", "/orders"), ("Sets", "/sets"), ("Add cards", "/upload"),
+]
+#: Each part the gallery shows, by its section, and what has to be visible in it.
+PARTS = {
+    "site-header": ".site .brand", "page-header": ".phead h1", "toolbar": ".toolbar .search",
+    "buttons": ".btn-danger", "fields": ".field", "segmented": ".seg", "badges": ".badge-ok",
+    "stats": ".stat", "card-frame": ".frame", "menu": ".menu-list", "sheet": ".sheet",
+    "review": ".review", "checks": ".check", "empty": ".empty", "toast": ".toast",
+    "breadcrumb": ".crumb", "stepper": ".stepper", "progress": ".progress", "tabs": ".tabs", "chips": ".chip",
+}
+PHONE = {"viewport": {"width": 390, "height": 844}, "has_touch": True, "is_mobile": True}
+
+
+def test_the_gallery_needs_no_stylesheet_but_the_tokens_the_components_and_the_vendored_fonts(server):  # noqa: F811
+    status, html = _get(server, "/static/components.html")
+    assert status == 200
+    sheets = re.findall(r'<link rel="stylesheet" href="([^"]+)"', html)
+    assert sorted(re.sub(r"\.[0-9a-f]{16}(?=\.css$)", "", s) for s in sheets) == [
+        "/static/components.css", "/static/tokens.css",
+        "/static/vendor/keyrune/keyrune.min.css", "/static/vendor/mana-font/mana.min.css",
+    ]
+
+
+@pytest.fixture
+def gallery(browser, server):  # noqa: F811
+    """Open the parts gallery in a context of the caller's shape; a script error fails the test."""
+    contexts, errors = [], []
+
+    def open_page(clock=False, **options):
+        options.setdefault("viewport", {"width": 1280, "height": 812})
+        context = browser.new_context(base_url="http://%s:%d" % server.server_address, **options)
+        contexts.append(context)
+        context.route("https://cards.scryfall.io/**", lambda route: route.abort())
+        page = context.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        if clock:
+            page.clock.install()
+        page.goto("/static/components.html")
+        page.wait_for_selector("[data-part=review] .review")  # the sample cards have been read and drawn
+        return page
+
+    yield open_page
+    for context in contexts:
+        context.close()
+    assert errors == []
+
+
+def _background(page):
+    return page.evaluate("getComputedStyle(document.body).backgroundColor")
+
+
+def test_the_gallery_shows_every_part_in_both_themes(gallery):
+    page = gallery()
+    dark = _background(page)
+    for theme in ["Dark", "Light"]:
+        page.click(f".g-head button:text-is('{theme}')")
+        for part, selector in PARTS.items():
+            assert page.locator(f"[data-part={part}] {selector}").first.is_visible(), (theme, part)
+    assert _background(page) != dark
+
+
+def test_the_gallery_fits_a_phone_and_hovers_only_where_a_pointer_can(gallery):
+    page = gallery(**PHONE)
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    stray = page.evaluate("""() => {
+        const stray = [];
+        const walk = (rules, hover) => {
+            for (const rule of rules) {
+                const here = hover || (rule.media && /\\(hover:\\s*hover\\)/.test(rule.media.mediaText));
+                if (!here && /:hover/.test(rule.selectorText || '')) stray.push(rule.selectorText);
+                if (rule.cssRules) walk(rule.cssRules, here);
+            }
+        };
+        walk([...document.styleSheets].find(s => /components(\\.\\w+)?\\.css/.test(s.href)).cssRules, false);
+        return stray;
+    }""")
+    assert stray == []
+
+
+def _links(locator):
+    return [(a.inner_text(), a.get_attribute("href")) for a in locator.all()]
+
+
+@pytest.mark.parametrize("width", [390, 1024, 1280])
+def test_the_site_header_is_one_52px_line(gallery, width):
+    page = gallery(viewport={"width": width, "height": 812})
+    header = page.locator("[data-part=site-header] .site")
+    assert header.bounding_box()["height"] == 52
+    assert header.locator(".brand").get_attribute("href") == "/"
+
+
+def test_at_1024_every_nav_link_shows_whole(gallery):
+    page = gallery(viewport={"width": 1024, "height": 812})
+    nav = page.locator("[data-part=site-header] .site nav")
+    assert _links(nav.locator("a")) == NAV
+    assert nav.locator("a[aria-current=page]").inner_text() == "Cubes"
+    assert nav.evaluate("""n => [...n.querySelectorAll('a')].every(a => {
+        const r = a.getBoundingClientRect(), box = n.getBoundingClientRect();
+        return r.width > 0 && r.left >= box.left && r.right <= box.right && r.right <= innerWidth;
+    }) && n.scrollWidth <= n.clientWidth""")
+
+
+def test_on_a_phone_the_nav_is_in_the_menu_sheet(gallery):
+    page = gallery(**PHONE)
+    header = page.locator("[data-part=site-header] .site")
+    assert not header.locator("nav").is_visible()
+    header.get_by_role("button", name="Menu").tap()
+    assert _links(page.locator(".scrim:not(.inline-sheet) .sheet a")) == NAV
+    page.locator(".scrim:not(.inline-sheet) .sheet").get_by_role("menuitem", name="Decks").tap()
+    page.wait_for_url("**/decks")
+
+
+def test_a_theme_chosen_in_settings_survives_a_reload(gallery):
+    page = gallery()
+    dark = _background(page)
+    page.locator("[data-part=site-header] .site").get_by_role("button", name="Settings").click()
+    page.locator(".scrim:not(.inline-sheet) .sheet").get_by_role("button", name="Light").click()
+    light = _background(page)
+    assert light != dark
+    page.reload()
+    page.wait_for_selector("[data-part=review] .review")
+    assert _background(page) == light
+
+
+def test_on_a_phone_the_page_header_keeps_every_action_in_its_menu(gallery):
+    page = gallery(**PHONE)
+    page.evaluate("""DD.pageHeader(document.querySelector('[data-part=page-header] .stage'), {
+        title: 'T', actions: [{label: 'Receive all', primary: true}, {label: 'Edit'}],
+        more: [{label: 'Rename'}, '-', {label: 'Delete', danger: true}]})""")
+    head = page.locator("[data-part=page-header] .phead")
+    assert [b.inner_text() for b in head.locator(".btn").all() if b.is_visible()] == ["\u22ef"]
+    head.get_by_role("button", name="More").tap()
+    assert page.locator(".scrim:not(.inline-sheet) [role=menuitem]").all_inner_texts() == [
+        "Receive all", "Edit", "Rename", "Delete",
+    ]
+
+
+def test_with_a_mouse_the_page_header_menu_holds_only_the_rest(gallery):
+    page = gallery()
+    head = page.locator("[data-part=page-header] .phead")
+    assert head.get_by_role("button", name="Edit").is_visible()
+    head.get_by_role("button", name="More").click()
+    assert "Edit" not in page.locator(".popover [role=menuitem]").all_inner_texts()
+
+
+@pytest.mark.parametrize("shape, opened, absent", [
+    ({}, ".popover", ".scrim:not(.inline-sheet)"),
+    (PHONE, ".scrim:not(.inline-sheet) .sheet", ".popover"),
+], ids=["popover", "sheet"])
+def test_a_menu_closes_on_escape_or_outside_and_gives_focus_back(gallery, shape, opened, absent):
+    page = gallery(**shape)
+    more = page.locator("[data-part=page-header] [aria-label=More]")
+    for dismiss in [lambda: page.keyboard.press("Escape"), lambda: page.mouse.click(5, 5)]:
+        more.click()
+        assert page.locator(f"{opened} [role=menuitem]").first.is_visible()
+        assert page.locator(absent).count() == 0
+        dismiss()
+        assert page.locator(opened).count() == 0
+        assert more.evaluate("e => e === document.activeElement")
+
+
+@pytest.mark.parametrize("shape, height", [({}, 36), (PHONE, 44)], ids=["mouse", "touch"])
+def test_a_button_is_as_tall_as_its_pointer_needs(gallery, shape, height):
+    page = gallery(**shape)
+    for button in page.locator("[data-part=buttons] .btn").all():
+        assert button.bounding_box()["height"] == height
+
+
+def test_the_progress_bar_holds_no_text(gallery):
+    bars = gallery().locator("[data-part=progress] .progress .bar")
+    assert bars.count() > 0
+    assert [t.strip() for t in bars.all_text_contents()] == [""] * bars.count()
+
+
+def test_a_toast_shows_one_message_offers_undo_and_leaves(gallery):
+    page = gallery(clock=True)
+    page.evaluate("DD.toast('First')")
+    page.evaluate("DD.toast('Second', {undo: () => { window.undone = true }})")
+    host = page.locator(".toast-host .toast")
+    assert host.count() == 1 and "Second" in host.inner_text()
+    host.get_by_role("button", name="Undo").click()
+    assert page.evaluate("window.undone") and host.count() == 0
+    page.evaluate("DD.toast('Third')")
+    page.clock.run_for(10_000)
+    assert host.count() == 0
+
+
+def test_a_stepper_stops_at_its_ends(gallery):
+    page = gallery()
+    page.evaluate("""DD.stepper(document.querySelector('[data-part=stepper] .stage'),
+        {value: 1, min: 1, max: 2, onChange: v => { window.stepped = v }})""")
+    fewer = page.locator("[data-part=stepper] [aria-label='One fewer']")
+    more = page.locator("[data-part=stepper] [aria-label='One more']")
+    assert fewer.is_disabled()
+    more.click()
+    assert page.evaluate("window.stepped") == 2 and more.is_disabled() and fewer.is_enabled()
