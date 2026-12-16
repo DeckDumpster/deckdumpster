@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — set value</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. Set value keeps every control and figure of the live /set-value: the sets to compare (search and
+   pick, remove), TCGplayer or Card Kingdom (whose figures are its buylist), non-foil or foil prices, the split (none, rarity,
+   colour, owned), the filters (normal or special printings, owned or not, a price at least or at most, rarity, colour), the
+   totals (printings, priced, median, and the four price tiers as shares of the priced), the price histogram in ten bins, a
+   bin's cards on Scryfall, and the twenty dearest with set, number, rarity, treatments, copies owned and price. The filters are
+   search terms here (is:special is:owned price>=1 r:r c:g), applied as typed; there is no Analyze. Added: split by set, a
+   table view of the chart, a bin's click narrows the page to it, the value owned and the value to buy, and the whole list. */
+.viz { --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647; --grid: color-mix(in srgb, var(--text) 10%, transparent); }
+:root[data-theme="dark"] .viz { --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .viz { --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; } }
+.wrap { padding: 0 var(--space-4) var(--space-12); display: grid; gap: var(--space-4); }
+.pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.pick .chip { display: inline-flex; gap: var(--space-1); align-items: center; }
+.pick .chip button { all: unset; cursor: pointer; padding: 0 2px; color: var(--text-muted); }
+.pick .chip button:hover { color: var(--text); }
+.pick .add { position: relative; }
+.pick .add .field { width: 220px; min-height: 32px; }
+.sugg { position: absolute; top: 100%; left: 0; z-index: 20; min-width: 280px; max-height: 300px; overflow: auto; margin-top: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px #0006; }
+.sugg button { all: unset; box-sizing: border-box; display: flex; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); cursor: pointer; font-size: var(--text-sm); }
+.sugg button:hover, .sugg button.hl { background: var(--surface-2); }
+.sugg .muted { margin-left: auto; font-size: var(--text-xs); }
+.measure { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-left: auto; }
+.toolbar.inline { position: static; padding: 0; background: none; border: 0; }
+.toolbar .search { flex: 1; max-width: 560px; position: relative; }
+.toolbar .tcount { position: absolute; right: calc(var(--tap) + var(--space-2)); top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--text-xs); color: var(--text-muted); }
+.stats4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+.stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); }
+.stat .l { font-size: var(--text-xs); color: var(--text-muted); }
+.stat .v { font-size: var(--text-lg); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
+.stat .s { font-size: var(--text-xs); color: var(--text-muted); }
+.tiers { display: flex; height: 8px; border-radius: var(--radius-pill); overflow: hidden; gap: 2px; margin-top: var(--space-2); }
+.tiers i { display: block; height: 100%; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
+.panel > header { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; margin-bottom: var(--space-3); }
+.panel > header h2 { margin: 0; font-size: var(--text-md); }
+.panel > header .end { margin-left: auto; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.clegend { display: flex; gap: var(--space-3); flex-wrap: wrap; font-size: var(--text-xs); color: var(--text-muted); margin-bottom: var(--space-2); }
+.clegend span { display: inline-flex; gap: var(--space-1); align-items: center; }
+.clegend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: 260px; overflow: visible; }
+.chart svg text { fill: var(--text-muted); font-size: 11px; font-family: inherit; }
+.chart .bin { cursor: pointer; }
+.chart .bin:hover rect.hit { fill: color-mix(in srgb, var(--text) 6%, transparent); }
+.chart .bin.on rect.hit { fill: var(--accent-soft); }
+.tip { position: absolute; pointer-events: none; z-index: 5; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); font-size: var(--text-xs); box-shadow: 0 6px 18px #0005; white-space: nowrap; }
+.tip b { color: var(--text); }
+.tip .row { display: flex; gap: var(--space-2); align-items: center; }
+.tip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.binnote { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; margin-top: var(--space-2); font-size: var(--text-sm); }
+table.t { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+table.t th { text-align: left; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); }
+table.t td { padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); }
+table.t .r { text-align: right; font-variant-numeric: tabular-nums; }
+table.t a { color: inherit; text-decoration: none; } table.t a:hover { text-decoration: underline; }
+table.t .tag { margin-left: 2px; }
+.more { margin-top: var(--space-2); }
+@media (max-width: 899px) { .stats4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 599px) {
+  .wrap { padding: 0 var(--space-3) var(--space-12); }
+  .measure { margin-left: 0; flex-wrap: nowrap; } .measure .seg button { padding: 0 var(--space-2); font-size: var(--text-xs); }
+  .panel > header .end { margin-left: 0; width: 100%; } .panel > header .end .seg button { padding: 0 var(--space-2); font-size: var(--text-xs); }
+  .pick .add .field { width: 160px; }
+  .panel { padding: var(--space-3); }
+  .chart svg { height: 220px; }
+  table.t .np { display: none; }
+}
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="collection.html">Collection</a><a href="lists.html?k=decks">Decks</a><a href="lists.html?k=cubes">Cubes</a><a href="lists.html?k=binders">Binders</a><a href="lists.html?k=boxes">Boxes</a><a href="#">Sealed</a><a href="#">Orders</a><a href="lists.html?k=sets" aria-current="page">Sets</a><a href="upload.html">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<div class="phead">
+  <div class="titles"><div class="crumb" style="font-size:var(--text-sm);color:var(--text-muted)"><a href="lists.html?k=sets" style="color:inherit">Sets</a> /</div><h1>Set value</h1><div class="stats" id="facts"></div></div>
+</div>
+
+<div class="wrap viz">
+  <div class="pick" id="pick"></div>
+  <div class="toolbar inline">
+    <!-- The search is the only filter: printings, ownership, price, rarity and colour are terms in it. -->
+    <div class="search"><input class="field" id="q" placeholder="Narrow (e.g. is:owned r:r price>=1)" aria-label="Narrow the printings"><span class="tcount" id="tcount"></span><button class="btn btn-icon btn-ghost help" data-act="help" aria-label="Search terms">?</button></div>
+  </div>
+  <div class="stats4" id="stats"></div>
+  <section class="panel">
+    <header><h2>Prices</h2><span class="muted" style="font-size:var(--text-xs)" id="measureNote"></span>
+      <span class="end"><span class="muted" style="font-size:var(--text-xs)">Split by</span><div class="seg" id="split" role="group" aria-label="Split by"></div><div class="seg" id="cview" role="group" aria-label="Chart or table"><button data-cv="chart">Chart</button><button data-cv="table">Table</button></div></span></header>
+    <div class="clegend" id="legend"></div>
+    <div class="chart" id="chart"></div>
+    <div class="binnote" id="binnote"></div>
+  </section>
+  <section class="panel">
+    <header><h2 id="toph">Dearest</h2><span class="end"><div class="seg" id="measure" role="group" aria-label="Prices"></div></span></header>
+    <div id="top"></div>
+  </section>
+</div>
+
+<div class="popover" id="pop" hidden></div>
+<div class="toast-host" id="toasts"></div>
+<div class="dock" id="dock">
+  <span class="muted">Design review</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script src="card-parts.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc;
+if (new URLSearchParams(location.search).has('embed')) $('dock').hidden = true;
+const phone = matchMedia('(max-width: 599px)');
+// The live page's ten bins and four tiers.
+const BINS = [[0, .1], [.1, .25], [.25, .5], [.5, 1], [1, 2], [2, 5], [5, 10], [10, 20], [20, 50], [50, Infinity]];
+const binLabel = ([a, b]) => b === Infinity ? `$${a}+` : `$${a}–${b}`;
+const TIERS = [['Under $0.40', 0, .4], ['$0.40–2', .4, 2], ['$2–10', 2, 10], ['$10+', 10, Infinity]];
+const COLORS = [['W', 'White'], ['U', 'Blue'], ['B', 'Black'], ['R', 'Red'], ['G', 'Green'], ['C', 'Colourless'], ['M', 'Multicolour']];
+const RARITY = [['common', 'Common'], ['uncommon', 'Uncommon'], ['rare', 'Rare'], ['mythic', 'Mythic']];
+let ALL = [], SETS = [], DATA_SETS = ['isd', 'sos'];
+const S = { sets: ['isd', 'sos'], q: '', split: 'set', cview: 'chart', bin: null, source: 'tcgplayer', finish: 'normal', top: 20 };
+
+// ── Each printing's facts, as get_set_values gives them ────
+const colourOf = c => { const k = JSON.parse(c.colors || '[]'); return k.length > 1 ? 'M' : k[0] || 'C'; };
+// "Special": a showcase, extended-art or full-art frame, borderless, or a promo, as the live page counts it.
+const special = c => /extendedart|showcase|fullart/.test(c.frame_effects || '') || c.border_color === 'borderless' || !!c.promo || !!(c.promo_types && c.promo_types !== '[]') || !!c.full_art;
+const treat = c => [c.border_color === 'borderless' ? 'BL' : '', /showcase/.test(c.frame_effects || '') ? 'SC' : '', /extendedart/.test(c.frame_effects || '') ? 'EA' : '', c.full_art ? 'FA' : '', c.promo ? 'Promo' : '',
+  ...(JSON.parse(c.finishes || '[]').filter(f => f !== 'nonfoil').map(f => f[0].toUpperCase() + f.slice(1)))].filter(Boolean);
+const median = l => { if (!l.length) return null; const s = [...l].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const money = v => v == null ? '—' : v >= 100 ? `$${Math.round(v)}` : `$${v.toFixed(2)}`;
+
+function visible() {
+  const terms = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let rows = ALL.filter(c => S.sets.includes(c.set_code));
+  rows = rows.filter(c => terms.every(t => { let m;
+    if (t === 'is:owned') return c.owned > 0;
+    if (t === '-is:owned' || t === 'is:unowned') return !c.owned;
+    if (t === 'is:special') return special(c);
+    if (t === 'is:normal') return !special(c);
+    if ((m = t.match(/^price(>=|<=|>|<|=)([\d.]+)$/))) { if (c.price == null) return false; const v = +m[2]; return { '>=': c.price >= v, '<=': c.price <= v, '>': c.price > v, '<': c.price < v, '=': c.price === v }[m[1]]; }
+    if ((m = t.match(/^r:([cumr]+)$/))) return [...m[1]].includes(c.rarity[0]);
+    if ((m = t.match(/^c:([wubrgcm]+)$/))) return m[1].includes(colourOf(c).toLowerCase());
+    if ((m = t.match(/^s:(.+)/))) return c.set_code === m[1];
+    return c.name.toLowerCase().includes(t); }));
+  return rows;
+}
+function series() {
+  const used = S.sets.map((k, j) => ({ k, label: SETS.find(s => s.set_code === k)?.set_name || k.toUpperCase(), test: c => c.set_code === k }));
+  return {
+    none: [{ k: 'all', label: 'Printings', test: () => true }],
+    set: used,
+    rarity: RARITY.map(([k, l]) => ({ k, label: l, test: c => c.rarity === k })),
+    colour: COLORS.map(([k, l]) => ({ k, label: l, test: c => colourOf(c) === k })),
+    owned: [{ k: 'owned', label: 'Owned', test: c => c.owned > 0 }, { k: 'not', label: 'Not owned', test: c => !c.owned }],
+  }[S.split];
+}
+
+// ── Render ─────────────────────────────────────────────────
+function renderPick() {
+  $('pick').innerHTML = S.sets.map(k => { const s = SETS.find(x => x.set_code === k); return `<span class="chip"><i class="ss ss-${esc(k)}"></i>${esc(s?.set_name || k.toUpperCase())}<button data-rm="${esc(k)}" aria-label="Remove ${esc(s?.set_name || k)}">✕</button></span>`; }).join('')
+    + `<span class="add"><input class="field" id="addset" placeholder="Add a set: name or code" autocomplete="off" aria-label="Add a set"><div class="sugg" id="sugg" hidden></div></span>
+    <span class="measure"><div class="seg" role="group" aria-label="Price source">${[['tcgplayer', 'TCGplayer market'], ['cardkingdom', 'CK buylist']].map(([k, l]) => `<button data-src="${k}" aria-pressed="${S.source === k}">${l}</button>`).join('')}</div>
+    <div class="seg" role="group" aria-label="Finish">${[['normal', 'Non-foil'], ['foil', 'Foil']].map(([k, l]) => `<button data-fin="${k}" aria-pressed="${S.finish === k}">${l}</button>`).join('')}</div></span>`;
+}
+function renderFacts(rows) {
+  const priced = rows.filter(c => c.price != null), held = rows.filter(c => c.owned > 0);
+  const valueHeld = held.reduce((s, c) => s + (c.price || 0) * c.owned, 0), toBuy = rows.filter(c => !c.owned).reduce((s, c) => s + (c.price || 0), 0);
+  $('facts').innerHTML = [`<span>${S.sets.length} set${S.sets.length === 1 ? '' : 's'}</span>`, `<span><b class="num">${rows.length}</b> printings</span>`,
+    `<span>owned <span class="num">${money(valueHeld)}</span></span>`, `<span>the rest <span class="num">${money(toBuy)}</span></span>`].join('');
+  const med = median(priced.map(c => c.price));
+  const tiers = TIERS.map(([l, a, b]) => ({ l, n: priced.filter(c => c.price >= a && c.price < b).length }));
+  const pc = n => priced.length ? Math.round(n / priced.length * 100) : 0;
+  // The tiers are magnitude, so one hue light to dark.
+  const ramp = ['#9dc8f7', '#519ced', '#2370cd', '#0e3d7e'];
+  $('stats').innerHTML = `<div class="stat"><div class="l">Printings</div><div class="v">${rows.length}</div><div class="s">${priced.length} with a price</div></div>
+    <div class="stat"><div class="l">Median price</div><div class="v">${money(med)}</div><div class="s">of the priced</div></div>
+    <div class="stat" style="grid-column:span 2"><div class="l">Price tiers, as shares of the priced</div>
+      <div class="tiers" role="img" aria-label="${tiers.map(t => `${t.l} ${pc(t.n)}%`).join(', ')}">${tiers.map((t, j) => t.n ? `<i style="width:${pc(t.n)}%;background:${ramp[j]}" title="${t.l}: ${t.n} (${pc(t.n)}%)"></i>` : '').join('')}</div>
+      <div class="s" style="display:flex;justify-content:space-between;margin-top:var(--space-1);gap:var(--space-2);flex-wrap:wrap">${tiers.map((t, j) => `<span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${ramp[j]};margin-right:4px"></i>${t.l} <b class="num" style="color:var(--text)">${pc(t.n)}%</b></span>`).join('')}</div></div>`;
+}
+function counts(rows) {
+  const ser = series();
+  return BINS.map(([a, b]) => { const inBin = rows.filter(c => c.price != null && c.price >= a && c.price < b); return { a, b, total: inBin.length, parts: ser.map(s => inBin.filter(s.test).length) }; });
+}
+function renderChart(rows) {
+  const ser = series(), data = counts(rows), many = ser.length > 1;
+  $('split').innerHTML = [['none', 'None'], ['set', 'Set'], ['rarity', 'Rarity'], ['colour', 'Colour'], ['owned', 'Owned']].map(([k, l]) => `<button data-split="${k}" aria-pressed="${S.split === k}">${l}</button>`).join('');
+  for (const b of $('cview').children) b.setAttribute('aria-pressed', b.dataset.cv === S.cview);
+  $('measureNote').textContent = `${S.source === 'tcgplayer' ? 'TCGplayer market' : 'Card Kingdom buylist'}, ${S.finish === 'foil' ? 'foil' : 'non-foil'}; printings with no price are left out`;
+  const col = j => `var(--s${j + 1})`;
+  // A legend for two or more series; one series needs none.
+  $('legend').innerHTML = many ? ser.map((s, j) => `<span><i style="background:${col(j)}"></i>${esc(s.label)}</span>`).join('') : '';
+  if (S.cview === 'table') {
+    $('chart').innerHTML = `<table class="t"><thead><tr><th>Price</th>${many ? ser.map(s => `<th class="r">${esc(s.label)}</th>`).join('') : ''}<th class="r">Printings</th></tr></thead>
+      <tbody>${data.map((d, i) => `<tr class="bin${S.bin === i ? ' on' : ''}" data-bin="${i}" style="cursor:pointer"><td>${binLabel([d.a, d.b])}</td>${many ? d.parts.map(n => `<td class="r">${n || ''}</td>`).join('') : ''}<td class="r"><b>${d.total}</b></td></tr>`).join('')}</tbody></table>`;
+  } else {
+    const W = Math.max(320, $('chart').clientWidth || 800), H = phone.matches ? 220 : 260, padL = 34, padB = 26, padT = 8, iw = W - padL, ih = H - padB - padT;
+    const max = Math.max(1, ...data.map(d => d.total)), step = max <= 10 ? 2 : max <= 50 ? 10 : max <= 100 ? 20 : max <= 250 ? 50 : 100, top = Math.ceil(max / step) * step;
+    const y = v => padT + ih - v / top * ih, bw = iw / BINS.length, barW = Math.min(56, bw * 0.7);
+    let svg = '';
+    for (let v = 0; v <= top; v += step) svg += `<line x1="${padL}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${padL - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+    data.forEach((d, i) => {
+      const x = padL + i * bw + (bw - barW) / 2; let acc = 0, segs = '';
+      // Stacked from the baseline; a 2px surface gap between segments; the top end rounded.
+      const parts = d.parts.map((n, j) => ({ n, j })).filter(p => p.n);
+      parts.forEach((p, k) => { const y0 = y(acc), y1 = y(acc + p.n), h = Math.max(0, y0 - y1 - (k ? 2 : 0)); acc += p.n;
+        segs += k === parts.length - 1 ? `<path d="M${x},${y0 - (k ? 2 : 0)} V${y1 + 4} Q${x},${y1} ${x + 4},${y1} H${x + barW - 4} Q${x + barW},${y1} ${x + barW},${y1 + 4} V${y0 - (k ? 2 : 0)} Z" fill="${col(p.j)}"/>`
+          : `<rect x="${x}" y="${y1}" width="${barW}" height="${h}" fill="${col(p.j)}"/>`; });
+      svg += `<g class="bin${S.bin === i ? ' on' : ''}" data-bin="${i}"><rect class="hit" x="${padL + i * bw}" y="${padT}" width="${bw}" height="${ih}" fill="transparent" rx="4"/>${segs}
+        <text x="${padL + i * bw + bw / 2}" y="${H - 8}" text-anchor="middle">${phone.matches ? binLabel([d.a, d.b]).replace('$', '').replace(/–.*/, '').replace('+', '+') : binLabel([d.a, d.b])}</text></g>`;
+    });
+    $('chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Printings by price, in ten bins">${svg}</svg><div class="tip" id="tip" hidden></div>`;
+  }
+  const b = S.bin != null ? data[S.bin] : null, sel = S.sets.map(k => `s:${k}`).join(' or ');
+  const sf = b ? `https://scryfall.com/search?q=${encodeURIComponent(`(${sel}) ${S.finish === 'foil' ? 'usd_foil' : 'usd'}>=${b.a}${b.b !== Infinity ? ` ${S.finish === 'foil' ? 'usd_foil' : 'usd'}<${b.b}` : ''}`)}` : '';
+  $('binnote').innerHTML = b ? `<span>Showing the <b>${b.total}</b> printings at ${binLabel([b.a, b.b])}</span><button class="btn" data-act="clearbin">Show every price</button><a class="btn btn-ghost" href="${sf}" target="_blank" rel="noopener">These on Scryfall ↗</a>`
+    : `<span class="muted" style="font-size:var(--text-xs)">Choose a bar to list its printings below.</span>`;
+}
+function renderTop(rows) {
+  const b = S.bin != null ? BINS[S.bin] : null;
+  const list = rows.filter(c => c.price != null && (!b || (c.price >= b[0] && c.price < b[1]))).sort((x, y) => y.price - x.price);
+  $('toph').textContent = b ? `At ${binLabel(b)}` : 'Dearest';
+  $('measure').innerHTML = '';
+  const shown = list.slice(0, S.top);
+  $('top').innerHTML = list.length ? `<table class="t"><thead><tr><th class="r np">#</th><th>Card</th><th class="np">Set</th><th class="np">Rarity</th><th class="np">Treatments</th><th class="r">Owned</th><th class="r">Price</th></tr></thead><tbody>
+    ${shown.map((c, j) => `<tr><td class="r np muted">${j + 1}</td><td><a href="card.html">${esc(c.name)}</a></td><td class="np"><i class="ss ss-${esc(c.set_code)} r-${esc(c.rarity)}"></i> <span class="num">${esc(c.set_code.toUpperCase())} ${esc(c.collector_number)}</span></td>
+      <td class="np">${esc(c.rarity[0].toUpperCase())}</td><td class="np">${treat(c).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</td><td class="r">${c.owned ? `<span class="badge badge-ok">${c.owned}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="r"><a href="https://scryfall.com/card/${esc(c.set_code)}/${esc(c.collector_number)}" target="_blank" rel="noopener">${money(c.price)}</a></td></tr>`).join('')}</tbody></table>
+    ${list.length > S.top ? `<div class="more"><button class="btn" data-act="more">Show all ${list.length}</button></div>` : ''}`
+    : '<p class="muted">No printing with a price matches.</p>';
+}
+function render() {
+  const rows = visible();
+  $('tcount').innerHTML = S.q.trim() ? `<b class="num">${rows.length}</b> printings` : '';
+  renderFacts(rows); renderChart(rows); renderTop(rows);
+}
+
+// ── Hover: one bin's counts by series ──────────────────────
+function hover(e) {
+  const g = e.target.closest('.chart .bin'), tip = $('tip'); if (!tip) return;
+  if (!g || S.cview !== 'chart') { tip.hidden = true; return; }
+  const d = counts(visible())[+g.dataset.bin], ser = series();
+  tip.innerHTML = `<div><b>${binLabel([d.a, d.b])}</b> · ${d.total} printing${d.total === 1 ? '' : 's'}</div>${ser.length > 1 ? ser.map((s, j) => d.parts[j] ? `<div class="row"><i style="background:var(--s${j + 1})"></i>${esc(s.label)} <b style="margin-left:auto">${d.parts[j]}</b></div>` : '').join('') : ''}`;
+  tip.hidden = false;
+  const r = $('chart').getBoundingClientRect(), gr = g.getBoundingClientRect();
+  tip.style.left = Math.min(r.width - tip.offsetWidth, Math.max(0, gr.left - r.left + gr.width / 2 - tip.offsetWidth / 2)) + 'px';
+  tip.style.top = '0px';
+}
+
+// ── Adding a set ───────────────────────────────────────────
+function suggest(v) {
+  const s = $('sugg'); v = v.trim().toLowerCase();
+  if (!v) { s.hidden = true; return; }
+  // The set itself before its spin-offs: a code, then a name that starts so, then a main set (expansion, core, masters, commander).
+  const rank = x => (x.set_code === v ? 0 : 4) + ((x.set_name || '').toLowerCase().startsWith(v) ? 0 : 2) + (['expansion', 'core', 'masters', 'commander', 'draft_innovation'].includes(x.set_type) ? 0 : 1);
+  const hits = SETS.filter(x => !S.sets.includes(x.set_code) && (x.set_code === v || (x.set_name || '').toLowerCase().includes(v))).sort((a, b) => rank(a) - rank(b)).slice(0, 12);
+  s.innerHTML = hits.length ? hits.map((x, j) => `<button data-addset="${esc(x.set_code)}"${j ? '' : ' class="hl"'}><i class="ss ss-${esc(x.set_code)}"></i>${esc(x.set_name)}<span class="muted">${esc(x.set_code.toUpperCase())} · ${(x.released_at || '').slice(0, 4)}</span></button>`).join('') : '<p class="muted" style="padding:var(--space-2) var(--space-3);margin:0">No set matches.</p>';
+  s.hidden = false;
+}
+function addSet(k) {
+  if (!DATA_SETS.includes(k)) toast(`Fetches ${k.toUpperCase()} with get_set_values; the mock holds Innistrad and Secrets of Strixhaven only`);
+  S.sets.push(k); if (S.sets.length > 1 && S.split === 'none') S.split = 'set';
+  renderPick(); render(); $('addset')?.focus();
+}
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 3000);
+}
+function wire() {
+  $('q').oninput = e => { S.q = e.target.value; S.bin = null; render(); };
+  document.addEventListener('input', e => { if (e.target.id === 'addset') suggest(e.target.value); });
+  document.addEventListener('keydown', e => {
+    if (e.target.id === 'addset' && e.key === 'Enter') { const h = $('sugg').querySelector('.hl'); if (h) { e.preventDefault(); addSet(h.dataset.addset); } }
+    if (e.target.id === 'addset' && e.key === 'Escape') $('sugg').hidden = true;
+  });
+  document.addEventListener('mousemove', hover);
+  document.addEventListener('click', e => {
+    const t = e.target; let b;
+    if ((b = t.closest('[data-addset]'))) return addSet(b.dataset.addset);
+    if (!t.closest('.add')) $('sugg') && ($('sugg').hidden = true);
+    if ((b = t.closest('[data-rm]'))) { S.sets = S.sets.filter(k => k !== b.dataset.rm); if (S.sets.length < 2 && S.split === 'set') S.split = 'none'; renderPick(); return render(); }
+    if ((b = t.closest('[data-split]'))) { S.split = b.dataset.split; return render(); }
+    if ((b = t.closest('[data-cv]'))) { S.cview = b.dataset.cv; return render(); }
+    if ((b = t.closest('[data-bin]'))) { S.bin = S.bin === +b.dataset.bin ? null : +b.dataset.bin; S.top = 20; return render(); }
+    if ((b = t.closest('[data-src]'))) { S.source = b.dataset.src; renderPick(); render(); return toast(S.source === 'cardkingdom' ? 'Refetches with Card Kingdom buylist prices; the mock keeps TCGplayer' : 'TCGplayer market prices'); }
+    if ((b = t.closest('[data-fin]'))) { S.finish = b.dataset.fin; renderPick(); render(); return toast(S.finish === 'foil' ? 'Refetches with foil prices; the mock keeps non-foil' : 'Non-foil prices'); }
+    const a = t.closest('[data-act]'); if (!a) return;
+    if (a.dataset.act === 'clearbin') { S.bin = null; return render(); }
+    if (a.dataset.act === 'more') { S.top = Infinity; return render(); }
+    if (a.dataset.act === 'help') return toast('Terms: is:owned is:unowned is:special is:normal price>=1 price<=10 r:rm c:g c:m s:isd, and words of a name');
+  });
+  addEventListener('resize', () => { clearTimeout(wire.t); wire.t = setTimeout(render, 150); });
+  phone.addEventListener('change', render);
+}
+
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = 'set-value.html?embed'; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+
+Promise.all([fetch('data/set-values.json').then(r => r.json()), fetch('data/sets.json').then(r => r.json())]).then(([v, s]) => {
+  ALL = v.cards; SETS = s.sets;
+  const first = new URLSearchParams(location.search).get('s');
+  if (first) { S.sets = [first]; S.split = 'none'; }
+  wire(); renderPick(); render();
+});
+</script>
+</body>
+</html>
