@@ -41,26 +41,15 @@ def test_search_cards_pages_with_next_cursor(world):
 
 def _own(world, copies):
     """Put `copies` nonfoil copies of a printing alice has none of in her collection."""
+    (printing,) = _flavored(world, 1)
     conn = open_connection(str(world.db))
     with closing(conn):
-        (printing,) = conn.execute(
-            "SELECT printing_id FROM printings WHERE finishes LIKE '%nonfoil%' "
-            "AND printing_id NOT IN (SELECT printing_id FROM collection) "
-            "ORDER BY printing_id LIMIT 1").fetchone()
         repo = CollectionRepository(conn)
         ids = [repo.add(CollectionEntry(
-            id=None, printing_id=printing, finish="nonfoil", source="test"))
+            id=None, printing_id=printing["printing_id"], finish="nonfoil", source="test"))
             for _ in range(copies)]
         conn.commit()
     return printing, ids
-
-
-def _row(world, printing_id):
-    (card,) = world.ok("get_cards", ids=[printing_id])["cards"].values()
-    found = world.ok("search_cards",
-                     q=f"s:{card['set_code']} cn:{card['collector_number']}")["results"]
-    (row,) = [r for r in found if r["printing_id"] == printing_id]
-    return row
 
 
 def test_a_mixed_row_lists_each_place_and_its_count_largest_first(world):
