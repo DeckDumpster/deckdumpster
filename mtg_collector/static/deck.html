@@ -19,7 +19,7 @@
 .phead .commander .cmd { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; }
 .phead .commander .cmd img { width: 46px; height: 34px; object-fit: cover; object-position: top; border-radius: var(--radius-sm); }
 .phead .commander .unset { font-style: italic; }
-.ok { color: var(--ok); }
+.phead .stats .ok { color: var(--ok); }
 .bad { color: var(--danger); }
 .linkbtn { border: 0; background: transparent; padding: 0; cursor: pointer; text-decoration: underline; }
 .stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
@@ -73,7 +73,7 @@
 .curve-table summary { cursor: pointer; }
 .key { display: flex; gap: var(--space-4); font-size: var(--text-xs); color: var(--text-muted); margin-top: var(--space-2); flex-wrap: wrap; }
 .key i { display: inline-block; width: 12px; vertical-align: middle; margin-right: var(--space-1); }
-.key .key-deck { height: 8px; background: var(--series-1); border-radius: var(--radius-sm); }
+.key .key-deck { height: 8px; background: var(--series-1); border-radius: calc(var(--radius-sm) / 2); }
 .key .key-typical { border-top: 2px dashed var(--text-muted); }
 .pips { display: flex; height: 10px; border-radius: var(--radius-pill); overflow: hidden; gap: 2px; }
 .pips i { display: block; }

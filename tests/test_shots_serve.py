@@ -40,3 +40,11 @@ def test_the_order_capture_holds_the_order_the_issues_images_show(tmp_path):
         ("Laboratory Maniac", "ordered", 2.13, 1.95, 1.15),
         ("Mentor of the Meek", "ordered", 0.29, 0.29, 0.07),
         ("Tribute to Hunger", "ordered", 0.21, 0.13, 0.01)]
+
+
+def test_a_deck_page_capture_is_served_the_mockups_deck(tmp_path):
+    db = tmp_path / "d.sqlite"
+    shots_serve.build_db(db, ["/decks/1", "/decks/1?tab=stats"])
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT name, is_precon FROM decks WHERE id = 1").fetchone() == ("Hosts of Mordor", 1)
+    assert conn.execute("SELECT COUNT(*) FROM deck_cards WHERE deck_id = 1").fetchone()[0] == 100

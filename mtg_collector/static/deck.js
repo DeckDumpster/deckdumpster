@@ -233,6 +233,7 @@
     : Object.entries(NEED).filter(([k]) => c.need[k] > 0).map(([k, [label, cls]]) => `<span class="badge ${cls}">${c.need[k]} ${label}</span>`).join('');
   const qtyText = c => c.cardOnly ? '' : c.qty;
   const OWN_COLUMNS = {
+    price: { w: '72px' },  // the mockup's width; the shared column is wider
     qty: { label: 'Qty', w: '40px', cell: c => `<span class="num">${qtyText(c)}</span>` },
     step: {
       label: 'Qty', w: '92px', nosort: true,
