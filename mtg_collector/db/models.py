@@ -2454,6 +2454,49 @@ def _add_display(conn: sqlite3.Connection, lines: List[Dict[str, Any]],
         c.update(display(c["oracle_id"], c["printing_id"], c["finish"] in ("foil", "etched")))
 
 
+class LineMoveInvalid(ValueError):
+    """A line move whose request is wrong whatever the deck holds."""
+
+
+def line_move_problem(printing_id, from_zone, zone, not_on_list) -> Optional[str]:
+    """What is wrong with the arguments naming a deck line and its new zone, or None."""
+    if not isinstance(printing_id, str) or not printing_id:
+        return "printing_id is required"
+    zones = ("mainboard", "sideboard", "commander")
+    if from_zone not in zones or zone not in zones:
+        return "from_zone and zone must each be mainboard, sideboard or commander"
+    if from_zone == zone:
+        return "zone must differ from from_zone"
+    if not isinstance(not_on_list, bool):
+        return "not_on_list must be true or false"
+    return None
+
+
+def _fill_planned_rows(rows, owned, ordered) -> Dict[int, int]:
+    """Which planned row each of one card's copies in a zone fills: {copy_id: row id}.
+
+    ``owned`` (those on the list) fill before ``ordered``.  Within each, a copy
+    first fills the row of its own printing, then leftovers any row with room.
+    Rows and copies are taken by printing id, then copy id; finish plays no part.
+    """
+    rows = sorted(rows, key=lambda r: r["printing_id"])
+    room = {r["id"]: r["quantity"] for r in rows}
+    fills: Dict[int, int] = {}
+    for group in (owned, ordered):
+        group = sorted(group, key=lambda c: (c["printing_id"], c["copy_id"]))
+        for own_printing in (True, False):
+            for copy in group:
+                if copy["copy_id"] in fills:
+                    continue
+                for row in rows:
+                    if room[row["id"]] and (not own_printing
+                                            or row["printing_id"] == copy["printing_id"]):
+                        room[row["id"]] -= 1
+                        fills[copy["copy_id"]] = row["id"]
+                        break
+    return fills
+
+
 class DeckRepository:
     """CRUD operations for decks table."""
 
@@ -3024,6 +3067,160 @@ class DeckRepository:
                           decks=[target_deck_id] + [r["deck_id"] for r in rows],
                           binders=[r["binder_id"] for r in rows])
         return count
+
+    def move_line(self, deck_id: int, printing_id: str, from_zone: str, zone: str,
+                  not_on_list: bool = False) -> Dict[str, int]:
+        """Move one line of a deck, as the deck page draws it, to another zone.
+
+        The line is ``printing_id``'s listed line in ``from_zone``, or its "not on
+        list" line.  Its copies and its part of the plan move together; the card's
+        other lines stay.  Returns {planned, copies}, the numbers moved.  The
+        caller commits; on a refusal (ValueError) nothing has been written.
+        """
+        problem = line_move_problem(printing_id, from_zone, zone, not_on_list)
+        if problem:
+            raise LineMoveInvalid(problem)
+        # Takes the write lock, so the line read below is the line moved.
+        self.conn.execute("UPDATE decks SET id = id WHERE 0")
+        self._check_deck(deck_id)
+        planned, copy_ids = self._line_parts(deck_id, printing_id, from_zone, not_on_list)
+        self._move_planned(deck_id, planned, from_zone, zone)
+        self.move_cards(copy_ids, deck_id, zone=zone)
+        return {"planned": sum(n for _, n in planned), "copies": len(copy_ids)}
+
+    def _line_parts(self, deck_id: int, printing_id: str, from_zone: str,
+                    not_on_list: bool) -> tuple:
+        """What one line is made of: ([(planned row, quantity of it)], [copy ids])."""
+        card_sql = "(SELECT oracle_id FROM printings WHERE printing_id = ?)"
+        rows = self.conn.execute(
+            "SELECT e.id, e.printing_id, e.quantity, e.finish, c.name "
+            "FROM deck_expected_cards e "
+            "JOIN printings p ON p.printing_id = e.printing_id "
+            "JOIN cards c ON c.oracle_id = p.oracle_id "
+            f"WHERE e.deck_id = ? AND e.zone = ? AND p.oracle_id = {card_sql} "
+            "ORDER BY e.printing_id",
+            (deck_id, from_zone, printing_id),
+        ).fetchall()
+        copies = self.conn.execute(
+            "SELECT col.id AS copy_id, col.printing_id, col.status "
+            "FROM deck_cards dc "
+            "JOIN collection col ON col.id = dc.collection_id "
+            "JOIN printings p ON p.printing_id = col.printing_id "
+            f"WHERE dc.deck_id = ? AND dc.zone = ? AND p.oracle_id = {card_sql} "
+            "ORDER BY col.id",
+            (deck_id, from_zone, printing_id),
+        ).fetchall()
+        has_plan = self.conn.execute(
+            "SELECT 1 FROM deck_expected_cards WHERE deck_id = ? LIMIT 1", (deck_id,)
+        ).fetchone() is not None
+        kind = '"not on list" line' if not_on_list else "line"
+        no_line = ValueError(
+            f"the deck has no {kind} of printing_id {printing_id!r} in the {from_zone}")
+
+        if not has_plan:
+            found = [c["copy_id"] for c in copies if c["printing_id"] == printing_id]
+            if not_on_list or not found:
+                raise no_line
+            return [], found
+
+        # "Not on list" as plan_status counts it: owned copies past the card's
+        # planned quantity, by copy id, and every copy of a card not planned here.
+        owned = [c for c in copies if c["status"] == "owned"]
+        quantity = sum(r["quantity"] for r in rows)
+        off = {c["copy_id"] for c in (owned[quantity:] if rows else copies)}
+        fills = _fill_planned_rows(
+            rows,
+            [c for c in owned if c["copy_id"] not in off],
+            [c for c in copies if c["status"] == "ordered" and c["copy_id"] not in off])
+
+        if not_on_list:
+            found = [c["copy_id"] for c in copies
+                     if c["printing_id"] == printing_id and c["copy_id"] in off]
+            if not found:
+                raise no_line
+            return [], found
+
+        constructed = self.conn.execute(
+            "SELECT state_id FROM decks WHERE id = ?", (deck_id,)
+        ).fetchone()["state_id"] == DECK_STATE_CONSTRUCTED
+        if not constructed:
+            row = next((r for r in rows if r["printing_id"] == printing_id), None)
+            if row is None:
+                raise no_line
+            return [(row, row["quantity"])], [
+                copy_id for copy_id, row_id in fills.items() if row_id == row["id"]]
+
+        listed = sorted({c["printing_id"] for c in copies if c["copy_id"] not in off})
+        planned_printings = [r["printing_id"] for r in rows]
+        if not listed:
+            # The card is one line, named by any of its planned printings.
+            if printing_id not in planned_printings:
+                raise no_line
+            return [(r, r["quantity"]) for r in rows], []
+        if printing_id not in listed:
+            raise no_line
+        found = [c["copy_id"] for c in copies
+                 if c["printing_id"] == printing_id and c["copy_id"] not in off]
+        takes_unfilled = printing_id == next(
+            (p for p in listed if p in planned_printings), listed[0])
+        moved = []
+        for row in rows:
+            filled = [copy_id for copy_id, row_id in fills.items() if row_id == row["id"]]
+            n = sum(1 for copy_id in filled if copy_id in found)
+            if takes_unfilled:
+                n += row["quantity"] - len(filled)
+            if n:
+                moved.append((row, n))
+        return moved, found
+
+    def _move_planned(self, deck_id: int, planned: list, from_zone: str, zone: str) -> None:
+        """Move (planned row, quantity) pairs to ``zone``, merging with the row
+        that already plans the printing there."""
+        moves = []
+        for row, n in planned:
+            dest = self.conn.execute(
+                "SELECT id, finish FROM deck_expected_cards "
+                "WHERE deck_id = ? AND printing_id = ? AND zone = ?",
+                (deck_id, row["printing_id"], zone),
+            ).fetchone()
+            if dest:
+                here = self._resolve_finish(row["printing_id"], row["finish"])
+                there = self._resolve_finish(row["printing_id"], dest["finish"])
+                if here != there:
+                    raise ValueError(
+                        f"{row['name']} is planned {here} in the {from_zone} and {there} "
+                        f"in the {zone}; a zone plans one finish of a printing. Remove one "
+                        "of the two lines, then move the other.")
+            moves.append((row, n, dest))
+        # Every finish is checked above, so a refusal writes nothing.
+        for row, n, dest in moves:
+            whole = n == row["quantity"]
+            if whole:
+                self.conn.execute(
+                    "UPDATE deck_cards SET zone = ? WHERE deck_id = ? AND printing_id = ? "
+                    "AND zone = ? AND collection_id IS NULL",
+                    (zone, deck_id, row["printing_id"], from_zone))
+            if whole and not dest:
+                self.conn.execute(
+                    "UPDATE deck_expected_cards SET zone = ? WHERE id = ?", (zone, row["id"]))
+                continue
+            if whole:
+                self.conn.execute(
+                    "DELETE FROM deck_expected_cards WHERE id = ?", (row["id"],))
+            else:
+                self.conn.execute(
+                    "UPDATE deck_expected_cards SET quantity = quantity - ? WHERE id = ?",
+                    (n, row["id"]))
+            if dest:
+                self.conn.execute(
+                    "UPDATE deck_expected_cards SET quantity = quantity + ?, "
+                    "finish = COALESCE(finish, ?) WHERE id = ?",
+                    (n, row["finish"], dest["id"]))
+            else:
+                self.conn.execute(
+                    "INSERT INTO deck_expected_cards "
+                    "(deck_id, printing_id, zone, quantity, finish) VALUES (?, ?, ?, ?, ?)",
+                    (deck_id, row["printing_id"], zone, n, row["finish"]))
 
 
     def set_expected_cards(self, deck_id: int, cards: List[Dict]) -> int:

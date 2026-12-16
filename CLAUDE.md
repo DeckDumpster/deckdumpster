@@ -449,7 +449,8 @@ add, update, open, Jumpstart crack and themes); dispose and delete are
 `sealed_collection_id` that is not an owned entry of the product.
 `update_copy`, `get_copy_history`, `receive_copy` and `get_price_history` share
 `update_copy_entry`, `copy_history`, `receive_card` and `price_history` with the card page's
-routes. `add_deck_copies` / `remove_deck_copies` / `move_deck_copies` place named copies
+routes. `move_deck_line` and `POST /api/decks/<id>/lines/move` (`DeckRepository.move_line`) move one line of a deck, as the deck page draws it, to another zone: its copies and its part of the plan together.
+`add_deck_copies` / `remove_deck_copies` / `move_deck_copies` place named copies
 through `DeckRepository.add_cards` / `remove_cards` / `move_cards`, whose refusals (unknown
 deck or copy, cube-held) are the HTTP routes' 409s too.
 The order tools and the `/api/orders` routes share `OrderRepository`: `add_card` (one

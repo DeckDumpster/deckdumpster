@@ -8,6 +8,7 @@ from mtg_collector.db.models import (
     DeckGroupRepository,
     DeckRepository,
     PrintingRepository,
+    line_move_problem,
 )
 from mtg_collector.mcp_digest import (
     DIGEST_CARD_FIELDS,
@@ -172,6 +173,22 @@ def _move_deck_copies(tenant: _Tenant, args: dict) -> dict:
     with _deck_transaction(tenant, deck_id) as repo:
         repo.move_cards([int(i) for i in args["copy_ids"]], deck_id,
                         zone=args.get("zone", "mainboard"))
+        return _deck_view(repo, deck_id)
+
+
+def _prepare_move_deck_line(args: dict) -> dict:
+    problem = line_move_problem(args.get("printing_id"), args.get("from_zone"),
+                                args.get("zone"), args.get("not_on_list", False))
+    if problem:
+        raise Refusal(problem)
+    return args
+
+
+def _move_deck_line(tenant: _Tenant, args: dict) -> dict:
+    deck_id = int(args["id"])
+    with _deck_transaction(tenant, deck_id) as repo:
+        repo.move_line(deck_id, args["printing_id"], args["from_zone"], args["zone"],
+                       args.get("not_on_list", False))
         return _deck_view(repo, deck_id)
 
 
@@ -372,6 +389,25 @@ TOOLS = (
         "unknown or held by a cube. Returns the deck with its lines.",
         _object({"id": _ID, "copy_ids": _COPY_IDS, "zone": _ZONE}, ("id", "copy_ids")),
         _move_deck_copies),
+    ToolSpec(
+        "move_deck_line",
+        "Move one line of a deck, in any state, from from_zone to zone, as the deck page "
+        "draws it: printing_id's line there, or with not_on_list true its \"not on list\" "
+        "line. The line's copies and its own part of the plan move together; the card's "
+        "other lines stay. A \"not on list\" line moves its copies only. On a constructed "
+        "deck a planned quantity that several lines share splits between them, and what no "
+        "copy fills goes with one line; on any other deck a planned line moves its whole "
+        "row and the held copies that fill it. A zone that already plans the printing "
+        "gets the two quantities added. All or nothing: refused when the deck has no such "
+        "line, or the two zones plan a moved printing in different finishes (remove one "
+        "of those lines, then move the other). The deck's recorded commander does not "
+        "change. Returns the deck with its lines.",
+        _object(
+            {"id": _ID, "printing_id": _STRING, "from_zone": {"type": "string", "enum": ZONES},
+             "zone": {"type": "string", "enum": ZONES},
+             "not_on_list": {"type": "boolean", "default": False}},
+            ("id", "printing_id", "from_zone", "zone")),
+        _move_deck_line, _prepare_move_deck_line),
     ToolSpec(
         "release_deck",
         "Return a deck's reserved copies to the collection; the deck stays. Its lines are "
