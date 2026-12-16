@@ -26,6 +26,7 @@ from mtg_collector.db.models import (
     SetRepository,
 )
 
+PATHS = ("/crack", "/sheets")
 DATA = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "shots-boosters.json"
 
 
