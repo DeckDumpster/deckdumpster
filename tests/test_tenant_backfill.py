@@ -105,4 +105,4 @@ def test_a_backfill_that_cannot_be_recorded_fails_the_command_naming_the_tenant(
     with closing(registry.open_registry()) as reg:
         database_id = registry.find_tenant(reg, "alice")["database_id"]
     err = capsys.readouterr().err
-    assert "alice" in err and database_id in err and f"mtg lake backfill --tenant {database_id}" in err
+    assert "alice" in err and database_id in err and f"mtg tenant migrate alice && mtg lake backfill --tenant {database_id}" in err

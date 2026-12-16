@@ -169,7 +169,8 @@ def _backfill(handle, database_id):
     except Exception as exc:
         raise registry.RegistryError(
             f"{handle} ({database_id}) is registered but its holdings were not backfilled "
-            f"({type(exc).__name__}: {exc}); finish with: mtg lake backfill --tenant {database_id}") from exc
+            f"({type(exc).__name__}: {exc}); finish with: "
+            f"mtg tenant migrate {handle} && mtg lake backfill --tenant {database_id}") from exc
 
 
 def _create(conn, args):
@@ -223,7 +224,6 @@ def _purge(conn, args):
     database_id = registry.find_detached(conn, args.handle)["database_id"]
     retry = f"mtg-erase {args.handle} --confirm {args.handle}"
     try:
-        registry.migrate_tenant(database_id)  # an adopted source older than the outbox has none to fill
         with closing(shipper.open_state()) as state:
             code = erase.erase(conn, state, shipper.Zone(uri), args.handle)
     except shipper.ZoneError as exc:

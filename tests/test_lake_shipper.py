@@ -475,13 +475,15 @@ def test_check_fails_a_tenant_whose_file_is_missing_and_reports_the_rest(tmp_pat
     assert not (tmp_path / "home" / "tenants" / f"{A}.sqlite").exists()
 
 
-def test_check_skips_a_tombstoned_tenant_by_name(tmp_path, monkeypatch, capsys):
+def test_check_judges_an_active_tenant_whose_lake_key_is_tombstoned(tmp_path, monkeypatch, capsys):
+    """The shipper skips it, so this is the only thing left to say its holdings are not there."""
     from mtg_collector.db import registry
     from mtg_collector.lake import keys
 
     monkeypatch.setenv("MTGC_HOME", str(tmp_path / "home"))
     t = _tenant_file(tmp_path, A)
     _card(t)
+    t.execute("DELETE FROM holdings_outbox")
     t.commit()
     t.close()
     reg = registry.open_registry()
@@ -489,5 +491,5 @@ def test_check_skips_a_tombstoned_tenant_by_name(tmp_path, monkeypatch, capsys):
     keys.tombstone(reg, A, "erased")
     reg.close()
     code, out = _check_cli(tmp_path, monkeypatch, [A], capsys)
-    assert code == 0
-    assert any(A in x and "tombstoned" in x for x in out)
+    assert code == 1
+    assert any(A in x and x.endswith("DIFFERS") for x in out)

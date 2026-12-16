@@ -127,10 +127,6 @@ def run_check(args):
     bad = False
     with closing_registry() as reg:
         for i in _ids(reg, args):
-            # As the shipper does: a tombstoned tenant is deliberately not in the zone.
-            if lake_keys.state(reg, i) == "tombstoned":
-                print(f"  [{i}] skipped: lake key tombstoned")
-                continue
             try:
                 t = _open_tenant(i)
                 try:
