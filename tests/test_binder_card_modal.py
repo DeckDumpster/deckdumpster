@@ -275,7 +275,7 @@ class TestTheModalIsTheSharedOneExtended:
     def test_the_minus_step_names_the_copy_it_removes(self):
         """There is no "remove one copy of this printing" endpoint: a copy is a
         row with its own condition, price and history."""
-        js = _static("shared-pip-add.js")
+        js = _static("shared-add-copy.js")
 
         assert "/api/collection/copies?" in js
         assert "copies[0].id" in js
