@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="mark/out/favicon.svg" type="image/svg+xml">
+<title>deckdumpster — binder</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Page layout only, in tokens. One page for a binder and a box (?k=binder|box), as the live pages are one widget
+   (container-page.js). It keeps every field and action of the live /binders/:id and /boxes/:id: the name, card count and value,
+   the colour, type, location and notes, Add Cards (a search of the collection's free copies), Edit (name, notes, colour, type,
+   slots per page, location; a box only name and notes), Delete, the sorts (Page and slot for a binder), group by type or set,
+   the list and grid views with columns per row, Select all, Remove Selected and Move Selected to another binder or box (with the
+   warning when a copy leaves a deck), and each copy's page and slot. It adds: the binder as its pages (Pages, the default), with
+   empty pockets to fill and the copies in no pocket listed after; a copy's page and slot in its card sheet; Compact, as every
+   card list; the search as every card list's. */
+.crumb { font-size: var(--text-sm); color: var(--text-muted); }
+.crumb a { color: inherit; }
+.swatch { display: inline-block; width: 12px; height: 16px; border-radius: 2px; border: 1px solid var(--border); vertical-align: -3px; margin-right: var(--space-1); }
+.notes { padding: 0 var(--space-4) var(--space-3); color: var(--text-muted); font-size: var(--text-sm); max-width: 72ch; margin: 0; }
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--text-xs); color: var(--text-muted); }
+.tiles-wrap { padding: 0 var(--space-4) var(--space-12); }
+.tiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); }
+.tiles-wrap .group > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+.tile .pos { position: absolute; left: 6px; bottom: 6px; }
+.tile .pick, .ctable .pick { position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; accent-color: var(--accent); }
+.ctable .pick { position: static; margin: 0 var(--space-2) 0 0; }
+.tile.picked { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
+/* Pages: each page a grid of pockets, two pages a spread on a wide screen. */
+.pages { padding: var(--space-2) var(--space-4) var(--space-12); display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--space-6) var(--space-4); }
+.page { display: grid; gap: var(--space-2); }
+.page h3 { margin: 0; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); display: flex; justify-content: space-between; }
+.pockets { display: grid; grid-template-columns: repeat(var(--pcols, 3), minmax(0, 1fr)); gap: var(--space-2); padding: var(--space-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.pocket { position: relative; aspect-ratio: 63 / 88; border-radius: 4.5% / 3.2%; cursor: pointer; }
+.pocket.empty { border: 1.5px dashed var(--border); display: grid; place-items: center; color: var(--text-muted); font-size: var(--text-xs); background: none; }
+.pocket.empty:hover { border-color: var(--accent); color: var(--text); }
+.pocket .frame, .pocket img { width: 100%; height: 100%; }
+.pocket .more { position: absolute; right: 4px; top: 4px; }
+.pocket.picked { outline: 3px solid var(--accent); outline-offset: 2px; }
+.loose { grid-column: 1 / -1; }
+.loose h2 { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
+.loose h2 .muted { font-weight: var(--weight); }
+/* Select: a bar at the foot, fixed, with the count and the two moves. */
+.selbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: var(--space-4); z-index: 40; display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px #0006; }
+.selbar[hidden] { display: none; }
+.selbar .select { min-width: 0; }
+.form { display: grid; gap: var(--space-3); }
+.form .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.form .field, .form .select { width: 100%; }
+.posed { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--space-2); align-items: end; }
+.picklist { display: grid; gap: 2px; max-height: 50vh; overflow: auto; }
+.picklist button { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-1) var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.picklist button:hover { background: var(--surface-2); } .picklist button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.picklist img { width: 32px; height: 45px; object-fit: cover; border-radius: 2px; }
+.picklist small { color: var(--text-muted); font-size: var(--text-xs); display: block; }
+.picklist .own { margin-left: auto; color: var(--text-muted); font-size: var(--text-xs); }
+.popover .menu-list { box-shadow: 0 8px 24px #0006; }
+@media (max-width: 599px) {
+  .pages { grid-template-columns: minmax(0, 1fr); padding: var(--space-2) var(--space-3) var(--space-12); }
+  .selbar { left: var(--space-2); right: var(--space-2); transform: none; padding-left: var(--space-3); }
+  .selbar .select { flex: 1 1 0; }
+  #selbtn { width: var(--tap); padding: 0; }
+}
+.dock { position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 30; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;
+  padding: var(--space-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); font-size: var(--text-xs); }
+.phoneframe { position: fixed; inset: 0; z-index: 60; background: #000c; display: flex; align-items: center; justify-content: center; }
+.phoneframe[hidden] { display: none; }
+.phoneframe iframe { width: 390px; height: 844px; max-height: 96vh; border: 0; border-radius: 32px; background: var(--bg); box-shadow: 0 0 0 10px #222; }
+.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; }
+</style>
+</head>
+<body>
+<header class="site">
+  <button class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
+  <a class="brand" href="components.html"><svg width="26" height="26" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><mask id="mb" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="#fff"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" fill="#000" stroke="#000" stroke-width="3" stroke-linejoin="round"/></mask></defs><rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" style="fill:var(--accent, #8b7cff);fill-opacity:.45" mask="url(#mb)"/><rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" style="fill:var(--accent, #8b7cff)"/></svg><span>deck<b>dumpster</b></span></a>
+  <nav><a href="collection.html">Collection</a><a href="lists.html?k=decks">Decks</a><a href="lists.html?k=cubes">Cubes</a><a href="lists.html?k=binders" id="nav-binders">Binders</a><a href="lists.html?k=boxes" id="nav-boxes">Boxes</a><a href="lists.html?k=sealed">Sealed</a><a href="lists.html?k=orders">Orders</a><a href="lists.html?k=sets">Sets</a><a href="upload.html">Add cards</a></nav>
+  <div class="end"><button class="btn btn-icon btn-ghost" aria-label="Search">⌕</button><button class="btn btn-icon btn-ghost" aria-label="Settings">⚙</button></div>
+</header>
+
+<div class="phead">
+  <div class="titles"><div class="crumb" id="crumb"></div><h1 id="title"></h1><div class="stats" id="facts"></div></div>
+  <div class="actions" id="actions"></div>
+</div>
+<p class="notes" id="notes" hidden></p>
+
+<div class="stickybar"><div class="toolbar">
+  <div class="search"><input class="field" id="q" placeholder="Search (e.g. r:m c:r)" aria-label="Search"><span class="tcount" id="tcount"></span></div>
+  <button class="btn" id="selbtn" aria-pressed="false">Select</button>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <button class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div></div>
+<main id="cards"></main>
+<div class="selbar" id="selbar" hidden></div>
+
+<div class="popover" id="pop" hidden></div>
+<div class="toast-host" id="toasts"></div>
+<div class="dock" id="dock">
+  <span class="muted">Design review · sample contents</span>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  <a class="btn" id="kindlink"></a>
+  <button class="btn" id="phone">Phone frame</button>
+</div>
+<div class="phoneframe" id="pf" hidden><iframe title="phone preview"></iframe></div>
+
+<script src="components.js"></script>
+<script src="card-parts.js"></script>
+<script src="card-table.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc, ctl = DD.ctable, money = v => '$' + (+v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const params = new URLSearchParams(location.search);
+const K = params.get('k') === 'box' ? 'box' : 'binder';
+if (params.has('embed')) $('dock').hidden = true;
+const phone = matchMedia('(max-width: 599px)');
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// Design review only: the collection has no binders or boxes, so these hold sample copies of the Innistrad cards owned.
+const SAMPLE = {
+  binder: { id: 2, name: 'Innistrad rares', binder_type: 'side-loading', slots_per_page: 9, color: 'darkslategray', storage_location: 'Shelf, top', description: 'One of each rare and mythic, by number.' },
+  box: { id: 1, name: 'Bulk commons', description: 'Sorted by colour, unsleeved.' },
+};
+const OTHERS = { binder: [['binder', 1, 'Trade binder'], ['binder', 3, 'Commander staples']], box: [['box', 1, 'Bulk commons'], ['box', 2, 'Jumpstart overflow'], ['box', 3, 'Tokens and emblems']] };
+let C = SAMPLE[K], ROWS = [], FREE = [], sheet;
+const S = { view: K === 'binder' ? 'pages' : 'table', q: '', group: 'none', lsort: K === 'binder' ? 'position' : 'name', ldir: 'asc', gcols: 0, sel: false, picked: new Set() };
+try { Object.assign(S, JSON.parse(localStorage.getItem('dd-' + K) || '{}'), { q: '', sel: false, picked: new Set() }); } catch {}
+const save = () => localStorage.setItem('dd-' + K, JSON.stringify({ view: S.view, group: S.group, lsort: S.lsort, ldir: S.ldir }));
+const SLOTS = () => C.slots_per_page || 9, PCOLS = () => SLOTS() === 4 ? 2 : SLOTS() === 18 ? 3 : Math.round(Math.sqrt(SLOTS())) || 3;
+
+// ── Header ─────────────────────────────────────────────────
+function renderHead() {
+  const value = ROWS.reduce((s, c) => s + (c.tcg || 0), 0);
+  document.title = `${C.name} — deckdumpster`;
+  $('crumb').innerHTML = K === 'binder' ? '<a href="lists.html?k=binders">Binders</a> /' : '<a href="lists.html?k=boxes">Boxes</a> /';
+  $(K === 'binder' ? 'nav-binders' : 'nav-boxes').setAttribute('aria-current', 'page');
+  $('title').textContent = C.name;
+  $('facts').innerHTML = [`<span><b class="num">${ROWS.length}</b> cards</span>`, `<span class="num">${money(value)}</span>`,
+    K === 'binder' && C.binder_type ? `<span>${esc(C.binder_type.replace(/^./, x => x.toUpperCase()))}${C.slots_per_page ? `, ${C.slots_per_page} a page` : ''}</span>` : '',
+    K === 'binder' && C.color ? `<span><span class="swatch" style="background:${esc(C.color)}"></span>${esc(C.color)}</span>` : '', C.storage_location ? `<span>${esc(C.storage_location)}</span>` : ''].join('');
+  $('actions').innerHTML = `<button class="btn btn-primary" data-act="add">Add cards</button><button class="btn not-phone" data-act="edit">Edit</button><button class="btn btn-icon" data-act="more" aria-label="Actions" aria-haspopup="menu">⋯</button>`;
+  $('notes').hidden = !C.description; $('notes').textContent = C.description || '';
+}
+
+// ── Cards ──────────────────────────────────────────────────
+const posOf = c => c.page ? `${c.page}·${c.slot}` : '';
+const OWN = {
+  pos: { label: 'Pocket', w: '64px', sort: 'position', cell: c => c.page ? `<span class="num" title="Page ${c.page}, slot ${c.slot}">p${c.page} · ${c.slot}</span>` : '<span class="muted">—</span>' },
+  fin: { label: 'Finish', w: '64px', wide: true, sort: 'fin', cell: c => c.finish === 'foil' ? 'Foil' : '<span class="muted">Non-foil</span>' },
+};
+const SORTERS = { position: c => c.page ? c.page * 1000 + c.slot : 1e9 + c.name.charCodeAt(0), fin: c => c.finish, cn: c => +c.collector_number || 0 };
+const columns = () => ctl.resolve(K === 'binder' ? ['pos', 'name', 'type', 'mana', 'set', 'cn', 'fin', 'price'] : ['name', 'type', 'mana', 'set', 'cn', 'fin', 'price'], OWN);
+const tags = c => c.finish === 'foil' ? '<span class="tag foil" title="Foil" data-q="is:foil">F</span>' : '';
+const GROUPS = {
+  none: { label: 'None', key: () => 'all', order: ['all'], name: () => '' },
+  type: { label: 'Type', key: c => c.type_line.split(' — ')[0].split(' ').filter(w => !['Legendary', 'Snow', 'Basic', 'World', 'Tribal'].includes(w)).pop(), order: ['Creature', 'Planeswalker', 'Instant', 'Sorcery', 'Enchantment', 'Artifact', 'Land'], name: k => k },
+  set: { label: 'Set', key: c => c.set, order: null, name: k => k },
+};
+function visible() {
+  const terms = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return ROWS.filter(c => terms.every(t => { let m;
+    if (t === 'is:foil') return c.finish === 'foil';
+    if (t === 'is:placed') return !!c.page; if (t === 'is:loose') return !c.page;
+    if ((m = t.match(/^t:(.+)/))) return c.type_line.toLowerCase().includes(m[1]);
+    if ((m = t.match(/^r:(.+)/))) return [...m[1]].some(x => c.rarity[0] === x);
+    if ((m = t.match(/^c:(.+)/))) return [...m[1]].some(x => (c.mana_cost || '').toLowerCase().includes(`{${x}}`));
+    if ((m = t.match(/^page:(\d+)/))) return c.page === +m[1];
+    return c.name.toLowerCase().includes(t); }));
+}
+function groups(cards) {
+  const g = GROUPS[S.group], by = {};
+  for (const c of cards) (by[g.key(c)] ||= []).push(c);
+  return (g.order || Object.keys(by).sort()).filter(k => by[k]).map(k => ({ id: k, name: g.name(k), n: by[k].length, rows: ctl.sort(by[k], S.lsort, S.ldir, SORTERS) }));
+}
+const pick = c => S.sel ? `<input type="checkbox" class="pick" data-pick="${c.i}"${S.picked.has(c.i) ? ' checked' : ''} aria-label="Select ${esc(c.name)}">` : '';
+function pagesHtml(cards) {
+  const shown = new Set(cards.map(c => c.i)), placed = ROWS.filter(c => c.page), last = Math.max(1, ...placed.map(c => c.page)), at = {};
+  for (const c of placed) (at[`${c.page}-${c.slot}`] ||= []).push(c);
+  const searching = !!S.q.trim();
+  let html = '';
+  for (let p = 1; p <= last + (searching ? 0 : 1); p++) {
+    const here = placed.filter(c => c.page === p && shown.has(c.i));
+    if (searching && !here.length) continue;
+    html += `<section class="page"><h3><span>Page ${p}</span><span>${placed.filter(c => c.page === p).length} of ${SLOTS()}</span></h3><div class="pockets" style="--pcols:${PCOLS()}">`;
+    for (let s = 1; s <= SLOTS(); s++) {
+      const l = at[`${p}-${s}`] || [], c = l[0];
+      html += c ? `<div class="pocket tile${S.picked.has(c.i) ? ' picked' : ''}${c.finish === 'foil' ? ' foil' : ''}" data-i="${c.i}" tabindex="0" title="${esc(c.name)} · page ${p}, slot ${s}"${shown.has(c.i) ? '' : ' style="opacity:.25"'}>${DD.frame({ ...c, image: c.image_uri })}${pick(c)}${l.length > 1 ? `<span class="badge more num" title="${l.length} copies share this pocket">${l.length}</span>` : ''}</div>`
+        : `<button class="pocket empty" data-fill="${p}-${s}" aria-label="Page ${p}, slot ${s}: empty">${s}</button>`;
+    }
+    html += '</div></section>';
+  }
+  const loose = cards.filter(c => !c.page);
+  if (loose.length) html += `<section class="loose"><h2>In no pocket <span class="muted num">${loose.length}</span><span class="muted">Give one a page and slot from its card, or fill an empty pocket.</span></h2><div class="tiles">${loose.map(c => tileHtml(c)).join('')}</div></section>`;
+  return `<div class="pages">${html}</div>`;
+}
+const tileHtml = c => `<div class="tile${c.finish === 'foil' ? ' foil' : ''}${S.picked.has(c.i) ? ' picked' : ''}" tabindex="0" data-i="${c.i}">${DD.frame({ ...c, image: c.image_uri })}${pick(c)}${c.page && K === 'binder' ? `<span class="badge pos num">p${c.page} · ${c.slot}</span>` : ''}</div>`;
+function renderCards() {
+  const views = [...(K === 'binder' ? [['pages', '▤', 'Pages']] : []), ['compact', '≡', 'Compact'], ['table', '☰', 'List'], ['grid', '▦', 'Grid']];
+  if (!views.some(v => v[0] === S.view)) S.view = 'table';
+  $('view').innerHTML = views.map(([k, icon, l]) => `<button data-view="${k}" aria-pressed="${S.view === k}" aria-label="${l}" title="${l}">${icon}<span class="not-phone"> ${l}</span></button>`).join('');
+  $('selbtn').setAttribute('aria-pressed', S.sel); $('selbtn').innerHTML = `<span class="only-phone" aria-hidden="true">${S.sel ? '✓' : '☐'}</span><span class="not-phone">${S.sel ? 'Done' : 'Select'}</span>`; $('selbtn').setAttribute('aria-label', S.sel ? 'Done selecting' : 'Select cards');
+  const cards = visible();
+  $('tcount').innerHTML = S.q.trim() ? `<b class="num">${cards.length}</b> of ${ROWS.length}` : '';
+  if (!ROWS.length) { $('cards').innerHTML = `<div class="empty"><p>No cards in this ${K} yet.</p><button class="btn btn-primary" data-act="add">Add cards</button></div>`; renderSel(); return; }
+  if (!cards.length) { $('cards').innerHTML = `<div class="empty"><p>No cards match <b>${esc(S.q.trim())}</b>.</p><button class="btn" data-reset>Clear search</button></div>`; renderSel(); return; }
+  $('cards').innerHTML = S.view === 'pages' ? pagesHtml(cards)
+    : S.view === 'grid' ? `<div class="tiles-wrap">${groups(cards).map(g => `<section class="group">${g.name ? `<h2>${esc(g.name)}<span class="num">${g.n}</span></h2>` : ''}<div class="tiles">${g.rows.map(tileHtml).join('')}</div></section>`).join('')}</div>`
+    : ctl.render({ ...(S.group === 'none' ? { rows: ctl.sort(cards, S.lsort, S.ldir, SORTERS) } : { groups: groups(cards) }), cols: columns(), sort: S.lsort, dir: S.ldir, tags, compact: S.view === 'compact',
+      ...(S.sel ? { lead: c => pick(c) + (S.view === 'compact' ? '' : `<img class="thumb" src="${esc(c.image_uri.replace('/normal/', '/small/'))}" alt="" loading="lazy">`) } : {}),
+      phoneLine: c => `${esc(c.set)} #${esc(c.cn)}${c.page ? ` · page ${c.page}, slot ${c.slot}` : ''}` });
+  renderSel();
+}
+function renderSel() {
+  const n = S.picked.size, b = $('selbar');
+  b.hidden = !S.sel;
+  if (!S.sel) return;
+  const opts = [...OTHERS.binder, ...OTHERS.box].filter(([k, id]) => !(k === K && id === C.id));
+  b.innerHTML = `<span><b class="num">${n}</b> selected</span><button class="btn btn-ghost" data-act="selall">${n === visible().length ? 'None' : 'All'}</button>
+    <select class="select" id="moveto" aria-label="Move to"${n ? '' : ' disabled'}><option value="">Move to…</option><optgroup label="Binders">${opts.filter(o => o[0] === 'binder').map(([k, id, l]) => `<option value="${k}:${id}">${esc(l)}</option>`).join('')}</optgroup><optgroup label="Boxes">${opts.filter(o => o[0] === 'box').map(([k, id, l]) => `<option value="${k}:${id}">${esc(l)}</option>`).join('')}</optgroup></select>
+    <button class="btn btn-danger" data-act="removesel"${n ? '' : ' disabled'}>Remove</button>`;
+}
+function render() { renderHead(); renderCards(); }
+
+// ── Sheets, forms and menus ────────────────────────────────
+const opt = (v, l, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(l)}</option>`;
+const F = {
+  edit: () => `<h2>Edit ${K}</h2><form class="form" data-form="edit">
+    <label><span class="label">Name</span><input class="field" name="name" value="${esc(C.name)}" required></label>
+    ${K === 'binder' ? `<div class="two"><label><span class="label">Type</span><select class="select" name="binder_type">${opt('', 'None')}${['9-pocket', '4-pocket', 'side-loading'].map(t => opt(t, t.replace(/^./, x => x.toUpperCase()), t === C.binder_type)).join('')}</select></label>
+      <label><span class="label">Slots per page</span><input class="field num" type="number" min="1" name="slots_per_page" value="${C.slots_per_page || ''}"></label></div>
+      <div class="two"><label><span class="label">Colour</span><input class="field" name="color" value="${esc(C.color || '')}" placeholder="e.g. blue, black Ultra Pro"></label><label><span class="label">Storage</span><input class="field" name="storage_location" value="${esc(C.storage_location || '')}" placeholder="e.g. bookshelf, top row"></label></div>` : ''}
+    <label><span class="label">Description</span><textarea class="field" name="description">${esc(C.description || '')}</textarea></label>
+    <p class="err" id="ferr" hidden></p>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`,
+  add: (slot) => `<h2>${slot ? `Fill page ${slot.split('-')[0]}, slot ${slot.split('-')[1]}` : `Add cards to ${esc(C.name)}`}</h2><form class="form" data-form="add" data-slot="${slot || ''}">
+    ${slot && ROWS.some(c => !c.page) ? `<span class="label">From this ${K}'s cards in no pocket</span><div class="picklist">${ROWS.filter(c => !c.page).map(c => `<button type="button" data-place="${c.i}"><img src="${esc(c.image_uri.replace('/normal/', '/small/'))}" alt=""><span>${esc(c.name)}<small>${esc(c.set)} #${esc(c.cn)}</small></span></button>`).join('')}</div><span class="label">Or a free copy from the collection</span>` : ''}
+    <input class="field" id="psearch" placeholder="Search your collection (e.g. bolt, s:isd r:c)" autocomplete="off" autofocus>
+    <div class="picklist" id="presults">${freeList('')}</div>
+    <p class="muted" style="margin:0;font-size:var(--text-xs)">Only copies in no deck, cube, binder or box are listed; to take one from elsewhere, move it from where it is.</p>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="addbtn" disabled>Add</button></div></form>`,
+  del: () => `<h2>Delete ${esc(C.name)}?</h2><form class="form" data-form="del"><p style="margin:0">The ${K} goes; its ${ROWS.length} cards stay in the collection, in no binder or box.</p>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger">Delete ${K}</button></div></form>`,
+  move: (to, n, decks) => `<h2>Move ${plural(n, 'card')} to ${esc(to)}?</h2><form class="form" data-form="move"><p style="margin:0">${decks.length ? `This takes ${plural(decks.length, 'card')} out of ${esc([...new Set(decks.map(c => c.deck))].join(', '))}: ${esc(decks.map(c => c.name).join(', '))}.` : ''}</p>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Move</button></div></form>`,
+};
+let ADDING = new Set();
+function freeList(q) {
+  q = q.trim().toLowerCase();
+  const l = FREE.filter(f => !q || f.name.toLowerCase().includes(q) || q.split(/\s+/).every(t => (t.startsWith('s:') && f.set_code === t.slice(2)) || (t.startsWith('r:') && f.rarity[0] === t[2]) || f.name.toLowerCase().includes(t))).slice(0, 40);
+  return l.map(f => `<button type="button" data-free="${f.k}" aria-pressed="${ADDING.has(f.k)}"><img src="${esc(f.image_uri.replace('/normal/', '/small/'))}" alt="" loading="lazy"><span>${esc(f.name)}<small>${esc(f.set_code.toUpperCase())} #${esc(f.collector_number)} · ${f.finish === 'foil' ? 'foil' : 'non-foil'}</small></span><span class="own">${f.free} free</span></button>`).join('') || '<p class="muted" style="margin:0">No free copies match.</p>';
+}
+const openForm = (k, ...a) => { DD.openSheet(sheet, F[k](...a)); sheet.querySelector('[autofocus]')?.focus(); };
+function showMenu(anchor, html) {
+  if (phone.matches) { DD.openSheet(sheet, html); return; }
+  const r = anchor.getBoundingClientRect(), pop = $('pop');
+  pop.innerHTML = html; pop.hidden = false;
+  pop.style.top = r.bottom + scrollY + 4 + 'px'; pop.style.left = Math.max(8, r.right + scrollX - pop.offsetWidth) + 'px';
+}
+const SORTS = [...(K === 'binder' ? [['position', 'Page and slot']] : []), ['name', 'Name'], ['cmc', 'Mana value'], ['cn', 'Collector number'], ['price', 'Price']];
+const VIEWMENU = () => `<div class="menu-list" role="menu"><div class="mhead">Group by</div>${Object.entries(GROUPS).map(([k, g]) => `<button role="menuitemradio" data-group="${k}">${S.group === k ? '✓ ' : ''}${g.label}</button>`).join('')}
+  <hr><div class="mhead">Sort by</div>${SORTS.map(([k, l]) => `<button role="menuitemradio" data-sortby="${k}">${S.lsort === k ? '✓ ' : ''}${l}</button>`).join('')}
+  ${S.view === 'pages' ? '<hr><p class="muted" style="margin:var(--space-2);font-size:var(--text-xs);max-width:28ch">Pages show the binder as it is filed; sorting and grouping apply to Compact, List and Grid.</p>' : ''}</div>`;
+function toast(msg) {
+  $('toasts').innerHTML = `<div class="toast">${esc(msg)} <span class="muted">(mock)</span></div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toasts').innerHTML = '', 2600);
+}
+const openCard = c => DD.card.sheet.open(c, { host: sheet, menu: showMenu, wish: () => null,
+  copies: c => [{ id: c.copy_id, finish: c.finish, cond: 'NM', status: 'owned', where: { kind: K, name: C.name } }],
+  history: () => null, flavor: () => null, note: 'Copies, history and flavour load from get_card on the real page.',
+  extra: c => `<section class="sect"><header><h2>In this ${K}</h2></header><div style="display:grid;gap:var(--space-2)">
+    ${K === 'binder' ? `<div class="posed"><label><span class="label">Page</span><input class="field num" type="number" min="1" data-pos="page" data-ci="${c.i}" value="${c.page || ''}"></label>
+      <label><span class="label">Slot (1–${SLOTS()})</span><input class="field num" type="number" min="1" max="${SLOTS()}" data-pos="slot" data-ci="${c.i}" value="${c.slot || ''}"></label>
+      <button class="btn btn-ghost" data-act="clearpos" data-ci="${c.i}"${c.page ? '' : ' disabled'}>Clear</button></div>
+      <p class="muted" id="poserr" style="margin:0;font-size:var(--text-xs)">Saves when you leave the fields. Two copies may share a pocket.</p>` : ''}
+    <div style="display:flex;gap:var(--space-2);flex-wrap:wrap"><button class="btn" data-act="move1" data-ci="${c.i}">Move to…</button><button class="btn btn-danger" data-act="remove1" data-ci="${c.i}">Remove from ${K}</button></div></div></section>` });
+
+function moveTo(ids, val) {
+  const [k, id] = val.split(':'), to = [...OTHERS.binder, ...OTHERS.box].find(o => o[0] === k && o[1] === +id)[2];
+  ROWS = ROWS.filter(c => !ids.includes(c.i)); ROWS.forEach((r, i) => r.i = i); S.picked.clear(); render(); toast(`Moved ${plural(ids.length, 'card')} to ${to}`);
+}
+function act(k, a) {
+  const c = a.dataset.ci != null ? ROWS[+a.dataset.ci] : null;
+  if (k === 'more') return showMenu(a, DD.card.menuHtml([...(phone.matches ? [['edit', 'Edit…'], '-'] : []), ['copylist', 'Copy the card list'], ['tocoll', 'Open in the collection'], '-', ['del', `Delete ${K}…`, 'danger']]));
+  if (k === 'edit' || k === 'del') return openForm(k);
+  if (k === 'add') { ADDING = new Set(); return openForm('add'); }
+  if (k === 'copylist') return toast(`Copies the list: 1 ${ROWS[0]?.name} (${ROWS[0]?.set}) ${ROWS[0]?.cn}, …`);
+  if (k === 'tocoll') { location.href = `collection.html?q=${K}:"${encodeURIComponent(C.name)}"`; return; }
+  if (k === 'clearpos') { c.page = c.slot = null; sheet.hidden = true; renderCards(); return toast('Cleared its pocket'); }
+  if (k === 'remove1') { ROWS.splice(ROWS.indexOf(c), 1); ROWS.forEach((r, i) => r.i = i); sheet.hidden = true; render(); return toast(`Removed ${c.name}: it stays in the collection`); }
+  if (k === 'move1') return showMenu(a, DD.card.menuHtml([...OTHERS.binder, ...OTHERS.box].filter(([kk, id]) => !(kk === K && id === C.id)).map(([kk, id, l]) => [`mv:${kk}:${id}:${c.i}`, `${l} (${kk})`])));
+  if (k.startsWith('mv:')) { const [, kk, id, ci] = k.split(':'); sheet.hidden = true; return moveTo([+ci], `${kk}:${id}`); }
+  if (k === 'selall') { const v = visible(); if (S.picked.size === v.length) S.picked.clear(); else v.forEach(c => S.picked.add(c.i)); return renderCards(); }
+  if (k === 'removesel') { const n = S.picked.size; ROWS = ROWS.filter(c => !S.picked.has(c.i)); ROWS.forEach((r, i) => r.i = i); S.picked.clear(); render(); return toast(`Removed ${plural(n, 'card')}: they stay in the collection`); }
+}
+function wire() {
+  sheet = DD.sheetHost();
+  $('q').oninput = e => { S.q = e.target.value; renderCards(); };
+  $('view').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { S.view = b.dataset.view; save(); renderCards(); } };
+  $('viewmore').onclick = e => { e.stopPropagation(); showMenu($('viewmore'), VIEWMENU()); };
+  $('selbtn').onclick = () => { S.sel = !S.sel; S.picked.clear(); renderCards(); };
+  document.addEventListener('input', e => { if (e.target.id === 'psearch') $('presults').innerHTML = freeList(e.target.value); });
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.matches('[data-pick]')) { const i = +t.dataset.pick; t.checked ? S.picked.add(i) : S.picked.delete(i); return renderCards(); }
+    if (t.id === 'moveto' && t.value) { const ids = [...S.picked], to = t.selectedOptions[0].textContent;
+      // The live Move warns when a copy leaves a deck; the sample's copies are in none, so the sample marks one as decked to show it.
+      const decks = ids.map(i => ROWS[i]).filter(c => c.deck); if (decks.length) { openForm('move', to, ids.length, decks); move.pending = [ids, t.value]; return; } return moveTo(ids, t.value); }
+  });
+  // A copy's page and slot save as a pair when focus leaves both, as the live fields do.
+  document.addEventListener('focusout', e => {
+    const f = e.target.closest('[data-pos]'); if (!f) return;
+    setTimeout(() => { if (document.activeElement?.closest('[data-pos]')) return;
+      const c = ROWS[+f.dataset.ci], p = sheet.querySelector('[data-pos=page]').value, s = sheet.querySelector('[data-pos=slot]').value;
+      if (!p !== !s) { $('poserr').textContent = 'Enter both a page and a slot, or clear both.'; $('poserr').style.color = 'var(--danger)'; return; }
+      if (s && +s > SLOTS()) { $('poserr').textContent = `Slot ${s} is past the binder's ${SLOTS()} slots a page.`; $('poserr').style.color = 'var(--danger)'; return; }
+      if ((+p || null) === c.page && (+s || null) === c.slot) return;
+      c.page = +p || null; c.slot = +s || null; renderCards(); $('poserr').style.color = ''; $('poserr').textContent = 'Saved.'; }, 0);
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('[data-pos]')) e.target.blur(); if (e.key === 'Escape') $('pop').hidden = true; });
+  document.addEventListener('submit', e => {
+    e.preventDefault(); const f = e.target, k = f.dataset.form;
+    if (k === 'edit') { if (f.slots_per_page && +f.slots_per_page.value < Math.max(0, ...ROWS.map(c => c.slot || 0))) { $('ferr').hidden = false; $('ferr').textContent = `A copy is in slot ${Math.max(...ROWS.map(c => c.slot || 0))}: move it before making the page smaller.`; return; }
+      for (const el of f.elements) if (el.name) C[el.name] = el.name === 'slots_per_page' ? (+el.value || C.slots_per_page) : el.value || null; sheet.hidden = true; render(); return toast('Saved'); }
+    sheet.hidden = true;
+    if (k === 'add') { const slot = f.dataset.slot, picks = FREE.filter(x => ADDING.has(x.k));
+      picks.forEach((x, j) => { ROWS.push({ ...x.card, i: ROWS.length, copy_id: 20000 + ROWS.length, finish: x.finish, page: slot && !j ? +slot.split('-')[0] : null, slot: slot && !j ? +slot.split('-')[1] : null }); x.free--; });
+      FREE = FREE.filter(x => x.free > 0); render(); return toast(`Added ${plural(picks.length, 'card')}`); }
+    if (k === 'move') return moveTo(...move.pending);
+    if (k === 'del') return toast(`Deletes the ${K} and opens ${K === 'binder' ? 'Binders' : 'Boxes'}`);
+  });
+  document.addEventListener('click', e => {
+    const t = e.target;
+    if (t.closest('[data-close]')) { sheet.hidden = true; return; }
+    const g = t.closest('[data-group]'); if (g) { S.group = g.dataset.group; save(); $('pop').hidden = true; sheet.hidden = true; return renderCards(); }
+    const sb = t.closest('[data-sortby]'); if (sb) { S.lsort = sb.dataset.sortby; S.ldir = S.lsort === 'price' ? 'desc' : 'asc'; save(); $('pop').hidden = true; sheet.hidden = true; return renderCards(); }
+    const srt = t.closest('[data-sort]'); if (srt) { const k = srt.dataset.sort; S.ldir = S.lsort === k && S.ldir === 'asc' ? 'desc' : 'asc'; S.lsort = k; save(); return renderCards(); }
+    const q = t.closest('[data-q]'); if (q && !t.closest('.sheet')) { e.preventDefault(); S.q = q.dataset.q; $('q').value = S.q; return renderCards(); }
+    if (t.closest('[data-reset]')) { S.q = ''; $('q').value = ''; return renderCards(); }
+    const fill = t.closest('[data-fill]'); if (fill) { ADDING = new Set(); return openForm('add', fill.dataset.fill); }
+    const pl = t.closest('[data-place]'); if (pl) { const c = ROWS[+pl.dataset.place], [p, s] = sheet.querySelector('form').dataset.slot.split('-'); c.page = +p; c.slot = +s; sheet.hidden = true; renderCards(); return toast(`Put ${c.name} in page ${p}, slot ${s}`); }
+    const fr = t.closest('[data-free]'); if (fr) { const k = fr.dataset.free, one = !!sheet.querySelector('form').dataset.slot; if (one) ADDING.clear(); ADDING.has(k) ? ADDING.delete(k) : ADDING.add(k);
+      $('presults').innerHTML = freeList($('psearch').value); $('addbtn').disabled = !ADDING.size; $('addbtn').textContent = ADDING.size ? `Add ${plural(ADDING.size, 'card')}` : 'Add'; return; }
+    const a = t.closest('[data-act]'); if (a) { e.preventDefault(); e.stopPropagation(); $('pop').hidden = true; return act(a.dataset.act, a); }
+    if (t.matches('[data-pick]')) return;
+    if (DD.card.sheet.click?.(e)) return;
+    if (t.closest('a[target]') || t.closest('.sheet') || t.closest('#selbar')) return;
+    const row = t.closest('[data-i]');
+    if (row) { e.preventDefault(); const c = ROWS[+row.dataset.i];
+      if (S.sel) { S.picked.has(c.i) ? S.picked.delete(c.i) : S.picked.add(c.i); return renderCards(); }
+      return openCard(c); }
+    if (!t.closest('#pop')) $('pop').hidden = true;
+  });
+}
+const move = {};
+
+for (const b of $('theme').children) b.onclick = () => { ddTheme.set(b.dataset.v); syncTheme(); };
+const syncTheme = () => { for (const b of $('theme').children) b.setAttribute('aria-pressed', ddTheme.get() === b.dataset.v); };
+syncTheme();
+$('kindlink').href = `container.html?k=${K === 'binder' ? 'box' : 'binder'}`; $('kindlink').textContent = K === 'binder' ? 'See a box' : 'See a binder';
+$('phone').onclick = () => { $('pf').hidden = false; $('pf').querySelector('iframe').src = `container.html?k=${K}&embed`; };
+$('pf').onclick = e => { if (e.target === $('pf')) $('pf').hidden = true; };
+
+// The Innistrad cards owned (set-isd.json) fill the sample: the binder holds one copy of each rare and mythic, filed by number
+// nine to a page with the last few in no pocket; the box holds the commons. The rest of the copies are the free ones to add.
+fetch('data/set-isd.json').then(r => r.json()).then(d => {
+  const own = d.rows.filter(r => r.qty > 0 && r.section === 'base');
+  const mine = own.filter(r => K === 'binder' ? ['rare', 'mythic'].includes(r.rarity) : r.rarity === 'common');
+  const card = r => ({ ...r, set: r.set_code.toUpperCase(), cn: r.collector_number, qty: 1, owned: true, tcg: +r.tcg_price || 0, ck: +r.ck_price || 0 });
+  ROWS = mine.map((r, i) => ({ ...card(r), i, copy_id: 11000 + i, finish: r.owned.find(o => o.qty)?.finish || 'nonfoil',
+    page: K === 'binder' && i < mine.length - 4 ? Math.floor(i / 9) + 1 : null, slot: K === 'binder' && i < mine.length - 4 ? i % 9 + 1 : null }));
+  if (ROWS[3]) ROWS[3].deck = 'Mono-red aggro (sample)';
+  FREE = own.filter(r => !mine.includes(r)).flatMap(r => r.owned.filter(o => o.qty).map(o => ({ k: `${r.printing_id}|${o.finish}`, ...r, finish: o.finish, free: o.qty, card: card(r) })));
+  wire(); render();
+});
+</script>
+</body>
+</html>

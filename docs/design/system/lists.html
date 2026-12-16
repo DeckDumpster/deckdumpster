@@ -235,7 +235,7 @@ const KINDS = {
     meta: c => `${c.source_rule ? `<span class="badge">Set rule · ${esc(c.source_rule.set_code.toUpperCase())}</span>` : `<span class="badge">${plural(c.packs, 'pack')}</span>`}${standing(c)}${c.storage_location ? `<span class="badge">${esc(c.storage_location)}</span>` : ''}`,
   },
   binders: {
-    title: 'Binders', noun: 'binder', ph: 'Search binders (e.g. type:9)', link: () => '#',
+    title: 'Binders', noun: 'binder', ph: 'Search binders (e.g. type:9)', link: () => 'container.html?k=binder',
     facts: rows => [plural(rows.length, 'binder'), plural(rows.reduce((s, b) => s + b.card_count, 0), 'card'), money(rows.reduce((s, b) => s + b.total_value, 0))],
     actions: [['new', 'New binder', 'btn-primary']],
     lead: b => `<span class="lead">${b.color && CSS.supports('color', b.color) ? `<span class="swatch" style="background:${esc(b.color)}" title="${esc(b.color)}"></span>` : '<span class="swatch" title="No colour"></span>'}</span>`,
@@ -254,7 +254,7 @@ const KINDS = {
     meta: b => `${b.binder_type ? `<span class="badge">${esc(b.binder_type)}</span>` : ''}${b.color ? `<span class="badge">${esc(b.color)}</span>` : ''}${b.storage_location ? `<span class="badge">${esc(b.storage_location)}</span>` : ''}`,
   },
   boxes: {
-    title: 'Boxes', noun: 'box', plural: 'boxes', ph: 'Search boxes', link: () => '#',
+    title: 'Boxes', noun: 'box', plural: 'boxes', ph: 'Search boxes', link: () => 'container.html?k=box',
     facts: rows => [plural(rows.length, 'box').replace('boxs', 'boxes'), plural(rows.reduce((s, b) => s + b.card_count, 0), 'card'), money(rows.reduce((s, b) => s + b.total_value, 0))],
     actions: [['new', 'New box', 'btn-primary']],
     lead: null, terms: {}, flags: {}, words: b => [b.name, b.description],
