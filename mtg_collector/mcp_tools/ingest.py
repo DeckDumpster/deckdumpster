@@ -293,6 +293,8 @@ _COMMIT_PROPERTIES = {
     "commit": {"type": "boolean", "default": False},
     "deck_id": _ID,
     "binder_id": _ID,
+    "box_id": _ID,
+    "deck_zone": {**_STRING, "enum": ZONES},
 }
 _BATCH_PROPERTIES = {
     **_COMMIT_PROPERTIES,
@@ -300,12 +302,16 @@ _BATCH_PROPERTIES = {
     "product_type": _STRING,
     "batch_set_code": _STRING,
 }
+_DESTINATION_HELP = (
+    "deck_id, binder_id or box_id (at most one) puts the new copies there; with deck_id, "
+    "deck_zone is mainboard (the default), sideboard or commander."
+)
 _IMPORT_HELP = (
     "Without commit: true nothing is stored: each line comes back with what it resolved "
     "to, resolved and error, so it can be checked. To correct, edit the input or pass "
     "corrections, each naming a line's index and the printing_id it should be, or null "
     "to leave it out; then call again with commit: true. Lines that resolve to nothing "
-    "are not added. deck_id or binder_id (not both) puts the new copies there."
+    f"are not added. {_DESTINATION_HELP}"
 )
 _BATCH_IMPORT_HELP = (
     "A commit files the copies in one batch (batch_name, default dated; see "
@@ -435,7 +441,7 @@ TOOLS = (
         "commit: true. A commit creates each new order with its copies, ordered unless "
         "status says owned, in the order's batch; an order already stored gains only the "
         "copies it lacks. committed.order_ids names the orders that gained copies. "
-        "deck_id or binder_id (not both) puts the new copies there.",
+        f"{_DESTINATION_HELP}",
         _object({"text": _STRING,
                  "format": {**_STRING, "enum": list(ORDER_FORMATS)},
                  "corrections": {"type": "array", "items": _object(

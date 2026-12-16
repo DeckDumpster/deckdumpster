@@ -7,15 +7,18 @@ page sends, and answers what the page is served. ``IngestError`` is its refusal.
 
 import json
 import os
+import re
 import tempfile
 import uuid
 from dataclasses import asdict
 
 from mtg_collector.cli.ingest_ids import RARITY_MAP, lookup_card
 from mtg_collector.db.models import (
+    DECK_ZONES,
     Batch,
     BatchRepository,
     BinderRepository,
+    BoxRepository,
     CardRepository,
     CollectionEntry,
     CollectionRepository,
@@ -79,15 +82,46 @@ def _complete_batch(conn, batch_id: int | None, collection_ids: list[int]) -> No
         repo.complete(batch_id)
 
 
-def _assign_target(conn, data: dict, collection_ids: list[int], zone: str = "mainboard") -> None:
-    """Put newly added copies on the deck or binder ``assign_target`` names."""
-    target = data.get("assign_target", "")
-    if not target or not collection_ids:
+#: The containers ``assign_target`` can name, as ``<kind>:<id>``.
+_TARGET_REPOSITORIES = {
+    "deck": DeckRepository, "binder": BinderRepository, "box": BoxRepository,
+}
+
+
+def assign_destination(conn, data: dict) -> tuple[str, int, str] | None:
+    """Where ``assign_target`` and ``assign_zone`` put new copies: (kind, id, zone).
+
+    A step calls this before it writes anything, so a refusal adds nothing.
+    """
+    target, zone = data.get("assign_target"), data.get("assign_zone")
+    destination = None
+    if target:
+        match = re.fullmatch(f"({'|'.join(_TARGET_REPOSITORIES)}):([0-9]{{1,18}})", str(target))
+        if not match:
+            raise IngestError(f"unknown assign_target {target!r}")
+        kind, ident = match[1], int(match[2])
+        if _TARGET_REPOSITORIES[kind](conn).get(ident) is None:
+            raise IngestError(f"{kind} not found", 404)
+        destination = kind, ident, zone or "mainboard"
+    if zone:
+        if zone not in DECK_ZONES:
+            raise IngestError(f"zone must be one of {', '.join(DECK_ZONES)}")
+        if destination is None or destination[0] != "deck":
+            raise IngestError("a zone needs a deck")
+    return destination
+
+
+def assign_copies(conn, destination: tuple[str, int, str] | None,
+                  collection_ids: list[int]) -> None:
+    """Put newly added copies where ``assign_destination`` said."""
+    if not destination or not collection_ids:
         return
-    if target.startswith("deck:"):
-        DeckRepository(conn).add_cards(int(target.split(":")[1]), collection_ids, zone=zone)
-    elif target.startswith("binder:"):
-        BinderRepository(conn).add_cards(int(target.split(":")[1]), collection_ids)
+    kind, ident, zone = destination
+    repo = _TARGET_REPOSITORIES[kind](conn)
+    if kind == "deck":
+        repo.add_cards(ident, collection_ids, zone=zone)
+    else:
+        repo.add_cards(ident, collection_ids)
     conn.commit()
 
 
@@ -199,6 +233,7 @@ def commit_csv(conn, data: dict) -> dict:
     if not fmt or not cards:
         raise IngestError("Missing format or cards")
 
+    destination = assign_destination(conn, data)
     importer = get_importer(fmt)
     collection_repo = CollectionRepository(conn)
     batch_id = _create_batch(conn, data, "csv_import")
@@ -219,7 +254,7 @@ def commit_csv(conn, data: dict) -> dict:
 
     _complete_batch(conn, batch_id, collection_ids)
     conn.commit()
-    _assign_target(conn, data, collection_ids)
+    assign_copies(conn, destination, collection_ids)
     added = len(collection_ids)
     return {"cards_added": added, "cards_skipped": len(cards) - added, "errors": errors,
             "batch_id": batch_id}
@@ -312,6 +347,7 @@ def resolve_order_data(conn, orders: list[dict], correct=None) -> list[dict]:
 
 def commit_order_data(conn, data: dict) -> dict:
     """Store resolved orders and their copies, and assign the copies if asked."""
+    destination = assign_destination(conn, data)
     resolved = []
     for od in data.get("orders", []):
         order = ResolvedOrder(parsed=_parsed_order(od))
@@ -334,8 +370,7 @@ def commit_order_data(conn, data: dict) -> dict:
         status=data.get("status", "ordered"), source=data.get("source", "order_import"),
         batch_repo=BatchRepository(conn),
     )
-    _assign_target(conn, data, summary["collection_ids"],
-                   zone=data.get("assign_zone", "mainboard"))
+    assign_copies(conn, destination, summary["collection_ids"])
     return summary
 
 
@@ -418,6 +453,7 @@ def commit_ids(conn, data: dict) -> dict:
     condition = normalize_condition(data.get("condition", "Near Mint"))
     source = data.get("source", "manual_id")
 
+    destination = assign_destination(conn, data)
     collection_repo = CollectionRepository(conn)
     printing_repo = PrintingRepository(conn)
     batch_id = _create_batch(conn, data, "manual_id")
@@ -434,7 +470,7 @@ def commit_ids(conn, data: dict) -> dict:
 
     _complete_batch(conn, batch_id, collection_ids)
     conn.commit()
-    _assign_target(conn, data, collection_ids)
+    assign_copies(conn, destination, collection_ids)
     added = len(collection_ids)
     return {"added": added, "failed": len(cards) - added, "batch_id": batch_id}
 

@@ -144,6 +144,10 @@ class CollectionEntry:
     batch_id: Optional[int] = None
 
 
+#: The zones a deck has, which a CHECK on deck_cards holds.
+DECK_ZONES = ("mainboard", "sideboard", "commander")
+
+
 DECK_STATE_IDEA = 1
 DECK_STATE_READY = 2
 DECK_STATE_CONSTRUCTED = 3
