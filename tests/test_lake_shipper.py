@@ -370,3 +370,124 @@ def test_a_delete_shipped_since_the_last_read_is_not_vanished(tenant, state, zon
     _rm_parts(zone, only=lambda k: "part-seq-1-2" in k)
     shipper.readback_tenant(zone, state, A, key)
     assert {r[1] for r in _holdings(state)} == {i}
+
+
+def test_rows_that_predate_the_outbox_are_reported_until_backfilled(tenant, state, zone, key):
+    _card(tenant)
+    _card(tenant, "p2")
+    tenant.execute("DELETE FROM holdings_outbox")      # both predate the triggers
+    tenant.execute("DELETE FROM sqlite_sequence WHERE name = 'holdings_outbox'")
+    _ship(tenant, state, zone, key)
+    shipper.readback_tenant(zone, state, A, key)
+    c = shipper.check_tenant(tenant, state, A)
+    assert not c.ok
+    assert c.holdings["collection"] == shipper.Holdings(zone=0, tenant=2, differing=2)
+
+    shipper.backfill(tenant, state, A)
+    _ship(tenant, state, zone, key)
+    shipper.readback_tenant(zone, state, A, key)
+    c = shipper.check_tenant(tenant, state, A)
+    assert c.ok and c.holdings["collection"] == shipper.Holdings(zone=2, tenant=2, differing=0)
+
+
+def test_rows_not_yet_shipped_count_as_held_by_the_zone(tenant, state, zone, key):
+    i, j = _card(tenant), _card(tenant, "p2")
+    _ship(tenant, state, zone, key)
+    shipper.readback_tenant(zone, state, A, key)
+    tenant.execute("DELETE FROM collection WHERE id = ?", (j,))
+    tenant.execute("UPDATE collection SET status = 'sold' WHERE id = ?", (i,))
+    _card(tenant, "p3")
+    tenant.commit()
+    c = shipper.check_tenant(tenant, state, A)
+    assert c.pending == 3 and c.ok
+    assert c.holdings["collection"] == shipper.Holdings(zone=2, tenant=2, differing=0)
+
+
+def test_a_row_whose_contents_differ_is_reported_though_the_counts_match(tenant, state, zone, key):
+    i = _card(tenant)
+    _ship(tenant, state, zone, key)
+    shipper.readback_tenant(zone, state, A, key)
+    tenant.execute("UPDATE collection SET status = 'sold' WHERE id = ?", (i,))
+    tenant.execute("DELETE FROM holdings_outbox WHERE seq > 1")   # the change never reached the outbox
+    c = shipper.check_tenant(tenant, state, A)
+    assert not c.ok
+    assert c.holdings["collection"] == shipper.Holdings(zone=1, tenant=1, differing=1)
+
+
+def _check_cli(tmp_path, monkeypatch, ids, capsys):
+    """`mtg lake check` over a scratch home; returns (exit code, output lines)."""
+    from types import SimpleNamespace
+
+    from mtg_collector.cli import lake_cmd
+    from mtg_collector.db import registry
+
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path / "home"))
+    reg = registry.open_registry()
+    for n, i in enumerate(ids):
+        reg.execute("INSERT OR IGNORE INTO user (handle, database_id, created_at) VALUES (?, ?, 'x')",
+                    (f"user{n}", i))
+    reg.close()
+    with pytest.raises(SystemExit) as e:
+        lake_cmd.run_check(SimpleNamespace(tenant=None))
+    return e.value.code, capsys.readouterr().out.splitlines()
+
+
+def _tenant_file(tmp_path, database_id):
+    from mtg_collector.tenancy import paths
+
+    os.environ["MTGC_HOME"] = str(tmp_path / "home")   # restored by monkeypatch in the caller
+    path = paths.tenant_db_file(database_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(path)
+    c.execute("PRAGMA foreign_keys = OFF")
+    init_db(c)
+    return c
+
+
+def test_check_reports_every_tenant_and_names_the_short_one(tmp_path, monkeypatch, zone, capsys):
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path / "home"))
+    state = shipper.open_state()
+    for database_id, short in ((A, True), (B, False)):
+        t = _tenant_file(tmp_path, database_id)
+        _card(t)
+        if short:
+            t.execute("DELETE FROM holdings_outbox")
+        t.commit()
+        k = crypto.derive_key(os.urandom(32), database_id)
+        shipper.ship_tenant(t, state, zone, database_id, k, as_of=DAY)
+        shipper.readback_tenant(zone, state, database_id, k)
+        t.close()
+    code, out = _check_cli(tmp_path, monkeypatch, [A, B], capsys)
+    assert code == 1
+    (a,) = [x for x in out if A in x]
+    (b,) = [x for x in out if B in x]
+    assert "collection zone=0 tenant=1" in a and a.endswith("DIFFERS")
+    assert "collection zone=1 tenant=1" in b and "sealed_collection zone=0 tenant=0" in b and b.endswith("OK")
+
+
+def test_check_fails_a_tenant_whose_file_is_missing_and_reports_the_rest(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path / "home"))
+    _tenant_file(tmp_path, B).close()
+    code, out = _check_cli(tmp_path, monkeypatch, [A, B], capsys)
+    assert code == 1
+    assert any(A in x and "FAILED" in x for x in out)
+    assert any(B in x and x.endswith("OK") for x in out)
+    assert not (tmp_path / "home" / "tenants" / f"{A}.sqlite").exists()
+
+
+def test_check_skips_a_tombstoned_tenant_by_name(tmp_path, monkeypatch, capsys):
+    from mtg_collector.db import registry
+    from mtg_collector.lake import keys
+
+    monkeypatch.setenv("MTGC_HOME", str(tmp_path / "home"))
+    t = _tenant_file(tmp_path, A)
+    _card(t)
+    t.commit()
+    t.close()
+    reg = registry.open_registry()
+    reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES ('user0', ?, 'x')", (A,))
+    keys.tombstone(reg, A, "erased")
+    reg.close()
+    code, out = _check_cli(tmp_path, monkeypatch, [A], capsys)
+    assert code == 0
+    assert any(A in x and "tombstoned" in x for x in out)

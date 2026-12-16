@@ -159,3 +159,10 @@ def test_every_chain_container_carries_the_shared_catalogue(name):
     assert runs
     for ln in runs:
         assert "-e MTGC_SHARED_DB=/data/shared.sqlite" in ln, ln
+
+
+def test_the_ship_unit_checks_the_zone_against_the_tenant_after_shipping():
+    """A difference fails the unit, so OnFailure= alerts; the check runs as the ship does."""
+    runs = _lines("mtgc-ship", "service", "ExecStart=")
+    assert [ln.split()[-2:] for ln in runs] == [["lake", "ship"], ["lake", "check"]]
+    assert runs[0].removesuffix("ship") == runs[1].removesuffix("check")

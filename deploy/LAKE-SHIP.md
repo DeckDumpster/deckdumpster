@@ -7,10 +7,10 @@ modules the value job and the eraser use.
 
 | verb | does |
 |---|---|
-| `mtg lake backfill [--tenant ID]` | append every current row to the outbox, once per tenant (`--again` to repeat); rows that predate the triggers are not in it |
+| `mtg lake backfill [--tenant ID]` | append every current row to the outbox, once per tenant (`--again` to repeat); rows that predate the triggers are not in it. `mtg tenant create`, `adopt`, `legacy-migrate` and `import-archive` record it for the tenant they add |
 | `mtg lake ship [--tenant ID] [--dest URI]` | ship past the cursor, then read back. **Exit 0** ok, **2** a tenant failed (others still ran), **3** a gap, **4** holdings vanished (below) |
 | `mtg lake readback` | rebuild `zone_holdings` from the zone alone; same exits as ship (3, 4) |
-| `mtg lake check` | outbox = shipped = read back (expired parts excluded) and the fold equal; exit 1 unless it passes |
+| `mtg lake check` | per tenant: outbox = shipped = read back (expired parts excluded), the fold equal, and `zone_holdings` plus the unshipped outbox equal to the tenant's own `collection` and `sealed_collection`, ids and contents; one line each with both counts, `OK` or `DIFFERS` (`FAILED` if the file cannot be read); exit 1 unless all pass. `mtgc-ship` runs it after `ship` |
 | `mtg lake resolve-gap` | repair open gaps (run `readback` first) |
 
 State is `$MTGC_HOME/lake/zone.sqlite` (cursor, parts shipped, gaps, parts read,
@@ -50,7 +50,7 @@ and `role/mtgc-tenant` per `deploy/LAKE-SOP.md`.
 mtg tenant lake-key status                 # every active tenant: active
 mtg lake backfill                          # once
 mtg lake ship                              # one supervised pass; read the output
-mtg lake check                             # outbox = shipped = read_back, fold equal, gaps=0
+mtg lake check                             # every tenant OK: zone counts equal tenant counts, gaps=0
 ```
 
 Only after that pass is green is the timer armed. Do not arm earlier: a timer that

@@ -2,6 +2,7 @@
 
 import base64
 import os
+import sqlite3
 import sys
 from contextlib import closing
 
@@ -153,8 +154,27 @@ class _registry:
         return False
 
 
+def _backfill(handle, database_id):
+    """Put a new tenant's whole holdings in its outbox, as `mtg lake backfill` does.
+    Does nothing if it is already recorded, so a rerun finishes what a failed run did not."""
+    from mtg_collector.lake import shipper
+
+    try:
+        registry.migrate_tenant(database_id)  # an adopted source older than the outbox has none to fill
+        with closing(shipper.open_state()) as state:
+            if shipper.backfilled(state, database_id):
+                return
+            with closing(sqlite3.connect(paths.tenant_db_file(database_id), timeout=30.0)) as tenant:
+                shipper.backfill(tenant, state, database_id)
+    except Exception as exc:
+        raise registry.RegistryError(
+            f"{handle} ({database_id}) is registered but its holdings were not backfilled "
+            f"({type(exc).__name__}: {exc}); finish with: mtg lake backfill --tenant {database_id}") from exc
+
+
 def _create(conn, args):
     database_id = registry.create_tenant(conn, args.handle)
+    _backfill(args.handle, database_id)
     print(f"created {args.handle} -> {database_id}")
 
 
@@ -203,6 +223,7 @@ def _purge(conn, args):
     database_id = registry.find_detached(conn, args.handle)["database_id"]
     retry = f"mtg-erase {args.handle} --confirm {args.handle}"
     try:
+        registry.migrate_tenant(database_id)  # an adopted source older than the outbox has none to fill
         with closing(shipper.open_state()) as state:
             code = erase.erase(conn, state, shipper.Zone(uri), args.handle)
     except shipper.ZoneError as exc:
@@ -220,6 +241,7 @@ def _purge(conn, args):
 
 def _adopt(conn, args):
     database_id = registry.adopt_database(conn, args.handle, args.source)
+    _backfill(args.handle, database_id)
     print(f"adopted {args.source} as {args.handle} -> {database_id}")
 
 
@@ -260,6 +282,7 @@ def _legacy_migrate(conn, args):
         conn, args.handle, args.source, legacy_shared=args.legacy_shared,
         report=lambda line: print(f"  {line}", flush=True),
     )
+    _backfill(args.handle, database_id)
     print(f"{outcome}: {args.handle} -> {database_id}; {args.source} was not modified")
 
 
@@ -270,6 +293,8 @@ def _import_archive(conn, args):
         args.archive, args.handle, args.email, dry_run=args.dry_run,
         report=lambda line: print(f"  {line}", flush=True),
     )
+    if not args.dry_run:
+        _backfill(args.handle, database_id)
     print(f"{'dry run ok (nothing kept)' if args.dry_run else 'imported'}: {args.handle} -> {database_id}")
 
 
