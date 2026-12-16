@@ -299,7 +299,9 @@ def test_an_empty_box_offers_to_add_a_card(browser_page):
 
 # ── design tokens and theme ─────────────────────────────────────────────────
 
-DARK_BG, LIGHT_BG, INK = "#0f1012", "#f7f7f8", "#0f1012"
+DARK_BG, LIGHT_BG = "#0f1012", "#f7f7f8"
+DARK_INK, LIGHT_INK = "#0f1012", "#ffffff"
+INK = {DARK_BG: DARK_INK, LIGHT_BG: LIGHT_INK}
 
 
 @pytest.mark.parametrize("path, kind", [
@@ -356,7 +358,7 @@ def themed(browser, server):  # noqa: F811
 def test_the_stored_choice_picks_the_theme(themed, scheme, choice, bg):
     page = themed(scheme, choice)
     assert _variable(page, "--bg") == bg
-    assert _variable(page, "--accent-ink") == INK
+    assert _variable(page, "--accent-ink") == INK[bg]
     assert page.evaluate("ddTheme.get()") == (choice or "dark")
 
 
@@ -382,7 +384,7 @@ def test_the_tokens_page_shows_both_themes_whatever_is_chosen(themed, choice):
     page = themed("dark", choice)
     for pane, bg in [("dark", DARK_BG), ("light", LIGHT_BG)]:
         assert _variable(page, "--bg", f".pane[data-theme={pane}]") == bg
-        assert _variable(page, "--accent-ink", f".pane[data-theme={pane}]") == INK
+        assert _variable(page, "--accent-ink", f".pane[data-theme={pane}]") == INK[bg]
     assert _variable(page, "--rarity-common", ".pane[data-theme=light]") == "#5f626b"
     assert _variable(page, "--rarity-common", ".pane[data-theme=dark]") == "#9a9ca3"
 
