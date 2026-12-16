@@ -470,19 +470,21 @@ def test_a_list_column_header_sorts_by_it_and_again_reverses(page):
 
 
 def test_the_finish_header_sorts_by_finish_and_again_reverses(page, store):
-    store.cards.append(_copy(4, "Aardvark", finish="etched"))
+    # Neither finish order nor the name tie-break is the order the store answers in.
+    store.cards += [_copy(4, "Yak", finish="etched"), _copy(5, "Aardvark")]
+    ascending = ["Yak", LONG, "Aardvark", "Grizzly Bears", "Zebra"]
     page.reload()
     _view(page, "list")
     header = page.locator('.chead [data-sort="fin"]')
 
     header.click()
-    assert _order(page) == ["Aardvark", LONG, "Grizzly Bears", "Zebra"]
+    assert _order(page) == ascending
     header.click()
-    assert _order(page) == ["Zebra", "Grizzly Bears", LONG, "Aardvark"]
+    assert _order(page) == ascending[::-1]
 
     page.reload()
     page.wait_for_selector(".ctable .trow")
-    assert _order(page) == ["Zebra", "Grizzly Bears", LONG, "Aardvark"]
+    assert _order(page) == ascending[::-1]
     expect(header).to_have_attribute("aria-sort", "descending")
 
 
