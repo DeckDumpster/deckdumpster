@@ -251,7 +251,9 @@ function containerPage({
   }
 
   // The move endpoint takes a copy out of its deck, so say which before it does.
-  function move(ids, targetKind, targetId, done = () => {}) {
+  // `moving` are the records of the copies themselves: the card sheet can move one that is not in this container.
+  function move(moving, targetKind, targetId, done = () => {}) {
+    const ids = moving.map(c => c.id);
     const to = targets().find(t => t.kind === targetKind && t.id === targetId);
     const go = async () => {
       const ok = await change(() => request(`/api/${CONTAINER_KINDS[targetKind].plural}/${targetId}/cards/move`,
@@ -265,7 +267,7 @@ function containerPage({
       }
       done(ok);
     };
-    const decked = cards.filter(c => c.deck_id && ids.includes(c.id));
+    const decked = moving.filter(c => c.deck_id);
     if (!decked.length) return go();
     const sheet = DD.sheet(`<div id="move-confirm"><h2>Move ${plural(ids.length, 'card')} to ${DD.esc(to.name)}?</h2>
       <p>This takes ${plural(decked.length, 'card')} out of a deck: ${DD.esc(decked.map(c => `${c.name} (deck "${c.deck_name}")`).join(', '))}.</p>
@@ -450,9 +452,9 @@ function containerPage({
     const dispose = (copy, status) => after(() =>
       request(`/api/collection/${copy.id}/dispose`, 'POST', { new_status: status }));
     const menuAt = (name, items) => DD.menu(sheet.el.querySelector(`[data-act="${name}"]`), items);
-    const moveMenu = (name, copyId) => menuAt(name, targets().map(t => ({
+    const moveMenu = (name, copy) => menuAt(name, targets().map(t => ({
       label: `${t.name} (${t.kind})`,
-      onSelect: () => move([copyId], t.kind, t.id, async ok => {
+      onSelect: () => move([copy], t.kind, t.id, async ok => {
         if (!ok) return;
         copies = await request(copiesUrl);
         if (!card(entry.id)) sheet.close(); else sheet.refresh();
@@ -463,7 +465,12 @@ function containerPage({
       DD.toast(`Added a ${finish} copy of ${entry.name}`);
     });
     const want = async () => {
-      await request('/api/wishlist', 'POST', { name: entry.name, set_code: entry.set_code, collector_number: entry.cn });
+      try {
+        await request('/api/wishlist', 'POST', { name: entry.name, set_code: entry.set_code, collector_number: entry.cn });
+      } catch (e) {
+        DD.toast(e.message);
+        return;
+      }
       DD.toast(`${entry.name} is on your wishlist`);
     };
     const open = url => window.open(url, '_blank', 'noopener');
@@ -474,8 +481,8 @@ function containerPage({
         : menuAt('sell', owned.map(c => ({ label: `#${c.id} · ${c.finish} · ${c.condition}`, onSelect: () => dispose(c, status) }))));
       if (name.startsWith('status-')) return dispose(copy, name.slice('status-'.length));
       const actions = {
-        move1: () => moveMenu('move1', entry.id),
-        move: () => moveMenu('move', copy.id),
+        move1: () => moveMenu('move1', entry),
+        move: () => moveMenu('move', { ...copies.find(c => c.id === copy.id), name: entry.name }),
         remove1: () => after(() => request(`${api}/cards`, 'DELETE', { collection_ids: [entry.id] })),
         receive: () => after(() => request(`/api/collection/${copy.id}/receive`, 'POST')),
         delete: () => confirm(`Delete copy #${copy.id}? This cannot be undone.`)
@@ -609,7 +616,7 @@ function containerPage({
       if (e.target.id !== 'move-target' || !e.target.value) return;
       const [targetKind, targetId] = e.target.value.split(':');
       e.target.value = '';
-      move([...selected], targetKind, Number(targetId));
+      move(cards.filter(c => selected.has(c.id)), targetKind, Number(targetId));
     });
   }
 

@@ -1,7 +1,7 @@
 start_page: /binders
 involves:
   - "binder-card for 'Trade Binder' in list view"
-  - ""Edit" button in the page header"
+  - '"Edit" button in the page header'
   - "the edit sheet (#edit-form) with h2 'Edit binder'"
   - "form fields pre-populated: #f-name='Trade Binder', #f-color='blue', #f-type='9-pocket'"
   - "#save-binder sends PUT /api/binders/{id}"

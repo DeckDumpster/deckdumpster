@@ -56,6 +56,7 @@ class Store:
         self.cards = copy.deepcopy(COPIES)
         self.writes = []
         self.queries = []
+        self.elsewhere = []  # copies of a held printing that are not in this binder
         self.refuse = {}  # path -> error text
 
     def fulfill(self, route):
@@ -84,7 +85,7 @@ class Store:
                             "status_allows_delete": True, "binder_id": 1, "binder_name": "Trade Binder"}
                            if not (c["deck_id"] or c["cube_id"]) else
                            {**c, "purchase_price": None, "allowed_statuses": [], "status_allows_delete": False}
-                           for c in self.cards if c["id"] == cid])
+                           for c in self.cards + self.elsewhere if c["printing_id"] == f"p{cid}"])
         if path == "/api/card/by-set-cn":
             return answer({"finishes": '["nonfoil"]', "oracle_text": "", "keywords": [], "flavor_text": None})
         if path.startswith("/api/price-history/"):
@@ -380,6 +381,51 @@ def test_moving_from_the_sheet_takes_the_copy_off_the_page(page, store):
 
     expect(page.locator(".cardsheet")).to_have_count(0)
     assert store.writes == [("POST", "/api/binders/2/cards/move", {"collection_ids": [3]})]
+
+
+def test_moving_a_deck_held_copy_that_is_not_in_the_binder_names_its_deck_first(page, store):
+    store.elsewhere = [_copy(30, "Zebra", printing_id="p3", deck_id=5, deck_name="Burn")]
+    sheet = _open_card(page, "Zebra")
+    sheet.locator('.copyrow[data-c="30"]').click()
+    sheet.locator('[data-act="move"]').click()
+    page.get_by_role("menuitem", name="Foil Collection (binder)").click()
+
+    warning = page.locator("#move-confirm")
+    assert 'Zebra (deck "Burn")' in warning.inner_text()
+    warning.get_by_role("button", name="Cancel").click()
+    assert store.writes == []
+
+
+def test_a_search_that_matches_the_copy_under_the_top_of_a_pocket_draws_that_copy(page, store):
+    store.cards.append(_copy(4, "Yak", page=1, slot=9))
+    page.reload()
+    page.wait_for_selector(".pocket")
+    assert "Zebra" in _pocket(page, 1, 9).get_attribute("title")
+
+    page.fill("#q", "yak")
+
+    assert "Yak" in _pocket(page, 1, 9).get_attribute("title")
+    assert "dimmed" not in _pocket(page, 1, 9).get_attribute("class")
+    assert _pocket(page, 1, 9).locator(".badge.more").inner_text() == "2"
+
+
+def test_a_refused_wishlist_add_from_the_sheet_is_said(page, store):
+    store.refuse["/api/wishlist"] = "that printing is gone"
+    sheet = _open_card(page, "Zebra")
+    sheet.locator('[data-act="buy"]').click()
+    page.get_by_role("menuitem", name="Add to wishlist").click()
+
+    expect(page.get_by_text("that printing is gone")).to_be_visible()
+
+
+def test_a_list_column_header_sorts_by_it_and_again_reverses(page):
+    _view(page, "list")
+    header = page.locator('.chead [data-sort="name"]')
+
+    header.click()
+    assert _order(page) == [LONG, "Grizzly Bears", "Zebra"]
+    header.click()
+    assert _order(page) == ["Zebra", "Grizzly Bears", LONG]
 
 
 # ── Actions ──────────────────────────────────────────────────

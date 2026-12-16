@@ -156,9 +156,16 @@ def test_a_box_is_edited_and_deleted_from_its_page(page, db_path, box):  # noqa:
 @pytest.mark.parametrize("view,items", [("compact", ".crow"), ("list", ".ctable .trow"),
                                         ("grid", ".tiles .tile")])
 def test_the_search_narrows_every_view_of_a_box(page, db_path, box, view, items):  # noqa: F811
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE collection SET finish = 'foil' WHERE id = 2")
+    conn.commit()
+    conn.close()
     _open(page, f"/boxes/{box}")
     page.click(f"#view-{view}-btn")
     expect(page.locator(items)).to_have_count(3)
+
+    page.fill("#q", "is:foil")
+    expect(page.locator(items)).to_have_count(1)
 
     page.fill("#q", "no-such-card")
 
@@ -193,3 +200,13 @@ def test_the_page_is_built_from_the_shared_parts_and_none_of_the_live_widgets_st
     assert {"tokens", "components"} <= styles
     assert {"card-parts", "card-table", "card-columns"} <= scripts
     assert not [s for s in styles if s == "card-list-view" or s.startswith("shared-card-")]
+
+
+def test_the_box_term_suggests_box_names_quoted_where_they_need_it(db_path):  # noqa: F811
+    make(db_path, "boxes", "Shoebox")
+    make(db_path, "boxes", "Old shoes")
+
+    status, out = call(db_path, "GET", "/api/search-suggest?key=box&prefix=shoe")
+
+    assert status == 200
+    assert [(s["label"], s["value"]) for s in out] == [("Old shoes", '"Old shoes"'), ("Shoebox", "Shoebox")]
