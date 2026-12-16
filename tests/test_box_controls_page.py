@@ -115,6 +115,10 @@ def test_a_copy_modal_boxes_a_copy_moves_it_and_takes_it_out(page, db_path):  # 
     show = _collection_shows
 
     _copy_one(page, "select.copy-add-to-box").select_option("__new__")
+    if open_controls is _open_collection_copy:
+        # The collection page names a new container in its own sheet.
+        page.locator("#ask-field").fill("Shoebox")
+        page.get_by_role("button", name="Create", exact=True).click()
     show(page, "Shoebox")
     _copy_one(page, ".copy-remove-box").wait_for()
     [box] = query(db_path, "SELECT id, name FROM boxes")

@@ -51,6 +51,8 @@
 .tag.foil { background: var(--foil-tag); }
 .tag.cube { text-decoration: none; color: var(--text-muted); max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 16px; }
 .trow.pending { cursor: default; }
+/* A shift+click extends the selection, so it must not also sweep up text. */
+.selecting .trow, .selecting .tile { user-select: none; }
 .ctable .skeleton-row { cursor: default; }
 .skeleton-cell { grid-column: 1 / -1; height: var(--space-3); border-radius: var(--radius-sm); background: var(--surface-2); animation: skeleton 1.2s ease-in-out infinite alternate; }
 @keyframes skeleton { to { opacity: .4; } }
@@ -168,7 +170,7 @@ async function api(url, options) {
   const res = await fetch(url, options);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    alert(body.error || `${url}: HTTP ${res.status}`);
+    DD.toast(body.error || `${url}: HTTP ${res.status}`);
     throw new Error(`${url}: HTTP ${res.status}`);
   }
   return res.json();
@@ -249,8 +251,8 @@ async function removeWant(entry) {
 // ── Columns: the shared table's, and the collection's own. `old` is the name the URL and the
 // saved choice use. ──
 const CONDITION = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', 'Damaged': 'D' };
-const SERVER_SORT = { qty: 'qty', name: 'name', type: 'name', mana: 'cmc', set: 'set', cn: 'collector_number', price: 'price',
-  condition: 'name', status: 'status', location: 'location', added: 'date_added', ck: 'ck_price', tcg: 'tcg_price' };
+const SERVER_SORT = { qty: 'qty', name: 'name', type: 'type', mana: 'cmc', set: 'set', cn: 'collector_number', price: 'price',
+  condition: 'condition', status: 'status', location: 'location', added: 'date_added', ck: 'ck_price', tcg: 'tcg_price' };
 const COLUMN_KEYS = [['qty', 'qty'], ['name', 'name'], ['type', 'type'], ['mana', 'mana'], ['set', 'set'],
   ['collector_number', 'cn'], ['price', 'price'], ['condition', 'condition'], ['status', 'status'],
   ['location', 'location'], ['date_added', 'added'], ['ck_price', 'ck'], ['tcg_price', 'tcg']];
@@ -598,6 +600,7 @@ function render() {
   dropScroll?.();
   dropScroll = repaint = null;
   document.body.classList.toggle('contain', _settings.image_display === 'contain');
+  main.classList.toggle('selecting', multiSelectMode);
   showChosenView();
   const grid = currentView === 'grid';
   $('grid-size').hidden = !grid;
@@ -647,8 +650,11 @@ $('search-clear').addEventListener('click', () => {
   searchInput.dispatchEvent(new Event('input', { bubbles: true }));
 });
 
+// Figures and dates are most often wanted highest or newest first.
+const HIGHEST_FIRST = ['price', 'tcg', 'ck', 'added', 'qty'];
 function sortBy(key) {
-  sortOrder = sortColumn === key && sortOrder === 'asc' ? 'desc' : 'asc';
+  if (sortColumn === key) sortOrder = sortOrder === 'asc' ? 'desc' : 'asc';
+  else sortOrder = HIGHEST_FIRST.includes(key) ? 'desc' : 'asc';
   sortColumn = key;
   // Re-order the whole result, not the pages that happen to be loaded.
   fetchCollection();
@@ -698,6 +704,37 @@ async function loadContainerData() {
 
 const closeTop = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
+// The page's own question, in a sheet: resolves to true, or to the text typed
+// where `field` asks for one, on `ok`; to null when the person leaves it.
+function ask({ title, body, field, ok, danger }) {
+  return new Promise(resolve => {
+    const form = document.createElement('form');
+    form.innerHTML = `<h2>${esc(title)}</h2>${body ? `<p>${esc(body)}</p>` : ''}
+      ${field ? `<div class="field-row"><label for="ask-field">${esc(field)}</label><input type="text" class="field" id="ask-field" autocomplete="off"></div>` : ''}
+      <div class="foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn ${danger ? 'btn-danger' : 'btn-primary'}">${esc(ok)}</button></div>`;
+    const layer = DD.sheet(form);
+    const close = layer.close;
+    let answer = null;
+    // Escape and the backdrop leave through close() too.
+    layer.close = () => { close(); resolve(answer); };
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      answer = field ? form.querySelector('input').value.trim() || null : true;
+      if (answer) layer.close();
+    });
+    form.querySelector('input')?.focus();
+  });
+}
+
+// A search link in a sheet searches this page, keeping its view and sort.
+document.addEventListener('click', e => {
+  const link = e.target.closest('.scrim a.ql');
+  if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  while (document.querySelector('.scrim')) closeTop();
+  setQuery(new URL(link.href).searchParams.get('q'));
+});
+
 function imageDisplaySection() {
   const node = document.createElement('div');
   node.className = 'section';
@@ -727,11 +764,11 @@ function savedViewsSection() {
     setQuery(filters?.q || '');
   });
   node.querySelector('#save-view').addEventListener('click', async () => {
-    const name = prompt('Name for this view:');
+    closeTop();
+    const name = await ask({ title: 'Save this search as a view', field: 'Name', ok: 'Save' });
     if (!name) return;
     await send('/api/views', 'POST', { name, filters_json: JSON.stringify({ q: searchInput.value }) });
     await loadContainerData();
-    closeTop();
   });
   return node;
 }
@@ -741,7 +778,6 @@ $('more-menu-btn').addEventListener('click', e => {
   DD.menu(button, [
     { label: `Wishlist (${Object.keys(wishlistMap).length})`, onSelect: () => openWishlist(button) },
     { label: multiSelectMode ? 'Stop selecting' : 'Select cards', onSelect: toggleMultiSelect },
-    ...(phone.matches && currentView !== 'grid' ? [{ label: 'Columns…', onSelect: () => openColumns(button) }] : []),
     ...(phone.matches && currentView === 'grid' ? gridSize.menuItems() : []),
     { node: imageDisplaySection() },
     { node: savedViewsSection() },
@@ -804,7 +840,7 @@ async function shareSelected() {
   const terms = [...selectedCards].map(i => `(s:${allCards[i].set_code} cn:${allCards[i].cn})`);
   const sfUrl = `https://scryfall.com/search?unique=prints&q=${encodeURIComponent(terms.join(' or '))}`;
   if (sfUrl.length > 8000) {
-    alert(`URL is ${sfUrl.length} characters (limit ~8000). Select fewer cards.`);
+    DD.toast(`URL is ${sfUrl.length} characters (limit ~8000). Select fewer cards.`);
     return;
   }
   const res = await fetch(`/api/shorten?url=${encodeURIComponent(sfUrl)}`);
@@ -866,7 +902,7 @@ async function getSelectedCollectionIds() {
 // A container the person names now, or the one chosen. null when they named none.
 async function chosenContainer(value, kind, noun) {
   if (value !== '__new__') return value;
-  const name = prompt(`New ${noun} name:`);
+  const name = await ask({ title: `New ${noun}`, field: 'Name', ok: 'Create' });
   if (!name) return null;
   const created = await send(`/api/${kind}`, 'POST', { name });
   await loadContainerData();
@@ -892,7 +928,7 @@ async function assignSelected(kind, noun, selectId, extra) {
   const id = await chosenContainer($(selectId).value, kind, noun);
   if (id === null) return;
   const ids = await getSelectedCollectionIds();
-  if (!ids.length) { alert('No unassigned copies found'); return; }
+  if (!ids.length) { DD.toast('No unassigned copies found'); return; }
   await send(`/api/${kind}/${id}/cards`, 'POST', { collection_ids: ids, ...extra });
   assignLayer.close();
   fetchCollection();
@@ -967,13 +1003,14 @@ async function actOn(name, at) {
       break;
     case 'wl-remove': await removeWant(getWishlistEntry(card)); break;
     case 'marklisted': case 'marksold': {
-      const owned = at.copies.find(c => c.status === 'owned');
-      return statusSheet(owned, name === 'marklisted' ? 'listed' : 'sold', reload);
+      const to = name === 'marklisted' ? 'listed' : 'sold';
+      const owned = at.copies.filter(c => c.status === 'owned');
+      return owned.length === 1 ? statusSheet(owned[0], to, reload) : pickCopySheet(owned, to, reload);
     }
     case 'add-one': return addSheet(card, reload);
     case 'receive': {
       const result = await api(`/api/collection/${copy.id}/receive`, { method: 'POST' });
-      if (!result.received) alert(`Copy #${copy.id} was not received`);
+      if (!result.received) DD.toast(`Copy #${copy.id} was not received`);
       return reload();
     }
     case 'move': return moveSheet(copy, reload);
@@ -984,7 +1021,7 @@ async function actOn(name, at) {
     case 'refinish': return fromPhoto(copy, at.copies, 'refinish', reload);
     case 'reprocess': return fromPhoto(copy, at.copies, 'reset', reload);
     case 'delete':
-      if (!confirm(`Delete copy #${copy.id}? This cannot be undone.`)) return;
+      if (!await ask({ title: `Delete copy #${copy.id}?`, body: 'This cannot be undone.', ok: 'Delete', danger: true })) return;
       await api(`/api/collection/${copy.id}?confirm=true`, { method: 'DELETE' });
       return reload();
     default: throw new Error(`no action ${name}`);
@@ -997,6 +1034,22 @@ function openSheetOf(html) {
   const host = document.createElement('div');
   host.innerHTML = html;
   return { host, layer: DD.sheet(host) };
+}
+
+// Which of the owned copies is to be marked.
+function pickCopySheet(copies, to, reload) {
+  const rows = copies.map(c => {
+    const { cond, where } = sheetCopy(c);
+    return `<button type="button" class="btn copy-pick" data-c="${c.id}">#${c.id} · ${esc(finishLabel(c.finish))} · ${esc(cond)} · ${esc(where.name || 'Free')}</button>`;
+  }).join('');
+  const { host, layer } = openSheetOf(`<h2>Which copy?</h2><div class="printing-list">${rows}</div>
+    <div class="foot"><button type="button" class="btn" data-close>Cancel</button></div>`);
+  host.addEventListener('click', e => {
+    const picked = e.target.closest('.copy-pick');
+    if (!picked) return;
+    layer.close();
+    statusSheet(copies.find(c => String(c.id) === picked.dataset.c), to, reload);
+  });
 }
 
 function statusSheet(copy, to, reload) {
@@ -1053,7 +1106,7 @@ async function fromPhoto(copy, copies, endpoint, reload) {
   const fromImage = copies.filter(c => c.image_md5 === copy.image_md5).length;
   const doing = endpoint === 'reset' ? 're-identify them' : 'fix the finish';
   const what = fromImage > 1 ? `ALL ${fromImage} cards from this image` : 'this card';
-  if (!confirm(`This will remove ${what} from your collection so you can ${doing}. Continue?`)) return;
+  if (!await ask({ title: 'Remove from the collection?', body: `This will remove ${what} from your collection so you can ${doing}.`, ok: 'Remove', danger: true })) return;
   await send(`/api/ingest2/${endpoint}`, 'POST', { image_id: copy.image_id });
   await reload();
 }
@@ -1262,7 +1315,7 @@ function openWishlist(opener) {
       renderTcgParts(host.querySelector('#wl-tcg-parts'), urls, tooLong);
       if (urls.length) window.open(urls[0], '_blank');
     } else if (e.target.closest('#wl-clear-all')) {
-      if (!entries.length || !confirm(`Remove all ${entries.length} wishlist entries?`)) return;
+      if (!entries.length || !await ask({ title: `Remove all ${entries.length} wishlist entries?`, ok: 'Remove', danger: true })) return;
       for (const entry of entries) await removeWant(entry);
       draw();
       repaint?.();
@@ -1302,7 +1355,10 @@ main.addEventListener('click', e => {
   if (term) { setQuery(term.dataset.q); return; }
   const entry = target.closest('[data-i]');
   const card = entry && allCards[+entry.dataset.i];
-  if (card) openCard(card, entry);
+  if (!card) return;
+  if (!multiSelectMode) { openCard(card, entry); return; }
+  toggleCardSelection(card.i, e.shiftKey);
+  selectionChanged();
 });
 main.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches('[data-i]')) { e.preventDefault(); e.target.click(); }

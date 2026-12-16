@@ -152,6 +152,7 @@ def page(browser):
     p = ctx.new_page()
     errors = []
     p.on("pageerror", lambda e: errors.append(str(e)))
+    p.errors = errors  # a test that provokes one takes it out
     p.route("**/*", _fulfill)
     p.goto("https://collection.test/collection")
     p.locator("#vtbody .trow .nm").first.wait_for()
@@ -239,7 +240,7 @@ def test_the_copy_sheet_offers_exactly_what_the_server_says_a_copy_may_become(pa
     assert _menu(page, "status").all_inner_texts() == ["Unlist", "Sold"]
 
 
-def _open_copy(page):
+def _open_detail_copy(page):
     page.goto("https://collection.test/card/m10/146")
     page.locator('#copies .copyrow[data-c="5"] .cid').click()
     return page.locator(".sheet")
@@ -252,7 +253,7 @@ def test_card_detail_offers_a_removed_copy_back_and_shows_the_servers_refusal(pa
     refusal = "copy 5 is reserved by deck 'Burn' (id 1); release it from the deck first"
     page.route("**/api/collection/5/dispose", lambda route: route.fulfill(
         status=400, content_type="application/json", body=json.dumps({"error": refusal})))
-    sheet = _open_copy(page)
+    sheet = _open_detail_copy(page)
 
     sheet.get_by_role("button", name="Status").click()
     offered = page.get_by_role("menuitem")
@@ -319,7 +320,7 @@ def test_card_detail_names_the_holding_cube_and_releases_from_it(page, monkeypat
         route.fulfill(status=200, content_type="application/json", body="{}")
 
     page.route("**/api/cubes/7/release", release)
-    sheet = _open_copy(page)
+    sheet = _open_detail_copy(page)
 
     assert sheet.locator(".facts a[data-go]").inner_text() == "Vintage <Cube>"
     with page.expect_response("**/api/cubes/7/release"):
@@ -397,13 +398,13 @@ def test_a_saved_view_keeps_a_typed_cube_term_and_applying_it_filters_again(page
     page.route("**/api/views", views)
     page.route("**/api/views/1", lambda route: route.fulfill(
         status=200, content_type="application/json", body=json.dumps(saved[0])))
-    page.on("dialog", lambda dialog: dialog.accept("Pauper only"))
     bar = page.locator("#search-input")
     assert _asked_for(page, lambda: bar.fill("cube:8")) == "cube:8"
 
     page.locator("#more-menu-btn").click()
+    page.locator("#save-view").click()
     with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/views")):
-        page.locator("#save-view").click()
+        _answer(page, "Save", "Pauper only")
     page.wait_for_selector("#save-view", state="detached")
     assert json.loads(saved[0]["filters_json"]) == {"q": "cube:8"}
 
@@ -784,14 +785,14 @@ def test_a_query_suggestion_already_known_is_offered_while_the_rest_are_still_lo
 
 
 def _toggle(page, *keys):
-    wide = page.locator("#cols-btn").is_visible()
-    if wide:
-        page.locator("#cols-btn").click()
-    else:
-        _more(page, "Columns…")
+    """Choose columns. The control is a wider screen's, so a phone is widened for it."""
+    size = page.viewport_size
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.locator("#cols-btn").click()
     for key in keys:
         page.locator(f'.chip[data-col="{key}"]').click()
     page.keyboard.press("Escape")
+    page.set_viewport_size(size)
 
 
 def test_the_column_picker_offers_status_and_location_on_by_default(page):
@@ -1117,6 +1118,27 @@ def test_a_change_in_the_modal_redraws_the_grid_where_the_reader_is(page):
     assert page.evaluate("window.scrollY") == before
 
 
+def _more_columns(page, label):
+    page.locator("#cols-btn").click()
+    page.locator(".sheet .chip", has_text=label).click()
+    page.keyboard.press("Escape")
+
+
+def _answer(page, button, text=None):
+    """Answer the page's own question sheet, typing `text` where it asks for one."""
+    sheet = page.locator(".sheet").last
+    if text is not None:
+        sheet.locator("input").fill(text)
+    sheet.get_by_role("button", name=button, exact=True).click()
+
+
+def _no_browser_dialogs(page):
+    """A browser confirm or prompt is dismissed and counted: the page asks for itself."""
+    seen = []
+    page.on("dialog", lambda dialog: (seen.append(dialog.message), dialog.dismiss()))
+    return seen
+
+
 def test_a_change_that_takes_a_row_out_of_the_result_removes_it_and_its_selection(page):
     held = {"total": 5}
 
@@ -1133,8 +1155,10 @@ def test_a_change_that_takes_a_row_out_of_the_result_removes_it_and_its_selectio
     _more(page, "Select cards")
     page.wait_for_selector("#vtbody .trow[data-i='4'] .nm")
     page.locator("[data-selall]").check()
-    _open_copy(page, row=4)
-    _menu(page, "status").filter(has_text="Sold").click()
+    # A tap on a row only selects while selecting, so the sheet is opened beneath it.
+    page.evaluate("openCard(allCards[4])")
+    page.locator('.copyrow[data-c="5"]').click()
+    _copy_menu(page, "status").filter(has_text="Sold").click()
     held["total"] = 4
 
     page.locator(".dispose-btn").click()
@@ -1317,10 +1341,12 @@ def test_a_phone_never_scrolls_sideways_holds_every_header_action_and_one_price(
     page.locator("#view-table-btn").click()
     page.locator("#more-menu-btn").click()
     sheet = page.locator(".sheet")
-    for item in ("Wishlist (0)", "Select cards", "Columns…", "Save Current Query as View"):
+    for item in ("Wishlist (0)", "Select cards", "Save Current Query as View"):
         expect(sheet.get_by_text(item)).to_be_visible()
     expect(sheet.get_by_role("group", name="Image display")).to_be_visible()
     expect(sheet.locator("#view-select")).to_be_visible()
+    # The columns apply from a tablet up.
+    expect(sheet.get_by_text("Columns")).to_have_count(0)
 
 
 def _json(page, pattern, body):
@@ -1375,13 +1401,14 @@ def test_a_listed_copy_can_still_be_put_in_a_binder(page):
 def test_the_copy_sheet_sends_what_each_copy_action_asks(page, act, item, change, expected):
     _copy_is(page, **change)
     seen = _writes(page, re.compile(r".*/api/(collection/5|ingest2/).*"), {"received": True})
-    page.on("dialog", lambda dialog: dialog.accept())
     _open_copy(page)
 
     if item:
         _menu(page, act).filter(has_text=item).click()
     else:
         page.locator(f'.copysheet [data-act="{act}"]').click()
+    if item:
+        _answer(page, "Delete" if "Delete" in item else "Remove")
     page.wait_for_timeout(200)
 
     assert seen == [expected]
@@ -1420,6 +1447,144 @@ def test_a_wishlist_card_outside_the_result_opens_with_its_prices(page):
     page.locator(".wl-entry").click()
 
     expect(page.locator('.sheet [data-act="buy"]')).to_contain_text("$3.50")
+
+
+def _many(page, n=4):
+    _rows(page, [{**CARD, "printing_id": f"p-{i}", "name": f"Card {i}"} for i in range(n)])
+    page.reload()
+    page.locator(f"#vtbody .trow[data-i='{n - 1}'] .nm").wait_for()
+
+
+def test_while_selecting_a_tap_toggles_the_row_and_shift_extends_the_range(page):
+    _many(page)
+    _more(page, "Select cards")
+    row = lambda i: page.locator(f"#vtbody .trow[data-i='{i}']")
+
+    row(0).locator(".nm").click()
+    expect(page.locator("#sel-count")).to_have_text("1 selected")
+    assert page.locator(".cardsheet").count() == 0
+    row(2).locator(".nm").click(modifiers=["Shift"])
+    expect(page.locator("#sel-count")).to_have_text("3 selected")
+    row(1).locator(".nm").click()
+    expect(page.locator("#sel-count")).to_have_text("2 selected")
+    row(3).press("Enter")
+    expect(page.locator("#sel-count")).to_have_text("3 selected")
+
+    page.locator("#view-grid-btn").click()
+    page.locator(".tiles .tile[data-i='1']").click()
+    expect(page.locator("#sel-count")).to_have_text("4 selected")
+    assert page.locator(".cardsheet").count() == 0
+
+
+@pytest.mark.parametrize("key, sort", [("type", "type"), ("condition", "condition")])
+def test_the_type_and_condition_headers_sort_by_their_own_values(page, key, sort):
+    if key == "condition":
+        _more_columns(page, "Cond.")
+
+    with page.expect_request("**/api/collection?*") as asked:
+        page.locator(f'#main .chead [data-sort="{key}"]').click()
+
+    assert parse_qs(urlparse(asked.value.url).query)["sort"] == [sort]
+
+
+@pytest.mark.parametrize("column, key, first", [
+    ("Price", "price", "desc"), ("TCG $", "tcg", "desc"), ("CK Buy $", "ck", "desc"),
+    ("Added", "added", "desc"), ("Qty", "qty", "desc"), ("Set", "set", None),
+])
+def test_the_first_click_on_a_figure_sorts_it_highest_first(page, column, key, first):
+    if column not in ("Price", "Set"):
+        _more_columns(page, column)
+    header = page.locator(f'#main .chead [data-sort="{key}"]')
+
+    with page.expect_request("**/api/collection?*") as asked:
+        header.click()
+    assert parse_qs(urlparse(asked.value.url).query).get("order", [None]) == [first]
+
+    with page.expect_request("**/api/collection?*") as again:
+        header.click()
+    assert parse_qs(urlparse(again.value.url).query).get("order", [None]) == [None if first else "desc"]
+
+
+def test_deleting_a_copy_and_clearing_the_wishlist_ask_in_a_sheet(page):
+    dialogs = _no_browser_dialogs(page)
+    _serve_json(page, "**/api/wishlist?*", [{"id": 1, "name": "Bolt", "oracle_id": "o", "printing_id": None}])
+    seen = _writes(page, re.compile(r".*/api/(collection/5|wishlist/1).*"))
+    page.reload()
+    _open_copy(page)
+    _copy_menu(page, "copymore").filter(has_text="Delete copy").click()
+    _answer(page, "Cancel")
+    assert seen == []
+    page.keyboard.press("Escape")
+
+    _more(page, re.compile("Wishlist"))
+    page.locator("#wl-clear-all").click()
+    _answer(page, "Remove")
+    expect(page.locator(".wl-entry")).to_have_count(0)
+
+    assert seen == [("DELETE", "/api/wishlist/1", None)]
+    assert dialogs == []
+
+
+def test_a_new_deck_for_the_selection_is_named_in_a_sheet(page):
+    dialogs = _no_browser_dialogs(page)
+    seen = _writes(page, re.compile(r".*/api/decks(/9/cards)?$"), {"id": 9})
+    _copy_is(page)
+    _more(page, "Select cards")
+    page.locator("#vtbody [data-pick]").check()
+    page.locator("#sel-deck-btn").click()
+    page.locator("#assign-deck-select").select_option("__new__")
+    page.locator("#assign-add").click()
+
+    with page.expect_response("**/api/decks/9/cards"):
+        _answer(page, "Create", "Burn")
+
+    assert seen[0] == ("POST", "/api/decks", {"name": "Burn"})
+    assert dialogs == []
+
+
+@pytest.mark.parametrize("item, status", [("Mark a copy listed", "listed"), ("Mark a copy sold", "sold")])
+def test_marking_a_copy_listed_or_sold_asks_which_of_the_owned_copies(page, item, status):
+    _serve_json(page, "**/api/collection/copies?*", [COPY, {**COPY, "id": 6}])
+    seen = _writes(page, "**/api/collection/6/dispose")
+    page.reload()
+    _open_card(page)
+    page.locator('.cardsheet [data-act="sell"]').click()
+    page.get_by_role("menuitem", name=item).click()
+
+    page.locator('.sheet .copy-pick[data-c="6"]').click()
+    page.locator(".dispose-btn").click()
+    page.wait_for_timeout(200)
+
+    assert seen == [("POST", "/api/collection/6/dispose", {"new_status": status})]
+
+
+def test_a_search_link_in_the_card_sheet_searches_this_page_in_place(page):
+    page.locator("#view-compact-btn").click()
+    page.evaluate("window.stayed = true")
+    _open_card(page)
+
+    assert _asked_for(page, lambda: page.locator('.cardsheet a[title="Search s:m10"]').first.click()) == "s:m10"
+
+    expect(page.locator(".scrim")).to_have_count(0)
+    expect(page.locator("#search-input")).to_have_value("s:m10")
+    assert page.evaluate("window.stayed")
+    expect(page.locator("#view-compact-btn")).to_have_attribute("aria-pressed", "true")
+
+
+def test_a_refusal_is_said_in_a_toast_not_a_browser_alert(page):
+    dialogs = _no_browser_dialogs(page)
+    _copy_is(page, status="ordered")
+    page.route("**/api/collection/5/receive", lambda route: route.fulfill(
+        status=400, content_type="application/json", body=json.dumps({"error": "no such order"})))
+    _open_copy(page)
+
+    page.locator('.copysheet [data-act="receive"]').click()
+
+    expect(page.locator(".toast")).to_have_text("no such order")
+    assert dialogs == []
+    # The refusal still stops the action loudly, as it did behind the alert.
+    assert page.errors == ["/api/collection/5/receive: HTTP 400"]
+    page.errors.clear()
 
 
 def test_a_set_keyrune_has_no_symbol_for_borrows_its_parents(page):

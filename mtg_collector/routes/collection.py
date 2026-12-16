@@ -262,6 +262,8 @@ def collection_list(get_conn, params: dict):
     sort_map = {
         "name": _NAME,
         "cmc": "card.cmc",
+        "type": "card.type_line",
+        "condition": "c.condition",
         "rarity": "CASE p.rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END",
         "set": "p.set_code",
         "color": "card.color_identity",

@@ -3,7 +3,8 @@ Hand-written implementation for collection_multiselect_new_deck.
 
 Multi-selects a card and creates a new deck inline via the assign modal's
 "New Deck..." option. Uses Ruby Medallion (MH3 295) which is
-unassigned. The prompt dialog is auto-accepted with "Test View".
+unassigned. The new deck is named in the
+page's own sheet.
 """
 
 
@@ -20,10 +21,11 @@ def steps(harness):
     harness.click_by_selector("#sel-deck-btn")
     # Wait for the assign overlay to appear.
     harness.wait_for_visible("#assign-deck-select", timeout=5_000)
-    # Select "New Deck..." — the prompt auto-accepts with "Test View".
     harness.select_by_label("#assign-deck-select", "New Deck...")
-    # Click the Add button to confirm.
+    # Click the Add button, then name the new deck in the sheet that asks.
     harness.click_by_selector("#assign-add")
+    harness.fill_by_selector("#ask-field", "Test View")
+    harness.click_by_selector(".sheet button[type=submit]")
     # Wait for the overlay to close.
     harness.wait_for_hidden("#assign-deck-select", timeout=5_000)
     harness.screenshot("final_state")
