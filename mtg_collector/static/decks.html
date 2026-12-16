@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/static/site-header.css">
 <link rel="stylesheet" href="/static/shared.css">
 <link rel="stylesheet" href="/static/list-page.css">
+<link rel="stylesheet" href="/static/deck-menu.css">
 </head>
 <body>
 <div class="site-header">
@@ -35,6 +36,7 @@
       <option value="constructed">Constructed</option>
     </select>
     <button class="secondary" onclick="createGroup()">New Group</button>
+    <button type="button" class="secondary" id="decks-more" aria-label="More" aria-haspopup="menu">⋯</button>
   </div>
   <span id="status"></span>
 </div>
@@ -140,7 +142,10 @@
 <script src="/static/shared.js"></script>
 <script src="/static/container-list.js"></script>
 <script src="/static/deck-list.js"></script>
+<script src="/static/components.js"></script>
 <script>
+document.getElementById('decks-more').addEventListener('click', e =>
+  DD.menu(e.currentTarget, [{label: 'New Commander deck…', href: '/deck-builder'}]));
 let decks = /*INIT_DATA*/;
 const deckList = containerList({
   ...DECK_LIST,

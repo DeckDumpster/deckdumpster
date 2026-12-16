@@ -1,14 +1,11 @@
 start_page: /deck-builder
 involves:
-  - "heading: h2 with text 'New Commander Deck'"
-  - "input: placeholder 'Search your collection...' with id 'cmd-input'"
-  - "select dropdown: 'Deck State' with options Idea/Ready/Constructed, defaulting to Idea"
-  - "button: 'Create Deck' (disabled by default)"
-  - "nav link: <a href='/deck-builder'>Build</a> in .site-header"
+  - "heading: h1 with text 'New Commander deck'"
+  - "search: input#cq"
+  - "grid of owned commanders: #cgrid .cpick"
+  - "name: input#cname; start from: select#cfrom; button#create"
 fixture_data:
-  none: "No fixture data needed for initial state"
+  none: "The fixture's owned legendary creatures fill the grid"
 notes: >
-  1. Navigate to /deck-builder. 2. Verify heading text.
-  3. Verify search input placeholder. 4. Verify deck state dropdown has Idea default.
-  5. Verify Create Deck button exists and is disabled.
-  6. Verify Build nav link in header.
+  1. Navigate to /deck-builder. 2. Verify the heading, search box, name field,
+  the three 'Start from' choices and the Create button.

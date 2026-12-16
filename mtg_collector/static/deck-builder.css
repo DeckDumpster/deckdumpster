@@ -28,66 +28,6 @@
 }
 .acquire-warning-msg { flex: 1; min-width: 200px; }
 
-/* Create form — centered */
-.builder-create {
-  max-width: 500px;
-  margin: 80px auto;
-  padding: 32px;
-  background: var(--bg-secondary);
-  border-radius: 12px;
-  border: 1px solid var(--border-color);
-}
-
-.builder-create h2 {
-  margin-bottom: 20px;
-  color: var(--accent);
-}
-
-.builder-create label {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-}
-
-.builder-create .form-group {
-  margin-bottom: 16px;
-  position: relative;
-}
-
-.builder-create input[type="text"] {
-  width: 100%;
-}
-
-.builder-create .radio-group {
-  display: flex;
-  gap: 16px;
-  margin-top: 4px;
-}
-
-.builder-create .radio-group label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  color: var(--text-primary);
-  font-size: 0.9rem;
-}
-
-.builder-create button {
-  width: 100%;
-  padding: 10px;
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  font-size: 1rem;
-  cursor: pointer;
-}
-
-.builder-create button:hover { background: var(--accent-hover); }
-.builder-create button:disabled { opacity: 0.5; cursor: not-allowed; }
-
 /* Zone bar: tabs + view toggle */
 .zone-bar {
   display: flex;
