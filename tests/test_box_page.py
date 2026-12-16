@@ -7,6 +7,7 @@ so a row shows what the store holds and a control is checked by what it leaves t
 To run: uv run pytest tests/test_box_page.py -v
 """
 
+import re
 import sqlite3
 
 import pytest
@@ -14,6 +15,7 @@ from playwright.sync_api import expect
 
 from tests.test_box_controls_page import ORIGIN, browser, page  # noqa: F401 -- fixtures
 from tests.test_boxes import call, db_path, make, places, query  # noqa: F401
+from tests.test_page_header import _get, server  # noqa: F401 -- the real page handler
 
 
 @pytest.fixture
@@ -177,3 +179,17 @@ def test_the_box_page_fits_a_phone(page, db_path, box, view):  # noqa: F811
         expect(page.get_by_role("menuitem", name=name, exact=True)).to_be_visible()
     if view == "list":
         assert _row(page, 0).locator(".c-price a:visible").count() == 1
+
+
+@pytest.mark.parametrize("path", ["/binders/1", "/boxes/1"])
+def test_the_page_is_built_from_the_shared_parts_and_none_of_the_live_widgets_styles(server, path):  # noqa: F811
+    status, html = _get(server, path)
+    assert status == 200
+
+    def assets(suffix):
+        return {name for name in re.findall(rf'/static/([\w/-]+)(?:\.[0-9a-f]{{8,}})?\.{suffix}"', html)}
+
+    styles, scripts = assets("css"), assets("js")
+    assert {"tokens", "components"} <= styles
+    assert {"card-parts", "card-table", "card-columns"} <= scripts
+    assert not [s for s in styles if s == "card-list-view" or s.startswith("shared-card-")]
