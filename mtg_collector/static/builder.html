@@ -14,7 +14,7 @@
 /* This page's layout only, in tokens; the parts are components.css's. */
 .cmdhead { display: flex; gap: var(--space-4); align-items: center; }
 .cmdhead img { width: 92px; aspect-ratio: 626 / 457; object-fit: cover; object-position: 50% 18%; border-radius: var(--radius-sm); cursor: pointer; }
-.cmdhead .ci, .cpick .ci, .hits .ci { display: inline-flex; gap: var(--space-1); vertical-align: middle; }
+.cmdhead .ci { display: inline-flex; gap: 2px; vertical-align: middle; }
 .build { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-4); padding: 0 var(--space-4) var(--space-12); align-items: start; }
 .side { position: sticky; top: 64px; display: grid; gap: var(--space-3); }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); display: grid; gap: var(--space-2); }
@@ -72,6 +72,9 @@
 @media (max-width: 599px) {
   .build { padding: 0 var(--space-3) var(--space-12); } .side { grid-template-columns: minmax(0, 1fr); }
   .cmdhead img { width: 64px; }
+  /* One line, running under ⋯ as the design draws it; the page edge is where a longer name is cut. */
+  .cmdhead > div { min-width: 0; }
+  .cmdhead h1 { white-space: nowrap; width: calc(100% + var(--tap) + var(--space-3)); }
   .create { padding: var(--space-3); } .cgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cform { grid-template-columns: minmax(0, 1fr); }
   .refuse, .hits { margin: var(--space-2) var(--space-3) 0; }

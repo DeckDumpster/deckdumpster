@@ -158,6 +158,7 @@
       return `<span class="st ${cls}">${esc(text)}</span>${button ? ` <button type="button" class="btn btn-ghost st-act" data-line="${button[0]}" data-oracle="${esc(l.oracle_id)}">${button[1]}</button>` : ''}`;
     };
     const COLS = {
+      price: { w: '72px' },
       bst: { label: 'Copy', w: '112px', nosort: true, cell: statusCell },
       bcat: { label: 'Category', w: '140px', wide: true, nosort: true,
         cell: c => `<span data-q="cat:${CAT_KEY[c.line.category]}">${esc(CAT_NAME[c.line.category])}</span>` } };

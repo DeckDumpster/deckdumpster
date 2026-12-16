@@ -376,7 +376,8 @@ def test_the_builder_starts_a_commander_deck_and_plans_it(browser, tmp_path):
 
     def add(name):
         page.locator("#q").fill(name)
-        page.get_by_role("button", name=f"Add {name}").click()
+        # The gaps panel offers the same button once the card fills one, so ask the hits.
+        page.get_by_label("Add to the deck").get_by_role("button", name=f"Add {name}").click()
 
     def dismiss():
         page.get_by_role("button", name="Dismiss").click()
@@ -551,6 +552,29 @@ def _sql(db, statement, *args):
 def _plan(db, deck, *lines):
     status, out = _call(db, "POST", f"/api/decks/{deck}/expected", {"decklist": "\n".join(lines)})
     assert status == 200, out
+
+
+def test_the_table_and_the_colour_pips_sit_where_the_design_draws_them(builder):
+    """The issue's images are matched to the pixel: the price column and the pips set every x after them."""
+    db, page = builder
+    deck = _new_deck(db)
+    gap = """el => { const [a, b] = el.querySelectorAll('.ms');
+        return Math.round(b.getBoundingClientRect().left - a.getBoundingClientRect().right); }"""
+    page.goto(f"https://deck.test/deck-builder")
+    assert page.locator('.cpick:has-text("Grand Arbiter") .ci').evaluate(gap) == 0
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    assert page.locator(".cmdhead .ci").evaluate(gap) == 2
+    assert round(page.locator("#table .chead .c-price").bounding_box()["width"]) == 72
+
+
+def test_a_phone_keeps_the_decks_name_on_one_line_without_scrolling_sideways(builder):
+    db, page = builder
+    deck = _new_deck(db, name="Olivia's court of every vampire I have ever opened")
+    page.set_viewport_size({"width": 390, "height": 813})
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    title = page.locator(".cmdhead h1")
+    assert title.evaluate("h => h.clientHeight < 1.5 * parseFloat(getComputedStyle(h).lineHeight)")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_a_card_the_deck_only_plans_is_still_a_second_copy(builder):
