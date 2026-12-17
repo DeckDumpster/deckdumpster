@@ -2,7 +2,7 @@
 name: qa-finish
 description: Run the QA finish-up workflow after implementing a feature. Proposes UI scenario tests, gathers real interaction hints from a container, and writes intent/hint/implementation files.
 user-invocable: true
-disable-model-invocation: false
+disable-model-invocation: true
 argument-hint: "[issue-number] [instance-name]"
 ---
 

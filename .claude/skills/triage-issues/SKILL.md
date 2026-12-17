@@ -2,7 +2,7 @@
 name: triage-issues
 description: Read GitHub issues (authored by rgantt only), categorize by workflow state, and advance the newest one (triage -> plan -> implement -> PR)
 user-invocable: true
-disable-model-invocation: false
+disable-model-invocation: true
 argument-hint: [issue number to target, or blank for newest]
 ---
 
@@ -88,12 +88,12 @@ The issue is accepted but has no plan. Create one:
 
 1. Read the issue body and any comments
 2. Read the relevant source code to understand the current state
-3. Consult `CLAUDE.md` for architecture guidance
+3. Consult `CLAUDE.md`, and the files its "Read before you change it" table names, for architecture guidance
 4. Write an implementation plan covering:
    - **Approach**: What changes are needed and where
    - **Files to modify**: List specific files and what changes each needs
    - **New files** (if any): What they contain and why they're needed
-   - **Testing strategy**: What tests to add/modify, what to assert. If UI changes are involved, note that `/qa-finish` will be needed after implementation.
+   - **Testing strategy**: What tests to add/modify, what to assert. If UI changes are involved, note which page tests change (`docs/agents/browser-tests.md`).
    - **Edge cases**: What could go wrong, what needs special handling
    - **Scope boundaries**: What this does NOT include
 5. Post the plan as a comment on the issue
@@ -145,7 +145,7 @@ The issue has a plan. Implement it:
    uv run pytest
    uv run ruff check mtg_collector/
    ```
-6. If UI changes were made, run `/qa-finish` to generate UI scenario tests
+6. If UI changes were made, test them as `docs/agents/browser-tests.md` says
 7. Apply the `in progress` label
 
 ```bash

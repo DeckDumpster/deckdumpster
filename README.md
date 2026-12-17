@@ -134,7 +134,7 @@ systemctl --user start mtgc-my-feature
 bash deploy/teardown.sh my-feature --purge
 ```
 
-See `CLAUDE.md` for the deployment details.
+See `deploy/README.md` for the deployment details.
 
 ## Development
 
@@ -144,7 +144,7 @@ uv run ruff check mtg_collector/                                     # Lint
 uv run pytest tests/ --ignore=tests/ui --ignore=tests/integration    # Unit tests
 ```
 
-Three test tiers beyond the unit suite (each requires a running container instance): `tests/integration/` for API tests, `tests/ui/` for Playwright + Claude Vision UX scenarios, and the opt-in `--scryfall` corpus that compares the local search compiler against Scryfall's live results. `CLAUDE.md` has the full matrix.
+Three test tiers beyond the unit suite (each requires a running container instance): `tests/integration/` for API tests, `tests/ui/` for Playwright + Claude Vision UX scenarios, and the opt-in `--scryfall` corpus that compares the local search compiler against Scryfall's live results. "Test tiers" in `docs/agents/browser-tests.md` has the full matrix.
 
 ## License
 
