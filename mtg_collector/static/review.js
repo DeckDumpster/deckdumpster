@@ -144,10 +144,10 @@
     const field = document.activeElement;
     const caret = field?.name === 'q' && host.contains(field) ? [field.selectionStart, field.selectionEnd] : null;
     host.innerHTML = html;
+    then?.();
     const again = caret && host.querySelector('input[name=q]');
     if (again) { again.focus(); again.setSelectionRange(...caret); }
     fit(host);
-    then?.();
   }
 
   function fileLabel() {
@@ -232,7 +232,7 @@
         `<button type="button" data-finish="${f}" aria-pressed="${chosen === f}" ${fins.includes(f) ? '' : 'disabled title="This printing does not come in this finish"'}>${FINISH[f]}</button>`).join('')}</div></div>` : ''}`;
   }
 
-  const searchRow = p => `<form class="searchrow" data-form="search"><input class="field" name="q" placeholder="Another printing: name, or set and number" aria-label="Search for another printing" value="${esc(local(p.id).query ?? '')}" autocomplete="off"><button class="btn">Search</button></form>`;
+  const searchRow = () => `<form class="searchrow" data-form="search"><input class="field" name="q" placeholder="Another printing: name, or set and number" aria-label="Search for another printing" autocomplete="off"><button class="btn">Search</button></form>`;
   const moreButton = '<button type="button" class="btn btn-icon more" data-act="itemmore" aria-label="More for this photo" aria-haspopup="menu">⋯</button>';
   const skipButton = label => `<button type="button" class="btn btn-ghost" data-act="skip">${label}</button>`;
   const confirmButton = label => `<button type="button" class="btn btn-primary" data-act="confirm">${label}</button>`;
@@ -261,7 +261,7 @@
       : list.length ? confirmButton('Confirm') : '';
     return `<div class="item">${evidence(p, { blank: true })}
       <div class="read"><h2>${esc(title)}</h2><div class="how">${how}</div></div>
-      ${list.length ? printings(p) : ''}${search ? searchRow(p) : ''}${trace(p)}
+      ${list.length ? printings(p) : ''}${search ? searchRow() : ''}${trace(p)}
       <div class="acts wrap">${buttons}${moreButton}</div></div>`;
   }
 
@@ -290,13 +290,34 @@
     return `<div class="item">${evidence(p, { blank: false })}
       <div class="read"><h2>${esc(read)}</h2><div class="how">${how}</div>${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}</div>
       ${mismatch ? `<div class="mismatch"><span>Read as <b>${esc(c.claude_name)}</b>, but the printings found are <b>${esc(list[0].name)}</b>. Check the photo: pick one, or search.</span><button type="button" class="btn" data-act="find" data-q="${esc(c.claude_name)}">Search ${esc(c.claude_name)}</button></div>` : ''}
-      ${open ? printings(p) + searchRow(p) : ''}${trace(p)}
+      ${open ? printings(p) + searchRow() : ''}${trace(p)}
       <div class="acts">${acts}${moreButton}</div></div>`;
   }
 
   function renderItem() {
     const p = current();
-    draw('item', p ? itemHtml(p) : `<div class="empty"><p><b>Nothing to review.</b></p><p>Photos you add are read here, and each card waits for you to pick its printing.</p><a class="btn btn-primary" href="/upload">Add photos</a></div>`);
+    draw('item', p ? itemHtml(p) : `<div class="empty"><p><b>Nothing to review.</b></p><p>Photos you add are read here, and each card waits for you to pick its printing.</p><a class="btn btn-primary" href="/upload">Add photos</a></div>`, wireSearch);
+  }
+
+  // The search field is the shared card-entry one. What was typed is put back here rather
+  // than drawn, so typing never counts as a change that redraws the card under it.
+  function wireSearch() {
+    const input = $('item').querySelector('input[name=q]');
+    if (!input) return;
+    input.value = local(CUR).query ?? '';
+    cardEntry(input, {
+      search: text => searchPrintings(text),
+      onPick: row => { delete local(CUR).query; offer([row.card]); },
+    });
+  }
+
+  // The open photo's candidates become these, the first of them picked.
+  function offer(found) {
+    const mine = local(CUR);
+    mine.found = found;
+    mine.pick = found[0].printing_id;
+    delete mine.finish;
+    render();
   }
 
   function render() {
@@ -371,10 +392,7 @@
       return;
     }
     if (!found.length) { DD.toast(`No printing found for “${query}”`); return; }
-    mine.found = found;
-    mine.pick = found[0].printing_id;
-    delete mine.finish;
-    render();
+    offer(found);
   }
 
   function pick(j) {

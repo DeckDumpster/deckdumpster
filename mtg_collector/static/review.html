@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
 <link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/components.css">
+<link rel="stylesheet" href="/static/card-entry.css">
 <style>
 /* Page layout only, in tokens. Every photo not yet in the collection, and for each card read,
    the printing to file it as. */
@@ -61,11 +62,12 @@
 .cand .setmark .ss { font-size: calc(var(--text-md) - 1px); }
 .cand .tag { padding: 0 5px; }
 .cand .pr { font-variant-numeric: tabular-nums; text-align: right; }
-.cand .key { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 5px; }
+.cand .key { justify-self: end; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 5px; }
 .finishrow { margin-top: var(--space-3); display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
 .finishrow .label { margin: 0; }
 .searchrow { margin-top: var(--space-3); display: flex; gap: var(--space-2); }
-.searchrow .field { flex: 1; min-width: 0; }
+.searchrow .card-entry { flex: 1; min-width: 0; }
+.searchrow .field { width: 100%; }
 .item .acts { margin-top: var(--space-4); display: flex; gap: var(--space-2); align-items: center; }
 .item .acts.wrap { flex-wrap: wrap; }
 .item .acts .keys { margin-left: auto; font-size: var(--text-xs); color: var(--text-muted); }
@@ -113,7 +115,7 @@
   .item { row-gap: var(--space-3); }
   .mismatch { margin-top: 0; }
   .pick { margin-top: 0; }
-  .cand { grid-template-columns: 40px minmax(0, 1fr) 9ch; }
+  .cand { grid-template-columns: 40px minmax(0, 1fr) 8ch; }
   .cand .frame { width: 40px; }
   .cand .key { display: none; }
   .item .acts { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0; padding: var(--space-2) var(--space-3); background: var(--surface); border-top: 1px solid var(--border); }
