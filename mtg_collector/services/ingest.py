@@ -28,7 +28,6 @@ from mtg_collector.db.models import (
     SealedCollectionRepository,
     SetRepository,
 )
-from mtg_collector.tenancy import images as image_store
 from mtg_collector.importers import detect_format, get_importer
 from mtg_collector.services.order_parser import ParsedOrder, ParsedOrderItem, parse_order
 from mtg_collector.services.order_resolver import (
@@ -38,6 +37,7 @@ from mtg_collector.services.order_resolver import (
     compare_to_stored,
     resolve_orders,
 )
+from mtg_collector.tenancy import images as image_store
 from mtg_collector.utils import normalize_condition, normalize_finish
 
 #: Batches whose cards can be taken back out by deleting the batch.
