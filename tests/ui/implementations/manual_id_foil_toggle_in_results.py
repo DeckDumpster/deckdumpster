@@ -1,29 +1,21 @@
 """
 Hand-written implementation for manual_id_foil_toggle_in_results.
 
-Resolves a card, toggles foil on and off, verifies visual state changes.
+A found card can be switched between foil and non-foil.
 """
 
 
 def steps(harness):
-    harness.navigate("/ingestor-ids")
-    harness.wait_for_visible("#cn-input")
-
-    # Add a valid entry
-    harness.fill_by_selector("#cn-input", "100")
-    harness.fill_by_selector("#set-input", "fdn")
-    harness.click_by_selector("#add-btn")
-
-    # Resolve
-    harness.click_by_selector("#resolve-btn")
-    harness.wait_for_text("Beast-Kin Ranger", timeout=5_000)
-
-    # Toggle foil on (click the inactive "--" toggle)
-    harness.click_by_selector(".foil-toggle")
-    harness.assert_visible(".foil-toggle.active")
-
-    # Toggle foil off
-    harness.click_by_selector(".foil-toggle")
-    harness.assert_visible(".foil-toggle.inactive")
+    # start_page: /import?k=ids (from the hint)
+    harness.wait_for_visible("#qcn")
+    harness.fill_by_selector("#qcn", "100")
+    harness.fill_by_selector("#qset", "fdn")
+    harness.click_by_selector("[data-act=addid]")
+    harness.click_by_selector("[data-act=read]")
+    harness.wait_for_text("Beast-Kin Ranger")
+    harness.click_by_selector("[data-act=foil]")
+    harness.assert_visible("[data-act=foil][aria-pressed=true]")
+    harness.click_by_selector("[data-act=foil]")
+    harness.assert_visible("[data-act=foil][aria-pressed=false]")
 
     harness.screenshot("final_state")

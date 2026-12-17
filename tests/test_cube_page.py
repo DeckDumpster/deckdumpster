@@ -1,7 +1,7 @@
 """The cube page: its header, search, three views, editing mode, Take, Release and Buy missing.
 
 Tier 1 -- the real `cube.html` / `cube.js` in Chromium with `/api/cubes/7`
-answered by `page.route`, as `test_set_browse_tile_number.py` does.
+answered by `page.route`, as `test_set_page.py` does.
 
 To run: uv run pytest tests/test_cube_page.py -v
 """
@@ -1220,6 +1220,12 @@ def test_removing_a_pack_confirms_then_sends_remove_packs_and_drops_the_tile(pag
 
     assert POSTS == [("/api/cubes/7/remove-packs", {"deck_ids": [3]})]
     assert "stay" in messages[0]
+
+
+def test_a_set_pages_link_opens_new_cube_on_that_sets_rule(page):
+    page.goto("https://cube.test/cubes?set=isd")
+    expect(page.locator('.sheet [data-mode="rule"]')).to_have_attribute("aria-pressed", "true")
+    assert page.locator("#nc-set").input_value() == "isd"
 
 
 @pytest.fixture

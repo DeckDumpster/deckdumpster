@@ -263,6 +263,47 @@ def commit_csv(conn, data: dict) -> dict:
             "batch_id": batch_id}
 
 
+# --- corrections --------------------------------------------------------------
+
+#: A line's reason once a correction has left it out.
+SKIPPED_LINE = "left out by a correction"
+
+
+def printing_fields(conn, printing_id: str) -> dict:
+    """What a corrected line shows for the printing the caller chose."""
+    printing = PrintingRepository(conn).get(printing_id)
+    if printing is None:
+        raise IngestError(f"unknown printing_id {printing_id!r}")
+    return {
+        "printing_id": printing_id,
+        "name": printing.flavor_name or CardRepository(conn).get(printing.oracle_id).name,
+        "set_code": printing.set_code,
+        "set_name": SetRepository(conn).get(printing.set_code).set_name,
+        "collector_number": printing.collector_number,
+        "image_uri": printing.image_uri or "",
+    }
+
+
+def _correct_order_lines(conn, resolved: list[ResolvedOrder], corrections: list[dict]) -> None:
+    """Apply each {order, index, printing_id}: another printing for the line, or none."""
+    for correction in corrections:
+        o, i = int(correction["order"]), int(correction["index"])
+        if not 0 <= o < len(resolved):
+            raise IngestError(f"no order {o}; the text has {len(resolved)}")
+        items = resolved[o].items
+        if not 0 <= i < len(items):
+            raise IngestError(f"no line {i} in order {o}; it has {len(items)}")
+        item = items[i]
+        if correction["printing_id"] is None:
+            item.printing_id, item.error = None, SKIPPED_LINE
+            continue
+        fields = printing_fields(conn, correction["printing_id"])
+        item.printing_id, item.error = fields["printing_id"], None
+        item.card_name, item.image_uri = fields["name"], fields["image_uri"]
+        item.set_code = fields["set_code"]
+        item.collector_number = fields["collector_number"]
+
+
 # --- orders -------------------------------------------------------------------
 
 def parse_orders(data: dict) -> list[dict]:
@@ -300,10 +341,10 @@ def _parsed_item(data: dict, card_name: str) -> ParsedOrderItem:
     )
 
 
-def resolve_order_data(conn, orders: list[dict], correct=None) -> list[dict]:
+def resolve_order_data(conn, orders: list[dict], corrections: list[dict] = ()) -> list[dict]:
     """Match parsed orders to printings, and say which are already stored.
 
-    ``correct`` changes the resolved orders before they are compared.
+    ``corrections`` change lines before the orders are compared.
     """
     parsed = []
     for data in orders:
@@ -313,8 +354,7 @@ def resolve_order_data(conn, orders: list[dict], correct=None) -> list[dict]:
 
     resolved = resolve_orders(
         parsed, CardRepository(conn), SetRepository(conn), PrintingRepository(conn))
-    if correct is not None:
-        correct(resolved)
+    _correct_order_lines(conn, resolved, corrections)
 
     order_repo = OrderRepository(conn)
     result = []

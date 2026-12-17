@@ -167,7 +167,7 @@ def test_what_a_covered_page_loads_is_covered_through_imports(tmp_path):
 def test_the_tree_as_it_stands_passes():
     assert STATIC / "tokens.html" in covered(STATIC)
     assert STATIC / "theme.js" in covered(STATIC)
-    assert STATIC / "index.html" in covered(STATIC)
+    assert {STATIC / "index.html", STATIC / "ingest_corners.html"} <= covered(STATIC)
     assert [str(f) for f in lint(STATIC)] == []
 
 

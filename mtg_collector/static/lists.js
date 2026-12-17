@@ -227,7 +227,7 @@
       cards: b => b.card_count,
       facts: rows => [stat(rows.length, 'batch', 'batches'), stat(total(rows, 'card_count'), 'card')],
       actions: () => [{ label: 'Add by corners', primary: true, href: '/ingest-corners' }, { label: 'Add photos', href: '/upload' }],
-      more: [{ label: 'Import a card list…', href: '/import-csv' }, { label: 'Add by number…', href: '/ingestor-ids' }],
+      more: [{ label: 'Import a card list…', href: '/import?k=list' }, { label: 'Add by number…', href: '/import?k=ids' }],
       lead: () => '',
       terms: {
         type: (b, v) => b.batch_type.startsWith(v) || batchType(b.batch_type).toLowerCase().startsWith(v),
@@ -321,7 +321,7 @@
         return [stat(rows.length, 'order'), coming ? stat(coming, 'card awaiting delivery', 'cards awaiting delivery') : { label: 'nothing awaiting delivery' },
           { value: money(total(rows, 'total')), label: 'spent' }];
       },
-      actions: () => [{ label: 'Import an order', primary: true, href: '/ingestor-order' }],
+      actions: () => [{ label: 'Import an order', primary: true, href: '/import?k=order' }],
       more: [{ label: 'Record an order by hand…', onSelect: () => newOrder() }],
       lead: () => '',
       terms: {
@@ -798,4 +798,12 @@
   input.value = S.q;
   drawViews();
   await load();
+
+  // /cubes?set=<code> (a set page's "Build a set cube") opens New cube on that set's rule.
+  const fromSet = name === 'cubes' && new URLSearchParams(location.search).get('set');
+  if (fromSet) {
+    newCube();
+    document.querySelector('.sheet [data-mode="rule"]').click();
+    byId('nc-set').value = fromSet;
+  }
 })();

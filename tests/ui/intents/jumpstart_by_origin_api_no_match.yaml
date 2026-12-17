@@ -5,9 +5,6 @@
 #   pull_requests: []
 
 description: >
-  When I navigate to the Ingest Corners page and the jumpstart-banner
-  element exists but is hidden by default, I know the Jumpstart
-  auto-detection UI is wired up. The page loads with the banner
-  hidden, the deck selector present, and the results section hidden —
-  confirming the new Jumpstart detection elements are in place
-  alongside the existing corner ingest UI.
+  When I open Add by corners and have read no photo, the page says nothing
+  about a Jumpstart deck: there is the drop zone, no cards, and no
+  Jumpstart face card note.

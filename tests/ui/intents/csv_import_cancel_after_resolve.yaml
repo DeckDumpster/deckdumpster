@@ -4,6 +4,5 @@
 #   issues: []
 
 description: >
-  After resolving cards on the CSV Import page, I click "Cancel". The results
-  panel shows "Cancelled. Paste new data to start over." and all resolved/parsed
-  data is cleared.
+  After reading a list I press Cancel: the preview goes back to asking for a
+  list and nothing is added.

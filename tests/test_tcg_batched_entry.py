@@ -2,7 +2,7 @@
 
 Tier 1 -- no container, no network. The real `static/tcg-batched-entry.js` runs on a
 stand-in Mass Entry page at https://www.tcgplayer.com/massentry served by `page.route`,
-with the cart gateway routed to canned answers, as `test_set_browse_tile_number.py`
+with the cart gateway routed to canned answers, as `test_set_page.py`
 drives its page. The failure body is the one observed on 2026-12-03, verbatim in shape;
 the success body and the no-`inputErrors` failure are the smallest forms of it (the
 latter has never been captured: `inputErrors` is just empty).

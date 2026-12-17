@@ -1,18 +1,14 @@
 """
 Hand-written implementation for order_no_input_error.
 
-Clicks Parse with empty textarea and verifies error message appears.
+With nothing pasted there is nothing to read.
 """
 
 
 def steps(harness):
-    harness.navigate("/ingestor-order")
-    harness.wait_for_visible("#order-text")
-
-    # Click Parse with no input
-    harness.click_by_selector("#parse-btn")
-
-    # Verify error message
-    harness.assert_text_present("No input provided.")
+    # start_page: /import?k=order (from the hint)
+    harness.wait_for_visible("#text")
+    harness.assert_visible("[data-act=read][disabled]")
+    harness.assert_text_present("Paste an order or drop its page, then Read the order.")
 
     harness.screenshot("final_state")

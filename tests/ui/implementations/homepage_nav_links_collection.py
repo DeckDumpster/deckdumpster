@@ -27,6 +27,7 @@ def steps(harness):
 
     # Click Sealed link and verify navigation
     harness.click_by_selector("a.lk[href='/sealed']")
-    harness.wait_for_text("Sealed Collection")
+    harness.wait_for_visible("#q")
+    harness.wait_for_text("Sealed")
 
     harness.screenshot("final_state")

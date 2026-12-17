@@ -616,6 +616,30 @@ def _local_name_search(conn, name, set_code=None, limit=20):
     return results
 
 
+#: A printing as it is typed, or as its corner reads: set, number, and maybe the rarity letter.
+_SET_AND_NUMBER = re.compile(r"([A-Za-z0-9]+)\s+#?([^\s#]*\d[^\s#]*)(?:\s+([A-Za-z]))?")
+
+
+def _local_set_number_search(conn, query):
+    """The printing a query names by set and number ("ECL 221"), as _local_name_search
+    gives it, or none. The number resolves as a corner's does, rarity letter and all."""
+    from mtg_collector.cli.ingest_ids import RARITY_MAP, lookup_card
+    from mtg_collector.db.models import PrintingRepository, SetRepository
+
+    named = _SET_AND_NUMBER.fullmatch(query)
+    named_set = named and SetRepository(conn).get(named[1].lower())
+    if not named_set:
+        return []
+    printing_repo = PrintingRepository(conn)
+    number = named[2]
+    data = lookup_card(named_set.set_code, number, number.lstrip("0") or "0",
+                       RARITY_MAP.get((named[3] or "").upper()), printing_repo)
+    if not data:
+        return []
+    data["oracle_id"] = printing_repo.get(data["id"]).oracle_id
+    return [data]
+
+
 def _strip_accents(s):
     """Normalize unicode to ASCII for accent-insensitive comparison."""
     import unicodedata
@@ -4401,7 +4425,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if s:
                 resolved_set = s.set_code
 
-        results = _local_name_search(conn, query, set_code=resolved_set)
+        results = (_local_set_number_search(conn, query)
+                   or _local_name_search(conn, query, set_code=resolved_set))
         formatted = _format_candidates(results)
         owned = owned_copies(conn, list({r["oracle_id"] for r in results}))
         per_printing = {pid: n for copies in owned.values() for pid, n in copies.items()}
@@ -4684,7 +4709,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         data = self._read_json_body()
         if data is None:
             return
-        self._ingest_step(ingest.resolve_order_data, data.get("orders", []))
+        self._ingest_step(
+            ingest.resolve_order_data, data.get("orders", []), data.get("corrections", []))
 
     def _api_order_commit(self):
         """Commit resolved orders to the database."""
@@ -7480,8 +7506,8 @@ def run(args):
     print(f"Upload: {scheme}://localhost:{args.port}/upload")
     print(f"Recent: {scheme}://localhost:{args.port}/recent")
     print(f"Disambiguate: {scheme}://localhost:{args.port}/disambiguate")
-    print(f"Ingestor (Manual ID): {scheme}://localhost:{args.port}/ingestor-ids")
-    print(f"Ingestor (Orders): {scheme}://localhost:{args.port}/ingestor-order")
+    print(f"Ingestor (Manual ID): {scheme}://localhost:{args.port}/import?k=ids")
+    print(f"Ingestor (Orders): {scheme}://localhost:{args.port}/import?k=order")
     if plain_server is not None:
         print(f"Plain HTTP listener: http://localhost:{http_port}")
     print("Press Ctrl+C to stop.")
