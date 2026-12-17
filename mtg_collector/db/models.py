@@ -7,7 +7,7 @@ import sqlite3
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from mtg_collector.db.card_rules import card_texts
 from mtg_collector.db.collector_number import number_sortable
@@ -2636,7 +2636,7 @@ class DeckRepository:
             params.append(deck_id)
         held = self.conn.execute(sql, params).fetchall()
         named = {r["oracle_id"] for r in held if r["zone"] == "commander"}
-        listed: Set[str] = set()
+        listed = set()
         if not named:
             precon = self._precon_commanders(deck)
             named = {oracle_id for oracle_id, _ in precon}
@@ -2653,7 +2653,7 @@ class DeckRepository:
                 "UPDATE decks SET commander_oracle_id = ?, commander_printing_id = ? "
                 "WHERE id = ?", (oracle_id, min(printings)[2], deck_id))
 
-    def _precon_commanders(self, deck: sqlite3.Row) -> Set[Tuple[Optional[str], Optional[str]]]:
+    def _precon_commanders(self, deck: sqlite3.Row) -> set:
         """(oracle_id, printing_id) of each commander the deck's stored precon
         lists name: the list it was imported from, else those of its name.  A
         card the catalogue cannot resolve is (None, None)."""
