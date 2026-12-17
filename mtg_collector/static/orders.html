@@ -212,7 +212,7 @@ button.receive-btn.received { background: #4caf50; border-color: #4caf50; cursor
   <h2>Orders</h2>
   <a href="/collection">Collection</a>
   <a href="/batches">Batches</a>
-  <a href="/ingestor-order">Import Order</a>
+  <a href="/import?k=order">Import Order</a>
 </div>
 
 <div class="filter-bar" id="status-filter">
@@ -291,7 +291,7 @@ function render() {
 
   if (list.length === 0) {
     if (orders.length === 0) {
-      view.innerHTML = emptyState('No orders yet.', {label: 'Import an order', href: '/ingestor-order'});
+      view.innerHTML = emptyState('No orders yet.', {label: 'Import an order', href: '/import?k=order'});
     } else {
       view.innerHTML = emptyState(`No ${currentFilter} orders yet.`,
         {label: 'Show all orders', onclick: "document.querySelector('#status-filter .pill[data-status=all]').click()"});

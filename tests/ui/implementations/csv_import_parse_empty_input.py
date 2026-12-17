@@ -1,18 +1,14 @@
 """
 Hand-written implementation for csv_import_parse_empty_input.
 
-Clicks Parse & Resolve with empty input and verifies the error message.
+With nothing pasted there is nothing to read.
 """
 
 
 def steps(harness):
-    harness.navigate("/import-csv")
-    harness.wait_for_visible("#csv-text")
-
-    # Click Parse & Resolve with no input
-    harness.click_by_selector("#parse-btn")
-
-    # Verify error message
-    harness.assert_text_present("No CSV text provided.")
+    # start_page: /import?k=list (from the hint)
+    harness.wait_for_visible("#text")
+    harness.assert_visible("[data-act=read][disabled]")
+    harness.assert_text_present("Paste a list or drop a file, then Read the list.")
 
     harness.screenshot("final_state")

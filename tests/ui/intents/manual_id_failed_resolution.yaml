@@ -4,7 +4,5 @@
 #   issues: []
 
 description: >
-  When I add entries with invalid set codes or collector numbers and click
-  Resolve, a "Failed (N)" section appears with error messages and "Edit & Retry"
-  buttons. Clicking "Edit & Retry" moves the failed entry back to the input
-  staging list for correction.
+  When a typed number finds nothing, its line says so; I press Find…, pick the
+  card by name, and the line reads corrected and counts as found.

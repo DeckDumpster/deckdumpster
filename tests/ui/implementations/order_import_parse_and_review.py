@@ -1,29 +1,17 @@
 """
 Hand-written implementation for order_import_parse_and_review.
 
-Pastes order text, parses it, and verifies resolved results appear
-with card entries in an order group.
+Reading a pasted order shows its lines as found.
 """
 
 
 def steps(harness):
-    # Navigate to Order Ingestion page
-    harness.navigate("/ingestor-order")
-    harness.wait_for_visible("#order-text")
-
-    # Paste a CK-text format order (auto-detected)
-    harness.fill_by_selector(
-        "#order-text",
-        "1x Mountain [Foundations] - Near Mint\n1x Forest [Foundations] - Near Mint",
-    )
-
-    # Click Parse
-    harness.click_by_selector("#parse-btn")
-
-    # Wait for resolved results to appear
-    harness.wait_for_text("Resolved", timeout=5_000)
-
-    # Verify order group appears with card entries
-    harness.assert_visible(".order-group")
+    # start_page: /import?k=order (from the hint)
+    harness.fill_by_selector("#text", "1x Mountain [Foundations] - Near Mint\n1x Forest [Foundations] - Near Mint")
+    harness.click_by_selector("[data-act=read]")
+    harness.wait_for_text("2 found")
+    harness.assert_visible(".ord")
+    harness.assert_text_present("Mountain")
+    harness.assert_text_present("Forest")
 
     harness.screenshot("final_state")

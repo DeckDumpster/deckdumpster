@@ -4,6 +4,5 @@
 #   issues: []
 
 description: >
-  After resolving card entries on the Manual ID page, I click Cancel. The
-  results panel shows "Cancelled. Add more cards to start over." and the
-  resolved data is cleared.
+  After finding typed cards I press Cancel: the preview goes back to its first
+  message and the typed cards stay.

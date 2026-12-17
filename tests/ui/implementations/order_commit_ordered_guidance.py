@@ -1,34 +1,21 @@
 """
 Hand-written implementation for order_commit_ordered_guidance.
 
-Commits an order with Ordered status and verifies the amber guidance message
-with a link to /collection appears alongside the success message.
+An ordered order says so once added.
 """
 
 
 def steps(harness):
-    harness.navigate("/ingestor-order")
-    harness.wait_for_visible("#order-text")
-
-    # Verify Ordered is the default active status
-    harness.assert_visible(".pill[data-value='ordered'].active")
-
-    # Paste valid order text
-    harness.fill_by_selector(
-        "#order-text",
-        "1x Mountain [Foundations] - Near Mint",
-    )
-
-    # Parse and wait for results
-    harness.click_by_selector("#parse-btn")
-    harness.wait_for_text("Resolved", timeout=5_000)
-
-    # Commit
-    harness.click_by_selector("#commit-btn")
-    harness.wait_for_text("Added", timeout=5_000)
-
-    # Verify guidance message about Ordered status
-    harness.assert_text_present("Ordered")
-    harness.assert_visible("a[href='/collection']")
+    # start_page: /import?k=order (from the hint)
+    harness.wait_for_visible("#text")
+    harness.assert_visible("[data-status=ordered][aria-pressed=true]")
+    harness.assert_text_present("Ordered cards count as on the way until you receive the order.")
+    harness.fill_by_selector("#text", "1x Mountain [Foundations] - Near Mint")
+    harness.click_by_selector("[data-act=read]")
+    harness.wait_for_visible(".ord")
+    harness.click_by_selector("[data-act=commit]")
+    harness.wait_for_visible(".done")
+    harness.assert_text_present("as ordered")
+    harness.assert_visible(".done a[href='/orders']")
 
     harness.screenshot("final_state")
