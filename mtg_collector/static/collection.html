@@ -336,7 +336,7 @@ function tile(c) {
   const wanted = !c.owned && getWishlistEntry(c);
   return `<div class="tile${c.owned ? '' : ' unowned'}${foil ? ' foil' : ''}${selectedCards.has(c.i) ? ' sel' : ''}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
     <img src="${esc(c.image_uri || '')}" alt="${esc(c.name)}" loading="lazy">
-    ${c.owned && c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${wanted ? '<span class="badge badge-warn w">Want</span>' : ''}
+    ${c.owned ? DD.count(c.qty) : ''}${wanted ? '<span class="badge badge-warn w">Want</span>' : ''}
     ${c.status === 'ordered' ? '<span class="od" title="Ordered"></span>' : ''}${multiSelectMode ? `<input type="checkbox" data-pick="${c.i}" ${selectedCards.has(c.i) ? 'checked' : ''} aria-label="Select ${esc(c.name)}">` : ''}</div>`;
 }
 

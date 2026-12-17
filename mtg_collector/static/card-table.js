@@ -38,9 +38,8 @@
     const img = (c.image_uri || '').replace('/normal/', '/small/');
     // Beside a quantity column the badge is the phone's, which drops that column; with no art
     // (compact) it follows the name.
-    const counted = !o.lead && c.qty > 1 && c.owned !== false && !c.basicsRow;
-    const phoneOnly = o.cols.some(col => col.key === 'qty' || col.key === 'step') ? ' q-phone' : '';
-    const count = counted ? `<span class="badge q num${phoneOnly}">${c.qty}×</span>` : '';
+    const phoneOnly = o.cols.some(col => col.key === 'qty' || col.key === 'step') ? 'q-phone' : '';
+    const count = o.lead || c.owned === false || c.basicsRow ? '' : DD.count(c.qty, phoneOnly);
     const lead = o.lead ? o.lead(c) : o.compact ? '' : `<span class="thumb"><img src="${esc(img)}" alt="" loading="lazy">${count}</span>`;
     const faces = c.name.split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
     // A column that has nothing to say for a row adds no line.

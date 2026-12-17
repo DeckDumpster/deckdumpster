@@ -310,7 +310,7 @@
   }
   function renderImages(cards) {
     return `<div class="tiles-wrap">${groups(cards, false).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.n}</span></h2>
-      <div class="tiles" style="--gcols:${gridSize.value}">${g.rows.map(c => `<div class="tile${needOf(c) ? ' dim' : ''}" tabindex="0" data-i="${c.i}" title="${esc(c.name)}">${DD.frame(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${standing(c) ? `<span class="stchip">${standing(c)}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
+      <div class="tiles" style="--gcols:${gridSize.value}">${g.rows.map(c => `<div class="tile${needOf(c) ? ' dim' : ''}" tabindex="0" data-i="${c.i}" title="${esc(c.name)}">${DD.frame(c)}${DD.count(c.qty)}${standing(c) ? `<span class="stchip">${standing(c)}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
   }
   function renderCards() {
     // Steppers don't fit a decklist line, so editing draws the list.

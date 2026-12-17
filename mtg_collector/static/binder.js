@@ -26,8 +26,7 @@ function pagesHtml(shown, cards) {
     // A search that matches a copy under the top one draws that one.
     const c = here.find(x => found.has(x.i)) || here[0];
     if (!c) return `<button type="button" class="pocket empty" data-fill="${p}-${s}" aria-label="Page ${p}, slot ${s}: empty">${s}</button>`;
-    return `<div class="pocket tile${found.has(c.i) ? '' : ' dimmed'}" data-i="${c.i}" tabindex="0" title="${DD.esc(c.name)} · page ${p}, slot ${s}">${DD.frame(c)}${here.length > 1
-      ? `<span class="badge more num" title="${here.length} copies share this pocket">${here.length}</span>` : ''}</div>`;
+    return `<div class="pocket tile${found.has(c.i) ? '' : ' dimmed'}" data-i="${c.i}" tabindex="0" title="${DD.esc(c.name)} · page ${p}, slot ${s}">${DD.frame(c)}${DD.count(here.length)}</div>`;
   };
   const sheets = pages.map(p => `<section class="page" data-page="${p}"><h3><span>Page ${p}</span><span>${counts[p] || 0} of ${slots}</span></h3>
     <div class="pockets" style="--pcols:${pocketColumns(slots)}">${Array.from({ length: slots }, (_, i) => pocketHtml(p, i + 1)).join('')}</div></section>`);

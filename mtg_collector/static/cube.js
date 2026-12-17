@@ -311,7 +311,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     return ctl.render({ groups: sections(found).map(s => ({ ...s, rows: fold(s.rows) })), cols, sort: S.lsort, dir: S.ldir, rowClass });
   }
 
-  const tile = c => `<div class="tile ${rowClass(c)}" tabindex="0" data-i="${c.i}" data-key="${esc(c.key)}" title="${esc(title(c))}">${DD.frame(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${
+  const tile = c => `<div class="tile ${rowClass(c)}" tabindex="0" data-i="${c.i}" data-key="${esc(c.key)}" title="${esc(title(c))}">${DD.frame(c)}${DD.count(c.qty)}${
     chip(c) ? `<span class="stchip">${chip(c).replace(/<span class="more">.*<\/span>/, '')}</span>` : ''}</div>`;
   function renderImages(found) {
     return `<div class="tiles-wrap">${sections(found).map(s => {
