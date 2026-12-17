@@ -365,6 +365,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     ROWS.forEach((c, i) => { c.i = i; });
     renderHead();
     renderToolbar();
+    // The page's controls start hidden: none works until there is a cube to draw.
+    $('actions').hidden = false;
     $('stickybar').hidden = $('cards').hidden = S.tab !== 'cards';
     $('packs').hidden = S.tab !== 'packs';
     $('history').hidden = S.tab !== 'history';
