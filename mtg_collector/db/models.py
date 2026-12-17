@@ -9,6 +9,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from mtg_collector.db.card_entry import owned_copies, shown_printing
 from mtg_collector.db.card_rules import card_texts
 from mtg_collector.db.collector_number import number_sortable
 from mtg_collector.db.container_search import BINDERS, BOXES, CUBES, DECKS, search
@@ -3051,8 +3052,7 @@ class DeckRepository:
             raise ValueError("Deck not found")
         oracle_id, name, printing_id = self._named_card(text)
         constructed = deck["state_id"] == DECK_STATE_CONSTRUCTED
-        has_plan = self.conn.execute(
-            "SELECT 1 FROM deck_expected_cards WHERE deck_id = ?", (deck_id,)).fetchone()
+        has_plan = self.has_plan(deck_id)
         preferred = printing_id or self._planned_printing(deck_id, oracle_id)
         added = {"name": name, "copy_id": None, "to_buy": False}
         copy = self._free_copy(oracle_id, preferred) if constructed else None
@@ -3066,7 +3066,11 @@ class DeckRepository:
                 "INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, finish) "
                 "SELECT dc.deck_id, dc.printing_id, dc.zone, COUNT(*), MAX(col.finish) "
                 "FROM deck_cards dc JOIN collection col ON col.id = dc.collection_id "
-                "WHERE dc.deck_id = ? GROUP BY dc.printing_id, dc.zone", (deck_id,))
+                "WHERE dc.deck_id = ? AND dc.printing_id NOT IN ("
+                "  SELECT p.printing_id FROM deck_expected_cards e "
+                "  JOIN printings ep ON ep.printing_id = e.printing_id "
+                "  JOIN printings p ON p.oracle_id = ep.oracle_id WHERE e.deck_id = dc.deck_id) "
+                "GROUP BY dc.printing_id, dc.zone", (deck_id,))
 
         planned = self.conn.execute(
             "SELECT COALESCE(SUM(e.quantity), 0) FROM deck_expected_cards e "
@@ -3514,6 +3518,54 @@ class DeckRepository:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def _commander(self, deck_id: int) -> Optional[sqlite3.Row]:
+        """A Commander deck's recorded commander."""
+        return self.conn.execute(
+            "SELECT commander_oracle_id, commander_printing_id FROM decks "
+            "WHERE id = ? AND format = 'commander' AND commander_oracle_id IS NOT NULL",
+            (deck_id,),
+        ).fetchone()
+
+    def commander_printing(self, oracle_id: str, printing_id: Optional[str]) -> str:
+        """The printing to plan for a commander: the one chosen, else one the caller
+        owns, else the newest."""
+        if printing_id:
+            return printing_id
+        owned = owned_copies(self.conn, [oracle_id])[oracle_id]
+        return shown_printing(self.conn, oracle_id, owned)["printing_id"]
+
+    def has_plan(self, deck_id: int) -> bool:
+        """Whether the deck plans anything besides its commander, which every
+        Commander deck does from the start."""
+        commander = self._commander(deck_id)
+        oracle_id = commander and commander["commander_oracle_id"]
+        return any(e["zone"] != "commander" or e["oracle_id"] != oracle_id
+                   for e in self.get_expected_cards(deck_id))
+
+    def _lines_to_build(self, deck_id: int) -> List[Dict]:
+        """The expected lines, a Commander deck's led by one copy of its commander in
+        the commander zone, whether or not the list names it.  That line takes any
+        finish (``any_finish``)."""
+        lines = self.get_expected_cards(deck_id)
+        commander = self._commander(deck_id)
+        if commander is None:
+            return lines
+        oracle_id = commander["commander_oracle_id"]
+        named = min((e for e in lines if e["oracle_id"] == oracle_id),
+                    key=lambda e: ("commander", "mainboard", "sideboard").index(e["zone"]),
+                    default=None)
+        if named is None:
+            printing_id = self.commander_printing(oracle_id, commander["commander_printing_id"])
+            named = {"printing_id": printing_id, "oracle_id": oracle_id, "finish": None,
+                     "quantity": 0, "name": self.conn.execute(
+                         "SELECT name FROM cards WHERE oracle_id = ?", (oracle_id,)
+                     ).fetchone()["name"]}
+        else:
+            lines.remove(named)
+            if named["quantity"] > 1:
+                lines.append({**named, "quantity": named["quantity"] - 1})
+        return [{**named, "zone": "commander", "quantity": 1, "any_finish": True}] + lines
+
     def copy_counts(self) -> Dict[str, int]:
         """Owned copies, those a constructed deck holds, and those free to reserve."""
         row = self.conn.execute(
@@ -3589,7 +3641,8 @@ class DeckRepository:
                 "oracle_id": card["oracle_id"], "name": card["name"], "zone": card["zone"],
                 "printing_id": card["printing_id"], "qty": 0})
             line["qty"] += card["quantity"]
-        if not lines:
+        if not lines or (self.get(deck_id)["state_id"] == DECK_STATE_CONSTRUCTED
+                         and not self.has_plan(deck_id)):
             return None
         by_card, names = _sorted_copies(
             self.conn,
@@ -3805,12 +3858,14 @@ class DeckRepository:
         self._construct_holding(deck_id, held, zones)
         return {"missing": []}
 
-    def _free_for_deck(self, deck_id: int, oracle_id: str, finish: str) -> List[sqlite3.Row]:
-        """A card's copies in one finish that are free as this deck sees them, FIFO."""
+    def _free_for_deck(self, deck_id: int, oracle_id: str,
+                       finish: Optional[str]) -> List[sqlite3.Row]:
+        """A card's copies in one finish (None: any) that are free as this deck sees
+        them, FIFO."""
         return self.conn.execute(
-            "SELECT col.id, col.printing_id FROM collection col "
+            "SELECT col.id, col.printing_id, col.finish FROM collection col "
             "JOIN printings p ON col.printing_id = p.printing_id "
-            f"WHERE p.oracle_id = ? AND col.finish = ? AND {_FREE_FOR_DECK_SQL} "
+            f"WHERE p.oracle_id = ? AND col.finish = IFNULL(?, col.finish) AND {_FREE_FOR_DECK_SQL} "
             "ORDER BY col.id",
             (oracle_id, finish, deck_id),
         ).fetchall()
@@ -3927,22 +3982,23 @@ class DeckRepository:
 
         A line takes only copies free as this deck sees them (_FREE_FOR_DECK_SQL):
         those it already holds first, then others, each preferring the expected
-        printing, then FIFO.  Held copies no line takes are released.
+        printing, then FIFO.  Held copies no line takes are released.  A Commander
+        deck's commander is a line whether or not the list names it.
         Returns {matched: [...], missing: [...], total_matched, total_missing}.
         """
         # Takes the write lock, as assign_copies does: a kept copy is not written
         # again, so what the deck holds must not change under it.
         self.conn.execute("UPDATE decks SET id = id WHERE 0")
-        expected = self.get_expected_cards(deck_id)
+        expected = self._lines_to_build(deck_id)
         held = self._held_zones(deck_id)
         # NULL finish means old/unresolved data — treat as nonfoil (the default).
-        finishes = [e["finish"] if e["finish"] is not None else "nonfoil" for e in expected]
+        finishes = [None if e.get("any_finish") else e["finish"] or "nonfoil" for e in expected]
         # Nothing is written until every line has chosen, so the queries cannot
         # see what an earlier line took.
-        # The expected printing first; the sort is stable, so FIFO within that.
+        # The expected printing first, then finish; the sort is stable, so FIFO within that.
         candidates = [sorted(
             self._free_for_deck(deck_id, exp["oracle_id"], finish),
-            key=lambda r: r["printing_id"] != exp["printing_id"],
+            key=lambda r: (r["printing_id"] != exp["printing_id"], r["finish"] != exp["finish"]),
         ) for exp, finish in zip(expected, finishes)]
         found: List[List[int]] = [[] for _ in expected]
         claimed: set = set()
@@ -3996,6 +4052,35 @@ class DeckRepository:
             "total_missing": total_missing,
         }
 
+    def cards_to_acquire(self, deck_id: int) -> List[Dict]:
+        """The expected lines, and the commander of a Commander deck whose list does
+        not name it and which holds no copy of it."""
+        rows = self.conn.execute(
+            "SELECT e.printing_id, p.oracle_id, c.name, p.set_code, "
+            "       p.collector_number, e.zone, e.quantity, p.finishes, e.finish "
+            "FROM deck_expected_cards e "
+            "JOIN printings p ON e.printing_id = p.printing_id "
+            "JOIN cards c ON p.oracle_id = c.oracle_id "
+            "WHERE e.deck_id = ? ORDER BY c.name",
+            (deck_id,),
+        ).fetchall()
+        lines = [dict(r) for r in rows]
+        commander = self._commander(deck_id)
+        if commander is None:
+            return lines
+        oracle_id = commander["commander_oracle_id"]
+        if any(line["oracle_id"] == oracle_id for line in lines) or self.conn.execute(
+                "SELECT 1 FROM deck_cards dc JOIN printings p ON p.printing_id = dc.printing_id "
+                "WHERE dc.deck_id = ? AND p.oracle_id = ? AND dc.collection_id IS NOT NULL",
+                (deck_id, oracle_id)).fetchone():
+            return lines
+        printing_id = self.commander_printing(oracle_id, commander["commander_printing_id"])
+        finishes = self.conn.execute(
+            "SELECT finishes FROM printings WHERE printing_id = ?", (printing_id,)
+        ).fetchone()["finishes"]
+        return lines + [{"printing_id": printing_id, "quantity": 1, "finish": None,
+                         "finishes": finishes}]
+
     def acquire_expected_cards(self, deck_id: int) -> Dict:
         """Add all expected cards for a deck to the collection.
 
@@ -4011,16 +4096,7 @@ class DeckRepository:
         """
         import uuid as _uuid
 
-        rows = self.conn.execute(
-            "SELECT e.printing_id, p.oracle_id, c.name, p.set_code, "
-            "       p.collector_number, e.zone, e.quantity, p.finishes, e.finish "
-            "FROM deck_expected_cards e "
-            "JOIN printings p ON e.printing_id = p.printing_id "
-            "JOIN cards c ON p.oracle_id = c.oracle_id "
-            "WHERE e.deck_id = ? ORDER BY c.name",
-            (deck_id,),
-        ).fetchall()
-        expected = [dict(r) for r in rows]
+        expected = self.cards_to_acquire(deck_id)
 
         deck_row = self.conn.execute(
             "SELECT name, origin_set_code FROM decks WHERE id = ?", (deck_id,)

@@ -40,6 +40,15 @@ def test_create_deck_returns_the_deck_and_list_decks_lists_it(world):
     assert world.ok("get_deck", id=created["deck"]["id"]) == created
 
 
+def test_a_started_commander_deck_plans_its_commander(world):
+    deck = world.ok("start_commander_deck",
+                    commander_oracle_id=world.two["oracle_id"])["deck_id"]
+
+    lines = world.ok("get_deck", id=deck)["lines"]
+
+    assert [(line["zone"], line["qty"]) for line in lines] == [("commander", 1)]
+
+
 @pytest.mark.parametrize("arguments,message", [
     ({"name": ""}, "name is required"),
     ({"name": "x", "deck_group": "nope"}, "does not exist"),

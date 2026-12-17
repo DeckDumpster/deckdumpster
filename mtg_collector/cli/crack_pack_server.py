@@ -5880,7 +5880,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if not deck:
                 self._send_json({"error": "Deck not found"}, 404)
                 return
-            if not repo.get_expected_cards(deck_id):
+            if not repo.cards_to_acquire(deck_id):
                 self._send_json({"error": "Deck has no expected cards"}, 400)
                 return
             result = repo.acquire_expected_cards(deck_id)

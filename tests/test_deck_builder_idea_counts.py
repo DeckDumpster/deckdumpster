@@ -237,7 +237,9 @@ def test_a_constructed_deck_gives_the_figures_it_gave_before(conn):
     assert mana["curve"] == {1: 1, 2: 1, 4: 1}
     assert {c: p["count"] for c, p in mana["pip_counts"].items()} == {"B": 2, "G": 2}
     assert (mana["total_colored_pips"], mana["generic_total"]) == (4, 3)
-    assert DeckRepository(conn).get_expected_cards(deck_id) == []
+    # The adds planned nothing: the list still names only the commander.
+    assert [(e["name"], e["zone"]) for e in DeckRepository(conn).get_expected_cards(deck_id)] == [
+        (COMMANDER, "commander")]
 
 
 def order(conn, name, qty=1):
