@@ -4,8 +4,8 @@
 
    The finish is chosen from the printing's own `finishes` (preselected only
    when there is one), and the server refuses a choice it does not offer.  A
-   page with one-click targets of its own (the binder's finish pips) takes the
-   condition list, the condition select and the POST from here. */
+   page with one-click targets of its own (the set page's and the boosters' finish
+   pips) takes the condition list and the copy queue from here. */
 
 /* The conditions the schema accepts; the first is the default. */
 const ADD_COPY_CONDITIONS = ['Near Mint', 'Lightly Played', 'Moderately Played',
@@ -21,32 +21,6 @@ function conditionSelectHtml(id, selected) {
     `<option value="${esc(c)}"${c === selected ? ' selected' : ''}>${esc(c)}</option>`
   ).join('');
   return `<select id="${id}" aria-label="Condition">${options}</select>`;
-}
-
-/* The control for a page that shows what is already held: the condition, and a
-   -/count/+ stepper per finish.  owned is [{finish, qty}], one per finish the
-   printing exists in.  The page handles #binder-condition and .binder-step
-   (data-finish, data-delta) and fills #binder-error. */
-function addCopySteppersHtml(owned, condition) {
-  const rows = owned.map(o => `
-      <div class="binder-finish">
-        <span class="label">${esc(finishLabel(o.finish))}</span>
-        <div class="binder-stepper">
-          <button type="button" class="binder-step" data-finish="${esc(o.finish)}"
-                  data-delta="-1"${o.qty ? '' : ' disabled'}>&minus;</button>
-          <span class="binder-count" data-finish="${esc(o.finish)}">${o.qty}</span>
-          <button type="button" class="binder-step" data-finish="${esc(o.finish)}"
-                  data-delta="1">+</button>
-        </div>
-      </div>`).join('');
-
-  return `
-    <div class="modal-section binder-controls">
-      <span class="modal-section-title">Add to collection</span>
-      ${conditionSelectHtml('binder-condition', condition)}
-      ${rows}
-      <div class="binder-error" id="binder-error"></div>
-    </div>`;
 }
 
 /* POST one add. Returns {ok: true, result} or {ok: false, message}. */

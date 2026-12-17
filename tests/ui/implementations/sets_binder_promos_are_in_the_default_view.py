@@ -12,29 +12,22 @@ from urllib.parse import urlparse
 
 def steps(harness):
     # start_page: /sets/mkm -- auto-navigated by test runner.
-    harness.wait_for_text("440 printings", timeout=5_000)
+    harness.wait_for_visible(".bt", timeout=5_000)
 
-    # Nothing was clicked to get here: promos are a default, not a request.
+    # Nothing was clicked to get here: promos are shown by default.
     assert urlparse(harness.page.url).query == "", (
-        f"The default view named a section in the URL: {harness.page.url}"
+        f"The default view named a filter in the URL: {harness.page.url}"
     )
-    on = harness.page.eval_on_selector_all(
-        "#sections button[data-section]",
-        "els => els.filter(e => e.classList.contains('on'))"
-        ".map(e => e.dataset.section)",
-    )
-    assert on == ["base", "extended", "promo"], f"Pills on by default: {on}"
 
     # The promos are a section of their own, below the base set.
-    harness.assert_visible('.section[data-section="promo"]')
-    harness.assert_element_count('.section[data-section="promo"] .sheet-card', 10)
+    harness.assert_visible('.sec[data-group="promo"]')
+    harness.assert_element_count('.sec[data-group="promo"] .bt', 10)
 
-    # The reconciliation. The meter is counted before q/filter/sections, so
-    # agreeing with the grid is a statement about the default view, not an
-    # arithmetic identity. Only the denominator is the set; the owned side is
-    # demo data and not what this scenario is about.
-    total = harness.page.inner_text("#meter-all-count").split("/")[1].strip()
+    # The reconciliation. The meter counts the set, so agreeing with the grid
+    # is a statement about the default view. Only the denominator is the set;
+    # the owned side is demo data.
+    total = harness.page.inner_text(".meters .progress:last-child .num").split("/")[1].strip()
     assert total == "440", f"All-printings meter counts {total}, expected 440"
-    harness.assert_element_count(".sheet-card", 440)
+    harness.assert_element_count(".bt", 440)
 
     harness.screenshot("final_state")
