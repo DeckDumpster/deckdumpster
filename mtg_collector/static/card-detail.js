@@ -474,8 +474,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     try {
       [named] = await Promise.all([read(), readPlaces()]);
     } catch (e) {
-      say(e.message);
-      throw e;
+      return say(e.message);
     }
     S.sel = named || mostHeld();
     shell();
