@@ -216,7 +216,7 @@
       if ((m = t.match(/^s:(.+)/))) return c.set_code === m[1];
       if ((m = t.match(/^cn:(.+)/))) return String(c.cn).toLowerCase() === m[1];
       if ((m = t.match(/^r:(.)/))) return (c.rarity || '')[0] === m[1];
-      if ((m = t.match(/^mv=(\d+)/))) return c.cmc === +m[1];
+      if ((m = t.match(/^mv(>?)=(\d+)/))) return m[1] ? c.cmc !== '' && c.cmc >= +m[2] : c.cmc === +m[2];
       if ((m = t.match(/^a:(.+)/))) return (c.artist || '').toLowerCase().includes(m[1]);
       if ((m = t.match(/^kw:(.+)/))) return arr(c.keywords).some(k => k.toLowerCase() === m[1]);
       if ((m = t.match(/^m:(.+)/))) return (c.mana_cost || '').toLowerCase() === m[1];
@@ -264,8 +264,8 @@
   const sum = rows => rows.reduce((s, c) => s + c.qty, 0);
 
   // The commander first, then the mainboard by the chosen grouping, then the sideboard;
-  // basic lands fold into one row.
-  function groups(cards) {
+  // basic lands fold into one row unless fold is false.
+  function groups(cards, fold = true) {
     const g = GROUPS[S.group], out = [];
     const isCmd = c => c.zone === 'commander' || c.promoted;
     const cmd = cards.filter(isCmd);
@@ -280,11 +280,11 @@
     for (const k of keys) {
       let rows = sortRows(by.get(k));
       const basics = rows.filter(c => isBasic(c) && !needOf(c) && !c.offlist);
-      if (basics.length > 1 && !S.q.trim()) {
+      if (fold && basics.length > 1 && !S.q.trim()) {
         const n = sum(basics);
         const names = Object.entries(basics.reduce((m, c) => (m[c.name] = (m[c.name] || 0) + c.qty, m), {})).map(([name, v]) => `${v} ${name}`).join(', ');
-        const fold = { ...basics[0], i: 'basics', name: 'Basic lands', peek: false, type_line: names, mana_cost: '', cmc: '', qty: n, tcg: basics.reduce((s, c) => s + (c.tcg || 0) * c.qty, 0) / (n || 1), ck: null, basicsRow: true, finish: 'nonfoil' };
-        rows = [...rows.filter(c => !basics.includes(c)), fold, ...(S.basics ? basics.map(c => ({ ...c, sub: true })) : [])];
+        const row = { ...basics[0], i: 'basics', name: 'Basic lands', peek: false, type_line: names, mana_cost: '', cmc: '', qty: n, tcg: basics.reduce((s, c) => s + (c.tcg || 0) * c.qty, 0) / (n || 1), ck: null, basicsRow: true, finish: 'nonfoil' };
+        rows = [...rows.filter(c => !basics.includes(c)), row, ...(S.basics ? basics.map(c => ({ ...c, sub: true })) : [])];
       }
       out.push({ id: k, name: g.name(k), n: sum(by.get(k)), rows });
     }
@@ -311,8 +311,8 @@
     DD.cols.layout(el, $('cards'), COLW);
   }
   function renderImages(cards) {
-    return `<div class="tiles-wrap">${groups(cards).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.n}</span></h2>
-      <div class="tiles" style="--gcols:${gridSize.value}">${g.rows.filter(c => !c.basicsRow).map(c => `<div class="tile${needOf(c) ? ' dim' : ''}" tabindex="0" data-i="${c.i}" title="${esc(c.name)}">${DD.frame(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${standing(c) ? `<span class="stchip">${standing(c)}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
+    return `<div class="tiles-wrap">${groups(cards, false).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.n}</span></h2>
+      <div class="tiles" style="--gcols:${gridSize.value}">${g.rows.map(c => `<div class="tile${needOf(c) ? ' dim' : ''}" tabindex="0" data-i="${c.i}" title="${esc(c.name)}">${DD.frame(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${standing(c) ? `<span class="stchip">${standing(c)}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
   }
   function renderCards() {
     // Steppers don't fit a decklist line, so editing draws the list.
@@ -336,7 +336,7 @@
       const v = at(m.curve, k), t = at(m.typical_curve, k);
       return `<div class="col" title="Mana value ${k}${plus(k)}: ${v} in this deck, ${t} typical"><span class="v">${v}</span><div class="bar" style="height:${v / max * 100}%"></div><div class="typ" style="bottom:${t / max * 100}%"></div></div>`;
     }).join('')}</div>
-      <div class="curve-x">${ks.map(k => `<span data-q="mv=${k}">${k}${plus(k)}</span>`).join('')}</div>
+      <div class="curve-x">${ks.map(k => `<span data-q="mv${plus(k) && '>'}=${k}">${k}${plus(k)}</span>`).join('')}</div>
       <div class="key"><span><i class="key-deck"></i>This deck</span><span><i class="key-typical"></i>Typical ${esc(fmt)} deck</span></div>
       <details class="curve-table"><summary class="muted">Show as a table</summary><table class="table"><thead><tr><th>Mana value</th><th class="r">This deck</th><th class="r">Typical</th></tr></thead><tbody>${ks.map(k => `<tr><td>${k}${plus(k)}</td><td class="r num">${at(m.curve, k)}</td><td class="r num">${at(m.typical_curve, k)}</td></tr>`).join('')}</tbody></table></details>`;
     const pips = Object.entries(m.pip_counts);
