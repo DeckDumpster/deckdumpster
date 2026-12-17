@@ -260,7 +260,6 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
 
   const compactRow = c => DD.cols.row(c, {
     cls: [rowClass(c), c.sub ? 'sub' : ''].join(' ').trim(),
-    nm: c.top && c.top !== 'held' ? `st-${c.top}` : '',
     title: c.basicsRow ? c.type_line : title(c),
   });
   const icon = k => {
@@ -294,9 +293,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const OWN_COLUMNS = {
     qty: { label: 'In cube', w: '56px' },
     step: { label: 'In cube', w: '92px', nosort: true, cell: c => (editable(c) ? stepper(c) : `<span class="num">${c.qty}</span>`) },
-    // On a tablet and a phone the standing leaves the table for a line under the name.
-    standing: { label: 'Standing', w: '148px', cell: standing,
-      under: c => (c.extra || c.basicsRow ? '' : chip(c)) },
+    // On a tablet and a phone the column goes; the row's mark (name colour and left bar) says it.
+    standing: { label: 'Standing', w: '148px', wide: true, cell: standing },
     set: { cell: printed('set') }, cn: { cell: printed('cn') }, price: { cell: printed('price') },
     printing: { label: 'Printing', w: '120px', nosort: true,
       cell: c => (editable(c) ? `<button type="button" class="btn btn-ghost" data-swap title="Preferred printing of ${esc(c.name)}">${esc(preferred(c))} ▾</button>` : '') },

@@ -49,11 +49,8 @@
 .editbar .card-entry { flex: 1; min-width: 0; max-width: 420px; }
 .editbar .field { width: 100%; }
 #edit-error:not(:empty), #tcg-parts { padding: var(--space-2) var(--space-4); }
-/* A name carries its standing; the badge says it where there is room. */
+/* A row's standing is marked by the shared rule in components.css; the badge says it in the Standing column and on a tile. */
 .badge-other { background: color-mix(in srgb, var(--other) 16%, transparent); color: var(--other); }
-.crow .nm.st-ordered, .ctable .trow.st-ordered .c-name .nm { color: var(--accent); }
-.crow .nm.st-other, .ctable .trow.st-other .c-name .nm { color: var(--other); font-style: italic; }
-.crow .nm.st-missing, .ctable .trow.st-missing .c-name .nm { color: var(--danger); }
 #cards { --ctable-top: calc(52px + var(--stickyh, 57px)); }
 .ctable .trow.dim .c-name .thumb img { opacity: .55; }
 .ctable .more { margin-left: var(--space-1); color: var(--text-muted); font-size: var(--text-xs); }

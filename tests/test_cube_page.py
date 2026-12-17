@@ -334,7 +334,7 @@ def test_a_line_with_copies_in_the_mail_says_so_and_is_not_filed_as_held(page):
              "held_on_order": [{"copy_id": 31, "printing_id": "p-birds", "finish": "nonfoil"}]}
     _load(page, [*CUBE["lines"][:2], birds])
 
-    assert page.locator(f"{_row('birds')} .nm.st-ordered").count() == 1
+    assert page.locator(f"{_row('birds')}.st-ordered").count() == 1
     assert _open_card(page, "birds").locator(".cube-status").inner_text() == "1 of 1 on order"
 
 
@@ -462,10 +462,10 @@ def test_the_completion_legend_sums_to_the_copies_and_names_carry_their_status(p
     for number, name in enumerate(REPRINTS, 100):
         row = page.locator(".crow", has=page.locator(f'.nm:text-is("{name}")'))
         assert row.get_attribute("title") == f"held as DBL #{number}", name
-        assert row.locator(".nm.st-other").evaluate("e => getComputedStyle(e).fontStyle") == "italic"
+        assert row.and_(page.locator(".st-other")).locator(".nm").evaluate("e => getComputedStyle(e).fontStyle") == "italic"
     ordered = next(_front(line["name"]) for line in CUBE1["lines"] if line["held_on_order"])
-    assert page.locator(f'.nm.st-ordered:text-is("{ordered}")').count() == 1
-    assert page.locator('.nm.st-missing:text-is("Ambush Viper")').count() == 1
+    assert page.locator(f'.crow.st-ordered .nm:text-is("{ordered}")').count() == 1
+    assert page.locator('.crow.st-missing .nm:text-is("Ambush Viper")').count() == 1
 
 
 def test_a_legend_count_puts_its_term_in_the_search_and_a_second_click_clears_it(page):
@@ -560,6 +560,27 @@ def test_no_column_moves_with_another_cells_content(page):
         assert len(lefts) == 1, (column, lefts)
 
 
+def test_a_narrower_list_marks_standing_on_the_row_and_lines_up_the_set_line(page):
+    _show_cube(page, CUBE1)
+    _view(page, "table")
+    under = ".ctable .under .badge"
+    name = page.locator(".trow.st-missing .nm", has_text="Ambush Viper")
+    mark = "e => [getComputedStyle(e.querySelector('.nm')).color, getComputedStyle(e).boxShadow]"
+
+    for width in (900, 390):
+        resize(page, width, 844)
+        assert page.locator(f"{under}:visible").count() == 0
+        assert page.locator(".ctable .c-standing:visible").count() == 0
+        color, shadow = page.locator(".trow.st-missing").first.evaluate(mark)
+        assert color in shadow and "3px" in shadow and name.is_visible()
+
+    assert page.locator(".trow.line:not([class*='st-'])").first.evaluate(mark)[1] == "none"
+    for slot in (".ss", ".sc", ".cn"):
+        edges = page.locator(f".trow.line .u-set {slot}").evaluate_all(
+            "els => [...new Set(els.map(e => { const r = e.getBoundingClientRect(); return `${r.left} ${r.right}`; }))]")
+        assert len(edges) == 1, (slot, edges)
+
+
 def _heads(page):
     return [t.rstrip("▲▼").strip().upper() for t in page.locator(".ctable .chead > span").all_inner_texts()]
 
@@ -630,7 +651,7 @@ def test_counting_takes_the_lowest_copies_then_unheld_orders_and_reads_the_rules
 
     assert list(_legend(page).values()) == [1, 1, 3, 0]  # held, other printing, on order, missing
     for oracle_id, state in (("birds", "st-ordered"), ("tower", "st-other"), ("bolt", "st-ordered")):
-        assert page.locator(f"{_row(oracle_id)} .nm.{state}").count() == 1, oracle_id
+        assert page.locator(f"{_row(oracle_id)}.{state}").count() == 1, oracle_id
 
     sheet = _open_card(page, "bolt")
     assert sheet.locator(".cube-sect dd").first.inner_text() == "3"

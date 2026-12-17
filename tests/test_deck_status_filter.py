@@ -1156,6 +1156,17 @@ def test_the_lines_group_by_zone_and_type_and_search_is_the_only_filter(world, v
         "1 to buy", "1 on order", "1 short", "not on list")
     groups = page.locator("#cards .tgroup h2").all_inner_texts()
     assert any("Commander" in g and "1" in g for g in groups) and any("Sideboard" in g and "1" in g for g in groups)
+    marks = """rows => Object.fromEntries(rows.map(r => [r.querySelector('.nm').textContent,
+        [...r.classList].filter(c => c.startsWith('st-')).join(' ')]))"""
+    want = {"Buy": "st-missing", "Ordered": "st-ordered", "Short": "", "Off": "st-offlist", "Chief": "", "Side": ""}
+    assert page.locator("#cards .trow").evaluate_all(marks) == want
+    page.locator('#view [data-view="compact"]').click()
+    assert page.locator("#cards .crow").evaluate_all(marks) == want
+    colour = "e => getComputedStyle(e).color"
+    name = lambda n: page.locator("#cards .crow .nm", has_text=n).evaluate(colour)  # noqa: E731
+    # Short alone has no standing colour, so its name stays muted.
+    assert len({name("Short"), name("Buy"), name("Ordered"), name("Off"), name("Chief")}) == 5
+    page.locator('#view [data-view="list"]').click()
     assert [_search(page, t) for t in ("is:tobuy", "is:ordered", "is:short", "is:offlist")] == [
         ["Buy"], ["Ordered"], ["Short"], ["Off"]]
     assert _search(page, "t:creature") == ["Chief", "Off"]
