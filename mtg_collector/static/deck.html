@@ -29,11 +29,10 @@
 .toolbar .tcount b { color: var(--text); }
 .toolbar .search:has(.tcount:not(:empty)) .field { padding-right: 84px; }
 @media (max-width: 1023px) { .toolbar .search { max-width: none; } }
-@media (min-width: 600px) { .only-phone { display: none; } }
 @media (max-width: 599px) { .not-phone { display: none; } }
 #cards { --ctable-top: calc(52px + var(--stickyh, 57px)); }
 /* Plan standing on a row: what the plan still needs of this line. */
-.ctable .trow.need .c-name .thumb { opacity: .55; }
+.ctable .trow.need .c-name .thumb img { opacity: .55; }
 .ctable .trow.offlist, .crow.offlist { box-shadow: inset 3px 0 0 var(--warn); }
 .crow.need .nm { color: var(--text-muted); }
 .crow.sub .nm { padding-left: var(--space-3); color: var(--text-muted); }

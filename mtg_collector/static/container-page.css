@@ -26,7 +26,6 @@
 @media (hover: hover) { .pocket.empty:hover { border-color: var(--accent); color: var(--text); } }
 .pocket .frame { width: 100%; height: 100%; }
 .pocket .frame > img { height: 100%; aspect-ratio: auto; }
-.pocket .more { position: absolute; right: var(--space-1); top: var(--space-1); z-index: 2; }
 .pocket .pick { position: absolute; left: var(--space-1); top: var(--space-1); z-index: 2; }
 .pocket.dimmed { opacity: .25; }
 .loose { grid-column: 1 / -1; }

@@ -273,6 +273,9 @@ const DD = (() => {
     return `<span class="${cls.join(' ')}"><img loading="lazy" src="${esc(c.image ?? c.image_uri)}" alt="${esc(c.name)}"></span>`;
   }
 
+  // How many of a card, over its art: a grid tile's and a list row's. One is not counted.
+  const count = (n, cls = '') => n > 1 ? `<span class="badge q${cls && ' ' + cls}">${n}×</span>` : '';
+
   // ── The hover peek: a pointer that can hover sees the card under it, beside it. A card row
   // says which card it is with peek.attr(c), so every page that draws the shared rows has it.
   // peek(root, cards) adds the other [data-i] things of a root that don't already show their art.
@@ -323,5 +326,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, menu, sheet, toast, pageHeader, themeControl, stepper, progress, money, symbolClass, cost, keyrune, setmark, frame, peek };
+  return { esc, menu, sheet, toast, pageHeader, themeControl, stepper, progress, money, symbolClass, cost, keyrune, setmark, frame, count, peek };
 })();

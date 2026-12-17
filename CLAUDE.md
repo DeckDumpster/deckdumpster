@@ -789,7 +789,9 @@ phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast`, `DD.stepp
 A rebuilt page lists cards with these, after `components.js`: `static/card-parts.js` (the card sheet,
 grid and binder tiles, the cards-a-row control), `card-table.js` (the one table of cards, its List
 view) and `card-columns.js` (Compact). A card sheet given no `copies` draws no copy list or copy actions. Each file's head comment states the row shape it takes and what
-the page supplies; `/static/components.html` shows them. Today's pages keep their own renderers until
+the page supplies; `/static/components.html` shows them. A count of a card above one is `DD.count(n)`
+over its art, on a tile and on a list row (`card-table.js` draws it from the row's `qty`); a page
+writes no count badge of its own. Today's pages keep their own renderers until
 rebuilt.
 
 ### Price formatting
