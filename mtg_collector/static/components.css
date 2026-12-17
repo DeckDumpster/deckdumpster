@@ -410,8 +410,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .cardsheet-foot { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; position: sticky; bottom: calc(-1 * var(--space-6));
   margin: var(--space-6) 0 calc(-1 * var(--space-6)); padding: var(--space-3) 0 var(--space-4); border-top: 1px solid var(--border); background: var(--surface); }
 /* One copy of a printing: id, finish, condition, status (one chip), then where it sits. */
-.copyrow { display: grid; grid-template-columns: 64px 56px 32px 80px minmax(0, 1fr); align-items: center; gap: var(--space-3);
-  min-height: var(--tap); padding: 0 var(--space-3); border-top: 1px solid var(--border); cursor: pointer; }
+.copyrow { display: grid; grid-template-columns: 64px 44px 32px 96px minmax(0, 1fr); align-items: center; gap: var(--space-3);
+  min-height: var(--tap); padding: 0 var(--space-3) 0 calc(var(--space-3) + 32px + var(--space-3)); border-top: 1px solid var(--border); cursor: pointer; }
 .copyrow:first-child { border-top: 0; }
 .copyrow .cid, .copyrow .cond { font: var(--text-xs) var(--font-mono); color: var(--text-muted); }
 .copyrow .fin, .copyrow .st { font-size: var(--text-xs); color: var(--text-muted); }
@@ -437,7 +437,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
   .cardsheet .side .frame { grid-column: 1; grid-row: 1 / span 2; align-self: start; }
   .cardsheet .side .flip { grid-column: 1; grid-row: 3; margin-top: 0; }
   .cardsheet .side .cap { grid-column: 2; grid-row: 1; margin-top: 0; }
-  .copyrow { grid-template-columns: 56px 32px 72px minmax(0, 1fr); gap: var(--space-2); }
+  .copyrow { grid-template-columns: 40px 28px 84px minmax(0, 1fr); padding-left: var(--space-3); }
   .copyrow .cid, .copyrow .where .k { display: none; }
 }
 

@@ -1,7 +1,8 @@
 /* The card page: /card/:set/:cn, and /card/<name>. One printing is in view: the image, Buy
    and Sell and the price history are its. A link that names a printing opens on it, and
    tapping another replaces the address with that one's; a link with only the name opens on
-   the printing you hold most copies of (ties to the dearer), or, with none, the cheapest. */
+   the printing you hold most copies of (ties to the copies worth more), or, with none, the
+   cheapest. "Your copies" lists the link's printing first, then most copies, then value. */
 
 /* shared-add-copy.js calls these two by name. */
 const esc = DD.esc;
@@ -25,6 +26,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const parts = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   const S = { sel: null, face: 0, range: 'All', others: false, all: false };
   let CARD, CUBES, PLACED, WISHES, PRINTINGS = [], shownCopy = null;
+  let ORDER = [];   // printing ids as "Your copies" lists them, fixed when the page opens
   const series = new Map();
 
   async function request(url, method = 'GET', body) {
@@ -43,6 +45,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   }
 
   const held = p => p.copies.filter(c => HELD.includes(c.status));
+  const worth = copies => copies.reduce((sum, c) => sum + Number(c.value || 0), 0);
+  const byHolding = (a, b) => held(b).length - held(a).length || worth(held(b)) - worth(held(a));
   const inView = () => PRINTINGS.find(p => p.printing_id === S.sel);
   const hasCopies = () => PRINTINGS.some(p => p.copies.length);
   const frontName = () => CARD.name.split(' // ')[0];
@@ -72,9 +76,12 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     PLACED = { deck, binder, box };
   }
   function mostHeld() {
-    const mine = PRINTINGS.filter(p => held(p).length)
-      .sort((a, b) => held(b).length - held(a).length || (b.tcg ?? -1) - (a.tcg ?? -1));
-    return (mine[0] || cheapestFirst(PRINTINGS)[0]).printing_id;
+    const [top] = [...PRINTINGS].sort(byHolding);
+    return (held(top).length ? top : cheapestFirst(PRINTINGS)[0]).printing_id;
+  }
+  function openingOrder(named) {
+    const pinned = p => Number(p.printing_id === named && held(p).length > 0);
+    return [...PRINTINGS].sort((a, b) => pinned(b) - pinned(a) || byHolding(a, b)).map(p => p.printing_id);
   }
 
   // ── The page ──
@@ -147,7 +154,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   // Your copies under their printings, then the printings you have none of: asked for when you
   // have copies, and the whole list, cheapest first, when you have none.
   function renderPrintings() {
-    const mine = PRINTINGS.filter(p => p.copies.length), others = cheapestFirst(PRINTINGS.filter(p => !p.copies.length));
+    const mine = PRINTINGS.filter(p => p.copies.length).sort((a, b) => ORDER.indexOf(a.printing_id) - ORDER.indexOf(b.printing_id)), others = cheapestFirst(PRINTINGS.filter(p => !p.copies.length));
     const all = PRINTINGS.flatMap(held);
     $('yours').hidden = !mine.length;
     $('nonesect').hidden = !!all.length;
@@ -159,9 +166,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       const places = [['deck', 'in decks'], ['cube', 'in cubes'], ['binder', 'in binders'], ['box', 'in boxes'], ['order', 'on order'], ['unassigned', 'free']]
         .map(([kind, label]) => [count(kind), label]).filter(([n]) => n).map(([n, label]) => `${n} ${label}`);
       const printed = mine.filter(p => held(p).length).length;
-      const value = all.reduce((sum, c) => sum + Number(c.value || 0), 0);
       $('cstats').innerHTML = [`<b>${all.length}</b> ${all.length === 1 ? 'copy' : 'copies'}`,
-        `<b>${printed}</b> ${printed === 1 ? 'printing' : 'printings'}`, money(value), ...places].join(' · ');
+        `<b>${printed}</b> ${printed === 1 ? 'printing' : 'printings'}`, money(worth(all)), ...places].join(' · ');
       $('copies').innerHTML = mine.map(p => printingRow(p) + p.copies.map(c => DD.card.copyRow(DD.card.copyOf(c))).join('')).join('');
       $('browse').textContent = S.others ? 'Hide other printings' : 'Other printings…';
     }
@@ -485,6 +491,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       return say(e.message);
     }
     S.sel = named || mostHeld();
+    ORDER = openingOrder(named);
     shell();
     render();
   }
