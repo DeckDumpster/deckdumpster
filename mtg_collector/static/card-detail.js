@@ -88,7 +88,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         <section class="sect" id="yours"><div class="sect-head"><h2>Your copies</h2><span class="stats" id="cstats"></span></div>
           <div class="rows" id="copies" role="grid"></div>
           <div class="after"><button type="button" class="btn btn-ghost" id="browse"></button></div></section>
-        <div class="sect none" id="none"></div>
+        <div class="sect" id="nonesect"><div class="none" id="none"></div></div>
         <section class="sect" id="printings"><div class="sect-head"><h2 id="h-printings"></h2><span class="stats" id="prstats"></span></div>
           <div class="rows" id="prrows" role="grid"></div>
           <div class="after"><button type="button" class="btn btn-ghost" id="more-pr"></button></div></section>
@@ -150,7 +150,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const mine = PRINTINGS.filter(p => p.copies.length), others = cheapestFirst(PRINTINGS.filter(p => !p.copies.length));
     const all = PRINTINGS.flatMap(held);
     $('yours').hidden = !mine.length;
-    $('none').hidden = !!all.length;
+    $('nonesect').hidden = !!all.length;
     if (!all.length) {
       $('none').innerHTML = `<span>You don't have ${esc(CARD.name)}.</span><button type="button" class="btn" data-act="want">${wishFor(inView()) ? 'Remove from wishlist' : 'Add to wishlist'}</button>`;
     }
