@@ -114,6 +114,7 @@ The CLI is a thin wrapper for headless ingestion and scripting. Common entry poi
 | `mtg stats` | Collection summary |
 | `mtg wishlist {add,list,fulfill,remove}` | Wishlist management |
 | `mtg cache all [--force]` | Refresh the local Scryfall cache |
+| `mtg data price-backfill --since <date> --retired-db <path>` | One-time: fill the price days the catalogue lacks from the retired database, the lake and MTGJSON's 90-day history |
 | `mtg data fetch` / `mtg data fetch-prices` | Pull MTGJSON catalogue + prices |
 | `mtg db {init,refresh,split}` | Database maintenance |
 
