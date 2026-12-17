@@ -25,7 +25,7 @@
 .viewfinder .count { position: absolute; top: var(--space-2); left: var(--space-2); }
 .viewfinder .bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; padding: var(--space-3); background: linear-gradient(transparent, var(--shadow-strong)); }
 .viewfinder .bar .side { width: 64px; }
-.shutter { all: unset; cursor: pointer; width: 64px; height: 64px; border-radius: 50%; background: var(--camera-ink); box-shadow: 0 0 0 4px var(--shadow-strong), 0 0 0 6px var(--camera-ink); }
+.shutter { all: unset; cursor: pointer; width: 64px; height: 64px; border-radius: var(--radius-pill); background: var(--camera-ink); box-shadow: 0 0 0 4px var(--shadow-strong), 0 0 0 6px var(--camera-ink); }
 .shutter:focus-visible { outline: 2px solid var(--accent); outline-offset: 8px; }
 .shutter:active { transform: scale(.94); }
 .hint { display: flex; gap: var(--space-2); align-items: center; }
@@ -44,10 +44,10 @@
 .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .shot .st { position: absolute; left: var(--space-1); bottom: var(--space-1); right: var(--space-1); display: flex; }
 .shot .st .badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shot .x { all: unset; cursor: pointer; position: absolute; top: var(--space-1); right: var(--space-1); width: 24px; height: 24px; border-radius: 50%; background: var(--shadow-strong); color: var(--camera-ink); display: grid; place-items: center; font-size: var(--text-sm); }
+.shot .x { all: unset; cursor: pointer; position: absolute; top: var(--space-1); right: var(--space-1); width: 24px; height: 24px; border-radius: var(--radius-pill); background: var(--shadow-strong); color: var(--camera-ink); display: grid; place-items: center; font-size: var(--text-sm); }
 .shot .x:focus-visible { outline: 2px solid var(--accent); }
 .shot.busy img { opacity: .6; }
-.shot .spin { position: absolute; top: var(--space-2); left: var(--space-2); width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--camera-ink) 40%, transparent); border-top-color: var(--camera-ink); animation: sp 0.8s linear infinite; }
+.shot .spin { position: absolute; top: var(--space-2); left: var(--space-2); width: 14px; height: 14px; border-radius: var(--radius-pill); border: 2px solid color-mix(in srgb, var(--camera-ink) 40%, transparent); border-top-color: var(--camera-ink); animation: sp 0.8s linear infinite; }
 @keyframes sp { to { transform: rotate(360deg); } }
 .shots .nothing { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
 .shots .next { margin-top: var(--space-3); width: 100%; }
