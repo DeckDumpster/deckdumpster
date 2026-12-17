@@ -1,27 +1,18 @@
 """
 Hand-written implementation for csv_import_commit_to_collection.
 
-Parses and resolves a deck list, commits to collection, and verifies
-the success message.
+Reading a list and adding it.
 """
 
 
 def steps(harness):
-    harness.navigate("/import-csv")
-    harness.wait_for_visible("#csv-text")
-
-    # Paste valid deck list
-    harness.fill_by_selector(
-        "#csv-text",
-        "1 Beast-Kin Ranger (FDN) 100\n1 Cathar Commando (FDN) 139",
-    )
-
-    # Parse & Resolve
-    harness.click_by_selector("#parse-btn")
-    harness.wait_for_text("Resolved", timeout=5_000)
-
-    # Commit
-    harness.click_by_selector("#commit-btn")
-    harness.wait_for_text("Successfully added", timeout=5_000)
+    # start_page: /import?k=list (from the hint)
+    harness.fill_by_selector("#text", "1 Beast-Kin Ranger (FDN) 100\n1 Cathar Commando (FDN) 139")
+    harness.click_by_selector("[data-act=read]")
+    harness.wait_for_text("2 found")
+    harness.click_by_selector("[data-act=commit]")
+    harness.wait_for_visible(".done")
+    harness.assert_text_present("Added 2 cards to the collection")
+    harness.assert_text_present("Open the batch")
 
     harness.screenshot("final_state")

@@ -1,29 +1,17 @@
 """
 Hand-written implementation for csv_import_cancel_after_resolve.
 
-Parses and resolves a deck list, clicks Cancel, and verifies the
-cancellation message.
+Cancel drops the preview.
 """
 
 
 def steps(harness):
-    harness.navigate("/import-csv")
-    harness.wait_for_visible("#csv-text")
-
-    # Paste valid deck list
-    harness.fill_by_selector(
-        "#csv-text",
-        "1 Beast-Kin Ranger (FDN) 100",
-    )
-
-    # Parse & Resolve
-    harness.click_by_selector("#parse-btn")
-    harness.wait_for_text("Resolved", timeout=5_000)
-
-    # Cancel
-    harness.click_by_selector("#cancel-btn")
-
-    # Verify cancellation message
-    harness.assert_text_present("Cancelled. Paste new data to start over.")
+    # start_page: /import?k=list (from the hint)
+    harness.fill_by_selector("#text", "1 Beast-Kin Ranger (FDN) 100")
+    harness.click_by_selector("[data-act=read]")
+    harness.wait_for_text("1 found")
+    harness.click_by_selector("[data-act=cancel]")
+    harness.assert_text_present("Paste a list or drop a file, then Read the list.")
+    harness.assert_element_count(".ord", 0)
 
     harness.screenshot("final_state")

@@ -22,12 +22,12 @@ The only fully testable areas are static page structure, the New Session button,
 ## Implement Now
 
 ### corners_page_initial_state
-- **Description**: Verify the page loads with correct initial state: camera placeholder with "Open Camera" button visible (`#camera-btn`), drop zone visible with "Drop or select a photo of card corners" text, results section hidden, no messages, navigation links present (Home, Upload OCR, Collection, Batches, "New Session" button).
+- **Description**: Verify the page before a photo: the drop zone with "Use camera" and "Choose photo", the empty results line, "New session", and the header menu's Add photos, Review and Batches.
 - **Testability**: Full -- no API calls needed. Pure DOM element visibility checks.
 - **Why now**: Validates the page loads correctly and all initial elements are in the right state. Zero dependencies.
 
 ### corners_new_session
-- **Description**: Click the "New Session" button in the header. Verify state is cleared: results section hidden, messages cleared, photo counter reset. A "New session started" green success message appears.
+- **Description**: Click "New session". Verify a message says the next cards go in a new batch and no cards are listed.
 - **Testability**: Full -- no external dependencies. Click and verify DOM state changes.
 - **Why now**: Testable without any Vision API or camera. Validates session management UI.
 

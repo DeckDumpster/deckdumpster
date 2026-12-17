@@ -36,9 +36,7 @@ Start the server and open `http://localhost:8080`. The site is the primary inter
 ### Ingestion surfaces
 - `/upload` — drag photos in; the server runs OCR + Claude vision in a background pipeline (`/recent` shows progress, `/disambiguate` resolves ambiguous matches).
 - `/ingest-corners` — corner-only photos for fast bulk ID without identifying the card name.
-- `/ingestor-ids` — type rarity / collector number / set when you have the cards in hand.
-- `/ingestor-order` — paste a TCGPlayer or Card Kingdom order (HTML or text) and the server resolves treatments to specific printings.
-- `/import-csv` — Moxfield, Archidekt, or Deckbox CSV.
+- `/import` — one page for typed and bulk entry, previewed before anything is added. Its Order tab (`?k=order`) reads a pasted or saved TCGPlayer or Card Kingdom order and resolves treatments to specific printings; Card list (`?k=list`) reads a deck list or a Moxfield, Archidekt or Deckbox CSV; By number (`?k=ids`) takes rarity / collector number / set when you have the cards in hand. A line not found can be corrected by name.
 
 ### Other
 - `/crack` — virtual booster cracker with live prices for whatever the sheets produce.

@@ -366,6 +366,20 @@ def test_undoing_an_opened_product_leaves_it_owned_and_takes_back_its_packs(worl
         (entry, "owned")]
 
 
+@pytest.mark.parametrize("product, args", [
+    (BUNDLE, {"quantity": 2}),
+    (JUMPSTART_PACK, {"deck_name": "Angels (1)"}),
+])
+def test_undoing_units_opened_from_a_stack_leaves_the_whole_stack_owned(world, product, args):
+    entry = world.ok("add_sealed", sealed_product_uuid=product, quantity=3)["entry"]["id"]
+    opened = world.ok("open_sealed", sealed_product_uuid=product,
+                      sealed_collection_id=entry, **args)
+    world.ok("delete_batch", id=opened["batch_id"])
+    entries = world.ok("list_sealed")["entries"]
+    assert {(e["status"], e["sealed_product_uuid"]) for e in entries} == {("owned", product)}
+    assert sum(e["quantity"] for e in entries) == 3
+
+
 def test_an_opened_product_is_not_undone_once_one_of_its_packs_has_been_disposed_of(world):
     batch_id = world.ok("open_sealed", sealed_product_uuid=BUNDLE)["batch_id"]
     pack = world.ok("list_sealed")["entries"][0]["id"]

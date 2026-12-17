@@ -4,6 +4,5 @@
 #   issues: []
 
 description: >
-  After parsing a valid order on the Order Ingestion page, I click Cancel. The
-  results panel shows "Cancelled. Paste new data to start over." and the
-  resolved data is cleared.
+  After reading an order I press Cancel: the preview goes back to asking for
+  an order and nothing is added.

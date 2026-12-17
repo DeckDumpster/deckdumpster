@@ -1,7 +1,9 @@
-start_page: /import-csv
+start_page: /import?k=list
 involves:
-  - format selector dropdown
-  - textarea for pasting decklist
-  - '"Parse & Resolve" button'
+  - "#fmt"
+  - "#text"
+  - "[data-act=read]"
 fixture_data:
   decklist: "1 Scrawling Crawler (FDN) 132"
+notes: >
+  Open /import?k=list. A text decklist is read on the Card list tab.

@@ -1,19 +1,14 @@
-start_page: /import-csv
+start_page: /import?k=list
 involves:
-  - "textarea #csv-text"
-  - "batch name input #batch-name"
-  - "product type dropdown #product-type"
-  - "batch set code input #batch-set-code"
-  - "parse button #parse-btn"
-  - "commit button #commit-btn"
-  - "success message in results"
+  - "details.batch"
+  - "[data-b=name]"
+  - "[data-b=product]"
+  - "[data-b=set]"
+  - ".done"
 fixture_data:
   decklist: "1 Beast-Kin Ranger (FDN) 100"
   batch_name: "Test Batch"
   product_type: "booster_box"
   set_code: "FDN"
 notes: >
-  Navigate to /import-csv. Fill #batch-name with "Test Batch". Select
-  "Booster Box" from #product-type. Fill #batch-set-code with "FDN". Paste
-  valid deck list into #csv-text. Click #parse-btn. Wait for resolved
-  results. Click #commit-btn. Verify success message.
+  Open /import?k=list. A named batch is added with its product and set.

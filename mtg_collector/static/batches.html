@@ -191,7 +191,7 @@ function renderList() {
     view.innerHTML = currentFilter
       ? emptyState(`No ${document.querySelector('#type-filter .pill.active').textContent} batches yet.`,
           {label: 'Show all batches', onclick: "document.querySelector('#type-filter .pill').click()"})
-      : emptyState('No batches yet.', {label: 'Import a CSV', href: '/import-csv'});
+      : emptyState('No batches yet.', {label: 'Import a CSV', href: '/import?k=list'});
     return;
   }
 

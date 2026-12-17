@@ -124,6 +124,25 @@ def test_open_sealed_adds_what_the_pages_open_adds(world):
     assert mine_sealed == _sealed_rows(world, second["id"])
 
 
+def test_opening_some_of_an_entry_splits_it_and_adds_that_many_times_the_cards(world):
+    def standings():
+        return sorted((e["status"], e["quantity"]) for e in world.ok("list_sealed")["entries"]
+                      if e["sealed_product_uuid"] == BUNDLE)
+
+    one = world.ok("open_sealed", sealed_product_uuid=BUNDLE)
+    entry = _add_sealed(world, quantity=3)
+    body = {"sealed_product_uuid": BUNDLE, "sealed_collection_id": entry["id"]}
+    two = world.api("POST", "/api/sealed/open", json={**body, "quantity": 2})
+    assert two["cards_added"] == 2 * one["cards_added"]
+    assert two["sealed_added"] == 2 * one["sealed_added"]
+    assert standings() == [("opened", 2), ("owned", 1)]
+    for quantity in (0, 2):
+        r = world.client.post("/api/sealed/open", json={**body, "quantity": quantity},
+                              headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+        assert r.status_code == 400
+    assert standings() == [("opened", 2), ("owned", 1)]
+
+
 def test_open_sealed_records_an_untracked_product_only_when_asked(world):
     world.ok("open_sealed", sealed_product_uuid=BUNDLE)
     assert [e for e in world.ok("list_sealed")["entries"]
@@ -198,6 +217,14 @@ def test_open_sealed_cracks_a_jumpstart_booster_as_the_page_does(world):
     assert "not an owned entry" in world.refused(
         "open_sealed", sealed_product_uuid=JUMPSTART_PACK, sealed_collection_id=mine["id"],
         deck_name="Angels (1)")
+
+
+def test_cracking_an_entry_of_several_boosters_opens_one(world):
+    entry = world.ok("add_sealed", sealed_product_uuid=JUMPSTART_PACK, quantity=3)["entry"]
+    world.ok("open_sealed", sealed_product_uuid=JUMPSTART_PACK,
+             sealed_collection_id=entry["id"], deck_name="Angels (1)")
+    assert sorted((e["status"], e["quantity"]) for e in world.ok("list_sealed")["entries"]) == [
+        ("opened", 1), ("owned", 2)]
 
 
 def test_open_sealed_of_a_theme_needs_the_entry_and_a_known_theme(world):
