@@ -82,7 +82,7 @@ def _search_cards(tenant: _Tenant, args: dict) -> dict:
         found = collection_list(get_conn, params)
         if found.status == 200:
             rows = found.obj["rows"]
-            # Added here, not in collection_list: the web payload does not carry them.
+            # Added here, not in collection_list: the web payload carries only flavor_text.
             rules = card_rules(
                 get_conn(), dict.fromkeys(row["printing_id"] for row in rows))
             rows = [{**row, **rules[row["printing_id"]]} for row in rows]

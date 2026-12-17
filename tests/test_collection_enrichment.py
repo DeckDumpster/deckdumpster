@@ -133,6 +133,13 @@ def enriched_db():
     _mtgjson(conn, 7, "https://ck/golf-z", "", uuid_suffix="-z")
     _mtgjson(conn, 7, "https://ck/golf-a", "", uuid_suffix="-a")
 
+    # 8 — not owned and foil-only: there is no nonfoil price to show.
+    _add_card(conn, 8, "Hotel")
+    conn.execute("UPDATE printings SET finishes = '[\"foil\"]' WHERE printing_id = 'print-8'")
+    _price(conn, 8, "tcgplayer", "foil", 30.0)
+    _price(conn, 8, "cardkingdom", "foil", 25.0)
+    _mtgjson(conn, 8, "https://ck/hotel", "https://ck/hotel-foil")
+
     refresh_latest_prices(conn)
     conn.commit()
     conn.close()
@@ -360,8 +367,12 @@ def test_enrichment_survives_the_shared_reference_db(enriched_db, tmp_path):
 
 
 def test_enrichment_applies_to_unowned_template(enriched_db):
-    """The is:unowned LEFT JOIN template enriches too, pricing a NULL finish as normal."""
+    """The is:unowned LEFT JOIN template enriches too: nonfoil where the printing has
+    one, else foil, and order:price sorts on it."""
     cards = _collection(enriched_db, q="is:unowned")
+    assert (cards["Hotel"]["tcg_price"], cards["Hotel"]["ck_price"]) == ("30.0", "25.0")
+    assert cards["Hotel"]["ck_url"] == "https://ck/hotel-foil"
+    assert list(_collection(enriched_db, q="is:unowned order:price")) == ["Echo", "Hotel"]
     assert cards["Echo"]["tcg_price"] == "7.25"
     assert cards["Echo"]["ck_url"] == "https://ck/echo"
 
