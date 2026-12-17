@@ -349,21 +349,27 @@ def test_the_cube_read_carries_rules_text_each_held_copys_set_and_number_and_the
         conn.execute("INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, "
                      "rarity, finishes, raw_json) VALUES (?, ?, ?, ?, 'rare', '[\"nonfoil\"]', ?)",
                      (pid, oid, code, cn, raw))
+    order = conn.execute("INSERT INTO orders (source) VALUES ('other')").lastrowid
     copies = []
-    for status in ("owned", "ordered", "owned"):
+    for status in ("owned", "ordered", "owned", "ordered"):
         copies.append(conn.execute(
-            "INSERT INTO collection (printing_id, finish, status, acquired_at, source) "
-            "VALUES ('p1-oth', 'nonfoil', ?, 'now', 'test')", (status,)).lastrowid)
+            "INSERT INTO collection (printing_id, finish, status, acquired_at, source, order_id) "
+            "VALUES ('p1-oth', 'nonfoil', ?, 'now', 'test', ?)",
+            (status, order if status == "ordered" else None)).lastrowid)
     conn.commit()
     conn.close()
-    held, ordered, extra = copies
+    held, ordered, extra, unheld = copies
     cid = call(db_path, "POST", "/api/cubes", {"name": "C"})[1]["id"]
     call(db_path, "POST", f"/api/cubes/{cid}/build",
          {"set_code": "tst", "no_basics": True,
           "qty": {"common": 1, "uncommon": 1, "rare": 2, "mythic": 1}})
-    call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": copies})
+    call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": [held, ordered, extra]})
     _, cube = call(db_path, "GET", f"/api/cubes/{cid}")
     lines = {ln["oracle_id"]: ln for ln in cube["lines"]}
+    # Each copy on order names its order; no other copy does.
+    assert [(c["copy_id"], c["order_id"]) for c in lines["o1"]["held_on_order"]] == [(ordered, order)]
+    assert [(c["copy_id"], c["order_id"]) for c in lines["o1"]["on_order"]] == [(unheld, order)]
+    assert all("order_id" not in c for c in lines["o1"]["held"] + cube["not_on_list"])
     assert lines["o1"]["oracle_text"] == "Flying"
     assert lines["o2"]["oracle_text"] == "Front text\n//\nBack text"
     assert [(c["copy_id"], c["oracle_text"]) for c in cube["not_on_list"]] == [(extra, "Flying")]

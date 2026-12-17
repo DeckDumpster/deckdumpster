@@ -2343,6 +2343,12 @@ def _short_and_to_buy(qty: int, held: int, supply: int):
     return short, max(0, short - supply)
 
 
+def _loose_copy(copy: Dict[str, Any], oracle_id: str, name: str) -> Dict[str, Any]:
+    """A held copy that fills no line, as ``not_on_list`` gives it: no ``order_id``."""
+    out = {k: v for k, v in copy.items() if k != "order_id"}
+    return {**out, "oracle_id": oracle_id, "name": name}
+
+
 def _sorted_copies(conn: sqlite3.Connection, scope: str, params: tuple, mine, extra):
     """Every owned or ordered copy in ``scope`` (SQL over col, p, cc, cp), sorted by
     card into where it stands for one holder, in one query.  ``mine(row)`` says the
@@ -2351,6 +2357,7 @@ def _sorted_copies(conn: sqlite3.Connection, scope: str, params: tuple, mine, ex
     * ``held``: owned copies the holder holds;
     * ``held_on_order``: ``ordered`` copies the holder holds;
     * ``on_order``: ``ordered`` copies nothing holds;
+      each ``ordered`` copy, held or not, has its ``order_id`` (None without one);
     * ``free``: copies the one hold rule (FREE_COPY_SQL) calls free;
     * ``elsewhere``: owned copies another deck or cube holds, or a binder or box.
 
@@ -2358,7 +2365,7 @@ def _sorted_copies(conn: sqlite3.Connection, scope: str, params: tuple, mine, ex
     rows = conn.execute(
         f"""SELECT col.id AS copy_id, col.printing_id, col.finish, col.status,
                    p.set_code, p.collector_number,
-                   col.binder_id, col.box_id, p.oracle_id, cd.name AS card_name,
+                   col.binder_id, col.box_id, col.order_id, p.oracle_id, cd.name AS card_name,
                    ({FREE_COPY_SQL}) AS is_free,
                    cc.cube_id AS direct_cube, cp.cube_id AS pack_cube,
                    hd.id AS deck_id, hd.name AS deck_name, hdc.zone AS deck_zone,
@@ -2387,6 +2394,7 @@ def _sorted_copies(conn: sqlite3.Connection, scope: str, params: tuple, mine, ex
         if held_here and r["status"] == "owned":
             bucket["held"].append({**copy, **extra(r)})
         elif r["status"] == "ordered":
+            copy["order_id"] = r["order_id"]
             if held_here:
                 bucket["held_on_order"].append({**copy, **extra(r)})
             elif r["deck_id"] is None and r["cube_id"] is None:
@@ -5252,6 +5260,7 @@ class CubeRepository:
         * each line and ``not_on_list`` entry has its card's ``oracle_text`` (every face's),
           and each held or held_on_order copy its printing's ``set_code`` and
           ``collector_number``;
+        * each held_on_order and on_order copy has its ``order_id``;
         * ``counts``: held, held_on_order, on_order, free, elsewhere,
           short = max(0, q - held - held_on_order) and to_buy = max(0, short - on_order - free).
 
@@ -5280,13 +5289,13 @@ class CubeRepository:
                 "held": len(b["held"]), "held_on_order": len(b["held_on_order"]),
                 "on_order": len(b["on_order"]), "free": len(b["free"]),
                 "elsewhere": len(b["elsewhere"]), "short": short, "to_buy": to_buy}})
-            not_on_list += [{**c, "oracle_id": line["oracle_id"], "name": line["name"]}
+            not_on_list += [_loose_copy(c, line["oracle_id"], line["name"])
                             for c in mine[q:]]
             if to_buy:
                 buy_list.append({"oracle_id": line["oracle_id"], "name": line["name"],
                                  "qty": to_buy, "printing_id": line["printing_id"]})
         for oracle_id, b in by_card.items():
-            not_on_list += [{**c, "oracle_id": oracle_id, "name": names[oracle_id]}
+            not_on_list += [_loose_copy(c, oracle_id, names[oracle_id])
                             for c in b["held"] + b["held_on_order"]]
         not_on_list.sort(key=lambda c: c["copy_id"])
         # The preferred printing's set, for a buy list a vendor reads by set.

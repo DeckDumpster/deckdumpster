@@ -338,6 +338,51 @@ def test_a_line_with_copies_in_the_mail_says_so_and_is_not_filed_as_held(page):
     assert _open_card(page, "birds").locator(".cube-status").inner_text() == "1 of 1 on order"
 
 
+def test_the_sheet_links_each_order_of_a_copy_on_order_once(page):
+    def copy(copy_id, order_id):
+        return {"copy_id": copy_id, "printing_id": "p-birds", "finish": "nonfoil", "order_id": order_id}
+
+    birds = _line("birds", qty=3, held=[], held_on_order=[copy(31, 116)], on_order=[copy(32, 116), copy(33, 118)],
+                  counts={**COUNTS, "free": 0, "short": 2, "held_on_order": 1, "on_order": 2})
+    _load(page, [birds])
+    status = _open_card(page, "birds").locator(".cube-status")
+
+    assert status.inner_text() == "3 of 3 on order · Order #116, Order #118"
+    assert [a.get_attribute("href") for a in status.locator("a").all()] == ["/orders/116", "/orders/118"]
+
+
+@pytest.mark.parametrize("own_held", [False, True], ids=["only another printing", "both printings"])
+def test_the_sheet_opens_on_the_printing_held_and_switches_to_the_one_wanted(page, own_held):
+    def copy(copy_id, printing_id, set_code, number):
+        return {"copy_id": copy_id, "printing_id": printing_id, "finish": "nonfoil",
+                "set_code": set_code, "collector_number": number}
+
+    held = [copy(1, "p-fdn", "fdn", "632")] + ([copy(2, "p-birds", "m10", "1")] if own_held else [])
+    _load(page, [_line("birds", qty=len(held), held=held, counts={**COUNTS, "free": 0, "short": 0,
+                                                                  "held": len(held)})])
+    page.route("**/api/card/by-set-cn?set=fdn*", lambda route: route.fulfill(
+        content_type="application/json", body=json.dumps({
+            "name": "Birds of Paradise", "set_code": "fdn", "set_name": "Foundations",
+            "collector_number": "632", "tcg_price": 7.5, "ck_price": None, "finishes": '["nonfoil"]'})))
+
+    sheet = _open_card(page, "birds")
+    switch = sheet.get_by_role("group", name="Printing shown")
+    price = sheet.locator(".cube-sect dd").last
+    assert switch.locator("button").all_inner_texts() == ["Held: FDN #632", "Wanted: M10 #1"]
+    pressed = switch.locator('[aria-pressed="true"]')
+    if own_held:
+        assert pressed.inner_text() == "Wanted: M10 #1"
+        assert "$20.00" in price.inner_text()
+        switch.get_by_role("button", name="Held: FDN #632").click()
+    assert pressed.inner_text() == "Held: FDN #632"
+    assert "$7.50" in price.inner_text() and "Foundations" in sheet.inner_text()
+
+    switch.get_by_role("button", name="Wanted: M10 #1").click()
+
+    expect(pressed).to_have_text("Wanted: M10 #1")
+    assert "$20.00" in price.inner_text() and page.locator(".sheet").count() == 1
+
+
 def test_a_not_on_list_copy_offers_release(page):
     assert page.locator(".colcards h2", has_text="Held, not on the list").count() == 1
     page.locator(".extra").click()
@@ -486,6 +531,8 @@ def test_a_legend_count_puts_its_term_in_the_search_and_a_second_click_clears_it
 
 
 def test_the_search_is_the_only_filter(page):
+    assert page.locator("#q").get_attribute("placeholder") == "Search cube"
+    assert page.get_by_role("link", name="Search syntax help").get_attribute("href") == "/search-help"
     assert page.locator("select").count() == 0
     assert page.locator("#toolbar button:visible").all_inner_texts() == ["≡ Compact", "☰ List", "▦ Grid", "⇅"]
 
@@ -590,6 +637,24 @@ def test_the_sort_menu_orders_the_rows(page):
     _choose(page, "Price")
 
     assert _names(page) == ["Snapcaster Mage", "Birds of Paradise"]
+    for view in ("columns", "images", "table"):
+        _view(page, view)
+        _choose(page, "Price ↓")
+        page.reload()
+        page.wait_for_selector(".line")
+        assert _names(page) == ["Birds of Paradise", "Snapcaster Mage"], view
+        _choose(page, "Price ↑")
+        assert _names(page) == ["Snapcaster Mage", "Birds of Paradise"], view
+
+
+def test_a_header_of_another_column_leaves_the_chosen_sorts_direction(page):
+    _view(page, "table")
+    name = page.locator('.ctable [data-sort="name"]')
+    name.click()
+    name.click()
+    page.locator("#viewmore").click()
+
+    assert page.get_by_role("menuitemradio", name="Mana value ↑").count() == 1
 
 
 def test_the_group_is_colour_in_compact_and_type_elsewhere_until_one_is_chosen(page):
@@ -770,7 +835,7 @@ def test_the_chosen_view_sort_and_group_survive_a_reload(page):
     assert page.locator('#view [data-view="images"][aria-pressed="true"]').count() == 1
     page.locator("#viewmore").click()
     assert [t.lstrip("✓ \n") for t in page.locator('[aria-checked="true"]').all_inner_texts()] == [
-        "Rarity", "Price"]
+        "Rarity", "Price ↓"]
 
 
 def test_a_phones_list_draws_a_count_over_the_art_and_adds_no_line(page):
@@ -1391,6 +1456,19 @@ def test_the_phone_header_holds_only_the_menu_which_has_every_action(phone):
         "Add a pack…", "Change history", "Delete cube…"]
     phone.get_by_role("menuitem", name="Buy 2 missing…").tap()
     assert phone.get_by_role("menuitem", name="Copy list").is_visible()
+
+
+@pytest.mark.parametrize("view,jump", [("table", "Land"), ("images", "Land")])
+def test_the_jump_strip_lands_a_group_of_the_list_and_grid_below_the_bars(phone, view, jump):
+    _view(phone, view)
+
+    phone.locator(f'[data-jump="{jump}"]').tap()
+
+    bar = phone.locator("#stickybar").bounding_box()
+    phone.wait_for_function(
+        "([id, b]) => { const y = document.getElementById(id).getBoundingClientRect().top; return y >= b && y < b + 80; }",
+        arg=[f"g-{jump}", bar["y"] + bar["height"] - 1])
+    assert _fits(phone)
 
 
 def test_a_chip_scrolls_the_one_column_to_its_colour(phone):
