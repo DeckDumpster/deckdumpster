@@ -28,6 +28,8 @@ def two_printings(db_path):  # noqa: F811
     conn.execute(
         "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes, card_name) "
         "VALUES ('second', ?, 'ts2', '7', 'common', '[\"nonfoil\"]', ?)", (oracle_id, name))
+    # A printing with no nonfoil finish is priced as a foil.
+    conn.execute("UPDATE printings SET finishes = '[\"nonfoil\"]' WHERE set_code = 'tst' AND collector_number = '1'")
     for set_code, cn, price in (("tst", "1", 5), ("ts2", "7", 1)):
         for table in ("prices", "latest_prices"):
             conn.execute(
