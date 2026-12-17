@@ -233,11 +233,11 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 
 /* ── List: the card table (card-table.js) ────────────────── */
 /* One grid template for the header and every row, built from the columns that are on. */
-.ctable { padding: 0 var(--space-4) var(--space-12); }
+.ctable { --chead-h: 36px; padding: 0 var(--space-4) var(--space-12); }
 .ctable .chead, .ctable .trow { display: grid; grid-template-columns: var(--cols); gap: var(--space-3); align-items: center; padding: 0 var(--space-3); }
 /* The header sticks under the page's own sticky bars; a page sets --ctable-top to their height. */
 .ctable .chead { position: sticky; top: var(--ctable-top, calc(52px + var(--tb, 57px))); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border);
-  min-height: 36px; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
+  min-height: var(--chead-h); font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
 .ctable .chead button { all: unset; cursor: pointer; display: inline-flex; gap: var(--space-1); align-items: center; white-space: nowrap; }
 .ctable .chead button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ctable .chead button[aria-sort] { color: var(--text); }
@@ -246,7 +246,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .trow.sel { background: var(--accent-soft); }
 .ctable .r { text-align: right; justify-content: flex-end; }
 .ctable .trow > span { min-width: 0; }
-.ctable .tgroup { padding: var(--space-6) var(--space-3) var(--space-2); border-bottom: 1px solid var(--border); scroll-margin-top: var(--ctable-top, 120px); }
+/* A jump to a group lands it under the column heads. */
+.ctable .tgroup { padding: var(--space-6) var(--space-3) var(--space-2); border-bottom: 1px solid var(--border); scroll-margin-top: calc(var(--ctable-top, 120px) + var(--chead-h)); }
 .ctable .tgroup h2 { margin: 0; display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-strong); }
 .ctable .tgroup h2 .num { color: var(--text-muted); font-weight: var(--weight); }
 .ctable .tgroup h2 .end { margin-left: auto; display: flex; gap: var(--space-2); align-items: center; font-weight: var(--weight); font-size: var(--text-xs); color: var(--text-muted); }
@@ -288,7 +289,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 }
 /* Phone: thumbnail, name with its tags, type and the under lines, and one price. */
 @media (max-width: 599px) {
-  .ctable { padding: 0 0 var(--space-12); }
+  .ctable { --chead-h: 0px; padding: 0 0 var(--space-12); }
   .ctable .chead { display: none; }
   .ctable .trow { grid-template-columns: var(--cols-phone); gap: var(--space-2); padding: var(--space-2) var(--space-3); align-items: start; }
   .ctable .trow > span:not(.c-name):not(.c-price):not(.c-sel):not(.ph) { display: none; }
