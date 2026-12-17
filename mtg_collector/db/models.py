@@ -230,6 +230,7 @@ class Batch:
     set_code: Optional[str] = None
     notes: Optional[str] = None
     order_id: Optional[int] = None
+    opened_sealed: Optional[str] = None
     created_at: Optional[str] = None
     completed_at: Optional[str] = None
 
@@ -2146,9 +2147,10 @@ class SealedCollectionRepository:
         new_status: str,
         sale_price: Optional[float] = None,
         quantity: Optional[int] = None,
-    ) -> bool:
+    ) -> int:
         """Transition a sealed product to a disposition status.
 
+        Returns the id of the entry now in that status.
         If *quantity* is given and less than the entry's current quantity,
         the entry is split: the original keeps the remainder and a new
         entry is created with the disposed quantity and new status.
@@ -2182,13 +2184,13 @@ class SealedCollectionRepository:
                 status=new_status,
                 sale_price=sale_price,
             )
-            self.add(split)
-            return True
+            return self.add(split)
 
         entry.status = new_status
         if sale_price is not None:
             entry.sale_price = sale_price
-        return self.update(entry)
+        self.update(entry)
+        return entry_id
 
     def bulk_dispose(
         self,
@@ -4658,10 +4660,10 @@ class BatchRepository:
         cursor = self.conn.execute(
             """INSERT INTO batches (batch_uuid, name, deck_id, deck_zone,
                card_count, batch_type, product_type, set_code, notes, order_id,
-               created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               opened_sealed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (batch.batch_uuid, batch.name, batch.deck_id, batch.deck_zone,
              batch.card_count, batch.batch_type, batch.product_type,
-             batch.set_code, batch.notes, batch.order_id, ts),
+             batch.set_code, batch.notes, batch.order_id, batch.opened_sealed, ts),
         )
         return cursor.lastrowid
 
@@ -4735,10 +4737,17 @@ class BatchRepository:
 
     def get_cards(self, batch_id: int) -> List[Dict[str, Any]]:
         cursor = self.conn.execute(
-            f"""SELECT c.id, c.printing_id, c.finish, c.condition,
+            f"""SELECT c.id, c.printing_id, c.finish, c.condition, c.status,
                       p.set_code, p.collector_number, p.rarity, p.image_uri,
-                      card.name, card.type_line, card.mana_cost,
+                      card.name, card.type_line, card.mana_cost, card.cmc, card.colors,
                       s.set_name,
+                      COALESCE(
+                          (SELECT d.name FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id
+                           WHERE dc.collection_id = c.id LIMIT 1),
+                          (SELECT cu.name FROM cube_copies cc JOIN cubes cu ON cu.id = cc.cube_id
+                           WHERE cc.collection_id = c.id),
+                          (SELECT name FROM binders WHERE id = c.binder_id),
+                          (SELECT name FROM boxes WHERE id = c.box_id)) AS holder_name,
                       {_COPY_ENRICH_COLUMNS}
                FROM collection c
                JOIN printings p ON c.printing_id = p.printing_id
@@ -4790,6 +4799,14 @@ class BatchRepository:
             (deck_id, deck_zone, batch_id),
         )
 
+    def set_opened_sealed(self, batch_id: int, entry_id: Optional[int],
+                          added_ids: List[int]) -> None:
+        """Record the sealed entry this batch opened and the packs it added."""
+        self.conn.execute(
+            "UPDATE batches SET opened_sealed = ? WHERE id = ?",
+            (json.dumps({"entry_id": entry_id, "added_ids": added_ids}), batch_id),
+        )
+
     def complete(self, batch_id: int) -> None:
         self.conn.execute(
             "UPDATE batches SET completed_at = ? WHERE id = ?",
@@ -4799,13 +4816,15 @@ class BatchRepository:
     def reverse_batch(self, batch_id: int) -> Dict[str, Any]:
         """Remove all collection entries a batch added and delete the batch.
 
-        Assumes the caller has already verified the batch exists and is of a type
-        whose cards are its own to delete. Raises ValueError naming all moved cards if any card has
-        been assigned to a deck, put in a binder or box, or is no longer owned.
-        No rows are deleted when ValueError is raised.
+        Raises ValueError naming all moved cards if any card has been assigned to a
+        deck or cube, put in a binder or box, or is no longer owned; an order's copies
+        may also be still on order. No rows are deleted when ValueError is raised.
 
         Returns {"deleted_cards": N, "batch_id": batch_id}.
         """
+        in_place = ("owned",)
+        if self.get(batch_id)["batch_type"] == "order":
+            in_place = ("owned", "ordered")
         rows = self.conn.execute(
             """SELECT c.id, c.status, c.binder_id, c.box_id,
                       COALESCE(c.card_name, 'card #' || c.id) AS name,
@@ -4821,7 +4840,7 @@ class BatchRepository:
         moved = [
             r["name"]
             for r in rows
-            if r["status"] != "owned" or r["binder_id"] is not None
+            if r["status"] not in in_place or r["binder_id"] is not None
             or r["box_id"] is not None or r["in_deck"] or r["in_cube"]
         ]
         if moved:

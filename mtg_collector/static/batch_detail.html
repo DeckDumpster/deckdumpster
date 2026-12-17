@@ -6,409 +6,402 @@
 <link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Batch Detail - MTG Collection</title>
-<link rel="stylesheet" href="/static/site-header.css">
-<link rel="stylesheet" href="/static/shared.css">
+<title>Batch — deckdumpster</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<link rel="stylesheet" href="/static/container-page.css">
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  min-height: 100vh;
-}
-.page-bar {
-  background: #16213e;
-  padding: 10px 16px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border-bottom: 2px solid #0f3460;
-}
-.page-bar h2 { font-size: 1.1rem; color: #e94560; }
-.page-bar a { color: #888; text-decoration: none; font-size: 0.8rem; }
-.page-bar a:hover { color: #e94560; }
-button {
-  padding: 8px 16px;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-  background: #e94560;
-  border-color: #e94560;
-  color: #fff;
-  font-weight: 600;
-  cursor: pointer;
-  font-size: 0.9rem;
-}
-button:hover { background: #c73651; }
-button:disabled { opacity: 0.5; cursor: not-allowed; }
-button.secondary { background: #333; border-color: #555; }
-button.secondary:hover { background: #444; }
-select, input {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  border: 1px solid #0f3460;
-  border-radius: 4px;
-  padding: 6px 8px;
-  font-size: 0.85rem;
-}
-select:focus, input:focus { outline: 2px solid #e94560; }
-
-#detail-view { padding: 12px; }
-.detail-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-.detail-header h2 { color: #e94560; font-size: 1.1rem; }
-.detail-meta { color: #888; font-size: 0.85rem; }
-
-.detail-info {
-  margin: 12px 0;
-  padding: 12px;
-  background: #16213e;
-  border: 1px solid #0f3460;
-  border-radius: 8px;
-  display: flex;
-  gap: 24px;
-  flex-wrap: wrap;
-  font-size: 0.85rem;
-}
-.detail-info .info-item { color: #888; }
-.detail-info .info-item b { color: #e0e0e0; }
-
-.assign-section {
-  margin: 12px 0;
-  padding: 12px;
-  background: #16213e;
-  border: 1px solid #0f3460;
-  border-radius: 8px;
-}
-.assign-section label {
-  font-size: 0.85rem;
-  color: #888;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 600;
-}
-.assign-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-}
-.assign-status {
-  color: #4caf50;
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
-.reverse-section {
-  margin: 12px 0;
-  padding: 12px;
-  background: #16213e;
-  border: 1px solid #0f3460;
-  border-radius: 8px;
-}
-.reverse-section label {
-  font-size: 0.85rem;
-  color: #888;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 600;
-}
-button.danger {
-  background: #7b1e1e;
-  border-color: #a33;
-}
-button.danger:hover { background: #9b2e2e; }
-
-.photos-section { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-.batch-photo { height: 120px; border-radius: 4px; display: block; }
-.cards-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 10px;
-  margin-top: 12px;
-}
-.card-item {
-  background: #16213e;
-  border: 1px solid #0f3460;
-  border-radius: 8px;
-  overflow: hidden;
-  text-align: center;
-}
-.card-item img {
-  width: 100%;
-  aspect-ratio: 5/7;
-  object-fit: cover;
-  display: block;
-}
-.card-item .card-info {
-  padding: 6px 8px;
-  font-size: 0.75rem;
-}
-.card-item .card-name {
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.card-item .card-set { color: #888; }
-
-.success-msg {
-  margin: 8px 0;
-  padding: 12px 16px;
-  background: #1b3e1b;
-  border: 1px solid #4caf50;
-  border-radius: 6px;
-  font-size: 0.9rem;
-  color: #4caf50;
-}
-.error-msg {
-  margin: 8px 0;
-  padding: 12px 16px;
-  background: #5e1b1b;
-  border: 1px solid #e94560;
-  border-radius: 6px;
-  font-size: 0.9rem;
-  color: #e94560;
-}
-
-@media (max-width: 768px) {
-  .cards-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
-}
+/* The toolbar, notes and tile groups are container-page.css's; this is what only a batch has. */
+.photos { display: flex; gap: var(--space-2); padding: 0 var(--space-4) var(--space-3); overflow-x: auto; }
+.photos a { flex: none; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); }
+.photos img { height: 96px; display: block; }
+.deckline a { color: var(--accent); }
+.sheet .form > * { min-width: 0; }
+.sheet .form .seg { display: flex; flex-wrap: wrap; }
+.sheet .form .seg label { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--tap); padding: 0 var(--space-2); font-size: var(--text-sm); color: var(--text); }
+.sheet .form .seg input { width: auto; min-height: 0; }
+.refusal { margin: 0; color: var(--danger); overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
 
-<div class="site-header">
-  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
-  <a href="/collection">Collection</a>
-  <a href="/decks">Decks</a>
-  <a href="/cubes">Cubes</a>
-  <a href="/deck-builder">Build</a>
-  <a href="/binders">Binders</a>
-  <a href="/boxes">Boxes</a>
-  <a href="/sealed">Sealed</a>
-  <a href="/orders">Orders</a>
-  <a href="/sets">Sets</a>
-</div>
-<div class="page-bar">
-  <h2>Batch</h2>
-  <a href="/batches">All Batches</a>
-  <a href="/collection">Collection</a>
-</div>
+<div class="site" data-current="/upload"></div>
 
-<div id="detail-view"></div>
+<div id="head"></div>
+<p class="notes" id="notes" hidden></p>
+<div class="photos" id="photos" hidden></div>
 
-<script src="/static/shared.js"></script>
+<div class="stickybar"><div class="toolbar">
+  <div class="search"><input class="field" id="q" placeholder="Search this batch (e.g. t:creature is:foil)" aria-label="Search this batch"><span class="tcount" id="tcount"></span></div>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <button type="button" class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div></div>
+<main id="cards"><div class="empty"><p>Loading…</p></div></main>
+
+<script src="/static/components.js"></script>
+<script src="/static/copy-status.js"></script>
+<script src="/static/card-parts.js"></script>
+<script src="/static/card-table.js"></script>
+<script src="/static/card-list-view.js"></script>
+<script src="/static/container-page.js"></script>
 <script>
-// URL shape: /batches/:id
-const pathMatch = location.pathname.match(/^\/batches\/(\d+)$/);
-const batchId = pathMatch ? pathMatch[1] : null;
-
-let currentBatch = null;
-let currentCards = [];
-let currentPhotos = [];
-let decks = [];
-
-const TYPE_LABELS = {
-  corner: 'Corner',
-  ocr: 'OCR',
-  csv_import: 'CSV',
-  manual_id: 'Manual',
-  binder_click: 'Binder',
-  deck_acquire: 'Deck',
+// /batches/:id. The search, view names and condition codes are the container pages'.
+const batchId = Number(location.pathname.split('/')[2]);
+const api = `/api/batches/${batchId}`;
+const TYPES = {
+  corner: 'Corners', ocr: 'Photos', csv_import: 'CSV import', manual_id: 'Manual', binder_click: 'Binder',
+  deck_acquire: 'Deck added', jumpstart_crack: 'Jumpstart opened', sealed_open: 'Sealed opened', order: 'Order',
 };
-const TYPE_COLORS = {
-  corner: '#e94560',
-  ocr: '#88c0d0',
-  csv_import: '#a3be8c',
-  manual_id: '#d08770',
-  binder_click: '#ebcb8b',
-  deck_acquire: '#b48ead',
+const ZONES = [['mainboard', 'Mainboard'], ['sideboard', 'Sideboard'], ['commander', 'Commander']];
+const GROUPS = [['none', 'None'], ['type', 'Type'], ['rarity', 'Rarity']];
+const SORTS = [['name', 'Name'], ['cmc', 'Mana value'], ['price', 'Price'], ['cond', 'Condition']];
+const OWN_COLUMNS = {
+  cond: { label: 'Cond.', w: '56px', cell: c => `<span title="${DD.esc(c.condition)}">${DD.esc(CONDITION_CODES[c.condition] || c.condition)}</span>` },
+  where: { label: 'Now', w: 'minmax(0, .8fr)', wide: true, nosort: true,
+    cell: c => (c.where ? DD.esc(c.where) : `<span class="muted">${c.status === 'owned' ? 'Unassigned' : DD.esc(capitalised(c.status))}</span>`) },
 };
+const SORTERS = { cond: c => Object.keys(CONDITION_CODES).indexOf(c.condition) };
+const COLUMNS = ['qty', 'name', 'type', 'mana', 'set', 'cn', 'cond', 'where', 'price'];
 
-function esc(s) {
-  const d = document.createElement('div');
-  d.textContent = s == null ? '' : s;
-  return d.innerHTML;
+const kept = (key, options, fallback) => {
+  const value = localStorage.getItem(key);
+  return options.some(o => o[0] === value) ? value : fallback;
+};
+const state = {
+  view: kept('batchView', CONTAINER_VIEWS, 'list'), group: kept('batchGroup', GROUPS, 'none'),
+  sort: kept('batchSort', SORTS, 'name'), dir: localStorage.getItem('batchDir') || 'asc', q: '',
+};
+let batch, rows = [], photos = [], decks = [];
+
+const capitalised = s => s.charAt(0).toUpperCase() + s.slice(1);
+const nameOf = () => batch.name || `${TYPES[batch.batch_type] || batch.batch_type} #${batch.id}`;
+const count = list => list.reduce((n, c) => n + c.qty, 0);
+const cardsWord = n => `${n} card${n === 1 ? '' : 's'}`;
+
+// A refusal is the Error message, read from the server's {"error": ...}.
+async function request(url, method = 'GET', body) {
+  const res = await fetch(url, body === undefined ? { method }
+    : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await res.json();
+  if (!res.ok) throw new Error(out.error);
+  return out;
 }
 
-document.getElementById('detail-view').innerHTML = emptyState('Loading…');
+// A line is one printing in one finish and condition, in one place; its copies are counted.
+function lines(cards) {
+  const found = new Map();
+  for (const c of cards) {
+    const key = [c.printing_id, c.finish, c.condition, c.status, c.holder_name].join('|');
+    if (found.has(key)) { found.get(key).qty += 1; continue; }
+    found.set(key, {
+      ...c, i: found.size, set: c.set_code.toUpperCase(), cn: c.collector_number, qty: 1, owned: true,
+      type_line: c.type_line || '', rarity: c.rarity || '', colors: JSON.parse(c.colors || '[]'),
+      tcg: c.tcg_price == null ? null : Number(c.tcg_price), ck: c.ck_price == null ? null : Number(c.ck_price),
+      where: c.holder_name,
+    });
+  }
+  return [...found.values()];
+}
+
+// ── Header ──
+function drawHead() {
+  const n = count(rows);
+  const value = rows.reduce((sum, c) => sum + (c.tcg || 0) * c.qty, 0);
+  const assign = batch.deck_id || !n ? [] : [{ label: 'Put in a deck…', primary: true, onSelect: openAssign }];
+  DD.pageHeader(byId('head'), {
+    crumb: [{ label: 'Batches', href: '/batches' }],
+    title: nameOf(),
+    stats: [
+      { label: TYPES[batch.batch_type] || batch.batch_type },
+      { label: new Date(batch.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) },
+      { value: n, label: n === 1 ? 'card' : 'cards' },
+      { label: DD.money(value, { whole: true }) },
+      ...(batch.product_type ? [{ label: batch.product_type.replace(/_/g, ' ') }] : []),
+      ...(batch.set_code ? [{ label: batch.set_code.toUpperCase() }] : []),
+    ],
+    actions: [...assign, { label: 'Edit', onSelect: openEdit }],
+    more: [{ label: 'Copy the card list', onSelect: copyList }, '-', { label: 'Undo this import…', danger: true, onSelect: openUndo }],
+  });
+  const head = byId('head');
+  head.querySelector('.crumb').append(' /');
+  if (batch.deck_id) {
+    const deck = decks.find(d => d.id === batch.deck_id);
+    const zone = batch.deck_zone && batch.deck_zone !== 'mainboard' ? ` · ${DD.esc(batch.deck_zone)}` : '';
+    head.querySelector('.stats').insertAdjacentHTML('beforeend',
+      `<span class="deckline">In <a href="/decks/${batch.deck_id}">${DD.esc(deck ? deck.name : `Deck #${batch.deck_id}`)}</a>${zone}</span>`);
+  }
+  byId('notes').hidden = !batch.notes;
+  byId('notes').textContent = batch.notes || '';
+  byId('photos').hidden = !photos.length;
+  byId('photos').innerHTML = photos.map(name => {
+    const src = DD.esc(`/api/source-image/${encodeURIComponent(name)}`);
+    return `<a href="${src}"><img src="${src}" alt="Photo ${DD.esc(name)}" loading="lazy"></a>`;
+  }).join('');
+  document.title = `${nameOf()} — deckdumpster`;
+}
+
+// ── Cards ──
+function draw() {
+  byId('view').innerHTML = CONTAINER_VIEWS.map(([k, icon, label]) =>
+    `<button type="button" data-view="${k}" aria-pressed="${state.view === k}" aria-label="${label}" title="${label}">${icon}<span class="not-phone"> ${label}</span></button>`).join('');
+  const terms = state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = rows.filter(c => terms.every(t => containerTermMatches(c, t)));
+  byId('tcount').innerHTML = terms.length ? `<b class="num">${count(shown)}</b> of ${count(rows)}` : '';
+  const host = byId('cards');
+  if (!rows.length) {
+    host.innerHTML = '<div class="empty"><p>This batch holds no cards: an import that added none, or whose cards were undone.</p><button type="button" class="btn" data-undo>Delete the batch</button></div>';
+    return;
+  }
+  if (!shown.length) {
+    host.innerHTML = `<div class="empty"><p>No cards match <b>${DD.esc(state.q.trim())}</b>.</p><button type="button" class="btn" data-reset>Clear search</button></div>`;
+    return;
+  }
+  const sorted = list => DD.ctable.sort(list, state.sort, state.dir, SORTERS);
+  const sections = state.group === 'none' ? [{ key: 'all', label: '', cards: shown }] : cardSections(shown, state.group);
+  if (state.view === 'grid') {
+    host.innerHTML = `<div class="tiles-wrap">${sections.map(s => `<section class="group">${s.label
+      ? `<h2>${DD.esc(s.label)}<span class="num">${count(s.cards)}</span></h2>` : ''}${DD.card.grid(sorted(s.cards))}</section>`).join('')}</div>`;
+    return;
+  }
+  host.innerHTML = DD.ctable.render({
+    ...(state.group === 'none' ? { rows: sorted(shown) }
+      : { groups: sections.map(s => ({ id: s.key, name: s.label, n: count(s.cards), rows: sorted(s.cards) })) }),
+    cols: DD.ctable.resolve(COLUMNS, OWN_COLUMNS), sort: state.sort, dir: state.dir, compact: state.view === 'compact',
+    tags: c => (c.qty > 1 ? `<span class="tag only-phone num">${c.qty}×</span>` : '')
+      + (c.finish === 'nonfoil' ? '' : `<span class="tag" data-q="is:${c.finish}" title="${capitalised(c.finish)}">${c.finish === 'foil' ? 'F' : 'E'}</span>`),
+  });
+}
+
+function choose(key, value) {
+  state[key] = value;
+  localStorage.setItem(`batch${capitalised(key)}`, value);
+  draw();
+}
+const sortBy = (sort, dir) => { choose('dir', dir); choose('sort', sort); };
+
+function search(q) {
+  state.q = q;
+  byId('q').value = q;
+  draw();
+}
+
+// ── The header's actions. A refusal is said in the sheet that asked, and nothing changes. ──
+function formSheet(html, submit) {
+  const sheet = DD.sheet(`${html.title}<form class="form">${html.body}<p class="refusal" role="alert" hidden></p>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn ${html.cls}">${html.verb}</button></div></form>`);
+  const form = sheet.el.querySelector('form');
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const button = form.querySelector('.foot .btn:last-child');
+    const refusal = form.querySelector('.refusal');
+    button.disabled = true;
+    refusal.hidden = true;
+    try {
+      await submit(new FormData(form), sheet);
+    } catch (err) {
+      refusal.textContent = err.message;
+      refusal.hidden = false;
+      button.disabled = false;
+    }
+  });
+}
+
+function openAssign() {
+  const n = count(rows);
+  formSheet({
+    title: `<h2>Put the ${cardsWord(n)} in a deck</h2>`,
+    body: `<label><span class="label">Deck</span><select name="deck" required><option value="">Choose a deck…</option>${decks.map(d =>
+      `<option value="${d.id}">${DD.esc(d.name)}${d.format ? ` (${DD.esc(d.format)})` : ''}</option>`).join('')}</select></label>
+      <div><span class="label">Zone</span><div class="seg" role="radiogroup" aria-label="Zone">${ZONES.map(([v, label], i) =>
+      `<label><input type="radio" name="zone" value="${v}"${i ? '' : ' checked'}> ${label}</label>`).join('')}</div></div>
+      <p class="muted note">Refused, changing nothing, if any of them is already on a deck, cube, binder or box.</p>`,
+    cls: 'btn-primary', verb: 'Put them in',
+  }, async (data, sheet) => {
+    const deck = decks.find(d => d.id === Number(data.get('deck')));
+    const done = await request(`${api}/assign-deck`, 'POST', { deck_id: deck.id, deck_zone: data.get('zone') });
+    sheet.close();
+    await load();
+    DD.toast(`Put ${cardsWord(done.assigned)} in ${deck.name}`);
+  });
+}
+
+function openEdit() {
+  const field = (name, label, value, placeholder) =>
+    `<label><span class="label">${label}</span><input name="${name}" value="${DD.esc(value || '')}" placeholder="${DD.esc(placeholder)}"></label>`;
+  formSheet({
+    title: '<h2>Edit batch</h2>',
+    body: `${field('name', 'Name', batch.name, nameOf())}${field('product_type', 'Product', batch.product_type, 'e.g. play_booster')}
+      ${field('set_code', 'Set', (batch.set_code || '').toUpperCase(), 'FIN')}
+      <label><span class="label">Notes</span><textarea name="notes" rows="3">${DD.esc(batch.notes || '')}</textarea></label>`,
+    cls: 'btn-primary', verb: 'Save',
+  }, async (data, sheet) => {
+    const text = key => data.get(key).trim() || null;
+    const changes = { product_type: text('product_type'), set_code: text('set_code')?.toLowerCase() ?? null, notes: text('notes') };
+    // A batch's name is changed, never cleared.
+    if (text('name')) changes.name = text('name');
+    await request(`${api}/update`, 'POST', changes);
+    sheet.close();
+    await load();
+    DD.toast('Saved');
+  });
+}
+
+function openUndo() {
+  const n = count(rows);
+  const also = [
+    batch.batch_type === 'order' && batch.order_id ? 'The order it recorded is deleted too.' : '',
+    batch.opened_sealed ? 'The sealed product it opened is owned again, and any packs it gave are removed.' : '',
+  ].filter(Boolean).join(' ');
+  formSheet({
+    title: '<h2>Undo this import?</h2>',
+    body: `<p>This deletes the batch and the <b>${n}</b> card${n === 1 ? '' : 's'} it added to the collection. ${also}</p>
+      <p class="muted note">If any of them has moved since (sold or traded, or put on a deck, cube, binder or box), nothing is deleted and the page names them, to release first.</p>`,
+    cls: 'btn-danger', verb: n ? `Undo import, delete ${cardsWord(n)}` : 'Delete the batch',
+  }, async () => {
+    await request(api, 'DELETE');
+    location.href = '/batches';
+  });
+}
+
+async function copyList() {
+  const found = new Map();
+  for (const c of rows) {
+    const key = `${c.set} ${c.cn}`;
+    found.set(key, { n: (found.get(key)?.n || 0) + c.qty, c });
+  }
+  await navigator.clipboard.writeText([...found.values()].map(({ n, c }) => `${n} ${c.name} (${c.set}) ${c.cn}`).join('\n'));
+  DD.toast('Copied the card list');
+}
+
+// ── The card sheet ──
+let opening = false;
+async function openCard(row, opener) {
+  if (opening) return;
+  opening = true;
+  const setCn = `${encodeURIComponent(row.set_code)}/${encodeURIComponent(row.cn)}`;
+  const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(row.printing_id)}`;
+  let detail, copies, series;
+  try {
+    [detail, copies, series] = await Promise.all([
+      request(`/api/card/by-set-cn?set=${encodeURIComponent(row.set_code)}&cn=${encodeURIComponent(row.cn)}`),
+      request(copiesUrl),
+      request(`/api/price-history/${setCn}`),
+    ]);
+  } catch (e) {
+    DD.toast(e.message);
+    return;
+  } finally {
+    opening = false;
+  }
+  const history = Object.fromEntries(Object.entries(series).map(([k, v]) => [k, v.map(p => [p.date, p.price])]));
+  const card = { ...detail, ...row };
+  let sheet;
+
+  // A write, then the page and the sheet as the store now has them.
+  async function after(write) {
+    try {
+      await write();
+    } catch (e) {
+      DD.toast(e.message);
+    }
+    await load();
+    copies = await request(copiesUrl);
+    sheet.refresh();
+  }
+  const dispose = (copy, status) => after(() => request(`/api/collection/${copy.id}/dispose`, 'POST', { new_status: status }));
+  const menuAt = (name, items) => DD.menu(sheet.el.querySelector(`[data-act="${name}"]`), items);
+  const addCopy = finish => after(async () => {
+    await request('/api/collection', 'POST', { printing_id: row.printing_id, finish });
+    DD.toast(`Added a ${finish} copy of ${row.name}`);
+  });
+  const open = url => window.open(url, '_blank', 'noopener');
+
+  function act(name, { copy }) {
+    if (name.startsWith('status-')) return dispose(copy, name.slice('status-'.length));
+    const owned = copies.filter(c => c.status === 'owned');
+    const mark = status => (owned.length === 1 ? dispose(owned[0], status)
+      : menuAt('sell', owned.map(c => ({ label: `#${c.id} · ${c.finish} · ${c.condition}`, onSelect: () => dispose(c, status) }))));
+    const want = () => after(async () => {
+      await request('/api/wishlist', 'POST', { name: row.name, set_code: row.set_code, collector_number: row.cn });
+      DD.toast(`${row.name} is on your wishlist`);
+    });
+    const actions = {
+      receive: () => after(() => request(`/api/collection/${copy.id}/receive`, 'POST')),
+      delete: () => confirm(`Delete copy #${copy.id}? This cannot be undone.`)
+        && after(() => request(`/api/collection/${copy.id}?confirm=true`, 'DELETE')),
+      go: () => { location.href = DD.card.copyOf(copies.find(c => c.id === copy.id)).where.href; },
+      'add-one': () => {
+        const finishes = JSON.parse(detail.finishes || '["nonfoil"]');
+        if (finishes.length === 1) return addCopy(finishes[0]);
+        return menuAt('add-one', finishes.map(f => ({ label: f, onSelect: () => addCopy(f) })));
+      },
+      'want-one': want,
+      want,
+      tcg: () => open(DD.ctable.sfUrl(card)),
+      ck: () => open(DD.ctable.ckUrl(card)),
+      cksell: () => open(`https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bsearch%5D=mtg_advanced&filter%5Bname%5D=${encodeURIComponent(row.name)}`),
+      tcglist: () => open(DD.ctable.sfUrl(card)),
+      marklisted: () => mark('listed'),
+      marksold: () => mark('sold'),
+    };
+    // Moving a copy, editing it and re-reading its photo are the card page's.
+    const run = actions[name] || (() => { location.href = `/card/${setCn}`; });
+    return run();
+  }
+
+  sheet = DD.card.sheet.open(card, {
+    copies: () => copies.map(DD.card.copyOf),
+    history: () => history,
+    flavor: () => (detail.flavor_text ? [detail.flavor_text] : null),
+    act,
+  }, { opener });
+}
+
+// ── Wiring ──
+byId('q').addEventListener('input', e => { state.q = e.target.value; draw(); });
+byId('view').addEventListener('click', e => {
+  const button = e.target.closest('[data-view]');
+  if (button) choose('view', button.dataset.view);
+});
+byId('viewmore').addEventListener('click', () => DD.menu(byId('viewmore'), [
+  { heading: 'Group by' },
+  ...GROUPS.map(([k, label]) => ({ label, checked: state.group === k, onSelect: () => choose('group', k) })),
+  '-', { heading: 'Sort by' },
+  ...SORTS.map(([k, label]) => ({ label, checked: state.sort === k, onSelect: () => sortBy(k, k === 'price' ? 'desc' : 'asc') })),
+]));
+byId('cards').addEventListener('click', e => {
+  const t = e.target;
+  const head = t.closest('.chead [data-sort]');
+  if (head) return sortBy(head.dataset.sort, state.sort === head.dataset.sort && state.dir === 'asc' ? 'desc' : 'asc');
+  if (t.closest('a')) return;
+  if (t.closest('[data-undo]')) return openUndo();
+  if (t.closest('[data-reset]')) return search('');
+  const term = t.closest('[data-q]');
+  if (term) return search(term.dataset.q);
+  const row = t.closest('[data-i]');
+  if (row) return openCard(rows[row.dataset.i], row);
+});
+byId('cards').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('[data-i]')) e.target.click();
+});
 
 async function load() {
-  if (!batchId) {
-    document.getElementById('detail-view').innerHTML = '<div class="error-msg">Invalid batch URL. Expected /batches/:id</div>';
-    return;
-  }
-  const [batchRes, decksRes] = await Promise.all([
-    fetch(`/api/batches/${batchId}/cards`),
-    fetch('/api/decks'),
-  ]);
-  if (!batchRes.ok) {
-    document.getElementById('detail-view').innerHTML = '<div class="error-msg">Batch not found</div>';
-    return;
-  }
-  const data = await batchRes.json();
-  currentBatch = data.batch;
-  currentCards = data.cards;
-  currentPhotos = data.photos;
-  decks = await decksRes.json();
-  render();
+  const [found, allDecks] = await Promise.all([request(`${api}/cards`), request('/api/decks')]);
+  batch = found.batch;
+  rows = lines(found.cards);
+  photos = found.photos;
+  decks = allDecks;
+  drawHead();
+  draw();
 }
 
-function render() {
-  const view = document.getElementById('detail-view');
-  const b = currentBatch;
-  const date = b.created_at ? new Date(b.created_at).toLocaleString() : 'Unknown';
-  const name = b.name || `Batch #${b.id}`;
-  const typeLabel = TYPE_LABELS[b.batch_type] || b.batch_type;
-  const typeColor = TYPE_COLORS[b.batch_type] || '#888';
-
-  document.title = `${name} - MTG Collection`;
-
-  let infoItems = [];
-  infoItems.push(`<span class="info-item">Type: <b><span style="color:${typeColor}">${esc(typeLabel)}</span></b></span>`);
-  if (b.product_type) infoItems.push(`<span class="info-item">Product: <b>${esc(b.product_type.replace(/_/g, ' '))}</b></span>`);
-  if (b.set_code) infoItems.push(`<span class="info-item">Set: <b>${esc(b.set_code.toUpperCase())}</b></span>`);
-  if (b.notes) infoItems.push(`<span class="info-item">Notes: <b>${esc(b.notes)}</b></span>`);
-
-  let assignHtml = '';
-  if (b.deck_id) {
-    const deck = decks.find(d => d.id === b.deck_id);
-    const deckName = deck ? deck.name : `Deck #${b.deck_id}`;
-    assignHtml = `<div class="assign-status">Assigned to: ${esc(deckName)} (${esc(b.deck_zone || 'mainboard')})</div>`;
-  } else {
-    let deckOptions = '<option value="">Select a deck...</option>';
-    for (const d of decks) {
-      deckOptions += `<option value="${d.id}">${esc(d.name)}${d.format ? ` (${esc(d.format)})` : ''}</option>`;
-    }
-    assignHtml = `
-      <label>Assign to Deck</label>
-      <div class="assign-row">
-        <select id="assign-deck-select">${deckOptions}</select>
-        <select id="assign-zone-select">
-          <option value="mainboard">Mainboard</option>
-          <option value="sideboard">Sideboard</option>
-          <option value="commander">Commander</option>
-        </select>
-        <button onclick="assignDeck()">Assign</button>
-      </div>`;
-  }
-
-  let cardsHtml = '';
-  for (const c of currentCards) {
-    const img = c.image_uri || '/static/card_back.jpeg';
-    cardsHtml += `
-      <div class="card-item">
-        <img src="${esc(img)}" alt="${esc(c.name)}" loading="lazy">
-        <div class="card-info">
-          <div class="card-name" title="${esc(c.name)}">${esc(c.name)}</div>
-          <div class="card-set">${esc((c.set_code || '').toUpperCase())} #${esc(c.collector_number || '')}</div>
-        </div>
-      </div>`;
-  }
-
-  let reverseHtml = '';
-  if (b.batch_type === 'deck_acquire') {
-    const n = currentCards.length;
-    reverseHtml = `
-      <div class="reverse-section">
-        <label>Remove from collection</label>
-        <div style="margin-top:8px">
-          <button class="danger" onclick="reverseConfirm()">Remove these ${n} card(s) from my collection</button>
-        </div>
-      </div>`;
-  }
-
-  let photosHtml = '';
-  if (currentPhotos.length) {
-    photosHtml = '<div class="photos-section">' + currentPhotos.map(n => {
-      const href = '/api/source-image/' + encodeURIComponent(n);
-      return `<a href="${esc(href)}"><img class="batch-photo" src="${esc(href)}" alt="Scan photo ${esc(n)}" loading="lazy"></a>`;
-    }).join('') + '</div>';
-  }
-
-  view.innerHTML = `
-    <div class="detail-header">
-      <a href="/batches" style="text-decoration:none"><button class="secondary" style="padding:4px 12px;font-size:0.8rem;">&larr; Back</button></a>
-      <h2>${esc(name)}</h2>
-      <span class="detail-meta">${esc(date)} &mdash; ${currentCards.length} card(s)</span>
-    </div>
-    <div class="detail-info">${infoItems.join('')}</div>
-    <div class="assign-section">${assignHtml}</div>
-    ${reverseHtml}
-    <div id="detail-messages"></div>
-    ${photosHtml}
-    <div class="cards-grid">${cardsHtml}</div>`;
-}
-
-async function assignDeck() {
-  const deckId = document.getElementById('assign-deck-select').value;
-  const zone = document.getElementById('assign-zone-select').value;
-  if (!deckId) return;
-
-  try {
-    const resp = await fetch(`/api/batches/${currentBatch.id}/assign-deck`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deck_id: parseInt(deckId), deck_zone: zone }),
-    });
-    const data = await resp.json();
-    if (!resp.ok) {
-      showError(data.error || 'Assignment failed');
-      return;
-    }
-    currentBatch.deck_id = parseInt(deckId);
-    currentBatch.deck_zone = zone;
-    showSuccess(`Assigned ${data.assigned} card(s) to deck`);
-    render();
-  } catch (e) {
-    showError('Network error: ' + e.message);
-  }
-}
-
-async function reverseConfirm() {
-  const n = currentCards.length;
-  if (!confirm(`Remove all ${n} card(s) added by this batch? The cards are deleted from your collection. This cannot be undone.`)) {
-    return;
-  }
-  try {
-    const resp = await fetch(`/api/batches/${currentBatch.id}`, { method: 'DELETE' });
-    const data = await resp.json();
-    if (!resp.ok) {
-      showError(data.error || 'Reversal failed');
-      return;
-    }
-    window.location.href = '/batches';
-  } catch (e) {
-    showError('Network error: ' + e.message);
-  }
-}
-
-function showError(msg) {
-  const el = document.getElementById('detail-messages');
-  const div = document.createElement('div');
-  div.className = 'error-msg';
-  div.textContent = msg;
-  el.appendChild(div);
-  setTimeout(() => div.remove(), 10000);
-}
-
-function showSuccess(msg) {
-  const el = document.getElementById('detail-messages');
-  const div = document.createElement('div');
-  div.className = 'success-msg';
-  div.textContent = msg;
-  el.appendChild(div);
-  setTimeout(() => div.remove(), 10000);
-}
-
-load();
+load().catch(e => {
+  byId('cards').innerHTML = `<div class="empty"><p>Batch not loaded: ${DD.esc(e.message)}</p><a class="btn" href="/batches">All batches</a></div>`;
+  throw e;
+});
 </script>
 </body>
 </html>

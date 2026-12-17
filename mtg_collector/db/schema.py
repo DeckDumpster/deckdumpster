@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 66
+SCHEMA_VERSION = 67
 
 
 class SchemaIntegrityError(Exception):
@@ -342,7 +342,8 @@ CREATE TABLE IF NOT EXISTS batches (
     notes TEXT,
     order_id INTEGER REFERENCES orders(id),
     created_at TEXT NOT NULL,
-    completed_at TEXT
+    completed_at TEXT,
+    opened_sealed TEXT              -- JSON: what opening took from the sealed collection, for undo
 );
 CREATE INDEX IF NOT EXISTS idx_batches_type ON batches(batch_type);
 CREATE INDEX IF NOT EXISTS idx_batches_order ON batches(order_id);
@@ -1374,6 +1375,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v64_to_v65(conn)
         if current < 66:
             _migrate_v65_to_v66(conn)
+        if current < 67:
+            _migrate_v66_to_v67(conn)
 
     # Record schema version
     conn.execute(
@@ -3490,6 +3493,20 @@ def _migrate_v63_to_v64(conn: sqlite3.Connection):
 def _migrate_v64_to_v65(conn: sqlite3.Connection):
     """Give cubes metadata.  A cube with no rows has none: every existing cube."""
     conn.executescript(CUBE_METADATA_SQL)
+
+
+def _migrate_v66_to_v67(conn: sqlite3.Connection):
+    """Give a batch its own record of the sealed entry it opened.  A cracked
+    Jumpstart booster kept it in the notes, which are the person's to edit."""
+    if "opened_sealed" not in {row[1] for row in conn.execute("PRAGMA table_info(batches)")}:
+        conn.execute("ALTER TABLE batches ADD COLUMN opened_sealed TEXT")
+    conn.execute(
+        """UPDATE batches SET notes = NULL, opened_sealed = json_object(
+               'entry_id', json_extract(notes, '$.sealed_collection_id'))
+           WHERE batch_type = 'jumpstart_crack'
+             AND CASE WHEN json_valid(notes)
+                 THEN json_extract(notes, '$.sealed_collection_id') END IS NOT NULL"""
+    )
 
 
 def _migrate_v65_to_v66(conn: sqlite3.Connection):

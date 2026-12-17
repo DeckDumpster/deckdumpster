@@ -5,5 +5,5 @@
 #   pull_requests: []
 
 description: >
-  I search type:corner, open a batch, and click Back. The batch list comes
-  back with my batches.
+  I search type:corner, open a batch, and follow the "Batches" breadcrumb.
+  The batch list comes back with my batches.

@@ -6,6 +6,12 @@
 
 description: >
   When I click into batch "Wednesday evening scan" (already assigned to
-  "Bolt Tribal"), I see a green "Assigned to: Bolt Tribal (sideboard)"
-  status message instead of deck/zone dropdowns and an Assign button.
-  No assignment controls are available.
+  "Bolt Tribal"), I see "In Bolt Tribal · sideboard" under the heading
+  and no button to put it in a deck.
+start_page: /batches
+involves:
+  - "batch card 'Wednesday evening scan' in list view"
+  - ".deckline showing 'In Bolt Tribal · sideboard'"
+  - "no 'Put in a deck…' button"
+fixture_data:
+  assigned_batch: "Batch 1 'Wednesday evening scan' assigned to deck 'Bolt Tribal' zone 'sideboard'"
