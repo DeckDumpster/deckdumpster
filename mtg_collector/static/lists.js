@@ -34,7 +34,7 @@
     const symbols = [...main, ...all.map(([c]) => c).filter(c => !main.includes(c))].map(c =>
       `<i class="ms ms-${c.toLowerCase()} ms-cost${main.includes(c) ? '' : ' splash'}"></i>`).join('');
     const title = all.map(([c, n]) => `${COLOUR[c]} ${n}`).join(', ') || 'No coloured cards';
-    return `<span class="lead" title="${esc(title)}">${symbols || '<span class="nocol">—</span>'}</span>`;
+    return `<span class="lead pips" title="${esc(title)}">${symbols || '<span class="nocol">—</span>'}</span>`;
   };
 
   const thisYear = new Date().getFullYear();
@@ -158,7 +158,7 @@
       cards: c => c.card_count,
       facts: containerFacts('cube'),
       actions: () => [{ label: 'New cube', primary: true, onSelect: () => newCube() }],
-      lead: c => c.source_rule ? `<span class="lead" title="${esc(c.source_rule.set_name)}"><i class="ss ss-${esc(DD.keyrune(c.source_rule.set_code))}"></i></span>` : colourLead(c.colours),
+      lead: c => c.source_rule ? `<span class="lead pips" title="${esc(c.source_rule.set_name)}"><i class="ss ss-${esc(DD.keyrune(c.source_rule.set_code))}"></i></span>` : colourLead(c.colours),
       groups: {
         none: oneGroup('All cubes'),
         kind: { label: 'Kind', key: c => c.source_rule ? 'rule' : 'packs', order: () => ['rule', 'packs'], name: k => k === 'rule' ? 'Set cubes' : 'Pack cubes' },
