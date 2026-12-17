@@ -124,6 +124,15 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .sheet .foot { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-4); }
 @media (min-width: 600px) { .scrim { align-items: center; } .sheet { border-radius: var(--radius-lg); } .sheet .grab { display: none; } }
 
+/* The empty state emptyState() (shared.js) writes: what is absent, then the one action
+   that fills it. No page or other stylesheet restyles it. */
+.empty-state { text-align: center; padding: var(--space-12) var(--space-6); color: var(--text-muted); font-size: var(--text-md); list-style: none; }
+.empty-state p { margin: 0; }
+.empty-state .empty-state-action { display: inline-block; margin-top: var(--space-4); padding: var(--space-2) 14px;
+  border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent); color: var(--accent-ink);
+  font: var(--weight-strong) var(--text-sm)/1.2 var(--font); text-decoration: none; cursor: pointer; }
+@media (hover: hover) { .empty-state .empty-state-action:hover { background: var(--accent-hover); border-color: var(--accent-hover); } }
+
 /* ── Stat tile, empty state, toast ───────────────────────── */
 .stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); }
 .stat .v { font-size: var(--text-2xl); font-weight: var(--weight-strong); line-height: var(--leading-tight); }

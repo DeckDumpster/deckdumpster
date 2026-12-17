@@ -4,10 +4,6 @@
 script of ours such a page loads; `tokens.css` and `vendor/` are outside it. Today's
 pages do not load `tokens.css`, so each comes under the lint when it is rebuilt.
 
-In the sheets and scripts shared with pages not yet rebuilt (`SHARED`), a `var()` fallback
-for a token `tokens.css` defines is not reported: it never paints on a page that loads the
-tokens, and is what the other pages show.
-
 It reads stylesheets, `<style>` blocks, `style` attributes, and the markup and style
 assignments that scripts write. `test_design_lint.py` runs it over the tree, so it runs
 wherever the unit tier does (`deploy/ci.sh`).
@@ -55,10 +51,6 @@ HEX = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])"
 COLOUR_FUNCTION = re.compile(r"(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)?", re.I)
 WORD = re.compile(r"(?<![\w#.-])[a-zA-Z]+(?![\w(-])")
 
-#: Loaded by rebuilt pages and by pages that load no tokens.
-SHARED = {"shared.css", "site-header.css", "shared.js", "card-entry.css"}
-#: `var(--name, fallback)`, the fallback holding no function of its own.
-_FALLBACK = re.compile(r"var\(\s*(--[\w-]+)\s*,[^()]*\)")
 #: A value the script computes (`${...}`): allowed alone, not with a unit of its own.
 HOLE = "¤"
 #: SVG and HTML attributes that paint without CSS.
@@ -85,14 +77,9 @@ class Finding:
 def lint(static_dir: Path) -> list[Finding]:
     """Every literal in every file the lint covers, in file and line order."""
     findings = set()
-    tokens = static_dir / TOKENS
-    defined = set(re.findall(r"(--[\w-]+)\s*:", _blank_comments(tokens.read_text()))) if tokens.exists() else set()
     for path in sorted(covered(static_dir)):
         name = path.relative_to(static_dir).as_posix()
         text = path.read_text(encoding="utf-8-sig")
-        if name in SHARED:
-            text = _FALLBACK.sub(
-                lambda m: f"var({m[1]}{chr(10) * m[0].count(chr(10))})" if m[1] in defined else m[0], text)
         for line, kind, literal in _READERS[path.suffix](text):
             findings.add(Finding(name, line, kind, literal))
     return sorted(findings)

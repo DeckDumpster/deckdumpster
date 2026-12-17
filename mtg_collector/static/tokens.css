@@ -75,7 +75,7 @@
   --rarity-mythic:   #ec5a3f;
 
   /* card frame: every card image wears a 2px edge, rarity at the top fading to the set edge at the bottom.
-     Values are the site's own (shared.js RARITY_COLORS), kept so cards look as they do today. */
+     Values are the site's own, kept so cards look as they always have. */
   --frame-common:   #111111;
   --frame-uncommon: #6a6a6a;
   --frame-rare:     #c9a816;

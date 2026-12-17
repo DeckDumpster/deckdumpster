@@ -1,31 +1,30 @@
-/* The card-entry field's dropdown (card-entry.js). Every page shows the same one.
-   Its colours and sizes are --ac-* where shared.css sets them, else the design tokens. */
+/* The card-entry field's dropdown (card-entry.js). Every page shows the same one. */
 .card-entry { position: relative; }
 .ac-dropdown {
   display: none; position: absolute; top: 100%; left: 0; right: 0;
-  background: var(--ac-bg, var(--surface)); border: 1px solid var(--ac-line, var(--border)); border-top: none;
-  border-radius: 0 0 var(--ac-radius, var(--radius)) var(--ac-radius, var(--radius)); max-height: 260px; overflow-y: auto;
-  z-index: 100; box-shadow: 0 4px 12px var(--ac-shadow, var(--shadow)); text-align: left;
+  background: var(--surface); border: 1px solid var(--border); border-top: none;
+  border-radius: 0 0 var(--radius) var(--radius); max-height: 260px; overflow-y: auto;
+  z-index: 100; box-shadow: 0 4px 12px var(--shadow); text-align: left;
 }
 .ac-dropdown.open { display: block; }
 .ac-item {
-  padding: 6px 12px; cursor: pointer; font-size: var(--ac-size, var(--text-sm));
+  padding: 6px 12px; cursor: pointer; font-size: var(--text-sm);
   display: flex; justify-content: space-between; align-items: center;
 }
-.ac-item:hover, .ac-item.active { background: var(--ac-line, var(--surface-2)); }
-.ac-item .ac-label { color: var(--ac-text, var(--text)); }
-.ac-item .ac-hint { color: var(--ac-muted, var(--text-muted)); font-size: var(--ac-small, var(--text-xs)); margin-left: 12px; white-space: nowrap; }
-.ac-item .ac-cat { color: var(--ac-accent, var(--accent)); font-size: var(--ac-tiny, var(--text-xs)); text-transform: uppercase; margin-left: 8px; }
+.ac-item:hover, .ac-item.active { background: var(--surface-2); }
+.ac-item .ac-label { color: var(--text); }
+.ac-item .ac-hint { color: var(--text-muted); font-size: var(--text-xs); margin-left: 12px; white-space: nowrap; }
+.ac-item .ac-cat { color: var(--accent); font-size: var(--text-xs); text-transform: uppercase; margin-left: 8px; }
 .ac-item.ac-card { justify-content: flex-start; gap: 8px; }
-.ac-img { width: 30px; height: 42px; flex: none; object-fit: cover; border-radius: var(--ac-img-radius, var(--radius-sm)); }
+.ac-img { width: 30px; height: 42px; flex: none; object-fit: cover; border-radius: var(--radius-sm); }
 .ac-text { display: flex; flex-direction: column; min-width: 0; }
 .ac-card .ac-label, .ac-set { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ac-meta { display: flex; flex-wrap: wrap; column-gap: 8px; color: var(--ac-muted, var(--text-muted)); font-size: var(--ac-small, var(--text-xs)); min-width: 0; }
+.ac-meta { display: flex; flex-wrap: wrap; column-gap: 8px; color: var(--text-muted); font-size: var(--text-xs); min-width: 0; }
 .ac-owned { white-space: nowrap; }
 .ac-actions { display: flex; flex: none; flex-direction: column; gap: 4px; margin-left: auto; }
 .ac-action {
-  padding: 2px 8px; border: 1px solid var(--ac-line, var(--border)); border-radius: var(--ac-btn-radius, var(--radius-sm)); background: var(--ac-btn-bg, var(--surface-2));
-  color: var(--ac-text, var(--text)); font-size: var(--ac-small, var(--text-xs)); white-space: nowrap; cursor: pointer;
+  padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2);
+  color: var(--text); font-size: var(--text-xs); white-space: nowrap; cursor: pointer;
 }
-.ac-action:hover { border-color: var(--ac-accent, var(--accent)); }
-.ac-note { padding: 6px 12px; color: var(--ac-muted, var(--text-muted)); font-size: var(--ac-note-size, var(--text-xs)); }
+.ac-action:hover { border-color: var(--accent); }
+.ac-note { padding: 6px 12px; color: var(--text-muted); font-size: var(--text-xs); }

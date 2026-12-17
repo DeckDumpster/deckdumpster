@@ -1,4 +1,4 @@
-/* shared.js — Common utility functions for all pages. */
+/* shared.js — formatting and escaping helpers, and the empty state's markup. */
 
 /** Format a numeric value as USD with thousands separators (e.g. 3667.51 → "$3,667.51").
     Returns "$0.00" for null/undefined/NaN inputs. */
@@ -35,30 +35,4 @@ function parseJsonField(val) {
   if (!val) return [];
   if (Array.isArray(val)) return val;
   try { return JSON.parse(val); } catch { return []; }
-}
-
-/** Convert mana cost string like {U}{B}{1} to mana-font icon HTML. */
-function renderMana(cost) {
-  if (!cost) return '';
-  return cost.replace(/\{([^}]+)\}/g, (_, sym) => {
-    const cls = sym.toLowerCase().replace(/\//g, '');
-    return `<i class="ms ms-${cls} ms-cost ms-shadow"></i>`;
-  });
-}
-
-/** Rarity → CSS color for border gradients: the frame tokens where a page loads them. */
-const RARITY_COLORS = {
-  common: 'var(--frame-common, #111)', uncommon: 'var(--frame-uncommon, #6a6a6a)',
-  rare: 'var(--frame-rare, #c9a816)', mythic: 'var(--frame-mythic, #d4422a)',
-};
-function getRarityColor(rarity) { return RARITY_COLORS[rarity] || RARITY_COLORS.common; }
-
-/** Card layouts that support front/back images. */
-const DFC_LAYOUTS = ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token', 'art_series'];
-
-/** Build a Card Kingdom URL for a card object. */
-function getCkUrl(card) {
-  if (card.ck_url) return card.ck_url;
-  const ckSearch = encodeURIComponent(card.name.split(' // ')[0]);
-  return `https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D=${ckSearch}`;
 }
