@@ -16,12 +16,12 @@ def steps(harness):
     harness.wait_for_text("Judith, Carnage Connoisseur")
     # Verify batch metadata is shown
     harness.assert_text_present("Corner")
-    harness.assert_text_present("4 card(s)")
+    harness.assert_text_present("4 cards")
     # Verify other cards are listed
     harness.assert_text_present("Orazca Puzzle-Door")
     harness.screenshot("detail_view")
-    # Click the Back button to return to list
-    harness.click_by_text("Back")
+    # Back to the list
+    harness.click_by_selector(".crumb a[href='/batches']")
     # Verify we're back on the list view
     harness.wait_for_text("Wednesday evening scan")
     harness.screenshot("final_state")
