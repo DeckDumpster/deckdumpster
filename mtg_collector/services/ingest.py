@@ -37,6 +37,7 @@ from mtg_collector.services.order_resolver import (
     compare_to_stored,
     resolve_orders,
 )
+from mtg_collector.tenancy import images as image_store
 from mtg_collector.utils import normalize_condition, normalize_finish
 
 #: Batches whose cards can be taken back out by deleting the batch.
@@ -522,6 +523,14 @@ def require_batch(repo: BatchRepository, batch_id: int) -> dict:
     if not batch:
         raise IngestError("Batch not found", 404)
     return batch
+
+
+def batch_photos(conn, tenant_id, batch_id: int) -> list[str]:
+    """The names of the stored photos the batch's cards were read from."""
+    # A legacy row still holds a path; only a bare name can have an object.
+    return [n for n in BatchRepository(conn).source_images(batch_id)
+            if "/" not in n and "\\" not in n
+            and image_store.exists(tenant_id, "source", n)]
 
 
 def update_batch(conn, batch_id: int, data: dict) -> bool:
