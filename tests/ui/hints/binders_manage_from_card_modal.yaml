@@ -1,7 +1,7 @@
 start_page: /collection
 involves:
-  - card detail modal for an unassigned card
-  - '"Add to Binder" dropdown in Copies section'
+  - card sheet and copy sheet for an unassigned card
+  - '"Put in…" on the copy sheet, then "Add to binder"'
 fixture_data:
   card_name: "Bonny Pall"
   target_binder: "Trade Binder"

@@ -42,7 +42,10 @@
   const STATUS_LABEL = { owned: 'Owned', ordered: 'On order', listed: 'Listed', lost: 'Lost' };
   const CONDITION = { NM: 'Near Mint', LP: 'Lightly Played', MP: 'Moderately Played', HP: 'Heavily Played', D: 'Damaged' };
   const FINISH = { nonfoil: ['N', 'Non-foil'], foil: ['F', 'Foil'], etched: ['E', 'Etched'] };
-  const SERIES = [['tcgplayer_normal', 'TCGplayer market', 'TCG', 1], ['cardkingdom_buylist_normal', 'Card Kingdom buys at', 'CK buys', 2]];
+  // Colour is the store (1, 2); a foil series is the same colour, dashed (3, 4).
+  const SERIES = [['tcgplayer_normal', 'TCGplayer market', 'TCG', 1], ['cardkingdom_buylist_normal', 'Card Kingdom buys at', 'CK buys', 2],
+    ['tcgplayer_foil', 'TCGplayer foil', 'TCG foil', 3], ['cardkingdom_buylist_foil', 'Card Kingdom buys foil at', 'CK buys foil', 4]];
+  const STORES = [['tcgplayer_', 'TCGplayer'], ['cardkingdom_', 'Card Kingdom']];
   const RANGES = [['3M', 3], ['6M', 6], ['All', 0]];
 
   const arr = v => Array.isArray(v) ? v : JSON.parse(v || '[]');
@@ -65,9 +68,9 @@
     cost: (manaCost, mv) => manaCost ? ql(`m:${manaCost.split(' // ')[0]}`, DD.cost(manaCost), 'qcost') + (mv != null ? ` ${ql(`mv=${mv}`, `<span class="mv num">${esc(mv)}</span>`)}` : '') : '',
     // Every word of the type line, supertypes and subtypes alike.
     type: line => line.split(/(\s+|—)/).map(w => /^[\w'’-]+$/.test(w) ? ql(`t:${w.toLowerCase()}`, esc(w)) : esc(w)).join(''),
-    setmark: c => `<span class="setmark r-${esc(c.rarity)}">${ql(`r:${c.rarity}`, `<i class="ss ss-${esc(c.set_code)} ss-fw"></i>`)}${ql(`s:${c.set_code}`, esc(c.set))} ${ql(`s:${c.set_code} cn:${c.cn}`, esc(c.cn))}</span>`,
+    setmark: c => `<span class="setmark r-${esc(c.rarity)}">${ql(`r:${c.rarity}`, `<i class="ss ss-${esc(DD.keyrune(c.set_code))} ss-fw"></i>`)}${ql(`s:${c.set_code}`, esc(c.set))} ${ql(`s:${c.set_code} cn:${c.cn}`, esc(c.cn))}</span>`,
     set: c => ql(`s:${c.set_code}`, esc(c.set_name)),
-    rarity: r => r && ql(`r:${r}`, esc(r[0].toUpperCase() + r.slice(1))),
+    rarity: r => r ? ql(`r:${r}`, esc(r[0].toUpperCase() + r.slice(1))) : '',
     treatments: c => TREAT.filter(([t]) => t(c)).map(([, short, , q]) => ql(q, short, 'tag')).join(''),
     artist: a => a ? ql(term('a', a), esc(a)) : '',
     finish: f => ql(f === 'nonfoil' ? 'not:foil' : `is:${f}`, f === 'nonfoil' ? 'non-foil' : esc(f)),
@@ -103,7 +106,9 @@
         <dt>Where</dt><dd>${whereText}</dd>
         <dt>Finish</dt><dd>${finish ?? esc(FINISH[c.finish][1])}</dd>
         <dt>Condition</dt><dd>${esc(CONDITION[c.cond] || c.cond)}</dd>
+        ${c.order ? `<dt>Order</dt><dd><a href="/orders/${esc(c.order.id)}">${esc(c.order.label)}</a></dd>` : ''}
         ${c.paid != null ? `<dt>Paid</dt><dd class="num">${money(c.paid)}</dd>` : ''}
+        ${c.sale != null ? `<dt>Sold for</dt><dd class="num">${money(c.sale)}</dd>` : ''}
         <dt>Worth</dt><dd class="num">${money(card.tcg)} <span class="muted">TCGplayer market</span></dd>
         ${facts}
       </dl>
@@ -160,12 +165,10 @@
     const from = months ? last - months * 30.4 * 864e5 : 0;
     const ser = have.map(([k, name, short, n]) => ({ name, short, n, pts: H[k].map(([d, v]) => [+new Date(d), v, d]).filter(([t]) => t >= from) }))
       .filter(s => s.pts.length);
-    // A source is missing when neither finish of it has a price.
-    const source = k => k.replace(/_(normal|foil)$/, '');
-    const missing = SERIES.filter(([k]) => !have.some(h => source(h[0]) === source(k))).map(s => s[1]);
+    const missing = STORES.filter(([store]) => !have.some(s => s[0].startsWith(store))).map(s => s[1]);
     // A legend for two series; one series is named by this caption.
     box.innerHTML = `<div class="serieskey">${ser.length > 1 ? ser.map(s => `<span><i class="k${s.n}"></i>${s.name}</span>`).join('') : esc(ser[0].name)}
-        ${missing.length ? `<span>No ${missing.map(m => m.split(' ').slice(0, 2).join(' ')).join(' or ')} prices for this printing</span>` : ''}
+        ${missing.length ? `<span>No ${missing.join(' or ')} prices for this printing</span>` : ''}
         ${last - first < 60 * 864e5 ? `<span>Tracked since ${new Date(first).toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>` : ''}</div>
       <div class="chart"></div>
       <details><summary>Show as a table</summary>${priceTable(ser)}</details>`;
@@ -400,6 +403,8 @@
     const href = id && `/${{ deck: 'decks', cube: 'cubes', binder: 'binders', box: 'boxes', order: 'orders' }[kind]}/${id}`;
     const cond = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'D' }[c.condition] || c.condition;
     return { id: c.id, finish: c.finish, cond, status: c.status, where: { kind, name, href }, paid: c.purchase_price, seller: c.seller_name,
+      sale: c.sale_price,
+      order: c.order_id && { id: c.order_id, label: `${c.seller_name || ''} #${c.order_number || ''}${c.order_date ? ` (${c.order_date})` : ''}` },
       allowed_statuses: c.allowed_statuses, status_allows_delete: c.status_allows_delete };
   }
 

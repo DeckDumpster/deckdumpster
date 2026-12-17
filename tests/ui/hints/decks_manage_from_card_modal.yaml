@@ -1,7 +1,7 @@
 start_page: /collection
 involves:
-  - card detail modal for an unassigned card
-  - '"Add to Deck" dropdown in Copies section'
+  - card sheet and copy sheet for an unassigned card
+  - '"Put in…" on the copy sheet, then "Add to deck"'
 fixture_data:
   card_name: "Peerless Recycling"
   target_deck: "Bolt Tribal"

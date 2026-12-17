@@ -12,6 +12,6 @@ def steps(harness):
     harness.wait_for_text("0 results", timeout=10_000)
 
     # Verify no cards are rendered in the grid
-    harness.assert_element_count(".sheet-card", 0)
+    harness.assert_element_count("#vgrid .tile", 0)
 
     harness.screenshot("final_state")

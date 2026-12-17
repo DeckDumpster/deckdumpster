@@ -1,7 +1,7 @@
 start_page: /collection?q=is%3Aunowned
 involves:
-  - 'sortable column headers (.collection-table th[data-col]) — name, type, mana, set, collector_number, price'
-  - 'card name cell (.card-name) in each row'
+  - 'sortable column headers (.ctable .chead [data-sort]) — name, type, mana, set, collector_number, price'
+  - 'card name cell (.nm) in each row'
   - 'status text (#status)'
 fixture_data:
   unowned_total_rows: 7603

@@ -1,7 +1,7 @@
 start_page: /collection
 involves:
-  - card detail modal for Scrawling Crawler
-  - '"Add to Binder" dropdown in Copies section'
+  - card sheet and copy sheet for Scrawling Crawler
+  - '"Put in…" on the copy sheet, then "Add to binder"'
   - unassigned copy can be assigned to Trade Binder
 fixture_data:
   card_name: "Scrawling Crawler"

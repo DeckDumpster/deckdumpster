@@ -358,8 +358,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 @media (max-width: 599px) { .bt .pips .pr { display: none; } }
 
 /* ── Treatment shorthand (BL, SC, EA, FA, IN, P) ─────────── */
-.tag { display: inline-flex; align-items: center; height: 18px; padding: 0 var(--space-1); border-radius: var(--radius-sm); border: 1px solid var(--border);
-  background: var(--surface-2); color: var(--text-muted); font: var(--weight-strong) var(--text-xs) var(--font-mono); letter-spacing: .02em; white-space: nowrap; }
+.tag { display: inline-flex; align-items: center; height: 18px; padding: 0 var(--tag-pad); border-radius: var(--radius-sm); border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text-muted); font: var(--weight-strong) var(--tag-size) var(--font-mono); letter-spacing: .02em; white-space: nowrap; }
 
 /* ── The card sheet (card-parts.js) ──────────────────────── */
 .badge-danger-soft { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }

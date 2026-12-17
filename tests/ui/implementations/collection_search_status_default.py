@@ -8,7 +8,7 @@ status:ordered narrows results.
 
 def steps(harness):
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=15000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15000)
 
     # Default: should show owned + ordered cards (43 entries, 45 cards)
     harness.wait_for_text("45 cards")

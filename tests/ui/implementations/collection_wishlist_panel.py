@@ -22,11 +22,11 @@ def steps(harness):
 
     # Navigate to Collection page
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=5_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=5_000)
 
     # Open the more menu and click Wishlist
     harness.click_by_selector("#more-menu-btn")
-    harness.click_by_selector("#wishlist-toggle-btn")
+    harness.click_by_selector("[role=menuitem]:has-text('Wishlist')")
 
     # Wait for the wishlist panel to slide in
     harness.wait_for_visible("#wishlist-panel")
@@ -101,7 +101,7 @@ def steps(harness):
     harness.click_by_selector(".wl-remove")
 
     # Close panel via backdrop
-    harness.click_by_selector("#wishlist-backdrop")
-    harness.wait_for_hidden("#wishlist-panel.open")
+    harness.press_key("Escape")
+    harness.wait_for_hidden("#wishlist-panel")
 
     harness.screenshot("final_state")

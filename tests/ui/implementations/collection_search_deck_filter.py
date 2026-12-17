@@ -7,7 +7,7 @@ Searches for cards in a specific deck using Scryfall syntax.
 
 def steps(harness):
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=15000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15000)
 
     # Search for cards in the Bolt Tribal deck
     harness.fill_by_placeholder(

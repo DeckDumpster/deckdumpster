@@ -10,7 +10,7 @@ rows but a handful of unowned lotus printings in the card database.
 
 def steps(harness):
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=15000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15000)
 
     # Default search for "lotus" — no owned lotus cards in the fixture
     harness.fill_by_placeholder("Search (e.g. t:creature c:r mv>=3)", "lotus")
@@ -27,6 +27,6 @@ def steps(harness):
     harness.assert_text_present("Lotus Petal")
 
     # Rows are dimmed via the .unowned class
-    harness.assert_visible("tr.unowned")
+    harness.assert_visible(".trow.unowned")
 
     harness.screenshot("final_state")

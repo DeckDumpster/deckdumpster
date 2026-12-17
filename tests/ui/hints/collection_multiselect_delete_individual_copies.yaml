@@ -1,8 +1,8 @@
 start_page: /collection
 involves:
   - "#more-menu-btn opens dropdown"
-  - "#toggle-multiselect-btn enables multi-select (re-fetches with expand=copies)"
-  - "tr[data-idx] input.row-sel-cb checkboxes for selection"
+  - "the Select cards menu item enables multi-select (re-fetches with expand=copies)"
+  - "#vtbody .trow [data-pick] checkboxes for selection"
   - "#sel-delete-btn triggers delete with confirm dialog"
   - "Table re-fetches after delete shows remaining copy"
 fixture_data:

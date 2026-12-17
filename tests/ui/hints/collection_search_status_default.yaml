@@ -2,7 +2,7 @@ start_page: /collection
 involves:
   - 'search input (#search-input)'
   - 'status text (#status) showing entry/card counts'
-  - 'collection table (.collection-table)'
+  - 'collection table (#vtbody .trow)'
 fixture_data:
   owned_cards: 43
   ordered_cards: 5

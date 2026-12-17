@@ -1,7 +1,7 @@
 start_page: /collection
 involves:
   - 'search input (#search-input, placeholder "Search (e.g. t:creature c:r mv>=3)")'
-  - 'collection table rows (tr[data-idx]) in the default table view'
+  - 'collection table rows (#vtbody .trow) in the default table view'
   - 'Price column badges built by buildPriceBadges (SF <tcg> / CK <ck>)'
   - 'foil row carries an "F" finish badge next to the card name'
 fixture_data:

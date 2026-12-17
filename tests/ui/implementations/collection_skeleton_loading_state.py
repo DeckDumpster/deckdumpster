@@ -30,11 +30,11 @@ def steps(harness):
     assert skeleton_cells > 0, "Expected skeleton cells while loading"
 
     # Verify column headers are in the skeleton
-    harness.assert_visible(".collection-table thead")
+    harness.assert_visible(".ctable .chead")
     harness.screenshot("skeleton_visible")
 
     # Wait for real data to replace the skeleton
-    harness.wait_for_visible("#vtbody tr[data-idx]", timeout=10_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=10_000)
 
     # Verify skeleton is gone, replaced by real rows
     final_skeleton = harness.page.locator(".skeleton-row").count()
