@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 65
+SCHEMA_VERSION = 66
 
 
 class SchemaIntegrityError(Exception):
@@ -1372,6 +1372,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v63_to_v64(conn)
         if current < 65:
             _migrate_v64_to_v65(conn)
+        if current < 66:
+            _migrate_v65_to_v66(conn)
 
     # Record schema version
     conn.execute(
@@ -3488,6 +3490,16 @@ def _migrate_v63_to_v64(conn: sqlite3.Connection):
 def _migrate_v64_to_v65(conn: sqlite3.Connection):
     """Give cubes metadata.  A cube with no rows has none: every existing cube."""
     conn.executescript(CUBE_METADATA_SQL)
+
+
+def _migrate_v65_to_v66(conn: sqlite3.Connection):
+    """Record the commander of each commander deck whose lists settle it
+    (DeckRepository.record_commander); no card changes zone."""
+    from mtg_collector.db.models import DeckRepository
+
+    repo = DeckRepository(conn)
+    for row in conn.execute("SELECT id FROM decks WHERE format = 'commander'").fetchall():
+        repo.record_commander(row["id"])
 
 
 def _migrate_v61_to_v62(conn: sqlite3.Connection):
