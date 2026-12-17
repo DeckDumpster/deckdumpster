@@ -87,6 +87,27 @@ def test_import_list_commit_adds_what_the_csv_page_adds_as_one_batch(world):
         ("Counterspell", "owned", None, None), ("Llanowar Elves", "owned", None, None)}
 
 
+def test_get_batch_and_the_batch_page_give_each_card_as_the_card_lists_do(world):
+    batch = _imported(world)
+    shown = world.ok("get_batch", id=batch)
+    paged = world.api("GET", f"/api/batches/{batch}/cards")
+    assert shown["photos"] == paged["photos"] == []
+    by_copy = {c["id"]: c for c in paged["cards"]}
+    for card in shown["cards"]:
+        other = by_copy[card["copy_id"]]
+        for key in ("type_line", "mana_cost", "image_uri", "ck_url"):
+            assert card[key] == other[key]
+        for key in ("ck_price", "tcg_price"):
+            assert other[key] == (None if card[key] is None else str(card[key]))
+    ((price,),) = mcp_world.query(
+        world.db, "SELECT price FROM latest_prices WHERE set_code = 'tmp' AND "
+                  "collector_number = '57' AND source = 'tcgplayer' AND price_type = 'normal'")
+    spell = next(c for c in shown["cards"] if c["name"] == "Counterspell")
+    assert (spell["type_line"], spell["mana_cost"], spell["tcg_price"]) == (
+        "Instant", "{U}{U}", price)
+    assert spell["image_uri"]
+
+
 def test_import_list_takes_corrections_before_committing(world):
     other = world.other["printing_id"]
     corrections = [{"index": 0, "printing_id": None}, {"index": 2, "printing_id": other}]

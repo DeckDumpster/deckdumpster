@@ -4729,14 +4729,16 @@ class BatchRepository:
 
     def get_cards(self, batch_id: int) -> List[Dict[str, Any]]:
         cursor = self.conn.execute(
-            """SELECT c.id, c.printing_id, c.finish, c.condition,
+            f"""SELECT c.id, c.printing_id, c.finish, c.condition,
                       p.set_code, p.collector_number, p.rarity, p.image_uri,
                       card.name, card.type_line, card.mana_cost,
-                      s.set_name
+                      s.set_name,
+                      {_COPY_ENRICH_COLUMNS}
                FROM collection c
                JOIN printings p ON c.printing_id = p.printing_id
                JOIN cards card ON p.oracle_id = card.oracle_id
                JOIN sets s ON p.set_code = s.set_code
+               {_COPY_ENRICH_JOINS}
                WHERE c.batch_id = ?
                ORDER BY card.name""",
             (batch_id,),

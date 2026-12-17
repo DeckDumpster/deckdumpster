@@ -4864,11 +4864,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Batch not found"}, 404)
             return
         cards = repo.get_cards(batch_id)
-        names = repo.source_images(batch_id)
+        for card in cards:
+            # As the deck, binder and box card lists send them: prices as strings.
+            card["tcg_price"] = None if card["tcg_price"] is None else str(card["tcg_price"])
+            card["ck_price"] = None if card["ck_price"] is None else str(card["ck_price"])
+        photos = ingest.batch_photos(conn, self.tenant_id, batch_id)
         conn.close()
-        # A legacy row still holds a path; only a bare name can have an object.
-        photos = [n for n in names if "/" not in n and "\\" not in n
-                  and image_store.exists(self.tenant_id, "source", n)]
         self._send_json({"batch": batch, "cards": cards, "photos": photos})
 
     def _api_batch_delete(self, batch_id: int):
