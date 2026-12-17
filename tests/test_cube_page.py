@@ -726,6 +726,19 @@ def test_nothing_edits_the_cube_until_edit_is_pressed(page):
     assert page.locator(EDITS).count() == 0
 
 
+def test_no_control_is_shown_until_the_cube_has_arrived(page):
+    held = []
+    page.route("**/api/cubes/7", held.append)
+    with page.expect_request("**/api/cubes/7"):
+        page.reload()
+    for control in ("#edit", "#buy", "#more", "#q", '#view [data-view="list"]', "#viewmore"):
+        assert not page.locator(control).is_visible(), control
+
+    held[0].fulfill(status=200, content_type="application/json", body=json.dumps(CUBE))
+    _edit(page)
+    page.wait_for_selector(f"{_row('bolt')} .stepper")
+
+
 def test_edit_turns_compact_into_an_editable_list_and_done_returns(page):
     _edit(page)
     assert page.locator(".ctable").count() == 1
