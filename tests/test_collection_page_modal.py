@@ -174,7 +174,7 @@ def _open_copy(page, copy=5, row=0):
     page.locator(".copysheet").wait_for()
 
 
-def _menu(page, button):
+def _copy_menu(page, button):
     """Open the copy sheet's menu under `button` and return its items."""
     page.locator(f'.copysheet [data-act="{button}"]').click()
     items = page.locator('[role="menu"] [role="menuitem"]')
@@ -182,8 +182,17 @@ def _menu(page, button):
     return items
 
 
+def _serve_json(page, pattern, body):
+    page.route(pattern, lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(body)))
+
+
+def _copy_is(page, **change):
+    _serve_json(page, "**/api/collection/copies?*", [{**COPY, **change}])
+
+
 def _dispose(page, label):
-    _menu(page, "status").filter(has_text=label).click()
+    _copy_menu(page, "status").filter(has_text=label).click()
     page.locator(".dispose-btn").click()
 
 
@@ -226,9 +235,9 @@ def test_a_sold_copy_offers_going_back_to_owned_in_the_copy_sheet(page, monkeypa
     monkeypatch.setitem(COPY, "status_allows_delete", False)
     _open_copy(page)
 
-    assert _menu(page, "status").all_inner_texts() == ["Back to owned"]
+    assert _copy_menu(page, "status").all_inner_texts() == ["Back to owned"]
     page.keyboard.press("Escape")
-    assert "Delete copy…" not in _menu(page, "copymore").all_inner_texts()
+    assert "Delete copy…" not in _copy_menu(page, "copymore").all_inner_texts()
 
 
 def test_the_copy_sheet_offers_exactly_what_the_server_says_a_copy_may_become(page, monkeypatch):
@@ -237,7 +246,7 @@ def test_the_copy_sheet_offers_exactly_what_the_server_says_a_copy_may_become(pa
     monkeypatch.setitem(COPY, "status_allows_delete", False)
     _open_copy(page)
 
-    assert _menu(page, "status").all_inner_texts() == ["Unlist", "Sold"]
+    assert _copy_menu(page, "status").all_inner_texts() == ["Unlist", "Sold"]
 
 
 def _open_detail_copy(page):
@@ -923,7 +932,7 @@ def _sent(page):
 def test_a_status_change_in_the_copy_sheet_sends_the_price_and_note(page, label, status):
     writes = _sent(page)
     _open_copy(page)
-    _menu(page, "status").filter(has_text=re.compile(label, re.I)).click()
+    _copy_menu(page, "status").filter(has_text=re.compile(label, re.I)).click()
     if status == "sold":
         page.locator(".dispose-price").fill("4.50")
     page.locator(".dispose-note").fill("at the shop")
@@ -1053,7 +1062,7 @@ def test_a_change_in_the_modal_updates_the_row_where_the_reader_is(page):
         "() => [...document.querySelectorAll('#vtbody .trow[data-i]:not([data-pending])')]"
         ".some(row => +row.dataset.i > 300)")
     _open_copy(page, row=360)
-    _menu(page, "status").filter(has_text="Listed").click()
+    _copy_menu(page, "status").filter(has_text="Listed").click()
     before = page.evaluate("window.scrollY")
     placed.update(name="Trade binder", kind="binder", id=2)
 
@@ -1108,7 +1117,7 @@ def test_a_change_in_the_modal_redraws_the_grid_where_the_reader_is(page):
         "[...document.querySelectorAll('#vgrid [data-i]')]"
         ".find(el => el.getBoundingClientRect().top > 200).click()")
     page.locator('.copyrow[data-c="5"]').click()
-    _menu(page, "status").filter(has_text="Listed").click()
+    _copy_menu(page, "status").filter(has_text="Listed").click()
     before = page.evaluate("window.scrollY")
     held["image_uri"] = "https://img.test/relisted.jpg"
 
@@ -1404,7 +1413,7 @@ def test_the_copy_sheet_sends_what_each_copy_action_asks(page, act, item, change
     _open_copy(page)
 
     if item:
-        _menu(page, act).filter(has_text=item).click()
+        _copy_menu(page, act).filter(has_text=item).click()
     else:
         page.locator(f'.copysheet [data-act="{act}"]').click()
     if item:
@@ -1418,7 +1427,7 @@ def test_a_sold_copy_is_not_offered_to_another_printing(page):
     _copy_is(page, status="sold", allowed_statuses=["owned"])
     _open_copy(page)
 
-    _menu(page, "copymore").filter(has_text="Change printing").click()
+    _copy_menu(page, "copymore").filter(has_text="Change printing").click()
 
     expect(page.get_by_text("A sold copy can't change printing")).to_be_visible()
     assert page.locator(".printings").count() == 0
