@@ -375,7 +375,7 @@
     if (!COMPLETE) {
       // An idea holds no copies to check against: its list is the plan itself.
       return panel(`${EXPECTED.reduce((s, c) => s + c.quantity, 0)} cards`,
-        scryfall + EXPECTED.map(c => `<div class="row-x"><span>${esc(c.name)}</span><span class="num">${c.quantity}</span>${remove(c)}</div>`).join(''));
+        scryfall + EXPECTED.map(c => `<div class="listrow"><span>${esc(c.name)}</span><span class="num">${c.quantity}</span>${remove(c)}</div>`).join(''));
     }
     const { present, missing, extra } = COMPLETE;
     const block = (title, list, row) => list.length ? `<h3>${title} (${list.length})</h3>${list.map(row).join('')}` : '';
@@ -383,10 +383,10 @@
     const unassigned = missing.flatMap(c => c.locations.filter(free).map(l => l.collection_id));
     return panel(`${present.length}/${present.length + missing.length} present, ${missing.length} missing, ${extra.length} extra`,
       scryfall
-      + block('Present', present, c => `<div class="row-x"><span>${esc(c.name)}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
-      + block('Missing', missing, c => `<div class="row-x"><span>${esc(c.name)} ${c.locations.map(l => `<button type="button" class="tag location-tag" data-reassemble="${l.collection_id}">${esc(where(l))}</button>`).join(' ')}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
+      + block('Present', present, c => `<div class="listrow"><span>${esc(c.name)}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
+      + block('Missing', missing, c => `<div class="listrow"><span>${esc(c.name)} ${c.locations.map(l => `<button type="button" class="tag location-tag" data-reassemble="${l.collection_id}">${esc(where(l))}</button>`).join(' ')}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
       + (unassigned.length ? `<p><button type="button" class="btn" id="reassemble-all" data-reassemble="${unassigned.join(',')}">Reassemble ${unassigned.length} unassigned card${unassigned.length > 1 ? 's' : ''}</button></p>` : '')
-      + block('Extra', extra, c => `<div class="row-x"><span>${esc(c.name)}</span><span class="num">×${c.actual_qty}</span><span></span></div>`));
+      + block('Extra', extra, c => `<div class="listrow"><span>${esc(c.name)}</span><span class="num">×${c.actual_qty}</span><span></span></div>`));
   }
 
   function render() {
@@ -655,14 +655,18 @@
       return;
     }
     const code = s => s.replace('/', ' #').toUpperCase();
-    const f = form('Bling: better printings you own', `<div id="swaps">${swaps.map(s =>
-      `<div class="row-x"><span>${esc(s.name)}</span><span class="num">${esc(code(s.old_set))} → ${esc(code(s.new_set))}</span><span>${s.bling_tags.map(t => `<span class="tag">${esc(t)}</span>`).join(' ')}</span></div>`).join('')}</div>`,
-      `${CANCEL}<button type="button" class="btn btn-primary" id="confirm">Swap ${swaps.length}</button>`);
-    f.q('#confirm').addEventListener('click', act(async () => {
-      f.close();
-      await api(url, 'POST', {});
-      await reload();
-    }));
+    const n = swaps.length;
+    DD.review({
+      title: `Bling: ${n} better ${n === 1 ? 'printing' : 'printings'} you own`,
+      text: 'Each swap puts a fancier free copy in the deck and frees the one it replaces.',
+      verb: 'Swap', ids: swaps.map(s => s.new_id),
+      groups: [{ title: 'Swaps', rows: swaps.map(s => ({ id: s.new_id, name: s.name,
+        what: `<span class="num">${esc(code(s.old_set))} → ${esc(code(s.new_set))}</span> ${s.bling_tags.map(t => `<span class="tag">${esc(t)}</span>`).join(' ')}` })) }],
+      run: async () => {
+        await api(url, 'POST', {});
+        await reload();
+      },
+    });
   }
   const release = () => ask('Release the cards', `Release the cards of "${DECK.name}"? The deck and its expected list stay; its copies become free.`, 'Release', async () => {
     const r = await post('/release');

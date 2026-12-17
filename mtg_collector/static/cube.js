@@ -93,6 +93,10 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const lineUrl = oracleId => `${BASE}/lines/${encodeURIComponent(oracleId)}`;
   const lineOf = oracleId => LINES.find(l => l.oracle_id === oracleId);
 
+  // A copy of another printing than the line asks for: the line's, or with none, the rule's set.
+  const isOther = (line, c, rule) => (line.printing_id ? c.printing_id !== line.printing_id
+    : !!(rule && rule.set_code) && c.set_code !== rule.set_code);
+
   /* ── Counting ──
      A line of qty q is filled by the q lowest copy ids among what the cube holds, held or
      on order; then by ordered copies nothing holds.  A held copy of another printing
@@ -102,8 +106,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const filling = [...line.held, ...line.held_on_order]
       .sort((a, b) => a.copy_id - b.copy_id).slice(0, line.qty);
     const mine = filling.filter(c => owned.has(c.copy_id));
-    const otherCopies = mine.filter(c => line.printing_id ? c.printing_id !== line.printing_id
-      : !!(rule && rule.set_code) && c.set_code !== rule.set_code);
+    const otherCopies = mine.filter(c => isOther(line, c, rule));
     const held = mine.length - otherCopies.length;
     const ordered = filling.length - mine.length
       + Math.min(line.counts.on_order, line.qty - filling.length);
@@ -195,6 +198,11 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       : `<span class="count m-${k} not-phone"><b class="num">0</b> ${l}</span>`).join('')
       + `<span class="of not-phone">${n - total('missing')} of ${n} copies</span>`;
 
+    const free = freePicks().length, missing = total('missing');
+    $('fillnote').hidden = !free;
+    $('fillnote').innerHTML = free
+      ? `<span><b class="num">${free}</b> of the ${missing} missing ${missing === 1 ? 'copy is' : 'copies are'} free in your collection.</span>
+        <button type="button" class="btn" id="fill">Assign ${free === 1 ? 'it' : 'them'}…</button>` : '';
     $('buy').hidden = !buying();
     $('buy').textContent = `Buy ${buying()} missing ▾`;
     $('edit').textContent = S.edit ? 'Done' : 'Edit';
@@ -403,9 +411,34 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     return send('PUT', lineUrl(line.oracle_id), next > 0 ? { qty: next, printing_id: line.printing_id } : { qty: 0 });
   }
   const cut = line => send('PUT', lineUrl(line.oracle_id), { qty: 0 });
-  // The free copy to take for a line: the preferred printing's when one is free.
-  const copyToTake = line => line.free.find(c => c.printing_id === line.printing_id) || line.free[0];
+  // A line's free copies in the order to assign them: the printing it asks for first.
+  const freeOf = line => [...line.free].sort((a, b) => isOther(line, a, CUBE.source_rule) - isOther(line, b, CUBE.source_rule));
   const move = (action, copyId) => send('POST', `${BASE}/${action}`, { copy_ids: [copyId] });
+
+  // Every missing copy the collection has free, at most each line's shortfall.
+  function freePicks() {
+    const rule = CUBE.source_rule;
+    const named = (set, cn) => `${(set || '').toUpperCase()}${cn ? ` #${cn}` : ''}`;
+    return LINES.flatMap(line => freeOf(line).slice(0, Math.min(line.states.missing, line.counts.short)).map(c => ({
+      id: c.copy_id, name: line.name,
+      other: isOther(line, c, rule) ? { got: named(c.set_code, c.collector_number),
+        want: line.printing_id ? named(line.set_code, line.collector_number) : named(rule.set_code) } : null,
+    })));
+  }
+  const assignSheet = () => DD.reviewAssign({
+    text: `Each is in no deck, cube, binder or box. Once ${CUBE.name} holds a copy no deck can take it; Release gives it back.`,
+    note: 'Assign these too. Their lines show as other printing, not held.',
+    picks: freePicks(), missing: total('missing'),
+    run: async ids => {
+      try {
+        await request(`${BASE}/hold`, 'POST', { copy_ids: ids });
+      } finally {  // refused or not, the next sheet counts from the cube as it now is
+        await load();
+      }
+      const left = total('missing');
+      DD.toast(`Assigned ${ids.length} free ${ids.length === 1 ? 'copy' : 'copies'}${left ? `. ${left} still missing` : ''}`);
+    },
+  });
 
   // ── Sheets ──
   function form(heading, body, buttons) {
@@ -462,7 +495,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       : esc(preferred(c));
     const act = (name, label, cls = '') => `<button type="button" class="btn${cls}" data-act="${name}">${label}</button>`;
     const buttons = c.extra ? act('release', 'Release')
-      : (c.counts.short > 0 && c.free.length ? act('take', 'Take') : '')
+      : (c.counts.short > 0 && c.free.length ? act('assign', 'Assign') : '')
         + (S.edit ? `<span class="stepper"><button type="button" data-act="qty-dec" aria-label="One fewer">−</button><span class="num">${c.qty}</span><button type="button" data-act="qty-inc" aria-label="One more">+</button></span>
           ${act('printing', `${esc(preferred(c))} ▾`)}${act('cut', 'Cut', ' btn-danger')}` : '');
     return `<section class="sect cube-sect"><div class="sect-head"><h2>In this cube</h2></div>
@@ -494,7 +527,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         return openCard(c, opener, { set_code, cn });
       }
       if (name === 'printing') return printingSheet(c);
-      if (name === 'take') await move('hold', copyToTake(c).copy_id);
+      if (name === 'assign') await move('hold', freeOf(c)[0].copy_id);
       else if (name === 'release') await move('release', c.copy_id);
       else if (name === 'cut') await cut(c);
       else await step(c, name === 'qty-inc' ? 1 : -1);
@@ -744,6 +777,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     $('edit').addEventListener('click', () => setEdit(!S.edit));
     $('more').addEventListener('click', moreMenu);
     $('buy').addEventListener('click', () => buyMenu($('buy')));
+    $('fillnote').addEventListener('click', e => { if (e.target.closest('#fill')) assignSheet(); });
     $('tabs').addEventListener('click', e => {
       const tab = e.target.closest('[data-tab]');
       if (tab) { S.tab = tab.dataset.tab; render(); }

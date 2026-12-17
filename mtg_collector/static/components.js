@@ -6,6 +6,8 @@
 //   DD.menu(button, items)     a popover, or a sheet on a phone
 //   DD.sheet(content, opener)  a sheet; returns {el, close}
 //   DD.toast(message, {undo})
+//   DD.review({title, text, verb, ids, facts, groups, run})   one action over many copies
+//   DD.reviewAssign({text, note, picks, missing, run})        assigning free copies
 //   DD.money(value)            "$3,667.51", or "—" for no price
 //   DD.money(total, {whole: true})   a summary figure: from $100 up, "$3,668"
 
@@ -219,6 +221,64 @@ const DD = (() => {
     toastTimer = setTimeout(leave, undo ? 7000 : 3000);
   }
 
+  // ── Review sheet: what an action over many copies will do, before it does it.
+  //   ids     every id the action would take
+  //   facts   chosen => [[label, value]], counted again when a box changes
+  //   groups  [{title, box, rows: [{id, name, what}]}], the ones to look at: `what` is
+  //           markup, and `box`, when given, words the box that can leave the group out
+  //   run     async chosen => …; a refusal it throws is shown and the sheet stays
+  function review({ title, text, verb, ids, facts = () => [], groups = [], run }) {
+    const self = sheet(`<div class="review-sheet"><h2>${esc(title)}</h2><p class="muted">${esc(text)}</p><dl class="facts"></dl>
+      ${groups.map((g, i) => `<h3>${esc(g.title)} (${g.rows.length})</h3>
+        ${g.box ? `<label class="leave"><input type="checkbox" data-group="${i}" checked> ${esc(g.box)}</label>` : ''}
+        <div class="rows-scroll">${g.rows.map(r => `<div class="listrow"><span>${esc(r.name)}</span><span class="what">${r.what}</span></div>`).join('')}</div>`).join('')}
+      <p class="err" role="alert"></p>
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-primary" id="confirm"></button></div></div>`);
+    const q = s => self.el.querySelector(s);
+    const chosen = () => {
+      const left = new Set(groups.flatMap((g, i) => (q(`[data-group="${i}"]`)?.checked === false ? g.rows.map(r => r.id) : [])));
+      return ids.filter(id => !left.has(id));
+    };
+    const draw = () => {
+      const now = chosen(), counted = facts(now);
+      q('.facts').hidden = !counted.length;
+      q('.facts').innerHTML = counted.map(([label, value]) => `<dt>${esc(label)}</dt><dd class="num">${esc(value)}</dd>`).join('');
+      q('#confirm').textContent = `${verb} ${now.length}`;
+      q('#confirm').disabled = !now.length;
+    };
+    draw();
+    self.el.addEventListener('change', draw);
+    q('#confirm').addEventListener('click', async () => {
+      q('.err').textContent = '';
+      q('#confirm').disabled = true;
+      try {
+        await run(chosen());
+      } catch (e) {
+        q('.err').textContent = e.message;
+        q('#confirm').disabled = false;
+        return;
+      }
+      self.close();
+    });
+    return self;
+  }
+
+  // Assigning free copies, a cube's or a deck's: counts, with the copies of another printing
+  // than asked for as the one choice. `picks` is [{id, name, other}], `other` null or
+  // {got, want} naming the two printings; `missing` is how many are missing now.
+  function reviewAssign({ text, note, picks, missing, run }) {
+    const others = picks.filter(p => p.other);
+    const n = picks.length;
+    return review({
+      title: `Assign ${n} free ${n === 1 ? 'copy' : 'copies'}`, text, verb: 'Assign', ids: picks.map(p => p.id), run,
+      facts: chosen => [['Listed printing', n - others.length],
+        ...(others.length ? [['Another printing', chosen.length === n ? others.length : `0 of ${others.length}`]] : []),
+        ['Still missing', missing - chosen.length]],
+      groups: others.length ? [{ title: 'In another printing', box: note,
+        rows: others.map(p => ({ id: p.id, name: p.name, what: `<b>${esc(p.other.got)}</b> for ${esc(p.other.want)}` })) }] : [],
+    });
+  }
+
   // ── Stepper: − n +, disabled at the ends.
   function stepper(host, { value, min = 0, max = Infinity, onChange, labels = ['One fewer', 'One more'] }) {
     host.innerHTML = `<span class="stepper"><button type="button" aria-label="${esc(labels[0])}">−</button><span></span><button type="button" aria-label="${esc(labels[1])}">+</button></span>`;
@@ -325,5 +385,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, menu, sheet, toast, pageHeader, themeControl, stepper, progress, money, symbolClass, cost, keyrune, setmark, frame, count, peek };
+  return { esc, menu, sheet, toast, review, reviewAssign, pageHeader, themeControl, stepper, progress, money, symbolClass, cost, keyrune, setmark, frame, count, peek };
 })();
