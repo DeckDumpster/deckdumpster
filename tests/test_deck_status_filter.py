@@ -1466,6 +1466,31 @@ def test_the_three_views_draw_the_lines_and_grid_keeps_its_cards_a_row(world, vi
     assert per_row() == 5
 
 
+def test_grid_draws_every_basic_land_the_list_folds_into_one_row(world, visit):
+    world.card("swamp", "Swamp", "Basic Land — Swamp")
+    world.card("forest", "Forest", "Basic Land — Forest")
+    world.deck("constructed", fmt="standard")
+    world.own("swamp", "mainboard", n=3)
+    world.own("forest", "mainboard", n=2)
+    page = visit()
+    page.locator('#view [data-view="images"]').click()
+    tiles = page.locator("#cards .tile")
+    assert sorted((t.get_attribute("title"), t.locator(".q").inner_text()) for t in tiles.all()) == [
+        ("Forest", "2×"), ("Swamp", "3×")]
+
+
+def test_the_curves_last_label_finds_every_mana_value_it_counts(world, visit):
+    for pid, cmc in [("Six", 6), ("Seven", 7), ("Eight", 8)]:
+        world.card(pid, pid, cmc=cmc)
+    world.deck()
+    world.plan(("Six", 1, "mainboard"), ("Seven", 1, "mainboard"), ("Eight", 1, "mainboard"))
+    page = visit(query="?tab=stats")
+    for label, found in [("7+", ["Eight", "Seven"]), ("6", ["Six"])]:
+        page.locator(".curve-x span", has_text=label).click()
+        assert sorted(name for _, name, _, _ in _lines(page)) == found
+        page.locator('[data-tab="stats"]').click()
+
+
 def _sheet_count(page, count, zone="mainboard"):
     page.locator(".sheet .deck-sect .stats", has_text=f"{count} in the {zone}").wait_for()
 
