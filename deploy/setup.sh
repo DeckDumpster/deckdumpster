@@ -218,8 +218,8 @@ echo "    podman: $(podman --version)"
 #
 # So the guarantee is now made positively — `prod` never reads the file — rather
 # than by the file being unreadable. It is the same boundary the rest of the
-# repo already draws (deploy/README.md and CLAUDE.md both say any instance name
-# except `prod` is safe), and it is checked in tests/test_deploy_store.py. An
+# repo already draws (the memory ceiling in deploy/README.md excludes `prod` by
+# name too), and it is checked in tests/test_deploy_store.py. An
 # explicit MTGC_STORE_ROOT in the environment still wins for every instance
 # including prod, so a deliberate relocation is still possible and an explicit
 # empty value is still how a single run opts back out.

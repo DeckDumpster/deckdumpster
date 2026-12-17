@@ -19,7 +19,7 @@ podman machine init
 podman machine start
 ```
 
-The Podman machine (a lightweight Linux VM) persists across reboots but must be started after each reboot with `podman machine start`. Use the `deploy/mac-*.sh` scripts instead of `setup.sh`/`deploy.sh`/`teardown.sh` (no systemd on macOS).
+The Podman machine (a lightweight Linux VM) persists across reboots but must be started after each reboot with `podman machine start`. Use the `deploy/mac-*.sh` scripts (`mac-setup.sh`, `mac-deploy.sh`, `mac-teardown.sh`, plain `podman run`) instead of `setup.sh`/`deploy.sh`/`teardown.sh` (no systemd on macOS).
 
 ## One-time: set up default env
 
@@ -57,6 +57,26 @@ every tenant has to run `mtg tenant set-key` again. No collection data is lost.
 It is **not** the lake master key (`MTGC_LAKE_MASTER_KEY_FILE`,
 [`LAKE-KEYS.md`](LAKE-KEYS.md)), which derives the keys for tenant data in the
 lake. Keep and back up the two separately.
+
+## Where an instance can be installed
+
+`setup.sh` and `deploy.sh` install only on ubuntu-mini-0 (`deploy/prod-host`) or a CI runner that
+claims itself with `MTGC_CI_RUNNER`; anywhere else they refuse. Never install an instance from a
+builder worktree, and never run the server on the host.
+
+| What | Name |
+|---|---|
+| Generated Quadlet unit | `~/.config/containers/systemd/mtgc-<instance>.container` |
+| Service | `mtgc-<instance>` |
+| Container | `systemd-mtgc-<instance>` (`mtgc-<instance>` on macOS) |
+| Instance env file | `~/.config/mtgc/<instance>.env` |
+| Image | one `mtgc:latest`; `mtgc:<instance>` is an alias of it |
+
+The server warns and skips OCR processing when `ANTHROPIC_API_KEY` is unset; it does not fail to start.
+
+Every input to the Quadlet render is recorded in the instance env file and re-applied when the
+argument is omitted. A new render input needs its record too:
+`tests/test_deploy_regeneration.py` asserts the whole unit is identical across a regeneration.
 
 ## Stable deployment (CD)
 
@@ -205,6 +225,46 @@ sed -i '/^MTGC_PUBLISH_PORT=/d' ~/.config/mtgc/<name>.env
 bash deploy/setup.sh <name>
 systemctl --user daemon-reload
 ```
+
+## Validating a change in an instance
+
+UI and API changes are validated in an isolated instance, on ubuntu-mini-0 or in CI's gate. Name the
+instance after the branch.
+
+```bash
+bash deploy/setup.sh <name> --test && systemctl --user start mtgc-<name> && sleep 5   # Linux
+bash deploy/mac-setup.sh <name> --test                                                # macOS
+```
+
+`--test` uses `tests/fixtures/test-data.sqlite`, baked into the image, plus `--demo` data (~50 cards
+and sealed products); it needs no seed volume. `--init` clones the `mtgc-seed-data` volume (DB,
+Scryfall cache, MTGJSON catalogue and demo data) and falls back to a slow `mtg setup --demo` if the
+volume does not exist. Data stays on the volume across container restarts; only `--purge` removes it.
+After a schema migration, recreate the seed volume (`bash deploy/seed.sh --force`) and the test
+fixture (`uv run python scripts/build_test_fixture.py`).
+
+Port 8081 is HTTPS with a self-signed certificate, so use `curl -ks`. The plaintext
+`MTGC_HTTP_PORT` listener is loopback-only and off by default, and is never how a change is validated.
+
+```bash
+PORT=$(podman port systemd-mtgc-<name> 8081/tcp | grep -oP ':\K[0-9]+' | head -1)     # Linux
+PORT=$(podman port mtgc-<name> 8081/tcp | cut -d: -f2 | head -1)                       # macOS
+
+curl -ks -o /dev/null -w "%{http_code} %{size_download}\n" "https://localhost:${PORT}/<page>"
+curl -ks "https://localhost:${PORT}/" | grep -o 'href="/<page>"'
+curl -ks -X POST "https://localhost:${PORT}/api/<endpoint>" -H "Content-Type: application/json" -d '{}'
+
+uv run shot-scraper "https://localhost:${PORT}/collection" \
+  --browser-arg '--ignore-certificate-errors' -o screenshots/collection.png
+
+journalctl --user -u mtgc-<name> -f         # Linux logs
+podman logs -f mtgc-<name>                  # macOS logs
+
+bash deploy/teardown.sh <name> --purge      # Linux
+bash deploy/mac-teardown.sh <name> --purge  # macOS
+```
+
+`bash deploy/prune-instances.sh` removes orphaned test instances left by interrupted runs.
 
 ## Container storage: keeping non-prod off the prod disk
 
@@ -888,7 +948,7 @@ podman exec -e MTGC_CATALOG_MAX_LAG_DAYS=-1 systemd-mtgc-<instance> mtg data che
 ```
 
 `mtgc-catalog-refresh` (below) is what clears this alarm; the check grades it,
-and its 09:00 slot is after the 01:00 refresh for that reason. On a box where the
+and its 09:00 slot is after the 08:00 UTC chain for that reason. On a box where the
 refresh timer was never enabled, this check goes red as soon as a set ships. That
 is the correct reading, not a false positive.
 
@@ -899,6 +959,11 @@ fallen behind; this is the thing that stops it happening. Until it existed
 **nothing on a timer refreshed the card catalogue at all** — `mtg cache all` and
 `mtg data fetch` were both by hand, both had to be remembered, and for two months
 neither was.
+
+The refresh only lands, then derives: `mtg data refresh-catalog` fetches every upstream byte into the
+raw landing zone (`land_catalog`) and runs `derive_catalog` on that run; it writes no catalogue row
+itself. `build_catalog` raises unless the process is replaying a landed run, and there is no
+land-only flag, so a refresh cannot succeed without its derive.
 
 ```
 mtg data refresh-catalog
@@ -1227,7 +1292,8 @@ runner shares a machine with your worktree, so taking the default mid-job tears 
 container down. The UI tier drives Claude Vision and needs `ANTHROPIC_API_KEY`; CI passes
 it in as a repository secret, and without it that tier fails loudly rather than skipping.
 
-Push to main auto-deploys `prod`. Use workflow_dispatch to deploy other instances by name.
+Push to main auto-deploys `prod`. Deploy any other instance by name with a workflow_dispatch of
+`deploy.yml`, input `instance=<name>`.
 
 CI builds honour `~/.config/mtgc/store.env`, so on a box that opts in, nothing
 the test job builds lands on the disk prod runs from. `deploy.yml` — the workflow
@@ -1290,7 +1356,7 @@ re-runs. The deploy job's cdn-check must then send that token as its bearer. `oi
 scaffolded fully commented out, so an instance that never ran the script is unchanged.
 
 The script also writes `MTGC_MCP_RESOURCE=https://<host>/mcp`, which turns on the OAuth
-resource server for `/mcp` and `/api` (see CLAUDE.md, "Bearer tokens on /api and /mcp").
+resource server for `/mcp` and `/api` (see [`docs/agents/accounts.md`](../docs/agents/accounts.md)).
 Pocket ID issues tokens for the resource only once it is registered there.
 
 A redeploy brings a filled `oidc.env` up to date (`deploy/oidc_env_keys.py`). It appends

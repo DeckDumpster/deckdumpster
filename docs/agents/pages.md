@@ -1,0 +1,175 @@
+# Pages
+
+## Web routes (the server and the route table)
+
+The HTTP server is `mtg_collector/cli/crack_pack_server.py` — a single-file threaded stdlib `http.server` with manual path dispatch in `do_GET`/`do_POST`/`do_PUT`/`do_DELETE`. SSE is used for long-running ingest processing. No framework.
+
+**The only listener is an ASGI app** (`mtg_collector/asgi_app.py`: FastAPI, served by uvicorn;
+multi-tenancy N3, a strangler). `run()` builds it and binds it on the primary port (TLS when
+`--https`) and the optional `MTGC_HTTP_PORT` one. Its tenant middleware (`mtg_collector/tenancy/context.py`)
+resolves a `TenantId` — in single-tenant mode always the one configured tenant — and binds it in a
+contextvar; `TenantId` can only be minted by a resolver. A catch-all route hands every request to
+the legacy adapter, which runs `CrackPackHandler` unchanged (in its own thread, with the context
+copied) and relays the raw HTTP it writes, SSE included. `CrackPackHandler._get_conn()` raises
+outside a request. Routes move to native FastAPI handlers family by family; docs/OpenAPI routes
+stay off until the adapter no longer needs every path. The stdlib `ThreadingHTTPServer` is no
+longer a listener; it survives only for tests that drive the handler on a bare socket
+(`tests/legacy_handler.py` binds the tenant they lack).
+
+**HTML pages are dispatched from a table, not the `elif` chain.**
+`mtg_collector/cli/page_routes.py` holds `PAGE_ROUTES`, and `do_GET` routes every page
+through `match_page_route`, so the table *is* the routing rather than a description of it.
+API endpoints stay in the chain — nobody navigates to one, and their dispatch carries
+per-route parsing the table has no shape for.
+
+Adding a page means adding a `PageRoute`, and that is deliberately the only way:
+`tests/ui/test_nav_reachability.py` reads the same tuple and demands a **visible** anchor
+on the rendered homepage for every non-parametrized route, at a standard *and* a narrow
+viewport. Default-deny — a new page with no nav link fails the suite. Deliberate
+exceptions live in that file's `NAV_EXEMPT`, each with the reason it is a decision (deep
+links, legacy aliases, contextual help). Do not add a second list of routes anywhere. The check reads
+the rendered DOM, never the HTML source, and at two widths: what this UI renders is
+viewport-conditional in places, so a link present in the markup is not yet a link
+a user can reach.
+
+## Container totals
+
+Every `total_value` of a deck, cube, binder, box, deck group and `CollectionRepository.stats` is
+`value_sql` (`mtg_collector/db/value.py`): the price Collection's Price column shows, in each
+copy's finish, over owned and ordered copies. Never `purchase_price`. A cube's copies are its
+own and its packs'.
+
+## Commander deck categories and refusals
+
+`services/deck_builder.py` holds both. A card of a commander deck is in one template category:
+the first in template order of those it is filed under (`sub_plans` entries, by copy id in
+`cards` or card in `oracle_ids`), else `RoleClassifier`'s. `_check_new_card` is the one
+second-copy, colour and hundred-card rule; a `CardRefused` carries `refusal.kind` and its
+facts to both the route (409) and the tool. `create_deck` puts the commander on the plan in the
+commander zone, and `materialize_deck` holds a copy of it whether or not the plan names it. It is
+never counted in a category or in a planned deck's audit, and a plan naming only the commander is
+no plan (`DeckRepository.has_plan`). A card is held only through a `deck_cards` row
+naming a copy.
+
+## Index pages and lists of containers
+
+`/decks`, `/cubes`, `/binders`, `/boxes`, `/batches`, `/sets` and `/orders` are one page,
+`static/lists.html` with `lists.js`, built on the shared page parts and `card-table.js`; the path says
+the kind. A kind is one entry of `KINDS`: rows, columns, groups, sorts, search terms, tile, header
+actions and new form. The search box is the only filter (kept in `?q=`); view, group and sort are
+kept per kind in localStorage. `tests/test_lists_page.py` walks it. A deck group's page
+(`/deck-groups/:id`) is the `group` kind: the decks kind over one group's decks, with Edit, Release
+and Delete. `static/deck-list.js` holds what a deck row and the New deck form show.
+A deck's or binder's Last changed moves with the copies it holds: a repository write that puts one in
+or takes one out calls `touch_containers` (`db/models.py`) for every deck and binder it changed, and
+`tests/test_container_last_changed.py` is the gate. Boxes and a deck's expected list are not counted.
+
+The four list reads (`/api/{decks,cubes,binders,boxes}?q=` and `list_*(q=…)`) search server-side:
+`db/container_search.py` holds the one query language and each kind's terms, applied by each repository's
+`list_all`. A new term goes there and into its tool's description. The index page matches batches, sets
+and orders itself, with the same syntax.
+
+`DeckRepository.record_commander` is the one rule that records a commander: from the deck's
+commander zone, else from its stored precon list, when the deck holds that one card, and never over
+a recorded one. Every writer that puts a card in the commander zone calls it, as does precon import.
+
+## Binder and box pages
+
+`/binders/:id` and `/boxes/:id` are one page, `static/container-page.js`, on the design system and
+built from the shared page and card parts, with its own layout in `container-page.css` (tokens only).
+It owns the header, the search (the only filter, applied in the page), the views (Compact, List, Grid),
+group and sort, selecting, the move (which warns when a copy leaves a deck), Add cards, Edit, Delete
+and the card sheet. `binder.js` and `box.js` pass what differs: the form, the headed facts, and the
+binder's Pages view (its default: pockets, empty ones fillable, copies in no pocket after), Page and
+slot sort, and page/slot fields in the card sheet. View, sort and group are remembered per kind; cards
+a row is the one count every list shares. A refusal is said in a toast and nowhere else.
+
+## Binder writes
+
+The binder tools and the `/api/binders` routes share `BinderRepository`, which holds their rules:
+a binder has a name, and `add_cards` / `remove_cards` / `move_cards` change every copy named or
+none. `move_binder_copies` moves only copies already in a binder, so it never changes a deck; the
+page's "Move to Binder" (`/cards/move`) also takes a copy off its deck.
+A copy's position is `collection.binder_page` / `binder_slot` (both NULL when unsaid), set by
+`set_position` (`PUT /api/binders/<id>/cards/<copy_id>`, `set_binder_position`) against the
+binder's own `slots_per_page`. The `collection_position_follows_binder` trigger clears it when
+`binder_id` changes, so a new writer of that column needs no code of its own.
+
+## Card image display
+
+Card images come from the Scryfall CDN via `printings.image_uri`. The `image_display` setting (`crop` or `contain`) controls how the image is fitted.
+
+## Card detail page
+
+`/card/:set/:cn` (e.g. `/card/lci/150`), and `/card/<name>`: `card_detail.html` and `card-detail.js`, built on the shared page and card parts. One printing is in view (image, Buy and Sell, price history): the one the link names, or for a name the one held most, else the cheapest. Tapping another replaces the address. It reads `GET /api/card/page` (`db/card_page.py`): every printing with its price, the copies under each, and the cubes that call for the card. `tests/test_card_page.py` walks it.
+
+## Unified deck page
+
+`/decks/:id` serves `deck.html` with `deck.js`, built on the shared page and card parts: Cards (Compact, List, Grid; the search box is the only filter) and Stats tabs, the commander header, edit mode, the card sheet with Move to, expected-list import and completeness, Bling and Release. Its release and legality reads are `POST /api/decks/:id/release` and `GET /api/decks/:id/validate`. `tests/test_deck_status_filter.py` walks it. The deck list links to `/decks/:id`, and its ⋯ starts a Commander deck.
+
+`/deck-builder` (start a Commander deck from a commander you own) and `/deck-builder/:id` (plan it) serve `builder.html` with `builder.js`, built on the shared page parts. It reads the deck whole from `GET /api/deck-builder/:id/build` (`DeckBuilderService.build_view`: each line's standing, the template's counts and the free copies for a gap) and again after every change. `tests/test_deck_status_filter.py` walks it; `testenv shots` fills its captures from `scripts/shots_builder.py`.
+
+## Cube page
+
+`/cubes/:id` serves `cube.html` with `cube.js`, built on the shared page and card parts: Compact (colour columns, the default), List and Grid, with Packs and History. The search box is the only filter (`is:missing|ordered|other|held`, `c:`, words); a legend count writes its `is:` term. Editing is a mode, and in it a desktop's Compact is drawn as the List. `tests/test_cube_page.py` walks it.
+
+## Shared CSS/JS foundation
+
+`shared.css` and `shared.js` in `mtg_collector/static/`.  `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `emptyState` (the one empty state, styled in `shared.css`, which every page can link; element styles are in `base.css`), `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
+
+## Card entry
+
+`static/card-entry.js` (with `card-entry.css`) is the one field that takes a card by name:
+`cardEntry(input, {search, onPick})` owns the dropdown, its keys and its mouse pick. A page
+passes the search (Collection's query suggestions, `searchPrintings`, or its own rows) and
+writes no dropdown of its own; `tests/test_card_entry_pages.py` fails a page that does.
+
+## Adding a copy by hand
+
+`static/shared-add-copy.js` is the one add control: finish (from the printing's `finishes`,
+preselected only when there is one), condition and quantity, posted to `POST /api/collection`.
+It comes as a form (Collection, Card detail, the cube page's name box) and as the tile's
+finish pips plus a stepper per finish in the card sheet, for a page that shows cards you may
+not own. A page that adds a copy loads it rather than building its own. The set page and
+Boosters add by pip: they draw the card parts' binder tile and card sheet and send through
+`createCopyQueue` in `shared-add-copy.js` (optimistic add, rollback);
+the Boosters page gets each card's `owned` per finish from `db/browse_cards.py`
+(`/api/generate` and `/api/sheets`, each card with `owned` and its total `owned_qty`). The endpoint and the /mcp
+`add_copy` tool share one finish rule, `routes/collection.py::offered_finish`.
+
+## Rarity / set border gradients
+
+Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`.
+
+## Design tokens
+
+A page is written in `static/tokens.css`'s variables and loads `static/theme.js` in
+`<head>` before it (dark by default; `ddTheme.set('dark'|'light'|'system')`). A page that loads
+`tokens.css` comes under the lint for literal colours, type sizes and radii, as does everything it
+loads (`tests/design_lint.py`, run by `tests/test_design_lint.py`). `shared.css`, `site-header.css` and
+`shared.js` write a value as the fallback of a token, `var(--accent, #e94560)`. `/static/tokens.html` shows the tokens in both themes.
+
+## Shared page parts
+
+A page takes its parts from `static/components.css` and `static/components.js`, shown at
+`/static/components.html`. Its site header is an empty `<div class="site" data-current="/decks">`;
+the links are written only in `components.js`, and `tests/test_page_header.py` accepts exactly one
+shared header a page. `DD.pageHeader` (actions given once; ⋯ takes the buttons on a
+phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast`, `DD.stepper`,
+`DD.progress`. Hover styles go inside `@media (hover: hover)`.
+
+## Shared card parts
+
+A page lists cards with these, after `components.js`: `static/card-parts.js` (the card sheet,
+grid and binder tiles, the cards-a-row control), `card-table.js` (the one table of cards, its List
+view) and `card-columns.js` (Compact). A card sheet given no `copies` draws no copy list or copy actions. Each file's head comment states the row shape it takes and what
+the page supplies; `/static/components.html` shows them. A count of a card above one is `DD.count(n)`
+over its art, on a tile and on a list row (`card-table.js` draws it from the row's `qty`); a page
+writes no count badge of its own. 
+
+## Price formatting
+
+Use `DD.money(value)` from `components.js`, or `formatPrice(value)` in a script that loads
+`shared.js`, for any USD display: `"$3,667.51"` (thousands separators, two decimals). Never write
+another price formatter. The four-decimal recognition-cost label in `review.js` is the only
+deliberate exception.

@@ -3,7 +3,7 @@
 A bare ``podman`` only ever sees the DEFAULT store. ``MTGC_STORE_ROOT`` (de-3mo)
 puts every non-prod instance in an alternate one via ``--root``/``--runroot``,
 and ``deploy/setup.sh`` reads ``~/.config/mtgc/store.env`` for every instance
-except prod (de-oqu) — so on an opted-in box the workflow CLAUDE.md documents
+except prod (de-oqu) — so on an opted-in box the workflow deploy/README.md documents
 
     bash deploy/setup.sh <inst> --test
     uv run pytest tests/integration/ --instance <inst>
