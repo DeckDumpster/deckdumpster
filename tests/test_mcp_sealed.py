@@ -235,6 +235,9 @@ def test_cracking_without_keeping_takes_the_booster_off_the_list(world):
             "keep_opened": False})
         assert cracked["cards_added"]
         assert [(e["status"], e["quantity"]) for e in world.ok("list_sealed")["entries"]] == left
+    # Undoing the batch lists the booster again.
+    world.api("DELETE", f"/api/batches/{cracked['batch_id']}")
+    assert [(e["status"], e["quantity"]) for e in world.ok("list_sealed")["entries"]] == [("owned", 1)]
 
 
 def test_open_sealed_of_a_theme_needs_the_entry_and_a_known_theme(world):
