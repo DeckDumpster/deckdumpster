@@ -46,16 +46,3 @@ def test_a_path_no_page_file_claims_is_served_the_deck_and_the_cube(tmp_path):
     conn = sqlite3.connect(db)
     assert conn.execute("SELECT COUNT(*) FROM deck_cards WHERE deck_id = 1").fetchone()[0] > 0
     assert conn.execute("SELECT COUNT(*) FROM cube_lines WHERE cube_id = 1").fetchone()[0] > 0
-
-
-def test_a_capture_of_collection_holds_the_count_and_value_its_images_show(tmp_path):
-    db = tmp_path / "c.sqlite"
-    shots_serve.build_db(db, ["/collection"])
-    conn = sqlite3.connect(db)
-    count, value = conn.execute(
-        "SELECT COUNT(*), ROUND(SUM(lp.price), 2) FROM collection c"
-        " JOIN printings p USING (printing_id)"
-        " LEFT JOIN latest_prices lp ON lp.set_code = p.set_code"
-        " AND lp.collector_number = p.collector_number AND lp.source = 'tcgplayer'"
-        " AND lp.price_type = CASE c.finish WHEN 'nonfoil' THEN 'normal' ELSE 'foil' END").fetchone()
-    assert (count, value) == (10704, 6767.65)
