@@ -46,7 +46,7 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     # /decks/:id → one deck (JS reads pathname)
     PageRoute("/decks/", "deck.html", parametrized=True),
     # /deck-groups/:id → one group and the decks in it (JS reads pathname)
-    PageRoute("/deck-groups/", "deck_group.html", parametrized=True),
+    PageRoute("/deck-groups/", "lists.html", parametrized=True),
     PageRoute("/cubes", "lists.html"),
     # /cubes/:id → one cube's breakdown (JS reads pathname)
     PageRoute("/cubes/", "cube.html", parametrized=True),

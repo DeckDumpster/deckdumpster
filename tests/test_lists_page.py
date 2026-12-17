@@ -1,4 +1,4 @@
-"""The one index page of decks, cubes, binders, boxes, batches, sets and orders.
+"""The one index page of decks, cubes, binders, boxes, batches, sets and orders, and one deck group's.
 
 Tier 1 -- the real `lists.html` and the scripts it names in Chromium with their API answered
 by `page.route`, as `test_cube_page.py` does. A browser, because what is promised is what
@@ -89,7 +89,10 @@ ORDERS = [
 ]
 
 DATA = {"/api/decks": DECKS, "/api/cubes": CUBES, "/api/binders": BINDERS, "/api/boxes": BOXES,
-        "/api/batches": BATCHES, "/api/sets/index": SETS, "/api/orders": ORDERS, "/api/deck-groups": []}
+        "/api/batches": BATCHES, "/api/sets/index": SETS, "/api/orders": ORDERS, "/api/deck-groups": [],
+        # Where "New group" lands: its own page, which reads the group.
+        "/api/deck-groups/9": {"id": 9, "name": "Gauntlet", "description": None, "format": None,
+                               "card_count": 0, "total_value": 0, "decks": []}}
 
 
 @pytest.fixture(scope="module")
@@ -111,13 +114,17 @@ def open_list(browser):
             req = route.request
             url = urlparse(req.url)
             if req.method != "GET":
-                writes.append((req.method, url.path, json.loads(req.post_data) if req.post_data else None))
+                writes.append((req.method, url.path + (f"?{url.query}" if url.query else ""),
+                               json.loads(req.post_data) if req.post_data else None))
                 status, body = (answers or {}).get(url.path, (200, {"id": 9, "received": 1}))
                 route.fulfill(status=status, json=body)
             elif match_page_route(url.path):
                 index = match_page_route(url.path).template == "lists.html"
                 route.fulfill(content_type="text/html",
                               body=(STATIC / "lists.html").read_bytes() if index else "<h1>Detail</h1>")
+            elif url.path in (answers or {}):
+                status, body = answers[url.path]
+                route.fulfill(status=status, json=body)
             elif url.path in data:
                 q = parse_qs(url.query).get("q", [None])[0]
                 if asked is not None:
@@ -359,3 +366,151 @@ def test_recording_an_order_by_hand_posts_its_fields_and_lines(open_list):
     assert writes == [("POST", "/api/orders", {
         "seller_name": "Arts", "source": "tcgplayer", "order_number": None, "order_date": "2026-06-15",
         "estimated_delivery": None, "total": None, "lines": "1 Laboratory Maniac (ISD) 61 2.13"})]
+
+
+# ── One deck group ──
+
+GROUP = {"id": 5, "name": "Gauntlet", "description": "Eight packs.", "format": "Jumpstart",
+         "card_count": 60, "total_value": 4567.8, "decks": [_deck(r, deck_group="Gauntlet") for r in ROWS]}
+GROUP_DATA = {"/api/deck-groups/5": GROUP, "/api/deck-groups": [{"id": 6, "name": "Spare"}, {"id": 5, "name": "Gauntlet"}]}
+
+
+def more(p, label):
+    p.locator(".phead [aria-label=More]").click()
+    p.locator(".menu-list button", has_text=label).click()
+
+
+def test_a_group_page_shows_its_crumb_totals_description_and_decks(open_list):
+    p = open_list("/deck-groups/5", data=GROUP_DATA)
+    assert p.locator(".phead .crumb a").get_attribute("href") == "/decks"
+    assert p.locator(".phead h1").inner_text() == "Gauntlet"
+    assert p.locator(".phead .stats span").all_inner_texts() == ["3 decks", "60 cards", "$4,567.80"]
+    assert p.locator(".phead .desc").inner_text() == "Eight packs."
+    assert p.locator(".phead .actions .btn-primary").all_inner_texts() == ["New deck"]
+    assert names(p) == ["A", "B", "C"]
+    assert p.locator(".trow a.nm").first.get_attribute("href") == "/decks/1"
+
+
+def test_a_group_is_searched_with_the_decks_terms(open_list):
+    asked = []
+    other = _deck({**ROWS[1], "id": 40})
+    p = open_list("/deck-groups/5", data={**GROUP_DATA, "/api/decks": [_deck(ROWS[1]), {**other, "name": "B"}]},
+                  asked=asked)
+    search(p, "b")
+    expect(p.locator("#tcount")).to_have_text("1 of 3")
+    assert names(p) == ["B"] and ("/api/decks", "b") in asked
+
+
+def test_a_group_fits_a_phone_and_its_menu_holds_every_action(open_list):
+    group = {**GROUP, "name": LONG, "description": LONG, "decks": [{**d, "name": LONG} for d in GROUP["decks"]]}
+    p = open_list("/deck-groups/5", width=390, data={**GROUP_DATA, "/api/deck-groups/5": group})
+
+    assert p.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert not any(b.is_visible() for b in p.locator(".phead .actions .btn:not(.btn-icon)").all())
+    p.locator(".phead [aria-label=More]").click()
+    assert p.locator(".menu-list [role=menuitem]").all_inner_texts() == [
+        "New deck", "Edit", "Release all decks…", "Delete group…"]
+
+
+def test_an_empty_group_says_so(open_list):
+    group = {**GROUP, "decks": [], "card_count": 0, "total_value": 0}
+    p = open_list("/deck-groups/5", data={**GROUP_DATA, "/api/deck-groups/5": group})
+    assert "No decks in this group yet." in p.locator("#list .empty").inner_text()
+    assert p.locator(".phead .stats span").first.inner_text() == "0 decks"
+
+
+def test_a_group_that_is_not_there_says_the_servers_refusal(browser):
+    ctx = browser.new_context()
+    p = ctx.new_page()
+
+    def serve(route):
+        path = urlparse(route.request.url).path
+        if path == "/deck-groups/99":
+            route.fulfill(content_type="text/html", body=(STATIC / "lists.html").read_bytes())
+        elif path.startswith("/api/deck-groups/"):
+            route.fulfill(status=404, json={"error": "Deck group not found"})
+        elif path.startswith("/api/"):
+            route.fulfill(json=[])
+        else:
+            file = STATIC / path.removeprefix("/static/")
+            route.fulfill(content_type=_TYPES.get(file.suffix, "application/octet-stream"),
+                          body=file.read_bytes() if file.is_file() else b"")
+
+    p.route("**/*", serve)
+    p.goto(f"{ORIGIN}/deck-groups/99")
+    expect(p.locator("#list .empty")).to_contain_text("Deck group not found")
+    ctx.close()
+
+
+def test_a_new_deck_from_a_group_joins_that_group(open_list):
+    writes = []
+    p = open_list("/deck-groups/5", data=GROUP_DATA, writes=writes)
+    p.locator(".phead .actions button", has_text="New deck").click()
+    assert p.locator("#f-group").input_value() == "Gauntlet"
+    p.locator("#f-name").fill("Fresh")
+    p.locator(".sheet .foot .btn-primary").click()
+
+    p.wait_for_url("**/decks/9")
+    assert [(w[1], w[2]["deck_group"]) for w in writes] == [("/api/decks", "Gauntlet")]
+
+
+def test_a_deck_imported_from_a_group_is_filed_in_it(open_list):
+    writes = []
+    p = open_list("/deck-groups/5", writes=writes, answers={"/api/precons/import": (201, {"deck": {"id": 12}})},
+                  data={**GROUP_DATA, "/api/precons/sets": [{"set_code": "ltc", "set_name": "LTC", "deck_count": 1}],
+                        "/api/precons/decks": [{"name": "Elven Council", "type": "Commander Deck", "main_count": 100}]})
+    p.locator(".phead .actions button", has_text="New deck").click()
+    p.locator('[data-mode="precon"]').click()
+    p.locator("#f-set").select_option("ltc")
+    p.locator("#f-deck").select_option("Elven Council")
+    p.locator(".sheet .foot .btn-primary").click()
+
+    p.wait_for_url("**/decks/12")
+    assert writes[1] == ("PUT", "/api/decks/12", {"deck_group": "Gauntlet"})
+
+
+def test_editing_a_group_saves_its_fields_and_stays(open_list):
+    writes = []
+    p = open_list("/deck-groups/5", data=GROUP_DATA, writes=writes)
+    p.locator(".phead .actions button", has_text="Edit").click()
+    assert p.locator("#g-format").input_value() == "Jumpstart"
+    p.locator("#g-name").fill("Ladder")
+    p.locator("#g-description").fill("")
+    p.locator(".sheet .foot .btn-primary").click()
+
+    expect(p.locator(".sheet")).to_have_count(0)
+    assert writes == [("PUT", "/api/deck-groups/5", {"name": "Ladder", "description": None, "format": "Jumpstart"})]
+
+
+def test_a_refused_edit_is_said_in_the_form(open_list):
+    p = open_list("/deck-groups/5", data=GROUP_DATA, writes=[],
+                  answers={"/api/deck-groups/5": (200, GROUP)})
+    p.route("**/api/deck-groups/5", lambda r: r.fulfill(status=400, json={"error": "name is required"})
+            if r.request.method == "PUT" else r.fallback())
+    p.locator(".phead .actions button", has_text="Edit").click()
+    p.locator(".sheet .foot .btn-primary").click()
+    expect(p.locator(".sheet .err")).to_have_text("name is required")
+
+
+def test_releasing_asks_first_then_releases_every_deck(open_list):
+    writes = []
+    p = open_list("/deck-groups/5", data=GROUP_DATA, writes=writes)
+    more(p, "Release all decks…")
+    assert not writes
+    p.locator(".sheet .foot .btn-primary").click()
+
+    expect(p.locator(".sheet")).to_have_count(0)
+    assert writes == [("POST", "/api/deck-groups/5/release", {})]
+
+
+@pytest.mark.parametrize("choice, mode", [(None, "ungroup"), ("Delete the decks too", "delete_decks")])
+def test_deleting_a_group_takes_the_chosen_mode_and_returns_to_the_decks(open_list, choice, mode):
+    writes = []
+    p = open_list("/deck-groups/5", data=GROUP_DATA, writes=writes)
+    more(p, "Delete group…")
+    if choice:
+        p.locator(".sheet label.choice", has_text=choice).click()
+    p.locator(".sheet .foot .btn-danger").click()
+
+    p.wait_for_url("**/decks")
+    assert writes == [("DELETE", f"/api/deck-groups/5?decks={mode}", None)]
