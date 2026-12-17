@@ -1,11 +1,9 @@
-# Scenario: Deck selector on corner ingest page
+# Scenario: Choosing where the cards of a photo go
 #
 # Related:
-#   issues: []
-#   pull_requests: []
+#   issues: [856]
 
 description: >
-  On the ingest corners page, I can see a deck selector dropdown that lists
-  existing decks and has a "Create new deck" option. I can create a new deck
-  inline and it appears in the dropdown. The zone selector allows choosing
-  between Mainboard, Sideboard, and Commander.
+  With cards read from a photo, I choose where they go: a list of my decks,
+  binders, boxes and cubes, "Collection only" or a new deck. Choosing a deck offers its zones, Main,
+  Side and Commander.

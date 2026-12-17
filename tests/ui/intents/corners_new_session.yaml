@@ -1,10 +1,8 @@
-# Scenario: New Session button clears state and shows success message
+# Scenario: New session starts a new batch and says so
 #
 # Related:
-#   issues: []
+#   issues: [856]
 
 description: >
-  On the Ingest Corners page, I click the "New Session" button in the header.
-  A green success message "New session started" appears. The results section
-  remains hidden and messages are cleared (only the new success message is
-  shown).
+  On Add by corners, I click "New session". A message says the next cards go
+  in a new batch, and the page is ready for a photo with no cards listed.
