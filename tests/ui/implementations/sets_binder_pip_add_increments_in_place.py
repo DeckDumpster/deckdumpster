@@ -7,40 +7,38 @@ in place -- no reload, no modal -- while the completion meter stays put.
 
 
 def steps(harness):
-    # start_page: /sets/spg?filter=have — auto-navigated by test runner.
+    # start_page: /sets/spg?q=is%3Ahave — auto-navigated by test runner.
 
-    # filter=have leaves exactly one tile, so every selector below is
+    # is:have leaves exactly one tile, so every selector below is
     # unambiguous without indexing.
-    harness.wait_for_text("1 printing", timeout=5_000)
-    harness.assert_element_count(".sheet-card", 1)
+    harness.wait_for_text("1 of 165", timeout=5_000)
+    harness.assert_element_count(".bt", 1)
 
-    # One copy held, so the pip shows the bare label; the count appears only
+    # One copy held, so the pip shows its letter; the count appears only
     # above one.
-    assert harness.page.inner_text(".finish-pip").strip() == ""
-    before = harness.page.inner_text("#meter-all-count").strip()
+    assert harness.page.inner_text('.bt [data-pip="nonfoil"]').strip() == "N"
+    before = harness.page.inner_text(".meters .progress:last-child .num").strip()
     assert before == "1 / 165", f"Unexpected starting meter: {before}"
 
-    # A reload would clear this. Read back after the click, it is the proof
-    # that the increment happened in the page rather than through a refetch.
+    # A reload would clear this.
     harness.page.evaluate("window.__binderNoReload = true")
 
-    # One click on the nonfoil pip. No modal, no form.
-    harness.click_by_selector(".finish-pip")
+    # One click on the nonfoil pip. No sheet, no form.
+    harness.click_by_selector('.bt [data-pip="nonfoil"]')
 
-    # The optimistic increment paints before the POST returns; the wait is for
-    # the request to finish so a server-side rejection would roll it back and
-    # fail the next assertion rather than passing on the optimistic paint.
-    harness.wait_for_text("2", timeout=3_000)
+    # The batch link appears once the request lands, so a rejected add would
+    # fail here rather than pass on the optimistic paint.
+    harness.wait_for_visible("#batch-link", timeout=3_000)
+    assert harness.page.inner_text('.bt [data-pip="nonfoil"]').strip() == "2"
     harness.assert_element_count(".pip-error", 0)
-    harness.assert_hidden(".card-modal-overlay.active")
+    harness.assert_hidden(".cardsheet")
 
     assert harness.page.evaluate("window.__binderNoReload === true"), (
         "The page reloaded — the add is supposed to be in place"
     )
 
-    # Both meters count printings, never copies: the pocket was already filled,
-    # so a second copy fills nothing new.
-    after = harness.page.inner_text("#meter-all-count").strip()
+    # A second copy fills nothing new.
+    after = harness.page.inner_text(".meters .progress:last-child .num").strip()
     assert after == before, f"Meter moved on a second copy: {before} -> {after}"
 
     harness.screenshot("final_state")
