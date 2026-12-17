@@ -372,8 +372,10 @@ def test_undoing_an_opened_product_leaves_it_owned_and_takes_back_its_packs(worl
 ])
 def test_undoing_units_opened_from_a_stack_leaves_the_whole_stack_owned(world, product, args):
     entry = world.ok("add_sealed", sealed_product_uuid=product, quantity=3)["entry"]["id"]
-    opened = world.ok("open_sealed", sealed_product_uuid=product,
-                      sealed_collection_id=entry, **args)
+    opened = world.api("POST", "/api/sealed/open", json={
+        "sealed_product_uuid": product, "sealed_collection_id": entry, **args}) \
+        if "quantity" in args else world.ok(
+            "open_sealed", sealed_product_uuid=product, sealed_collection_id=entry, **args)
     world.ok("delete_batch", id=opened["batch_id"])
     entries = world.ok("list_sealed")["entries"]
     assert {(e["status"], e["sealed_product_uuid"]) for e in entries} == {("owned", product)}
