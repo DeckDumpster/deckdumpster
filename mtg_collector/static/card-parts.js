@@ -240,8 +240,8 @@
         <div class="ctype">${Q.type(types[face] || types[0])}</div></div>
       <div class="side">${DD.frame({ ...card, name: faces[face] || faces[0], image, foil: 0 })}
         ${two ? `<button type="button" class="btn btn-ghost flip" data-act="flip" title="Show ${esc(faces[face ? 0 : 1])}">↻ Flip</button>` : ''}
-        <div class="cap"><div class="pset">${Q.set(card)}</div>
-          <div class="pmeta pline">${Q.setmark(card)}${Q.treatments(card)}</div>
+        <div class="cap">${card.set_code ? `<div class="pset">${Q.set(card)}</div>
+          <div class="pmeta pline">${Q.setmark(card)}${Q.treatments(card)}</div>` : ''}
           <div class="pmeta">${[Q.rarity(card.rarity), Q.artist(card.artist), fin].filter(Boolean).join(' · ')}</div>
           ${copies ? buyRow(card, copies) : ''}</div>
         </div>
@@ -256,7 +256,7 @@
           <div class="pricebox"></div></section>` : ''}
       </div></div>
     <div class="cardsheet-foot">${!copies ? '' : `${wish ? '<button type="button" class="btn" data-act="wl-remove">Remove from wishlist</button>' : '<button type="button" class="btn" data-act="want-one">Want</button>'}
-      <button type="button" class="btn" data-act="add-one">Add a copy…</button>`}<a class="btn btn-primary" href="/card/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.cn)}">Card page →</a></div>`;
+      <button type="button" class="btn" data-act="add-one">Add a copy…</button>`}${card.set_code ? `<a class="btn btn-primary" href="/card/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.cn)}">Card page →</a>` : ''}</div>`;
   }
 
   function open(card, ctx, { opener } = {}) {

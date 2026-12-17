@@ -265,7 +265,7 @@ def test_an_empty_cube_points_at_its_card_input(browser_page):
     cube_id = cube.json()["id"]
     try:
         browser_page.goto(f"/cubes/{cube_id}")
-        _act(browser_page, "No cards yet.")
+        browser_page.locator("#cards .empty [data-add]").click()
         assert browser_page.evaluate("document.activeElement.id") == "add-card"
     finally:
         browser_page.request.delete(f"/api/cubes/{cube_id}?packs=detach")

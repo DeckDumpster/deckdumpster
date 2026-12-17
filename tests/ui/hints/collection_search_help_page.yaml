@@ -1,9 +1,9 @@
 start_page: /search-help
 involves:
-  - 'help page at /search-help'
-  - '"Collection-Specific Extensions" section heading'
-  - '"Standard Scryfall Keywords" section heading'
-  - '"Example Queries" section heading'
+  - "Group headings: The card, The printing, Formats, Your collection, Sorting, Accepted, but match nothing"
+  - "Find box with placeholder 'Find a term (e.g. price, deck, foil)'"
+  - "Example links to /collection?q=..., and the #syntax section the find box hides"
 notes: >
-  Navigate directly to /search-help. Verify key section headings
-  and collection-specific content are present.
+  Check the headings, type "price" and see the price examples with the
+  combine section hidden, type a string nothing matches and see "No term
+  matches", clear the box and click the t:legendary example.

@@ -5,6 +5,6 @@
 #   pull_requests: [243]
 
 description: >
-  I can click the "?" help link next to the search bar to open the
-  search syntax help page. The page documents collection-specific
-  extensions like status, deck, binder, and sorting keywords.
+  I open the search help page and see every search term grouped, find
+  one by typing in the box, and follow an example that runs it in my
+  collection.
