@@ -1,0 +1,6 @@
+description: >
+  Confirming a card moves it to Ready to file and counts it on the File button. The File
+  sheet lists my decks and binders; filing takes the confirmed card off the page and
+  leaves the cards still under To review.
+  
+  WARNING: destructive, it adds a copy to the collection.

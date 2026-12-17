@@ -248,7 +248,8 @@ _shared_db_path: str | None = None
 
 def _batch_ingest_query(image_id=None):
     """Build the query + params for batch ingest image selection."""
-    query = """SELECT id, md5, stored_name, disambiguated, claude_result, confirmed_finishes
+    query = """SELECT id, md5, stored_name, disambiguated, claude_result, confirmed_finishes,
+                      picked_by_person
                FROM ingest_images
                WHERE status = 'DONE'
                AND md5 NOT IN (SELECT DISTINCT image_md5 FROM ingest_lineage)"""
@@ -993,6 +994,7 @@ def _reset_ingest_image(conn, image_id, md5, now):
             names_disambiguated=NULL,
             user_card_edits=NULL,
             confirmed_finishes=NULL,
+            picked_by_person=NULL,
             error_message=NULL,
             updated_at=?
            WHERE id=?""",
@@ -1024,7 +1026,8 @@ def _refinish_ingest_image(conn, image_id, md5):
         cleared_finishes = json.dumps([None] * len(finishes))
 
     conn.execute(
-        "UPDATE ingest_images SET status='DONE', confirmed_finishes=?, updated_at=? WHERE id=?",
+        "UPDATE ingest_images SET status='DONE', confirmed_finishes=?, picked_by_person=NULL,"
+        " updated_at=? WHERE id=?",
         (cleared_finishes, now_iso(), image_id),
     )
 
@@ -1100,7 +1103,7 @@ def _process_image_background(db_path, image_id, tenant_id=None):
             """UPDATE ingest_images SET
                 status=?, ocr_result=?, claude_result=?, agent_trace=?, api_usage=?,
                 scryfall_matches=?, crops=?, disambiguated=?, confirmed_finishes=?,
-                updated_at=?
+                picked_by_person=NULL, updated_at=?
                WHERE id=?""",
             (final_status, json.dumps(ocr_fragments), json.dumps(claude_cards),
              json.dumps(agent_trace), json.dumps(api_usage) if api_usage else None,
@@ -1248,8 +1251,59 @@ def _card_confidence(fragments, card) -> float | None:
                 if i < len(fragments)), default=None)
 
 
+def _picked_by_person(img, card_idx) -> bool:
+    flags = _json_list(img, "picked_by_person")
+    return card_idx < len(flags) and bool(flags[card_idx])
+
+
+def _person_flags(img, card_idx, by_person) -> str:
+    """The stored who-picked column with one card's entry set."""
+    flags = _json_list(img, "picked_by_person")
+    flags += [False] * (card_idx + 1 - len(flags))
+    flags[card_idx] = by_person
+    return json.dumps(flags)
+
+
+def _no_card_found(img) -> bool:
+    """Whether the reading ended reporting no card, and nobody has decided the photo since."""
+    if img["claude_result"] is None or _json_list(img, "claude_result"):
+        return False
+    return not any(
+        choice in ("skipped", "already_ingested") or _picked_by_person(img, idx)
+        for idx, choice in enumerate(_json_list(img, "disambiguated")))
+
+
+def _card_state(img, card_idx, choice, filed) -> tuple[str, str | None, str | None]:
+    """A card slot's state, the printing it has, and who picked that: recognition or a person."""
+    # Copies are looked up by the image's bytes, so a second upload of them
+    # would find the first one's.
+    if choice == "already_ingested":
+        return choice, None, None
+    who = "person" if _picked_by_person(img, card_idx) else "recognition"
+    if filed is not None:
+        return "filed", filed["printing_id"], who
+    if choice is None:
+        return "pending", None, None
+    if choice == "skipped":
+        return choice, None, None
+    return "chosen", choice, who
+
+
+def _filed_copies(conn, md5) -> dict:
+    """The copies filed from an image's bytes, by card slot."""
+    return {
+        row["card_index"]: row
+        for row in conn.execute(
+            """SELECT il.card_index, c.id, c.printing_id, c.finish
+               FROM ingest_lineage il JOIN collection c ON c.id = il.collection_id
+               WHERE il.image_md5 = ? ORDER BY c.id""",
+            (md5,),
+        ).fetchall()
+    }
+
+
 def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
-    """The Recent page's list: every image not yet in the collection."""
+    """The Review page's list: every image not yet in the collection."""
     can_process = _can_process(tenant_id)
     where = ("WHERE (status NOT IN ('INGESTED', 'DONE')"
              " OR (status = 'DONE' AND md5 NOT IN (SELECT DISTINCT image_md5 FROM ingest_lineage)))")
@@ -1260,7 +1314,7 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
     rows = conn.execute(
         f"""SELECT id, filename, stored_name, md5, status, error_message,
                   ocr_result, claude_result, scryfall_matches, disambiguated,
-                  confirmed_finishes, crops, created_at, updated_at
+                  confirmed_finishes, picked_by_person, crops, created_at, updated_at
            FROM ingest_images
            {where}
            ORDER BY id DESC""",
@@ -1322,7 +1376,11 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
         ocr_fragments = json.loads(d["ocr_result"]) if d.get("ocr_result") else []
         crops = _json_list(d, "crops")
         cards_summary = []
-        for idx, card in enumerate(claude_result):
+        filed = _filed_copies(conn, md5_val)
+        # A person can decide a photo recognition read no card in: that slot is a card too.
+        slots = max((i + 1 for i, s in enumerate(disambiguated) if s is not None), default=0)
+        for idx in range(max(len(claude_result), slots)):
+            card = claude_result[idx] if idx < len(claude_result) else {}
             sid = disambiguated[idx] if idx < len(disambiguated) else None
             resolved = None
             if sid and sid != "skipped" and idx < len(scryfall_matches):
@@ -1356,16 +1414,14 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
             entry["claude_name"] = card.get("name", "")
             entry["crop"] = crops[idx] if idx < len(crops) else None
             entry["confidence"] = _card_confidence(ocr_fragments, card)
+            entry["notes"] = card.get("notes", "")
+            entry["state"], entry["printing_id"], entry["picked_by"] = _card_state(
+                d, idx, sid, filed.get(idx))
 
-            # Detect finish options across ALL candidates for badge UI
+            # Every candidate, those that agree with what was read first.
             candidates = scryfall_matches[idx] if idx < len(scryfall_matches) else []
-            if candidates:
-                unique_ids = {c.get("printing_id") or c.get("scryfall_id") for c in candidates}
-                per_candidate = [frozenset(c.get("finishes", ["nonfoil"])) for c in candidates]
-                if per_candidate and all(fs == per_candidate[0] for fs in per_candidate):
-                    entry["finish_options"] = sorted(per_candidate[0])
-                    if len(unique_ids) == 1:
-                        entry["finish_printing_id"] = next(iter(unique_ids))
+            agreeing = _narrow_candidates(candidates, card)
+            entry["candidates"] = agreeing + [c for c in candidates if c not in agreeing]
 
             cards_summary.append(entry)
 
@@ -1375,10 +1431,12 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
             "id": d["id"],
             "filename": d["filename"],
             "stored_name": d["stored_name"],
+            "md5": md5_val,
             "image_url": _photo_url(d["stored_name"]),
             "status": status,
             "border_status": border_status,
             "error_message": d["error_message"],
+            "no_card_found": _no_card_found(d),
             "total_cards": total_cards,
             "done_count": done_count,
             "pending_count": pending_count,
@@ -1391,7 +1449,7 @@ def recent_ingest_images(conn, tenant_id, image_id=None) -> list[dict]:
 
 
 def pending_disambiguation(conn) -> list[dict]:
-    """The Disambiguate page's list: every undecided card across all images."""
+    """Every undecided card across all images."""
     rows = conn.execute(
         """SELECT id, filename, stored_name, ocr_result, claude_result, scryfall_matches,
                   crops, disambiguated
@@ -1439,34 +1497,20 @@ def photo_view(conn, image_id) -> dict:
     finishes = _json_list(img, "confirmed_finishes")
     fragments = _json_list(img, "ocr_result")
     crops = _json_list(img, "crops")
-    filed = {
-        row["card_index"]: row
-        for row in conn.execute(
-            """SELECT il.card_index, c.id, c.printing_id, c.finish
-               FROM ingest_lineage il JOIN collection c ON c.id = il.collection_id
-               WHERE il.image_md5 = ? ORDER BY c.id""",
-            (img["md5"],),
-        ).fetchall()
-    }
+    filed = _filed_copies(conn, img["md5"])
 
     cards = []
     # A card is a slot the pages can decide; recognition may report more than it opens.
     for idx, choice in enumerate(disambiguated):
         card = claude_cards[idx] if idx < len(claude_cards) else {}
         copy = filed.get(idx)
-        printing_id, finish = None, None
-        # Copies are looked up by the image's bytes, so a second upload of them
-        # would find the first one's.
-        if choice == "already_ingested":
-            state, copy = choice, None
-        elif copy is not None:
-            state, printing_id, finish = "filed", copy["printing_id"], copy["finish"]
-        elif choice is None:
-            state = "pending"
-        elif choice == "skipped":
-            state = choice
-        else:
-            state, printing_id = "chosen", choice
+        state, printing_id, picked_by = _card_state(img, idx, choice, copy)
+        finish = None
+        if state == "already_ingested":
+            copy = None
+        elif state == "filed":
+            finish = copy["finish"]
+        elif state == "chosen":
             finish = finishes[idx] if idx < len(finishes) else None
         indices = [i for i in card.get("fragment_indices", []) if i < len(fragments)]
         cards.append({
@@ -1478,6 +1522,7 @@ def photo_view(conn, image_id) -> dict:
             "notes": card.get("notes", ""),
             "state": state,
             "printing_id": printing_id,
+            "picked_by": picked_by,
             "finish": finish,
             "copy_id": None if copy is None else copy["id"],
             "candidates": matches[idx] if idx < len(matches) else [],
@@ -1487,6 +1532,7 @@ def photo_view(conn, image_id) -> dict:
         "filename": img["filename"],
         "status": img["status"],
         "error": img["error_message"],
+        "no_card_found": _no_card_found(img),
         "set_hint": img["set_hint"],
         "image_url": _photo_url(img["stored_name"]),
         "cards": cards,
@@ -1537,7 +1583,9 @@ def confirm_card(conn, image_id, card_idx, printing_id, finish="nonfoil") -> dic
     update_ingest_image(
         conn, image_id, disambiguated=json.dumps(disambiguated),
         confirmed_finishes=json.dumps(confirmed_finishes),
-        scryfall_matches=json.dumps(matches))
+        scryfall_matches=json.dumps(matches),
+        # A person's decision stands in place of whatever the reading came to.
+        picked_by_person=_person_flags(img, card_idx, True), error_message=None)
 
     # Check if all cards done
     if all(d is not None for d in disambiguated):
@@ -1553,9 +1601,12 @@ def confirm_card(conn, image_id, card_idx, printing_id, finish="nonfoil") -> dic
 def skip_card(conn, image_id, card_idx):
     img = load_ingest_image(conn, image_id)
     disambiguated = _json_list(img, "disambiguated")
-    if card_idx < len(disambiguated):
-        disambiguated[card_idx] = "skipped"
-    update_ingest_image(conn, image_id, disambiguated=json.dumps(disambiguated))
+    # A failed reading left no slot; the skip makes one, or it would be lost.
+    disambiguated += [None] * (card_idx + 1 - len(disambiguated))
+    disambiguated[card_idx] = "skipped"
+    update_ingest_image(
+        conn, image_id, disambiguated=json.dumps(disambiguated),
+        picked_by_person=_person_flags(img, card_idx, False), error_message=None)
 
     if all(d is not None for d in disambiguated):
         update_ingest_image(conn, image_id, status="DONE")
@@ -1623,11 +1674,15 @@ def correct_card(conn, image_id, card_idx, printing_id, finish="nonfoil") -> dic
         collection_repo.delete_with_lineage(old_collection_id)
         _log_ingest(f"Corrected: {name} ({set_code.upper()}) -> collection ID {entry_id} (replaced {old_collection_id})")
 
+    decided = {}
+    if card_idx < len(disambiguated):
+        decided = {"picked_by_person": _person_flags(img, card_idx, True), "error_message": None}
     update_ingest_image(
         conn, image_id,
         disambiguated=json.dumps(disambiguated),
         confirmed_finishes=json.dumps(confirmed_finishes),
         scryfall_matches=json.dumps(scryfall_matches),
+        **decided,
     )
 
     # Check if all cards done
@@ -1676,7 +1731,11 @@ def delete_image(conn, tenant_id, image_id):
 
 def file_ingest_images(
         conn, image_id=None, assign_target="", assign_zone=None) -> tuple[int, list[int]]:
-    """Ensure all DONE images (or the one) have collection entries, then mark INGESTED.
+    """File the one named DONE image, or every DONE image's person-confirmed cards.
+
+    A named image gets a copy per card with a printing and is marked INGESTED.
+    With none named, a card only recognition picked gets no copy, and an image is
+    marked INGESTED only if a copy was added or it was filed from an earlier upload.
 
     Returns the number of images processed and the ids of the copies added.
     """
@@ -1703,8 +1762,11 @@ def file_ingest_images(
         img = dict(row)
         disambiguated = json.loads(img["disambiguated"]) if img.get("disambiguated") else []
 
+        added = 0
         for card_idx, sid in enumerate(disambiguated):
             if not sid or sid in ("skipped", "already_ingested"):
+                continue
+            if image_id is None and not _picked_by_person(img, card_idx):
                 continue
             # Check if already has a lineage entry (already confirmed)
             existing = conn.execute(
@@ -1733,12 +1795,15 @@ def file_ingest_images(
             )
             entry_id = collection_repo.add(entry)
             batch_collection_ids.append(entry_id)
+            added += 1
             conn.execute(
                 """INSERT INTO ingest_lineage (collection_id, image_md5, image_path, card_index, created_at)
                    VALUES (?, ?, ?, ?, ?)""",
                 (entry_id, img["md5"], img["stored_name"], card_idx, now_iso()),
             )
 
+        if image_id is None and not added and "already_ingested" not in disambiguated:
+            continue
         conn.execute(
             "UPDATE ingest_images SET status = 'INGESTED' WHERE id = ?",
             (img["id"],),
@@ -4082,6 +4147,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             scryfall_matches=json.dumps(all_matches),
             crops=json.dumps(all_crops),
             disambiguated=json.dumps(disambiguated),
+            picked_by_person=None,
         )
 
         # Build matches_ready payload
@@ -4283,6 +4349,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             scryfall_matches=json.dumps(scryfall_matches),
             claude_result=json.dumps(claude_result),
             crops=json.dumps(crops),
+            picked_by_person=_person_flags(img, card_idx, True),
             **status_update,
         )
 
@@ -4352,6 +4419,10 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         if card_idx < len(crops):
             crops.pop(card_idx)
 
+        flags = _json_list(img, "picked_by_person")
+        if card_idx < len(flags):
+            flags.pop(card_idx)
+
         # Fix card_index values in ingest_lineage for shifted slots
         conn.execute(
             "UPDATE ingest_lineage SET card_index = card_index - 1 WHERE image_md5 = ? AND card_index > ?",
@@ -4373,6 +4444,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             scryfall_matches=json.dumps(scryfall_matches),
             claude_result=json.dumps(claude_result),
             crops=json.dumps(crops),
+            picked_by_person=json.dumps(flags),
             **status_update,
         )
 
@@ -4488,6 +4560,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             crops=json.dumps(all_crops),
             disambiguated=json.dumps(disambiguated),
             user_card_edits=json.dumps(corrected_cards),
+            picked_by_person=None,
             status="READY_FOR_DISAMBIGUATION",
         )
         conn.close()
@@ -7501,8 +7574,7 @@ def run(args):
     print(f"Explore Sheets: {scheme}://localhost:{args.port}/sheets")
     print(f"Collection: {scheme}://localhost:{args.port}/collection")
     print(f"Upload: {scheme}://localhost:{args.port}/upload")
-    print(f"Recent: {scheme}://localhost:{args.port}/recent")
-    print(f"Disambiguate: {scheme}://localhost:{args.port}/disambiguate")
+    print(f"Review: {scheme}://localhost:{args.port}/recent")
     print(f"Ingestor (Manual ID): {scheme}://localhost:{args.port}/import?k=ids")
     print(f"Ingestor (Orders): {scheme}://localhost:{args.port}/import?k=order")
     if plain_server is not None:

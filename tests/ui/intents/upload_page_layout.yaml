@@ -1,12 +1,9 @@
-# Scenario: Upload page displays all expected elements at rest
+# Scenario: Add photos at rest
 #
 # Related:
-#   issues: [200]
+#   issues: [855]
 
 description: >
-  When I navigate to the Upload page, I see the site header whose DeckDumpster
-  title links home, and a page bar titled "Upload" with links to Recent and Disambiguate.
-  Below the header, I see the camera placeholder with an "Open Camera" button,
-  an empty set hint input with placeholder "Set hint (e.g. FDN, Foundations)",
-  the drop zone with "Or drop / select files" text, an empty image grid, and
-  the actions bar is hidden. This is the page at rest with no images.
+  When I open Add photos, I see the camera and file drop, an optional set
+  field that I can type a set into, the empty list of photos added, and a
+  way on to Review.

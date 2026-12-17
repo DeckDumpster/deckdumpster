@@ -887,3 +887,37 @@ def test_a_redeploy_clears_a_start_limited_units_failed_state(host):
     assert reset, calls
     assert restart, calls
     assert reset[0] < restart[0], calls
+
+
+DEMO_PODMAN_STUB = PODMAN_STUB.replace(
+    "    volume) exit 1 ;;", '    volume) [ "${2:-}" = exists ] && exit 1 ;;')
+
+
+@pytest.fixture
+def seeding_host(tmp_path):
+    return Host(tmp_path, podman_stub=DEMO_PODMAN_STUB)
+
+
+def _test_setup(host, instance, env_extra):
+    """`setup.sh --test` as far as a stubbed podman takes it: the demo load is
+    recorded, and the backup after it has no real volume to read."""
+    host.setup(instance, "--test", check=False, env_extra={"USER": "ci", **env_extra})
+    (call,) = [ln for ln in host.calls() if "setup --demo" in ln]
+    return call, (host.home / f".config/mtgc/{instance}.env").read_text().splitlines()
+
+
+def test_a_test_instance_loads_its_demo_photos_with_the_fake_agent(seeding_host):
+    """`setup --demo` reads the demo photos there and then. A CI instance holds no
+    key, so the fake agent has to be in force for the load, not only afterwards."""
+    demo_load, env_file = _test_setup(seeding_host, "inst", {"MTGC_FAKE_AGENT": "1"})
+
+    assert "-e MTGC_FAKE_AGENT=1" in demo_load
+    assert "MTGC_FAKE_AGENT=1" in env_file
+
+
+@pytest.mark.parametrize("instance, asked", [("inst", {}), ("prod", {"MTGC_FAKE_AGENT": "1"})])
+def test_the_fake_agent_is_never_set_unasked_or_on_prod(seeding_host, instance, asked):
+    demo_load, env_file = _test_setup(seeding_host, instance, asked)
+
+    assert "MTGC_FAKE_AGENT" not in demo_load
+    assert not [line for line in env_file if line.startswith("MTGC_FAKE_AGENT")]

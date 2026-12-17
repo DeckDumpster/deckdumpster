@@ -1,38 +1,13 @@
-"""
-Hand-written implementation for upload_page_layout.
-
-Verifies the Upload page loads with all expected elements at rest: header
-navigation, camera placeholder, set hint input, drop zone, empty image grid,
-and hidden actions bar.
-"""
+"""Add photos at rest: the drop zone, the set field, the added list and the way to Review."""
 
 
 def steps(harness):
-    # Navigate to Upload page
-    harness.navigate("/upload")
-
-    # Verify header navigation links
-    harness.assert_visible(".site-header")
-    harness.assert_text_present("Upload")
-    harness.assert_visible(".site-header a[href='/']")
-    harness.assert_visible(".page-bar a[href='/recent']")
-    harness.assert_visible(".page-bar a[href='/disambiguate']")
-
-    # Verify camera placeholder and button
-    harness.assert_visible("#camera-placeholder")
-    harness.assert_visible("#camera-btn")
-
-    # Verify set hint input with placeholder
-    harness.assert_visible("#set-hint")
-
-    # Verify drop zone with text
-    harness.wait_for_visible("#drop-zone")
-    harness.assert_text_present("Or drop / select files")
-
-    # Verify actions bar is hidden (no images uploaded)
-    harness.assert_hidden("#actions")
-
-    # Fill set hint to verify input is interactive
+    # start_page: /upload — auto-navigated by test runner.
+    harness.wait_for_visible("#drop")
+    harness.assert_text_present("Drop photos here")
+    harness.assert_text_present("Choose files")
     harness.fill_by_selector("#set-hint", "FDN")
+    harness.wait_for_visible("#shots h2")
+    harness.assert_visible("#head a[href='/recent']")
 
     harness.screenshot("final_state")
