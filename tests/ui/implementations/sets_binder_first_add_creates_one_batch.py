@@ -8,7 +8,7 @@ batches page: exactly one Binder batch, named for the set, holding one card.
 # The fixture ships two Corner batches, and the binder batch's NAME contains
 # the word "binder" too — so the Binder batches are counted off the type badge
 # element, whose text is exactly "Binder".
-BINDER_BADGES = """() => [...document.querySelectorAll('.batch-type-badge')]
+BINDER_BADGES = """() => [...document.querySelectorAll('.trow .c-bkind')]
     .filter(b => b.textContent.trim() === 'Binder').length"""
 
 
@@ -44,6 +44,7 @@ def steps(harness):
     assert href and href.startswith("/batches/"), f"Unexpected review link: {href!r}"
 
     harness.navigate("/batches")
+    harness.wait_for_visible(".trow")
 
     # Exactly one, from exactly one add. Browsing having opened batches of its
     # own would show up here as several.
@@ -51,6 +52,6 @@ def steps(harness):
     assert binder == 1, f"Expected 1 Binder batch, found {binder}"
 
     harness.assert_text_present("Special Guests binder")
-    harness.assert_text_present("1 card(s)")
+    harness.assert_element_count('.trow:has-text("Special Guests binder") .c-cards .num:text-is("1")', 1)
 
     harness.screenshot("final_state")

@@ -263,7 +263,7 @@ def secrets(alice):
 
 
 def test_every_page_renders_for_both_tenants_and_leaks_nothing(alice, bobby, ids, secrets):
-    embedded_for_alice = set()
+    """No page embeds tenant data; what each draws is tests/ui/test_two_tenant_pages.py's."""
     for url in _page_urls(ids):
         for tenant in (alice, bobby):
             status, _ = tenant.raw("GET", url)
@@ -271,13 +271,6 @@ def test_every_page_renders_for_both_tenants_and_leaks_nothing(alice, bobby, ids
         theirs = bobby.text(url)
         leaked = [m for m in secrets if m in theirs]
         assert not leaked, f"bobby's {url} embeds alice's data: {leaked}"
-        embedded_for_alice |= {m for m in secrets if m in alice.text(url)}
-    assert embedded_for_alice, "control arm: no page embedded any of alice's data, so the sweep proves nothing"
-
-
-def test_decks_page_embeds_only_the_requesting_tenants_decks(alice, bobby, secrets):
-    assert "ntly-secret-deck" in alice.text("/decks"), "control arm: alice's /decks page lacks her deck"
-    assert "ntly-secret-deck" not in bobby.text("/decks")
 
 
 # --- writes land in the writer's file ---------------------------------------------

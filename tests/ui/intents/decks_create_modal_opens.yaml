@@ -4,11 +4,7 @@
 #   The /decks page loads with the "New Deck" button visible
 
 description: >
-  When I visit /decks and click the "New Deck" button, a modal opens with
-  three tabs at the top — Blank, Preconstructed, Jumpstart — with Blank
-  active by default. Blank mode shows core form fields (Name, Format,
-  Description) plus shared fields (Sleeve Color, Deck Box, Storage
-  Location, State). The primary action button reads "Create" and a Cancel
-  button is also visible. When I click the Preconstructed tab, the blank
-  form fields are hidden, the set/deck pickers appear, and the action
-  button flips to "Import".
+  "New deck" opens a sheet that starts from Blank, Preconstructed or
+  Jumpstart, Blank first, with name, format, description, group, state and,
+  folded, sleeves, deck box and storage. The button reads "Create deck", and
+  "Import deck" with set and deck pickers once I choose Preconstructed.

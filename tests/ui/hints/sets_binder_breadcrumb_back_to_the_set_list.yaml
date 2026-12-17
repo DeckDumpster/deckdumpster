@@ -1,7 +1,7 @@
 start_page: "/sets/spg"
 involves:
   - "the breadcrumb in the page header (.crumb a, 'Sets')"
-  - "the set list at /sets it lands on (#set-filter, #sets-rail)"
+  - "the set list at /sets it lands on (search #q, rows #list .trow)"
 fixture_data:
   set: "spg"
 notes: >

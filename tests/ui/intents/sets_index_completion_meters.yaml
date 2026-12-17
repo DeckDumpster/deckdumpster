@@ -11,12 +11,6 @@
 #   meter. Before de-1ov every set was NULL and only the hidden case existed.
 
 description: >
-  Each set on /sets carries completion meters reading how much of it I own
-  as plain "owned / total" fractions with bars behind them: how much of the
-  base set, and how much of every printing in it. The base fraction is
-  measured against the base set, so it is a different number from the
-  all-printings one. Where the app does not know where a set's base set ends
-  — which is a permanent, ordinary state for a set no data source reports a
-  size for — that meter is simply not drawn, rather than rendering an empty
-  0 / 0 bar or a NaN percentage. Every set still shows its all-printings
-  meter, so no set is left with no completion information at all.
+  Each set shows a meter of its base set and of all its printings, as "owned
+  / total" beside a bar. A set with no known base size shows a dash for that
+  one and never NaN.

@@ -5,6 +5,6 @@
 #   pull_requests: []
 
 description: >
-  After creating a new binder (via the "New Binder" modal), I land on
-  its own page. Since it has no cards, it shows "No cards in this binder
-  yet." with an "Add cards" button, and the toolbar has "Select".
+  After creating a binder with "New binder" I land on its page. It says "No
+  cards in this binder yet." with an "Add cards" button, and the toolbar has
+  "Select".

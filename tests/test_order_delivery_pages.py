@@ -1,7 +1,6 @@
-"""Orders shows shipping status and expected delivery (sp-0146mt); Order detail is the
-design-system page over one order (sp-rxn5ys).
+"""Order detail is the design-system page over one order (sp-rxn5ys).
 
-Tier 1 -- no container, no network. The real `orders.html` / `order_detail.html` and the
+Tier 1 -- no container, no network. The real `order_detail.html` and the
 scripts they name run in Chromium with `/api/orders*` answered by `page.route`, as
 `test_cube_page.py` does. The clock is fixed, west of UTC, so "overdue" does not depend
 on when or where the test runs.
@@ -175,40 +174,6 @@ def page(browser, server):
     yield p
     ctx.close()
     assert errors == []
-
-
-def _row(page, seller):
-    name = page.locator(".seller", has_text=re.compile(f"^{seller}$"))
-    return page.locator(".order-card", has=name)
-
-
-def _sellers(page):
-    return page.locator(".order-card .seller").all_inner_texts()
-
-
-def test_orders_row_shows_shipping_status_and_expected_delivery_as_stored(page):
-    page.goto(f"{ORIGIN}/orders")
-    expect(_row(page, "Late")).to_contain_text("Shipping: 1Z<b>999")
-    expect(_row(page, "Late")).to_contain_text("Expected: June 14, 2026")
-    expect(_row(page, "DueToday")).to_contain_text("Expected: 2026-06-15")
-    expect(_row(page, "Undated")).not_to_contain_text("Expected")
-    expect(_row(page, "Late")).to_contain_text("$1,234.50")
-
-
-def test_orders_marks_overdue_only_a_pending_order_past_its_delivery_day(page):
-    page.goto(f"{ORIGIN}/orders")
-    expect(page.locator(".order-card")).to_have_count(len(ORDERS))
-    overdue = page.locator(".order-card", has=page.locator(".overdue-badge"))
-    expect(overdue.locator(".seller")).to_have_text(["Late"])
-
-
-def test_orders_sorts_by_expected_delivery_with_undated_orders_last(page):
-    page.goto(f"{ORIGIN}/orders")
-    expect(page.locator(".order-card")).to_have_count(len(ORDERS))
-    page.select_option("#sort-order", "delivery")
-    assert _sellers(page) == ["Arrived", "Late", "DueToday", "Later", "Undated", "Vague", "Yearless"]
-    page.select_option("#sort-order", "newest")
-    assert _sellers(page) == [o["seller_name"] for o in ORDERS]
 
 
 def _open(page, path="/orders/2"):

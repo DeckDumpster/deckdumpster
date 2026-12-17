@@ -3,7 +3,7 @@ involves:
   - "search #q and the ⇅ menu #viewmore — browsing only"
   - "review link #batch-link, absent until the first add lands"
   - "finish pips [data-pip], one per finish, the page's add target"
-  - "/batches list .batch-card, .batch-name, .batch-count, .batch-type-badge"
+  - "/batches list rows (#list .trow), type in .c-bkind, count in .c-cards"
 fixture_data:
   set: "spg"
   set_name: "Special Guests"

@@ -29,5 +29,6 @@ def test_a_deck_url_keeps_the_deck_page(server):  # noqa: F811
 def test_the_decks_list_offers_a_new_commander_deck_from_its_menu(server):  # noqa: F811
     status, html = _get(server, "/decks")
     assert status == 200
-    assert 'aria-label="More"' in html
-    assert "{label: 'New Commander deck…', href: '/deck-builder'}" in html
+    assert "/static/lists." in html
+    _, script = _get(server, "/static/lists.js")
+    assert "{ label: 'New Commander deck…', href: '/deck-builder' }" in script

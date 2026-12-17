@@ -7,10 +7,10 @@ Intent hash: af906972c09537c8
 
 
 def steps(harness):
-    harness.click_by_text("New Binder")
+    harness.click_by_selector('.phead button:has-text("New binder")')
     harness.fill_by_placeholder("My Trade Binder", "Test Binder")
     harness.fill_by_placeholder("e.g. blue, black ultra pro", "red")
-    harness.click_by_text("Save")
+    harness.click_by_selector(".sheet .foot .btn-primary")
     harness.wait_for_visible('#binder-name:text-is("Test Binder")')
     harness.click_by_selector('.phead button:has-text("Add cards")')
     harness.fill_by_selector("#picker-search", "Preacher")

@@ -1,6 +1,6 @@
 start_page: /binders
 involves:
-  - "binder-card link for 'Trade Binder' on /binders"
+  - "row link for 'Trade Binder' on /binders"
   - "List view rows (.ctable .trow), each with a [data-pick] checkbox once Select is on"
   - "#remove-selected button"
   - "it sends DELETE to /api/binders/{id}/cards"

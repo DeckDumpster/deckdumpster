@@ -9,28 +9,28 @@ browser lands on the new deck's detail page with the expected name.
 
 def steps(harness):
     # Open the modal and switch to the Preconstructed tab.
-    harness.click_by_text("New Deck")
-    harness.wait_for_visible("#deck-modal.active", timeout=1000)
-    harness.click_by_selector('.mode-tab[data-mode="precon"]')
-    harness.wait_for_visible("#mode-precon.active", timeout=1000)
+    harness.click_by_selector('.phead button:has-text("New deck")')
+    harness.wait_for_visible(".sheet #f-name", timeout=1000)
+    harness.click_by_selector('.sheet [data-mode="precon"]')
+    harness.wait_for_visible("#mode-import", timeout=1000)
     # Set dropdown is populated from GET /api/precons/sets?kind=precon.
     # <option> nodes are 'hidden' until the select is opened — wait_for_attached.
     harness.wait_for_attached(
-        '#f-precon-set option[value="spm"]', timeout=3000)
-    harness.select_by_label("#f-precon-set", "Marvel's Spider-Man — 5 decks")
+        '#f-set option[value="spm"]', timeout=3000)
+    harness.select_by_label("#f-set", "Marvel's Spider-Man — 5 decks")
     # Deck dropdown is populated after a set is chosen.
     harness.wait_for_attached(
-        '#f-precon-deck option[value="Red Deck"]', timeout=3000)
-    harness.select_by_label("#f-precon-deck", "Red Deck — Welcome Deck")
+        '#f-deck option[value="Red Deck"]', timeout=3000)
+    harness.select_by_label("#f-deck", "Red Deck — Welcome Deck")
     # Live preview line appears with card count + deck name.
-    harness.wait_for_visible("#precon-preview", timeout=1000)
+    harness.wait_for_visible("#f-preview", timeout=1000)
     harness.assert_text_present("Will import")
     harness.assert_text_present("30")
     harness.assert_text_present("Red Deck")
     # Import — server creates the deck and the client navigates to /decks/:id.
     # NOTE: target the button by ID, not text — the live preview ("Will import...")
     # also contains the substring "Import" and would match first.
-    harness.click_by_selector("#modal-save-btn")
+    harness.click_by_selector(".sheet .foot .btn-primary")
     # Wait for the deck page to finish hydrating, then
     # confirm the auto-generated deck name appears in the heading.
     harness.wait_for_visible("h1#title:not(:empty)", timeout=10000)
