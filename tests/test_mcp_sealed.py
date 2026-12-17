@@ -227,6 +227,16 @@ def test_cracking_an_entry_of_several_boosters_opens_one(world):
         ("opened", 1), ("owned", 2)]
 
 
+def test_cracking_without_keeping_takes_the_booster_off_the_list(world):
+    entry = world.ok("add_sealed", sealed_product_uuid=JUMPSTART_PACK, quantity=2)["entry"]
+    for left in ([("owned", 1)], []):
+        cracked = world.api("POST", "/api/sealed/jumpstart-crack", json={
+            "sealed_collection_id": entry["id"], "deck_name": "Angels (1)", "set_code": "j25",
+            "keep_opened": False})
+        assert cracked["cards_added"]
+        assert [(e["status"], e["quantity"]) for e in world.ok("list_sealed")["entries"]] == left
+
+
 def test_open_sealed_of_a_theme_needs_the_entry_and_a_known_theme(world):
     entry = world.ok("add_sealed", sealed_product_uuid=JUMPSTART_PACK)["entry"]
     assert "sealed_collection_id" in world.refused(

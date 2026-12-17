@@ -382,6 +382,7 @@ def crack_jumpstart(conn: sqlite3.Connection, data: dict) -> dict:
             "run 'mtg cache all' to refresh the card catalogue",
             unresolved=unresolved)
 
+    keep_opened = data.get("keep_opened", True)
     batch_repo = BatchRepository(conn)
     batch_id = batch_repo.create(Batch(
         id=None,
@@ -389,7 +390,7 @@ def crack_jumpstart(conn: sqlite3.Connection, data: dict) -> dict:
         name=f"Cracked: {row['base_name']} ({set_code.upper()})",
         batch_type="jumpstart_crack",
         set_code=set_code,
-        notes=json.dumps({"sealed_collection_id": int(entry_id)}),
+        notes=json.dumps({"sealed_collection_id": int(entry_id)}) if keep_opened else None,
     ))
 
     collection_repo = CollectionRepository(conn)
@@ -414,7 +415,10 @@ def crack_jumpstart(conn: sqlite3.Connection, data: dict) -> dict:
 
     batch_repo.increment_card_count(batch_id, cards_added)
     batch_repo.complete(batch_id)
-    sealed_repo.dispose(int(entry_id), "opened", quantity=1)
+    if keep_opened:
+        sealed_repo.dispose(int(entry_id), "opened", quantity=1)
+    else:
+        _take_off(sealed_repo, entry, 1)
     return {
         "batch_id": batch_id,
         "cards_added": cards_added,
@@ -426,6 +430,7 @@ def crack_jumpstart(conn: sqlite3.Connection, data: dict) -> dict:
 def open_product(conn: sqlite3.Connection, data: dict) -> dict:
     """Add a product's cards and sealed sub-products, and mark the opened entry.
 
+    With ``keep_opened`` false the opened units leave the sealed list instead.
     ``quantity`` units of the named entry are opened (one by default). The entry is ``sealed_collection_id``, else the first owned entry of the product.
     With neither, ``track_in_sealed`` records one as opened.
     """
@@ -508,6 +513,17 @@ def open_product(conn: sqlite3.Connection, data: dict) -> dict:
     }
 
 
+def _take_off(
+    repo: SealedCollectionRepository, entry: SealedCollectionEntry, quantity: int,
+) -> None:
+    """Remove units from an entry, and the entry once it holds none."""
+    if quantity < entry.quantity:
+        entry.quantity -= quantity
+        repo.update(entry)
+    else:
+        repo.delete(entry.id)
+
+
 def _mark_opened(
     repo: SealedCollectionRepository, product: SealedProduct, condition: str, data: dict,
     quantity: int,
@@ -521,8 +537,11 @@ def _mark_opened(
         existing = repo.get(owned[0]["id"]) if owned else None
 
     if existing:
-        # The opened units split off when the entry holds more.
-        repo.dispose(existing.id, "opened", quantity=quantity)
+        if data.get("keep_opened", True):
+            # The opened units split off when the entry holds more.
+            repo.dispose(existing.id, "opened", quantity=quantity)
+        else:
+            _take_off(repo, existing, quantity)
     elif data.get("track_in_sealed"):
         repo.add(SealedCollectionEntry(
             id=None,

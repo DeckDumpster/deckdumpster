@@ -143,6 +143,46 @@ def test_a_product_with_no_card_list_is_only_marked_opened(page, db_path):  # no
     assert entries(db_path)[-1] == ("pack", 3, "opened")
 
 
+@pytest.mark.parametrize("keep,left", [
+    (True, [("pack", 10, "owned"), ("pack", 1, "opened"), ("pack", 2, "opened")]),
+    (False, [("pack", 10, "owned"), ("pack", 1, "opened")]),
+])
+def test_opened_units_stay_in_the_list_only_while_the_box_is_ticked(page, db_path, keep, left):  # noqa: F811
+    _open(page)
+    _sheet(page, "Booster Pack")
+    page.locator('.sheet .entry [data-do="open"]').click()
+    box = page.get_by_label("Keep it in sealed as opened")
+    expect(box).to_be_checked()
+    box.set_checked(keep)
+    page.fill('.sheet [name="quantity"]', "2")
+    _submit(page)
+    assert entries(db_path)[1:] == left
+
+
+def test_opening_the_last_unit_unticked_removes_the_entry_and_keeps_the_cards(page, db_path):  # noqa: F811
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE sealed_collection SET quantity = 1 WHERE sealed_product_uuid = 'kit'")
+    conn.commit()
+    conn.close()
+    _open(page)
+    _sheet(page, "Test Bundle")
+    page.locator('.sheet .entry [data-do="open"]').click()
+    page.get_by_label("Keep it in sealed as opened").uncheck()
+    _submit(page)
+    assert [e for e in entries(db_path) if e[0] == "kit"] == []
+    assert query(db_path, "SELECT COUNT(*) AS n FROM collection WHERE source = 'sealed_open'") == [{"n": 1}]
+    assert "Test Bundle" not in _names(page)
+
+
+def test_a_product_of_unknown_kind_reads_other(page, db_path):  # noqa: F811
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE sealed_products SET category = 'unknown' WHERE uuid = 'kit'")
+    conn.commit()
+    conn.close()
+    _open(page)
+    expect(page.locator(".ctable .trow", has_text="Test Bundle")).to_contain_text("Other")
+
+
 def test_add_edit_and_delete_an_entry(page, db_path):  # noqa: F811
     _open(page)
     page.get_by_role("button", name="Add sealed").click()
