@@ -218,7 +218,8 @@ def _fulfill(route):
     if path == "/api/cubes":
         cube = STATE["cube"]
         row = {k: v for k, v in cube.items() if k != "lines"}
-        row.update(held=sum(line["counts"]["held"] for line in cube["lines"]),
+        row.update(card_count=sum(line["qty"] for line in cube["lines"]),
+                   held=sum(line["counts"]["held"] for line in cube["lines"]),
                    on_order=sum(line["counts"]["held_on_order"] for line in cube["lines"]),
                    to_buy=sum(line["counts"]["to_buy"] for line in cube["lines"]))
         route.fulfill(status=200, content_type="application/json", body=json.dumps([row]))
@@ -1000,8 +1001,8 @@ def test_renaming_sends_the_name_and_description_and_the_new_name_shows_on_both_
                       {"name": "New Name", "description": "d", "storage_location": ""})]
     page.wait_for_selector("#rename-name", state="detached")
     page.goto("https://cube.test/cubes")
-    page.wait_for_selector(".deck-card h3 a")
-    assert page.locator(".deck-card h3 a").inner_text() == "New Name"
+    page.wait_for_selector(".trow")
+    assert page.locator('.trow a[href="/cubes/7"]').inner_text() == "New Name"
 
 
 def test_a_location_saved_in_the_edit_modal_shows_on_the_cube_page_and_the_cubes_list(page):
@@ -1023,11 +1024,10 @@ def test_a_location_saved_in_the_edit_modal_shows_on_the_cube_page_and_the_cubes
     assert page.locator("#rename-location").input_value() == "shelf 2, left side"
 
     page.goto("https://cube.test/cubes")
-    page.wait_for_selector(".deck-card h3 a")
-    assert page.locator(".deck-card .meta .location").inner_text() == "shelf 2, left side"
-    page.locator("#view-table-btn").click()
-    page.wait_for_selector(".deck-table")
-    assert page.locator(".deck-table tbody tr .location").inner_text() == "shelf 2, left side"
+    page.wait_for_selector(".trow")
+    assert page.locator(".trow .loc").inner_text() == "shelf 2, left side"
+    _view(page, "grid")
+    assert "shelf 2, left side" in page.locator(".itile .meta").inner_text()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
@@ -1482,6 +1482,10 @@ def phone(browser):
     yield p
     assert not errors, errors
     ctx.close()
+
+
+def _fits(p):
+    return p.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_a_phones_first_screen_holds_the_controls_and_one_column_of_cards(phone):
