@@ -69,6 +69,50 @@ def test_a_name_link_opens_on_the_printing_you_have_most_of(page, two_printings)
     expect(page.locator("#cstats")).to_contain_text("printing")
 
 
+def _numbers(page):  # noqa: F811
+    return page.locator("#copies .prow .setmark").evaluate_all("els => els.map(e => e.textContent.split(' ').pop().trim())")
+
+
+def test_your_printings_are_the_links_first_then_by_copies_then_value_and_stay_put(page, db_path, two_printings):  # noqa: F811
+    conn = sqlite3.connect(db_path)
+    for number, price in (("8", 90), ("9", 2)):
+        conn.execute(
+            "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes, card_name) "
+            "SELECT ?, oracle_id, set_code, ?, rarity, finishes, card_name FROM printings WHERE printing_id = 'second'",
+            (f"p{number}", number))
+        for table in ("prices", "latest_prices"):
+            conn.execute(
+                f"INSERT INTO {table} (set_code, collector_number, source, price_type, price, observed_at) "
+                "VALUES ('ts2', ?, 'tcgplayer', 'normal', ?, '2026-12-01')", (number, price))
+    conn.commit()
+    conn.close()
+    for printing_id, qty in (("second", 4), ("p9", 1), ("p8", 1)):
+        status, out = call(db_path, "POST", "/api/collection",
+                           {"printing_id": printing_id, "finish": "nonfoil", "qty": qty})
+        assert status == 200, out
+
+    page.goto(f"{ORIGIN}/card/tst/1")
+    expect(page.locator("#copies .prow")).to_have_count(4)
+    assert _numbers(page) == ["1", "7", "8", "9"]
+
+    page.locator("#copies .prow").last.click()
+    expect(page).to_have_url(f"{ORIGIN}/card/ts2/9")
+    assert _numbers(page) == ["1", "7", "8", "9"]
+
+    page.goto(f"{ORIGIN}/card/{two_printings}")
+    expect(page.locator("#copies .prow")).to_have_count(4)
+    assert _numbers(page) == ["7", "1", "8", "9"]
+    expect(_in_view(page)).to_contain_text("Test Two")
+
+    # The number starts past the picture on a wide screen, and a phone drops it and the indent.
+    left = lambda selector: page.locator(f"#copies {selector}").first.bounding_box()["x"]  # noqa: E731
+    picture = page.locator("#copies .prow .frame").first.bounding_box()
+    assert left(".copyrow .cid") > picture["x"] + picture["width"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(page.locator("#copies .copyrow .cid").first).to_be_hidden()
+    assert left(".copyrow .fin") == left(".prow .frame")
+
+
 def test_a_card_you_have_none_of_lists_every_printing_cheapest_first(page, db_path, two_printings):  # noqa: F811
     for copy in query(db_path, "SELECT id FROM collection"):
         status, out = call(db_path, "DELETE", f"/api/collection/{copy['id']}?confirm=true")
