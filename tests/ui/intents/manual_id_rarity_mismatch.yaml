@@ -4,6 +4,5 @@
 #   issues: [200]
 
 description: >
-  When I add a card by set code and collector number with a rarity that doesn't
-  match the actual card rarity, the resolve results show a yellow warning
-  indicating the expected vs actual rarity.
+  When the rarity I typed differs from the card's, its found line warns what
+  was expected and what it is.

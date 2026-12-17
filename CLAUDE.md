@@ -168,9 +168,7 @@ a user can reach.
 | `/set-value` | Per-set price reports |
 | `/upload`, `/recent`, `/process`, `/disambiguate` | OCR ingest pipeline (drop → background → status → resolve ambiguous matches) |
 | `/ingest-corners` | Corner-photo ingest UI |
-| `/ingestor-ids` | Manual rarity / CN / set entry |
-| `/ingestor-order` | Paste / upload TCGPlayer or Card Kingdom orders |
-| `/import-csv` | Moxfield / Archidekt / Deckbox CSV import |
+| `/import` | One page (`import.html`) for orders (`?k=order`), card lists (`?k=list`) and rarity / CN / set entry (`?k=ids`), with a shared preview and commit; `/ingestor-order`, `/import-csv` and `/ingestor-ids` open their own tab. `/api/order/resolve` takes `import_order`'s `corrections`. |
 | `/search-help` | Full Scryfall-style search syntax reference |
 
 ### Key API namespaces

@@ -4,6 +4,5 @@
 #   issues: []
 
 description: >
-  When I click "Parse & Resolve" on the CSV Import page without entering any
-  text or uploading a file, a red error message "No CSV text provided." appears
-  in the results panel.
+  With an empty list box and no file, Read the list is disabled and the
+  preview tells me to paste a list or drop a file.

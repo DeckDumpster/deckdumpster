@@ -4,7 +4,5 @@
 #   issues: []
 
 description: >
-  When I paste content with a mix of valid and fake card names into the CSV
-  Import page and click "Parse & Resolve", a "Failed Cards" group appears with
-  red header and error messages for unresolvable cards. Resolved cards still
-  appear in their own group. The summary bar shows the failed count in red.
+  When I read a list mixing real and made-up cards, the counts give found and
+  not found, the real card is listed, and the made-up line offers Find….
