@@ -167,7 +167,8 @@ class TestMigrationV39ToV40:
                 color TEXT, type TEXT, storage_location TEXT, notes TEXT,
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
             CREATE TABLE batches (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT,
-                source TEXT, deck_id INTEGER, created_at TEXT NOT NULL);
+                source TEXT, deck_id INTEGER, created_at TEXT NOT NULL,
+                batch_type TEXT NOT NULL DEFAULT 'corner', notes TEXT);
             CREATE TABLE collection (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 printing_id TEXT NOT NULL REFERENCES printings(printing_id),

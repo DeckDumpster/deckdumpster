@@ -797,7 +797,7 @@ class TestSealedCollectionRepository:
         )
         conn.commit()
 
-        assert repo.dispose(new_id, "sold", sale_price=200.00) is True
+        assert repo.dispose(new_id, "sold", sale_price=200.00) == new_id
         entry = repo.get(new_id)
         assert entry.status == "sold"
         assert entry.sale_price == 200.00
@@ -809,7 +809,7 @@ class TestSealedCollectionRepository:
         )
         conn.commit()
 
-        assert repo.dispose(new_id, "opened") is True
+        assert repo.dispose(new_id, "opened") == new_id
         assert repo.get(new_id).status == "opened"
 
     def test_dispose_invalid_transition(self, repos):

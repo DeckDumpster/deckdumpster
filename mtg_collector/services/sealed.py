@@ -388,7 +388,7 @@ def crack_jumpstart(conn: sqlite3.Connection, data: dict) -> dict:
         name=f"Cracked: {row['base_name']} ({set_code.upper()})",
         batch_type="jumpstart_crack",
         set_code=set_code,
-        notes=json.dumps({"sealed_collection_id": int(entry_id)}),
+        opened_sealed=json.dumps({"entry_id": int(entry_id)}),
     ))
 
     collection_repo = CollectionRepository(conn)
@@ -481,33 +481,34 @@ def open_product(conn: sqlite3.Connection, data: dict) -> dict:
     batch_repo.complete(batch_id)
 
     products = SealedProductRepository(conn)
-    sealed_added = 0
+    added_ids = []
     for sealed_ref in _contents_of(product).get("sealed", []):
         sub_uuid = sealed_ref.get("uuid")
         if not sub_uuid or not products.get(sub_uuid):
             continue
         for _ in range(sealed_ref.get("count", 1)):
-            sealed_repo.add(SealedCollectionEntry(
+            added_ids.append(sealed_repo.add(SealedCollectionEntry(
                 id=None,
                 sealed_product_uuid=sub_uuid,
                 quantity=1,
                 source="sealed_open",
                 notes=f"From opening: {product.name}",
-            ))
-            sealed_added += 1
+            )))
 
-    _mark_opened(sealed_repo, product, condition, data)
+    opened_id = _mark_opened(sealed_repo, product, condition, data)
+    batch_repo.set_opened_sealed(batch_id, opened_id, added_ids)
     return {
         "batch_id": batch_id,
         "cards_added": len(collection_ids),
-        "sealed_added": sealed_added,
+        "sealed_added": len(added_ids),
         "errors": errors,
     }
 
 
 def _mark_opened(
     repo: SealedCollectionRepository, product: SealedProduct, condition: str, data: dict,
-) -> None:
+) -> int | None:
+    """Mark the opened entry; returns its id, or None when none is kept."""
     entry_id = data.get("sealed_collection_id")
     if entry_id:
         existing = repo.get(int(entry_id))
@@ -518,9 +519,9 @@ def _mark_opened(
 
     if existing:
         # One unit is opened: it splits off when the entry holds more.
-        repo.dispose(existing.id, "opened", quantity=1)
-    elif data.get("track_in_sealed"):
-        repo.add(SealedCollectionEntry(
+        return repo.dispose(existing.id, "opened", quantity=1)
+    if data.get("track_in_sealed"):
+        return repo.add(SealedCollectionEntry(
             id=None,
             sealed_product_uuid=product.uuid,
             quantity=1,
@@ -530,3 +531,4 @@ def _mark_opened(
             source="sealed_open",
             status="opened",
         ))
+    return None

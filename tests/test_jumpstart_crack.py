@@ -27,7 +27,7 @@ from mtg_collector.db.models import (
     Set,
     SetRepository,
 )
-from mtg_collector.db.schema import init_db
+from mtg_collector.db.schema import _migrate_v66_to_v67, init_db
 from mtg_collector.services import ingest
 
 
@@ -190,7 +190,7 @@ def crack(db, sealed_collection_id, deck_name, set_code="j25", condition="Near M
         name=f"Cracked: {row['base_name']} ({set_code.upper()})",
         batch_type="jumpstart_crack",
         set_code=set_code,
-        notes=_json.dumps({"sealed_collection_id": sealed_collection_id}),
+        opened_sealed=_json.dumps({"entry_id": sealed_collection_id}),
     )
     batch_id = batch_repo.create(b)
 
@@ -276,15 +276,6 @@ class TestJumpstartCrack:
             "SELECT batch_type FROM batches WHERE id = ?", (result["batch_id"],)
         ).fetchone()
         assert batch["batch_type"] == "jumpstart_crack"
-
-    def test_batch_notes_stores_sealed_collection_id(self, seeded):
-        db, sealed_id, _ = seeded
-        result = crack(db, sealed_id, "Angels (1)")
-        notes_raw = db.execute(
-            "SELECT notes FROM batches WHERE id = ?", (result["batch_id"],)
-        ).fetchone()["notes"]
-        notes = json.loads(notes_raw)
-        assert notes["sealed_collection_id"] == sealed_id
 
     def test_foil_only_printing_acquires_as_foil(self, seeded):
         db, sealed_id, _ = seeded
@@ -412,3 +403,14 @@ class TestJumpstartCrackUndo:
             "SELECT binder_id FROM collection WHERE id = ?", (first_card,)
         ).fetchone()
         assert row["binder_id"] == binder_id
+
+
+def test_upgrading_moves_the_opened_entry_out_of_the_notes(db):
+    db.execute(
+        "INSERT INTO batches (batch_uuid, batch_type, notes, created_at) VALUES "
+        "('a', 'jumpstart_crack', '{\"sealed_collection_id\": 7}', ''), "
+        "('b', 'csv_import', 'my own words', '')")
+    _migrate_v66_to_v67(db)
+    assert [tuple(r) for r in db.execute(
+        "SELECT notes, opened_sealed FROM batches ORDER BY batch_uuid")] == [
+        (None, '{"entry_id":7}'), ("my own words", None)]

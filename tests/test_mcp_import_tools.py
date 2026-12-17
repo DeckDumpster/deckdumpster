@@ -166,8 +166,6 @@ def test_import_order_previews_then_commits_one_order_of_ordered_copies(world):
         (line["printing_id"], "ordered", "Lightly Played")] * 2
     [batch] = world.ok("list_batches", type="order")["batches"]
     assert (batch["order_id"], batch["card_count"]) == (stored["id"], 2)
-    assert "order's" in world.refused("delete_batch", id=batch["id"])
-    assert len(world.ok("get_order", id=stored["id"])["copies"]) == 2
 
 
 def test_import_order_corrects_a_line_and_leaves_an_order_out(world):
@@ -281,17 +279,123 @@ def test_another_tenants_batch_is_unknown(world, name, extra):
     assert len(world.ok("get_batch", id=batch)["cards"]) == 3  # control
 
 
-def test_an_order_batch_can_be_deleted_once_its_order_and_copies_are_gone(world):
+BUNDLE = "ec99d990-704c-5ad3-ae7f-f1dbc5fd5ceb"  # Bloomburrow Bundle: cards and sub-products
+JUMPSTART_PACK = "4498a9bc-294c-5036-91e5-031880296db8"  # Foundations Jumpstart Booster Pack
+
+
+def _added_by_hand(world, batch_type):
+    """A batch made the way an add that names one makes it."""
+    return world.api("POST", "/api/collection", json={
+        "printing_id": world.one["printing_id"], "finish": "nonfoil", "qty": 2,
+        "batch": {"batch_uuid": f"uuid-{batch_type}", "batch_type": batch_type}})["batch_id"]
+
+
+def _deck_acquired(world):
+    deck = world.deck()
+    world.plan(deck, world.one, 2)
+    return world.api("POST", f"/api/decks/{deck}/acquire", json={})["batch_id"]
+
+
+def _sealed_entry(world, product):
+    return world.ok("add_sealed", sealed_product_uuid=product)["entry"]["id"]
+
+
+def _order_batch(world):
     world.ok("import_order", text=ORDER_TEXT, commit=True)
     [batch] = world.ok("list_batches", type="order")["batches"]
-    copies = _batch_copy_ids(world.ok("get_batch", id=batch["id"]))
-    for copy_id in copies:
+    return batch["id"]
+
+
+KINDS = {
+    "csv_import": _imported,
+    "manual_id": lambda world: world.ok(
+        "import_ids", commit=True,
+        lines=[{"set_code": "tmp", "collector_number": "57"}])["committed"]["batch_id"],
+    "deck_acquire": _deck_acquired,
+    "jumpstart_crack": lambda world: world.ok(
+        "open_sealed", sealed_product_uuid=JUMPSTART_PACK, deck_name="Angels (1)",
+        sealed_collection_id=_sealed_entry(world, JUMPSTART_PACK))["batch_id"],
+    "corner": lambda world: _added_by_hand(world, "corner"),
+    "ocr": lambda world: _added_by_hand(world, "ocr"),
+    "binder_click": lambda world: _added_by_hand(world, "binder_click"),
+    "sealed_open": lambda world: world.ok("open_sealed", sealed_product_uuid=BUNDLE)["batch_id"],
+    "order": _order_batch,
+}
+
+
+def _undo(world, door, batch_id):
+    """(refusal or None) from delete_batch or from DELETE /api/batches/:id."""
+    if door == "tool":
+        reply = world.call("delete_batch", id=batch_id)
+        return reply["content"][0]["text"] if reply.get("isError") else None
+    r = world.client.delete(f"/api/batches/{batch_id}",
+                            headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+    return None if r.status_code == 200 else r.json()["error"]
+
+
+def _everything_undo_touches(world):
+    return [mcp_world.query(world.db, f"SELECT * FROM {t} ORDER BY id")
+            for t in ("collection", "batches", "orders", "sealed_collection")]
+
+
+@pytest.mark.parametrize("door", ["tool", "route"])
+@pytest.mark.parametrize("kind", KINDS)
+def test_every_kind_of_batch_is_undone(world, kind, door):
+    before = _last_copy(world)
+    batch_id = KINDS[kind](world)
+    assert world.ok("get_batch", id=batch_id)["batch"]["batch_type"] == kind
+    assert _added_since(world, before)
+
+    assert _undo(world, door, batch_id) is None
+
+    assert _added_since(world, before) == []
+    assert mcp_world.query(world.db, "SELECT COUNT(*) FROM batches") == [(0,)]
+    assert mcp_world.query(world.db, "SELECT COUNT(*) FROM orders") == [(0,)]
+    # What was opened is owned again, and the packs it gave are gone.
+    assert [(e["status"], e["sealed_product_uuid"]) for e in
+            world.ok("list_sealed")["entries"]] == {
+        "jumpstart_crack": [("owned", JUMPSTART_PACK)]}.get(kind, [])
+
+
+def test_undoing_an_opened_product_leaves_it_owned_and_takes_back_its_packs(world):
+    entry = _sealed_entry(world, BUNDLE)
+    opened = world.ok("open_sealed", sealed_product_uuid=BUNDLE, sealed_collection_id=entry)
+    assert opened["sealed_added"] > 0
+    world.ok("delete_batch", id=opened["batch_id"])
+    assert [(e["id"], e["status"]) for e in world.ok("list_sealed")["entries"]] == [
+        (entry, "owned")]
+
+
+def test_an_opened_product_is_not_undone_once_one_of_its_packs_has_been_disposed_of(world):
+    batch_id = world.ok("open_sealed", sealed_product_uuid=BUNDLE)["batch_id"]
+    pack = world.ok("list_sealed")["entries"][0]["id"]
+    world.ok("dispose_sealed", ids=[pack], status="opened")
+    before = _everything_undo_touches(world)
+    assert "opened or disposed of" in world.refused("delete_batch", id=batch_id)
+    assert _everything_undo_touches(world) == before
+
+
+def test_an_order_is_undone_with_copies_received_but_not_with_one_moved(world):
+    batch_id = _order_batch(world)
+    copies = _batch_copy_ids(world.ok("get_batch", id=batch_id))
+    world.api("POST", f"/api/collection/{copies[0]}/receive")
+    binder = world.api("POST", "/api/binders", json={"name": "Kept"})["id"]
+    world.api("POST", f"/api/binders/{binder}/cards", json={"collection_ids": copies[:1]})
+    before = _everything_undo_touches(world)
+    assert "have moved" in world.refused("delete_batch", id=batch_id)
+    assert _everything_undo_touches(world) == before
+
+    world.api("DELETE", f"/api/binders/{binder}/cards", json={"collection_ids": copies[:1]})
+    assert world.ok("delete_batch", id=batch_id)["deleted_cards"] == 2
+    assert world.ok("list_orders") == {"orders": []}
+
+
+def test_an_order_batch_left_with_no_cards_is_deleted_with_its_order(world):
+    batch_id = _order_batch(world)
+    for copy_id in _batch_copy_ids(world.ok("get_batch", id=batch_id)):
         world.ok("delete_copy", copy_id=copy_id)
-    assert "order's" in world.refused("delete_batch", id=batch["id"])  # the order is still there
-    world.ok("delete_order", id=batch["order_id"])
-    assert world.ok("delete_batch", id=batch["id"]) == {
-        "deleted": batch["id"], "deleted_cards": 0}
-    assert world.ok("list_batches", type="order") == {"batches": []}
+    assert world.ok("delete_batch", id=batch_id) == {"deleted": batch_id, "deleted_cards": 0}
+    assert world.ok("list_orders") == {"orders": []}
 
 
 IMPORTS = [

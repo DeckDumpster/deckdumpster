@@ -4849,8 +4849,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     def _api_batch_delete(self, batch_id: int):
         """DELETE /api/batches/:id — delete a batch and the cards it added.
 
-        404 for an unknown batch, 400 for a kind that cannot be reversed, 409
-        once any of its cards has moved.
+        404 for an unknown batch, 409 once any of its cards or packs has moved.
         """
         self._ingest_step(ingest.delete_batch, batch_id)
 
