@@ -2663,10 +2663,11 @@ class DeckRepository:
                 (deck["origin_set_code"].lower(), deck["origin_theme"]),
             ).fetchall()
         else:
-            # A deck's name and a list's differ in punctuation and in a
-            # parenthesised set or game name ("Turtle Power!", "(FINAL FANTASY VII)").
+            # A deck's name and a list's differ in punctuation, a leading "The"
+            # and a parenthesised set or game name ("The Hosts of Mordor",
+            # "Turtle Power!", "Limit Break (FINAL FANTASY VII)").
             def key(name):
-                return re.sub(r"\([^)]*\)|\W", "", name).casefold()
+                return re.sub(r"^the\s+|\([^)]*\)|\W", "", name.casefold())
 
             wanted = key(deck["name"])
             rows = [

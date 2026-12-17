@@ -681,7 +681,7 @@ def _every_read(world, deck):
     return only
 
 
-@pytest.mark.parametrize("precon_name", ["Hosts of Mordor", "Hosts of Mordor! (LOTR)"])
+@pytest.mark.parametrize("precon_name", ["Hosts of Mordor", "The Hosts of Mordor! (LOTR)"])
 def test_the_backfill_records_the_commander_the_precon_list_of_that_name_gives(world, precon_name):
     deck = _commander_deck(world)
     _precon(world, precon_name, world.one)
