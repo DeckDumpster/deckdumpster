@@ -5300,6 +5300,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             deck_id = repo.add(deck)
             if expected:
                 repo.set_expected_cards(deck_id, expected)
+            # A list with no commander zone entry still names its commander.
+            repo.record_commander(deck_id)
             conn.commit()
             created = repo.get(deck_id)
         finally:
@@ -5719,6 +5721,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 "VALUES (?, ?, NULL, ?, ?)",
                 (deck_id, new_pid, zone, quantity),
             )
+            if zone == "commander":
+                from mtg_collector.db.models import DeckRepository
+                DeckRepository(conn).record_commander(deck_id)
             conn.commit()
         finally:
             conn.close()
