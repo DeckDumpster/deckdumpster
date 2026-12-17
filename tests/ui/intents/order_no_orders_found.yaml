@@ -4,6 +4,5 @@
 #   issues: []
 
 description: >
-  When I paste random garbage text that is not a recognized order format and
-  click Parse, an error message "No orders found in input." appears in the
-  results panel.
+  When I read text that is not an order, the preview shows No orders found in
+  input. and my text stays in the box.

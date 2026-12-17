@@ -4,9 +4,7 @@
 #   issues: []
 
 description: >
-  When I navigate to the Order Ingestion page, I see the correct initial state:
-  an empty textarea with placeholder "Paste TCGPlayer/CK order text here...",
-  a file drop zone with "Click or drop .html / .txt files" text, "Ordered" pill
-  active by default, "Owned" pill inactive, format dropdown set to "Auto-detect"
-  with all 5 options, results panel showing info message "Paste order data or
-  upload files, then click Parse.", and the DeckDumpster site title linking to / in the site header.
+  When I open the Import page on its Order tab I see the order text box, a
+  drop zone for saved .html or .txt order pages, Ordered selected over Owned,
+  the format dropdown, a disabled Read the order button, and a preview telling
+  me to paste an order.

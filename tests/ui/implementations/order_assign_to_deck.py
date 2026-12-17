@@ -1,30 +1,19 @@
 """
 Hand-written implementation for order_assign_to_deck.
 
-Parses an order, verifies the assign target dropdown has deck/binder optgroups,
-selects a deck, commits, and verifies success.
+An order's cards can be put in a deck.
 """
 
 
 def steps(harness):
-    # Harness auto-navigates to /ingestor-order (from hint start_page)
-    harness.wait_for_visible("#order-text")
-
-    # Paste valid order text
-    harness.fill_by_selector(
-        "#order-text",
-        "1x Mountain [Foundations] - Near Mint",
-    )
-
-    # Parse (auto-resolves after parsing)
-    harness.click_by_selector("#parse-btn")
-    harness.wait_for_text("Resolved", timeout=5_000)
-
-    # Select a deck (assign targets load automatically after resolve)
-    harness.select_by_label("#assign-target", "Bolt Tribal")
-
-    # Commit
-    harness.click_by_selector("#commit-btn")
-    harness.wait_for_text("Added", timeout=5_000)
+    # start_page: /import?k=order (from the hint)
+    harness.fill_by_selector("#text", "1x Mountain [Foundations] - Near Mint")
+    harness.click_by_selector("[data-act=read]")
+    harness.wait_for_visible("#dest")
+    harness.select_by_label("#dest", "Bolt Tribal")
+    harness.assert_visible("[data-zone=mainboard][aria-pressed=true]")
+    harness.click_by_selector("[data-act=commit]")
+    harness.wait_for_visible(".done")
+    harness.assert_text_present("into Bolt Tribal")
 
     harness.screenshot("final_state")

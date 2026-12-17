@@ -4,6 +4,5 @@
 #   issues: []
 
 description: >
-  After resolving cards on the CSV Import page, I click "Add to Collection".
-  The button shows "Adding..." while disabled. On success, a green message
-  "Successfully added N card(s) to collection." appears.
+  I read a deck list, press Add 2 cards, and see that they were added in one
+  batch, with a link to it.

@@ -10,8 +10,6 @@ from urllib.parse import quote
 from mtg_collector.db.models import (
     BatchRepository,
     CollectionRepository,
-    PrintingRepository,
-    SetRepository,
 )
 from mtg_collector.importers import IMPORTERS
 from mtg_collector.services import ingest
@@ -20,24 +18,6 @@ from mtg_collector.utils import now_iso
 
 CSV_FORMATS = ("auto", *IMPORTERS)
 ORDER_FORMATS = ("auto", "tcg_html", "tcg_text", "ck_html", "ck_text")
-_SKIPPED = "left out by a correction"
-
-
-def _printing_fields(conn, printing_id: str) -> dict:
-    """What a corrected line shows for the printing the caller chose."""
-    from mtg_collector.cli.crack_pack_server import card_detail
-
-    printing = PrintingRepository(conn).get(printing_id)
-    if printing is None:
-        raise IngestError(f"unknown printing_id {printing_id!r}")
-    return {
-        "printing_id": printing_id,
-        "name": card_detail(conn, printing_id)["name"],
-        "set_code": printing.set_code,
-        "set_name": SetRepository(conn).get(printing.set_code).set_name,
-        "collector_number": printing.collector_number,
-        "image_uri": printing.image_uri or "",
-    }
 
 
 def _correct_lines(conn, lines: list[dict], corrections: list[dict], name_key: str) -> None:
@@ -48,9 +28,9 @@ def _correct_lines(conn, lines: list[dict], corrections: list[dict], name_key: s
             raise IngestError(f"no line {index}; the list has {len(lines)}")
         line = lines[index]
         if printing_id is None:
-            line.update(printing_id=None, resolved=False, error=_SKIPPED)
+            line.update(printing_id=None, resolved=False, error=ingest.SKIPPED_LINE)
             continue
-        fields = _printing_fields(conn, printing_id)
+        fields = ingest.printing_fields(conn, printing_id)
         fields[name_key] = fields.pop("name")
         line.update(fields, resolved=True, error=None)
 
@@ -121,27 +101,11 @@ def import_order(conn, args: dict) -> dict:
         if not 0 <= index < len(orders):
             raise IngestError(f"no order {index}; the text has {len(orders)}")
 
-    left_out = set()
+    # The last correction of a line is the one that stands.
+    last = {(int(c["order"]), int(c["index"])): c["printing_id"] for c in corrections}
+    left_out = {line for line, printing_id in last.items() if printing_id is None}
 
-    def correct(resolved):
-        for correction in corrections:
-            o, i = int(correction["order"]), int(correction["index"])
-            items = resolved[o].items
-            if not 0 <= i < len(items):
-                raise IngestError(f"no line {i} in order {o}; it has {len(items)}")
-            item = items[i]
-            if correction["printing_id"] is None:
-                left_out.add((o, i))
-                item.printing_id, item.error = None, _SKIPPED
-                continue
-            fields = _printing_fields(conn, correction["printing_id"])
-            left_out.discard((o, i))
-            item.printing_id, item.error = fields["printing_id"], None
-            item.card_name, item.image_uri = fields["name"], fields["image_uri"]
-            item.set_code = fields["set_code"]
-            item.collector_number = fields["collector_number"]
-
-    resolved = ingest.resolve_order_data(conn, orders, correct)
+    resolved = ingest.resolve_order_data(conn, orders, corrections)
     shown = [
         {**order, "order": o,
          "items": [{**item, "index": i} for i, item in enumerate(order["items"])]}

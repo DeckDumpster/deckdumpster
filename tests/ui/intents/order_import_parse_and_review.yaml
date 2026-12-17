@@ -4,6 +4,5 @@
 #   issues: [200]
 
 description: >
-  I can paste order text into the Order Ingestion page, click Parse, and see
-  the resolved results grouped by seller. Successfully resolved cards show
-  thumbnails with set and collector number information.
+  I paste order text, read the order, and see it under its seller with each
+  card's set and collector number.

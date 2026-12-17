@@ -4,6 +4,5 @@
 #   issues: []
 
 description: >
-  When I click Parse on the Order Ingestion page with an empty textarea and no
-  uploaded files, an error message "No input provided." appears in the results
-  panel.
+  With an empty order box and no file, Read the order is disabled and the
+  preview tells me to paste an order or drop its page.

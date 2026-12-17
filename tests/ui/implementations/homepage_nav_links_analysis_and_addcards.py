@@ -61,17 +61,17 @@ def steps(harness):
     harness.navigate("/")
 
     # Click Manual ID and verify
-    harness.click_by_selector("a.lk[href='/ingestor-ids']")
-    harness.wait_for_text("Manual ID")
+    harness.click_by_selector("a.lk[href='/import?k=ids']")
+    harness.wait_for_text("Add by number")
     harness.navigate("/")
 
     # Click Orders and verify
-    harness.click_by_selector("a.lk[href='/ingestor-order']")
-    harness.wait_for_text("Order")
+    harness.click_by_selector("a.lk[href='/import?k=order']")
+    harness.wait_for_text("Import an order")
     harness.navigate("/")
 
     # Click CSV Import and verify
-    harness.click_by_selector("a.lk[href='/import-csv']")
-    harness.wait_for_text("CSV Import")
+    harness.click_by_selector("a.lk[href='/import?k=list']")
+    harness.wait_for_text("Import a card list")
 
     harness.screenshot("final_state")

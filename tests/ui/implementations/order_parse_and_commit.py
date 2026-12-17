@@ -1,30 +1,18 @@
 """
 Hand-written implementation for order_parse_and_commit.
 
-End-to-end happy path: paste valid order text, parse, verify resolved results,
-commit to collection, verify success message.
+Reading an order and adding it.
 """
 
 
 def steps(harness):
-    harness.navigate("/ingestor-order")
-    harness.wait_for_visible("#order-text")
-
-    # Paste valid order text (CK text format, auto-detected)
-    harness.fill_by_selector(
-        "#order-text",
-        "1x Mountain [Foundations] - Near Mint\n1x Forest [Foundations] - Near Mint",
-    )
-
-    # Click Parse
-    harness.click_by_selector("#parse-btn")
-
-    # Wait for resolved results
-    harness.wait_for_text("Resolved", timeout=5_000)
-    harness.assert_visible(".order-group")
-
-    # Commit to collection
-    harness.click_by_selector("#commit-btn")
-    harness.wait_for_text("Added", timeout=5_000)
+    # start_page: /import?k=order (from the hint)
+    harness.fill_by_selector("#text", "1x Mountain [Foundations] - Near Mint\n1x Forest [Foundations] - Near Mint")
+    harness.click_by_selector("[data-act=read]")
+    harness.wait_for_text("2 found")
+    harness.click_by_selector("[data-act=commit]")
+    harness.wait_for_visible(".done")
+    harness.assert_text_present("Added 2 cards across 1 order")
+    harness.assert_text_present("All orders")
 
     harness.screenshot("final_state")

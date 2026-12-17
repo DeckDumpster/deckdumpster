@@ -1,33 +1,23 @@
 """
 Hand-written implementation for manual_id_resolve_and_commit.
 
-End-to-end happy path: add valid entries, resolve, verify assign target
-dropdown has deck/binder optgroups, select a deck, commit, verify success.
+Typed cards are found, put in a deck and added.
 """
 
 
 def steps(harness):
-    # Harness auto-navigates to /ingestor-ids (from hint start_page)
-    harness.wait_for_visible("#cn-input")
-
-    # Select Common rarity and add a valid card
-    harness.select_by_label("#rarity-select", "C")
-    harness.fill_by_selector("#cn-input", "100")
-    harness.fill_by_selector("#set-input", "fdn")
-    harness.click_by_selector("#add-btn")
-
-    # Click Resolve
-    harness.click_by_selector("#resolve-btn")
-    harness.wait_for_text("Beast-Kin Ranger", timeout=5_000)
-
-    # Verify resolved table appears
-    harness.assert_visible(".resolved-table")
-
-    # Select a deck (assign targets load automatically after resolve)
-    harness.select_by_label("#assign-target", "Bolt Tribal")
-
-    # Commit to collection
-    harness.click_by_selector("#commit-btn")
-    harness.wait_for_text("Added", timeout=5_000)
+    # start_page: /import?k=ids (from the hint)
+    harness.wait_for_visible("#qcn")
+    harness.select_by_label("#qr", "C")
+    harness.fill_by_selector("#qcn", "100")
+    harness.fill_by_selector("#qset", "fdn")
+    harness.click_by_selector("[data-act=addid]")
+    harness.click_by_selector("[data-act=read]")
+    harness.wait_for_text("Beast-Kin Ranger")
+    harness.select_by_label("#dest", "Bolt Tribal")
+    harness.click_by_selector("[data-act=commit]")
+    harness.wait_for_visible(".done")
+    harness.assert_text_present("Added 1 card to the collection")
+    harness.assert_text_present("into Bolt Tribal")
 
     harness.screenshot("final_state")
