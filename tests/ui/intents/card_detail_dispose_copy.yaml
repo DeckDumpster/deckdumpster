@@ -5,7 +5,4 @@
 #   pull_requests: []
 
 description: >
-  On the card detail page, I can dispose of a copy by selecting a
-  disposition (sold, traded, gifted, lost) from the dropdown, optionally
-  entering a sale price and note, and clicking "Dispose". The copy's
-  status badge updates to reflect the new disposition.
+  On a card page I tap a copy, choose Sold from Status, give a sale price and note, and the sheet shows it sold with both.

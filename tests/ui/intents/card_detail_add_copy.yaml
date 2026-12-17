@@ -5,6 +5,4 @@
 #   pull_requests: []
 
 description: >
-  On the card detail page, I can click the "Add" button to expand a
-  purchase form with date, price, and source fields. After filling in
-  details and clicking "Confirm", a new copy appears in the Copies section.
+  On a card page I press Add a copy, choose a finish, give a price and source, confirm, and the new copy appears under its printing in Your copies.

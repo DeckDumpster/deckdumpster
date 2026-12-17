@@ -1,967 +1,492 @@
-/* card-detail.js — Standalone card detail page logic. */
+/* The card page: /card/:set/:cn, and /card/<name>. One printing is in view: the image, Buy
+   and Sell and the price history are its. A link that names a printing opens on it, and
+   tapping another replaces the address with that one's; a link with only the name opens on
+   the printing you hold most copies of (ties to the dearer), or, with none, the cheapest. */
 
-(async function() {
-  // Extract set_code and collector_number from URL: /card/:set/:cn
-  const pathParts = window.location.pathname.split('/').filter(Boolean);
-  // pathParts = ['card', 'set_code', 'collector_number']
-  if (pathParts.length < 3 || pathParts[0] !== 'card') {
-    document.getElementById('loading-state').innerHTML = emptyState('Invalid card URL. Expected /card/:set/:cn');
-    return;
-  }
-  const setCode = pathParts[1].toLowerCase();
-  const collectorNumber = pathParts.slice(2).join('/'); // CN can contain slashes
+/* shared-add-copy.js calls these two by name. */
+const esc = DD.esc;
+const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
 
-  // Parallel data fetching
-  const [cardRes, settingsRes, decksRes, bindersRes, boxesRes] = await Promise.all([
-    fetch(`/api/card/by-set-cn?set=${encodeURIComponent(setCode)}&cn=${encodeURIComponent(collectorNumber)}`),
-    fetch('/api/settings').catch(() => ({ ok: false })),
-    fetch('/api/decks').catch(() => ({ ok: false })),
-    fetch('/api/binders').catch(() => ({ ok: false })),
-    fetch('/api/boxes'),
-  ]);
-  if (!boxesRes.ok) throw new Error('/api/boxes: HTTP ' + boxesRes.status);
+(function () {
+  const PRINTINGS_SHOWN = 10;   // printings listed before "Show all"
+  const HELD = ['owned', 'ordered', 'listed'];
+  const ACTIVE = ['owned', 'listed'];   // what can be placed, refinished and reprinted
+  const TWO_FACED = ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token'];
+  const PLACES = { deck: 'decks', binder: 'binders', box: 'boxes' };
+  // [series key, its name, its short name, colour]
+  const SERIES = [['tcgplayer_normal', 'TCGplayer market', 'TCG', 1], ['cardkingdom_buylist_normal', 'Card Kingdom buys at', 'CK buys', 2],
+    ['tcgplayer_foil', 'TCGplayer market, foil', 'TCG foil', 3], ['cardkingdom_buylist_foil', 'Card Kingdom buys foil at', 'CK foil', 4]];
+  const { Q, rules } = DD.card;
+  const money = DD.money;
+  const phone = matchMedia('(max-width: 599px)');
+  const page = document.getElementById('page');
+  const $ = id => document.getElementById(id);
 
-  if (!cardRes.ok) {
-    const err = await cardRes.json().catch(() => ({}));
-    document.getElementById('loading-state').innerHTML =
-      emptyState(err.error || 'Card not found');
-    return;
-  }
+  const parts = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  const S = { sel: null, face: 0, range: 'All', others: false, all: false };
+  let CARD, CUBES, PLACED, WISHES, PRINTINGS = [], shownCopy = null;
+  const series = new Map();
 
-  const card = await cardRes.json();
-  const _settings = settingsRes.ok ? await settingsRes.json() : {};
-  let allDecks = decksRes.ok ? await decksRes.json() : [];
-  let allBinders = bindersRes.ok ? await bindersRes.json() : [];
-  let allBoxes = await boxesRes.json();
-
-  document.title = `${card.name} — DeckDumpster`;
-
-  // Build the page
-  const layout = document.getElementById('card-detail-layout');
-  const isDfc = DFC_LAYOUTS.includes(card.layout);
-  const frontSrc = card.image_uri || '';
-  const backSrc = isDfc ? frontSrc.replace('/front/', '/back/') : '/static/card_back.jpeg';
-
-  layout.innerHTML = `
-    <div class="card-image-section">
-      <div class="card-flip-container" id="card-flip">
-        <div class="card-flip-front">
-          <img src="${frontSrc}" alt="${esc(card.name)}" id="img-front">
-        </div>
-        <div class="card-flip-back">
-          <img src="${backSrc}" alt="${isDfc ? 'Back face' : 'Card back'}" id="img-back">
-        </div>
-      </div>
-      <button class="flip-btn" id="flip-btn" title="Flip card">&#x21BB;</button>
-    </div>
-    <div class="card-details-panel" id="details-panel"></div>
-  `;
-
-  // Flip button
-  let showingBack = false;
-  document.getElementById('flip-btn').addEventListener('click', () => {
-    showingBack = !showingBack;
-    document.getElementById('card-flip').classList.toggle('flipped');
-    if (isDfc) renderDetails(showingBack ? 1 : 0);
-  });
-
-  // DFC face splitting
-  const names = card.name.split(' // ');
-  const types = (card.type_line || '').split(' // ');
-  const manas = (card.mana_cost || '').split(' // ');
-  const isArtSeries = card.layout === 'art_series';
-
-  // Set info
-  const sc = card.set_code.toLowerCase();
-  const rarityClass = `ss-${card.rarity || 'common'}`;
-  const setIcon = `<i class="ss ss-${sc} ${rarityClass} ss-grad"></i>`;
-  const setName = card.set_name || card.set_code.toUpperCase();
-  const rarity = card.rarity ? card.rarity.charAt(0).toUpperCase() + card.rarity.slice(1) : '';
-
-  // Prices
-  const tcgPrice = card.tcg_price ? formatPrice(card.tcg_price) : '';
-  const ckPrice = card.ck_price ? formatPrice(card.ck_price) : '';
-  const sfUrl = `https://scryfall.com/card/${sc}/${card.collector_number}`;
-  const ckUrl = getCkUrl(card);
-
-  // Treatment tags
-  const fe = parseJsonField(card.frame_effects);
-  let tagsHtml = '';
-  if (card.border_color === 'borderless') tagsHtml += '<span class="treat-tag">Borderless</span>';
-  if (fe.includes('showcase')) tagsHtml += '<span class="treat-tag">Showcase</span>';
-  if (fe.includes('extendedart')) tagsHtml += '<span class="treat-tag">Extended Art</span>';
-  if (card.full_art) tagsHtml += '<span class="treat-tag">Full Art</span>';
-  if (fe.includes('inverted')) tagsHtml += '<span class="treat-tag">Inverted</span>';
-  if (card.promo) tagsHtml += '<span class="promo-tag">Promo</span>';
-
-  // Wishlist state
-  let wishlistEntry = null;
-  try {
-    const wlRes = await fetch(`/api/wishlist?name=${encodeURIComponent(card.name.split(' // ')[0])}`);
-    if (wlRes.ok) {
-      const wlData = await wlRes.json();
-      const items = wlData.items || wlData;
-      if (Array.isArray(items)) {
-        wishlistEntry = items.find(w =>
-          (w.printing_id && w.printing_id === card.printing_id) ||
-          (w.oracle_id && w.oracle_id === card.oracle_id)
-        ) || null;
-      }
+  async function request(url, method = 'GET', body) {
+    const res = await fetch(url, { method, ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+    if (!res.ok) {
+      const text = await res.text();
+      let message = `${url}: HTTP ${res.status}`;
+      try { message = JSON.parse(text).error || message; } catch { /* not JSON: the status says it */ }
+      throw new Error(message);
     }
-  } catch {}
-
-  function renderDetails(faceIdx) {
-    let faceName, faceType, faceMana;
-    if (isDfc && names.length > 1) {
-      faceName = names[faceIdx] || names[0];
-      faceType = isArtSeries ? 'Art Series' : (types[faceIdx] || types[0] || '');
-      faceMana = manas[faceIdx] || manas[0] || '';
-    } else {
-      faceName = isArtSeries ? names[0] : card.name;
-      faceType = isArtSeries ? 'Art Series' : (card.type_line || '');
-      faceMana = card.mana_cost || '';
-    }
-    const manaHtml = faceMana ? renderMana(faceMana) : '';
-    const cmcText = card.cmc != null ? card.cmc : '';
-
-    const panel = document.getElementById('details-panel');
-    panel.innerHTML = `
-      <h2>${esc(faceName)}</h2>
-      ${card.oracle_name ? `<div style="font-size:0.85rem;color:#888;margin-top:2px">${esc(card.oracle_name)}</div>` : ''}
-      ${manaHtml ? `<div class="detail-mana">${manaHtml}</div>` : ''}
-      <div class="detail-section">
-        <span class="detail-section-title">Type</span>
-        <span class="value">${esc(faceType)}</span>
-        ${cmcText !== '' ? `<div class="detail-row"><span class="label">Mana Value</span><span class="value">${cmcText}</span></div>` : ''}
-      </div>
-      <div class="detail-section">
-        <span class="detail-section-title">Printing</span>
-        <div class="detail-row"><span class="label">Set</span><span class="value">${setIcon} ${esc(setName)} (${card.set_code.toUpperCase()})</span></div>
-        <div class="detail-row"><span class="label">Number</span><span class="value">${esc(card.collector_number || '')}</span></div>
-        <div class="detail-row"><span class="label">Rarity</span><span class="value">${esc(rarity)}</span></div>
-        ${card.artist ? `<div class="detail-row"><span class="label">Artist</span><span class="value">${esc(card.artist)}</span></div>` : ''}
-      </div>
-      ${tagsHtml ? `<div class="detail-section"><span class="detail-section-title">Treatments</span><div class="detail-tags">${tagsHtml}</div></div>` : ''}
-      <div class="detail-section">
-        <div class="detail-links">
-          <a class="badge link" href="${sfUrl}" target="_blank" rel="noopener">SF${tcgPrice ? ' ' + tcgPrice : ''}</a>
-          <a class="badge link" href="${ckUrl}" target="_blank" rel="noopener">CK${ckPrice ? ' ' + ckPrice : ''}</a>
-          <button class="want-btn${wishlistEntry ? ' wanted' : ''}" id="want-btn">${wishlistEntry ? 'Wanted' : 'Want'}</button>
-          <button class="add-collection-btn" id="add-btn">Add</button>
-        </div>
-      </div>
-      <div id="add-form-container"></div>
-      <div id="copies-container"><div style="color:#888;font-size:0.85rem;padding:8px 0;">Loading copies...</div></div>
-      <div class="price-chart-section" id="price-chart-section">
-        <div class="detail-section">
-          <span class="detail-section-title">Price History</span>
-          <div class="price-range-pills" id="price-range-pills">
-            <button class="price-range-pill active" data-range="30">1M</button>
-            <button class="price-range-pill" data-range="90">3M</button>
-            <button class="price-range-pill" data-range="180">6M</button>
-            <button class="price-range-pill" data-range="365">1Y</button>
-            <button class="price-range-pill" data-range="0">ALL</button>
-          </div>
-          <div class="price-chart-canvas-wrap"><canvas id="price-chart-canvas"></canvas></div>
-        </div>
-      </div>
-    `;
-
-    // Wire up want button
-    document.getElementById('want-btn').addEventListener('click', handleWant);
-    // Wire up add button
-    document.getElementById('add-btn').addEventListener('click', handleAdd);
-    // Load copies
-    loadCopies();
+    return res.json();
+  }
+  // An action the server refuses says why, and the page shows what the store now holds.
+  async function attempt(write) {
+    try { await write(); } catch (e) { DD.toast(e.message); }
   }
 
-  renderDetails(0);
-  renderPriceChart();
+  const held = p => p.copies.filter(c => HELD.includes(c.status));
+  const inView = () => PRINTINGS.find(p => p.printing_id === S.sel);
+  const hasCopies = () => PRINTINGS.some(p => p.copies.length);
+  const frontName = () => CARD.name.split(' // ')[0];
+  const cheapestFirst = list => [...list].sort((a, b) => (a.tcg ?? Infinity) - (b.tcg ?? Infinity));
+  const row = p => ({ ...p, set: p.set_code.toUpperCase(), cn: p.collector_number,
+    tcg: p.tcg_price == null ? null : Number(p.tcg_price), ck: p.ck_price == null ? null : Number(p.ck_price) });
+  const asFrame = (p, image = p.image_uri) => ({ name: CARD.name, rarity: p.rarity, set: p.set, image, finish: p.finishes.length === 1 ? p.finishes[0] : 'nonfoil' });
+  const address = p => `/card/${encodeURIComponent(p.set_code)}/${encodeURIComponent(p.cn)}`;
+  const wishFor = p => WISHES.find(w => w.printing_id === p.printing_id || (!w.printing_id && w.oracle_id === CARD.oracle_id));
 
-  // --- Want handler ---
-  async function handleWant() {
-    const btn = document.getElementById('want-btn');
-    if (wishlistEntry) {
-      await fetch(`/api/wishlist/${wishlistEntry.id}`, { method: 'DELETE' });
-      wishlistEntry = null;
-      btn.classList.remove('wanted');
-      btn.textContent = 'Want';
-    } else {
-      const body = { name: card.name.split(' // ')[0] };
-      if (card.set_code) body.set_code = card.set_code;
-      if (card.collector_number) body.collector_number = card.collector_number;
-      const res = await fetch('/api/wishlist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const result = await res.json();
-      if (result.id) {
-        wishlistEntry = { id: result.id, oracle_id: card.oracle_id, printing_id: result.printing_id };
-        btn.classList.add('wanted');
-        btn.textContent = 'Wanted';
-      }
-    }
+  // ── Reading ──
+  async function read() {
+    const named = inView();
+    const query = named ? `set=${encodeURIComponent(named.set_code)}&cn=${encodeURIComponent(named.cn)}`
+      : parts.length === 2 ? `name=${encodeURIComponent(parts[1])}`
+        : `set=${encodeURIComponent(parts[1].toLowerCase())}&cn=${encodeURIComponent(parts.slice(2).join('/'))}`;
+    const data = await request(`/api/card/page?${query}`);
+    CARD = { ...data.card, name: data.card.oracle_name || data.card.name };
+    PRINTINGS = data.printings.map(row);
+    CUBES = data.cubes;
+    const wishes = await request(`/api/wishlist?name=${encodeURIComponent(frontName())}`);
+    WISHES = wishes.items || wishes;
+    return data.printing_id;
+  }
+  async function readPlaces() {
+    const [deck, binder, box] = await Promise.all(Object.values(PLACES).map(kind => request(`/api/${kind}`)));
+    PLACED = { deck, binder, box };
+  }
+  function mostHeld() {
+    const mine = PRINTINGS.filter(p => held(p).length)
+      .sort((a, b) => held(b).length - held(a).length || (b.tcg ?? -1) - (a.tcg ?? -1));
+    return (mine[0] || cheapestFirst(PRINTINGS)[0]).printing_id;
   }
 
-  // --- Add to collection handler ---
-  function handleAdd() {
-    const container = document.getElementById('add-form-container');
-    if (!container) return;
-    toggleAddCopyForm(container, card, {onAdded: loadCopies});
+  // ── The page ──
+  function shell() {
+    page.innerHTML = `<div class="title"><div class="t"><h1 id="name"></h1><div class="type" id="type"></div></div>
+        <div class="actions"><button type="button" class="btn" id="add">Add a copy</button>
+          <button type="button" class="btn btn-icon" id="more" aria-label="More actions" aria-haspopup="menu">⋯</button></div></div>
+      <aside class="hero" id="hero"></aside>
+      <div class="main">
+        <div class="oracle" id="oracle"></div>
+        <section class="sect" id="yours"><div class="sect-head"><h2>Your copies</h2><span class="stats" id="cstats"></span></div>
+          <div class="rows" id="copies" role="grid"></div>
+          <div class="after"><button type="button" class="btn btn-ghost" id="browse"></button></div></section>
+        <div class="sect" id="nonesect"><div class="none" id="none"></div></div>
+        <section class="sect" id="printings"><div class="sect-head"><h2 id="h-printings"></h2><span class="stats" id="prstats"></span></div>
+          <div class="rows" id="prrows" role="grid"></div>
+          <div class="after"><button type="button" class="btn btn-ghost" id="more-pr"></button></div></section>
+        <section class="sect lists" id="lists"><div class="sect-head"><h2>In lists</h2><span class="stats">cubes that call for this card</span></div>
+          <div class="rows" id="listrows"></div></section>
+        <section class="sect" id="price"><div class="sect-head"><h2>Price</h2><span class="stats" id="pstats"></span>
+          <div class="end"><div class="seg" id="range" role="group" aria-label="Range"></div></div></div>
+          <div class="pricebox" id="pricebox"></div></section>
+      </div>`;
+    wire();
   }
 
-  // --- Load and render copies ---
-  async function loadCopies() {
-    const container = document.getElementById('copies-container');
-    if (!container) return;
-    try {
-      const res = await fetch(`/api/collection/copies?printing_id=${encodeURIComponent(card.printing_id)}`);
-      const copies = await res.json();
-      if (!copies.length) {
-        container.innerHTML = '';
-        return;
-      }
-      container.innerHTML =
-        `<div class="detail-section"><span class="detail-section-title">Copies (${copies.length})</span></div>` +
-        copies.map(copy => renderCopySection(copy)).join('');
-
-      wireUpCopyHandlers(container);
-    } catch (e) {
-      container.innerHTML = `<div style="color:#e87e7e;font-size:0.85rem;">Failed to load copies</div>`;
-    }
+  function render() {
+    const p = inView(), two = TWO_FACED.includes(p.layout);
+    const face = two ? S.face : 0;
+    const pick = (text, separator) => (two ? (text || '').split(separator)[face] ?? '' : text || '');
+    const name = two ? pick(CARD.name, ' // ') : CARD.name;
+    document.title = `${CARD.name} — deckdumpster`;
+    $('name').innerHTML = `<span>${Q.name(name)}</span>${face ? '' : Q.cost(CARD.mana_cost, CARD.cmc)}`;
+    $('type').innerHTML = Q.type(pick(CARD.type_line, ' // ')) + (CARD.power != null && !face ? ` · ${Q.pt(CARD.power, CARD.toughness)}` : '');
+    $('oracle').innerHTML = `<p class="rules">${rules(pick(CARD.oracle_text, '\n//\n'))}</p>${p.flavor_text && !face ? `<p class="flavor">${esc(p.flavor_text)}</p>` : ''}`;
+    renderHero(p, face, two);
+    renderPrintings();
+    renderCubes();
+    renderPrice();
   }
 
-  // --- Reload container data (decks/binders) ---
-  async function loadContainerData() {
-    const [dr, br, xr] = await Promise.all([
-      fetch('/api/decks').catch(() => ({ ok: false })),
-      fetch('/api/binders').catch(() => ({ ok: false })),
-      fetch('/api/boxes'),
-    ]);
-    if (!xr.ok) throw new Error('/api/boxes: HTTP ' + xr.status);
-    if (dr.ok) allDecks = await dr.json();
-    if (br.ok) allBinders = await br.json();
-    allBoxes = await xr.json();
+  // The printing in view: its image, what it is, and what it costs and fetches.
+  function renderHero(p, face, two) {
+    const image = face ? p.image_uri.replace('/front/', '/back/') : p.image_uri;
+    $('hero').innerHTML = `${DD.frame(asFrame(p, image))}
+      ${two ? '<button type="button" class="btn btn-ghost flip" data-act="flip">↻ Flip</button>' : ''}
+      <div class="cap"><div class="pset">${Q.set(p)}</div>
+        ${p.flavor_name ? `<div class="pmeta">Printed as <i>${esc(p.flavor_name)}</i></div>` : ''}
+        <div class="pmeta pline">${Q.setmark(p)}${Q.treatments(p)}</div>
+        <div class="pmeta">${[Q.rarity(p.rarity), Q.artist(p.artist), p.finishes.map(Q.finish).join(', ')].filter(Boolean).join(' · ')}</div>
+        ${DD.card.buyRow(p, held(p))}</div>`;
+    // One primary action: Buy while you have none, Add a copy once you do.
+    const owned = PRINTINGS.some(x => held(x).length);
+    $('add').classList.toggle('btn-primary', owned);
+    $('hero').querySelector('[data-act="buy"]').classList.toggle('btn-primary', !owned);
   }
 
-  // --- Render a single copy section ---
-  function renderCopySection(copy) {
-    const date = copy.acquired_at ? new Date(copy.acquired_at).toLocaleDateString() : '';
-    const isActive = copy.status === 'owned' || copy.status === 'listed';
-
-    let statusBadge = '';
-    if (!isActive) {
-      const lastLog = copy.status_history && copy.status_history.length
-        ? copy.status_history[copy.status_history.length - 1] : null;
-      const note = lastLog && lastLog.note ? ` — ${lastLog.note}` : '';
-      const logDate = lastLog ? new Date(lastLog.changed_at).toLocaleDateString() : '';
-      statusBadge = `<span class="disposition-badge ${copy.status}">${copy.status}</span>`;
-      if (logDate || note) statusBadge += `<span style="font-size:0.75rem;color:#888;margin-left:6px;">${logDate}${note}</span>`;
-    }
-
-    let orderHtml = '';
-    if (copy.order_id) {
-      orderHtml = `<div class="detail-row"><span class="label">Order</span><span class="value"><a href="/orders/${copy.order_id}" style="color:#e94560">${esc(copy.seller_name || '')} #${esc(copy.order_number || '')}${copy.order_date ? ' (' + copy.order_date + ')' : ''}</a></span></div>`;
-    }
-
-    let lineageHtml = '';
-    if (copy.image_md5 && copy.image_id) {
-      lineageHtml = `<div class="detail-row"><span class="label">Lineage</span><span class="value" style="display:flex;gap:8px;align-items:center;">
-        <button class="reprocess-btn" data-image-id="${copy.image_id}" data-image-md5="${esc(copy.image_md5)}" style="padding:2px 8px;font-size:0.8rem;background:#0f3460;color:#e0e0e0;border:1px solid #16213e;border-radius:4px;cursor:pointer;">Reprocess</button>
-        <button class="refinish-btn" data-image-id="${copy.image_id}" data-image-md5="${esc(copy.image_md5)}" style="padding:2px 8px;font-size:0.8rem;background:#0f3460;color:#e0e0e0;border:1px solid #16213e;border-radius:4px;cursor:pointer;">Refinish</button>
-      </span></div>`;
-    }
-
-    let priceHtml = '';
-    if (copy.purchase_price) {
-      priceHtml = `<div class="detail-row"><span class="label">Price</span><span class="value">${formatPrice(copy.purchase_price)}</span></div>`;
-    }
-    if (copy.sale_price) {
-      priceHtml += `<div class="detail-row"><span class="label">Sale Price</span><span class="value">${formatPrice(copy.sale_price)}</span></div>`;
-    }
-
-    const changePrintingHtml = isActive
-      ? `<div class="detail-row"><span class="label">Printing</span><span class="value" style="display:flex;gap:8px;align-items:center;">
-          <span>${esc(card.set_code.toUpperCase())} #${esc(card.collector_number)}</span>
-          <button class="change-printing-btn" data-copy-id="${copy.id}" data-printing-id="${copy.printing_id}" style="padding:2px 8px;font-size:0.8rem;background:#0f3460;color:#e0e0e0;border:1px solid #16213e;border-radius:4px;cursor:pointer;">Change</button>
-        </span></div>
-        <div class="printing-picker" id="printing-picker-${copy.id}" style="display:none;"></div>`
-      : '';
-
-    // Editable finish row — only when active and the printing supports >1 finish.
-    const availableFinishes = parseJsonField(card.finishes) || [];
-    const changeFinishHtml = isActive && availableFinishes.length > 1
-      ? `<div class="detail-row"><span class="label">Finish</span><span class="value">
-          <select class="change-finish-select" data-copy-id="${copy.id}" style="padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
-            ${availableFinishes.map(f => `<option value="${esc(f)}"${f === copy.finish ? ' selected' : ''}>${esc(f.charAt(0).toUpperCase() + f.slice(1))}</option>`).join('')}
-          </select>
-        </span></div>`
-      : '';
-
-    // Deck/binder assignment row
-    let assignHtml = '';
-    if (isActive) {
-      const boxOpts = allBoxes.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
-      if (copy.cube_id) {
-        assignHtml = `<div class="detail-row"><span class="label">Cube</span><span class="value">
-          <a href="/cubes/${copy.cube_id}" style="color:#e94560">${esc(copy.cube_name)}</a>
-          <a href="#" class="copy-release-cube" data-copy-id="${copy.id}" data-cube-id="${copy.cube_id}" style="color:#e94560;margin-left:8px;font-size:0.8rem;">Release</a>
-        </span></div>`;
-      } else if (copy.deck_id) {
-        const binderOpts = allBinders.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
-        assignHtml = `<div class="detail-row"><span class="label">Deck</span><span class="value">
-          ${esc(copy.deck_name || 'Deck #' + copy.deck_id)}
-          <a href="#" class="copy-remove-deck" data-copy-id="${copy.id}" data-deck-id="${copy.deck_id}" style="color:#e94560;margin-left:8px;font-size:0.8rem;">Remove</a>
-          <select class="copy-move-to-binder" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
-            <option value="">Move to Binder ▾</option>${binderOpts}<option value="__new__">New Binder...</option></select>
-          <select class="copy-move-to-box" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
-            <option value="">Move to Box ▾</option>${boxOpts}<option value="__new__">New Box...</option></select>
-        </span></div>`;
-      } else if (copy.binder_id) {
-        const deckOpts = allDecks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
-        assignHtml = `<div class="detail-row"><span class="label">Binder</span><span class="value">
-          ${esc(copy.binder_name || 'Binder #' + copy.binder_id)}
-          <a href="#" class="copy-remove-binder" data-copy-id="${copy.id}" data-binder-id="${copy.binder_id}" style="color:#e94560;margin-left:8px;font-size:0.8rem;">Remove</a>
-          <select class="copy-move-to-deck" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
-            <option value="">Move to Deck ▾</option>${deckOpts}<option value="__new__">New Deck...</option></select>
-          <select class="copy-move-to-box" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
-            <option value="">Move to Box ▾</option>${boxOpts}<option value="__new__">New Box...</option></select>
-        </span></div>`;
-      } else if (copy.box_id) {
-        const deckOpts = allDecks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
-        const binderOpts = allBinders.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
-        assignHtml = `<div class="detail-row"><span class="label">Box</span><span class="value">
-          ${esc(copy.box_name)}
-          <a href="#" class="copy-remove-box" data-copy-id="${copy.id}" data-box-id="${copy.box_id}" style="color:#e94560;margin-left:8px;font-size:0.8rem;">Remove</a>
-          <select class="copy-move-to-deck" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
-            <option value="">Move to Deck ▾</option>${deckOpts}<option value="__new__">New Deck...</option></select>
-          <select class="copy-move-to-binder" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
-            <option value="">Move to Binder ▾</option>${binderOpts}<option value="__new__">New Binder...</option></select>
-          <select class="copy-move-to-box" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
-            <option value="">Move to Box ▾</option>${allBoxes.filter(b => b.id !== copy.box_id).map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}<option value="__new__">New Box...</option></select>
-        </span></div>`;
-      } else {
-        const deckOpts = allDecks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
-        const binderOpts = allBinders.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
-        assignHtml = `<div class="detail-row"><span class="label">Location</span><span class="value">Unassigned
-          <select class="copy-add-to-deck" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
-            <option value="">Add to Deck ▾</option>${deckOpts}<option value="__new__">New Deck...</option></select>
-          <select class="copy-add-to-binder" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
-            <option value="">Add to Binder ▾</option>${binderOpts}<option value="__new__">New Binder...</option></select>
-          <select class="copy-add-to-box" data-copy-id="${copy.id}" style="margin-left:8px;padding:2px 6px;font-size:0.8rem;background:#1a1a2e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;">
-            <option value="">Add to Box ▾</option>${boxOpts}<option value="__new__">New Box...</option></select>
-        </span></div>`;
-      }
-    }
-
-    const condLabel = copy.condition || 'Near Mint';
-    const finLabel = copy.finish ? copy.finish.charAt(0).toUpperCase() + copy.finish.slice(1) : '';
-
-    // Receive button for ordered copies
-    const receiveHtml = copy.status === 'ordered'
-      ? `<button class="receive-btn" data-collection-id="${copy.id}" style="padding:2px 8px;font-size:0.8rem;background:#1a5c3a;border:1px solid #2a8c5a;color:#7ee8b0;border-radius:4px;cursor:pointer;font-weight:600;">Receive</button>`
-      : '';
-
-    return `<div class="copy-section" data-copy-id="${copy.id}">
-      <div class="copy-header">
-        <span>${esc(finLabel)} ${esc(condLabel)} — ${esc(copy.source || '')} ${date ? '(' + date + ')' : ''} ${receiveHtml}</span>
-        <span class="copy-id">#${copy.id}</span>
-      </div>
-      ${statusBadge ? `<div style="margin-bottom:6px;">${statusBadge}</div>` : ''}
-      ${orderHtml}${priceHtml}${lineageHtml}${changePrintingHtml}${changeFinishHtml}${assignHtml}
-      ${copyStatusControls(copy)}
-      <button class="history-toggle" data-copy-id="${copy.id}">History &#x25BE;</button>
-      <div class="history-container" id="history-${copy.id}"></div>
+  // A printing: a header over its copies, or (bare) a row of the printings list.
+  function printingRow(p, bare) {
+    return `<div class="prow${bare ? ' bare' : ''}" data-p="${esc(p.printing_id)}" aria-selected="${p.printing_id === S.sel}" tabindex="0" role="row">
+      ${DD.frame(asFrame(p), { small: true })}
+      ${bare ? '' : `<span class="qty num">${held(p).length}×</span>`}
+      ${DD.setmark(p)}
+      <span class="pname"><b>${esc(p.set_name)}</b><small><span class="only-phone">${esc(p.set)} #${esc(p.cn)} · </span>${p.flavor_name ? `<i>${esc(p.flavor_name)}</i> · ` : ''}${esc(p.artist || '')}</small></span>
+      <span class="tags">${DD.card.treatTags(p)}</span>
+      <span class="price num${p.tcg == null ? ' muted' : ''}">${money(p.tcg)}</span>
     </div>`;
   }
 
-  // --- Wire up all copy action handlers ---
-  function wireUpCopyHandlers(container) {
-    const refreshAfterAction = () => { loadCopies(); loadContainerData(); };
+  // Your copies under their printings, then the printings you have none of: asked for when you
+  // have copies, and the whole list, cheapest first, when you have none.
+  function renderPrintings() {
+    const mine = PRINTINGS.filter(p => p.copies.length), others = cheapestFirst(PRINTINGS.filter(p => !p.copies.length));
+    const all = PRINTINGS.flatMap(held);
+    $('yours').hidden = !mine.length;
+    $('nonesect').hidden = !!all.length;
+    if (!all.length) {
+      $('none').innerHTML = `<span>You don't have ${esc(CARD.name)}.</span><button type="button" class="btn" data-act="want">${wishFor(inView()) ? 'Remove from wishlist' : 'Add to wishlist'}</button>`;
+    }
+    if (mine.length) {
+      const count = kind => all.filter(c => DD.card.copyOf(c).where.kind === kind).length;
+      const places = [['deck', 'in decks'], ['cube', 'in cubes'], ['binder', 'in binders'], ['box', 'in boxes'], ['order', 'on order'], ['unassigned', 'free']]
+        .map(([kind, label]) => [count(kind), label]).filter(([n]) => n).map(([n, label]) => `${n} ${label}`);
+      const printed = mine.filter(p => held(p).length).length;
+      const value = all.reduce((sum, c) => sum + Number(c.value || 0), 0);
+      $('cstats').innerHTML = [`<b>${all.length}</b> ${all.length === 1 ? 'copy' : 'copies'}`,
+        `<b>${printed}</b> ${printed === 1 ? 'printing' : 'printings'}`, money(value), ...places].join(' · ');
+      $('copies').innerHTML = mine.map(p => printingRow(p) + p.copies.map(c => DD.card.copyRow(DD.card.copyOf(c))).join('')).join('');
+      $('browse').textContent = S.others ? 'Hide other printings' : 'Other printings…';
+    }
+    const listed = !mine.length || S.others;
+    $('printings').hidden = !listed;
+    if (!listed) return;
+    $('h-printings').textContent = mine.length ? 'Other printings' : 'Printings';
+    const from = others.find(p => p.tcg != null);
+    $('prstats').innerHTML = !others.length ? 'You have every printing'
+      : `<b>${others.length}</b>${mine.length ? ' you have none of' : ''}${from ? ` · from ${money(from.tcg)} · cheapest first` : ''}`;
+    // The printing in view is never among the ones left out.
+    const shown = S.all ? others : others.slice(0, Math.max(PRINTINGS_SHOWN, others.findIndex(p => p.printing_id === S.sel) + 1));
+    $('prrows').innerHTML = shown.map(p => printingRow(p, true)).join('');
+    $('more-pr').hidden = shown.length === others.length;
+    $('more-pr').textContent = `Show all ${others.length} printings`;
+  }
 
-    // Receive
-    container.querySelectorAll('.receive-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        btn.disabled = true;
-        btn.textContent = '...';
-        const cid = btn.dataset.collectionId;
-        const res = await fetch(`/api/collection/${cid}/receive`, { method: 'POST' });
-        const result = await res.json();
-        if (result.received) {
-          loadCopies();
-        } else {
-          btn.textContent = 'Failed';
-        }
+  // The cubes that call for this card, and how each is filled.
+  function renderCubes() {
+    $('lists').hidden = !CUBES.length;
+    const label = p => `${p.set_code.toUpperCase()} #${p.collector_number}`;
+    $('listrows').innerHTML = CUBES.map(cube => {
+      const holds = cube.held.map(h => `${esc(label(h))}${cube.preferred && h.printing_id !== cube.preferred.printing_id ? ' <span class="badge badge-accent">other printing</span>' : ''}`);
+      return `<div class="lrow"><span class="k">Cube</span><div><a href="/cubes/${cube.id}">${esc(cube.name)}</a>
+        <small>wants ${cube.qty}${cube.preferred ? ` · prefers ${esc(label(cube.preferred))}` : ''} · holds ${holds.join(', ') || 'none'}</small></div></div>`;
+    }).join('');
+  }
+
+  // The printing in view's price history; a printing with none has no section.
+  async function renderPrice() {
+    const p = inView();
+    if (!series.has(p.printing_id)) {
+      series.set(p.printing_id, request(`/api/price-history/${encodeURIComponent(p.set_code)}/${encodeURIComponent(p.cn)}`)
+        .then(data => Object.fromEntries(Object.entries(data).map(([k, points]) => [k, points.map(x => [x.date, x.price])]))));
+    }
+    const H = await series.get(p.printing_id);
+    if (p.printing_id !== S.sel) return;
+    const has = SERIES.some(([k]) => H[k]?.length);
+    $('price').hidden = !has;
+    if (!has) return;
+    $('pstats').innerHTML = DD.setmark(p);
+    const marks = [...new Set(inView().copies.map(c => Number(c.purchase_price)).filter(v => v > 0))];
+    DD.card.priceHistory($('pricebox'), $('range'), H, S, { series: SERIES, marks });
+  }
+
+  // Tapping a printing puts it in view, and the address names it.
+  function view(printingId) {
+    S.sel = printingId;
+    S.face = 0;
+    history.replaceState(null, '', address(inView()));
+    render();
+  }
+
+  // The store as it is after a write; the copy sheet follows its copy, or closes with it.
+  async function reload() {
+    await Promise.all([read(), readPlaces()]);
+    if (!inView()) S.sel = mostHeld();
+    render();
+    shownCopy?.draw();
+  }
+  const write = request_ => attempt(async () => {
+    try { await request_(); } finally { await reload(); }
+  });
+
+  // ── Sheets ──
+  function form(title, body, submit, onSubmit) {
+    const sheet = DD.sheet(`<form class="sheet-form"><h2>${esc(title)}</h2>${body}
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="submit" class="btn btn-primary">${esc(submit)}</button></div></form>`);
+    sheet.el.querySelector('form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fields = e.target.elements;
+      sheet.close();
+      onSubmit(fields);
+    });
+    return sheet;
+  }
+
+  function addCopy() {
+    const p = inView();
+    const sheet = DD.sheet(`<h2>Add a copy of ${esc(p.set)} #${esc(p.cn)}</h2><div></div>`);
+    toggleAddCopyForm(sheet.el.querySelector('h2 + div'), p, { onAdded: () => { sheet.close(); attempt(reload); } });
+  }
+
+  const want = () => write(() => {
+    const p = inView(), wish = wishFor(p);
+    return wish ? request(`/api/wishlist/${wish.id}`, 'DELETE')
+      : request('/api/wishlist', 'POST', { name: frontName(), set_code: p.set_code, collector_number: p.cn });
+  });
+
+  const dispose = (id, status, extra = {}) => write(() => request(`/api/collection/${id}/dispose`, 'POST', { new_status: status, ...extra }));
+  function askStatus(copy, status) {
+    const label = copyStatusLabel(copy.status, status);
+    form(`Copy #${copy.id}: ${label}`,
+      `${status === 'sold' ? '<label><span class="label">Sale price</span><input class="field" name="price" type="number" step="0.01" min="0"></label>' : ''}
+       <label><span class="label">Note</span><input class="field" name="note" type="text"></label>`, label, fields => dispose(copy.id, status, {
+        ...(fields.price?.value && { sale_price: Number(fields.price.value) }), ...(fields.note.value && { note: fields.note.value }),
+      }));
+  }
+
+  // Where a copy can go from where it is, and the request that takes it there.
+  function placeCopy(copy) {
+    const at = DD.card.copyOf(copy).where;
+    if (at.kind === 'cube') return write(() => request(`/api/cubes/${copy.cube_id}/release`, 'POST', { copy_ids: [copy.id] }));
+    const from = PLACES[at.kind] ? at.kind : null;
+    const atId = { deck: copy.deck_id, binder: copy.binder_id, box: copy.box_id }[at.kind];
+    const select = kind => `<label><span class="label">${from ? 'Move' : 'Add'} to ${kind}</span><select class="select" name="${kind}">
+      <option value="">—</option>${PLACED[kind].filter(c => !(kind === from && c.id === atId)).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}
+      <option value="__new__">New ${kind}…</option></select></label>`;
+    const ids = { collection_ids: [copy.id] };
+    const sheet = DD.sheet(`<div class="sheet-form"><h2>Copy #${esc(copy.id)}</h2>
+      ${Object.keys(PLACES).filter(kind => kind !== from || kind === 'box').map(select).join('')}
+      ${from ? `<button type="button" class="btn btn-danger" data-remove>Remove from ${from}</button>` : ''}</div>`);
+    sheet.el.addEventListener('change', async e => {
+      const kind = e.target.name;
+      let id = e.target.value;
+      if (!id) return;
+      const name = id === '__new__' ? prompt(`New ${kind} name:`) : null;
+      if (id === '__new__' && !name) { e.target.value = ''; return; }
+      sheet.close();
+      await write(async () => {
+        if (name) id = (await request(`/api/${PLACES[kind]}`, 'POST', { name })).id;
+        await request(`/api/${PLACES[kind]}/${id}/cards${from ? '/move' : ''}`, 'POST', { ...ids, ...(kind === 'deck' && { zone: 'mainboard' }) });
       });
     });
-
-    wireCopyStatusControls(container, loadCopies);
-
-    // Reprocess
-    container.querySelectorAll('.reprocess-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const imageId = parseInt(btn.dataset.imageId);
-        const md5 = btn.dataset.imageMd5;
-        const allFromImage = container.querySelectorAll(`.reprocess-btn[data-image-md5="${md5}"]`).length;
-        const msg = allFromImage > 1
-          ? `This will delete ALL ${allFromImage} cards from this image and re-identify them. Continue?`
-          : 'This will delete this card from your collection and re-identify it. Continue?';
-        if (!confirm(msg)) return;
-        btn.disabled = true;
-        btn.textContent = 'Reprocessing...';
-        const r = await fetch('/api/ingest2/reset', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ image_id: imageId }),
-        });
-        if (r.ok) {
-          loadCopies();
-        } else {
-          const err = await r.json();
-          alert(err.error || 'Reprocess failed');
-          btn.disabled = false;
-          btn.textContent = 'Reprocess';
-        }
-      });
+    sheet.el.querySelector('[data-remove]')?.addEventListener('click', () => {
+      sheet.close();
+      write(() => request(`/api/${PLACES[from]}/${atId}/cards`, 'DELETE', ids));
     });
+  }
 
-    // Refinish
-    container.querySelectorAll('.refinish-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const imageId = parseInt(btn.dataset.imageId);
-        const md5 = btn.dataset.imageMd5;
-        const allFromImage = container.querySelectorAll(`.refinish-btn[data-image-md5="${md5}"]`).length;
-        const msg = allFromImage > 1
-          ? `This will remove ALL ${allFromImage} cards from this image so you can fix the finish. Continue?`
-          : 'This will remove this card from your collection so you can fix the finish. Continue?';
-        if (!confirm(msg)) return;
-        btn.disabled = true;
-        btn.textContent = 'Refinishing...';
-        const r = await fetch('/api/ingest2/refinish', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ image_id: imageId }),
-        });
-        if (r.ok) {
-          loadCopies();
-        } else {
-          const err = await r.json();
-          alert(err.error || 'Refinish failed');
-          btn.disabled = false;
-          btn.textContent = 'Refinish';
-        }
-      });
-    });
+  // Refinishing and re-running recognition both take back every copy read from the photo.
+  function fromPhoto(copy, action, question) {
+    const same = PRINTINGS.flatMap(p => p.copies).filter(c => c.image_md5 === copy.image_md5).length;
+    if (confirm(question(same))) write(() => request(`/api/ingest2/${action}`, 'POST', { image_id: copy.image_id }));
+  }
+  function copyMenu(button, copy) {
+    const item = (label, onSelect, danger) => ({ label, onSelect, danger });
+    DD.menu(button, [
+      ...(copy.image_md5 && copy.image_id ? [
+        item('Refinish from photo', () => fromPhoto(copy, 'refinish', n => n > 1
+          ? `This will remove ALL ${n} cards from this image so you can fix the finish. Continue?`
+          : 'This will remove this card from your collection so you can fix the finish. Continue?')),
+        item('Re-run recognition', () => fromPhoto(copy, 'reset', n => n > 1
+          ? `This will delete ALL ${n} cards from this image and re-identify them. Continue?`
+          : 'This will delete this card from your collection and re-identify it. Continue?'))] : []),
+      ...(copy.status_allows_delete ? [item('Delete copy…', () => {
+        if (confirm(`Delete copy #${copy.id}? This cannot be undone.`)) write(() => request(`/api/collection/${copy.id}?confirm=true`, 'DELETE'));
+      }, true)] : []),
+    ]);
+  }
 
-    // Deck assignment
-    container.querySelectorAll('.copy-add-to-deck').forEach(sel => {
-      sel.addEventListener('change', async () => {
-        if (!sel.value) return;
-        let deckId = sel.value;
-        if (deckId === '__new__') {
-          const name = prompt('New deck name:');
-          if (!name) { sel.value = ''; return; }
-          const cr = await fetch('/api/decks', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ name }) });
-          const created = await cr.json();
-          if (created.error) { alert(created.error); sel.value = ''; return; }
-          deckId = created.id;
-          await loadContainerData();
-        }
-        const r = await fetch(`/api/decks/${deckId}/cards`, {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ collection_ids: [parseInt(sel.dataset.copyId)], zone: 'mainboard' }),
-        });
-        const result = await r.json();
-        if (result.error) { alert(result.error); sel.value = ''; return; }
-        refreshAfterAction();
-      });
-    });
-
-    // Binder assignment
-    container.querySelectorAll('.copy-add-to-binder').forEach(sel => {
-      sel.addEventListener('change', async () => {
-        if (!sel.value) return;
-        let binderId = sel.value;
-        if (binderId === '__new__') {
-          const name = prompt('New binder name:');
-          if (!name) { sel.value = ''; return; }
-          const cr = await fetch('/api/binders', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ name }) });
-          const created = await cr.json();
-          if (created.error) { alert(created.error); sel.value = ''; return; }
-          binderId = created.id;
-          await loadContainerData();
-        }
-        const r = await fetch(`/api/binders/${binderId}/cards`, {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ collection_ids: [parseInt(sel.dataset.copyId)] }),
-        });
-        const result = await r.json();
-        if (result.error) { alert(result.error); sel.value = ''; return; }
-        refreshAfterAction();
-      });
-    });
-
-    // Release from cube
-    container.querySelectorAll('.copy-release-cube').forEach(link => {
-      link.addEventListener('click', async (e) => {
-        e.preventDefault();
-        const r = await fetch(`/api/cubes/${link.dataset.cubeId}/release`, {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ copy_ids: [parseInt(link.dataset.copyId)] }),
-        });
-        const result = await r.json();
-        if (result.error) { alert(result.error); return; }
-        refreshAfterAction();
-      });
-    });
-
-    // Remove from deck
-    container.querySelectorAll('.copy-remove-deck').forEach(link => {
-      link.addEventListener('click', async (e) => {
-        e.preventDefault();
-        const r = await fetch(`/api/decks/${link.dataset.deckId}/cards`, {
-          method: 'DELETE', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ collection_ids: [parseInt(link.dataset.copyId)] }),
-        });
-        const result = await r.json();
-        if (result.error) { alert(result.error); return; }
-        refreshAfterAction();
-      });
-    });
-
-    // Remove from binder
-    container.querySelectorAll('.copy-remove-binder').forEach(link => {
-      link.addEventListener('click', async (e) => {
-        e.preventDefault();
-        const r = await fetch(`/api/binders/${link.dataset.binderId}/cards`, {
-          method: 'DELETE', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ collection_ids: [parseInt(link.dataset.copyId)] }),
-        });
-        const result = await r.json();
-        if (result.error) { alert(result.error); return; }
-        refreshAfterAction();
-      });
-    });
-
-    // Move to deck (from binder)
-    container.querySelectorAll('.copy-move-to-deck').forEach(sel => {
-      sel.addEventListener('change', async () => {
-        if (!sel.value) return;
-        let deckId = sel.value;
-        if (deckId === '__new__') {
-          const name = prompt('New deck name:');
-          if (!name) { sel.value = ''; return; }
-          const cr = await fetch('/api/decks', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ name }) });
-          const created = await cr.json();
-          if (created.error) { alert(created.error); sel.value = ''; return; }
-          deckId = created.id;
-          await loadContainerData();
-        }
-        const r = await fetch(`/api/decks/${deckId}/cards/move`, {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ collection_ids: [parseInt(sel.dataset.copyId)], zone: 'mainboard' }),
-        });
-        const result = await r.json();
-        if (result.error) { alert(result.error); sel.value = ''; return; }
-        refreshAfterAction();
-      });
-    });
-
-    // Move to binder (from deck)
-    container.querySelectorAll('.copy-move-to-binder').forEach(sel => {
-      sel.addEventListener('change', async () => {
-        if (!sel.value) return;
-        let binderId = sel.value;
-        if (binderId === '__new__') {
-          const name = prompt('New binder name:');
-          if (!name) { sel.value = ''; return; }
-          const cr = await fetch('/api/binders', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ name }) });
-          const created = await cr.json();
-          if (created.error) { alert(created.error); sel.value = ''; return; }
-          binderId = created.id;
-          await loadContainerData();
-        }
-        const r = await fetch(`/api/binders/${binderId}/cards/move`, {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ collection_ids: [parseInt(sel.dataset.copyId)] }),
-        });
-        const result = await r.json();
-        if (result.error) { alert(result.error); sel.value = ''; return; }
-        refreshAfterAction();
-      });
-    });
-
-    // Box assignment and moves
-    container.querySelectorAll('.copy-add-to-box, .copy-move-to-box').forEach(sel => {
-      sel.addEventListener('change', async () => {
-        if (!sel.value) return;
-        let boxId = sel.value;
-        if (boxId === '__new__') {
-          const name = prompt('New box name:');
-          if (!name) { sel.value = ''; return; }
-          const cr = await fetch('/api/boxes', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ name }) });
-          const created = await cr.json();
-          if (created.error) { alert(created.error); sel.value = ''; return; }
-          boxId = created.id;
-          await loadContainerData();
-        }
-        const move = sel.classList.contains('copy-move-to-box') ? '/move' : '';
-        const r = await fetch(`/api/boxes/${boxId}/cards${move}`, {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ collection_ids: [parseInt(sel.dataset.copyId)] }),
-        });
-        const result = await r.json();
-        if (result.error) { alert(result.error); sel.value = ''; return; }
-        refreshAfterAction();
-      });
-    });
-
-    // Remove from box
-    container.querySelectorAll('.copy-remove-box').forEach(link => {
-      link.addEventListener('click', async (e) => {
-        e.preventDefault();
-        const r = await fetch(`/api/boxes/${link.dataset.boxId}/cards`, {
-          method: 'DELETE', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ collection_ids: [parseInt(link.dataset.copyId)] }),
-        });
-        const result = await r.json();
-        if (result.error) { alert(result.error); return; }
-        refreshAfterAction();
-      });
-    });
-
-    // History toggle
-    container.querySelectorAll('.history-toggle').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const copyId = btn.dataset.copyId;
-        const histContainer = document.getElementById(`history-${copyId}`);
-        if (histContainer.innerHTML) {
-          histContainer.innerHTML = '';
-          btn.innerHTML = 'History &#x25BE;';
-          return;
-        }
-        btn.innerHTML = 'History &#x25B4;';
-        loadHistory(copyId, histContainer);
-      });
-    });
-
-    // Change finish
-    container.querySelectorAll('.change-finish-select').forEach(sel => {
-      const original = sel.value;
-      sel.addEventListener('change', async () => {
-        const copyId = sel.dataset.copyId;
-        const newFinish = sel.value;
-        sel.disabled = true;
-        const r = await fetch(`/api/collection/${copyId}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ finish: newFinish }),
-        });
-        if (r.ok) {
-          window.location.reload();
-        } else {
-          const err = await r.json().catch(() => ({}));
-          alert(err.error || 'Change finish failed');
-          sel.value = original;
-          sel.disabled = false;
-        }
-      });
-    });
-
-    // Change printing
-    container.querySelectorAll('.change-printing-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const copyId = btn.dataset.copyId;
-        const currentPid = btn.dataset.printingId;
-        const picker = document.getElementById(`printing-picker-${copyId}`);
-        if (picker.style.display !== 'none') { picker.style.display = 'none'; return; }
-        picker.style.display = 'block';
-        picker.innerHTML = '<div style="color:#888;font-size:0.8rem;padding:4px;">Loading printings...</div>';
-        const res = await fetch('/api/printings/by-oracle/' + card.oracle_id);
-        const printings = await res.json();
-        picker.innerHTML = '<div class="printing-picker-list">' + printings.map(p => {
-          const isCurrent = p.printing_id === currentPid;
-          const ownedBadge = p.owned_count > 0
-            ? `<span style="color:#2ecc71;font-size:0.75rem;">Owned: ${p.owned_count}</span>`
-            : `<span style="color:#888;font-size:0.75rem;">Not owned</span>`;
-          const sc = p.set_code.toLowerCase();
-          const rarityClass = `ss-${p.rarity || 'common'}`;
-          const imgSrc = (p.image_uri || '').replace('/large/', '/small/');
-          return `<div class="printing-option${isCurrent ? ' current' : ''}" data-pid="${esc(p.printing_id)}">
-            ${imgSrc ? `<img src="${imgSrc}" class="printing-thumb" loading="lazy">` : '<div class="printing-thumb-placeholder"></div>'}
-            <div class="printing-info">
-              <div class="printing-set"><i class="ss ss-${sc} ${rarityClass} ss-grad"></i> ${esc(p.set_name)} (${esc(p.set_code.toUpperCase())}) #${esc(p.collector_number)}</div>
-              <div class="printing-meta">${ownedBadge}${isCurrent ? ' <span style="background:#e94560;color:#fff;padding:1px 6px;border-radius:4px;font-size:0.7rem;margin-left:4px;">Current</span>' : ''}</div>
-            </div>
-          </div>`;
-        }).join('') + '</div>';
-        picker.onclick = async (e) => {
-          const option = e.target.closest('.printing-option');
-          if (!option || option.classList.contains('current')) return;
-          const newPid = option.dataset.pid;
-          option.style.opacity = '0.5';
-          const r = await fetch(`/api/collection/${copyId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ printing_id: newPid }),
-          });
-          if (r.ok) {
-            const newPrinting = printings.find(p => p.printing_id === newPid);
-            if (newPrinting) {
-              window.location.href = `/card/${newPrinting.set_code}/${newPrinting.collector_number}`;
-            } else {
-              window.location.reload();
-            }
-          } else {
-            const err = await r.json();
-            alert(err.error || 'Change printing failed');
-            option.style.opacity = '1';
-          }
-        };
+  function changePrinting(copy) {
+    const found = PRINTINGS.map(p => ({ ...p, owned_count: p.copies.filter(c => c.status === 'owned').length }));
+    const sheet = DD.sheet(`<h2>Printing of copy #${esc(copy.id)}</h2>${DD.card.printingPicker(found, copy.printing_id)}`);
+    sheet.el.addEventListener('click', e => {
+      const chosen = e.target.closest('[data-printing]')?.dataset.printing;
+      if (!chosen || chosen === copy.printing_id) return;
+      sheet.close();
+      attempt(async () => {
+        await request(`/api/collection/${copy.id}`, 'PUT', { printing_id: chosen });
+        await reload();
+        view(chosen);
+        shownCopy?.draw();
       });
     });
   }
 
-  // --- History timeline ---
-  async function loadHistory(copyId, container) {
-    container.innerHTML = '<div style="color:#888;font-size:0.8rem;padding:4px 0;">Loading...</div>';
-    try {
-      const res = await fetch(`/api/collection/${copyId}/history`);
-      const data = await res.json();
-      const events = data.combined || [];
-      if (!events.length) {
-        container.innerHTML = '<div style="color:#666;font-size:0.8rem;padding:4px 0;">No history</div>';
+  function historyLines(events) {
+    const where = (e, end) => ['deck', 'binder', 'box'].filter(k => e[`${end}_${k}_name`]).map(k => `${k} ${e[`${end}_${k}_name`]}`)[0];
+    return events.map(e => {
+      let text;
+      if (e.type === 'status') text = `${e.from_status || '?'} → ${e.to_status || '?'}`;
+      else {
+        const from = where(e, 'from'), to = where(e, 'to');
+        text = from && to ? `Moved from ${from} to ${to}`
+          : to ? `Added to ${to.replace(' ', ': ')}${e.to_zone && e.to_deck_name ? ` (${e.to_zone})` : ''}`
+            : from ? `Removed from ${from.replace(' ', ': ')}` : 'Movement';
+      }
+      const note = e.note && !text.includes(e.note) ? ` — ${e.note}` : '';
+      return `<div class="${e.type}"><span class="date">${esc(new Date(e.changed_at).toLocaleDateString())}</span>${esc(text + note)}</div>`;
+    }).join('') || '<div>No history</div>';
+  }
+
+  // One copy, with everything that can be done to it.
+  function openCopy(id, opener) {
+    const find = () => PRINTINGS.flatMap(p => p.copies.map(c => [p, c])).find(([, c]) => c.id === id);
+    const body = document.createElement('div');
+    const day = value => (value ? new Date(value).toLocaleDateString() : '');
+    function draw() {
+      const found = find();
+      if (!found) { layer.close(); shownCopy = null; return; }
+      const [p, c] = found, shown = DD.card.copyOf(c), active = ACTIVE.includes(c.status);
+      const last = c.status_history.at(-1);
+      const fact = (term, value, cls = '') => (value ? `<dt>${term}</dt><dd class="${cls}">${value}</dd>` : '');
+      const button = (act, label, cls = '', popup = false) => `<button type="button" class="btn${cls}" data-do="${act}"${popup ? ' aria-haspopup="menu"' : ''}>${label}</button>`;
+      const where = shown.where.kind;
+      body.innerHTML = DD.card.copyPane({ ...p, name: CARD.name, tcg: c.value }, shown, {
+        back: false,
+        finish: active && p.finishes.length > 1 ? `<select class="select" data-finish aria-label="Finish">${p.finishes.map(f =>
+          `<option value="${esc(f)}"${f === c.finish ? ' selected' : ''}>${esc(finishLabel(f))}</option>`).join('')}</select>` : null,
+        facts: fact('Printing', `${esc(p.set)} #${esc(p.cn)} ${active ? button('printing', 'Change') : ''}`)
+          + fact('Added', esc([c.source, day(c.acquired_at)].filter(Boolean).join(' · ')))
+          + fact('Order', c.order_id ? `<a href="/orders/${c.order_id}">${esc(c.seller_name || '')} #${esc(c.order_number || '')}</a> ${esc(c.order_date || '')}` : '')
+          + fact('Sale price', c.sale_price ? money(c.sale_price) : '', 'num')
+          + fact('Last change', !HELD.includes(c.status) && last ? esc([day(last.changed_at), last.note].filter(Boolean).join(' — ')) : ''),
+        more: `${button('history', 'History', ' btn-ghost')}<div class="history" hidden></div>`,
+        foot: button('status', 'Status ▾', '', true) + button('more', '⋯', ' btn-icon', true)
+          + (c.status === 'ordered' ? button('receive', 'Mark received', ' btn-primary')
+            : active ? button('place', where === 'cube' ? 'Release from cube' : PLACES[where] ? 'Move to…' : 'Put in…', ' btn-primary') : ''),
+      });
+    }
+    const layer = DD.sheet(body, opener);
+    shownCopy = { draw };
+    body.addEventListener('change', e => {
+      if (e.target.matches('[data-finish]')) write(() => request(`/api/collection/${id}`, 'PUT', { finish: e.target.value }));
+    });
+    body.addEventListener('click', e => {
+      if (e.target.closest('[data-go]')) {
+        e.preventDefault();
+        location.href = DD.card.copyOf(find()[1]).where.href;
         return;
       }
-      container.innerHTML = `<div class="history-timeline">${events.map(ev => {
-        const date = ev.changed_at ? new Date(ev.changed_at).toLocaleDateString() : '';
-        if (ev.type === 'status') {
-          const from = ev.from_status || '?';
-          const to = ev.to_status || '?';
-          const note = ev.note ? ` — ${esc(ev.note)}` : '';
-          return `<div class="history-event status">
-            <span class="history-date">${date}</span>
-            <span class="history-desc">${esc(from)} &rarr; ${esc(to)}${note}</span>
-          </div>`;
-        } else {
-          // movement
-          let desc = '';
-          const from = ev.from_deck_name ? `deck ${esc(ev.from_deck_name)}`
-            : ev.from_binder_name ? `binder ${esc(ev.from_binder_name)}`
-            : ev.from_box_name ? `box ${esc(ev.from_box_name)}` : '';
-          if (ev.to_box_name) {
-            desc = from ? `Moved from ${from} to box ${esc(ev.to_box_name)}` : `Added to box: ${esc(ev.to_box_name)}`;
-          } else if (ev.from_box_name) {
-            const to = ev.to_deck_name ? `deck ${esc(ev.to_deck_name)}`
-              : ev.to_binder_name ? `binder ${esc(ev.to_binder_name)}` : '';
-            desc = to ? `Moved from ${from} to ${to}` : `Removed from box: ${esc(ev.from_box_name)}`;
-          } else if (ev.to_deck_name) {
-            desc = `Added to deck: ${esc(ev.to_deck_name)}`;
-            if (ev.to_zone) desc += ` (${esc(ev.to_zone)})`;
-          } else if (ev.to_binder_name) {
-            desc = `Added to binder: ${esc(ev.to_binder_name)}`;
-          } else if (ev.from_deck_name && !ev.to_deck_name && !ev.to_binder_name) {
-            desc = `Removed from deck: ${esc(ev.from_deck_name)}`;
-          } else if (ev.from_binder_name && !ev.to_deck_name && !ev.to_binder_name) {
-            desc = `Removed from binder: ${esc(ev.from_binder_name)}`;
-          } else if (ev.from_deck_name && ev.to_binder_name) {
-            desc = `Moved from deck ${esc(ev.from_deck_name)} to binder ${esc(ev.to_binder_name)}`;
-          } else if (ev.from_binder_name && ev.to_deck_name) {
-            desc = `Moved from binder ${esc(ev.from_binder_name)} to deck ${esc(ev.to_deck_name)}`;
-          } else {
-            desc = ev.note || 'Movement';
-          }
-          const note = ev.note && !desc.includes(ev.note) ? ` — ${esc(ev.note)}` : '';
-          return `<div class="history-event movement">
-            <span class="history-date">${date}</span>
-            <span class="history-desc">${desc}${note}</span>
-          </div>`;
-        }
-      }).join('')}</div>`;
-    } catch {
-      container.innerHTML = '<div style="color:#e87e7e;font-size:0.8rem;padding:4px 0;">Failed to load history</div>';
-    }
+      const button = e.target.closest('[data-do]');
+      if (!button) return;
+      const [, copy] = find();
+      ({
+        status: () => DD.menu(button, DD.card.menuItems('status', null, null, copy, k => askStatus(copy, k.slice('status-'.length)))),
+        more: () => copyMenu(button, copy),
+        printing: () => changePrinting(copy),
+        place: () => placeCopy(copy),
+        receive: () => write(() => request(`/api/collection/${copy.id}/receive`, 'POST')),
+        history: () => attempt(async () => {
+          const box = body.querySelector('.history');
+          if (!box.hidden) { box.hidden = true; return; }
+          box.innerHTML = historyLines((await request(`/api/collection/${copy.id}/history`)).combined);
+          box.hidden = false;
+        }),
+      })[button.dataset.do]();
+    });
+    draw();
   }
 
-  // --- Price chart ---
-  const PRICE_SERIES_COLORS = {
-    tcgplayer_normal: '#e94560', cardkingdom_buylist_normal: '#7ec8e3',
-    tcgplayer_foil: '#a83248', cardkingdom_buylist_foil: '#5a9bb5',
-  };
-  const PRICE_SERIES_LABELS = {
-    tcgplayer_normal: 'TCG Normal', cardkingdom_buylist_normal: 'CK Buy Normal',
-    tcgplayer_foil: 'TCG Foil', cardkingdom_buylist_foil: 'CK Buy Foil',
-  };
-
-  const crosshairPlugin = {
-    id: 'crosshair',
-    afterDraw(chart) {
-      if (chart.tooltip?._active?.length) {
-        const x = chart.tooltip._active[0].element.x;
-        const { top, bottom } = chart.chartArea;
-        const ctx = chart.ctx;
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(x, top);
-        ctx.lineTo(x, bottom);
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = 'rgba(255,255,255,0.15)';
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-  };
-
-  const purchaseLinesPlugin = {
-    id: 'purchaseLines',
-    afterDraw(chart) {
-      const prices = chart.options.plugins.purchaseLines?.prices;
-      if (!prices?.length) return;
-      const { left, right } = chart.chartArea;
-      const yScale = chart.scales.y;
-      const ctx = chart.ctx;
-      ctx.save();
-      for (const price of prices) {
-        const y = yScale.getPixelForValue(price);
-        if (y < chart.chartArea.top || y > chart.chartArea.bottom) continue;
-        ctx.beginPath();
-        ctx.moveTo(left, y);
-        ctx.lineTo(right, y);
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = 'rgba(126,232,176,0.5)';
-        ctx.setLineDash([4, 3]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = 'rgba(126,232,176,0.7)';
-        ctx.font = '9px sans-serif';
-        ctx.fillText(formatPrice(price), left + 3, y - 3);
-      }
-      ctx.restore();
-    }
-  };
-
-  let _priceChart = null;
-
-  async function renderPriceChart() {
-    const section = document.getElementById('price-chart-section');
-    if (!section) return;
-    section.classList.remove('visible');
-
-    let data;
-    try {
-      const res = await fetch(`/api/price-history/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.collector_number)}`);
-      data = await res.json();
-    } catch { return; }
-
-    const seriesKeys = Object.keys(data).filter(k => data[k].length > 0);
-    if (!seriesKeys.length) return;
-
-    section.classList.add('visible');
-
-    // Purchase prices for reference lines
-    let purchasePrices = [];
-    try {
-      const copiesRes = await fetch(`/api/collection/copies?printing_id=${encodeURIComponent(card.printing_id)}`);
-      const copies = await copiesRes.json();
-      const seen = new Set();
-      for (const c of copies) {
-        if (c.purchase_price != null) {
-          const p = parseFloat(c.purchase_price);
-          if (p > 0 && !seen.has(p)) { seen.add(p); purchasePrices.push(p); }
-        }
-      }
-    } catch {}
-
-    let earliest = Infinity;
-    for (const k of seriesKeys) {
-      const t = new Date(data[k][0].date).getTime();
-      if (t < earliest) earliest = t;
-    }
-    const spanDays = (Date.now() - earliest) / 86400000;
-
-    const pills = section.querySelectorAll('.price-range-pill');
-    const ranges = [30, 90, 180, 365, 0];
-    pills.forEach((pill, i) => {
-      pill.classList.toggle('disabled', ranges[i] > 0 && spanDays < ranges[i]);
-    });
-
-    let activeRange = 0;
-    for (const pill of pills) {
-      if (!pill.classList.contains('disabled')) {
-        activeRange = parseInt(pill.dataset.range);
-        break;
-      }
-    }
-    pills.forEach(p => p.classList.toggle('active', parseInt(p.dataset.range) === activeRange));
-
-    function filterData(rangeDays) {
-      const cutoff = rangeDays > 0 ? Date.now() - rangeDays * 86400000 : 0;
-      return seriesKeys.map(k => ({
-        key: k,
-        points: data[k].filter(p => new Date(p.date).getTime() >= cutoff),
-      })).filter(s => s.points.length > 0);
-    }
-
-    function buildDatasets(filtered) {
-      return filtered.map(s => ({
-        label: PRICE_SERIES_LABELS[s.key] || s.key,
-        data: s.points.map(p => ({ x: p.date, y: p.price })),
-        borderColor: PRICE_SERIES_COLORS[s.key] || '#888',
-        backgroundColor: 'transparent',
-        borderWidth: 1.5,
-        pointRadius: 0,
-        pointHoverRadius: 4,
-        tension: 0.25,
-      }));
-    }
-
-    const canvas = document.getElementById('price-chart-canvas');
-    const filtered = filterData(activeRange);
-    _priceChart = new Chart(canvas, {
-      type: 'line',
-      data: { datasets: buildDatasets(filtered) },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { mode: 'index', intersect: false },
-        scales: {
-          x: {
-            type: 'time',
-            time: { tooltipFormat: 'MMM d, yyyy' },
-            ticks: { color: '#666', maxTicksLimit: 5, font: { size: 10 } },
-            grid: { color: 'rgba(255,255,255,0.06)' },
-          },
-          y: {
-            ticks: {
-              color: '#666', font: { size: 10 },
-              callback: v => formatPrice(v),
-            },
-            grid: { color: 'rgba(255,255,255,0.06)' },
-          },
-        },
-        plugins: {
-          legend: { position: 'top', labels: { color: '#888', font: { size: 10 }, boxWidth: 12 } },
-          tooltip: {
-            callbacks: { label: ctx => `${ctx.dataset.label}: ${formatPrice(ctx.parsed.y)}` },
-          },
-          purchaseLines: { prices: purchasePrices },
-        },
-      },
-      plugins: [crosshairPlugin, purchaseLinesPlugin],
-    });
-
-    pills.forEach(pill => {
-      pill.addEventListener('click', () => {
-        if (pill.classList.contains('disabled')) return;
-        pills.forEach(p => p.classList.remove('active'));
-        pill.classList.add('active');
-        const range = parseInt(pill.dataset.range);
-        const filtered = filterData(range);
-        _priceChart.data.datasets = buildDatasets(filtered);
-        _priceChart.update();
-      });
-    });
+  // ── Buy, Sell and ⋯ ──
+  const open = url => window.open(url, '_blank', 'noopener');
+  function market(button, name) {
+    const p = inView(), copies = held(p), search = encodeURIComponent(frontName());
+    const tcg = `https://www.tcgplayer.com/search/magic/product?q=${search}`;
+    const owned = copies.filter(c => c.status === 'owned');
+    const mark = status => (owned.length === 1 ? dispose(owned[0].id, status)
+      : DD.menu(button, owned.map(c => ({ label: `#${c.id} · ${c.finish} · ${c.condition}`, onSelect: () => dispose(c.id, status) }))));
+    const run = {
+      tcg: () => open(tcg), tcglist: () => open(tcg),
+      ck: () => open(p.ck_url || `https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D=${search}`),
+      cksell: () => open(`https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bsearch%5D=mtg_advanced&filter%5Bname%5D=${search}`),
+      want, marklisted: () => mark('listed'), marksold: () => mark('sold'),
+    };
+    const items = DD.card.menuItems(name, p, copies, null, k => run[k]());
+    if (name === 'buy' && wishFor(p)) items.at(-1).label = 'Remove from wishlist';
+    DD.menu(button, items);
   }
 
+  function moreMenu() {
+    const p = inView();
+    DD.menu($('more'), [
+      ...(phone.matches ? [{ label: 'Add a copy…', onSelect: addCopy }, '-'] : []),
+      { label: 'Find in collection', href: `/collection?q=${encodeURIComponent(`!"${CARD.name}"`)}` },
+      { label: 'Open on Scryfall', onSelect: () => open(`https://scryfall.com/card/${encodeURIComponent(p.set_code)}/${encodeURIComponent(p.cn)}`) },
+    ]);
+  }
+
+  function wire() {
+    $('add').addEventListener('click', addCopy);
+    $('more').addEventListener('click', moreMenu);
+    $('browse').addEventListener('click', () => { S.others = !S.others; render(); });
+    $('more-pr').addEventListener('click', () => { S.all = true; render(); });
+    $('range').addEventListener('click', e => {
+      const button = e.target.closest('[data-r]');
+      if (button) { S.range = button.dataset.r; renderPrice(); }
+    });
+    page.addEventListener('click', e => {
+      const action = e.target.closest('[data-act]');
+      if (action) {
+        const name = action.dataset.act;
+        if (name === 'flip') { S.face = S.face ? 0 : 1; render(); }
+        else if (name === 'want') want();
+        else market(action, name);
+        return;
+      }
+      // A copy's place is a link to it.
+      const go = e.target.closest('[data-go]');
+      if (go) {
+        e.preventDefault();
+        const id = Number(go.closest('.copyrow').dataset.c);
+        location.href = DD.card.copyOf(PRINTINGS.flatMap(p => p.copies).find(c => c.id === id)).where.href;
+        return;
+      }
+      if (e.target.closest('a')) return;
+      const printing = e.target.closest('.prow');
+      if (printing) {
+        view(printing.dataset.p);
+        if (phone.matches) scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      const copy = e.target.closest('.copyrow');
+      if (copy) openCopy(Number(copy.dataset.c), copy);
+    });
+    page.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target.matches('.prow, .copyrow')) e.target.click();
+    });
+    let width = innerWidth;
+    addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; renderPrice(); } });
+  }
+
+  const say = message => { page.innerHTML = `<div class="empty">${esc(message)}</div>`; };
+  async function start() {
+    if (parts.length < 2) return say('Invalid card URL. Expected /card/:set/:cn');
+    let named;
+    try {
+      [named] = await Promise.all([read(), readPlaces()]);
+    } catch (e) {
+      return say(e.message);
+    }
+    S.sel = named || mostHeld();
+    shell();
+    render();
+  }
+  start();
 })();

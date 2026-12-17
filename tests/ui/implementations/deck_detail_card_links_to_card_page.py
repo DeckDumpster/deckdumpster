@@ -11,6 +11,6 @@ def steps(harness):
     harness.click_by_selector('#cards .trow:has-text("Beast-Kin Ranger") .nm')
     harness.wait_for_visible(".sheet .cardsheet")
     harness.click_by_text("Card page")
-    harness.wait_for_visible(".card-detail-layout")
+    harness.wait_for_visible(".cardpage .hero .frame")
     harness.assert_text_present("Beast-Kin Ranger")
     harness.screenshot("final_state")

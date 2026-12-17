@@ -81,6 +81,10 @@ def _fulfill(route):
         out = [{**CARD, "id": 5, "status": "owned", "condition": "Near Mint"}]
     elif path == "/api/card/by-set-cn":
         out = CARD
+    elif path == "/api/card/page":
+        printing = {**CARD, "finishes": json.loads(CARD["finishes"]), "tcg_price": None, "ck_price": None,
+                    "copies": [{**COPY, "status_history": [], "value": None}]}
+        out = {"card": CARD, "printing_id": "p-bolt", "printings": [printing], "cubes": []}
     elif path == "/api/settings":
         out = {}
     elif path == "/api/ingest2/search-card":
@@ -207,33 +211,28 @@ def test_the_card_modal_offers_exactly_what_the_server_says_a_copy_may_become(pa
     assert _offered(page) == ["owned", "sold"]
 
 
+def _open_copy(page):
+    page.goto("https://collection.test/card/m10/146")
+    page.locator('#copies .copyrow[data-c="5"] .cid').click()
+    return page.locator(".sheet")
+
+
 def test_card_detail_offers_a_removed_copy_back_and_shows_the_servers_refusal(page, monkeypatch):
     monkeypatch.setitem(COPY, "status", "removed")
     monkeypatch.setitem(COPY, "allowed_statuses", ["owned"])
     monkeypatch.setitem(COPY, "status_allows_delete", False)
-    alerts = []
+    refusal = "copy 5 is reserved by deck 'Burn' (id 1); release it from the deck first"
+    page.route("**/api/collection/5/dispose", lambda route: route.fulfill(
+        status=400, content_type="application/json", body=json.dumps({"error": refusal})))
+    sheet = _open_copy(page)
 
-    def refuse(route):
-        route.fulfill(status=400, content_type="application/json", body=json.dumps(
-            {"error": "copy 5 is reserved by deck 'Burn' (id 1); release it from the deck first"}))
+    sheet.get_by_role("button", name="Status").click()
+    offered = page.get_by_role("menuitem")
+    assert offered.all_inner_texts() == ["Back to owned"]
+    offered.click()
+    page.locator(".sheet-form").get_by_role("button", name="Back to owned").click()
 
-    def dismiss(dialog):
-        alerts.append(dialog.message)
-        dialog.dismiss()
-
-    page.route("**/api/collection/5/dispose", refuse)
-    page.on("dialog", dismiss)
-    page.goto("https://collection.test/card/m10/146")
-    select = page.locator("#copies-container .dispose-select")
-    select.wait_for()
-    assert select.locator("option").evaluate_all(
-        "opts => opts.map(o => o.value).filter(Boolean)") == ["owned"]
-
-    select.select_option("owned")
-    with page.expect_event("dialog"):
-        page.locator("#copies-container .dispose-btn").click()
-
-    assert "reserved by deck 'Burn'" in alerts[0]
+    expect(page.locator(".toast")).to_have_text(refusal)
 
 
 def test_the_card_modals_copy_summary_names_a_sold_copys_status(page, monkeypatch):
@@ -299,14 +298,11 @@ def test_card_detail_names_the_holding_cube_and_releases_from_it(page, monkeypat
         route.fulfill(status=200, content_type="application/json", body="{}")
 
     page.route("**/api/cubes/7/release", release)
-    page.goto("https://collection.test/card/m10/146")
-    copies = page.locator("#copies-container")
-    copies.locator('a[href="/cubes/7"]').wait_for()
+    sheet = _open_copy(page)
 
-    assert copies.locator('a[href="/cubes/7"]').inner_text() == "Vintage <Cube>"
-    assert copies.locator(".copy-add-to-deck, .copy-add-to-binder").count() == 0
+    assert sheet.locator(".facts a[data-go]").inner_text() == "Vintage <Cube>"
     with page.expect_response("**/api/cubes/7/release"):
-        copies.locator(".copy-release-cube").click()
+        sheet.get_by_role("button", name="Release from cube").click()
     assert posts == [{"copy_ids": [5]}]
 
 
@@ -515,7 +511,7 @@ def _capture_adds(page):
 def _open_add_form(page, where):
     if where == "card detail":
         page.goto("https://collection.test/card/m10/146")
-        page.locator("#add-btn").click()
+        page.locator("#add").click()
     else:
         # The rows were fetched before the test set the card's finishes.
         page.reload()

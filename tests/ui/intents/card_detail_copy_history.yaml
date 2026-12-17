@@ -5,7 +5,4 @@
 #   pull_requests: []
 
 description: >
-  On the card detail page, each copy in the Copies section has a
-  "History" toggle button. Clicking it expands a timeline showing the
-  copy's status changes and deck/binder movements in chronological order.
-  Clicking it again collapses the timeline.
+  On a card page I tap a copy and press History to see what happened to it; pressing it again hides it.
