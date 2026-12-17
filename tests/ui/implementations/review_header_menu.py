@@ -10,6 +10,6 @@ def steps(harness):
     harness.assert_text_present("Batches")
     harness.assert_text_present("Recognition cost")
     harness.click_by_text("Add photos…", exact=True)
-    harness.wait_for_visible("#drop-zone")
+    harness.wait_for_visible("#drop")
 
     harness.screenshot("final_state")

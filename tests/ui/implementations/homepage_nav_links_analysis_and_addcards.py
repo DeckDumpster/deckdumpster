@@ -45,9 +45,9 @@ def steps(harness):
 
     # --- Add Cards group ---
 
-    # Click Upload and verify
+    # Photos
     harness.click_by_selector("a.lk[href='/upload']")
-    harness.wait_for_text("Upload")
+    harness.wait_for_visible("h1:has-text('Add photos')")
     harness.navigate("/")
 
     # Click Recent and verify
