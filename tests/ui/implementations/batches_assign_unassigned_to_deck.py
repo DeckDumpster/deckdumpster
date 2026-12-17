@@ -12,18 +12,13 @@ def steps(harness):
     # Click on the unassigned batch
     harness.click_by_text("New cards from LGS")
 
-    # Wait for detail view with assignment controls
-    harness.wait_for_visible("#assign-deck-select")
+    harness.wait_for_visible(".phead button:has-text('Put in a deck')")
+    harness.click_by_selector(".phead button:has-text('Put in a deck')")
+    harness.select_by_label(".sheet select[name=deck]", "Eldrazi Ramp (commander)")
+    harness.click_by_selector(".sheet button:has-text('Put them in')")
 
-    # Select "Eldrazi Ramp" from deck dropdown
-    harness.select_by_label("#assign-deck-select", "Eldrazi Ramp (commander)")
-
-    # Click the Assign button (use selector to avoid matching "Assign to Deck" label)
-    harness.click_by_selector(".assign-row button")
-
-    # After assign, batch_detail.html re-renders in place and the
-    # assign-status div replaces the form with "Assigned to: X (zone)".
-    harness.wait_for_text("Assigned to: Eldrazi Ramp")
+    # The page then names the deck in the facts.
+    harness.wait_for_visible(".deckline")
     harness.assert_text_present("Eldrazi Ramp")
 
     harness.screenshot("final_state")

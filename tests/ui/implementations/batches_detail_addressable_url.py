@@ -10,25 +10,18 @@ parse alone.
 
 def steps(harness):
     # start_page: /batches/1 — auto-navigated by test runner.
-    # The detail render is gated on the cards-grid appearing.
-    harness.wait_for_visible(".cards-grid")
+    harness.wait_for_visible(".ctable .trow")
 
-    # Heading is the batch name.
+    # Heading is the batch name; the facts give its type and deck.
     harness.assert_text_present("Wednesday evening scan")
-
-    # Type indicator comes from the info panel.
-    harness.assert_text_present("Corner")
-
-    # The assign-status branch (vs the assign form) is what we want:
-    # this batch is already attached to a deck.
-    harness.assert_visible(".assign-status")
+    harness.assert_text_present("Corners")
     harness.assert_text_present("Bolt Tribal")
     harness.assert_text_present("sideboard")
 
-    # At least one of the three cards is rendered in the grid.
+    # At least one of the three cards is listed.
     harness.assert_text_present("Condemn")
 
-    # Back link exists to return to the list.
-    harness.assert_visible("a[href='/batches']")
+    # The way back to the list.
+    harness.assert_visible(".crumb a[href='/batches']")
 
     harness.screenshot("final_state")

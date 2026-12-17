@@ -1,15 +1,13 @@
 start_page: /batches
 involves:
-  - "batch-card divs in list-view with onclick='showBatch(id)'"
-  - "detail-view div with detail-header containing Back button and batch name"
-  - "detail-info div showing type, card count, creation date"
-  - "cards-grid div showing card-item divs with card-name and card-set"
-  - "Back button with class 'secondary' returns to list view"
+  - "'New cards from LGS' in the /batches list"
+  - ".phead with the Batches crumb, the batch name and its facts (type, date, card count)"
+  - "card rows (.ctable .trow)"
+  - ".crumb link returning to /batches"
 fixture_data:
   demo_batch: "'New cards from LGS' with 4 cards including Judith, Orazca Puzzle-Door, Preacher of the Schism, The Pride of Hull Clade"
 notes: >
-  1. Navigate to /batches. 2. Wait for batch list to load. 3. Click
-  on the "New cards from LGS" batch card. 4. Verify detail view shows
-  batch name, type "Corner", and card count. 5. Verify card names are
-  visible (e.g. "Judith, Carnage Connoisseur"). 6. Click the "Back"
-  button. 7. Verify the list view is shown again.
+  1. Navigate to /batches. 2. Click the "New cards from LGS" batch.
+  3. Verify the batch name, type "Corners", card count and card names
+  (e.g. "Judith, Carnage Connoisseur"). 4. Click the Batches crumb.
+  5. Verify the list is shown again.

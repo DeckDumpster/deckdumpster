@@ -1,13 +1,11 @@
 start_page: /batches
 involves:
-  - "batch card 'Wednesday evening scan' in list view (onclick showBatch(1))"
-  - "assign-section div in detail view"
-  - "assign-status div with green text 'Assigned to: Bolt Tribal (sideboard)'"
-  - "no #assign-deck-select or #assign-zone-select elements present"
+  - "'Wednesday evening scan' in the /batches list"
+  - ".deckline among the header facts: 'In Bolt Tribal · sideboard'"
+  - "no 'Put in a deck' button in .phead"
 fixture_data:
   assigned_batch: "Batch 1 'Wednesday evening scan' assigned to deck 1 'Bolt Tribal' zone 'sideboard'"
 notes: >
   1. Navigate to /batches. 2. Click "Wednesday evening scan". 3. Wait
-  for detail view to load. 4. Verify "Assigned to: Bolt Tribal (sideboard)"
-  is visible. 5. Verify no deck dropdown is present (assert_hidden on
-  #assign-deck-select).
+  for .deckline. 4. Verify it names Bolt Tribal and sideboard. 5. Verify
+  there is no "Put in a deck" button.

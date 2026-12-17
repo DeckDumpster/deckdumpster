@@ -13,14 +13,12 @@ def steps(harness):
     # Click on the assigned batch
     harness.click_by_text("Wednesday evening scan")
 
-    # Wait for detail view to load
-    harness.wait_for_text("Assigned to:")
-
-    # Verify the assigned status is shown
+    # Wait for the deck it went to
+    harness.wait_for_visible(".deckline")
     harness.assert_text_present("Bolt Tribal")
     harness.assert_text_present("sideboard")
 
-    # Verify no assignment dropdown is present
-    harness.assert_hidden("#assign-deck-select")
+    # No way to put it in another deck
+    harness.assert_element_count("button:has-text('Put in a deck')", 0)
 
     harness.screenshot("final_state")

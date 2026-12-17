@@ -20,10 +20,10 @@ def steps(harness):
 
     # Enter a batch detail
     harness.click_by_text("Wednesday evening scan")
-    harness.wait_for_text("Assigned to:")
+    harness.wait_for_visible(".deckline")
 
-    # Click Back to return to list
-    harness.click_by_text("Back")
+    # Back to the list
+    harness.click_by_selector(".crumb a[href='/batches']")
 
     # Verify the list reappears with batches visible
     harness.wait_for_text("Wednesday evening scan")
