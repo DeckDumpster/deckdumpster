@@ -5193,6 +5193,36 @@ class CubeRepository:
             self.conn.execute("DELETE FROM cube_copies WHERE collection_id = ?", (copy_id,))
         self._touch(cube_id, now_iso())
 
+    def calling_for(self, oracle_id: str) -> List[Dict[str, Any]]:
+        """Each cube whose list names the card, by name: the line's ``qty``, its
+        ``preferred`` printing or None, and the printing of every copy of the card the
+        cube or its packs hold, each as {printing_id, set_code, collector_number}."""
+        def printing(row):
+            return {k: row[k] for k in ("printing_id", "set_code", "collector_number")}
+
+        held: Dict[int, List[Dict[str, Any]]] = {}
+        for row in self.conn.execute(
+                """SELECT h.cube_id, p.printing_id, p.set_code, p.collector_number
+                     FROM (SELECT cube_id, collection_id FROM cube_copies
+                           UNION ALL
+                           SELECT cp.cube_id, dc.collection_id
+                             FROM cube_packs cp JOIN deck_cards dc ON dc.deck_id = cp.deck_id) h
+                     JOIN collection col ON col.id = h.collection_id
+                     JOIN printings p ON p.printing_id = col.printing_id
+                    WHERE p.oracle_id = ? ORDER BY h.collection_id""", (oracle_id,)):
+            held.setdefault(row["cube_id"], []).append(printing(row))
+        rows = self.conn.execute(
+            """SELECT cu.id, cu.name, l.qty, p.printing_id, p.set_code, p.collector_number
+                 FROM cube_lines l
+                 JOIN cubes cu ON cu.id = l.cube_id
+                 LEFT JOIN printings p ON p.printing_id = l.printing_id
+                WHERE l.oracle_id = ?""", (oracle_id,)).fetchall()
+        return sort_by_name([
+            {"id": r["id"], "name": r["name"], "qty": r["qty"],
+             "preferred": printing(r) if r["printing_id"] else None,
+             "held": held.get(r["id"], [])}
+            for r in rows])
+
     def lines(self, cube_id: int) -> List[Dict[str, Any]]:
         rows = self.conn.execute(
             """SELECT l.oracle_id, c.name, l.qty, l.printing_id

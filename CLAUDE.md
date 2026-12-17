@@ -718,7 +718,7 @@ All runtime lookups MUST use the local database. Never Scryfall API. See `archit
 `collection.html` is the canonical reference. Card images come from the Scryfall CDN via `printings.image_uri`. The `image_display` setting (`crop` or `normal`) controls which Scryfall image size is used.
 
 ### Card detail page
-Standalone at `/card/:set/:cn` (e.g. `/card/lci/150`). Served by `card_detail.html`, with `card-detail.css` and `card-detail.js`. Linked from the collection modal via the "Full page" badge. API endpoint: `GET /api/card/by-set-cn?set=X&cn=Y`.
+`/card/:set/:cn` (e.g. `/card/lci/150`), and `/card/<name>`: `card_detail.html` and `card-detail.js`, built on the shared page and card parts. One printing is in view (image, Buy and Sell, price history): the one the link names, or for a name the one held most, else the cheapest. Tapping another replaces the address. It reads `GET /api/card/page` (`db/card_page.py`): every printing with its price, the copies under each, and the cubes that call for the card. `tests/test_card_page.py` walks it.
 
 ### Unified deck page
 `/decks/:id` serves `deck.html` with `deck.js`, built on the shared page and card parts: Cards (Compact, List, Grid; the search box is the only filter) and Stats tabs, the commander header, edit mode, the card sheet with Move to, expected-list import and completeness, Bling and Release. Its release and legality reads are `POST /api/decks/:id/release` and `GET /api/decks/:id/validate`. `tests/test_deck_status_filter.py` walks it. The deck list (`decks.html`) links to `/decks/:id`, and its ⋯ starts a Commander deck.

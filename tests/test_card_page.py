@@ -1,0 +1,110 @@
+"""The card page: which printing a link opens on, and what tapping another does.
+
+The real page in Chromium, its API answered by the real handler over a seeded
+database, as `test_box_controls_page.py` does.
+
+To run: uv run pytest tests/test_card_page.py -v
+"""
+
+import re
+import sqlite3
+
+import pytest
+from playwright.sync_api import expect
+
+from tests.test_box_controls_page import ORIGIN, browser, page  # noqa: F401
+from tests.test_boxes import call, db_path, make, query  # noqa: F401
+
+
+@pytest.fixture
+def two_printings(db_path):  # noqa: F811
+    """Lightning Bolt as TST #1 (owned) at $5 and a second printing, TS2 #7, at $1."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    [name, oracle_id] = conn.execute(
+        "SELECT c.name, c.oracle_id FROM cards c JOIN printings p USING (oracle_id) "
+        "WHERE p.set_code = 'tst' AND p.collector_number = '1'").fetchone()
+    conn.execute("INSERT INTO sets (set_code, set_name, released_at) VALUES ('ts2', 'Test Two', '2020-01-01')")
+    conn.execute(
+        "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes, card_name) "
+        "VALUES ('second', ?, 'ts2', '7', 'common', '[\"nonfoil\"]', ?)", (oracle_id, name))
+    # A printing with no nonfoil finish is priced as a foil.
+    conn.execute("UPDATE printings SET finishes = '[\"nonfoil\"]' WHERE set_code = 'tst' AND collector_number = '1'")
+    for set_code, cn, price in (("tst", "1", 5), ("ts2", "7", 1)):
+        for table in ("prices", "latest_prices"):
+            conn.execute(
+                f"INSERT INTO {table} (set_code, collector_number, source, price_type, price, observed_at) "
+                "VALUES (?, ?, 'tcgplayer', 'normal', ?, '2026-12-01')", (set_code, cn, price))
+    conn.commit()
+    conn.close()
+    return name
+
+
+def _in_view(page):  # noqa: F811
+    return page.locator('.prow[aria-selected="true"]')
+
+
+def test_a_printing_link_opens_on_it_and_tapping_another_replaces_the_address(page, two_printings):  # noqa: F811
+    page.goto(f"{ORIGIN}/collection")
+    page.goto(f"{ORIGIN}/card/tst/1")
+    expect(_in_view(page)).to_contain_text("TST")
+    page.get_by_role("button", name="Other printings…").click()
+
+    page.locator(".prow", has_text="Test Two").click()
+
+    expect(page).to_have_url(f"{ORIGIN}/card/ts2/7")
+    expect(page.locator(".hero .pset")).to_have_text("Test Two")
+    expect(page.locator('.hero [data-act="buy"]')).to_contain_text("$1.00")
+    expect(page.locator("#pstats")).to_contain_text("TS2")
+    page.reload()
+    expect(page.locator(".hero .pset")).to_have_text("Test Two")
+    page.go_back()
+    expect(page).to_have_url(f"{ORIGIN}/collection")
+
+
+def test_a_name_link_opens_on_the_printing_you_have_most_of(page, two_printings):  # noqa: F811
+    page.goto(f"{ORIGIN}/card/{two_printings}")
+
+    expect(_in_view(page)).to_contain_text("TST")
+    expect(page.locator("#cstats")).to_contain_text("printing")
+
+
+def test_a_card_you_have_none_of_lists_every_printing_cheapest_first(page, db_path, two_printings):  # noqa: F811
+    for copy in query(db_path, "SELECT id FROM collection"):
+        status, out = call(db_path, "DELETE", f"/api/collection/{copy['id']}?confirm=true")
+        assert status == 200, out
+
+    page.goto(f"{ORIGIN}/card/{two_printings}")
+
+    expect(page.locator("#prrows .prow")).to_have_count(2)
+    assert page.locator("#prrows .prow .price").all_inner_texts() == ["$1.00", "$5.00"]
+    expect(_in_view(page)).to_contain_text("Test Two")
+    expect(page.locator("#yours")).to_be_hidden()
+    expect(page.locator('.hero [data-act="buy"]')).to_have_class(re.compile("btn-primary"))
+
+
+def test_the_cubes_that_call_for_the_card_are_listed(page, db_path, two_printings):  # noqa: F811
+    cube = make(db_path, "cubes", "Legacy")
+    conn = sqlite3.connect(db_path)
+    conn.execute("INSERT INTO cube_lines (cube_id, oracle_id, qty, printing_id) "
+                 "SELECT ?, oracle_id, 2, 'second' FROM printings WHERE printing_id = 'second'", (cube,))
+    conn.commit()
+    conn.close()
+
+    page.goto(f"{ORIGIN}/card/tst/1")
+
+    row = page.locator("#lists .lrow")
+    expect(row).to_contain_text("Legacy")
+    expect(row).to_contain_text("wants 2 · prefers TS2 #7 · holds none")
+
+
+def test_a_phone_holds_the_header_actions_in_the_menu_and_does_not_scroll_sideways(page, two_printings):  # noqa: F811
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"{ORIGIN}/card/tst/1")
+    expect(page.locator("#add")).to_be_hidden()
+
+    page.locator("#more").click()
+
+    for name in ("Add a copy…", "Find in collection", "Open on Scryfall"):
+        expect(page.get_by_role("menuitem", name=name)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390

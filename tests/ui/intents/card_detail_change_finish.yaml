@@ -5,8 +5,4 @@
 #   pull_requests: [261]
 
 description: >
-  From the card detail page I can use the inline finish select in an
-  owned copy's section to switch the copy between the finishes its
-  printing supports. After I choose a different finish the page
-  reloads and the copy's header label updates to reflect the new
-  finish.
+  On a card page I tap a nonfoil copy, set its Finish to Foil, and its row under Your copies shows foil.

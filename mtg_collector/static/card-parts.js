@@ -20,6 +20,9 @@
      wish(card)?          the wishlist entry, {set_code, added_at, name, notes}, or null
      extra(card)?         html of a section the page adds
 
+   DD.card.copyRow(copy), copyPane(card, copy, options), buyRow(card, copies),
+   menuItems(name, card, copies, copy, onSelect) and priceHistory(box, seg, H, state, options)
+                                           are the sheet's parts, for a page about one card
    DD.card.treatTags(card)                 a tag per treatment the printing has
    DD.card.finishPips(owned)               a pip per finish, owned as binderTile takes it
    DD.card.grid(cards)                     the grid of card images
@@ -84,28 +87,32 @@
       <span class="cond">${esc(c.cond)}</span>${c.status === 'owned' ? '<span class="st">Owned</span>' : statusChip(c.status)}${where}</div>`;
   }
 
-  // One copy, in the sheet: what it is, where it sits, what can be done to it.
-  function copyPane(card, c) {
+  // One copy, in the sheet: what it is, where it sits, what can be done to it. A page that
+  // does more with a copy adds to it: back: false drops the way back to a card pane, finish is
+  // the Finish value, facts more <dt><dd> pairs, more what follows them, foot the buttons.
+  function copyPane(card, c, { back = true, finish, facts = '', more = '', foot } = {}) {
     const w = c.where;
     const whereText = w.kind === 'unassigned' ? 'Free — in no deck, cube, binder or box' : `${WHERE[w.kind]} · <a href="#" data-go>${esc(w.name)}</a>${w.kind === 'order' ? ' (in the mail)' : ''}`;
     const [primary, label] = c.status === 'ordered' ? ['receive', 'Mark received'] : ['move', w.kind === 'unassigned' ? 'Put in…' : 'Move to…'];
-    return `<button type="button" class="btn btn-ghost" data-act="cs-back">← ${esc(card.name)}</button>
+    return `${back ? `<button type="button" class="btn btn-ghost" data-act="cs-back">← ${esc(card.name)}</button>` : ''}
       <div class="copysheet">
       <div class="head">${DD.frame({ ...card, finish: c.finish, foil: 0 })}<div><h2>${esc(card.name)}</h2>
         <div class="muted">${DD.setmark(card)} · ${esc(card.set_name)}</div><div class="muted num">Copy #${esc(c.id)}</div></div></div>
       <dl class="facts">
         <dt>Status</dt><dd>${c.status === 'owned' ? 'Owned' : statusChip(c.status)}${c.seller ? ` · ${esc(c.seller)}` : ''}</dd>
         <dt>Where</dt><dd>${whereText}</dd>
-        <dt>Finish</dt><dd>${esc(FINISH[c.finish][1])}</dd>
+        <dt>Finish</dt><dd>${finish ?? esc(FINISH[c.finish][1])}</dd>
         <dt>Condition</dt><dd>${esc(CONDITION[c.cond] || c.cond)}</dd>
         ${c.paid != null ? `<dt>Paid</dt><dd class="num">${money(c.paid)}</dd>` : ''}
         <dt>Worth</dt><dd class="num">${money(card.tcg)} <span class="muted">TCGplayer market</span></dd>
+        ${facts}
       </dl>
-      <div class="foot">
+      ${more}
+      <div class="foot">${foot ?? `
         <button type="button" class="btn" data-act="status" aria-haspopup="menu">Status ▾</button>
         <button type="button" class="btn" data-act="edit">Edit…</button>
         <button type="button" class="btn btn-icon" data-act="copymore" aria-label="More" aria-haspopup="menu">⋯</button>
-        <button type="button" class="btn btn-primary" data-act="${primary}">${label}</button>
+        <button type="button" class="btn btn-primary" data-act="${primary}">${label}</button>`}
       </div></div>`;
   }
 
@@ -135,10 +142,15 @@
     return label;
   }
 
+  // A menu's entries (buy, sell, status, copymore) as DD.menu takes them.
+  const menuItems = (name, card, copies, copy, onSelect) => MENUS[name](card, copies, copy).map(([k, text, end, danger]) =>
+    k === '-' ? '-' : { label: menuLabel(text, end), danger, onSelect: () => onSelect(k) });
+
   // ── Price history: one printing, its series on one dollar axis ──
-  function drawHistory(box, seg, H, state) {
+  // series is [key, name, short name, colour number]; marks are prices drawn across the chart.
+  function drawHistory(box, seg, H, state, { series = SERIES, marks = [] } = {}) {
     // Only the series this printing has, and only the ranges its history is long enough to need.
-    const have = SERIES.filter(([k]) => H[k]?.length);
+    const have = series.filter(([k]) => H[k]?.length);
     const first = Math.min(...have.map(([k]) => +new Date(H[k][0][0]))), last = Math.max(...have.map(([k]) => +new Date(H[k].at(-1)[0])));
     const ranges = RANGES.filter(([, m]) => !m || last - first > m * 30.4 * 864e5);
     if (!ranges.some(r => r[0] === state.range)) state.range = 'All';
@@ -148,14 +160,16 @@
     const from = months ? last - months * 30.4 * 864e5 : 0;
     const ser = have.map(([k, name, short, n]) => ({ name, short, n, pts: H[k].map(([d, v]) => [+new Date(d), v, d]).filter(([t]) => t >= from) }))
       .filter(s => s.pts.length);
-    const missing = SERIES.filter(s => !have.includes(s)).map(s => s[1]);
+    // A source is missing when neither finish of it has a price.
+    const source = k => k.replace(/_(normal|foil)$/, '');
+    const missing = SERIES.filter(([k]) => !have.some(h => source(h[0]) === source(k))).map(s => s[1]);
     // A legend for two series; one series is named by this caption.
     box.innerHTML = `<div class="serieskey">${ser.length > 1 ? ser.map(s => `<span><i class="k${s.n}"></i>${s.name}</span>`).join('') : esc(ser[0].name)}
         ${missing.length ? `<span>No ${missing.map(m => m.split(' ').slice(0, 2).join(' ')).join(' or ')} prices for this printing</span>` : ''}
         ${last - first < 60 * 864e5 ? `<span>Tracked since ${new Date(first).toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>` : ''}</div>
       <div class="chart"></div>
       <details><summary>Show as a table</summary>${priceTable(ser)}</details>`;
-    drawChart(box.querySelector('.chart'), ser);
+    drawChart(box.querySelector('.chart'), ser, marks);
   }
 
   function priceTable(ser) {
@@ -167,7 +181,7 @@
 
   function niceStep(raw) { const m = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map(f => f * m).find(s => s >= raw); }
 
-  function drawChart(el, ser) {
+  function drawChart(el, ser, marks) {
     const W = el.clientWidth, H = 220, L = 40, R = phone.matches ? 72 : 104, T = 8, B = 24;
     const xs = ser.flatMap(s => s.pts.map(p => p[0])), ys = ser.flatMap(s => s.pts.map(p => p[1]));
     const x0 = Math.min(...xs), x1 = Math.max(...xs), top = Math.max(...ys) || 1;
@@ -182,6 +196,7 @@
       <g class="grid">${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>
       <g class="axis">${ticks.map(v => `<text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">$${v % 1 ? v.toFixed(2) : v}</text>`).join('')}
         ${months.map(t => `<text x="${X(t)}" y="${H - 6}" text-anchor="middle">${new Date(t).toLocaleString('en', { month: 'short' })}</text>`).join('')}</g>
+      ${marks.filter(v => v <= yMax).map(v => `<line class="mark" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text class="marklab" x="${L + 4}" y="${Y(v) - 4}">Paid ${money(v)}</text>`).join('')}
       ${ser.map(s => `<path class="line s${s.n}" d="${s.pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('')}"/>`).join('')}
       ${ends.map(({ s, y }) => `<circle class="dot${s.n}" r="4" cx="${X(s.pts.at(-1)[0])}" cy="${Y(s.pts.at(-1)[1])}"/>
         <text class="endlab" x="${X(s.pts.at(-1)[0]) + 10}" y="${y + 4}">${phone.matches ? '' : s.short + ' '}${money(s.pts.at(-1)[1])}</text>`).join('')}
@@ -288,8 +303,7 @@
       if (name === 'flip') { state.face = state.face ? 0 : 1; draw(); return; }
       if (name === 'cs-back') { state.copy = null; draw(); return; }
       if (!MENUS[name]) { act(name, copy); return; }
-      DD.menu(button, MENUS[name](card, copies, copy).map(([k, text, end, danger]) =>
-        k === '-' ? '-' : { label: menuLabel(text, end), danger, onSelect: () => act(k, copy) }));
+      DD.menu(button, menuItems(name, card, copies, copy, k => act(k, copy)));
     });
     body.addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.matches('.copyrow')) e.target.click();
@@ -394,5 +408,5 @@
     `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === currentId}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
       <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
 
-  DD.card = { Q, term, rules, copyOf, printingPicker, copyRow, buyRow, treatTags, finishPips, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  DD.card = { Q, term, rules, copyOf, printingPicker, copyRow, copyPane, menuItems, priceHistory: drawHistory, buyRow, treatTags, finishPips, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();

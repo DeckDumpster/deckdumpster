@@ -5,8 +5,4 @@
 #   pull_requests: []
 
 description: >
-  On the card detail page, I select "Listed" from the disposition dropdown
-  on an owned copy. After confirming, the copy shows a purple "Listed"
-  badge. The disposition dropdown now includes an "Unlist" option. Selecting
-  "Unlist" returns the copy to "owned" status, and the full disposition
-  controls reappear.
+  On a card page I mark a copy Listed and Unlist it from Status, then mark it Lost and Found.

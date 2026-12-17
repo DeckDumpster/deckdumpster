@@ -5,7 +5,4 @@
 #   pull_requests: []
 
 description: >
-  On the card detail page, an ordered copy shows a "Receive" button.
-  Clicking it transitions the copy's status from "ordered" to "owned",
-  and the copy section updates to show owned-status controls (dispose
-  dropdown, deck/binder assignment) instead of the Receive button.
+  On a card page I tap an ordered copy and press Mark received; it becomes a copy I can place.

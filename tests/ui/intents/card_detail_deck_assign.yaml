@@ -5,7 +5,4 @@
 #   pull_requests: []
 
 description: >
-  On the card detail page, an unassigned copy shows "Add to Deck" and
-  "Add to Binder" dropdowns. I can select a deck from the dropdown to
-  assign the copy. After assignment, the copy shows the deck name with
-  a "Remove" link instead of the dropdowns.
+  On a card page I tap my free copy, choose Put in, pick a deck, and the copy's sheet names that deck.

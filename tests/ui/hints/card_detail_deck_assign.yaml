@@ -1,13 +1,3 @@
 start_page: /card/fdn/139
-involves:
-  - 'unassigned copy with "Add to Deck ▾" dropdown (.copy-add-to-deck)'
-  - selecting a deck from the dropdown triggers assignment
-  - 'copies section reloads showing deck name and "Remove" link'
-fixture_data:
-  card_name: "Cathar Commando"
-  target_deck: "Bolt Tribal"
 notes: >
-  FDN 139 (Cathar Commando) has an unassigned owned copy in demo data.
-  Navigate to /card/fdn/139 and wait for copies to load.
-  Select "Bolt Tribal" from the "Add to Deck" dropdown. The copies
-  section reloads showing "Deck: Bolt Tribal" with a "Remove" link.
+  On a card page I tap my free copy, choose Put in, pick a deck, and the copy's sheet names that deck.

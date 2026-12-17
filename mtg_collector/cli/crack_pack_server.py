@@ -2464,6 +2464,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._api_cards_search(params)
         elif path == "/api/card/by-set-cn":
             self._api_card_by_set_cn(params)
+        elif path == "/api/card/page":
+            self._api_card_page(params)
         elif path.startswith("/api/card/"):
             printing_id = path[len("/api/card/"):]
             self._api_card(printing_id)
@@ -3650,6 +3652,35 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Card not found"}, 404)
             return
         self._send_json(result)
+
+    def _api_card_page(self, params):
+        """The card page's read, for the card a link names: ``set`` and ``cn`` for one
+        printing of it, or ``name``. ``printing_id`` is the named printing's, else null."""
+        from mtg_collector.db.card_page import card_page, oracle_id_of_name
+        from mtg_collector.db.models import PrintingRepository
+
+        set_code = params.get("set", [""])[0].lower()
+        cn = params.get("cn", [""])[0]
+        name = params.get("name", [""])[0]
+        if not name and not (set_code and cn):
+            self._send_json({"error": "Missing set and cn, or name"}, 400)
+            return
+        conn = self._get_conn()
+        printing_id = oracle_id = None
+        if name:
+            oracle_id = oracle_id_of_name(conn, name)
+        else:
+            printing = PrintingRepository(conn).get_by_set_cn(set_code, cn)
+            if printing is not None:
+                printing_id, oracle_id = printing.printing_id, printing.oracle_id
+        page = None if oracle_id is None else card_page(conn, oracle_id)
+        if not page or not page["printings"]:
+            conn.close()
+            self._send_json({"error": "Card not found"}, 404)
+            return
+        card = card_detail(conn, printing_id or page["printings"][0]["printing_id"])
+        conn.close()
+        self._send_json({"card": card, "printing_id": printing_id, **page})
 
     def _api_prices_status(self):
         conn = self._get_conn()

@@ -76,15 +76,11 @@ def page(browser, db_path):  # noqa: F811
     ctx.close()
 
 
-def _open_card_page(page):
+def _open_card_copy(page):
+    """Card detail with copy 1's sheet up."""
     page.goto(f"{ORIGIN}/card/tst/1")
-    page.wait_for_selector("select.copy-add-to-box")
-
-
-def _open_collection_modal(page):
-    page.goto(f"{ORIGIN}/collection")
-    page.locator(".collection-table tbody tr .card-name").first.click()
-    page.wait_for_selector(".card-modal-overlay.active select.copy-add-to-box")
+    page.click('#copies .copyrow[data-c="1"]')
+    page.wait_for_selector(".sheet .copysheet")
 
 
 def _copy_one(page, selector):
@@ -97,11 +93,11 @@ def _until_place(page, db_path, selector, place):  # noqa: F811
     assert places(db_path)[1] == place
 
 
-@pytest.mark.parametrize("open_modal", [_open_card_page, _open_collection_modal])
-def test_a_copy_modal_boxes_a_copy_moves_it_and_takes_it_out(page, db_path, open_modal):  # noqa: F811
+def test_a_copy_modal_boxes_a_copy_moves_it_and_takes_it_out(page, db_path):  # noqa: F811
     binder = make(db_path, "binders", "Rares")
     page.on("dialog", lambda d: d.accept("Shoebox") if d.type == "prompt" else d.accept())
-    open_modal(page)
+    page.goto(f"{ORIGIN}/collection")
+    page.locator(".collection-table tbody tr .card-name").first.click()
 
     _copy_one(page, "select.copy-add-to-box").select_option("__new__")
     _copy_one(page, "a.copy-remove-box").wait_for()
@@ -120,6 +116,29 @@ def test_a_copy_modal_boxes_a_copy_moves_it_and_takes_it_out(page, db_path, open
     _until_place(page, db_path, "select.copy-add-to-box", (None, None))
 
 
+def test_card_detail_boxes_a_copy_moves_it_and_takes_it_out(page, db_path):  # noqa: F811
+    binder = make(db_path, "binders", "Rares")
+    page.on("dialog", lambda d: d.accept("Shoebox"))
+    _open_card_copy(page)
+    where = page.locator(".sheet .facts")
+
+    page.get_by_role("button", name="Put in…").click()
+    page.select_option('select[name="box"]', "__new__")
+    where.get_by_role("link", name="Shoebox").wait_for()
+    [box] = query(db_path, "SELECT id, name FROM boxes")
+    assert places(db_path)[1] == (None, box["id"])
+
+    page.get_by_role("button", name="Move to…").click()
+    page.select_option('select[name="binder"]', str(binder))
+    where.get_by_role("link", name="Rares").wait_for()
+    assert places(db_path)[1] == (binder, None)
+
+    page.get_by_role("button", name="Move to…").click()
+    page.get_by_role("button", name="Remove from binder").click()
+    page.get_by_role("button", name="Put in…").wait_for()
+    assert places(db_path)[1] == (None, None)
+
+
 def test_a_copy_history_says_each_move_in_and_out_of_a_box(page, db_path):  # noqa: F811
     box = make(db_path, "boxes", "Shoebox")
     other = make(db_path, "boxes", "Closet")
@@ -130,12 +149,13 @@ def test_a_copy_history_says_each_move_in_and_out_of_a_box(page, db_path):  # no
         assert status == 200, out
     status, out = call(db_path, "DELETE", f"/api/boxes/{box}/cards", {"collection_ids": [1]})
     assert status == 200, out
-    _open_card_page(page)
+    _open_card_copy(page)
 
-    page.click('button.history-toggle[data-copy-id="1"]')
-    page.wait_for_selector("#history-1 .history-event.movement")
+    page.get_by_role("button", name="History").click()
+    page.wait_for_selector(".sheet .history .movement")
 
-    lines = page.locator("#history-1 .history-event.movement .history-desc").all_inner_texts()
+    lines = page.locator(".sheet .history .movement").evaluate_all(
+        "rows => rows.map(r => r.lastChild.textContent)")
     assert sorted(line.split(" \u2014 ")[0] for line in lines) == sorted([
         "Added to box: Shoebox",
         "Moved from box Shoebox to box Closet",
@@ -200,12 +220,9 @@ def test_the_deck_picker_offers_no_boxed_copy(page, db_path):  # noqa: F811
 
 def test_card_detail_does_not_pass_off_an_unread_box_list_as_no_boxes(page):
     """A second tab on the same fake server, with the box list failing: the page says so."""
-    errors = []
     other = page.context.new_page()
-    other.on("pageerror", lambda e: errors.append(str(e)))
     other.route("**/api/boxes", lambda route: route.fulfill(status=500, body="boom"))
 
-    with other.expect_event("pageerror"):
-        other.goto(f"{ORIGIN}/card/tst/1")
+    other.goto(f"{ORIGIN}/card/tst/1")
 
-    assert "/api/boxes: HTTP 500" in errors[0]
+    other.get_by_text("/api/boxes: HTTP 500").wait_for()
