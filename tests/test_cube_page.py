@@ -1,4 +1,4 @@
-"""The cube page: its header, toolbar, three views, editing mode, Take, Release and Buy missing.
+"""The cube page: its header, search, three views, editing mode, Take, Release and Buy missing.
 
 Tier 1 -- the real `cube.html` / `cube.js` in Chromium with `/api/cubes/7`
 answered by `page.route`, as `test_set_browse_tile_number.py` does.
@@ -7,6 +7,7 @@ To run: uv run pytest tests/test_cube_page.py -v
 """
 
 import json
+import re
 import sqlite3
 import threading
 from functools import partial
@@ -162,6 +163,10 @@ def _fulfill(route):
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps({"id": 90, "ids": [90]}))
         return
+    if path == "/api/card/by-set-cn":
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"set_name": "Magic 2010", "finishes": '["nonfoil"]'}))
+        return
     if path == "/api/cards/search":
         route.fulfill(status=200, content_type="application/json", body=json.dumps(CARDS))
         return
@@ -259,28 +264,46 @@ def page(browser):
     ctx.close()
 
 
+def _row(oracle_id):
+    return f'.line[data-key="l:{oracle_id}"]'
+
+
 def _more(page, item):
-    page.locator("#more-btn").click()
-    page.locator(f"#{item}").click()
+    page.locator("#more").click()
+    page.get_by_role("menuitem", name=item, exact=True).click()
 
 
 def _edit(page):
-    page.locator("#edit-btn").click()
+    if page.viewport_size["width"] < 600:
+        page.locator("#more").click()
+        page.get_by_role("menuitem", name=re.compile("^(Edit list|Done editing)$")).click()
+    else:
+        page.locator("#edit").click()
 
 
 def _view(page, view):
-    if page.viewport_size["width"] < 700:
-        page.locator("#phone-view-btn").click()
-        page.locator(f"#phone-view-{view}").click()
-    else:
-        page.locator(f'#cube-view [data-value="{view}"]').click()
+    page.locator(f'#view [data-view="{view}"]').click()
+
+
+def _choose(page, label):
+    """A group or sort from the ⇅ menu."""
+    page.locator("#viewmore").click()
+    page.get_by_role("menuitemradio", name=label).last.click()
+
+
+def _group(page, label):
+    page.locator("#viewmore").click()
+    page.get_by_role("menuitemradio", name=label).first.click()
 
 
 def _open_card(page, oracle_id):
-    """Click a card's row away from its name, which is a link to the card page."""
-    page.locator(f'[data-oracle-id="{oracle_id}"][data-key] .card-qty').click()
-    page.wait_for_selector(".card-modal-overlay.active")
-    return page.locator(".card-modal-overlay")
+    page.locator(f"{_row(oracle_id)} .nm").click()
+    page.wait_for_selector(".sheet .cube-sect")
+    return page.locator(".sheet")
+
+
+def _search(page, text):
+    page.locator("#q").fill(text)
 
 
 def _narrow(page):
@@ -293,38 +316,46 @@ def _show_cube(page, cube, ready=".line"):
     page.wait_for_selector(ready)
 
 
-def test_a_short_line_with_a_free_copy_offers_take_of_the_preferred_printing(page):
-    modal = _open_card(page, "bolt")
-    assert modal.locator("button.take").count() == 0
-    page.keyboard.press("Escape")
-    modal = _open_card(page, "snap")
-    assert modal.locator(".cube-modal-status").inner_text() == "1 of 1 missing"
+def _names(page):
+    """The card names on screen, in order."""
+    return page.locator(".line").evaluate_all("""els => els.map(e => (e.querySelector('.face')
+        || e.querySelector('.nm')).textContent)""")
 
-    modal.locator("button.take").click()
-    page.wait_for_selector("button.take", state="detached")
+
+def _front(name):
+    return name.split(" // ")[0]
+
+
+def test_a_short_line_with_a_free_copy_offers_take_of_the_preferred_printing(page):
+    sheet = _open_card(page, "bolt")
+    assert sheet.locator('[data-act="take"]').count() == 0
+    page.keyboard.press("Escape")
+    sheet = _open_card(page, "snap")
+    assert sheet.locator(".cube-status").inner_text() == "1 of 1 missing"
+
+    sheet.locator('[data-act="take"]').click()
+    page.wait_for_selector('[data-act="take"]', state="detached")
 
     assert POSTS == [("/api/cubes/7/hold", {"copy_ids": [12]})]
 
 
-def test_a_card_with_no_printing_opens_the_modal_without_printing_rows_or_outside_links(page):
+def test_a_card_with_no_printing_opens_the_sheet_without_set_or_outside_links(page):
     bare = _line("bolt", set_code=None, collector_number=None, printing_id=None,
                  rarity=None, image_uri=None, price=None, layout=None)
     _load(page, [bare, _line("snap")])
     outside = 'a[href*="scryfall.com"], a[href*="cardkingdom"], a[href^="/card/"]'
 
-    modal = _open_card(page, "bolt")
+    sheet = _open_card(page, "bolt")
 
-    assert modal.locator("h2").inner_text() == "Lightning Bolt"
-    assert modal.locator(".modal-mana").count() == 1
-    assert "Instant" in modal.locator(".card-modal-details").inner_text()
-    assert modal.locator(f".modal-links :is({outside})").count() == 0
-    labels = modal.locator(".modal-row .label").all_text_contents()
-    assert "Rarity" in labels and not {"Set", "Number"} & set(labels)
+    assert sheet.locator("h2").first.inner_text() == "Lightning Bolt"
+    assert "Instant" in sheet.inner_text()
+    assert sheet.locator(outside).count() == 0
+    assert sheet.locator(".pset, .setmark").count() == 0
 
     page.keyboard.press("Escape")
-    links = _open_card(page, "snap").locator(".modal-links")
+    sheet = _open_card(page, "snap")
     for selector in outside.split(", "):
-        assert links.locator(selector).count() == 1, selector
+        assert sheet.locator(selector).count() == 1, selector
 
 
 def test_a_line_with_copies_in_the_mail_says_so_and_is_not_filed_as_held(page):
@@ -333,32 +364,28 @@ def test_a_line_with_copies_in_the_mail_says_so_and_is_not_filed_as_held(page):
              "held_on_order": [{"copy_id": 31, "printing_id": "p-birds", "finish": "nonfoil"}]}
     _load(page, [*CUBE["lines"][:2], birds])
 
-    assert page.locator('.line[data-oracle-id="birds"] .card-name').get_attribute("class").endswith("st-order")
-    assert _open_card(page, "birds").locator(".cube-modal-status").inner_text() == "1 of 1 on order"
+    assert page.locator(f"{_row('birds')} .nm.st-ordered").count() == 1
+    assert _open_card(page, "birds").locator(".cube-status").inner_text() == "1 of 1 on order"
 
 
 def test_a_not_on_list_copy_offers_release(page):
-    assert page.locator("h3.cube-section").inner_text() == "Held, not on the list"
-    page.locator(".extra .card-qty").click()
+    assert page.locator(".colcards h2", has_text="Held, not on the list").count() == 1
+    page.locator(".extra").click()
 
-    page.locator(".card-modal-overlay button.release").click()
+    page.locator('.sheet [data-act="release"]').click()
     page.wait_for_selector(".extra", state="detached")
 
     assert POSTS == [("/api/cubes/7/release", {"copy_ids": [21]})]
+    assert page.locator(".sheet").count() == 0
 
 
 def test_buy_missing_for_tcgplayer_lists_the_preferred_printings(page):
     with page.context.expect_page() as popup:
-        page.locator("#buy-btn").click()
-        page.locator("#buy-tcg").click()
+        page.locator("#buy").click()
+        page.get_by_role("menuitem", name="TCGplayer").click()
     url = popup.value.url
     assert url.startswith("https://www.tcgplayer.com/massentry?productline=Magic&c=")
     assert url.endswith(quote("2 Lightning Bolt [M10]"))
-
-
-def test_the_page_fits_a_narrow_viewport(page):
-    _narrow(page)
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_buy_missing_for_card_kingdom_copies_one_line_per_copy_wanted(page):
@@ -366,188 +393,184 @@ def test_buy_missing_for_card_kingdom_copies_one_line_per_copy_wanted(page):
         window.__copied = null; window.open = () => null;
         navigator.clipboard.writeText = async t => { window.__copied = t; };
     }""")
-    page.locator("#buy-btn").click()
-    page.locator("#buy-ck").click()
+    page.locator("#buy").click()
+    page.get_by_role("menuitem", name="Card Kingdom").click()
     page.wait_for_function("window.__copied !== null")
 
     assert page.evaluate("window.__copied") == "1 Lightning Bolt\n1 Lightning Bolt"
 
 
-def _names(page, selector):
-    return page.locator(selector).evaluate_all(
-        "els => els.map(e => e.querySelector('.card-name').innerText)")
-
-
-def test_columns_head_each_colour_and_sub_group_by_type_sorted_by_mana_value(page):
+def test_compact_heads_each_colour_and_sub_groups_by_type_sorted_by_mana_value(page):
     _show_cube(page, CUBE1)
 
-    heads = [h.replace("\n", " ") for h in page.locator(".column-head").all_inner_texts()]
-    assert [h.rsplit(" ", 1)[0] for h in heads] == [
-        "WHITE", "BLUE", "BLACK", "RED", "GREEN", "MULTICOLOUR", "COLOURLESS", "LANDS"]
-    assert sum(int(h.rsplit(" ", 1)[1]) for h in heads) == 249
-    white = page.locator('.card-column[data-column="W"]')
-    subheads = [t.split()[0] for t in white.locator(".column-subhead").all_inner_texts()]
-    assert subheads == [t.upper() for t in ["Creatures", "Instants", "Sorceries", "Enchantments"]]
+    heads = page.locator(".colcards h2").evaluate_all(
+        "els => els.map(e => [e.childNodes[1].textContent, +e.querySelector('.num').textContent])")
+    assert [name for name, _ in heads] == [
+        "White", "Blue", "Black", "Red", "Green", "Multicolour", "Colourless", "Lands"]
+    assert sum(n for _, n in heads) == 249
+    white = page.locator(".cgroup", has=page.locator("#g-W"))
+    assert [t.split(" · ")[0] for t in white.locator("h3").all_inner_texts()] == [
+        t.upper() for t in ["Creatures", "Instants", "Sorceries", "Enchantments"]]
     names = page.evaluate("""() => {
         const out = [];
-        for (let el = document.querySelector('[data-column="W"] .column-subhead').nextElementSibling;
-             el && el.classList.contains('col-row'); el = el.nextElementSibling) out.push(el.dataset.cardName);
+        for (let el = document.querySelector('#g-W ~ h3').nextElementSibling;
+             el && el.classList.contains('crow'); el = el.nextElementSibling) out.push(el.querySelector('.nm').textContent);
         return out;
     }""")
-    by_name = {line["name"]: line for line in CUBE1["lines"]}
+    by_name = {_front(line["name"]): line for line in CUBE1["lines"]}
     assert len(names) > 3
     assert names == sorted(names, key=lambda n: (by_name[n]["cmc"], n))
 
 
-@pytest.mark.parametrize("width,height,rows", [(1440, 900, 150), (1200, 762, 80), (1600, 1000, 180)])
-def test_the_first_screen_holds_header_toolbar_and_the_promised_cards(page, width, height, rows):
-    page.set_viewport_size({"width": width, "height": height})
+def test_the_first_screen_holds_about_84_cards_in_four_colour_columns(page):
+    page.set_viewport_size({"width": 1440, "height": 813})
     _show_cube(page, CUBE1)
 
-    visible = page.evaluate("""() => {
-        const inside = el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
-        return {chrome: ['#cube-head', '.completion', '#cube-toolbar'].every(s => inside(document.querySelector(s))),
-                rows: [...document.querySelectorAll('.col-row')].filter(inside).length};
+    seen = page.evaluate("""() => {
+        const rows = [...document.querySelectorAll('.crow')].filter(el => {
+            const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+        return {rows: rows.length, columns: new Set(rows.map(r => Math.round(r.getBoundingClientRect().left))).size};
     }""")
 
-    assert visible["chrome"]
-    assert visible["rows"] >= rows, visible
+    assert seen["columns"] == 4, seen
+    assert seen["rows"] >= 75, seen  # about 84 counting the part-rows at the fold
+    assert page.locator("#colchips").is_hidden()
 
 
-def test_the_header_holds_three_controls_of_one_size_and_buy_has_three_ways(page):
-    controls = page.locator(".cube-actions .action-btn")
+def test_the_header_holds_three_controls_and_buy_has_three_ways(page):
+    controls = page.locator("#actions .btn")
     assert [t.strip() for t in controls.all_inner_texts()] == ["Buy 2 missing ▾", "Edit", "⋯"]
-    looks = controls.evaluate_all("""els => els.map(e => { const s = getComputedStyle(e);
-        return [s.height, s.fontSize, s.paddingLeft, s.paddingRight, s.paddingTop, s.borderRadius].join(); })""")
-    assert len(set(looks)) == 1, looks
-    assert page.locator("#cube-head button:visible").count() == 3
 
-    page.locator("#buy-btn").click()
-    assert [t.split("\n")[0] for t in page.locator("#buy-menu .menu-item").all_inner_texts()] == [
+    page.locator("#buy").click()
+    items = page.get_by_role("menuitem")
+    assert [t.split("\n")[0].split("Mass")[0].split("Deck Builder")[0].strip() for t in items.all_inner_texts()] == [
         "TCGplayer", "Card Kingdom", "Copy list"]
     page.evaluate("navigator.clipboard.writeText = async t => { window.__copied = t; }")
-    page.locator("#buy-copy").click()
+    items.last.click()
     assert page.evaluate("window.__copied") == "2 Lightning Bolt [M10]"
-    assert page.locator("#buy-menu").is_hidden()
+    assert page.get_by_role("menuitem").count() == 0
 
 
 def test_with_nothing_to_buy_there_is_no_buy_control_and_the_rare_actions_share_a_menu(page):
     _show_cube(page, CUBE1)
-    assert page.locator(".cube-actions .action-btn").count() == 2
-    assert page.locator("#buy-btn").count() == 0
+    assert page.locator("#buy").is_hidden()
 
-    page.locator("#more-btn").click()
+    page.locator("#more").click()
 
-    items = page.locator("#more-menu .menu-item")
-    assert items.all_inner_texts() == [
+    assert page.get_by_role("menuitem").all_inner_texts() == [
         "Rename…", "Replace list from paste…", "Rebuild list from rule…", "Add a pack…",
         "Change history", "Delete cube…"]
-    assert items.last.evaluate("e => getComputedStyle(e).color") == "rgb(255, 92, 115)"
-    assert page.locator("#more-menu hr + #delete-btn").count() == 1
+    assert page.locator(".menu-list hr + .danger").inner_text() == "Delete cube…"
 
 
 def test_the_fact_line_names_the_rule_and_a_description_repeating_it_is_left_out(page):
     _show_cube(page, CUBE1)
 
     copies = sum(line["qty"] for line in CUBE1["lines"])
-    assert page.locator(".cube-fact").inner_text() == (
+    assert " ".join(page.locator("#facts").inner_text().split()) == (
         "Set cube · Innistrad (ISD) · 2 per common and uncommon, 1 per rare and mythic, no basics"
-        f" · 249 cards · {copies} copies · $199.21")
-    assert page.locator(".cube-desc").count() == 0
+        f" 249 cards {copies} copies $199")
+    assert page.locator("#desc").is_hidden()
 
     _show_cube(page, {**CUBE1, "description": "kept in the red box"})
 
-    assert page.locator(".cube-desc").inner_text() == "kept in the red box"
+    assert page.locator("#desc").inner_text() == "kept in the red box"
+
+
+def _legend(page):
+    """Each count of the legend by its words."""
+    return {words: int(n) for n, words in (t.split(None, 1) for t in page.locator("#legend .count").all_inner_texts())}
 
 
 def test_the_completion_legend_sums_to_the_copies_and_names_carry_their_status(page):
     _show_cube(page, CUBE1)
 
-    legend = dict(t.rsplit(" ", 1) for t in page.locator(".completion-legend > span").all_inner_texts())
-    assert list(legend) == ["held", "held in another printing", "on order", "missing"]
-    assert sum(map(int, legend.values())) == sum(line["qty"] for line in CUBE1["lines"])
-    assert legend["held in another printing"] == "6" and legend["missing"] == "1"
+    legend = _legend(page)
+    assert list(legend) == ["held", "other printing", "on order", "missing"]
+    assert sum(legend.values()) == sum(line["qty"] for line in CUBE1["lines"])
+    assert legend["other printing"] == 6 and legend["missing"] == 1
     for number, name in enumerate(REPRINTS, 100):
-        cell = page.locator(f'.col-row[data-card-name="{name}"] .card-name')
-        assert cell.get_attribute("title") == f"held as DBL #{number}", name
-        assert cell.locator("a").evaluate("e => [getComputedStyle(e).color, getComputedStyle(e).fontStyle]") \
-            == ["rgb(156, 199, 238)", "italic"], name
-    colour = "e => getComputedStyle(e).color"
-    ordered = next(line["name"] for line in CUBE1["lines"] if line["held_on_order"])
-    assert page.locator(f'.col-row[data-card-name="{ordered}"] a').evaluate(colour) == "rgb(246, 213, 138)"
-    assert page.locator('.col-row[data-card-name="Ambush Viper"] a').evaluate(colour) == "rgb(233, 69, 96)"
+        row = page.locator(".crow", has=page.locator(f'.nm:text-is("{name}")'))
+        assert row.get_attribute("title") == f"held as DBL #{number}", name
+        assert row.locator(".nm.st-other").evaluate("e => getComputedStyle(e).fontStyle") == "italic"
+    ordered = next(_front(line["name"]) for line in CUBE1["lines"] if line["held_on_order"])
+    assert page.locator(f'.nm.st-ordered:text-is("{ordered}")').count() == 1
+    assert page.locator('.nm.st-missing:text-is("Ambush Viper")').count() == 1
 
 
-def test_a_cube_with_no_packs_has_no_packs_tab(page):
+def test_a_legend_count_puts_its_term_in_the_search_and_a_second_click_clears_it(page):
     _show_cube(page, CUBE1)
+    count = page.locator('#legend [data-term="is:missing"]')
 
-    assert [t.strip() for t in page.locator('[role="tab"]').all_inner_texts()] == ["Cards 249", "History"]
-    assert page.locator(".pack-tile").count() == 0
-    assert page.locator("#new-pack").is_hidden()
+    count.click()
+
+    assert page.locator("#q").input_value() == "is:missing"
+    assert count.get_attribute("aria-pressed") == "true"
+    assert _names(page) == ["Ambush Viper"]
+    assert page.url.endswith("?q=is%3Amissing")
+
+    count.click()
+
+    assert page.locator("#q").input_value() == "" and page.locator(".line").count() == 249
+    assert page.url.endswith("/cubes/7")
 
 
-def test_the_toolbar_is_one_labelled_row_that_stays_in_view(page):
+def test_the_search_is_the_only_filter(page):
+    assert page.locator("select").count() == 0
+    assert page.locator("#toolbar button:visible").all_inner_texts() == ["≡ Compact", "☰ List", "▦ Grid", "⇅"]
+
+
+@pytest.mark.parametrize("term,keep", [
+    ("c:r", lambda x: x["colors"] == ["R"] and "Land" not in x["type_line"]),
+    ("c:wm", lambda x: (x["colors"] == ["W"] or len(x["colors"]) > 1) and "Land" not in x["type_line"]),
+    ("is:ordered", lambda x: bool(x["held_on_order"])),
+    ("is:other", lambda x: x["name"] in REPRINTS),
+    ("-is:missing", lambda x: not x["counts"]["short"]),
+], ids=["c:r", "c:wm", "is:ordered", "is:other", "-is:missing"])
+def test_each_search_term_narrows_the_cards(page, term, keep):
     _show_cube(page, CUBE1)
+    _search(page, term)
 
-    boxes = page.locator("#cube-toolbar > .tool-field").evaluate_all(
-        "els => els.map(e => e.getBoundingClientRect().top)")
-    assert len(boxes) == 6 and len(set(boxes)) == 1, boxes
-    assert page.locator("#cube-toolbar .tool-label").all_inner_texts() == [
-        "Search this cube", "Status", "Colour", "Group", "Sort", "View"]
-    assert page.locator("#group option").all_inner_texts() == [
-        "Colour", "Type", "Mana value", "Rarity", "Status"]
-    assert page.locator("#sort").input_value() == "mv"
-    _view(page, "images")
-    page.evaluate("window.scrollTo(0, 2000)")
-    assert page.evaluate("window.scrollY") == 2000
-    assert 0 <= page.locator("#cube-toolbar").bounding_box()["y"] < 5
+    assert sorted(_names(page)) == sorted(_front(x["name"]) for x in CUBE1["lines"] if keep(x))
+    assert page.locator("#tcount").inner_text() == f"{len(_names(page))} of 249"
 
 
 def test_search_finds_cards_by_rules_text_and_by_type(page):
     _show_cube(page, CUBE1)
 
-    page.locator("#cube-search").fill("DEATHTOUCH")
-    assert _names(page, ".line") == ["Ambush Viper"]
-    page.locator("#cube-search").fill("zombie warrior")
-    assert "Armored Skaab" in _names(page, ".line")
-    assert "Ambush Viper" not in _names(page, ".line")
+    _search(page, "DEATHTOUCH")
+    assert _names(page) == ["Ambush Viper"]
+    _search(page, "zombie warrior")
+    assert "Armored Skaab" in _names(page)
+    assert "Ambush Viper" not in _names(page)
 
 
-def test_a_status_segment_filters_and_is_kept_in_the_url(page):
-    _show_cube(page, CUBE1)
-    ordered = {line["name"].split(" // ")[0] for line in CUBE1["lines"] if line["held_on_order"]}
-    segment = page.locator('#cube-status [data-value="on-order"]')
-    assert segment.inner_text() == f"On order {len(ordered)}"
-
-    segment.click()
-
-    assert set(_names(page, ".line")) == ordered
-    assert page.url.endswith("/cubes/7?status=on-order")
-    page.reload()
+def test_a_search_in_the_address_is_applied(page):
+    page.goto("https://cube.test/cubes/7?q=is%3Amissing")
     page.wait_for_selector(".line")
-    assert set(_names(page, ".line")) == ordered
-    page.locator('#cube-status [data-value="all"]').click()
-    assert page.url.endswith("/cubes/7") and page.locator(".line").count() == 249
+
+    assert page.locator("#q").input_value() == "is:missing"
+    assert sorted(_names(page)) == ["Lightning Bolt", "Snapcaster Mage"]
 
 
-def test_a_status_nothing_has_is_greyed_and_does_nothing(page):
-    zero = page.locator('#cube-status [data-value="on-order"]')
-    assert zero.inner_text() == "On order 0"
-    assert zero.get_attribute("aria-disabled") == "true" and zero.get_attribute("href") is None
-
-    zero.click(force=True)
-
-    assert page.url.endswith("/cubes/7") and page.locator(".line").count() == 4
+def test_clearing_a_search_that_hides_every_card_shows_the_list_again(page):
+    _search(page, "no such card")
+    page.locator("#cards .empty [data-reset]").click()
+    page.wait_for_selector("#cards .line")
+    assert page.locator("#q").input_value() == ""
 
 
-def test_colour_pips_show_any_of_the_chosen(page):
+def test_the_toolbar_is_one_row_that_stays_in_view(page):
     _show_cube(page, CUBE1)
-    page.locator('#cube-pips [data-value="W"]').click()
-    page.locator('#cube-pips [data-value="M"]').click()
+    tops = page.locator("#toolbar > :visible").evaluate_all(
+        "els => els.map(e => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; })")
+    assert len(tops) == 3 and max(tops) - min(tops) < 2, tops
 
-    wanted = {line["name"].split(" // ")[0] for line in CUBE1["lines"]
-              if line["colors"] == ["W"] or len(line["colors"]) > 1}
-    assert set(_names(page, ".line")) == wanted
+    _view(page, "images")
+    page.evaluate("window.scrollTo(0, 2000)")
+
+    assert page.evaluate("window.scrollY") == 2000
+    assert page.locator("#toolbar").bounding_box()["y"] == 52
 
 
 def test_no_column_moves_with_another_cells_content(page):
@@ -556,35 +579,32 @@ def test_no_column_moves_with_another_cells_content(page):
     held = next(line["name"] for line in CUBE1["lines"]
                 if line["held"] and not line["held_on_order"] and line["colors"] == ["W"])
     right = "e => e.getBoundingClientRect().right"
-    assert page.locator(f'.col-row[data-card-name="{held}"] .mana-icons').evaluate(right) \
-        == page.locator(f'.col-row[data-card-name="{ordered}"] .mana-icons').evaluate(right)
+    cost = lambda name: page.locator(".crow", has=page.locator(f'.nm:text-is("{name}")')).locator(".cost")  # noqa: E731
+    assert cost(held).evaluate(right) == cost(ordered).evaluate(right)
 
     _view(page, "table")
 
-    assert page.locator(f'tr[data-card-name="{held}"] .col-cost').evaluate(right) \
-        == page.locator(f'tr[data-card-name="{ordered}"] .col-cost').evaluate(right)
-    for column in ("status", "price"):
-        lefts = page.locator(f".list-table-row td.col-{column}").evaluate_all(
+    for column in ("mana", "standing", "price"):
+        lefts = page.locator(f".ctable .trow > .c-{column}").evaluate_all(
             "els => [...new Set(els.map(e => e.getBoundingClientRect().left))]")
         assert len(lefts) == 1, (column, lefts)
-    assert len(set(page.locator(".pill").evaluate_all(
-        "els => els.map(e => e.getBoundingClientRect().width)"))) == 1
 
 
-def test_the_table_has_seven_columns_and_a_header_sorts_then_reverses(page):
+def _heads(page):
+    return [t.rstrip("▲▼").strip().upper() for t in page.locator(".ctable .chead > span").all_inner_texts()]
+
+
+def test_the_list_has_the_cubes_columns_and_a_header_sorts_then_reverses(page):
     _view(page, "table")
-    heads = page.locator(".list-table th")
-    assert heads.all_inner_texts() == ["Qty", "Name", "Cost", "Type", "Rarity", "Status", "Price"]
-    assert page.locator("td.col-cost").first.evaluate("e => getComputedStyle(e).textAlign") == "right"
-    page.locator("#group").select_option("status")
-    missing = '.list-table-row[data-oracle-id="bolt"] .pill'
-    assert page.locator(missing).inner_text() == "missing"
+    assert _heads(page) == ["IN CUBE", "CARD", "TYPE", "COST", "STANDING", "SET", "#", "PRICE"]
+    _group(page, "Status")
+    assert page.locator(f"{_row('bolt')} .c-standing").inner_text() == "missing"
 
-    price = page.locator('.list-table th[data-sort="price"]')
+    price = page.locator('.ctable [data-sort="price"]')
     price.click()
 
     def held():
-        return page.locator(".line .col-price").all_inner_texts()[-2:]
+        return [t.split("\n")[0] for t in page.locator(".ctable .line .c-price").all_inner_texts()][-2:]
     assert held() == ["$20.00", "$3.00"]
     assert price.get_attribute("aria-sort") == "descending"
     price.click()
@@ -592,22 +612,30 @@ def test_the_table_has_seven_columns_and_a_header_sorts_then_reverses(page):
     assert price.get_attribute("aria-sort") == "ascending"
 
 
-def test_the_sort_control_orders_the_rows(page):
-    creatures = '.card-column .line[data-oracle-id="snap"], .card-column .line[data-oracle-id="birds"]'
-    _show_cube(page, {**CUBE, "lines": [_line("snap", colors=["G"]), _line("birds")]})
-    assert _names(page, creatures) == ["Birds of Paradise", "Snapcaster Mage"]
+def test_the_sort_menu_orders_the_rows(page):
+    _show_cube(page, {**CUBE, "not_on_list": [], "lines": [_line("snap", colors=["G"]), _line("birds")]})
+    assert _names(page) == ["Birds of Paradise", "Snapcaster Mage"]
 
-    _show_cube(page, {**CUBE, "lines": [_line("snap", colors=["G"], price=50.0), _line("birds")]})
-    page.locator("#sort").select_option("price")
+    _show_cube(page, {**CUBE, "not_on_list": [], "lines": [_line("snap", colors=["G"], price=50.0), _line("birds")]})
+    _choose(page, "Price")
 
-    assert _names(page, creatures) == ["Snapcaster Mage", "Birds of Paradise"]
+    assert _names(page) == ["Snapcaster Mage", "Birds of Paradise"]
 
 
-def test_images_and_table_group_by_type_until_a_group_is_chosen(page):
-    assert page.locator("#group").input_value() == "color"
+def test_the_group_is_colour_in_compact_and_type_elsewhere_until_one_is_chosen(page):
+    def checked():
+        page.locator("#viewmore").click()
+        out = page.locator('[role="menuitemradio"][aria-checked="true"]').first.inner_text().lstrip("✓ \n")
+        page.keyboard.press("Escape")
+        return out
+
+    assert checked() == "Colour"
     for view in ("images", "table"):
         _view(page, view)
-        assert page.locator("#group").input_value() == "type"
+        assert checked() == "Type"
+    _group(page, "Rarity")
+    _view(page, "columns")
+    assert checked() == "Rarity"
 
 
 def test_counting_takes_the_lowest_copies_then_unheld_orders_and_reads_the_rules_set(page):
@@ -630,158 +658,158 @@ def test_counting_takes_the_lowest_copies_then_unheld_orders_and_reads_the_rules
         _line("bolt", qty=3, held=[copy(6)], printing_id="p-6", counts=counts(held=1, on_order=3)),
     ]})
 
-    legend = [t.rsplit(" ", 1)[1] for t in page.locator(".completion-legend > span").all_inner_texts()]
-    assert legend == ["1", "1", "3", "0"]  # held, other printing, on order, missing
-    classes = {o: page.locator(f'.line[data-oracle-id="{o}"] .card-name').get_attribute("class")
-               for o in ("birds", "tower", "bolt")}
-    assert {o: c.split()[-1] for o, c in classes.items()} == {
-        "birds": "st-order", "tower": "st-other", "bolt": "st-order"}
+    assert list(_legend(page).values()) == [1, 1, 3, 0]  # held, other printing, on order, missing
+    for oracle_id, state in (("birds", "st-ordered"), ("tower", "st-other"), ("bolt", "st-ordered")):
+        assert page.locator(f"{_row(oracle_id)} .nm.{state}").count() == 1, oracle_id
 
-    modal = _open_card(page, "bolt")
-    assert modal.locator(".cube-modal-info .modal-row").first.inner_text().split() == ["Quantity", "3"]
-    assert modal.locator(".cube-modal-status").inner_text() == "1 of 3 held, 2 of 3 on order"
+    sheet = _open_card(page, "bolt")
+    assert sheet.locator(".cube-sect dd").first.inner_text() == "3"
+    assert sheet.locator(".cube-status").inner_text() == "1 of 3 held, 2 of 3 on order"
 
 
-def test_copies_not_on_the_list_show_only_under_all(page):
-    _show_cube(page, {**CUBE, "lines": [_line("snap"), _line("birds")]}, ready=".line")
+def test_cards_off_the_list_answer_no_standing_term(page):
     assert page.locator(".extra").count() == 1
 
-    page.locator('#cube-status [data-value="missing"]').click()
+    for term in ("is:missing", "-is:missing"):
+        _search(page, term)
+        assert page.locator(".extra").count() == 0, term
 
-    assert page.locator(".extra").count() == 0 and page.locator("h3.cube-section").count() == 0
 
-
-def test_images_show_eight_to_a_row_with_quantity_and_status_chips(page):
+def test_the_grid_takes_cards_a_row_and_marks_quantity_and_standing(page):
     page.set_viewport_size({"width": 1600, "height": 1000})
     _show_cube(page, CUBE1)
 
     _view(page, "images")
 
-    tiles = page.locator('[data-grid="0"] .grid-card')
-    tops = tiles.evaluate_all("els => els.map(e => e.offsetTop)")
-    assert len(tops) > 8 and tops.count(tops[0]) == 8
-    assert page.locator(".grid-card.line").count() == 249
-    assert page.locator(".grid-card .qty-chip").count() == 249
-    chips = page.evaluate("""() => [...document.querySelectorAll('.grid-card.line')]
-        .filter(t => t.querySelector('.status-chip')).map(t => t.dataset.cardName)""")
-    not_held = {line["name"] for line in CUBE1["lines"]
-                if line["held_on_order"] or line["name"] in REPRINTS or line["counts"]["short"]}
-    assert set(chips) == not_held
-    assert page.locator(".card-preview").count() == 0
+    def across():
+        tops = page.locator(".tiles").first.locator(".tile").evaluate_all("els => els.map(e => e.offsetTop)")
+        return tops.count(tops[0])
+    assert across() == 6
+    page.locator('#gridsize [aria-label="More a row"]').click()
+    assert across() == 7
+    assert page.locator(".tile.line").count() == 249
+    assert page.locator(".tile .q").count() == sum(x["qty"] > 1 for x in CUBE1["lines"])
+    apart = {x["name"] for x in CUBE1["lines"]
+             if x["held_on_order"] or x["name"] in REPRINTS or x["counts"]["short"]}
+    assert set(page.locator(".tile:has(.stchip) img").evaluate_all("els => els.map(e => e.alt)")) == apart
 
 
-def test_hovering_a_row_floats_its_image_by_the_pointer_and_leaving_hides_it(page):
-    page.locator('.line[data-oracle-id="bolt"]').hover()
+def test_hovering_a_row_floats_its_card_and_leaving_hides_it(page):
+    page.locator(_row("bolt")).hover()
 
-    assert page.locator("img.hover-image").get_attribute("src") == "https://img.test/bolt.jpg"
-    assert page.locator(".card-preview").count() == 0
+    assert page.locator(".peek img").get_attribute("src") == "https://img.test/bolt.jpg"
     page.mouse.move(5, 5)
-    assert page.locator("img.hover-image").count() == 0
+    assert page.locator(".peek").count() == 0
 
 
 def test_the_249_line_cube_renders_every_card_in_each_view_and_grouping(page):
     _show_cube(page, CUBE1)
-    for view, row in (("columns", ".col-row"), ("images", ".grid-card"), ("table", ".list-table-row")):
+    for view in ("columns", "images", "table"):
         _view(page, view)
-        for group in ("color", "type", "mv", "rarity", "status"):
-            page.locator("#group").select_option(group)
-            assert page.locator(f"{row}.line").count() == 249, (view, group)
+        for group in ("Colour", "Type", "Mana value", "Rarity", "Status"):
+            _group(page, group)
+            assert page.locator(".line").count() == 249, (view, group)
+
+
+EDITS = "#cards :is([data-step], [data-swap], [data-cut], .stepper)"
 
 
 def test_nothing_edits_the_cube_until_edit_is_pressed(page):
-    edits = "#add-card, .qty-btn, .printing-btn, .cut-btn"
-    assert page.locator(edits).count() == 0
-    modal = _open_card(page, "bolt")
-    assert modal.locator(edits).count() == 0
-    assert "card page" in modal.locator(".modal-links").inner_text().lower()
-    assert "M10 #1" in modal.locator(".cube-modal-info").inner_text()
+    assert page.locator("#add-card").is_hidden()
+    assert page.locator(EDITS).count() == 0
+    sheet = _open_card(page, "bolt")
+    assert sheet.locator('.stepper, [data-act="printing"], [data-act="cut"]').count() == 0
+    assert "Card page" in sheet.inner_text()
+    assert "M10 #1" in sheet.locator(".cube-sect").inner_text()
     page.keyboard.press("Escape")
     _view(page, "table")
-    assert page.locator(edits).count() == 0
+    assert page.locator(EDITS).count() == 0
 
 
-def test_edit_turns_the_columns_into_an_editable_table_and_done_returns(page):
+def test_edit_turns_compact_into_an_editable_list_and_done_returns(page):
     _edit(page)
-    assert page.locator(".list-table").count() == 1
-    assert page.locator("#edit-btn").inner_text() == "Done"
-    assert page.locator("#add-card").get_attribute("placeholder") == "Add a card to the list…"
-    look = """e => { const s = getComputedStyle(e);
-        return [s.height, s.borderTop, s.borderRadius, s.backgroundColor, s.font].join(); }"""
-    assert page.locator("#add-card").evaluate(look) == page.locator("#cube-search").evaluate(look)
-    assert page.locator('tr[data-oracle-id="bolt"] .printing-btn').inner_text() == "M10 #1 ▾"
+    assert page.locator(".ctable").count() == 1
+    assert page.locator('#view [aria-pressed="true"]').get_attribute("data-view") == "table"
+    assert page.locator("#edit").inner_text() == "Done"
+    assert _heads(page) == ["IN CUBE", "CARD", "TYPE", "COST", "STANDING", "PRINTING", "PRICE", ""]
+    assert page.locator(f"{_row('bolt')} [data-swap]").inner_text() == "M10 #1 ▾"
 
-    page.locator('tr[data-oracle-id="bolt"] .qty-plus').click()
-    page.wait_for_function("document.querySelector('#edit-btn') !== null")
-    page.wait_for_selector('tr[data-oracle-id="snap"] .cut-btn')
-    page.locator('tr[data-oracle-id="snap"] .cut-btn').click()
-    page.wait_for_selector(".list-table")
+    page.locator(f'{_row("bolt")} [data-step="1"]').click()
+    page.wait_for_selector(f"{_row('snap')} [data-cut]")
+    page.locator(f"{_row('snap')} [data-cut]").click()
+    page.wait_for_selector(".ctable")
     assert PUTS == [("/api/cubes/7/lines/bolt", {"qty": 3, "printing_id": "p-bolt"}),
                     ("/api/cubes/7/lines/snap", {"qty": 0})]
 
     _edit(page)
 
-    assert page.locator(".card-columns").count() == 1
-    assert page.locator("#add-card, .qty-btn, .printing-btn, .cut-btn").count() == 0
+    assert page.locator(".colcards").count() == 1
+    assert page.locator("#add-card").is_hidden()
+    assert page.locator(EDITS).count() == 0
 
 
-def test_the_card_modal_in_edit_mode_adds_the_stepper_picker_and_cut(page):
+def test_the_card_sheet_in_edit_mode_adds_the_stepper_printing_and_cut(page):
     _edit(page)
-    page.locator('tr[data-oracle-id="bolt"] .col-type').click()
-    modal = page.locator(".card-modal-overlay.active")
+    sheet = _open_card(page, "bolt")
 
-    assert modal.locator(".qty-btn").count() == 2 and modal.locator(".printing-btn").count() == 1
-    assert modal.locator(".cut-btn").inner_text() == "Cut"
-    modal.locator(".cut-btn").click()
-    page.wait_for_function("document.querySelector('#edit-btn') !== null")
-    page.wait_for_selector(".list-table")
+    assert sheet.locator(".stepper button").count() == 2
+    assert sheet.locator('[data-act="printing"]').count() == 1
+    sheet.locator('[data-act="cut"]').click()
+    page.wait_for_function("document.querySelector('.sheet') !== null")
 
     assert PUTS == [("/api/cubes/7/lines/bolt", {"qty": 0})]
 
 
-def test_basic_lands_are_one_collapsed_row_that_expands_on_request(page):
-    toggle = page.locator(".basics-toggle")
-    assert toggle.inner_text() == "Basic lands (142)"
-    assert page.locator('.line[data-oracle-id="swamp"]').count() == 0
+def test_basic_lands_are_one_row_that_expands_on_request(page):
+    basics = page.locator(".crow.basics")
+    assert basics.locator(".nm").inner_text() == "Basic lands"
+    assert basics.locator(".qty").inner_text() == "142"
+    assert page.locator(_row("swamp")).count() == 0
 
-    toggle.click()
+    basics.click()
 
-    assert page.locator('.line[data-oracle-id="swamp"]').count() == 1
-    assert page.locator('.card-column[data-column="L"] .basics .line[data-oracle-id="swamp"]').count() == 1
-
-
-def test_the_chosen_view_and_sort_survive_a_reload(page):
+    assert page.locator(f".cgroup:has(#g-L) {_row('swamp')}").count() == 1
+    page.keyboard.press("Escape")
     _view(page, "images")
-    page.locator("#sort").select_option("price")
-    page.locator("#group").select_option("rarity")
+    assert page.locator(f".tile{_row('swamp')}").count() == 1
+    page.locator(".basics-toggle").click()
+    assert page.locator(_row("swamp")).count() == 0
+
+
+def test_the_chosen_view_sort_and_group_survive_a_reload(page):
+    _view(page, "images")
+    _choose(page, "Price")
+    _group(page, "Rarity")
 
     page.reload()
-    page.wait_for_selector(".grid-card")
+    page.wait_for_selector(".tile")
 
-    assert page.locator("#sort").input_value() == "price"
-    assert page.locator("#group").input_value() == "rarity"
-    assert page.locator('#cube-view [data-value="images"].active').count() == 1
+    assert page.locator('#view [data-view="images"][aria-pressed="true"]').count() == 1
+    page.locator("#viewmore").click()
+    assert [t.lstrip("✓ \n") for t in page.locator('[aria-checked="true"]').all_inner_texts()] == [
+        "Rarity", "Price"]
 
 
 @pytest.mark.parametrize("view", ["columns", "images", "table"])
 def test_each_view_fits_a_narrow_viewport_with_the_basics_open(page, view):
     _narrow(page)
     _view(page, view)
-    if view == "columns":
-        page.locator('[data-section="L"]').click()
-    page.locator(".basics-toggle").click()
+    page.locator('[data-i="basics"]').click()
 
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
-def test_the_type_categories_agree_with_the_servers(page):
+def test_the_type_categories_agree_with_the_servers(browser):
+    ctx, p, errors = _open_deck(browser, 7, "list")
     type_lines = ["", "Creature — Elf", "Artifact Creature — Golem", "Legendary Planeswalker — Jace",
                   "Instant", "Sorcery", "Enchantment — Aura", "Artifact", "Basic Land — Swamp",
                   "Land Creature — Dryad", "Battle — Siege", "Kindred Instant"]
     expected = [cps.CrackPackHandler._categorize_card_type(None, t) for t in type_lines]
-    assert page.evaluate("ts => ts.map(cardTypeGroup)", type_lines) == expected
-    assert page.evaluate("CARD_TYPE_ORDER") == [
+    assert p.evaluate("ts => ts.map(cardTypeGroup)", type_lines) == expected
+    assert p.evaluate("CARD_TYPE_ORDER") == [
         "Creatures", "Planeswalkers", "Instants", "Sorceries", "Enchantments", "Artifacts",
         "Lands", "Other"]
+    ctx.close()
 
 
 def _load(page, lines, not_on_list=None):
@@ -923,7 +951,7 @@ def test_picking_an_unlisted_card_from_the_autocomplete_adds_it_with_one(page):
 
 def test_plus_sets_the_quantity_one_higher(page):
     _edit(page)
-    page.locator('.line[data-oracle-id="snap"] .qty-plus').click()
+    page.locator(f'{_row("snap")} [data-step="1"]').click()
     page.wait_for_selector(".line")
 
     assert PUTS == [("/api/cubes/7/lines/snap", {"qty": 2, "printing_id": "p-snap-b"})]
@@ -932,8 +960,8 @@ def test_plus_sets_the_quantity_one_higher(page):
 def test_minus_at_one_cuts_the_line_and_the_row_is_gone_after_the_reread(page):
     STATE["after"] = _without("snap")
     _edit(page)
-    page.locator('.line[data-oracle-id="snap"] .qty-minus').click()
-    page.wait_for_selector('.line[data-oracle-id="snap"]', state="detached")
+    page.locator(f'{_row("snap")} [data-step="-1"]').click()
+    page.wait_for_selector(_row("snap"), state="detached")
 
     assert PUTS == [("/api/cubes/7/lines/snap", {"qty": 0})]
 
@@ -941,23 +969,23 @@ def test_minus_at_one_cuts_the_line_and_the_row_is_gone_after_the_reread(page):
 def test_minus_above_one_lowers_the_quantity_from_the_images_view(page):
     _view(page, "images")
     _edit(page)
-    page.locator('.grid-card[data-key="l:bolt"]').click()
-    page.locator(".card-modal-overlay .qty-minus").click()
-    page.wait_for_selector(".card-modal-overlay .qty-count")
+    page.locator(f".tile{_row('bolt')}").click()
+    page.locator('.sheet [data-act="qty-dec"]').click()
+    page.wait_for_selector(".sheet .stepper")
 
     assert PUTS == [("/api/cubes/7/lines/bolt", {"qty": 1, "printing_id": "p-bolt"})]
 
 
 def test_choosing_a_printing_sends_it_and_no_preference_sends_null(page):
     _edit(page)
-    page.locator('.line[data-oracle-id="snap"] .printing-btn').click()
-    page.wait_for_selector("#swap-modal.active .swap-option")
-    assert page.locator(".swap-option .swap-set").all_inner_texts()[0] == "No preference"
-    page.locator('.swap-option[data-pid="p-snap-a"]').click()
-    page.wait_for_selector("#swap-modal.active", state="detached")
-    page.locator('.line[data-oracle-id="snap"] .printing-btn').click()
-    page.locator('.swap-option[data-pid=""]').click()
-    page.wait_for_selector("#swap-modal.active", state="detached")
+    page.locator(f"{_row('snap')} [data-swap]").click()
+    page.wait_for_selector(".sheet .printings")
+    assert page.locator(".sheet [data-printing]").first.inner_text() == "No preference"
+    page.locator('.sheet [data-printing="p-snap-a"]').click()
+    page.wait_for_selector(".sheet", state="detached")
+    page.locator(f"{_row('snap')} [data-swap]").click()
+    page.locator('.sheet [data-printing=""]').click()
+    page.wait_for_selector(".sheet", state="detached")
 
     assert PUTS == [("/api/cubes/7/lines/snap", {"qty": 1, "printing_id": "p-snap-a"}),
                     ("/api/cubes/7/lines/snap", {"qty": 1, "printing_id": None})]
@@ -967,21 +995,21 @@ def test_the_paste_dialog_names_every_unmatched_line_and_leaves_the_list_alone(p
     REFUSE["/api/cubes/7/paste"] = (400, {"error": "Some lines could not be resolved",
                                           "details": ["Line 1: card not found: Nope One",
                                                       "Line 3: card not found: Nope Two"]})
-    _more(page, "paste-btn")
+    _more(page, "Replace list from paste…")
     page.locator("#paste-text").fill("1 Nope One\n2 Lightning Bolt\n1 Nope Two")
     page.locator("#paste-submit").click()
-    page.wait_for_selector("#paste-errors div")
+    page.wait_for_function("document.getElementById('paste-errors').innerText !== ''")
 
     shown = page.locator("#paste-errors").inner_text()
     assert "Line 1: card not found: Nope One" in shown and "Line 3: card not found: Nope Two" in shown
     assert POSTS == [("/api/cubes/7/paste", {"decklist": "1 Nope One\n2 Lightning Bolt\n1 Nope Two"})]
-    assert page.locator("#paste-modal.active").count() == 1
-    assert sorted(_names(page, ".line")) == [
+    assert page.locator("#paste-text").is_visible()
+    assert sorted(_names(page)) == [
         "Birds of Paradise", "Command Tower", "Lightning Bolt", "Snapcaster Mage"]
 
 
 def _fill_rule(page, set_code="m10"):
-    _more(page, "build-btn")
+    _more(page, "Rebuild list from rule…")
     page.locator("#build-set").fill(set_code)
     for rarity, n in (("common", 1), ("uncommon", 2), ("rare", 3), ("mythic", 4)):
         page.locator(f"#build-{rarity}").fill(str(n))
@@ -1001,7 +1029,7 @@ def test_the_rule_form_builds_only_after_the_replace_warning_is_confirmed(page):
     page.locator("#build-submit").click()
     assert POSTS == [] and "replaces the whole list" in warnings[0]
     page.locator("#build-submit").click()
-    page.wait_for_selector("#build-modal", state="hidden")
+    page.wait_for_selector("#build-set", state="detached")
 
     assert POSTS == [("/api/cubes/7/build", {"set_code": "m10", "no_basics": True,
                                              "qty": {"common": 1, "uncommon": 2, "rare": 3, "mythic": 4}})]
@@ -1029,13 +1057,13 @@ def test_the_rule_form_refuses_a_fractional_quantity_without_asking(page):
 def test_the_history_tab_lists_the_change_log_newest_first(page):
     assert page.locator(".change-entry").first.is_hidden()
 
-    _more(page, "history-btn")
+    _more(page, "Change history")
 
     assert page.locator('[role="tab"][aria-selected="true"]').inner_text() == "History"
-    assert page.locator("#cube-cards").is_hidden()
+    assert page.locator("#cards").is_hidden()
     entries = page.locator(".change-entry").all_inner_texts()
-    assert len(entries) == 3
-    assert [e.split()[0] for e in entries] == ["cut", "changed", "added"]
+    assert [e.get_attribute("class").split()[1] for e in page.locator(".change-entry").all()] == [
+        "cut", "changed", "added"]
     assert "Llanowar Elves" in entries[0] and "1 → —" in entries[0] and "2026-12-03" in entries[0]
     assert "1 → 2" in entries[1] and "— → p-bolt" in entries[1]
     assert "— → 1" in entries[2]
@@ -1044,24 +1072,25 @@ def test_the_history_tab_lists_the_change_log_newest_first(page):
 def test_the_edit_controls_fit_a_narrow_viewport(page):
     _narrow(page)
     _edit(page)
+    page.wait_for_selector("#add-card")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_renaming_sends_the_name_and_description_and_the_new_name_shows_on_both_pages(page):
     renamed = {**CUBE, "name": "New Name"}
     WRITE_REPLY["reply"] = (200, renamed)
-    _more(page, "rename-btn")
+    _more(page, "Rename…")
     assert page.locator("#rename-name").input_value() == "Test Cube"
     assert page.locator("#rename-desc").input_value() == "d"
     page.locator("#rename-name").fill("New Name")
     STATE["cube"] = renamed
 
     page.locator("#rename-save").click()
-    page.wait_for_function("document.querySelector('#cube-head h2').innerText === 'New Name'")
+    page.wait_for_function("document.querySelector('#title').innerText === 'New Name'")
 
     assert POSTS == [("PUT", "/api/cubes/7",
                       {"name": "New Name", "description": "d", "storage_location": ""})]
-    assert not page.locator("#rename-modal.active").count()
+    page.wait_for_selector("#rename-name", state="detached")
     page.goto("https://cube.test/cubes")
     page.wait_for_selector(".deck-card h3 a")
     assert page.locator(".deck-card h3 a").inner_text() == "New Name"
@@ -1070,18 +1099,19 @@ def test_renaming_sends_the_name_and_description_and_the_new_name_shows_on_both_
 def test_a_location_saved_in_the_edit_modal_shows_on_the_cube_page_and_the_cubes_list(page):
     stored = {**CUBE, "storage_location": "shelf 2, left side"}
     WRITE_REPLY["reply"] = (200, stored)
-    _more(page, "rename-btn")
+    _more(page, "Rename…")
     assert page.locator("#rename-location").input_value() == ""
     page.locator("#rename-location").fill("  shelf 2, left side ")
     STATE["cube"] = stored
 
     page.locator("#rename-save").click()
     page.wait_for_selector("#cube-location")
+    page.wait_for_selector("#rename-name", state="detached")
 
     assert POSTS == [("PUT", "/api/cubes/7", {
         "name": "Test Cube", "description": "d", "storage_location": "shelf 2, left side"})]
     assert page.locator("#cube-location").inner_text() == "Kept in shelf 2, left side"
-    _more(page, "rename-btn")
+    _more(page, "Rename…")
     assert page.locator("#rename-location").input_value() == "shelf 2, left side"
 
     page.goto("https://cube.test/cubes")
@@ -1095,20 +1125,20 @@ def test_a_location_saved_in_the_edit_modal_shows_on_the_cube_page_and_the_cubes
 
 def test_a_refused_rename_shows_in_the_modal_which_stays_open(page):
     WRITE_REPLY["reply"] = (400, {"error": "cube 'X' already exists"})
-    _more(page, "rename-btn")
+    _more(page, "Rename…")
     page.locator("#rename-name").fill("X")
 
     page.locator("#rename-save").click()
     page.wait_for_function("document.querySelector('#rename-error').innerText !== ''")
 
     assert page.locator("#rename-error").inner_text() == "cube 'X' already exists"
-    assert page.locator("#rename-modal.active").count() == 1
-    assert page.locator("#cube-head h2").inner_text() == "Test Cube"
+    assert page.locator("#rename-name").is_visible()
+    assert page.locator("#title").inner_text() == "Test Cube"
 
 
 def test_deleting_with_detach_packs_sends_it_and_lands_on_the_cubes_page(page):
     WRITE_REPLY["reply"] = (200, {"deleted": 7})
-    _more(page, "delete-btn")
+    _more(page, "Delete cube…")
     assert "Pack A" in page.locator("#delete-packs-list").inner_text()
 
     page.locator("#delete-confirm").click()
@@ -1119,7 +1149,7 @@ def test_deleting_with_detach_packs_sends_it_and_lands_on_the_cubes_page(page):
 
 def test_deleting_with_delete_packs_sends_delete(page):
     WRITE_REPLY["reply"] = (200, {"deleted": 7})
-    _more(page, "delete-btn")
+    _more(page, "Delete cube…")
     page.locator('input[name="del-packs"][value="delete"]').check()
 
     page.locator("#delete-confirm").click()
@@ -1129,10 +1159,10 @@ def test_deleting_with_delete_packs_sends_delete(page):
 
 
 def test_cancelling_the_delete_sends_nothing(page):
-    _more(page, "delete-btn")
-    page.locator("#delete-modal [data-close]").click()
+    _more(page, "Delete cube…")
+    page.locator(".sheet [data-close]").click()
 
-    assert page.locator("#delete-modal.active").count() == 0
+    assert page.locator(".sheet").count() == 0
     assert POSTS == []
     assert page.url.endswith("/cubes/7")
 
@@ -1140,16 +1170,16 @@ def test_cancelling_the_delete_sends_nothing(page):
 def test_the_header_and_open_modals_fit_a_narrow_viewport(page):
     _narrow(page)
     fits = "document.documentElement.scrollWidth <= window.innerWidth"
-    _more(page, "rename-btn")
+    _more(page, "Rename…")
     assert page.evaluate(fits)
-    page.locator("#rename-modal [data-close]").click()
-    _more(page, "delete-btn")
+    page.locator(".sheet [data-close]").click()
+    _more(page, "Delete cube…")
     assert page.evaluate(fits)
-    page.locator("#delete-modal [data-close]").click()
-    _more(page, "build-btn")
+    page.locator(".sheet [data-close]").click()
+    _more(page, "Rebuild list from rule…")
     assert page.evaluate(fits)
-    page.locator("#build-cancel").click()
-    _more(page, "paste-btn")
+    page.locator(".sheet [data-close]").click()
+    _more(page, "Replace list from paste…")
     assert page.evaluate(fits)
 
 
@@ -1216,9 +1246,9 @@ def test_a_deck_that_is_no_cubes_pack_keeps_its_swamps_in_lands(browser):
     ctx.close()
     assert not errors, errors
 
-def test_a_pack_shows_as_a_tile_with_its_count_and_colours_linking_to_its_deck(page):
+def test_a_pack_shows_with_its_count_and_colours_linking_to_its_deck(page):
     page.locator('[data-tab="packs"]').click()
-    tile = page.locator(".pack-tile")
+    tile = page.locator(".pack")
 
     assert tile.count() == 1
     assert tile.locator("a").get_attribute("href") == "/decks/3"
@@ -1234,7 +1264,7 @@ def test_the_pack_tiles_fit_a_narrow_viewport(page):
 
 
 def test_new_pack_creates_a_deck_makes_it_a_pack_and_opens_it(page):
-    _more(page, "add-pack-btn")
+    _more(page, "Add a pack…")
     page.locator("#new-pack-name").fill("Pack B")
     page.locator("#new-pack").click()
     page.wait_for_url("**/decks/9")
@@ -1245,7 +1275,7 @@ def test_new_pack_creates_a_deck_makes_it_a_pack_and_opens_it(page):
 
 def test_a_refused_new_pack_deletes_the_deck_and_shows_the_refusal(page):
     REFUSE["/api/cubes/7/add-packs"] = (400, {"error": "deck 9 is a pack of cube 'Other'"})
-    _more(page, "add-pack-btn")
+    _more(page, "Add a pack…")
     page.locator("#new-pack-name").fill("Pack B")
     page.locator("#new-pack").click()
     page.wait_for_function("document.getElementById('pack-error').innerText.includes('is a pack of cube')")
@@ -1255,7 +1285,7 @@ def test_a_refused_new_pack_deletes_the_deck_and_shows_the_refusal(page):
 
 
 def test_add_decks_lists_only_decks_that_are_no_cubes_pack_and_adds_the_chosen(page):
-    _more(page, "add-pack-btn")
+    _more(page, "Add a pack…")
     page.locator("#add-decks").click()
     page.wait_for_selector("#add-decks-list label")
     options = page.locator("#add-decks-list label")
@@ -1265,7 +1295,9 @@ def test_add_decks_lists_only_decks_that_are_no_cubes_pack_and_adds_the_chosen(p
     STATE["after"] = {**CUBE, "packs": CUBE["packs"] + [
         {"id": 6, "name": "Spare Deck", "card_count": 0, "color_identity": []}]}
     page.locator("#add-decks-confirm").click()
-    page.wait_for_function("document.querySelectorAll('.pack-tile').length === 2")
+    page.wait_for_selector("#add-decks-list", state="detached")
+    page.locator('[data-tab="packs"]').click()
+    assert page.locator(".pack").count() == 2
 
     assert POSTS == [("/api/cubes/7/add-packs", {"deck_ids": [6]})]
 
@@ -1275,8 +1307,8 @@ def test_removing_a_pack_confirms_then_sends_remove_packs_and_drops_the_tile(pag
     page.on("dialog", lambda d: (messages.append(d.message), d.accept()))
     STATE["after"] = {**CUBE, "packs": []}
     page.locator('[data-tab="packs"]').click()
-    page.locator(".pack-tile .remove-pack").click()
-    page.wait_for_selector(".pack-tile", state="detached")
+    page.locator(".pack .remove-pack").click()
+    page.wait_for_selector(".pack", state="hidden")
 
     assert POSTS == [("/api/cubes/7/remove-packs", {"deck_ids": [3]})]
     assert "stay" in messages[0]
@@ -1343,15 +1375,8 @@ def test_an_emptied_quantity_is_refused_before_any_cube_is_created(cubes_page):
     assert NEW["calls"] == []
 
 
-def test_clearing_filters_that_hide_every_card_shows_the_list_again(page):
-    page.fill("#cube-search", "no such card")
-    page.locator("#cube-cards .empty-state-action").click()
-    page.wait_for_selector("#cube-cards .line")
-    assert page.input_value("#cube-search") == ""
-
-
 def test_the_cube_page_header_shows_the_cubes_total_value(page):
-    assert page.locator("#cube-head .total-value").inner_text() == "$1,234.50"
+    assert page.locator("#facts .total-value").inner_text() == "$1,235"
 
 
 def test_the_deck_page_header_shows_the_decks_total_value(browser):
@@ -1478,7 +1503,7 @@ def _add_a_copy(page):
     page.select_option("#add-finish", "foil")
     page.select_option("#add-condition", "Lightly Played")
     page.click("#add-confirm-btn")
-    page.wait_for_selector("#add-copy-modal", state="hidden")
+    page.wait_for_selector("#add-copy-form", state="detached")
     return owned
 
 
@@ -1496,7 +1521,7 @@ def test_add_a_copy_from_the_name_box_makes_it_and_the_cube_holds_it(real_cube, 
 
     assert _add_a_copy(page) == "1 owned"
 
-    page.wait_for_selector('.line[data-oracle-id="bolt"]')
+    page.wait_for_selector(_row("bolt"))
     qty, held, copy_ids = _held(cube())
     assert (qty, held, len(copy_ids)) == (1, 1, 1)
     [copy] = cube()["copies"]
@@ -1512,7 +1537,7 @@ def _pick_from_name_box(page, oracle_id):
 
 def _confirm_add(page):
     page.click("#add-confirm-btn")
-    page.wait_for_selector("#add-copy-modal", state="hidden")
+    page.wait_for_selector("#add-copy-form", state="detached")
     page.wait_for_selector(".line")
 
 
@@ -1536,14 +1561,14 @@ def test_the_printing_chosen_is_the_one_added_and_held(real_cube, preferred):
         page.request.put(f"{cube_url}/lines/helix", data={"qty": 1, "printing_id": preferred})
     open_cube()
     _pick_from_name_box(page, "helix")
-    page.wait_for_selector(".swap-option")
+    page.wait_for_selector(".sheet .printings")
     if preferred:
-        assert page.locator(".swap-option.current").get_attribute("data-pid") == preferred
+        assert page.locator('.sheet [data-printing][aria-current="true"]').get_attribute("data-printing") == preferred
         other = "p-helix-a"
     else:
         assert page.locator("#add-confirm-btn").count() == 0
         other = "p-helix-b"
-    page.locator(f'.swap-option[data-pid="{other}"]').click()
+    page.locator(f'.sheet [data-printing="{other}"]').click()
 
     _confirm_add(page)
 
@@ -1577,268 +1602,121 @@ def phone(browser):
     STATE["cube"] = CUBE1
     WRITE_REPLY["reply"] = (200, CUBE1)
     p.goto("https://cube.test/cubes/7")
-    p.wait_for_selector(".col-row")
+    p.wait_for_selector(".crow")
     assert p.evaluate("matchMedia('(hover: hover)').matches") is False
     yield p
     assert not errors, errors
     ctx.close()
 
 
-_INSIDE = "const inside = el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };"
-
-
-def _shown(page):
-    return page.locator(".col-row").evaluate_all("els => els.map(e => e.dataset.cardName)")
-
-
-def _of_colour(colour):
-    return {line["name"] for line in CUBE1["lines"]
-            if line["colors"] == [colour] and "Land" not in line["type_line"]}
-
-
-def test_a_phones_first_screen_holds_the_controls_and_sixteen_cards_of_one_colour(phone):
-    seen = phone.evaluate("() => {" + _INSIDE + """
-        return {chrome: ['#cube-head', '.completion', '#cube-toolbar', '.section-chips']
-                    .every(s => inside(document.querySelector(s))),
-                rows: [...document.querySelectorAll('.col-row')].filter(inside).length}; }""")
+def test_a_phones_first_screen_holds_the_controls_and_one_column_of_cards(phone):
+    seen = phone.evaluate("""() => {
+        const inside = el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
+        const rows = [...document.querySelectorAll('.crow')].filter(inside);
+        return {chrome: ['#title', '#meter', '#toolbar', '#colchips'].every(s => inside(document.querySelector(s))),
+                rows: rows.length, lefts: new Set(rows.map(r => r.getBoundingClientRect().left)).size}; }""")
 
     assert seen["chrome"]
-    assert seen["rows"] >= 16, seen
-    assert set(_shown(phone)) == _of_colour("W")
+    assert seen["rows"] >= 14 and seen["lefts"] == 1, seen
     assert _fits(phone)
 
 
-def test_the_phone_header_holds_name_and_controls_on_one_line_and_a_short_fact_line(phone):
-    assert phone.locator(".cube-fact").inner_text() == "Set cube · ISD · 2/2/1/1 · 249 cards · $199.21"
-    _show_cube(phone, CUBE, ready=".col-row")
-    assert phone.locator(".cube-fact").inner_text() == "Cube · 5 cards · $1,234.50"
-    controls = phone.locator(".cube-actions .action-btn")
-    assert [t.strip() for t in controls.all_inner_texts()] == ["Buy 2", "Edit", "⋯"]
-    name = phone.locator("#cube-head h2").bounding_box()
-    for box in (c.bounding_box() for c in controls.all()):
-        assert box["y"] < name["y"] + name["height"] / 2 < box["y"] + box["height"]
-        assert box["x"] >= name["x"] + name["width"]
+def test_the_phone_header_holds_only_the_menu_which_has_every_action(phone):
+    assert " ".join(phone.locator("#facts").inner_text().split()) == "Set cube · ISD · 2/2/1/1 249 cards $199"
+    _show_cube(phone, CUBE, ready=".crow")
+    assert " ".join(phone.locator("#facts").inner_text().split()) == "Cube 5 cards $1,235"
+    assert phone.locator("#actions .btn:visible").all_inner_texts() == ["⋯"]
+
+    phone.locator("#more").tap()
+
+    assert phone.get_by_role("menuitem").all_inner_texts() == [
+        "Edit list", "Buy 2 missing…", "Rename…", "Replace list from paste…", "Rebuild list from rule…",
+        "Add a pack…", "Change history", "Delete cube…"]
+    phone.get_by_role("menuitem", name="Buy 2 missing…").tap()
+    assert phone.get_by_role("menuitem", name="Copy list").is_visible()
 
 
-def test_the_phone_toolbar_is_search_filters_and_view_and_stays_in_view(phone):
-    assert phone.locator("#cube-toolbar :is(input, button):visible").evaluate_all(
-        "els => els.map(e => e.placeholder || e.innerText.trim())") == [
-            "Search this cube", "Filters", "Columns ▾"]
-
-    phone.evaluate("window.scrollTo(0, 2000)")
-
-    assert phone.evaluate("window.scrollY") > 500
-    assert 0 <= phone.locator("#cube-toolbar").bounding_box()["y"] < 5
-
-
-def _swipe(page, dx, dy=0):
-    page.evaluate("""([dx, dy]) => {
-        const el = document.querySelector('.col-row');
-        const at = (x, y) => new Touch({identifier: 1, target: el, clientX: x, clientY: y});
-        const send = (type, touches, changed) => el.dispatchEvent(
-            new TouchEvent(type, {bubbles: true, touches, changedTouches: changed}));
-        send('touchstart', [at(200, 500)], [at(200, 500)]);
-        send('touchend', [], [at(200 + dx, 500 + dy)]);
-    }""", [dx, dy])
-
-
-def _words(locator):
-    """Each element's text on one line: a chip's label and count are separate boxes."""
-    return [" ".join(t.split()) for t in locator.all_inner_texts()]
-
-
-def _section(page):
-    return _words(page.locator('.section-chips [aria-pressed="true"]'))[0]
-
-
-def test_chips_and_swipes_show_one_colour_at_a_time(phone):
-    chips = _words(phone.locator(".section-chips .chip"))
+def test_a_chip_scrolls_the_one_column_to_its_colour(phone):
+    chips = [" ".join(t.split()) for t in phone.locator("#colchips .chip").all_inner_texts()]
     assert [c.rsplit(" ", 1)[0] for c in chips] == [
         "White", "Blue", "Black", "Red", "Green", "Multicolour", "Colourless", "Lands"]
     assert sum(int(c.rsplit(" ", 1)[1]) for c in chips) == 249
-    assert chips[0] == f"White {len(_of_colour('W'))}"
+    assert phone.locator(".crow.line").count() == 249
 
-    phone.locator('[data-section="U"]').tap()
-    assert set(_shown(phone)) == _of_colour("U")
-    assert {r["height"] for r in (e.bounding_box() for e in phone.locator(".col-row").all())} == {34}
+    phone.locator('[data-jump="R"]').tap()
 
-    phone.locator('[data-section="W"]').tap()
-    _swipe(phone, -40)
-    _swipe(phone, -80, 120)
-    assert _section(phone).startswith("White")
-    _swipe(phone, -80)
-    assert _section(phone).startswith("Blue")
-    _swipe(phone, 80)
-    assert _section(phone).startswith("White")
-    _swipe(phone, 80)
-    assert _section(phone).startswith("White")
+    bar = phone.locator("#stickybar").bounding_box()
+    phone.wait_for_function(
+        "b => { const y = document.getElementById('g-R').getBoundingClientRect().top; return y >= b && y < b + 80; }",
+        arg=bar["y"] + bar["height"] - 1)
+    assert _fits(phone)
 
 
 def test_tapping_a_row_raises_the_card_sheet_from_the_bottom(phone):
     line = next(x for x in CUBE1["lines"] if x["colors"] == ["W"] and x["held_on_order"])
-    phone.locator(f'.col-row[data-card-name="{line["name"]}"] .card-name').tap()
-    sheet = phone.locator(".card-modal-overlay.active .card-modal")
+    phone.locator(f'.crow .nm:text-is("{_front(line["name"])}")').tap()
+    sheet = phone.locator(".sheet")
+    sheet.locator(".cube-sect").wait_for()
 
     box = sheet.bounding_box()
     assert (box["x"], box["width"], box["y"] + box["height"]) == (0, 390, 844)
-    assert sheet.locator(".card-flip-front img").get_attribute("src") == line["image_uri"]
+    assert sheet.locator(".frame img").get_attribute("src") == line["image_uri"]
     text = sheet.inner_text()
-    for said in (line["type_line"], line["rarity"].capitalize(), line["set_code"].upper(),
-                 line["collector_number"], f"${line['price']:,.2f}", f"{line['qty']} of {line['qty']} on order",
-                 "Quantity", "Printing"):
+    for said in (line["rarity"].capitalize(), line["set_code"].upper(), line["collector_number"],
+                 f"${line['price']:,.2f}", f"{line['qty']} of {line['qty']} on order", "Quantity", "Printing",
+                 "Card page"):
         assert said in text, said
-    assert sheet.locator(".modal-links a", has_text="Card page").count() == 1
-    assert sheet.locator(".qty-btn, .printing-btn, .cut-btn").count() == 0
+    assert sheet.locator('.stepper, [data-act="printing"], [data-act="cut"]').count() == 0
     assert _fits(phone)
 
 
 def test_in_edit_mode_the_card_sheet_holds_the_stepper_printing_and_cut(phone):
-    _show_cube(phone, CUBE, ready=".col-row")
+    _show_cube(phone, CUBE, ready=".crow")
     STATE["after"] = _without("birds")
     _edit(phone)
 
-    assert phone.locator("#cube-toolbar + #edit-bar #add-card").is_visible()
-    assert phone.locator("#cube-cards").get_attribute("data-view") == "columns"
-    assert phone.locator("#cube-cards :is(.qty-btn, .printing-btn, .cut-btn)").count() == 0
+    assert phone.locator("#add-card").is_visible()
+    assert phone.locator("#cards").get_attribute("data-view") == "columns"
+    assert phone.locator(EDITS).count() == 0
 
     STATE["after"] = CUBE
-    phone.locator('.line[data-oracle-id="snap"]').tap()
-    sheet = phone.locator(".card-modal-overlay.active")
-    assert sheet.locator(".cut-btn").evaluate("e => getComputedStyle(e).color") == "rgb(233, 69, 96)"
-    sheet.locator(".qty-plus").tap()
-    sheet.locator(".printing-btn").tap()
-    phone.locator("#swap-modal.active .swap-option").first.wait_for()
-    phone.locator("#btn-cancel-swap").tap()
+    phone.locator(_row("snap")).tap()
+    sheet = phone.locator(".sheet").first
+    sheet.locator('[data-act="qty-inc"]').tap()
+    sheet.locator('[data-act="printing"]').tap()
+    phone.locator(".sheet .printings").wait_for()
+    phone.locator(".sheet [data-close]").tap()
     STATE["after"] = _without("snap")
-    sheet.locator(".cut-btn").tap()
-    phone.wait_for_selector(".card-modal-overlay.active", state="detached")
+    sheet.locator('[data-act="cut"]').tap()
+    phone.wait_for_selector(".sheet", state="detached")
 
     assert PUTS == [("/api/cubes/7/lines/snap", {"qty": 2, "printing_id": "p-snap-b"}),
                     ("/api/cubes/7/lines/snap", {"qty": 0})]
 
 
-def test_the_filters_sheet_counts_what_it_would_show_then_applies_and_resets(phone):
-    ordered = [x for x in CUBE1["lines"] if x["held_on_order"]]
-    phone.locator("#filters-btn").tap()
-    sheet = phone.locator(".filter-sheet")
-    assert [h.lower() for h in sheet.locator("h4").all_inner_texts()] == [
-        "status", "colour", "group by", "sort by"]
-    assert _words(sheet.locator('[data-group="status"] .chip'))[0] == "All 249"
-    show = sheet.locator('[data-act="show"]')
-    assert show.inner_text() == "Show 249 cards"
-
-    sheet.locator('[data-group="status"] [data-value="on-order"]').tap()
-    assert show.inner_text() == f"Show {len(ordered)} cards"
-    sheet.locator('[data-group="group"] [data-value="type"]').tap()
-    sheet.locator('[data-group="pips"] [data-value="W"]').tap()
-    assert show.inner_text() == f"Show {sum(x['colors'] == ['W'] for x in ordered)} cards"
-    sheet.locator('[data-group="pips"] [data-value="W"]').tap()
-    show.tap()
-
-    assert phone.locator(".filter-sheet").count() == 0
-    assert phone.url.endswith("?status=on-order")
-    assert _words(phone.locator(".section-chips .chip"))[0].startswith("Creatures")
-
-    phone.locator("#filters-btn").tap()
-    phone.locator('.filter-sheet [data-act="reset"]').tap()
-    assert _words(phone.locator('.filter-sheet [data-group="status"] [aria-pressed="true"]')) == ["All 249"]
-    assert phone.locator('.filter-sheet [data-group="group"] [aria-pressed="true"]').inner_text() == "Colour"
-    phone.locator('.filter-sheet [data-act="show"]').tap()
-
-    assert phone.url.endswith("/cubes/7")
-    assert _words(phone.locator(".section-chips .chip"))[0] == f"White {len(_of_colour('W'))}"
-
-
-def _white(by):
-    lines = [x for x in CUBE1["lines"] if x["name"] in _of_colour("W")]
-    return [x["name"] for x in sorted(lines, key=by)]
-
-
-def _show_with(page, *chips):
-    page.locator("#filters-btn").tap()
-    for chip in chips:
-        page.locator(f".filter-sheet {chip}").tap()
-    page.locator('.filter-sheet [data-act="show"]').tap()
-
-
-def test_the_sheets_colour_and_sort_reach_the_rows_and_reset_undoes_both(phone):
-    _view(phone, "table")
-    rows = phone.locator(".list-table-row.line")
-    names = lambda: rows.evaluate_all("els => els.map(e => e.dataset.cardName)")
-    group = '[data-group="group"] [data-value="color"]'
-
-    _show_with(phone, group, '[data-group="pips"] [data-value="W"]', '[data-group="sort"] [data-value="name"]')
-    assert names() == _white(lambda x: x["name"])
-
-    _show_with(phone, '[data-act="reset"]', group, '[data-group="pips"] [data-value="W"]')
-    assert names() == _white(lambda x: (x["cmc"], x["name"]))
-
-    _show_with(phone, '[data-act="reset"]')
-    assert rows.count() == 249
-
-
-@pytest.mark.parametrize("chip", ['[data-group="sort"] [data-value="mv"]', '[data-act="reset"]'],
-                         ids=["mana value", "reset"])
-def test_the_sheet_takes_the_order_back_from_a_table_header(phone, chip):
-    _view(phone, "table")
-    first = lambda: phone.locator(".list-table-row.line").first.get_attribute("data-card-name")
-    by_mana_value = first()
-    phone.locator('.list-table th[data-sort="name"]').tap()
-    by_name = first()
-    assert by_name != by_mana_value
-
-    _show_with(phone)
-    assert first() == by_name
-
-    _show_with(phone, chip)
-    assert first() == by_mana_value
-
-
-def test_the_sheets_close_button_stays_in_view_when_the_sheet_is_scrolled(phone):
-    _show_cube(phone, CUBE, ready=".col-row")
+def test_turning_the_phone_while_editing_shows_the_list_wide_and_compact_narrow(phone):
+    _show_cube(phone, CUBE, ready=".crow")
     _edit(phone)
-    phone.set_viewport_size({"width": 390, "height": 480})
-    phone.locator('.line[data-oracle-id="snap"]').tap()
-    sheet = phone.locator(".card-modal")
-
-    assert sheet.evaluate("e => (e.scrollTop = e.scrollHeight, e.scrollTop)") > 60
-
-    box, close = sheet.bounding_box(), phone.locator(".card-modal-close").bounding_box()
-    assert box["y"] <= close["y"] and close["y"] + close["height"] <= box["y"] + box["height"]
-    phone.locator(".card-modal-close").tap()
-    assert phone.locator(".card-modal-overlay.active").count() == 0
-
-
-def test_turning_the_phone_while_editing_shows_the_table_wide_and_the_columns_narrow(phone):
-    _show_cube(phone, CUBE, ready=".col-row")
-    _edit(phone)
-    cards = phone.locator("#cube-cards")
+    cards = phone.locator("#cards")
     assert cards.get_attribute("data-view") == "columns"
 
     phone.set_viewport_size({"width": 844, "height": 390})
-    phone.wait_for_selector(".list-table .qty-btn")
+    phone.wait_for_selector(".ctable [data-step]")
 
     phone.set_viewport_size({"width": 390, "height": 844})
-    phone.wait_for_selector('#cube-cards[data-view="columns"] .section-chips')
-    assert cards.locator(".qty-btn").count() == 0
-    phone.locator('.line[data-oracle-id="snap"]').tap()
-    assert phone.locator(".card-modal-overlay .qty-btn").count() == 2
+    phone.wait_for_selector('#cards[data-view="columns"] .crow')
+    assert phone.locator(EDITS).count() == 0
 
 
-def test_phone_images_are_three_across_and_the_table_keeps_four_columns(phone):
+def test_the_phone_grid_is_two_across_and_a_list_row_ends_in_one_price(phone):
     _view(phone, "images")
-    tops = phone.locator('[data-grid="0"] .grid-card').evaluate_all("els => els.map(e => e.offsetTop)")
-    assert tops.count(tops[0]) == 3 and len(tops) > 3
-    assert phone.locator(".grid-card .qty-chip").count() == 249
-    held_apart = {x["name"] for x in CUBE1["lines"]
-                  if x["held_on_order"] or x["name"] in REPRINTS or x["counts"]["short"]}
-    assert set(phone.locator(".grid-card:has(.status-chip)").evaluate_all(
-        "els => els.map(e => e.dataset.cardName)")) == held_apart
+    tops = phone.locator(".tiles").first.locator(".tile").evaluate_all("els => els.map(e => e.offsetTop)")
+    assert tops.count(tops[0]) == 2 and len(tops) > 2
     assert _fits(phone)
 
     _view(phone, "table")
-    assert phone.locator(".list-table th").all_inner_texts() == ["Qty", "Name", "Cost", "Status"]
-    assert phone.locator(".list-table-wrap").evaluate("e => e.scrollWidth <= e.clientWidth")
+    row = phone.locator(".ctable .trow.line").first
+    assert row.locator(".c-price a:visible").count() == 1
     assert _fits(phone)
 
 
@@ -1850,35 +1728,23 @@ def _short_targets(page, scope, selector, floor):
 
 
 def test_everything_to_tap_on_a_phone_is_tall_enough(phone):
-    controls = "button, a, input, select"
-    _show_cube(phone, CUBE, ready=".col-row")
+    controls = "#actions button, #toolbar button, #toolbar input, #colchips button, .crow"
+    _show_cube(phone, CUBE, ready=".crow")
 
     def check(state):
         assert _short_targets(phone, "body", controls, 34) == [], state
         assert _fits(phone), state
 
-    check("columns")
-    phone.locator('[data-section="L"]').tap()
-    phone.locator(".basics-toggle").tap()
-    check("lands with the basics open")
-    for menu in ("buy", "more", "phone-view"):
-        phone.locator(f"#{menu}-btn").tap()
-        check(menu)
-        phone.locator(f"#{menu}-btn").tap()
-    for view in ("images", "table"):
+    check("compact")
+    for menu in ("more", "viewmore"):
+        phone.locator(f"#{menu}").tap()
+        assert _short_targets(phone, ".sheet", "button", 42) == [], menu
+        phone.keyboard.press("Escape")
+    for view in ("images", "table", "columns"):
         _view(phone, view)
         check(view)
-    _view(phone, "columns")
     _edit(phone)
     check("edit mode")
-
-    phone.locator('[data-section="U"]').tap()
-    phone.locator(".col-row").first.tap()
-    assert _short_targets(phone, ".card-modal-overlay", "button, a, select", 42) == []
-    check("card sheet")
-    phone.locator(".card-modal-close").tap()
-
-    phone.locator("#filters-btn").tap()
-    assert _short_targets(phone, ".filter-sheet", ".chip", 34) == []
-    assert _short_targets(phone, ".filter-sheet", ".sheet-actions button", 42) == []
-    check("filters sheet")
+    phone.locator(_row("snap")).tap()
+    phone.locator(".sheet .cube-sect").wait_for()
+    assert _short_targets(phone, ".cube-sect", "button", 42) == []

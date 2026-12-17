@@ -2,63 +2,137 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cube - MTG Collection</title>
-<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<title>deckdumpster — cube</title>
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
-<link rel="stylesheet" href="/static/base.css">
-<link rel="stylesheet" href="/static/shared.css">
-<link rel="stylesheet" href="/static/shared-card-table.css">
-<link rel="stylesheet" href="/static/shared-card-modal.css">
-<link rel="stylesheet" href="/static/card-list-view.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
 <link rel="stylesheet" href="/static/card-entry.css">
-<link rel="stylesheet" href="/static/deck-builder.css">
-<link rel="stylesheet" href="/static/shared-add-copy.css">
-<link rel="stylesheet" href="/static/cube.css">
+<style>
+/* Page layout only, in tokens. */
+@media (min-width: 600px) { .only-phone { display: none !important; } }
+@media (max-width: 599px) { .not-phone { display: none !important; } }
+@media (max-width: 1023px) { .only-wide { display: none !important; } }
+.bad { color: var(--danger); white-space: pre-line; }
+.phead .stats > span { min-width: 0; overflow-wrap: anywhere; }
+.phead .desc { margin: var(--space-1) 0 0; color: var(--text-muted); overflow-wrap: anywhere; }
+/* The completion bar and its legend, which is also the key; a count that is not zero searches for its cards. */
+.meterbox { max-width: 640px; margin-top: var(--space-3); }
+.meter { display: flex; height: 8px; border-radius: var(--radius-pill); overflow: hidden; background: var(--surface-2); }
+.meter i { display: block; height: 100%; }
+.meter .m-held { background: var(--ok); } .meter .m-other { background: var(--other); }
+.meter .m-ordered { background: var(--accent); } .meter .m-missing { background: var(--danger); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
+.legend .count { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.legend .count::before { content: ""; width: 8px; height: 8px; border-radius: var(--radius-pill); background: currentColor; }
+.legend button { border: 0; background: transparent; cursor: pointer; border-radius: var(--radius-pill); padding: 2px var(--space-2); margin: -2px calc(-1 * var(--space-2)); }
+.legend button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
+.legend b { color: var(--text); font-weight: var(--weight-strong); }
+.legend .m-held::before { background: var(--ok); } .legend .m-other::before { background: var(--other); }
+.legend .m-ordered::before { background: var(--accent); } .legend .m-missing::before { background: var(--danger); }
+.legend .of { margin-left: auto; }
+/* The toolbar and the jump chips stick together under the site header. */
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.stickybar .chips { flex-wrap: nowrap; overflow-x: auto; border-bottom: 1px solid var(--border); }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; background: var(--surface); padding-left: var(--space-2); }
+.toolbar .tcount b { color: var(--text); }
+.toolbar .search:has(.tcount:not(:empty)) .field { padding-right: 84px; }
+@media (max-width: 1023px) { .toolbar .search { max-width: none; } }
+.editbar { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-4); background: var(--accent-soft); border-bottom: 1px solid var(--accent); }
+.editbar .card-entry { flex: 1; min-width: 0; max-width: 420px; }
+.editbar .field { width: 100%; }
+#edit-error:not(:empty), #tcg-parts { padding: var(--space-2) var(--space-4); }
+/* A name carries its standing; the badge says it where there is room. */
+.badge-other { background: color-mix(in srgb, var(--other) 16%, transparent); color: var(--other); }
+.crow .nm.st-ordered, .ctable .trow.st-ordered .c-name .nm { color: var(--accent); }
+.crow .nm.st-other, .ctable .trow.st-other .c-name .nm { color: var(--other); font-style: italic; }
+.crow .nm.st-missing, .ctable .trow.st-missing .c-name .nm { color: var(--danger); }
+#cards { --ctable-top: calc(52px + var(--stickyh, 57px)); }
+.ctable .trow.dim .c-name .thumb { opacity: .55; }
+.ctable .more { margin-left: var(--space-1); color: var(--text-muted); font-size: var(--text-xs); }
+.ctable .c-step .stepper button { width: 24px; height: 24px; }
+.ctable .trow.basics .nm, .crow.basics .nm { color: var(--text-muted); }
+.ctable .trow.basics .face::after, .crow.basics .nm::after { content: " ▸"; }
+.ctable .trow.basics.open .face::after, .crow.basics.open .nm::after { content: " ▾"; }
+.crow.sub .nm { padding-left: var(--space-3); }
+/* Images view. */
+.tiles-wrap { padding: 0 var(--space-4) var(--space-12); }
+.tiles-wrap .group > h2 { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); }
+.tiles-wrap .group > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+.tiles-wrap .basics-toggle { margin-top: var(--space-2); }
+.tile .stchip { position: absolute; left: var(--space-1); bottom: var(--space-1); z-index: 2; backdrop-filter: blur(4px); }
+/* Packs and history. */
+.panel { padding: var(--space-4) var(--space-4) var(--space-12); max-width: 800px; }
+.pack { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; min-height: var(--tap); border-bottom: 1px solid var(--border); }
+.pack a { color: var(--text); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.panel td { overflow-wrap: anywhere; }
+/* Sheets: the cube's forms, its pickers and its section of the card sheet. */
+.sheet .label { margin-top: var(--space-3); }
+.sheet .field { width: 100%; }
+.sheet label.check { display: flex; grid-template-columns: none; gap: var(--space-2); align-items: center; padding: var(--space-2) 0; border: 0; background: transparent; }
+.sheet .printings + .add-collection-form, .sheet #add-copy-form:not(:empty) { margin-top: var(--space-3); }
+.add-collection-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.add-collection-form > * { min-width: 0; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; }
+.add-collection-form > button { grid-column: 1 / -1; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: var(--weight-strong); cursor: pointer; }
+.cube-sect .buyrow .btn { flex: 1; }
+.cube-sect .stepper span { min-width: 3ch; }
+.cube-sect a { color: var(--accent); }
+@media (pointer: coarse) { .stickybar .chip { min-height: var(--row); } }
+@media (max-width: 599px) { .phead { padding-bottom: var(--space-2); } .meterbox { margin-top: var(--space-2); } .stickybar .chips { padding-block: var(--space-1); } }
+</style>
 </head>
 <body>
+<div class="site" data-current="/cubes"></div>
 
-<div class="site-header">
-  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
-  <a href="/collection">Collection</a>
-  <a href="/decks">Decks</a>
-  <a href="/cubes">Cubes</a>
-  <a href="/deck-builder">Build</a>
-  <a href="/binders">Binders</a>
-  <a href="/boxes">Boxes</a>
-  <a href="/sealed">Sealed</a>
-  <a href="/orders">Orders</a>
-  <a href="/sets">Sets</a>
-</div>
-
-<div id="main"><div class="loading-state"><span class="spinner"></span> Loading...</div></div>
-
-<div class="modal-backdrop" id="rename-modal">
-  <div class="edit-modal">
-    <h3>Rename cube</h3>
-    <div class="form-group"><label for="rename-name">Name</label><input type="text" id="rename-name"></div>
-    <div class="form-group"><label for="rename-desc">Description</label><textarea id="rename-desc" rows="2"></textarea></div>
-    <div class="form-group"><label for="rename-location">Location</label><input type="text" id="rename-location" placeholder="e.g. shelf 2, left side"></div>
-    <p class="error" id="rename-error"></p>
-    <div class="form-actions"><button id="rename-save">Save</button><button class="secondary" data-close>Cancel</button></div>
+<div class="phead" id="head">
+  <div class="titles">
+    <h1 id="title"></h1>
+    <div class="stats" id="facts"></div>
+    <p class="desc" id="desc" hidden></p>
+    <div class="meterbox" id="meterbox" hidden><div class="meter" id="meter" role="img"></div><div class="legend" id="legend"></div></div>
+  </div>
+  <div class="actions" id="actions">
+    <button type="button" class="btn btn-primary" id="buy" aria-haspopup="menu" hidden></button>
+    <button type="button" class="btn" id="edit">Edit</button>
+    <button type="button" class="btn btn-icon" id="more" aria-label="More actions" aria-haspopup="menu">⋯</button>
   </div>
 </div>
-<div class="modal-backdrop" id="delete-modal">
-  <div class="edit-modal">
-    <h3>Delete cube</h3>
-    <div class="form-group"><label class="cube-check"><input type="radio" name="del-packs" value="detach" checked> Detach packs: the decks stay, with their copies</label></div>
-    <div class="form-group"><label class="cube-check"><input type="radio" name="del-packs" value="delete"> Delete packs: deletes <span id="delete-packs-list"></span></label></div>
-    <p class="error" id="delete-error"></p>
-    <div class="form-actions"><button class="delete-btn" id="delete-confirm">Delete</button><button class="secondary" data-close>Cancel</button></div>
-  </div>
+<div id="tcg-parts" class="muted" hidden></div>
+
+<div class="tabs" role="tablist" id="tabs" hidden></div>
+<div class="editbar" id="editbar" hidden>
+  <input class="field" id="add-card" type="text" placeholder="Add a card to the list…" aria-label="Add a card to the list">
+  <span class="muted not-phone">Changes save as you make them.</span>
 </div>
-<script src="/static/shared.js"></script>
-<script src="/static/shared-card-table.js"></script>
-<script src="/static/shared-card-modal.js"></script>
-<script src="/static/card-list-view.js"></script>
+<div id="edit-error" class="bad"></div>
+
+<div class="stickybar" id="stickybar">
+<div class="toolbar" id="toolbar">
+  <!-- The search is the only filter: standing, colour, type and the rest are terms in it (is:missing c:r t:zombie). -->
+  <div class="search"><input class="field" id="q" placeholder="Search this cube (e.g. is:missing c:r)" aria-label="Search this cube"><span class="tcount" id="tcount" aria-live="polite"></span></div>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <span id="gridsize" hidden></span>
+  <button type="button" class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div>
+<div class="chips" id="colchips" role="group" aria-label="Sections" hidden></div>
+</div>
+
+<main id="cards"></main>
+<section class="panel" id="packs" hidden></section>
+<section class="panel" id="history" hidden></section>
+
+<script src="/static/components.js"></script>
+<script src="/static/copy-status.js"></script>
+<script src="/static/card-parts.js"></script>
+<script src="/static/card-table.js"></script>
+<script src="/static/card-columns.js"></script>
 <script src="/static/card-entry.js"></script>
 <script src="/static/buy-lists.js"></script>
 <script src="/static/shared-add-copy.js"></script>
