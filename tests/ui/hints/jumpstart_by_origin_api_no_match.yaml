@@ -1,13 +1,10 @@
 start_page: /ingest-corners
 involves:
-  - 'jumpstart-banner div (id=jumpstart-banner) hidden by default'
-  - 'camera placeholder (id=camera-placeholder) visible'
-  - 'drop zone (id=drop-zone) visible'
-  - 'results section (id=results-section) hidden'
-  - 'deck selector (id=deck-selector) hidden initially'
+  - 'drop zone (.drop) visible'
+  - 'no Jumpstart note (.note.js) before a face card is read'
+  - 'no card rows (#results .rrow)'
 fixture_data: {}
 notes: >
-  1. Navigate to /ingest-corners. 2. Assert jumpstart-banner exists
-  but is hidden (display:none). 3. Assert camera-placeholder is visible.
-  4. Assert drop-zone is visible. 5. Assert results-section is hidden.
-  6. Assert "New Session" button text is present. Done.
+  1. Navigate to /ingest-corners. 2. Assert the drop zone is visible.
+  3. Assert there is no Jumpstart note and no card row. 4. Assert the
+  empty-results text and "New session" are present. Done.

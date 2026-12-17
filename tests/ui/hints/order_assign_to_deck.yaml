@@ -1,15 +1,12 @@
-start_page: /ingestor-order
+start_page: /import?k=order
 involves:
-  - "textarea #order-text"
-  - "parse button #parse-btn"
-  - "assign target dropdown #assign-target with optgroups"
-  - "commit button #commit-btn"
-  - "success message in results"
+  - "#dest"
+  - "[data-zone]"
+  - "[data-act=commit]"
+  - ".done"
 fixture_data:
   order_text: "1x Mountain [Foundations] - Near Mint"
   decks: ["Bolt Tribal", "Eldrazi Ramp"]
   binders: ["Trade Binder", "Foil Collection"]
 notes: >
-  Navigate to /ingestor-order. Paste valid order text. Click #parse-btn. Wait
-  for resolved results. Wait for #assign-target optgroup to load. Select
-  "Bolt Tribal" from #assign-target. Click #commit-btn. Verify success.
+  Open /import?k=order. An order's cards can be put in a deck.

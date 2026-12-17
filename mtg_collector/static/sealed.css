@@ -1,0 +1,86 @@
+/* sealed.css — the sealed page's own layout; the parts are components.css. */
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; }
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; background: var(--surface); padding-left: var(--space-2); }
+.toolbar .tcount b { color: var(--text); }
+.toolbar .search:has(.tcount:not(:empty)) .field { padding-right: 84px; }
+.phead .stats .gain { color: var(--ok); }
+.phead .stats .loss { color: var(--danger); }
+.badge-other { background: color-mix(in srgb, var(--other) 16%, transparent); color: var(--other); }
+.gain { color: var(--ok); }
+.loss { color: var(--danger); }
+
+/* The list: a product's image leads its row. */
+#list { --ctable-top: calc(52px + var(--stickyh, 57px)); }
+.ctable .lead { flex: none; width: 40px; display: flex; align-items: center; }
+.lead img { width: 36px; height: 36px; object-fit: contain; display: block; }
+.ctable .tgroup h2 .end button { all: unset; cursor: pointer; color: var(--accent); }
+.ctable .tgroup h2 .end button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The grid: the product image, its count and standing. */
+.itiles-wrap { padding: 0 var(--space-4) var(--space-12); }
+.itiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
+.itiles-wrap .group > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+.itiles-wrap .group > h2 .end { margin-left: auto; font-weight: var(--weight); font-size: var(--text-xs); display: flex; gap: var(--space-2); }
+.itiles-wrap .group > h2 .end button { all: unset; cursor: pointer; color: var(--accent); }
+.itiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: var(--space-3); }
+.stile { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.stile .simg { position: relative; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; background: var(--surface-2); border-radius: var(--radius-sm); overflow: hidden; }
+.stile .simg img { width: 100%; height: 100%; object-fit: contain; }
+.stile .simg .q { position: absolute; right: var(--space-1); top: var(--space-1); }
+.stile .simg .st { position: absolute; left: var(--space-1); top: var(--space-1); }
+.stile .name { font-size: var(--text-sm); font-weight: var(--weight-strong); line-height: var(--leading-tight); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.stile .tfoot { margin-top: auto; display: flex; gap: var(--space-3); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.stile .tfoot .v { margin-left: auto; color: var(--text); }
+@media (hover: hover) { .stile:hover { border-color: var(--accent); } }
+
+/* A product's sheet. */
+.sl-head { display: flex; gap: var(--space-3); align-items: flex-start; }
+.sl-head img { width: 88px; height: 88px; object-fit: contain; flex: none; background: var(--surface-2); border-radius: var(--radius-sm); }
+.sl-head h2 { margin: 0 0 var(--space-1); }
+.sl-head p { margin: 0; }
+.sl-facts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin: var(--space-3) 0; }
+.sl-facts > div { display: grid; gap: 2px; align-content: start; padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius); }
+.sl-facts b { font-size: var(--text-lg); }
+.sl-facts small { font-size: var(--text-xs); }
+.sl-h { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); }
+.sl-p { margin: 0; }
+.contents { margin: 0; padding-left: var(--space-4); display: grid; gap: 2px; }
+.entries { display: grid; gap: var(--space-2); }
+.entry { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); }
+.entry .em { flex: 1 1 140px; min-width: 0; font-size: var(--text-xs); overflow-wrap: anywhere; }
+.entry .end { display: flex; gap: var(--space-1); margin-left: auto; }
+.entry .enote { flex-basis: 100%; margin: 0; font-size: var(--text-xs); overflow-wrap: anywhere; }
+.history { margin-top: var(--space-4); }
+.history summary { cursor: pointer; font-weight: var(--weight-strong); }
+.history table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); margin-top: var(--space-2); font-variant-numeric: tabular-nums; }
+.history th, .history td { text-align: right; padding: 2px var(--space-1); }
+.history th:first-child, .history td:first-child { text-align: left; }
+
+/* Picking a product, to add or to open. */
+.picks { display: grid; gap: var(--space-1); max-height: 50vh; overflow: auto; }
+.pick { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2); border: 1px solid transparent; border-radius: var(--radius); background: none; color: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.pick.on { border-color: var(--border); cursor: default; }
+.pick img, .pick .noimg { width: 40px; height: 40px; object-fit: contain; flex: none; }
+.pick .txt { display: grid; min-width: 0; }
+.pick small { font-size: var(--text-xs); }
+.pick .btn { margin-left: auto; }
+@media (hover: hover) { button.pick:hover { background: var(--surface-2); } }
+
+/* The form sheets. */
+.form { display: grid; gap: var(--space-3); }
+.form .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.form label { display: block; min-width: 0; }
+.form .field, .form .select { width: 100%; }
+.form textarea.field { min-height: 64px; resize: vertical; font-family: var(--font); }
+.form .chips { padding: 0; flex-wrap: wrap; overflow: visible; }
+.form .err { margin: 0; color: var(--danger); }
+.sheet .foot { flex-wrap: wrap; }
+.sheet .foot .spacer { flex: 1; }
+.cardlist { max-height: 30vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); margin: 0; list-style: none; }
+
+@media (max-width: 599px) {
+  .itiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .ctable .tgroup h2 { flex-wrap: wrap; }
+}

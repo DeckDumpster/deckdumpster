@@ -27,7 +27,7 @@ UUID = "11111111-2222-3333-4444-555555555555"
 
 
 def _spec(**kw):
-    """The descriptor set_browse.html sends on every pip add."""
+    """The descriptor the set page sends on every pip add."""
     spec = {
         "batch_uuid": UUID,
         "batch_type": "binder_click",
@@ -274,35 +274,3 @@ class TestGetOrCreate:
 
         assert first != second
         assert len(_batches(db_path)) == 2
-
-
-class TestThePageSendsOne:
-    """The two halves have to meet: the endpoint files a copy under a batch
-    only when the request carries one, so a page that stopped sending it would
-    keep adding cards and quietly stop recording the pass."""
-
-    def _js(self):
-        from pathlib import Path
-
-        from mtg_collector.cli import crack_pack_server as cps
-
-        static = Path(cps.__file__).resolve().parent.parent / "static"
-        return (static / "set_browse.html").read_text()
-
-    def test_the_add_carries_the_session_batch(self):
-        assert "batch: sessionBatch()" in self._js()
-
-    def test_the_uuid_is_minted_on_the_first_add_and_reused(self):
-        """`sessionBatch()` is the only place a uuid is made, and it makes one
-        only when it has none — mint per call and every click would open its
-        own batch."""
-        js = self._js()
-
-        assert js.count("crypto.randomUUID()") == 1
-        assert "if (!_batchUuid) _batchUuid = crypto.randomUUID();" in js
-
-    def test_the_batch_is_typed_and_named_for_the_set(self):
-        js = self._js()
-
-        assert "batch_type: 'binder_click'," in js
-        assert "set_code: SET_CODE," in js

@@ -7,32 +7,28 @@ collection is untouched.
 
 
 def steps(harness):
-    # start_page: /sets/spg?filter=need — auto-navigated by test runner.
+    # start_page: /sets/spg?q=is%3Aneed — auto-navigated by test runner.
 
-    harness.wait_for_text("164 printings", timeout=5_000)
+    harness.wait_for_text("164 of 165", timeout=5_000)
 
     # Every pocket on this view is empty, so a filled pip afterwards would mean
     # the art added a copy.
-    harness.assert_element_count(".finish-pip.filled", 0)
-    before = harness.page.inner_text("#meter-all-count").strip()
+    harness.assert_element_count(".bt .pip.on", 0)
+    before = harness.page.inner_text(".meters .progress:last-child .num").strip()
     assert before == "1 / 165", f"Unexpected starting meter: {before}"
 
-    alt = harness.page.get_attribute(".sheet-card .sheet-card-img-wrap img", "alt")
+    name = harness.page.get_attribute(".bt .art", "title")
 
-    # The art, not a pip: the pips are separate buttons rendered outside this
-    # element precisely so the two targets cannot be confused.
-    harness.click_by_selector(".sheet-card-img-wrap")
+    harness.click_by_selector(".bt .art")
 
-    harness.wait_for_visible(".card-modal-overlay.active", timeout=3_000)
-    heading = harness.page.inner_text(".card-modal-details h2").strip()
-    assert heading, "Modal opened with no card heading"
-    assert heading.split(" // ")[0] in (alt or heading), (
-        f"Modal shows {heading!r}, expected the clicked card {alt!r}"
-    )
+    harness.wait_for_visible(".cardsheet", timeout=3_000)
+    heading = harness.page.inner_text(".cardsheet .ctitle h2").strip()
+    assert heading == name.split(" // ")[0], (
+        f"The sheet shows {heading!r}, expected the clicked card {name!r}")
 
     # Nothing was added.
-    harness.assert_element_count(".finish-pip.filled", 0)
-    after = harness.page.inner_text("#meter-all-count").strip()
-    assert after == before, f"Opening the modal changed the meter: {before} -> {after}"
+    harness.assert_element_count(".bt .pip.on", 0)
+    after = harness.page.inner_text(".meters .progress:last-child .num").strip()
+    assert after == before, f"Opening the sheet changed the meter: {before} -> {after}"
 
     harness.screenshot("final_state")

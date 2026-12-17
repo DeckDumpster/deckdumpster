@@ -1,35 +1,20 @@
 """
 Hand-written implementation for order_page_initial_state.
 
-Verifies the Order Ingestion page loads with correct initial state:
-textarea, drop zone, status pills, format dropdown, info message, Home link.
+The Order tab of the Import page as it first loads.
 """
 
 
 def steps(harness):
-    harness.navigate("/ingestor-order")
-    harness.wait_for_visible("#order-text")
-
-    # Verify textarea is present
-    harness.assert_visible("#order-text")
-
-    # Verify file drop zone
-    harness.assert_visible("#file-drop")
-    harness.assert_text_present("Click or drop .html / .txt files")
-
-    # Verify status pills -- Ordered active by default
-    harness.assert_visible(".pill.active")
-    harness.assert_text_present("Ordered")
-    harness.assert_text_present("Owned")
-
-    # Verify format dropdown
-    harness.assert_visible("#format-select")
-    harness.assert_text_present("Auto-detect")
-
-    # Verify info message in results
-    harness.assert_text_present("Paste order data or upload files, then click Parse.")
-
-    # Verify Home link
-    harness.assert_visible(".site-header a[href='/']")
+    # start_page: /import?k=order (from the hint)
+    harness.wait_for_visible("#text")
+    harness.assert_text_present("Import an order")
+    harness.assert_text_present("Drop saved .html or .txt order pages here")
+    harness.assert_text_present("Paste an order or drop its page, then Read the order.")
+    harness.assert_visible("[data-tab=order][aria-selected=true]")
+    harness.assert_visible("[data-status=ordered][aria-pressed=true]")
+    harness.assert_visible("#fmt")
+    harness.assert_visible("[data-act=read][disabled]")
+    harness.assert_visible(".site")
 
     harness.screenshot("final_state")
