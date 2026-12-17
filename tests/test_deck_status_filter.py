@@ -1315,7 +1315,7 @@ def test_a_refused_move_shows_the_servers_message_and_changes_nothing(world, vis
     assert (_lines(page), world.expected()) == (before, plan)
 
 
-def test_moving_to_the_commander_zone_shows_the_card_and_records_nothing(world, visit):
+def test_moving_to_the_commander_zone_shows_the_card_and_records_it(world, visit):
     world.card("aaa", "Aaa Chief", "Legendary Creature — Goblin")
     world.deck()
     world.plan(("aaa", 1, "mainboard"))
@@ -1324,7 +1324,7 @@ def test_moving_to_the_commander_zone_shows_the_card_and_records_nothing(world, 
     _toast(page, "Aaa Chief moved to the commander")
     assert "Aaa Chief" in page.locator("#commander").inner_text()
     deck = world.get("/api/decks/1")
-    assert (deck["commander_oracle_id"], deck["commander_printing_id"]) == (None, None)
+    assert (deck["commander_oracle_id"], deck["commander_printing_id"]) == ("o-aaa", "aaa")
 
 
 def test_a_deck_that_cannot_be_read_says_so_in_the_cards_area_with_a_way_back(world, visit):
