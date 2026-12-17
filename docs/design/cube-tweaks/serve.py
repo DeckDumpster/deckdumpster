@@ -6,7 +6,8 @@ answered from snapshots of production taken in the browser.
 
 GET  /cubes/<id>              serves mtg_collector/static/cube.html, as the app routes it.
 GET  /static/...              serves mtg_collector/static/ from this checkout.
-GET  /api/cubes/<id>          serves data/cube-<id>.json.
+GET  /api/cubes/<id>          serves data/cube-<id>.json, with any holds made since the server started.
+POST /api/cubes/<id>/hold     moves the named free copies to held, in memory only: a restart forgets.
 GET  /api/card/by-set-cn      serves data/card-<set>-<cn>.json, else {}.
 POST /__snap/<name>.json      writes the body to data/<name>.json. A snippet run on the live
                               site posts its own API answers here, so CORS is open to it only.
@@ -30,12 +31,41 @@ SNAP = re.compile(r"^/__snap/([a-z0-9-]+)\.json$")
 SAFE = re.compile(r"^[a-z0-9-]+$")
 
 
+CUBES = {}
+
+
+def cube(cube_id):
+    if cube_id not in CUBES:
+        path = DATA / f"cube-{cube_id}.json"
+        CUBES[cube_id] = json.loads(path.read_text()) if path.exists() else {}
+    return CUBES[cube_id]
+
+
+def hold(cube_id, copy_ids):
+    """What the server's hold does to the answer: each named free copy leaves the line's free
+    list for its held list, and the line's counts follow."""
+    wanted = set(copy_ids)
+    for line in cube(cube_id).get("lines", []):
+        moving = [c for c in line.get("free") or [] if c["copy_id"] in wanted]
+        if not moving:
+            continue
+        line["free"] = [c for c in line["free"] if c["copy_id"] not in wanted]
+        line["held"] = line.get("held", []) + moving
+        n = line["counts"]
+        n["held"] += len(moving)
+        n["free"] -= len(moving)
+        n["short"] = max(0, n["short"] - len(moving))
+    return cube(cube_id)
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(STATIC), **kw)
 
     def send_json(self, path):
-        body = path.read_bytes() if path and path.exists() else b"{}"
+        self.send_body(path.read_bytes() if path and path.exists() else b"{}")
+
+    def send_body(self, body):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -49,7 +79,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         elif url.path.startswith("/static/"):
             self.path = url.path[len("/static"):]
         elif m := re.match(r"^/api/cubes/(\d+)$", url.path):
-            return self.send_json(DATA / f"cube-{m.group(1)}.json")
+            return self.send_body(json.dumps(cube(m.group(1))).encode())
         elif url.path == "/api/card/by-set-cn":
             q = urllib.parse.parse_qs(url.query)
             name = f"card-{q.get('set', [''])[0]}-{q.get('cn', [''])[0]}".lower()
@@ -70,6 +100,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        if m := re.match(r"^/api/cubes/(\d+)/hold$", self.path):
+            ids = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))["copy_ids"]
+            return self.send_body(json.dumps(hold(m.group(1), ids)).encode())
         if self.path == "/__bundle":
             raw = self.rfile.read(int(self.headers.get("content-length", 0))).decode()
             bundle = json.loads(urllib.parse.parse_qs(raw)["bundle"][0])

@@ -36,6 +36,18 @@
 .legend .m-held::before { background: var(--ok); } .legend .m-other::before { background: var(--other); }
 .legend .m-ordered::before { background: var(--accent); } .legend .m-missing::before { background: var(--danger); }
 .legend .of { margin-left: auto; }
+/* Missing copies the collection already has free: one line under the bar, and the way to take them all. */
+.fillnote { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); max-width: 640px; margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-left: 3px solid var(--ok); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.fillnote span { flex: 1 1 16em; color: var(--text-muted); }
+.fillnote b { color: var(--text); }
+/* The take-them-all sheet: what will happen in counts, then the copies worth a look. */
+.fillsheet .facts { border-top: 0; padding-top: 0; }
+.fillsheet h3 { margin: var(--space-4) 0 var(--space-1); font-size: var(--text-sm); }
+.fillsheet .swap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); padding: var(--space-1) 0; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
+.fillsheet .swap .num { color: var(--text-muted); white-space: nowrap; }
+.fillsheet .swap .num b { color: var(--other); font-weight: var(--weight-strong); }
+.fillsheet .list { max-height: 40vh; overflow-y: auto; }
 /* The toolbar and the jump chips stick together under the site header. */
 .stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
 .stickybar .toolbar { position: static; }
@@ -96,6 +108,7 @@
     <div class="stats" id="facts"></div>
     <p class="desc" id="desc" hidden></p>
     <div class="meterbox" id="meterbox" hidden><div class="meter" id="meter" role="img"></div><div class="legend" id="legend"></div></div>
+    <div class="fillnote" id="fillnote" hidden></div>
   </div>
   <div class="actions" id="actions" hidden>
     <button type="button" class="btn btn-primary" id="buy" aria-haspopup="menu" hidden></button>

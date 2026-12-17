@@ -195,6 +195,11 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       : `<span class="count m-${k} not-phone"><b class="num">0</b> ${l}</span>`).join('')
       + `<span class="of not-phone">${n - total('missing')} of ${n} copies</span>`;
 
+    const fill = freeFill();
+    $('fillnote').hidden = !fill.ids.length;
+    $('fillnote').innerHTML = fill.ids.length
+      ? `<span><b class="num">${fill.ids.length}</b> of the ${total('missing')} missing ${fill.ids.length === 1 ? 'copy is' : 'copies are'} free in your collection.</span>
+        <button type="button" class="btn" id="fill">Assign ${fill.ids.length === 1 ? 'it' : 'them'}…</button>` : '';
     $('buy').hidden = !buying();
     $('buy').textContent = `Buy ${buying()} missing ▾`;
     $('edit').textContent = S.edit ? 'Done' : 'Edit';
@@ -407,6 +412,55 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   // The free copy to take for a line: the preferred printing's when one is free.
   const copyToTake = line => line.free.find(c => c.printing_id === line.printing_id) || line.free[0];
   const move = (action, copyId) => send('POST', `${BASE}/${action}`, { copy_ids: [copyId] });
+  /* Every missing copy the collection has free, chosen as Assign chooses one: the line's own
+     printing first, then any other. `other` is the copies of another printing than the line
+     asks for, the ones worth a look before taking. */
+  function freeFill() {
+    const ids = [], other = [];
+    let asked = 0;
+    for (const line of LINES) {
+      const want = Math.min(line.states.missing, line.counts.short, (line.free || []).length);
+      if (!want) continue;
+      const free = [...line.free].sort((a, b) => (b.printing_id === line.printing_id) - (a.printing_id === line.printing_id));
+      for (const c of free.slice(0, want)) {
+        ids.push(c.copy_id);
+        if (!line.printing_id || c.printing_id === line.printing_id) asked++;
+        else other.push({ line, copy: c });
+      }
+    }
+    return { ids, asked, other };
+  }
+  function fillSheet() {
+    const { ids, asked, other } = freeFill();
+    const otherIds = new Set(other.map(o => o.copy.copy_id));
+    const where = (set, cn) => `${esc((set || '').toUpperCase())} #${esc(cn || '?')}`;
+    const f = form(`Assign ${ids.length} free ${ids.length === 1 ? 'copy' : 'copies'}`,
+      `<div class="fillsheet"><p class="muted">Each is in no deck, cube, binder or box. Once ${esc(CUBE.name)} holds a copy no deck can take it; Release gives it back.</p>
+      <dl class="facts"><dt>Listed printing</dt><dd class="num">${asked}</dd>
+        ${other.length ? `<dt>Another printing</dt><dd class="num" id="fill-other"></dd>` : ''}
+        <dt>Still missing</dt><dd class="num" id="fill-left"></dd></dl>
+      ${other.length ? `<h3>In another printing (${other.length})</h3>
+        <label class="check"><input type="checkbox" id="fill-take-other" checked> Assign these too. Their lines show as other printing, not held.</label>
+        <div class="list">${other.map(({ line, copy }) =>
+        `<div class="swap"><span>${esc(line.name)}</span><span class="num"><b>${where(copy.set_code, copy.collector_number)}</b> for ${where(line.set_code, line.collector_number)}</span></div>`).join('')}</div>` : ''}
+      <p class="bad" id="fill-error"></p></div>`,
+      `${CANCEL}${button('fill-confirm', '')}`);
+    const chosen = () => (f.q('#fill-take-other')?.checked === false ? ids.filter(id => !otherIds.has(id)) : ids);
+    const left = () => total('missing') - chosen().length;
+    const show = () => {
+      if (other.length) f.q('#fill-other').textContent = f.q('#fill-take-other').checked ? other.length : `0 of ${other.length}`;
+      f.q('#fill-left').textContent = left();
+      f.q('#fill-confirm').textContent = `Assign ${chosen().length}`;
+    };
+    show();
+    f.q('#fill-take-other')?.addEventListener('change', show);
+    f.q('#fill-confirm').addEventListener('click', act(async () => {
+      const took = chosen().length, after = left();
+      if (!await send('POST', `${BASE}/hold`, { copy_ids: chosen() }, f.q('#fill-error'))) return;
+      f.close();
+      DD.toast(`Assigned ${took} free ${took === 1 ? 'copy' : 'copies'}${after ? `. ${after} still missing` : ''}`);
+    }));
+  }
 
   // ── Sheets ──
   function form(heading, body, buttons) {
@@ -457,7 +511,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       ? `${money(p.price)} · <a href="${esc(ctl.sfUrl(p))}" target="_blank" rel="noopener">Scryfall</a> · <a href="${esc(ctl.ckUrl(p))}" target="_blank" rel="noopener">Card Kingdom</a>` : money(p.price);
     const act = (name, label, cls = '') => `<button type="button" class="btn${cls}" data-act="${name}">${label}</button>`;
     const buttons = c.extra ? act('release', 'Release')
-      : (c.counts.short > 0 && c.free.length ? act('take', 'Take') : '')
+      : (c.counts.short > 0 && c.free.length ? act('take', 'Assign') : '')
         + (S.edit ? `<span class="stepper"><button type="button" data-act="qty-dec" aria-label="One fewer">−</button><span class="num">${c.qty}</span><button type="button" data-act="qty-inc" aria-label="One more">+</button></span>
           ${act('printing', `${esc(preferred(c))} ▾`)}${act('cut', 'Cut', ' btn-danger')}` : '');
     return `<section class="sect cube-sect"><div class="sect-head"><h2>In this cube</h2></div>
@@ -739,6 +793,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     $('edit').addEventListener('click', () => setEdit(!S.edit));
     $('more').addEventListener('click', moreMenu);
     $('buy').addEventListener('click', () => buyMenu($('buy')));
+    $('fillnote').addEventListener('click', e => { if (e.target.closest('#fill')) fillSheet(); });
     $('tabs').addEventListener('click', e => {
       const tab = e.target.closest('[data-tab]');
       if (tab) { S.tab = tab.dataset.tab; render(); }
