@@ -14,12 +14,12 @@
 <link rel="stylesheet" href="/static/components.css">
 <style>
 /* Page layout only, in tokens. */
-.phead h1 .ss { font-size: .9em; margin-right: var(--space-2); vertical-align: -2px; }
+.phead h1 .ss { margin-right: var(--space-2); vertical-align: -2px; }
 .meters { display: flex; gap: var(--space-4); flex-wrap: wrap; margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
 .stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
 .stickybar .toolbar { position: static; }
 .toolbar .search { max-width: 480px; margin-right: auto; }
-.toolbar .search .field { padding-right: 96px; }
+.toolbar .search .field:not(:placeholder-shown) { padding-right: 96px; }
 .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--text-xs); color: var(--text-muted); }
 /* The visit: what a tap adds, and the batch the adds join. */
 .visit { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; padding: 0 var(--space-4) var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
@@ -47,7 +47,7 @@
 </head>
 <body>
 <div class="site" data-current="/sets"></div>
-<header id="head"></header>
+<div id="head"></div>
 
 <div class="stickybar"><div class="toolbar">
   <!-- The search is the only filter: Have and Need, the sections and rarity are terms in it (is:need section:promo r:m). -->
