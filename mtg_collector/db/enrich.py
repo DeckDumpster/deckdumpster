@@ -30,7 +30,7 @@ printing has no copy to take a finish from.  Passing the wrong one is not a
 formatting difference: it shows a foil card at the nonfoil price.
 
 The query must alias `printings` as `p`, and `collection` as `c` if it uses
-`COPY_IS_FOIL`.
+`COPY_IS_FOIL` or `ROW_IS_FOIL`.
 """
 
 from typing import List
@@ -38,8 +38,7 @@ from typing import List
 from mtg_collector.db.mtgjson_faces import front_face_uuid_sql
 
 #: A copy in hand: `collection.finish` records what was actually acquired.
-#: Etched prices as foil.  A NULL finish -- a row reached through a LEFT JOIN
-#: that found no copy -- prices as nonfoil.
+#: Etched prices as foil.
 COPY_IS_FOIL = "c.finish IN ('foil', 'etched')"
 
 #: A printing with no copy behind it.  A printing that exists in nonfoil is
@@ -51,6 +50,10 @@ COPY_IS_FOIL = "c.finish IN ('foil', 'etched')"
 #: `finishes` on the foil side rather than making the whole predicate NULL and
 #: silently flipping it.
 PRINTING_IS_FOIL = "COALESCE(p.finishes, '') NOT LIKE '%nonfoil%'"
+
+#: A row that may have no copy behind it (a LEFT JOIN onto `collection`): a
+#: copy is priced in its own finish, a row without one as its printing is.
+ROW_IS_FOIL = f"CASE WHEN c.id IS NULL THEN {PRINTING_IS_FOIL} ELSE {COPY_IS_FOIL} END"
 
 #: Card Kingdom publishes a buylist and a retail price; the buylist wins when
 #: present.

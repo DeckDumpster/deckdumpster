@@ -25,7 +25,7 @@ from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.connection import get_db_path, open_catalog_connection, open_connection
 from mtg_collector.db.enrich import (
     CK_PRICE_SQL,
-    COPY_IS_FOIL,
+    ROW_IS_FOIL,
     TCG_PRICE_SQL,
     enrich_columns,
     enrich_joins,
@@ -2063,17 +2063,17 @@ _NAME = "<card_name>"
 # carry their own copy of the logic; see that module for why every join binds
 # zero parameters and matches at most one row.
 # This endpoint lists *copies*, so it prices each one in the finish it was
-# recorded in. The Card Kingdom link resolves to the front face's uuid
+# recorded in, and a row with no copy (is:unowned) as its printing is. The Card Kingdom link resolves to the front face's uuid
 # (mtgjson_faces, via enrich.py) so this page, /card/:set/:cn, the binder grid
 # and the deck page cannot drift into linking one card to two products.
-_ENRICH_JOINS = enrich_joins(COPY_IS_FOIL)
+_ENRICH_JOINS = enrich_joins(ROW_IS_FOIL)
 
 # The price joins alone -- every _ENRICH_JOINS entry that a display price can be
 # built from, without the ck_url lookup.  The totals scan the whole result, so
 # they take this rather than the full set.
-_ENRICH_PRICE_JOINS = enrich_price_joins(COPY_IS_FOIL)
+_ENRICH_PRICE_JOINS = enrich_price_joins(ROW_IS_FOIL)
 
-_ENRICH_COLUMNS = enrich_columns(COPY_IS_FOIL)
+_ENRICH_COLUMNS = enrich_columns(ROW_IS_FOIL)
 
 
 # The one price the client renders, and the joins that expression is built from.

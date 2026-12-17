@@ -5,6 +5,7 @@
 
 import json
 from contextlib import closing
+from urllib.parse import quote
 
 import pytest
 
@@ -362,6 +363,27 @@ def test_search_cards_returns_flavor_text_for_owned_and_unowned_printings(world)
     row = _row(world, unowned, "is:unowned")
     assert row["owned"] is False
     assert row["flavor_text"] == unowned["text"]
+    query = f"is:unowned s:{unowned['set']} cn:{unowned['cn']}"
+    (served,) = [r for r in world.api("GET", f"/api/collection?q={quote(query)}")["rows"]
+                 if r["printing_id"] == unowned["printing_id"]]
+    assert served["flavor_text"] == unowned["text"]
+
+
+@pytest.mark.parametrize(("term", "holds"), [
+    ("frame:2015", lambda frame, effects: frame == "2015"),
+    ("frame:showcase", lambda frame, effects: "showcase" in effects),
+    ("frame:inverted", lambda frame, effects: "inverted" in effects),
+    ("is:inverted", lambda frame, effects: "inverted" in effects),
+    ("-frame:showcase", lambda frame, effects: "showcase" not in effects),
+])
+def test_search_cards_narrows_by_frame(world, term, holds):
+    rows = world.ok("search_cards", q=f"is:unowned s:fdn {term}", limit=50)["results"]
+    assert rows
+    for row in rows:
+        ((frame,),) = mcp_world.query(
+            world.db, "SELECT json_extract(raw_json, '$.frame') FROM printings "
+            "WHERE printing_id = ?", (row["printing_id"],))
+        assert holds(frame, json.loads(row["frame_effects"] or "[]")), row["name"]
 
 
 @pytest.mark.parametrize("stored", [None, ""])

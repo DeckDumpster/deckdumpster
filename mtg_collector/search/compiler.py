@@ -15,6 +15,7 @@ from .ast_nodes import (
 from .keywords import COLOR_MAP, RARITY_ALIASES, RARITY_ORDER, STATUS_VALUES
 
 ALL_COLORS = {"W", "U", "B", "R", "G"}
+_FRAME_EDITIONS = {"1993", "1997", "2003", "2015", "future"}
 
 #: What ``price:`` compiles to.  ``latest_prices`` is keyed (set_code,
 #: collector_number, source, price_type), so an alias for it resolves to one row
@@ -327,6 +328,9 @@ def _compile_comparison(node: ComparisonNode, ctx: CompiledQuery) -> tuple[str, 
             return f"({' AND '.join(conditions)})", params
         return "1=1", []
 
+    if kw == "frame":
+        return _compile_frame(op, val)
+
     # --- Collection-specific: status ---
     if kw == "status":
         ctx.has_status_filter = True
@@ -392,6 +396,20 @@ def _compile_comparison(node: ComparisonNode, ctx: CompiledQuery) -> tuple[str, 
 
     # Fallback: unsupported keyword, match nothing
     return "1=0 /* unsupported keyword */", []
+
+
+def _compile_frame(op: str, val: str) -> tuple[str, list]:
+    """Compile frame:X, Scryfall's frame edition or one of its frame effects."""
+    lower = val.lower()
+    if lower in _FRAME_EDITIONS:
+        sql, params = "COALESCE(json_extract(p.raw_json, '$.frame'), '') = ?", [lower]
+    else:
+        sql, params = _compile_json_array_contains("COALESCE(p.frame_effects, '')", lower)
+    if op == "!=":
+        return f"NOT ({sql})", params
+    if op in (":", "="):
+        return sql, params
+    return "1=1", []
 
 
 def _compile_cube(op: str, val: str) -> tuple[str, list]:
@@ -705,6 +723,7 @@ _IS_FLAG_MAP = {
     "snow": "p.frame_effects LIKE '%snow%'",
     "lesson": "p.frame_effects LIKE '%lesson%'",
     "miracle": "p.frame_effects LIKE '%miracle%'",
+    "inverted": "p.frame_effects LIKE '%inverted%'",
     # Layout flags
     "split": "p.layout = 'split'",
     "flip": "p.layout = 'flip'",
