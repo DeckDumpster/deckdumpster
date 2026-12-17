@@ -1,5 +1,5 @@
-// lists.js: the index page of decks, cubes, binders, boxes, batches, sets and orders. The address
-// says the kind. Each kind gives its rows, columns, groups, search terms, tile and actions; the page
+// lists.js: the index page of decks, cubes, binders, boxes, batches, sets and orders, and the page
+// of one deck group (its decks, with the group's own actions). The address says the kind. Each kind gives its rows, columns, groups, search terms, tile and actions; the page
 // around them is one. Needs components.js, card-table.js, deck-list.js, the binder and box forms and
 // order-delivery.js.
 (async () => {
@@ -8,9 +8,9 @@
   const byId = id => document.getElementById(id);
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-  const call = async (url, body) => {
-    const res = await fetch(url, body === undefined ? undefined
-      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const call = async (url, body, method = body === undefined ? 'GET' : 'POST') => {
+    const res = await fetch(url, { method, ...(body === undefined ? {}
+      : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
     if (res.ok) return res.json();
     const refusal = await res.json().catch(() => ({}));
     throw new Error(refusal.error || `${url}: HTTP ${res.status}`);
@@ -364,9 +364,24 @@
     },
   };
 
+  // A deck group: its decks in one list, not filed under folders, with the group's own actions.
+  KINDS.group = {
+    ...KINDS.decks,
+    title: 'Group', nav: '/decks', placeholder: 'Search this group (e.g. c:r)',
+    empty: 'No decks in this group yet. A new deck made here is filed in the group.',
+    folder: null,
+    groups: { none: KINDS.decks.groups.none, ...KINDS.decks.groups },
+    actions: () => [{ label: 'New deck', primary: true, onSelect: () => newDeck() }, { label: 'Edit', onSelect: () => editGroup() }],
+    more: [{ label: 'Release all decks…', onSelect: () => releaseGroup() },
+      { label: 'Delete group…', danger: true, onSelect: () => deleteGroup() }],
+    facts: () => [stat(group.decks.length, 'deck'), stat(group.card_count, 'card'), { value: money(group.total_value), label: '' }],
+  };
+
   const path = location.pathname.replace(/\/+$/, '').slice(1);
-  const name = path === 'corner-batches' ? 'batches' : path;
+  const [root, groupId] = path.split('/');
+  const name = root === 'corner-batches' ? 'batches' : root === 'deck-groups' ? 'group' : root;
   const kind = KINDS[name];
+  const groupUrl = `/api/deck-groups/${groupId}`;
 
   document.title = `${kind.title} — deckdumpster`;
   document.querySelector('.site').dataset.current = kind.nav || `/${name}`;
@@ -378,13 +393,14 @@
     ...JSON.parse(localStorage.getItem(key) || '{}'), q: new URLSearchParams(location.search).get('q') || '' };
   const save = () => localStorage.setItem(key, JSON.stringify({ view: S.view, group: S.group, sort: S.sort, dir: S.dir }));
   const open = new Set();
-  let rows = [], deckGroups = [], matched = null;
+  let rows = [], deckGroups = [], matched = null, group = null;
 
   async function load() {
-    const [list, extra] = await Promise.all([call(kind.url),
-      name === 'decks' ? call('/api/deck-groups') : name === 'cubes' ? call('/api/decks') : null]);
-    rows = kind.prepare ? kind.prepare(list) : list;
-    if (name === 'decks') deckGroups = extra;
+    const [list, extra] = await Promise.all([call(name === 'group' ? groupUrl : kind.url),
+      name === 'decks' || name === 'group' ? call('/api/deck-groups') : name === 'cubes' ? call('/api/decks') : null]);
+    if (name === 'group') group = list;
+    rows = name === 'group' ? list.decks : kind.prepare ? kind.prepare(list) : list;
+    if (name === 'decks' || name === 'group') deckGroups = extra;
     // A pack cube's colours are its packs' colours.
     if (name === 'cubes') {
       rows = rows.map(c => {
@@ -508,7 +524,8 @@
     const shown = matched ? rows.filter(r => matched.has(r.id)) : rows;
     byId('tcount').innerHTML = matched ? `<b class="num">${shown.length}</b> of ${rows.length}` : '';
     const main = byId('list');
-    if (!rows.length && !deckGroups.length) {
+    // The decks page lists its empty groups, so a group with no deck is not an empty page there.
+    if (!rows.length && !(kind.folder && deckGroups.length)) {
       const add = kind.actions().find(a => a.primary);
       main.innerHTML = `<div class="empty"><p><b>No ${kind.many} yet.</b></p><p>${kind.empty}</p>${!add ? ''
         : add.href ? `<a class="btn btn-primary" href="${add.href}">${add.label}</a>`
@@ -522,7 +539,13 @@
   }
 
   function drawHeader() {
-    DD.pageHeader(byId('head'), { title: kind.title, stats: rows.length ? kind.facts(rows) : [], actions: kind.actions(), more: kind.more || [] });
+    const head = byId('head');
+    DD.pageHeader(head, { title: group ? group.name : kind.title, crumb: group ? [{ label: 'Decks', href: '/decks' }] : [],
+      stats: group || rows.length ? kind.facts(rows) : [], actions: kind.actions(), more: kind.more || [] });
+    if (!group) return;
+    document.title = `${group.name} — deckdumpster`;
+    head.querySelector('.crumb').append(' /');
+    if (group.description) head.querySelector('.titles').insertAdjacentHTML('beforeend', `<p class="desc">${esc(group.description)}</p>`);
   }
 
   function drawViews() {
@@ -602,18 +625,25 @@
   });
 
   // ── Forms: one sheet for every create ──
-  // submit() does the write and returns where to go; a refusal is said in the form.
-  function formSheet(title, body, button, submit) {
+  // submit() does the write and returns where to go, or nothing to stay and redraw; a refusal is said
+  // in the form.
+  function formSheet(title, body, button, submit, buttonClass = 'btn-primary') {
     const sheet = DD.sheet(`<h2>${title}</h2><form class="form" novalidate>${body}<p class="err" role="alert" hidden></p>
-      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">${button}</button></div></form>`);
+      <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn ${buttonClass}">${button}</button></div></form>`);
     const form = sheet.el.querySelector('form');
     form.addEventListener('submit', async e => {
       e.preventDefault();
-      const save = form.querySelector('.foot .btn-primary'), err = form.querySelector('.err');
+      const save = form.querySelector('.foot button:last-child'), err = form.querySelector('.err');
       err.hidden = true;
       save.disabled = true;
       try {
-        location.href = await submit(form);
+        const to = await submit(form);
+        if (to) {
+          location.href = to;
+        } else {
+          sheet.close();
+          await load();
+        }
       } catch (failure) {
         err.textContent = failure.message;
         err.hidden = false;
@@ -651,6 +681,39 @@
     });
   }
 
+  function editGroup() {
+    formSheet('Edit group', `${field('g-name', 'Name', 'required')}
+      <div class="form-group"><label for="g-description">Description</label><textarea id="g-description"></textarea></div>
+      ${field('g-format', 'Format label (optional)', 'placeholder="Jumpstart"')}`,
+    'Save', async () => {
+      await call(groupUrl, { name: byId('g-name').value, description: value('g-description'), format: value('g-format') }, 'PUT');
+    });
+    byId('g-name').value = group.name;
+    byId('g-description').value = group.description || '';
+    byId('g-format').value = group.format || '';
+  }
+
+  function releaseGroup() {
+    const decks = count(group.decks.length, 'deck');
+    formSheet('Release all decks?', `<p>Every deck in ${esc(group.name)} gives up its cards, which go back to the collection:
+      ${decks}, ${count(group.card_count, 'card')}. Each deck keeps its list, so it can be built again.</p>`,
+    `Release ${decks}`, async () => {
+      await call(`${groupUrl}/release`, {});
+    });
+  }
+
+  function deleteGroup() {
+    const decks = count(group.decks.length, 'deck');
+    const choice = (mode, label, hint) => `<label class="choice"><input type="radio" name="del-mode" value="${mode}"${mode === 'ungroup' ? ' checked' : ''}>
+      <span>${label}</span><small>${hint}</small></label>`;
+    formSheet(`Delete ${esc(group.name)}?`, `${choice('ungroup', 'Keep the decks', `${decks} stay, ungrouped, with their cards.`)}
+      ${choice('delete_decks', 'Delete the decks too', `${decks} are deleted; their cards go back to the collection.`)}`,
+    'Delete group', async form => {
+      await call(`${groupUrl}?decks=${new FormData(form).get('del-mode')}`, undefined, 'DELETE');
+      return '/decks';
+    }, 'btn-danger');
+  }
+
   // A blank deck, or one imported from a preconstructed or Jumpstart decklist.
   function newDeck() {
     let mode = 'blank', state = 'idea', chosen = null, listed = [];
@@ -673,8 +736,11 @@
       }
       const made = await call('/api/precons/import', { set_code: need(value('f-set'), 'Pick a set and a deck'),
         deck_name: need(chosen, 'Pick a set and a deck'), custom_name: value('f-custom'), ...where });
+      // The import takes no group, so a deck made on a group's page is filed there after.
+      if (group) await call(`/api/decks/${made.deck.id}`, { deck_group: group.name }, 'PUT');
       return `/decks/${made.deck.id}`;
     });
+    if (group) byId('f-group').value = group.name;
     const form = sheet.el.querySelector('form');
     const save = form.querySelector('.foot .btn-primary');
     const preview = byId('f-preview'), variations = byId('f-variations');
@@ -797,7 +863,13 @@
   input.placeholder = kind.placeholder;
   input.value = S.q;
   drawViews();
-  await load();
+  try {
+    await load();
+  } catch (failure) {
+    // A group that is gone, or was never there, says so where its decks would be.
+    byId('list').innerHTML = `<div class="empty"><p>${esc(failure.message)}</p><a class="btn" href="/decks">All decks</a></div>`;
+    throw failure;
+  }
 
   // /cubes?set=<code> (a set page's "Build a set cube") opens New cube on that set's rule.
   const fromSet = name === 'cubes' && new URLSearchParams(location.search).get('set');
