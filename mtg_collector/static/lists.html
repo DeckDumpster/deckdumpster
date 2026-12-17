@@ -32,8 +32,10 @@
 .lead .ss { font-size: var(--text-xl); }
 .lead .swatch { width: 22px; height: 28px; border-radius: var(--radius-sm); border: 1px solid var(--border); }
 .lead .nocol { font-size: var(--text-xs); }
+/* Colours: room for all five on every row, so the names line up. A phone stacks them, three over two. */
+.ctable .lead.pips { width: 112px; }
 .ctable .c-name .loc { font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
-@media (max-width: 599px) { .ctable .lead { width: 40px; } .ctable .lead .ms:nth-child(n+3) { display: none; } }
+@media (max-width: 599px) { .ctable .lead { width: 40px; } .ctable .lead.pips { width: 52px; flex-wrap: wrap; align-content: center; } .ctable .lead.pips .ms { font-size: var(--text-xs); } }
 @media (max-width: 599px) { .ctable .c-name .loc { display: none; } .ctable .tgroup h2 { flex-wrap: wrap; } }
 .ctable .c-notes { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctable .c-changed, .ctable .c-made { color: var(--text-muted); font-variant-numeric: tabular-nums; }
