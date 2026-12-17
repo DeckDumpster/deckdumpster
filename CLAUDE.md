@@ -607,6 +607,10 @@ The four list reads (`/api/{decks,cubes,binders,boxes}?q=` and `list_*(q=…)`) 
 `db/container_search.py` holds the one query language and each kind's terms, applied by each repository's
 `list_all`. A new term goes there and into its tool's description.
 
+`DeckRepository.record_commander` is the one rule that records a commander: from the deck's
+commander zone, else from its stored precon list, when the deck holds that one card, and never over
+a recorded one. Every writer that puts a card in the commander zone calls it, as does precon import.
+
 ### Binder and box pages
 `/binders/:id` and `/boxes/:id` are one page, `static/container-page.js`, on the design system and
 built from the shared page and card parts, with its own layout in `container-page.css` (tokens only).
