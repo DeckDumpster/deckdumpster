@@ -5,7 +5,7 @@ involves:
   - '"All" link in the selection bar to select all cards'
   - '"Add to Deck" button in the selection bar opens assign-deck overlay'
   - '"New Deck..." option at the end of the assign-deck-select dropdown'
-  - prompt dialog auto-accepts with "Test View"
+  - the page asks for the name in its own sheet (#ask-field); type "Test View" and press Create
   - after assignment the overlay closes
 fixture_data:
   search_term: "Ruby Medallion"
@@ -13,5 +13,5 @@ notes: >
   Search for "Ruby Medallion" (MH3 295, unassigned). Open the more
   menu and click "Toggle Multi-Select". Check the card's checkbox. Click
   "Add to Deck" in the selection bar. In the assign-deck overlay, select
-  "New Deck..." from the dropdown — the prompt auto-accepts with "Test View".
+  "New Deck..." from the dropdown — name it "Test View" in the sheet that asks, and press Create.
   Click "Add". The overlay should close.

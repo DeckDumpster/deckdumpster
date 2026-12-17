@@ -2,14 +2,14 @@ start_page: /collection
 involves:
   - "search input #search-input with placeholder 'Search (e.g. t:creature c:r mv>=3)'"
   - "clear button #search-clear (× character) inside the search input"
-  - "collection table .collection-table with card rows"
+  - "collection table #vtbody .trow with card rows"
   - "status text #status showing card count"
 fixture_data:
   search_term: "Scrawling"
   search_match: "Scrawling Crawler"
   total_cards_label: "45 cards"
 notes: >
-  Navigate to /collection. Wait for .collection-table.
+  Navigate to /collection. Wait for #vtbody .trow.
   Type "Scrawling" into the search input via fill_by_placeholder.
   Wait for "Scrawling Crawler" text to confirm the filtered fetch finished.
   Assert #search-clear is visible (it has CSS .search-clear { display: none }

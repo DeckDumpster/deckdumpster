@@ -1,10 +1,10 @@
 start_page: /collection
 involves:
   - "result count text in header (#status), e.g. '45 cards, $10.46'"
-  - "stats modal overlay #stats-modal-overlay (gains .active when open)"
+  - "stats modal overlay #stats-modal-content "
   - "'Growth over time' section title inside #stats-modal-content"
   - "growth chart wrapper #growth-chart-wrap"
-  - "Chart.js canvas #growth-chart-canvas"
+  - "the chart's SVGs, #growth-chart svg"
   - ".growth-empty placeholder shown when the series is empty"
 fixture_data:
   demo_cards: 45
@@ -31,9 +31,9 @@ notes: >
   normal and foil price_type, plus some cardkingdom buylist_normal rows
   that the endpoint must ignore.
 
-  Then navigate to /collection, wait for .collection-table, click #status
-  to open the modal, wait for #stats-modal-overlay.active, and confirm
-  "Growth over time" is present, #growth-chart-canvas is visible, and the
+  Then navigate to /collection, wait for #vtbody .trow, click #status
+  to open the modal, wait for #stats-modal-content, and confirm
+  "Growth over time" is present, #growth-chart svg is visible, and the
   text "No acquisition history for the current filter" is absent.
   With this seed the full history is 121 days (counts 1 -> 45, TCG
   7.00 -> 837.00), and the 3M window the chart opens on is the last 91 of

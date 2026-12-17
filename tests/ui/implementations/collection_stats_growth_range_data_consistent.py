@@ -55,7 +55,7 @@ sh.commit()
 # exact day it diverged.
 _READ_SERIES = """
 (() => {
-  const c = Chart.getChart('growth-chart-canvas');
+  const c = (s => s && {data: {datasets: [s.counts, s.tcg_values].map(v => ({data: s.dates.map((x, i) => ({x, y: v[i]}))}))}})(document.getElementById('growth-chart')?.series);
   if (!c) return null;
   const n = c.data.datasets[0].data;
   const v = c.data.datasets[1].data;
@@ -70,7 +70,7 @@ def _select_range(harness, data_range, expected_points):
         f"#growth-range-pills .price-range-pill[data-range='{data_range}']"
     )
     harness.page.wait_for_function(
-        "(n) => { const c = Chart.getChart('growth-chart-canvas');"
+        "(n) => { const c = (s => s && {data: {datasets: [s.counts, s.tcg_values].map(v => ({data: s.dates.map((x, i) => ({x, y: v[i]}))}))}})(document.getElementById('growth-chart')?.series);"
         "         return c && c.data.datasets[0].data.length === n; }",
         arg=expected_points,
         timeout=15_000,
@@ -82,21 +82,21 @@ def steps(harness):
     harness.db_exec(_SEED)
 
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=15_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15_000)
     harness.wait_for_text("45 cards", timeout=15_000)
 
     harness.click_by_selector("#status")
-    harness.wait_for_visible("#stats-modal-overlay.active", timeout=10_000)
-    harness.wait_for_visible("#growth-chart-canvas", timeout=15_000)
+    harness.wait_for_visible("#stats-modal-content", timeout=10_000)
+    harness.wait_for_visible("#growth-chart svg", timeout=15_000)
 
     # Opens on 3M: 90-day window, 91 inclusive days.
     harness.page.wait_for_function(
-        "() => { const c = Chart.getChart('growth-chart-canvas');"
+        "() => { const c = (s => s && {data: {datasets: [s.counts, s.tcg_values].map(v => ({data: s.dates.map((x, i) => ({x, y: v[i]}))}))}})(document.getElementById('growth-chart')?.series);"
         "        return c && c.data.datasets[0].data.length === 91; }",
         timeout=15_000,
     )
     three_month = harness.page.evaluate(_READ_SERIES)
-    assert three_month is not None, "Chart.js never instantiated the growth chart"
+    assert three_month is not None, "the growth chart never drew"
     harness.screenshot("opened_on_3m")
 
     # The window opens on a carried-in position, not from scratch: the cards

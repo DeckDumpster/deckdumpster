@@ -9,8 +9,8 @@ using virtual scrolling (only visible rows in the DOM).
 def steps(harness):
     # Navigate to collection page (default table view)
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=5_000)
-    harness.wait_for_visible("#vtbody tr[data-idx]", timeout=5_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=5_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=5_000)
 
     # Verify column headers are present
     harness.assert_text_present("Card")
@@ -19,7 +19,7 @@ def steps(harness):
     harness.assert_text_present("Set")
 
     # Verify card data rows are rendered
-    harness.assert_visible(".card-name")
-    harness.assert_visible(".card-thumb")
+    harness.assert_visible(".ctable .nm")
+    harness.assert_visible(".ctable .thumb")
 
     harness.screenshot("final_state")

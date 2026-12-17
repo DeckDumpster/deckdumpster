@@ -10,16 +10,13 @@ and not used by any other test.
 def steps(harness):
     # Search for an unassigned card.
     harness.fill_by_placeholder("Search (e.g. t:creature c:r mv>=3)", "Orazca")
-    # Wait for search results to render.
-    harness.wait_for_visible("tr[data-idx]")
-    # Switch to grid view so we can click the card directly.
+    harness.wait_for_visible("#vtbody .trow")
     harness.click_by_selector("#view-grid-btn")
-    # Click the card in grid view.
-    harness.click_by_selector(".sheet-card[data-idx]")
-    # Wait for modal to appear.
-    harness.wait_for_visible(".card-modal-overlay.active", timeout=5_000)
-    # Wait for the binder dropdown to appear (copies section loads async).
-    harness.wait_for_visible("select.copy-add-to-binder", timeout=5_000)
-    # Assign to Trade Binder using the dropdown.
+    # Open the card sheet, then the copy sheet of the free copy, where it is filed from.
+    harness.click_by_selector("#vgrid .tile >> nth=0")
+    harness.wait_for_visible(".cardsheet", timeout=5_000)
+    harness.click_by_selector(".copyrow:has(.where.free) >> nth=0")
+    harness.click_by_selector(".copysheet [data-act='move']")
     harness.select_by_label("select.copy-add-to-binder", "Trade Binder")
+    harness.wait_for_text("Trade Binder", timeout=5_000)
     harness.screenshot("final_state")

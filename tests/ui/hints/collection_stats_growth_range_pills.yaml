@@ -1,7 +1,7 @@
 start_page: /collection
 involves:
   - "result count text in header (#status)"
-  - "stats modal overlay #stats-modal-overlay"
+  - "stats modal overlay #stats-modal-content"
   - "range pill container #growth-range-pills"
   - "pill buttons .price-range-pill with data-range 30/90/180/365/0"
   - "'.active' marks the selected pill, '.disabled' marks unavailable ranges"
@@ -30,5 +30,5 @@ notes: >
   &range=0; narrowing is sliced from the payload already held and never hits
   the network. To assert the chart actually redrew, wait on the Chart.js
   dataset length rather than on the pill class:
-  page.wait_for_function("() => Chart.getChart('growth-chart-canvas')
+  page.wait_for_function("() => Chart.getChart('growth-chart')
   .data.datasets[0].data.length === 121").

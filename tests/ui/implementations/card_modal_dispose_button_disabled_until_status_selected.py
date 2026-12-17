@@ -1,9 +1,8 @@
 """
 Hand-written implementation for card_modal_dispose_button_disabled_until_status_selected.
 
-Opens a card modal via grid view, asserts the Dispose button is
-disabled by default, picks a disposition, and asserts the button
-becomes enabled.
+Opens a card sheet via grid view and one of its copies. No disposal can be made until a
+status has been chosen from the copy's Status menu; choosing one offers the button.
 """
 
 
@@ -12,18 +11,15 @@ def steps(harness):
     # Grid view is the stable click path — clicking table rows can hit
     # header-filter cells in Playwright (see project memory).
     harness.click_by_selector("#view-grid-btn")
-    harness.wait_for_visible(".sheet-card[data-idx='0']")
+    harness.wait_for_visible("#vgrid .tile[data-i='0']")
 
-    # Open the card modal.
-    harness.click_by_selector(".sheet-card[data-idx='0']")
-    # The copies section is fetched lazily; wait for the dispose UI to
-    # land.
-    harness.wait_for_visible(".dispose-btn", timeout=5_000)
-
-    # Default state: button is rendered with the disabled attribute.
-    harness.assert_visible(".dispose-btn[disabled]")
-
-    # Pick a disposition — the change handler enables the button.
-    harness.select_by_label(".dispose-select", "Sold")
+    # Open the card sheet.
+    harness.click_by_selector("#vgrid .tile[data-i='0']")
+    # Its copies are listed in the sheet; open the first.
+    harness.click_by_selector(".copyrow >> nth=0")
+    # No disposal can be made until a status has been chosen.
+    harness.assert_element_count(".dispose-btn", 0)
+    harness.click_by_selector(".copysheet [data-act='status']")
+    harness.click_by_selector("[role=menuitem] >> text=/sold/i")
     harness.assert_visible(".dispose-btn:not([disabled])")
     harness.screenshot("final_state")

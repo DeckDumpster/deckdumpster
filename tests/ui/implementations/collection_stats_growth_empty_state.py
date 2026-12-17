@@ -9,7 +9,7 @@ the rest of the stats modal still renders. No seeding required.
 
 def steps(harness):
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=15_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15_000)
     harness.wait_for_text("45 cards", timeout=15_000)
 
     # is:unowned flips the query to a LEFT JOIN against printings. Unowned rows
@@ -22,13 +22,13 @@ def steps(harness):
     harness.screenshot("unowned_filter")
 
     harness.click_by_selector("#status")
-    harness.wait_for_visible("#stats-modal-overlay.active", timeout=10_000)
+    harness.wait_for_visible("#stats-modal-content", timeout=10_000)
 
     # The growth section renders its placeholder rather than a chart.
     harness.assert_text_present("Growth over time")
-    harness.wait_for_visible("#growth-chart-wrap .growth-empty", timeout=10_000)
+    harness.wait_for_visible("#growth-chart .growth-empty", timeout=10_000)
     harness.assert_text_present("No acquisition history for the current filter")
-    harness.assert_hidden("#growth-chart-canvas")
+    harness.assert_element_count("#growth-chart svg", 0)
 
     # The empty state is scoped to the chart — the rest of the modal is intact.
     harness.assert_text_present("Entries (rows)")

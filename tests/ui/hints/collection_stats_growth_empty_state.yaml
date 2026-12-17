@@ -2,7 +2,7 @@ start_page: /collection
 involves:
   - "search input, placeholder 'Search (e.g. t:creature c:r mv>=3)'"
   - "result count text in header (#status)"
-  - "stats modal overlay #stats-modal-overlay"
+  - "stats modal overlay #stats-modal-content"
   - ".growth-empty placeholder div inside #growth-chart-wrap"
 fixture_data:
   unowned_results: 7603
@@ -19,7 +19,7 @@ notes: >
   qty 0, so updateStatusText() falls back to counting rows and switches the
   noun: the status reads "7,603 results", NOT "7,603 cards". Assert on the
   noun rather than the number so the test survives fixture regeneration.
-  Click #status, wait for #stats-modal-overlay.active, then assert
+  Click #status, wait for #stats-modal-content, then assert
   .growth-empty is visible, the message text is present, and
-  #growth-chart-canvas is NOT attached. The Counts section still renders, so
+  #growth-chart svg is NOT attached. The Counts section still renders, so
   "Entries (rows)" remains present — the empty state is scoped to the chart.

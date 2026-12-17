@@ -1,10 +1,10 @@
 start_page: /collection
 involves:
   - "result count text in header (#status)"
-  - "stats modal overlay #stats-modal-overlay"
+  - "stats modal overlay #stats-modal-content"
   - "range pill container #growth-range-pills"
   - "'.active' marks the selected pill, '.disabled' marks unavailable ranges"
-  - "Chart.js canvas #growth-chart-canvas"
+  - "the chart's SVGs, #growth-chart svg"
 fixture_data:
   seeded_span_days: 20
   disabled_pills: 4

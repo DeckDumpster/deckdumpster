@@ -17,18 +17,18 @@ def steps(harness):
     harness.click_by_selector("#view-table-btn")
 
     # Wait for table to render
-    harness.wait_for_visible(".collection-table")
+    harness.wait_for_visible("#vtbody .trow")
 
     # Verify thumbnails render (card-thumb img inside the table)
-    harness.assert_visible(".collection-table .card-thumb")
+    harness.assert_visible(".ctable .thumb")
 
     # Verify set icons render (keyrune ss icon)
-    harness.assert_visible(".collection-table .set-cell .ss")
+    harness.assert_visible(".ctable .c-set .ss")
 
     # Verify mana symbols render (mana-font ms icon, not raw text)
-    harness.assert_visible(".collection-table .mana-cost .ms")
+    harness.assert_visible(".ctable .c-mana .ms")
 
     # Verify card-cell structure exists
-    harness.assert_visible(".collection-table .card-cell")
+    harness.assert_visible(".ctable .c-name")
 
     harness.screenshot("final_state")

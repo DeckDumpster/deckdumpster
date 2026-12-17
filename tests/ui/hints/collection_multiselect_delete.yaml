@@ -1,15 +1,15 @@
 start_page: /collection
 involves:
   - "more menu button #more-menu-btn"
-  - "toggle multi-select button #toggle-multiselect-btn"
+  - "toggle multi-select button the Select cards menu item"
   - "selection bar #selection-bar with count #sel-count"
-  - "row checkboxes input.row-sel-cb"
+  - "row checkboxes [data-pick]"
   - "delete button #sel-delete-btn"
   - "browser confirm dialog (auto-accepted by harness)"
 fixture_data:
   search_term: "Orazca Puzzle-Door"
 notes: >
   Search for "Orazca Puzzle-Door" (its one copy is held by no deck or cube). Open the more menu
-  via #more-menu-btn and click #toggle-multiselect-btn. Check the card's
+  via #more-menu-btn and click the Select cards menu item. Check the card's
   checkbox. Click #sel-delete-btn. Confirm dialog is auto-accepted.
   Card is removed from the collection.

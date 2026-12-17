@@ -53,26 +53,26 @@ def steps(harness):
     harness.db_exec(_SEED)
 
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=15_000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15_000)
     harness.wait_for_text("45 cards", timeout=15_000)
 
     harness.click_by_selector("#status")
-    harness.wait_for_visible("#stats-modal-overlay.active", timeout=10_000)
-    harness.wait_for_visible("#growth-chart-canvas", timeout=15_000)
+    harness.wait_for_visible("#stats-modal-content", timeout=10_000)
+    harness.wait_for_visible("#growth-chart svg", timeout=15_000)
 
     # Every finite range exceeds the seeded span, so only ALL is selectable.
-    harness.assert_element_count("#growth-range-pills .price-range-pill.disabled", 4)
+    harness.assert_element_count("#growth-range-pills .price-range-pill[disabled]", 4)
     harness.assert_element_count(
-        "#growth-range-pills .price-range-pill:not(.disabled)", 1
+        "#growth-range-pills .price-range-pill:not([disabled])", 1
     )
 
     # The selected pill is ALL, not the greyed-out 3M default.
-    harness.assert_visible("#growth-range-pills .price-range-pill.active[data-range='0']")
-    harness.assert_element_count("#growth-range-pills .price-range-pill.active", 1)
+    harness.assert_visible("#growth-range-pills .price-range-pill[aria-pressed='true'][data-range='0']")
+    harness.assert_element_count("#growth-range-pills .price-range-pill[aria-pressed='true']", 1)
 
     # A disabled pill is never the selected one.
     harness.assert_element_count(
-        "#growth-range-pills .price-range-pill.active.disabled", 0
+        "#growth-range-pills .price-range-pill[aria-pressed='true'][disabled]", 0
     )
     harness.screenshot("opens_on_all")
 
@@ -81,7 +81,7 @@ def steps(harness):
     harness.assert_text_absent("Failed to load growth history")
     chart = harness.page.evaluate(
         "(() => {"
-        "  const c = Chart.getChart('growth-chart-canvas');"
+        "  const c = (s => s && {data: {datasets: [s.counts, s.tcg_values].map(v => ({data: s.dates.map((x, i) => ({x, y: v[i]}))}))}})(document.getElementById('growth-chart')?.series);"
         "  if (!c) return null;"
         "  const ys = i => c.data.datasets[i].data.map(p => Number(p.y));"
         "  return {points: c.data.datasets[0].data.length,"
@@ -89,7 +89,7 @@ def steps(harness):
         "          maxValue: Math.max(...ys(1))};"
         "})()"
     )
-    assert chart is not None, "Chart.js never instantiated the growth chart"
+    assert chart is not None, "the growth chart never drew"
     assert chart["points"] == 21, (
         f"expected the full 21-day history, got {chart['points']}"
     )

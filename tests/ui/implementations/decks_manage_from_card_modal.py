@@ -9,14 +9,13 @@ Uses Cathar Commando (FDN 139) which is owned and unassigned in the fixture.
 def steps(harness):
     # Search for an unassigned owned card.
     harness.fill_by_placeholder("Search (e.g. t:creature c:r mv>=3)", "Cathar Commando")
-    # Wait for results and switch to grid view.
-    harness.wait_for_visible("tr[data-idx]")
+    harness.wait_for_visible("#vtbody .trow")
     harness.click_by_selector("#view-grid-btn")
-    # Click the card in grid view.
-    harness.click_by_selector(".sheet-card[data-idx]")
-    # Wait for modal and copies to load.
-    harness.wait_for_visible(".card-modal-overlay.active", timeout=5_000)
-    harness.wait_for_visible("select.copy-add-to-deck", timeout=5_000)
-    # Assign to Bolt Tribal deck using the dropdown.
+    # Open the card sheet, then the copy sheet of the free copy, where it is filed from.
+    harness.click_by_selector("#vgrid .tile >> nth=0")
+    harness.wait_for_visible(".cardsheet", timeout=5_000)
+    harness.click_by_selector(".copyrow:has(.where.free) >> nth=0")
+    harness.click_by_selector(".copysheet [data-act='move']")
     harness.select_by_label("select.copy-add-to-deck", "Bolt Tribal")
+    harness.wait_for_text("Bolt Tribal", timeout=5_000)
     harness.screenshot("final_state")

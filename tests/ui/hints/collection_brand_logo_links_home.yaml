@@ -1,10 +1,10 @@
 start_page: /collection
 involves:
-  - 'brand logo link (a.brand-logo) immediately left of the search input'
+  - 'brand logo link (.site a.brand) immediately left of the search input'
   - 'card-stack SVG icon inside the brand logo'
   - "the home page's #value as the navigation target marker"
 notes: >
   Start on /collection. Wait for the search input to be ready, then
-  assert the brand logo (a.brand-logo) is visible. Click it. The
+  assert the brand logo (.site a.brand) is visible. Click it. The
   browser should navigate to the homepage; wait for the homepage's
   #value to confirm we landed there.

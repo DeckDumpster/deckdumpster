@@ -177,4 +177,8 @@
 /* foil sheen: a data effect laid over foil card images (the site's own rainbow wash) */
 :root {
   --foil-sheen: repeating-linear-gradient(135deg, #ff000014, #ffa50014 5%, #ffff0014 10%, #00c80014 15%, #008cff14 20%, #8200ff14 25%, #ff000014 30%);
+  /* a card's flag on its row: the design source's size and padding, and the stronger rainbow of the foil one */
+  --tag-size: 11px;
+  --tag-pad: 5px;
+  --foil-tag: linear-gradient(120deg, #ff8a8a55, #ffe08a55, #8affc155, #8ab4ff55, #d48aff55);
 }

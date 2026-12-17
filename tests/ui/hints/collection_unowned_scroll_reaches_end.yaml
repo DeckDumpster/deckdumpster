@@ -1,6 +1,6 @@
 start_page: /collection?q=is%3Aunowned
 involves:
-  - 'virtual scroll body (#vtbody) with tr[data-idx] rows'
+  - 'virtual scroll body (#vtbody) with #vtbody .trow rows'
   - 'placeholder rows carrying data-pending="1" while their page is in flight'
   - 'status text (#status)'
 fixture_data:

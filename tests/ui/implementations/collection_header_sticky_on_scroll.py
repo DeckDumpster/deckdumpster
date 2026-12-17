@@ -12,7 +12,7 @@ def steps(harness):
     # start_page: /collection — auto-navigated by test runner.
     harness.wait_for_visible("#search-input")
     # Wait for the table body to populate so scrolling has somewhere to go.
-    harness.wait_for_visible(".layout #main")
+    harness.wait_for_visible("#vtbody .trow")
 
     # Scroll down several times to drive scrollY meaningfully positive.
     # harness.scroll("down") uses mouse wheel delta 500.
@@ -21,7 +21,7 @@ def steps(harness):
 
     # Read scroll position and header bounding rect from the live page.
     state = harness.page.evaluate("""() => {
-      const header = document.querySelector('.page-bar');
+      const header = document.querySelector('.site');
       const rect = header.getBoundingClientRect();
       return { scrollY: window.scrollY, headerTop: rect.top, headerVisible: rect.bottom > 0 };
     }""")
@@ -36,8 +36,8 @@ def steps(harness):
     assert state["headerVisible"], "Header bounding rect has zero height — something is very wrong."
 
     # Sanity: key header elements are still visible to the user after scroll.
-    harness.assert_visible("a.brand-logo")
+    harness.assert_visible(".site a.brand")
     harness.assert_visible("#search-input")
-    harness.assert_visible("a.syntax-help-btn")
+    harness.assert_visible("#syntax-help-btn")
 
     harness.screenshot("final_state")

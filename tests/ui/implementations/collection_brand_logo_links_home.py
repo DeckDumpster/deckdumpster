@@ -12,11 +12,11 @@ def steps(harness):
     harness.wait_for_visible("#search-input")
 
     # Brand logo sits immediately left of the search box.
-    harness.assert_visible("a.brand-logo")
-    harness.assert_visible("a.brand-logo[href='/']")
+    harness.assert_visible(".site a.brand")
+    harness.assert_visible(".site a.brand[href='/']")
 
     # Clicking the logo navigates to the homepage.
-    harness.click_by_selector("a.brand-logo")
+    harness.click_by_selector(".site a.brand")
     harness.wait_for_visible("main.home #value")
 
     harness.screenshot("final_state")

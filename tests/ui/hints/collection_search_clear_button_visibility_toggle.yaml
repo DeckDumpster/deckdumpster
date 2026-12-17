@@ -2,13 +2,13 @@ start_page: /collection
 involves:
   - "search input #search-input"
   - "clear button #search-clear inside the search input"
-  - "collection table .collection-table"
+  - "collection table #vtbody .trow"
 fixture_data:
   search_term: "Scrawling"
   search_match: "Scrawling Crawler"
   total_cards_label: "45 cards"
 notes: >
-  Navigate to /collection and wait for .collection-table.
+  Navigate to /collection and wait for #vtbody .trow.
   Initial state: input is empty, so #search-clear should be hidden
   (display: none — assert_hidden works because the element lacks the
   .visible class).
