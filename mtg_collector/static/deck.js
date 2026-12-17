@@ -258,9 +258,7 @@
     return ctl.resolve([S.edit ? 'step' : 'qty', 'name', 'type', 'mana', ...(planned ? ['standing'] : []), ...(inZones().length > 1 ? ['zone'] : []), 'set', 'cn', 'price',
       ...(S.edit && !phone.matches ? ['ctl'] : [])], OWN_COLUMNS);
   }
-  // The phone has no quantity column, so a line of more than one carries its count as a tag there.
-  const tags = c => (c.qty > 1 && !c.basicsRow ? `<span class="tag only-phone num">${c.qty}×</span>` : '')
-    + (c.finish === 'foil' ? '<span class="tag foil" title="Foil" data-q="is:foil">F</span>' : c.finish === 'etched' ? '<span class="tag foil" title="Etched" data-q="is:etched">E</span>' : '');
+  const tags = c => (c.finish === 'foil' ? '<span class="tag foil" title="Foil" data-q="is:foil">F</span>' : c.finish === 'etched' ? '<span class="tag foil" title="Etched" data-q="is:etched">E</span>' : '');
   const sum = rows => rows.reduce((s, c) => s + c.qty, 0);
 
   // The commander first, then the mainboard by the chosen grouping, then the sideboard;

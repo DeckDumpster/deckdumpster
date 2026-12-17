@@ -254,6 +254,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .c-name { display: flex; gap: var(--space-3); align-items: center; align-self: stretch; padding: var(--space-1) 0; }
 .ctable .thumb { position: relative; flex: none; align-self: stretch; width: 146px; min-height: 44px; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); }
 .ctable .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.ctable .thumb .q { position: absolute; top: var(--space-1); right: var(--space-1); }
+@media (min-width: 600px) { .ctable .q.q-phone { display: none; } }
 .ctable .c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ctable .c-name .line1 { display: flex; gap: var(--space-1); align-items: center; min-width: 0; }
 .ctable .c-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }

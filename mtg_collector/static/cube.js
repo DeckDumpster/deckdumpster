@@ -296,7 +296,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     step: { label: 'In cube', w: '92px', nosort: true, cell: c => (editable(c) ? stepper(c) : `<span class="num">${c.qty}</span>`) },
     // On a tablet and a phone the standing leaves the table for a line under the name.
     standing: { label: 'Standing', w: '148px', cell: standing,
-      under: c => (c.extra || c.basicsRow ? '' : [c.qty > 1 ? `<span class="num">${c.qty}×</span>` : '', chip(c)].filter(Boolean).join(' ')) },
+      under: c => (c.extra || c.basicsRow ? '' : chip(c)) },
     set: { cell: printed('set') }, cn: { cell: printed('cn') }, price: { cell: printed('price') },
     printing: { label: 'Printing', w: '120px', nosort: true,
       cell: c => (editable(c) ? `<button type="button" class="btn btn-ghost" data-swap title="Preferred printing of ${esc(c.name)}">${esc(preferred(c))} ▾</button>` : '') },
