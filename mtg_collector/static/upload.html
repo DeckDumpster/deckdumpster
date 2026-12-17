@@ -2,437 +2,82 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Upload - Card Ingest</title>
-<link rel="stylesheet" href="/static/site-header.css">
+<title>deckdumpster — add photos</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  min-height: 100vh;
-}
-.page-bar {
-  background: #16213e;
-  padding: 10px 16px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border-bottom: 2px solid #0f3460;
-}
-.page-bar h2 { font-size: 1.1rem; color: #e94560; }
-.page-bar a { color: #888; text-decoration: none; font-size: 0.8rem; }
-.page-bar a:hover { color: #e94560; }
-
-button {
-  padding: 8px 16px;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-  background: #e94560;
-  border-color: #e94560;
-  color: #fff;
-  font-weight: 600;
-  cursor: pointer;
-  font-size: 0.9rem;
-}
-button:hover { background: #c73651; }
-button:disabled { opacity: 0.5; cursor: not-allowed; }
-button.secondary { background: #333; border-color: #555; }
-button.secondary:hover { background: #444; }
-button.danger { background: #c62828; border-color: #c62828; }
-button.danger:hover { background: #b71c1c; }
-
-#camera-view {
-  margin: 8px;
-  background: #0d1117;
-  border: 1px solid #0f3460;
-  border-radius: 8px;
-  overflow: hidden;
-  position: relative;
-}
-#camera-view video {
-  width: 100%;
-  max-height: 55vh;
-  object-fit: cover;
-  display: block;
-}
-#camera-view .camera-controls {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
-  padding: 8px;
-  background: rgba(0,0,0,0.5);
-}
-#camera-view .camera-controls button {
-  padding: 15px 30px;
-  font-size: 1.4rem;
-}
-#camera-view canvas { display: none; }
-#camera-view .photo-count {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  background: rgba(0,0,0,0.6);
-  color: #4caf50;
-  padding: 4px 10px;
-  border-radius: 12px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  display: none;
-}
-
-#camera-placeholder {
-  text-align: center;
-  padding: 40px 24px;
-}
-#camera-placeholder button {
-  padding: 14px 32px;
-  font-size: 1.1rem;
-}
-
-#drop-zone {
-  border: 2px dashed #0f3460;
-  border-radius: 8px;
-  padding: 16px;
-  text-align: center;
-  margin: 8px;
-  cursor: pointer;
-  transition: border-color 0.2s, background 0.2s;
-  font-size: 0.85rem;
-}
-#drop-zone.dragover {
-  border-color: #e94560;
-  background: rgba(233, 69, 96, 0.05);
-}
-#drop-zone span { color: #666; }
-
-#set-hint {
-  display: block;
-  width: calc(100% - 16px);
-  margin: 8px;
-  padding: 8px 12px;
-  background: #16213e;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-  color: #e0e0e0;
-  font-size: 0.85rem;
-  outline: none;
-}
-#set-hint:focus { border-color: #e94560; }
-#set-hint::placeholder { color: #555; }
-
-#image-list {
-  margin: 8px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-  gap: 8px;
-}
-.image-card {
-  background: #16213e;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-  overflow: hidden;
-  position: relative;
-}
-.image-card img {
-  width: 100%;
-  height: 80px;
-  object-fit: cover;
-}
-.image-card .info {
-  padding: 4px 6px;
-  font-size: 0.7rem;
-  color: #888;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.image-card .delete-btn {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  background: rgba(0,0,0,0.6);
-  border: none;
-  color: #e94560;
-  font-size: 0.9rem;
-  cursor: pointer;
-  border-radius: 4px;
-  padding: 1px 5px;
-  line-height: 1;
-}
-.image-card .delete-btn:hover { background: rgba(0,0,0,0.8); }
-
-.actions {
-  margin: 8px;
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-.actions .count { font-size: 0.85rem; color: #888; }
-
-.spinner {
-  display: inline-block;
-  width: 14px; height: 14px;
-  border: 2px solid #555;
-  border-top-color: #e94560;
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
-  vertical-align: middle;
-  margin-right: 6px;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
-@media (max-width: 600px) {
-  .page-bar { padding: 10px 12px; flex-wrap: wrap; }
-  #camera-view .camera-controls { flex-wrap: wrap; }
-  #camera-view .camera-controls button { padding: 10px 18px; font-size: 1.1rem; }
-  .actions { flex-wrap: wrap; }
+/* Page layout only, in tokens: the camera and file drop beside the photos added. */
+.up { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-4); padding: 0 var(--space-4) var(--space-12); align-items: start; }
+.capture { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); display: grid; gap: var(--space-3); }
+.drop { border: 2px dashed var(--border); border-radius: var(--radius); min-height: 260px; display: grid; place-items: center; text-align: center; padding: var(--space-6); color: var(--text-muted); cursor: pointer; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.drop b { color: var(--text); }
+.drop .btns { display: flex; gap: var(--space-2); justify-content: center; margin-top: var(--space-3); flex-wrap: wrap; }
+.only-phone { display: none; }
+.viewfinder { position: relative; border-radius: var(--radius); overflow: hidden; background: var(--camera); aspect-ratio: 3 / 4; max-height: 70vh; margin: 0 auto; width: 100%; }
+.viewfinder video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.viewfinder .guide { position: absolute; inset: 10% 14%; border: 2px solid color-mix(in srgb, var(--camera-ink) 53%, transparent); border-radius: var(--radius-lg); pointer-events: none; }
+.viewfinder .count { position: absolute; top: var(--space-2); left: var(--space-2); }
+.viewfinder .bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; padding: var(--space-3); background: linear-gradient(transparent, var(--shadow-strong)); }
+.viewfinder .bar .side { width: 64px; }
+.shutter { all: unset; cursor: pointer; width: 64px; height: 64px; border-radius: 50%; background: var(--camera-ink); box-shadow: 0 0 0 4px var(--shadow-strong), 0 0 0 6px var(--camera-ink); }
+.shutter:focus-visible { outline: 2px solid var(--accent); outline-offset: 8px; }
+.shutter:active { transform: scale(.94); }
+.hint { display: flex; gap: var(--space-2); align-items: center; }
+.hint .label { margin: 0; white-space: nowrap; }
+.hint .field { max-width: 240px; }
+.hint .note { font-size: var(--text-xs); }
+.tip { margin: 0; font-size: var(--text-xs); color: var(--text-muted); }
+.banner { padding: var(--space-2) var(--space-3); border-radius: var(--radius); border: 1px solid var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); overflow-wrap: anywhere; }
+.banner + .banner { margin-top: var(--space-2); }
+/* The photos added: newest first, each with its progress. */
+.shots { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
+.shots h2 { margin: 0 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
+.shots h2 .muted { font-weight: var(--weight); font-size: var(--text-xs); }
+.shotgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.shot { position: relative; margin: 0; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); aspect-ratio: 3 / 4; }
+.shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot .st { position: absolute; left: var(--space-1); bottom: var(--space-1); right: var(--space-1); display: flex; }
+.shot .st .badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot .x { all: unset; cursor: pointer; position: absolute; top: var(--space-1); right: var(--space-1); width: 24px; height: 24px; border-radius: 50%; background: var(--shadow-strong); color: var(--camera-ink); display: grid; place-items: center; font-size: var(--text-sm); }
+.shot .x:focus-visible { outline: 2px solid var(--accent); }
+.shot.busy img { opacity: .6; }
+.shot .spin { position: absolute; top: var(--space-2); left: var(--space-2); width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--camera-ink) 40%, transparent); border-top-color: var(--camera-ink); animation: sp 0.8s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
+.shots .nothing { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.shots .next { margin-top: var(--space-3); width: 100%; }
+@media (max-width: 899px) { .up { grid-template-columns: minmax(0, 1fr); } .shotgrid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } }
+/* Phone: the camera first, the shutter at the thumb; the set hint one line; the photos a strip under it. */
+@media (max-width: 599px) {
+  .up { padding: 0 var(--space-3) var(--space-12); gap: var(--space-3); }
+  .capture, .shots { border: 0; background: none; padding: 0; min-width: 0; }
+  .drop { min-height: 0; padding: var(--space-6) var(--space-3); }
+  .drop .desk, .hint .note, .not-phone { display: none; }
+  .only-phone { display: inline; }
+  .hint .field { max-width: none; flex: 1; min-width: 0; }
+  .shotgrid { display: flex; overflow-x: auto; gap: var(--space-2); scroll-snap-type: x mandatory; padding-bottom: var(--space-1); }
+  .shot { flex: none; width: 92px; scroll-snap-align: start; }
 }
 </style>
 </head>
 <body>
-
-<div class="site-header">
-  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
-  <a href="/collection">Collection</a>
-  <a href="/decks">Decks</a>
-  <a href="/cubes">Cubes</a>
-  <a href="/deck-builder">Build</a>
-  <a href="/binders">Binders</a>
-  <a href="/boxes">Boxes</a>
-  <a href="/sealed">Sealed</a>
-  <a href="/orders">Orders</a>
-  <a href="/sets">Sets</a>
+<div class="site" data-current="/upload"></div>
+<div id="head"></div>
+<div class="up">
+  <section class="capture"><div id="cam"></div>
+    <div class="hint"><label class="label" for="set-hint">Set <span class="muted">(optional)</span></label><input class="field" id="set-hint" placeholder="e.g. FDN, Foundations" autocomplete="off"><span class="muted note">Helps the reading when every card is from one set.</span></div>
+    <p class="tip">One card to a photo, flat and filling the frame, the name and the bottom edge in focus.</p><div id="warnings" role="alert"></div></section>
+  <section class="shots" id="shots" aria-live="polite"></section>
 </div>
-<div class="page-bar">
-  <h2>Upload</h2>
-  <a href="/recent">Recent</a>
-  <a href="/disambiguate">Disambiguate</a>
-</div>
+<input type="file" id="files" accept="image/jpeg,image/png,image/webp" multiple hidden>
+<input type="file" id="snap" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
 
-<div id="camera-placeholder">
-  <button id="camera-btn">Open Camera</button>
-</div>
-
-<div id="camera-view" style="display:none">
-  <video id="camera-video" autoplay playsinline></video>
-  <canvas id="camera-canvas"></canvas>
-  <span class="photo-count" id="photo-count"></span>
-  <div class="camera-controls">
-    <button onclick="takePhoto()">Take Photo</button>
-    <button class="secondary" onclick="stopCamera()">Done</button>
-  </div>
-</div>
-
-<input type="text" id="set-hint" placeholder="Set hint (e.g. FDN, Foundations)">
-
-<div id="drop-zone">
-  <span>Or drop / select files</span>
-  <input type="file" id="file-input" multiple accept="image/jpeg,image/png,image/webp" style="display:none">
-</div>
-
-<div id="image-list"></div>
-
-<div class="actions" id="actions" style="display:none">
-  <span class="count" id="count-text"></span>
-  <a href="/recent"><button>View Recent Images</button></a>
-</div>
-
-<script>
-const dropZone = document.getElementById('drop-zone');
-const fileInput = document.getElementById('file-input');
-const imageList = document.getElementById('image-list');
-const actions = document.getElementById('actions');
-const countText = document.getElementById('count-text');
-
-let images = [];
-let cameraStream = null;
-let photoCounter = 0;
-let sessionPhotos = 0;
-
-dropZone.addEventListener('click', () => fileInput.click());
-dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
-dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
-dropZone.addEventListener('drop', e => {
-  e.preventDefault();
-  dropZone.classList.remove('dragover');
-  handleFiles(e.dataTransfer.files);
-});
-fileInput.addEventListener('change', () => { handleFiles(fileInput.files); fileInput.value = ''; });
-
-async function handleFiles(fileList) {
-  const formData = new FormData();
-  for (const f of fileList) {
-    formData.append('files', f);
-  }
-  const setHint = document.getElementById('set-hint').value.trim();
-  if (setHint) formData.append('set_hint', setHint);
-
-  dropZone.innerHTML = '<div class="spinner"></div> Uploading...';
-
-  await postUpload(formData);
-
-  dropZone.innerHTML = '<span>Or drop / select files</span>';
-}
-
-async function uploadBlob(blob, filename) {
-  const formData = new FormData();
-  formData.append('files', blob, filename);
-  const setHint = document.getElementById('set-hint').value.trim();
-  if (setHint) formData.append('set_hint', setHint);
-
-  await postUpload(formData);
-}
-
-// Posts an upload; a refusal is shown in the server's own words, where the thumbnails go.
-async function postUpload(formData) {
-  const resp = await fetch('/api/ingest2/upload', { method: 'POST', body: formData });
-  const data = await resp.json();
-
-  document.getElementById('upload-refusal')?.remove();
-  if (!resp.ok) {
-    showMessage(data.error).id = 'upload-refusal';
-    return;
-  }
-
-  if (data.collisions.length > 0) {
-    const names = data.collisions.join(', ');
-    const msg = showMessage(`Already exists: ${names} — rename or delete first`);
-    setTimeout(() => msg.remove(), 8000);
-  }
-
-  for (const u of data.uploaded) {
-    images.unshift(u);
-    addImageCard(u, true);
-  }
-  updateActions();
-}
-
-function showMessage(text) {
-  const msg = document.createElement('div');
-  msg.style.cssText = 'margin:8px;padding:8px 12px;background:#5e1b1b;border:1px solid #e94560;border-radius:6px;font-size:0.85rem;color:#e94560;';
-  msg.textContent = text;
-  imageList.parentNode.insertBefore(msg, imageList);
-  return msg;
-}
-
-// ── Camera ──
-
-async function startCamera() {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
-  });
-  cameraStream = stream;
-  const video = document.getElementById('camera-video');
-  video.srcObject = stream;
-  document.getElementById('camera-view').style.display = 'block';
-  document.getElementById('camera-placeholder').style.display = 'none';
-  sessionPhotos = 0;
-}
-
-// Fall back to native capture input when getUserMedia is unavailable (e.g. HTTP on iOS)
-if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-  const captureInput = document.createElement('input');
-  captureInput.type = 'file';
-  captureInput.accept = 'image/jpeg,image/png,image/webp';
-  captureInput.capture = 'environment';
-  captureInput.style.display = 'none';
-  document.body.appendChild(captureInput);
-  captureInput.addEventListener('change', () => {
-    if (captureInput.files.length > 0) handleFiles(captureInput.files);
-    captureInput.value = '';
-  });
-  document.getElementById('camera-btn').addEventListener('click', () => captureInput.click());
-} else {
-  document.getElementById('camera-btn').addEventListener('click', () => {
-    startCamera().catch(e => alert('Camera error: ' + e.message));
-  });
-}
-
-function takePhoto() {
-  const video = document.getElementById('camera-video');
-  const canvas = document.getElementById('camera-canvas');
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  canvas.getContext('2d').drawImage(video, 0, 0);
-
-  canvas.toBlob(blob => {
-    if (blob) {
-      photoCounter++;
-      sessionPhotos++;
-      const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const filename = `camera_${ts}_${photoCounter}.jpg`;
-      uploadBlob(blob, filename);
-
-      const badge = document.getElementById('photo-count');
-      badge.textContent = `${sessionPhotos} taken`;
-      badge.style.display = 'block';
-    }
-  }, 'image/jpeg', 0.92);
-}
-
-function stopCamera() {
-  if (cameraStream) {
-    cameraStream.getTracks().forEach(t => t.stop());
-    cameraStream = null;
-  }
-  document.getElementById('camera-video').srcObject = null;
-  document.getElementById('camera-view').style.display = 'none';
-  document.getElementById('camera-placeholder').style.display = 'block';
-  document.getElementById('photo-count').style.display = 'none';
-}
-
-function addImageCard(img, prepend = false) {
-  const card = document.createElement('div');
-  card.className = 'image-card';
-  card.dataset.id = img.id;
-  card.innerHTML = `
-    <img src="/api/ingest/image/${img.stored_name}" alt="${img.filename}">
-    <div class="info">${img.filename}</div>
-    <button class="delete-btn" onclick="deleteImage(${img.id}, this)" title="Delete">&times;</button>
-  `;
-  if (prepend) imageList.prepend(card);
-  else imageList.appendChild(card);
-}
-
-async function deleteImage(id, btn) {
-  btn.disabled = true;
-  await fetch('/api/ingest2/delete', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({image_id: id}),
-  });
-  const card = btn.closest('.image-card');
-  card.remove();
-  images = images.filter(i => i.id !== id);
-  updateActions();
-}
-
-function updateActions() {
-  if (images.length > 0) {
-    actions.style.display = 'flex';
-    countText.textContent = `${images.length} image(s) uploaded`;
-  } else {
-    actions.style.display = 'none';
-  }
-}
-
-// Load existing READY_FOR_OCR images on page load
-async function loadExisting() {
-  const resp = await fetch('/api/ingest2/images?status=READY_FOR_OCR');
-  const existing = await resp.json();
-  for (const img of existing) {
-    images.push(img);
-    addImageCard(img);
-  }
-  updateActions();
-}
-loadExisting();
-</script>
+<script src="/static/components.js"></script>
+<script src="/static/upload.js"></script>
 </body>
 </html>

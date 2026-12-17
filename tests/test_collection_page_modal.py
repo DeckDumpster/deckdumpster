@@ -89,9 +89,6 @@ def _fulfill(route):
         out = {}
     elif path == "/api/ingest2/search-card":
         out = {"candidates": [{**CARD, "finishes": ["nonfoil", "foil"], "owned": 2}]}
-    elif path == "/api/ingest2/pending-disambiguation":
-        out = [{"image_id": 7, "card_idx": 0, "image_filename": "x.jpg", "card_info": {},
-                "candidates": []}]
     elif path == "/api/cubes":
         out = CUBES
     elif path == "/api/ingest2/usage-stats":
@@ -111,9 +108,7 @@ def _fulfill(route):
     elif path.startswith("/card/"):
         file = STATIC / "card_detail.html"
     elif path == "/recent":
-        file = STATIC / "recent.html"
-    elif path == "/disambiguate":
-        file = STATIC / "disambiguate.html"
+        file = STATIC / "review.html"
     elif path == "/upload":
         file = STATIC / "upload.html"
     elif path.startswith("/static/"):
@@ -441,56 +436,43 @@ def test_a_saved_view_keeps_the_chosen_cube_and_applying_it_filters_again(page):
     assert select.input_value() == "8"
 
 
-@pytest.mark.parametrize("action,endpoint", [
-    ("accReprocess(7)", "reset"),
-    ("accDeleteCard(7, 'p-bolt')", "remove-card"),
-])
-def test_recent_shows_the_servers_refusal_of_an_ingest_correction(page, action, endpoint):
-    refusal = "copy 5 is reserved by deck 'Burn' (id 1); release it from the deck first"
-    alerts = []
-
-    def answer(dialog):
-        if dialog.type == "alert":
-            alerts.append(dialog.message)
-        dialog.accept()
-
-    page.route(f"**/api/ingest2/{endpoint}", lambda route: route.fulfill(
-        status=400, content_type="application/json", body=json.dumps({"error": refusal})))
-    page.on("dialog", answer)
-    page.goto("https://collection.test/recent")
-
-    with page.expect_event("dialog", lambda d: d.type == "alert"):
-        page.evaluate(f"void {action}")
-
-    assert alerts == [refusal]
-
-
-def test_upload_shows_the_servers_refusal_where_the_thumbnails_would_go(page):
+def test_upload_shows_the_servers_refusal_and_adds_no_photo(page):
     page.route("**/api/ingest2/upload", lambda route: route.fulfill(
         status=503, content_type="application/json", body=json.dumps({"error": NO_KEY_MESSAGE})))
     page.goto("https://collection.test/upload")
 
-    page.locator("#file-input").set_input_files(
+    page.locator("#files").set_input_files(
         files=[{"name": "card.jpg", "mimeType": "image/jpeg", "buffer": b"x"}])
 
     expect(page.get_by_text(NO_KEY_MESSAGE)).to_be_visible()
-    assert page.locator(".image-card").count() == 0
-    assert not page.get_by_text("View Recent Images").is_visible()
+    expect(page.locator(".shot")).to_have_count(0)
 
 
-def test_upload_shows_the_accepted_photos_and_names_the_collisions(page):
-    reply = {"uploaded": [{"id": 7, "filename": "card.jpg", "stored_name": "card.jpg"}],
-             "collisions": ["held.jpg"]}
-    page.route("**/api/ingest2/upload", lambda route: route.fulfill(
-        status=200, content_type="application/json", body=json.dumps(reply)))
+def test_upload_shows_each_photos_progress_and_names_the_collisions(page):
+    stored = []
+
+    def upload(route):
+        held = b'filename="held.jpg"' in route.request.post_data_buffer
+        if not held:
+            stored.append({"id": 7, "filename": "card.jpg", "image_url": "/static/favicon-32.png",
+                           "border_status": "processing", "no_card_found": False, "cards": []})
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(
+            {"uploaded": [] if held else [{"id": 7}], "collisions": ["held.jpg"] if held else []}))
+
+    page.route("**/api/ingest2/upload", upload)
+    page.route("**/api/ingest2/recent*", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(stored)))
     page.goto("https://collection.test/upload")
 
-    page.locator("#file-input").set_input_files(
-        files=[{"name": "card.jpg", "mimeType": "image/jpeg", "buffer": b"x"}])
+    page.locator("#files").set_input_files(files=[
+        {"name": name, "mimeType": "image/jpeg", "buffer": b"x"} for name in ("card.jpg", "held.jpg")])
 
-    expect(page.get_by_text("Already exists: held.jpg")).to_be_visible()
-    expect(page.locator(".image-card")).to_have_count(1)
-    expect(page.get_by_text("View Recent Images")).to_be_visible()
+    expect(page.get_by_text("Already added: held.jpg")).to_be_visible()
+    expect(page.locator(".shot .badge")).to_have_text(["Reading"])
+
+    stored[0]["border_status"] = "done"
+    expect(page.locator(".shot .badge")).to_have_text(["Ready"], timeout=10_000)
+    expect(page.locator(".shots .next")).to_have_text("Review 1 →")
 
 
 def _capture_adds(page):
@@ -571,215 +553,6 @@ def test_an_add_takes_every_wishlist_entry_it_fulfilled_off_the_collection_page(
     page.wait_for_selector(".add-collection-form", state="detached")
 
     assert count.text_content() == "Wishlist (0)"
-
-
-_BADGE = """() => {
-  document.getElementById('grid').innerHTML = '<div class="img-card done">'
-    + '<span class="finish-badge" data-img-id="7" data-scryfall-id="p-bolt" data-finish="foil">F</span></div>';
-  document.querySelector('#grid .finish-badge').click();
-}"""
-
-_SEARCH_PICK = """async () => {
-  document.body.insertAdjacentHTML('beforeend',
-    '<input id="acc-search-input-7" value="bolt"><div id="acc-candidates-7"></div>');
-  await accSearchCard(7);
-  document.querySelector('#acc-candidates-7 .acc-candidate').click();
-}"""
-
-
-@pytest.mark.parametrize("script", [_BADGE, _SEARCH_PICK], ids=["finish-badge", "search-pick"])
-def test_recent_shows_the_servers_refusal_of_a_card_correction(page, script):
-    refusal = "copy 5 is held by cube 'Keeper' (id 1); release it from the cube first"
-    alerts = []
-
-    def answer(dialog):
-        alerts.append(dialog.message)
-        dialog.accept()
-
-    page.route("**/api/ingest2/search-card", lambda route: route.fulfill(
-        status=200, content_type="application/json", body=json.dumps({"candidates": [CARD]})))
-    page.route("**/api/ingest2/correct", lambda route: route.fulfill(
-        status=400, content_type="application/json", body=json.dumps({"error": refusal})))
-    page.on("dialog", answer)
-    page.goto("https://collection.test/recent")
-
-    with page.expect_event("dialog"):
-        page.evaluate(script)
-
-    assert alerts == [refusal]
-
-
-def _recent_lists(page, *statuses):
-    """Load /recent over one waiting photo per border_status, numbered from 7."""
-    photos = [{"id": 7 + i, "filename": f"{i}.jpg", "stored_name": f"{i}.jpg",
-               "status": "READY_FOR_OCR", "border_status": status, "error_message": None,
-               "cards": [], "crop": None} for i, status in enumerate(statuses)]
-    page.route("**/api/ingest2/recent", lambda route: route.fulfill(
-        status=200, content_type="application/json", body=json.dumps(photos)))
-    page.goto("https://collection.test/recent")
-
-
-def test_recent_says_recognition_is_off_instead_of_processing(page):
-    _recent_lists(page, "recognition_off")
-    note = page.get_by_text("Recognition is off: no API key set")
-
-    expect(note).to_be_visible()
-    expect(page.locator("#summary")).to_have_text("1 image(s): 1 recognition off")
-    page.locator("#view-toggle").click()  # table view hides the grid overlays
-    expect(note).to_be_visible()
-    note.click()  # its detail panel: nothing has looked for cards in it
-    expect(page.locator("#accordion-panel .card-title")).to_have_text(
-        "Recognition is off: no API key set")
-
-
-def test_recent_polls_a_processing_photo_and_not_one_with_recognition_off(page):
-    _recent_lists(page, "recognition_off", "processing")
-
-    expect(page.locator("#summary")).to_have_text("2 image(s): 1 processing, 1 recognition off")
-    assert page.evaluate("[...activePolls.keys()]") == [8]
-
-
-def test_recent_confirms_the_printing_and_finish_picked_from_the_card_field(page):
-    sent = []
-
-    def confirm(route):
-        sent.append(json.loads(route.request.post_data))
-        route.fulfill(status=200, content_type="application/json", body='{"ok": true}')
-
-    page.route("**/api/ingest2/correct", confirm)
-    page.goto("https://collection.test/recent")
-    page.evaluate("""() => {
-      document.body.insertAdjacentHTML('afterbegin',
-        '<input id="acc-search-input-7"><input id="acc-set-input-7">');
-      accWireSearch(7);
-    }""")
-    page.locator("#acc-search-input-7").fill("bolt")
-
-    # The response, not the request: `confirm` has run only once there is one.
-    with page.expect_response("**/api/ingest2/correct"):
-        page.locator(".ac-item", has_text="foil").last.click()
-
-    assert (sent[0]["printing_id"], sent[0]["finish"]) == ("p-bolt", "foil")
-
-
-def test_tabbing_through_recents_prefilled_replace_field_picks_nothing(page):
-    """A pick there replaces the filed copy, so a name the page filled in opens nothing."""
-    sent = []
-    page.on("request", lambda r: sent.append(r.url) if r.method == "POST" else None)
-    page.goto("https://collection.test/recent")
-    page.evaluate("""() => {
-      document.body.insertAdjacentHTML('afterbegin',
-        '<input id="acc-search-input-7" value="bolt"><input id="acc-set-input-7">');
-      accWireSearch(7);
-    }""")
-    page.locator("#acc-search-input-7").focus()
-    page.wait_for_timeout(200)
-
-    page.keyboard.press("Tab")
-
-    assert sent == []
-
-
-def test_disambiguate_selects_the_printing_picked_from_the_card_field(page):
-    page.goto("https://collection.test/disambiguate")
-    page.locator(".search-input").fill("bolt")
-
-    page.locator(".ac-item", has_text="Lightning Bolt").click()
-
-    assert page.locator('.candidate-row.selected[data-printing-id="p-bolt"]').count() == 1
-    assert page.locator(".confirm-btn").is_enabled()
-
-
-def _search_requests(page):
-    sent = []
-    page.on("request", lambda r: sent.append(json.loads(r.post_data))
-            if r.url.endswith("/api/ingest2/search-card") else None)
-    return sent
-
-
-@pytest.mark.parametrize("act", ["button", "enter"])
-def test_disambiguates_listing_search_keeps_its_matches_on_that_image(page, act):
-    page.goto("https://collection.test/disambiguate")
-    sent = _search_requests(page)
-    field = page.locator(".search-input")
-    field.fill("bolt")
-    expect(page.locator(".ac-item")).to_have_count(1)
-    sent.clear()
-
-    with page.expect_response("**/api/ingest2/search-card"):
-        if act == "enter":
-            field.press("Enter")
-        else:
-            page.locator(".search-btn").click()
-
-    assert sent == [{"query": "bolt", "image_id": 7, "card_idx": 0}]
-    expect(page.locator(".candidate-row")).to_have_count(1)
-
-
-def test_enter_on_a_highlighted_row_picks_it_and_runs_no_listing_search(page):
-    page.goto("https://collection.test/disambiguate")
-    sent = _search_requests(page)
-    field = page.locator(".search-input")
-    field.fill("bolt")
-    expect(page.locator(".ac-item")).to_have_count(1)
-    sent.clear()
-
-    field.press("ArrowDown")
-    field.press("Enter")
-
-    expect(page.locator(".candidate-row.selected")).to_have_count(1)
-    assert sent == []
-
-
-def test_disambiguates_dropdown_is_not_cut_off_by_a_card_with_no_candidates(page):
-    many = [{**CARD, "printing_id": f"p-{i}", "finishes": ["nonfoil"], "owned": 0} for i in range(5)]
-    page.route("**/api/ingest2/search-card", lambda route: route.fulfill(
-        status=200, content_type="application/json", body=json.dumps({"candidates": many})))
-    page.goto("https://collection.test/disambiguate")
-    expect(page.locator(".candidates-list")).to_contain_text("No candidates found")
-    page.locator(".search-input").fill("bolt")
-    # The third row lies below the card block; a scroll-into-view would hide the clipping.
-    row = page.locator(".ac-item").nth(2)
-    box = row.bounding_box()
-
-    # The bottom edge of the row is painted and hittable, not clipped by the card block.
-    hit = page.evaluate("([x, y]) => !!document.elementFromPoint(x, y)?.closest('.ac-item')",
-                        [box["x"] + 5, box["y"] + box["height"] - 2])
-
-    assert hit
-
-
-def test_disambiguates_listing_search_reports_a_refusal_and_can_be_retried(page):
-    page.goto("https://collection.test/disambiguate")
-    page.route("**/api/ingest2/search-card", lambda route: route.fulfill(
-        status=500, content_type="application/json", body='{"error": "database is locked"}'))
-    alerts = []
-    page.on("dialog", lambda d: (alerts.append(d.message), d.accept()))
-    page.locator(".search-input").fill("bolt")
-
-    with page.expect_event("dialog"):
-        page.locator(".search-btn").click()
-
-    assert alerts == ["Search failed: database is locked"]
-    expect(page.locator(".search-btn")).to_be_enabled()
-
-
-def test_recents_listing_search_reports_a_refusal(page):
-    page.route("**/api/ingest2/search-card", lambda route: route.fulfill(
-        status=500, content_type="application/json", body='{"error": "database is locked"}'))
-    alerts = []
-    page.on("dialog", lambda d: (alerts.append(d.message), d.accept()))
-    page.goto("https://collection.test/recent")
-    page.evaluate("""() => {
-      document.body.insertAdjacentHTML('afterbegin',
-        '<input id="acc-search-input-7" value="bolt"><input id="acc-set-input-7">');
-      accWireSearch(7);
-    }""")
-
-    with page.expect_event("dialog"):
-        page.locator("#acc-search-input-7").press("Enter")
-
-    assert alerts == ["Search failed: database is locked"]
 
 
 def test_a_query_suggestion_already_known_is_offered_while_the_rest_are_still_loading(page):
@@ -1032,3 +805,624 @@ def test_a_change_that_takes_a_row_out_of_the_result_removes_it_and_its_selectio
     assert page.locator("#vtbody tr[data-idx]").count() == 4
     assert page.locator("#vtbody tr[data-pending]").count() == 0
     assert not page.locator(".sel-all-cb").is_checked()
+
+
+# -- the Review page: every photo not yet filed, and the printing to file it as ----------
+
+_PHOTO = ('<svg xmlns="http://www.w3.org/2000/svg" width="630" height="880">'
+          '<rect width="630" height="880" fill="navy"/></svg>')
+
+
+def _candidate(printing_id, number, price="0.18", finishes=("nonfoil", "foil"), name="Eclipsed Merrow"):
+    return {"printing_id": printing_id, "name": name, "set_code": "ecl", "set_name": "Lorwyn Eclipsed",
+            "collector_number": number, "rarity": "uncommon", "image_uri": "https://img.test/c.jpg",
+            "finishes": list(finishes), "price": price, "artist": "Chris Rahn", "border_color": "black",
+            "frame_effects": [], "full_art": False, "promo": False}
+
+
+MERROWS = [_candidate("p-221", "221"), _candidate("p-339", "339", "0.24")]
+
+
+def _slot(state="chosen", picked_by="recognition", candidates=MERROWS, name="Eclipsed Merrow"):
+    pick = candidates[0] if candidates and state in ("chosen", "filed") else None
+    return {"claude_name": name, "name": name, "ocr_name": name, "confidence": 0.91, "notes": "",
+            "crop": {"x": 0, "y": 0, "w": 630, "h": 880}, "state": state,
+            "picked_by": picked_by if pick else None,
+            "printing_id": pick and pick["printing_id"], "set_code": "ECL",
+            "collector_number": pick["collector_number"] if pick else "", "finish": "nonfoil",
+            "candidates": candidates}
+
+
+class Ingest:
+    """The ingest routes over photos held in memory, keeping what the page sent them."""
+
+    def __init__(self, page):
+        self.photos, self.sent, self.refuse, self.gets = {}, [], {}, []
+        page.route("**/api/ingest2/**", self._answer)
+        page.route("**/api/ingest/image/*", lambda r: r.fulfill(
+            status=200, content_type="image/svg+xml", body=_PHOTO))
+        page.route("**/api/decks", lambda r: r.fulfill(json=[{"id": 3, "name": "Counter Blitz"}]))
+        page.route("**/api/binders", lambda r: r.fulfill(json=[{"id": 4, "name": "Trade binder"}]))
+
+    def add(self, photo_id, card=None, status="done", error=None, no_card=False):
+        self.photos[photo_id] = {
+            "id": photo_id, "filename": f"IMG_{photo_id}.jpg", "border_status": status,
+            "error_message": error, "no_card_found": no_card, "cards": [card] if card else [],
+            "md5": f"md5-{photo_id}",
+            "image_url": f"/api/ingest/image/{photo_id}.jpg"}
+        return photo_id
+
+    def _listed(self):
+        return sorted(self.photos.values(), key=lambda p: -p["id"])
+
+    def _answer(self, route):
+        url = urlparse(route.request.url)
+        step = url.path.removeprefix("/api/ingest2/")
+        if step in self.refuse:
+            route.fulfill(status=400, json={"error": self.refuse[step]})
+            return
+        if route.request.method == "GET":
+            self.gets.append(route.request.url)
+            if step == "recent":
+                wanted = parse_qs(url.query).get("id")
+                route.fulfill(json=[p for p in self._listed()
+                                    if not wanted or p["id"] == int(wanted[0])])
+            elif step == "usage-stats":
+                route.fulfill(json={"usage": {"haiku": {"input": 900, "output": 100},
+                                              "sonnet": {"input": 0, "output": 0},
+                                              "opus": {"input": 0, "output": 0}},
+                                    "estimated_cost_usd": 0.42})
+            else:
+                route.fulfill(json={"ocr_result": [{"text": "Merrow", "confidence": 0.9, "bbox": {}}],
+                                    "agent_trace": ["looked it up"], "claude_result": []})
+            return
+        body = route.request.post_data_json
+        if step == "search-card":
+            self.sent.append((step, body))
+            route.fulfill(json={"candidates": [_candidate("p-found", "7", name="Found Card")]})
+            return
+        self.sent.append((step, body))
+        photo = self.photos.get(body.get("image_id"))
+        if step in ("confirm", "correct"):
+            card = photo["cards"][0] if photo["cards"] else _slot("pending", candidates=[], name="")
+            found = [_candidate("p-found", "7", name="Found Card")]
+            chosen = next(c for c in card["candidates"] + found if c["printing_id"] == body["printing_id"])
+            card.update(state="chosen", picked_by="person", printing_id=chosen["printing_id"],
+                        name=chosen["name"], collector_number=chosen["collector_number"],
+                        finish=body["finish"])
+            if chosen not in card["candidates"]:
+                card["candidates"] = [chosen, *card["candidates"]]
+            photo.update(cards=[card], border_status="done", error_message=None, no_card_found=False)
+        elif step == "skip":
+            card = photo["cards"][0] if photo["cards"] else _slot("pending", candidates=[], name="")
+            card.update(state="skipped", picked_by=None, printing_id=None)
+            photo.update(cards=[card], border_status="done", error_message=None, no_card_found=False)
+        elif step == "reset":
+            photo.update(cards=[], border_status="processing", error_message=None, no_card_found=False)
+        elif step == "delete":
+            del self.photos[body["image_id"]]
+        elif step == "batch-ingest":
+            filed = [i for i, p in self.photos.items() if p["cards"] and (
+                p["cards"][0]["state"] == "already_ingested"
+                or (p["cards"][0]["state"], p["cards"][0]["picked_by"]) == ("chosen", "person"))]
+            for image_id in filed:
+                del self.photos[image_id]
+        route.fulfill(json={"ok": True, "count": 1})
+
+    def posted(self, step):
+        return [body for name, body in self.sent if name == step]
+
+
+@pytest.fixture
+def ingest(page):
+    return Ingest(page)
+
+
+def _review(page, path="/recent"):
+    page.goto(f"https://collection.test{path}")
+    page.wait_for_selector("#item > *")
+
+
+def _queue(page):
+    """{section heading: the names listed under it}."""
+    return page.locator("#queue section").evaluate_all(
+        "ss => Object.fromEntries(ss.map(s => [s.querySelector('h2').firstChild.textContent,"
+        " [...s.querySelectorAll('.nm')].map(n => n.textContent)]))")
+
+
+def _open(page, photo_id):
+    page.locator(f'#queue [data-go="{photo_id}"]').click()
+
+
+def _one_of_each(ingest):
+    ingest.add(9, _slot())
+    ingest.add(8, _slot("pending", candidates=[], name="Unmatched"), status="needs_disambiguation")
+    ingest.add(7, _slot("chosen", "person", name="Person Pick"))
+    ingest.add(6, _slot("already_ingested", candidates=[], name="Again"))
+    ingest.add(5, _slot("skipped", name="Skipped One"))
+    ingest.add(4, status="processing")
+    ingest.add(3, status="recognition_off")
+    ingest.add(2, status="needs_disambiguation", no_card=True)
+    ingest.add(1, status="error", error="the reader broke")
+
+
+@pytest.mark.parametrize("path", ["/recent", "/process", "/disambiguate"])
+def test_every_old_address_serves_the_review_page(tmp_path, path):
+    handler = partial(BoundCrackPackHandler, None, str(STATIC), str(tmp_path / "nodb.sqlite"))
+    httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        conn = http.client.HTTPConnection(*httpd.server_address, timeout=60)
+        conn.request("GET", path)
+        body = conn.getresponse().read().decode()
+        conn.close()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+
+    assert "<title>deckdumpster — review</title>" in body
+
+
+def test_review_lists_each_photo_under_what_it_needs(page, ingest):
+    _one_of_each(ingest)
+    _review(page)
+
+    assert _queue(page) == {
+        "To review": ["Eclipsed Merrow", "Unmatched"],
+        "Ready to file": ["Person Pick", "Again"],
+        "Skipped": ["Skipped One"],
+        "Recognising": ["IMG_4.jpg", "IMG_3.jpg"],
+        "Failed": ["IMG_2.jpg", "IMG_1.jpg"],
+    }
+    expect(page.locator("#file")).to_have_text("File 1 card…")
+    expect(page.locator('#queue [data-go="6"] .sub')).to_have_text("Already ingested")
+    expect(page.locator('#queue [data-go="3"] .sub')).to_have_text(
+        "Recognition is off: no API key set")
+    expect(page.locator('#queue [data-go="2"] .sub')).to_have_text("No card found in the photo")
+    expect(page.locator('#queue [data-go="1"] .sub')).to_have_text("the reader broke")
+    expect(page.locator('.cand[aria-checked="true"]')).to_contain_text("221")
+    expect(page.locator(".item .crop svg")).to_be_visible()
+    _open(page, 8)
+    expect(page.locator(".cand")).to_have_count(0)
+    expect(page.locator(".searchrow input")).to_be_visible()
+    _open(page, 6)
+    expect(page.locator(".item .how")).to_contain_text("Already ingested")
+    expect(page.locator(".searchrow, .cand")).to_have_count(0)
+
+
+def test_a_photo_being_read_moves_to_review_when_its_reading_ends(page, ingest):
+    ingest.add(1, status="processing")
+    page.clock.install()
+    _review(page)
+    assert _queue(page) == {"Recognising": ["IMG_1.jpg"]}
+
+    ingest.add(1, _slot())
+    page.clock.run_for(3100)
+
+    expect(page.locator("#queue h2")).to_have_text("To review1")
+
+
+def test_a_photo_the_server_stops_listing_leaves_the_queue_and_is_not_rechecked(page, ingest):
+    ingest.add(1, status="processing")
+    page.clock.install()
+    _review(page)
+
+    del ingest.photos[1]
+    page.clock.run_for(3100)
+
+    expect(page.get_by_text("Nothing to review.")).to_be_visible()
+    expect(page.locator("#queue")).to_be_empty()
+    expect(page.locator(".phead .stats")).to_have_text("0 to review")
+    asked = len([u for u in ingest.gets if "recent?id=1" in u])
+    page.clock.run_for(9000)
+    assert len([u for u in ingest.gets if "recent?id=1" in u]) == asked
+
+
+def test_a_photo_added_elsewhere_appears_without_a_reload(page, ingest):
+    page.clock.install()
+    _review(page)
+    ingest.add(1, _slot())
+
+    page.clock.run_for(20100)
+
+    expect(page.locator("#queue .nm")).to_have_text("Eclipsed Merrow")
+
+
+@pytest.mark.parametrize("photo_id", [9, 8, 7, 6, 5, 4, 3, 2, 1])
+def test_every_item_offers_the_photo_the_trace_reading_again_and_delete(page, ingest, photo_id):
+    _one_of_each(ingest)
+    _review(page)
+    _open(page, photo_id)
+
+    page.get_by_role("button", name="More for this photo").click()
+
+    expect(page.locator(".menu-list [role=menuitem]")).to_have_text(
+        ["Show the trace", "Show the whole photo", "Read it again…", "Delete photo…"])
+
+
+def test_the_trace_and_the_whole_photo_open(page, ingest):
+    ingest.add(1, _slot())
+    _review(page)
+
+    page.get_by_role("button", name="More for this photo").click()
+    page.get_by_role("menuitem", name="Show the trace").click()
+    expect(page.locator(".trace")).to_contain_text("looked it up")
+
+    page.get_by_role("button", name="Show the whole photo").click()
+    expect(page.locator(".sheet svg.full rect.cardbox")).to_be_visible()
+
+
+def _menu(page, item):
+    page.get_by_role("button", name="More for this photo").click()
+    page.get_by_role("menuitem", name=item).click()
+
+
+def test_a_photo_being_read_can_be_read_again_or_deleted_and_has_no_search(page, ingest):
+    ingest.add(1, status="processing")
+    _review(page)
+    expect(page.locator(".searchrow")).to_have_count(0)
+
+    _menu(page, "Read it again…")
+    page.get_by_role("button", name="Read again").click()
+    expect(page.locator(".sheet")).to_have_count(0)
+    _menu(page, "Delete photo…")
+    with page.expect_response("**/api/ingest2/delete"):
+        page.locator(".sheet").get_by_role("button", name="Delete photo").click()
+
+    expect(page.get_by_text("Nothing to review.")).to_be_visible()
+    assert ingest.posted("reset") == [{"image_id": 1}]
+    assert ingest.posted("delete") == [{"image_id": 1}]
+
+
+def _search(page, text):
+    page.get_by_role("textbox", name="Search for another printing").fill(text)
+    page.get_by_role("button", name="Search", exact=True).last.click()
+    expect(page.locator(".cand", has_text="Found Card")).to_be_visible()
+
+
+def _file(page, to=""):
+    page.locator("#file").click()
+    sheet = page.locator(".sheet")
+    sheet.locator("select").select_option(to)
+    with page.expect_response("**/api/ingest2/batch-ingest"):
+        sheet.locator(".btn-primary").click()
+
+
+@pytest.mark.parametrize("status,kwargs", [
+    ("recognition_off", {}),
+    ("needs_disambiguation", {"no_card": True}),
+    ("error", {"error": "the reader broke"}),
+])
+def test_a_printing_found_by_search_readies_a_photo_with_no_card_and_it_files(
+        page, ingest, status, kwargs):
+    ingest.add(1, status=status, **kwargs)
+    _review(page)
+
+    _search(page, "ECL 7")
+    page.get_by_role("button", name="Confirm").click()
+
+    expect(page.locator("#queue h2")).to_have_text("Ready to file1")
+    expect(page.locator("#file")).to_have_text("File 1 card…")
+    assert ingest.posted("confirm") == [
+        {"image_id": 1, "card_idx": 0, "printing_id": "p-found", "finish": "nonfoil"}]
+    _file(page)
+    expect(page.locator("#queue h2")).to_have_count(0)
+
+
+def test_a_photo_with_recognition_off_is_not_rechecked_and_shows_the_refusal_to_read_again(
+        page, ingest):
+    ingest.add(1, status="recognition_off")
+    page.clock.install()
+    _review(page)
+    page.clock.run_for(9000)
+    assert not [u for u in ingest.gets if "recent?id=1" in u]
+    ingest.refuse["reset"] = NO_KEY_MESSAGE
+
+    _menu(page, "Read it again…")
+    page.get_by_role("button", name="Read again").click()
+
+    expect(page.get_by_text(NO_KEY_MESSAGE)).to_be_visible()
+
+
+@pytest.mark.parametrize("kwargs,status", [
+    ({"no_card": True}, "needs_disambiguation"), ({"error": "the reader broke"}, "error")])
+def test_a_skipped_failed_photo_stays_skipped_after_a_reload(page, ingest, kwargs, status):
+    ingest.add(1, status=status, **kwargs)
+    _review(page)
+
+    page.get_by_role("button", name="Skip", exact=True).click()
+    expect(page.locator("#queue h2")).to_have_text("Skipped1")
+    page.reload()
+
+    expect(page.locator("#queue h2")).to_have_text("Skipped1")
+    assert ingest.posted("skip") == [{"image_id": 1, "card_idx": 0}]
+
+
+def test_confirm_stores_the_pick_and_finish_and_opens_the_next_card(page, ingest):
+    ingest.add(2, _slot())
+    ingest.add(1, _slot(name="Scythe Tiger"))
+    _review(page)
+
+    page.locator('.cand[data-pick="1"]').click()
+    page.get_by_role("button", name="Foil", exact=True).click()
+    page.get_by_role("button", name="Confirm").click()
+
+    expect(page.locator(".read h2")).to_have_text("Scythe Tiger")
+    assert ingest.posted("confirm") == [
+        {"image_id": 2, "card_idx": 0, "printing_id": "p-339", "finish": "foil"}]
+    _open(page, 2)
+    page.locator('.cand[data-pick="0"]').click()
+    with page.expect_response("**/api/ingest2/correct"):
+        page.get_by_role("button", name="Save change").click()
+    assert ingest.posted("correct")[0]["printing_id"] == "p-221"
+
+
+def test_only_the_finishes_of_the_picked_printing_can_be_chosen(page, ingest):
+    ingest.add(1, _slot(candidates=[_candidate("p-1", "1", finishes=["foil"])]))
+    _review(page)
+
+    expect(page.get_by_role("button", name="Foil", exact=True)).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("button", name="Non-foil")).to_be_disabled()
+    expect(page.get_by_role("button", name="Etched")).to_be_disabled()
+
+
+def test_skip_stores_the_skip_and_unskip_opens_the_card_again(page, ingest):
+    ingest.add(2, _slot())
+    ingest.add(1, _slot(name="Scythe Tiger"))
+    _review(page)
+
+    page.get_by_role("button", name="Skip", exact=True).click()
+    expect(page.locator(".read h2")).to_have_text("Scythe Tiger")
+    assert ingest.posted("skip") == [{"image_id": 2, "card_idx": 0}]
+    _open(page, 2)
+    expect(page.locator(".cand, .searchrow")).to_have_count(0)
+
+    page.get_by_role("button", name="Unskip").click()
+    expect(page.locator(".cand")).to_have_count(2)
+    expect(page.locator(".searchrow")).to_be_visible()
+    page.get_by_role("button", name="Confirm").click()
+
+    expect(page.locator('#queue section:has(h2:text("Ready to file")) .nm')).to_have_text(
+        "Eclipsed Merrow")
+
+
+def test_the_keys_pick_finish_compare_confirm_skip_and_move(page, ingest):
+    ingest.add(3, _slot())
+    ingest.add(2, _slot(name="Scythe Tiger"))
+    ingest.add(1, _slot(name="Nourish"))
+    _review(page)
+    title = page.locator(".read h2")
+    checked = page.locator('.cand[aria-checked="true"]')
+
+    page.keyboard.press("2")
+    expect(checked).to_contain_text("339")
+    page.keyboard.press("f")
+    expect(page.get_by_role("button", name="Foil", exact=True)).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("z")
+    expect(page.locator(".sheet .cmp")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.keyboard.press("j")
+    expect(title).to_have_text("Scythe Tiger")
+    page.keyboard.press("k")
+    expect(title).to_have_text("Eclipsed Merrow")
+    page.keyboard.press("Enter")
+    expect(title).to_have_text("Scythe Tiger")
+    assert ingest.posted("confirm") == [
+        {"image_id": 3, "card_idx": 0, "printing_id": "p-339", "finish": "foil"}]
+    page.keyboard.press("s")
+    expect(title).to_have_text("Nourish")
+    assert ingest.posted("skip") == [{"image_id": 2, "card_idx": 0}]
+
+
+def test_keys_typed_into_the_search_do_nothing_else(page, ingest):
+    ingest.add(2, _slot())
+    ingest.add(1, _slot(name="Scythe Tiger"))
+    _review(page)
+    field = page.get_by_role("textbox", name="Search for another printing")
+    field.click()
+
+    field.press_sequentially("2fzsjk")
+
+    expect(field).to_have_value("2fzsjk")
+    expect(page.locator(".read h2")).to_have_text("Eclipsed Merrow")
+    expect(page.locator('.cand[aria-checked="true"]')).to_contain_text("221")
+    expect(page.locator(".sheet")).to_have_count(0)
+    assert ingest.sent == []
+
+
+@pytest.mark.parametrize("to,sent", [
+    ("", {}), ("deck:3", {"assign_target": "deck:3"}), ("binder:4", {"assign_target": "binder:4"})])
+def test_filing_sends_the_choice_and_leaves_what_was_not_confirmed(page, ingest, to, sent):
+    ingest.add(3, _slot("chosen", "person", name="Person Pick"))
+    ingest.add(2, _slot(name="Unreviewed"))
+    ingest.add(1, _slot("skipped", name="Skipped One"))
+    _review(page)
+
+    _file(page, to)
+
+    expect(page.locator("#queue h2")).to_have_count(2)
+    assert _queue(page) == {"To review": ["Unreviewed"], "Skipped": ["Skipped One"]}
+    assert ingest.posted("batch-ingest") == [sent]
+    page.reload()
+    page.wait_for_selector("#queue h2")
+    assert _queue(page) == {"To review": ["Unreviewed"], "Skipped": ["Skipped One"]}
+
+
+_REFUSAL = "copy 5 is held by cube 'Keeper' (id 1); release it from the cube first"
+
+
+@pytest.mark.parametrize("step", [
+    "confirm", "correct", "skip", "reset", "delete", "search-card", "batch-ingest"])
+def test_a_refusal_shows_the_servers_words_and_leaves_the_card_as_it_was(page, ingest, step):
+    ingest.add(2, _slot("chosen", "person", name="Person Pick"))
+    ingest.add(1, _slot())
+    ingest.refuse[step] = _REFUSAL
+    _review(page)
+    _open(page, 2 if step in ("correct", "batch-ingest") else 1)
+    before = _queue(page)
+
+    if step == "confirm":
+        page.get_by_role("button", name="Confirm").click()
+    elif step == "correct":
+        page.locator('.cand[data-pick="1"]').click()
+        page.get_by_role("button", name="Save change").click()
+    elif step == "skip":
+        page.get_by_role("button", name="Skip", exact=True).click()
+    elif step == "reset":
+        _menu(page, "Read it again…")
+        page.get_by_role("button", name="Read again").click()
+    elif step == "delete":
+        _menu(page, "Delete photo…")
+        page.locator(".sheet").get_by_role("button", name="Delete photo").click()
+    elif step == "search-card":
+        page.get_by_role("textbox", name="Search for another printing").fill("bolt")
+        page.get_by_role("button", name="Search", exact=True).last.click()
+    else:
+        _file(page)
+
+    expect(page.locator(".toast")).to_have_text(_REFUSAL)
+    assert _queue(page) == before
+
+
+def test_the_header_menu_holds_the_pages_and_the_recognition_cost(page, ingest):
+    ingest.add(1, _slot())
+    _review(page)
+
+    page.locator("#head").get_by_role("button", name="More").click()
+
+    expect(page.locator(".menu-list [role=menuitem]")).to_have_text(
+        ["Add photos…", "Add by corners…", "Batches", "Recognition cost: ~$0.4200"])
+
+
+def test_the_header_menu_shows_no_recognition_cost_before_it_is_known(page, ingest):
+    page.route("**/api/ingest2/usage-stats", lambda route: None)  # never answers
+    ingest.add(1, _slot())
+    _review(page)
+
+    page.locator("#head").get_by_role("button", name="More").click()
+
+    expect(page.locator(".menu-list [role=menuitem]")).to_have_text(
+        ["Add photos…", "Add by corners…", "Batches"])
+
+
+def test_on_a_phone_review_does_not_scroll_and_its_menu_and_compare_work_by_tap(browser):
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/*", _fulfill)
+    ingest = Ingest(page)
+    ingest.add(2, _slot())
+    ingest.add(1, _slot("chosen", "person", name="A very long card name that goes on and on and on"))
+    _review(page)
+
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    row = page.locator('.cand[data-pick="0"]')
+    assert row.inner_text().count("$") == 1
+    expect(row.locator(".key")).to_be_hidden()
+    row.locator(".zoom").tap()
+    expect(page.locator(".sheet .cmp")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    page.keyboard.press("Escape")
+    page.locator("#head").get_by_role("button", name="More").tap()
+    expect(page.locator(".menu-list [role=menuitem]")).to_have_text(
+        ["File 1 card…", "Add photos…", "Add by corners…", "Batches", "Recognition cost: ~$0.4200"])
+    page.get_by_role("menuitem", name="File 1 card…").tap()
+    expect(page.locator(".sheet h2")).to_have_text("File 1 card")
+
+    assert not errors, errors
+    ctx.close()
+
+
+def test_a_recheck_leaves_the_caret_where_the_person_is_typing(page, ingest):
+    ingest.add(2, _slot())
+    ingest.add(1, status="processing")
+    page.clock.install()
+    _review(page)
+    field = page.locator(".searchrow input")
+    field.press_sequentially("Merow")
+    field.press("ArrowLeft")
+    field.press("ArrowLeft")
+
+    ingest.photos[2]["cards"][0]["notes"] = "read again"
+    page.clock.run_for(20100)
+    expect(page.locator(".item .notes")).to_have_text("read again")
+    page.keyboard.type("r")
+
+    expect(field).to_have_value("Merrow")
+
+
+def test_the_file_button_counts_one_copy_for_an_image_uploaded_twice(page, ingest):
+    ingest.add(2, _slot("chosen", "person"))
+    ingest.add(1, _slot("chosen", "person"))
+    for photo in ingest.photos.values():
+        photo["md5"] = "same-bytes"
+    _review(page)
+
+    expect(page.locator("#file")).to_have_text("File 1 card…")
+
+
+
+def test_a_phone_steps_between_cards_with_previous_and_next_and_swipes_in_compare(browser):
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    page = ctx.new_page()
+    page.route("**/*", _fulfill)
+    ingest = Ingest(page)
+    ingest.add(2, _slot())
+    ingest.add(1, _slot(name="Scythe Tiger"))
+    _review(page)
+    title, position = page.locator(".read h2"), page.locator(".pos")
+
+    expect(position).to_contain_text("1 of 2")
+    page.get_by_role("button", name="Next", exact=True).tap()
+    expect(title).to_have_text("Scythe Tiger")
+    expect(position).to_contain_text("2 of 2")
+    page.get_by_role("button", name="Previous", exact=True).tap()
+    expect(title).to_have_text("Eclipsed Merrow")
+
+    page.locator('.cand[data-pick="0"] .zoom').tap()
+    page.locator(".sheet .cmp").evaluate("""cmp => {
+        const at = x => new Touch({identifier: 1, target: cmp, clientX: x, clientY: 100});
+        cmp.dispatchEvent(new TouchEvent('touchstart', {bubbles: true, touches: [at(300)]}));
+        cmp.dispatchEvent(new TouchEvent('touchend', {bubbles: true, changedTouches: [at(60)]}));
+    }""")
+    expect(page.locator(".cmpfoot .num")).to_have_text("2 of 2")
+    ctx.close()
+
+
+@pytest.mark.parametrize("how", ["buttons", "keys"])
+def test_the_printing_stepped_to_in_compare_is_the_one_picked_and_confirmed(page, ingest, how):
+    ingest.add(1, _slot())
+    _review(page)
+    page.keyboard.press("z")
+
+    if how == "buttons":
+        page.get_by_role("button", name="Next printing").click()
+        page.get_by_role("button", name="Previous printing").click()
+        page.get_by_role("button", name="Next printing").click()
+        page.get_by_role("button", name="Pick this").click()
+    else:
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowLeft")
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Enter")
+    expect(page.locator(".sheet")).to_have_count(0)
+    expect(page.locator('.cand[aria-checked="true"]')).to_contain_text("339")
+    with page.expect_response("**/api/ingest2/confirm"):
+        page.get_by_role("button", name="Confirm").click()
+
+    assert ingest.posted("confirm")[0]["printing_id"] == "p-339"
+
+
+def test_candidates_that_are_not_the_card_read_offer_a_search_for_the_name_read(page, ingest):
+    ingest.add(1, _slot(candidates=[_candidate("p-9", "9", name="Other Card")]))
+    _review(page)
+    expect(page.locator(".mismatch")).to_contain_text("Other Card")
+
+    page.get_by_role("button", name="Search Eclipsed Merrow").click()
+
+    expect(page.locator(".cand", has_text="Found Card")).to_be_visible()
+    (body,) = ingest.posted("search-card")
+    assert "Eclipsed Merrow" in body.values()

@@ -1,0 +1,5 @@
+start_page: /recent
+involves:
+  - "queue #queue"
+  - "open item #item"
+  - "header .phead with #file"

@@ -1,30 +1,20 @@
-"""
-Hand-written implementation for upload_file_upload_and_management.
+"""A photo not yet read is listed with its progress and can be deleted."""
 
-Verifies that the upload page has the file input, image grid, and actions bar
-structure. The actions bar (with "View Recent Images") is hidden by default
-and becomes visible after images are uploaded. Since programmatic file upload
-requires Playwright's setInputFiles API, we verify the structural elements
-and the navigation link.
+_SEED = """
+import sqlite3
+col = sqlite3.connect('/data/collection.sqlite')
+col.execute("INSERT INTO ingest_images (filename, stored_name, md5, status, created_at, updated_at) "
+            "VALUES ('u.jpg', 'u.jpg', 'upload-list', 'READY_FOR_OCR', '2099-01-01', '2099-01-01')")
+col.commit()
 """
 
 
 def steps(harness):
-    # start_page: /upload — auto-navigated by test runner.
-    harness.wait_for_visible("#drop-zone")
+    harness.db_exec(_SEED)
+    harness.navigate("/upload")
+    harness.wait_for_visible(".shot[title='u.jpg'] .badge")
 
-    # Verify the hidden file input exists
-    harness.assert_hidden("#file-input")
-
-    # Verify the image list container exists in the DOM (empty grid, 0 height,
-    # so not "visible" to Playwright, but the element is present).
-    count = harness.page.locator("#image-list").count()
-    assert count == 1, f"Expected #image-list to exist, found {count}"
-
-    # Actions bar is hidden when no images are uploaded
-    harness.assert_hidden("#actions")
-
-    # Verify the "View Recent Images" text is in the DOM (inside hidden actions)
-    harness.assert_text_present("View Recent Images")
+    harness.click_by_selector("[aria-label='Delete u.jpg']")
+    harness.wait_for_hidden(".shot[title='u.jpg']")
 
     harness.screenshot("final_state")

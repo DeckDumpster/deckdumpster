@@ -1,17 +1,9 @@
 start_page: /upload
 involves:
-  - "header with site title DeckDumpster (/), page-bar links Recent (/recent), Disambiguate (/disambiguate)"
-  - "title 'Upload' linking to /"
-  - "camera placeholder #camera-placeholder with Open Camera button #camera-btn"
-  - "set hint input #set-hint with placeholder text"
-  - "drop zone #drop-zone with 'Or drop / select files' text"
-  - "file input #file-input (hidden)"
-  - "empty image grid #image-list"
-  - "actions bar #actions (hidden when no images)"
+  - "drop zone #drop with 'Use camera' and 'Choose files…'"
+  - "set field #set-hint"
+  - "photos added #shots"
+  - "header link to Review (/recent)"
 fixture_data: {}
 notes: >
-  Navigate to /upload. Verify header links (DeckDumpster, Recent, Disambiguate).
-  Verify #camera-btn is visible inside #camera-placeholder. Verify #set-hint
-  is visible with placeholder. Verify #drop-zone has "Or drop / select files"
-  text. Verify #image-list is empty. Verify #actions is hidden. Fill
-  #set-hint with "FDN" to confirm input is interactive.
+  Page at rest.
