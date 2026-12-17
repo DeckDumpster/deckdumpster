@@ -13,7 +13,8 @@
 <link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/components.css">
 <style>
-/* Page layout only, in tokens. One index page for decks, cubes, binders, boxes, batches, sets and orders (lists.js). */
+/* Page layout only, in tokens. One index page for decks, cubes, binders, boxes, batches, sets and orders, and one deck group (lists.js). */
+.phead .desc { margin: var(--space-2) 0 0; color: var(--text-muted); max-width: 64ch; overflow-wrap: anywhere; }
 @media (min-width: 600px) { .only-phone { display: none !important; } }
 @media (max-width: 599px) { .not-phone { display: none !important; } }
 .stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
@@ -63,7 +64,7 @@
 .form { display: grid; gap: var(--space-3); }
 .form .form-group { display: grid; gap: var(--space-1); }
 .form label { display: block; min-width: 0; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
-.form input:not([type="checkbox"]), .form select, .form textarea { display: block; width: 100%; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: var(--text-md); }
+.form input:not([type="checkbox"]):not([type="radio"]), .form select, .form textarea { display: block; width: 100%; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: var(--text-md); }
 .form textarea { padding: var(--space-2) var(--space-3); min-height: 64px; resize: vertical; }
 .form .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .form .four { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-3); }
@@ -73,6 +74,10 @@
 .form .preview { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface-2); color: var(--text-muted); }
 .form details summary { cursor: pointer; color: var(--text-muted); }
 .form details[open] summary { margin-bottom: var(--space-3); }
+.form p { margin: 0; }
+.form label.choice { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); font-size: var(--text-md); font-weight: var(--weight); cursor: pointer; }
+.form label.choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.form .choice small { grid-column: 2; color: var(--text-muted); }
 .form .err { margin: 0; color: var(--danger); white-space: pre-line; }
 </style>
 </head>

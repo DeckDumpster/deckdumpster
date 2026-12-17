@@ -1307,27 +1307,6 @@ def test_the_deck_page_header_shows_the_decks_total_value(browser):
     ctx.close()
 
 
-def test_deck_groups_show_totals_through_the_shared_formatter(browser):
-    def serve(route):
-        requested = urlparse(route.request.url).path
-        if requested == "/deck-groups/1":
-            route.fulfill(status=200, content_type="text/html", body=(STATIC / "deck_group.html").read_bytes())
-        elif requested == "/api/deck-groups/1":
-            route.fulfill(json={"id": 1, "name": "G", "card_count": 2, "total_value": 4567.8, "decks": []})
-        else:
-            _fulfill(route)
-
-    ctx = browser.new_context()
-    p = ctx.new_page()
-    p.route("**/*", serve)
-    p.goto("https://cube.test/deck-groups/1")
-    p.wait_for_selector("#totals span")
-
-    assert "$4,567.80" in p.locator("#totals").inner_text()
-    assert "function formatPrice" not in (STATIC / "deck_group.html").read_text()
-    ctx.close()
-
-
 # ── "Add a copy" from the name box, over the real server ──
 
 
