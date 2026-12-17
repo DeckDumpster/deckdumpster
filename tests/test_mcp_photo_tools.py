@@ -766,6 +766,13 @@ def test_commit_corners_commits_the_detected_cards_as_one_batch(photos):
     source_md5 = hashlib.md5(BRIMSTONE.read_bytes()).hexdigest()
     assert {r[0] for r in mcp_world.query(photos.db, "SELECT image_md5 FROM ingest_lineage")} \
         == {source_md5}
+    [(name,)] = mcp_world.query(
+        photos.db, "SELECT DISTINCT source_image FROM collection WHERE batch_id = ?",
+        (result["batch_id"],))
+    assert photos.ok("get_batch", id=result["batch_id"])["photos"] == [
+        {"filename": name, "image_url": f"/api/source-image/{name}"}]
+    assert photos.api("GET", f"/api/batches/{result['batch_id']}/cards")["photos"] == [name]
+    assert _page(photos, "GET", f"/api/source-image/{name}").status_code == 302
 
 
 def test_commit_corners_joins_a_named_batch_and_assigns_the_deck(photos):
