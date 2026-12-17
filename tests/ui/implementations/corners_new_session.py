@@ -1,23 +1,17 @@
 """
-Hand-written implementation for corners_new_session.
-
-Clicks the New Session button and verifies the success message appears.
+New session says the next cards go in a new batch.
 """
 
 
 def steps(harness):
-    # Navigate to Ingest Corners page
     harness.navigate("/ingest-corners")
-    harness.assert_visible("#camera-placeholder")
+    harness.assert_visible(".drop")
 
-    # Click the "New Session" button
-    harness.click_by_text("New Session")
+    harness.click_by_text("New session", exact=True)
 
-    # Verify success message appears
-    harness.wait_for_visible(".success-msg")
-    harness.assert_text_present("New session started")
-
-    # Verify results section is still hidden
-    harness.assert_hidden("#results-section")
+    harness.wait_for_visible(".toast")
+    harness.assert_text_present("New session: the next cards go in a new batch")
+    harness.assert_element_count("#results .rrow", 0)
+    harness.assert_text_present("The cards in a photo show here")
 
     harness.screenshot("final_state")
