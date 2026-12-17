@@ -445,8 +445,8 @@ TOOLS = (
         "row and the held copies that fill it. A zone that already plans the printing "
         "gets the two quantities added. All or nothing: refused when the deck has no such "
         "line, or the two zones plan a moved printing in different finishes (remove one "
-        "of those lines, then move the other). The deck's recorded commander does not "
-        "change. Returns the deck with its lines.",
+        "of those lines, then move the other). A recorded commander does not change; a "
+        "commander deck with none records the card moved to its commander zone. Returns the deck with its lines.",
         _object(
             {"id": _ID, "printing_id": _STRING, "from_zone": {"type": "string", "enum": ZONES},
              "zone": {"type": "string", "enum": ZONES},

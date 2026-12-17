@@ -11,19 +11,20 @@ harness.
 def steps(harness):
     # Navigate and search for an unassigned card
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=15000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15000)
     harness.fill_by_placeholder("Search (e.g. t:creature c:r mv>=3)", "Orazca Puzzle-Door")
-    harness.wait_for_visible("tr[data-idx]")
+    harness.wait_for_visible("#vtbody .trow")
 
     # Open more menu and enable multi-select
     harness.click_by_selector("#more-menu-btn")
-    harness.click_by_selector("#toggle-multiselect-btn")
+    harness.click_by_selector("[role=menuitem]:has-text('elect')")
 
     # Select the card via its checkbox
-    harness.click_by_selector("tr[data-idx] input.row-sel-cb")
+    harness.click_by_selector("#vtbody .trow [data-pick]")
 
     # Click delete (confirm dialog auto-accepted)
     harness.click_by_selector("#sel-delete-btn")
+    harness.click_by_selector("#sel-delete-confirm")
 
     # Wait for card to be removed (status switches to "results" noun when totalQty=0)
     harness.wait_for_text("0 results")

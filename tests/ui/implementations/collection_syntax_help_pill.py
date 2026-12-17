@@ -12,11 +12,16 @@ def steps(harness):
     harness.wait_for_visible("#search-input")
 
     # The "?" button is rendered as a bordered link, easy to spot.
-    harness.assert_visible("a.syntax-help-btn")
+    harness.assert_visible("#syntax-help-btn")
 
     # Verify the button links to the search help page in a new tab.
     harness.assert_visible(
-        "a.syntax-help-btn[href='/search-help'][target='_blank']"
+        "#syntax-help-btn[href='/search-help'][target='_blank']"
     )
 
+    with harness.page.context.expect_page() as help_page:
+        harness.click_by_selector("#syntax-help-btn")
+    help_page.value.wait_for_load_state()
+    assert help_page.value.url.endswith("/search-help"), help_page.value.url
+    help_page.value.close()
     harness.screenshot("final_state")

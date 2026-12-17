@@ -1,13 +1,13 @@
 start_page: /collection
 involves:
-  - "collection table .collection-table"
-  - "data rows #vtbody tr[data-idx]"
-  - "card name cells .card-name"
-  - "card modal overlay .card-modal-overlay"
-  - "modal close button .card-modal-close"
+  - "collection table #vtbody .trow"
+  - "data rows #vtbody .trow"
+  - "card name cells .nm"
+  - "card modal overlay .cardsheet"
+  - "Escape closes the card sheet"
 fixture_data: {}
 notes: >
   Navigate to /collection. Wait for data rows in #vtbody. Click a card name
-  cell (.card-name) inside a data row. The card modal (.card-modal-overlay)
+  cell (.nm) inside a data row. The card modal (.cardsheet)
   should become active (gains .active class). Verify the modal shows card
-  details. Close with .card-modal-close or Escape. Verify modal is hidden.
+  details. Close with Escape or Escape. Verify modal is hidden.

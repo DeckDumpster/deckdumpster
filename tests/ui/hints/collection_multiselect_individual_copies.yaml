@@ -1,9 +1,9 @@
 start_page: /collection
 involves:
   - "#more-menu-btn opens dropdown"
-  - "#toggle-multiselect-btn enables multi-select (re-fetches with expand=copies)"
+  - "the Select cards menu item enables multi-select (re-fetches with expand=copies)"
   - "Table rows show individual copies (qty=1 each)"
-  - "tr[data-idx] input.row-sel-cb checkboxes for selection"
+  - "#vtbody .trow [data-pick] checkboxes for selection"
   - "#sel-deck-btn opens assign-deck overlay"
   - "#assign-deck-select to pick target deck"
 fixture_data:

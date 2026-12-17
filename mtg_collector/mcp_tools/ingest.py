@@ -274,13 +274,20 @@ def _ingesting(step: Callable[..., dict]) -> Callable[[_Tenant, dict], dict]:
     return handler
 
 
+def _batch_step(step: Callable[..., dict]) -> Callable[[_Tenant, dict], dict]:
+    """_ingesting, for a step that answers with a batch and so lists its stored photos."""
+    def handler(tenant: _Tenant, args: dict) -> dict:
+        return _ingesting(lambda conn, a: step(conn, tenant.tenant_id, a))(tenant, args)
+    return handler
+
+
 def _prepare_update_batch(args: dict) -> dict:
     return _refuse_unknown_keys(
         args, "update_batch", ("id", "name", "product_type", "set_code", "notes"))
 
 
 def _update_batch(tenant: _Tenant, args: dict) -> dict:
-    return _ingesting(update_batch)(tenant, {"id": args["id"], **_patch(args)})
+    return _batch_step(update_batch)(tenant, {"id": args["id"], **_patch(args)})
 
 
 _CORRECTION = {"index": {"type": "integer", "minimum": 0}, "printing_id": _NULLABLE_STRING}
@@ -479,10 +486,12 @@ TOOLS = (
         _object({"type": _STRING}), _ingesting(list_batches)),
     ToolSpec(
         "get_batch",
-        "One batch and its cards, each with copy_id, printing_id, name, set_code, "
-        "collector_number, finish, condition, status, and the deck, cube, binder or box "
-        "holding it.",
-        _object({"id": _ID}, ("id",)), _ingesting(get_batch)),
+        "One batch, the photos it was read from (each with filename and image_url, the path "
+        "that serves it; empty when it was not read from photos) and its cards, each with "
+        "copy_id, printing_id, name, set_code, collector_number, rarity, type_line, "
+        "mana_cost, image_uri, ck_price, tcg_price, ck_url, finish, condition, status, and "
+        "the deck, cube, binder or box holding it.",
+        _object({"id": _ID}, ("id",)), _batch_step(get_batch)),
     ToolSpec(
         "update_batch",
         "Rename a batch or change its product_type, set_code or notes. Partial: an absent "
@@ -499,7 +508,7 @@ TOOLS = (
         _object({"id": _ID, "deck_id": _ID,
                  "zone": {**_STRING, "enum": ZONES, "default": "mainboard"}},
                 ("id", "deck_id")),
-        _ingesting(assign_batch_to_deck)),
+        _batch_step(assign_batch_to_deck)),
     ToolSpec(
         "delete_batch",
         "Undo an import: delete the batch and the copies it added. Refused, naming them, "

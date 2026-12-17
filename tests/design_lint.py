@@ -21,6 +21,9 @@ from pathlib import Path
 TOKENS = "tokens.css"
 #: Loaded into every document by `static_assets.AssetHasher.rewrite`, not by its markup.
 INJECTED = "session-guard.js"
+#: A page fetches these as text to hand to another site (a bookmarklet); they never run or
+#: paint on ours, where alone the tokens exist.
+RUNS_ELSEWHERE = {"tcg-batched-entry.js"}
 
 NAMED_COLOURS = frozenset("""
 aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue
@@ -53,7 +56,7 @@ COLOUR_FUNCTION = re.compile(r"(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|
 WORD = re.compile(r"(?<![\w#.-])[a-zA-Z]+(?![\w(-])")
 
 #: Loaded by rebuilt pages and by pages that load no tokens.
-SHARED = {"shared.css", "site-header.css", "shared.js"}
+SHARED = {"shared.css", "site-header.css", "shared.js", "card-entry.css"}
 #: `var(--name, fallback)`, the fallback holding no function of its own.
 _FALLBACK = re.compile(r"var\(\s*(--[\w-]+)\s*,[^()]*\)")
 #: A value the script computes (`${...}`): allowed alone, not with a unit of its own.
@@ -106,7 +109,8 @@ def covered(static_dir: Path) -> set[Path]:
         loaded = _closure(static_dir, page)
         if tokens in loaded:
             files |= loaded | {static_dir / INJECTED}
-    return {f for f in files if f != tokens and not f.is_relative_to(static_dir / "vendor")}
+    return {f for f in files
+            if f != tokens and f.name not in RUNS_ELSEWHERE and not f.is_relative_to(static_dir / "vendor")}
 
 
 def _closure(static_dir: Path, page: Path) -> set[Path]:

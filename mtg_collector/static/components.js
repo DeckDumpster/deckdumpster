@@ -253,8 +253,15 @@ const DD = (() => {
       `<i class="ms ${esc(symbolClass(s))} ms-cost ms-shadow"></i>`).join('')}</span>`;
   }
 
+  // Keyrune has no glyph for these sets; each borrows its parent's.
+  const KEYRUNE_FALLBACKS = { tsb: 'tsp', pspm: 'spm', cst: 'csp' };
+  const keyrune = code => {
+    const lc = String(code).toLowerCase();
+    return KEYRUNE_FALLBACKS[lc] || lc;
+  };
+
   // Keyrune set symbol coloured by rarity, then set code and collector number.
-  const setmark = c => `<span class="setmark r-${esc(c.rarity)}" title="${esc(c.rarity)}"><i class="ss ss-${esc(String(c.set).toLowerCase())} ss-fw"></i>${esc(c.set)} ${esc(c.cn)}</span>`;
+  const setmark = c => `<span class="setmark r-${esc(c.rarity)}" title="${esc(c.rarity)}"><i class="ss ss-${esc(keyrune(c.set))} ss-fw"></i>${esc(c.set)} ${esc(c.cn)}</span>`;
 
   // The card frame: rarity edge on top, set edge below (offset when the card isn't from
   // the set being browsed).
@@ -316,5 +323,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, menu, sheet, toast, pageHeader, themeControl, stepper, progress, money, symbolClass, cost, setmark, frame, peek };
+  return { esc, menu, sheet, toast, pageHeader, themeControl, stepper, progress, money, symbolClass, cost, keyrune, setmark, frame, peek };
 })();

@@ -2,7 +2,7 @@ start_page: /collection?q=Scrawling
 involves:
   - "search input #search-input pre-populated from the URL"
   - "clear button #search-clear inside the search input"
-  - "collection table .collection-table"
+  - "collection table #vtbody .trow"
 fixture_data:
   url_query: "Scrawling"
   search_match: "Scrawling Crawler"

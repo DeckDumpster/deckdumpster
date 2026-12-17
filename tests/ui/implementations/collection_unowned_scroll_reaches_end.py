@@ -8,7 +8,7 @@ lives in a page the first response never contained.
 
 def steps(harness):
     harness.navigate("/collection?q=is%3Aunowned")
-    harness.wait_for_visible("#vtbody tr[data-idx]:not([data-pending])", timeout=15_000)
+    harness.wait_for_visible("#vtbody .trow:not([data-pending])", timeout=15_000)
     status_before = harness.page.inner_text("#status")
 
     # Jump past everything the first page held.
@@ -18,8 +18,8 @@ def steps(harness):
     # for a real row at the final index — placeholders do not count.
     harness.page.wait_for_function(
         """() => {
-             const rows = [...document.querySelectorAll('#vtbody tr[data-idx]:not([data-pending])')];
-             return rows.length && Math.max(...rows.map(r => +r.dataset.idx)) === totalMatches - 1;
+             const rows = [...document.querySelectorAll('#vtbody .trow:not([data-pending])')];
+             return rows.length && Math.max(...rows.map(r => +r.dataset.i)) === totalMatches - 1;
            }""",
         timeout=25_000,
     )
@@ -27,15 +27,15 @@ def steps(harness):
     # That last row is real content, not an empty shell.
     last_text = harness.page.evaluate(
         """() => {
-             const rows = [...document.querySelectorAll('#vtbody tr[data-idx]:not([data-pending])')];
-             const last = rows.sort((a, b) => +a.dataset.idx - +b.dataset.idx).pop();
+             const rows = [...document.querySelectorAll('#vtbody .trow:not([data-pending])')];
+             const last = rows.sort((a, b) => +a.dataset.i - +b.dataset.i).pop();
              return last ? last.innerText.trim() : '';
            }"""
     )
     assert last_text, "the final row rendered without any content"
 
     # Pages replaced the window rather than piling up in it.
-    rendered = harness.page.eval_on_selector_all("#vtbody tr[data-idx]", "els => els.length")
+    rendered = harness.page.eval_on_selector_all("#vtbody .trow", "els => els.length")
     assert 0 < rendered < 200, f"expected the window to stay bounded, got {rendered} rows"
 
     # The count described the whole result from the first paint, so scrolling

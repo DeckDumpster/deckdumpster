@@ -247,7 +247,7 @@ Default DB location: `~/.mtgc/collection.sqlite` (override: `--db` or `MTGC_DB`)
 ## Key patterns
 
 ### Collection page filtering
-All filtering is one Scryfall-style query bar (`?q=...`); the cube select beside it writes a `cube:` or `is:cubed` term into that bar. Standard Scryfall keywords (`c`, `id`, `t`, `o`, `m`, `mv`, `pow`, `tou`, `loy`, `r`, `s`, `cn`, `a`, `ft`, `kw`, `f`, `year`, `layout`, `produces`, `is:`, `has:`) plus collection-only extensions (`status:`, `added:`, `price:`, `deck:`, `binder:`, `cube:`, `order:`, `direction:`, `is:unassigned` / `is:decked` / `is:bindered` / `is:cubed` / `is:wanted` / `is:unowned`). Default when no `status:` is present: `status:owned OR status:ordered`. `is:unowned` flips the query to a LEFT JOIN against `printings` so unowned cards appear (lets users add a card from the modal). Operators `:`, `=`, `!=`, `>`, `>=`, `<`, `<=` are accepted on numeric/date keywords; the autocomplete suggests both keywords and per-keyword values, with corpus-driven suggestions (artist names, set codes, year/month buckets present in the user's collection) served by `/api/search-suggest`. `added:` resolves dates in the browser's local timezone (the page sends `Intl.DateTimeFormat().resolvedOptions().timeZone` on every `/api/collection` request).
+All filtering is one Scryfall-style query bar (`?q=...`); the page has no filter dropdown. Standard Scryfall keywords (`c`, `id`, `t`, `o`, `m`, `mv`, `pow`, `tou`, `loy`, `r`, `s`, `cn`, `a`, `ft`, `kw`, `f`, `year`, `layout`, `produces`, `is:`, `has:`) plus collection-only extensions (`status:`, `added:`, `price:`, `deck:`, `binder:`, `cube:`, `order:`, `direction:`, `is:unassigned` / `is:decked` / `is:bindered` / `is:cubed` / `is:wanted` / `is:unowned`). Default when no `status:` is present: `status:owned OR status:ordered`. `is:unowned` flips the query to a LEFT JOIN against `printings` so unowned cards appear (lets users add a card from the modal). Operators `:`, `=`, `!=`, `>`, `>=`, `<`, `<=` are accepted on numeric/date keywords; the autocomplete suggests both keywords and per-keyword values, with corpus-driven suggestions (artist names, set codes, year/month buckets present in the user's collection) served by `/api/search-suggest`. `added:` resolves dates in the browser's local timezone (the page sends `Intl.DateTimeFormat().resolvedOptions().timeZone` on every `/api/collection` request).
 
 Search compiler lives in `mtg_collector/search/`: `grammar.py` (tokeniser), `transformer.py` (parser → AST), `compiler.py` (AST → SQL), `keywords.py` (canonical name registry), `dates.py` (timezone-aware date parsing).
 
@@ -608,6 +608,10 @@ or takes one out calls `touch_containers` (`db/models.py`) for every deck and bi
 The four list reads (`/api/{decks,cubes,binders,boxes}?q=` and `list_*(q=…)`) search server-side:
 `db/container_search.py` holds the one query language and each kind's terms, applied by each repository's
 `list_all`. A new term goes there and into its tool's description.
+
+`DeckRepository.record_commander` is the one rule that records a commander: from the deck's
+commander zone, else from its stored precon list, when the deck holds that one card, and never over
+a recorded one. Every writer that puts a card in the commander zone calls it, as does precon import.
 
 ### Binder and box pages
 `/binders/:id` and `/boxes/:id` are one page, `static/container-page.js`, on the design system and

@@ -1,10 +1,10 @@
 start_page: /collection
 involves:
   - "result count text in header (#status)"
-  - "stats modal overlay #stats-modal-overlay"
+  - "stats modal overlay #stats-modal-content"
   - "range pill container #growth-range-pills"
-  - "Chart.js canvas #growth-chart-canvas"
-  - "live Chart instance via Chart.getChart('growth-chart-canvas')"
+  - "the chart's SVGs, #growth-chart svg"
+  - "live Chart instance via Chart.getChart('growth-chart')"
 fixture_data:
   seeded_span_days: 120
   all_points: 121
@@ -17,7 +17,7 @@ notes: >
   "YYYY-MM-DD" string.
 
   Read the series with page.evaluate:
-  Chart.getChart('growth-chart-canvas').data.datasets[0].data.map(p => [p.x, p.y]).
+  Chart.getChart('growth-chart').data.datasets[0].data.map(p => [p.x, p.y]).
 
   Each range is a different server response (GET /api/collection/growth with
   &range=), not a client-side crop of one payload, so the equality checks below

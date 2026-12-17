@@ -21,7 +21,7 @@ from tests.test_collection_totals import _call
 
 NOW = "2025-01-01T00:00:00.000Z"
 SORTS = ["name", "cmc", "rarity", "set", "color", "qty", "collector_number",
-         "date_added", "price", "tcg_price", "ck_price", "status", "location", ""]
+         "date_added", "price", "tcg_price", "ck_price", "status", "location", "type", "condition", ""]
 
 
 @pytest.fixture
@@ -42,8 +42,8 @@ def tied_db():
             n += 1
             name = f"Card {i % 4}"  # four names, each on four printings
             conn.execute(
-                "INSERT INTO cards (oracle_id, name, cmc, color_identity) VALUES (?, ?, ?, ?)",
-                (f"o{n}", name, i % 3, '["R"]' if i % 2 else '["U"]'),
+                "INSERT INTO cards (oracle_id, name, cmc, color_identity, type_line) VALUES (?, ?, ?, ?, ?)",
+                (f"o{n}", name, i % 3, '["R"]' if i % 2 else '["U"]', (None, "Instant", "Artifact")[i % 3]),
             )
             conn.execute(
                 "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, "
@@ -59,9 +59,9 @@ def tied_db():
             if i % 4:
                 for copy in range(i % 3 + 1):
                     conn.execute(
-                        "INSERT INTO collection (printing_id, finish, acquired_at, source, status, card_name) "
-                        "VALUES (?, ?, ?, 'manual', 'owned', ?)",
-                        (f"p{n}", "foil" if copy == 2 else "nonfoil",
+                        "INSERT INTO collection (printing_id, finish, condition, acquired_at, source, status, card_name) "
+                        "VALUES (?, ?, ?, ?, 'manual', 'owned', ?)",
+                        (f"p{n}", "foil" if copy == 2 else "nonfoil", ("Near Mint", "Damaged")[(copy + i) % 2],
                          f"2025-01-0{(copy + i) % 3 + 1}T00:00:00.000Z", name),
                     )
     refresh_latest_prices(conn)
@@ -105,6 +105,16 @@ def test_cursor_walk_is_the_one_shot_listing(tied_db, template, sort, order):
         walked, _ = _walk(tied_db, limit, **query)
         assert [_ident(r) for r in walked] == [_ident(r) for r in whole]
         assert len({_ident(r) for r in walked}) == len(walked)
+
+
+@pytest.mark.parametrize("template, sort, column", [
+    ("owned", "type", "type_line"), ("copies", "type", "type_line"), ("unowned", "type", "type_line"),
+    ("owned", "condition", "condition"), ("copies", "condition", "condition"),  # an unowned row has none
+])
+def test_the_type_and_condition_sorts_order_by_those_values(tied_db, template, sort, column):
+    rows = _call(tied_db, {**TEMPLATES[template], "sort": sort, "limit": 500})["rows"]
+    values = [r[column] or "" for r in rows]
+    assert values == sorted(values) and len(set(values)) > 1
 
 
 def test_walk_carries_total_and_needs_no_known_total(tied_db):
