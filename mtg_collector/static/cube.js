@@ -62,6 +62,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     group: stored('cubeGroup', Object.keys(GROUPS), null),
   };
   [S.lsort, S.ldir] = SORTS[S.sort].col;
+  // The direction is kept with the sort, so a reversed sort stays reversed on the next visit.
+  S.ldir = stored('cubeDir', ['asc', 'desc'], S.ldir);
   let CUBE, LINES = [], EXTRAS = [], ROWS = [], COLW = null, gridSize;
 
   // A decklist has no room for steppers, so editing draws the list; a phone edits in the card sheet.
@@ -232,9 +234,12 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   }
 
   // ── Cards ──
-  const sortRows = list => (view() === 'table'
-    ? ctl.sort(list, S.lsort, S.ldir, OWN_SORTERS)
-    : [...list].sort(SORTS[S.sort].fn));
+  // Each sort runs its natural way (S.ldir as SORTS gives it); the ⇅ menu or a header reverses it.
+  const sortRows = list => {
+    if (view() === 'table') return ctl.sort(list, S.lsort, S.ldir, OWN_SORTERS);
+    const sorted = [...list].sort(SORTS[S.sort].fn);
+    return S.ldir === SORTS[S.sort].col[1] ? sorted : sorted.reverse();
+  };
 
   // The groups on screen, each with its rows; in one group, its basic lands fold into one row
   // unless a search is narrowing the list. What the cube holds off its list comes last.
@@ -294,9 +299,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const OWN_COLUMNS = {
     qty: { label: 'In cube', w: '56px' },
     step: { label: 'In cube', w: '92px', nosort: true, cell: c => (editable(c) ? stepper(c) : `<span class="num">${c.qty}</span>`) },
-    // On a tablet and a phone the standing leaves the table for a line under the name.
-    standing: { label: 'Standing', w: '148px', cell: standing,
-      under: c => (c.extra || c.basicsRow ? '' : chip(c)) },
+    // On a tablet and a phone the column goes; the row's mark (name colour and left bar) says it.
+    standing: { label: 'Standing', w: '148px', cell: standing },
     set: { cell: printed('set') }, cn: { cell: printed('cn') }, price: { cell: printed('price') },
     printing: { label: 'Printing', w: '120px', nosort: true,
       cell: c => (editable(c) ? `<button type="button" class="btn btn-ghost" data-swap title="Preferred printing of ${esc(c.name)}">${esc(preferred(c))} ▾</button>` : '') },
@@ -316,7 +320,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   function renderImages(found) {
     return `<div class="tiles-wrap">${sections(found).map(s => {
       const rows = fold(s.rows), basics = rows.find(c => c.basicsRow);
-      return `<section class="group"><h2>${esc(s.name)}<span class="num">${s.n}</span></h2>
+      return `<section class="group" id="g-${esc(s.id)}"><h2>${esc(s.name)}<span class="num">${s.n}</span></h2>
         <div class="tiles" style="--gcols:${gridSize.value}">${rows.filter(c => !c.basicsRow).map(tile).join('')}</div>
         ${basics ? `<button type="button" class="btn basics-toggle" data-i="basics" aria-expanded="${S.basics}">Basic lands (${basics.qty})</button>` : ''}</section>`;
     }).join('')}</div>`;
@@ -329,10 +333,14 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     $('cards').innerHTML = !(LINES.length + EXTRAS.length) ? '<div class="empty"><p>No cards yet.</p><button type="button" class="btn" data-add>Add a card</button></div>'
       : !any ? `<div class="empty"><p>No cards match <b>${esc(S.q.trim())}</b>.</p><button type="button" class="btn" data-reset>Clear search</button></div>`
       : v === 'columns' ? renderCompact(found) : v === 'images' ? renderImages(found) : renderList(found);
-    if (any && v === 'columns') {
-      $('colchips').innerHTML = sections(found).map(s =>
+    // The jump strip, in every view: in Compact only while its columns fold to one, since side by
+    // side the groups are all in view; in List and Grid the groups always stack.
+    if (any) {
+      const secs = sections(found);
+      $('colchips').innerHTML = secs.map(s =>
         `<button type="button" class="chip" data-jump="${esc(s.id)}">${icon(s.id)}${esc(s.name)} <span class="num">${s.n}</span></button>`).join('');
-      layoutCompact();
+      if (v === 'columns') layoutCompact();
+      else $('colchips').hidden = secs.length < 2;
     }
     // The shared parts know a row by its index; the key names its card for the page's own use.
     for (const el of $('cards').querySelectorAll('.crow[data-i], .trow[data-i]')) {
@@ -423,14 +431,30 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   }
 
   // ── The card sheet: the shared one, with the cube's own section ──
-  function cubeSection(c) {
+  // The orders a line's copies on order are in, each linked to its page.
+  const orderLinks = c => {
+    const ids = [...new Set([...(c.on_order || []), ...(c.held_on_order || [])].map(x => x.order_id).filter(Boolean))];
+    return ids.length ? ` · ${ids.map(id => `<a href="/orders/${id}">Order #${id}</a>`).join(', ')}` : '';
+  };
+  // The printings the sheet can show for a line: each one held in its place, then the one it asks for.
+  const printingsFor = c => {
+    if (c.extra || !c.set_code) return [];
+    const wanted = { set_code: c.set_code, cn: c.cn, label: 'Wanted' };
+    const held = (c.otherCopies || []).map(x => ({ set_code: x.set_code, cn: x.collector_number, label: 'Held' }))
+      .filter((x, i, all) => all.findIndex(y => y.set_code === x.set_code && y.cn === x.cn) === i);
+    return held.length ? [...held, wanted] : [];
+  };
+  const samePrinting = (a, b) => a && b && a.set_code === b.set_code && String(a.cn) === String(b.cn);
+  // shownCard: the printing in view when it is not the line's own, whose price the section gives.
+  function cubeSection(c, shown, shownCard) {
     let status = 'Held, not on the list';
     if (!c.extra) {
-      const what = { held: 'held', other: `in another printing (${esc(c.states.other ? heldAs(c) : '')})`, ordered: 'on order', missing: 'missing' };
+      const what = { held: 'held', other: `in another printing (${esc(c.states.other ? heldAs(c) : '')})`, ordered: `on order${orderLinks(c)}`, missing: 'missing' };
       status = ['held', 'other', 'ordered', 'missing'].filter(s => c.states[s] > 0).map(s => `${c.states[s]} of ${c.qty} ${what[s]}`).join(', ');
     }
-    const price = c.price == null ? '—' : c.set_code
-      ? `${money(c.price)} · <a href="${esc(ctl.sfUrl(c))}" target="_blank" rel="noopener">Scryfall</a> · <a href="${esc(ctl.ckUrl(c))}" target="_blank" rel="noopener">Card Kingdom</a>` : money(c.price);
+    const p = shownCard ? { ...shownCard, price: shownCard.tcg } : c;
+    const price = p.price == null ? '—' : p.set_code
+      ? `${money(p.price)} · <a href="${esc(ctl.sfUrl(p))}" target="_blank" rel="noopener">Scryfall</a> · <a href="${esc(ctl.ckUrl(p))}" target="_blank" rel="noopener">Card Kingdom</a>` : money(p.price);
     const act = (name, label, cls = '') => `<button type="button" class="btn${cls}" data-act="${name}">${label}</button>`;
     const buttons = c.extra ? act('release', 'Release')
       : (c.counts.short > 0 && c.free.length ? act('take', 'Take') : '')
@@ -438,18 +462,35 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
           ${act('printing', `${esc(preferred(c))} ▾`)}${act('cut', 'Cut', ' btn-danger')}` : '');
     return `<section class="sect cube-sect"><div class="sect-head"><h2>In this cube</h2></div>
       <dl class="facts">${c.extra ? '' : `<dt>Quantity</dt><dd class="num">${c.qty}</dd>`}<dt>Status</dt><dd class="cube-status">${status}</dd>
-        ${c.extra ? '' : `<dt>Printing</dt><dd>${esc(preferred(c))}</dd>`}<dt>Price</dt><dd class="num">${price}</dd></dl>
+        ${c.extra ? '' : `<dt>Printing</dt><dd>${printingsFor(c).length
+          ? `<span class="seg seg-sm" role="group" aria-label="Printing shown">${printingsFor(c).map(x =>
+            `<button type="button" data-act="show:${esc(x.set_code)}:${esc(x.cn)}" aria-pressed="${samePrinting(x, shown)}">${x.label}: ${esc(x.set_code.toUpperCase())} #${esc(x.cn)}</button>`).join('')}</span>`
+          : esc(preferred(c))}</dd>`}<dt>Price</dt><dd class="num">${price}</dd></dl>
       ${buttons ? `<div class="buyrow">${buttons}</div>` : ''}</section>`;
   }
-  async function openCard(row, opener) {
-    const info = row.set_code
-      ? await request(`/api/card/by-set-cn?set=${encodeURIComponent(row.set_code)}&cn=${encodeURIComponent(row.cn)}`) : {};
+  // The sheet shows the card you hold: a line held only in another printing opens on that printing,
+  // and its Printing row switches between the printings held and the one the line asks for.
+  async function openCard(row, opener, show) {
+    const choices = printingsFor(row);
+    const shown = show || (row.states && row.states.held === 0 && choices.length ? choices[0] : { set_code: row.set_code, cn: row.cn });
+    const asked = samePrinting(shown, { set_code: row.set_code, cn: row.cn });
+    const info = shown.set_code
+      ? await request(`/api/card/by-set-cn?set=${encodeURIComponent(shown.set_code)}&cn=${encodeURIComponent(shown.cn)}`) : {};
     const key = row.key;
     const current = () => [...LINES, ...EXTRAS].find(c => c.key === key);
-    const card = { ...info, name: row.name, type_line: row.type_line, mana_cost: row.mana_cost, cmc: row.cmc, rarity: row.rarity,
-      image_uri: row.image_uri, oracle_text: row.oracle_text, layout: row.layout, set: row.set, set_code: row.set_code, cn: row.cn, tcg: row.price };
+    const card = asked
+      ? { ...info, name: row.name, type_line: row.type_line, mana_cost: row.mana_cost, cmc: row.cmc, rarity: row.rarity,
+        image_uri: row.image_uri, oracle_text: row.oracle_text, layout: row.layout, set: row.set, set_code: row.set_code, cn: row.cn, tcg: row.price }
+      : { ...info, set: (info.set_code || '').toUpperCase(), cn: info.collector_number, tcg: info.tcg_price == null ? null : +info.tcg_price,
+        ck: info.ck_price == null ? null : +info.ck_price };
     const sheetAct = act(async (name, { sheet }) => {
       const c = current();
+      // show:<set>:<number> switches the sheet to that printing.
+      if (name.startsWith('show:')) {
+        const [, set_code, cn] = name.split(':');
+        sheet.close();
+        return openCard(c, opener, { set_code, cn });
+      }
       if (name === 'printing') return printingSheet(c);
       if (name === 'take') await move('hold', copyToTake(c).copy_id);
       else if (name === 'release') await move('release', c.copy_id);
@@ -459,7 +500,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       if (current()) sheet.refresh();
       else sheet.close();
     });
-    DD.card.sheet.open(card, { act: sheetAct, extra: () => (current() ? cubeSection(current()) : '') }, { opener });
+    DD.card.sheet.open(card, { act: sheetAct, extra: () => (current() ? cubeSection(current(), shown, asked ? null : card) : '') }, { opener });
   }
 
   // ── Adding a card: a name search over the whole catalogue, owned or not ──
@@ -664,11 +705,15 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         localStorage.setItem('cubeGroup', k);
       })),
       ...(view() === 'images' && phone.matches ? ['-', ...gridSize.menuItems()] : []), '-',
-      { heading: 'Sort by' }, ...Object.entries(SORTS).map(([k, s]) => radio(s.label, S.sort === k, () => {
-        S.sort = k;
-        [S.lsort, S.ldir] = s.col;
-        localStorage.setItem('cubeSort', k);
-      })),
+      // The chosen sort shows its direction; choosing it again reverses it.
+      { heading: 'Sort by' }, ...Object.entries(SORTS).map(([k, s]) => radio(
+        S.sort === k ? `${s.label} ${S.ldir === 'asc' ? '↑' : '↓'}` : s.label, S.sort === k, () => {
+          if (S.sort === k) S.ldir = S.ldir === 'asc' ? 'desc' : 'asc';
+          else [S.lsort, S.ldir] = s.col;
+          S.sort = k;
+          localStorage.setItem('cubeSort', k);
+          localStorage.setItem('cubeDir', S.ldir);
+        })),
     ]);
   }
 

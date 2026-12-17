@@ -41,20 +41,19 @@
 .stickybar .toolbar { position: static; }
 .stickybar .chips { flex-wrap: nowrap; overflow-x: auto; border-bottom: 1px solid var(--border); }
 .toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
-.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; background: var(--surface); padding-left: var(--space-2); }
+.toolbar .tcount { position: absolute; right: var(--tap); top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; background: var(--surface); padding-left: var(--space-2); }
 .toolbar .tcount b { color: var(--text); }
-.toolbar .search:has(.tcount:not(:empty)) .field { padding-right: 84px; }
+.toolbar .search:has(.tcount:not(:empty)) .field { padding-right: calc(84px + var(--tap)); }
 @media (max-width: 1023px) { .toolbar .search { max-width: none; } }
 .editbar { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-4); background: var(--accent-soft); border-bottom: 1px solid var(--accent); }
 .editbar .card-entry { flex: 1; min-width: 0; max-width: 420px; }
 .editbar .field { width: 100%; }
 #edit-error:not(:empty), #tcg-parts { padding: var(--space-2) var(--space-4); }
-/* A name carries its standing; the badge says it where there is room. */
+/* A row's standing is marked by the shared rule in components.css; the badge says it in the Standing column and on a tile. */
 .badge-other { background: color-mix(in srgb, var(--other) 16%, transparent); color: var(--other); }
-.crow .nm.st-ordered, .ctable .trow.st-ordered .c-name .nm { color: var(--accent); }
-.crow .nm.st-other, .ctable .trow.st-other .c-name .nm { color: var(--other); font-style: italic; }
-.crow .nm.st-missing, .ctable .trow.st-missing .c-name .nm { color: var(--danger); }
 #cards { --ctable-top: calc(52px + var(--stickyh, 57px)); }
+/* The jump strip lands a Grid group below the sticky bars, as the list's own groups do. */
+#cards section.group { scroll-margin-top: var(--ctable-top); }
 .ctable .trow.dim .c-name .thumb img { opacity: .55; }
 .ctable .more { margin-left: var(--space-1); color: var(--text-muted); font-size: var(--text-xs); }
 .ctable .c-step .stepper button { width: 24px; height: 24px; }
@@ -116,7 +115,7 @@
 <div class="stickybar" id="stickybar" hidden>
 <div class="toolbar" id="toolbar">
   <!-- The search is the only filter: standing, colour, type and the rest are terms in it (is:missing c:r t:zombie). -->
-  <div class="search"><input class="field" id="q" placeholder="Search this cube (e.g. is:missing c:r)" aria-label="Search this cube"><span class="tcount" id="tcount" aria-live="polite"></span></div>
+  <div class="search"><input class="field" id="q" placeholder="Search cube" aria-label="Search cube"><span class="tcount" id="tcount" aria-live="polite"></span><a class="btn btn-icon btn-ghost help" href="/search-help" target="_blank" title="Search syntax help" aria-label="Search syntax help">?</a></div>
   <div class="seg" role="group" aria-label="View" id="view"></div>
   <span id="gridsize" hidden></span>
   <button type="button" class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>

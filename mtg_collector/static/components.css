@@ -137,14 +137,19 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; width: max-content; max-width: calc(100% - 2 * var(--space-4)); }
 
 /* ── Card frame: rarity at the top fading to the set edge at the bottom ── */
-.frame { position: relative; display: block; padding: var(--frame-width); border-radius: var(--radius);
+/* A card's corners are part of the card: 1/8in on a 63 x 88mm card, about 5% of its width and 3.6% of
+   its height. The image is rounded a little past that (5.5% / 3.95%) so it clips the white Scryfall paints
+   outside the card's own corner, and the frame's radius is the image's plus the frame's width, so the
+   two curves stay parallel at every size. */
+.frame { --card-r: 5.5% / 3.95%; position: relative; display: block; padding: var(--frame-width);
+  border-radius: calc(5.5% + var(--frame-width)) / calc(3.95% + var(--frame-width));
   background: linear-gradient(to bottom, var(--fr, var(--frame-common)), var(--fs, var(--frame-set))); }
-.frame > img { display: block; width: 100%; aspect-ratio: 488 / 680; object-fit: cover; border-radius: calc(var(--radius) - var(--frame-width)); background: var(--surface-2); }
+.frame > img { display: block; width: 100%; aspect-ratio: 488 / 680; object-fit: cover; border-radius: var(--card-r); background: var(--surface-2); }
 .frame.fr-uncommon { --fr: var(--frame-uncommon); }
 .frame.fr-rare { --fr: var(--frame-rare); }
 .frame.fr-mythic { --fr: var(--frame-mythic); }
 .frame.offset { --fs: var(--frame-offset); }
-.frame.foil::before { content: ""; position: absolute; inset: var(--frame-width); border-radius: calc(var(--radius) - var(--frame-width)); background: var(--foil-sheen); pointer-events: none; z-index: 1; }
+.frame.foil::before { content: ""; position: absolute; inset: var(--frame-width); border-radius: var(--card-r); background: var(--foil-sheen); pointer-events: none; z-index: 1; }
 .frame-sm { --radius: var(--radius-sm); }
 .peek { position: fixed; z-index: 40; width: 244px; pointer-events: none; border-radius: var(--radius-lg); overflow: hidden;
   box-shadow: 0 12px 40px var(--shadow-strong); }
@@ -243,6 +248,18 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .chead button[aria-sort] { color: var(--text); }
 .ctable .chead .arrow { font-size: var(--text-xs); scale: .75; }  /* 9px: under the type scale */
 .ctable .trow { min-height: 52px; border-bottom: 1px solid var(--border); cursor: pointer; }
+/* ── Standing marks: one rule for every card list. A row whose card is not simply held says so
+   twice, in its name's colour and in a bar of the same colour down its left edge, and never in a
+   badge that takes a line of its own: on order (accent), held in another printing (teal, italic),
+   missing (danger), not on the list (warn). A page sets the class on the row; the words say it in
+   the card sheet and, where there is room, in a column of their own. */
+.trow.st-ordered, .crow.st-ordered { --st: var(--accent); }
+.trow.st-other, .crow.st-other { --st: var(--other); }
+.trow.st-missing, .crow.st-missing { --st: var(--danger); }
+.trow.st-offlist, .crow.st-offlist { --st: var(--warn); }
+:is(.trow, .crow):is(.st-ordered, .st-other, .st-missing, .st-offlist) { box-shadow: inset 3px 0 0 var(--st); }
+.trow:is(.st-ordered, .st-other, .st-missing, .st-offlist) .c-name .nm, .crow:is(.st-ordered, .st-other, .st-missing, .st-offlist) .nm { color: var(--st); }
+.trow.st-other .c-name .nm, .crow.st-other .nm { font-style: italic; }
 .ctable .trow.sel { background: var(--accent-soft); }
 .ctable .r { text-align: right; justify-content: flex-end; }
 .ctable .trow > span { min-width: 0; }
@@ -254,6 +271,11 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .c-name { display: flex; gap: var(--space-3); align-items: center; align-self: stretch; padding: var(--space-1) 0; }
 .ctable .thumb { position: relative; flex: none; align-self: stretch; width: 146px; min-height: 44px; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); }
 .ctable .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+/* The thumbnail is the top of the card at the card's own width, so its top corners are the card's:
+   rounded at the card's proportion (as .frame), they clip the white Scryfall paints outside them. The
+   bottom corners cut across the card and keep the thumbnail's own small radius. */
+.ctable .thumb { container-type: inline-size; }
+.ctable .thumb img { border-radius: 5.5cqi 5.5cqi 0 0; }
 .ctable .thumb .q { position: absolute; top: var(--space-1); right: var(--space-1); }
 @media (min-width: 600px) { .ctable .q.q-phone { display: none; } }
 .ctable .c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -271,6 +293,12 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .c-price a, .ctable .c-ck a, .ctable .c-tcg a { color: var(--text); text-decoration: none; }
 .ctable .c-price a.ck { font-size: var(--text-xs); color: var(--text-muted); }
 .ctable .c-price .u-set { display: none; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
+/* The set line under a phone row's price is three fixed slots (symbol, a code of up to four
+   letters, a number of up to four digits), so symbol, code and number line up down the list
+   whatever the set or the number. */
+.ctable .c-price .u-set .ss { width: 1.4em; text-align: center; }
+.ctable .c-price .u-set .sc { width: 4ch; text-align: left; overflow: hidden; }
+.ctable .c-price .u-set .cn { width: 4ch; text-align: right; overflow: hidden; }
 .ctable .c-under { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctable [data-q] { cursor: pointer; }
 @media (hover: hover) {
@@ -296,7 +324,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
   .ctable .thumb { width: 116px; min-height: 35px; }
   .ctable .under.u-phone { display: block; }
   .ctable .c-price a.ck { display: none; }
-  .ctable .c-price .u-set { display: block; }
+  .ctable .c-price .u-set { display: grid; grid-template-columns: 1.4em 4ch 4ch; column-gap: 3px; align-items: center; }
   /* A list can show another column at the row's end (a deck: the mana cost), in place of the price. */
   .ctable.pcol .trow > span.c-price:not(.ph) { display: none; }
   .ctable.pcol .trow > span.ph { justify-self: end; white-space: nowrap; }
