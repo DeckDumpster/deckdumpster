@@ -1,7 +1,7 @@
 """The cube page: its header, toolbar, three views, editing mode, Take, Release and Buy missing.
 
 Tier 1 -- the real `cube.html` / `cube.js` in Chromium with `/api/cubes/7`
-answered by `page.route`, as `test_set_browse_tile_number.py` does.
+answered by `page.route`, as `test_set_page.py` does.
 
 To run: uv run pytest tests/test_cube_page.py -v
 """
