@@ -5,6 +5,8 @@ Each step takes the tenant's connection and the tool's arguments, and calls what
 ``IngestError``; ``mcp_tools.ingest`` holds the tools' names, schemas and transaction.
 """
 
+from urllib.parse import quote
+
 from mtg_collector.db.models import (
     BatchRepository,
     CollectionRepository,
@@ -161,8 +163,8 @@ def import_order(conn, args: dict) -> dict:
     return result
 
 
-def _batch_document(conn, batch_id: int) -> dict:
-    """The batch and its cards, each with its state and where it is."""
+def _batch_document(conn, tenant_id, batch_id: int) -> dict:
+    """The batch, the photos it was read from, and its cards, each with where it is."""
     repo = BatchRepository(conn)
     batch = ingest.require_batch(repo, batch_id)
     copies = CollectionRepository(conn)
@@ -172,10 +174,15 @@ def _batch_document(conn, batch_id: int) -> dict:
         where.update({c["copy_id"]: c for c in copies.copies_of(printing_id)})
     return {
         "batch": batch,
+        "photos": [
+            {"filename": name, "image_url": f"/api/source-image/{quote(name)}"}
+            for name in ingest.batch_photos(conn, tenant_id, batch_id)
+        ],
         "cards": [
             {**where[card["id"]],
              **{k: card[k] for k in
-                ("printing_id", "name", "set_code", "collector_number", "rarity")}}
+                ("printing_id", "name", "set_code", "collector_number", "rarity",
+                 "type_line", "mana_cost", "image_uri", "ck_price", "tcg_price", "ck_url")}}
             for card in cards
         ],
     }
@@ -185,25 +192,25 @@ def list_batches(conn, args: dict) -> dict:
     return {"batches": BatchRepository(conn).list_all(batch_type=args.get("type"))}
 
 
-def get_batch(conn, args: dict) -> dict:
-    return _batch_document(conn, int(args["id"]))
+def get_batch(conn, tenant_id, args: dict) -> dict:
+    return _batch_document(conn, tenant_id, int(args["id"]))
 
 
-def update_batch(conn, args: dict) -> dict:
+def update_batch(conn, tenant_id, args: dict) -> dict:
     """args is the id and the keys to write, None meaning cleared."""
     batch_id = int(args["id"])
     data = {k: v for k, v in args.items() if k != "id"}
     if "name" in data and not (data["name"] or "").strip():
         raise IngestError("name is required")
     ingest.update_batch(conn, batch_id, data)
-    return _batch_document(conn, batch_id)
+    return _batch_document(conn, tenant_id, batch_id)
 
 
-def assign_batch_to_deck(conn, args: dict) -> dict:
+def assign_batch_to_deck(conn, tenant_id, args: dict) -> dict:
     batch_id = int(args["id"])
     assigned = ingest.assign_batch_to_deck(
         conn, batch_id, int(args["deck_id"]), args.get("zone", "mainboard"))
-    return {"assigned": assigned, **_batch_document(conn, batch_id)}
+    return {"assigned": assigned, **_batch_document(conn, tenant_id, batch_id)}
 
 
 def delete_batch(conn, args: dict) -> dict:
