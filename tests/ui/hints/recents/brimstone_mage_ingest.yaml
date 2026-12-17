@@ -1,4 +1,4 @@
 start_page: /recent
 involves:
-  - recents page card grid
-  - auto-disambiguation status
+  - "queue #queue"
+  - "chosen candidate .cand[aria-checked=true]"

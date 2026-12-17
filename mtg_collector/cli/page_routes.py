@@ -64,9 +64,9 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     # /card/:set/:cn → card detail page
     PageRoute("/card/", "card_detail.html", parametrized=True),
     PageRoute("/upload", "upload.html"),
-    PageRoute("/recent", "recent.html"),
-    PageRoute("/process", "recent.html"),
-    PageRoute("/disambiguate", "disambiguate.html"),
+    PageRoute("/recent", "review.html"),
+    PageRoute("/process", "review.html"),
+    PageRoute("/disambiguate", "review.html"),
     PageRoute("/ingest-corners", "ingest_corners.html"),
     PageRoute("/batches", "batches.html"),
     PageRoute("/corner-batches", "batches.html"),

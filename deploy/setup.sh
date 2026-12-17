@@ -280,6 +280,18 @@ else
     record MTGC_PUBLISH_PORT "$PORT"
 fi
 
+# --- Offline fake agent (test instances only) ---
+#
+# A CI instance holds no Anthropic key, so its photos are read by the fake agent.
+# A caller asks with MTGC_FAKE_AGENT in the environment. It is settled here,
+# before the data load, because `setup --demo` reads the demo photos as it loads
+# them (sp-jzjqig). Never prod.
+FAKE_AGENT=()
+if [ "$TEST" = "true" ] && [ "$INSTANCE" != "prod" ] && [ -n "${MTGC_FAKE_AGENT:-}" ]; then
+    record MTGC_FAKE_AGENT 1
+    FAKE_AGENT=(-e MTGC_FAKE_AGENT=1)
+fi
+
 # --- Tenant-secret master key ---
 #
 # `mtg tenant set-key` stores each tenant's Anthropic key encrypted under this.
@@ -520,6 +532,7 @@ LAKEEOF
         -v "${TEMP_VOL}:/data:Z" \
         -e MTGC_HOME=/data \
         --network "$S3_NET" --env-file "$HOME/.config/mtgc/${INSTANCE}/lake.env" \
+        "${FAKE_AGENT[@]}" \
         --entrypoint mtg \
         "$IMAGE" \
         setup --demo --from-fixture /app/test-data.sqlite

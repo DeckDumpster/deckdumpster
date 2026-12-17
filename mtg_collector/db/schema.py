@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 67
+SCHEMA_VERSION = 68
 
 
 class SchemaIntegrityError(Exception):
@@ -384,6 +384,7 @@ CREATE TABLE IF NOT EXISTS ingest_images (
     names_disambiguated TEXT,
     user_card_edits TEXT,
     confirmed_finishes TEXT,
+    picked_by_person TEXT,          -- JSON per card slot: true where a person chose
     error_message TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -1377,6 +1378,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v65_to_v66(conn)
         if current < 67:
             _migrate_v66_to_v67(conn)
+        if current < 68:
+            _migrate_v67_to_v68(conn)
 
     # Record schema version
     conn.execute(
@@ -3490,11 +3493,6 @@ def _migrate_v63_to_v64(conn: sqlite3.Connection):
             conn.execute(f"ALTER TABLE movement_log ADD COLUMN {column} INTEGER")
 
 
-def _migrate_v64_to_v65(conn: sqlite3.Connection):
-    """Give cubes metadata.  A cube with no rows has none: every existing cube."""
-    conn.executescript(CUBE_METADATA_SQL)
-
-
 def _migrate_v66_to_v67(conn: sqlite3.Connection):
     """Give a batch its own record of the sealed entry it opened.  A cracked
     Jumpstart booster kept it in the notes, which are the person's to edit."""
@@ -3507,6 +3505,20 @@ def _migrate_v66_to_v67(conn: sqlite3.Connection):
              AND CASE WHEN json_valid(notes)
                  THEN json_extract(notes, '$.sealed_collection_id') END IS NOT NULL"""
     )
+
+
+def _migrate_v67_to_v68(conn: sqlite3.Connection):
+    """Record who picked each card of a photo.  NULL is recognition: nothing
+    stored before this can tell a person's pick from its own."""
+    # An old database may not have the table yet: SCHEMA_SQL creates it, column included.
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(ingest_images)")}
+    if columns and "picked_by_person" not in columns:
+        conn.execute("ALTER TABLE ingest_images ADD COLUMN picked_by_person TEXT")
+
+
+def _migrate_v64_to_v65(conn: sqlite3.Connection):
+    """Give cubes metadata.  A cube with no rows has none: every existing cube."""
+    conn.executescript(CUBE_METADATA_SQL)
 
 
 def _migrate_v65_to_v66(conn: sqlite3.Connection):
