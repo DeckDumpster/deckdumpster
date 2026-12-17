@@ -13,35 +13,33 @@ BINDER_BADGES = """() => [...document.querySelectorAll('.batch-type-badge')]
 
 
 def steps(harness):
-    # start_page: /sets/spg?filter=need — auto-navigated by test runner.
+    # start_page: /sets/spg?q=is%3Aneed — auto-navigated by test runner.
 
-    harness.wait_for_text("164 printings", timeout=5_000)
+    harness.wait_for_text("164 of 165", timeout=5_000)
 
     # Nothing has been added, so there is no pass to review yet.
     harness.assert_hidden("#batch-link")
 
     # Browse: sort, search, and flip the direction. None of it posts anything,
     # so none of it may open a batch.
-    harness.select_by_label("#sort", "Name")
+    harness.click_by_selector("#viewmore")
+    harness.click_by_selector('.menu-list button:has-text("Name")')
     harness.fill_by_selector("#q", "Atlantis")
-    harness.wait_for_text("1 printing", timeout=5_000)
-    harness.fill_by_selector("#q", "")
-    harness.wait_for_text("164 printings", timeout=5_000)
-    harness.click_by_selector("#order")
-    harness.wait_for_text("164 printings", timeout=5_000)
+    harness.wait_for_text("1 of 165", timeout=5_000)
+    harness.fill_by_selector("#q", "is:need")
+    harness.wait_for_text("164 of 165", timeout=5_000)
+    harness.click_by_selector("#viewmore")
+    harness.click_by_selector('.menu-list button:has-text("Descending")')
 
     harness.assert_hidden("#batch-link")
 
     # One click on one pip — the first add of the visit.
-    harness.click_by_selector(".sheet-card:first-child .finish-pip:first-child")
-    harness.wait_for_visible(
-        ".sheet-card:first-child .finish-pip.filled", timeout=3_000
-    )
-    harness.assert_element_count(".pip-error", 0)
+    harness.click_by_selector(".bgrid .bt:nth-child(1) [data-pip]:first-of-type")
 
     # The link appears with the add that lands, not on page load: before that
     # there is no batch to link to.
     harness.wait_for_visible("#batch-link", timeout=3_000)
+    harness.assert_element_count(".pip-error", 0)
     href = harness.page.get_attribute("#batch-link", "href")
     assert href and href.startswith("/batches/"), f"Unexpected review link: {href!r}"
 
