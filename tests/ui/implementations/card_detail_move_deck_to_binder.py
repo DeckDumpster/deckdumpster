@@ -1,23 +1,17 @@
 """
 Hand-written implementation for card_detail_move_deck_to_binder.
 
-Moves a copy from a deck to a binder and verifies the post-move UI state.
+Moves a deck's copy to a binder from its sheet.
 """
 
 
 def steps(harness):
-    # start_page: /card/fdn/100 — auto-navigated by test runner.
+    # start_page: /card/fdn/100
     harness.wait_for_text("Beast-Kin Ranger")
-    # Wait for copies to load.
-    harness.wait_for_visible(".copy-section", timeout=5_000)
-    # Verify the copy is currently in deck "Bolt Tribal".
-    harness.assert_text_present("Bolt Tribal")
-    harness.assert_visible(".copy-remove-deck")
-    # Select "Foil Collection" from the "Move to Binder" dropdown.
-    harness.select_by_label(".copy-move-to-binder", "Foil Collection")
-    # The copies section reloads showing the binder name.
-    harness.wait_for_text("Foil Collection", timeout=5_000)
-    harness.assert_text_present("Foil Collection")
-    # A "Remove" link for the binder should appear.
-    harness.assert_visible(".copy-remove-binder")
+    harness.click_by_selector(".copyrow .cid")
+    harness.wait_for_visible(".sheet .copysheet")
+    harness.assert_visible('.sheet .facts a:has-text("Bolt Tribal")')
+    harness.click_by_selector('.sheet [data-do="place"]')
+    harness.select_by_label('select[name="binder"]', "Foil Collection")
+    harness.wait_for_visible('.sheet .facts a:has-text("Foil Collection")')
     harness.screenshot("final_state")

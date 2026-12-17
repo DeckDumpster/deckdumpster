@@ -1,26 +1,18 @@
 """
 Hand-written implementation for card_detail_add_form_toggle.
 
-Opens the add-to-collection form via the Add button, verifies it appears
-with pre-filled date, then closes it by clicking Add again.
+Opens the Add a copy sheet and closes it again.
 """
 
 
 def steps(harness):
-    # start_page: /card/lci/68 — auto-navigated by test runner.
+    # start_page: /card/lci/68
     harness.wait_for_text("Orazca Puzzle-Door")
-    harness.wait_for_visible("#add-btn", timeout=5_000)
-    # Click "Add" to open the form.
-    harness.click_by_selector("#add-btn")
-    # Verify the add form appears.
-    harness.wait_for_visible(".add-collection-form", timeout=5_000)
-    # Verify date field is present.
+    harness.click_by_selector("#add")
+    harness.wait_for_visible(".add-collection-form")
     harness.assert_visible("#add-date")
-    # Verify price and source fields are present.
     harness.assert_visible("#add-price")
     harness.assert_visible("#add-source")
-    # Click "Add" again to close the form.
-    harness.click_by_selector("#add-btn")
-    # Verify the form disappears.
-    harness.wait_for_hidden(".add-collection-form", timeout=5_000)
+    harness.press_key("Escape")
+    harness.wait_for_hidden(".add-collection-form")
     harness.screenshot("final_state")

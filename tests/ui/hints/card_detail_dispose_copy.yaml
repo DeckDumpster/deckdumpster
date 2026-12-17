@@ -1,17 +1,3 @@
 start_page: /card/lci/68
-involves:
-  - 'dispose dropdown (.dispose-select) with options: Sold, Traded, Gifted, Lost'
-  - 'price input (.dispose-price) and note input (.dispose-note)'
-  - '"Dispose" button (.dispose-btn)'
-  - 'disposition badge (.disposition-badge) appears after disposal'
-fixture_data:
-  card_name: "Orazca Puzzle-Door"
-  disposition: "sold"
-  sale_price: "5.00"
-  note: "eBay sale"
 notes: >
-  LCI 68 (Orazca Puzzle-Door) has an owned copy in demo data that no deck
-  or cube holds. Navigate to /card/lci/68 and wait for copies to load.
-  Select "Sold" from the dispose dropdown, fill in price "5.00" and
-  note "eBay sale", click "Dispose". The copies section reloads showing
-  the copy with a "SOLD" disposition badge.
+  On a card page I tap a copy, choose Sold from Status, give a sale price and note, and the sheet shows it sold with both.

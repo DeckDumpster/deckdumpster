@@ -17,6 +17,7 @@ def steps(harness):
         "db = os.environ.get('MTGC_SHARED_DB', '/data/collection.sqlite'); "
         "conn = sqlite3.connect(db); "
         "rows = ["
+        "('blb','124','tcgplayer','normal',7.50,(dt.date.today()-dt.timedelta(days=200)).isoformat()),"
         "('blb','124','tcgplayer','normal',8.50,(dt.date.today()-dt.timedelta(days=60)).isoformat()),"
         "('blb','124','tcgplayer','normal',9.00,(dt.date.today()-dt.timedelta(days=45)).isoformat()),"
         "('blb','124','tcgplayer','normal',10.00,(dt.date.today()-dt.timedelta(days=30)).isoformat()),"
@@ -37,16 +38,8 @@ def steps(harness):
     harness.navigate("/card/blb/124")
     harness.wait_for_text("Artist's Talent")
 
-    # The price chart section should become visible (chart.js render takes time).
-    harness.wait_for_visible(".price-chart-section.visible", timeout=2000)
-    # Canvas element should exist.
-    harness.assert_visible("#price-chart-canvas")
-    # A range pill should be active.
-    harness.assert_visible(".price-range-pill.active")
-    harness.screenshot("chart_visible")
-
-    # Click the "ALL" range pill.
-    harness.click_by_selector('.price-range-pill[data-range="0"]')
-    # ALL pill should now be active.
-    harness.assert_visible('.price-range-pill[data-range="0"].active')
+    harness.wait_for_visible(".pricebox svg")
+    # History long enough for a shorter range: pick it.
+    harness.click_by_selector('#range [data-r="3M"]')
+    harness.assert_visible('#range [data-r="3M"][aria-pressed="true"]')
     harness.screenshot("final_state")
