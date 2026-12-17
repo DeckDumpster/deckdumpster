@@ -1,0 +1,56 @@
+# Sign-in, tokens, people and their database files
+
+## Tenants (registry and `mtg tenant`)
+
+`$MTGC_HOME/registry.sqlite` (`db/registry.py`) is the control plane: `user` (handle ->
+opaque ULID `database_id`, `retired_at`, `purged_at`), `user_identity` (email -> database_id),
+`tenant_key` (encrypted). Rules are schema CHECKs and partial unique indexes (one active
+handle; one active tenant per email; purge only after detach), not just function checks.
+`mtg_collector/tenancy/paths.py` is the **only** constructor of tenant paths and takes a
+database_id, never a handle; it refuses lowercase or malformed ULIDs. A re-created handle
+gets a new ULID, so it can never reach the old files or replica. `mtg tenant
+create|list|rename|detach|reattach|purge|adopt|migrate|set-key|identity` is the lifecycle;
+`migrate` needs a handle or `--all` and reports every tenant. Keys are read from stdin and
+encrypted under `MTGC_MASTER_KEY` / `MTGC_MASTER_KEY_FILE` (`tenancy/keycrypt.py`, stdlib
+only), bound to the database_id. Serving is opt-in: `MTGC_MULTITENANT=1` (which needs
+`MTGC_HTTP_PORT`, the loopback origin behind Cloudflare Access) resolves each request's verified
+identity to a tenant through the registry (401 bad/absent JWT, 403 unbound email, nothing is
+provisioned on lookup). Unset, the one configured tenant serves everything, as before.
+
+## Bring-your-own-key OCR
+
+In multi mode a tenant's photo ingest runs on **that tenant's** Anthropic key, from the
+registry (`mtg tenant set-key`, `tenancy/apikey.py`), and never on `ANTHROPIC_API_KEY` —
+a tenant with no key gets a 503 naming the fix and its pending images are not queued;
+everything else works. Single-tenant mode still reads the environment key. The agent's
+`query_local_db` reads that tenant's own file (`tenancy/connection.py:database_of`), never
+`MTGC_DB`, and recognition with no tenant id is refused in multi mode. The OCR pool is
+`tenancy/fairpool.py`: 4 workers, at most one in-flight job per tenant, round-robin across
+tenants, a job's exception stays that job's. There is no usage table or cap by design.
+
+## Bearer tokens on /api and /mcp
+
+With `MTGC_MCP_RESOURCE` set (unset or blank: off), the site is an OAuth resource server and
+Pocket ID is the authorization server. `mtg_collector/mcp_auth.py` serves the RFC 9728 metadata
+and validates access tokens, following `dumpster-kit-mcp-auth`; `OidcMiddleware` decides where
+a bearer counts. `/mcp` is judged by the token alone (never the cookie, never a redirect,
+always `no-store`), `/api/*` is when it presents a bearer, and pages stay cookie-only. The
+resource URL is the one accepted audience. The middleware alone writes
+`scope["mtgc.bearer_user"]`, and `MultiTenantResolver` binds its email through the registry
+like a session's. Pocket ID access tokens carry only `sub`, and userinfo refuses a
+resource-audienced token (never call it), so a website sign-in records `(issuer, sub) -> email`
+in the registry's `subject_binding` and a bearer is named from that. An unlearned subject is a
+403 `unknown_subject` telling the person to sign in once at `/auth/login`; renewing a session
+teaches nothing. Where nothing states groups the registry decides; single-tenant mode refuses.
+`tests/test_mcp_auth.py` is the gate.
+
+## Legacy upgrade path (`mtg tenant legacy-migrate` / `legacy-rollback`)
+
+`tenancy/upgrade.py` moves a pre-tenancy `collection.sqlite` onto a ULID tenant. The legacy
+file is **never written**: the catalogue is copied to `$MTGC_HOME/shared.sqlite` (kept if
+present, never rewritten), the user file is copied via `sqlite3.backup()` onto a fresh ULID,
+the catalogue is dropped from the copy, and the served `collection_view` digest must match
+or the copy is detached and purged. Each step is idempotent and refuses a write-locked
+database. Before touching anything it measures what it will write (catalogue copy + tenant copy + 25% prune/VACUUM headroom) and refuses with "needs N G, has M G free on <fs>"; `legacy-migrate --check-space` runs only that check, for the cutover runbook *before* production is stopped . Rollback is a detach; migrating again makes a *new* copy of the legacy file. Nothing
+here is imported by the server (never a startup gate) and nothing touches backups, so the old
+backup prefix stays addressable. `tests/test_upgrade_path.py` is the gate.
