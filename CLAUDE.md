@@ -750,7 +750,7 @@ the Boosters page gets each card's `owned` per finish from `db/browse_cards.py`
 `add_copy` tool share one finish rule, `routes/collection.py::offered_finish`.
 
 ### Rarity / set border gradients
-Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. The shared tile has its own `getSetColor`.
+Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`.
 
 ### Design tokens
 A rebuilt page is written in `static/tokens.css`'s variables and loads `static/theme.js` in
