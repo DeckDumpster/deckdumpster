@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.schema import init_db
@@ -218,14 +218,15 @@ def _fulfill(route):
     if path == "/api/cubes":
         cube = STATE["cube"]
         row = {k: v for k, v in cube.items() if k != "lines"}
-        row.update(held=sum(line["counts"]["held"] for line in cube["lines"]),
+        row.update(card_count=sum(line["qty"] for line in cube["lines"]),
+                   held=sum(line["counts"]["held"] for line in cube["lines"]),
                    on_order=sum(line["counts"]["held_on_order"] for line in cube["lines"]),
                    to_buy=sum(line["counts"]["to_buy"] for line in cube["lines"]))
         route.fulfill(status=200, content_type="application/json", body=json.dumps([row]))
         return
     file = (STATIC / "cube.html" if path.startswith("/cubes/")
             else STATIC / "deck_builder.html" if path == "/decks/3"
-            else STATIC / "cubes.html" if path == "/cubes" else None)
+            else STATIC / "lists.html" if path == "/cubes" else None)
     if file is None and path.startswith("/static/"):
         file = STATIC / path.removeprefix("/static/")
     if file is not None and file.is_file():
@@ -835,121 +836,6 @@ def _line(base, **changes):
     return {**next(x for x in CUBE["lines"] if x["oracle_id"] == base), **changes}
 
 
-def test_the_cubes_page_links_each_cube_with_its_counts(browser):
-    ctx = browser.new_context(viewport={"width": 390, "height": 844})
-    p = ctx.new_page()
-    p.route("**/*", _fulfill)
-    STATE["cube"] = {**CUBE, "line_count": 2, "card_count": 3, "lines": CUBE["lines"][:2]}
-    p.goto("https://cube.test/cubes")
-    p.wait_for_selector(".deck-card h3 a")
-
-    assert p.locator(".deck-card h3 a").get_attribute("href") == "/cubes/7"
-    assert p.locator(".deck-card .stats").inner_text().split() == [
-        "3", "cards", "0", "held", "2", "to", "buy", "$1,234.50", "Pack", "A"]
-    assert p.locator(".deck-card .packs").inner_text() == "Pack A"
-    ctx.close()
-
-
-def _cubes_page(browser, width=390):
-    ctx = browser.new_context(viewport={"width": width, "height": 844})
-    p = ctx.new_page()
-    p.route("**/*", _fulfill)
-    STATE["cube"] = {**CUBE, "line_count": 2, "card_count": 3, "lines": CUBE["lines"][:2]}
-    p.goto("https://cube.test/cubes")
-    p.wait_for_selector(".deck-card h3 a")
-    return ctx, p
-
-
-def _fits(p):
-    return p.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-
-
-def test_the_cubes_page_shows_one_deck_card_tile_per_cube_with_its_stats(browser):
-    ctx, p = _cubes_page(browser)
-
-    assert p.locator(".deck-card").count() == 1
-    assert p.locator(".deck-card h3 a").get_attribute("href") == "/cubes/7"
-    assert p.locator(".deck-card .meta").inner_text() == "d"
-    assert p.locator(".deck-card .stats").inner_text().split() == [
-        "3", "cards", "0", "held", "2", "to", "buy", "$1,234.50", "Pack", "A"]
-    ctx.close()
-
-
-def test_a_set_pages_link_opens_new_cube_on_that_sets_rule(browser):
-    ctx, p = _cubes_page(browser)
-    p.goto("https://cube.test/cubes?set=isd")
-
-    assert p.locator("#cube-modal.active").is_visible()
-    assert p.locator("#nc-mode-rule").is_checked()
-    assert p.input_value("#nc-set") == "isd"
-    ctx.close()
-
-
-def test_the_cubes_table_toggle_shows_the_same_cubes_and_survives_a_reload(browser):
-    ctx, p = _cubes_page(browser)
-    p.locator("#view-table-btn").click()
-    p.wait_for_selector(".deck-table")
-    p.reload()
-    p.wait_for_selector(".deck-table")
-
-    assert p.locator(".deck-card").count() == 0
-    assert p.locator(".deck-table tbody tr").count() == 1
-    assert p.locator(".deck-table tbody tr").inner_text().split() == [
-        "Test", "Cube", "d", "3", "0", "2", "$1,234.50", "Pack", "A"]
-    assert p.locator(".deck-table td a").get_attribute("href") == "/cubes/7"
-    assert _fits(p)
-    ctx.close()
-
-
-def test_new_cube_opens_the_create_form_in_the_shared_modal(browser):
-    ctx, p = _cubes_page(browser)
-    assert p.locator(".modal-backdrop.active").count() == 0
-    p.locator("#new-cube").click()
-
-    assert p.locator(".modal-backdrop.active .modal #new-cube-form").is_visible()
-    p.locator("#nc-mode-rule").check()
-    assert _fits(p)
-    ctx.close()
-
-
-def test_the_cubes_page_fits_a_phone_in_card_view(browser):
-    ctx, p = _cubes_page(browser)
-
-    assert _fits(p)
-    ctx.close()
-
-
-def test_the_cubes_page_holds_no_style_element_of_its_own():
-    assert "<style" not in (STATIC / "cubes.html").read_text()
-
-
-def test_the_decks_page_still_draws_deck_card_tiles_and_a_table_toggle(browser):
-    def serve(route):
-        path = urlparse(route.request.url).path
-        if path == "/decks":
-            body = (STATIC / "decks.html").read_text().replace(
-                "/*INIT_DATA*/",
-                json.dumps([{"id": 4, "name": "Free Deck", "state": "idea", "total_value": 3456.7}]))
-            route.fulfill(status=200, content_type="text/html", body=body)
-        elif path == "/api/deck-groups":
-            route.fulfill(status=200, content_type="application/json", body="[]")
-        else:
-            _fulfill(route)
-
-    ctx = browser.new_context(viewport={"width": 1200, "height": 800})
-    p = ctx.new_page()
-    p.route("**/*", serve)
-    p.goto("https://cube.test/decks")
-    p.wait_for_selector(".deck-card h3 a")
-    assert p.locator(".deck-card h3 a").inner_text() == "Free Deck"
-    assert "$3,456.70" in p.locator(".deck-card .stats").inner_text()
-    p.locator("#view-table-btn").click()
-    p.wait_for_selector(".deck-table")
-    assert p.locator(".deck-table td a").inner_text() == "Free Deck"
-    assert "$3,456.70" in p.locator(".deck-table tbody tr").inner_text()
-    ctx.close()
-
-
 def _without(oracle_id):
     return {**CUBE, "lines": [x for x in CUBE["lines"] if x["oracle_id"] != oracle_id]}
 
@@ -1115,8 +1001,8 @@ def test_renaming_sends_the_name_and_description_and_the_new_name_shows_on_both_
                       {"name": "New Name", "description": "d", "storage_location": ""})]
     page.wait_for_selector("#rename-name", state="detached")
     page.goto("https://cube.test/cubes")
-    page.wait_for_selector(".deck-card h3 a")
-    assert page.locator(".deck-card h3 a").inner_text() == "New Name"
+    page.wait_for_selector(".trow")
+    assert page.locator('.trow a[href="/cubes/7"]').inner_text() == "New Name"
 
 
 def test_a_location_saved_in_the_edit_modal_shows_on_the_cube_page_and_the_cubes_list(page):
@@ -1138,11 +1024,10 @@ def test_a_location_saved_in_the_edit_modal_shows_on_the_cube_page_and_the_cubes
     assert page.locator("#rename-location").input_value() == "shelf 2, left side"
 
     page.goto("https://cube.test/cubes")
-    page.wait_for_selector(".deck-card h3 a")
-    assert page.locator(".deck-card .meta .location").inner_text() == "shelf 2, left side"
-    page.locator("#view-table-btn").click()
-    page.wait_for_selector(".deck-table")
-    assert page.locator(".deck-table tbody tr .location").inner_text() == "shelf 2, left side"
+    page.wait_for_selector(".trow")
+    assert page.locator(".trow .loc").inner_text() == "shelf 2, left side"
+    _view(page, "grid")
+    assert "shelf 2, left side" in page.locator(".itile .meta").inner_text()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
@@ -1337,6 +1222,12 @@ def test_removing_a_pack_confirms_then_sends_remove_packs_and_drops_the_tile(pag
     assert "stay" in messages[0]
 
 
+def test_a_set_pages_link_opens_new_cube_on_that_sets_rule(page):
+    page.goto("https://cube.test/cubes?set=isd")
+    expect(page.locator('.sheet [data-mode="rule"]')).to_have_attribute("aria-pressed", "true")
+    assert page.locator("#nc-set").input_value() == "isd"
+
+
 @pytest.fixture
 def cubes_page(browser):
     ctx = browser.new_context(viewport={"width": 390, "height": 844})
@@ -1346,8 +1237,9 @@ def cubes_page(browser):
     NEW["calls"].clear()
     NEW["build_status"] = 200
     p.goto("https://cube.test/cubes")
-    p.wait_for_selector(".deck-card h3 a")
-    p.locator("#new-cube").click()
+    p.wait_for_selector(".trow")
+    p.locator(".phead [aria-label=More]").click()
+    p.locator(".menu-list button", has_text="New cube").click()
     p.locator("#nc-name").fill("Fresh")
     p.locator("#nc-description").fill("my cube")
     yield p
@@ -1355,7 +1247,7 @@ def cubes_page(browser):
 
 
 def test_a_new_empty_cube_is_created_and_opened(cubes_page):
-    cubes_page.locator("#nc-create").click()
+    cubes_page.locator(".sheet .foot .btn-primary").click()
     cubes_page.wait_for_url("**/cubes/9")
 
     assert NEW["calls"] == [("POST", "/api/cubes", "",
@@ -1363,13 +1255,13 @@ def test_a_new_empty_cube_is_created_and_opened(cubes_page):
 
 
 def test_a_new_cube_built_from_a_set_rule_sends_the_rule_then_opens(cubes_page):
-    cubes_page.locator("#nc-mode-rule").check()
+    cubes_page.locator('.sheet [data-mode="rule"]').click()
     cubes_page.locator("#nc-set").fill("m10")
     cubes_page.locator("#nc-no-basics").check()
     for r, n in (("common", "10"), ("uncommon", "3"), ("rare", "1"), ("mythic", "0")):
         cubes_page.locator(f"#nc-qty-{r}").fill(n)
     assert cubes_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    cubes_page.locator("#nc-create").click()
+    cubes_page.locator(".sheet .foot .btn-primary").click()
     cubes_page.wait_for_url("**/cubes/9")
 
     assert NEW["calls"][1] == ("POST", "/api/cubes/9/build", "", {
@@ -1379,21 +1271,21 @@ def test_a_new_cube_built_from_a_set_rule_sends_the_rule_then_opens(cubes_page):
 
 def test_a_refused_build_shows_its_error_and_deletes_the_new_cube(cubes_page):
     NEW["build_status"] = 400
-    cubes_page.locator("#nc-mode-rule").check()
+    cubes_page.locator('.sheet [data-mode="rule"]').click()
     cubes_page.locator("#nc-set").fill("zzz")
-    cubes_page.locator("#nc-create").click()
-    cubes_page.wait_for_function("document.querySelector('#nc-error').textContent.includes('no such set')")
+    cubes_page.locator(".sheet .foot .btn-primary").click()
+    expect(cubes_page.locator(".sheet .err")).to_contain_text("no such set")
 
     assert NEW["calls"][-1] == ("DELETE", "/api/cubes/9", "packs=detach", None)
     assert cubes_page.url.endswith("/cubes")
 
 
 def test_an_emptied_quantity_is_refused_before_any_cube_is_created(cubes_page):
-    cubes_page.locator("#nc-mode-rule").check()
+    cubes_page.locator('.sheet [data-mode="rule"]').click()
     cubes_page.locator("#nc-set").fill("m10")
     cubes_page.locator("#nc-qty-rare").fill("")
-    cubes_page.locator("#nc-create").click()
-    cubes_page.wait_for_function("document.querySelector('#nc-error').textContent.includes('whole number')")
+    cubes_page.locator(".sheet .foot .btn-primary").click()
+    expect(cubes_page.locator(".sheet .err")).to_contain_text("whole number")
 
     assert NEW["calls"] == []
 
@@ -1415,58 +1307,24 @@ def test_the_deck_page_header_shows_the_decks_total_value(browser):
     ctx.close()
 
 
-@pytest.mark.parametrize("page_file,path,api,body,selector", [
-    ("binders.html", "/binders", "/api/binders",
-     [{"id": 1, "name": "B", "card_count": 2, "total_value": 4567.8}], ".binder-card .stats"),
-    ("deck_group.html", "/deck-groups/1", "/api/deck-groups/1",
-     {"id": 1, "name": "G", "card_count": 2, "total_value": 4567.8, "decks": []}, "#totals"),
-])
-def test_binders_and_deck_groups_show_totals_through_the_shared_formatter(
-        browser, page_file, path, api, body, selector):
+def test_deck_groups_show_totals_through_the_shared_formatter(browser):
     def serve(route):
         requested = urlparse(route.request.url).path
-        if requested == path:
-            route.fulfill(status=200, content_type="text/html", body=(STATIC / page_file).read_bytes())
-        elif requested == api:
-            route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+        if requested == "/deck-groups/1":
+            route.fulfill(status=200, content_type="text/html", body=(STATIC / "deck_group.html").read_bytes())
+        elif requested == "/api/deck-groups/1":
+            route.fulfill(json={"id": 1, "name": "G", "card_count": 2, "total_value": 4567.8, "decks": []})
         else:
             _fulfill(route)
 
     ctx = browser.new_context()
     p = ctx.new_page()
     p.route("**/*", serve)
-    p.goto(f"https://cube.test{path}")
-    p.wait_for_selector(f"{selector} span")
+    p.goto("https://cube.test/deck-groups/1")
+    p.wait_for_selector("#totals span")
 
-    assert "$4,567.80" in p.locator(selector).inner_text()
-    assert "function formatPrice" not in (STATIC / page_file).read_text()
-    ctx.close()
-
-
-def test_the_decks_table_sorts_by_value_as_money_not_as_text(browser):
-    # Name order, value order and the order of the values as text all differ.
-    decks = [{"id": i, "name": name, "state": "idea", "total_value": value}
-             for i, (name, value) in enumerate([("A", 100), ("B", 9), ("C", 25)])]
-
-    def serve(route):
-        path = urlparse(route.request.url).path
-        if path == "/decks":
-            body = (STATIC / "decks.html").read_text().replace("/*INIT_DATA*/", json.dumps(decks))
-            route.fulfill(status=200, content_type="text/html", body=body)
-        elif path == "/api/deck-groups":
-            route.fulfill(status=200, content_type="application/json", body="[]")
-        else:
-            _fulfill(route)
-
-    ctx = browser.new_context(viewport={"width": 1200, "height": 800})
-    p = ctx.new_page()
-    p.route("**/*", serve)
-    p.goto("https://cube.test/decks")
-    p.locator("#view-table-btn").click()
-    p.locator('.deck-table th[data-col="value"]').click()
-    assert p.locator(".deck-table td a").all_inner_texts() == ["B", "C", "A"]
-    p.locator('.deck-table th[data-col="value"]').click()
-    assert p.locator(".deck-table td a").all_inner_texts() == ["A", "C", "B"]
+    assert "$4,567.80" in p.locator("#totals").inner_text()
+    assert "function formatPrice" not in (STATIC / "deck_group.html").read_text()
     ctx.close()
 
 
@@ -1630,6 +1488,10 @@ def phone(browser):
     yield p
     assert not errors, errors
     ctx.close()
+
+
+def _fits(p):
+    return p.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_a_phones_first_screen_holds_the_controls_and_one_column_of_cards(phone):

@@ -1,9 +1,8 @@
 start_page: /
-involves:
-  - "a.lk[href='/sets']"
-  - "a.set-tile links under #sets-body on the set index"
 fixture_data:
   cached_sets: "18, one a.set-tile each"
 notes: >
-  Click the link, wait for a tile, assert the tile count and the ecl tile's
-  link.
+  The search box `#q` is the only filter. Rows are `.trow`, the count of a
+  search `#tcount`, sort and group the `#viewmore` menu. Sets are grouped by
+  type (`#g-type-<type>`); a folded type draws no rows until its
+  `[data-fold]` button or a search opens it.

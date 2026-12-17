@@ -12,14 +12,14 @@ def steps(harness):
     harness.wait_for_text("Trade Binder")
 
     # Click New Binder
-    harness.click_by_text("New Binder")
-    harness.wait_for_visible("#binder-modal.active")
+    harness.click_by_selector('.phead button:has-text("New binder")')
+    harness.wait_for_visible(".sheet #f-name")
 
     # Fill in just the name
     harness.fill_by_selector("#f-name", "Empty Test Binder")
 
     # Save
-    harness.click_by_text("Save")
+    harness.click_by_selector(".sheet .foot .btn-primary")
 
     # Wait for the binder's page
     harness.wait_for_visible('#binder-name:text-is("Empty Test Binder")')

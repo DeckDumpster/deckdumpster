@@ -5,7 +5,7 @@ Two pip adds in one page visit, on two different tiles, and one batch holding
 both -- not one batch per click.
 """
 
-BINDER_BADGES = """() => [...document.querySelectorAll('.batch-type-badge')]
+BINDER_BADGES = """() => [...document.querySelectorAll('.trow .c-bkind')]
     .filter(b => b.textContent.trim() === 'Binder').length"""
 
 
@@ -34,11 +34,12 @@ def steps(harness):
     )
 
     harness.navigate("/batches")
+    harness.wait_for_visible(".trow")
 
     binder = harness.page.evaluate(BINDER_BADGES)
     assert binder == 1, f"Expected 1 Binder batch for the pass, found {binder}"
 
     harness.assert_text_present("Special Guests binder")
-    harness.assert_text_present("2 card(s)")
+    harness.assert_element_count('.trow:has-text("Special Guests binder") .c-cards .num:text-is("2")', 1)
 
     harness.screenshot("final_state")

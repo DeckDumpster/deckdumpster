@@ -164,6 +164,9 @@ a user can reach.
 | `/boxes`, `/boxes/:id` | Box list, and the page of one box |
 | `/sealed` | Sealed product inventory and open-pack flow |
 | `/orders`, `/orders/:id` | Order list + per-order detail |
+| `/cubes`, `/cubes/:id` | Cube list, and the page of one cube |
+| `/batches`, `/batches/:id` | Ingestion batches, and one batch |
+| `/sets`, `/sets/:set_code` | Every set with its completion, and one set as a binder |
 | `/crack`, `/sheets` | Boosters (`boosters.html`): one page, tabs Open a pack and Sheets (`?k=open\|sheets`), with one set and product |
 | `/set-value` | Per-set price reports |
 | `/upload`, `/recent`, `/process`, `/disambiguate` | OCR ingest pipeline (drop → background → status → resolve ambiguous matches) |
@@ -459,6 +462,8 @@ The order tools and the `/api/orders` routes share `OrderRepository`: `add_card`
 split database enforces no foreign key), `update_fields` and `receive_order`. `delete_order` is refused while a copy
 is still `ordered`; copies that arrived stay and lose their `order_id`. `create_order`
 refuses a number already recorded for that seller, the order import's identity rule.
+`POST /api/orders` records an order by hand (`services/ingest.py:create_hand_order`, through
+`OrderRepository.create` as `create_order` does): its card lines become `ordered` copies.
 `create_order` and `add_order_copies` take an optional `cube_id`: the cube holds every copy the
 call creates, in the same transaction, through `CubeRepository.hold_copies`.
 `get_deck` (and `create_deck`) also return each line's card and a `lines_digest`
@@ -594,18 +599,21 @@ second-copy, colour and hundred-card rule; a `CardRefused` carries `refusal.kind
 facts to both the route (409) and the tool. A card is held only through a `deck_cards` row
 naming a copy.
 
-### Lists of containers
-Decks, Cubes, Binders, Boxes and a deck group's decks are one list: `static/container-list.js` owns
-tiles, table, view toggle, sort control, the Value and Last changed columns and the New button,
-and keeps view and sort in localStorage. A page passes where an entry leads and its own columns;
-what a list of decks shows is `static/deck-list.js`. A new column is also a sort field.
+### Index pages and lists of containers
+`/decks`, `/cubes`, `/binders`, `/boxes`, `/batches`, `/sets` and `/orders` are one page,
+`static/lists.html` with `lists.js`, built on the shared page parts and `card-table.js`; the path says
+the kind. A kind is one entry of `KINDS`: rows, columns, groups, sorts, search terms, tile, header
+actions and new form. The search box is the only filter (kept in `?q=`); view, group and sort are
+kept per kind in localStorage. `tests/test_lists_page.py` walks it. A deck group's page draws its
+decks with `static/container-list.js`; what a list of decks shows is `static/deck-list.js`.
 A deck's or binder's Last changed moves with the copies it holds: a repository write that puts one in
 or takes one out calls `touch_containers` (`db/models.py`) for every deck and binder it changed, and
 `tests/test_container_last_changed.py` is the gate. Boxes and a deck's expected list are not counted.
 
 The four list reads (`/api/{decks,cubes,binders,boxes}?q=` and `list_*(q=…)`) search server-side:
 `db/container_search.py` holds the one query language and each kind's terms, applied by each repository's
-`list_all`. A new term goes there and into its tool's description.
+`list_all`. A new term goes there and into its tool's description. The index page matches batches, sets
+and orders itself, with the same syntax.
 
 `DeckRepository.record_commander` is the one rule that records a commander: from the deck's
 commander zone, else from its stored precon list, when the deck holds that one card, and never over
@@ -723,7 +731,7 @@ All runtime lookups MUST use the local database. Never Scryfall API. See `archit
 `/card/:set/:cn` (e.g. `/card/lci/150`), and `/card/<name>`: `card_detail.html` and `card-detail.js`, built on the shared page and card parts. One printing is in view (image, Buy and Sell, price history): the one the link names, or for a name the one held most, else the cheapest. Tapping another replaces the address. It reads `GET /api/card/page` (`db/card_page.py`): every printing with its price, the copies under each, and the cubes that call for the card. `tests/test_card_page.py` walks it.
 
 ### Unified deck page
-`/decks/:id` serves `deck.html` with `deck.js`, built on the shared page and card parts: Cards (Compact, List, Grid; the search box is the only filter) and Stats tabs, the commander header, edit mode, the card sheet with Move to, expected-list import and completeness, Bling and Release. Its release and legality reads are `POST /api/decks/:id/release` and `GET /api/decks/:id/validate`. `tests/test_deck_status_filter.py` walks it. The deck list (`decks.html`) links to `/decks/:id`, and its ⋯ starts a Commander deck.
+`/decks/:id` serves `deck.html` with `deck.js`, built on the shared page and card parts: Cards (Compact, List, Grid; the search box is the only filter) and Stats tabs, the commander header, edit mode, the card sheet with Move to, expected-list import and completeness, Bling and Release. Its release and legality reads are `POST /api/decks/:id/release` and `GET /api/decks/:id/validate`. `tests/test_deck_status_filter.py` walks it. The deck list links to `/decks/:id`, and its ⋯ starts a Commander deck.
 
 `/deck-builder` (start a Commander deck from a commander you own) and `/deck-builder/:id` (plan it) serve `builder.html` with `builder.js`, built on the shared page parts. It reads the deck whole from `GET /api/deck-builder/:id/build` (`DeckBuilderService.build_view`: each line's standing, the template's counts and the free copies for a gap) and again after every change. `tests/test_deck_status_filter.py` walks it; `testenv shots` fills its captures from `scripts/shots_builder.py`.
 

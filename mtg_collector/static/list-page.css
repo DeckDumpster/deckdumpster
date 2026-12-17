@@ -131,7 +131,7 @@ main { padding: 24px; }
 .deck-card .stats span { color: #e0e0e0; }
 
 .deck-mana { display: flex; gap: 2px; align-items: center; }
-.deck-mana .ms { font-size: 0.9rem; }
+.deck-mana .ms { font-size: calc(var(--pip) * 1rem); }
 
 .deck-links {
   margin-top: 12px;

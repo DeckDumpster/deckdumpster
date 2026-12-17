@@ -11,10 +11,10 @@ def steps(harness):
     harness.wait_for_text("Trade Binder")
 
     # Click New Binder
-    harness.click_by_text("New Binder")
+    harness.click_by_selector('.phead button:has-text("New binder")')
 
     # Wait for modal to appear
-    harness.wait_for_visible("#binder-modal.active")
+    harness.wait_for_visible(".sheet #f-name")
 
     # Fill in all fields
     harness.fill_by_selector("#f-name", "Rare Binder")
@@ -24,7 +24,7 @@ def steps(harness):
     harness.fill_by_selector("#f-location", "top shelf")
 
     # Click Save
-    harness.click_by_text("Save")
+    harness.click_by_selector(".sheet .foot .btn-primary")
 
     # Wait for the new binder's page
     harness.wait_for_visible('#binder-name:text-is("Rare Binder")')

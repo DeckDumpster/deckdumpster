@@ -20,9 +20,8 @@ def steps(harness):
     harness.click_by_selector("#delete-binder")
 
     # Verify we return to the list page, with one binder left
-    harness.wait_for_visible("#binder-grid")
-    harness.wait_for_visible(".binder-card")
-    harness.assert_element_count(".binder-card", 1)
+    harness.wait_for_visible(".trow")
+    harness.assert_element_count(".trow", 1)
     harness.assert_text_absent("Foil Collection")
 
     # Verify Trade Binder remains

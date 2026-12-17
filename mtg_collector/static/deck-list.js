@@ -28,7 +28,7 @@ function renderDeckColors(deck) {
   return entries.map(([color, count]) => {
     const ratio = maxCount > 1 ? (count - 1) / (maxCount - 1) : 1;
     const size = (0.7 + ratio * 0.5).toFixed(2);
-    return `<i class="ms ms-${color.toLowerCase()} ms-cost ms-shadow" style="font-size:${size}rem"></i>`;
+    return `<i class="ms ms-${color.toLowerCase()} ms-cost ms-shadow" style="--pip:${size}"></i>`;
   }).join('');
 }
 

@@ -1,17 +1,5 @@
 start_page: /decks
-involves:
-  - '"New Deck" button in header controls'
-  - "#deck-modal.active with h3#modal-title showing 'New Deck'"
-  - "three .mode-tab buttons: Blank (active by default), Preconstructed, Jumpstart"
-  - "Blank mode: #f-name, #f-format, #f-description"
-  - "Shared fields under every mode: #f-deck-state, #f-sleeve, #f-deckbox, #f-location"
-  - "Primary action button #modal-save-btn (text 'Create' in Blank, 'Import' in others)"
-  - "Precon mode swaps in #f-precon-set + #f-precon-deck and hides #mode-blank"
 fixture_data: {}
 notes: >
-  Navigate to /decks. Click "New Deck" — modal opens with three tabs at the top.
-  Blank is active by default and shows the Name, Format, Description fields plus
-  the shared State/Sleeve/Deckbox/Location row. The primary button reads "Create"
-  and a Cancel button is visible. Click the Preconstructed tab — the blank-mode
-  section hides, the precon Set + Deck dropdowns appear, and the save button text
-  flips to "Import". Take a screenshot.
+  The create sheet is `.sheet`; its button is `.sheet .foot .btn-primary`, a
+  refusal `.sheet .err`. Rows of a list are `.trow`.

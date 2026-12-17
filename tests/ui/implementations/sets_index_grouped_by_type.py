@@ -13,27 +13,10 @@ a synthetic payload, which is the only place the difference shows.
 
 
 def steps(harness):
-    # Every cached set has a tile, and the 5 set_types are 5 blocks.
-    harness.assert_element_count("a.set-tile", 18)
-    harness.assert_element_count("section.set-group", 5)
-    harness.assert_visible("#sets-count")
-    harness.assert_text_present("18 sets")
-
-    # Expansion is the first block — see the module docstring for why this
-    # assertion alone does not prove the group order is the curated one.
-    harness.assert_element_count(
-        "#sets-body > section.set-group:first-child[data-set-type='expansion']", 1
-    )
-    # And the order survives inside the group: ecl is its first tile.
-    harness.assert_element_count(
-        "section.set-group[data-set-type='expansion'] a.set-tile:first-child[href='/sets/ecl']",
-        1,
-    )
-
-    # The tile is a link to the binder page, and carries the set's own keyrune
-    # glyph — the class is what selects the glyph out of the font.
-    harness.assert_visible("a.set-tile[href='/sets/ecl'] i.ss.ss-ecl.ss-2x")
+    harness.wait_for_visible(".trow a[href^='/sets/']")
+    harness.assert_element_count(".tgroup", 5)
+    harness.assert_visible(".chead + #g-type-expansion")
+    harness.assert_visible("#g-type-expansion + .trow a[href='/sets/ecl']")
+    harness.assert_visible(".trow:has(a[href='/sets/ecl']) i.ss.ss-ecl")
     harness.assert_text_present("Lorwyn Eclipsed")
-    harness.assert_text_present("ECL · 2026-01-23")
-
-    harness.screenshot("final_state")
+    harness.assert_visible(".trow:has(a[href='/sets/ecl']) .c-scode .num:text-is('ECL')")

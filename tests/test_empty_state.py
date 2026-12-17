@@ -144,14 +144,16 @@ def _add_to_an_empty_container(page, kind):
 
 
 @pytest.mark.parametrize("path, sentence, opened", [
-    ("/binders", "No binders yet.", "#binder-modal.active"),
-    ("/boxes", "No boxes yet.", "#box-modal.active"),
-    ("/decks", "No decks yet.", "#deck-modal.active"),
+    ("/binders", "No binders yet.", "#f-name"),
+    ("/boxes", "No boxes yet.", "#f-name"),
+    ("/decks", "No decks yet.", "#f-name"),
+    ("/cubes", "No cubes yet.", "#nc-name"),
 ])
-def test_the_action_opens_what_fills_the_page(browser_page, path, sentence, opened):
+def test_an_empty_container_list_opens_its_new_form(browser_page, path, sentence, opened):
+    """The index page is built from the design parts, whose empty state is `.empty`."""
     browser_page.goto(path)
-    _act(browser_page, sentence)
-    browser_page.wait_for_selector(opened)
+    browser_page.locator(".empty", has_text=sentence).locator("button").click()
+    browser_page.wait_for_selector(f".sheet {opened}")
 
 
 def test_the_set_value_action_focuses_the_set_search(browser_page):
@@ -166,39 +168,6 @@ def test_clearing_a_collection_search_drops_the_query(browser_page):
     browser_page.locator(".empty", has_text="No cards match").get_by_role("button", name="Clear search").click()
     browser_page.wait_for_selector(".empty:has-text('No cards yet.')")
     assert browser_page.input_value("#search-input") == ""
-
-
-def test_a_filtered_order_list_offers_every_order_back(browser_page):
-    order = {"id": 1, "seller_name": "S", "ordered_count": 0, "card_count": 1}
-    browser_page.route("**/api/orders", lambda route: route.fulfill(json=[order]))
-    browser_page.goto("/orders")
-    browser_page.click("#status-filter .pill[data-status=pending]")
-    _act(browser_page, "No pending orders yet.")
-    browser_page.wait_for_selector(".order-grid")
-
-
-def test_a_filtered_batch_list_offers_every_batch_back(browser_page):
-    batch = {"id": 1, "batch_type": "corner", "card_count": 1}
-    browser_page.route(
-        "**/api/batches*",
-        lambda route: route.fulfill(json=[] if "type=" in route.request.url else [batch]),
-    )
-    browser_page.goto("/batches")
-    browser_page.click("#type-filter .pill[data-type=ocr]")
-    _act(browser_page, "No OCR batches yet.")
-    browser_page.wait_for_selector(".batch-card")
-
-
-def test_a_filtered_deck_list_offers_every_deck_back(browser_page):
-    deck = browser_page.request.post("/api/decks", data={"name": "Only deck"})
-    assert deck.ok
-    try:
-        browser_page.goto("/decks")
-        browser_page.select_option("#status-filter", "ready")
-        _act(browser_page, "No ready decks yet.")
-        browser_page.wait_for_selector("text=Only deck")
-    finally:
-        browser_page.request.delete(f"/api/decks/{deck.json()['id']}")
 
 
 def test_an_empty_deck_offers_to_add_a_card(browser_page):
@@ -237,25 +206,6 @@ def test_an_order_with_no_cards_offers_to_add_one(browser_page):
     browser_page.goto("/orders/1")
     browser_page.locator(".empty", has_text="No cards on this order yet.").locator("button").click()
     browser_page.wait_for_selector(".sheet [name=q]")
-
-
-def test_clearing_the_set_name_filter_brings_the_sets_back(browser_page):
-    fdn = {
-        "set_code": "fdn", "set_name": "Foundations", "set_type": "core", "released_at": "2024-11-15",
-        "owned_total": 1, "total_total": 2, "owned_base": None, "total_base": None,
-    }
-    browser_page.route("**/api/sets/index", lambda route: route.fulfill(json=[fdn]))
-    browser_page.goto("/sets")
-    browser_page.fill("#set-filter", "zzzz")
-    _act(browser_page, "No matching sets yet.")
-    assert browser_page.input_value("#set-filter") == ""
-    browser_page.wait_for_selector("#sets-no-match", state="hidden")
-
-
-def test_the_empty_cube_list_offers_a_new_cube(browser_page):
-    browser_page.goto("/cubes")
-    _act(browser_page, "No cubes yet.")
-    browser_page.wait_for_selector("#new-cube-name, #nc-name")
 
 
 def test_an_empty_cube_points_at_its_card_input(browser_page):

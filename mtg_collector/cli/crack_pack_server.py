@@ -2770,6 +2770,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._api_order_resolve()
         elif path == "/api/order/commit":
             self._api_order_commit()
+        elif path == "/api/orders":
+            self._api_order_create()
         elif path.startswith("/api/collection/") and path.endswith("/receive"):
             cid = path[len("/api/collection/"):-len("/receive")]
             self._api_collection_receive(int(cid))
@@ -3398,13 +3400,6 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         html = html.replace("/*INIT_DATA*/", _json.dumps(data_fn()))
         body = self.assets.rewrite(html.encode("utf-8"))
         self._respond(body, "text/html; charset=utf-8", CACHE_DOCUMENT)
-
-    def _decks_init_data(self):
-        from mtg_collector.db.models import DeckRepository
-        conn = self._get_conn()
-        data = DeckRepository(conn).list_all()
-        conn.close()
-        return data
 
     def _search_help_init_data(self):
         """The search registry `query_help` answers with, read as the page is served."""
@@ -4723,6 +4718,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         if data is None:
             return
         self._ingest_step(ingest.commit_order_data, data)
+
+    def _api_order_create(self):
+        """Record an order typed by hand on the Orders page."""
+        data = self._read_json_body()
+        if data is None:
+            return
+        self._ingest_step(ingest.create_hand_order, data)
 
     def _ingest_step(self, step, *args, answer=lambda result: result):
         """Run one services.ingest step on this request's database and send its answer."""

@@ -14,29 +14,13 @@ FILTER = "Filter by set name or code"
 
 
 def steps(harness):
-    # Two sets are named Foundations, out of the 18 cached ones.
-    harness.fill_by_placeholder(FILTER, "foundations")
-    harness.assert_element_count("a.set-tile:not([hidden])", 2)
-    harness.assert_text_present("2 of 18 sets")
-
-    harness.select_by_label("#sets-sort", "Completion")
-
-    # Still filtered, and the box still holds what was typed. Only fdn is
-    # owned, so the other Foundations set is not in this sort's population —
-    # the denominator moved because the population did, not because the filter
-    # was reset.
-    harness.assert_element_count("a.set-tile:not([hidden])", 1)
-    harness.assert_visible("a.set-tile[href='/sets/fdn']")
-    harness.assert_text_present("1 of 9 sets")
-
-    # And the box is still live against the grid that is on the page now.
-    harness.fill_by_placeholder(FILTER, "zzzz")
-    harness.assert_element_count("a.set-tile:not([hidden])", 0)
-    harness.assert_visible("#sets-no-match")
-
-    # Clearing gives back everything this sort has to show, not everything the
-    # page started with.
-    harness.fill_by_placeholder(FILTER, "")
-    harness.assert_element_count("a.set-tile:not([hidden])", 9)
-    harness.assert_text_present("9 sets")
-    harness.screenshot("final_state")
+    harness.wait_for_visible(".trow a[href^='/sets/']")
+    harness.fill_by_selector("#q", "foundations")
+    harness.wait_for_text("2 of 18")
+    harness.click_by_selector("#viewmore")
+    harness.click_by_selector('.menu-list button:has-text("Completion")')
+    harness.assert_element_count(".trow a[href^='/sets/']", 2)
+    harness.fill_by_selector("#q", "zzzz")
+    harness.wait_for_text("No sets match")
+    harness.fill_by_selector("#q", "")
+    harness.wait_for_visible(".trow a[href='/sets/fdn']")

@@ -12,7 +12,7 @@ def steps(harness):
     harness.wait_for_text("Wednesday evening scan")
 
     # Verify the assigned batch shows its deck label
-    harness.assert_text_present("Deck: Bolt Tribal")
+    harness.assert_element_count('.trow .c-bdeck:text-is("Bolt Tribal")', 1)
 
     # Verify both batch names are present
     harness.assert_text_present("New cards from LGS")

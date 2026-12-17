@@ -235,7 +235,7 @@ def test_the_document_itself_is_never_immutable(server):
 
 
 def test_a_page_served_with_init_data_is_rewritten_too(server, static_dir):
-    """`/decks` goes through `_serve_static_with_data`, a second door into the
+    """`/search-help` goes through `_serve_static_with_data`, a second door into the
     same HTML. A rewrite wired into only one of them leaves one page unstyled,
     and it is the door with the splice in it — the one easiest to forget."""
     conn = sqlite3.connect(static_dir / "nodb.sqlite")
@@ -246,11 +246,11 @@ def test_a_page_served_with_init_data_is_rewritten_too(server, static_dir):
     # thread, so the first request on a loaded worker is not the one that does.
     import mtg_collector.db.models  # noqa: F401
 
-    (static_dir / "decks.html").write_text(
+    (static_dir / "search-help.html").write_text(
         '<script>const D = /*INIT_DATA*/;</script>'
         '<link rel="stylesheet" href="/static/app.css">'
     )
-    status, headers, body = _get(server, "/decks")
+    status, headers, body = _get(server, "/search-help")
     assert status == 200
     assert b"/*INIT_DATA*/" not in body
     assert headers["Cache-Control"] == CACHE_DOCUMENT
