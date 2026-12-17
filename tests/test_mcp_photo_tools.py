@@ -72,6 +72,10 @@ def store(tmp_path, monkeypatch):
 
     monkeypatch.setattr(images, "put", put)
     monkeypatch.setattr(images, "open_temp", open_temp)
+    monkeypatch.setattr(images, "exists",
+                        lambda tenant_id, kind, name: (tenant_id, kind, name) in held)
+    monkeypatch.setattr(images, "link",
+                        lambda tenant_id, kind, name: f"https://images.test/{kind}/{name}")
     monkeypatch.setattr(images, "delete",
                         lambda tenant_id, kind, name: held.pop((tenant_id, kind, name), None))
     return held

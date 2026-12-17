@@ -3,9 +3,6 @@
 # The fixtures are imported from their module, which ruff reads as redefinitions.
 # ruff: noqa: F811
 
-import sqlite3
-from contextlib import closing
-
 import pytest
 
 from tests import mcp_world
@@ -92,10 +89,6 @@ def test_import_list_commit_adds_what_the_csv_page_adds_as_one_batch(world):
 
 def test_get_batch_and_the_batch_page_give_each_card_as_the_card_lists_do(world):
     batch = _imported(world)
-    with closing(sqlite3.connect(world.db)) as conn, conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO prices (set_code, collector_number, source, price_type, "
-            "price, observed_at) VALUES ('tmp', '57', 'tcgplayer', 'normal', 1.5, '2099-01-01')")
     shown = world.ok("get_batch", id=batch)
     paged = world.api("GET", f"/api/batches/{batch}/cards")
     assert shown["photos"] == paged["photos"] == []
@@ -106,9 +99,12 @@ def test_get_batch_and_the_batch_page_give_each_card_as_the_card_lists_do(world)
             assert card[key] == other[key]
         for key in ("ck_price", "tcg_price"):
             assert other[key] == (None if card[key] is None else str(card[key]))
+    ((price,),) = mcp_world.query(
+        world.db, "SELECT price FROM latest_prices WHERE set_code = 'tmp' AND "
+                  "collector_number = '57' AND source = 'tcgplayer' AND price_type = 'normal'")
     spell = next(c for c in shown["cards"] if c["name"] == "Counterspell")
     assert (spell["type_line"], spell["mana_cost"], spell["tcg_price"]) == (
-        "Instant", "{U}{U}", 1.5)
+        "Instant", "{U}{U}", price)
     assert spell["image_uri"]
 
 
