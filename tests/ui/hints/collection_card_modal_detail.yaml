@@ -1,12 +1,12 @@
 start_page: /collection
 involves:
-  - "card grid .sheet-card elements"
-  - "card modal overlay .card-modal-overlay"
-  - "card modal .card-modal-overlay.active .card-modal"
-  - "modal close button .card-modal-close"
+  - "card grid #vgrid .tile elements"
+  - "card modal overlay .cardsheet"
+  - "card modal .cardsheet"
+  - "Escape closes the card sheet"
 fixture_data: {}
 notes: >
-  Navigate to /collection. Wait for .sheet-card. Click the first
-  .sheet-card to open card modal. Wait for .card-modal-overlay.active.
-  Verify .card-modal-overlay.active .card-modal is visible. Screenshot. Click .card-modal-close.
+  Navigate to /collection. Wait for #vgrid .tile. Click the first
+  #vgrid .tile to open card modal. Wait for .cardsheet.
+  Verify .cardsheet is visible. Screenshot. Press Escape.
   Verify modal is hidden.

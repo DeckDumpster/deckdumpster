@@ -1,7 +1,7 @@
 start_page: /collection?q=is%3Aunowned
 involves:
   - 'status text (#status) — clicking it opens the stats modal'
-  - 'stats modal overlay (#stats-modal-overlay.active)'
+  - 'stats modal overlay (#stats-modal-content)'
   - 'modal subtitle (.stats-subtitle)'
 fixture_data:
   unowned_total_rows: 7603

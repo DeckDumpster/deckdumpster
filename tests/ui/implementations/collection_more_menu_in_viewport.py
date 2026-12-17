@@ -10,22 +10,22 @@ clipped off-screen) to left-anchored.
 
 def steps(harness):
     harness.navigate("/collection")
-    harness.wait_for_visible(".collection-table", timeout=15000)
+    harness.wait_for_visible("#vtbody .trow", timeout=15000)
 
     # Open the More menu
     harness.click_by_selector("#more-menu-btn")
-    harness.wait_for_visible("#more-menu-dropdown.open")
+    harness.wait_for_visible("[role=menu]")
 
     # The four item labels inside the panel must be visible and readable
-    harness.assert_text_present("Toggle Multi-Select")
-    harness.assert_text_present("Image Display")
-    harness.assert_text_present("Saved Views")
-    harness.assert_visible("#wishlist-toggle-btn")
-    harness.assert_visible("#toggle-multiselect-btn")
+    harness.assert_text_present("Select cards")
+    harness.assert_text_present("Image display")
+    harness.assert_text_present("Saved views")
+    harness.assert_visible("[role=menuitem]:has-text('Wishlist')")
+    harness.assert_visible("[role=menuitem]:has-text('elect')")
 
     # Click an item inside the panel — Playwright will error if the
     # element is not actually hit-testable, proving the panel is on-screen
-    harness.click_by_selector("#toggle-multiselect-btn")
+    harness.click_by_selector("[role=menuitem]:has-text('elect')")
     harness.wait_for_visible("#selection-bar")
 
     harness.screenshot("final_state")

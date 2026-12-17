@@ -2,7 +2,7 @@ start_page: /collection
 involves:
   - 'search input (#search-input) with placeholder "Search (e.g. t:creature c:r mv>=3)"'
   - 'status text (#status) showing entry/card counts'
-  - 'collection table (.collection-table)'
+  - 'collection table (#vtbody .trow)'
 fixture_data:
   owned_lotus_cards: 0
   unowned_lotus_printings: 3

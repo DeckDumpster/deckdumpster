@@ -1,9 +1,9 @@
 start_page: /collection
 involves:
-  - "collection table .collection-table"
+  - "collection table #vtbody .trow"
   - "virtual scroll tbody #vtbody"
-  - "data rows #vtbody tr[data-idx]"
-  - "card name cells .card-name"
+  - "data rows #vtbody .trow"
+  - "card name cells .nm"
   - "scroll spacers .vscroll-spacer"
 fixture_data: {}
 notes: >

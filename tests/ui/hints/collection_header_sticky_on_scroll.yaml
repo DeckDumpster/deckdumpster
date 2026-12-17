@@ -1,9 +1,9 @@
 start_page: /collection
 involves:
-  - 'sticky .page-bar element (position: sticky; top: 0; z-index: 50)'
-  - 'brand logo (a.brand-logo), search input (#search-input), and syntax help button (a.syntax-help-btn) inside the .page-bar'
+  - 'sticky site header (.site, top 0) with the sticky .toolbar under it'
+  - 'brand logo (.site a.brand), search input (#search-input), and syntax help button (#syntax-help-btn) inside .site and .toolbar'
   - 'window scrollY > 0 after scrolling'
-  - '.page-bar getBoundingClientRect().top stays at 0 after scrolling'
+  - '.site getBoundingClientRect().top stays at 0 after scrolling'
 notes: >
   Start on /collection. Wait for the card list (.layout #main) to
   finish rendering. Use harness.scroll("down") several times to drive

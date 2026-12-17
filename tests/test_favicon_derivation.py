@@ -18,16 +18,18 @@ ICON_LINKS = [
 
 
 def _rects(text):
-    return [sorted(re.findall(r'([\w-]+)="([^"]*)"', m)) for m in re.findall(r"<rect ([^>]*?)/>", text)]
+    """Every rect's geometry, in document order; how each is painted is the drawer's own."""
+    return [{k: v for k, v in re.findall(r'([\w-]+)="([^"]*)"', m)
+             if k in ("x", "y", "width", "height", "rx", "transform")}
+            for m in re.findall(r"<rect ([^>]*?)/>", text)]
 
 
 def test_favicon_svg_has_the_headers_shapes():
-    header = re.search(r'<a href="/" class="brand-logo".*?</a>', (STATIC / "collection.html").read_text(), re.S).group(0)
+    header = re.search(r"const BRAND = `(.*?)`", (STATIC / "components.js").read_text(), re.S).group(1)
     favicon = (STATIC / "favicon.svg").read_text()
-    assert len(_rects(header)) == 2
+    assert len(_rects(header)) == 4  # the gap's mask (ground and cut), then the two cards
     assert _rects(favicon) == _rects(header)
-    for attr in ('viewBox="0 0 32 32"', 'stroke-width="2.2"'):
-        assert attr in header and attr in favicon
+    assert 'viewBox="0 0 32 32"' in header and 'viewBox="0 0 32 32"' in favicon
 
 
 def test_rasters_are_generated_from_the_svg():

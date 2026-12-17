@@ -3,11 +3,11 @@ involves:
   - card detail modal for an unassigned card
   - '"Add to Deck" dropdown in Copies section always visible, even with no existing decks'
   - '"New Deck..." option at the end of the dropdown triggers a prompt dialog'
-  - prompt dialog auto-accepts with default "Test View"
+  - type "Test View" there and press Create
 fixture_data:
   card_name: "Cathar Commando"
 notes: >
   Search for Cathar Commando (FDN 139, unassigned). Open its card modal. The
   Copies section will show an "Add to Deck" dropdown even if no decks existed.
-  Select "New Deck..." — the browser prompt is auto-accepted with "Test View".
+  Select "New Deck..." — name it "Test View" in the sheet that asks, and press Create.
   The copy should then show the newly created deck name.

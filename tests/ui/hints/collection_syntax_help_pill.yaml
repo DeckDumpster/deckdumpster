@@ -1,11 +1,11 @@
 start_page: /collection
 involves:
-  - 'syntax help button (a.syntax-help-btn) next to the search input'
+  - 'syntax help button (#syntax-help-btn) next to the search input'
   - 'button label is the "?" glyph'
   - 'button href points to /search-help and opens in a new tab'
 notes: >
   Start on /collection. Wait for the search input to be ready, then
-  assert the syntax help button (a.syntax-help-btn) is visible. Verify
+  assert the syntax help button (#syntax-help-btn) is visible. Verify
   the link's href and target attributes via an attribute selector. We
   don't actually click the link because target="_blank" opens a new tab;
   coverage of the destination page itself lives in
