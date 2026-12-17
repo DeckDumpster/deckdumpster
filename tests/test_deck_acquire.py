@@ -27,6 +27,7 @@ from mtg_collector.db.models import (
     SetRepository,
 )
 from mtg_collector.db.schema import init_db
+from mtg_collector.services.deck_builder import DeckBuilderService
 
 
 @pytest.fixture
@@ -615,3 +616,100 @@ class TestReverseAcquireBatch:
         batch = batch_repo.get(batch_id)
         assert batch["batch_type"] == "corner"
         # The handler checks this and short-circuits before calling reverse_batch.
+
+
+def _oracle(conn, printing_id):
+    return conn.execute(
+        "SELECT oracle_id FROM printings WHERE printing_id = ?", (printing_id,)).fetchone()[0]
+
+
+def _commander_rows(conn, deck_id):
+    return [(r["collection_id"], r["zone"]) for r in conn.execute(
+        "SELECT collection_id, zone FROM deck_cards WHERE deck_id = ?", (deck_id,))]
+
+
+def _commander_deck(conn, printing_id):
+    """A Commander deck as made before its commander went on the plan."""
+    return DeckRepository(conn).add(Deck(
+        id=None, name="Old", format="commander",
+        commander_oracle_id=_oracle(conn, printing_id), commander_printing_id=printing_id))
+
+
+@pytest.mark.parametrize("start", ["empty", "collection"])
+def test_a_built_commander_deck_holds_its_commander(card, start):
+    conn, (printing, _) = card
+    copy_id = _own(conn, printing)
+    deck_id = DeckBuilderService(conn).create_deck(
+        _oracle(conn, printing), start=start)["deck_id"]
+    repo = DeckRepository(conn)
+
+    assert [(e["zone"], e["quantity"]) for e in repo.get_expected_cards(deck_id)
+            if e["oracle_id"] == _oracle(conn, printing)] == [("commander", 1)]
+    if start == "collection":
+        assert (copy_id, "commander") in _commander_rows(conn, deck_id)
+
+    repo.materialize_deck(deck_id)
+
+    assert repo.get(deck_id)["state_id"] == DECK_STATE_CONSTRUCTED
+    assert (copy_id, "commander") in _commander_rows(conn, deck_id)
+
+
+def test_materialize_holds_the_commander_a_plan_does_not_name(card):
+    conn, (printing, other) = card
+    _own(conn, other)
+    copy_id = _own(conn, printing)
+    deck_id = _commander_deck(conn, printing)
+
+    result = DeckRepository(conn).materialize_deck(deck_id)
+
+    assert result["missing"] == []
+    assert _commander_rows(conn, deck_id) == [(copy_id, "commander")]
+
+
+def test_materialize_reports_a_commander_with_no_free_copy_missing(card):
+    conn, (printing, _) = card
+    copy_id = _own(conn, printing)
+    repo = DeckRepository(conn)
+    other = repo.add(Deck(id=None, name="Holder", state_id=DECK_STATE_CONSTRUCTED))
+    repo.add_cards(other, [copy_id])
+    deck_id = _commander_deck(conn, printing)
+
+    result = repo.materialize_deck(deck_id)
+
+    assert [(m["oracle_id"], m["zone"], m["short"]) for m in result["missing"]] == [
+        (_oracle(conn, printing), "commander", 1)]
+    assert result["total_missing"] == 1
+
+
+def test_materialize_takes_a_commander_owned_only_in_foil(card):
+    conn, (printing, _) = card
+    copy_id = CollectionRepository(conn).add(
+        CollectionEntry(id=None, printing_id=printing, finish="foil"))
+    deck_id = _commander_deck(conn, printing)
+
+    DeckRepository(conn).materialize_deck(deck_id)
+
+    assert _commander_rows(conn, deck_id) == [(copy_id, "commander")]
+
+
+@pytest.mark.parametrize("zone", ["commander", "mainboard"])
+def test_materialize_holds_a_commander_the_plan_names_once(card, zone):
+    conn, (printing, other) = card
+    copy_id = _own(conn, printing)
+    _own(conn, other)
+    deck_id = _commander_deck(conn, printing)
+    repo = DeckRepository(conn)
+    repo.set_expected_cards(deck_id, [{"printing_id": printing, "zone": zone, "quantity": 1}])
+
+    repo.materialize_deck(deck_id)
+
+    assert _commander_rows(conn, deck_id) == [(copy_id, "commander")]
+
+
+def test_acquire_adds_the_commander_a_plan_does_not_name(card):
+    conn, (printing, _) = card
+    deck_id = _commander_deck(conn, printing)
+
+    result = DeckRepository(conn).acquire_expected_cards(deck_id)
+
+    assert result["cards_added"] == 1

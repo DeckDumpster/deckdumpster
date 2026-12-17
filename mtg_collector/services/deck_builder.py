@@ -237,8 +237,16 @@ class DeckBuilderService:
             sub_plans=json.dumps(template_categories),
         )
         deck_id = self.repo.add(deck)
+        copy = self.repo._free_copy(oracle_id, printing_id) if start == "collection" else None
+        planned = self.repo.commander_printing(
+            oracle_id, printing_id or (copy and copy["printing_id"]))
+        self.repo.set_expected_cards(deck_id, [{
+            "printing_id": planned, "zone": "commander", "quantity": 1,
+            "finish": copy["finish"] if copy and copy["printing_id"] == planned else None}])
         if start == "collection":
             self._fill_from_collection(deck_id)
+        if copy:
+            self.hold_copy(deck_id, copy["id"], "commander")
         self.conn.commit()
         return {"deck_id": deck_id, "name": deck.name,
                 "color_identity": card["color_identity"]}
@@ -462,7 +470,10 @@ class DeckBuilderService:
 
     def _category_counts(self, deck: dict, cards: dict, filed: dict) -> list[dict]:
         have = dict.fromkeys(DeckTemplate.ORDER, 0)
+        # The template is the ninety-nine: the commander is not counted against it.
         for card in cards.values():
+            if card["oracle_id"] == deck["commander_oracle_id"]:
+                continue
             have[self._category(card, filed)] += card["quantity"]
         return [{"name": role, "target": DeckTemplate.TARGETS[role], "count": have[role],
                  "gap": DeckTemplate.TARGETS[role] - have[role]}
@@ -484,7 +495,8 @@ class DeckBuilderService:
         return {"categories": categories,
                 "cards": [{"oracle_id": c["oracle_id"], "name": c["name"],
                            "quantity": c["quantity"], "category": self._category(c, filed)}
-                          for c in cards.values()]}
+                          for c in cards.values()
+                          if c["oracle_id"] != deck["commander_oracle_id"]]}
 
     def _suggestions(self, deck: dict, cards: dict, filed: dict) -> dict[str, list[dict]]:
         """One free owned copy of each card the deck could take, by category, the
@@ -585,8 +597,9 @@ class DeckBuilderService:
                    JOIN printings p ON e.printing_id = p.printing_id
                    JOIN cards c ON p.oracle_id = c.oracle_id
                    WHERE e.deck_id = ?
+                     AND NOT (e.zone = 'commander' AND p.oracle_id IS ?)
                    ORDER BY c.name""",
-                (deck_id,),
+                (deck_id, deck["commander_oracle_id"]),
             ).fetchall()
             return [dict(r) for r in rows]
         rows = self.conn.execute(
@@ -1048,6 +1061,7 @@ class DeckBuilderService:
         for row in self.repo.get_expected_cards(deck_id):
             planned.setdefault(row["oracle_id"], []).append(row)
 
+        has_plan = self.repo.has_plan(deck_id)
         lines = []
         for oracle_id, card in cards.items():
             if oracle_id == commander_id:
@@ -1070,7 +1084,7 @@ class DeckBuilderService:
                     "planned": card["planned"], "held": len(held),
                     "held_ids": [c["copy_id"] for c in held], "short": short,
                     "ordered": ordered, "to_buy": to_buy,
-                    "off_plan": bool(planned) and len(held) > card["planned"],
+                    "off_plan": has_plan and len(held) > card["planned"],
                     "free_ids": free_ids, "place": None, "status": "in"}
             if short:
                 if free_ids:
@@ -1100,10 +1114,8 @@ class DeckBuilderService:
 
         self._describe(lines + ([commander] if commander else []))
 
-        # The template is the ninety-nine: the commander is not counted against it.
         categories = [
-            {**c, "suggestions": []} for c in self._category_counts(
-                deck, {o: c for o, c in cards.items() if o != commander_id}, filed)]
+            {**c, "suggestions": []} for c in self._category_counts(deck, cards, filed)]
         if any(c["gap"] > 0 for c in categories):
             found = self._suggestions(deck, cards, filed)
             for c in categories:
@@ -1111,7 +1123,7 @@ class DeckBuilderService:
                     c["suggestions"] = found[c["name"]][:self.SUGGESTIONS_SHOWN]
         return {"deck": deck, "commander": commander,
                 "color_identity": self._commander_colors(deck),
-                "has_plan": bool(planned), "lines": lines, "categories": categories}
+                "has_plan": has_plan, "lines": lines, "categories": categories}
 
     @staticmethod
     def _place(elsewhere: list[dict]) -> dict:
@@ -1236,7 +1248,7 @@ class DeckBuilderService:
             raise CardRefused(f"The deck would have {total} cards", "deck_full", count=total)
 
         plans = (deck["state_id"] != DECK_STATE_CONSTRUCTED
-                 or bool(self.repo.get_expected_cards(deck_id)))
+                 or self.repo.has_plan(deck_id))
         short = {}
         # A count left alone leaves that land's printings and copies as they are.
         for name, n in counts.items():

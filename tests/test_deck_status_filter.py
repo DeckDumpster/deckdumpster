@@ -907,7 +907,7 @@ def test_a_refused_change_from_a_copys_sheet_is_said_where_it_can_be_read(builde
 
 
 @pytest.mark.parametrize("state, said", [
-    ("idea", "Built from your collection: 1 card matched. 1 missing: Rhystic Study (1 short)"),
+    ("idea", "Built from your collection: 2 cards matched. 1 missing: Rhystic Study (1 short)"),
     ("constructed", "Assigned 1 free copy. 1 card is still to buy")])
 def test_assigning_the_free_copies_says_what_is_still_missing(builder, state, said):
     db, page = builder
