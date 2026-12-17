@@ -121,7 +121,7 @@ class AssetHasher:
         return digest
 
     def hashed_url(self, rel: str) -> str | None:
-        """``shared.css`` -> ``/static/shared.<digest>.css``, or None if not hashable."""
+        """``tokens.css`` -> ``/static/tokens.<digest>.css``, or None if not hashable."""
         digest = self.digest(rel)
         if digest is None:
             return None

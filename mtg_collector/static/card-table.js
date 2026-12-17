@@ -63,7 +63,7 @@
       // c.ckOnly: Card Kingdom is the one price source in use, so its price is the row's.
       cell: c => `${c.ckOnly
         ? `<a href="${esc(ckUrl(c))}" target="_blank" rel="noopener" title="Card Kingdom">${DD.money(c.ck)}</a>`
-        : `<a href="${esc(sfUrl(c))}" target="_blank" rel="noopener" title="TCGplayer market, on Scryfall">${DD.money(c.tcg)}</a>${c.ck != null ? priceLink(ckUrl(c), c.ck, 'ck', 'CK ') : ''}`}<span class="u-set"><i class="ss ss-${esc(DD.keyrune(c.set_code))} r-${esc(c.rarity)}"></i> ${esc(c.set)} ${esc(c.cn)}</span>` },
+        : `<a href="${esc(sfUrl(c))}" target="_blank" rel="noopener" title="TCGplayer market, on Scryfall">${DD.money(c.tcg)}</a>${c.ck != null ? priceLink(ckUrl(c), c.ck, 'ck', 'CK ') : ''}`}<span class="u-set"><i class="ss ss-${esc(DD.keyrune(c.set_code))} r-${esc(c.rarity)}"></i><span class="sc">${esc(c.set)}</span><span class="cn">${esc(c.cn)}</span></span>` },
     ck: { label: 'CK Buy $', w: '80px', r: true, cell: c => c.ck != null ? priceLink(ckUrl(c), c.ck, 'num') : '' },
     tcg: { label: 'TCG $', w: '80px', r: true, cell: c => c.tcg != null ? priceLink(sfUrl(c), c.tcg, 'num') : '' },
   };

@@ -190,7 +190,7 @@ def test_every_declared_route_demands_an_identity(world):
 
 def test_unknown_paths_and_static_demand_an_identity_too(world):
     w = world
-    for path in ("/static/shared.css", "/nope", "/api/nope", "/robots.txt", "/health/x"):
+    for path in ("/static/components.css", "/nope", "/api/nope", "/robots.txt", "/health/x"):
         assert w.client.get(path).status_code == 401, path
 
 

@@ -1,4 +1,4 @@
-"""Every page's empty state is one component: rules in shared.css, markup from
+"""Every page's empty state is one component: rules in components.css, markup from
 `emptyState()` in shared.js.
 
 Pages are served through the real page handler, as `test_page_header.py` does;
@@ -29,11 +29,11 @@ def test_no_routed_page_defines_an_empty_state_rule(server, path):  # noqa: F811
     assert not RULE.search(_without_comments(styles)), f"{path}: page-local .empty-state rule"
 
 
-def test_only_shared_css_defines_an_empty_state_rule():
+def test_only_components_css_defines_an_empty_state_rule():
     defining = sorted(
         css.name for css in STATIC.rglob("*.css") if RULE.search(_without_comments(css.read_text()))
     )
-    assert defining == ["shared.css"]
+    assert defining == ["components.css"]
 
 
 def test_only_the_helper_writes_the_empty_state_markup():
@@ -55,7 +55,7 @@ def test_a_page_that_renders_an_empty_state_has_the_helper_and_the_rules(server,
     if not any("emptyState(" in s for s in scripts):
         return
     assert re.search(r'<script src="/static/shared(\.[0-9a-f]+)?\.js"', html), f"{path}: no shared.js"
-    assert re.search(r'href="/static/shared(\.[0-9a-f]+)?\.css"', html), f"{path}: no shared.css"
+    assert re.search(r'href="/static/components(\.[0-9a-f]+)?\.css"', html), f"{path}: no components.css"
 
 
 @pytest.fixture(scope="module")

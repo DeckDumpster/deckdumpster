@@ -65,7 +65,6 @@ def test_the_served_collection_page_is_built_from_the_design_systems_parts(tmp_p
     loaded = re.findall(r'(?:src|href)="/static/([\w-]+)(?:\.[0-9a-f]+)?\.(css|js)"', body)
     assert {("tokens", "css"), ("components", "css"), ("components", "js"),
             ("card-parts", "js"), ("card-table", "js")} <= set(loaded)
-    assert not {n for n, _ in loaded} & {"shared-card-modal", "shared-card-table"}
 
 
 #: Query strings /api/collection was asked with, per test.
@@ -621,6 +620,15 @@ def test_a_phone_shows_status_and_location_under_the_card_name(page, monkeypatch
     _toggle(page, "status", "location")
 
     assert page.locator("#vtbody .under.u-tablet").count() == 0
+
+
+def test_an_ordered_row_carries_the_shared_standing_mark(page, monkeypatch):
+    monkeypatch.setitem(CARD, "status", "ordered")
+    _on_a_phone(page)
+
+    color, shadow = page.locator("#vtbody .trow.st-ordered").evaluate(
+        "e => [getComputedStyle(e.querySelector('.nm')).color, getComputedStyle(e).boxShadow]")
+    assert color in shadow and "3px" in shadow
 
 
 def test_a_phone_drops_the_two_columns_it_already_says_under_the_name(page, monkeypatch):

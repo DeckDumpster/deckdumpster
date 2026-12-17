@@ -142,7 +142,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   // A printing: a header over its copies, or (bare) a row of the printings list.
   function printingRow(p, bare) {
     return `<div class="prow${bare ? ' bare' : ''}" data-p="${esc(p.printing_id)}" aria-selected="${p.printing_id === S.sel}" tabindex="0" role="row">
-      ${DD.frame(asFrame(p), { small: true })}
+      ${DD.frame(asFrame(p))}
       ${bare ? '' : `<span class="qty num">${held(p).length}×</span>`}
       ${DD.setmark(p)}
       <span class="pname"><b>${esc(p.set_name)}</b><small><span class="only-phone">${esc(p.set)} #${esc(p.cn)} · </span>${p.flavor_name ? `<i>${esc(p.flavor_name)}</i> · ` : ''}${esc(p.artist || '')}</small></span>

@@ -113,9 +113,10 @@ Card images come from the Scryfall CDN via `printings.image_uri`. The `image_dis
 
 `/cubes/:id` serves `cube.html` with `cube.js`, built on the shared page and card parts: Compact (colour columns, the default), List and Grid, with Packs and History. The search box is the only filter (`is:missing|ordered|other|held`, `c:`, words); a legend count writes its `is:` term. The jump strip of groups shows in every view (in Compact only while it is one column). Choosing the chosen sort again in ⇅ reverses it (`localStorage` `cubeDir`). A line held only in another printing opens its card sheet on that printing. Editing is a mode, and in it a desktop's Compact is drawn as the List. `tests/test_cube_page.py` walks it.
 
-## Shared CSS/JS foundation
+## Shared helpers
 
-`shared.css` and `shared.js` in `mtg_collector/static/`.  `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `emptyState` (the one empty state, styled in `shared.css`, which every page can link; element styles are in `base.css`), `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
+`static/shared.js` holds `formatPrice`, `esc`, `parseJsonField` and `emptyState` (the one empty state,
+styled in `components.css`; `tests/test_empty_state.py`).
 
 ## Card entry
 
@@ -137,24 +138,22 @@ the Boosters page gets each card's `owned` per finish from `db/browse_cards.py`
 (`/api/generate` and `/api/sheets`, each card with `owned` and its total `owned_qty`). The endpoint and the /mcp
 `add_copy` tool share one finish rule, `routes/collection.py::offered_finish`.
 
-## Rarity / set border gradients
+## Rarity borders
 
-Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`.
+A card's rarity frame is `components.css`'s `.frame.fr-<rarity>`, coloured by the `--frame-*` tokens.
 
 ## Design tokens
 
 A page is written in `static/tokens.css`'s variables and loads `static/theme.js` in
 `<head>` before it (dark by default; `ddTheme.set('dark'|'light'|'system')`). A page that loads
 `tokens.css` comes under the lint for literal colours, type sizes and radii, as does everything it
-loads (`tests/design_lint.py`, run by `tests/test_design_lint.py`). `shared.css`, `site-header.css` and
-`shared.js` write a value as the fallback of a token, `var(--accent, #e94560)`. `/static/tokens.html` shows the tokens in both themes.
+loads (`tests/design_lint.py`, run by `tests/test_design_lint.py`). `/static/tokens.html` shows the tokens in both themes.
 
 ## Shared page parts
 
 A page takes its parts from `static/components.css` and `static/components.js`, shown at
 `/static/components.html`. Its site header is an empty `<div class="site" data-current="/decks">`;
-the links are written only in `components.js`, and `tests/test_page_header.py` accepts exactly one
-shared header a page. `DD.pageHeader` (actions given once; ⋯ takes the buttons on a
+the links are written only in `components.js`, and `tests/test_page_header.py` accepts exactly one. `DD.pageHeader` (actions given once; ⋯ takes the buttons on a
 phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast`, `DD.stepper`,
 `DD.progress`. Hover styles go inside `@media (hover: hover)`.
 
@@ -165,7 +164,10 @@ grid and binder tiles, the cards-a-row control), `card-table.js` (the one table 
 view) and `card-columns.js` (Compact). A card sheet given no `copies` draws no copy list or copy actions. Each file's head comment states the row shape it takes and what
 the page supplies; `/static/components.html` shows them. A count of a card above one is `DD.count(n)`
 over its art, on a tile and on a list row (`card-table.js` draws it from the row's `qty`); a page
-writes no count badge of its own. 
+writes no count badge of its own.
+A card not simply held is marked by its row's class, `st-ordered`, `st-other`, `st-missing` or
+`st-offlist` (`.trow` and `.crow`): name colour and left bar, drawn once in `components.css`. A page
+writes no standing colour and puts no standing badge under a name.
 
 ## Price formatting
 

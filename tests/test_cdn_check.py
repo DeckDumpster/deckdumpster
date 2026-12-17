@@ -228,7 +228,7 @@ def test_dead_edge_is_caught(tmp_path):
 def test_a_document_naming_no_hashed_asset_is_caught(tmp_path):
     """An origin that stopped rewriting references is a silent regression: the
     site still works, and every asset goes back to costing a round trip."""
-    proc, _ = _run(tmp_path, {**GREEN, 3: MARKER + '<link rel="stylesheet" href="/static/shared.css">'})
+    proc, _ = _run(tmp_path, {**GREEN, 3: MARKER + '<link rel="stylesheet" href="/static/components.css">'})
     assert proc.returncode == 1
     assert "names no content-addressed asset" in proc.stderr
 

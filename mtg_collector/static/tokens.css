@@ -75,7 +75,7 @@
   --rarity-mythic:   #ec5a3f;
 
   /* card frame: every card image wears a 2px edge, rarity at the top fading to the set edge at the bottom.
-     Values are the site's own (shared.js RARITY_COLORS), kept so cards look as they do today. */
+     Values are the site's own, kept so cards look as they always have. */
   --frame-common:   #111111;
   --frame-uncommon: #6a6a6a;
   --frame-rare:     #c9a816;
@@ -123,6 +123,7 @@
   --radius-lg: 12px;  /* sheets, dialogs */
   --radius-pill: 999px;
   --radius-card: 4.75% / 3.5%;  /* a bare card image's own corner */
+  --radius-card-top: 5.5cqi;    /* the same corner on a crop as wide as the card, from its size container */
 
   --tap: 44px;        /* minimum touch target */
   --row: 36px;        /* desktop row height */
