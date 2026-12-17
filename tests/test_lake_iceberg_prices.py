@@ -22,8 +22,7 @@ def conn():
     INSERT INTO prices VALUES
       ('lci','1','tcgplayer','normal',1.005,'2026-10-09'),
       ('lci','1','cardkingdom','buylist_foil',0.5,'2026-10-09'),
-      ('lci','2','tcgplayer','foil',3.0,'2026-10-10'),
-      ('zzz','9','tcgplayer','foil',3.0,'2026-10-10');
+      ('lci','2','tcgplayer','foil',3.0,'2026-10-10');
     INSERT INTO sealed_prices VALUES ('55',1.0,2.0,NULL,1.5,0.25,'2026-10-10');
     """)
     return c
@@ -38,7 +37,7 @@ def catalog(tmp_path):
 
 def test_cents_and_uuid_resolution(conn):
     rows = lake.price_rows(conn)
-    assert len(rows) == 3  # unmapped (zzz, 9) is not in the lake
+    assert len(rows) == 3
     assert {r[0] for r in rows if r[1:3] == ("lci", "1")} == {"u-a"}
     assert lake.cents(1.005) == 100 and lake.cents(None) is None
 
@@ -60,6 +59,27 @@ def test_verify_detects_drift(conn, catalog):
     lake.build(conn, catalog)
     conn.execute("UPDATE prices SET price = 9.0 WHERE price_type = 'foil' AND set_code='lci'")
     assert lake.verify(conn, catalog)
+
+
+def test_verify_passes_after_a_priced_card_leaves_the_map(conn, catalog):
+    lake.build(conn, catalog)
+    conn.execute("DELETE FROM mtgjson_uuid_map WHERE collector_number = '2'")
+    assert lake.verify(conn, catalog) == []
+
+
+def test_build_names_a_card_with_no_id_and_verify_reports_its_price(conn, catalog, capsys):
+    conn.execute("INSERT INTO prices VALUES ('zzz','9','tcgplayer','foil',3.0,'2026-10-10')")
+    assert lake.build(conn, catalog)["prices"] == 3
+    assert "no MTGJSON id for zzz 9" in capsys.readouterr().out
+    problems = lake.verify(conn, catalog)
+    assert len(problems) == 1 and "catalog.prices 2026-10-10" in problems[0]
+
+
+def test_verify_detects_a_day_on_one_side_only(conn, catalog):
+    lake.build(conn, catalog)
+    conn.execute("UPDATE prices SET observed_at = '2026-10-08' WHERE observed_at = '2026-10-10'")
+    days = [p.split(":")[0] for p in lake.verify(conn, catalog)]
+    assert days == ["catalog.prices 2026-10-08", "catalog.prices 2026-10-10"]
 
 
 def test_age_alarm(conn, catalog):

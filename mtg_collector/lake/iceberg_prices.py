@@ -11,7 +11,10 @@ catalog is a catalog migration and not a data migration.
 
 `price_type` is the stored value: normal / foil, with a `buylist_` prefix for
 Card Kingdom's buylist.  The build is per day and append-only: a day already in
-the table is never rewritten, so a rerun lands nothing new.  pyiceberg and
+the table is never rewritten, so a rerun lands nothing new.  A price whose card
+has no MTGJSON uuid when its day is appended is not landed, and `build` names the
+card.  The import rewrites the uuid map, so a card can leave it after its past
+prices landed: `verify` therefore never reads the map.  pyiceberg and
 pyarrow are imported where used so the pure helpers (and the guard) stay
 importable without them.
 """
@@ -93,7 +96,8 @@ def _in_clause(column, dates):
 
 
 def iter_price_rows(conn: sqlite3.Connection, dates=None):
-    """prices joined to one uuid per (set_code, collector_number): the lowest.
+    """prices joined to one uuid per (set_code, collector_number): the lowest,
+    or None for a card the map does not hold.
 
     `dates` None means every day; an empty collection means none.  Rows are
     yielded from the cursor, never collected: the table holds every day ever
@@ -106,7 +110,7 @@ def iter_price_rows(conn: sqlite3.Connection, dates=None):
         f"""SELECT m.uuid, p.set_code, p.collector_number, p.source, p.price_type,
                    p.price, p.observed_at
             FROM prices p
-            JOIN (SELECT set_code, collector_number, MIN(uuid) AS uuid
+            LEFT JOIN (SELECT set_code, collector_number, MIN(uuid) AS uuid
                   FROM mtgjson_uuid_map GROUP BY set_code, collector_number) m
               ON m.set_code = p.set_code AND m.collector_number = p.collector_number
             {where}
@@ -167,6 +171,15 @@ def _day_batches(rows, chunk=_APPEND_ROWS):
         yield buf
 
 
+def _with_id(rows, unmapped: dict):
+    """The price rows that have a uuid; the rest are noted as card -> days."""
+    for r in rows:
+        if r[0] is None:
+            unmapped.setdefault((r[1], r[2]), set()).add(r[-1])
+        else:
+            yield r
+
+
 def build(conn: sqlite3.Connection, catalog) -> dict[str, int]:
     """Append every day SQLite holds and the lake does not.  Returns rows landed.
 
@@ -175,16 +188,23 @@ def build(conn: sqlite3.Connection, catalog) -> dict[str, int]:
     """
     prices, sealed = ensure_tables(catalog)
     landed = {}
+    unmapped: dict[tuple[str, str], set[str]] = {}
     for name, table, which, columns, fetch in (
         ("prices", prices, "prices", PRICES_COLUMNS, iter_price_rows),
         ("sealed_prices", sealed, "sealed_prices", SEALED_COLUMNS, iter_sealed_rows),
     ):
         n = 0
         for day in sorted(_sqlite_dates(conn, which) - lake_dates(table)):
-            for chunk in _day_batches(fetch(conn, [day])):
+            rows = fetch(conn, [day])
+            if name == "prices":
+                rows = _with_id(rows, unmapped)
+            for chunk in _day_batches(rows):
                 table.append(_arrow(columns, chunk, table))
                 n += len(chunk)
         landed[name] = n
+    for (set_code, number), days in sorted(unmapped.items()):
+        print(f"  no MTGJSON id for {set_code} {number}: prices not landed for "
+              f"{len(days)} day(s), {min(days)} to {max(days)}")
     return landed
 
 
@@ -239,13 +259,14 @@ def _sqlite_summary(rows, n_value_cols, first_value_idx):
 def verify(conn: sqlite3.Connection, catalog) -> list[str]:
     """Per day, the lake's row count and cent total must equal SQLite's.
 
-    SQLite rows that cannot map to a uuid are not in the lake, so the comparison
-    is made on the same joined rows `build` reads.
+    Every price SQLite holds counts, whether or not its card still has a uuid.
     """
     prices, sealed = (catalog.load_table(PRICES), catalog.load_table(SEALED_PRICES))
     checks = (
         (PRICES, _lake_summary(prices, ["price_cents"]),
-         _sqlite_summary(iter_price_rows(conn), 1, 5)),
+         _sqlite_summary(
+             ((cents(price), day) for price, day in
+              conn.execute("SELECT price, observed_at FROM prices")), 1, 0)),
         (SEALED_PRICES,
          _lake_summary(sealed, list(SEALED_COLUMNS[1:6])),
          _sqlite_summary(iter_sealed_rows(conn), 5, 1)),
