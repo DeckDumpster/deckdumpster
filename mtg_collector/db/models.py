@@ -2607,6 +2607,86 @@ class DeckRepository:
         )
         return cursor.rowcount > 0
 
+    def record_commander(self, deck_id: int) -> None:
+        """Record a commander deck's commander when its lists settle which card it is.
+
+        The card is the one in the deck's commander zone or, with that zone
+        empty, the one its stored precon list names, and the deck must hold it.
+        A commander already recorded is kept; two or more named cards (partners,
+        or precon lists that disagree) record nothing.
+        """
+        deck = self.conn.execute(
+            "SELECT name, format, state_id, origin_set_code, origin_theme, "
+            "commander_oracle_id, commander_printing_id FROM decks WHERE id = ?",
+            (deck_id,),
+        ).fetchone()
+        if (deck is None or deck["format"] != "commander"
+                or deck["commander_oracle_id"] or deck["commander_printing_id"]):
+            return
+        # What the deck holds, as its lines show it: a constructed deck's copies,
+        # any other deck's expected cards and copies.
+        sql = ("SELECT p.oracle_id, p.printing_id, dc.zone FROM deck_cards dc "
+               "JOIN collection c ON c.id = dc.collection_id "
+               "JOIN printings p ON p.printing_id = dc.printing_id WHERE dc.deck_id = ?")
+        params = [deck_id]
+        if deck["state_id"] != DECK_STATE_CONSTRUCTED:
+            sql += (" UNION ALL SELECT p.oracle_id, p.printing_id, e.zone "
+                    "FROM deck_expected_cards e "
+                    "JOIN printings p ON p.printing_id = e.printing_id WHERE e.deck_id = ?")
+            params.append(deck_id)
+        held = self.conn.execute(sql, params).fetchall()
+        named = {r["oracle_id"] for r in held if r["zone"] == "commander"}
+        listed = set()
+        if not named:
+            precon = self._precon_commanders(deck)
+            named = {oracle_id for oracle_id, _ in precon}
+            listed = {printing_id for _, printing_id in precon}
+        if len(named) != 1:
+            return
+        oracle_id = named.pop()
+        printings = [
+            (r["zone"] != "commander", r["printing_id"] not in listed, r["printing_id"])
+            for r in held if r["oracle_id"] == oracle_id
+        ]
+        if printings:
+            self.conn.execute(
+                "UPDATE decks SET commander_oracle_id = ?, commander_printing_id = ? "
+                "WHERE id = ?", (oracle_id, min(printings)[2], deck_id))
+
+    def _precon_commanders(self, deck: sqlite3.Row) -> set:
+        """(oracle_id, printing_id) of each commander the deck's stored precon
+        lists name: the list it was imported from, else those of its name.  A
+        card the catalogue cannot resolve is (None, None)."""
+        if deck["origin_set_code"] and deck["origin_theme"]:
+            rows = self.conn.execute(
+                "SELECT deck_data FROM mtgjson_decks WHERE set_code = ? AND base_name = ?",
+                (deck["origin_set_code"].lower(), deck["origin_theme"]),
+            ).fetchall()
+        else:
+            # A deck's name and a list's differ in punctuation, a leading "The"
+            # and a parenthesised set or game name ("The Hosts of Mordor",
+            # "Turtle Power!", "Limit Break (FINAL FANTASY VII)").
+            def key(name):
+                return re.sub(r"^the\s+|\([^)]*\)|\W", "", name.casefold())
+
+            wanted = key(deck["name"])
+            rows = [
+                r for r in self.conn.execute(
+                    "SELECT name, deck_data FROM mtgjson_decks WHERE type LIKE '%commander%'")
+                if key(r["name"]) == wanted
+            ]
+        found = set()
+        for row in rows:
+            for entry in json.loads(row["deck_data"]).get("commander", []):
+                card = self.conn.execute(
+                    "SELECT p.oracle_id, p.printing_id FROM mtgjson_uuid_map m "
+                    "JOIN printings p ON p.set_code = m.set_code "
+                    "AND p.collector_number = m.collector_number WHERE m.uuid = ?",
+                    (entry["uuid"],),
+                ).fetchone()
+                found.add((None, None) if card is None else tuple(card))
+        return found
+
     def release(self, deck_id: int) -> int:
         """Return a deck's physical copies to the collection; the deck stays.
 
@@ -2660,6 +2740,7 @@ class DeckRepository:
                       (SELECT cp.cube_id FROM cube_packs cp WHERE cp.deck_id = d.id) AS cube_id,
                       (SELECT cu.name FROM cube_packs cp JOIN cubes cu ON cu.id = cp.cube_id
                         WHERE cp.deck_id = d.id) AS cube_name,
+                      (SELECT g.id FROM deck_groups g WHERE g.name = d.deck_group) AS deck_group_id,
                       (SELECT COUNT(*) FROM deck_cards dc WHERE dc.deck_id = d.id) as card_count,
                       {self._total_value_sql()} as total_value,
                       (CASE WHEN d.state_id = 3
@@ -2723,7 +2804,7 @@ class DeckRepository:
         # /api/collection uses, which is why the two pages agree.  A row whose
         # collection entry is gone has a NULL finish and prices as nonfoil.
         query = f"""
-            SELECT c.id, dc.printing_id, c.finish, c.condition, c.language,
+            SELECT c.id, dc.printing_id, c.finish, c.condition, c.status, c.language,
                    c.purchase_price, c.acquired_at, dc.zone AS deck_zone,
                    dc.quantity,
                    p.set_code, p.collector_number, p.rarity, p.artist,
@@ -2790,6 +2871,8 @@ class DeckRepository:
                         (deck_id, printing_id, zone),
                     )
                     new_qty = 1
+                if zone == "commander":
+                    self.record_commander(deck_id)
             else:  # delta == -1
                 if not row or row["quantity"] <= 0:
                     raise ValueError("Card not in deck")
@@ -2870,7 +2953,7 @@ class DeckRepository:
         # which is sourced from MTGJSON's isFoil at import time.
         query = f"""
             SELECT NULL as id, e.printing_id, e.finish as finish,
-                   NULL as condition, NULL as language,
+                   NULL as condition, NULL as status, NULL as language,
                    NULL as purchase_price, NULL as acquired_at,
                    e.zone AS deck_zone, e.quantity,
                    p.set_code, p.collector_number, p.rarity, p.artist,
@@ -2935,6 +3018,8 @@ class DeckRepository:
                 (deck_id, pid, zone, resolved),
             )
             count += self.conn.execute("SELECT changes()").fetchone()[0]
+        if zone == "commander":
+            self.record_commander(deck_id)
         return count
 
     def add_card_by_name(self, deck_id: int, text: str) -> Dict[str, Any]:
@@ -3157,6 +3242,8 @@ class DeckRepository:
             _log_movement(self.conn, row["id"], None, deck_id, None, None, None, zone)
             count += 1
         touch_containers(self.conn, now_iso(), decks=[deck_id])
+        if zone == "commander":
+            self.record_commander(deck_id)
         return count
 
     def remove_cards(self, deck_id: int, collection_ids: List[int]) -> int:
@@ -3223,6 +3310,8 @@ class DeckRepository:
         touch_containers(self.conn, now_iso(),
                           decks=[target_deck_id] + [r["deck_id"] for r in rows],
                           binders=[r["binder_id"] for r in rows])
+        if zone == "commander":
+            self.record_commander(target_deck_id)
         return count
 
     def move_line(self, deck_id: int, printing_id: str, from_zone: str, zone: str,
@@ -3243,6 +3332,8 @@ class DeckRepository:
         planned, copy_ids = self._line_parts(deck_id, printing_id, from_zone, not_on_list)
         self._move_planned(deck_id, planned, from_zone, zone)
         self.move_cards(copy_ids, deck_id, zone=zone)
+        if zone == "commander":
+            self.record_commander(deck_id)
         return {"planned": sum(n for _, n in planned), "copies": len(copy_ids)}
 
     def _line_parts(self, deck_id: int, printing_id: str, from_zone: str,
@@ -3398,6 +3489,8 @@ class DeckRepository:
                  card.get("quantity", 1), finish),
             )
             count += 1
+        if any(card.get("zone") == "commander" for card in cards):
+            self.record_commander(deck_id)
         return count
 
     def get_expected_cards(self, deck_id: int) -> List[Dict]:
