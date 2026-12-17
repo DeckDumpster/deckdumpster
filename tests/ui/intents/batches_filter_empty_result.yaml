@@ -5,6 +5,5 @@
 #   pull_requests: []
 
 description: >
-  When I click the "OCR" filter pill (which matches no batches in the
-  fixture), the batch grid is replaced by the empty-state message
-  "No OCR batches yet." with a "Show all batches" button. Switching back to "All" restores the full batch list.
+  Searching for a type no batch has (type:ocr) says no batches match, and
+  Clear search brings them back.

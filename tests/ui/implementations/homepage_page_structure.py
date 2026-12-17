@@ -268,9 +268,9 @@ def callout(harness):
           "callout")
     check(harness, page.inner_text("#d-orders"), f"{len(waiting)} awaiting delivery", "orders line")
     harness.click_by_selector("#callout a")
-    harness.wait_for_visible(".order-card")
+    harness.wait_for_visible("#list .trow")
     listed = page.eval_on_selector_all(
-        ".order-card a.order-link", "els => els.map(e => e.getAttribute('href'))")
+        "#list .trow a.nm", "els => els.map(e => e.getAttribute('href'))")
     check(harness, sorted(listed), sorted(f"/orders/{o['id']}" for o in waiting), "orders listed")
 
 

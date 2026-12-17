@@ -16,36 +16,13 @@ SORT = "#sets-sort"
 
 
 def steps(harness):
-    # The default view: every cached set, in five set_type blocks.
-    harness.assert_element_count("a.set-tile", 18)
-    harness.assert_element_count("section.set-group[data-set-type]", 5)
-    harness.assert_element_count("section.set-group[data-sort='completion']", 0)
-    harness.assert_text_present("18 sets")
-
-    harness.select_by_label(SORT, "Completion")
-
-    # The grouping dissolves — one grid, and not one of the type blocks left.
-    harness.assert_element_count("section.set-group[data-set-type]", 0)
-    harness.assert_element_count("#sets-body section.set-group", 1)
-    harness.assert_visible("section.set-group[data-sort='completion']")
-    # The heading names the population, so nine sets going missing reads as the
-    # point of the mode rather than as a page that lost half its content.
-    harness.assert_text_present("Owned sets")
-
-    # Only the sets with a card in them. j25 is cached and has a tile in the
-    # default view; here it has none at all.
-    harness.assert_element_count("a.set-tile:not([hidden])", 9)
-    harness.assert_text_present("9 sets")
-    harness.assert_element_count("a.set-tile[href='/sets/j25']", 0)
-
-    # Fullest first: Foundations at 12 of 771 leads.
-    harness.assert_element_count(
-        "section[data-sort='completion'] a.set-tile:first-child[href='/sets/fdn']", 1
-    )
-
-    # Switching back restores the blocks and every set.
-    harness.select_by_label(SORT, "Release date")
-    harness.assert_element_count("section.set-group[data-set-type]", 5)
-    harness.assert_element_count("a.set-tile:not([hidden])", 18)
-    harness.assert_text_present("18 sets")
-    harness.screenshot("final_state")
+    harness.wait_for_visible(".trow a[href^='/sets/']")
+    harness.fill_by_selector("#q", "is:owned")
+    harness.wait_for_text("9 of 18")
+    harness.click_by_selector("#viewmore")
+    harness.click_by_selector('.menu-list button:has-text("None")')
+    harness.click_by_selector("#viewmore")
+    harness.click_by_selector('.menu-list button:has-text("Completion")')
+    harness.assert_element_count(".trow a[href^='/sets/']", 9)
+    harness.assert_element_count(".trow a[href='/sets/j25']", 0)
+    harness.assert_visible(".chead + .trow a[href='/sets/fdn']")

@@ -86,8 +86,8 @@ def test_a_trailing_slash_serves_the_index_not_an_empty_binder(api):
     """
     html = _page(api, "/sets/")
 
-    assert "<title>Sets</title>" in html
-    assert "<title>Set — deckdumpster</title>" not in html
+    assert "/static/lists." in html
+    assert 'id="cards"' not in html
 
 
 def test_a_query_string_does_not_change_what_is_served(api, cached_set):

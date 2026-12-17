@@ -12,35 +12,18 @@ FILTER = "Filter by set name or code"
 
 
 def steps(harness):
-    harness.assert_element_count("a.set-tile:not([hidden])", 18)
-
-    # A name match. Two sets are named Foundations; both survive.
-    harness.fill_by_placeholder(FILTER, "foundations")
-    harness.assert_element_count("a.set-tile:not([hidden])", 2)
-    harness.assert_text_present("2 of 18 sets")
-    harness.assert_visible("a.set-tile[href='/sets/fdn']")
-    harness.assert_visible("a.set-tile[href='/sets/j25']")
-    # A block that lost every set is hidden, not left standing and empty.
-    harness.assert_hidden("section.set-group[data-set-type='expansion']")
-    # The surviving blocks recount: core holds 1 of its 2 sets now.
-    harness.assert_element_count(
-        "section.set-group[data-set-type='core']:not([hidden])", 1
-    )
-
-    # A code match — 'fin' is nobody's name here, only Final Fantasy's code.
-    harness.fill_by_placeholder(FILTER, "fin")
-    harness.assert_element_count("a.set-tile:not([hidden])", 1)
-    harness.assert_visible("a.set-tile[href='/sets/fin']")
-
-    # No match is said out loud rather than shown as a blank page.
-    harness.fill_by_placeholder(FILTER, "zzzz")
-    harness.assert_element_count("a.set-tile:not([hidden])", 0)
-    harness.assert_visible("#sets-no-match")
-    harness.assert_text_present("No matching sets yet.")
-
-    # Clearing restores everything.
-    harness.fill_by_placeholder(FILTER, "")
-    harness.assert_element_count("a.set-tile:not([hidden])", 18)
-    harness.assert_element_count("section.set-group:not([hidden])", 5)
-    harness.assert_hidden("#sets-no-match")
-    harness.screenshot("final_state")
+    harness.wait_for_visible(".trow a[href^='/sets/']")
+    harness.fill_by_selector("#q", "foundations")
+    harness.wait_for_text("2 of 18")
+    harness.assert_visible(".trow a[href='/sets/fdn']")
+    harness.assert_visible(".trow a[href='/sets/j25']")
+    harness.assert_element_count("#g-type-expansion", 0)
+    harness.fill_by_selector("#q", "fin")
+    harness.wait_for_text("1 of 18")
+    harness.assert_visible(".trow a[href='/sets/fin']")
+    harness.fill_by_selector("#q", "zzzz")
+    harness.wait_for_text("No sets match")
+    harness.assert_element_count(".trow a[href^='/sets/']", 0)
+    harness.fill_by_selector("#q", "")
+    harness.wait_for_visible(".trow a[href='/sets/fdn']")
+    harness.assert_element_count(".tgroup", 5)

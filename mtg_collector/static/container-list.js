@@ -1,5 +1,4 @@
-// The list of containers, one idiom for Decks, Cubes, Binders and a deck group's decks:
-// tiles or table, one sort control, a value on every entry and the New button. A page
+// The list of a deck group's decks: tiles or table, one sort control, a value on every entry and the New button. A page
 // says where an entry leads and what else it shows; needs shared.js and list-page.css.
 //
 // Rows carry `id`, `name`, `card_count`, `total_value` and `updated_at`. A column is

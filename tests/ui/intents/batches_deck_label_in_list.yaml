@@ -5,6 +5,5 @@
 #   pull_requests: []
 
 description: >
-  In the batch list view, the batch "Wednesday evening scan" (assigned
-  to "Bolt Tribal") shows a green "Deck: Bolt Tribal" label on its card.
-  The batch "New cards from LGS" (unassigned) does not show a deck label.
+  In the batch list, "Wednesday evening scan" names its deck, "Bolt Tribal",
+  in the Deck column. "New cards from LGS" is in no deck and shows none.

@@ -1,6 +1,6 @@
 start_page: /binders
 involves:
-  - "binder-card link for 'Trade Binder' on /binders, leading to /binders/1"
+  - "row link (.trow a.nm) for 'Trade Binder' on /binders, leading to /binders/1"
   - '"Add cards" button in the page header'
   - "the Add cards sheet (#add-cards-form) with its search field (#picker-search)"
   - "#picker-cards lists the free copies before anything is typed, one .picker-card per printing and finish, from /api/collection?q=is:unassigned status:owned; typing narrows it"

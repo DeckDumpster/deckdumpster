@@ -35,7 +35,7 @@ def steps(harness):
     # Click Browse Sets and verify. /sets carries no heading of its own,
     # so the tiles the index is made of are what says it arrived.
     harness.click_by_selector("a.lk[href='/sets']")
-    harness.wait_for_visible("#sets-body a.set-tile")
+    harness.wait_for_visible(".trow a[href^='/sets/']")
     harness.navigate("/")
 
     # Click Set Value and verify

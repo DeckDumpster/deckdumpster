@@ -15,32 +15,11 @@ MASTERPIECE_HEADER = "section[data-set-type='masterpiece'] h2"
 
 
 def steps(harness):
-    # Expansion and Core are the fixture's only types inside the top four of
-    # SET_TYPE_RANK, so they are the two that start open.
-    harness.assert_visible("section[data-set-type='expansion'] .set-grid")
-    harness.assert_visible("section[data-set-type='core'] .set-grid")
-    harness.assert_hidden("section[data-set-type='draft_innovation'] .set-grid")
-    harness.assert_hidden("section[data-set-type='masterpiece'] .set-grid")
-    harness.assert_hidden("section[data-set-type='duel_deck'] .set-grid")
-
-    # A tile in an open block is on screen; one in a folded block is not, but is
-    # still in the DOM.
-    harness.assert_visible("a.set-tile[href='/sets/ecl']")
-    harness.assert_hidden("a.set-tile[href='/sets/ddh']")
-    harness.assert_element_count("a.set-tile", 18)
-
-    # The folded heading still says what is inside it.
-    harness.assert_visible("section[data-set-type='masterpiece'] .group-owned")
-
-    # Opening one block leaves the others alone.
-    harness.click_by_selector(MASTERPIECE_HEADER)
-    harness.assert_visible("section[data-set-type='masterpiece'] .set-grid")
-    harness.assert_visible("a.set-tile[href='/sets/spg']")
-    harness.assert_visible("section[data-set-type='expansion'] .set-grid")
-
-    # And it folds back.
-    harness.click_by_selector(MASTERPIECE_HEADER)
-    harness.assert_hidden("section[data-set-type='masterpiece'] .set-grid")
-    harness.assert_hidden("a.set-tile[href='/sets/spg']")
-
-    harness.screenshot("final_state")
+    harness.wait_for_visible(".trow a[href='/sets/ecl']")
+    harness.assert_element_count(".trow a[href='/sets/ddh']", 0)
+    harness.assert_element_count(".trow a[href='/sets/spg']", 0)
+    harness.click_by_selector('[data-fold="type-masterpiece"]')
+    harness.assert_visible(".trow a[href='/sets/spg']")
+    harness.assert_visible(".trow a[href='/sets/ecl']")
+    harness.click_by_selector('[data-fold="type-masterpiece"]')
+    harness.assert_element_count(".trow a[href='/sets/spg']", 0)

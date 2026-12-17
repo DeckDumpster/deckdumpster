@@ -1,12 +1,4 @@
 start_page: /binders
-involves:
-  - "New Binder button in the Binders page bar"
-  - "binder-modal backdrop with modal form"
-  - "modal h3 showing 'New Binder'"
-  - "form fields: #f-name, #f-description (textarea), #f-color, #f-type (select), #f-location"
-  - "Save button calls createBinder()"
-  - "after create, the browser goes to /binders/<id>"
-  - "binder page shows #binder-name and the the header facts list with all fields"
 fixture_data:
   new_binder:
     name: "Rare Binder"
@@ -15,10 +7,5 @@ fixture_data:
     binder_type: "4-pocket"
     storage_location: "top shelf"
 notes: >
-  1. Click "New Binder". 2. Fill #f-name with "Rare Binder". 3. Fill
-  #f-description with "High-value rares". 4. Fill #f-color with "red".
-  5. Select "4-Pocket" in #f-type. 6. Fill #f-location with "top shelf".
-  7. Click "Save". 8. Verify the binder page shows all five fields. The
-  #f-name placeholder is "My Trade Binder", #f-color placeholder is
-  "e.g. blue, black ultra pro", #f-location placeholder is
-  "e.g. bookshelf, top row".
+  The create sheet is `.sheet`; its button is `.sheet .foot .btn-primary`, a
+  refusal `.sheet .err`. Rows of a list are `.trow`.

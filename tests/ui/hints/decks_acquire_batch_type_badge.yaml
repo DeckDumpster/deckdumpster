@@ -1,12 +1,7 @@
 start_page: /decks
-involves:
-  - '#more'
-  - '[role^=menuitem] ''Add expected cards…'''
-  - '.toast'
-  - '.batch-type-badge'
 fixture_data:
   set_code: j25
   deck_name: "Angels (1)"
 notes: >
-  Adding a deck's expected cards to the collection records a batch that the
-  batches page labels Deck.
+  The search box `#q` is the only filter. Rows are `.trow`, the count of a
+  search `#tcount`, sort and group the `#viewmore` menu.
