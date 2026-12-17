@@ -1,10 +1,10 @@
 start_page: /binders
 involves:
-  - "binder-card for 'Foil Collection' in list view"
+  - "row for 'Foil Collection' in the list"
   - '"Delete binder…" in the header''s ⋯ menu, then #delete-binder in the sheet'
   - "a sheet asks before deleting"
   - "after delete, the browser goes to /binders"
-  - "the binder grid no longer lists the deleted binder"
+  - "the binder list no longer lists the deleted binder"
 fixture_data:
   target_binder: "Foil Collection (id 2)"
   remaining_binder: "Trade Binder (id 1)"

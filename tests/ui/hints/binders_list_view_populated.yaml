@@ -1,8 +1,8 @@
 start_page: /binders
 involves:
-  - "binder-grid div with binder-card divs"
-  - "each binder-card has h3 (name), meta div (type badge, color, description), stats div (card count)"
-  - "each binder-card is a link to /binders/<id>"
+  - "#list, one .trow per binder"
+  - "each row has the name (a.nm), a colour swatch, type and card count"
+  - "each name is a link to /binders/<id>"
   - "binder page: #binder-value total, List view rows with .c-price"
 fixture_data:
   binder_1: "Trade Binder - color blue, type 9-pocket, 6 cards"
