@@ -15,6 +15,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
+from mtg_collector.cli.page_routes import match_page_route
 from mtg_collector.db.models import DECK_STATE_CONSTRUCTED
 from mtg_collector.tenancy import SingleTenantResolver, bind
 from tests.test_boxes import call, db_path, make, places, query  # noqa: F401
@@ -48,18 +49,8 @@ def page(browser, db_path):  # noqa: F811
             else:
                 route.fulfill(status=status, content_type="application/json", body=json.dumps(out))
             return
-        if url.path.startswith("/static/"):
-            file = STATIC / url.path.removeprefix("/static/")
-        elif url.path.startswith("/card/"):
-            file = STATIC / "card_detail.html"
-        elif url.path.startswith("/decks/"):
-            file = STATIC / "deck_builder.html"
-        elif url.path.startswith("/binders/"):
-            file = STATIC / "binder.html"
-        elif url.path.startswith("/boxes/"):
-            file = STATIC / "box.html"
-        else:
-            file = STATIC / f"{url.path.strip('/')}.html"
+        page_route = match_page_route(url.path)
+        file = STATIC / (page_route.template if page_route else url.path.removeprefix("/static/").lstrip("/"))
         if file.is_file():
             route.fulfill(status=200, body=file.read_bytes(),
                           content_type=_CONTENT_TYPES.get(file.suffix, "application/octet-stream"))
@@ -197,13 +188,13 @@ def test_the_completeness_panel_names_a_boxed_copy_and_leaves_it_boxed(page, db_
                  "VALUES (?, 'p1', 'mainboard', 3)", (deck,))
     conn.commit()
     conn.close()
-    page.goto(f"{ORIGIN}/decks/{deck}")
-    page.wait_for_selector("#btn-reassemble-all", state="attached")
+    page.goto(f"{ORIGIN}/decks/{deck}?tab=stats")
+    page.wait_for_selector("#reassemble-all")
 
-    assert page.locator('.location-tag[data-cid="2"]').text_content() == "Box: Bulk"
-    assert page.locator("#btn-reassemble-all").text_content() == "Reassemble 2 Unassigned Cards"
+    assert page.locator('.location-tag[data-reassemble="2"]').text_content() == "Box: Bulk"
+    assert page.locator("#reassemble-all").text_content() == "Reassemble 2 unassigned cards"
     with page.expect_response(lambda r: r.url.endswith("/reassemble")):
-        page.locator("#btn-reassemble-all").dispatch_event("click")
+        page.locator("#reassemble-all").click()
 
     assert places(db_path)[2] == (None, box)
     assert query(db_path, "SELECT collection_id FROM deck_cards ORDER BY 1") == [
@@ -230,7 +221,7 @@ def test_the_deck_picker_offers_no_boxed_copy(page, db_path):  # noqa: F811
     conn.commit()
     conn.close()
     page.goto(f"{ORIGIN}/decks/{deck}")
-    page.click("#add-card-btn")
+    page.click("#addbtn")
 
     page.fill("#picker-search", "bolt")
     page.wait_for_selector("#picker-cards .picker-card")

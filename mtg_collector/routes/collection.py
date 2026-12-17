@@ -796,11 +796,10 @@ def collection_list(get_conn, params: dict):
     # and keeps them; the keys are simply absent from later windows rather
     # than being present and stale.
     #
-    # `total` is on every window: deck-builder.js pages the card picker until
-    # `offset >= total`, so dropping it there would turn its loop into a
-    # fixed-cap scan, and a caller that opens a window cold would have no
-    # way to learn the size of what it is walking. It is instead the one
-    # figure a client can hand back — see `known_total` below.
+    # `total` is on every window: the deck page's card picker (deck.js) says how
+    # many matches it read from, and a caller that opens a window cold would
+    # have no way to learn the size of what it is walking. It is instead the
+    # one figure a client can hand back — see `known_total` below.
     totals_in_hand = short_page and offset == 0
     price_key = "ck_price" if first_source == "ck" else "tcg_price"
     aggregates = {}
