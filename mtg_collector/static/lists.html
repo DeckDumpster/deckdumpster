@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>deckdumpster</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* Page layout only, in tokens. One index page for decks, cubes, binders, boxes, batches, sets and orders (lists.js). */
+@media (min-width: 600px) { .only-phone { display: none !important; } }
+@media (max-width: 599px) { .not-phone { display: none !important; } }
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
+.toolbar .tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; background: var(--surface); padding-left: var(--space-2); }
+.toolbar .tcount b { color: var(--text); }
+.toolbar .search:has(.tcount:not(:empty)) .field { padding-right: 84px; }
+@media (max-width: 1023px) { .toolbar .search { max-width: none; } }
+#list { --ctable-top: calc(52px + var(--stickyh, 57px)); }
+/* The lead stands where a card list shows the art: a deck's colours, a cube's set, a binder's colour. */
+.ctable .lead { flex: none; width: 76px; display: flex; gap: 2px; align-items: center; color: var(--text-muted); }
+.lead .ms { font-size: var(--text-md); }
+.lead .ms.splash { opacity: .4; }
+.lead .ss { font-size: var(--text-xl); }
+.lead .swatch { width: 22px; height: 28px; border-radius: var(--radius-sm); border: 1px solid var(--border); }
+.lead .nocol { font-size: var(--text-xs); }
+.ctable .c-name .loc { font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
+@media (max-width: 599px) { .ctable .c-name .loc { display: none; } .ctable .tgroup h2 { flex-wrap: wrap; } }
+.ctable .c-notes { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctable .c-changed, .ctable .c-made { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ctable .c-price .sub { display: none; font-size: var(--text-xs); color: var(--text-muted); }
+@media (max-width: 599px) { .ctable .c-price .sub { display: block; } }
+.ctable .trow.empty0 .nm { color: var(--text-muted); }
+.ctable .progress, .itile .foot .progress { display: flex; width: 100%; --progress-w: auto; }
+.ctable .c-orecv .btn { min-height: 28px; height: 28px; padding: 0 var(--space-2); }
+.ctable .tgroup h2 .end a, .itiles-wrap .group > h2 .end a { color: var(--text-muted); }
+.ctable .tgroup h2 .end button, .itiles-wrap .group > h2 .end button { all: unset; cursor: pointer; color: var(--accent); }
+.ctable .tgroup h2 .end button:focus-visible, .itiles-wrap .group > h2 .end button:focus-visible { outline: 2px solid var(--accent); }
+/* Tiles. */
+.itiles-wrap { padding: 0 var(--space-4) var(--space-12); }
+.itiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
+.itiles-wrap .group > h2 .num, .itiles-wrap .group > h2 .kind { color: var(--text-muted); font-weight: var(--weight); }
+.itiles-wrap .group > h2 .end { margin-left: auto; font-weight: var(--weight); font-size: var(--text-xs); display: flex; gap: var(--space-2); }
+.itiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: var(--space-3); }
+.itile { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+@media (hover: hover) { .itile:hover { border-color: var(--accent); } }
+.itile .top { display: flex; gap: var(--space-2); align-items: flex-start; justify-content: space-between; }
+.itile h3 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-strong); line-height: 1.3; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.itile .lead { flex: none; display: flex; gap: 2px; }
+.itile .meta { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.itile .notes { color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.itile .foot { margin-top: auto; display: flex; gap: var(--space-3); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.itile .foot b { color: var(--text); }
+.itile .foot .v { margin-left: auto; color: var(--text); }
+/* The form sheet: one for every create. */
+.form { display: grid; gap: var(--space-3); }
+.form .form-group { display: grid; gap: var(--space-1); }
+.form label { display: block; min-width: 0; font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-strong); }
+.form input:not([type="checkbox"]), .form select, .form textarea { display: block; width: 100%; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: var(--text-md); }
+.form textarea { padding: var(--space-2) var(--space-3); min-height: 64px; resize: vertical; }
+.form .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.form .four { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-3); }
+@media (max-width: 599px) { .form .four { grid-template-columns: 1fr 1fr; } }
+.form label.inline { display: flex; gap: var(--space-2); align-items: center; }
+.form .chips { flex-wrap: wrap; padding: 0; }
+.form .preview { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface-2); color: var(--text-muted); }
+.form details summary { cursor: pointer; color: var(--text-muted); }
+.form details[open] summary { margin-bottom: var(--space-3); }
+.form .err { margin: 0; color: var(--danger); white-space: pre-line; }
+</style>
+</head>
+<body>
+<div class="site"></div>
+<div id="head"></div>
+
+<div class="stickybar" id="stickybar">
+<div class="toolbar">
+  <!-- The search is the only filter: state, format, colour and the rest are terms in it. -->
+  <div class="search"><input class="field" id="q" aria-label="Search" autocomplete="off" spellcheck="false"><span class="tcount" id="tcount" aria-live="polite"></span></div>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <button type="button" class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+</div>
+</div>
+
+<main id="list"><div class="empty">Loading…</div></main>
+
+<script src="/static/components.js"></script>
+<script src="/static/card-table.js"></script>
+<script src="/static/deck-list.js"></script>
+<script src="/static/binder-form.js"></script>
+<script src="/static/box-form.js"></script>
+<script src="/static/order-delivery.js"></script>
+<script src="/static/lists.js"></script>
+</body>
+</html>

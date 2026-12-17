@@ -21,8 +21,8 @@ def db_path():
     conn.execute("INSERT INTO cards (oracle_id, name) VALUES ('o2', 'Other Card')")
     for pid, oid, cn in (("p1", "o1", "1"), ("p2", "o2", "2")):
         conn.execute(
-            "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity) "
-            "VALUES (?, ?, 'tst', ?, 'R')", (pid, oid, cn),
+            "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes) "
+            "VALUES (?, ?, 'tst', ?, 'R', '[\"nonfoil\", \"foil\"]')", (pid, oid, cn),
         )
     conn.commit()
     conn.close()
@@ -193,3 +193,36 @@ def test_quantity_and_price_differences_are_both_reported(db_path):
     resolved = _resolve(db_path, [_order("ORD-QP", [_item(qty=2, price=2.0)], total=4.0)])
     kinds = sorted(d["kind"] for d in resolved[0]["differences"] if d["kind"] != "total")
     assert kinds == ["price", "quantity"]
+
+
+def test_an_order_typed_by_hand_is_recorded_with_its_copies_on_order(db_path):
+    made = _call(db_path, "_api_order_create", {
+        "seller_name": "Arts", "order_number": "H1", "total": 4.5,
+        "lines": "2 Local Card (TST) 1 2.25\n\n1 Other Card (tst) 2 *F*"})
+
+    conn = sqlite3.connect(db_path)
+    rows = conn.execute(
+        "SELECT printing_id, finish, status, purchase_price FROM collection "
+        "WHERE order_id = ? ORDER BY id", (made["id"],)).fetchall()
+    conn.close()
+    assert rows == [("p1", "nonfoil", "ordered", 2.25)] * 2 + [("p2", "foil", "ordered", None)]
+
+
+@pytest.mark.parametrize("body, refusal", [
+    ({"lines": "1 Local Card (TST) 1"}, "Seller is required"),
+    ({"seller_name": "A", "lines": ""}, "at least one card line"),
+    ({"seller_name": "A", "lines": "1 Local Card (TST) 1\n1 Local Card (TST) 2"}, "Other Card, not Local Card"),
+    ({"seller_name": "A", "lines": "1 Local Card (TST) 9"}, "no card TST 9"),
+    ({"seller_name": "A", "lines": "Local Card"}, "Line 1"),
+])
+def test_a_bad_hand_order_is_refused_and_records_nothing(db_path, body, refusal):
+    assert refusal in _call(db_path, "_api_order_create", body)["error"]
+    assert _count(db_path, "SELECT COUNT(*) FROM orders") == 0
+    assert _count(db_path, "SELECT COUNT(*) FROM collection") == 0
+
+
+def test_a_hand_order_already_recorded_is_refused(db_path):
+    body = {"seller_name": "Arts", "order_number": "H1", "lines": "1 Local Card (TST) 1"}
+    _call(db_path, "_api_order_create", body)
+    assert "already recorded" in _call(db_path, "_api_order_create", body)["error"]
+    assert _count(db_path, "SELECT COUNT(*) FROM orders") == 1

@@ -8,11 +8,11 @@ it redirects to the detail page.
 
 def steps(harness):
     harness.navigate("/decks")
-    harness.wait_for_text("New Deck")
-    harness.click_by_text("New Deck")
-    harness.wait_for_visible("#deck-modal.active")
+    harness.wait_for_text("New deck")
+    harness.click_by_selector('.phead button:has-text("New deck")')
+    harness.wait_for_visible(".sheet #f-name")
     harness.fill_by_selector("#f-name", "Minimal Deck")
-    harness.click_by_selector("#modal-save-btn")
+    harness.click_by_selector(".sheet .foot .btn-primary")
     harness.wait_for_visible('h1:has-text("Minimal Deck")')
     harness.assert_text_present("No cards yet.")
     harness.screenshot("final_state")

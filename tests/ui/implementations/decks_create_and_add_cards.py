@@ -7,10 +7,11 @@ Intent hash: 4f24d502aca65742
 
 
 def steps(harness):
-    harness.click_by_text("New Deck")
+    harness.click_by_selector('.phead button:has-text("New deck")')
+    harness.wait_for_visible(".sheet #f-name")
     harness.fill_by_placeholder("My Commander Deck", "Test Deck")
     harness.select_by_label("#f-format", "Commander / EDH")
-    harness.click_by_selector("#modal-save-btn")
+    harness.click_by_selector(".sheet .foot .btn-primary")
     harness.wait_for_visible('h1:has-text("Test Deck")')
     harness.click_by_selector("#cards .empty [data-add]")
     harness.fill_by_placeholder("Search by name, or set and number", "Cathar")

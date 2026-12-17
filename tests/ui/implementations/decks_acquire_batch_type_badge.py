@@ -11,26 +11,25 @@ from tests.ui.budget import INTERACTION_BUDGET_MS, ROUND_TRIP_BUDGET_MS
 def steps(harness):
     # Open the modal and switch to the Jumpstart tab.
     harness.navigate("/decks")
-    harness.click_by_text("New Deck")
-    harness.wait_for_visible("#deck-modal.active", timeout=ROUND_TRIP_BUDGET_MS)
-    harness.click_by_selector('.mode-tab[data-mode="jumpstart"]')
-    harness.wait_for_visible("#mode-jumpstart.active", timeout=INTERACTION_BUDGET_MS)
+    harness.click_by_selector('.phead button:has-text("New deck")')
+    harness.wait_for_visible(".sheet #f-name", timeout=ROUND_TRIP_BUDGET_MS)
+    harness.click_by_selector('.sheet [data-mode="jumpstart"]')
+    harness.wait_for_visible("#mode-import", timeout=INTERACTION_BUDGET_MS)
 
     # Select Foundations Jumpstart and Angels theme; import with default variation.
-    harness.wait_for_attached('#f-js-set option[value="j25"]', timeout=ROUND_TRIP_BUDGET_MS)
-    harness.select_by_label("#f-js-set", "Foundations Jumpstart — 121 decks")
-    harness.wait_for_attached('#f-js-theme option[value="Angels"]', timeout=ROUND_TRIP_BUDGET_MS)
-    harness.select_by_label("#f-js-theme", "Angels (2 variants)")
+    harness.wait_for_attached('#f-set option[value="j25"]', timeout=ROUND_TRIP_BUDGET_MS)
+    harness.select_by_label("#f-set", "Foundations Jumpstart — 121 decks")
+    harness.wait_for_attached('#f-deck option[value="Angels"]', timeout=ROUND_TRIP_BUDGET_MS)
+    harness.select_by_label("#f-deck", "Angels (2 variants)")
     harness.wait_for_visible(
-        '#f-js-variations label[data-name="Angels (1)"]', timeout=INTERACTION_BUDGET_MS
+        '#f-variations [data-variation="Angels (1)"]', timeout=INTERACTION_BUDGET_MS
     )
-    harness.click_by_selector("#modal-save-btn")
+    harness.click_by_selector(".sheet .foot .btn-primary")
     harness.wait_for_visible('h1:has-text("Angels (1)")', timeout=ROUND_TRIP_BUDGET_MS)
     harness.click_by_selector("#more")
     harness.click_by_selector('[role^=menuitem]:has-text("Add expected cards")')
     harness.wait_for_text("to your collection", timeout=ROUND_TRIP_BUDGET_MS)
     harness.navigate("/batches")
-    harness.wait_for_visible(".batch-type-badge", timeout=ROUND_TRIP_BUDGET_MS)
-    harness.assert_text_present("Deck")
+    harness.wait_for_visible('.trow .c-bkind:has-text("Deck added")', timeout=ROUND_TRIP_BUDGET_MS)
     harness.assert_text_absent("deck_acquire")
     harness.screenshot("final_state")
