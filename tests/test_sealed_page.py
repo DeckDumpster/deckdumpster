@@ -80,6 +80,16 @@ def test_the_header_totals_what_is_held_and_opened_products_start_folded(page): 
     assert len(_names(page)) == 3
 
 
+def test_with_nothing_held_the_page_offers_to_add(page, db_path):  # noqa: F811
+    conn = sqlite3.connect(db_path)
+    conn.execute("DELETE FROM sealed_collection")
+    conn.commit()
+    conn.close()
+    page.goto(f"{ORIGIN}/sealed")
+    page.locator("main .empty button", has_text="Add sealed").click()
+    expect(page.locator(".sheet")).to_contain_text("Add sealed")
+
+
 def test_the_search_is_the_filter(page):  # noqa: F811
     _open(page)
     for query_text, names in [
