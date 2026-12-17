@@ -590,6 +590,21 @@ def test_the_toolbar_is_one_row_that_stays_in_view(page):
     assert page.locator("#toolbar").bounding_box()["y"] == 52
 
 
+@pytest.mark.parametrize("width", [1280, 800, 390])
+def test_a_jump_in_the_list_lands_the_groups_title_below_what_sticks(page, width):
+    _show_cube(page, CUBE1)
+    resize(page, width, 844)
+    _view(page, "table")
+    page.evaluate("() => { window.landed = new Promise(r => addEventListener('scrollend', r, {once: true})); }")
+    page.locator("#colchips [data-jump]").nth(1).click()
+    page.evaluate("window.landed")
+
+    # A phone has no column heads, so the group lands under the page's own sticky bars.
+    above = page.locator("#stickybar" if width < 600 else "#cards .chead").bounding_box()
+    group = page.locator("#cards .tgroup").nth(1)
+    assert abs(group.bounding_box()["y"] - (above["y"] + above["height"])) <= 1
+
+
 def test_no_column_moves_with_another_cells_content(page):
     _show_cube(page, CUBE1)
     ordered = next(line["name"] for line in CUBE1["lines"] if line["held_on_order"] and line["colors"] == ["W"])
