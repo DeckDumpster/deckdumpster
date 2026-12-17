@@ -1,11 +1,10 @@
-# Scenario: Ingest corners page loads with correct initial state
+# Scenario: Add by corners loads ready for a photo
 #
 # Related:
-#   issues: []
+#   issues: [856]
 
 description: >
-  When I navigate to the Ingest Corners page, I see the camera placeholder
-  with an "Open Camera" button, the drop zone with "Drop or select a photo
-  of card corners" text, the results section is hidden, no messages are
-  displayed, and navigation links are present (the DeckDumpster site title to /, Upload OCR, Collection,
-  Batches, and a "New Session" button).
+  When I navigate to Add by corners, I see the drop zone for a photo of card
+  corners with "Use camera" and "Choose photo" buttons, a line saying the cards
+  in a photo show here, a "New session" button, and a menu holding Add photos,
+  Review and Batches.

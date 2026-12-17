@@ -1,14 +1,9 @@
 start_page: /ingest-corners
 involves:
-  - "camera placeholder #camera-placeholder with Open Camera button #camera-btn"
-  - "drop zone #drop-zone with 'Drop or select a photo of card corners' text"
-  - "results section #results-section (hidden initially)"
-  - "messages div #messages (empty initially)"
-  - "header links: site title DeckDumpster (/), Upload OCR (/upload), Collection (/collection), Batches (/batches)"
-  - "New Session button in header"
+  - '.drop with [data-act=camera] and [data-act=choose]'
+  - '#results .nothing'
+  - '#head New session and the menu button'
 fixture_data: {}
 notes: >
-  Navigate to /ingest-corners. Verify #camera-btn is visible inside
-  #camera-placeholder. Verify #drop-zone has correct text. Verify
-  #results-section is hidden. Verify #messages is empty/has no child
-  elements. Verify header nav links and New Session button.
+  Navigate to /ingest-corners. Check the drop zone, the empty results line,
+  then open the header menu and check its three links.
