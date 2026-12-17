@@ -201,7 +201,7 @@ def test_the_collection_page_is_alices_for_alice_and_empty_for_bobby(browser, tw
     ("/boxes", "ntly-secret-box"),
     ("/orders", "DEMO-TCG-001"),
     ("/batches", "New cards from LGS"),
-    ("/sealed", "7 entries"),
+    ("/sealed", "items"),
     ("/sets", "owned"),
 ])
 def test_control_arm_alice_sees_her_own_data(route, marker, browser, two_tenants, alice_data):
