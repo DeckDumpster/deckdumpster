@@ -56,6 +56,8 @@
 .skeleton-cell { grid-column: 1 / -1; height: var(--space-3); border-radius: var(--radius-sm); background: var(--surface-2); animation: skeleton 1.2s ease-in-out infinite alternate; }
 @keyframes skeleton { to { opacity: .4; } }
 body.contain .thumb img, body.contain .tile img { object-fit: contain; object-position: center; }
+/* The whole card in the thumbnail: the image's box is the card's, so all four corners are the card's. */
+body.contain .thumb img { width: auto; margin: auto; border-radius: var(--radius-card); }
 
 /* Grid view. */
 .gridwrap { padding: var(--space-3) var(--space-4) var(--space-12); }

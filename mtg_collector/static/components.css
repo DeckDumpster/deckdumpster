@@ -137,18 +137,21 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; width: max-content; max-width: calc(100% - 2 * var(--space-4)); }
 
 /* ── Card frame: rarity at the top fading to the set edge at the bottom ── */
-.frame { position: relative; display: block; padding: var(--frame-width); border-radius: var(--radius);
+/* A card's corners are part of the card: 1/8in on a 63 x 88mm card, about 5% of its width and 3.6% of
+   its height. The image is rounded a little past that (5.5% / 3.95%) so it clips the white Scryfall paints
+   outside the card's own corner, and the frame's radius is the image's plus the frame's width, so the
+   two curves stay parallel at every size. */
+.frame { --card-r: 5.5% / 3.95%; position: relative; display: block; padding: var(--frame-width);
+  border-radius: calc(5.5% + var(--frame-width)) / calc(3.95% + var(--frame-width));
   background: linear-gradient(to bottom, var(--fr, var(--frame-common)), var(--fs, var(--frame-set))); }
-.frame > img { display: block; width: 100%; aspect-ratio: 488 / 680; object-fit: cover; border-radius: calc(var(--radius) - var(--frame-width)); background: var(--surface-2); }
+.frame > img { display: block; width: 100%; aspect-ratio: 488 / 680; object-fit: cover; border-radius: var(--card-r); background: var(--surface-2); }
 .frame.fr-uncommon { --fr: var(--frame-uncommon); }
 .frame.fr-rare { --fr: var(--frame-rare); }
 .frame.fr-mythic { --fr: var(--frame-mythic); }
 .frame.offset { --fs: var(--frame-offset); }
-.frame.foil::before { content: ""; position: absolute; inset: var(--frame-width); border-radius: calc(var(--radius) - var(--frame-width)); background: var(--foil-sheen); pointer-events: none; z-index: 1; }
-.frame-sm { --radius: var(--radius-sm); }
+.frame.foil::before { content: ""; position: absolute; inset: var(--frame-width); border-radius: var(--card-r); background: var(--foil-sheen); pointer-events: none; z-index: 1; }
 .peek { position: fixed; z-index: 40; width: 244px; pointer-events: none; border-radius: var(--radius-lg); overflow: hidden;
   box-shadow: 0 12px 40px var(--shadow-strong); }
-.peek .frame { --radius: var(--radius-lg); }
 
 /* ── Review item (review template) ───────────────────────── */
 .review { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--space-4); background: var(--surface);
@@ -266,6 +269,11 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .c-name { display: flex; gap: var(--space-3); align-items: center; align-self: stretch; padding: var(--space-1) 0; }
 .ctable .thumb { position: relative; flex: none; align-self: stretch; width: 146px; min-height: 44px; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); }
 .ctable .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+/* The thumbnail is the top of the card at the card's own width, so its top corners are the card's:
+   rounded at the card's proportion (as .frame), they clip the white Scryfall paints outside them. The
+   bottom corners cut across the card and keep the thumbnail's own small radius. */
+.ctable .thumb { container-type: inline-size; }
+.ctable .thumb img { border-radius: var(--radius-card-top) var(--radius-card-top) 0 0; }
 .ctable .thumb .q { position: absolute; top: var(--space-1); right: var(--space-1); }
 @media (min-width: 600px) { .ctable .q.q-phone { display: none; } }
 .ctable .c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
