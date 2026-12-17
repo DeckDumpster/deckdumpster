@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>Import — deckdumpster</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* Page layout only, in tokens. */
+.ihead { padding: var(--space-4) var(--space-4) 0; }
+.ihead .phead { padding: 0 0 var(--space-1); }
+.ihead .phead h1 { font-size: var(--text-xl); font-weight: bold; line-height: var(--leading); }
+.ihead p { margin: 0; color: var(--text-muted); font-size: var(--text-sm); max-width: 72ch; }
+.tabs { margin-top: var(--space-3); overflow: visible; }
+.imp { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-4) var(--space-4) var(--space-12); align-items: start; }
+.pane { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); display: grid; gap: var(--space-3); min-width: 0; }
+.pane h2 { margin: 0; font-size: var(--text-md); }
+.pane textarea.field { width: 100%; min-height: 180px; padding-top: var(--space-2); font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-sm); }
+.pane .field, .pane .select { width: 100%; }
+.drop { border: 2px dashed var(--border); border-radius: var(--radius); padding: var(--space-3); text-align: center; color: var(--text-muted); font-size: var(--text-sm); cursor: pointer; }
+.drop.has { border-style: solid; border-color: var(--ok); color: var(--text); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.quick { display: grid; grid-template-columns: 60px minmax(0, 1fr) 76px auto auto; gap: var(--space-2); align-items: end; }
+.quick .inline { height: var(--tap); display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-sm); }
+.entries { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.entries .chip { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-xs); }
+.entries .none { font-size: var(--text-sm); }
+details.batch summary { cursor: pointer; font-size: var(--text-sm); color: var(--text-muted); }
+details.batch[open] summary { margin-bottom: var(--space-2); }
+details.batch .grid { display: grid; gap: var(--space-2); grid-template-columns: 1fr 1fr 80px; }
+.tip { margin: 0; font-size: var(--text-xs); color: var(--text-muted); }
+/* The preview. */
+.counts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.commit { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius); }
+.commit label { flex: 1 1 200px; min-width: 0; }
+.commit .seg { flex: none; }
+.ord { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.ord-head { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); background: var(--surface-2); flex-wrap: wrap; }
+.ord-head b { font-weight: var(--weight-strong); }
+.ord-head .meta { color: var(--text-muted); font-size: var(--text-xs); }
+.ord-head .end { margin-left: auto; font-size: var(--text-sm); }
+.diffs { margin: 0; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6); font-size: var(--text-xs); color: var(--warn); border-bottom: 1px solid var(--border); }
+.warn { color: var(--warn); font-size: var(--text-xs); margin-left: var(--space-2); }
+details.unchanged summary { cursor: pointer; color: var(--text-muted); font-size: var(--text-sm); padding: var(--space-2) 0; }
+details.unchanged .ord + .ord { margin-top: var(--space-3); }
+.done { padding: var(--space-3); border-radius: var(--radius); border: 1px solid var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); display: grid; gap: var(--space-2); }
+.done p { margin: 0; }
+.done .links { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.fail { margin: 0; padding: var(--space-3); border-radius: var(--radius); border: 1px solid var(--danger); color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); overflow-wrap: anywhere; }
+.waiting { color: var(--text-muted); font-size: var(--text-sm); margin: 0; }
+/* The preview's lines are the shared table's rows: no header, and one width per column. */
+#preview .ctable { padding: 0; }
+#preview .ctable .chead { display: none; }
+#preview .ctable .trow { gap: var(--space-2); padding: var(--space-1) var(--space-3); min-height: 44px; border-bottom: 0; border-top: 1px solid var(--border); background: transparent; cursor: default; }
+#preview .ctable .chead + .trow { border-top: 0; }
+#preview .ctable .trow.bad { background: color-mix(in srgb, var(--danger) 7%, transparent); }
+#preview .ctable .trow.out { opacity: .5; }
+#preview .ctable .trow.out .nm { text-decoration: line-through; }
+#preview .ctable .c-name { gap: var(--space-2); padding: 0; align-self: center; }
+#preview .ctable .thumb { width: 36px; height: 50px; min-height: 0; align-self: center; }
+#preview .ctable .c-name .txt, #preview .ctable .c-name .line1, #preview .ctable .nm { display: block; }
+#preview .ctable .nm { font-weight: var(--weight-strong); }
+#preview .ctable small { color: var(--text-muted); font-size: var(--text-xs); }
+#preview .ctable .bad small { color: var(--danger); }
+#preview .ctable .c-acts { display: flex; gap: var(--space-1); justify-content: flex-end; }
+#preview .ctable .c-acts .btn { height: 30px; padding: 0 var(--space-2); }
+#preview .ctable .c-qty { color: var(--text-muted); margin-right: var(--space-2); }
+/* The Find sheet: the shared card-name field, its matches listed in the sheet. */
+.findbox { display: grid; gap: var(--space-3); }
+.findbox .field { width: 100%; }
+.findbox .ac-dropdown { display: none; margin-top: var(--space-2); }
+.findbox .ac-dropdown.open { display: block; }
+.findbox .ac-item { display: flex; gap: var(--space-2); align-items: center; min-height: var(--tap); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
+.findbox .ac-item.active { background: var(--surface-2); }
+.findbox .ac-img { width: 36px; height: 50px; object-fit: cover; border-radius: var(--radius-sm); flex: none; }
+.findbox .ac-text, .findbox .ac-meta { display: flex; min-width: 0; }
+.findbox .ac-text { flex-direction: column; }
+.findbox .ac-meta { flex-wrap: wrap; column-gap: var(--space-2); color: var(--text-muted); font-size: var(--text-xs); }
+.findbox .ac-note { color: var(--text-muted); font-size: var(--text-sm); padding: var(--space-2); }
+@media (hover: hover) { .findbox .ac-item:hover { background: var(--surface-2); } }
+@media (max-width: 899px) { .imp { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 599px) {
+  .imp { padding: var(--space-3) var(--space-3) var(--space-12); gap: var(--space-3); }
+  .tabs { overflow-x: auto; }
+  #preview .warn { display: block; margin-left: 0; }
+  .pane { border: 0; background: none; padding: 0; }
+  .quick { grid-template-columns: 56px 1fr 1fr; } .quick .inline { grid-column: 1 / 3; } .quick .btn { grid-column: 3; }
+  details.batch .grid { grid-template-columns: minmax(0, 1fr); }
+  /* The quantity is the one value at the row's end; a line's actions go under its name. */
+  #preview .ctable .trow > span.c-name { grid-area: 1 / 1; }
+  #preview .ctable .trow > span.c-qty { grid-area: 1 / 2; align-self: center; margin-right: 0; }
+  #preview .ctable .trow > span.c-acts { display: flex; grid-area: 2 / 1 / 3 / 3; justify-content: flex-start; padding-left: calc(32px + var(--space-2)); }
+  #preview .ctable .trow > span.c-acts:empty { display: none; }
+  #preview .ctable .thumb { width: 32px; height: 45px; }
+  #preview .ctable small { display: block; }
+}
+</style>
+</head>
+<body>
+<div class="site"></div>
+
+<div class="ihead"><div id="head"></div><p id="lede"></p></div>
+<div class="tabs" role="tablist" id="tabs"></div>
+<div class="imp"><section class="pane" id="input"></section><section class="pane" id="preview"></section></div>
+
+<script src="/static/components.js"></script>
+<script src="/static/card-table.js"></script>
+<script src="/static/card-entry.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc;
+const money = v => v == null ? 'none' : DD.money(v);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const sum = (list, f) => list.reduce((total, x) => total + f(x), 0);
+const opt = (v, label, selected) => `<option value="${esc(v)}"${selected ? ' selected' : ''}>${esc(label)}</option>`;
+
+const CONDITIONS = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
+const PRODUCTS = [['', 'Product'], ['starter_collection', 'Starter collection'], ['booster_box', 'Booster box'], ['bundle', 'Bundle'], ['precon', 'Precon'], ['singles', 'Singles'], ['other', 'Other']];
+const RARITY = { C: 'common', U: 'uncommon', R: 'rare', M: 'mythic', P: 'promo', L: 'land', T: 'token' };
+const LIST_FORMATS = { decklist: 'a deck list', moxfield: 'Moxfield CSV', archidekt: 'Archidekt CSV', deckbox: 'Deckbox CSV' };
+const KINDS = {
+  order: { tab: 'Order', title: 'Import an order', read: 'Read the order', waiting: 'Paste an order or drop its page, then Read the order.',
+    lede: 'Paste a TCGplayer or Card Kingdom order page, or drop its saved HTML. Orders already imported are matched by seller and number: unchanged ones are left out, changed ones show what differs.' },
+  list: { tab: 'Card list', title: 'Import a card list', read: 'Read the list', waiting: 'Paste a list or drop a file, then Read the list.',
+    lede: 'Paste a deck list (1 Lightning Bolt (M10) 146) or a Moxfield, Archidekt or Deckbox CSV export, or drop the file. The cards are added owned, in one batch.' },
+  ids: { tab: 'By number', title: 'Add by number', waiting: 'Add cards by rarity, number and set, then Find them.',
+    lede: "Type each card's rarity, collector number and set, as printed at the bottom left. P finds the promo, T the token." },
+};
+/* The three pages this one replaced keep their addresses, each opening its own tab. */
+const OLD_ADDRESSES = { '/ingestor-order': 'order', '/import-csv': 'list', '/ingestor-ids': 'ids' };
+
+const asked = new URLSearchParams(location.search).get('k');
+let K = asked in KINDS ? asked : OLD_ADDRESSES[location.pathname] || 'order';
+
+const S = { text: '', files: [], fmt: 'auto', status: 'ordered', batch: { name: '', product: '', set: '' },
+  entries: [], quick: { r: 'C', cn: '', set: '', foil: false }, cond: 'Near Mint',
+  dest: '', zone: 'mainboard', targets: null, read: null, done: null, error: '', busy: false, committing: false };
+/* Bumped when what is being read changes, so an older answer is dropped. */
+let run = 0;
+
+async function api(path, body) {
+  const res = await fetch(path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const text = await res.text();
+  let data = null;
+  if (res.headers.get('content-type')?.includes('json')) data = JSON.parse(text);
+  if (!res.ok || data?.error) throw new Error(data?.error || `The server answered ${res.status}`);
+  return data;
+}
+
+// ── Input ──────────────────────────────────────────────────
+function batchFields() {
+  const b = S.batch;
+  return `<details class="batch"${b.name || b.product || b.set ? ' open' : ''}><summary>Name the batch <span class="muted">(optional)</span></summary><div class="grid">
+    <input class="field" data-b="name" placeholder="e.g. Foundations starter collection" value="${esc(b.name)}" aria-label="Batch name">
+    <select class="select" data-b="product" aria-label="Product">${PRODUCTS.map(([v, l]) => opt(v, l, v === b.product)).join('')}</select>
+    <input class="field" data-b="set" placeholder="Set" value="${esc(b.set)}" aria-label="Batch set"></div></details>`;
+}
+
+const dropZone = (accept, what, many) => `<label class="drop${S.files.length ? ' has' : ''}" id="drop"><input type="file" hidden${many ? ' multiple' : ''} accept="${accept}" id="file">${
+  S.files.length ? esc(S.files.join(', ')) : `Drop ${what} here, or <u>choose</u>`}</label>`;
+const formats = list => `<select class="select" id="fmt">${list.map(([v, l]) => opt(v, l, v === S.fmt)).join('')}</select>`;
+const readable = () => !S.busy && (K === 'ids' ? S.entries.length > 0 : !!S.text.trim());
+const readButton = label => `<button type="button" class="btn btn-primary" data-act="read"${readable() ? '' : ' disabled'}>${label}</button>`;
+
+function renderInput() {
+  if (K === 'order') $('input').innerHTML = `<h2>The order</h2>
+    <textarea class="field" id="text" placeholder="Paste the order page here: the TCGplayer order details, or the Card Kingdom order confirmation" aria-label="Order text">${esc(S.text)}</textarea>
+    ${dropZone('.html,.htm,.txt', 'saved .html or .txt order pages', true)}
+    <div class="two"><label><span class="label">Format</span>${formats([['auto', 'Auto-detect'], ['tcg_html', 'TCGplayer HTML'], ['tcg_text', 'TCGplayer text'], ['ck_html', 'Card Kingdom HTML'], ['ck_text', 'Card Kingdom text']])}</label>
+      <div><span class="label">The cards are</span><div class="seg" role="group" aria-label="Status">${[['ordered', 'Ordered'], ['owned', 'Owned']].map(([v, l]) => `<button type="button" data-status="${v}" aria-pressed="${S.status === v}">${l}</button>`).join('')}</div></div></div>
+    <p class="tip">${S.status === 'ordered' ? 'Ordered cards count as on the way until you receive the order.' : 'Owned: the cards have arrived.'}</p>
+    ${readButton(KINDS.order.read)}`;
+  if (K === 'list') $('input').innerHTML = `<h2>The list</h2>
+    <textarea class="field" id="text" placeholder="1 Lightning Bolt (M10) 146&#10;4 Counterspell (MH2) 267 *F*&#10;&#10;or a CSV export, header row first" aria-label="Card list">${esc(S.text)}</textarea>
+    ${dropZone('.csv,.txt', 'a .csv or .txt file', false)}
+    <label><span class="label">Format</span>${formats([['auto', 'Auto-detect'], ['decklist', 'Deck list (text)'], ['moxfield', 'Moxfield (CSV)'], ['archidekt', 'Archidekt (CSV)'], ['deckbox', 'Deckbox (CSV)']])}</label>
+    ${batchFields()}
+    ${readButton(KINDS.list.read)}`;
+  if (K === 'ids') $('input').innerHTML = `<h2>The cards</h2>
+    <div class="quick"><label><span class="label">Rarity</span><select class="select" id="qr">${Object.keys(RARITY).map(r => opt(r, r, r === S.quick.r)).join('')}</select></label>
+      <label><span class="label">Number</span><input class="field num" id="qcn" placeholder="0001" inputmode="numeric" value="${esc(S.quick.cn)}"></label>
+      <label><span class="label">Set</span><input class="field" id="qset" placeholder="NEO" value="${esc(S.quick.set)}"></label>
+      <label class="inline"><input type="checkbox" id="qfoil"${S.quick.foil ? ' checked' : ''}> Foil</label>
+      <button type="button" class="btn" data-act="addid">Add</button></div>
+    <p class="tip">Enter in Number moves to Set; Enter in Set adds the card and goes back to Number. Rarity, set and foil stay.</p>
+    <div><span class="label">${plural(S.entries.length, 'card')}</span><div class="entries">${S.entries.map((e, i) => `<button type="button" class="chip" data-rm="${i}" title="Remove">${e.r} ${esc(e.cn)} ${esc(e.set.toUpperCase())}${e.foil ? ' F' : ''} ✕</button>`).join('') || '<span class="muted none">None yet.</span>'}</div></div>
+    <label><span class="label">Condition</span><select class="select" id="cond">${CONDITIONS.map(c => opt(c, c, c === S.cond)).join('')}</select></label>
+    ${batchFields()}
+    ${readButton(S.entries.length ? `Find ${plural(S.entries.length, 'card')}` : 'Find cards')}`;
+}
+
+function renderHead() {
+  const kind = KINDS[K];
+  document.title = `${kind.title} — deckdumpster`;
+  DD.pageHeader($('head'), { title: kind.title });
+  $('lede').textContent = kind.lede;
+  $('tabs').innerHTML = Object.entries(KINDS).map(([key, x]) => `<button type="button" role="tab" aria-selected="${key === K}" data-tab="${key}">${x.tab}</button>`).join('');
+}
+
+// ── Lines ──────────────────────────────────────────────────
+/* A line is what one preview row shows: {name, set, cn, image, cond, foil, price, qty,
+   warn, error, out, fixed, o, j}. `error` is why it is not found. */
+const found = l => !l.error;
+const counted = l => found(l) && !l.out;
+
+function orderReason(item) {
+  if (item.error?.startsWith('Non-MTG')) return item.error;
+  const hint = item.set_hint && item.set_hint + (item.treatment ? ` (${item.treatment})` : '');
+  return 'No printing matches this name and set' + (hint ? ` · read as ${hint}` : '');
+}
+
+/* An order line: what the text read as, then what the person chose for it. A line the
+   server filled from another set is not found, and carries that substitute nowhere. */
+function orderLine(o, j) {
+  const read = S.read.first[o].items[j], fix = S.read.fixes.get(`${o}:${j}`);
+  const bad = !read.resolved || !!read.error;
+  const card = fix?.card ?? read;
+  return { o, j, name: card.card_name, set: card.set_code, cn: card.collector_number, image: card.image_uri,
+    cond: read.condition, foil: read.foil, price: read.price, qty: read.quantity,
+    error: bad && !fix?.card ? orderReason(read) : '', out: !!fix?.out, fixed: !!fix?.card };
+}
+const orderLines = o => S.read.first[o].items.map((_, j) => orderLine(o, j));
+/* The lines of an order that its commit holds: not those left out. */
+const sentItems = o => S.read.now[o].items.filter((_, j) => !S.read.fixes.get(`${o}:${j}`)?.out);
+/* An order whose every line is left out is left out with them. */
+const sentOrders = () => S.read.first.map((_, o) => o)
+  .filter(o => S.read.picks[o] && (sentItems(o).length || !S.read.now[o].items.length));
+
+function correctionsFor(first, fixes) {
+  const all = new Map();
+  first.forEach((order, o) => order.items.forEach((item, i) => {
+    if (item.resolved && item.error) all.set(`${o}:${i}`, null);
+  }));
+  for (const [key, fix] of fixes) all.set(key, fix.card?.printing_id ?? null);
+  return [...all].map(([key, printing_id]) => {
+    const [order, index] = key.split(':').map(Number);
+    return { order, index, printing_id };
+  });
+}
+
+function listLine(card, j) {
+  return { j, name: card.name, set: card.set_code, cn: card.collector_number, image: card.image_uri,
+    cond: card.raw?.Condition, foil: !!card.raw?.Foil, qty: card.quantity, out: card.out, fixed: card.fixed,
+    error: card.resolved ? '' : card.error + (card.set_code ? ` · read as ${card.set_code.toUpperCase()}` : '') };
+}
+
+function idsLine(line, j) {
+  return { j, name: line.name, set: line.set_code, cn: line.collector_number, image: line.image_uri,
+    cond: S.cond, foil: line.foil, qty: 1, out: line.out, fixed: line.fixed, warn: line.warn, error: line.error };
+}
+
+const flatLines = () => S.read.lines.map(K === 'list' ? listLine : idsLine);
+
+// ── Preview ────────────────────────────────────────────────
+const act = (name, l, label, cls = 'btn-ghost', extra = '') =>
+  `<button type="button" class="btn ${cls}" data-act="${name}" data-j="${l.j}" data-o="${l.o ?? ''}"${extra}>${label}</button>`;
+
+function actions(l) {
+  if (l.error && !l.out) return act('find', l, 'Find…', '') + act('leaveout', l, 'Leave out');
+  if (l.out) return act('putback', l, 'Put back');
+  if (K !== 'ids') return '';
+  return act('foil', l, l.foil ? 'Foil' : 'Non-foil', 'btn-ghost', ` aria-pressed="${!!l.foil}"`) + act('drop', l, '✕', 'btn-ghost', ' aria-label="Remove"');
+}
+
+function about(l) {
+  if (l.error) return esc(l.error);
+  return `${esc((l.set || '').toUpperCase())} #${esc(l.cn)}${l.cond && !['Near Mint', 'NM'].includes(l.cond) && K !== 'ids' ? ' · ' + esc(l.cond) : ''}${
+    l.foil ? ' · foil' : ''}${l.price != null ? ' · ' + DD.money(l.price) : ''}${l.fixed ? ' · <span class="muted">corrected</span>' : ''}`;
+}
+
+const COLUMNS = DD.ctable.resolve(['name', 'acts', 'qty'], {
+  name: { nosort: true, w: 'minmax(0, 1fr)', cell: l => `<span class="thumb">${l.image ? `<img src="${esc(l.image.replace('/normal/', '/small/'))}" alt="" loading="lazy">` : ''}</span><span class="txt"><span class="line1"><span class="nm">${esc(l.name)}</span></span><small>${about(l)}</small>${l.warn ? `<span class="warn">${esc(l.warn)}</span>` : ''}</span>` },
+  acts: { label: '', nosort: true, w: '150px', cell: actions },
+  qty: { nosort: true, w: '32px', cell: l => `<span class="num">${l.qty}×</span>` },
+});
+
+// A line not found shows no art, in the row or under the pointer: what it carries is a substitute.
+const linesTable = lines => DD.ctable.render({ rows: lines.map((l, i) => ({ ...l, i, image: found(l) && l.image })), cols: COLUMNS, phoneCol: 'qty', phoneEnd: '32px',
+  rowClass: l => `${l.error ? 'bad' : ''}${l.out ? ' out' : ''}` });
+
+function destination() {
+  if (!S.targets) return '';
+  const group = (label, kind, list) => list.length ? `<optgroup label="${label}">${list.map(x => opt(`${kind}:${x.id}`, x.name, S.dest === `${kind}:${x.id}`)).join('')}</optgroup>` : '';
+  const { decks, binders, boxes } = S.targets;
+  return `<label><span class="label">Put them in</span><select class="select" id="dest">${opt('', 'The collection only', !S.dest)}${group('Decks', 'deck', decks)}${group('Binders', 'binder', binders)}${group('Boxes', 'box', boxes)}</select></label>
+    ${S.dest.startsWith('deck:') ? `<div class="seg" role="group" aria-label="Zone">${[['mainboard', 'Main'], ['sideboard', 'Side'], ['commander', 'Commander']].map(([v, l]) => `<button type="button" data-zone="${v}" aria-pressed="${S.zone === v}">${l}</button>`).join('')}</div>` : ''}`;
+}
+
+const commitBar = (label, ready) => `<div class="commit">${destination()}<button type="button" class="btn btn-primary" data-act="commit"${ready && !S.busy ? '' : ' disabled'}>${label}</button><button type="button" class="btn btn-ghost" data-act="cancel">Cancel</button></div>`;
+
+const TOTAL_LABELS = { subtotal: 'Subtotal', shipping: 'Shipping', tax: 'Tax', total: 'Total' };
+const moneyList = v => Array.isArray(v) ? v.map(money).join(', ') : money(v);
+function diffLine(d) {
+  if (d.kind === 'total') return `${TOTAL_LABELS[d.field]}: ${money(d.stored)} → ${money(d.pasted)}`;
+  const what = esc(`${d.card_name} (${(d.set_code || '').toUpperCase()} #${d.collector_number || ''}${d.finish && d.finish !== 'nonfoil' ? ', ' + d.finish : ''})`);
+  if (d.kind === 'missing_in_stored') return `${what}: added`;
+  if (d.kind === 'missing_in_paste') return `${what}: removed`;
+  if (d.kind === 'price') return `${what}: price ${moneyList(d.stored)} → ${moneyList(d.pasted)}`;
+  return `${what}: ${esc(d.stored)} → ${esc(d.pasted)}`;
+}
+
+const STATES = { new: ['New', ' badge-accent'], changed: ['Changed', ' badge-warn'], unchanged: ['Already imported', ''] };
+
+function orderHtml(o) {
+  const order = S.read.now[o], lines = orderLines(o), [label, badge] = STATES[order.import_state];
+  const facts = [order.order_number, order.order_date, lines.length ? plural(sum(lines, l => l.qty), 'card') : ''].filter(Boolean);
+  const diffs = order.import_state === 'changed' ? order.differences : [];
+  return `<div class="ord"><div class="ord-head"><input type="checkbox" data-pick="${o}"${S.read.picks[o] ? ' checked' : ''} aria-label="Import ${esc(order.seller_name || 'Unknown Seller')}"><b>${esc(order.seller_name || 'Unknown Seller')}</b>
+      <span class="badge${badge}">${label}</span><span class="meta">${esc(facts.join(' · '))}</span><span class="end num">${order.total != null ? DD.money(order.total) : ''}</span></div>
+    ${diffs.length ? `<ul class="diffs">${[...diffs].sort((a, b) => (b.field === 'total') - (a.field === 'total')).map(d => `<li>${diffLine(d)}</li>`).join('')}</ul>` : ''}
+    ${lines.length ? linesTable(lines) : ''}</div>`;
+}
+
+const notFoundBadge = n => n ? `<span class="badge badge-danger-soft">${n} not found</span>` : '';
+
+function orderPreview() {
+  const all = S.read.now.map((_, o) => o);
+  const live = all.filter(o => S.read.now[o].import_state !== 'unchanged'), unchanged = all.filter(o => !live.includes(o));
+  const sent = sentOrders(), picked = all.filter(o => S.read.picks[o]);
+  const bad = picked.flatMap(orderLines).filter(l => l.error && !l.out).length;
+  const cards = sum(sent.flatMap(orderLines).filter(counted), l => l.qty);
+  const open = $('preview').querySelector('details.unchanged')?.open;
+  return `<div class="counts"><span class="badge">${plural(all.length, 'order')}</span><span class="badge badge-ok">${sum(picked.flatMap(orderLines).filter(counted), l => l.qty)} found</span>${notFoundBadge(bad)}</div>
+    ${live.map(orderHtml).join('')}
+    ${unchanged.length ? `<details class="unchanged"${open ? ' open' : ''}><summary>${plural(unchanged.length, 'order')} already imported, unchanged</summary>${unchanged.map(orderHtml).join('')}</details>` : ''}
+    ${commitBar(`Add ${plural(sent.length, 'order')}${cards ? `, ${plural(cards, 'card')}` : ''}`, sent.length)}
+    ${bad ? '<p class="tip">A line not found is left out of the order unless you find its printing.</p>' : ''}`;
+}
+
+function flatPreview() {
+  const lines = flatLines(), cards = sum(lines.filter(counted), l => l.qty);
+  const read = K === 'list' ? `Read as ${esc(LIST_FORMATS[S.read.format])}` : esc(S.cond);
+  return `<div class="counts"><span class="badge badge-ok">${cards} found</span>${notFoundBadge(lines.filter(l => l.error && !l.out).length)}<span class="badge">${read}</span></div>
+    <div class="ord">${linesTable(lines)}</div>
+    ${commitBar(`Add ${plural(cards, 'card')}`, cards)}`;
+}
+
+function renderPreview() {
+  if (S.done) {
+    $('preview').innerHTML = `<div class="done"><p><b>${esc(S.done.msg)}</b></p>${S.done.left.map(line => `<p class="muted">${esc(line)}</p>`).join('')}
+      <div class="links">${S.done.links.map(([href, label]) => `<a class="btn" href="${href}">${esc(label)}</a>`).join('')}<button type="button" class="btn btn-ghost" data-act="again">Import more</button></div></div>`;
+    return;
+  }
+  const error = S.error ? `<p class="fail" role="alert">${esc(S.error)}</p>` : '';
+  const body = !S.read ? `<p class="waiting">${S.busy ? 'Reading…' : KINDS[K].waiting}</p>` : K === 'order' ? orderPreview() : flatPreview();
+  $('preview').innerHTML = `<h2>What will be added</h2>${error}${body}`;
+  // A step in flight is not interrupted from the preview it will replace.
+  if (S.busy) $('preview').querySelectorAll('button').forEach(b => { b.disabled = true; });
+}
+
+function render() { renderHead(); renderInput(); renderPreview(); }
+
+// ── Acting ─────────────────────────────────────────────────
+function reset() {
+  run++;
+  Object.assign(S, { read: null, done: null, error: '', busy: false, committing: false });
+}
+
+/* Run one step that talks to the server: its refusal is shown in the preview, and an
+   answer to something since replaced is dropped. */
+async function step(work) {
+  const mine = run;
+  const current = () => mine === run;
+  S.busy = true;
+  S.error = '';
+  renderPreview();
+  try {
+    await work(current);
+  } catch (e) {
+    if (current()) S.error = e.message;
+  }
+  if (!current()) return;
+  S.busy = S.committing = false;
+  renderInput();
+  renderPreview();
+}
+
+const READERS = {
+  async order(current) {
+    const parsed = await api('/api/order/parse', { text: S.text.trim(), format: S.fmt });
+    if (!parsed.length) throw new Error('No orders found in input.');
+    const first = await api('/api/order/resolve', { orders: parsed });
+    // A line filled from another set is compared as not found, which is how it is committed.
+    const left = correctionsFor(first, new Map());
+    const now = left.length ? await api('/api/order/resolve', { orders: parsed, corrections: left }) : first;
+    if (current()) S.read = { parsed, first, now, fixes: new Map(), picks: now.map(o => o.import_state === 'new') };
+  },
+  async list(current) {
+    const parsed = await api('/api/import/parse', { text: S.text.trim(), format: S.fmt });
+    const resolved = await api('/api/import/resolve', { format: parsed.format, rows: parsed.rows });
+    if (current()) S.read = { format: parsed.format, lines: resolved.resolved };
+  },
+  async ids(current) {
+    const entries = S.entries.map(e => ({ rarity: e.r, collector_number: e.cn, set_code: e.set, foil: e.foil }));
+    const answer = await api('/api/ingest-ids/resolve', { entries });
+    if (!current()) return;
+    const lines = [
+      ...answer.resolved.map(c => ({ ...c, name: c.card_name, warn: c.rarity_mismatch ? `Expected ${c.rarity}, got ${c.actual_rarity}` : '', error: '' })),
+      ...answer.failed.map(f => {
+        const e = entries[f.index], set = e.set_code.toUpperCase();
+        return { index: f.index, name: `${e.rarity} ${e.collector_number} ${set}`, set_code: e.set_code, collector_number: e.collector_number, foil: e.foil,
+          error: f.error.startsWith('Card not found') ? `No ${RARITY[e.rarity]} numbered ${e.collector_number} in ${set}` : f.error };
+      }),
+    ].sort((a, b) => a.index - b.index);
+    S.read = { lines };
+  },
+};
+
+function read() {
+  if (!readable()) return;
+  reset();
+  step(READERS[K]);
+}
+
+/* The corrections are taken as made once the server has answered for them. */
+function reresolve(fixes) {
+  run++;
+  const read = S.read;
+  step(async current => {
+    const now = await api('/api/order/resolve', { orders: read.parsed, corrections: correctionsFor(read.first, fixes) });
+    if (current()) Object.assign(read, { now, fixes });
+  });
+}
+
+/* A line's correction: a printing chosen for it, left out, or (null) neither. */
+function correct(o, j, fix) {
+  if (K === 'order') {
+    const fixes = new Map(S.read.fixes);
+    if (fix) fixes.set(`${o}:${j}`, fix);
+    else fixes.delete(`${o}:${j}`);
+    reresolve(fixes);
+    return;
+  }
+  const line = S.read.lines[j];
+  if (fix?.card) {
+    const { card_name, ...card } = fix.card;
+    Object.assign(line, card, { name: card_name, fixed: true, error: '' }, K === 'list' ? { resolved: true } : { warn: '' });
+  } else line.out = !!fix?.out;
+  renderPreview();
+}
+
+function findPrinting(o, j) {
+  const l = o == null ? flatLines()[j] : orderLine(o, j);
+  const sheet = DD.sheet(`<h2>Find the printing</h2><div class="findbox"><input class="field" type="search" aria-label="Card name" placeholder="Card name"><div class="foot"><button type="button" class="btn" data-close>Cancel</button></div></div>`);
+  const input = sheet.el.querySelector('input');
+  cardEntry(input, {
+    search: text => searchPrintings(text),
+    onPick: ({ card }) => {
+      sheet.close();
+      correct(o, j, { card: { printing_id: card.printing_id, card_name: card.name, set_code: card.set_code,
+        collector_number: card.collector_number, image_uri: card.image_uri } });
+    },
+  });
+  // A by-number line's name is the numbers typed, which is not a name to search for.
+  input.value = K === 'ids' ? '' : l.name;
+  input.focus();
+}
+
+function batchBody(label) {
+  const { name, product, set } = S.batch;
+  return { batch_name: name.trim() || `${label} ${new Date().toISOString().slice(0, 10)}`,
+    ...(product && { product_type: product }), ...(set.trim() && { batch_set_code: set.trim() }) };
+}
+
+const targetBody = () => S.dest ? { assign_target: S.dest, ...(S.dest.startsWith('deck:') && { assign_zone: S.zone }) } : {};
+
+const TARGET_LISTS = { deck: 'decks', binder: 'binders', box: 'boxes' };
+function destinationName() {
+  const [kind, id] = S.dest.split(':');
+  return S.targets[TARGET_LISTS[kind]].find(x => String(x.id) === id).name;
+}
+
+const into = () => S.dest ? `, into ${destinationName()}` : '';
+
+const COMMITS = {
+  async order(current) {
+    const sent = sentOrders(), status = S.status, where = into();
+    const bad = sent.flatMap(orderLines).filter(l => l.error && !l.out).length;
+    const left = S.read.now.filter((_, o) => !S.read.picks[o]).length, emptied = S.read.now.length - left - sent.length;
+    const summary = await api('/api/order/commit', { orders: sent.map(o => ({ ...S.read.now[o], items: sentItems(o) })),
+      status, source: 'order_import', ...targetBody() });
+    const orders = summary.order_ids.length > 1
+      ? (await Promise.all(summary.order_ids.map(id => api(`/api/orders/${id}`)))).map(x => [`/orders/${x.id}`, `${x.seller_name || 'Unknown Seller'} →`])
+      : summary.order_ids.map(id => [`/orders/${id}`, 'Open the order →']);
+    if (!current()) return;
+    S.done = { msg: `Added ${plural(summary.cards_added, 'card')} across ${plural(summary.orders_created + summary.orders_updated, 'order')}${status === 'ordered' ? ', as ordered' : ''}${where}.`,
+      left: [left ? `${plural(left, 'order')} left out: already imported, or not ticked.` : '',
+        emptied ? `${plural(emptied, 'order')} left out: every line was left out.` : '', bad ? `${plural(bad, 'line')} not found, left out.` : ''].filter(Boolean),
+      links: [...orders, ['/orders', 'All orders']] };
+    S.read = null;
+  },
+  async list(current) {
+    const where = into();
+    const cards = S.read.lines.filter(c => c.resolved && !c.out);
+    const skipped = S.read.lines.filter(c => !c.resolved && !c.out).length;
+    const summary = await api('/api/import/commit', { format: S.read.format, cards, ...targetBody(), ...batchBody('CSV import') });
+    if (!current()) return;
+    S.done = { msg: `Added ${plural(summary.cards_added, 'card')} to the collection${where}, in one batch.`,
+      left: [skipped ? `${plural(skipped, 'line')} not found, left out.` : '',
+        summary.errors.length ? `${plural(summary.errors.length, 'error')}: ${summary.errors.join('; ')}` : ''].filter(Boolean),
+      links: [[`/batches/${summary.batch_id}`, 'Open the batch →']] };
+    S.read = null;
+  },
+  async ids(current) {
+    const where = into();
+    const cards = S.read.lines.filter(c => !c.error && !c.out);
+    const skipped = S.read.lines.filter(c => c.error && !c.out).length;
+    const summary = await api('/api/ingest-ids/commit', { cards, condition: S.cond, source: 'manual_id', ...targetBody(), ...batchBody('Manual ID import') });
+    if (!current()) return;
+    S.done = { msg: `Added ${plural(summary.added, 'card')} to the collection${where}, in one batch.`,
+      left: [skipped ? `${plural(skipped, 'line')} not found, left out.` : '', summary.failed ? `${summary.failed} failed.` : ''].filter(Boolean),
+      links: [[`/batches/${summary.batch_id}`, 'Open the batch →']] };
+    S.read = null;
+    S.entries = [];
+  },
+};
+
+function addId() {
+  const cn = $('qcn').value.trim(), set = $('qset').value.trim().toLowerCase();
+  if (!cn || !set) { $(cn ? 'qset' : 'qcn').focus(); return; }
+  S.quick = { r: $('qr').value, cn: '', set, foil: $('qfoil').checked };
+  S.entries.push({ r: S.quick.r, cn, set, foil: S.quick.foil });
+  renderInput();
+  $('qcn').focus();
+}
+
+const lineTarget = a => [a.dataset.o === '' ? null : +a.dataset.o, +a.dataset.j];
+
+const ACTS = {
+  read,
+  addid: addId,
+  commit: () => { if (S.busy) return; S.committing = true; step(COMMITS[K]); },
+  cancel: () => { reset(); render(); },
+  again: () => { reset(); Object.assign(S, { text: '', files: [], entries: [] }); render(); },
+  find: a => findPrinting(...lineTarget(a)),
+  leaveout: a => correct(...lineTarget(a), { out: true }),
+  putback: a => correct(...lineTarget(a), null),
+  foil: a => { const line = S.read.lines[a.dataset.j]; line.foil = !line.foil; renderPreview(); },
+  drop: a => { S.read.lines.splice(+a.dataset.j, 1); renderPreview(); },
+};
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  const tab = t.closest('[data-tab]');
+  if (tab) {
+    // Leaving would drop the answer to a commit, which has already added the cards.
+    if (S.committing) return;
+    K = tab.dataset.tab;
+    history.replaceState(null, '', `/import?k=${K}`);
+    reset();
+    Object.assign(S, { text: '', files: [], fmt: 'auto' });
+    render();
+    return;
+  }
+  const status = t.closest('[data-status]');
+  if (status) { S.status = status.dataset.status; renderInput(); return; }
+  const zone = t.closest('[data-zone]');
+  if (zone) { S.zone = zone.dataset.zone; renderPreview(); return; }
+  const entry = t.closest('[data-rm]');
+  if (entry) { S.entries.splice(+entry.dataset.rm, 1); renderInput(); return; }
+  const button = t.closest('[data-act]');
+  if (button) ACTS[button.dataset.act](button);
+});
+
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'text') { S.text = t.value; $('input').querySelector('[data-act=read]').disabled = !readable(); }
+  if (t.dataset.b) S.batch[t.dataset.b] = t.value;
+  if (t.id === 'qcn' || t.id === 'qset') S.quick[t.id.slice(1)] = t.value;
+  if (t.id === 'qr') S.quick.r = t.value;
+  if (t.id === 'qfoil') S.quick.foil = t.checked;
+});
+
+async function takeFiles(list) {
+  const files = K === 'order' ? [...list] : [...list].slice(0, 1);
+  if (!files.length) return;
+  const texts = await Promise.all(files.map(f => f.text()));
+  S.files = files.map(f => f.name);
+  S.text = texts.join('\n');
+  renderInput();
+}
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'fmt') S.fmt = t.value;
+  if (t.id === 'cond') { S.cond = t.value; if (S.read) renderPreview(); }
+  if (t.id === 'dest') { S.dest = t.value; renderPreview(); }
+  if (t.id === 'file') takeFiles(t.files);
+  if (t.dataset.pick !== undefined) { S.read.picks[t.dataset.pick] = t.checked; renderPreview(); }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'qcn') { e.preventDefault(); $('qset').focus(); $('qset').select(); }
+  if (e.target.id === 'qset') { e.preventDefault(); addId(); }
+});
+
+document.addEventListener('dragover', e => { if (e.target.closest('#drop')) { e.preventDefault(); $('drop').classList.add('has'); } });
+document.addEventListener('drop', e => { if (e.target.closest('#drop')) { e.preventDefault(); takeFiles(e.dataTransfer.files); } });
+
+render();
+Promise.all([api('/api/decks'), api('/api/binders'), api('/api/boxes')]).then(([decks, binders, boxes]) => {
+  // A cube's packs are decks, and are the cube's to fill.
+  S.targets = { decks: decks.filter(d => !d.cube_id), binders, boxes };
+  renderPreview();
+}).catch(e => { S.error = e.message; renderPreview(); });
+</script>
+</body>
+</html>

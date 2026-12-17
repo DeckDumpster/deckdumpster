@@ -1,33 +1,24 @@
 """
 Hand-written implementation for manual_id_remove_entry.
 
-Adds entries, removes them one by one, verifies count updates and
-Resolve button disables when empty.
+Typed cards can be removed before finding them.
 """
 
 
 def steps(harness):
-    harness.navigate("/ingestor-ids")
-    harness.wait_for_visible("#cn-input")
-
-    # Add entry 1
-    harness.fill_by_selector("#cn-input", "100")
-    harness.fill_by_selector("#set-input", "fdn")
-    harness.click_by_selector("#add-btn")
-
-    # Add entry 2
-    harness.fill_by_selector("#cn-input", "139")
-    harness.fill_by_selector("#set-input", "fdn")
-    harness.click_by_selector("#add-btn")
-
-    harness.assert_text_present("Cards: 2")
-
-    # Remove first entry
-    harness.click_by_selector("#entry-tbody .remove-btn")
-    harness.assert_text_present("Cards: 1")
-
-    # Remove remaining entry
-    harness.click_by_selector("#entry-tbody .remove-btn")
-    harness.assert_text_present("Cards: 0")
+    # start_page: /import?k=ids (from the hint)
+    harness.wait_for_visible("#qcn")
+    harness.fill_by_selector("#qcn", "100")
+    harness.fill_by_selector("#qset", "fdn")
+    harness.click_by_selector("[data-act=addid]")
+    harness.fill_by_selector("#qcn", "139")
+    harness.fill_by_selector("#qset", "fdn")
+    harness.click_by_selector("[data-act=addid]")
+    harness.assert_text_present("2 cards")
+    harness.click_by_selector("[data-rm]")
+    harness.assert_text_present("1 card")
+    harness.click_by_selector("[data-rm]")
+    harness.assert_text_present("0 cards")
+    harness.assert_visible("[data-act=read][disabled]")
 
     harness.screenshot("final_state")

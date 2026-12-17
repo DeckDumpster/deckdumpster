@@ -1,13 +1,10 @@
-start_page: /ingestor-order
+start_page: /import?k=order
 involves:
-  - "order text area #order-text"
-  - "format selector #format-select (auto-detect)"
-  - "parse button #parse-btn"
-  - "results panel #results with .order-group sections"
-  - "summary bar showing Resolved count"
+  - "#text"
+  - "[data-act=read]"
+  - ".counts"
+  - ".ord"
 fixture_data:
   order_text: "1x Mountain [Foundations] - Near Mint\n1x Forest [Foundations] - Near Mint"
 notes: >
-  Navigate to /ingestor-order. Wait for #order-text. Paste order text into
-  #order-text. Click #parse-btn. Wait for "Resolved" text to appear. Verify
-  .order-group is visible with card entries.
+  Open /import?k=order. Reading a pasted order shows its lines as found.

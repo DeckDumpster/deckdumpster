@@ -61,6 +61,12 @@ NAV_EXEMPT = {
         "legacy alias serving the same page as /batches, kept for bookmarks "
         "from before the corner-only batch list became the general one"
     ),
+    "/ingestor-ids": (
+        "legacy alias serving /import on its By number tab, kept for bookmarks "
+        "from when each import had its own page"
+    ),
+    "/ingestor-order": "legacy alias serving /import on its Order tab, as /ingestor-ids",
+    "/import-csv": "legacy alias serving /import on its Card list tab, as /ingestor-ids",
 }
 
 #: Standard desktop, and a phone-width viewport narrow enough to cross the

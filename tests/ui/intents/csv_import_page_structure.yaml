@@ -4,10 +4,7 @@
 #   issues: []
 
 description: >
-  When I navigate to the CSV Import page, I see the correct initial state: page
-  title "CSV Import", DeckDumpster site-title link to / in the site header, textarea with monospace font and
-  placeholder "Paste CSV here (e.g. Moxfield deck export)...", file upload drop
-  zone with "Or drop/click to upload a .csv file" text, format dropdown
-  defaulting to "Auto-detect" with 5 options (Auto-detect, Deck List (text),
-  Moxfield (CSV), Archidekt (CSV), Deckbox (CSV)), batch metadata fields, and
-  "Parse & Resolve" button. Results panel shows info message.
+  When I open the Import page on its Card list tab I see the list box, a drop
+  zone for a .csv or .txt file, the format dropdown with Auto-detect, deck
+  list, Moxfield, Archidekt and Deckbox, the optional batch name, and a
+  disabled Read the list button.
