@@ -24,7 +24,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
 
   const parts = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   const S = { sel: null, face: 0, range: 'All', others: false, all: false };
-  let CARD, PRINTINGS, CUBES, PLACED, WISHES, shownCopy = null;
+  let CARD, CUBES, PLACED, WISHES, PRINTINGS = [], shownCopy = null;
   const series = new Map();
 
   async function request(url, method = 'GET', body) {
