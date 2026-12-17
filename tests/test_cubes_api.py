@@ -349,7 +349,7 @@ def test_the_cube_read_carries_rules_text_each_held_copys_set_and_number_and_the
         conn.execute("INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, "
                      "rarity, finishes, raw_json) VALUES (?, ?, ?, ?, 'rare', '[\"nonfoil\"]', ?)",
                      (pid, oid, code, cn, raw))
-    order = conn.execute("INSERT INTO orders (source) VALUES ('other')").lastrowid
+    order = conn.execute("INSERT INTO orders (source, created_at) VALUES ('other', 'now')").lastrowid
     copies = []
     for status in ("owned", "ordered", "owned", "ordered"):
         copies.append(conn.execute(

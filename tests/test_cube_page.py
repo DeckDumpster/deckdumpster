@@ -637,14 +637,18 @@ def test_the_sort_menu_orders_the_rows(page):
     _choose(page, "Price")
 
     assert _names(page) == ["Snapcaster Mage", "Birds of Paradise"]
+
+    def order():  # a Grid tile carries no name, so every view is read by its cards' keys
+        return page.locator(".line").evaluate_all("els => els.map(e => e.dataset.key)")
+
     for view in ("columns", "images", "table"):
         _view(page, view)
         _choose(page, "Price ↓")
         page.reload()
         page.wait_for_selector(".line")
-        assert _names(page) == ["Birds of Paradise", "Snapcaster Mage"], view
+        assert order() == ["l:birds", "l:snap"], view
         _choose(page, "Price ↑")
-        assert _names(page) == ["Snapcaster Mage", "Birds of Paradise"], view
+        assert order() == ["l:snap", "l:birds"], view
 
 
 def test_a_header_of_another_column_leaves_the_chosen_sorts_direction(page):
