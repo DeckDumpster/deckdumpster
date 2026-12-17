@@ -26,6 +26,7 @@ from mtg_collector.db.models import (
     OrderRepository,
     PrintingRepository,
     SealedCollectionRepository,
+    SealedProductRepository,
     SetRepository,
 )
 from mtg_collector.importers import detect_format, get_importer
@@ -39,9 +40,6 @@ from mtg_collector.services.order_resolver import (
 )
 from mtg_collector.tenancy import images as image_store
 from mtg_collector.utils import normalize_condition, normalize_finish
-
-#: Batches whose cards can be taken back out by deleting the batch.
-_REVERSIBLE_BATCH_TYPES = ("csv_import", "manual_id", "deck_acquire")
 
 _ORDER_FIELDS = (
     "order_number", "source", "seller_name", "order_date", "subtotal", "shipping", "tax",
@@ -565,79 +563,44 @@ def assign_batch_to_deck(conn, batch_id: int, deck_id, zone: str) -> int:
 
 
 def delete_batch(conn, batch_id: int) -> dict:
-    """Undo a batch: delete it and the cards it added.
+    """Undo a batch: delete it and the cards it added, put back what it opened from the
+    sealed collection, and delete the order it recorded.
 
-    Refused once any of its cards has moved, and for the kinds of batch that are
-    not one reversible act of adding cards.
+    Refused, changing nothing, once any of its cards or packs has moved.
     """
     repo = BatchRepository(conn)
     batch = require_batch(repo, batch_id)
-    batch_type = batch["batch_type"]
-    # What an order leaves behind once it and its copies are deleted.
-    left_over = (batch_type == "order" and batch["order_id"] is None
-                 and not repo.get_cards(batch_id))
     try:
-        if batch_type in _REVERSIBLE_BATCH_TYPES or left_over:
-            result = repo.reverse_batch(batch_id)
-        elif batch_type == "jumpstart_crack":
-            result = _reverse_jumpstart_crack(conn, batch)
-        else:
-            why = ("; delete an order's copies, then the order, then the emptied batch"
-                   if batch_type == "order" else "")
-            raise IngestError(f"Cannot reverse batch of type '{batch_type}'{why}")
+        _return_sealed(conn, batch)
+        result = repo.reverse_batch(batch_id)
+        if batch["batch_type"] == "order" and batch["order_id"] is not None:
+            OrderRepository(conn).delete(batch["order_id"])
     except ValueError as e:
+        conn.rollback()
         raise IngestError(str(e), 409) from None
     conn.commit()
     return result
 
 
-def _reverse_jumpstart_crack(conn, batch: dict) -> dict:
-    """Reverse a jumpstart_crack batch: restore sealed entry and delete cards.
+def _return_sealed(conn, batch: dict) -> None:
+    """Make the sealed entry a batch opened owned again, and remove the packs it added.
 
-    Raises ValueError naming moved cards if any card has been assigned to a
-    deck, binder or box, or is no longer owned. No changes are made on ValueError.
-    Returns {"deleted_cards": N, "batch_id": id}.
+    Raises ValueError, before anything is written, naming any pack that has since
+    been opened or disposed of.
     """
-    batch_id = batch["id"]
-
-    rows = conn.execute(
-        """SELECT c.id, c.status, c.binder_id, c.box_id,
-                  COALESCE(c.card_name, 'card #' || c.id) AS name,
-                  (SELECT 1 FROM deck_cards dc
-                   WHERE dc.collection_id = c.id LIMIT 1) AS in_deck,
-                  (SELECT 1 FROM cube_copies cc
-                   WHERE cc.collection_id = c.id) AS in_cube
-           FROM collection c WHERE c.batch_id = ?""",
-        (batch_id,),
-    ).fetchall()
-
-    moved = [
-        r["name"]
-        for r in rows
-        if r["status"] != "owned" or r["binder_id"] is not None
-        or r["box_id"] is not None or r["in_deck"] or r["in_cube"]
-    ]
-    if moved:
-        names = ", ".join(moved[:10])
-        suffix = f" (and {len(moved) - 10} more)" if len(moved) > 10 else ""
+    record = json.loads(batch["opened_sealed"] or "{}")
+    sealed_repo = SealedCollectionRepository(conn)
+    packs = [p for p in map(sealed_repo.get, record.get("added_ids", [])) if p]
+    used = [p for p in packs if p.status != "owned"]
+    if used:
+        products = SealedProductRepository(conn)
+        names = ", ".join(products.get(p.sealed_product_uuid).name for p in used[:10])
+        suffix = f" (and {len(used) - 10} more)" if len(used) > 10 else ""
         raise ValueError(
-            f"Cannot undo: {len(moved)} card(s) have moved — {names}{suffix}"
-        )
-
-    notes = batch.get("notes") or ""
-    sealed_collection_id = None
-    try:
-        sealed_collection_id = json.loads(notes).get("sealed_collection_id")
-    except (ValueError, TypeError):
-        pass
-
-    if sealed_collection_id is not None:
-        sealed_repo = SealedCollectionRepository(conn)
-        sealed_entry = sealed_repo.get(int(sealed_collection_id))
-        if sealed_entry and sealed_entry.status == "opened":
-            sealed_repo.dispose(int(sealed_collection_id), "owned")
-
-    result = CollectionRepository(conn).bulk_delete([r["id"] for r in rows])
-    conn.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
-
-    return {"deleted_cards": len(result["deleted"]), "batch_id": batch_id}
+            f"Cannot reverse: {len(used)} pack(s) from it have been opened or "
+            f"disposed of — {names}{suffix}")
+    for pack in packs:
+        sealed_repo.delete(pack.id)
+    opened = record.get("entry_id") and sealed_repo.get(record["entry_id"])
+    if opened and opened.status == "opened":
+        sealed_repo.dispose(opened.id, "owned")

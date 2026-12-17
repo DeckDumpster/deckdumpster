@@ -5,9 +5,18 @@
 #   pull_requests: []
 
 description: >
-  When I view an unassigned batch ("New cards from LGS"), I see a deck
-  dropdown populated with existing decks, a zone dropdown defaulting to
-  Mainboard, and an Assign button. I select "Eldrazi Ramp", leave zone
-  as Mainboard, and click Assign. A green success message appears
-  showing the number of cards assigned, and the dropdowns are replaced
-  by a green "Assigned to: Eldrazi Ramp (mainboard)" status.
+  When I view an unassigned batch ("New cards from LGS"), I see a
+  "Put in a deck…" button. It opens a sheet with a deck dropdown and a
+  zone choice defaulting to Mainboard. I choose "Eldrazi Ramp" and click
+  "Put them in". The button is gone and the facts under the heading say
+  "In Eldrazi Ramp".
+start_page: /batches
+involves:
+  - "batch card 'New cards from LGS' in list view"
+  - "header button 'Put in a deck…'"
+  - "sheet with select[name=deck] and zone radios, Mainboard chosen"
+  - "button 'Put them in'"
+  - ".deckline showing 'In Eldrazi Ramp'"
+fixture_data:
+  unassigned_batch: "Batch 2 'New cards from LGS' with 4 cards, no deck assigned"
+  target_deck: "Eldrazi Ramp (commander)"

@@ -511,9 +511,11 @@ TOOLS = (
         _batch_step(assign_batch_to_deck)),
     ToolSpec(
         "delete_batch",
-        "Undo an import: delete the batch and the copies it added. Refused, naming them, "
-        "once any has moved (no longer owned, or on a deck, cube, binder or box; release_deck "
-        "or remove_box_copies first). An order's batch holds no import to undo: delete_copy its copies, then "
-        "delete_order, and delete_batch then removes the emptied batch.",
+        "Undo an import: delete the batch and the copies it added. An order's batch also "
+        "deletes the order; an opened sealed product is owned again and the packs it gave "
+        "are removed. Refused, naming them, once any copy has moved (no longer owned, or on "
+        "a deck, cube, binder or box; release_deck or remove_box_copies first) or any of "
+        "those packs has been opened or disposed of. An order's copies still on order have "
+        "not moved.",
         _object({"id": _ID}, ("id",)), _ingesting(delete_batch)),
 )
