@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 66
+SCHEMA_VERSION = 67
 
 
 class SchemaIntegrityError(Exception):
@@ -1375,6 +1375,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v64_to_v65(conn)
         if current < 66:
             _migrate_v65_to_v66(conn)
+        if current < 67:
+            _migrate_v66_to_v67(conn)
 
     # Record schema version
     conn.execute(
@@ -3488,7 +3490,7 @@ def _migrate_v63_to_v64(conn: sqlite3.Connection):
             conn.execute(f"ALTER TABLE movement_log ADD COLUMN {column} INTEGER")
 
 
-def _migrate_v65_to_v66(conn: sqlite3.Connection):
+def _migrate_v66_to_v67(conn: sqlite3.Connection):
     """Record who picked each card of a photo.  NULL is recognition: nothing
     stored before this can tell a person's pick from its own."""
     # An old database may not have the table yet: SCHEMA_SQL creates it, column included.

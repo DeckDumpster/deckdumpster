@@ -1229,7 +1229,27 @@ def test_keys_typed_into_the_search_do_nothing_else(page, ingest):
     expect(page.locator(".read h2")).to_have_text("Eclipsed Merrow")
     expect(page.locator('.cand[aria-checked="true"]')).to_contain_text("221")
     expect(page.locator(".sheet")).to_have_count(0)
-    assert ingest.sent == []
+    # The field asks for suggestions as it is typed in; nothing is decided.
+    assert {step for step, _ in ingest.sent} == {"search-card"}
+
+
+def test_a_suggested_printing_becomes_the_candidate_and_outlasts_a_recheck(page, ingest):
+    ingest.add(1, _slot())
+    page.clock.install()
+    _review(page)
+    field = page.get_by_role("textbox", name="Search for another printing")
+    field.click()
+    field.press_sequentially("ECL 7")
+    expect(page.locator(".ac-item")).to_have_count(1)
+
+    page.clock.run_for(25_000)
+    expect(page.locator(".ac-item")).to_have_count(1)
+    page.locator(".ac-item").click()
+
+    expect(page.locator('.cand[aria-checked="true"]')).to_have_count(1)
+    page.get_by_role("button", name="Confirm").click()
+    expect(page.locator("#queue h2")).to_have_text("Ready to file1")
+    assert ingest.posted("confirm")[0]["printing_id"] == "p-found"
 
 
 @pytest.mark.parametrize("to,sent", [
