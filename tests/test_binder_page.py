@@ -231,7 +231,7 @@ def test_two_copies_in_one_pocket_show_the_first_with_a_count(page, store):
     store.cards[0].update(page=1, slot=9)
     page.reload()
 
-    expect(_pocket(page, 1, 9).locator(".badge.more")).to_have_text("2")
+    expect(_pocket(page, 1, 9).locator(".badge.q")).to_have_text("2×")
 
 
 def test_filling_a_pocket_from_the_loose_copies_sends_that_page_and_slot(page, store):
@@ -480,7 +480,7 @@ def test_a_search_that_matches_the_copy_under_the_top_of_a_pocket_draws_that_cop
 
     assert "Yak" in _pocket(page, 1, 9).get_attribute("title")
     assert "dimmed" not in _pocket(page, 1, 9).get_attribute("class")
-    assert _pocket(page, 1, 9).locator(".badge.more").inner_text() == "2"
+    assert _pocket(page, 1, 9).locator(".badge.q").inner_text() == "2×"
 
 
 def test_a_refused_wishlist_add_from_the_sheet_is_said(page, store):

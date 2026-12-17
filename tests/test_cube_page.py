@@ -773,6 +773,19 @@ def test_the_chosen_view_sort_and_group_survive_a_reload(page):
         "Rarity", "Price"]
 
 
+def test_a_phones_list_draws_a_count_over_the_art_and_adds_no_line(page):
+    _view(page, "table")
+    assert not page.locator(f"{_row('bolt')} .thumb .q").is_visible()  # the In cube column has it
+    _narrow(page)
+    expect(page.locator(f"{_row('bolt')} .thumb .q")).to_have_text("2×")
+    expect(page.locator(f"{_row('bolt')} .thumb .q")).to_be_visible()
+    assert page.locator(f"{_row('snap')} .q").count() == 0
+
+    def lines(oracle_id):
+        return page.locator(f"{_row(oracle_id)} .txt > *:visible").count()
+    assert lines("bolt") == lines("snap")
+
+
 @pytest.mark.parametrize("view", ["columns", "images", "table"])
 def test_each_view_fits_a_narrow_viewport_with_the_basics_open(page, view):
     _narrow(page)

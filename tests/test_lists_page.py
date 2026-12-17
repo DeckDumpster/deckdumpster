@@ -220,6 +220,26 @@ def test_every_kind_fits_a_phone_with_long_names_and_its_menu_holds_the_actions(
     assert labels and set(labels) <= set(held)
 
 
+@pytest.mark.parametrize("width", [1280, 390])
+def test_five_colours_show_beside_the_whole_name_and_names_line_up(open_list, width):
+    # Five main colours; three and two splashes; one; none.
+    colours = ["W:5,U:5,B:5,R:5,G:5", "W:20,U:20,B:20,R:2,G:2", "R:3", ""]
+    names_ = ["Dance of the Elements", "Turtle Power", "Burn", "Artifacts"]
+    decks = [_deck(ROWS[0], id=i + 1, name=n, deck_colors=c) for i, (n, c) in enumerate(zip(names_, colours))]
+    p = open_list("/decks", width=width, data={"/api/decks": decks})
+
+    rows = p.locator(".trow").evaluate_all("""rows => rows.map(r => {
+        const nm = r.querySelector('a.nm'), box = nm.getBoundingClientRect();
+        const pips = [...r.querySelectorAll('.lead .ms')].map(e => e.getBoundingClientRect());
+        return { name: nm.textContent, x: box.x, whole: nm.scrollWidth <= nm.clientWidth,
+                 shown: pips.filter(b => b.width > 0).length,
+                 clear: pips.every(b => b.right <= box.left) };
+    })""")
+    assert {r["name"]: r["shown"] for r in rows} == dict(zip(names_, [5, 5, 1, 0]))
+    assert all(r["whole"] and r["clear"] for r in rows), rows
+    assert len({r["x"] for r in rows}) == 1, rows
+
+
 @pytest.mark.parametrize("path, noun", [
     ("/decks", "decks"), ("/cubes", "cubes"), ("/binders", "binders"), ("/boxes", "boxes"),
     ("/batches", "batches"), ("/sets", "sets"), ("/orders", "orders"),

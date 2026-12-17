@@ -328,7 +328,7 @@
   }
 
   // ── Tiles ──
-  const tile = c => `<div class="tile${c.status === 'ordered' ? ' dim' : ''}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">${DD.frame(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}</div>`;
+  const tile = c => `<div class="tile${c.status === 'ordered' ? ' dim' : ''}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">${DD.frame(c)}${DD.count(c.qty)}</div>`;
   const grid = cards => `<div class="tiles">${cards.map(tile).join('')}</div>`;
 
   const treatTags = c => TREAT.filter(([t]) => t(c)).map(([, short, label]) => `<span class="tag" title="${label}">${short}</span>`).join('');
@@ -352,7 +352,7 @@
     price ??= c.tcg != null ? `<a class="pr" href="${esc(DD.ctable.sfUrl(c))}" target="_blank" rel="noopener" title="TCGplayer market, on Scryfall">${money(c.tcg)}</a>` : '';
     return `<div class="bt ${state} ${cls}" data-tile="${c.i}"><div class="art ${artCls}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
       <img src="${esc(c.image_uri)}" alt="${esc(c.name)}" loading="lazy">
-      ${!bare && held > 1 ? `<span class="badge q">${held}×</span>` : ''}${!bare && wanted ? '<span class="badge badge-warn w">Want</span>' : ''}${over}${treat ? `<span class="tr">${treat}</span>` : ''}</div>
+      ${bare ? '' : DD.count(held)}${!bare && wanted ? '<span class="badge badge-warn w">Want</span>' : ''}${over}${treat ? `<span class="tr">${treat}</span>` : ''}</div>
       <div class="pips"><span class="cn">#${esc(c.cn)}</span>${pips}${more}${price}</div>${foot}</div>`;
   }
   function binder(root, cardOf, onPip) {

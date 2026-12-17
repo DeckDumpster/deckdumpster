@@ -258,9 +258,7 @@
     return ctl.resolve([S.edit ? 'step' : 'qty', 'name', 'type', 'mana', ...(planned ? ['standing'] : []), ...(inZones().length > 1 ? ['zone'] : []), 'set', 'cn', 'price',
       ...(S.edit && !phone.matches ? ['ctl'] : [])], OWN_COLUMNS);
   }
-  // The phone has no quantity column, so a line of more than one carries its count as a tag there.
-  const tags = c => (c.qty > 1 && !c.basicsRow ? `<span class="tag only-phone num">${c.qty}×</span>` : '')
-    + (c.finish === 'foil' ? '<span class="tag foil" title="Foil" data-q="is:foil">F</span>' : c.finish === 'etched' ? '<span class="tag foil" title="Etched" data-q="is:etched">E</span>' : '');
+  const tags = c => (c.finish === 'foil' ? '<span class="tag foil" title="Foil" data-q="is:foil">F</span>' : c.finish === 'etched' ? '<span class="tag foil" title="Etched" data-q="is:etched">E</span>' : '');
   const sum = rows => rows.reduce((s, c) => s + c.qty, 0);
 
   // The commander first, then the mainboard by the chosen grouping, then the sideboard;
@@ -312,7 +310,7 @@
   }
   function renderImages(cards) {
     return `<div class="tiles-wrap">${groups(cards, false).map(g => `<section class="group"><h2>${esc(g.name)}<span class="num">${g.n}</span></h2>
-      <div class="tiles" style="--gcols:${gridSize.value}">${g.rows.map(c => `<div class="tile${needOf(c) ? ' dim' : ''}" tabindex="0" data-i="${c.i}" title="${esc(c.name)}">${DD.frame(c)}${c.qty > 1 ? `<span class="badge q">${c.qty}×</span>` : ''}${standing(c) ? `<span class="stchip">${standing(c)}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
+      <div class="tiles" style="--gcols:${gridSize.value}">${g.rows.map(c => `<div class="tile${needOf(c) ? ' dim' : ''}" tabindex="0" data-i="${c.i}" title="${esc(c.name)}">${DD.frame(c)}${DD.count(c.qty)}${standing(c) ? `<span class="stchip">${standing(c)}</span>` : ''}</div>`).join('')}</div></section>`).join('')}</div>`;
   }
   function renderCards() {
     // Steppers don't fit a decklist line, so editing draws the list.

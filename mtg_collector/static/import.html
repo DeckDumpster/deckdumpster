@@ -91,9 +91,8 @@ details.unchanged .ord + .ord { margin-top: var(--space-3); }
   .pane { border: 0; background: none; padding: 0; }
   .quick { grid-template-columns: 56px 1fr 1fr; } .quick .inline { grid-column: 1 / 3; } .quick .btn { grid-column: 3; }
   details.batch .grid { grid-template-columns: minmax(0, 1fr); }
-  /* The quantity is the one value at the row's end; a line's actions go under its name. */
-  #preview .ctable .trow > span.c-name { grid-area: 1 / 1; }
-  #preview .ctable .trow > span.c-qty { grid-area: 1 / 2; align-self: center; margin-right: 0; }
+  /* The quantity is on the art, and a line's actions go under its name. */
+  #preview .ctable .trow > span.c-name { grid-area: 1 / 1 / 2 / 3; }
   #preview .ctable .trow > span.c-acts { display: flex; grid-area: 2 / 1 / 3 / 3; justify-content: flex-start; padding-left: calc(32px + var(--space-2)); }
   #preview .ctable .trow > span.c-acts:empty { display: none; }
   #preview .ctable .thumb { width: 32px; height: 45px; }
@@ -274,13 +273,13 @@ function about(l) {
 }
 
 const COLUMNS = DD.ctable.resolve(['name', 'acts', 'qty'], {
-  name: { nosort: true, w: 'minmax(0, 1fr)', cell: l => `<span class="thumb">${l.image ? `<img src="${esc(l.image.replace('/normal/', '/small/'))}" alt="" loading="lazy">` : ''}</span><span class="txt"><span class="line1"><span class="nm">${esc(l.name)}</span></span><small>${about(l)}</small>${l.warn ? `<span class="warn">${esc(l.warn)}</span>` : ''}</span>` },
+  name: { nosort: true, w: 'minmax(0, 1fr)', cell: l => `<span class="thumb">${l.image ? `<img src="${esc(l.image.replace('/normal/', '/small/'))}" alt="" loading="lazy">` : ''}${DD.count(l.qty, 'q-phone')}</span><span class="txt"><span class="line1"><span class="nm">${esc(l.name)}</span></span><small>${about(l)}</small>${l.warn ? `<span class="warn">${esc(l.warn)}</span>` : ''}</span>` },
   acts: { label: '', nosort: true, w: '150px', cell: actions },
   qty: { nosort: true, w: '32px', cell: l => `<span class="num">${l.qty}×</span>` },
 });
 
 // A line not found shows no art, in the row or under the pointer: what it carries is a substitute.
-const linesTable = lines => DD.ctable.render({ rows: lines.map((l, i) => ({ ...l, i, image: found(l) && l.image })), cols: COLUMNS, phoneCol: 'qty', phoneEnd: '32px',
+const linesTable = lines => DD.ctable.render({ rows: lines.map((l, i) => ({ ...l, i, image: found(l) && l.image })), cols: COLUMNS,
   rowClass: l => `${l.error ? 'bad' : ''}${l.out ? ' out' : ''}` });
 
 function destination() {

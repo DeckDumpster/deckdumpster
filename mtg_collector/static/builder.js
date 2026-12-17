@@ -245,7 +245,7 @@
       const groups = groupsOf(sorted).filter(g => g.rows.length || (S.group === 'cat' && !S.q));
       const cols = ctl.resolve(['name', 'type', 'mana', ...(S.group === 'cat' ? [] : ['bcat']), 'bst', 'price'], COLS);
       $('table').innerHTML = ctl.render({ groups, cols, sort: S.sort, dir: S.dir, compact: S.view === 'compact', phoneCol: 'bst', phoneEnd: '84px',
-        tags: c => `${c.line.off_plan ? ' <span class="badge">Not on the plan</span>' : ''}${c.line.sideboard ? ' <span class="badge">Sideboard</span>' : ''}${c.qty > 1 ? ` <span class="badge">${c.qty}×</span>` : ''}`,
+        tags: c => `${c.line.off_plan ? ' <span class="badge">Not on the plan</span>' : ''}${c.line.sideboard ? ' <span class="badge">Sideboard</span>' : ''}`,
         phoneLine: c => `${esc(S.group === 'cat' ? c.type_line.split(' — ')[0] : CAT_NAME[c.line.category])}${c.mana_cost ? ' · ' + DD.cost(c.mana_cost) : ''}`,
         rowClass: c => c.line.status === 'buy' ? 'dim' : '' });
       for (const b of page.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === S.view));

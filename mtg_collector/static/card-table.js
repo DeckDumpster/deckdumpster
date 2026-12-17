@@ -6,7 +6,8 @@
 
    A row has the search_cards shape, normalised: i (its index, for data-i), name, type_line,
    mana_cost, cmc, set (upper case), set_code (lower), cn, rarity, image_uri, tcg, ck, ck_url,
-   qty, owned. A row with an image shows its card under a hovering pointer; peek: false on a row
+   qty, owned. A qty above one is drawn over the row's art, as the grid draws it (not on a row
+   with owned: false or basicsRow). A row with an image shows its card under a hovering pointer; peek: false on a row
    that is not one card.
 
    DD.ctable.mount(host, options) draws the table into host and sorts it when a header is
@@ -30,18 +31,22 @@
   }
 
   // The name cell: the art crop, the name and its tags, and the lines that stand in for hidden
-  // columns. o.tags(c) gives the tags; each column with `under` gives its line on a tablet; the
+  // columns, and the count of a row of more than one. o.tags(c) gives the tags; each column with `under` gives its line on a tablet; the
   // type line shows on a phone. A list of things that are not cards gives o.lead(c) in place of
   // the art and o.phoneLine(c) in place of the type line. Compact rows (o.compact) carry no art.
   function nameCell(c, o) {
     const img = (c.image_uri || '').replace('/normal/', '/small/');
-    const lead = o.lead ? o.lead(c) : o.compact ? '' : `<span class="thumb"><img src="${esc(img)}" alt="" loading="lazy"></span>`;
+    // Beside a quantity column the badge is the phone's, which drops that column; with no art
+    // (compact) it follows the name.
+    const phoneOnly = o.cols.some(col => col.key === 'qty' || col.key === 'step') ? 'q-phone' : '';
+    const count = o.lead || c.owned === false || c.basicsRow ? '' : DD.count(c.qty, phoneOnly);
+    const lead = o.lead ? o.lead(c) : o.compact ? '' : `<span class="thumb"><img src="${esc(img)}" alt="" loading="lazy">${count}</span>`;
     const faces = c.name.split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
     // A column that has nothing to say for a row adds no line.
     const unders = o.cols.filter(col => col.under).map(col => col.under(c, o)).filter(Boolean).map(h => `<span class="under u-tablet">${h}</span>`).join('');
     const name = o.href ? `<a class="nm" href="${esc(o.href(c))}">${faces}</a>` : `<span class="nm">${faces}</span>`;
     return `${lead}<span class="txt">
-      <span class="line1">${name}${o.tags ? o.tags(c) : ''}</span>
+      <span class="line1">${name}${o.compact ? count : ''}${o.tags ? o.tags(c) : ''}</span>
       <span class="under u-phone">${o.phoneLine ? o.phoneLine(c) : esc(c.type_line)}</span>${unders}</span>`;
   }
 
