@@ -80,8 +80,8 @@ _INDEXED_SORTS = ("number", "name")
 
 #: promo_types values that say *how* a card is foiled rather than what it is.
 #: The rule is the `foil` suffix plus these, which are foil and ink treatments
-#: that do not carry it.  Labelling is the client's job (`FOIL_KIND_LABELS` in
-#: shared-card-tile.js falls back to the raw value), so adding one here is
+#: that do not carry it.  Labelling is the client's job (`FOIL_KINDS` in
+#: set_browse.html falls back to the raw value), so adding one here is
 #: enough to make it a badge.
 FOIL_KIND_EXTRAS = frozenset({
     "textured", "doublerainbow", "stepandcompleat", "oilslick", "gilded",
@@ -358,7 +358,7 @@ def finish_counts(finishes: List[str], held: dict) -> list:
 
 
 def _row_to_card(row: sqlite3.Row, owned_finishes: dict) -> dict:
-    """One printing, shaped for shared-card-tile.js."""
+    """One printing, shaped for the set page's tile."""
     finishes = json.loads(row["finishes"]) if row["finishes"] else []
     return {
         "printing_id": row["printing_id"],

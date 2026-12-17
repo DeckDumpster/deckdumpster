@@ -359,8 +359,7 @@ def test_a_sample_url_actually_reaches_its_page(browser, base_url):
             timeout=budget_ms(ROUND_TRIP_BUDGET_MS),
         )
         assert response.status == 200, response.status
-        # #set-name and the section pills belong to set_browse.html alone.
-        assert page.query_selector("#set-name") is not None
-        assert page.query_selector("#sections [data-section='base']") is not None
+        # The visit line (what a tap adds) belongs to set_browse.html alone.
+        assert page.query_selector("#visit") is not None
     finally:
         context.close()
