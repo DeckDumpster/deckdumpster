@@ -261,7 +261,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
    rounded at the card's proportion (as .frame), they clip the white Scryfall paints outside them. The
    bottom corners cut across the card and keep the thumbnail's own small radius. */
 .ctable .thumb { container-type: inline-size; }
-.ctable .thumb img { border-radius: 5.5cqi 5.5cqi 0 0; }
+.ctable .thumb img { border-radius: var(--radius-card-top) var(--radius-card-top) 0 0; }
 .ctable .thumb .q { position: absolute; top: var(--space-1); right: var(--space-1); }
 @media (min-width: 600px) { .ctable .q.q-phone { display: none; } }
 .ctable .c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
