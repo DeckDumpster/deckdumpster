@@ -450,6 +450,14 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         else market(action, name);
         return;
       }
+      // A copy's place is a link to it.
+      const go = e.target.closest('[data-go]');
+      if (go) {
+        e.preventDefault();
+        const id = Number(go.closest('.copyrow').dataset.c);
+        location.href = DD.card.copyOf(PRINTINGS.flatMap(p => p.copies).find(c => c.id === id)).where.href;
+        return;
+      }
       if (e.target.closest('a')) return;
       const printing = e.target.closest('.prow');
       if (printing) {

@@ -29,9 +29,10 @@ def two_printings(db_path):  # noqa: F811
         "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes, card_name) "
         "VALUES ('second', ?, 'ts2', '7', 'common', '[\"nonfoil\"]', ?)", (oracle_id, name))
     for set_code, cn, price in (("tst", "1", 5), ("ts2", "7", 1)):
-        conn.execute(
-            "INSERT INTO prices (set_code, collector_number, source, price_type, price, observed_at) "
-            "VALUES (?, ?, 'tcgplayer', 'normal', ?, '2026-12-01')", (set_code, cn, price))
+        for table in ("prices", "latest_prices"):
+            conn.execute(
+                f"INSERT INTO {table} (set_code, collector_number, source, price_type, price, observed_at) "
+                "VALUES (?, ?, 'tcgplayer', 'normal', ?, '2026-12-01')", (set_code, cn, price))
     conn.commit()
     conn.close()
     return name

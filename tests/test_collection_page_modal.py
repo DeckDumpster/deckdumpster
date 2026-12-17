@@ -213,7 +213,7 @@ def test_the_card_modal_offers_exactly_what_the_server_says_a_copy_may_become(pa
 
 def _open_copy(page):
     page.goto("https://collection.test/card/m10/146")
-    page.locator('#copies .copyrow[data-c="5"]').click()
+    page.locator('#copies .copyrow[data-c="5"] .cid').click()
     return page.locator(".sheet")
 
 
