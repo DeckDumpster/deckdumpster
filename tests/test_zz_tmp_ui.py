@@ -19,8 +19,15 @@ def demo(tmp_path_factory):
     env = {**os.environ, "MTGC_HOME": str(home), "MTGC_DB": str(home / "collection.sqlite")}
     for v in ("MTGC_SHARED_DB", "MTGC_MULTITENANT", "MTGC_HTTP_PORT", "ANTHROPIC_API_KEY"):
         env.pop(v, None)
-    r = subprocess.run([sys.executable, "-m", "mtg_collector", "setup", "--demo", "--from-fixture",
+    r = subprocess.run([sys.executable, "-m", "mtg_collector", "setup", "--from-fixture",
                         str(ROOT / "tests/fixtures/test-data.sqlite")], env=env, capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    seed = ("import os\nfrom mtg_collector.tenancy import images\nimages.put = lambda *a, **k: None\n"
+            "import mtg_collector.cli.crack_pack_server as cps\ncps._process_image_background = lambda *a, **k: None\n"
+            "from mtg_collector.db.connection import get_connection\nfrom mtg_collector.db.schema import init_db\n"
+            "from mtg_collector.cli.demo_data import load_demo_data\n"
+            "c = get_connection(os.environ['MTGC_DB'])\ninit_db(c)\nassert load_demo_data(c)\nc.commit()\n")
+    r = subprocess.run([sys.executable, "-c", seed], env=env, capture_output=True, text=True, timeout=600)
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
     return home
 
