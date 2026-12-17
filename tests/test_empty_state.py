@@ -223,12 +223,11 @@ def test_an_empty_binder_offers_to_add_a_card(browser_page):
         browser_page.request.delete(f"/api/binders/{binder.json()['id']}")
 
 
-def test_clearing_set_filters_drops_them_from_the_address(browser_page):
-    body = {"rows": [], "set": {"set_code": "fdn", "set_name": "Foundations"}, "sections": {}}
+def test_clearing_a_set_search_drops_it_from_the_address(browser_page):
+    body = {"rows": [], "total": 0, "set": {"set_code": "fdn", "set_name": "Foundations"}}
     browser_page.route("**/api/set-browse/**", lambda route: route.fulfill(json=body))
     browser_page.goto("/sets/fdn?q=zzzz")
-    with browser_page.expect_request(lambda r: "/api/set-browse/" in r.url and "q=zzzz" not in r.url):
-        _act(browser_page, "No matching printings yet.")
+    browser_page.locator(".empty", has_text="No printings match").get_by_role("button", name="Clear search").click()
     assert "q=" not in browser_page.url
     assert browser_page.input_value("#q") == ""
 

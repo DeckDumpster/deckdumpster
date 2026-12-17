@@ -10,22 +10,22 @@ BINDER_BADGES = """() => [...document.querySelectorAll('.batch-type-badge')]
 
 
 def steps(harness):
-    # start_page: /sets/spg?filter=need — auto-navigated by test runner.
+    # start_page: /sets/spg?q=is%3Aneed — auto-navigated by test runner.
 
-    harness.wait_for_text("164 printings", timeout=5_000)
+    harness.wait_for_text("164 of 165", timeout=5_000)
     harness.assert_hidden("#batch-link")
 
     # First add: creates the visit's batch.
-    harness.click_by_selector(".sheet-card:nth-child(1) .finish-pip:first-child")
+    harness.click_by_selector(".bgrid .bt:nth-child(1) [data-pip]:first-of-type")
     harness.wait_for_visible("#batch-link", timeout=3_000)
     first = harness.page.get_attribute("#batch-link", "href")
 
-    # Second add, a different card, same visit — no navigation in between,
-    # because the visit is what the batch is scoped to.
-    harness.click_by_selector(".sheet-card:nth-child(2) .finish-pip:first-child")
-    harness.wait_for_visible(
-        ".sheet-card:nth-child(2) .finish-pip.filled", timeout=3_000
-    )
+    # Second add, a different card, same visit. The first card has left the
+    # is:need view, so the next one is now first.
+    harness.click_by_selector(".bgrid .bt:nth-child(1) [data-pip]:first-of-type")
+    harness.wait_for_text("162 of 165", timeout=3_000)
+    harness.page.wait_for_function(
+        "document.querySelector('#visit b').textContent === '2'", timeout=3_000)
     harness.assert_element_count(".pip-error", 0)
     second = harness.page.get_attribute("#batch-link", "href")
 
