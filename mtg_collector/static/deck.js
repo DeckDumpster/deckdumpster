@@ -240,7 +240,7 @@
       cell: c => !editable(c) ? `<span class="num">${qtyText(c)}</span>`
         : `<span class="stepper"><button type="button" data-step="-1" aria-label="One fewer"${c.qty ? '' : ' disabled'}>−</button><span class="num">${c.qty}</span><button type="button" data-step="1" aria-label="One more">+</button></span>`,
     },
-    standing: { label: 'Standing', w: '132px', cell: c => standing(c) || '<span class="muted">Held</span>', under: c => standing(c) },
+    standing: { label: 'Standing', w: '132px', wide: true, cell: c => standing(c) || '<span class="muted">Held</span>' },
     zone: { label: 'Zone', w: '88px', cell: c => esc(zoneName(c.zone)) },
     ctl: {
       label: '', w: '148px', nosort: true,
@@ -290,13 +290,15 @@
     if (side.length) out.push({ id: 'sideboard', name: 'Sideboard', n: sum(side), rows: sortRows(side) });
     return out;
   }
-  const rowClass = c => [needOf(c) ? 'need' : '', c.offlist ? 'offlist' : '', c.basicsRow ? `basics${S.basics ? ' open' : ''}` : ''].join(' ');
+  // The row's standing mark (components.css): to buy wins over on order; short alone has none.
+  const mark = c => c.offlist ? 'st-offlist' : c.need.tobuy > 0 ? 'st-missing' : c.need.ordered > 0 ? 'st-ordered' : '';
+  const rowClass = c => [needOf(c) ? 'need' : '', mark(c), c.basicsRow ? `basics${S.basics ? ' open' : ''}` : ''].join(' ');
   function renderList(cards) {
     return ctl.render({ groups: groups(cards), cols: columns(), sort: S.lsort, dir: S.ldir, tags, phoneCol: 'mana', phoneEnd: 'auto', rowClass });
   }
   function renderCompact(cards) {
     const row = c => DD.cols.row(c, {
-      cls: [needOf(c) ? 'need' : '', c.offlist ? 'offlist' : '', c.sub ? 'sub' : ''].join(' ').trim(),
+      cls: [rowClass(c), c.sub ? 'sub' : ''].join(' ').trim(),
       title: c.basicsRow ? c.type_line : c.name + (standing(c) ? ' — ' + standing(c).replace(/<[^>]+>/g, ' ').trim() : ''),
       qty: qtyText(c),
     });

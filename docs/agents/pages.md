@@ -165,7 +165,10 @@ grid and binder tiles, the cards-a-row control), `card-table.js` (the one table 
 view) and `card-columns.js` (Compact). A card sheet given no `copies` draws no copy list or copy actions. Each file's head comment states the row shape it takes and what
 the page supplies; `/static/components.html` shows them. A count of a card above one is `DD.count(n)`
 over its art, on a tile and on a list row (`card-table.js` draws it from the row's `qty`); a page
-writes no count badge of its own. 
+writes no count badge of its own.
+A card not simply held is marked by its row's class, `st-ordered`, `st-other`, `st-missing` or
+`st-offlist` (`.trow` and `.crow`): name colour and left bar, drawn once in `components.css`. A page
+writes no standing colour and puts no standing badge under a name.
 
 ## Price formatting
 

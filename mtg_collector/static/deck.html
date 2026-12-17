@@ -33,8 +33,7 @@
 #cards { --ctable-top: calc(52px + var(--stickyh, 57px)); }
 /* Plan standing on a row: what the plan still needs of this line. */
 .ctable .trow.need .c-name .thumb img { opacity: .55; }
-.ctable .trow.offlist, .crow.offlist { box-shadow: inset 3px 0 0 var(--warn); }
-.crow.need .nm { color: var(--text-muted); }
+.crow.need:not(.st-missing, .st-ordered) .nm { color: var(--text-muted); }
 .crow.sub .nm { padding-left: var(--space-3); color: var(--text-muted); }
 .ctable .c-standing .badge + .badge { margin-left: var(--space-1); }
 .tag.foil { background: var(--foil-wash); }
