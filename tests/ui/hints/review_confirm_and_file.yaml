@@ -1,0 +1,5 @@
+start_page: /recent
+involves:
+  - "#item [data-act='confirm']"
+  - "#file"
+  - "file sheet select[name='to']"

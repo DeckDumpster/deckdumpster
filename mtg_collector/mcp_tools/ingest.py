@@ -342,14 +342,16 @@ TOOLS = (
         "certain text it read, 0 to 1), notes, state (pending, chosen, skipped, filed, or "
         "already_ingested when the same image was filed before), printing_id and finish, "
         "copy_id once filed, crop (the card's box {x, y, w, h} in photo pixels, or null) and "
-        "candidates, most likely first. image_url is the path that serves the photo.",
+        "candidates, most likely first; picked_by says who chose a card's printing (recognition, "
+        "or a person). image_url is the path that serves the photo. no_card_found is true "
+        "while the reading reported no card and nobody has confirmed or skipped one.",
         _object({"id": _ID}, ("id",)), _get_photo),
     ToolSpec(
         "list_photos",
-        "Photos not yet in the collection, newest first, as the Recent page lists them "
-        "(under photos), each with image_url and each card with crop and confidence (as "
-        "get_photo gives them). With disambiguation true, instead every undecided card across "
-        "all photos, as the Disambiguate page lists them (under cards: image_id, card_idx, "
+        "Photos not yet in the collection, newest first, as the Review page lists them "
+        "(under photos), each with image_url and no_card_found, and each card with crop, "
+        "confidence, state, printing_id and picked_by (as get_photo gives them). With disambiguation true, instead every undecided card across "
+        "all photos, as the Review page lists them (under cards: image_id, card_idx, "
         "card_info, candidates, crop, confidence, image_url).",
         _object({"disambiguation": {"type": "boolean"}}), _list_photos),
     ToolSpec(

@@ -45,6 +45,10 @@
   --mask-show: #fff;  /* an SVG mask's luminance, not a colour anyone sees */
   --mask-hide: #000;
 
+  /* the camera's live view and what sits on it; the same in both themes */
+  --camera: #000000;
+  --camera-ink: #ffffff;
+
   /* finish pips: the foil wash and its edge, etched's gold, and the ink that reads on both */
   --pip-foil-edge: #d36bff;
   --pip-foil: linear-gradient(125deg, #ff9b9b, #ffe27a, #8fffb4, #8fc8ff, #e09bff);
