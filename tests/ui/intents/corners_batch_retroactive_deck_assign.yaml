@@ -5,6 +5,5 @@
 #   pull_requests: []
 
 description: >
-  From the corner batches page, I can select an unassigned batch and assign
-  it to an existing deck. The batch then shows the deck name in the list
-  and the cards appear in that deck's card list.
+  From the batches page I open an unassigned corner batch and assign it to
+  an existing deck.

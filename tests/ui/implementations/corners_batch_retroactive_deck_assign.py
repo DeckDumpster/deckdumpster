@@ -8,7 +8,7 @@ Verifies the assignment succeeds.
 
 def steps(harness):
     # start_page: /batches — auto-navigated by test runner.
-    harness.wait_for_visible(".batch-card", timeout=5_000)
+    harness.wait_for_visible(".trow", timeout=5_000)
     # Click the unassigned "New cards from LGS" batch.
     harness.click_by_text("New cards from LGS")
     # Wait for detail view with the assign section.

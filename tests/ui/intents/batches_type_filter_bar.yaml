@@ -5,8 +5,6 @@
 #   pull_requests: []
 
 description: >
-  I can navigate to the Batches page and see a row of filter pills
-  (All, Corner, OCR, CSV Import, Manual ID). Orders are now a peer
-  resource at /orders, so there is no "Orders" pill on the batches
-  filter bar. When I click the "Corner" pill, the list filters to
-  show only corner-type batches. Clicking "All" resets the filter.
+  The batches page has no filter pills or dropdowns: type:corner in the
+  search keeps the corner batches, type:ocr matches none, and emptying the
+  box shows all.

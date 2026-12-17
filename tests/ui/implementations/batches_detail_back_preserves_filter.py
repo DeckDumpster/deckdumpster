@@ -12,7 +12,7 @@ def steps(harness):
     harness.wait_for_text("Wednesday evening scan")
 
     # Click the "Corner" filter pill
-    harness.click_by_selector("[data-type='corner']")
+    harness.fill_by_selector("#q", "type:corner")
 
     # Verify batches are still visible (both are corner type)
     harness.wait_for_text("Wednesday evening scan")

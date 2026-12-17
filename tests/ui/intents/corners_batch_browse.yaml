@@ -5,6 +5,5 @@
 #   pull_requests: []
 
 description: >
-  I can navigate to the corner batches page and see a list of past corner
-  ingestion batches showing date, card count, and deck assignment. I can
-  click a batch to see its cards with image thumbnails and names.
+  On the batches page I search for corner batches and click one to see its
+  cards.

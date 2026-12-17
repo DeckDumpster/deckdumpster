@@ -1,6 +1,5 @@
 # Scenario: Navigate to Sets from the homepage
 
 description: >
-  I can see a Sets link in the Analysis section of the homepage with the
-  line 'Every set, and how much you have'. Clicking it takes me to the set
-  index, which lists every cached set as a tile linking to its binder page.
+  The homepage links to Sets with "Every set, and how much you have". It
+  opens the set list, grouped by type, each set linking to its page.
