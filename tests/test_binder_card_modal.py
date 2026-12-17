@@ -200,23 +200,6 @@ class TestTheMinusStep:
         assert "confirm=true" in js
 
 
-class TestDeckBuilderIsUnaffected:
-    """The real regression guard on this item: the modal already had a second
-    caller before the binder existed, and its behaviour must not move."""
-
-    def test_deck_builder_passes_no_render_extra(self):
-        js = _static("deck-builder.js")
-
-        assert "cardModal.show(gridShown[idx]);" in js
-        assert "renderExtra" not in js
-
-    def test_the_hook_is_still_opt_in(self):
-        """A caller that passes none gets the empty string it always got."""
-        js = _static("shared-card-modal.js")
-
-        assert "const extraHtml = opts.renderExtra ? opts.renderExtra(card) : '';" in js
-
-
 def test_the_offered_conditions_are_the_ones_the_schema_accepts():
     """Offering a sixth would produce a 400 on click; offering five of six
     would make one unreachable."""

@@ -200,8 +200,8 @@ class TestWholeResultTotals:
         happen is a *different* value arriving later and moving the line, so
         this asserts absence, not a stale repeat.
 
-        `total` stays on every window: deck-builder.js pages its card picker
-        until `offset >= total`.
+        `total` stays on every window: the deck page's card picker (deck.js)
+        says how many matches it read from.
         """
         first = _page(priced_db, limit=1, offset=0)
         assert (first["total"], first["total_qty"], first["total_value"]) == (
@@ -585,9 +585,9 @@ class TestRowsWithNoCopy:
         """The regression the split has to survive.
 
         A shared-links list is the same LEFT-JOIN template holding one owned
-        card and one unowned one.  `total` is 2 — deck-builder.js pages until
-        `offset >= total`, so a total taken from the copies-only body would
-        stop it a card early — while the sums see only the copies.
+        card and one unowned one.  `total` is 2 — a total taken from the
+        copies-only body would stop a caller paging until `offset >= total` a
+        card early — while the sums see only the copies.
         """
         body = _page(mixed_db, cards="tst:1,tst:5", limit=1)
         assert body["total"] == 2

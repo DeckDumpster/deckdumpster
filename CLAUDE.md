@@ -276,8 +276,8 @@ one combined scan stays cheaper for them: 792 ms against 1,242 ms split, on
 15,045 copies. Do not unify the two paths in either direction.
 
 `total_qty` / `total_value` are sent on the first window only (de-962). `total` is
-sent on every window, because `deck-builder.js` pages its card picker until
-`offset >= total`.
+sent on every window, because `deck.js`'s card picker says how many matches it
+read from.
 
 **Both bodies are built without the joins their SELECT list does not read.** The
 count selects the literal `1` and the totals select a qty and a price, so a join
@@ -690,8 +690,8 @@ public site was a day stale. See `deploy/README.md` → "CDN deploy check".
 only reason any asset may be `immutable`. Pages keep naming their assets by the
 path on disk; **the digest is minted as the document goes out**, so there is no
 build step, no manifest to regenerate, and an edit is live on the next page load.
-`deck_builder.html` names 11 subresources — that was 11 conditional round trips
-per warm load, and it is now none.
+`deck.html` names 15 subresources — unhashed, each is a conditional round trip on
+a warm load, and hashed, none is.
 
 - **The digest goes in the filename, never in a path segment.**
   `vendor/keyrune/keyrune.min.css` asks for `url('fonts/keyrune.woff2')`, which
