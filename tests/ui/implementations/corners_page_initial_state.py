@@ -1,35 +1,22 @@
 """
-Hand-written implementation for corners_page_initial_state.
-
-Verifies the ingest corners page loads with correct initial state: camera
-placeholder, drop zone, hidden results, empty messages, navigation links.
+Add by corners before a photo: the drop zone, the empty results and the header.
 """
 
 
 def steps(harness):
-    # Navigate to Ingest Corners page
     harness.navigate("/ingest-corners")
 
-    # Verify camera placeholder and button
-    harness.assert_visible("#camera-placeholder")
-    harness.assert_visible("#camera-btn")
+    harness.assert_text_present("Drop a photo of card corners")
+    harness.assert_visible(".drop [data-act='camera']")
+    harness.assert_visible(".drop [data-act='choose']")
+    harness.assert_text_present("The cards in a photo show here")
+    harness.assert_element_count("#results .rrow", 0)
+    harness.assert_text_present("Add by corners")
+    harness.assert_text_present("New session")
 
-    # Verify drop zone with correct text
-    harness.assert_visible("#drop-zone")
-    harness.assert_text_present("Drop or select a photo of card corners")
-
-    # Verify results section is hidden initially
-    harness.assert_hidden("#results-section")
-
-    # Verify header navigation links
-    harness.assert_visible(".site-header")
-    harness.assert_text_present("Ingest Corners")
-    harness.assert_visible(".site-header a[href='/']")
-    harness.assert_visible(".page-bar a[href='/upload']")
-    harness.assert_visible(".page-bar a[href='/collection']")
-    harness.assert_visible(".page-bar a[href='/batches']")
-
-    # Verify New Session button is present
-    harness.assert_text_present("New Session")
+    harness.click_by_selector("#head button[aria-haspopup='menu']")
+    harness.assert_text_present("Add photos")
+    harness.assert_text_present("Review")
+    harness.assert_text_present("Batches")
 
     harness.screenshot("final_state")
