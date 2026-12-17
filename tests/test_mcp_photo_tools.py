@@ -776,7 +776,9 @@ def test_commit_corners_commits_the_detected_cards_as_one_batch(photos):
     assert photos.ok("get_batch", id=result["batch_id"])["photos"] == [
         {"filename": name, "image_url": f"/api/source-image/{name}"}]
     assert photos.api("GET", f"/api/batches/{result['batch_id']}/cards")["photos"] == [name]
-    assert _page(photos, "GET", f"/api/source-image/{name}").status_code == 302
+    served = photos.client.get(f"/api/source-image/{name}",
+                               headers={"Authorization": f"Bearer {photos.tokens['alice']}"})
+    assert served.status_code == 302
 
 
 def test_commit_corners_joins_a_named_batch_and_assigns_the_deck(photos):
