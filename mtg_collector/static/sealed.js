@@ -13,7 +13,7 @@
   const CAT = {
     booster_box: 'Booster box', booster_pack: 'Booster pack', booster_case: 'Booster case', bundle: 'Bundle',
     bundle_case: 'Bundle case', box_set: 'Box set', deck: 'Deck', commander_deck: 'Commander deck',
-    starter_kit: 'Starter kit', limited_aid_tool: 'Draft kit', case: 'Case', other: 'Other',
+    starter_kit: 'Starter kit', limited_aid_tool: 'Draft kit', case: 'Case', other: 'Other', unknown: 'Other',
   };
   const CONDITIONS = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
   const BUCKETS = { held: 'In the collection', opened: 'Opened', gone: 'Sold, traded or given' };
@@ -127,7 +127,7 @@
     standing: { label: 'Standing', key: r => r.bucket, order: () => Object.keys(BUCKETS), name: k => BUCKETS[k], folded: k => k !== 'held',
       end: (k, list) => (k === 'held' ? `<span class="muted num">${money(list.reduce((s, r) => s + (r.value || 0), 0))}</span>` : '') },
     set: { label: 'Set', key: r => r.set_name || r.set_code, order: keys => keys.sort((a, b) => a.localeCompare(b)), name: k => k },
-    type: { label: 'Type', key: r => r.category || 'other',
+    type: { label: 'Type', key: r => (r.category === 'unknown' ? 'other' : r.category || 'other'),
       order: keys => [...new Set([...Object.keys(CAT), ...keys])], name: k => CAT[k] || words(k) },
     none: { label: 'None', key: () => 'all', order: () => ['all'], name: () => '' },
   };
@@ -382,6 +382,13 @@
   }
 
   // ── Opening ──
+  const KEEP = '<label class="inline"><input type="checkbox" name="keep" checked> Keep it in sealed as opened</label>';
+  // A product with no card list has nothing to open on the server: its units are moved or taken off here.
+  function markOpened(e, count, keep) {
+    if (keep) return dispose(e, 'opened', { quantity: count });
+    if (count < e.quantity) return request(`/api/sealed/collection/${e.id}`, 'PUT', { quantity: e.quantity - count });
+    return request(`/api/sealed/collection/${e.id}?confirm=true`, 'DELETE');
+  }
   // The preview of what opening adds; a product with no card list can only be marked opened.
   async function openOpen(e) {
     const sheet = show(`<h2>Open ${esc(e.name)}</h2><p class="muted">Loading contents…</p>`);
@@ -405,12 +412,13 @@
       ${inside.length ? `<h3 class="sl-h">Inside</h3><ul class="contents">${inside.join('')}</ul>` : ''}
       <div class="two">${data.openable ? `<label><span class="label">Condition of the cards</span>${conditionSelect()}</label>` : ''}${e.quantity > 1
         ? field(`How many to open, of ${e.quantity}`, 'quantity', `type="number" min="1" max="${e.quantity}" required`, 1) : ''}</div>
+      ${KEEP}
       ${footer(data.openable ? 'Open and add' : 'Mark opened')}</form>`);
     onSubmit(sheet, v => {
       const count = number(v.quantity) ?? 1;
-      if (!data.openable) return change(() => dispose(e, 'opened', { quantity: count }), `Marked ${e.name} opened`);
+      if (!data.openable) return change(() => markOpened(e, count, 'keep' in v), `Marked ${e.name} opened`);
       return change(() => request('/api/sealed/open', 'POST', {
-        sealed_product_uuid: e.sealed_product_uuid, sealed_collection_id: e.id, condition: v.condition, quantity: count,
+        sealed_product_uuid: e.sealed_product_uuid, sealed_collection_id: e.id, condition: v.condition, quantity: count, keep_opened: 'keep' in v,
       }), `Opened ${e.name}: added ${plural(data.total_cards * count, 'card')}`);
     });
   }
@@ -437,7 +445,8 @@
         `<option value="${i}">${esc(t.base_name)}${t.variations.length > 1 ? ` (${t.variations.length} variants)` : ''}</option>`).join('')}</select></label>
       <div id="variations"></div>
       <label><span class="label">Condition of the cards</span>${conditionSelect()}</label>
-      ${e.quantity > 1 ? `<p class="muted sl-p">Opens one of the ${e.quantity}.</p>` : ''}${footer('Add cards and open')}</form>`);
+      ${e.quantity > 1 ? `<p class="muted sl-p">Opens one of the ${e.quantity}.</p>` : ''}
+      ${KEEP}${footer('Add cards and open')}</form>`);
     const form = body.querySelector('form');
     let deck;
     const pick = variation => {
@@ -460,7 +469,7 @@
       if (chip) pick(theme().variations.find(v => v.name === chip.dataset.deck));
     });
     onSubmit(sheet, v => change(() => request('/api/sealed/jumpstart-crack', 'POST', {
-      sealed_collection_id: e.id, deck_name: deck.name, set_code: e.set_code, condition: v.condition,
+      sealed_collection_id: e.id, deck_name: deck.name, set_code: e.set_code, condition: v.condition, keep_opened: 'keep' in v,
     }), `Cracked ${e.name}: added ${deck.main_count} cards`));
   }
 

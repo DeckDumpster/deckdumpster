@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
+from dataclasses import replace
 
 from mtg_collector.db.models import (
     Batch,
@@ -382,6 +383,7 @@ def crack_jumpstart(conn: sqlite3.Connection, data: dict) -> dict:
             "run 'mtg cache all' to refresh the card catalogue",
             unresolved=unresolved)
 
+    keep_opened = data.get("keep_opened", True)
     batch_repo = BatchRepository(conn)
     batch_id = batch_repo.create(Batch(
         id=None,
@@ -413,8 +415,11 @@ def crack_jumpstart(conn: sqlite3.Connection, data: dict) -> dict:
 
     batch_repo.increment_card_count(batch_id, cards_added)
     batch_repo.complete(batch_id)
-    opened_id = sealed_repo.dispose(int(entry_id), "opened", quantity=1)
-    batch_repo.set_opened_sealed(batch_id, opened_id, [])
+    if keep_opened:
+        opened_id, removed = sealed_repo.dispose(int(entry_id), "opened", quantity=1), None
+    else:
+        opened_id, removed = None, _take_off(sealed_repo, entry, 1)
+    batch_repo.set_opened_sealed(batch_id, opened_id, [], removed)
     return {
         "batch_id": batch_id,
         "cards_added": cards_added,
@@ -426,6 +431,7 @@ def crack_jumpstart(conn: sqlite3.Connection, data: dict) -> dict:
 def open_product(conn: sqlite3.Connection, data: dict) -> dict:
     """Add a product's cards and sealed sub-products, and mark the opened entry.
 
+    With ``keep_opened`` false the opened units leave the sealed list instead.
     ``quantity`` units of the named entry are opened (one by default).
     The entry is ``sealed_collection_id``, else the first owned entry of the product.
     With neither, ``track_in_sealed`` records one as opened.
@@ -499,8 +505,8 @@ def open_product(conn: sqlite3.Connection, data: dict) -> dict:
                 notes=f"From opening: {product.name}",
             )))
 
-    opened_id = _mark_opened(sealed_repo, product, condition, data, quantity)
-    batch_repo.set_opened_sealed(batch_id, opened_id, added_ids)
+    opened_id, removed = _mark_opened(sealed_repo, product, condition, data, quantity)
+    batch_repo.set_opened_sealed(batch_id, opened_id, added_ids, removed)
     return {
         "batch_id": batch_id,
         "cards_added": len(collection_ids),
@@ -509,11 +515,24 @@ def open_product(conn: sqlite3.Connection, data: dict) -> dict:
     }
 
 
+def _take_off(
+    repo: SealedCollectionRepository, entry: SealedCollectionEntry, quantity: int,
+) -> SealedCollectionEntry:
+    """Remove units from an entry, and the entry once it holds none; returns those units."""
+    removed = replace(entry, id=None, quantity=quantity)
+    if quantity < entry.quantity:
+        entry.quantity -= quantity
+        repo.update(entry)
+    else:
+        repo.delete(entry.id)
+    return removed
+
+
 def _mark_opened(
     repo: SealedCollectionRepository, product: SealedProduct, condition: str, data: dict,
     quantity: int,
-) -> int | None:
-    """Mark the opened entry; returns its id, or None when none is kept."""
+) -> tuple[int | None, SealedCollectionEntry | None]:
+    """Mark the opened entry; returns its id if one is kept, and the units taken off if not."""
     entry_id = data.get("sealed_collection_id")
     if entry_id:
         existing = repo.get(int(entry_id))
@@ -523,8 +542,10 @@ def _mark_opened(
         existing = repo.get(owned[0]["id"]) if owned else None
 
     if existing:
-        # The opened units split off when the entry holds more.
-        return repo.dispose(existing.id, "opened", quantity=quantity)
+        if data.get("keep_opened", True):
+            # The opened units split off when the entry holds more.
+            return repo.dispose(existing.id, "opened", quantity=quantity), None
+        return None, _take_off(repo, existing, quantity)
     if data.get("track_in_sealed"):
         return repo.add(SealedCollectionEntry(
             id=None,
@@ -535,5 +556,5 @@ def _mark_opened(
             purchase_date=data.get("purchase_date"),
             source="sealed_open",
             status="opened",
-        ))
-    return None
+        )), None
+    return None, None
