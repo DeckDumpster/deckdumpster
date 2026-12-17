@@ -1466,6 +1466,12 @@ class OrderRepository:
         ).fetchone()
         return None if row is None else row["id"]
 
+    def create(self, order: Order) -> int:
+        """Record a new order and its batch, ready for ``add_card``. Returns its ID."""
+        order_id = self.add(order)
+        self.add_batch(order_id, order)
+        return order_id
+
     def add(self, order: Order) -> int:
         """Add a new order. Returns the new ID."""
         if order.created_at is None:

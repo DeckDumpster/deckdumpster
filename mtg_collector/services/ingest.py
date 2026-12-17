@@ -23,12 +23,14 @@ from mtg_collector.db.models import (
     CollectionEntry,
     CollectionRepository,
     DeckRepository,
+    Order,
     OrderRepository,
     PrintingRepository,
     SealedCollectionRepository,
     SetRepository,
 )
 from mtg_collector.importers import detect_format, get_importer
+from mtg_collector.importers.decklist import parse_line
 from mtg_collector.services.order_parser import ParsedOrder, ParsedOrderItem, parse_order
 from mtg_collector.services.order_resolver import (
     ResolvedItem,
@@ -373,6 +375,59 @@ def commit_order_data(conn, data: dict) -> dict:
     )
     assign_copies(conn, destination, summary["collection_ids"])
     return summary
+
+
+#: A price at the end of a hand-typed order line: "2.13" or "$2.13".
+_LINE_PRICE = re.compile(r"\s\$?(\d+\.\d+)\s*$")
+
+
+def create_hand_order(conn, data: dict) -> dict:
+    """Record an order typed by hand: its fields, and ``lines`` of cards, one a line,
+    as ``1 Laboratory Maniac (ISD) 61 *F* 2.13`` (the deck list line, then an optional
+    price each). Every copy is ``ordered``. A line without *F* is nonfoil, or the
+    printing's only finish. One bad line refuses the whole order.
+    """
+    from mtg_collector.routes.collection import offered_finish
+
+    fields = {k: data.get(k) for k in OrderRepository.EDITABLE_FIELDS}
+    if not fields["seller_name"]:
+        raise IngestError("Seller is required")
+    repo = OrderRepository(conn)
+    order = Order(id=None, **fields)
+    if repo.find(order.order_number, order.seller_name) is not None:
+        raise IngestError(
+            f"Order number {order.order_number} from this seller is already recorded", 409)
+
+    lines = [(n, line.strip()) for n, line in enumerate((data.get("lines") or "").splitlines(), 1)
+             if line.strip()]
+    if not lines:
+        raise IngestError("Add at least one card line")
+    order_id = repo.create(order)
+    printings = PrintingRepository(conn)
+    cards = CardRepository(conn)
+    for number, line in lines:
+        price = _LINE_PRICE.search(line)
+        if price:
+            line = line[:price.start()]
+        try:
+            row = parse_line(line, number)
+            printing = printings.get_by_set_cn(row["Edition"].lower(), row["Collector Number"])
+            if printing is None:
+                raise ValueError(f"Line {number}: no card {row['Edition'].upper()} "
+                                 f"{row['Collector Number']} in the local database")
+            name = cards.get(printing.oracle_id).name
+            if row["Name"].casefold() not in (name.casefold(), name.split(" // ")[0].casefold()):
+                raise ValueError(f"Line {number}: {row['Edition'].upper()} "
+                                 f"{row['Collector Number']} is {name}, not {row['Name']}")
+            finish = row["Foil"] or ("nonfoil" if "nonfoil" in printing.finishes else None)
+            finish = offered_finish(conn, printing.printing_id, finish)
+        except ValueError as e:
+            raise IngestError(str(e)) from None
+        for _ in range(int(row["Count"])):
+            repo.add_card(order_id, printing.printing_id, finish, "Near Mint",
+                          float(price[1]) if price else None)
+    conn.commit()
+    return {"id": order_id}
 
 
 # --- set and collector number -------------------------------------------------

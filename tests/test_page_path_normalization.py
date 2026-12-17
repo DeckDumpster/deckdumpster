@@ -41,7 +41,7 @@ def _page_served(path: str) -> str:
 
 
 def test_sets_with_a_trailing_slash_is_the_index():
-    assert _page_served("/sets/") == "sets.html"
+    assert _page_served("/sets/") == "lists.html"
 
 
 def test_a_set_code_still_reaches_the_binder():
@@ -54,11 +54,11 @@ def test_a_trailing_slash_after_a_set_code_is_still_that_set():
 
 
 @pytest.mark.parametrize("path,expected", [
-    ("/sets/", "sets.html"),
-    ("/decks/", "decks.html"),
-    ("/orders/", "orders.html"),
-    ("/batches/", "batches.html"),
-    ("/corner-batches/", "batches.html"),
+    ("/sets/", "lists.html"),
+    ("/decks/", "lists.html"),
+    ("/orders/", "lists.html"),
+    ("/batches/", "lists.html"),
+    ("/corner-batches/", "lists.html"),
 ])
 def test_every_parent_route_owns_its_trailing_slash(path, expected):
     """The hole is the shape `path == X` for the parent and `startswith(X + "/")`
@@ -76,7 +76,7 @@ def test_the_homepage_is_not_normalised_away():
 
 
 def test_a_query_string_does_not_defeat_the_normalisation():
-    assert _page_served("/sets/?cols=3") == "sets.html"
+    assert _page_served("/sets/?cols=3") == "lists.html"
 
 
 class TestTheEmptyCodeError:
@@ -133,7 +133,7 @@ class TestTheCacheMessageSurvives:
 
 
 @pytest.mark.parametrize("path,expected", [
-    ("/cubes", "cubes.html"),
+    ("/cubes", "lists.html"),
     ("/cubes/7", "cube.html"),
 ])
 def test_the_cube_pages_are_served(path, expected):

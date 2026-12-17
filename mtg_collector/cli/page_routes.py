@@ -41,23 +41,24 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/sealed", "sealed.html"),
     PageRoute("/deck-builder", "builder.html"),
     PageRoute("/deck-builder/", "builder.html", parametrized=True),
-    PageRoute("/decks", "decks.html", init_data="_decks_init_data"),
+    # The index pages are one page; lists.js reads which from the path.
+    PageRoute("/decks", "lists.html"),
     # /decks/:id → one deck (JS reads pathname)
     PageRoute("/decks/", "deck.html", parametrized=True),
     # /deck-groups/:id → one group and the decks in it (JS reads pathname)
     PageRoute("/deck-groups/", "deck_group.html", parametrized=True),
-    PageRoute("/cubes", "cubes.html"),
+    PageRoute("/cubes", "lists.html"),
     # /cubes/:id → one cube's breakdown (JS reads pathname)
     PageRoute("/cubes/", "cube.html", parametrized=True),
-    PageRoute("/binders", "binders.html"),
+    PageRoute("/binders", "lists.html"),
     # /binders/:id → one binder's copies (JS reads pathname)
     PageRoute("/binders/", "binder.html", parametrized=True),
-    PageRoute("/boxes", "boxes.html"),
+    PageRoute("/boxes", "lists.html"),
     # /boxes/:id → one box's copies (JS reads pathname)
     PageRoute("/boxes/", "box.html", parametrized=True),
     PageRoute("/search-help", "search-help.html", init_data="_search_help_init_data"),
     PageRoute("/set-value", "set_value.html"),
-    PageRoute("/sets", "sets.html"),
+    PageRoute("/sets", "lists.html"),
     # /sets/:set_code → the binder grid. The set code is read from the
     # path by the page itself, the way /card/:set/:cn does it.
     PageRoute("/sets/", "set_browse.html", parametrized=True),
@@ -68,14 +69,14 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/process", "recent.html"),
     PageRoute("/disambiguate", "disambiguate.html"),
     PageRoute("/ingest-corners", "ingest_corners.html"),
-    PageRoute("/batches", "batches.html"),
-    PageRoute("/corner-batches", "batches.html"),
+    PageRoute("/batches", "lists.html"),
+    PageRoute("/corner-batches", "lists.html"),
     # /batches/:id → batch detail page (JS reads pathname)
     PageRoute("/batches/", "batch_detail.html", parametrized=True),
     PageRoute("/ingestor-ids", "ingest_ids.html"),
     PageRoute("/ingestor-order", "ingest_order.html"),
     PageRoute("/import-csv", "import_csv.html"),
-    PageRoute("/orders", "orders.html"),
+    PageRoute("/orders", "lists.html"),
     # /orders/:id → order detail page (JS reads pathname)
     PageRoute("/orders/", "order_detail.html", parametrized=True),
 )

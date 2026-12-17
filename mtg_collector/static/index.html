@@ -252,7 +252,7 @@ async function showOrders() {
   $('d-orders').textContent = `${n(pending.length)} awaiting delivery`;
   if (!coming) return;
   $('callout').innerHTML = `<span><b>${plural(coming, 'card')}</b> ${coming === 1 ? 'is on its' : 'are on their'} way, in ${plural(pending.length, 'order')}.</span>
-    <span class="end"><a class="btn" href="/orders?status=pending">See them</a></span>`;
+    <span class="end"><a class="btn" href="/orders?q=is:pending">See them</a></span>`;
   $('callout').hidden = false;
 }
 
