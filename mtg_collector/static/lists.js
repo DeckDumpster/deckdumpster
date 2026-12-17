@@ -59,7 +59,7 @@
     name: { w: 'minmax(0, 1.4fr)' },
     cards: { label: 'Cards', w: '64px', r: true, cell: (r, o) => `<span class="num">${o.kind.cards(r).toLocaleString()}</span>` },
     price: { label: 'Value', w: '84px', r: true, sort: 'value', phone: false, cell: (r, o) => `<span class="num">${money(r.total_value)}</span><span class="sub">${count(o.kind.cards(r), 'card')}</span>` },
-    changed: { label: 'Changed', w: '76px', wide: true, cell: r => day(r.updated_at) },
+    changed: { label: 'Changed', w: '96px', wide: true, cell: r => day(r.updated_at) },
   };
   // Every sort, as [label, first direction]; a kind names the ones it offers, by column.
   const SORT = {
@@ -249,7 +249,7 @@
         bkind: { label: 'Type', w: '120px', cell: b => `<span data-q="type:${esc(b.batch_type)}">${esc(batchType(b.batch_type))}</span>` },
         bset: { label: 'Set', w: '64px', nosort: true, cell: b => b.set_code ? `<span class="num" data-q="s:${esc(b.set_code.toLowerCase())}">${esc(b.set_code.toUpperCase())}</span>` : '' },
         bdeck: { label: 'Deck', w: 'minmax(0, 1fr)', nosort: true, wide: true, cell: b => b.deck_name ? esc(b.deck_name) : '' },
-        made: { label: 'Made', w: '92px', cell: b => `<span title="${esc(new Date(b.created_at).toLocaleString())}">${day(b.created_at)}</span>` },
+        made: { label: 'Made', w: '96px', cell: b => `<span title="${esc(new Date(b.created_at).toLocaleString())}">${day(b.created_at)}</span>` },
       },
       sorts: ['made', 'name', 'cards', 'bkind'],
       tags: b => b.product_type ? `<span class="loc">${esc(b.product_type.replace(/_/g, ' '))}</span>` : '',
@@ -347,7 +347,7 @@
       own: {
         name: { label: 'Seller' },
         onum: { label: 'Order', w: 'minmax(0, .7fr)', wide: true, nosort: true, cell: o => o.order_number ? `<span class="num muted" title="${esc(o.order_number)}">${esc(o.order_number)}</span>` : dash },
-        odate: { label: 'Ordered', w: '84px', cell: o => day(orderDay(o)) },
+        odate: { label: 'Ordered', w: '96px', cell: o => day(orderDay(o)) },
         // The expected delivery is free text, shown as stored.
         odue: { label: 'Expected', w: '128px', cell: o => !o.ordered_count ? '<span class="muted">Received</span>'
           : overdue(o) ? `<span class="badge badge-danger-soft" title="Expected ${esc(o.estimated_delivery)}">Overdue</span>`
