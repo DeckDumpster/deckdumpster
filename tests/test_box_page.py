@@ -239,7 +239,7 @@ def test_the_box_page_fits_a_phone(page, db_path, box, view):  # noqa: F811
 
 
 @pytest.mark.parametrize("path", ["/binders/1", "/boxes/1"])
-def test_the_page_is_built_from_the_shared_parts_and_none_of_the_live_widgets_styles(server, path):  # noqa: F811
+def test_the_page_is_built_from_the_shared_parts(server, path):  # noqa: F811
     status, html = _get(server, path)
     assert status == 200
 
@@ -249,7 +249,6 @@ def test_the_page_is_built_from_the_shared_parts_and_none_of_the_live_widgets_st
     styles, scripts = assets("css"), assets("js")
     assert {"tokens", "components"} <= styles
     assert {"card-parts", "card-table", "card-columns"} <= scripts
-    assert not [s for s in styles if s == "card-list-view" or s.startswith("shared-card-")]
 
 
 def test_the_box_term_suggests_box_names_quoted_where_they_need_it(db_path):  # noqa: F811

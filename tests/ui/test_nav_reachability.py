@@ -298,7 +298,7 @@ def test_every_routed_page_links_back_to_the_homepage(home_links):
     assert not stranded, (
         f"pages rendering no visible link to / at the {viewport} viewport "
         f"{VIEWPORTS[viewport]}: {stranded}. Give the page the shared site "
-        "header (`.site-header`, as /sets and /card/:set/:cn have it), or — if "
+        "header (`.site`, as /sets and /card/:set/:cn have it), or — if "
         "it is genuinely a page nobody should leave forwards — add it to "
         "HOME_LINK_EXEMPT in this file with the reason."
     )

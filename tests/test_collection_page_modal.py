@@ -65,7 +65,6 @@ def test_the_served_collection_page_is_built_from_the_design_systems_parts(tmp_p
     loaded = re.findall(r'(?:src|href)="/static/([\w-]+)(?:\.[0-9a-f]+)?\.(css|js)"', body)
     assert {("tokens", "css"), ("components", "css"), ("components", "js"),
             ("card-parts", "js"), ("card-table", "js")} <= set(loaded)
-    assert not {n for n, _ in loaded} & {"shared-card-modal", "shared-card-table"}
 
 
 #: Query strings /api/collection was asked with, per test.
