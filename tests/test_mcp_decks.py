@@ -3,12 +3,15 @@
 # The fixtures are imported from their module, which ruff reads as redefinitions.
 # ruff: noqa: F811
 
+import json
 from collections import Counter
+from contextlib import closing
 
 import pytest
 
 from mtg_collector.db.connection import open_connection
 from mtg_collector.db.models import CollectionEntry, CollectionRepository
+from mtg_collector.db.schema import _migrate_v65_to_v66
 from mtg_collector.mcp_digest import lines_digest
 from tests import mcp_world
 from tests.mcp_world import (  # noqa: F401 (fixtures)
@@ -79,7 +82,10 @@ def test_set_deck_lines_reserves_one_copy_per_card(world):
         world.two["name"], "mainboard", 2, "nonfoil", 2)
     assert sorted(c["copy_id"] for c in two["copies"]) == world.two["copy_ids"]
     assert set(two["copies"][0]) == {"copy_id", "printing_id", "set_code",
-                                     "collector_number", "finish"}
+                                     "collector_number", "finish", "condition", "status"}
+    assert (two["copies"][0]["condition"], two["copies"][0]["status"]) == ("Near Mint", "owned")
+    assert {(c["condition"], c["status"]) for c in world.api("GET", f"/api/decks/{deck}/cards")} == {
+        ("Near Mint", "owned")}
     assert lines[world.one["printing_id"]]["zone"] == "sideboard"
 
 
@@ -641,6 +647,93 @@ def test_a_commander_not_among_the_decks_cards_is_refused_and_changes_no_row(wor
     assert world.snapshot() == before
 
 
+def _precon(world, name, *cards, set_code="ltc", base_name=None):
+    """Store a commander precon list naming ``cards`` as its commanders."""
+    entries = []
+    for card in cards:
+        uuid = f"uuid-{card['printing_id']}"
+        mcp_world.execute(
+            world.db, "INSERT OR REPLACE INTO mtgjson_uuid_map (uuid, set_code, collector_number) "
+            "SELECT ?, set_code, collector_number FROM printings WHERE printing_id = ?",
+            (uuid, card["printing_id"]))
+        entries.append({"uuid": uuid, "count": 1})
+    mcp_world.execute(
+        world.db, "INSERT INTO mtgjson_decks (set_code, name, base_name, type, deck_data) "
+        "VALUES (?, ?, ?, 'Commander Deck', ?)",
+        (set_code, name, base_name or name,
+         json.dumps({"mainBoard": entries, "commander": entries})))
+
+
+def _backfill(world):
+    with closing(open_connection(world.db)) as conn:
+        _migrate_v65_to_v66(conn)
+        conn.commit()
+
+
+def _every_read(world, deck):
+    """The commander each tool and /api read of a deck gives."""
+    listed = {d["id"]: d for d in world.ok("list_decks")["decks"]}[deck]
+    api_listed = {d["id"]: d for d in world.api("GET", "/api/decks")}[deck]
+    reads = {_commander(d) for d in (
+        world.ok("get_deck", id=deck)["deck"], listed,
+        world.api("GET", f"/api/decks/{deck}"), api_listed)}
+    (only,) = reads
+    return only
+
+
+@pytest.mark.parametrize("precon_name", ["Hosts of Mordor", "The Hosts of Mordor! (LOTR)"])
+def test_the_backfill_records_the_commander_the_precon_list_of_that_name_gives(world, precon_name):
+    deck = _commander_deck(world)
+    _precon(world, precon_name, world.one)
+    assert _every_read(world, deck) == (None, None)
+    zones = world.ok("get_deck", id=deck)["lines"]
+
+    _backfill(world)
+
+    assert _every_read(world, deck) == (world.one["printing_id"], world.one["oracle_id"])
+    assert world.ok("get_deck", id=deck)["lines"] == zones
+
+
+def test_a_card_put_in_the_commander_zone_is_recorded_and_never_overwritten(world):
+    deck = world.deck(format="commander")
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one, zone="commander")])
+    expected = world.one["printing_id"], world.one["oracle_id"]
+    assert _every_read(world, deck) == expected
+
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.two, zone="commander")])
+    _backfill(world)
+    assert _every_read(world, deck) == expected
+
+
+def test_the_commander_zone_wins_over_the_precon_list(world):
+    deck = _commander_deck(world)
+    _precon(world, "Hosts of Mordor", world.one)
+    world.ok("move_deck_line", id=deck, printing_id=world.two["printing_id"],
+             from_zone="mainboard", zone="commander")
+    assert _every_read(world, deck) == (world.two["printing_id"], world.two["oracle_id"])
+
+
+@pytest.mark.parametrize("sources", ["partners", "disagreeing lists", "not held", "none"])
+def test_a_deck_its_sources_do_not_settle_keeps_no_commander(world, sources):
+    deck = _commander_deck(world)
+    if sources == "partners":
+        _precon(world, "Hosts of Mordor", world.one, world.two)
+    elif sources == "disagreeing lists":
+        _precon(world, "Hosts of Mordor", world.one)
+        _precon(world, "Hosts of Mordor", world.two, set_code="otc")
+    elif sources == "not held":
+        _precon(world, "Hosts of Mordor", world.other)
+    _backfill(world)
+    assert _every_read(world, deck) == (None, None)
+
+
+def test_importing_a_precon_records_the_commander_of_the_list_imported(world):
+    _precon(world, "Hosts of Mordor", world.one)
+    deck = world.api("POST", "/api/precons/import",
+                     json={"set_code": "ltc", "deck_name": "Hosts of Mordor"})["deck"]
+    assert _commander(deck) == (world.one["printing_id"], world.one["oracle_id"])
+
+
 def test_tools_list_carries_the_group_and_batch_schemas(world):
     schemas = {t["name"]: t["inputSchema"] for t in world.rpc("tools/list")["result"]["tools"]}
     expected = {
@@ -694,6 +787,8 @@ def test_a_group_is_created_read_renamed_cleared_and_ungrouped(world):
     by_id = world.ok("get_group", id=group["id"])
     assert world.ok("get_group", name="Cube") == by_id
     assert _names(by_id["decks"]) == ["Pack 1"]
+    for listed in (world.ok("list_decks")["decks"], world.api("GET", "/api/decks")):
+        assert [d["deck_group_id"] for d in listed] == [group["id"]]
     assert world.ok("list_groups") == {"groups": [by_id["group"]]}
 
     renamed = world.ok("update_group", id=group["id"], name="Vintage Cube")
@@ -710,8 +805,8 @@ def test_a_group_is_created_read_renamed_cleared_and_ungrouped(world):
     assert world.ok("delete_group", id=group["id"], decks="ungroup") == {
         "deleted": group["id"], "decks": 1, "decks_deleted": 0}
     assert world.ok("list_groups") == {"groups": []}
-    assert [(d["name"], d["deck_group"]) for d in world.ok("list_decks")["decks"]] == [
-        ("Pack 1", None)]
+    assert [(d["name"], d["deck_group"], d["deck_group_id"])
+            for d in world.ok("list_decks")["decks"]] == [("Pack 1", None, None)]
 
 
 def test_deleting_a_group_with_its_decks_frees_their_cards(world):

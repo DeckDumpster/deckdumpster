@@ -180,6 +180,8 @@ def _copy_view(card: dict) -> dict:
         "set_code": card["set_code"],
         "collector_number": card["collector_number"],
         "finish": card["finish"],
+        "condition": card["condition"],
+        "status": card["status"],
     }
 
 
