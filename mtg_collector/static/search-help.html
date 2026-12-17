@@ -64,7 +64,7 @@ const esc = DD.esc;
 // The groups the page shows the registry in, and examples for each term (the registry's own, where its help gives one).
 const GROUPS = [
   ['The card', 'What is printed on it.', ['type', 'oracle', 'fulloracle', 'oracle_length', 'color', 'color_identity', 'mana', 'mana_value', 'power', 'toughness', 'powtou', 'loyalty', 'keyword', 'produces', 'flavor', 'artist', 'watermark']],
-  ['The printing', 'Which set and which version.', ['set', 'set_type', 'collector_number', 'rarity', 'year', 'is_flag', 'not_flag', 'has_flag']],
+  ['The printing', 'Which set and which version.', ['set', 'set_type', 'collector_number', 'rarity', 'year', 'frame', 'layout', 'is_flag', 'not_flag', 'has_flag']],
   ['Formats', 'Where it can be played.', ['format', 'banned', 'restricted']],
   ['Your collection', 'Terms only deckdumpster has: a copy’s standing, when you added it, what it is worth and where it is.', ['status', 'added', 'price', 'deck', 'binder', 'box', 'cube']],
   ['Sorting', 'Terms that order the results rather than choose them.', ['order', 'direction']],
@@ -73,7 +73,7 @@ const EX = {
   type: ['t:legendary', 't:goblin'], oracle: ['o:"draw a card"', 'o:"destroy%creature"'], fulloracle: ['fo:treasure'], oracle_length: ['olen>120'],
   color: ['c:r', 'c:boros', 'c>=wu', 'c:colorless'], color_identity: ['id<=br', 'ci:esper'], mana: ['m:{R}{R}'], mana_value: ['mv=3', 'mv>=6'],
   power: ['pow>=4'], toughness: ['tou<=2'], powtou: ['pt>=10'], loyalty: ['loy>=5'], keyword: ['kw:flying'], produces: ['produces:g'], flavor: ['ft:goblin'], artist: ['a:"rebecca guay"'], watermark: ['wm:set'],
-  set: ['s:isd', 's:fin'], set_type: ['st:commander', 'st:masters'], collector_number: ['cn<=100'], rarity: ['r:m', 'r>=uncommon'], year: ['year=2011', 'year>=2024'],
+  set: ['s:isd', 's:fin'], set_type: ['st:commander', 'st:masters'], collector_number: ['cn<=100'], rarity: ['r:m', 'r>=uncommon'], year: ['year=2011', 'year>=2024'], frame: ['frame:2015', 'frame:1997', 'frame:showcase'], layout: ['layout:transform', 'layout:adventure'],
   is_flag: ['is:foil', 'is:borderless', 'is:commander', 'is:unassigned', 'is:decked', 'is:cubed', 'is:wanted', 'is:unowned',
     'is:bindered', 'is:nonfoil', 'is:etched', 'is:fullart', 'is:showcase', 'is:extendedart', 'is:inverted', 'is:promo', 'is:reserved', 'is:reprint', 'is:vanilla'], not_flag: ['not:foil'], has_flag: ['has:watermark', 'has:flavor'],
   format: ['f:commander', 'f:modern'], banned: ['banned:legacy'], restricted: ['restricted:vintage'],

@@ -9,6 +9,7 @@
   {"canonical":"format","aliases":["f","format"],"operators":[":","="],"help":"Format legality (f:modern, f:commander)"},
   {"canonical":"is_flag","aliases":["is"],"operators":[":","="],"help":"Card flags and treatments (is:foil, is:borderless, is:promo, is:inverted, is:commander) and collection flags (is:unassigned, is:decked, is:bindered, is:cubed, is:wanted, is:unowned)"},
   {"canonical":"frame","aliases":["frame"],"operators":[":","=","!="],"help":"Card frame: the edition (1993, 1997, 2003, 2015, future) or a frame effect (frame:showcase, frame:inverted)"},
+  {"canonical":"layout","aliases":["layout"],"operators":[":","="],"help":"Card layout (layout:transform, layout:adventure)"},
   {"canonical":"keyword","aliases":["kw","keyword"],"operators":[":","="],"help":"Keyword abilities (kw:flying)"},
   {"canonical":"power","aliases":["pow","power"],"operators":[":","=","!=","<",">","<=",">="],"help":"Power (pow>=4, pow:*)"},
   {"canonical":"toughness","aliases":["tou","tough","toughness"],"operators":[":","=","!=","<",">","<=",">="],"help":"Toughness (tou<=2, tou:*)"},
