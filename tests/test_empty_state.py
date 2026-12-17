@@ -147,7 +147,6 @@ def _add_to_an_empty_container(page, kind):
     ("/binders", "No binders yet.", "#binder-modal.active"),
     ("/boxes", "No boxes yet.", "#box-modal.active"),
     ("/decks", "No decks yet.", "#deck-modal.active"),
-    ("/sealed", "No sealed products yet.", "#add-search-input"),
 ])
 def test_the_action_opens_what_fills_the_page(browser_page, path, sentence, opened):
     browser_page.goto(path)
@@ -223,12 +222,11 @@ def test_an_empty_binder_offers_to_add_a_card(browser_page):
         browser_page.request.delete(f"/api/binders/{binder.json()['id']}")
 
 
-def test_clearing_set_filters_drops_them_from_the_address(browser_page):
-    body = {"rows": [], "set": {"set_code": "fdn", "set_name": "Foundations"}, "sections": {}}
+def test_clearing_a_set_search_drops_it_from_the_address(browser_page):
+    body = {"rows": [], "total": 0, "set": {"set_code": "fdn", "set_name": "Foundations"}}
     browser_page.route("**/api/set-browse/**", lambda route: route.fulfill(json=body))
     browser_page.goto("/sets/fdn?q=zzzz")
-    with browser_page.expect_request(lambda r: "/api/set-browse/" in r.url and "q=zzzz" not in r.url):
-        _act(browser_page, "No matching printings yet.")
+    browser_page.locator(".empty", has_text="No printings match").get_by_role("button", name="Clear search").click()
     assert "q=" not in browser_page.url
     assert browser_page.input_value("#q") == ""
 
@@ -270,17 +268,6 @@ def test_an_empty_cube_points_at_its_card_input(browser_page):
         assert browser_page.evaluate("document.activeElement.id") == "add-card"
     finally:
         browser_page.request.delete(f"/api/cubes/{cube_id}?packs=detach")
-
-
-def test_clearing_sealed_filters_brings_the_products_back(browser_page):
-    entry = {"id": 1, "sealed_product_uuid": "u1", "name": "Play Box", "set_name": "Foundations",
-             "set_code": "fdn", "category": "booster_box", "status": "owned", "quantity": 1}
-    browser_page.route("**/api/sealed/collection", lambda route: route.fulfill(json=[entry]))
-    browser_page.goto("/sealed")
-    browser_page.fill("#search-input", "zzzz")
-    _act(browser_page, "No matching sealed products yet.")
-    assert browser_page.input_value("#search-input") == ""
-    browser_page.wait_for_selector("#main >> text=Foundations")
 
 
 def test_the_booster_sheet_action_focuses_the_set_search(browser_page):

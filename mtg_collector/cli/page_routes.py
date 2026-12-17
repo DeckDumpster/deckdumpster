@@ -72,9 +72,12 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/corner-batches", "batches.html"),
     # /batches/:id → batch detail page (JS reads pathname)
     PageRoute("/batches/", "batch_detail.html", parametrized=True),
-    PageRoute("/ingestor-ids", "ingest_ids.html"),
-    PageRoute("/ingestor-order", "ingest_order.html"),
-    PageRoute("/import-csv", "import_csv.html"),
+    # /import?k=order|list|ids → one page for the three imports (JS reads the query)
+    PageRoute("/import", "import.html"),
+    # The three pages it replaced; each opens its own tab.
+    PageRoute("/ingestor-ids", "import.html"),
+    PageRoute("/ingestor-order", "import.html"),
+    PageRoute("/import-csv", "import.html"),
     PageRoute("/orders", "orders.html"),
     # /orders/:id → order detail page (JS reads pathname)
     PageRoute("/orders/", "order_detail.html", parametrized=True),

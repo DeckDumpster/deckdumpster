@@ -168,9 +168,7 @@ a user can reach.
 | `/set-value` | Per-set price reports |
 | `/upload`, `/recent`, `/process`, `/disambiguate` | OCR ingest pipeline: `/upload` adds photos; the other three are one Review page (every photo not yet filed, and the printing to file it as) |
 | `/ingest-corners` | Corner-photo ingest UI |
-| `/ingestor-ids` | Manual rarity / CN / set entry |
-| `/ingestor-order` | Paste / upload TCGPlayer or Card Kingdom orders |
-| `/import-csv` | Moxfield / Archidekt / Deckbox CSV import |
+| `/import` | One page (`import.html`) for orders (`?k=order`), card lists (`?k=list`) and rarity / CN / set entry (`?k=ids`), with a shared preview and commit; `/ingestor-order`, `/import-csv` and `/ingestor-ids` open their own tab. `/api/order/resolve` takes `import_order`'s `corrections`. |
 | `/search-help` | Full Scryfall-style search syntax reference |
 
 ### Key API namespaces
@@ -551,7 +549,7 @@ own and its packs'.
 One set laid out as a binder page. `mtg_collector/db/set_browse.py` holds the query;
 `crack_pack_server._api_set_browse` is a thin handler over it. **One row per printing,
 never per copy** — `qty` is the total and `owned` breaks it down per finish, which is the
-pip row the grid draws.
+pips the grid draws.
 
 **Copies are pre-aggregated in a subquery, and that is not a style choice.** The obvious
 `LEFT JOIN collection c ON c.printing_id = p.printing_id AND c.status = 'owned'` fans out
@@ -577,9 +575,9 @@ and `owned_base`/`total_base` are **null**, not 0/0, so the UI hides the bar.
 **All three sections are on by default** (`DEFAULT_SECTIONS`); promos used to be excluded
 (de-epk). The meters count every printing in the set, so a section withheld from the default made the
 header disagree with the grid beneath it by exactly the hidden rows — `hob` reported 321
-printings and drew 320, the missing tile a bundle promo no control could ask for. The pills
-on `/sets/:set_code` dismiss a section **by choice**, writing `sections` to the query string
-with the full set elided like every other control there.
+printings and drew 320. The `/sets/:set_code` page asks for all three and narrows in its
+search box (`section:promo`); the endpoint keeps `sections`, `filter` and `q` for its other
+callers.
 
 **Completion counts are computed before `q`, `filter` and `sections`**, so the header meters
 do not move when the view is filtered — including when a section is dismissed. They measure
@@ -733,7 +731,7 @@ All runtime lookups MUST use the local database. Never Scryfall API. See `archit
 `/cubes/:id` serves `cube.html` with `cube.js`, built on the shared page and card parts: Compact (colour columns, the default), List and Grid, with Packs and History. The search box is the only filter (`is:missing|ordered|other|held`, `c:`, words); a legend count writes its `is:` term. Editing is a mode, and in it a desktop's Compact is drawn as the List. `tests/test_cube_page.py` walks it.
 
 ### Sealed product flow
-`/sealed` lists products from `sealed_products` (imported by the chain's `mtgc-prices` link from MTGJSON) and the user's own sealed inventory from `sealed_collection`. Opening a product calls `/api/sealed/open`, which uses pre-resolved `sealed_product_cards` rows to insert real `collection` entries (no Scryfall lookup at runtime). Sealed prices are a separate time series (`sealed_prices` + `latest_sealed_prices` view) so booster-box prices don't collide with single-card prices.
+`/sealed` lists products from `sealed_products` (imported by the chain's `mtgc-prices` link from MTGJSON) and the user's own sealed inventory from `sealed_collection`. Opening a product calls `/api/sealed/open`, which uses pre-resolved `sealed_product_cards` rows to insert real `collection` entries (no Scryfall lookup at runtime). Sealed prices are a separate time series (`sealed_prices` + `latest_sealed_prices` view) so booster-box prices don't collide with single-card prices. The page is `sealed.html` with `sealed.js`, built on the shared page parts: one row per product and standing, and the search box (`s:`, `t:`, `year:`, `is:`) is the only filter. Opening takes a `quantity` of an entry (a crack takes one), leaving the rest in its old standing. `tests/test_sealed_page.py` walks it.
 
 ### Shared CSS/JS foundation
 `shared.css` and `shared.js` in `mtg_collector/static/`. New pages should import these; legacy pages still inline their helpers. `shared.css` uses `:root` custom properties and `.site-header` (not bare `header`) to avoid collisions. `shared.js` exports: `emptyState` (the one empty state, styled in `shared.css`, which every page can link; element styles are in `base.css`), `esc`, `parseJsonField`, `renderMana`, `formatPrice`, `getRarityColor`, `RARITY_COLORS`, `DFC_LAYOUTS`, `getCkUrl`.
@@ -748,17 +746,16 @@ writes no dropdown of its own; `tests/test_card_entry_pages.py` fails a page tha
 `static/shared-add-copy.js` is the one add control: finish (from the printing's `finishes`,
 preselected only when there is one), condition and quantity, posted to `POST /api/collection`.
 It comes as a form (Collection, Card detail, the cube page's name box) and as the tile's
-finish pips plus a stepper per finish in the card modal, for a page that shows cards you may
-not own. A page that adds a copy loads it rather than building its own. Set browse adds
-by pip through `static/shared-pip-add.js` (`createPipAdder`: optimistic add, rollback, the
-sticky condition, the modal's steppers); Boosters draws the card parts' binder tile and card sheet. Both
-send through `createCopyQueue` in `shared-add-copy.js`;
+finish pips plus a stepper per finish in the card sheet, for a page that shows cards you may
+not own. A page that adds a copy loads it rather than building its own. The set page and
+Boosters add by pip: they draw the card parts' binder tile and card sheet and send through
+`createCopyQueue` in `shared-add-copy.js` (optimistic add, rollback);
 the Boosters page gets each card's `owned` per finish from `db/browse_cards.py`
 (`/api/generate` and `/api/sheets`, each card with `owned` and its total `owned_qty`). The endpoint and the /mcp
 `add_copy` tool share one finish rule, `routes/collection.py::offered_finish`.
 
 ### Rarity / set border gradients
-Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`. The shared tile has its own `getSetColor`.
+Cards use CSS custom properties `--rarity-color` and `--set-color` with `linear-gradient(to bottom, …)`. Use `getRarityColor(rarity)` / `RARITY_COLORS` from `shared.js`.
 
 ### Design tokens
 A rebuilt page is written in `static/tokens.css`'s variables and loads `static/theme.js` in

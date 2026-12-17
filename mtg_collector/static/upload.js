@@ -65,8 +65,8 @@
     DD.pageHeader($('head'), {
       title: 'Add photos', stats, actions: [review],
       more: [
-        { label: 'Add by corners…', href: '/ingest-corners' }, { label: 'Import a card list…', href: '/import-csv' },
-        { label: 'Add by number…', href: '/ingestor-ids' }, { label: 'Import an order…', href: '/ingestor-order' },
+        { label: 'Add by corners…', href: '/ingest-corners' }, { label: 'Import a card list…', href: '/import?k=list' },
+        { label: 'Add by number…', href: '/import?k=ids' }, { label: 'Import an order…', href: '/import?k=order' },
         '-',
         // On a phone ⋯ already holds the header's own Review.
         ...(phone.matches ? [] : [{ label: 'Review', href: '/recent' }]),

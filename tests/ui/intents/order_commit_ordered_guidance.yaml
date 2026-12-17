@@ -4,7 +4,6 @@
 #   issues: []
 
 description: >
-  When I parse an order with "Ordered" status selected (the default) and commit,
-  in addition to the green success message, an amber/gold guidance message
-  appears directing me to the Collection page to mark cards as received. The
-  guidance message includes a link to /collection.
+  With Ordered selected (the default) the page says ordered cards are on the
+  way until the order is received, and after adding, the confirmation says
+  they were added as ordered and links to the orders.

@@ -4787,7 +4787,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         data = self._read_json_body()
         if data is None:
             return
-        self._ingest_step(ingest.resolve_order_data, data.get("orders", []))
+        self._ingest_step(
+            ingest.resolve_order_data, data.get("orders", []), data.get("corrections", []))
 
     def _api_order_commit(self):
         """Commit resolved orders to the database."""
@@ -7575,8 +7576,8 @@ def run(args):
     print(f"Collection: {scheme}://localhost:{args.port}/collection")
     print(f"Upload: {scheme}://localhost:{args.port}/upload")
     print(f"Review: {scheme}://localhost:{args.port}/recent")
-    print(f"Ingestor (Manual ID): {scheme}://localhost:{args.port}/ingestor-ids")
-    print(f"Ingestor (Orders): {scheme}://localhost:{args.port}/ingestor-order")
+    print(f"Ingestor (Manual ID): {scheme}://localhost:{args.port}/import?k=ids")
+    print(f"Ingestor (Orders): {scheme}://localhost:{args.port}/import?k=order")
     if plain_server is not None:
         print(f"Plain HTTP listener: http://localhost:{http_port}")
     print("Press Ctrl+C to stop.")

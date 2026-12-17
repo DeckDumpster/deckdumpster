@@ -58,6 +58,14 @@
     }
   });
 
+  // /cubes?set=<code> (a set page's "Build a set cube") opens the form on that set's rule.
+  const fromSet = new URLSearchParams(location.search).get('set');
+  if (fromSet) {
+    document.getElementById('nc-mode-rule').click();
+    document.getElementById('nc-set').value = fromSet;
+    modal.classList.add('active');
+  }
+
   const list = document.getElementById('list');
   const locationLine = c => c.location ? `<div class="location">${esc(c.location)}</div>` : '';
   let rows = null;

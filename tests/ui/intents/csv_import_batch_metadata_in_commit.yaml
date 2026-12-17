@@ -4,7 +4,5 @@
 #   issues: []
 
 description: >
-  On the CSV Import page, I fill in batch metadata (batch name "Test Batch",
-  product type "Booster Box", set code "FDN"), then parse and resolve valid
-  cards, and commit. The commit succeeds, confirming that batch metadata is
-  included in the request.
+  I name the batch Test Batch, give it a product and a set, read a list and
+  add it, and the cards are added in one batch.

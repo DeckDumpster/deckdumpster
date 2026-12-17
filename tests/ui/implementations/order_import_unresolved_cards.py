@@ -1,29 +1,17 @@
 """
 Hand-written implementation for order_import_unresolved_cards.
 
-Parses order text with cards that can't be found in the database,
-verifying unresolved warnings appear in the results.
+A card that cannot be found is flagged on its line.
 """
 
 
 def steps(harness):
-    # Navigate to Order Ingestion page
-    harness.navigate("/ingestor-order")
-    harness.wait_for_visible("#order-text")
-
-    # Paste order with a card that doesn't exist
-    harness.fill_by_selector(
-        "#order-text",
-        "1x Nonexistent Card [Fake Set] - Near Mint",
-    )
-
-    # Click Parse
-    harness.click_by_selector("#parse-btn")
-
-    # Wait for results with failed resolution
-    harness.wait_for_text("Failed", timeout=5_000)
-
-    # Verify unresolved card styling appears
-    harness.assert_visible(".unresolved")
+    # start_page: /import?k=order (from the hint)
+    harness.fill_by_selector("#text", "1x Nonexistent Card [Fake Set] - Near Mint")
+    harness.click_by_selector("[data-act=read]")
+    harness.wait_for_text("1 not found")
+    harness.assert_visible(".trow.bad")
+    harness.assert_visible(".trow.bad [data-act=find]")
+    harness.assert_visible(".trow.bad [data-act=leaveout]")
 
     harness.screenshot("final_state")

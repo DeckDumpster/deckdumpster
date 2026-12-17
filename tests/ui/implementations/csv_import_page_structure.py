@@ -1,44 +1,25 @@
 """
 Hand-written implementation for csv_import_page_structure.
 
-Verifies the CSV Import page loads with all expected elements: title, Home link,
-textarea, drop zone, format dropdown with 5 options, batch fields, parse button,
-and info message.
+The Card list tab as it first loads.
 """
 
 
 def steps(harness):
-    harness.navigate("/import-csv")
-    harness.wait_for_visible("#csv-text")
-
-    # Verify page title and Home link
-    harness.assert_text_present("CSV Import")
-    harness.assert_visible(".site-header a[href='/']")
-
-    # Verify textarea
-    harness.assert_visible("#csv-text")
-
-    # Verify file drop zone
-    harness.assert_visible("#file-drop")
-    harness.assert_text_present("Or drop/click to upload a .csv file")
-
-    # Verify format dropdown with options
-    harness.assert_visible("#format-select")
+    # start_page: /import?k=list (from the hint)
+    harness.wait_for_visible("#text")
+    harness.assert_text_present("Import a card list")
+    harness.assert_text_present("Drop a .csv or .txt file here")
+    harness.assert_text_present("Paste a list or drop a file, then Read the list.")
     harness.assert_text_present("Auto-detect")
-    harness.assert_text_present("Deck List (text)")
+    harness.assert_text_present("Deck list (text)")
     harness.assert_text_present("Moxfield (CSV)")
     harness.assert_text_present("Archidekt (CSV)")
     harness.assert_text_present("Deckbox (CSV)")
-
-    # Verify batch metadata fields
-    harness.assert_visible("#batch-name")
-    harness.assert_visible("#product-type")
-    harness.assert_visible("#batch-set-code")
-
-    # Verify parse button
-    harness.assert_visible("#parse-btn")
-
-    # Verify info message
-    harness.assert_text_present("Paste a CSV export or upload a file, then click Parse")
+    harness.assert_text_present("Name the batch")
+    harness.assert_visible("[data-tab=list][aria-selected=true]")
+    harness.assert_visible("#fmt")
+    harness.assert_visible("[data-act=read][disabled]")
+    harness.assert_visible(".site")
 
     harness.screenshot("final_state")

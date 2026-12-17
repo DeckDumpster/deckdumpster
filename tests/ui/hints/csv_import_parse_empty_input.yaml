@@ -1,8 +1,7 @@
-start_page: /import-csv
+start_page: /import?k=list
 involves:
-  - "parse button #parse-btn"
-  - "results panel #results with error message"
+  - "[data-act=read]"
+  - "#preview"
 fixture_data: {}
 notes: >
-  Navigate to /import-csv. Do not enter any text. Click #parse-btn. Verify
-  "No CSV text provided." error message appears in #results.
+  Open /import?k=list. With nothing pasted there is nothing to read.

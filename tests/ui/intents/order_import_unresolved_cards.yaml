@@ -4,6 +4,5 @@
 #   issues: [200]
 
 description: >
-  When I parse an order containing cards that cannot be found in the database,
-  the results show unresolved cards with red error styling and a "Failed" count
-  in the summary bar.
+  When I read an order holding a card that is not in the database, its line is
+  marked not found with Find… and Leave out, and the counts say 1 not found.

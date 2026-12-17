@@ -1,31 +1,24 @@
 """
 Hand-written implementation for manual_id_failed_resolution.
 
-Adds entries with invalid set/CN, resolves, verifies failed section appears,
-then uses Edit & Retry to move the entry back to staging.
+A number that finds nothing is corrected by name.
 """
 
 
 def steps(harness):
-    # Harness auto-navigates to /ingestor-ids (from hint start_page)
-    harness.wait_for_visible("#cn-input")
-
-    # Add an entry with invalid set code and collector number
-    harness.fill_by_selector("#cn-input", "9999")
-    harness.fill_by_selector("#set-input", "zzz")
-    harness.click_by_selector("#add-btn")
-
-    # Click Resolve
-    harness.click_by_selector("#resolve-btn")
-
-    # Wait for failed results
-    harness.wait_for_text("Failed", timeout=5_000)
-
-    # Verify failed section appears
-    harness.assert_visible(".failed-section")
-
-    # Click Edit & Retry to move entry back to staging
-    harness.click_by_selector(".retry-btn")
-    harness.wait_for_visible("#entry-tbody tr")
+    # start_page: /import?k=ids (from the hint)
+    harness.wait_for_visible("#qcn")
+    harness.fill_by_selector("#qcn", "9999")
+    harness.fill_by_selector("#qset", "zzz")
+    harness.click_by_selector("[data-act=addid]")
+    harness.click_by_selector("[data-act=read]")
+    harness.wait_for_text("1 not found")
+    harness.click_by_selector(".trow.bad [data-act=find]")
+    harness.fill_by_selector(".findbox input", "Beast-Kin Ranger")
+    harness.wait_for_visible(".findbox .ac-item")
+    harness.click_by_selector(".findbox .ac-item")
+    harness.wait_for_text("corrected")
+    harness.assert_text_present("1 found")
+    harness.assert_text_present("Beast-Kin Ranger")
 
     harness.screenshot("final_state")

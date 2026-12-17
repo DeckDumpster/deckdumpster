@@ -1,7 +1,7 @@
 start_page: /
 involves:
   - "a.lk links to /crack, /sheets, /sets, /set-value"
-  - "a.lk links to /upload, /recent, /ingest-corners, /ingestor-ids, /ingestor-order, /import-csv"
+  - "a.lk links to /upload, /recent, /ingest-corners, /import?k=ids, /import?k=order, /import?k=list"
 notes: >
   Pin the size of both groups, then click each link, wait for its page (both booster links open Boosters,
   on the Open a pack and Sheets tabs), and
