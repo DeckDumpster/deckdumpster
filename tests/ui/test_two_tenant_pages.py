@@ -164,7 +164,8 @@ def _batch_photo_state(browser, tenant, stack, batch_id):
         page = ctx.new_page()
         page.goto(f"{base}/batches/{batch_id}", wait_until="load", timeout=budget_ms(ROUND_TRIP_BUDGET_MS))
         page.wait_for_function(
-            "() => document.querySelector('.detail-header, .error-msg')",
+            # A card row once the batch is drawn, or the link under "Batch not loaded".
+            "() => document.querySelector('#cards [data-i], #cards .empty a')",
             timeout=budget_ms(ROUND_TRIP_BUDGET_MS))
         imgs = page.locator(PHOTO)
         count = imgs.count()
