@@ -2,644 +2,105 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Search Syntax Help</title>
-<link rel="stylesheet" href="/static/base.css">
-<link rel="stylesheet" href="/static/shared.css">
+<title>Search help — deckdumpster</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
 <style>
-.container {
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 24px;
-}
-
-.intro {
-  margin-bottom: 32px;
-  line-height: 1.6;
-}
-
-.intro a {
-  color: var(--link-color);
-  text-decoration: none;
-}
-.intro a:hover { text-decoration: underline; }
-
-h2 {
-  color: var(--accent);
-  font-size: 1.2rem;
-  margin: 32px 0 16px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-h3 {
-  color: var(--text-primary);
-  font-size: 1rem;
-  margin: 20px 0 8px;
-}
-
-p {
-  line-height: 1.6;
-  margin-bottom: 8px;
-}
-
-code {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 0.85rem;
-  color: #f0c040;
-  white-space: nowrap;
-}
-
-.keyword-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 12px 0 24px;
-}
-
-.keyword-table th,
-.keyword-table td {
-  text-align: left;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border-color);
-  vertical-align: top;
-}
-
-.keyword-table th {
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  background: var(--bg-secondary);
-}
-
-.keyword-table td:first-child {
-  white-space: nowrap;
-}
-
-.keyword-table tr:hover td {
-  background: rgba(15, 52, 96, 0.3);
-}
-
-.example-block {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 16px 20px;
-  margin: 12px 0 24px;
-}
-
-.example-block .example-row {
-  display: flex;
-  gap: 16px;
-  padding: 6px 0;
-  border-bottom: 1px solid rgba(15, 52, 96, 0.5);
-  align-items: baseline;
-}
-
-.example-block .example-row:last-child {
-  border-bottom: none;
-}
-
-.example-block code {
-  min-width: 320px;
-  flex-shrink: 0;
-}
-
-.example-block .example-desc {
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-}
-
-.operator-table {
-  width: auto;
-  border-collapse: collapse;
-  margin: 12px 0 24px;
-}
-
-.operator-table th,
-.operator-table td {
-  text-align: left;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.operator-table th {
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  background: var(--bg-secondary);
-}
-
-.note {
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-  font-style: italic;
-  margin: 8px 0;
-}
-
-.back-link {
-  display: inline-block;
-  margin-top: 32px;
-  color: var(--link-color);
-  text-decoration: none;
-  font-size: 0.9rem;
-}
-.back-link:hover { text-decoration: underline; }
-
-@media (max-width: 700px) {
-  .example-block .example-row {
-    flex-direction: column;
-    gap: 4px;
-  }
-  .example-block code {
-    min-width: 0;
-  }
-  .container { padding: 12px; }
-  code, .keyword-table td:first-child { white-space: normal; }
-  .keyword-table th, .keyword-table td { padding: 6px 4px; }
-  .keyword-table th { text-transform: none; letter-spacing: 0; }
-  .operator-table th, .operator-table td { padding: 6px 8px; }
-}
+/* This page's layout only, in tokens; the parts are components.css's. */
+.help { max-width: 1040px; margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-12); display: grid; gap: var(--space-6); }
+.help h1 { margin: 0; font-size: var(--text-xl); }
+.help .lede { color: var(--text-muted); margin: var(--space-1) 0 0; max-width: 64ch; }
+.find { position: sticky; top: 52px; z-index: 5; background: var(--bg); padding: var(--space-2) 0; }
+.find .field { width: 100%; max-width: 480px; }
+.sec h2 { margin: 0 0 var(--space-2); font-size: var(--text-md); }
+.sec > p { margin: 0 0 var(--space-3); color: var(--text-muted); font-size: var(--text-sm); max-width: 72ch; }
+.terms { display: grid; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.term { display: grid; grid-template-columns: 200px minmax(0, 1fr) minmax(0, 260px); gap: var(--space-1) var(--space-4); padding: var(--space-3); align-items: baseline; }
+.term + .term { border-top: 1px solid var(--border); }
+.term .k { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.term code, .syntax code { font-family: var(--font-mono); font-size: var(--text-sm); }
+.term .k code:first-child { font-weight: var(--weight-strong); color: var(--text); }
+.term .k code + code { color: var(--text-muted); }
+.term .h { font-size: var(--text-sm); }
+.term .ops { color: var(--text-muted); font-size: var(--text-xs); margin-top: 2px; }
+.term .ex { display: flex; flex-wrap: wrap; gap: 4px; }
+.ex a { font-family: var(--font-mono); font-size: var(--text-xs); padding: 2px var(--space-2); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--text); text-decoration: none; white-space: nowrap; }
+@media (hover: hover) { .ex a:hover { background: var(--accent); color: var(--accent-ink); } }
+.term.dead .h { color: var(--text-muted); }
+.syntax { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2) var(--space-6); font-size: var(--text-sm); }
+.syntax div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--space-2); align-items: baseline; }
+.none { color: var(--text-muted); }
+@media (max-width: 799px) { .term { grid-template-columns: minmax(0, 1fr); } .syntax { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 599px) { .help { padding: var(--space-3) var(--space-3) var(--space-12); } .syntax div { grid-template-columns: 120px minmax(0, 1fr); } }
 </style>
 </head>
 <body>
-
-<div class="site-header">
-  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
-  <a href="/collection">Collection</a>
-  <a href="/decks">Decks</a>
-  <a href="/cubes">Cubes</a>
-  <a href="/deck-builder">Build</a>
-  <a href="/binders">Binders</a>
-  <a href="/boxes">Boxes</a>
-  <a href="/sealed">Sealed</a>
-  <a href="/orders">Orders</a>
-  <a href="/sets">Sets</a>
-</div>
-
-<div class="container">
-
-<h2 style="margin-top:16px; border-bottom:none; font-size:1.4rem;">Search Syntax</h2>
-
-<div class="intro">
-  <p>The collection search bar accepts <strong>Scryfall-style query syntax</strong> with additional
-  keywords for collection-specific filtering. You can combine multiple keywords in a single query
-  to narrow results.</p>
-  <p>For the full Scryfall syntax reference, see
-  <a href="https://scryfall.com/docs/syntax" target="_blank" rel="noopener">scryfall.com/docs/syntax</a>.
-  The sections below cover the supported keywords and our collection-specific extensions.</p>
-</div>
-
-<!-- ======================================== -->
-<h2>Standard Scryfall Keywords</h2>
-<p>These keywords follow Scryfall conventions. Brief descriptions and examples are listed here;
-see the Scryfall docs for full details.</p>
-
-<table class="keyword-table">
-  <thead>
-    <tr><th>Keyword</th><th>Description</th><th>Examples</th></tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>Name (bare words)</td>
-      <td>Bare words match card name. Quote multi-word names.</td>
-      <td><code>bolt</code> &nbsp; <code>"Lightning Bolt"</code></td>
-    </tr>
-    <tr>
-      <td><code>!</code></td>
-      <td>Exact name match</td>
-      <td><code>!"Lightning Bolt"</code></td>
-    </tr>
-    <tr>
-      <td><code>c:</code></td>
-      <td>Color (r/w/u/b/g, guild/shard names, colorless, multicolor)</td>
-      <td><code>c:r</code> &nbsp; <code>c:uw</code> &nbsp; <code>c:azorius</code> &nbsp; <code>c>=2</code> &nbsp; <code>c:c</code> &nbsp; <code>c:m</code></td>
-    </tr>
-    <tr>
-      <td><code>id:</code></td>
-      <td>Color identity</td>
-      <td><code>id:rg</code> &nbsp; <code>id:sultai</code></td>
-    </tr>
-    <tr>
-      <td><code>t:</code></td>
-      <td>Type line (creature, legendary, subtypes)</td>
-      <td><code>t:creature</code> &nbsp; <code>t:legendary</code> &nbsp; <code>t:elf</code></td>
-    </tr>
-    <tr>
-      <td><code>o:</code></td>
-      <td>Oracle text contains; <code>%</code> stands for any run of characters</td>
-      <td><code>o:draw</code> &nbsp; <code>o:"enters the battlefield"</code> &nbsp; <code>o:"destroy%creature"</code></td>
-    </tr>
-    <tr>
-      <td><code>olen:</code></td>
-      <td>Length of the oracle text in characters</td>
-      <td><code>olen>120</code></td>
-    </tr>
-    <tr>
-      <td><code>mv:</code> / <code>cmc:</code></td>
-      <td>Mana value (converted mana cost)</td>
-      <td><code>mv:3</code> &nbsp; <code>mv>=5</code> &nbsp; <code>cmc<=2</code></td>
-    </tr>
-    <tr>
-      <td><code>pow:</code> / <code>tou:</code></td>
-      <td>Power and toughness</td>
-      <td><code>pow>=4</code> &nbsp; <code>tou<=2</code> &nbsp; <code>pow:*</code></td>
-    </tr>
-    <tr>
-      <td><code>r:</code></td>
-      <td>Rarity</td>
-      <td><code>r:rare</code> &nbsp; <code>r:m</code> &nbsp; <code>r>=uncommon</code></td>
-    </tr>
-    <tr>
-      <td><code>s:</code></td>
-      <td>Set code</td>
-      <td><code>s:lci</code> &nbsp; <code>s:mh3</code></td>
-    </tr>
-    <tr>
-      <td><code>a:</code></td>
-      <td>Artist name</td>
-      <td><code>a:nielsen</code></td>
-    </tr>
-    <tr>
-      <td><code>ft:</code></td>
-      <td>Flavor text</td>
-      <td><code>ft:dragon</code></td>
-    </tr>
-    <tr>
-      <td><code>kw:</code></td>
-      <td>Keyword abilities</td>
-      <td><code>kw:flying</code> &nbsp; <code>kw:trample</code></td>
-    </tr>
-    <tr>
-      <td><code>f:</code> / <code>banned:</code></td>
-      <td>Format legality</td>
-      <td><code>f:modern</code> &nbsp; <code>f:commander</code> &nbsp; <code>banned:legacy</code></td>
-    </tr>
-    <tr>
-      <td><code>cn:</code></td>
-      <td>Collector number</td>
-      <td><code>cn>=100</code></td>
-    </tr>
-    <tr>
-      <td><code>year:</code></td>
-      <td>Release year</td>
-      <td><code>year:2024</code> &nbsp; <code>year>=2020</code></td>
-    </tr>
-    <tr>
-      <td><code>layout:</code></td>
-      <td>Card layout</td>
-      <td><code>layout:transform</code> &nbsp; <code>layout:adventure</code></td>
-    </tr>
-    <tr>
-      <td><code>m:</code></td>
-      <td>Mana cost (uses mana symbols)</td>
-      <td><code>m:{R}{R}</code></td>
-    </tr>
-    <tr>
-      <td><code>produces:</code></td>
-      <td>Colors of mana the card produces</td>
-      <td><code>produces:g</code></td>
-    </tr>
-    <tr>
-      <td><code>is:</code></td>
-      <td>Card flags and treatments</td>
-      <td><code>is:foil</code> &nbsp; <code>is:nonfoil</code> &nbsp; <code>is:etched</code> &nbsp; <code>is:fullart</code> &nbsp; <code>is:borderless</code> &nbsp; <code>is:showcase</code> &nbsp; <code>is:extendedart</code> &nbsp; <code>is:inverted</code> &nbsp; <code>is:promo</code> &nbsp; <code>is:reserved</code> &nbsp; <code>is:reprint</code> &nbsp; <code>is:commander</code> &nbsp; <code>is:vanilla</code></td>
-    </tr>
-    <tr>
-      <td><code>frame:</code></td>
-      <td>Frame edition or frame effect</td>
-      <td><code>frame:2015</code> &nbsp; <code>frame:1997</code> &nbsp; <code>frame:showcase</code></td>
-    </tr>
-    <tr>
-      <td><code>has:</code></td>
-      <td>Card has a specific property</td>
-      <td><code>has:watermark</code> &nbsp; <code>has:flavor</code></td>
-    </tr>
-  </tbody>
-</table>
-
-
-<!-- ======================================== -->
-<h2>Collection-Specific Extensions</h2>
-<p>These keywords are unique to DeckDumpster and are not part of Scryfall's syntax.
-They filter based on your personal collection data.</p>
-
-<h3>Status</h3>
-<p>Filter cards by their collection status. The default view shows <code>owned</code> and <code>ordered</code> cards.</p>
-<table class="keyword-table">
-  <thead>
-    <tr><th>Query</th><th>Description</th></tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>status:owned</code></td>
-      <td>Cards you currently own (the default filter includes owned + ordered)</td>
-    </tr>
-    <tr>
-      <td><code>status:ordered</code></td>
-      <td>Cards that have been ordered but not yet received</td>
-    </tr>
-    <tr>
-      <td><code>status:sold</code></td>
-      <td>Cards that have been sold</td>
-    </tr>
-    <tr>
-      <td><code>status:traded</code></td>
-      <td>Cards that have been traded away</td>
-    </tr>
-  </tbody>
-</table>
-
-<h3>Date Added</h3>
-<p>Filter by the date a card was added to your collection. All comparisons resolve in your browser's local timezone, so <code>added:today</code> matches the cards you added during <em>your</em> calendar day — not the UTC day.</p>
-<p>Accepted forms:</p>
-<table class="keyword-table">
-  <thead>
-    <tr><th>Query</th><th>Description</th></tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>added:today</code></td>
-      <td>Cards added today (local time)</td>
-    </tr>
-    <tr>
-      <td><code>added:yesterday</code></td>
-      <td>Cards added yesterday (local time)</td>
-    </tr>
-    <tr>
-      <td><code>added>=7d</code></td>
-      <td>Cards added in the last 7 days (also <code>Nw</code>, <code>Nm</code>, <code>Ny</code>)</td>
-    </tr>
-    <tr>
-      <td><code>added:2024</code></td>
-      <td>Cards added at any point in 2024</td>
-    </tr>
-    <tr>
-      <td><code>added:2024-03</code></td>
-      <td>Cards added in March 2024</td>
-    </tr>
-    <tr>
-      <td><code>added>=2024-01-01</code></td>
-      <td>Cards added on or after January 1, 2024</td>
-    </tr>
-    <tr>
-      <td><code>added<=2025-12-31</code></td>
-      <td>Cards added on or before December 31, 2025 (inclusive)</td>
-    </tr>
-    <tr>
-      <td><code>added>2024-01-15</code></td>
-      <td>Cards added strictly after January 15 (i.e. from the 16th onward)</td>
-    </tr>
-  </tbody>
-</table>
-
-<h3>Price</h3>
-<p>Filter by the card's current market price in USD.</p>
-<table class="keyword-table">
-  <thead>
-    <tr><th>Query</th><th>Description</th></tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>price>=5.00</code></td>
-      <td>Cards worth $5 or more</td>
-    </tr>
-    <tr>
-      <td><code>price<=1.00</code></td>
-      <td>Cards worth $1 or less</td>
-    </tr>
-  </tbody>
-</table>
-
-<h3>Deck and Binder Assignment</h3>
-<p>Filter cards based on their deck or binder assignment. Supports name matching and wildcards.</p>
-<table class="keyword-table">
-  <thead>
-    <tr><th>Query</th><th>Description</th></tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>deck:"Mono Red"</code></td>
-      <td>Cards in the deck named "Mono Red"</td>
-    </tr>
-    <tr>
-      <td><code>deck:*</code></td>
-      <td>Cards in any deck</td>
-    </tr>
-    <tr>
-      <td><code>deck!=*</code></td>
-      <td>Cards not in any deck</td>
-    </tr>
-    <tr>
-      <td><code>binder:"Trade"</code></td>
-      <td>Cards in the binder named "Trade"</td>
-    </tr>
-    <tr>
-      <td><code>binder:*</code></td>
-      <td>Cards in any binder</td>
-    </tr>
-    <tr>
-      <td><code>binder!=*</code></td>
-      <td>Cards not in any binder</td>
-    </tr>
-    <tr>
-      <td><code>box:"Bulk"</code></td>
-      <td>Cards in the box with "Bulk" in its name</td>
-    </tr>
-    <tr>
-      <td><code>box:*</code> / <code>box!=*</code></td>
-      <td>Cards in any box, or in none</td>
-    </tr>
-    <tr>
-      <td><code>cube:"Legacy"</code> / <code>cube:3</code></td>
-      <td>Copies held by the cube with "Legacy" in its name, or by the cube with id 3</td>
-    </tr>
-    <tr>
-      <td><code>cube:*</code> / <code>cube!=*</code></td>
-      <td>Copies held by any cube, or by none</td>
-    </tr>
-  </tbody>
-</table>
-
-<h3>Collection Flags</h3>
-<p>Shorthand flags for common collection queries.</p>
-<table class="keyword-table">
-  <thead>
-    <tr><th>Query</th><th>Description</th></tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>is:unassigned</code></td>
-      <td>Cards not in any deck, cube, binder or box</td>
-    </tr>
-    <tr>
-      <td><code>is:decked</code></td>
-      <td>Cards in any deck (same as <code>deck:*</code>)</td>
-    </tr>
-    <tr>
-      <td><code>is:bindered</code></td>
-      <td>Cards in any binder (same as <code>binder:*</code>)</td>
-    </tr>
-    <tr>
-      <td><code>is:cubed</code></td>
-      <td>Copies held by a cube (same as <code>cube:*</code>)</td>
-    </tr>
-    <tr>
-      <td><code>is:wanted</code></td>
-      <td>Cards on your unfulfilled wishlist</td>
-    </tr>
-    <tr>
-      <td><code>is:unowned</code></td>
-      <td>Cards in the local database that you don't own yet. Useful for finding a printing to add from its modal or detail page (e.g. <code>is:unowned "Lightning Bolt"</code>).</td>
-    </tr>
-  </tbody>
-</table>
-
-<h3>Sorting</h3>
-<p>Control the sort order of results. These can be combined with any other query.</p>
-<table class="keyword-table">
-  <thead>
-    <tr><th>Query</th><th>Description</th></tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>order:name</code></td>
-      <td>Sort by card name</td>
-    </tr>
-    <tr>
-      <td><code>order:price</code></td>
-      <td>Sort by current market price</td>
-    </tr>
-    <tr>
-      <td><code>order:added</code></td>
-      <td>Sort by date added to collection</td>
-    </tr>
-    <tr>
-      <td><code>order:cmc</code></td>
-      <td>Sort by mana value</td>
-    </tr>
-    <tr>
-      <td><code>order:rarity</code></td>
-      <td>Sort by rarity</td>
-    </tr>
-    <tr>
-      <td><code>direction:asc</code></td>
-      <td>Sort ascending (A-Z, low to high)</td>
-    </tr>
-    <tr>
-      <td><code>direction:desc</code></td>
-      <td>Sort descending (Z-A, high to low)</td>
-    </tr>
-  </tbody>
-</table>
-
-
-<!-- ======================================== -->
-<h2>Boolean Logic</h2>
-<p>Combine multiple conditions using boolean operators.</p>
-
-<table class="keyword-table">
-  <thead>
-    <tr><th>Operator</th><th>Usage</th><th>Example</th></tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>AND (implicit)</td>
-      <td>Space-separated terms are ANDed together</td>
-      <td><code>c:r t:creature</code> &mdash; red creatures</td>
-    </tr>
-    <tr>
-      <td>OR</td>
-      <td>Use <code>or</code> between terms</td>
-      <td><code>c:r or c:g</code> &mdash; red or green cards</td>
-    </tr>
-    <tr>
-      <td>NOT</td>
-      <td>Prefix a term with <code>-</code></td>
-      <td><code>-c:b</code> &mdash; not black</td>
-    </tr>
-    <tr>
-      <td>Grouping</td>
-      <td>Use parentheses to group conditions</td>
-      <td><code>(c:r or c:g) t:creature</code> &mdash; red or green creatures</td>
-    </tr>
-    <tr>
-      <td>Negated group</td>
-      <td>Prefix a group with <code>-</code></td>
-      <td><code>-(c:r or c:g)</code> &mdash; neither red nor green</td>
-    </tr>
-  </tbody>
-</table>
-
-
-<!-- ======================================== -->
-<h2>Operators</h2>
-
-<table class="operator-table">
-  <thead>
-    <tr><th>Operator</th><th>Meaning</th></tr>
-  </thead>
-  <tbody>
-    <tr><td><code>:</code></td><td>Default &mdash; contains or has</td></tr>
-    <tr><td><code>=</code></td><td>Exact match</td></tr>
-    <tr><td><code>!=</code></td><td>Not equal</td></tr>
-    <tr><td><code>&lt;</code></td><td>Less than</td></tr>
-    <tr><td><code>&gt;</code></td><td>Greater than</td></tr>
-    <tr><td><code>&lt;=</code></td><td>Less than or equal</td></tr>
-    <tr><td><code>&gt;=</code></td><td>Greater than or equal</td></tr>
-  </tbody>
-</table>
-
-
-<!-- ======================================== -->
-<h2>Example Queries</h2>
-
-<div class="example-block">
-  <div class="example-row">
-    <code>t:creature c:r mv>=3</code>
-    <span class="example-desc">Red creatures with mana value 3 or higher</span>
-  </div>
-  <div class="example-row">
-    <code>is:foil r:mythic</code>
-    <span class="example-desc">Foil mythic rares in your collection</span>
-  </div>
-  <div class="example-row">
-    <code>s:lci r>=rare</code>
-    <span class="example-desc">Rares and mythics from Lost Caverns of Ixalan</span>
-  </div>
-  <div class="example-row">
-    <code>o:draw -c:b</code>
-    <span class="example-desc">Cards with "draw" in their text that are not black</span>
-  </div>
-  <div class="example-row">
-    <code>deck:* is:foil</code>
-    <span class="example-desc">All foil cards currently assigned to any deck</span>
-  </div>
-  <div class="example-row">
-    <code>is:unassigned added>=2024-01-01</code>
-    <span class="example-desc">Recently added cards not yet assigned to a deck, binder or box</span>
-  </div>
-  <div class="example-row">
-    <code>status:ordered</code>
-    <span class="example-desc">Cards that have been ordered but not yet received</span>
-  </div>
-  <div class="example-row">
-    <code>price>=10 order:price direction:desc</code>
-    <span class="example-desc">Cards worth $10 or more, sorted by price descending</span>
-  </div>
-</div>
-
-<a class="back-link" href="/collection">&larr; Back to Collection</a>
-
-</div>
-
-<script src="/static/shared.js"></script>
+<div class="site"></div>
+<main class="help">
+  <div><h1>Searching your cards</h1><p class="lede">Every list of cards has one search box, and it is the only filter. A search is a few terms with spaces between them; a card must match all of them. Most terms are Scryfall’s; a few are the collection’s own.</p></div>
+  <div class="find"><input class="field" id="find" placeholder="Find a term (e.g. price, deck, foil)" aria-label="Find a term"></div>
+  <section class="sec" id="syntax"><h2>Putting terms together</h2>
+    <div class="syntax">
+      <div><code>t:goblin c:r</code><span>Both: a red goblin. A space means and.</span></div>
+      <div><code>t:goblin or t:elf</code><span>Either one.</span></div>
+      <div><code>-t:creature</code><span>A minus before a term leaves those cards out.</span></div>
+      <div><code>c:r (t:goblin or t:elf)</code><span>Parentheses group terms.</span></div>
+      <div><code>o:"draw a card"</code><span>Quotes keep words together.</span></div>
+      <div><code>!"Lightning Bolt"</code><span>An exact card name.</span></div>
+      <div><code>mv&gt;=4 price&lt;1</code><span>Numbers take <code>=</code> <code>!=</code> <code>&lt;</code> <code>&gt;</code> <code>&lt;=</code> <code>&gt;=</code>; <code>:</code> means equals.</span></div>
+      <div><code>bolt</code><span>A bare word searches the name.</span></div>
+    </div></section>
+  <div id="groups"></div>
+</main>
+<script src="/static/components.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = DD.esc;
+// The groups the page shows the registry in, and examples for each term (the registry's own, where its help gives one).
+const GROUPS = [
+  ['The card', 'What is printed on it.', ['type', 'oracle', 'fulloracle', 'oracle_length', 'color', 'color_identity', 'mana', 'mana_value', 'power', 'toughness', 'powtou', 'loyalty', 'keyword', 'produces', 'flavor', 'artist', 'watermark']],
+  ['The printing', 'Which set and which version.', ['set', 'set_type', 'collector_number', 'rarity', 'year', 'frame', 'layout', 'is_flag', 'not_flag', 'has_flag']],
+  ['Formats', 'Where it can be played.', ['format', 'banned', 'restricted']],
+  ['Your collection', 'Terms only deckdumpster has: a copy’s standing, when you added it, what it is worth and where it is.', ['status', 'added', 'price', 'deck', 'binder', 'box', 'cube']],
+  ['Sorting', 'Terms that order the results rather than choose them.', ['order', 'direction']],
+  ['Accepted, but match nothing', 'Scryfall has these; deckdumpster reads them without an error and finds no cards.', ['block', 'date', 'unique']]];
+const EX = {
+  type: ['t:legendary', 't:goblin'], oracle: ['o:"draw a card"', 'o:"destroy%creature"'], fulloracle: ['fo:treasure'], oracle_length: ['olen>120'],
+  color: ['c:r', 'c:boros', 'c>=wu', 'c:colorless'], color_identity: ['id<=br', 'ci:esper'], mana: ['m:{R}{R}'], mana_value: ['mv=3', 'mv>=6'],
+  power: ['pow>=4'], toughness: ['tou<=2'], powtou: ['pt>=10'], loyalty: ['loy>=5'], keyword: ['kw:flying'], produces: ['produces:g'], flavor: ['ft:goblin'], artist: ['a:"rebecca guay"'], watermark: ['wm:set'],
+  set: ['s:isd', 's:fin'], set_type: ['st:commander', 'st:masters'], collector_number: ['cn<=100'], rarity: ['r:m', 'r>=uncommon'], year: ['year=2011', 'year>=2024'], frame: ['frame:2015', 'frame:1997', 'frame:showcase'], layout: ['layout:transform', 'layout:adventure'],
+  is_flag: ['is:foil', 'is:borderless', 'is:commander', 'is:unassigned', 'is:decked', 'is:cubed', 'is:wanted', 'is:unowned',
+    'is:bindered', 'is:nonfoil', 'is:etched', 'is:fullart', 'is:showcase', 'is:extendedart', 'is:inverted', 'is:promo', 'is:reserved', 'is:reprint', 'is:vanilla'], not_flag: ['not:foil'], has_flag: ['has:watermark', 'has:flavor'],
+  format: ['f:commander', 'f:modern'], banned: ['banned:legacy'], restricted: ['restricted:vintage'],
+  status: ['status:ordered', 'status:sold'], added: ['added:today', 'added:7d', 'added>=2026-11'], price: ['price>=5', 'price<0.25'], deck: ['deck:*', 'deck!=*', 'deck:"Blight Curse"'], binder: ['binder:*', 'binder!=*'], box: ['box:*', 'box!=*'], cube: ['cube:*', 'cube:1'],
+  order: ['order:price', 'order:added'], direction: ['order:price direction:desc'], block: [], date: [], unique: [] };
+const OPS = { ':': ':', '=': '=', '!=': '≠', '<': '<', '>': '>', '<=': '≤', '>=': '≥' };
+// The server writes its own search registry here, the one `query_help` answers with.
+const terms = /*INIT_DATA*/;
+const by = Object.fromEntries(terms.map(t => [t.canonical, t]));
+// A term the registry has and no group names still shows, under its own heading: the page never drops one.
+const named = new Set(GROUPS.flatMap(g => g[2])), rest = terms.filter(t => !named.has(t.canonical)).map(t => t.canonical);
+const groups = rest.length ? [...GROUPS, ['Other terms', '', rest]] : GROUPS;
+const termHtml = t => {
+  const al = [...t.aliases].sort((a, b) => a.length - b.length);
+  return `<div class="term${/matches nothing/.test(t.help) ? ' dead' : ''}" data-text="${esc([...t.aliases, t.canonical, t.help].join(' ').toLowerCase())}">
+    <div><div class="k">${al.map(a => `<code>${esc(a)}:</code>`).join('')}</div><div class="ops">${t.operators.map(o => OPS[o]).join(' ')}</div></div>
+    <div class="h">${esc(t.help)}</div>
+    <div class="ex">${(EX[t.canonical] || []).map(x => `<a href="/collection?q=${encodeURIComponent(x)}" title="Search the collection for ${esc(x)}">${esc(x)}</a>`).join('')}</div></div>`;
+};
+$('groups').innerHTML = groups.map(([h, p, keys]) => `<section class="sec" data-sec><h2>${esc(h)}</h2>${p ? `<p>${esc(p)}</p>` : ''}<div class="terms">${keys.map(k => by[k]).filter(Boolean).map(termHtml).join('')}</div></section>`).join('')
+  + `<p class="none" id="none" hidden>No term matches. The box at the top of a card list takes a card’s name as a bare word.</p>`;
+$('find').oninput = e => {
+  const q = e.target.value.trim().toLowerCase();
+  document.querySelectorAll('.term').forEach(t => t.hidden = q && !t.dataset.text.includes(q));
+  document.querySelectorAll('[data-sec]').forEach(s => s.hidden = ![...s.querySelectorAll('.term')].some(t => !t.hidden));
+  $('syntax').hidden = !!q; $('none').hidden = !q || document.querySelector('.term:not([hidden])');
+};
+</script>
 </body>
 </html>

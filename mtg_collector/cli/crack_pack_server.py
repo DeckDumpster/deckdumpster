@@ -45,6 +45,7 @@ from mtg_collector.http_cache import (
     negotiate_gzip,
     parse_range,
 )
+from mtg_collector.search.keywords import load_keywords
 from mtg_collector.services import ingest
 from mtg_collector.services.pack_generator import PackGenerator, UnknownSheet, ck_url_for
 from mtg_collector.services.sealed import JUMPSTART_TYPES
@@ -3380,6 +3381,10 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         data = DeckRepository(conn).list_all()
         conn.close()
         return data
+
+    def _search_help_init_data(self):
+        """The search registry `query_help` answers with, read as the page is served."""
+        return load_keywords()
 
     def _api_sets(self):
         """Sets that have MTGJSON **booster data** — not every set that exists.

@@ -29,7 +29,7 @@ class PageRoute:
     template: str
     parametrized: bool = False
     #: Handler method name whose return value is spliced into the page as
-    #: /*INIT_DATA*/ (see `_serve_static_with_data`). Only `/decks` uses it.
+    #: /*INIT_DATA*/ (see `_serve_static_with_data`).
     init_data: str | None = None
 
 
@@ -55,7 +55,7 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/boxes", "boxes.html"),
     # /boxes/:id → one box's copies (JS reads pathname)
     PageRoute("/boxes/", "box.html", parametrized=True),
-    PageRoute("/search-help", "search-help.html"),
+    PageRoute("/search-help", "search-help.html", init_data="_search_help_init_data"),
     PageRoute("/set-value", "set_value.html"),
     PageRoute("/sets", "sets.html"),
     # /sets/:set_code → the binder grid. The set code is read from the
