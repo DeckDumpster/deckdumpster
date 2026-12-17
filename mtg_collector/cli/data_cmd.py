@@ -1,6 +1,7 @@
 """Data management commands: mtg data fetch / import-prices / check-prices"""
 
 import gzip
+import itertools
 import json
 import os
 import re
@@ -10,8 +11,9 @@ import sys
 import time
 import urllib.error
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from mtg_collector.db.connection import get_shared_write_path
 from mtg_collector.jsonstream import iter_object_members
@@ -26,6 +28,8 @@ def _download(url: str, dest: Path, *, source: str, dataset: str):
 _IMPORT_BATCH = 50_000
 MTGJSON_URL = "https://mtgjson.com/api/v5/AllPrintings.json.gz"
 MTGJSON_PRICES_URL = "https://mtgjson.com/api/v5/AllPricesToday.json.gz"
+# The past 90 days of prices, same shape as AllPricesToday.
+MTGJSON_PRICE_HISTORY_URL = "https://mtgjson.com/api/v5/AllPrices.json.gz"
 MTGJSON_META_URL = "https://mtgjson.com/api/v5/Meta.json"
 
 # Variant-suffix patterns for grouping sibling jumpstart-style decks:
@@ -162,6 +166,19 @@ def register(subparsers):
         help="Import downloaded EDHREC data into SQLite",
     )
 
+    backfill_parser = data_sub.add_parser(
+        "price-backfill",
+        help="One-time: fill the days the served catalogue's prices table lacks",
+    )
+    backfill_parser.add_argument(
+        "--since", required=True, type=date.fromisoformat,
+        help="First day (YYYY-MM-DD) the price series is to be complete from",
+    )
+    backfill_parser.add_argument(
+        "--retired-db", required=True,
+        help="The retired database to copy days from",
+    )
+
     for lake_cmd, lake_help in (
         ("lake-build", "Append new price days to the Iceberg price tables"),
         ("lake-check-age", "Exit 1 if an Iceberg price table's newest day is stale"),
@@ -274,6 +291,8 @@ def _run(args):
         from mtg_collector.db.connection import get_db_path
         db_path = get_db_path(getattr(args, "db_path", None))
         import_edhrec(db_path)
+    elif args.data_command == "price-backfill":
+        price_backfill(since=args.since, retired_db=args.retired_db)
     elif args.data_command in (
         "lake-build", "lake-check-age", "lake-verify", "lake-guard-selftest",
     ):
@@ -303,7 +322,7 @@ def _run(args):
         db_path = get_db_path(getattr(args, "db_path", None))
         derive_catalog(db_path, raw_root=args.raw_root, run_id=args.run)
     else:
-        print("Usage: mtg data {land|derive|fetch|fetch-prices|rebuild-growth|import|import-prices|check-prices|fetch-sealed-prices|import-sealed-products|fetch-edhrec|import-edhrec|lake-build|lake-check-age|lake-verify|lake-guard-selftest|backfill-sets|check-catalog|refresh-catalog|export-price-history} [options]")
+        print("Usage: mtg data {land|derive|fetch|fetch-prices|rebuild-growth|import|import-prices|check-prices|fetch-sealed-prices|import-sealed-products|fetch-edhrec|import-edhrec|lake-build|lake-check-age|lake-verify|lake-guard-selftest|backfill-sets|check-catalog|refresh-catalog|export-price-history|price-backfill} [options]")
 
 
 def _lake_command(command: str) -> int:
@@ -1169,6 +1188,199 @@ def _ensure_uuid_map(conn: sqlite3.Connection):
     print(f"  UUID map populated: {total} entries")
 
 
+def _card_price_rows(set_code: str, collector_number: str, card_prices: dict):
+    """The `prices` rows one MTGJSON price entry holds, for every date in it.
+
+    Card Kingdom: buylist (what CK pays) and retail.  TCGplayer: retail.
+    """
+    paper = card_prices.get("paper", {})
+    for source, categories in (
+        ("cardkingdom", (("buylist", "buylist_"), ("retail", ""))),
+        ("tcgplayer", (("retail", ""),)),
+    ):
+        provider = paper.get(source, {})
+        for category, type_prefix in categories:
+            for price_type in ("normal", "foil"):
+                for day, price in provider.get(category, {}).get(price_type, {}).items():
+                    if price is not None:
+                        yield (set_code, collector_number, source,
+                               f"{type_prefix}{price_type}", float(price), day)
+
+
+def _commit_price_day(conn: sqlite3.Connection, day: str, source_file: str, insert_sql: str, rows) -> int:
+    """One day's rows and its fetch-log row, committed together.  `rows` feeds
+    `insert_sql`.  The log row is also what marks the growth series stale."""
+    with conn:
+        n = conn.executemany(insert_sql, rows).rowcount
+        conn.execute(
+            "INSERT INTO price_fetch_log (fetched_at, source_file, dates_imported, rows_inserted) "
+            "VALUES (?, ?, ?, ?)",
+            (now_iso(), source_file, json.dumps([day]), n),
+        )
+    return n
+
+
+_INSERT_PRICE = (
+    "INSERT INTO prices (set_code, collector_number, source, price_type, price, observed_at) "
+    "VALUES (?, ?, ?, ?, ?, ?)"
+)
+
+
+def import_price_history(conn: sqlite3.Connection, days: list[str]) -> dict[str, int]:
+    """Import `days`, and no other day, from MTGJSON's price history.
+
+    Returns the rows written per day; a day the history does not hold is absent
+    and nothing is written for it.
+    """
+    _ensure_uuid_map(conn)
+    uuid_map = {
+        r[0]: (r[1], r[2])
+        for r in conn.execute("SELECT uuid, set_code, collector_number FROM mtgjson_uuid_map")
+    }
+    if not uuid_map:
+        # Nothing would map, and every day would read as one the history lacks.
+        raise RuntimeError("mtgjson_uuid_map is empty; run `mtg data import` first")
+
+    gz_path = get_mtgc_home() / "AllPrices.json.gz"
+    print(f"Downloading {MTGJSON_PRICE_HISTORY_URL} ...")
+    _download(MTGJSON_PRICE_HISTORY_URL, gz_path, source="mtgjson", dataset="allprices")
+
+    # Staged on disk: the days asked for are millions of rows.
+    conn.execute("CREATE TEMP TABLE price_history AS SELECT * FROM prices LIMIT 0")
+    stage_sql = (
+        "INSERT INTO temp.price_history (set_code, collector_number, source, price_type, price, observed_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    wanted = set(days)
+    buf = []
+    with gzip.open(gz_path, "rt") as f:
+        for uuid, card_prices in iter_object_members(f, "data"):
+            if uuid not in uuid_map:
+                continue
+            buf.extend(r for r in _card_price_rows(*uuid_map[uuid], card_prices) if r[-1] in wanted)
+            if len(buf) >= _IMPORT_BATCH:
+                conn.executemany(stage_sql, buf)
+                buf = []
+    conn.executemany(stage_sql, buf)
+    conn.execute("CREATE INDEX temp.price_history_day ON price_history(observed_at)")
+    conn.commit()
+    gz_path.unlink()
+
+    written = {}
+    for day in days:
+        if conn.execute("SELECT 1 FROM temp.price_history WHERE observed_at = ?", (day,)).fetchone():
+            # OR IGNORE, as import_prices: two uuids (faces) can share a collector number.
+            written[day] = _commit_price_day(
+                conn, day, MTGJSON_PRICE_HISTORY_URL,
+                "INSERT OR IGNORE INTO prices (set_code, collector_number, source, price_type, price, observed_at) "
+                "SELECT set_code, collector_number, source, price_type, price, observed_at "
+                "FROM temp.price_history WHERE observed_at = ?",
+                [(day,)],
+            )
+    conn.execute("DROP TABLE temp.price_history")
+    return written
+
+
+def price_backfill(*, since: date, retired_db: str):
+    """Fill the days from `since` that the served catalogue's `prices` lacks.
+
+    Each day comes from the first of the retired database, the lake and MTGJSON's
+    history that holds it.  A day none holds is recorded as lost and stays so.
+    """
+    from pyiceberg.expressions import EqualTo
+
+    from mtg_collector.db.connection import get_shared_db_path
+    from mtg_collector.db.schema import init_db, refresh_latest_prices
+    from mtg_collector.lake import iceberg_prices as lake
+
+    missing = [k for k in ("MTGC_LAKE_CATALOG", "MTGC_LAKE_WAREHOUSE") if not os.environ.get(k)]
+    shared = get_shared_db_path()
+    if not shared:
+        missing.append("MTGC_SHARED_DB")
+    if missing:
+        sys.exit(f"price-backfill: unset or missing: {', '.join(missing)}")
+    if not os.path.isfile(retired_db):
+        sys.exit(f"price-backfill: no retired database at {retired_db}")
+
+    retired = sqlite3.connect(f"file:{quote(os.path.abspath(retired_db))}?mode=ro", uri=True)
+    table = lake.open_catalog(
+        os.environ["MTGC_LAKE_CATALOG"], os.environ["MTGC_LAKE_WAREHOUSE"]
+    ).load_table(lake.PRICES)
+    lake_days = lake.lake_dates(table)
+
+    conn = sqlite3.connect(shared, timeout=60)
+    init_db(conn)
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO price_history_floor (id, since) VALUES (1, ?)",
+            (since.isoformat(),),
+        )
+
+    newest = conn.execute("SELECT MAX(observed_at) FROM prices").fetchone()[0]
+    if newest is None:
+        sys.exit(f"price-backfill: {shared} holds no prices at all")
+    held = {r[0] for r in conn.execute("SELECT DISTINCT observed_at FROM prices")}
+    lost = {r[0] for r in conn.execute("SELECT observed_date FROM price_lost_days")}
+    span = (date.fromisoformat(newest) - since).days
+    days = [(since + timedelta(days=i)).isoformat() for i in range(span + 1)]
+
+    def report(day: str, source: str, rows: int):
+        print(f"{day}  {source}  {rows} rows", flush=True)
+
+    upstream = []
+    for day in (d for d in days if d not in held):
+        if day in lost:
+            report(day, "lost", 0)
+            continue
+        try:
+            found = retired.execute(
+                "SELECT set_code, collector_number, source, price_type, price, observed_at "
+                "FROM prices WHERE observed_at = ?",
+                (day,),
+            )
+            first = found.fetchone()
+            if first:
+                rows = itertools.chain([first], found)
+                report(day, "retired database",
+                       _commit_price_day(conn, day, retired_db, _INSERT_PRICE, rows))
+            elif day in lake_days:
+                batches = table.scan(row_filter=EqualTo("observed_date", day)).to_arrow_batch_reader()
+                rows = (
+                    (r["set_code"], r["collector_number"], r["source"], r["price_type"],
+                     r["price_cents"] / 100, day)
+                    for batch in batches for r in batch.to_pylist()
+                )
+                report(day, "lake",
+                       _commit_price_day(conn, day, lake.PRICES, _INSERT_PRICE, rows))
+            else:
+                upstream.append(day)
+        except Exception:
+            print(f"{day}  FAILED", file=sys.stderr)
+            raise
+
+    if upstream:
+        try:
+            written = import_price_history(conn, upstream)
+        except Exception:
+            print(f"FAILED importing the upstream history for: {', '.join(upstream)}", file=sys.stderr)
+            raise
+        for day in upstream:
+            if day in written:
+                report(day, "upstream history", written[day])
+                continue
+            with conn:
+                conn.execute(
+                    "INSERT INTO price_lost_days (observed_date, recorded_at) VALUES (?, ?)",
+                    (day, now_iso()),
+                )
+            report(day, "lost", 0)
+
+    with conn:
+        refresh_latest_prices(conn)
+    conn.close()
+    retired.close()
+
+
 def import_prices(db_path: str):
     """Import AllPricesToday.json into SQLite prices table."""
     from mtg_collector.db.schema import init_db
@@ -1205,12 +1417,6 @@ def import_prices(db_path: str):
         "VALUES (?, ?, ?, ?, ?, ?)"
     )
 
-    # Provider name mapping: MTGJSON key → our source name
-    provider_map = {
-        "cardkingdom": "cardkingdom",
-        "tcgplayer": "tcgplayer",
-    }
-
     with open(prices_path) as f:
         for uuid, card_prices in iter_object_members(f, "data"):
             uuid_total += 1
@@ -1221,27 +1427,9 @@ def import_prices(db_path: str):
             uuid_mapped += 1
             set_code, collector_number = mapping
 
-            paper = card_prices.get("paper", {})
-            for provider_key, source_name in provider_map.items():
-                prov = paper.get(provider_key, {})
-                # CK: import buylist (what CK will pay you) + retail (fallback)
-                # TCG: import retail prices (what you'd pay)
-                price_categories = (
-                    [("buylist", "buylist_"), ("retail", "")]
-                    if provider_key == "cardkingdom"
-                    else [("retail", "")]
-                )
-                for category, type_prefix in price_categories:
-                    cat_data = prov.get(category, {})
-                    for price_type in ("normal", "foil"):
-                        prices_by_date = cat_data.get(price_type, {})
-                        for date_str, price_val in prices_by_date.items():
-                            if price_val is not None:
-                                price_rows.append((
-                                    set_code, collector_number, source_name,
-                                    f"{type_prefix}{price_type}", float(price_val), date_str,
-                                ))
-                                dates_seen.add(date_str)
+            for row in _card_price_rows(set_code, collector_number, card_prices):
+                price_rows.append(row)
+                dates_seen.add(row[-1])
 
             if len(price_rows) >= _IMPORT_BATCH:
                 conn.executemany(insert_sql, price_rows)

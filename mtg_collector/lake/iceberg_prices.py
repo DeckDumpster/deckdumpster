@@ -144,7 +144,7 @@ def _arrow(columns, rows, table):
     )
 
 
-def _lake_dates(table) -> set[str]:
+def lake_dates(table) -> set[str]:
     dates = set()
     for batch in table.scan(selected_fields=("observed_date",)).to_arrow_batch_reader():
         dates.update(batch.column("observed_date").unique().to_pylist())
@@ -180,7 +180,7 @@ def build(conn: sqlite3.Connection, catalog) -> dict[str, int]:
         ("sealed_prices", sealed, "sealed_prices", SEALED_COLUMNS, iter_sealed_rows),
     ):
         n = 0
-        for day in sorted(_sqlite_dates(conn, which) - _lake_dates(table)):
+        for day in sorted(_sqlite_dates(conn, which) - lake_dates(table)):
             for chunk in _day_batches(fetch(conn, [day])):
                 table.append(_arrow(columns, chunk, table))
                 n += len(chunk)
@@ -189,7 +189,7 @@ def build(conn: sqlite3.Connection, catalog) -> dict[str, int]:
 
 
 def newest_date(table) -> str | None:
-    dates = _lake_dates(table)
+    dates = lake_dates(table)
     return max(dates) if dates else None
 
 
