@@ -1,7 +1,7 @@
 """The cube page: its header, search, three views, editing mode, Take, Release and Buy missing.
 
 Tier 1 -- the real `cube.html` / `cube.js` in Chromium with `/api/cubes/7`
-answered by `page.route`, as `test_set_browse_tile_number.py` does.
+answered by `page.route`, as `test_set_page.py` does.
 
 To run: uv run pytest tests/test_cube_page.py -v
 """
@@ -859,6 +859,16 @@ def test_the_cubes_page_shows_one_deck_card_tile_per_cube_with_its_stats(browser
     assert p.locator(".deck-card .meta").inner_text() == "d"
     assert p.locator(".deck-card .stats").inner_text().split() == [
         "3", "cards", "0", "held", "2", "to", "buy", "$1,234.50", "Pack", "A"]
+    ctx.close()
+
+
+def test_a_set_pages_link_opens_new_cube_on_that_sets_rule(browser):
+    ctx, p = _cubes_page(browser)
+    p.goto("https://cube.test/cubes?set=isd")
+
+    assert p.locator("#cube-modal.active").is_visible()
+    assert p.locator("#nc-mode-rule").is_checked()
+    assert p.input_value("#nc-set") == "isd"
     ctx.close()
 
 

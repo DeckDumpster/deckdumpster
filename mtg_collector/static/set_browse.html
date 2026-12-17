@@ -2,695 +2,523 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Browse Set</title>
+<title>Set — deckdumpster</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
 <link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
-<link rel="stylesheet" href="/static/site-header.css">
-<link rel="stylesheet" href="/static/shared.css">
-<link rel="stylesheet" href="/static/shared-card-tile.css">
-<link rel="stylesheet" href="/static/shared-card-modal.css">
-<link rel="stylesheet" href="/static/shared-add-copy.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-
-body {
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  min-height: 100vh;
-}
-
-/* This page's own bar under the site header: breadcrumb, set title, meters,
-   controls. */
-.page-bar {
-  background: #16213e;
-  padding: 16px 24px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  border-bottom: 2px solid #0f3460;
-}
-
-/* Back to the set list — the parent of one binder page, and where you go
-   after reconciling it. */
-.breadcrumb a {
-  color: #7ec8e3;
-  text-decoration: none;
-  font-size: 0.85rem;
-  white-space: nowrap;
-}
-
-.breadcrumb a:hover { text-decoration: underline; }
-
-.page-bar h2 {
-  font-size: 1.3rem;
-  color: #e94560;
-  white-space: nowrap;
-}
-
-.page-bar h2 .set-code {
-  color: #888;
-  font-size: 0.9rem;
-  font-weight: 400;
-  margin-left: 6px;
-}
-
-/* --- Completion meters ------------------------------------------------ */
-
-/* Two, both counting printings, both computed before q/filter — with base
-   completion alone the header would read 309/311 while 599 tiles are on
-   screen, and the extended printings would be counted by nothing. */
-.meters {
-  display: flex;
-  gap: 18px;
-  flex-wrap: wrap;
-}
-
-.meter {
-  min-width: 150px;
-}
-
-.meter-label {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 0.75rem;
-  color: #888;
-  margin-bottom: 3px;
-}
-
-.meter-label .count {
-  color: #e0e0e0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.meter-bar {
-  height: 6px;
-  border-radius: 3px;
-  background: #0f3460;
-  overflow: hidden;
-}
-
-.meter-fill {
-  height: 100%;
-  background: #e94560;
-  width: 0;
-}
-
-/* A set no source reports a base size for gets no bar at all, rather than
-   0/0 rendered as NaN%. */
-.meter.hidden { display: none; }
-
-/* --- Controls --------------------------------------------------------- */
-
-.controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-select, button, input[type="search"] {
-  padding: 8px 14px;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-  background: #1a1a2e;
-  color: #e0e0e0;
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-
-select:focus, button:focus, input[type="search"]:focus { outline: 2px solid #e94560; }
-
-input[type="search"] {
-  width: 200px;
-  cursor: text;
-}
-
-button.toggle {
-  background: #1a1a2e;
-  border-color: #0f3460;
-  color: #888;
-  font-weight: 600;
-}
-button.toggle:hover { border-color: #e94560; color: #e0e0e0; }
-button.toggle.on {
-  background: #e94560;
-  border-color: #e94560;
-  color: #fff;
-}
-
-.pill-group {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.col-controls {
-  display: flex;
-  align-items: center;
-  gap: 0;
-}
-.col-btn {
-  width: 28px; height: 28px;
-  border: 1px solid #0f3460;
-  background: #16213e;
-  color: #888;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  user-select: none;
-  padding: 0;
-}
-.col-btn:first-child { border-radius: 6px 0 0 6px; }
-.col-btn:last-child { border-radius: 0 6px 6px 0; }
-.col-btn + .col-btn { border-left: none; }
-.col-btn:hover { border-color: #e94560; color: #e0e0e0; }
-.col-btn:disabled { opacity: 0.3; cursor: not-allowed; }
-.col-count {
-  width: 28px; height: 28px;
-  border: 1px solid #0f3460; border-left: none; border-right: none;
-  background: #16213e;
-  color: #e0e0e0;
-  font-size: 0.8rem;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Appears with the first add that lands, not on page load — before that there
-   is no batch to review. */
-#batch-link {
-  font-size: 0.8rem;
-  color: #e94560;
-  text-decoration: none;
-  border: 1px solid #0f3460;
-  border-radius: 6px;
-  padding: 6px 12px;
-  white-space: nowrap;
-  margin-left: auto;
-}
-#batch-link:hover { border-color: #e94560; }
-#batch-link[hidden] { display: none; }
-
-#status {
-  font-size: 0.85rem;
-  color: #888;
-  margin-left: auto;
-}
-
-/* Two things claim the right-hand end of the header; only the first of them
-   should push. */
-#batch-link:not([hidden]) + #status { margin-left: 0; }
-
-#status.error { color: #e94560; }
-
-/* --- Content ---------------------------------------------------------- */
-
-.content { padding: 12px; }
-
-.section { margin-bottom: 16px; }
-
-.section-header {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 8px 4px;
-  border-bottom: 1px solid #0f3460;
-  margin-bottom: 10px;
-}
-
-.section-header h2 {
-  font-size: 1rem;
-  color: #e0e0e0;
-}
-
-.section-header .meta {
-  font-size: 0.8rem;
-  color: #888;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Phone layout, as list-page.css does it: wrap or fit, never scroll sideways. */
-@media (max-width: 600px) {
-  .page-bar { padding: 12px; gap: 10px; }
-  .page-bar h2 { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
-  .meters { width: 100%; }
-  .meter { flex: 1; }
-  input[type="search"] { width: 100%; }
+/* Page layout only, in tokens. */
+.phead h1 .ss { margin-right: var(--space-2); vertical-align: -2px; }
+.meters { display: flex; gap: var(--space-4); flex-wrap: wrap; margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
+.stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
+.stickybar .toolbar { position: static; }
+.toolbar .search { max-width: 480px; margin-right: auto; }
+.toolbar .search .field:not(:placeholder-shown) { padding-right: 96px; }
+.tcount { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--text-xs); color: var(--text-muted); }
+/* The visit: what a tap adds, and the batch the adds join. */
+.visit { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; padding: 0 var(--space-4) var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
+.visit .btn { min-height: 28px; font-size: var(--text-xs); padding: 0 var(--space-2); }
+.visit b { color: var(--text); }
+.binder { padding: 0 var(--space-4) var(--space-12); }
+.binder .sec > h2 { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
+.binder .sec > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
+.bgrid { display: grid; grid-template-columns: repeat(var(--gcols, 6), minmax(0, 1fr)); gap: var(--space-3); }
+/* A pip row too wide for its tile wraps rather than widening the column. */
+.bt { grid-template-columns: minmax(0, 1fr); }
+.bt .pips { flex-wrap: wrap; }
+.ctable .c-pips .pip { margin-right: 2px; }
+.addrows { display: grid; gap: var(--space-2); justify-items: start; }
+.addrow { display: flex; align-items: center; gap: var(--space-3); }
+.addrow .fin { width: 72px; }
+.addrows .err { color: var(--danger); font-size: var(--text-xs); }
+@media (max-width: 599px) {
+  .binder { padding: 0 var(--space-2) var(--space-12); }
+  .bgrid { gap: var(--space-2); }
+  .visit { padding-left: var(--space-3); padding-right: var(--space-3); }
+  .progress { --progress-w: 90px; }
 }
 </style>
 </head>
 <body>
+<div class="site" data-current="/sets"></div>
+<div id="head"></div>
 
-<div class="site-header">
-  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
-  <a href="/collection">Collection</a>
-  <a href="/decks">Decks</a>
-  <a href="/cubes">Cubes</a>
-  <a href="/deck-builder">Build</a>
-  <a href="/binders">Binders</a>
-  <a href="/boxes">Boxes</a>
-  <a href="/sealed">Sealed</a>
-  <a href="/orders">Orders</a>
-  <a href="/sets">Sets</a>
+<div class="stickybar"><div class="toolbar">
+  <!-- The search is the only filter: Have and Need, the sections and rarity are terms in it (is:need section:promo r:m). -->
+  <div class="search"><input type="search" class="field" id="q" autocomplete="off" placeholder="Search this set (e.g. is:need r:r)" aria-label="Search this set"><span class="tcount" id="tcount"></span></div>
+  <span class="gridsize" id="gridsize"></span>
+  <div class="seg" role="group" aria-label="View" id="view"></div>
+  <button type="button" class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
 </div>
-<div class="page-bar">
-  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/sets">&larr; All sets</a></nav>
-  <h2><span id="set-name">Loading…</span><span class="set-code" id="set-code"></span></h2>
+<div class="visit" id="visit"></div></div>
+<main id="cards"><div class="empty"><p>Loading…</p></div></main>
 
-  <div class="meters">
-    <div class="meter hidden" id="meter-base">
-      <div class="meter-label"><span>Set</span><span class="count" id="meter-base-count"></span></div>
-      <div class="meter-bar"><div class="meter-fill" id="meter-base-fill"></div></div>
-    </div>
-    <div class="meter hidden" id="meter-all">
-      <div class="meter-label"><span>All printings</span><span class="count" id="meter-all-count"></span></div>
-      <div class="meter-bar"><div class="meter-fill" id="meter-all-fill"></div></div>
-    </div>
-  </div>
-
-  <div class="controls">
-    <input type="search" id="q" placeholder="Search this set…" autocomplete="off">
-
-    <select id="filter">
-      <option value="all">All pockets</option>
-      <option value="have">Have</option>
-      <option value="need">Need</option>
-    </select>
-
-    <select id="sort">
-      <option value="number">Number</option>
-      <option value="name">Name</option>
-      <option value="rarity">Rarity</option>
-      <option value="price">Price</option>
-      <option value="qty">Copies</option>
-    </select>
-    <button type="button" class="toggle" id="order" title="Sort direction">Asc</button>
-
-    <div class="pill-group" id="sections">
-      <button type="button" class="toggle" data-section="base">Base</button>
-      <button type="button" class="toggle" data-section="extended">Extended</button>
-      <button type="button" class="toggle" data-section="promo">Promos</button>
-    </div>
-
-    <div class="col-controls">
-      <button type="button" class="col-btn" id="col-minus">&minus;</button>
-      <span class="col-count" id="col-count">6</span>
-      <button type="button" class="col-btn" id="col-plus">+</button>
-    </div>
-  </div>
-
-  <a id="batch-link" href="/batches" hidden>Review this pass →</a>
-
-  <div id="status"></div>
-</div>
-
-<div class="content" id="content">
-</div>
-
-<script src="/static/shared.js"></script>
-<script src="/static/shared-card-table.js"></script>
-<script src="/static/shared-card-tile.js"></script>
-<script src="/static/shared-card-modal.js"></script>
+<script src="/static/components.js"></script>
+<script src="/static/copy-status.js"></script>
+<script src="/static/card-parts.js"></script>
+<script src="/static/card-table.js"></script>
 <script src="/static/shared-add-copy.js"></script>
-<script src="/static/shared-pip-add.js"></script>
+<script src="/static/buy-lists.js"></script>
 <script>
-/* /sets/:set_code — one set laid out as a binder page.
-
-   The whole set arrives in one request: a set is bounded (779 printings is the
-   largest real one) where a collection is not, so this asks for limit=1000 and
-   renders the lot, instead of /collection's virtual scroller.
-
-   URL IS THE STATE. Every control writes back to the query string with its
-   default elided, so a view is a link and a reload restores it. */
-
-const SET_CODE = decodeURIComponent(location.pathname.split('/')[2] || '').toLowerCase();
-
+/* /sets/:set_code — one set laid out as a binder page. The whole set is read once
+   (a set is bounded where a collection is not); the search, the sort and the grouping
+   are applied here. The view lives in the URL, so a view is a link. */
+const $ = id => document.getElementById(id);
+const esc = DD.esc, money = DD.money, ctl = DD.ctable;
+const phone = matchMedia('(max-width: 599px)');
+const CODE = decodeURIComponent(location.pathname.split('/')[2] || '').toLowerCase();
 const PAGE_LIMIT = 1000;
-const COL_MIN = 1, COL_MAX = 12;
+const FINISH = { nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched' };
+/* How a printing is foiled, from its promo_types; a kind not named here shows as it is. */
+const FOIL_KINDS = { surgefoil: 'Surge', galaxyfoil: 'Galaxy', ripplefoil: 'Ripple', halofoil: 'Halo',
+  confettifoil: 'Confetti', textured: 'Textured', rainbowfoil: 'Rainbow', doublerainbow: 'DblRnbw',
+  stepandcompleat: 'Compleat', oilslick: 'OilSlick', gilded: 'Gilded', neonink: 'NeonInk' };
+const SECTIONS = [['base', 'Base set'], ['extended', 'Extended'], ['promo', 'Promos']];
+const RARITY = ['mythic', 'rare', 'uncommon', 'common', 'special', 'bonus'];
+const SORTS = [['number', 'Number'], ['name', 'Name'], ['rarity', 'Rarity'], ['price', 'Price'], ['qty', 'Copies']];
+/* The statuses a copy the collection still holds can have. */
+const HELD = ['owned', 'ordered', 'listed', 'lost'];
 
-/* Defaults, elided from the URL. `sections` is a set rather than a string so
-   toggling one is not string surgery; it serialises back in SECTION_ORDER.
+let SET = null, ROWS = [], completion = {}, sources = 'tcg,ck';
 
-   All three sections are on by default, matching DEFAULT_SECTIONS on the
-   server: the header meters count every printing in the set, so a section the
-   page declined to ask for made them disagree with the grid beneath them. The
-   pills dismiss a section by choice; the meters do not follow, because they
-   measure the set rather than the view. */
-const DEFAULTS = {cols: 6, sort: 'number', order: 'asc', q: '', filter: 'all',
-                  sections: 'base,extended,promo'};
+// ── The view, and its address ──────────────────────────────
+const DEFAULTS = { q: '', view: 'grid', group: 'section', sort: 'number', dir: 'asc', cols: '6' };
+const params = new URLSearchParams(location.search);
+const pick = (key, allowed) => allowed.includes(params.get(key)) ? params.get(key) : DEFAULTS[key];
+const S = {
+  q: params.get('q') || '',
+  view: pick('view', ['compact', 'list', 'grid']),
+  group: pick('group', ['section', 'rarity', 'have', 'none']),
+  sort: pick('sort', ['number', 'name', 'rarity', 'price', 'qty', 'type', 'cmc']),
+  dir: pick('dir', ['asc', 'desc']),
+  cond: ADD_COPY_CONDITIONS[0],
+};
 
-const SECTION_ORDER = ['base', 'extended', 'promo'];
-const SECTION_TITLES = {base: 'Base set', extended: 'Extended', promo: 'Promos'};
+/* Cards a row: the count is kept across sets, a phone has its own, and a link's ?cols= wins. */
+const colsKey = () => phone.matches ? { key: 'setsGridCols-phone', start: 3, max: 4 } : { key: 'setsGridCols', start: 6, max: 12 };
+const linked = parseInt(params.get('cols'), 10);
+if (linked >= 1 && linked <= colsKey().max) localStorage.setItem(colsKey().key, linked);
+const size = DD.card.gridSize(() => render(), colsKey);
+size.mount($('gridsize'));
 
-const SORT_KEYS = ['number', 'name', 'rarity', 'price', 'qty'];
-const FILTERS = ['all', 'have', 'need'];
-
-const statusEl = document.getElementById('status');
-const content = document.getElementById('content');
-const qInput = document.getElementById('q');
-const filterSel = document.getElementById('filter');
-const sortSel = document.getElementById('sort');
-const orderBtn = document.getElementById('order');
-const sectionsEl = document.getElementById('sections');
-
-let _settings = {};
-let _rows = [];
-let _setName = '';
-/* The two header meters. Held on the page rather than re-read from each
-   response so a pip add can move them without a refetch. */
-let _completion = {};
-
-// --- View state -------------------------------------------------------
-
-/* cards-per-row is the one control that is also remembered across sets, the
-   same way its four siblings are (collectionGridCols, crackPackGridCols,
-   exploreGridCols, recentGridCols). The URL wins when it says something.
-
-   With nothing stored, a narrow viewport opens narrower — 3, the same value
-   /sheets picks, which is the page this grid's tile was extracted from. Six
-   columns of card art on a phone is unreadable, and reconciling a physical
-   binder is the phone-in-hand task this page exists for. The only --grid-cols
-   consumer is shared-card-tile.css, unconditional, so there is no media query
-   compensating for it.
-
-   DEFAULTS.cols stays a flat 6 and is deliberately not the viewport-dependent
-   value: it is also what writeUrl() elides against, and a default that moved
-   with the viewport would make one link mean different things on different
-   devices. A phone that starts at 3 says so in its URL, like any other view. */
-function storedCols() {
-  const n = parseInt(localStorage.getItem('setsGridCols'), 10);
-  if (Number.isInteger(n) && n >= COL_MIN && n <= COL_MAX) return n;
-  return window.innerWidth < 600 ? 3 : DEFAULTS.cols;
-}
-
-function readUrl() {
-  const p = new URLSearchParams(location.search);
-  const cols = parseInt(p.get('cols'), 10);
-  const sections = (p.get('sections') || DEFAULTS.sections)
-    .split(',').filter(s => SECTION_ORDER.includes(s));
-  return {
-    cols: Number.isInteger(cols) && cols >= COL_MIN && cols <= COL_MAX ? cols : storedCols(),
-    sort: SORT_KEYS.includes(p.get('sort')) ? p.get('sort') : DEFAULTS.sort,
-    order: p.get('order') === 'desc' ? 'desc' : DEFAULTS.order,
-    q: p.get('q') || DEFAULTS.q,
-    filter: FILTERS.includes(p.get('filter')) ? p.get('filter') : DEFAULTS.filter,
-    sections: sections.length ? sections : DEFAULTS.sections.split(','),
-  };
-}
-
-let view = readUrl();
-content.innerHTML = emptyState('Loading…');
-
-function writeUrl() {
-  const p = new URLSearchParams();
-  const sections = SECTION_ORDER.filter(s => view.sections.includes(s)).join(',');
-  const current = {...view, sections};
-  for (const key of ['cols', 'sort', 'order', 'q', 'filter', 'sections']) {
-    if (String(current[key]) !== String(DEFAULTS[key])) p.set(key, current[key]);
+function saveUrl() {
+  const u = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...S, cols: String(size.value) })) {
+    if (key in DEFAULTS && value !== DEFAULTS[key]) u.set(key, value);
   }
-  const qs = p.toString();
-  history.replaceState(null, '', location.pathname + (qs ? '?' + qs : ''));
+  history.replaceState(null, '', location.pathname + (u.size ? `?${u}` : ''));
 }
 
-// --- Cards per row ----------------------------------------------------
+// ── The rows ───────────────────────────────────────────────
+const held = c => c.owned.some(o => o.qty > 0);
+const wished = c => c.wishlist_id != null;
+/* The one price a tile, the header and the price sort use: the first source the settings show. */
+const shown = c => sources.split(',').includes('tcg') && c.tcg != null ? c.tcg : sources.split(',').includes('ck') ? c.ck : null;
+const rowOf = (r, i) => ({ ...r, i, set: r.set_code.toUpperCase(), cn: r.collector_number,
+  tcg: r.tcg_price == null ? null : +r.tcg_price, ck: r.ck_price == null ? null : +r.ck_price });
 
-function applyGridCols() {
-  document.documentElement.style.setProperty('--grid-cols', view.cols);
-  document.getElementById('col-count').textContent = view.cols;
-  document.getElementById('col-minus').disabled = view.cols <= COL_MIN;
-  document.getElementById('col-plus').disabled = view.cols >= COL_MAX;
-  localStorage.setItem('setsGridCols', view.cols);
+/* A term of the search box; every term has to match, and a word matches by name. */
+function matches(c, term) {
+  const t = term.toLowerCase().replace(/"/g, '');
+  let m;
+  if (t === 'is:need') return !held(c);
+  if (t === 'is:have') return held(c);
+  if (t === 'is:want') return !held(c) && wished(c);
+  if (t === 'is:foil') return c.owned.some(o => o.finish !== 'nonfoil' && o.qty > 0);
+  if ((m = t.match(/^section:(.+)/))) return c.section.startsWith(m[1]);
+  if ((m = t.match(/^r:(.)/))) return (c.rarity || '')[0] === m[1];
+  if ((m = t.match(/^t:(.+)/))) return (c.type_line || '').toLowerCase().includes(m[1]);
+  if ((m = t.match(/^c:([wubrg]+)$/))) return [...m[1]].every(x => (c.mana_cost || '').toLowerCase().split(/[{}]/).some(s => s.includes(x)));
+  if (t === 'c:c') return !/[wubrg]/i.test(c.mana_cost || '');
+  if ((m = t.match(/^mv=(\d+)$/))) return c.cmc === +m[1];
+  if ((m = t.match(/^cn:(.+)/))) return c.cn.toLowerCase() === m[1];
+  return c.name.toLowerCase().includes(t);
+}
+function visible() {
+  const terms = S.q.trim().match(/(?:[a-z-]+[:=])?"[^"]*"|\S+/gi) || [];
+  return ROWS.filter(c => terms.every(t => matches(c, t)));
 }
 
-document.getElementById('col-minus').addEventListener('click', () => {
-  if (view.cols > COL_MIN) { view.cols--; applyGridCols(); writeUrl(); }
-});
-document.getElementById('col-plus').addEventListener('click', () => {
-  if (view.cols < COL_MAX) { view.cols++; applyGridCols(); writeUrl(); }
-});
-
-// --- Controls ---------------------------------------------------------
-
-function syncControls() {
-  qInput.value = view.q;
-  filterSel.value = view.filter;
-  sortSel.value = view.sort;
-  orderBtn.textContent = view.order === 'desc' ? 'Desc' : 'Asc';
-  orderBtn.classList.toggle('on', view.order === 'desc');
-  for (const btn of sectionsEl.querySelectorAll('button')) {
-    btn.classList.toggle('on', view.sections.includes(btn.dataset.section));
-  }
-  applyGridCols();
-}
-
-let _qTimer = null;
-qInput.addEventListener('input', () => {
-  clearTimeout(_qTimer);
-  _qTimer = setTimeout(() => { view.q = qInput.value.trim(); writeUrl(); load(); }, 250);
-});
-
-filterSel.addEventListener('change', () => { view.filter = filterSel.value; writeUrl(); load(); });
-sortSel.addEventListener('change', () => { view.sort = sortSel.value; writeUrl(); load(); });
-
-orderBtn.addEventListener('click', () => {
-  view.order = view.order === 'desc' ? 'asc' : 'desc';
-  syncControls();
-  writeUrl();
-  load();
-});
-
-sectionsEl.addEventListener('click', (e) => {
-  const btn = e.target.closest('button[data-section]');
-  if (!btn) return;
-  const section = btn.dataset.section;
-  const next = view.sections.includes(section)
-    ? view.sections.filter(s => s !== section)
-    : view.sections.concat([section]);
-  // The endpoint rejects an empty `sections`, and a binder with no sections is
-  // not a view anyone asked for — the last one on stays on.
-  if (!next.length) return;
-  view.sections = next;
-  syncControls();
-  writeUrl();
-  load();
-});
-
-function clearViewFilters() {
-  view = {...view, q: DEFAULTS.q, filter: DEFAULTS.filter, sections: DEFAULTS.sections.split(',')};
-  syncControls();
-  writeUrl();
-  load();
-}
-
-// --- Loading ----------------------------------------------------------
-
-async function load() {
-  statusEl.classList.remove('error');
-  statusEl.textContent = 'Loading…';
-
-  const p = new URLSearchParams({
-    limit: PAGE_LIMIT,
-    sort: view.sort,
-    order: view.order,
-    filter: view.filter,
-    sections: SECTION_ORDER.filter(s => view.sections.includes(s)).join(','),
+const RANK = { common: 0, uncommon: 1, rare: 2, mythic: 3 };
+const SORTERS = { number: c => c.number_sortable, name: c => c.name, rarity: c => RANK[c.rarity] ?? 4,
+  price: c => shown(c) ?? -1, qty: c => c.qty, type: c => c.type_line || '', cmc: c => c.cmc ?? -1 };
+function sorted(rows) {
+  const key = SORTERS[S.sort], way = S.dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = key(a), y = key(b);
+    return way * (x < y ? -1 : x > y ? 1 : a.number_sortable - b.number_sortable);
   });
-  if (view.q) p.set('q', view.q);
+}
 
-  const res = await fetch(`/api/set-browse/${encodeURIComponent(SET_CODE)}?${p}`);
-  const body = await res.json();
-  if (!res.ok) {
-    statusEl.classList.add('error');
-    statusEl.textContent = body.error || `HTTP ${res.status}`;
-    content.innerHTML = emptyState(body.error || 'Could not load this set.');
+const GROUPS = {
+  section: { label: 'Section', key: c => c.section, order: SECTIONS.map(s => s[0]), name: k => SECTIONS.find(s => s[0] === k)[1] },
+  rarity: { label: 'Rarity', key: c => c.rarity, order: RARITY, name: k => k[0].toUpperCase() + k.slice(1) },
+  have: { label: 'Have / need', key: c => held(c) ? 'have' : 'need', order: ['need', 'have'], name: k => k === 'have' ? 'Have' : 'Need' },
+  none: { label: 'None', key: () => 'all', order: ['all'], name: () => '' },
+};
+function groups(cards) {
+  const g = GROUPS[S.group];
+  return g.order.map(k => ({ id: k, name: g.name(k), rows: sorted(cards.filter(c => g.key(c) === k)) }))
+    .filter(x => x.rows.length);
+}
+
+// ── Header ─────────────────────────────────────────────────
+function renderHead() {
+  const missing = ROWS.filter(c => !held(c));
+  const copies = ROWS.reduce((n, c) => n + c.qty, 0), value = ROWS.reduce((s, c) => s + (shown(c) || 0) * c.qty, 0);
+  const released = SET.released_at && new Date(`${SET.released_at}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  document.title = `${SET.set_name} — deckdumpster`;
+  DD.pageHeader($('head'), {
+    crumb: [{ href: '/sets', label: 'Sets' }],
+    title: SET.set_name,
+    stats: [{ label: CODE.toUpperCase() }, ...(released ? [{ label: released }] : []), { value: copies, label: `cop${copies === 1 ? 'y' : 'ies'}, ${money(value)}` }],
+    actions: missing.length ? [{ label: `Buy ${missing.length} missing ▾`, primary: true, onSelect: buyMenu }] : [],
+    more: [
+      { label: 'Copy the missing list', onSelect: copyMissing },
+      { label: 'Set value', href: `/set-value?s=${encodeURIComponent(CODE)}` },
+      { label: 'Open a booster…', href: `/crack#set=${encodeURIComponent(CODE)}` },
+      { label: 'Build a set cube…', href: `/cubes?set=${encodeURIComponent(CODE)}` },
+    ],
+  });
+  $('head').querySelector('h1').insertAdjacentHTML('afterbegin', `<i class="ss ss-${esc(CODE)}"></i>`);
+  /* The meters count printings, not copies, and do not move with the search. A set no
+     source reports a base size for has no base bar. */
+  const meter = (owned, total, label) => total ? DD.progress(owned, total, label) : '';
+  $('head').querySelector('.titles').insertAdjacentHTML('beforeend', `<div class="meters">
+    ${meter(completion.owned_base, completion.total_base, 'Set')}${meter(completion.owned_all, completion.total_all, 'All printings')}</div>`);
+  if (!missing.length) $('head').querySelector('.actions').insertAdjacentHTML('afterbegin', '<span class="badge badge-ok">Complete</span>');
+}
+
+/* One batch a visit, fixed by the first add; its id is known once an add lands. */
+let batch = null, batchId = null;
+const added = new Map();   // "printing|finish" -> copies this visit added and still holds
+/* Ids of the copies this visit added, so deleting one from the sheet uncounts it. */
+const visitIds = new Set();
+
+function renderVisit() {
+  const count = [...added.values()].reduce((sum, n) => sum + n, 0);
+  $('visit').innerHTML = `<span>A tap on a pip adds a copy in</span><button type="button" class="btn" id="cond" aria-haspopup="menu">${esc(S.cond)} ▾</button>
+    ${batchId != null ? `<span>· <b class="num">${count}</b> added this visit, in one batch</span><a id="batch-link" class="btn btn-ghost" href="/batches/${batchId}">Review this pass →</a>` : ''}`;
+  $('cond').addEventListener('click', e => DD.menu(e.currentTarget, ADD_COPY_CONDITIONS.map(c =>
+    ({ label: c, checked: S.cond === c, onSelect: () => { S.cond = c; renderVisit(); } }))));
+}
+
+// ── The cards ──────────────────────────────────────────────
+const errors = new Map();   // printing_id -> why its last add or removal failed
+const treatMarks = c => c.foil_kinds.map(k => `<span class="tag">${esc(FOIL_KINDS[k] || k)}</span>`).join('');
+function tile(c) {
+  const error = errors.get(c.printing_id), price = shown(c);
+  return DD.card.binderTile(c, {
+    marks: treatMarks(c),
+    price: price == null ? '' : `<a class="pr" href="${esc(ctl.sfUrl(c))}" target="_blank" rel="noopener">${money(price)}</a>`,
+    foot: error ? `<div class="pip-error">${esc(error)}</div>` : '',
+  });
+}
+const OWN_COLUMNS = {
+  qty: { label: 'Held', w: '44px', r: true, cell: c => held(c) ? `<span class="num">${c.qty}</span>` : '<span class="muted">—</span>' },
+  pips: { label: 'Add', w: '96px', nosort: true, cell: c => `<span class="c-pips" data-tile="${c.i}">${DD.card.finishPips(c.owned)}</span>` },
+};
+function renderCards() {
+  $('view').innerHTML = [['compact', '≡', 'Compact'], ['list', '☰', 'List'], ['grid', '▦', 'Grid']].map(([k, icon, label]) =>
+    `<button type="button" data-view="${k}" aria-pressed="${S.view === k}" aria-label="${label}" title="${label}">${icon}<span class="wide-only"> ${label}</span></button>`).join('');
+  $('gridsize').hidden = S.view !== 'grid';
+  const cards = visible();
+  $('tcount').innerHTML = S.q.trim() ? `<b class="num">${cards.length}</b> of ${ROWS.length}` : '';
+  if (!cards.length) {
+    $('cards').innerHTML = `<div class="empty"><p>No printings match <b>${esc(S.q.trim())}</b>.</p><button type="button" class="btn" data-reset>Clear search</button></div>`;
     return;
   }
-
-  _rows = body.rows;
-  if (body.set) {
-    _setName = body.set.set_name || SET_CODE.toUpperCase();
-    document.title = `${_setName} — Browse Set`;
-    document.getElementById('set-name').textContent = _setName;
-    document.getElementById('set-code').textContent = SET_CODE.toUpperCase();
-    _completion = {
-      owned_base: body.owned_base, total_base: body.total_base,
-      owned_all: body.owned_all, total_all: body.total_all,
-    };
-    renderMeters();
+  if (S.view === 'grid') {
+    $('cards').innerHTML = `<div class="binder" style="--gcols:${size.value}">${groups(cards).map(g =>
+      `<section class="sec" data-group="${g.id}">${g.name ? `<h2>${esc(g.name)}<span class="num">${g.rows.length}</span></h2>` : ''}<div class="bgrid">${g.rows.map(tile).join('')}</div></section>`).join('')}</div>`;
+    return;
   }
-
-  render();
-  // The whole set fits in one page today -- the largest real one is 779
-  // printings against a 1000 cap -- so this line normally just counts them.
-  // If a set ever outgrows the cap, say so rather than render a short grid
-  // under a full count, which reads as a set with cards missing.
-  const shown = _rows.length < body.total ? `, showing ${_rows.length}` : '';
-  statusEl.textContent =
-    `${body.total} printing${body.total === 1 ? '' : 's'}${shown}`;
+  const gs = groups(cards), cols = ctl.resolve(['qty', 'name', 'type', 'mana', 'cn', 'price', 'pips'], OWN_COLUMNS);
+  $('cards').innerHTML = ctl.render({ ...(S.group === 'none' ? { rows: gs[0].rows } : { groups: gs }), cols,
+    sort: S.sort === 'number' ? 'cn' : S.sort, dir: S.dir, compact: S.view === 'compact',
+    tags: c => (!held(c) && wished(c) ? '<span class="tag" title="On the wishlist">Want</span>' : '') + DD.card.treatTags(c) + treatMarks(c),
+    rowClass: c => held(c) ? '' : 'unowned', phoneCol: 'pips', phoneEnd: 'auto' });
 }
-
-function renderMeters() {
-  setMeter('base', _completion.owned_base, _completion.total_base);
-  setMeter('all', _completion.owned_all, _completion.total_all);
-}
-
-/* A null pair is a set no source reports a base size for. Hide the bar rather
-   than render 0/0 as NaN%. */
-function setMeter(name, owned, total) {
-  const el = document.getElementById(`meter-${name}`);
-  if (owned == null || total == null) { el.classList.add('hidden'); return; }
-  el.classList.remove('hidden');
-  document.getElementById(`meter-${name}-count`).textContent = `${owned} / ${total}`;
-  const pct = total > 0 ? (owned / total) * 100 : 0;
-  document.getElementById(`meter-${name}-fill`).style.width = `${pct}%`;
-}
-
-// --- Rendering --------------------------------------------------------
-
 function render() {
-  content.innerHTML = '';
-  if (!_rows.length) {
-    content.innerHTML = emptyState('No matching printings yet.', {label: 'Clear filters', onclick: 'clearViewFilters()'});
+  renderHead();
+  renderVisit();
+  renderCards();
+  saveUrl();
+}
+function search(q) {
+  S.q = q;
+  $('q').value = q;
+  renderCards();
+  saveUrl();
+}
+
+// ── Adding ─────────────────────────────────────────────────
+const step = createCopyQueue();
+/* The card sheet on screen: its card, its copies, and the layer. */
+let sheetCard = null, sheetView = null, sheetCopies = [];
+const sheetShows = c => sheetCard === c && sheetView?.el.isConnected;
+
+/* Change what a printing holds, and move the meters if a pocket filled or emptied.
+   They count printings: a second copy fills nothing new. */
+function hold(c, change) {
+  const was = held(c);
+  change();
+  c.qty = c.owned.reduce((n, o) => n + o.qty, 0);
+  const delta = held(c) - was;
+  if (completion.owned_all != null) completion.owned_all += delta;
+  if (c.section === 'base' && completion.owned_base != null) completion.owned_base += delta;
+}
+
+/* One step of one finish: +1 adds a copy, -1 removes the newest. Optimistic, because a
+   pass over a binder is a run of these; a failure is taken back and said on the tile. */
+async function change(c, finish, delta) {
+  const entry = c.owned.find(o => o.finish === finish);
+  if (!entry || (delta < 0 && !entry.qty)) return;
+  const id = c.printing_id;
+  /* The batch is named by the first add; the row is made by the request that first carries it. */
+  if (delta > 0) batch ||= { batch_uuid: crypto.randomUUID(), batch_type: 'binder_click', name: `${SET.set_name} binder`, set_code: CODE };
+  errors.delete(id);
+  const bump = d => hold(c, () => { entry.qty += d; });
+  const redraw = () => { render(); if (sheetShows(c)) sheetView.refresh(); };
+  bump(delta);
+  redraw();
+  const result = await step(id, finish, delta, { condition: S.cond, source: 'binder', batch });
+  if (!result.ok) {
+    bump(-delta);
+    errors.set(id, result.message);
+    redraw();
+    DD.toast(result.message);
     return;
   }
-
-  // Sections are rendered in binder order whatever the sort is; the sort
-  // orders the tiles inside each one, and the server has already applied it.
-  for (const section of SECTION_ORDER) {
-    const rows = _rows.filter(r => r.section === section);
-    if (!rows.length) continue;
-
-    const el = document.createElement('div');
-    el.className = 'section';
-    el.dataset.section = section;
-
-    const header = document.createElement('div');
-    header.className = 'section-header';
-    header.innerHTML = `<h2>${SECTION_TITLES[section]}</h2>`
-      + `<span class="meta">${rows.length} printing${rows.length === 1 ? '' : 's'}</span>`;
-    el.appendChild(header);
-
-    const grid = document.createElement('div');
-    grid.className = 'card-grid';
-    for (const card of rows) grid.appendChild(buildTile(card));
-    el.appendChild(grid);
-
-    content.appendChild(el);
+  /* A removal takes the newest copy: it is one of the visit's only while the visit holds one. */
+  const key = `${id}|${finish}`, mine = added.get(key) || 0;
+  if (delta > 0 || mine) added.set(key, mine + delta);
+  if (delta > 0) {
+    batchId = result.result.batch_id ?? batchId;
+    visitIds.add(result.result.id);
   }
+  renderVisit();
+  DD.toast(delta > 0 ? `Added ${c.name}, ${FINISH[finish].toLowerCase()}, ${S.cond}`
+    : `Removed a ${FINISH[finish].toLowerCase()} ${c.name}: the copy added last`);
+  if (sheetShows(c)) await reread();
 }
 
-function buildTile(card) {
-  const wrap = document.createElement('div');
-  wrap.innerHTML = buildCardTile(card, {
-    showQty: true,
-    showBadges: true,
-    showPips: true,
-    showNumber: true,
-    packSetCode: SET_CODE,
-    priceSources: _settings.price_sources,
-    attrs: `data-printing-id="${esc(card.printing_id)}"`,
+// ── The card sheet ─────────────────────────────────────────
+async function api(url, method = 'GET', body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+const copiesOf = async c => (await api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`)).filter(x => HELD.includes(x.status));
+const frontName = c => c.name.split(' // ')[0];
+
+function sheetExtra() {
+  const c = sheetCard, error = errors.get(c.printing_id);
+  const rows = c.owned.map(({ finish, qty }) => `<div class="addrow"><span class="fin">${FINISH[finish]}</span><span class="stepper"><button type="button" data-step="-1" data-fin="${finish}" aria-label="One fewer ${finish}"${qty ? '' : ' disabled'}>−</button><span data-count="${finish}">${qty}</span><button type="button" data-step="1" data-fin="${finish}" aria-label="One more ${finish}">+</button></span></div>`).join('');
+  return `<section class="sect"><div class="sect-head"><h2>Add to the collection</h2><span class="stats">in ${esc(S.cond)} ${treatMarks(c)}</span></div>
+    <div class="addrows">${rows}${error ? `<div class="err">${esc(error)}</div>` : ''}</div></section>`;
+}
+
+let opening = false;
+async function openCard(c, opener) {
+  if (opening) return;
+  opening = true;
+  const set = encodeURIComponent(c.set_code), cn = encodeURIComponent(c.cn);
+  let info, copies, series;
+  try {
+    [info, copies, series] = await Promise.all([
+      api(`/api/card/by-set-cn?set=${set}&cn=${cn}`),
+      copiesOf(c),
+      api(`/api/price-history/${set}/${cn}`),
+    ]);
+  } catch (e) {
+    DD.toast(e.message);
+    return;
+  } finally {
+    opening = false;
+  }
+  const prices = Object.fromEntries(Object.entries(series).map(([k, points]) => [k, points.map(p => [p.date, p.price])]));
+  sheetCard = c;
+  sheetCopies = copies;
+  const card = { ...info, ...c };
+  sheetView = DD.card.sheet.open(card, {
+    copies: () => sheetCopies.map(DD.card.copyOf),
+    history: () => prices,
+    flavor: () => (info.flavor_text ? [info.flavor_text] : null),
+    extra: sheetExtra,
+    act: (name, { copy, sheet }) => sheetAct(name, copy, sheet, c).catch(e => DD.toast(e.message)),
+  }, { opener });
+  sheetView.el.addEventListener('click', e => {
+    const b = e.target.closest('[data-step]');
+    if (b) change(c, b.dataset.fin, +b.dataset.step);
   });
-  const el = wrap.firstElementChild;
-  el._card = card;
-  return el;
 }
 
-// --- Interaction ------------------------------------------------------
-
-/* The add itself, and the card modal's condition and steppers, are
-   shared-pip-add.js, which the booster pages use too. */
-const adder = createPipAdder({
-  buildTile,
-  modalFields: () => ({set_name: _setName}),
-  addFields: () => ({source: 'binder', batch: sessionBatch()}),
-  onAdded: (result) => showBatchLink(result.batch_id),
-  onPocket: bumpCompletion,
-});
-
-/* Two targets on one tile, deliberately separate elements: the pips are their
-   own <button>s (one-click add), the art opens the modal and adds nothing.
-   Click-to-add on the art was considered and rejected — it makes the largest
-   target on the page destructive-ish and cannot say which finish it means. */
-content.addEventListener('click', (e) => {
-  if (e.target.closest('a')) return;
-
-  const tile = e.target.closest('.sheet-card');
-  if (!tile) return;
-
-  const pip = e.target.closest('.finish-pip');
-  if (pip) { adder.add(tile._card, pip.dataset.finish); return; }
-
-  if (e.target.closest('.sheet-card-img-wrap')) adder.open(tile._card);
-});
-
-/* The session batch — every add of this page visit, filed under one batch so a
-   whole binder pass is reviewable at /batches/:id afterwards. That review is
-   what makes an optimistic add safe: if client and server ever drift, the pass
-   is auditable rather than an untracked run of writes.
-
-   It is LAZY, and the laziness is server-side. The uuid is minted on the first
-   add; the row is created by the request that first carries it and joined by
-   every later one (the uuid is the batch's identity — `batch_uuid` is UNIQUE).
-   So browsing, filtering and paging create no batch, because they post
-   nothing, and a rapid run of clicks cannot race two batches into existence
-   the way a create-then-add pair would. One pip click stays one request. */
-let _batchUuid = null;
-let _batchId = null;
-
-
-function sessionBatch() {
-  if (!_batchUuid) _batchUuid = crypto.randomUUID();
-  return {
-    batch_uuid: _batchUuid,
-    batch_type: 'binder_click',
-    name: `${_setName || SET_CODE.toUpperCase()} binder`,
-    set_code: SET_CODE,
-  };
+/* The sheet's copies as the store now has them. */
+async function reread() {
+  const c = sheetCard, copies = await copiesOf(c);
+  if (sheetCard !== c) return;
+  sheetCopies = copies;
+  sheetView.refresh();
+}
+/* A write to one copy from the sheet: then the sheet, the pips and the meters say what is owned now. */
+async function write(request) {
+  const c = sheetCard;
+  await request();
+  await reread();
+  hold(c, () => { for (const o of c.owned) o.qty = sheetCopies.filter(x => x.status === 'owned' && x.finish === o.finish).length; });
+  render();
+}
+function deleteCopy(copy) {
+  const ask = DD.sheet(`<h2>Delete copy #${esc(copy.id)}?</h2><p>This cannot be undone.</p>
+    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-danger" data-yes>Delete</button></div>`);
+  ask.el.querySelector('[data-yes]').addEventListener('click', () => {
+    ask.close();
+    const c = sheetCard;
+    write(async () => {
+      await api(`/api/collection/${copy.id}?confirm=true`, 'DELETE');
+      const mine = `${c.printing_id}|${copy.finish}`;
+      if (visitIds.delete(copy.id)) added.set(mine, added.get(mine) - 1);
+    }).catch(e => DD.toast(e.message));
+  });
 }
 
-/* The batch is only reachable once it exists, so the link appears with the
-   first add that lands rather than sitting dead on page load. */
-function showBatchLink(batchId) {
-  if (batchId == null || _batchId === batchId) return;
-  _batchId = batchId;
-  const link = document.getElementById('batch-link');
-  link.href = `/batches/${batchId}`;
-  link.hidden = false;
-}
-
-/* A pocket that just went from empty to filled (or back) moves the meters by
-   one. They still count printings, never copies: a second copy of a card you
-   already had fills nothing new. */
-function bumpCompletion(card, delta) {
-  if (_completion.owned_all != null) _completion.owned_all += delta;
-  if (card.section === 'base' && _completion.owned_base != null) {
-    _completion.owned_base += delta;
+async function sheetAct(name, copy, sheet, c) {
+  const button = at => sheet.el.querySelector(`[data-act="${at}"]`);
+  const dispose = (id, status) => write(() => api(`/api/collection/${id}/dispose`, 'POST', { new_status: status }));
+  if (name.startsWith('status-')) return dispose(copy.id, name.slice('status-'.length));
+  if (name === 'marklisted' || name === 'marksold') {
+    const status = name === 'marklisted' ? 'listed' : 'sold', owned = sheetCopies.filter(x => x.status === 'owned');
+    if (owned.length === 1) return dispose(owned[0].id, status);
+    return DD.menu(button('sell'), owned.map(x => ({ label: `#${x.id} · ${x.finish} · ${x.condition}`, onSelect: () => dispose(x.id, status).catch(e => DD.toast(e.message)) })));
   }
-  renderMeters();
+  if (name === 'receive') return write(() => api(`/api/collection/${copy.id}/receive`, 'POST'));
+  if (name === 'delete') return deleteCopy(copy);
+  if (name === 'add-one') {
+    const finishes = c.owned.map(o => o.finish);
+    if (finishes.length === 1) return change(c, finishes[0], 1);
+    return DD.menu(button('add-one'), finishes.map(f => ({ label: FINISH[f], onSelect: () => change(c, f, 1) })));
+  }
+  if (name === 'want' || name === 'want-one') {
+    await api('/api/wishlist', 'POST', { name: frontName(c), set_code: c.set_code, collector_number: c.cn });
+    return DD.toast(`${c.name} is on your wishlist`);
+  }
+  const external = {
+    tcg: () => ctl.sfUrl(c), tcglist: () => ctl.sfUrl(c), ck: () => ctl.ckUrl(c),
+    cksell: () => `https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bsearch%5D=mtg_advanced&filter%5Bname%5D=${encodeURIComponent(frontName(c))}`,
+  }[name];
+  if (external) return window.open(external(), '_blank', 'noopener');
+  if (name === 'go' && copy.where.href) { location.href = copy.where.href; return; }
+  /* Moving a copy, editing it and re-reading its photo are the card page's. */
+  location.href = `/card/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`;
 }
 
-// --- Init -------------------------------------------------------------
+// ── Buying the missing ─────────────────────────────────────
+const missing = () => ROWS.filter(c => !held(c));
+/* A menu opens from the button that was tapped; on a phone that was ⋯. */
+const anchor = () => $('head').querySelector(phone.matches ? '[aria-label="More"]' : '.actions .btn-primary');
 
-syncControls();
-writeUrl();
+function buyMenu() {
+  const need = missing(), about = need.reduce((s, c) => s + (c.tcg || 0), 0);
+  const unwished = need.filter(c => !wished(c));
+  DD.menu(anchor(), [
+    { label: `TCGplayer: ${need.length} card${need.length === 1 ? '' : 's'}, about ${money(about)}`, onSelect: () => buyTcg(need) },
+    { label: 'Card Kingdom', onSelect: () => copyAndOpen(buildCKList(need), 'https://www.cardkingdom.com/builder')
+      .then(() => DD.toast('Copied the list; paste it into Card Kingdom'), e => DD.toast(e.message)) },
+    ...(unwished.length ? ['-', { label: `Add the ${unwished.length} to the wishlist`, onSelect: () => wishAll(unwished) }] : []),
+  ]);
+}
+function buyTcg(need) {
+  const { urls, tooLong } = splitTCGMassEntry(buildTCGList(need).split('\n'));
+  if (urls.length === 1 && !tooLong.length) { window.open(urls[0], '_blank'); return; }
+  /* A popup blocker lets one window through, so several parts are links to follow. */
+  const layer = DD.sheet('<h2>Buy on TCGplayer</h2><p></p><div class="foot"><button type="button" class="btn btn-primary" data-close>Done</button></div>', anchor());
+  renderTcgParts(layer.el.querySelector('p'), urls, tooLong);
+}
+async function wishAll(cards) {
+  try {
+    const { added: wishes, errors: refused } = await api('/api/wishlist/bulk', 'POST',
+      { cards: cards.map(c => ({ name: c.name, set_code: c.set_code, collector_number: c.cn })) });
+    for (const w of wishes) for (const c of cards) if (c.printing_id === w.printing_id) c.wishlist_id = w.id;
+    render();
+    DD.toast(refused.length ? refused.map(r => r.error).join('; ') : `Added ${wishes.length} to the wishlist`);
+  } catch (e) {
+    DD.toast(e.message);
+  }
+}
+function copyMissing() {
+  const lines = missing().map(c => `1 ${c.name} (${c.set}) ${c.cn}`);
+  navigator.clipboard.writeText(lines.join('\n')).then(
+    () => DD.toast(`Copied ${lines.length} line${lines.length === 1 ? '' : 's'}`), e => DD.toast(e.message));
+}
 
-fetch('/api/settings')
-  .then(r => r.json())
-  .then(s => { _settings = s; })
-  .then(load);
+// ── Events ─────────────────────────────────────────────────
+$('q').value = S.q;
+$('q').addEventListener('input', e => { if (SET) search(e.target.value); });
+$('view').addEventListener('click', e => {
+  const b = e.target.closest('[data-view]');
+  if (b) { S.view = b.dataset.view; renderCards(); saveUrl(); }
+});
+$('viewmore').addEventListener('click', e => {
+  const choose = (key, value) => () => {
+    S[key] = value;
+    if (key === 'sort') S.dir = ['price', 'qty'].includes(value) ? 'desc' : 'asc';
+    render();
+  };
+  DD.menu(e.currentTarget, [
+    { heading: 'Group by' }, ...Object.entries(GROUPS).map(([k, g]) => ({ label: g.label, checked: S.group === k, onSelect: choose('group', k) })),
+    '-', { heading: 'Sort by' }, ...SORTS.map(([k, label]) => ({ label, checked: S.sort === k, onSelect: choose('sort', k) })),
+    '-', { label: S.dir === 'asc' ? '↓ Descending' : '↑ Ascending', onSelect: choose('dir', S.dir === 'asc' ? 'desc' : 'asc') },
+    ...(phone.matches && S.view === 'grid' ? ['-', ...size.menuItems()] : []),
+  ]);
+});
+$('cards').addEventListener('click', e => {
+  const head = e.target.closest('.chead [data-sort]');
+  if (head) {
+    const key = head.dataset.sort === 'cn' ? 'number' : head.dataset.sort;
+    S.dir = S.sort === key && S.dir === 'asc' ? 'desc' : 'asc';
+    S.sort = key;
+    render();
+    return;
+  }
+  const pip = e.target.closest('[data-pip]');
+  if (pip) { change(ROWS[+pip.closest('[data-tile]').dataset.tile], pip.dataset.pip, 1); return; }
+  if (e.target.closest('a')) return;
+  const term = e.target.closest('[data-q]');
+  if (term) { search(term.dataset.q); return; }
+  if (e.target.closest('[data-reset]')) { search(''); return; }
+  const entry = e.target.closest('[data-i]');
+  if (entry) openCard(ROWS[+entry.dataset.i], entry);
+});
+$('cards').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('[data-i]')) { e.preventDefault(); openCard(ROWS[+e.target.dataset.i], e.target); }
+});
+phone.addEventListener('change', () => { if (SET) render(); });
+
+// ── Init ───────────────────────────────────────────────────
+async function load() {
+  const settings = await api('/api/settings');
+  sources = settings.price_sources || sources;
+  const rows = [];
+  let page;
+  do {
+    page = await api(`/api/set-browse/${encodeURIComponent(CODE)}?limit=${PAGE_LIMIT}&offset=${rows.length}`);
+    if (page.set) { SET = page.set; completion = page; }
+    rows.push(...page.rows);
+  } while (rows.length < page.total);
+  ROWS = rows.map(rowOf);
+  render();
+}
+load().catch(e => {
+  $('cards').innerHTML = `<div class="empty"><p>${esc(e.message)}</p><a class="btn" href="/sets">All sets</a></div>`;
+});
 </script>
-
 </body>
 </html>

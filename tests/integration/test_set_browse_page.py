@@ -19,18 +19,17 @@ import pytest
 #: Every asset the page pulls in. Listed here rather than scraped so a dropped
 #: <script> tag fails a test instead of silently shrinking the check.
 PAGE_ASSETS = (
-    "/static/shared.js",
-    "/static/shared-card-table.js",
-    "/static/shared-card-tile.js",
-    "/static/shared-card-modal.js",
-    "/static/shared-card-tile.css",
-    "/static/shared-card-modal.css",
+    "/static/theme.js",
+    "/static/tokens.css",
+    "/static/components.css",
+    "/static/vendor/mana-font/mana.min.css",
     "/static/vendor/keyrune/keyrune.min.css",
-    "/static/site-header.css",
-    "/static/shared.css",
+    "/static/components.js",
+    "/static/copy-status.js",
+    "/static/card-parts.js",
+    "/static/card-table.js",
     "/static/shared-add-copy.js",
-    "/static/shared-pip-add.js",
-    "/static/shared-add-copy.css",
+    "/static/buy-lists.js",
 )
 
 
@@ -62,8 +61,8 @@ def _page(api, path):
 def test_the_route_serves_the_binder_page(api, cached_set):
     html = _page(api, f"/sets/{cached_set}")
 
-    assert "<title>Browse Set</title>" in html
-    assert 'id="content"' in html
+    assert "<title>Set — deckdumpster</title>" in html
+    assert 'id="cards"' in html
 
 
 def test_an_uncached_set_still_gets_the_page(api):
@@ -75,7 +74,7 @@ def test_an_uncached_set_still_gets_the_page(api):
     """
     html = _page(api, "/sets/zzz")
 
-    assert "<title>Browse Set</title>" in html
+    assert "<title>Set — deckdumpster</title>" in html
 
 
 def test_a_trailing_slash_serves_the_index_not_an_empty_binder(api):
@@ -88,14 +87,14 @@ def test_a_trailing_slash_serves_the_index_not_an_empty_binder(api):
     html = _page(api, "/sets/")
 
     assert "<title>Sets</title>" in html
-    assert "<title>Browse Set</title>" not in html
+    assert "<title>Set — deckdumpster</title>" not in html
 
 
 def test_a_query_string_does_not_change_what_is_served(api, cached_set):
-    """URL is the state: cols/sort/q/filter/sections are read in the browser."""
+    """URL is the state: cols/sort/q/view/group are read in the browser."""
     plain = _page(api, f"/sets/{cached_set}")
 
-    withview = _page(api, f"/sets/{cached_set}?cols=3&sort=name&filter=need")
+    withview = _page(api, f"/sets/{cached_set}?cols=3&sort=name&q=is%3Aneed")
 
     assert withview == plain
 
