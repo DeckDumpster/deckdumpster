@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 68
+SCHEMA_VERSION = 69
 
 
 class SchemaIntegrityError(Exception):
@@ -17,7 +17,7 @@ SHARED_TABLES = [
     "mtgjson_uuid_map", "mtgjson_printings", "mtgjson_booster_sheets",
     "mtgjson_booster_configs", "mtgjson_decks", "sealed_products",
     "sealed_product_cards", "sealed_prices", "tcgplayer_groups",
-    "edhrec_recommendations",
+    "edhrec_recommendations", "price_history_floor", "price_lost_days",
 ]
 SHARED_VIEWS = ["latest_prices", "latest_sealed_prices"]
 # Virtual tables cannot be shadowed by a temp view (MATCH does not push through
@@ -615,6 +615,19 @@ CREATE TABLE IF NOT EXISTS price_fetch_log (
     rows_inserted INTEGER
 );
 
+-- The first day the price series is to be complete from: one row, set by
+-- `mtg data price-backfill --since`.
+CREATE TABLE IF NOT EXISTS price_history_floor (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    since TEXT NOT NULL
+);
+
+-- Days no source holds prices for.  They get no `prices` rows.
+CREATE TABLE IF NOT EXISTS price_lost_days (
+    observed_date TEXT PRIMARY KEY,
+    recorded_at TEXT NOT NULL
+);
+
 -- Latest prices (materialized from prices table after each import)
 CREATE TABLE IF NOT EXISTS latest_prices (
     set_code TEXT NOT NULL,
@@ -1100,6 +1113,11 @@ _CREATE_RE = re.compile(
 # invariant worth asserting; the type is not.
 SCHEMA_OBJECTS = frozenset(_CREATE_RE.findall(SCHEMA_SQL))
 
+# Catalogue tables only catalogue writers read.  A tenant connection attaches the
+# catalogue read-only, so until a writer has next migrated it these are absent
+# from it, and that is not damage.
+WRITER_ONLY_TABLES = frozenset({"price_history_floor", "price_lost_days"})
+
 
 def verify_schema(conn: sqlite3.Connection) -> list[str]:
     """Return the names of schema objects that SCHEMA_SQL defines but the DB lacks.
@@ -1119,15 +1137,18 @@ def verify_schema(conn: sqlite3.Connection) -> list[str]:
     `temp` would blind the check to exactly the tables the prod incident lost.
     """
     present: set[str] = set()
+    expected = SCHEMA_OBJECTS
     for row in conn.execute("PRAGMA database_list"):
         schema = row[1]
         if schema == "temp":
             continue
+        if schema == "shared":
+            expected = expected - WRITER_ONLY_TABLES
         present.update(
             r[0] for r in conn.execute(f"SELECT name FROM [{schema}].sqlite_master")
         )
 
-    return sorted(SCHEMA_OBJECTS - present)
+    return sorted(expected - present)
 
 
 def verify_shared_schema(conn: sqlite3.Connection) -> list[str]:
@@ -1380,6 +1401,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v66_to_v67(conn)
         if current < 68:
             _migrate_v67_to_v68(conn)
+        if current < 69:
+            _migrate_v68_to_v69(conn)
 
     # Record schema version
     conn.execute(
@@ -3516,6 +3539,25 @@ def _migrate_v67_to_v68(conn: sqlite3.Connection):
         conn.execute("ALTER TABLE ingest_images ADD COLUMN picked_by_person TEXT")
 
 
+def _migrate_v68_to_v69(conn: sqlite3.Connection):
+    """Give the catalogue its price floor and its lost days.  A tenant file holds
+    neither: the catalogue gets them when a writer next opens it."""
+    from mtg_collector.db.connection import shared_is_attached
+
+    if shared_is_attached(conn):
+        return
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS price_history_floor (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            since TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS price_lost_days (
+            observed_date TEXT PRIMARY KEY,
+            recorded_at TEXT NOT NULL
+        );
+    """)
+
+
 def _migrate_v64_to_v65(conn: sqlite3.Connection):
     """Give cubes metadata.  A cube with no rows has none: every existing cube."""
     conn.executescript(CUBE_METADATA_SQL)
@@ -3842,6 +3884,8 @@ def drop_all_tables(conn: sqlite3.Connection):
         DROP TABLE IF EXISTS sealed_collection;
         DROP TABLE IF EXISTS sealed_products;
         DROP TABLE IF EXISTS price_fetch_log;
+        DROP TABLE IF EXISTS price_history_floor;
+        DROP TABLE IF EXISTS price_lost_days;
         DROP TABLE IF EXISTS prices;
         DROP TABLE IF EXISTS mtgjson_decks;
         DROP TABLE IF EXISTS mtgjson_booster_configs;

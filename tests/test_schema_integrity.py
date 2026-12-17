@@ -418,3 +418,31 @@ def test_force_is_unaffected_without_a_shared_db(db):
     db.execute("DROP TABLE sealed_products")
     assert init_db(db, force=True) is True
     assert verify_schema(db) == []
+
+
+def test_tenant_upgrade_does_not_need_the_catalogue_migrated_first(split_dbs):
+    """The catalogue is attached read-only and gains writer-only tables later."""
+    user_path, shared_path = split_dbs
+    shared = sqlite3.connect(shared_path)
+    shared.execute("DROP TABLE price_history_floor")
+    shared.execute("DROP TABLE price_lost_days")
+    shared.commit()
+    shared.close()
+    user = sqlite3.connect(user_path)
+    user.execute("DROP TABLE price_history_floor")
+    user.execute("DROP TABLE price_lost_days")
+    user.execute("DELETE FROM schema_version")
+    user.execute("INSERT INTO schema_version (version, applied_at) VALUES (68, 'x')")
+    user.commit()
+    user.close()
+
+    conn = sqlite3.connect(user_path, uri=True)
+    attach_shared(conn, shared_path)
+
+    assert init_db(conn) is True
+    assert init_db(conn) is False
+    assert not conn.execute(
+        "SELECT name FROM main.sqlite_master WHERE name LIKE 'price_%' "
+        "AND name IN ('price_history_floor', 'price_lost_days')"
+    ).fetchall()
+    conn.close()
