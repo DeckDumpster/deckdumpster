@@ -1,10 +1,8 @@
 start_page: /decks
 involves:
-  - "#deck-grid with .deck-card elements"
-  - ".deck-card h3 showing deck name"
-  - ".deck-card .meta .badge showing format (modern, commander)"
-  - ".deck-card .stats showing card count (11 cards, 6 cards)"
-  - ".deck-card .meta showing description text"
+  - "#list, one .trow per deck in the List view (.itile in Grid)"
+  - ".trow a.nm showing deck name"
+  - "format badge, card count and description on the row"
 fixture_data:
   deck_1_name: "Bolt Tribal"
   deck_1_format: "modern"
@@ -15,7 +13,7 @@ fixture_data:
   deck_2_count: 6
   deck_2_description: "Big mana Eldrazi"
 notes: >
-  Navigate to /decks. Wait for the deck grid to load (wait for "Bolt Tribal"
+  Navigate to /decks. Wait for the deck list to load (wait for "Bolt Tribal"
   text). Verify "Bolt Tribal" text is present. Verify "modern" badge text is
   present. Verify "11 cards" text is present. Verify "Burn deck" description
   is present. Verify "Eldrazi Ramp" text is present. Verify "commander" badge
