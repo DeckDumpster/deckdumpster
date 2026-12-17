@@ -322,7 +322,7 @@ const frontName = c => c.name.split(' // ')[0];
 function sheetExtra() {
   const c = sheetCard, error = errors.get(c.printing_id);
   const rows = c.owned.map(({ finish, qty }) => `<div class="addrow"><span class="fin">${FINISH[finish]}</span><span class="stepper"><button type="button" data-step="-1" data-fin="${finish}" aria-label="One fewer ${finish}"${qty ? '' : ' disabled'}>−</button><span data-count="${finish}">${qty}</span><button type="button" data-step="1" data-fin="${finish}" aria-label="One more ${finish}">+</button></span></div>`).join('');
-  return `<section class="sect"><div class="sect-head"><h2>Add to the collection</h2><span class="stats">in ${esc(S.cond)}</span></div>
+  return `<section class="sect"><div class="sect-head"><h2>Add to the collection</h2><span class="stats">in ${esc(S.cond)} ${treatMarks(c)}</span></div>
     <div class="addrows">${rows}${error ? `<div class="err">${esc(error)}</div>` : ''}</div></section>`;
 }
 
