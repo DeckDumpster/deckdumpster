@@ -376,6 +376,7 @@ def test_order_detail_adds_a_card_with_its_condition_and_price(page, server):
     sheet = page.locator(".sheet form")
     add = sheet.locator("button", has_text="Add to order")
     expect(add).to_be_disabled()
+    expect(sheet.locator("[name=q]")).to_have_attribute("placeholder", "Search printings: name, or SET number")
     sheet.locator("[name=q]").fill("Shock")
     page.locator("#search-dropdown .ac-item").click()
     sheet.locator("[name=condition]").select_option("Lightly Played")

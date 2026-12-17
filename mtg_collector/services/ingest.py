@@ -26,6 +26,7 @@ from mtg_collector.db.models import (
     Order,
     OrderRepository,
     PrintingRepository,
+    SealedCollectionEntry,
     SealedCollectionRepository,
     SealedProductRepository,
     SetRepository,
@@ -638,7 +639,8 @@ def delete_batch(conn, batch_id: int) -> dict:
 
 
 def _return_sealed(conn, batch: dict) -> None:
-    """Make the sealed entry a batch opened owned again, and remove the packs it added.
+    """Make the sealed entry a batch opened owned again, or list again the units it took
+    off, and remove the packs it added.
 
     Raises ValueError, before anything is written, naming any pack that has since
     been opened or disposed of.
@@ -659,3 +661,5 @@ def _return_sealed(conn, batch: dict) -> None:
     opened = record.get("entry_id") and sealed_repo.get(record["entry_id"])
     if opened and opened.status == "opened":
         sealed_repo.dispose(opened.id, "owned")
+    if record.get("removed"):
+        sealed_repo.add(SealedCollectionEntry(**record["removed"]))

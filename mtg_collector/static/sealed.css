@@ -72,6 +72,7 @@
 .form { display: grid; gap: var(--space-3); }
 .form .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .form label { display: block; min-width: 0; }
+.form label.inline { display: flex; gap: var(--space-2); align-items: center; }
 .form .field, .form .select { width: 100%; }
 .form textarea.field { min-height: 64px; resize: vertical; font-family: var(--font); }
 .form .chips { padding: 0; flex-wrap: wrap; overflow: visible; }

@@ -6,7 +6,7 @@ import re
 import sqlite3
 import uuid
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from mtg_collector.db.card_rules import card_texts
@@ -4799,12 +4799,14 @@ class BatchRepository:
             (deck_id, deck_zone, batch_id),
         )
 
-    def set_opened_sealed(self, batch_id: int, entry_id: Optional[int],
-                          added_ids: List[int]) -> None:
-        """Record the sealed entry this batch opened and the packs it added."""
+    def set_opened_sealed(self, batch_id: int, entry_id: Optional[int], added_ids: List[int],
+                          removed: Optional["SealedCollectionEntry"] = None) -> None:
+        """Record the sealed entry this batch opened, or the units it took off the list,
+        and the packs it added."""
         self.conn.execute(
             "UPDATE batches SET opened_sealed = ? WHERE id = ?",
-            (json.dumps({"entry_id": entry_id, "added_ids": added_ids}), batch_id),
+            (json.dumps({"entry_id": entry_id, "added_ids": added_ids,
+                         "removed": asdict(removed) if removed else None}), batch_id),
         )
 
     def complete(self, batch_id: int) -> None:
