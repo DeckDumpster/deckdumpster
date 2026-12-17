@@ -728,7 +728,7 @@ def test_nothing_edits_the_cube_until_edit_is_pressed(page):
 
 def test_no_control_is_shown_until_the_cube_has_arrived(page):
     held = []
-    page.route("**/api/cubes/7", held.append)
+    page.route("**/api/cubes/7", lambda route: held.append(route))
     with page.expect_request("**/api/cubes/7"):
         page.reload()
     for control in ("#edit", "#buy", "#more", "#q", '#view [data-view="list"]', "#viewmore"):
