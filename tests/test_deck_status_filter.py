@@ -267,6 +267,7 @@ def test_the_builder_starts_a_commander_deck_and_plans_it(browser, tmp_path):
 
         # Build from the collection; the deck is then constructed.
         page.locator("#phead").get_by_role("button", name="Assign").click()
+        page.locator(".sheet #confirm").click()
         see("Constructed", "#phead")
         see("Assigned", '#table .trow:has-text("Rhystic Study")')
 
@@ -380,7 +381,7 @@ def test_a_shortfall_free_copies_only_partly_fill_still_says_what_to_buy(builder
     deck = _new_deck(db)
     _plan(db, deck, "5 Plains (TST) plains")
     line = _line(db, deck, "Plains")
-    assert (line["status"], len(line["free_ids"]), line["to_buy"]) == ("free", 3, 2)
+    assert (line["status"], len(line["free"]), line["to_buy"]) == ("free", 3, 2)
     page.goto(f"https://deck.test/deck-builder/{deck}")
     page.locator("#phead").filter(has_text="2 to buy").wait_for()
     page.locator("#basics").filter(has_text="3 free, 2 to buy").wait_for()
@@ -673,7 +674,7 @@ def test_a_refused_change_from_a_copys_sheet_is_said_where_it_can_be_read(builde
     db, page = builder
     deck = _new_deck(db)
     _plan(db, deck, "1 Counterspell (TST) counter")
-    copy_id = _line(db, deck, "Counterspell")["free_ids"][0]
+    copy_id = _line(db, deck, "Counterspell")["free"][0]["copy_id"]
     assert _call(db, "POST", f"/api/deck-builder/{deck}/cards", {"collection_id": copy_id})[0] < 300
     page.goto(f"https://deck.test/deck-builder/{deck}")
     page.locator("#table .trow .nm").click()
@@ -694,8 +695,37 @@ def test_assigning_the_free_copies_says_what_is_still_missing(builder, state, sa
     _plan(db, deck, "1 Counterspell (TST) counter", "1 Rhystic Study (TST) study")
     page.goto(f"https://deck.test/deck-builder/{deck}")
     page.locator("#phead").get_by_role("button", name="Assign 1 free copy").click()
+    page.locator(".sheet").get_by_role("button", name="Assign 1").click()
     page.get_by_text(said).wait_for()
     assert _line(db, deck, "Counterspell")["status"] == "in"
+
+
+@pytest.mark.parametrize("state", ["idea", "constructed"])
+def test_the_builders_assign_can_leave_out_another_printing(builder, state):
+    db, page = builder
+    deck = _new_deck(db, state=state)
+    _plan(db, deck, "1 Counterspell (TST) counter", "1 Rhystic Study (TST) study")
+    conn = sqlite3.connect(db)
+    # A second printing of Rhystic Study, the only copy of it owned: the plan names the first.
+    conn.execute("INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes) "
+                 "SELECT 'study2', oracle_id, set_code, '999', rarity, finishes FROM printings "
+                 "WHERE printing_id = 'study'")
+    conn.execute("DELETE FROM collection WHERE printing_id = 'study'")
+    _own(conn, "study2")
+    conn.commit()
+    conn.close()
+    page.goto(f"https://deck.test/deck-builder/{deck}")
+    page.locator("#phead").get_by_role("button", name="Assign 2 free copies").click()
+    sheet = page.locator(".sheet")
+    assert sheet.locator(".facts").inner_text().split() == [
+        "Listed", "printing", "1", "Another", "printing", "1", "Still", "missing", "0"]
+    assert "TST #999 for TST #study" in sheet.locator(".listrow").inner_text()
+    sheet.get_by_role("checkbox").uncheck()
+    assert "0 of 1" in sheet.locator(".facts").inner_text()
+    sheet.get_by_role("button", name="Assign 1").click()
+    sheet.wait_for(state="detached")
+    assert _line(db, deck, "Counterspell")["status"] == "in"
+    assert _line(db, deck, "Rhystic Study")["held"] == 0
 
 
 def test_a_phones_menu_assigns_and_buys_at_each_shop(builder):
@@ -721,6 +751,7 @@ def test_a_phones_menu_assigns_and_buys_at_each_shop(builder):
     assert page.evaluate("window.opened[1]") == "https://www.cardkingdom.com/builder"
     assert page.evaluate("navigator.clipboard.readText()") == "1 Rhystic Study"
     menu("Assign 1 free copy")
+    page.locator(".sheet").get_by_role("button", name="Assign 1").click()
     page.get_by_text("1 missing: Rhystic Study").wait_for()
     assert _line(db, deck, "Counterspell")["status"] == "in"
 
@@ -1504,7 +1535,7 @@ def test_bling_lists_the_better_printing_and_swaps_only_when_confirmed(world, vi
     [fancy] = world.own("fancy")
     page = visit()
     _menu(page, "#more", "Bling")
-    listed = page.locator("#swaps .row-x")
+    listed = page.locator(".sheet .listrow")
     listed.first.wait_for()
     assert listed.count() == 1
     assert "TST #1 → TST #2" in listed.inner_text() and "Borderless" in listed.inner_text()

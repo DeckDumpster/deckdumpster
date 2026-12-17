@@ -335,7 +335,7 @@ def test_the_cube_document_carries_what_the_page_groups_sorts_and_pictures_by(db
         "Creature — Elf", "{1}{G}", 2, ["G"], "common", "img-p2", 9.0)
 
 
-def test_the_cube_read_carries_rules_text_each_held_copys_set_and_number_and_the_rule_set_name(
+def test_the_cube_read_carries_rules_text_each_copys_set_and_number_and_the_rule_set_name(
         db_path):
     conn = sqlite3.connect(db_path)
     conn.execute("UPDATE cards SET oracle_text = 'Flying' WHERE oracle_id = 'o1'")
@@ -351,14 +351,14 @@ def test_the_cube_read_carries_rules_text_each_held_copys_set_and_number_and_the
                      (pid, oid, code, cn, raw))
     order = conn.execute("INSERT INTO orders (source, created_at) VALUES ('other', 'now')").lastrowid
     copies = []
-    for status in ("owned", "ordered", "owned", "ordered"):
+    for status in ("owned", "ordered", "owned", "ordered", "owned"):
         copies.append(conn.execute(
             "INSERT INTO collection (printing_id, finish, status, acquired_at, source, order_id) "
             "VALUES ('p1-oth', 'nonfoil', ?, 'now', 'test', ?)",
             (status, order if status == "ordered" else None)).lastrowid)
     conn.commit()
     conn.close()
-    held, ordered, extra, unheld = copies
+    held, ordered, extra, unheld, loose = copies
     cid = call(db_path, "POST", "/api/cubes", {"name": "C"})[1]["id"]
     call(db_path, "POST", f"/api/cubes/{cid}/build",
          {"set_code": "tst", "no_basics": True,
@@ -373,7 +373,7 @@ def test_the_cube_read_carries_rules_text_each_held_copys_set_and_number_and_the
     assert lines["o1"]["oracle_text"] == "Flying"
     assert lines["o2"]["oracle_text"] == "Front text\n//\nBack text"
     assert [(c["copy_id"], c["oracle_text"]) for c in cube["not_on_list"]] == [(extra, "Flying")]
-    for bucket, copy_id in (("held", held), ("held_on_order", ordered)):
+    for bucket, copy_id in (("held", held), ("held_on_order", ordered), ("free", loose)):
         copy = lines["o1"][bucket][0]
         assert (copy["copy_id"], copy["set_code"], copy["collector_number"]) == (
             copy_id, "oth", "41")

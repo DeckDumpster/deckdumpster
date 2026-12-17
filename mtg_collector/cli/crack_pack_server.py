@@ -2995,7 +2995,13 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         elif path.startswith("/api/decks/") and path.endswith("/materialize"):
             did = path[len("/api/decks/"):-len("/materialize")]
             if did.isdigit():
-                self._api_deck_materialize(int(did))
+                # The body is optional: {"leave": [copy ids]} names free copies not to take.
+                data = {}
+                if int(self.headers.get("Content-Length", 0)):
+                    data = self._read_json_body()
+                    if data is None:
+                        return
+                self._api_deck_materialize(int(did), data.get("leave", []))
             else:
                 self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/decks/") and path.endswith("/reassemble"):
@@ -5918,7 +5924,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             return
         self._send_json(result)
 
-    def _api_deck_materialize(self, deck_id: int):
+    def _api_deck_materialize(self, deck_id: int, leave: tuple | list = ()):
         conn = self._get_conn()
         try:
             from mtg_collector.db.models import DeckRepository
@@ -5931,7 +5937,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if deck["state_id"] == DECK_STATE_CONSTRUCTED:
                 self._send_json({"error": "Deck is already constructed"}, 400)
                 return
-            result = repo.materialize_deck(deck_id)
+            result = repo.materialize_deck(deck_id, leave=leave)
             conn.commit()
         finally:
             conn.close()

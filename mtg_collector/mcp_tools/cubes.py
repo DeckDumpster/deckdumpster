@@ -197,7 +197,7 @@ TOOLS = (
         "preferred printing_id or null; and per line where the copies that could fill it "
         "stand, any printing filling it: held, held_on_order, on_order, free and elsewhere "
         "(copy lists; held_on_order is ordered copies the cube or its packs hold, on_order "
-        "ordered copies nothing holds; each held and held_on_order copy has its printing's "
+        "ordered copies nothing holds; each held, held_on_order and free copy has its printing's "
         "set_code and collector_number; each held_on_order and on_order copy has its "
         "order_id; elsewhere has each copy's holder deck, cube, binder "
         "or box) and counts {held, held_on_order, on_order, free, elsewhere, short, to_buy}), "
