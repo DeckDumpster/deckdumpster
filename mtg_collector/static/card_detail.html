@@ -2,43 +2,87 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Card Detail</title>
-<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<title>Card — deckdumpster</title>
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
-<script src="/static/vendor/chart.umd.min.js"></script>
-<script src="/static/vendor/chartjs-adapter-date-fns.bundle.min.js"></script>
-<link rel="stylesheet" href="/static/base.css">
-<link rel="stylesheet" href="/static/shared.css">
-<link rel="stylesheet" href="/static/card-detail.css">
-<link rel="stylesheet" href="/static/shared-add-copy.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* This page's layout only, in tokens; the parts are components.css's. */
+.cardpage { display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-areas: "hero title" "hero main";
+  grid-template-rows: auto 1fr; column-gap: var(--space-8); max-width: 1200px; padding: var(--space-4) var(--space-4) var(--space-12); }
+.cardpage > .title { grid-area: title; }
+.cardpage > .hero { grid-area: hero; position: sticky; top: 68px; align-self: start; }
+.cardpage > .main { grid-area: main; min-width: 0; }
+.cardpage > .empty { grid-column: 1 / -1; grid-row: 1; }
+.title { display: flex; gap: var(--space-3); align-items: flex-start; }
+.title .t { flex: 1; min-width: 0; }
+.title h1 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: var(--weight-strong); }
+.title h1 .cost .ms { font-size: var(--ms-oracle); }
+.title .type { color: var(--text-muted); margin-top: var(--space-1); }
+.title .actions { display: flex; gap: var(--space-2); }
+.hero .flip { margin-top: var(--space-2); width: 100%; }
+.hero .cap { margin-top: var(--space-3); }
+.hero .pset { font-weight: var(--weight-strong); }
+.hero .pmeta { color: var(--text-muted); font-size: var(--text-xs); margin-top: var(--space-1); }
+.hero .pline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-height: 18px; }
+.sect .after { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.sect .after:empty { display: none; }
+.lists a { color: var(--accent); }
+.prow { display: grid; grid-template-columns: 32px 28px 112px minmax(0, 1fr) 96px 72px; align-items: center; gap: var(--space-3);
+  min-height: var(--tap); padding: var(--space-1) var(--space-3); border-top: 1px solid var(--border); background: var(--surface-2); cursor: pointer; }
+.prow.bare { grid-template-columns: 32px 112px minmax(0, 1fr) 96px 72px; background: var(--surface); }
+.rows > .prow:first-child { border-top: 0; }
+.prow .frame { width: 32px; --radius: var(--radius-sm); }
+.prow .qty { color: var(--text-muted); text-align: right; }
+.prow .pname { min-width: 0; }
+.prow .pname b, .prow .pname small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prow .pname b { font-weight: var(--weight-strong); }
+.prow .pname small { color: var(--text-muted); font-size: var(--text-xs); }
+.prow .tags { display: flex; gap: var(--space-1); overflow: hidden; }
+.prow .price { text-align: right; }
+.prow[aria-selected="true"] { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-soft); }
+.only-phone { display: none; }
+.sheet-form { display: grid; gap: var(--space-3); }
+.sheet-form h2, .sheet-form .foot { margin: 0; }
+.sheet-form label { display: grid; }
+.add-collection-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.add-collection-form > * { min-width: 0; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; }
+.add-collection-form > button { grid-column: 1 / -1; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: var(--weight-strong); cursor: pointer; }
+.copysheet .history { margin-top: var(--space-3); font-size: var(--text-xs); }
+.copysheet .history div { padding: var(--space-1) 0; border-top: 1px solid var(--border); }
+.copysheet .history .date { color: var(--text-muted); margin-right: var(--space-2); }
+.copysheet .printings { max-height: 40vh; overflow: auto; }
+@media (max-width: 1023px) { .cardpage { grid-template-columns: 220px minmax(0, 1fr); column-gap: var(--space-6); } }
+@media (max-width: 599px) {
+  .cardpage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "hero" "main"; grid-template-rows: none; padding: var(--space-3) var(--space-3) var(--space-12); }
+  .title h1 { font-size: var(--text-lg); }
+  .title .actions .btn:not(.btn-icon) { display: none; }
+  .cardpage > .hero { position: static; display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--space-2) var(--space-3); margin-top: var(--space-3); }
+  .hero .frame { grid-column: 1; grid-row: 1; align-self: start; }
+  .hero .flip { grid-column: 1; grid-row: 2; margin-top: 0; }
+  .hero .cap { grid-column: 2; grid-row: 1; margin-top: 0; }
+  .hero .buyrow { margin-top: var(--space-2); gap: var(--space-1); }
+  .hero .buyrow .btn { flex: 1 1 0; min-width: 0; padding: 0 var(--space-2); gap: var(--space-1); font-size: var(--text-xs); white-space: nowrap; }
+  .prow { grid-template-columns: 32px 24px minmax(0, 1fr) 56px 64px; gap: var(--space-2); }
+  .prow.bare { grid-template-columns: 32px minmax(0, 1fr) 56px 64px; }
+  .prow .setmark { display: none; }
+  .only-phone { display: inline; }
+}
+</style>
 </head>
 <body>
+<div class="site" data-current="/collection"></div>
+<main class="cardpage" id="page"><div class="empty">Loading card...</div></main>
 
-<div class="site-header">
-  <h1><a href="/" style="color:inherit;text-decoration:none;">DeckDumpster</a></h1>
-  <a href="/collection">Collection</a>
-  <a href="/decks">Decks</a>
-  <a href="/cubes">Cubes</a>
-  <a href="/deck-builder">Build</a>
-  <a href="/binders">Binders</a>
-  <a href="/boxes">Boxes</a>
-  <a href="/sealed">Sealed</a>
-  <a href="/orders">Orders</a>
-  <a href="/sets">Sets</a>
-</div>
-
-<div class="card-detail-layout" id="card-detail-layout">
-  <div class="loading-state" id="loading-state">
-    <span class="spinner"></span> Loading card...
-  </div>
-</div>
-
-<script src="/static/shared.js"></script>
+<script src="/static/components.js"></script>
 <script src="/static/copy-status.js"></script>
+<script src="/static/card-parts.js"></script>
 <script src="/static/shared-add-copy.js"></script>
 <script src="/static/card-detail.js"></script>
 </body>
