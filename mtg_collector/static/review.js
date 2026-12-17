@@ -216,7 +216,7 @@
   function candRow(c, j, checked, peeks) {
     const p = asPrinting(c);
     peeks.push({ name: c.name, rarity: c.rarity, set: p.set, image: c.image_uri });
-    return `<div class="cand" role="radio" tabindex="0" aria-checked="${checked}" data-pick="${j}"><button type="button" class="zoom" data-zoom="${j}" data-i="${j}" aria-label="Compare ${esc(c.set_name)} #${esc(c.collector_number)} with the photo">${DD.frame({ name: c.name, rarity: c.rarity, set: p.set, image: small(c.image_uri) }, { small: true })}</button>
+    return `<div class="cand" role="radio" tabindex="0" aria-checked="${checked}" data-pick="${j}"><button type="button" class="zoom" data-zoom="${j}" data-i="${j}" aria-label="Compare ${esc(c.set_name)} #${esc(c.collector_number)} with the photo">${DD.frame({ name: c.name, rarity: c.rarity, set: p.set, image: small(c.image_uri) })}</button>
       <div class="what"><div class="sn"><b>${esc(c.name)}</b> <span class="muted">${esc(c.set_name)}</span></div><div class="meta">${DD.setmark(p)}${Q.treatments(p)}${c.artist ? `<span>${esc(c.artist)}</span>` : ''}</div></div>
       <span class="pr num">${DD.money(c.price)}</span><span class="key">${j + 1}</span></div>`;
   }

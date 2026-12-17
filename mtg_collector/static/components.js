@@ -265,11 +265,10 @@ const DD = (() => {
 
   // The card frame: rarity edge on top, set edge below (offset when the card isn't from
   // the set being browsed).
-  function frame(c, { browsing, small } = {}) {
+  function frame(c, { browsing } = {}) {
     const cls = ['frame', `fr-${esc(c.rarity)}`];
     if (c.foil ? c.foil === c.qty : c.finish === 'foil') cls.push('foil');
     if (browsing && String(c.set).toLowerCase() !== browsing.toLowerCase()) cls.push('offset');
-    if (small) cls.push('frame-sm');
     return `<span class="${cls.join(' ')}"><img loading="lazy" src="${esc(c.image ?? c.image_uri)}" alt="${esc(c.name)}"></span>`;
   }
 
