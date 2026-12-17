@@ -3502,6 +3502,16 @@ def _migrate_v64_to_v65(conn: sqlite3.Connection):
     conn.executescript(CUBE_METADATA_SQL)
 
 
+def _migrate_v65_to_v66(conn: sqlite3.Connection):
+    """Record the commander of each commander deck whose lists settle it
+    (DeckRepository.record_commander); no card changes zone."""
+    from mtg_collector.db.models import DeckRepository
+
+    repo = DeckRepository(conn)
+    for row in conn.execute("SELECT id FROM decks WHERE format = 'commander'").fetchall():
+        repo.record_commander(row["id"])
+
+
 def _migrate_v61_to_v62(conn: sqlite3.Connection):
     """Give a cube the storage_location a deck and a binder have.  A database
     migrated through v59 in this same run already has it, from CUBES_SQL."""
