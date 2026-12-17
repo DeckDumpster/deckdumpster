@@ -170,8 +170,7 @@ function draw() {
     ...(state.group === 'none' ? { rows: sorted(shown) }
       : { groups: sections.map(s => ({ id: s.key, name: s.label, n: count(s.cards), rows: sorted(s.cards) })) }),
     cols: DD.ctable.resolve(COLUMNS, OWN_COLUMNS), sort: state.sort, dir: state.dir, compact: state.view === 'compact',
-    tags: c => (c.qty > 1 ? `<span class="tag only-phone num">${c.qty}×</span>` : '')
-      + (c.finish === 'nonfoil' ? '' : `<span class="tag" data-q="is:${c.finish}" title="${capitalised(c.finish)}">${c.finish === 'foil' ? 'F' : 'E'}</span>`),
+    tags: c => (c.finish === 'nonfoil' ? '' : `<span class="tag" data-q="is:${c.finish}" title="${capitalised(c.finish)}">${c.finish === 'foil' ? 'F' : 'E'}</span>`),
   });
 }
 

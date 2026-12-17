@@ -850,19 +850,16 @@ def test_the_quantity_starts_at_one_place_on_a_found_and_a_not_found_line(opened
 
 
 @pytest.mark.parametrize("tab", ["order", "list", "ids"])
-def test_a_phone_has_no_sideways_scroll_and_a_row_ends_in_one_value(opened, tab):
+def test_a_phone_has_no_sideways_scroll_and_a_rows_count_is_on_its_art(opened, tab):
     page, _, missing = _open_with_a_missing_line_phone(opened, tab)
 
     assert page.evaluate(
         "document.documentElement.scrollWidth <= document.documentElement.clientWidth")
     assert page.locator(".ihead .btn:visible").count() == 0
     for row in [_row(page, missing), _rows(page).first]:
-        quantity = row.locator(".c-qty").bounding_box()
-        name = row.locator(".c-name").bounding_box()
-        line = [box for box in (row.locator(":scope > span").nth(i).bounding_box()
-                                for i in range(row.locator(":scope > span").count()))
-                if box and box["y"] < name["y"] + name["height"]]
-        assert max(box["x"] for box in line) == quantity["x"]
+        assert not row.locator(".c-qty").is_visible()
+        count = int(row.locator(".c-qty").text_content().rstrip("×"))
+        assert row.locator(".thumb .q").all_text_contents() == ([f"{count}×"] if count > 1 else [])
         assert row.inner_text().count("$") <= 1
 
 
