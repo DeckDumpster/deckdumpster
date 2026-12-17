@@ -89,7 +89,10 @@ ORDERS = [
 ]
 
 DATA = {"/api/decks": DECKS, "/api/cubes": CUBES, "/api/binders": BINDERS, "/api/boxes": BOXES,
-        "/api/batches": BATCHES, "/api/sets/index": SETS, "/api/orders": ORDERS, "/api/deck-groups": []}
+        "/api/batches": BATCHES, "/api/sets/index": SETS, "/api/orders": ORDERS, "/api/deck-groups": [],
+        # Where "New group" lands: its own page, which reads the group.
+        "/api/deck-groups/9": {"id": 9, "name": "Gauntlet", "description": None, "format": None,
+                               "card_count": 0, "total_value": 0, "decks": []}}
 
 
 @pytest.fixture(scope="module")
