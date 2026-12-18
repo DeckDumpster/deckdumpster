@@ -212,7 +212,7 @@ def test_sort_and_view_are_kept_in_the_address_and_read_back(open_list, path):
     p.locator('[data-view="grid"]').click()
     assert p.url.endswith("?sort=value&sort_dir=asc&view=grid")
     search(p, "b")
-    assert "sort=value" in p.url and "view=grid" in p.url and "q=b" in p.url
+    p.wait_for_url(lambda url: "sort=value" in url and "view=grid" in url and "q=b" in url)
     # A link opens the same, whatever this browser saved.
     p = open_list(f"{path}?sort=value")
     assert names(p) == ["A", "C", "B"]
