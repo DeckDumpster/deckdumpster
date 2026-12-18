@@ -464,7 +464,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 /* One copy of a printing: id, finish, condition, status (one chip), where it sits, the day it
    landed and what it came from. Every column but Where is fixed, so they line up down a card. */
 .rows { container: rows / inline-size; }
-.copyrow { display: grid; grid-template-columns: 56px 44px 24px 80px minmax(0, 1fr) 80px 140px; align-items: center; gap: var(--space-2);
+.copyrow { display: grid; grid-template-columns: 64px 44px 32px 96px minmax(0, 1fr) 80px 140px; align-items: center; gap: var(--space-2);
   min-height: var(--tap); padding: 0 var(--space-3) 0 calc(var(--space-3) + 32px + var(--space-3)); border-top: 1px solid var(--border); cursor: pointer; }
 .copyrow:first-child { border-top: 0; }
 .copyrow .cid, .copyrow .cond { font: var(--text-xs) var(--font-mono); color: var(--text-muted); }
@@ -480,8 +480,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .copyrow .from { overflow: hidden; text-overflow: ellipsis; }
 .copyrow .from a { color: var(--text); text-decoration: none; }
 /* Too narrow for seven columns: Landed and From take a second line. */
-@container rows (max-width: 659px) {
-  .copyrow { grid-template-columns: 56px 44px 24px 80px minmax(0, 1fr); row-gap: 0; padding-block: var(--space-1); }
+@container rows (max-width: 699px) {
+  .copyrow { grid-template-columns: 64px 44px 32px 96px minmax(0, 1fr); row-gap: 0; padding-block: var(--space-1); }
   .copyrow .prov { display: block; grid-column: 1 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--text-muted); }
   .copyrow .pk { display: inline; }
   .copyrow .prov .from a { color: inherit; }
