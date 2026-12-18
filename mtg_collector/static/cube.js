@@ -55,15 +55,32 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const value = localStorage.getItem(key);
     return choices.includes(value) ? value : otherwise;
   };
+  const fromUrl = new URLSearchParams(location.search);
+  const urlOr = (name, choices, saved) => (choices.includes(fromUrl.get(name)) ? fromUrl.get(name) : saved);
   const S = {
-    tab: 'cards', edit: false, basics: false, q: new URLSearchParams(location.search).get('q') || '',
-    view: stored('cubeView', VIEWS.map(v => v[0]), 'columns'),
-    sort: stored('cubeSort', Object.keys(SORTS), 'mv'),
-    group: stored('cubeGroup', Object.keys(GROUPS), null),
+    tab: 'cards', edit: false, basics: false, q: fromUrl.get('q') || '',
+    view: urlOr('view', VIEWS.map(v => v[0]), stored('cubeView', VIEWS.map(v => v[0]), 'columns')),
+    sort: urlOr('sort', Object.keys(SORTS), stored('cubeSort', Object.keys(SORTS), 'mv')),
+    group: urlOr('group', Object.keys(GROUPS), stored('cubeGroup', Object.keys(GROUPS), null)),
   };
-  // The chosen sort's direction is kept with it; S.lsort and S.ldir are the list's column.
-  S.dir = stored('cubeDir', ['asc', 'desc'], SORTS[S.sort].col[1]);
+  // The chosen sort's direction is kept with it. A sort in the URL brings its own direction.
+  S.dir = Object.keys(SORTS).includes(fromUrl.get('sort'))
+    ? urlOr('sort_dir', ['asc', 'desc'], SORTS[S.sort].col[1])
+    : stored('cubeDir', ['asc', 'desc'], SORTS[S.sort].col[1]);
   [S.lsort, S.ldir] = [SORTS[S.sort].col[0], S.dir];
+  // A parameter at its default is left out; sort_dir only when the sort is reversed.
+  function syncUrl() {
+    const p = new URLSearchParams();
+    if (S.q) p.set('q', S.q);
+    if (S.sort !== 'mv' || S.dir !== SORTS.mv.col[1]) {
+      p.set('sort', S.sort);
+      if (S.dir !== SORTS[S.sort].col[1]) p.set('sort_dir', S.dir);
+    }
+    if (S.view !== 'columns') p.set('view', S.view);
+    if (S.group) p.set('group', S.group);
+    const qs = p.toString();
+    history.replaceState(null, '', qs ? `${location.pathname}?${qs}` : location.pathname);
+  }
   let CUBE, LINES = [], EXTRAS = [], ROWS = [], COLW = null, gridSize;
 
   // A decklist has no room for steppers, so editing draws the list; a phone edits in the card sheet.
@@ -395,7 +412,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     S.q = q;
     $('q').value = q;
     S.tab = 'cards';
-    history.replaceState(null, '', q ? `${location.pathname}?q=${encodeURIComponent(q)}` : location.pathname);
+    syncUrl();
     render();
   }
   function setEdit(on) {
@@ -737,6 +754,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     S.dir = dir;
     localStorage.setItem('cubeSort', sort);
     localStorage.setItem('cubeDir', dir);
+    syncUrl();
   }
   function viewMenu() {
     const radio = (label, checked, fn) => ({ label, checked, onSelect: () => { fn(); render(); } });
@@ -744,6 +762,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       { heading: 'Group by' }, ...Object.entries(GROUPS).map(([k, g]) => radio(g.label, group() === k, () => {
         S.group = k;
         localStorage.setItem('cubeGroup', k);
+        syncUrl();
       })),
       ...(view() === 'images' && phone.matches ? ['-', ...gridSize.menuItems()] : []), '-',
       // The chosen sort shows its direction; choosing it again reverses it.
@@ -771,6 +790,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       if (!b) return;
       S.view = b.dataset.view;
       localStorage.setItem('cubeView', S.view);
+      syncUrl();
       render();
     });
     $('viewmore').addEventListener('click', viewMenu);

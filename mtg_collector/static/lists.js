@@ -389,9 +389,35 @@
   // The view, group and sort are kept per kind.
   const key = `dd-list-${name}`;
   const firstSort = kind.sort || 'name';
-  const S = { view: 'list', group: Object.keys(kind.groups)[0], sort: firstSort, dir: SORT[firstSort][1],
-    ...JSON.parse(localStorage.getItem(key) || '{}'), q: new URLSearchParams(location.search).get('q') || '' };
-  const save = () => localStorage.setItem(key, JSON.stringify({ view: S.view, group: S.group, sort: S.sort, dir: S.dir }));
+  const firstGroup = Object.keys(kind.groups)[0];
+  const VIEWS = ['list', 'grid'], sortKeys = [...kind.sorts, ...kind.columns].filter(k => SORT[k]);
+  const saved = JSON.parse(localStorage.getItem(key) || '{}');
+  const fromUrl = new URLSearchParams(location.search);
+  // The URL wins; a sort in it brings its own direction, else the saved sort comes with its saved direction.
+  const S = { view: 'list', group: firstGroup, sort: firstSort, dir: SORT[firstSort][1], ...saved, q: fromUrl.get('q') || '' };
+  if (fromUrl.get('view') && VIEWS.includes(fromUrl.get('view'))) S.view = fromUrl.get('view');
+  if (fromUrl.get('group') && kind.groups[fromUrl.get('group')]) S.group = fromUrl.get('group');
+  if (sortKeys.includes(fromUrl.get('sort'))) {
+    S.sort = fromUrl.get('sort');
+    S.dir = ['asc', 'desc'].includes(fromUrl.get('sort_dir')) ? fromUrl.get('sort_dir') : SORT[S.sort][1];
+  }
+  // A parameter at its default is left out; sort_dir only when the sort is reversed.
+  function syncUrl() {
+    const p = new URLSearchParams();
+    if (S.q) p.set('q', S.q);
+    if (S.sort !== firstSort || S.dir !== SORT[firstSort][1]) {
+      p.set('sort', S.sort);
+      if (S.dir !== SORT[S.sort][1]) p.set('sort_dir', S.dir);
+    }
+    if (S.view !== 'list') p.set('view', S.view);
+    if (S.group !== firstGroup) p.set('group', S.group);
+    const qs = p.toString();
+    history.replaceState(null, '', qs ? `?${qs}` : location.pathname);
+  }
+  const save = () => {
+    localStorage.setItem(key, JSON.stringify({ view: S.view, group: S.group, sort: S.sort, dir: S.dir }));
+    syncUrl();
+  };
   const open = new Set();
   let rows = [], deckGroups = [], matched = null, group = null;
 
@@ -447,7 +473,7 @@
   function setQuery(q) {
     S.q = q;
     byId('q').value = q;
-    history.replaceState(null, '', q ? `?q=${encodeURIComponent(q)}` : location.pathname);
+    syncUrl();
     search();
   }
 
