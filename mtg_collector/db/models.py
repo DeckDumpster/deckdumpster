@@ -7,7 +7,7 @@ import sqlite3
 import uuid
 from collections import Counter
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from mtg_collector.db.card_entry import owned_copies, shown_printing
 from mtg_collector.db.card_rules import card_texts
@@ -2390,6 +2390,7 @@ def _sorted_copies(conn: sqlite3.Connection, scope: str, params: tuple, mine, ex
         bucket = by_card.setdefault(r["oracle_id"], _empty_copies())
         copy = {"copy_id": r["copy_id"], "printing_id": r["printing_id"],
                 "finish": r["finish"]}
+        printed = {"set_code": r["set_code"], "collector_number": r["collector_number"]}
         held_here = mine(r)
         if held_here and r["status"] == "owned":
             bucket["held"].append({**copy, **extra(r)})
@@ -2400,7 +2401,7 @@ def _sorted_copies(conn: sqlite3.Connection, scope: str, params: tuple, mine, ex
             elif r["deck_id"] is None and r["cube_id"] is None:
                 bucket["on_order"].append(copy)
         elif r["is_free"]:
-            bucket["free"].append(copy)
+            bucket["free"].append({**copy, **printed})
         elif r["cube_id"] is not None or r["deck_id"] is not None \
                 or r["binder_id"] is not None or r["box_id"] is not None:
             holder = ({"kind": "deck", "id": r["deck_id"], "name": r["deck_name"],
@@ -3985,12 +3986,13 @@ class DeckRepository:
         touch_containers(self.conn, now_iso(), decks=[deck_id, b_id],
                           binders=[in_row["binder_id"]])
 
-    def materialize_deck(self, deck_id: int) -> Dict:
+    def materialize_deck(self, deck_id: int, leave: Iterable[int] = ()) -> Dict:
         """Convert an idea/ready deck to constructed by assigning collection entries.
 
         A line takes only copies free as this deck sees them (_FREE_FOR_DECK_SQL):
         those it already holds first, then others, each preferring the expected
-        printing, then FIFO.  Held copies no line takes are released.  A Commander
+        printing, then FIFO.  A free copy whose id is in ``leave`` is not taken.
+        Held copies no line takes are released.  A Commander
         deck's commander is a line whether or not the list names it.
         Returns {matched: [...], missing: [...], total_matched, total_missing}.
         """
@@ -3999,13 +4001,15 @@ class DeckRepository:
         self.conn.execute("UPDATE decks SET id = id WHERE 0")
         expected = self._lines_to_build(deck_id)
         held = self._held_zones(deck_id)
+        left = set(leave) - set(held)
         # NULL finish means old/unresolved data — treat as nonfoil (the default).
         finishes = [None if e.get("any_finish") else e["finish"] or "nonfoil" for e in expected]
         # Nothing is written until every line has chosen, so the queries cannot
         # see what an earlier line took.
         # The expected printing first, then finish; the sort is stable, so FIFO within that.
         candidates = [sorted(
-            self._free_for_deck(deck_id, exp["oracle_id"], finish),
+            (r for r in self._free_for_deck(deck_id, exp["oracle_id"], finish)
+             if r["id"] not in left),
             key=lambda r: (r["printing_id"] != exp["printing_id"], r["finish"] != exp["finish"]),
         ) for exp, finish in zip(expected, finishes)]
         found: List[List[int]] = [[] for _ in expected]
@@ -5258,7 +5262,7 @@ class CubeRepository:
         * ``elsewhere``: owned copies another deck or cube holds, or a binder or box: listed,
           never taken (a copy another cube's pack holds names that deck and its cube);
         * each line and ``not_on_list`` entry has its card's ``oracle_text`` (every face's),
-          and each held or held_on_order copy its printing's ``set_code`` and
+          and each held, held_on_order or free copy its printing's ``set_code`` and
           ``collector_number``;
         * each held_on_order and on_order copy has its ``order_id``;
         * ``counts``: held, held_on_order, on_order, free, elsewhere,

@@ -107,11 +107,11 @@ Card images come from the Scryfall CDN via `printings.image_uri`. The `image_dis
 
 `/decks/:id` serves `deck.html` with `deck.js`, built on the shared page and card parts: Cards (Compact, List, Grid; the search box is the only filter) and Stats tabs, the commander header, edit mode, the card sheet with Move to, expected-list import and completeness, Bling and Release. Its release and legality reads are `POST /api/decks/:id/release` and `GET /api/decks/:id/validate`. `tests/test_deck_status_filter.py` walks it. The deck list links to `/decks/:id`, and its ⋯ starts a Commander deck.
 
-`/deck-builder` (start a Commander deck from a commander you own) and `/deck-builder/:id` (plan it) serve `builder.html` with `builder.js`, built on the shared page parts. It reads the deck whole from `GET /api/deck-builder/:id/build` (`DeckBuilderService.build_view`: each line's standing, the template's counts and the free copies for a gap) and again after every change. `tests/test_deck_status_filter.py` walks it; `testenv shots` fills its captures from `scripts/shots_builder.py`.
+`/deck-builder` (start a Commander deck from a commander you own) and `/deck-builder/:id` (plan it) serve `builder.html` with `builder.js`, built on the shared page parts. It reads the deck whole from `GET /api/deck-builder/:id/build` (`DeckBuilderService.build_view`: each line's standing, its free copies and the printings its plan names, the template's counts and the free copies for a gap) and again after every change. The header's Assign opens the review sheet: a constructed deck takes the chosen copies, any other is built (`materialize`, `leave` naming the copies not to take). `tests/test_deck_status_filter.py` walks it; `testenv shots` fills its captures from `scripts/shots_builder.py`.
 
 ## Cube page
 
-`/cubes/:id` serves `cube.html` with `cube.js`, built on the shared page and card parts: Compact (colour columns, the default), List and Grid, with Packs and History. The search box is the only filter (`is:missing|ordered|other|held`, `c:`, words); a legend count writes its `is:` term. The jump strip of groups shows in every view (in Compact only while it is one column). Choosing the chosen sort again in ⇅ reverses it (`localStorage` `cubeDir`). A line held only in another printing opens its card sheet on that printing. Editing is a mode, and in it a desktop's Compact is drawn as the List. `tests/test_cube_page.py` walks it.
+`/cubes/:id` serves `cube.html` with `cube.js`, built on the shared page and card parts: Compact (colour columns, the default), List and Grid, with Packs and History. The search box is the only filter (`is:missing|ordered|other|held`, `c:`, words); a legend count writes its `is:` term. The jump strip of groups shows in every view (in Compact only while it is one column). Choosing the chosen sort again in ⇅ reverses it (`localStorage` `cubeDir`). A line under the completion bar assigns every missing copy the collection has free, through the review sheet and one `hold`. A line held only in another printing opens its card sheet on that printing. Editing is a mode, and in it a desktop's Compact is drawn as the List. `tests/test_cube_page.py` walks it.
 
 ## Shared helpers
 
@@ -155,7 +155,7 @@ A page takes its parts from `static/components.css` and `static/components.js`, 
 `/static/components.html`. Its site header is an empty `<div class="site" data-current="/decks">`;
 the links are written only in `components.js`, and `tests/test_page_header.py` accepts exactly one. `DD.pageHeader` (actions given once; ⋯ takes the buttons on a
 phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast`, `DD.stepper`,
-`DD.progress`. Hover styles go inside `@media (hover: hover)`.
+`DD.progress`, and `DD.review`, the sheet for an action that moves many copies at once (`DD.reviewAssign` words it for assigning free copies). A list row is `.listrow`: a name, what is said of it, an optional last cell. Hover styles go inside `@media (hover: hover)`.
 
 ## Shared card parts
 

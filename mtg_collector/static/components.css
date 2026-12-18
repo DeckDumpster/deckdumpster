@@ -124,6 +124,19 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .sheet .foot { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-4); }
 @media (min-width: 600px) { .scrim { align-items: center; } .sheet { border-radius: var(--radius-lg); } .sheet .grab { display: none; } }
 
+/* ── List row: a name, then what is said of it, and an optional last cell (a ✕) ── */
+.listrow { display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; gap: var(--space-2); align-items: center; padding: var(--space-1) 0; border-bottom: 1px solid var(--border); }
+
+/* ── Review sheet: one action over many copies (DD.review) ── */
+.review-sheet .facts { border-top: 0; padding-top: 0; }
+.review-sheet h3 { margin: var(--space-4) 0 var(--space-1); font-size: var(--text-sm); }
+.review-sheet .leave { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-1) 0; }
+.review-sheet .rows-scroll { max-height: 40vh; overflow-y: auto; }
+.review-sheet .what { color: var(--text-muted); text-align: right; }
+.review-sheet .what b { color: var(--other); font-weight: var(--weight-strong); }
+.review-sheet .err { margin: var(--space-2) 0 0; color: var(--danger); white-space: pre-line; }
+.review-sheet .err:empty { display: none; }
+
 /* The empty state emptyState() (shared.js) writes: what is absent, then the one action
    that fills it. No page or other stylesheet restyles it. */
 .empty-state { text-align: center; padding: var(--space-12) var(--space-6); color: var(--text-muted); font-size: var(--text-md); list-style: none; }

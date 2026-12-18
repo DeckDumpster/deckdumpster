@@ -138,8 +138,11 @@
     const main = () => lines.filter(l => !l.sideboard);
     const constructed = () => view.deck.state === 'constructed';
     const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
-    const freeLines = () => main().filter(l => l.free_ids.length);
-    const freeCount = () => sum(freeLines(), l => l.free_ids.length);
+    // The free copies that fill a line's shortfall, past what is on order; the planned printing first.
+    const freeFor = l => l.free.slice(0, l.short - l.ordered);
+    const freeIds = l => freeFor(l).map(c => c.copy_id);
+    const freeLines = () => main().filter(l => freeFor(l).length);
+    const freeCount = () => sum(freeLines(), l => freeFor(l).length);
     const buyLines = () => main().filter(l => l.to_buy);
     const buyCount = () => sum(buyLines(), l => l.to_buy);
     const total = () => (view.commander ? 1 : 0) + sum(main(), l => l.quantity);
@@ -257,7 +260,7 @@
         [name, `Snow-Covered ${name}`].map(n => [n, c.toLowerCase()])));
       // A count of basics can be short in more than one way at once; each is said.
       const state = l => {
-        const free = l.free_ids.length, away = l.short - l.ordered - free - l.to_buy;
+        const free = freeFor(l).length, away = l.short - l.ordered - free - l.to_buy;
         const parts = [[free, 'free', 'free'], [l.ordered, 'on order', ''], [away, 'elsewhere', 'away'], [l.to_buy, 'to buy', 'buy']]
           .filter(([n]) => n > 0).map(([n, text, cls]) => `<span class="st ${cls}">${n} ${text}</span>`);
         return parts.length ? ` (${parts.join(', ')})` : '';
@@ -313,7 +316,7 @@
       if (await change(() => api(`/api/deck-builder/${deckId}/cards`, 'POST', body), collectionId ? `Added ${name}: a free copy, assigned` : `Added ${name}: to buy`)) setQuery('');
     }
     const assign = line => change(async () => {
-      for (const id of line.free_ids) await api(`/api/deck-builder/${deckId}/cards`, 'POST', { collection_id: id, zone: line.sideboard ? 'sideboard' : 'mainboard' });
+      for (const id of freeIds(line)) await api(`/api/deck-builder/${deckId}/cards`, 'POST', { collection_id: id, zone: line.sideboard ? 'sideboard' : 'mainboard' });
     }, `Assigned a free copy of ${line.name}`);
     const take = line => change(() => api(`/api/decks/${deckId}/cards/move`, 'POST', { collection_ids: [line.place.copy_id], zone: line.sideboard ? 'sideboard' : 'mainboard' }),
       `Moved ${line.name} from ${line.place.name}; that ${PLACE_KIND[line.place.kind]} is now short one`);
@@ -326,7 +329,7 @@
         ...away.map(l => `${l.name} is in ${placeName(l.place)}`)].filter(Boolean).join('; ');
     };
     async function reassemble() {
-      const ids = freeLines().flatMap(l => l.free_ids);
+      const ids = freeLines().flatMap(freeIds);
       if (!ids.length) { say('No free copies to reassemble.'); return; }
       if (await change(() => api(`/api/decks/${deckId}/reassemble`, 'POST', { collection_ids: ids }))) {
         DD.toast([`Assigned ${plural(ids.length, 'free copy', 'free copies')}`, stillShort()].filter(Boolean).join('. '));
@@ -335,8 +338,44 @@
     async function materialize() {
       let result;
       if (!await change(async () => { result = await api(`/api/decks/${deckId}/materialize`, 'POST'); })) return;
+      built(result);
+    }
+    function built(result) {
       const short = result.missing.map(m => `${m.name} (${m.short || m.expected} short)`).join(', ');
       say(`Built from your collection: ${plural(result.total_matched, 'card')} matched.${result.total_missing ? ` ${result.total_missing} missing: ${short}` : ''}`, { note: true });
+    }
+
+    // ── The header's Assign: the free copies reviewed, then one request ──
+    const isOther = (l, c) => l.planned_printing_ids.length > 0 && !l.planned_printing_ids.includes(c.printing_id);
+    const printed = c => `${c.set_code.toUpperCase()} #${c.collector_number}`;
+    function assignSheet() {
+      const picks = freeLines().flatMap(l => freeFor(l).map(c => ({ id: c.copy_id, name: l.name,
+        other: isOther(l, c) ? { got: printed(c), want: printed(l) } : null })));
+      S.refuse = null;
+      drawRefusal();
+      DD.reviewAssign({
+        text: `Each is in no deck, cube, binder or box. Once ${view.deck.name} holds a copy no other deck or cube can take it; Release gives it back.${constructed() ? '' : ' The deck becomes Constructed.'}`,
+        note: 'Assign these too, in place of the printing the plan names.',
+        picks, missing: sum(main(), l => l.short),
+        run: async ids => {
+          let result;
+          try {
+            if (constructed()) {
+              await api(`/api/decks/${deckId}/cards`, 'POST', { collection_ids: ids });
+            } else {
+              // Building takes what it finds, so the copies left out are named: every free one of another printing.
+              const leave = ids.length < picks.length ? lines.flatMap(l => l.free.filter(c => isOther(l, c)).map(c => c.copy_id)) : [];
+              result = await api(`/api/decks/${deckId}/materialize`, 'POST', { leave });
+            }
+          } catch (e) {
+            await load();
+            throw new Error(failureText(e));
+          }
+          await load();
+          if (result) built(result);
+          else DD.toast([`Assigned ${plural(ids.length, 'free copy', 'free copies')}`, stillShort()].filter(Boolean).join('. '));
+        },
+      });
     }
 
     // ── Sheets ──
@@ -474,7 +513,7 @@
 
     function moreItems() {
       const onPhone = phone.matches ? [
-        ...(freeCount() ? [{ label: `Assign ${plural(freeCount(), 'free copy', 'free copies')}`, onSelect: assignFree }] : [{ label: 'Open the deck', href: `/decks/${deckId}` }]),
+        ...(freeCount() ? [{ label: `Assign ${plural(freeCount(), 'free copy', 'free copies')}`, onSelect: assignSheet }] : [{ label: 'Open the deck', href: `/decks/${deckId}` }]),
         ...(buyCount() ? [{ label: `Buy the ${buyCount()} missing…`, onSelect: () => DD.menu(page.querySelector('[data-act="more"]'), buyItems()) }] : []), '-'] : [];
       return [...onPhone,
         { label: 'Deck details…', onSelect: () => attempt(details) },
@@ -489,8 +528,6 @@
         { label: 'Open the deck page', href: `/decks/${deckId}` },
         { label: 'Delete deck…', danger: true, onSelect: deleteDeck }];
     }
-    // A constructed deck is assigned to again by reassembling; a planned one is built.
-    const assignFree = () => constructed() ? reassemble() : materialize();
     const groupItems = () => [
       ...[['cat', 'category'], ['type', 'type'], ['st', 'copy']].map(([k, label]) => ({ label: `Group by ${label}`, checked: S.group === k, onSelect: () => { S.group = k; drawTable(); } })),
       '-',
@@ -568,7 +605,7 @@
       attempt(find);
     });
     const ACTS = {
-      assignfree: assignFree,
+      assignfree: assignSheet,
       buy: button => DD.menu(button, buyItems()),
       more: button => DD.menu(button, moreItems()),
       groupmenu: button => DD.menu(button, groupItems()),

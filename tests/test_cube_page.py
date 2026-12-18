@@ -1,4 +1,4 @@
-"""The cube page: its header, search, three views, editing mode, Take, Release and Buy missing.
+"""The cube page: its header, search, three views, editing mode, Assign, Release and Buy missing.
 
 Tier 1 -- the real `cube.html` / `cube.js` in Chromium with `/api/cubes/7`
 answered by `page.route`, as `test_set_page.py` does.
@@ -296,17 +296,80 @@ def _front(name):
     return name.split(" // ")[0]
 
 
-def test_a_short_line_with_a_free_copy_offers_take_of_the_preferred_printing(page):
+def test_a_short_line_with_a_free_copy_offers_assign_of_the_preferred_printing(page):
     sheet = _open_card(page, "bolt")
-    assert sheet.locator('[data-act="take"]').count() == 0
+    assert sheet.locator('[data-act="assign"]').count() == 0
     page.keyboard.press("Escape")
     sheet = _open_card(page, "snap")
     assert sheet.locator(".cube-status").inner_text() == "1 of 1 missing"
 
-    sheet.locator('[data-act="take"]').click()
-    page.wait_for_selector('[data-act="take"]', state="detached")
+    sheet.locator('[data-act="assign"]').click()
+    page.wait_for_selector('[data-act="assign"]', state="detached")
 
     assert POSTS == [("/api/cubes/7/hold", {"copy_ids": [12]})]
+
+
+def _free(copy_id, printing_id, cn):
+    return {"copy_id": copy_id, "printing_id": printing_id, "finish": "nonfoil",
+            "set_code": "isd", "collector_number": cn}
+
+
+#: Three short lines: one with the listed printing free, one with only another, one with none.
+def _short_cube():
+    free = {"snap": [_free(11, "p-snap-other", "900"), _free(12, "p-snap", "78")],
+            "bears": [_free(13, "p-bears-other", "901")]}
+    return [{**_show(o, name, "Creature", 2, "{1}{U}", ["U"], "rare", 1.0), "qty": 1,
+             "printing_id": f"p-{o}", "held": [], "held_on_order": [], "on_order": [],
+             "elsewhere": [], "free": free.get(o, []),
+             "counts": {**COUNTS, "free": len(free.get(o, [])), "short": 1}}
+            for o, name in (("snap", "Snapcaster Mage"), ("bears", "Grizzly Bears"),
+                            ("birds", "Birds of Paradise"))]
+
+
+def _line_after(line, ids):
+    took = [c for c in line["free"] if c["copy_id"] in ids]
+    return {**line, "held": took, "free": [c for c in line["free"] if c not in took],
+            "counts": {**line["counts"], "short": line["qty"] - len(took)}}
+
+
+@pytest.mark.parametrize("viewport", [{"width": 1440, "height": 900}, {"width": 390, "height": 844}])
+@pytest.mark.parametrize("leave", [False, True])
+def test_the_line_under_the_bar_assigns_every_free_copy_from_one_review(page, viewport, leave):
+    page.set_viewport_size(viewport)
+    lines = _short_cube()
+    _show_cube(page, {**CUBE, "lines": lines, "not_on_list": []})
+    ids = [12] if leave else [12, 13]
+    STATE["after"] = {**CUBE, "lines": [_line_after(x, ids) for x in lines], "not_on_list": []}
+    note = page.locator("#fillnote")
+    assert note.locator("span").inner_text() == "2 of the 3 missing copies are free in your collection."
+
+    note.get_by_role("button", name="Assign them…").click()
+    sheet = page.locator(".sheet")
+    assert sheet.locator("h2").inner_text() == "Assign 2 free copies"
+    assert sheet.locator(".facts").inner_text().split() == [
+        "Listed", "printing", "1", "Another", "printing", "1", "Still", "missing", "1"]
+    assert sheet.locator(".listrow").all_inner_texts()[0].split("\n")[0].startswith("Grizzly Bears")
+    assert sheet.locator(".listrow").count() == 1
+    if leave:
+        sheet.get_by_role("checkbox").uncheck()
+    sheet.get_by_role("button", name=f"Assign {len(ids)}").click()
+    sheet.wait_for(state="detached")
+
+    assert POSTS == [("/api/cubes/7/hold", {"copy_ids": ids})]
+    left = 3 - len(ids)
+    page.locator(".toast").filter(has_text=f"{left} still missing").wait_for()
+    assert page.locator('#legend [data-term="is:missing"]').inner_text().split() == [str(left), "missing"]
+    assert note.is_visible() == leave
+
+
+def test_a_refused_assign_is_said_in_the_sheet_and_changes_nothing(page):
+    _show_cube(page, {**CUBE, "lines": _short_cube(), "not_on_list": []})
+    STATE["after"] = STATE["cube"]
+    REFUSE["/api/cubes/7/hold"] = (409, {"error": "copy 12 is not free"})
+    page.get_by_role("button", name="Assign them…").click()
+    page.locator(".sheet #confirm").click()
+    page.locator(".sheet .err").filter(has_text="copy 12 is not free").wait_for()
+    assert page.locator("#fillnote").is_visible()
 
 
 def test_a_card_with_no_printing_opens_the_sheet_without_set_or_outside_links(page):
@@ -437,9 +500,14 @@ def test_compact_heads_each_colour_and_sub_groups_by_type_sorted_by_mana_value(p
     assert names == sorted(names, key=lambda n: (by_name[n]["cmc"], n))
 
 
+#: CUBE1 with nothing to assign, so no line under the bar takes rows from the first screen.
+CUBE1_NONE_FREE = {**CUBE1, "lines": [{**x, "free": [], "counts": {**x["counts"], "free": 0}}
+                                      for x in CUBE1["lines"]]}
+
+
 def test_the_first_screen_holds_about_84_cards_in_four_colour_columns(page):
     page.set_viewport_size({"width": 1440, "height": 813})
-    _show_cube(page, CUBE1)
+    _show_cube(page, CUBE1_NONE_FREE)
 
     seen = page.evaluate("""() => {
         const rows = [...document.querySelectorAll('.crow')].filter(el => {
@@ -1472,6 +1540,7 @@ def _fits(p):
 
 
 def test_a_phones_first_screen_holds_the_controls_and_one_column_of_cards(phone):
+    _show_cube(phone, CUBE1_NONE_FREE, ready=".crow")
     seen = phone.evaluate("""() => {
         const inside = el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; };
         const rows = [...document.querySelectorAll('.crow')].filter(inside);
@@ -1504,10 +1573,11 @@ def test_the_jump_strip_lands_a_group_of_the_list_and_grid_below_the_bars(phone,
 
     phone.locator(f'[data-jump="{jump}"]').tap()
 
-    bar = phone.locator("#stickybar").bounding_box()
+    # The bar is read as the page scrolls: it may not be stuck yet just after the tap.
     phone.wait_for_function(
-        "([id, b]) => { const y = document.getElementById(id).getBoundingClientRect().top; return y >= b && y < b + 80; }",
-        arg=[f"g-{jump}", bar["y"] + bar["height"] - 1])
+        "id => { const b = document.getElementById('stickybar').getBoundingClientRect().bottom - 1;"
+        " const y = document.getElementById(id).getBoundingClientRect().top; return y >= b && y < b + 80; }",
+        arg=f"g-{jump}")
     assert _fits(phone)
 
 

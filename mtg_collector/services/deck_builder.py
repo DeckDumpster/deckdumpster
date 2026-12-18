@@ -1038,8 +1038,9 @@ class DeckBuilderService:
         copy stands, and each template category's count with free copies for a gap.
 
         A line that is ``short`` can be filled by copies on order (``ordered`` of
-        them), then by free ones (``free_ids``), then by ones a deck, cube, binder or
-        box holds; ``to_buy`` is what no owned copy can fill.  Its ``status`` is the
+        them), then by free ones (``free``: all of them, each with its ``set_code`` and
+        ``collector_number``, those of a printing in ``planned_printing_ids`` first),
+        then by ones a deck, cube, binder or box holds; ``to_buy`` is what no owned copy can fill.  Its ``status`` is the
         first of those that applies: ``free``, ``order``, ``away`` (``place`` says
         which) or ``buy``; a line with nothing short is ``in``.  The commander is not
         a line.  Reading moves no copy."""
@@ -1076,7 +1077,8 @@ class DeckBuilderService:
             short, to_buy = _short_and_to_buy(
                 asked, len(held), on_order + len(copies["free"]) + len(copies["elsewhere"]))
             ordered = min(short, on_order)
-            free_ids = [c["copy_id"] for c in copies["free"][:short - ordered]]
+            printing_ids = [row["printing_id"] for row in plan_rows]
+            free = sorted(copies["free"], key=lambda c: c["printing_id"] not in printing_ids)
             line = {"oracle_id": oracle_id, "name": card["name"], "quantity": quantity,
                     "sideboard": not quantity, "category": self._category(card, filed),
                     "basic": card["name"] in self.BASIC_LAND_NAMES,
@@ -1085,9 +1087,10 @@ class DeckBuilderService:
                     "held_ids": [c["copy_id"] for c in held], "short": short,
                     "ordered": ordered, "to_buy": to_buy,
                     "off_plan": has_plan and len(held) > card["planned"],
-                    "free_ids": free_ids, "place": None, "status": "in"}
+                    "free": free, "planned_printing_ids": printing_ids,
+                    "place": None, "status": "in"}
             if short:
-                if free_ids:
+                if free and short > ordered:
                     line["status"] = "free"
                 elif ordered:
                     line["status"] = "order"
