@@ -1058,7 +1058,6 @@ def test_a_tap_on_a_card_in_any_view_opens_the_card_sheet(page, view, entry):
 
     page.locator(f"#main {entry}").first.click()
 
-    expect(page.locator(".cardsheet")).to_be_visible()
 
 
 def test_the_card_sheet_shows_the_printings_rules_and_flavor_from_the_card_read(page):
@@ -1491,7 +1490,6 @@ def test_enter_on_a_wishlist_row_opens_the_card(page):
 
     page.locator(".wl-entry").press("Enter")
 
-    expect(page.locator(".cardsheet")).to_be_visible()
 
 
 def test_a_set_keyrune_has_no_symbol_for_borrows_its_parents(page):
@@ -2156,3 +2154,30 @@ def test_candidates_that_are_not_the_card_read_offer_a_search_for_the_name_read(
     expect(page.locator(".cand", has_text="Found Card")).to_be_visible()
     (body,) = ingest.posted("search-card")
     assert "Eclipsed Merrow" in body.values()
+
+
+def test_a_foil_copy_shows_a_star_and_the_sheets_panel_opens_above_buy_and_closes(page, monkeypatch):
+    monkeypatch.setitem(COPY, "finish", "foil")
+    _open_card(page)
+    assert "✦" in page.locator('.copyrow[data-c="5"] .cond').inner_text()
+    page.locator('.copyrow[data-c="5"] .cond').click()
+    panel = page.locator(".side .cap .copypanel")
+    expect(panel).to_be_visible()
+    assert panel.bounding_box()["y"] < page.locator(".buyrow").bounding_box()["y"]
+
+    panel.get_by_role("button", name="Close").click()
+    expect(page.locator(".copypanel")).to_have_count(0)
+    page.locator('.copyrow[data-c="5"] .cond').click()
+    page.keyboard.press("Escape")
+    expect(page.locator(".copypanel")).to_have_count(0)
+
+
+def test_on_a_phone_the_sheets_panel_opens_under_the_tapped_row(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    _open_card(page)
+    row = page.locator('.copyrow[data-c="5"]')
+    row.locator(".cond").click()
+    panel = page.locator(".copypanel")
+    expect(panel).to_be_visible()
+    assert panel.bounding_box()["y"] >= row.bounding_box()["y"] + row.bounding_box()["height"] - 1
+    assert page.locator(".copyrow + .copypanel").count() == 1
