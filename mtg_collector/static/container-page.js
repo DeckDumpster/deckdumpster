@@ -13,7 +13,6 @@ const CONTAINER_VIEWS = [['compact', '≡', 'Compact'], ['list', '☰', 'List'],
 const CONTAINER_GROUPS = [['none', 'None'], ['type', 'Type'], ['set', 'Set']];
 // The list's column keys whose sort has another name in CARD_COMPARE.
 const COLUMN_SORTS = { cmc: 'mv' };
-const WHERE_PAGES = { deck: '/decks', cube: '/cubes', binder: '/binders', box: '/boxes', order: '/orders' };
 const CONDITION_CODES = {
   'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'D',
 };
@@ -432,20 +431,6 @@ function containerPage({
   }
 
   // ── The card sheet ──
-  const sheetCopy = c => {
-    const where = c.deck_id ? { kind: 'deck', id: c.deck_id, name: c.deck_name }
-      : c.cube_id ? { kind: 'cube', id: c.cube_id, name: c.cube_name }
-        : c.binder_id ? { kind: 'binder', id: c.binder_id, name: c.binder_name }
-          : c.box_id ? { kind: 'box', id: c.box_id, name: c.box_name }
-            : c.status === 'ordered' && c.order_id ? { kind: 'order', id: c.order_id, name: c.seller_name || 'Order' }
-              : { kind: 'unassigned' };
-    return {
-      id: c.id, finish: c.finish, cond: CONDITION_CODES[c.condition] || c.condition, status: c.status,
-      paid: c.purchase_price, seller: c.seller_name, allowed_statuses: c.allowed_statuses,
-      status_allows_delete: c.status_allows_delete, where,
-    };
-  };
-
   let opening = false;
   async function openCard(entry, opener) {
     if (opening) return;
@@ -515,7 +500,7 @@ function containerPage({
         receive: () => after(() => request(`/api/collection/${copy.id}/receive`, 'POST')),
         delete: () => confirm(`Delete copy #${copy.id}? This cannot be undone.`)
           && after(() => request(`/api/collection/${copy.id}?confirm=true`, 'DELETE')),
-        go: () => { location.href = `${WHERE_PAGES[sheetCopy(copies.find(c => c.id === copy.id)).where.kind]}/${sheetCopy(copies.find(c => c.id === copy.id)).where.id}`; },
+        go: () => { location.href = DD.card.copyOf(copies.find(c => c.id === copy.id)).where.href; },
         'add-one': () => {
           const finishes = JSON.parse(detail.finishes || '["nonfoil"]');
           if (finishes.length === 1) return addCopy(finishes[0]);
@@ -536,7 +521,7 @@ function containerPage({
     }
 
     sheet = DD.card.sheet.open(shownCard, {
-      copies: () => copies.map(sheetCopy),
+      copies: () => copies.map(DD.card.copyOf),
       history: () => history,
       flavor: () => (detail.flavor_text ? [detail.flavor_text] : null),
       extra: () => {

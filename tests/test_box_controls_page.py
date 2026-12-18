@@ -70,7 +70,7 @@ def page(browser, db_path):  # noqa: F811
 def _open_card_copy(page):
     """Card detail with copy 1's sheet up."""
     page.goto(f"{ORIGIN}/card/tst/1")
-    page.click('#copies .copyrow[data-c="1"]')
+    page.click('#copies .copyrow[data-c="1"] .cid')
     page.wait_for_selector(".sheet .copysheet")
 
 
@@ -78,7 +78,7 @@ def _open_collection_copy(page):
     """The copy sheet of copy 1, and its "Put in…" sheet."""
     page.goto(f"{ORIGIN}/collection")
     page.locator("#vtbody .trow .nm").first.click()
-    page.locator('.copyrow[data-c="1"]').click()
+    page.locator('.copyrow[data-c="1"] .cid').click()
     page.locator('.copysheet [data-act="move"]').click()
     page.wait_for_selector("select.copy-add-to-box")
 

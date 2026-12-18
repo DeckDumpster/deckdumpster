@@ -1096,6 +1096,11 @@ def copy_history(conn, collection_id: int) -> dict:
          "changed_at": r["changed_at"], "note": r["note"]}
         for r in status_rows
     ]
+    # The first entry says where the copy came from.
+    if status_history:
+        source = CollectionRepository(conn).origin_of(collection_id)["source"]
+        if source:
+            status_history[0]["note"] = source["name"]
 
     # Movement history
     movement_history = [
