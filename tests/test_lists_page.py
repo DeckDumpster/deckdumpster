@@ -202,6 +202,22 @@ def test_every_container_list_sorts_by_the_common_fields_both_ways_and_keeps_the
     assert p.locator(".itile").first.get_attribute("href") == f"{path}/1"
 
 
+@pytest.mark.parametrize("path", CONTAINERS)
+def test_sort_and_view_are_kept_in_the_address_and_read_back(open_list, path):
+    p = open_list(path)
+    p.locator('.chead [data-sort="value"]').click()
+    assert p.url.endswith(f"{path}?sort=value")
+    p.locator('.chead [data-sort="value"]').click()
+    assert p.url.endswith("?sort=value&sort_dir=asc")
+    p.locator('[data-view="grid"]').click()
+    assert p.url.endswith("?sort=value&sort_dir=asc&view=grid")
+    search(p, "b")
+    p.wait_for_url(lambda url: "sort=value" in url and "view=grid" in url and "q=b" in url)
+    # A link opens the same, whatever this browser saved.
+    p = open_list(f"{path}?sort=value")
+    assert names(p) == ["A", "C", "B"]
+
+
 @pytest.mark.parametrize("path", PATHS)
 @pytest.mark.parametrize("view", ["list", "grid"])
 def test_every_kind_fits_a_phone_with_long_names_and_its_menu_holds_the_actions(open_list, path, view):
