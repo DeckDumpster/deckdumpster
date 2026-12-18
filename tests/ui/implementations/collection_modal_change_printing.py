@@ -23,8 +23,8 @@ def steps(harness):
     harness.assert_element_count(".copyrow", 2)
     harness.screenshot("modal_with_two_copies")
     # Click "Change" on the first copy to open the printing picker
-    harness.click_by_selector(".copyrow .cid >> nth=0")
-    harness.click_by_selector(".copysheet [data-act='copymore']")
+    harness.click_by_selector(".copyrow .cond >> nth=0")
+    harness.click_by_selector(".copypanel [data-act='copymore']")
     harness.click_by_text("Change printing")
     harness.wait_for_visible(".printings")
     # The printing the copy has now is marked
@@ -33,6 +33,6 @@ def steps(harness):
     # Click a different printing
     harness.click_by_selector('.printings [data-printing][aria-current="false"] >> nth=0')
     # After changing, the modal refreshes — only 1 copy remains
-    harness.wait_for_text("1 of ", timeout=5_000)
+    harness.wait_for_hidden(".printings")
     harness.assert_element_count(".copyrow", 1)
     harness.screenshot("final_state")

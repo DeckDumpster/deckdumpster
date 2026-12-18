@@ -104,12 +104,14 @@ def test_your_printings_are_the_links_first_then_by_copies_then_value_and_stay_p
     assert _numbers(page) == ["7", "1", "8", "9"]
     expect(_in_view(page)).to_contain_text("Test Two")
 
-    # The number starts past the picture on a wide screen, and a phone drops the indent.
+    # The condition starts past the picture on a wide screen, and a phone drops the indent.
     left = lambda selector: page.locator(f"#copies {selector}").first.bounding_box()["x"]  # noqa: E731
+    expect(page.locator("#copies .copyrow .cond").first).to_be_visible()
     picture = page.locator("#copies .prow .frame").first.bounding_box()
-    assert left(".copyrow .cid") > picture["x"] + picture["width"]
+    assert left(".copyrow .cond") > picture["x"] + picture["width"]
     page.set_viewport_size({"width": 390, "height": 844})
-    assert left(".copyrow .cid") == left(".prow .frame")
+    expect(page.locator("#copies .copyrow .cond").first).to_be_visible()
+    assert left(".copyrow .cond") == left(".prow .frame")
 
 
 def test_a_card_you_have_none_of_lists_every_printing_cheapest_first(page, db_path, two_printings):  # noqa: F811
@@ -177,21 +179,35 @@ def test_each_copy_says_when_it_landed_and_from_where_oldest_first(page, db_path
     rows = page.locator("#copies .copyrow")
     expect(rows).to_have_count(4)
     assert rows.evaluate_all("els => els.map(e => e.dataset.c)") == ["2", "1", "4", "3"]
-    assert rows.locator(".landed").evaluate_all("els => els.map(e => e.textContent.replace('Landed ', ''))") == [
+    assert rows.locator(".landed").evaluate_all("els => els.map(e => e.textContent)") == [
         "2026-03-13", "2026-10-05", "2026-11-20", "—"]
-    assert rows.locator(".from").evaluate_all("els => els.map(e => e.textContent.replace(' · ', ''))") == [
-        "Import", "The List binder", "Order #116", "Order #116"]
-    expect(rows.locator(".from a").first).to_have_attribute("href", "/batches/152")
-    expect(rows.locator(".from a").last).to_have_attribute("href", "/orders/116")
-
     boxes = [rows.nth(i).locator(".landed").bounding_box() for i in range(4)]
     assert len({b["x"] for b in boxes}) == 1
-    # A second line on a phone, the same line as the number on a wide screen.
-    cid = rows.first.locator(".cid").bounding_box()
-    assert (boxes[0]["y"] >= cid["y"] + cid["height"]) == (width == 390)
+    # One line a row on every width: Landed is a column, From waits in the panel.
+    cond = rows.first.locator(".cond").bounding_box()
+    assert boxes[0]["y"] < cond["y"] + cond["height"]
     assert page.evaluate("document.documentElement.scrollWidth") <= width
 
-    rows.nth(1).locator(".cid").click()
-    facts = page.locator(".sheet .facts")
-    expect(facts).to_contain_text("2026-10-05")
-    expect(facts.get_by_role("link", name="The List binder")).to_have_attribute("href", "/batches/152")
+    facts = page.locator(".copypanel .pfacts")
+    for index, (text, href) in enumerate([("Import", None), ("The List binder", "/batches/152"),
+                                          ("Order #116", "/orders/116"), ("Order #116", "/orders/116")]):
+        rows.nth(index).locator(".cond").click()
+        expect(facts).to_contain_text(text)
+        if href:
+            expect(facts.get_by_role("link", name=text)).to_have_attribute("href", href)
+
+
+def test_a_selected_copy_opens_a_panel_that_escape_and_close_clear(page, db_path, two_printings):  # noqa: F811
+    page.goto(f"{ORIGIN}/card/tst/1")
+    row = page.locator("#copies .copyrow").first
+    assert page.locator("#name .mv").count() == 0
+    expect(page.locator(".copypanel")).to_have_count(0)
+    row.locator(".cond").click()
+    expect(row).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#hero .copypanel")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect(page.locator(".copypanel")).to_have_count(0)
+    expect(page.locator("#copies .copyrow").first).to_have_attribute("aria-selected", "false")
+    page.locator("#copies .copyrow").first.locator(".cond").click()
+    page.locator("[data-panel-close]").click()
+    expect(page.locator(".copypanel")).to_have_count(0)

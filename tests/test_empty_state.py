@@ -667,8 +667,8 @@ def test_the_sheet_links_to_the_search_and_the_card_page_and_reports_what_is_cho
     sheet.locator("[data-act=sell]").click()
     page.click("[role=menuitem]:has-text('Mark listed')")
     sheet.locator(".copyrow").click()
-    page.click(".copysheet [data-act=move]")
-    page.click("[data-act=cs-back]")
+    page.click(".copypanel [data-act=move]")
+    page.click("[data-panel-close]")
     assert sheet.locator(".side .frame").is_visible()
     assert page.evaluate("window.acts") == [["marklisted", "Plain Card"], ["move", "Plain Card"]]
 
@@ -797,7 +797,7 @@ def test_a_copy_offers_only_what_its_status_allows(gallery):
     page.click("[data-act=copymore]")
     assert "Delete copy…" not in _menu(page)
     page.keyboard.press("Escape")
-    page.click("[data-act=cs-back]")
+    page.click("[data-panel-close]")
     page.click(".copyrow[data-c='8']")
     page.click("[data-act=copymore]")
     assert "Delete copy…" in _menu(page)
@@ -808,9 +808,9 @@ def test_a_redraw_keeps_the_copy_in_view_and_leaves_one_that_is_gone(gallery):
     page.evaluate(OPEN_SHEET, [[LISTED, OWNED], {}])
     page.click(".copyrow[data-c='8']")
     page.evaluate("window.copies.shift(); window.handle.refresh()")
-    assert "Copy #8" in page.locator(".copysheet").inner_text()
+    assert page.locator(".copypanel[data-copy='8']").count() == 1
     page.evaluate("window.copies.length = 0; window.handle.refresh()")
-    assert page.locator(".copysheet").count() == 0
+    assert page.locator(".copypanel").count() == 0
     assert page.locator(".cardsheet .none").is_visible()
 
 
@@ -827,7 +827,7 @@ def test_an_action_from_a_tapped_card_can_redraw_its_sheet(gallery):
     page.click(".cardsheet [data-act=add-one]:visible >> nth=0")
     assert page.locator(".cardsheet .copyrow").count() == 1
     page.press(".copyrow", "Enter")
-    assert page.locator(".copysheet").is_visible()
+    assert page.locator(".copypanel").is_visible()
 
 
 def test_a_two_faced_card_flips_and_a_wished_card_offers_to_leave_the_wishlist(gallery):

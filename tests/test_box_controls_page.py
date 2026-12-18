@@ -70,23 +70,23 @@ def page(browser, db_path):  # noqa: F811
 def _open_card_copy(page):
     """Card detail with copy 1's sheet up."""
     page.goto(f"{ORIGIN}/card/tst/1")
-    page.click('#copies .copyrow[data-c="1"] .cid')
-    page.wait_for_selector(".sheet .copysheet")
+    page.click('#copies .copyrow[data-c="1"] .cond')
+    page.wait_for_selector(".copypanel")
 
 
 def _open_collection_copy(page):
     """The copy sheet of copy 1, and its "Put in…" sheet."""
     page.goto(f"{ORIGIN}/collection")
     page.locator("#vtbody .trow .nm").first.click()
-    page.locator('.copyrow[data-c="1"] .cid').click()
-    page.locator('.copysheet [data-act="move"]').click()
+    page.locator('.copyrow[data-c="1"] .cond').click()
+    page.locator('.copypanel [data-act="move"]').click()
     page.wait_for_selector("select.copy-add-to-box")
 
 
 def _collection_shows(page, where):
     """Each change closes the move sheet: once the copy sheet says where, open it again."""
-    expect(page.locator(".copysheet .facts")).to_contain_text(where)
-    page.locator('.copysheet [data-act="move"]').click()
+    expect(page.locator(".copypanel .pfacts")).to_contain_text(where)
+    page.locator('.copypanel [data-act="move"]').click()
 
 
 def _copy_one(page, selector):
@@ -125,7 +125,9 @@ def test_a_copy_modal_boxes_a_copy_moves_it_and_takes_it_out(page, db_path):  # 
     _until_place(page, db_path, ".copy-remove-box", (None, box["id"]))
 
     _copy_one(page, ".copy-remove-box").click()
-    show(page, "Free")
+    expect(page.locator('.copypanel [data-act="move"]')).to_have_text("Put in…")
+    expect(page.locator(".copypanel .pfacts")).not_to_contain_text("Where")
+    page.locator('.copypanel [data-act="move"]').click()
     _until_place(page, db_path, "select.copy-add-to-box", (None, None))
 
 
@@ -133,7 +135,7 @@ def test_card_detail_boxes_a_copy_moves_it_and_takes_it_out(page, db_path):  # n
     binder = make(db_path, "binders", "Rares")
     page.on("dialog", lambda d: d.accept("Shoebox"))
     _open_card_copy(page)
-    where = page.locator(".sheet .facts")
+    where = page.locator(".copypanel .pfacts")
 
     page.get_by_role("button", name="Put in…").click()
     page.select_option('select[name="box"]', "__new__")
@@ -164,10 +166,11 @@ def test_a_copy_history_says_each_move_in_and_out_of_a_box(page, db_path):  # no
     assert status == 200, out
     _open_card_copy(page)
 
-    page.get_by_role("button", name="History").click()
-    page.wait_for_selector(".sheet .history .movement")
+    page.locator('[data-do="more"]').click()
+    page.get_by_role("menuitem", name="History").click()
+    page.wait_for_selector(".copypanel .history .movement")
 
-    lines = page.locator(".sheet .history .movement").evaluate_all(
+    lines = page.locator(".copypanel .history .movement").evaluate_all(
         "rows => rows.map(r => r.lastChild.textContent)")
     assert sorted(line.split(" \u2014 ")[0] for line in lines) == sorted([
         "Added to box: Shoebox",
