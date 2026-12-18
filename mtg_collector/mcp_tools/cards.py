@@ -159,7 +159,9 @@ TOOLS = (
         "condition, status, purchase_price, deck_id and deck_name (null when on no deck), binder_id and "
         "binder_name (null when in no binder), box_id and box_name (null when in no box), "
         "cube_id and cube_name (null when no cube "
-        "holds it), and reserved (true when a constructed deck or a cube holds it).",
+        "holds it), reserved (true when a constructed deck or a cube holds it), landed_at "
+        "(when it first became owned; null while on order) and source (the order or import "
+        "batch it came from, as {kind: order|batch, id, name}; null when neither).",
         _object({"printing_id": _STRING, "set": _STRING, "collector_number": _STRING}),
         _get_card,
         check=_check_get_card),

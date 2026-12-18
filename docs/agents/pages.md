@@ -165,6 +165,9 @@ view) and `card-columns.js` (Compact). A card sheet given no `copies` draws no c
 the page supplies; `/static/components.html` shows them. A count of a card above one is `DD.count(n)`
 over its art, on a tile and on a list row (`card-table.js` draws it from the row's `qty`); a page
 writes no count badge of its own.
+A page turns a copy from the server into the sheet's copy with `DD.card.copyOf` and draws a
+printing's rows with `DD.card.copyRows` (oldest landed first, on order last). Landed and From come
+from `CollectionRepository.origin_of`.
 A card not simply held is marked by its row's class, `st-ordered`, `st-other`, `st-missing` or
 `st-offlist` (`.trow` and `.crow`): name colour and left bar, drawn once in `components.css`. A page
 writes no standing colour and puts no standing badge under a name.

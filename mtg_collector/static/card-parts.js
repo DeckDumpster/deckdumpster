@@ -20,7 +20,7 @@
      wish(card)?          the wishlist entry, {set_code, added_at, name, notes}, or null
      extra(card)?         html of a section the page adds
 
-   DD.card.copyRow(copy), copyPane(card, copy, options), buyRow(card, copies),
+   DD.card.copyRows(copies), copyPane(card, copy, options), buyRow(card, copies),
    menuItems(name, card, copies, copy, onSelect) and priceHistory(box, seg, H, state, options)
                                            are the sheet's parts, for a page about one card
    DD.card.treatTags(card)                 a tag per treatment the printing has
@@ -79,7 +79,12 @@
   };
 
   // ── Copies ──
-  // One copy: id, finish, condition, status (one chip), then where it sits at the right edge.
+  const fromText = c => (c.from ? `<a href="${esc(c.from.href)}">${esc(c.from.name)}</a>` : 'Import');
+  // A printing's copies, the one held longest first; those still on order last.
+  const copyRows = copies => [...copies].sort((a, b) => !a.landedAt - !b.landedAt || String(a.landedAt).localeCompare(String(b.landedAt)))
+    .map(copyRow).join('');
+  // One copy: id, finish, condition, status (one chip), where it sits, the day it landed and
+  // what it came from.
   function copyRow(c) {
     const w = c.where, free = w.kind === 'unassigned';
     const where = free ? '<span class="where free"><span class="k"></span><span class="n">Free</span></span>'
@@ -87,7 +92,8 @@
     return `<div class="copyrow" data-c="${esc(c.id)}" tabindex="0" role="row">
       <span class="cid">#${esc(c.id)}</span>
       <span class="fin${c.finish === 'nonfoil' ? '' : ' foil'}">${c.finish === 'nonfoil' ? '—' : '✦ ' + esc(c.finish)}</span>
-      <span class="cond">${esc(c.cond)}</span>${c.status === 'owned' ? '<span class="st">Owned</span>' : statusChip(c.status)}${where}</div>`;
+      <span class="cond">${esc(c.cond)}</span>${c.status === 'owned' ? '<span class="st">Owned</span>' : statusChip(c.status)}${where}
+      <span class="prov"><span class="landed num"><span class="pk">Landed </span>${esc(c.landed || '—')}</span><span class="from"><span class="pk"> · </span>${fromText(c)}</span></span></div>`;
   }
 
   // One copy, in the sheet: what it is, where it sits, what can be done to it. A page that
@@ -110,6 +116,8 @@
         ${c.paid != null ? `<dt>Paid</dt><dd class="num">${money(c.paid)}</dd>` : ''}
         ${c.sale != null ? `<dt>Sold for</dt><dd class="num">${money(c.sale)}</dd>` : ''}
         <dt>Worth</dt><dd class="num">${money(card.tcg)} <span class="muted">TCGplayer market</span></dd>
+        <dt>Landed</dt><dd class="num">${esc(c.landed || '—')}</dd>
+        <dt>From</dt><dd>${fromText(c)}</dd>
         ${facts}
       </dl>
       ${more}
@@ -252,7 +260,7 @@
         <div class="oracle"><p class="rules">${rules(texts[face] ?? texts[0])}</p>${pt}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${keywords}</div>
         ${ctx.extra ? ctx.extra(card) : ''}
         ${copies ? `<section class="sect"><div class="sect-head"><h2>Your copies</h2><span class="stats">${copies.length ? `<b>${copies.length}</b> of ${esc(card.set)} #${esc(card.cn)}` : 'none of this printing'}</span></div>
-          ${copies.length ? `<div class="rows" role="grid">${copies.map(copyRow).join('')}</div>` : '<div class="none">You have no copy of this printing.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div>'}</section>` : ''}
+          ${copies.length ? `<div class="rows" role="grid">${copyRows(copies)}</div>` : '<div class="none">You have no copy of this printing.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div>'}</section>` : ''}
         ${wish ? `<section class="sect lists"><div class="sect-head"><h2>On your wishlist</h2><span class="stats">${wish.set_code ? 'this printing' : 'any printing'} · added ${esc(wish.added_at)}</span></div>
           <div class="rows"><div class="lrow"><span class="k">Want</span><div>${esc(wish.name)}${wish.notes ? `<small>${esc(wish.notes)}</small>` : ''}</div></div></div></section>` : ''}
         ${history ? `<section class="sect"><div class="sect-head"><h2>Price</h2><span class="stats">${DD.setmark(card)}</span><div class="end"><div class="seg cs-range" role="group" aria-label="Range"></div></div></div>
@@ -402,9 +410,13 @@
       : c.status === 'ordered' && c.order_id ? ['order', c.order_id, c.seller_name || c.order_number] : ['unassigned', null, ''];
     const href = id && `/${{ deck: 'decks', cube: 'cubes', binder: 'binders', box: 'boxes', order: 'orders' }[kind]}/${id}`;
     const cond = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'D' }[c.condition] || c.condition;
+    // The day in the browser's timezone; a bare date is already one.
+    const landed = c.landed_at && (c.landed_at.length === 10 ? c.landed_at : new Date(c.landed_at).toLocaleDateString('en-CA'));
+    const from = c.source && { name: c.source.name, href: `/${c.source.kind === 'order' ? 'orders' : 'batches'}/${c.source.id}` };
     return { id: c.id, finish: c.finish, cond, status: c.status, where: { kind, name, href }, paid: c.purchase_price, seller: c.seller_name,
+      landedAt: c.landed_at, landed, from,
       sale: c.sale_price,
-      order: c.order_id && { id: c.order_id, label: `${c.seller_name || ''} #${c.order_number || ''}${c.order_date ? ` (${c.order_date})` : ''}` },
+      order: c.order_id && { id: c.order_id, label: `${c.seller_name || ''} #${c.order_number || ''}` },
       allowed_statuses: c.allowed_statuses, status_allows_delete: c.status_allows_delete };
   }
 
@@ -413,5 +425,5 @@
     `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === currentId}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
       <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
 
-  DD.card = { Q, term, rules, copyOf, printingPicker, copyRow, copyPane, menuItems, priceHistory: drawHistory, buyRow, treatTags, finishPips, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  DD.card = { Q, term, rules, copyOf, printingPicker, copyRows, copyPane, menuItems, priceHistory: drawHistory, buyRow, treatTags, finishPips, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();

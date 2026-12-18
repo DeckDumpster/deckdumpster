@@ -104,13 +104,12 @@ def test_your_printings_are_the_links_first_then_by_copies_then_value_and_stay_p
     assert _numbers(page) == ["7", "1", "8", "9"]
     expect(_in_view(page)).to_contain_text("Test Two")
 
-    # The number starts past the picture on a wide screen, and a phone drops it and the indent.
+    # The number starts past the picture on a wide screen, and a phone drops the indent.
     left = lambda selector: page.locator(f"#copies {selector}").first.bounding_box()["x"]  # noqa: E731
     picture = page.locator("#copies .prow .frame").first.bounding_box()
     assert left(".copyrow .cid") > picture["x"] + picture["width"]
     page.set_viewport_size({"width": 390, "height": 844})
-    expect(page.locator("#copies .copyrow .cid").first).to_be_hidden()
-    assert left(".copyrow .fin") == left(".prow .frame")
+    assert left(".copyrow .cid") == left(".prow .frame")
 
 
 def test_a_card_you_have_none_of_lists_every_printing_cheapest_first(page, db_path, two_printings):  # noqa: F811
@@ -152,3 +151,47 @@ def test_a_phone_holds_the_header_actions_in_the_menu_and_does_not_scroll_sidewa
     for name in ("Add a copy…", "Find in collection", "Open on Scryfall"):
         expect(page.get_by_role("menuitem", name=name)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_each_copy_says_when_it_landed_and_from_where_oldest_first(page, db_path, two_printings, width):  # noqa: F811
+    conn = sqlite3.connect(db_path)
+    conn.execute("DELETE FROM status_log")
+    conn.execute("DELETE FROM collection")
+    conn.execute("INSERT INTO batches (id, batch_uuid, name, created_at) VALUES (152, 'u', 'The List binder', '2026-10-05T12:00:00Z')")
+    conn.execute("INSERT INTO orders (id, seller_name, order_date, created_at) VALUES (116, 'Casket', '2026-09-01', '2026-09-01T12:00:00Z')")
+    # id, status, acquired_at, order, batch
+    for row in ((1, "owned", "2026-10-05T12:00:00Z", None, 152), (2, "owned", "2026-03-13T12:00:00Z", None, None),
+                (3, "ordered", "2026-09-01T12:00:00Z", 116, None), (4, "owned", "2026-09-01T12:00:00Z", 116, None)):
+        conn.execute(
+            "INSERT INTO collection (id, printing_id, finish, status, acquired_at, order_id, batch_id, source) "
+            "SELECT ?, printing_id, 'nonfoil', ?, ?, ?, ?, 'manual' FROM printings WHERE set_code = 'tst' AND collector_number = '1'", row)
+    # Copy 4 was received later than it was ordered.
+    conn.execute("INSERT INTO status_log (collection_id, from_status, to_status, changed_at) "
+                 "VALUES (4, 'ordered', 'owned', '2026-11-20T12:00:00Z')")
+    conn.commit()
+    conn.close()
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(f"{ORIGIN}/card/tst/1")
+
+    rows = page.locator("#copies .copyrow")
+    expect(rows).to_have_count(4)
+    assert rows.evaluate_all("els => els.map(e => e.dataset.c)") == ["2", "1", "4", "3"]
+    assert rows.locator(".landed").evaluate_all("els => els.map(e => e.textContent.replace('Landed ', ''))") == [
+        "2026-03-13", "2026-10-05", "2026-11-20", "—"]
+    assert rows.locator(".from").evaluate_all("els => els.map(e => e.textContent.replace(' · ', ''))") == [
+        "Import", "The List binder", "Order #116", "Order #116"]
+    expect(rows.locator(".from a").first).to_have_attribute("href", "/batches/152")
+    expect(rows.locator(".from a").last).to_have_attribute("href", "/orders/116")
+
+    boxes = [rows.nth(i).locator(".landed").bounding_box() for i in range(4)]
+    assert len({b["x"] for b in boxes}) == 1
+    # A second line on a phone, the same line as the number on a wide screen.
+    cid = rows.first.locator(".cid").bounding_box()
+    assert (boxes[0]["y"] >= cid["y"] + cid["height"]) == (width == 390)
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+
+    rows.nth(1).locator(".cid").click()
+    facts = page.locator(".sheet .facts")
+    expect(facts).to_contain_text("2026-10-05")
+    expect(facts.get_by_role("link", name="The List binder")).to_have_attribute("href", "/batches/152")

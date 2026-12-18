@@ -34,7 +34,7 @@ CARD = {
     "frame_effects": "[]", "colors": '["R"]', "finishes": '["nonfoil"]',
 }
 COPY = {"id": 5, "printing_id": "p-bolt", "status": "owned", "finish": "nonfoil",
-        "condition": "Near Mint", "source": "manual",
+        "condition": "Near Mint", "source": None,
         "allowed_statuses": ["listed", "sold", "traded", "gifted", "lost", "removed", "ordered"],
         "status_allows_delete": True}
 
@@ -164,7 +164,7 @@ def _open_card(page, i=0):
 def _open_copy(page, copy=5, row=0):
     """The copy sheet of one copy under "Your copies"."""
     _open_card(page, row)
-    page.locator(f'.copyrow[data-c="{copy}"]').click()
+    page.locator(f'.copyrow[data-c="{copy}"] .cid').click()
     page.locator(".copysheet").wait_for()
 
 
@@ -198,7 +198,7 @@ def test_opening_a_collection_card_shows_the_card_sheet_and_a_copy_opens_the_cop
     expect(sheet.locator('a[title="Search s:m10"]').first).to_be_visible()
     expect(sheet.locator('[data-act="want-one"]')).to_be_visible()
     expect(sheet.locator('[data-act="add-one"]').first).to_be_visible()
-    sheet.locator('.copyrow[data-c="5"]').click()
+    sheet.locator('.copyrow[data-c="5"] .cid').click()
     for act in ("status", "edit", "copymore", "move"):
         expect(page.locator(f'.copysheet [data-act="{act}"]')).to_be_visible()
 
@@ -897,7 +897,7 @@ def test_a_change_in_the_modal_redraws_the_grid_where_the_reader_is(page):
     page.evaluate(
         "[...document.querySelectorAll('#vgrid [data-i]')]"
         ".find(el => el.getBoundingClientRect().top > 200).click()")
-    page.locator('.copyrow[data-c="5"]').click()
+    page.locator('.copyrow[data-c="5"] .cid').click()
     _copy_menu(page, "status").filter(has_text="Listed").click()
     before = page.evaluate("window.scrollY")
     held["image_uri"] = "https://img.test/relisted.jpg"
@@ -947,7 +947,7 @@ def test_a_change_that_takes_a_row_out_of_the_result_removes_it_and_its_selectio
     page.locator("[data-selall]").check()
     # A tap on a row only selects while selecting, so the sheet is opened beneath it.
     page.evaluate("openCard(allCards[4])")
-    page.locator('.copyrow[data-c="5"]').click()
+    page.locator('.copyrow[data-c="5"] .cid').click()
     _copy_menu(page, "status").filter(has_text="Sold").click()
     held["total"] = 4
 
@@ -1220,7 +1220,7 @@ def test_a_received_copy_still_links_its_order_and_says_what_it_sold_for(page):
     _open_copy(page)
 
     facts = page.locator(".copysheet .facts")
-    assert facts.locator('a[href="/orders/1"]').inner_text() == "Card Shop #A-1 (May 1, 2026)"
+    assert facts.locator('a[href="/orders/1"]').inner_text() == "Card Shop #A-1"
     assert "$12.00" in facts.inner_text()
 
 
