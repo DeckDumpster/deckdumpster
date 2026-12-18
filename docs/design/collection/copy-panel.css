@@ -1,0 +1,32 @@
+/* The copy rows and copy panel of #916, as mocked on the live card page and card sheet
+   (shots/cardpage-after.jpg, shots/sheet-after.jpg). These are the exact rules the mock
+   applied; .mk marks the new row and .mkpanel the panel. */
+
+/* A copy row: Cond. · Landed · Status · Location. */
+.copyrow.mk { grid-template-columns: 32px 84px 64px minmax(0, 1fr); }
+/* In the card sheet there is one printing, so no indent under a printing header. */
+.copyrow.mk.noind { padding-left: var(--space-3); }
+.copyrow.mk .cond, .copyrow.mk .ld { font: var(--text-xs) var(--font-mono); color: var(--text-muted); }
+.copyrow.mk .cond .fo { color: var(--text); margin-left: 2px; }   /* ✦ on a foil or etched copy */
+.copyrow.mk .st { font-size: var(--text-xs); color: var(--text-muted); }
+.copyrow.mk .wh { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--text); }
+.copyrow.mk .wh.free { color: var(--text-muted); font-style: italic; }
+.copyrow.mk[aria-selected="true"] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
+
+/* The selected copy, in the left column between the set line and Buy/Sell
+   (#hero .cap on the card page, .side .cap in the sheet). */
+.mkpanel { margin-top: var(--space-3); padding: var(--space-3) 0 0; border-top: 1px solid var(--border);
+  font-size: var(--text-xs); color: var(--text-muted); }
+.mkpanel .hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-2);
+  text-transform: uppercase; letter-spacing: .04em; }
+.mkpanel .hd button { border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: var(--text-xs); }
+.mkpanel dl { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--space-3); margin: 0; }
+.mkpanel dd { margin: 0; min-width: 0; color: var(--text-muted); }
+.mkpanel dd a { color: var(--text-muted); text-decoration: underline; text-decoration-color: var(--border); }
+.mkpanel .acts { display: flex; gap: var(--space-2); margin: var(--space-3) 0; }
+.mkpanel .acts .btn { flex: 1 1 auto; }
+.mkpanel .acts .btn-icon { flex: 0 0 auto; }
+
+/* #915: the collection table with Location off. Card takes Location's share. */
+/* --cols: minmax(0, 2.5fr) minmax(0, 1fr) 96px 72px 52px 72px 72px */
+.ctable .c-cn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
