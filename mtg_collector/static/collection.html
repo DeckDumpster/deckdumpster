@@ -45,10 +45,7 @@
 .c-location { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-location a { color: var(--text); }
 @media (hover: hover) { .c-location a:hover { text-decoration: underline; } }
-.tag.ord { color: var(--accent); border-color: var(--accent); }
-.tag.want { color: var(--warn); border-color: var(--warn); }
 .tag.foil { background: var(--foil-tag); }
-.tag.cube { text-decoration: none; color: var(--text-muted); max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 16px; }
 .trow.pending { cursor: default; }
 /* A shift+click extends the selection, so it must not also sweep up text. */
 .selecting .trow, .selecting .tile { user-select: none; }
@@ -269,6 +266,7 @@ if (!localStorage.getItem('collectionColsHaveWhere')) {
 const priceSources = () => (_settings.price_sources || 'tcg,ck').split(',');
 
 function statusText(c) {
+  if (!c.owned && getWishlistEntry(c)) return '<span title="On your wishlist" data-q="is:wanted">Wanted</span>';
   if (!c.status) return '<span class="muted">Not owned</span>';
   return c.status === 'mixed' ? 'Mixed' : esc(c.status[0].toUpperCase() + c.status.slice(1));
 }
@@ -325,9 +323,6 @@ function tags(c) {
   if (c.full_art && !borderless) h += '<span class="tag" title="Full art" data-q="is:fullart">FA</span>';
   if (c.fe.includes('inverted')) h += '<span class="tag" title="Inverted frame">IN</span>';
   if (c.promo) h += '<span class="tag" title="Promo" data-q="is:promo">P</span>';
-  if (!c.owned && getWishlistEntry(c)) h += '<span class="tag want" title="On your wishlist" data-q="is:wanted">W</span>';
-  if (c.status === 'ordered') h += '<span class="tag ord" title="Ordered">ORD</span>';
-  if (c.location?.kind === 'cube') h += `<a class="tag cube" href="/cubes/${esc(c.location.id)}" title="Held by a cube">${esc(c.location.name)}</a>`;
   return h;
 }
 const rowClass = c => [c.status === 'ordered' ? 'st-ordered' : '', c.owned ? '' : 'unowned'].filter(Boolean).join(' ');
