@@ -514,7 +514,7 @@ def test_deleting_a_copy_from_its_sheet_asks_first(builder):
         return _sql(db, "SELECT COUNT(*) FROM collection WHERE printing_id = 'counter'")[0][0]
 
     def ask():
-        page.locator(".copyrow").click()
+        page.locator(".copyrow .cid").click()
         page.locator('[data-act="copymore"]').click()
         page.get_by_role("menuitem", name="Delete copy…").click()
         page.get_by_text("This cannot be undone.").wait_for()
@@ -660,7 +660,7 @@ def test_a_copys_status_is_changed_from_its_sheet(builder, status, action, becom
     _plan(db, deck, "1 Counterspell (TST) counter")
     page.goto(f"https://deck.test/deck-builder/{deck}")
     page.locator("#table .trow .nm").click()
-    page.locator(".copyrow").click()
+    page.locator(".copyrow .cid").click()
     button = page.get_by_role("button", name=action)
     if not button.count():
         page.locator('[data-act="status"]').click()
@@ -678,7 +678,7 @@ def test_a_refused_change_from_a_copys_sheet_is_said_where_it_can_be_read(builde
     assert _call(db, "POST", f"/api/deck-builder/{deck}/cards", {"collection_id": copy_id})[0] < 300
     page.goto(f"https://deck.test/deck-builder/{deck}")
     page.locator("#table .trow .nm").click()
-    page.locator(".copyrow").click()
+    page.locator(".copyrow .cid").click()
     page.locator('[data-act="status"]').click()
     page.get_by_role("menuitem", name="Lost").click()
     page.locator("#refuse [role=alert]").wait_for()
@@ -1654,7 +1654,7 @@ def test_a_copy_is_deleted_from_its_sheet_once_confirmed(world, visit):
     page = visit()
     page.on("dialog", lambda d: d.accept())
     _open_line(page, "Bears", "Creatures")
-    page.locator(".sheet .copyrow").click()
+    page.locator(".sheet .copyrow .cid").click()
     page.locator('.sheet [data-act="copymore"]').click()
     with page.expect_response(lambda r: r.request.method == "DELETE") as deleted:
         page.get_by_role("menuitem", name="Delete copy").click()

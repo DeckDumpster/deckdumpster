@@ -5,6 +5,7 @@
 
 import argparse
 import json
+import sqlite3
 from contextlib import closing
 
 import pytest
@@ -483,6 +484,26 @@ def test_get_copy_history_is_what_the_page_reads(world):
     assert history == world.api("GET", f"/api/collection/{copy_id}/history")
     assert history["status_history"][-1]["to_status"] == "lost"
     assert len(history["movement_history"]) == 2
+
+
+def test_a_copy_says_when_it_landed_and_what_it_came_from(world):
+    copy_id = world.one["copy_ids"][0]
+    added = _copy(world, world.one, copy_id)
+    assert added["landed_at"] and added["source"] is None
+
+    with closing(sqlite3.connect(world.db)) as conn, conn:
+        conn.execute("INSERT INTO orders (id, seller_name, created_at) VALUES (7, 'Casket', '2026-09-01')")
+        conn.execute("UPDATE collection SET order_id = 7 WHERE id = ?", (copy_id,))
+    world.ok("set_copy_status", copy_id=copy_id, status="ordered")
+    assert _copy(world, world.one, copy_id)["landed_at"] is None
+
+    world.ok("receive_copy", copy_id=copy_id)
+    seen = _copy(world, world.one, copy_id)
+    # Landed is the first time it was owned, which here was when it was added.
+    assert seen["landed_at"] == added["landed_at"]
+    assert seen["source"] == {"kind": "order", "id": 7, "name": "Order #7"}
+    history = world.ok("get_copy_history", copy_id=copy_id)["status_history"]
+    assert history[0]["note"] == "Order #7"
 
 
 def test_receive_copy_makes_an_ordered_copy_owned(world):

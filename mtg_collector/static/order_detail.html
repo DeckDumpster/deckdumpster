@@ -74,7 +74,6 @@ const COND = {'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'M
 const FIN = {nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched'};
 const SRC = {tcgplayer: 'TCGplayer', cardkingdom: 'Card Kingdom', other: 'Other'};
 const AMOUNTS = ['subtotal', 'shipping', 'tax', 'total'];
-const WHERE_PAGES = {deck: '/decks', cube: '/cubes', binder: '/binders', box: '/boxes', order: '/orders'};
 
 let O, ROWS = [];
 const S = {view: 'table', q: '', group: 'none', lsort: 'name', ldir: 'asc'};
@@ -414,16 +413,6 @@ async function copyList() {
 }
 
 // ── A copy's card sheet ────────────────────────────────────
-function sheetCopy(c) {
-  const where = c.deck_id ? {kind: 'deck', id: c.deck_id, name: c.deck_name}
-    : c.cube_id ? {kind: 'cube', id: c.cube_id, name: c.cube_name}
-      : c.binder_id ? {kind: 'binder', id: c.binder_id, name: c.binder_name}
-        : c.box_id ? {kind: 'box', id: c.box_id, name: c.box_name}
-          : c.status === 'ordered' && c.order_id ? {kind: 'order', id: c.order_id, name: c.seller_name || 'Order'}
-            : {kind: 'unassigned'};
-  return {id: c.id, finish: c.finish, cond: COND[c.condition] || c.condition, status: c.status, paid: c.purchase_price,
-    seller: c.seller_name, allowed_statuses: c.allowed_statuses, status_allows_delete: c.status_allows_delete, where};
-}
 
 function onThisOrder(row) {
   return `<section class="sect"><div class="sect-head"><h2>On this order</h2><span class="stats">copy ${row.id}</span></div><div class="copyed">
@@ -498,8 +487,7 @@ async function openCard(row, opener) {
       remove: () => remove(row.id, 'Remove this card from the order?'),
       delete: () => remove(copy.id, `Delete copy #${copy.id}? This cannot be undone.`),
       go: () => {
-        const where = sheetCopy(copies.find(c => c.id === copy.id)).where;
-        location.href = `${WHERE_PAGES[where.kind]}/${where.id}`;
+        location.href = DD.card.copyOf(copies.find(c => c.id === copy.id)).where.href;
       },
       'add-one': () => {
         const finishes = JSON.parse(detail.finishes || '["nonfoil"]');
@@ -524,7 +512,7 @@ async function openCard(row, opener) {
   }
 
   sheet = DD.card.sheet.open(card, {
-    copies: () => copies.map(sheetCopy),
+    copies: () => copies.map(DD.card.copyOf),
     history: () => history,
     flavor: () => (detail.flavor_text ? [detail.flavor_text] : null),
     extra: () => (onOrder() ? onThisOrder(onOrder()) : ''),

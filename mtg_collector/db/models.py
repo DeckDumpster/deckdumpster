@@ -1161,6 +1161,32 @@ class CollectionRepository:
                     "only 'owned' or 'ordered' entries can be deleted")
         return None
 
+    def origin_of(self, copy_id: int) -> Dict[str, Any]:
+        """When a copy landed in the collection and where it came from.
+
+        ``landed_at`` is the first time it became owned (``acquired_at`` when the log
+        has no such change), None while on order. ``source`` is its order, else its
+        batch, as {kind, id, name}, else None.
+        """
+        row = self.conn.execute(
+            """SELECT c.status, c.acquired_at, c.order_id, c.batch_id, bat.name AS batch_name,
+                      (SELECT changed_at FROM status_log
+                        WHERE collection_id = c.id AND to_status = 'owned'
+                        ORDER BY changed_at, id LIMIT 1) AS owned_at
+               FROM collection c
+               LEFT JOIN batches bat ON bat.id = c.batch_id
+               WHERE c.id = ?""",
+            (copy_id,),
+        ).fetchone()
+        source = None
+        if row["order_id"] is not None:
+            source = {"kind": "order", "id": row["order_id"], "name": f"Order #{row['order_id']}"}
+        elif row["batch_id"] is not None:
+            source = {"kind": "batch", "id": row["batch_id"],
+                      "name": row["batch_name"] or f"Batch #{row['batch_id']}"}
+        landed_at = None if row["status"] == "ordered" else row["owned_at"] or row["acquired_at"]
+        return {"landed_at": landed_at, "source": source}
+
     def get_copies(
         self,
         printing_id: str,
@@ -1172,7 +1198,7 @@ class CollectionRepository:
         query = """
             SELECT
                 c.id, c.printing_id, c.finish, c.condition, c.language,
-                c.purchase_price, c.acquired_at, c.source, c.source_image,
+                c.purchase_price, c.acquired_at, c.source AS added_via, c.source_image,
                 c.notes, c.tags, c.status, c.sale_price, c.order_id,
                 dc.deck_id, c.binder_id, dc.zone AS deck_zone,
                 d.name AS deck_name,
@@ -1216,6 +1242,7 @@ class CollectionRepository:
             copy = dict(row)
             # Attach status history
             copy['status_history'] = self.get_status_history(copy['id'])
+            copy.update(self.origin_of(copy['id']))
             copy['allowed_statuses'] = list(self.VALID_TRANSITIONS[copy['status']])
             copy['status_allows_delete'] = copy['status'] in self.DELETABLE_STATUSES
             copies.append(copy)
@@ -1253,6 +1280,7 @@ class CollectionRepository:
                 names[deck_id] = self.conn.execute(
                     "SELECT name FROM decks WHERE id = ?", (deck_id,)).fetchone()["name"]
             copy["deck_name"] = None if deck_id is None else names[deck_id]
+            copy.update(self.origin_of(copy["copy_id"]))
             copies.append(copy)
         return copies
 

@@ -17,7 +17,7 @@ def steps(harness):
     harness.click_by_selector("#vgrid .tile[data-i]")
     # Wait for modal and copies to load.
     harness.wait_for_visible(".cardsheet", timeout=5_000)
-    harness.click_by_selector(".copyrow >> nth=0")
+    harness.click_by_selector(".copyrow .cid >> nth=0")
     harness.click_by_selector(".copysheet [data-act='move']")
     harness.wait_for_visible("select.copy-add-to-deck", timeout=5_000)
     # Select "New Deck..." and name it in the sheet that asks.
