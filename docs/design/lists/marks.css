@@ -1,0 +1,28 @@
+/* A list never repeats a row's mark in a column: the mock behind the issue
+   (shots/decks-after.jpg, shots/cube-after.jpg). These are the exact rules the mock applied. */
+
+/* Decks: a state other than constructed marks the whole row, as a cube line's standing does
+   (components.css "Standing marks"). Ready is accent; an idea is muted and italic. */
+.trow.st-ready  { box-shadow: inset 3px 0 0 var(--accent); }
+.trow.st-ready .c-name .nm { color: var(--accent); }
+.trow.st-idea   { box-shadow: inset 3px 0 0 var(--text-muted); }
+.trow.st-idea .c-name .nm { color: var(--text-muted); font-style: italic; }
+
+/* The key: one count per state that has at least one deck, in STATE_ORDER, after the page's
+   stats. Each is the search for that state. Constructed's dot is muted, since its rows carry no bar. */
+.statekey { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.statekey i { width: 8px; height: 8px; border-radius: var(--radius-pill); display: inline-block; }
+.statekey.st-ready i { background: var(--accent); }
+.statekey.st-idea i { background: var(--text-muted); }
+.statekey.st-constructed i { background: var(--text-muted); }
+
+/* Column widths are content-driven. A column of short-ish text (a cube's Type, a deck's name) is
+   measured over the WHOLE list, not the filtered rows, so widths do not jump as the search
+   changes: its 95th-percentile content width in px. The name column takes the remaining 1fr; on
+   the deck list the name is the measured column and Notes takes the 1fr at the right edge.
+   Mocked values at 1054px:
+     cube (List):  --cols: 56px minmax(0, 1fr) 171px 96px 72px 52px 72px     (Standing removed)
+     decks:        --cols: 522px 104px 64px 84px minmax(0, 1fr) 96px          (State removed) */
+
+/* A cube line only partly filled shows it in the In cube count: held/qty, the /qty muted. */
+.c-qty .of { color: var(--text-muted); }
