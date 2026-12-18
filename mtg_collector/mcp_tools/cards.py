@@ -56,6 +56,9 @@ def _search_description() -> str:
         "appear only when they hold for every copy in the row, so a row without them may "
         "still hold placed "
         "copies: is:unassigned counts the free ones (held by no deck or cube, in no binder or box), and get_card lists each copy's deck and cube.",
+        "order_id, order_seller, order_number, order_date and purchase_price appear only when "
+        "every copy in the row came from the same order; a mixed location's places name the "
+        "orders still in the mail.",
         "A row's location is the deck, cube, binder, box or order (while in the mail) that "
         "holds its copies, as {kind, id, name}: kind unassigned when nothing holds them, "
         "mixed when they are not all in one place, and null when there is no copy. A mixed "

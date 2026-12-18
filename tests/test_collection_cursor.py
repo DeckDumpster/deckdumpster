@@ -88,7 +88,7 @@ def _walk(db, limit, **query):
 
 def _ident(row):
     return (row["printing_id"], row.get("collection_id"), row["finish"], row["condition"],
-            row["status"], row.get("order_id"))
+            row["status"])
 
 
 TEMPLATES = {"owned": {}, "copies": {"expand": "copies"}, "unowned": {"q": "is:unowned"}}
