@@ -12,6 +12,6 @@ def steps(harness):
     harness.assert_element_count(".copyrow .cond i", 0)
     harness.click_by_selector(".copyrow .cond")
     harness.wait_for_visible(".copypanel")
-    harness.select_by_label(".sheet [data-finish]", "Foil")
+    harness.select_by_label(".copypanel [data-finish]", "Foil")
     harness.wait_for_visible(".copyrow .cond i")
     harness.screenshot("final_state")
