@@ -168,7 +168,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       const printed = mine.filter(p => held(p).length).length;
       $('cstats').innerHTML = [`<b>${all.length}</b> ${all.length === 1 ? 'copy' : 'copies'}`,
         `<b>${printed}</b> ${printed === 1 ? 'printing' : 'printings'}`, money(worth(all)), ...places].join(' · ');
-      $('copies').innerHTML = mine.map(p => printingRow(p) + p.copies.map(c => DD.card.copyRow(DD.card.copyOf(c))).join('')).join('');
+      $('copies').innerHTML = mine.map(p => printingRow(p) + DD.card.copyRows(p.copies.map(DD.card.copyOf))).join('');
       $('browse').textContent = S.others ? 'Hide other printings' : 'Other printings…';
     }
     const listed = !mine.length || S.others;
@@ -369,7 +369,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         finish: active && p.finishes.length > 1 ? `<select class="select" data-finish aria-label="Finish">${p.finishes.map(f =>
           `<option value="${esc(f)}"${f === c.finish ? ' selected' : ''}>${esc(finishLabel(f))}</option>`).join('')}</select>` : null,
         facts: fact('Printing', `${esc(p.set)} #${esc(p.cn)} ${active ? button('printing', 'Change') : ''}`)
-          + fact('Added', esc([c.source, day(c.acquired_at)].filter(Boolean).join(' · ')))
+          + fact('Added', esc([c.added_via, day(c.acquired_at)].filter(Boolean).join(' · ')))
           + fact('Order', c.order_id ? `<a href="/orders/${c.order_id}">${esc(c.seller_name || '')} #${esc(c.order_number || '')}</a> ${esc(c.order_date || '')}` : '')
           + fact('Sale price', c.sale_price ? money(c.sale_price) : '', 'num')
           + fact('Last change', !HELD.includes(c.status) && last ? esc([day(last.changed_at), last.note].filter(Boolean).join(' — ')) : ''),

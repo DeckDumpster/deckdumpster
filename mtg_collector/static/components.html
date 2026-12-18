@@ -211,7 +211,7 @@ function cardParts(sample, set) {
     owned: [{ finish: 'nonfoil', qty: c.qty - c.ordered - c.foil > 0 ? c.qty - c.ordered - c.foil : 0 }, { finish: 'foil', qty: c.foil }] }));
   const ctx = {
     copies: () => [
-      { id: 1, finish: 'nonfoil', cond: 'NM', status: 'owned', where: { kind: 'binder', name: 'Innistrad trade binder' },
+      { id: 1, finish: 'nonfoil', cond: 'NM', status: 'owned', landed: '2026-10-05', landedAt: '2026-10-05', from: { name: 'Trade binder', href: '/batches/1' }, where: { kind: 'binder', name: 'Innistrad trade binder' },
         allowed_statuses: ['listed', 'sold', 'traded', 'gifted', 'lost', 'removed', 'ordered'], status_allows_delete: true },
       { id: 2, finish: 'foil', cond: 'LP', status: 'ordered', where: { kind: 'order', name: 'Card Kingdom' },
         allowed_statuses: ['owned'], status_allows_delete: true },

@@ -309,7 +309,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .c-type .sub { font-size: var(--text-xs); color: var(--text-muted); }
 .ctable .c-set { display: flex; gap: var(--space-1); align-items: center; white-space: nowrap; font-family: var(--font-mono); }
 .ctable .c-set .ss { font-size: var(--text-md); }
-.ctable .c-cn { font-family: var(--font-mono); color: var(--text-muted); }
+.ctable .c-cn { font-family: var(--font-mono); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctable .c-price { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .ctable .c-price a, .ctable .c-ck a, .ctable .c-tcg a { color: var(--text); text-decoration: none; }
 .ctable .c-price a.ck { font-size: var(--text-xs); color: var(--text-muted); }
@@ -319,7 +319,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
    whatever the set or the number. */
 .ctable .c-price .u-set .ss { width: 1.4em; text-align: center; }
 .ctable .c-price .u-set .sc { width: 4ch; text-align: left; overflow: hidden; }
-.ctable .c-price .u-set .cn { width: 4ch; text-align: right; overflow: hidden; }
+.ctable .c-price .u-set .cn { width: 4ch; text-align: right; overflow: hidden; text-overflow: ellipsis; }
 .ctable .c-under { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctable [data-q] { cursor: pointer; }
 @media (hover: hover) {
@@ -415,11 +415,12 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 /* ── The card sheet (card-parts.js) ──────────────────────── */
 .badge-danger-soft { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
 .menu-list .end { margin-left: auto; padding-left: var(--space-4); color: var(--text-muted); }
-.sheet:has(.cardsheet) { max-width: 820px; }
+.sheet:has(.cardsheet) { max-width: 1000px; }
 .cardsheet { display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-areas: "side title" "side main"; grid-template-rows: auto 1fr; gap: 0 var(--space-6); }
 .cardsheet > .ctitlebox { grid-area: title; }
 .cardsheet > .main { grid-area: main; min-width: 0; }
 .cardsheet .side { grid-area: side; align-self: start; }
+.cardsheet .copyrow { padding-left: var(--space-3); }
 .cardsheet .side .flip { margin-top: var(--space-2); width: 100%; }
 .cardsheet .side .cap { margin-top: var(--space-3); }
 .cardsheet .side .pset { font-weight: var(--weight-strong); }
@@ -460,18 +461,32 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .lists .lrow small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
 .cardsheet-foot { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; position: sticky; bottom: calc(-1 * var(--space-6));
   margin: var(--space-6) 0 calc(-1 * var(--space-6)); padding: var(--space-3) 0 var(--space-4); border-top: 1px solid var(--border); background: var(--surface); }
-/* One copy of a printing: id, finish, condition, status (one chip), then where it sits. */
-.copyrow { display: grid; grid-template-columns: 64px 44px 32px 96px minmax(0, 1fr); align-items: center; gap: var(--space-3);
+/* One copy of a printing: id, finish, condition, status (one chip), where it sits, the day it
+   landed and what it came from. Every column but Where is fixed, so they line up down a card. */
+.rows { container: rows / inline-size; }
+.copyrow { display: grid; grid-template-columns: 64px 44px 32px 96px minmax(0, 1fr) 80px 140px; align-items: center; gap: var(--space-3);
   min-height: var(--tap); padding: 0 var(--space-3) 0 calc(var(--space-3) + 32px + var(--space-3)); border-top: 1px solid var(--border); cursor: pointer; }
 .copyrow:first-child { border-top: 0; }
 .copyrow .cid, .copyrow .cond { font: var(--text-xs) var(--font-mono); color: var(--text-muted); }
 .copyrow .fin, .copyrow .st { font-size: var(--text-xs); color: var(--text-muted); }
 .copyrow .fin.foil { color: var(--text); }
 .copyrow .where { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.copyrow .where .k { flex: none; font-size: var(--text-xs); color: var(--text-muted); width: 40px; }
+.copyrow .where .k { flex: none; font-size: var(--text-xs); color: var(--text-muted); width: 56px; }
 .copyrow .where a, .copyrow .where span.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
 .copyrow .where.free span.n { color: var(--text-muted); }
-@media (hover: hover) { .copyrow:hover { background: var(--surface-2); } .copyrow .where a:hover { text-decoration: underline; } }
+.copyrow .prov { display: contents; }
+.copyrow .pk { display: none; }
+.copyrow .landed, .copyrow .from { font-size: var(--text-xs); white-space: nowrap; }
+.copyrow .from { overflow: hidden; text-overflow: ellipsis; }
+.copyrow .from a { color: var(--text); text-decoration: none; }
+/* Too narrow for seven columns: Landed and From take a second line. */
+@container rows (max-width: 719px) {
+  .copyrow { grid-template-columns: 64px 44px 32px 96px minmax(0, 1fr); row-gap: 0; padding-block: var(--space-1); }
+  .copyrow .prov { display: block; grid-column: 1 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--text-muted); }
+  .copyrow .pk { display: inline; }
+  .copyrow .prov .from a { color: inherit; }
+}
+@media (hover: hover) { .copyrow:hover { background: var(--surface-2); } .copyrow .where a:hover, .copyrow .from a:hover { text-decoration: underline; } }
 @media (pointer: fine) { .copyrow { min-height: var(--row); } }
 .copysheet .head { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--space-3); align-items: start; margin-top: var(--space-3); }
 .copysheet .foot { flex-wrap: wrap; }
@@ -488,8 +503,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
   .cardsheet .side .frame { grid-column: 1; grid-row: 1 / span 2; align-self: start; }
   .cardsheet .side .flip { grid-column: 1; grid-row: 3; margin-top: 0; }
   .cardsheet .side .cap { grid-column: 2; grid-row: 1; margin-top: 0; }
-  .copyrow { grid-template-columns: 40px 28px 84px minmax(0, 1fr); padding-left: var(--space-3); }
-  .copyrow .cid, .copyrow .where .k { display: none; }
+  .copyrow { grid-template-columns: 48px 40px 24px 72px minmax(0, 1fr); padding-left: var(--space-3); }
+  .copyrow .where .k { display: none; }
 }
 
 /* ── Price chart: thin lines, recessive grid, direct end labels, crosshair ── */

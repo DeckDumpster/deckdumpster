@@ -58,7 +58,11 @@
     type: { label: 'Type', w: 'minmax(0, 1fr)', cell: c => typeCell(c) },
     mana: { label: 'Cost', w: '96px', sort: 'cmc', cell: c => `<span data-q="mv=${esc(c.cmc)}">${DD.cost(c.mana_cost)}</span>` },
     set: { label: 'Set', w: '72px', cell: c => `<i class="ss ss-${esc(DD.keyrune(c.set_code))} ss-fw r-${esc(c.rarity)}" data-q="r:${esc((c.rarity || '').slice(0, 1))}" title="${esc(c.rarity)}"></i><span data-q="s:${esc(c.set_code)}">${esc(c.set)}</span>` },
-    cn: { label: '#', w: '52px', cell: c => esc(String(c.cn).padStart(4, '0')) },
+    // A number too long for the column is cut with an ellipsis; the title says it whole.
+    cn: { label: '#', w: '52px', cell: c => {
+      const n = esc(String(c.cn).padStart(4, '0'));
+      return `<span title="${n}">${n}</span>`;
+    } },
     price: { label: 'Price', w: '72px', r: true,
       // c.ckOnly: Card Kingdom is the one price source in use, so its price is the row's.
       cell: c => `${c.ckOnly

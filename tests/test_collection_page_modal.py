@@ -34,7 +34,7 @@ CARD = {
     "frame_effects": "[]", "colors": '["R"]', "finishes": '["nonfoil"]',
 }
 COPY = {"id": 5, "printing_id": "p-bolt", "status": "owned", "finish": "nonfoil",
-        "condition": "Near Mint", "source": "manual",
+        "condition": "Near Mint", "source": None,
         "allowed_statuses": ["listed", "sold", "traded", "gifted", "lost", "removed", "ordered"],
         "status_allows_delete": True}
 
@@ -164,7 +164,7 @@ def _open_card(page, i=0):
 def _open_copy(page, copy=5, row=0):
     """The copy sheet of one copy under "Your copies"."""
     _open_card(page, row)
-    page.locator(f'.copyrow[data-c="{copy}"]').click()
+    page.locator(f'.copyrow[data-c="{copy}"] .cid').click()
     page.locator(".copysheet").wait_for()
 
 
@@ -198,7 +198,7 @@ def test_opening_a_collection_card_shows_the_card_sheet_and_a_copy_opens_the_cop
     expect(sheet.locator('a[title="Search s:m10"]').first).to_be_visible()
     expect(sheet.locator('[data-act="want-one"]')).to_be_visible()
     expect(sheet.locator('[data-act="add-one"]').first).to_be_visible()
-    sheet.locator('.copyrow[data-c="5"]').click()
+    sheet.locator('.copyrow[data-c="5"] .cid').click()
     for act in ("status", "edit", "copymore", "move"):
         expect(page.locator(f'.copysheet [data-act="{act}"]')).to_be_visible()
 
@@ -332,6 +332,7 @@ def test_card_detail_names_the_holding_cube_and_releases_from_it(page, monkeypat
 
 
 def test_a_collection_row_names_and_links_its_cube_in_location_only(page, monkeypatch):
+    _toggle(page, "location")
     _hold(monkeypatch)
     monkeypatch.setitem(CARD, "location", {"kind": "cube", "id": 7, "name": "Vintage <Cube>"})
     page.reload()
@@ -600,28 +601,51 @@ def _toggle(page, *keys):
     page.set_viewport_size(size)
 
 
-def test_the_column_picker_offers_status_and_location_on_by_default(page):
-    page.locator("#cols-btn").click()
-
-    for key, label in (("status", "Status"), ("location", "Location")):
-        chip = page.locator(f'.chip[data-col="{key}"]')
-        assert chip.inner_text() == label
-        assert chip.get_attribute("aria-pressed") == "true"
+def _headers(page):
+    return [h.get_attribute("data-sort") for h in page.locator("#main .chead [data-sort]").all()]
 
 
-def test_a_column_choice_saved_before_status_and_location_existed_gains_them_once(page):
-    page.evaluate("""localStorage.clear();
-        localStorage.setItem('collectionCols', JSON.stringify(['name', 'price']))""")
-    page.reload()
-    page.locator("#vtbody .trow .nm").wait_for()
-    headers = page.locator("#main .chead [data-sort]")
-    assert [h.get_attribute("data-sort") for h in headers.all()] == ["name", "price", "status", "location"]
+def _card_width(page):
+    return page.locator("#vtbody .trow > .c-name").first.bounding_box()["width"]
+
+
+def test_location_is_off_by_default_and_turning_it_on_narrows_the_card_column(page):
+    assert page.locator('#main .chead [data-sort="status"]').count() == 1
+    assert "location" not in _headers(page)
+    wide = _card_width(page)
 
     _toggle(page, "location")
     page.reload()
     page.locator("#vtbody .trow .nm").wait_for()
 
-    assert [h.get_attribute("data-sort") for h in headers.all()] == ["name", "price", "status"]
+    assert "location" in _headers(page)
+    assert _card_width(page) < wide
+
+
+def test_a_saved_column_choice_loses_location_once(page):
+    page.evaluate("""localStorage.clear();
+        localStorage.setItem('collectionCols', JSON.stringify(['name', 'price', 'status', 'location']))""")
+    page.reload()
+    page.locator("#vtbody .trow .nm").wait_for()
+    assert _headers(page) == ["name", "price", "status"]
+
+    _toggle(page, "location")
+    page.reload()
+    page.locator("#vtbody .trow .nm").wait_for()
+
+    assert _headers(page) == ["name", "price", "status", "location"]
+
+
+def test_a_long_collector_number_is_cut_on_one_line_and_whole_in_its_title(page, monkeypatch):
+    cell = page.locator("#vtbody .trow > .c-cn")
+    one_line = cell.bounding_box()["height"]
+    monkeypatch.setitem(CARD, "collector_number", "NEO-175")
+    page.reload()
+
+    expect(cell.locator("[title]")).to_have_attribute("title", "NEO-175")
+    assert cell.bounding_box()["width"] == 52
+    assert cell.evaluate("e => e.scrollWidth > e.clientWidth && getComputedStyle(e).textOverflow") == "ellipsis"
+    assert cell.bounding_box()["height"] == one_line
 
 
 def _on_a_phone(page):
@@ -631,6 +655,7 @@ def _on_a_phone(page):
 
 
 def test_a_phone_shows_status_and_location_under_the_card_name(page, monkeypatch):
+    _toggle(page, "location")
     monkeypatch.setitem(CARD, "location", {"kind": "binder", "id": 2, "name": "Trade binder"})
     monkeypatch.setitem(CARD, "status", "owned")
     _on_a_phone(page)
@@ -656,6 +681,7 @@ def test_an_ordered_row_carries_the_shared_standing_mark(page, monkeypatch):
 
 
 def test_a_phone_drops_the_two_columns_it_already_says_under_the_name(page, monkeypatch):
+    _toggle(page, "location")
     monkeypatch.setitem(CARD, "location", {"kind": "binder", "id": 2, "name": "x" * 60})
     monkeypatch.setitem(CARD, "status", "owned")
     _on_a_phone(page)
@@ -797,6 +823,7 @@ def test_the_view_toggle_shows_the_chosen_view_while_the_rows_load(browser):
 
 
 def test_a_phone_says_mixed_once_when_status_and_location_both_differ(page, monkeypatch):
+    _toggle(page, "location")
     monkeypatch.setitem(CARD, "location", MIXED)
     monkeypatch.setitem(CARD, "status", "mixed")
     _on_a_phone(page)
@@ -805,6 +832,7 @@ def test_a_phone_says_mixed_once_when_status_and_location_both_differ(page, monk
 
 
 def test_a_wide_screen_leaves_status_and_location_to_their_columns(page, monkeypatch):
+    _toggle(page, "location")
     monkeypatch.setitem(CARD, "location", {"kind": "deck", "id": 3, "name": "Burn"})
     monkeypatch.setitem(CARD, "status", "owned")
     page.reload()
@@ -823,6 +851,7 @@ def test_a_wide_screen_leaves_status_and_location_to_their_columns(page, monkeyp
     (MIXED, "Mixed \u00b7 2 places", None),
 ], ids=lambda v: v["kind"] if isinstance(v, dict) else "")
 def test_a_location_cell_links_to_the_holder(page, monkeypatch, location, text, href):
+    _toggle(page, "location")
     monkeypatch.setitem(CARD, "location", location)
     monkeypatch.setitem(CARD, "status", "owned")
     page.reload()
@@ -837,6 +866,7 @@ def test_a_location_cell_links_to_the_holder(page, monkeypatch, location, text, 
 
 
 def test_choosing_the_location_header_sorts_on_the_server(page):
+    _toggle(page, "location")
     ASKED.clear()
 
     with page.expect_response(lambda r: "sort=location" in r.url):
@@ -846,6 +876,7 @@ def test_choosing_the_location_header_sorts_on_the_server(page):
 
 
 def test_a_change_in_the_modal_updates_the_row_where_the_reader_is(page):
+    _toggle(page, "location")
     placed = {"name": "Unassigned", "kind": "unassigned", "id": None}
 
     def rows(route):
@@ -878,6 +909,7 @@ def test_a_change_in_the_modal_updates_the_row_where_the_reader_is(page):
 
 
 def test_assigning_a_copy_to_a_binder_in_the_modal_updates_its_row(page):
+    _toggle(page, "location")
     placed = {"name": "Unassigned", "kind": "unassigned", "id": None}
     page.route("**/api/collection?*", lambda route: route.fulfill(
         status=200, content_type="application/json", body=json.dumps({
@@ -921,7 +953,7 @@ def test_a_change_in_the_modal_redraws_the_grid_where_the_reader_is(page):
     page.evaluate(
         "[...document.querySelectorAll('#vgrid [data-i]')]"
         ".find(el => el.getBoundingClientRect().top > 200).click()")
-    page.locator('.copyrow[data-c="5"]').click()
+    page.locator('.copyrow[data-c="5"] .cid').click()
     _copy_menu(page, "status").filter(has_text="Listed").click()
     before = page.evaluate("window.scrollY")
     held["image_uri"] = "https://img.test/relisted.jpg"
@@ -971,7 +1003,7 @@ def test_a_change_that_takes_a_row_out_of_the_result_removes_it_and_its_selectio
     page.locator("[data-selall]").check()
     # A tap on a row only selects while selecting, so the sheet is opened beneath it.
     page.evaluate("openCard(allCards[4])")
-    page.locator('.copyrow[data-c="5"]').click()
+    page.locator('.copyrow[data-c="5"] .cid').click()
     _copy_menu(page, "status").filter(has_text="Sold").click()
     held["total"] = 4
 
@@ -1244,7 +1276,7 @@ def test_a_received_copy_still_links_its_order_and_says_what_it_sold_for(page):
     _open_copy(page)
 
     facts = page.locator(".copysheet .facts")
-    assert facts.locator('a[href="/orders/1"]').inner_text() == "Card Shop #A-1 (May 1, 2026)"
+    assert facts.locator('a[href="/orders/1"]').inner_text() == "Card Shop #A-1"
     assert "$12.00" in facts.inner_text()
 
 

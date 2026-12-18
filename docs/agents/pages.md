@@ -56,8 +56,7 @@ naming a copy.
 `/decks`, `/cubes`, `/binders`, `/boxes`, `/batches`, `/sets` and `/orders` are one page,
 `static/lists.html` with `lists.js`, built on the shared page parts and `card-table.js`; the path says
 the kind. A kind is one entry of `KINDS`: rows, columns, groups, sorts, search terms, tile, header
-actions and new form. The search box is the only filter (kept in `?q=`); view, group and sort are
-kept per kind in localStorage. `tests/test_lists_page.py` walks it. A deck group's page
+actions and new form. The search box is the only filter. `q`, `sort`, `sort_dir` (written only when the sort is reversed), `view` and `group` are kept in the URL (defaults left out, read first) and per kind in localStorage (the fallback); the cube page does the same with its own `cube*` keys. `tests/test_lists_page.py` walks it. A deck group's page
 (`/deck-groups/:id`) is the `group` kind: the decks kind over one group's decks, with Edit, Release
 and Delete. `static/deck-list.js` holds what a deck row and the New deck form show.
 A deck's or binder's Last changed moves with the copies it holds: a repository write that puts one in
@@ -165,6 +164,9 @@ view) and `card-columns.js` (Compact). A card sheet given no `copies` draws no c
 the page supplies; `/static/components.html` shows them. A count of a card above one is `DD.count(n)`
 over its art, on a tile and on a list row (`card-table.js` draws it from the row's `qty`); a page
 writes no count badge of its own.
+A page turns a copy from the server into the sheet's copy with `DD.card.copyOf` and draws a
+printing's rows with `DD.card.copyRows` (oldest landed first, on order last). Landed and From come
+from `CollectionRepository.origin_of`.
 A card not simply held is marked by its row's class, `st-ordered`, `st-other`, `st-missing` or
 `st-offlist` (`.trow` and `.crow`): name colour and left bar, drawn once in `components.css`. A page
 writes no standing colour and puts no standing badge under a name.

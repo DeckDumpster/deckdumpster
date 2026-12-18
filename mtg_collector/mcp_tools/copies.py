@@ -145,7 +145,8 @@ TOOLS = (
     ToolSpec(
         "get_copy_history",
         "One copy's history: status_history (each status change), movement_history (each "
-        "move between decks, binders and boxes), and combined, the two in time order.",
+        "move between decks, binders and boxes), and combined, the two in time order. The "
+        "first status entry's note names the order or import batch the copy came from.",
         _object({"copy_id": _ID}, ("copy_id",)), _get_copy_history),
     ToolSpec(
         "receive_copy",
