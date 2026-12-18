@@ -34,9 +34,10 @@ def world(fixture_copy, tmp_path):
     ids = [r[0] for r in conn.execute(
         "SELECT printing_id FROM printings WHERE finishes LIKE '%nonfoil%' "
         "AND printing_id NOT IN (SELECT printing_id FROM collection) "
-        "ORDER BY printing_id LIMIT 10")]
+        "ORDER BY printing_id LIMIT 12")]
     names = ("in_deck", "in_cube", "in_binder", "two_binders", "half_binder",
-             "free", "ordered", "received", "in_box", "binder_and_box")
+             "free", "ordered", "received", "in_box", "binder_and_box",
+             "bought_apart", "in_two_mails")
     p = dict(zip(names, ids))
     collection = CollectionRepository(conn)
     binders, decks = BinderRepository(conn), DeckRepository(conn)
@@ -51,6 +52,8 @@ def world(fixture_copy, tmp_path):
     cube = CubeRepository(conn).add({"name": "Keeper Cube"})
     order = OrderRepository(conn).add(
         Order(id=None, order_number="A-1", seller_name="Card Shop"))
+    other = OrderRepository(conn).add(
+        Order(id=None, order_number="B-2", seller_name="Other Shop"))
 
     decks.add_cards(deck, [own("in_deck")])
     CubeRepository(conn).hold_copies(cube, [own("in_cube")])
@@ -66,6 +69,11 @@ def world(fixture_copy, tmp_path):
     shoebox = boxes.add(Box(id=None, name="Shoebox"))
     boxes.add_cards(shoebox, [own("in_box", order_id=order), own("binder_and_box")])
     binders.add_cards(alpha, [own("binder_and_box")])
+    own("bought_apart", order_id=order, purchase_price=1.0)
+    own("bought_apart", order_id=other, purchase_price=2.0)
+    own("bought_apart")
+    own("in_two_mails", status="ordered", order_id=order)
+    own("in_two_mails", status="ordered", order_id=other)
     conn.commit()
     conn.close()
 
@@ -74,7 +82,7 @@ def world(fixture_copy, tmp_path):
     client = TestClient(create_app(None, static, str(fixture_copy)),
                         raise_server_exceptions=False)
     return {"client": client, "p": p, "alpha": alpha, "zulu": zulu, "deck": deck,
-            "cube": cube, "order": order, "box": shoebox, "db": fixture_copy}
+            "cube": cube, "order": order, "other": other, "box": shoebox, "db": fixture_copy}
 
 
 def _get(world, **params):
@@ -112,6 +120,28 @@ def test_a_boxed_copy_is_named_by_its_box_on_each_copy_row(world):
 
 def test_an_order_no_longer_holds_a_copy_that_has_arrived(world):
     assert _location(world, "received")["kind"] == "unassigned"
+
+
+def test_copies_from_different_orders_are_one_row_that_names_no_order(world):
+    rows = [r for r in _get(world)["rows"] if r["printing_id"] == world["p"]["bought_apart"]]
+
+    assert [r["qty"] for r in rows] == [3]
+    assert not {"order_id", "order_seller", "order_number", "order_date",
+                "purchase_price"} & rows[0].keys()
+
+
+def test_copies_in_the_mail_on_two_orders_are_one_row_with_a_place_per_order(world):
+    assert _location(world, "in_two_mails")["places"] == [
+        {"kind": "order", "id": world["order"], "name": "Card Shop #A-1", "count": 1},
+        {"kind": "order", "id": world["other"], "name": "Other Shop #B-2", "count": 1},
+    ]
+
+
+def test_a_row_whose_copies_share_one_order_carries_it(world):
+    row = _rows(world)[world["p"]["ordered"]]
+
+    assert (row["order_id"], row["order_seller"], row["order_number"]) == (
+        world["order"], "Card Shop", "A-1")
 
 
 @pytest.mark.parametrize("name", ["two_binders", "half_binder", "binder_and_box"])
