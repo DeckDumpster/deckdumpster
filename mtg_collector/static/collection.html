@@ -253,15 +253,15 @@ const COLUMN_KEYS = [['qty', 'qty'], ['name', 'name'], ['type', 'type'], ['mana'
   ['location', 'location'], ['date_added', 'added'], ['ck_price', 'ck'], ['tcg_price', 'tcg']];
 const OLD_OF = Object.fromEntries(COLUMN_KEYS.map(([old, key]) => [key, old]));
 const KEY_OF = Object.fromEntries(COLUMN_KEYS);
-const DEFAULT_COLS = ['name', 'type', 'mana', 'set', 'collector_number', 'price', 'status', 'location'];
+const DEFAULT_COLS = ['name', 'type', 'mana', 'set', 'collector_number', 'price', 'status'];
 let enabledCols = JSON.parse(localStorage.getItem('collectionCols') || 'null') || DEFAULT_COLS;
-// A choice saved before Status and Location existed never turned them off.
-if (!localStorage.getItem('collectionColsHaveWhere')) {
+// An earlier migration put Location into saved choices unasked: take it out once.
+if (!localStorage.getItem('collectionColsLocationOff')) {
   if (localStorage.getItem('collectionCols')) {
-    enabledCols = [...new Set([...enabledCols, 'status', 'location'])];
+    enabledCols = enabledCols.filter(k => k !== 'location');
     localStorage.setItem('collectionCols', JSON.stringify(enabledCols));
   }
-  localStorage.setItem('collectionColsHaveWhere', '1');
+  localStorage.setItem('collectionColsLocationOff', '1');
 }
 const priceSources = () => (_settings.price_sources || 'tcg,ck').split(',');
 
@@ -304,7 +304,9 @@ const OWN_COLUMNS = {
   } },
 };
 const COLUMNS = ctl.resolve(COLUMN_KEYS.map(([, key]) => key), OWN_COLUMNS);
-const onColumns = () => COLUMNS.filter(c => enabledCols.includes(OLD_OF[c.key]));
+// While Location is off, the card name takes its share of the width.
+const onColumns = () => COLUMNS.filter(c => enabledCols.includes(OLD_OF[c.key]))
+  .map(c => c.key === 'name' && !enabledCols.includes('location') ? { ...c, w: 'minmax(0, 2.5fr)' } : c);
 
 // ── Rows: exactly the search's rows — one per printing, finish, condition, status and place ──
 function toRow(r, i) {
@@ -674,7 +676,7 @@ function openColumns(opener) {
   host.innerHTML = `<h2>Columns</h2><div class="chips wrap">${COLUMNS.map(c => {
     const old = OLD_OF[c.key];
     return `<button type="button" class="chip" data-col="${old}" aria-pressed="${enabledCols.includes(old)}">${c.label}</button>`;
-  }).join('')}</div><p class="note-box">On a phone each row shows the card with its tags, its type, its status and place, and its price; the columns apply from a tablet up.</p>`;
+  }).join('')}</div><p class="note-box">On a phone each row shows the card with its tags, its type, its status, its place if Location is on, and its price; the columns apply from a tablet up.</p>`;
   host.addEventListener('click', e => {
     const chip = e.target.closest('[data-col]');
     if (!chip) return;

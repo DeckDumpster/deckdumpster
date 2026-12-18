@@ -413,7 +413,7 @@ Full-screen overlay for bulk binder assignment.
 1. In table view, click the grid icon in the leftmost table header cell.
 2. Column configuration drawer slides in from the right.
 3. Check/uncheck columns to show/hide them.
-4. Changes are saved to `localStorage` key `collectionCols`. A choice saved before the Status and Location columns existed gains them once (marker `collectionColsHaveWhere`).
+4. Changes are saved to `localStorage` key `collectionCols`. Location is off by default, and while it is off the Card column takes its width. A choice saved earlier loses Location once (marker `collectionColsLocationOff`).
 5. Table re-renders immediately on each toggle.
 
 ### 4.15 Adjusting Grid Size

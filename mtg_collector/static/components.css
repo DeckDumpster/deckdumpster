@@ -309,7 +309,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .c-type .sub { font-size: var(--text-xs); color: var(--text-muted); }
 .ctable .c-set { display: flex; gap: var(--space-1); align-items: center; white-space: nowrap; font-family: var(--font-mono); }
 .ctable .c-set .ss { font-size: var(--text-md); }
-.ctable .c-cn { font-family: var(--font-mono); color: var(--text-muted); }
+.ctable .c-cn { font-family: var(--font-mono); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctable .c-price { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .ctable .c-price a, .ctable .c-ck a, .ctable .c-tcg a { color: var(--text); text-decoration: none; }
 .ctable .c-price a.ck { font-size: var(--text-xs); color: var(--text-muted); }
@@ -319,7 +319,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
    whatever the set or the number. */
 .ctable .c-price .u-set .ss { width: 1.4em; text-align: center; }
 .ctable .c-price .u-set .sc { width: 4ch; text-align: left; overflow: hidden; }
-.ctable .c-price .u-set .cn { width: 4ch; text-align: right; overflow: hidden; }
+.ctable .c-price .u-set .cn { width: 4ch; text-align: right; overflow: hidden; text-overflow: ellipsis; }
 .ctable .c-under { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctable [data-q] { cursor: pointer; }
 @media (hover: hover) {
