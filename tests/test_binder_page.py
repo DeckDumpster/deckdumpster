@@ -460,7 +460,7 @@ def test_moving_from_the_sheet_takes_the_copy_off_the_page(page, store):
 def test_moving_a_deck_held_copy_that_is_not_in_the_binder_names_its_deck_first(page, store):
     store.elsewhere = [_copy(30, "Zebra", printing_id="p3", deck_id=5, deck_name="Burn")]
     sheet = _open_card(page, "Zebra")
-    sheet.locator('.copyrow[data-c="30"] .cid').click()
+    sheet.locator('.copyrow[data-c="30"] .cond').click()
     sheet.locator('[data-act="move"]').click()
     page.get_by_role("menuitem", name="Foil Collection (binder)").click()
 
@@ -804,7 +804,7 @@ def test_removing_from_the_sheet_takes_the_copy_out_of_the_binder(page, store):
 
 def _copy_pane(page, name, copy_id):
     sheet = _open_card(page, name)
-    sheet.locator(f'.copyrow[data-c="{copy_id}"] .cid').click()
+    sheet.locator(f'.copyrow[data-c="{copy_id}"] .cond').click()
     return sheet
 
 

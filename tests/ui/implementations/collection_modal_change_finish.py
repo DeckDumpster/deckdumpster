@@ -20,13 +20,14 @@ def steps(harness):
     harness.wait_for_visible(".cardsheet")
     harness.wait_for_visible(".copyrow", timeout=5_000)
     harness.click_by_selector(".copyrow >> nth=0")
-    assert "Non-foil" in harness.page.inner_text(".copysheet .facts")
+    assert "Non-foil" in harness.page.inner_text(".copypanel .ph")
     harness.screenshot("modal_open_nonfoil")
     # Flip finish to foil — handler PUTs /api/collection/3, then
     # reloads the copies and the rows in place.
-    harness.click_by_selector(".copysheet [data-act='edit']")
+    harness.click_by_selector(".copypanel [data-act='copymore']")
+    harness.click_by_selector('.menu-list button:has-text("Edit…")')
     harness.select_by_label(".change-finish-select", "Foil")
     # The same modal should now show the updated copy header.
-    harness.page.wait_for_function("() => /Finish\\s+Foil/.test(document.querySelector('.copysheet .facts').innerText)", timeout=5_000)
-    harness.assert_visible(".copysheet")
+    harness.page.wait_for_function("() => /Foil/.test(document.querySelector('.copypanel .ph').innerText)", timeout=5_000)
+    harness.assert_visible(".copypanel")
     harness.screenshot("final_state")

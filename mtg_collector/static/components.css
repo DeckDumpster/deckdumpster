@@ -451,7 +451,6 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .buyrow { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 .buyrow .btn { flex: 1; }
 .ql { color: inherit; text-decoration: none; cursor: pointer; }
-.ql .mv { color: var(--text-muted); font-size: var(--text-xs); }
 @media (hover: hover) {
   .ql:hover { text-decoration: underline; text-decoration-color: var(--text-muted); }
   .ql.tag:hover, .ql.qcost:hover { text-decoration: none; outline: 1px solid var(--accent); outline-offset: 1px; }
@@ -473,35 +472,33 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .lists .lrow small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
 .cardsheet-foot { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; position: sticky; bottom: calc(-1 * var(--space-6));
   margin: var(--space-6) 0 calc(-1 * var(--space-6)); padding: var(--space-3) 0 var(--space-4); border-top: 1px solid var(--border); background: var(--surface); }
-/* One copy of a printing: id, finish, condition, status (one chip), where it sits, the day it
-   landed and what it came from. Every column but Where is fixed, so they line up down a card. */
+/* One copy of a printing: condition (✦ after it when foil), the day it landed, status, where it
+   sits. Location is the one flexible column. The indent lines the columns up under a printing's
+   header on the card page; the card sheet shows one printing and has none. */
 .rows { container: rows / inline-size; }
-.copyrow { display: grid; grid-template-columns: 64px 44px 32px 96px minmax(0, 1fr) 80px 140px; align-items: center; gap: var(--space-3);
+.copyrow { display: grid; grid-template-columns: 32px 84px 64px minmax(0, 1fr); align-items: center; gap: var(--space-3);
   min-height: var(--tap); padding: 0 var(--space-3) 0 calc(var(--space-3) + 32px + var(--space-3)); border-top: 1px solid var(--border); cursor: pointer; }
 .copyrow:first-child { border-top: 0; }
-.copyrow .cid, .copyrow .cond { font: var(--text-xs) var(--font-mono); color: var(--text-muted); }
-.copyrow .fin, .copyrow .st { font-size: var(--text-xs); color: var(--text-muted); }
-.copyrow .fin.foil { color: var(--text); }
-.copyrow .where { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.copyrow .where .k { flex: none; font-size: var(--text-xs); color: var(--text-muted); width: 56px; }
-.copyrow .where a, .copyrow .where span.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
-.copyrow .where.free span.n { color: var(--text-muted); }
-.copyrow .prov { display: contents; }
-.copyrow .pk { display: none; }
-.copyrow .landed, .copyrow .from { font-size: var(--text-xs); white-space: nowrap; }
-.copyrow .from { overflow: hidden; text-overflow: ellipsis; }
-.copyrow .from a { color: var(--text); text-decoration: none; }
-/* Too narrow for seven columns: Landed and From take a second line. */
-@container rows (max-width: 719px) {
-  .copyrow { grid-template-columns: 64px 44px 32px 96px minmax(0, 1fr); row-gap: 0; padding-block: var(--space-1); }
-  .copyrow .prov { display: block; grid-column: 1 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--text-muted); }
-  .copyrow .pk { display: inline; }
-  .copyrow .prov .from a { color: inherit; }
-}
-@media (hover: hover) { .copyrow:hover { background: var(--surface-2); } .copyrow .where a:hover, .copyrow .from a:hover { text-decoration: underline; } }
+.copyrow .cond, .copyrow .landed { font: var(--text-xs) var(--font-mono); color: var(--text-muted); white-space: nowrap; }
+.copyrow .cond i { font-style: normal; }
+.copyrow .st { font-size: var(--text-xs); color: var(--text-muted); }
+.copyrow .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--text); }
+.copyrow .where.free { color: var(--text-muted); font-style: italic; }
+.copyrow[aria-selected="true"] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
+@media (hover: hover) { .copyrow:hover { background: var(--surface-2); } }
 @media (pointer: fine) { .copyrow { min-height: var(--row); } }
-.copysheet .head { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--space-3); align-items: start; margin-top: var(--space-3); }
-.copysheet .foot { flex-wrap: wrap; }
+/* The selected copy: no box, a top rule, small muted type. Beside the printing's caption, or on a
+   phone under its row. */
+.copypanel { margin-top: var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--border); font-size: var(--text-xs); color: var(--text-muted); }
+.copypanel .ph { display: flex; align-items: center; justify-content: space-between; font-variant: small-caps; letter-spacing: .04em; }
+.copypanel .pfacts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; }
+.copypanel .pfacts dd { margin: 0; overflow-wrap: anywhere; }
+.copypanel a { color: inherit; text-decoration: underline; text-decoration-color: var(--border); }
+.copypanel .foot { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.copypanel .history { margin-top: var(--space-3); }
+.copypanel .history div { padding: var(--space-1) 0; border-top: 1px solid var(--border); }
+.copypanel .history .date { margin-right: var(--space-2); }
+.rows .copypanel { margin: 0; padding: var(--space-2) var(--space-3); background: var(--surface-2); border-top: 1px solid var(--border); }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-3) 0 0; padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .facts dt { color: var(--text-muted); }
 .facts dd { margin: 0; }
@@ -515,8 +512,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
   .cardsheet .side .frame { grid-column: 1; grid-row: 1 / span 2; align-self: start; }
   .cardsheet .side .flip { grid-column: 1; grid-row: 3; margin-top: 0; }
   .cardsheet .side .cap { grid-column: 2; grid-row: 1; margin-top: 0; }
-  .copyrow { grid-template-columns: 48px 40px 24px 72px minmax(0, 1fr); padding-left: var(--space-3); }
-  .copyrow .where .k { display: none; }
+  .copyrow { padding-left: var(--space-3); }
 }
 
 /* ── Price chart: thin lines, recessive grid, direct end labels, crosshair ── */

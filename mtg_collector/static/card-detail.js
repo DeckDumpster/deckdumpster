@@ -24,8 +24,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const $ = id => document.getElementById(id);
 
   const parts = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
-  const S = { sel: null, face: 0, range: 'All', others: false, all: false };
-  let CARD, CUBES, PLACED, WISHES, PRINTINGS = [], shownCopy = null;
+  const S = { sel: null, copy: null, face: 0, range: 'All', others: false, all: false };
+  let CARD, CUBES, PLACED, WISHES, PRINTINGS = [];
   let ORDER = [];   // printing ids as "Your copies" lists them, fixed when the page opens
   const series = new Map();
 
@@ -114,7 +114,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const pick = (text, separator) => (two ? (text || '').split(separator)[face] ?? '' : text || '');
     const name = two ? pick(CARD.name, ' // ') : CARD.name;
     document.title = `${CARD.name} — deckdumpster`;
-    $('name').innerHTML = `<span>${Q.name(name)}</span>${face ? '' : Q.cost(CARD.mana_cost, CARD.cmc)}`;
+    $('name').innerHTML = `<span>${Q.name(name)}</span>${face ? '' : Q.cost(CARD.mana_cost)}`;
     $('type').innerHTML = Q.type(pick(CARD.type_line, ' // ')) + (CARD.power != null && !face ? ` · ${Q.pt(CARD.power, CARD.toughness)}` : '');
     $('oracle').innerHTML = `<p class="rules">${rules(pick(CARD.oracle_text, '\n//\n'))}</p>${p.flavor_text && !face ? `<p class="flavor">${esc(p.flavor_text)}</p>` : ''}`;
     renderHero(p, face, two);
@@ -132,6 +132,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         ${p.flavor_name ? `<div class="pmeta">Printed as <i>${esc(p.flavor_name)}</i></div>` : ''}
         <div class="pmeta pline">${Q.setmark(p)}${Q.treatments(p)}</div>
         <div class="pmeta">${[Q.rarity(p.rarity), Q.artist(p.artist), p.finishes.map(Q.finish).join(', ')].filter(Boolean).join(' · ')}</div>
+        ${phone.matches ? '' : panelHtml()}
         ${DD.card.buyRow(p, held(p))}</div>`;
     // One primary action: Buy while you have none, Add a copy once you do.
     const owned = PRINTINGS.some(x => held(x).length);
@@ -168,7 +169,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       const printed = mine.filter(p => held(p).length).length;
       $('cstats').innerHTML = [`<b>${all.length}</b> ${all.length === 1 ? 'copy' : 'copies'}`,
         `<b>${printed}</b> ${printed === 1 ? 'printing' : 'printings'}`, money(worth(all)), ...places].join(' · ');
-      $('copies').innerHTML = mine.map(p => printingRow(p) + DD.card.copyRows(p.copies.map(DD.card.copyOf))).join('');
+      $('copies').innerHTML = mine.map(p => printingRow(p) + DD.card.copyRows(p.copies.map(DD.card.copyOf), { selected: S.copy, panel: phone.matches ? panelHtml() : '' })).join('');
       $('browse').textContent = S.others ? 'Hide other printings' : 'Other printings…';
     }
     const listed = !mine.length || S.others;
@@ -217,6 +218,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   function view(printingId) {
     S.sel = printingId;
     S.face = 0;
+    if (!inView().copies.some(c => c.id === S.copy)) S.copy = null;
     history.replaceState(null, '', address(inView()));
     render();
   }
@@ -226,7 +228,6 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     await Promise.all([read(), readPlaces()]);
     if (!inView()) S.sel = mostHeld();
     render();
-    shownCopy?.draw();
   }
   const write = request_ => attempt(async () => {
     try { await request_(); } finally { await reload(); }
@@ -306,6 +307,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   function copyMenu(button, copy) {
     const item = (label, onSelect, danger) => ({ label, onSelect, danger });
     DD.menu(button, [
+      ...(ACTIVE.includes(copy.status) ? [item('Change printing…', () => changePrinting(copy))] : []),
+      item('History', () => showHistory(copy)),
       ...(copy.image_md5 && copy.image_id ? [
         item('Refinish from photo', () => fromPhoto(copy, 'refinish', n => n > 1
           ? `This will remove ALL ${n} cards from this image so you can fix the finish. Continue?`
@@ -330,7 +333,6 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         await request(`/api/collection/${copy.id}`, 'PUT', { printing_id: chosen });
         await reload();
         view(chosen);
-        shownCopy?.draw();
       });
     });
   }
@@ -351,64 +353,39 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     }).join('') || '<div>No history</div>';
   }
 
-  // One copy, with everything that can be done to it.
-  function openCopy(id, opener) {
-    const find = () => PRINTINGS.flatMap(p => p.copies.map(c => [p, c])).find(([, c]) => c.id === id);
-    const body = document.createElement('div');
+  // The panel of the selected copy: everything that can be done to it. Empty with none selected.
+  function panelHtml() {
+    const found = PRINTINGS.flatMap(p => p.copies.map(c => [p, c])).find(([, c]) => c.id === S.copy);
+    if (!found) { S.copy = null; return ''; }
+    const [p, c] = found, shown = DD.card.copyOf(c), active = ACTIVE.includes(c.status);
+    const last = c.status_history.at(-1);
     const day = value => (value ? new Date(value).toLocaleDateString() : '');
-    function draw() {
-      const found = find();
-      if (!found) { layer.close(); shownCopy = null; return; }
-      const [p, c] = found, shown = DD.card.copyOf(c), active = ACTIVE.includes(c.status);
-      const last = c.status_history.at(-1);
-      const fact = (term, value, cls = '') => (value ? `<dt>${term}</dt><dd class="${cls}">${value}</dd>` : '');
-      const button = (act, label, cls = '', popup = false) => `<button type="button" class="btn${cls}" data-do="${act}"${popup ? ' aria-haspopup="menu"' : ''}>${label}</button>`;
-      const where = shown.where.kind;
-      body.innerHTML = DD.card.copyPane({ ...p, name: CARD.name, tcg: c.value }, shown, {
-        back: false,
-        finish: active && p.finishes.length > 1 ? `<select class="select" data-finish aria-label="Finish">${p.finishes.map(f =>
-          `<option value="${esc(f)}"${f === c.finish ? ' selected' : ''}>${esc(finishLabel(f))}</option>`).join('')}</select>` : null,
-        facts: fact('Printing', `${esc(p.set)} #${esc(p.cn)} ${active ? button('printing', 'Change') : ''}`)
-          + fact('Added', esc([c.added_via, day(c.acquired_at)].filter(Boolean).join(' · ')))
-          + fact('Order', c.order_id ? `<a href="/orders/${c.order_id}">${esc(c.seller_name || '')} #${esc(c.order_number || '')}</a> ${esc(c.order_date || '')}` : '')
-          + fact('Sale price', c.sale_price ? money(c.sale_price) : '', 'num')
-          + fact('Last change', !HELD.includes(c.status) && last ? esc([day(last.changed_at), last.note].filter(Boolean).join(' — ')) : ''),
-        more: `${button('history', 'History', ' btn-ghost')}<div class="history" hidden></div>`,
-        foot: button('status', 'Status ▾', '', true) + button('more', '⋯', ' btn-icon', true)
-          + (c.status === 'ordered' ? button('receive', 'Mark received', ' btn-primary')
-            : active ? button('place', where === 'cube' ? 'Release from cube' : PLACES[where] ? 'Move to…' : 'Put in…', ' btn-primary') : ''),
-      });
-    }
-    const layer = DD.sheet(body, opener);
-    shownCopy = { draw };
-    body.addEventListener('change', e => {
-      if (e.target.matches('[data-finish]')) write(() => request(`/api/collection/${id}`, 'PUT', { finish: e.target.value }));
+    const fact = (term, value, cls = '') => (value ? `<dt>${term}</dt><dd class="${cls}">${value}</dd>` : '');
+    const button = (act, label, cls = '', popup = false) => `<button type="button" class="btn${cls}" data-do="${act}"${popup ? ' aria-haspopup="menu"' : ''}>${label}</button>`;
+    const where = shown.where.kind;
+    return DD.card.copyPanel(shown, {
+      finish: active && p.finishes.length > 1 ? `<select class="select" data-finish aria-label="Finish">${p.finishes.map(f =>
+        `<option value="${esc(f)}"${f === c.finish ? ' selected' : ''}>${esc(finishLabel(f))}</option>`).join('')}</select>` : null,
+      facts: fact('Last change', !HELD.includes(c.status) && last ? esc([day(last.changed_at), last.note].filter(Boolean).join(' — ')) : ''),
+      more: '<div class="history" hidden></div>',
+      foot: (c.status === 'ordered' ? button('receive', 'Mark received', ' btn-primary')
+        : active ? button('place', where === 'cube' ? 'Release from cube' : PLACES[where] ? 'Move to…' : 'Put in…', ' btn-primary') : '')
+        + button('status', 'Status ▾', '', true) + button('more', '⋯', ' btn-icon', true),
     });
-    body.addEventListener('click', e => {
-      if (e.target.closest('[data-go]')) {
-        e.preventDefault();
-        location.href = DD.card.copyOf(find()[1]).where.href;
-        return;
-      }
-      const button = e.target.closest('[data-do]');
-      if (!button) return;
-      const [, copy] = find();
-      ({
-        status: () => DD.menu(button, DD.card.menuItems('status', null, null, copy, k => askStatus(copy, k.slice('status-'.length)))),
-        more: () => copyMenu(button, copy),
-        printing: () => changePrinting(copy),
-        place: () => placeCopy(copy),
-        receive: () => write(() => request(`/api/collection/${copy.id}/receive`, 'POST')),
-        history: () => attempt(async () => {
-          const box = body.querySelector('.history');
-          if (!box.hidden) { box.hidden = true; return; }
-          box.innerHTML = historyLines((await request(`/api/collection/${copy.id}/history`)).combined);
-          box.hidden = false;
-        }),
-      })[button.dataset.do]();
-    });
-    draw();
   }
+  const selected = () => PRINTINGS.flatMap(p => p.copies).find(c => c.id === S.copy);
+  function select(id) {
+    S.copy = id;
+    const owner = PRINTINGS.find(p => p.copies.some(c => c.id === id));
+    if (owner.printing_id !== S.sel) { S.sel = owner.printing_id; S.face = 0; history.replaceState(null, '', address(owner)); }
+    render();
+  }
+  const showHistory = copy => attempt(async () => {
+    const box = page.querySelector('.copypanel .history');
+    if (!box.hidden) { box.hidden = true; return; }
+    box.innerHTML = historyLines((await request(`/api/collection/${copy.id}/history`)).combined);
+    box.hidden = false;
+  });
 
   // ── Buy, Sell and ⋯ ──
   const open = url => window.open(url, '_blank', 'noopener');
@@ -447,7 +424,21 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       const button = e.target.closest('[data-r]');
       if (button) { S.range = button.dataset.r; renderPrice(); }
     });
+    page.addEventListener('change', e => {
+      if (e.target.matches('[data-finish]')) write(() => request(`/api/collection/${S.copy}`, 'PUT', { finish: e.target.value }));
+    });
     page.addEventListener('click', e => {
+      if (e.target.closest('[data-panel-close]')) { S.copy = null; render(); return; }
+      const step = e.target.closest('[data-do]');
+      if (step) {
+        const copy = selected(), run = {
+          status: () => DD.menu(step, DD.card.menuItems('status', null, null, copy, k => askStatus(copy, k.slice('status-'.length)))),
+          more: () => copyMenu(step, copy), place: () => placeCopy(copy),
+          receive: () => write(() => request(`/api/collection/${copy.id}/receive`, 'POST')),
+        };
+        run[step.dataset.do]();
+        return;
+      }
       const action = e.target.closest('[data-act]');
       if (action) {
         const name = action.dataset.act;
@@ -460,7 +451,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       const go = e.target.closest('[data-go]');
       if (go) {
         e.preventDefault();
-        const id = Number(go.closest('.copyrow').dataset.c);
+        const holder = go.closest('[data-c], [data-copy]');
+        const id = Number(holder.dataset.c ?? holder.dataset.copy);
         location.href = DD.card.copyOf(PRINTINGS.flatMap(p => p.copies).find(c => c.id === id)).where.href;
         return;
       }
@@ -472,11 +464,15 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         return;
       }
       const copy = e.target.closest('.copyrow');
-      if (copy) openCopy(Number(copy.dataset.c), copy);
+      if (copy) select(Number(copy.dataset.c));
     });
     page.addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.matches('.prow, .copyrow')) e.target.click();
     });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && S.copy != null && !document.querySelector('.scrim, .menu-list')) { S.copy = null; render(); }
+    });
+    phone.addEventListener('change', render);
     let width = innerWidth;
     addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; renderPrice(); } });
   }
