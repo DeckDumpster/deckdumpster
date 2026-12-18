@@ -1,4 +1,4 @@
-/* The card parts every list of cards shares: the card sheet and its copy sheet, the grid and
+/* The card parts every list of cards shares: the card sheet and its copy panel, the grid and
    binder tiles, and the cards-a-row control. Load components.js first.
 
    A card is a row in card-table.js's shape, and the sheet also reads layout, oracle_text, power,
@@ -20,7 +20,7 @@
      wish(card)?          the wishlist entry, {set_code, added_at, name, notes}, or null
      extra(card)?         html of a section the page adds
 
-   DD.card.copyRows(copies), copyPane(card, copy, options), buyRow(card, copies),
+   DD.card.copyRows(copies, {selected, panel}), copyPanel(copy, options), buyRow(card, copies),
    menuItems(name, card, copies, copy, onSelect) and priceHistory(box, seg, H, state, options)
                                            are the sheet's parts, for a page about one card
    DD.card.treatTags(card)                 a tag per treatment the printing has
@@ -40,7 +40,6 @@
   const WHERE = { deck: 'Deck', cube: 'Cube', binder: 'Binder', box: 'Box', order: 'Order' };
   const STATUS = { owned: '', ordered: 'badge-accent', listed: 'badge-warn', lost: 'badge-danger-soft' };
   const STATUS_LABEL = { owned: 'Owned', ordered: 'On order', listed: 'Listed', lost: 'Lost' };
-  const CONDITION = { NM: 'Near Mint', LP: 'Lightly Played', MP: 'Moderately Played', HP: 'Heavily Played', D: 'Damaged' };
   const FINISH = { nonfoil: ['N', 'Non-foil'], foil: ['F', 'Foil'], etched: ['E', 'Etched'] };
   // Colour is the store (1, 2); a foil series is the same colour, dashed (3, 4).
   const SERIES = [['tcgplayer_normal', 'TCGplayer market', 'TCG', 1], ['cardkingdom_buylist_normal', 'Card Kingdom buys at', 'CK buys', 2],
@@ -65,7 +64,7 @@
   const Q = {
     name: n => ql(`"${n}"`, esc(n)),
     // The cost searches the exact cost; its symbols are one tap target, not one each.
-    cost: (manaCost, mv) => manaCost ? ql(`m:${manaCost.split(' // ')[0]}`, DD.cost(manaCost), 'qcost') + (mv != null ? ` ${ql(`mv=${mv}`, `<span class="mv num">${esc(mv)}</span>`)}` : '') : '',
+    cost: manaCost => manaCost ? ql(`m:${manaCost.split(' // ')[0]}`, DD.cost(manaCost), 'qcost') : '',
     // Every word of the type line, supertypes and subtypes alike.
     type: line => line.split(/(\s+|—)/).map(w => /^[\w'’-]+$/.test(w) ? ql(`t:${w.toLowerCase()}`, esc(w)) : esc(w)).join(''),
     setmark: c => `<span class="setmark r-${esc(c.rarity)}">${ql(`r:${c.rarity}`, `<i class="ss ss-${esc(DD.keyrune(c.set_code))} ss-fw"></i>`)}${ql(`s:${c.set_code}`, esc(c.set))} ${ql(`s:${c.set_code} cn:${c.cn}`, esc(c.cn))}</span>`,
@@ -80,52 +79,43 @@
 
   // ── Copies ──
   const fromText = c => (c.from ? `<a href="${esc(c.from.href)}">${esc(c.from.name)}</a>` : 'Import');
-  // A printing's copies, the one held longest first; those still on order last.
-  const copyRows = copies => [...copies].sort((a, b) => !a.landedAt - !b.landedAt || String(a.landedAt).localeCompare(String(b.landedAt)))
-    .map(copyRow).join('');
-  // One copy: id, finish, condition, status (one chip), where it sits, the day it landed and
-  // what it came from.
-  function copyRow(c) {
+  // A printing's copies, the one held longest first; those still on order last. selected is a
+  // copy id; panel is the html opened under that row (a phone's; a wider screen has it in the
+  // card's left column).
+  const copyRows = (copies, { selected, panel = '' } = {}) => [...copies].sort((a, b) => !a.landedAt - !b.landedAt || String(a.landedAt).localeCompare(String(b.landedAt)))
+    .map(c => copyRow(c, String(c.id) === String(selected)) + (String(c.id) === String(selected) ? panel : '')).join('');
+  // One copy: condition (✦ after it when foil or etched), the day it landed, status, and where it sits.
+  function copyRow(c, selected) {
     const w = c.where, free = w.kind === 'unassigned';
-    const where = free ? '<span class="where free"><span class="k"></span><span class="n">Free</span></span>'
-      : `<span class="where"><span class="k">${WHERE[w.kind]}</span><a href="#" data-go>${esc(w.name)}${w.kind === 'order' ? ' — in the mail' : ''}</a></span>`;
-    return `<div class="copyrow" data-c="${esc(c.id)}" tabindex="0" role="row">
-      <span class="cid">#${esc(c.id)}</span>
-      <span class="fin${c.finish === 'nonfoil' ? '' : ' foil'}">${c.finish === 'nonfoil' ? '—' : '✦ ' + esc(c.finish)}</span>
-      <span class="cond">${esc(c.cond)}</span>${c.status === 'owned' ? '<span class="st">Owned</span>' : statusChip(c.status)}${where}
-      <span class="prov"><span class="landed num"><span class="pk">Landed </span>${esc(c.landed || '—')}</span><span class="from"><span class="pk"> · </span>${fromText(c)}</span></span></div>`;
+    const name = w.name + (w.kind === 'order' ? ' — in the mail' : '');
+    const where = free ? '<span class="where free">Free</span>'
+      : `<span class="where" title="${esc(name)}">${esc(name)}</span>`;
+    return `<div class="copyrow" data-c="${esc(c.id)}" aria-selected="${!!selected}" tabindex="0" role="row">
+      <span class="cond">${esc(c.cond)}${c.finish === 'nonfoil' ? '' : ` <i title="${esc(FINISH[c.finish]?.[1] || c.finish)}">✦</i>`}</span>
+      <span class="landed num">${esc(c.landed || '—')}</span>${c.status === 'owned' ? '<span class="st">Owned</span>' : statusChip(c.status)}${where}</div>`;
   }
 
-  // One copy, in the sheet: what it is, where it sits, what can be done to it. A page that
-  // does more with a copy adds to it: back: false drops the way back to a card pane, finish is
-  // the Finish value, facts more <dt><dd> pairs, more what follows them, foot the buttons.
-  function copyPane(card, c, { back = true, finish, facts = '', more = '', foot } = {}) {
-    const w = c.where;
-    const whereText = w.kind === 'unassigned' ? 'Free — in no deck, cube, binder or box' : `${WHERE[w.kind]} · <a href="#" data-go>${esc(w.name)}</a>${w.kind === 'order' ? ' (in the mail)' : ''}`;
-    const [primary, label] = c.status === 'ordered' ? ['receive', 'Mark received'] : ['move', w.kind === 'unassigned' ? 'Put in…' : 'Move to…'];
-    return `${back ? `<button type="button" class="btn btn-ghost" data-act="cs-back">← ${esc(card.name)}</button>` : ''}
-      <div class="copysheet">
-      <div class="head">${DD.frame({ ...card, finish: c.finish, foil: 0 })}<div><h2>${esc(card.name)}</h2>
-        <div class="muted">${DD.setmark(card)} · ${esc(card.set_name)}</div><div class="muted num">Copy #${esc(c.id)}</div></div></div>
-      <dl class="facts">
-        <dt>Status</dt><dd>${c.status === 'owned' ? 'Owned' : statusChip(c.status)}${c.seller ? ` · ${esc(c.seller)}` : ''}</dd>
-        <dt>Where</dt><dd>${whereText}</dd>
-        <dt>Finish</dt><dd>${finish ?? esc(FINISH[c.finish][1])}</dd>
-        <dt>Condition</dt><dd>${esc(CONDITION[c.cond] || c.cond)}</dd>
-        ${c.order ? `<dt>Order</dt><dd><a href="/orders/${esc(c.order.id)}">${esc(c.order.label)}</a></dd>` : ''}
-        ${c.paid != null ? `<dt>Paid</dt><dd class="num">${money(c.paid)}</dd>` : ''}
-        ${c.sale != null ? `<dt>Sold for</dt><dd class="num">${money(c.sale)}</dd>` : ''}
-        <dt>Worth</dt><dd class="num">${money(card.tcg)} <span class="muted">TCGplayer market</span></dd>
-        <dt>Landed</dt><dd class="num">${esc(c.landed || '—')}</dd>
+  // The panel of the copy selected: what it is, where it sits, what can be done to it. A page
+  // that does more with a copy adds to it: finish is the Finish value, facts more <dt><dd>
+  // pairs, more what follows them, foot the buttons.
+  function copyPanel(c, { finish, facts = '', more = '', foot } = {}) {
+    const w = c.where, free = w.kind === 'unassigned';
+    const [primary, label] = c.status === 'ordered' ? ['receive', 'Mark received'] : ['move', free ? 'Put in…' : 'Move to…'];
+    return `<div class="copypanel" data-copy="${esc(c.id)}">
+      <div class="ph"><span>Copy · ${esc(c.cond)} · ${esc(FINISH[c.finish]?.[1] || c.finish)}</span><button type="button" class="btn btn-ghost btn-icon" data-panel-close aria-label="Close">✕</button></div>
+      <dl class="pfacts">
+        ${free ? '' : `<dt>Where</dt><dd>${w.href ? `<a href="${esc(w.href)}" data-go>${esc(w.name)}</a>` : esc(w.name)}${w.kind === 'order' ? ' (in the mail)' : ''}</dd>`}
         <dt>From</dt><dd>${fromText(c)}</dd>
+        <dt>Paid</dt><dd class="num">${c.paid != null ? money(c.paid) : '—'}</dd>
+        ${finish != null ? `<dt>Finish</dt><dd>${finish}</dd>` : ''}
+        ${c.sale != null ? `<dt>Sold for</dt><dd class="num">${money(c.sale)}</dd>` : ''}
         ${facts}
       </dl>
       ${more}
       <div class="foot">${foot ?? `
+        <button type="button" class="btn btn-primary" data-act="${primary}">${label}</button>
         <button type="button" class="btn" data-act="status" aria-haspopup="menu">Status ▾</button>
-        <button type="button" class="btn" data-act="edit">Edit…</button>
-        <button type="button" class="btn btn-icon" data-act="copymore" aria-label="More" aria-haspopup="menu">⋯</button>
-        <button type="button" class="btn btn-primary" data-act="${primary}">${label}</button>`}
+        <button type="button" class="btn btn-icon" data-act="copymore" aria-label="More" aria-haspopup="menu">⋯</button>`}
       </div></div>`;
   }
 
@@ -140,7 +130,7 @@
       ...(owned(copies) > 1 ? [['marklisted', 'Mark a copy listed…', `${owned(copies)} owned`], ['marksold', 'Mark a copy sold…']]
         : [['marklisted', 'Mark listed'], ['marksold', 'Mark sold']])],
     status: (card, copies, copy) => copy.allowed_statuses.map(to => [`status-${to}`, copyStatusLabel(copy.status, to)]),
-    copymore: (card, copies, copy) => [['printing', 'Change printing…'], ['refinish', 'Refinish from photo'], ['reprocess', 'Re-run recognition'],
+    copymore: (card, copies, copy) => [['edit', 'Edit…'], ['printing', 'Change printing…'], ['refinish', 'Refinish from photo'], ['reprocess', 'Re-run recognition'],
       ...(copy.status_allows_delete ? [['-'], ['delete', 'Delete copy…', '', true]] : [])],
   };
   function menuLabel(text, end) {
@@ -237,7 +227,8 @@
   // ── The card sheet: a short card page, the same wherever a card is tapped. ──
   const printing = card => `${card.set} ${card.cn}`;
 
-  function cardPane(card, ctx, copies, history, face) {
+  function cardPane(card, ctx, copies, history, face, viewed) {
+    const panel = viewed ? copyPanel(viewed) : '';
     const two = TWO_FACED.includes(card.layout);
     const image = face ? card.image_uri.replace('/front/', '/back/') : card.image_uri;
     const faces = card.name.split(' // '), types = (card.type_line || '').split(' // '), texts = (card.oracle_text || '').split('\n//\n');
@@ -247,20 +238,21 @@
     const pt = card.power != null && !face ? `<div class="muted num pt">${Q.pt(card.power, card.toughness)}</div>` : '';
     const keywords = card.keywords?.length ? `<div class="keywords">${card.keywords.map(Q.keyword).join('')}</div>` : '';
     return `<div class="cardsheet">
-      <div class="ctitlebox"><div class="ctitle"><h2>${Q.name(faces[face] || faces[0])}</h2>${face ? '' : Q.cost(card.mana_cost, card.cmc)}</div>
+      <div class="ctitlebox"><div class="ctitle"><h2>${Q.name(faces[face] || faces[0])}</h2>${face ? '' : Q.cost(card.mana_cost)}</div>
         <div class="ctype">${Q.type(types[face] || types[0])}</div></div>
       <div class="side">${DD.frame({ ...card, name: faces[face] || faces[0], image, foil: 0 })}
         ${two ? `<button type="button" class="btn btn-ghost flip" data-act="flip" title="Show ${esc(faces[face ? 0 : 1])}">↻ Flip</button>` : ''}
         <div class="cap">${card.set_code ? `<div class="pset">${Q.set(card)}</div>
           <div class="pmeta pline">${Q.setmark(card)}${Q.treatments(card)}</div>` : ''}
           <div class="pmeta">${[Q.rarity(card.rarity), Q.artist(card.artist), fin].filter(Boolean).join(' · ')}</div>
+          ${phone.matches ? '' : panel}
           ${copies ? buyRow(card, copies) : ''}</div>
         </div>
       <div class="main">
         <div class="oracle"><p class="rules">${rules(texts[face] ?? texts[0])}</p>${pt}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${keywords}</div>
         ${ctx.extra ? ctx.extra(card) : ''}
-        ${copies ? `<section class="sect"><div class="sect-head"><h2>Your copies</h2><span class="stats">${copies.length ? `<b>${copies.length}</b> of ${esc(card.set)} #${esc(card.cn)}` : 'none of this printing'}</span></div>
-          ${copies.length ? `<div class="rows" role="grid">${copyRows(copies)}</div>` : '<div class="none">You have no copy of this printing.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div>'}</section>` : ''}
+        ${copies ? `<section class="sect"><div class="sect-head"><h2>Your copies</h2><span class="stats">${copies.length ? `<b>${copies.length}</b>` : 'none of this printing'}</span></div>
+          ${copies.length ? `<div class="rows" role="grid">${copyRows(copies, { selected: viewed?.id, panel: phone.matches ? panel : '' })}</div>` : '<div class="none">You have no copy of this printing.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div>'}</section>` : ''}
         ${wish ? `<section class="sect lists"><div class="sect-head"><h2>On your wishlist</h2><span class="stats">${wish.set_code ? 'this printing' : 'any printing'} · added ${esc(wish.added_at)}</span></div>
           <div class="rows"><div class="lrow"><span class="k">Want</span><div>${esc(wish.name)}${wish.notes ? `<small>${esc(wish.notes)}</small>` : ''}</div></div></div></section>` : ''}
         ${history ? `<section class="sect"><div class="sect-head"><h2>Price</h2><span class="stats">${DD.setmark(card)}</span><div class="end"><div class="seg cs-range" role="group" aria-label="Range"></div></div></div>
@@ -295,7 +287,7 @@
       const viewed = copies && byId(state.copy);
       if (!viewed) state.copy = null;
       const held = body.contains(document.activeElement);
-      body.innerHTML = viewed ? copyPane(card, viewed) : cardPane(card, ctx, copies, history(), state.face);
+      body.innerHTML = cardPane(card, ctx, copies, history(), state.face, viewed);
       // Measured once it is in the page, since the chart takes its box's width.
       chart();
       if (held) panel.focus();
@@ -308,17 +300,19 @@
       const copy = byId(row ? row.dataset.c : state.copy);
       if (e.target.closest('[data-go]')) { e.preventDefault(); act('go', copy); return; }
       if (row) { state.copy = copy.id; draw(); panel.focus(); return; }
+      if (e.target.closest('[data-panel-close]')) { state.copy = null; draw(); return; }
       const button = e.target.closest('[data-act]');
       if (!button) return;
       const name = button.dataset.act;
       if (name === 'flip') { state.face = state.face ? 0 : 1; draw(); return; }
-      if (name === 'cs-back') { state.copy = null; draw(); return; }
       if (!MENUS[name]) { act(name, copy); return; }
       DD.menu(button, menuItems(name, card, copies, copy, k => act(k, copy)));
     });
     body.addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.matches('.copyrow')) e.target.click();
+      if (e.key === 'Escape' && state.copy != null) { e.stopPropagation(); state.copy = null; draw(); panel.focus(); }
     });
+    phone.addEventListener('change', () => { if (body.isConnected) draw(); });
     draw();
     return sheet;
   }
@@ -425,5 +419,5 @@
     `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === currentId}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
       <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
 
-  DD.card = { Q, term, rules, copyOf, printingPicker, copyRows, copyPane, menuItems, priceHistory: drawHistory, buyRow, treatTags, finishPips, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  DD.card = { Q, term, rules, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, buyRow, treatTags, finishPips, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();

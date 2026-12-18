@@ -19,7 +19,7 @@ def steps(harness):
     harness.click_by_selector(".copyrow >> nth=0")
     # No disposal can be made until a status has been chosen.
     harness.assert_element_count(".dispose-btn", 0)
-    harness.click_by_selector(".copysheet [data-act='status']")
+    harness.click_by_selector(".copypanel [data-act='status']")
     harness.click_by_selector("[role=menuitem] >> text=/sold/i")
     harness.assert_visible(".dispose-btn:not([disabled])")
     harness.screenshot("final_state")

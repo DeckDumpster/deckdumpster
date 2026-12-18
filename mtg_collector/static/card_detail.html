@@ -56,10 +56,7 @@
 .add-collection-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .add-collection-form > * { min-width: 0; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; }
 .add-collection-form > button { grid-column: 1 / -1; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: var(--weight-strong); cursor: pointer; }
-.copysheet .history { margin-top: var(--space-3); font-size: var(--text-xs); }
-.copysheet .history div { padding: var(--space-1) 0; border-top: 1px solid var(--border); }
-.copysheet .history .date { color: var(--text-muted); margin-right: var(--space-2); }
-.copysheet .printings { max-height: 40vh; overflow: auto; }
+.copypanel .printings { max-height: 40vh; overflow: auto; }
 @media (max-width: 1023px) { .cardpage { grid-template-columns: 220px minmax(0, 1fr); column-gap: var(--space-6); } }
 @media (max-width: 599px) {
   .cardpage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "hero" "main"; grid-template-rows: none; padding: var(--space-3) var(--space-3) var(--space-12); }
