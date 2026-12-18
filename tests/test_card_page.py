@@ -111,6 +111,7 @@ def test_your_printings_are_the_links_first_then_by_copies_then_value_and_stay_p
     assert left(".copyrow .cond") > picture["x"] + picture["width"]
     page.set_viewport_size({"width": 390, "height": 844})
     expect(page.locator("#copies .copyrow .cond").first).to_be_visible()
+    expect(page.locator("#copies .prow .frame").first).to_be_visible()
     assert left(".copyrow .cond") == left(".prow .frame")
 
 
