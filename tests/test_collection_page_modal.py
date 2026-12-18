@@ -246,7 +246,7 @@ def test_the_copy_sheet_offers_exactly_what_the_server_says_a_copy_may_become(pa
 def _open_detail_copy(page):
     page.goto("https://collection.test/card/m10/146")
     page.locator('#copies .copyrow[data-c="5"] .cond').click()
-    return page.locator(".sheet")
+    return page.locator(".copypanel")
 
 
 def test_card_detail_offers_a_removed_copy_back_and_shows_the_servers_refusal(page, monkeypatch):
@@ -1360,7 +1360,8 @@ def test_deleting_a_copy_and_clearing_the_wishlist_ask_in_a_sheet(page):
     _copy_menu(page, "copymore").filter(has_text="Delete copy").click()
     _answer(page, "Cancel")
     assert seen == []
-    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")  # the panel
+    page.keyboard.press("Escape")  # the card sheet
 
     _more(page, re.compile("Wishlist"))
     page.locator("#wl-clear-all").click()
