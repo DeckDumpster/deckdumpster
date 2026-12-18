@@ -684,7 +684,7 @@ def test_no_column_moves_with_another_cells_content(page):
 
     _view(page, "table")
 
-    for column in ("mana", "standing", "price"):
+    for column in ("mana", "price"):
         lefts = page.locator(f".ctable .trow > .c-{column}").evaluate_all(
             "els => [...new Set(els.map(e => e.getBoundingClientRect().left))]")
         assert len(lefts) == 1, (column, lefts)
@@ -700,7 +700,7 @@ def test_a_narrower_list_marks_standing_on_the_row_and_lines_up_the_set_line(pag
     for width in (900, 390):
         resize(page, width, 844)
         assert page.locator(f"{under}:visible").count() == 0
-        assert page.locator(".ctable .c-standing:visible").count() == 0
+        assert page.locator(".ctable .c-standing").count() == 0
         color, shadow = page.locator(".trow.st-missing").first.evaluate(mark)
         assert color in shadow and "3px" in shadow and name.is_visible()
 
@@ -717,9 +717,9 @@ def _heads(page):
 
 def test_the_list_has_the_cubes_columns_and_a_header_sorts_then_reverses(page):
     _view(page, "table")
-    assert _heads(page) == ["IN CUBE", "CARD", "TYPE", "COST", "STANDING", "SET", "#", "PRICE"]
+    assert _heads(page) == ["IN CUBE", "CARD", "TYPE", "COST", "SET", "#", "PRICE"]
     _group(page, "Status")
-    assert page.locator(f"{_row('bolt')} .c-standing").inner_text() == "missing"
+    assert page.locator(f"{_row('bolt')}.st-missing").count() == 1
 
     price = page.locator('.ctable [data-sort="price"]')
     price.click()
@@ -805,6 +805,12 @@ def test_counting_takes_the_lowest_copies_then_unheld_orders_and_reads_the_rules
     for oracle_id, state in (("birds", "st-ordered"), ("tower", "st-other"), ("bolt", "st-ordered")):
         assert page.locator(f"{_row(oracle_id)}.{state}").count() == 1, oracle_id
 
+    # A line only partly filled says so in In cube: held/qty. A line held in full reads its quantity.
+    _view(page, "table")
+    assert page.locator(f"{_row('bolt')} .c-qty").inner_text() == "1/3"
+    assert page.locator(f"{_row('tower')} .c-qty").inner_text() == "1"
+    _view(page, "columns")
+
     sheet = _open_card(page, "bolt")
     assert sheet.locator(".cube-sect dd").first.inner_text() == "3"
     assert sheet.locator(".cube-status").inner_text() == "1 of 3 held, 2 of 3 on order"
@@ -887,7 +893,7 @@ def test_edit_turns_compact_into_an_editable_list_and_done_returns(page):
     assert page.locator(".ctable").count() == 1
     assert page.locator('#view [aria-pressed="true"]').get_attribute("data-view") == "table"
     assert page.locator("#edit").inner_text() == "Done"
-    assert _heads(page) == ["IN CUBE", "CARD", "TYPE", "COST", "STANDING", "PRINTING", "PRICE", ""]
+    assert _heads(page) == ["IN CUBE", "CARD", "TYPE", "COST", "PRINTING", "PRICE", ""]
     assert page.locator(f"{_row('bolt')} [data-swap]").inner_text() == "M10 #1 ▾"
 
     page.locator(f'{_row("bolt")} [data-step="1"]').click()

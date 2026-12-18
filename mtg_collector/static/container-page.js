@@ -159,6 +159,7 @@ function containerPage({
     : `<span class="tag" data-q="is:${c.finish}" title="${c.finish === 'foil' ? 'Foil' : 'Etched'}">${c.finish === 'foil' ? 'F' : 'E'}</span>`);
   const pocket = c => (c.page == null ? '' : ` · page ${c.page}, slot ${c.slot}`);
 
+  const fits = new WeakMap();
   function listHtml(shown) {
     const cols = DD.ctable.resolve(columns, ownColumns);
     const rows = sorted(shown);
@@ -168,7 +169,7 @@ function containerPage({
     const down = (state.sort === 'price') !== state.reversed;
     return DD.ctable.render({
       ...(secs[0].label ? { groups: secs.map(s => ({ id: s.key, name: s.label, rows: s.cards })) } : { rows }),
-      cols, sort: sortKey, dir: down ? 'desc' : 'asc', tags,
+      cols, fit: fits.get(cards) || fits.set(cards, DD.ctable.measure(cards, cols)).get(cards), sort: sortKey, dir: down ? 'desc' : 'asc', tags,
       select: state.selecting, sel: new Set(cards.filter(c => selected.has(c.id)).map(c => c.i)),
       phoneLine: c => DD.esc(`${c.set} #${c.cn}${pocket(c)}`),
     });

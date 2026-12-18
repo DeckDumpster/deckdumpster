@@ -111,6 +111,10 @@
   const stateChip = d => d.state === 'constructed' ? `<span class="muted" data-q="state:constructed">Constructed</span>`
     : `<span class="badge${d.state === 'ready' ? ' badge-accent' : ''}" data-q="state:${d.state}">${STATE_LABELS[d.state]}</span>`;
 
+  // One count for each state that has a deck, in STATE_ORDER; each is the search for its state.
+  const stateKey = rows => STATE_ORDER.filter(s => rows.some(d => d.state === s)).map(s => ({
+    html: `<button type="button" class="statekey st-${s}" data-q="state:${s}" title="Search state:${s}"><i></i><b class="num">${rows.filter(d => d.state === s).length}</b> ${STATE_LABELS[s].toLowerCase()}</button>` }));
+  const deckFacts = rows => [...containerFacts('deck')(rows), ...stateKey(rows)];
   const containerFacts = (word, words) => rows => [stat(rows.length, word, words), stat(total(rows, 'card_count'), 'card'), { value: money(total(rows, 'total_value')), label: '' }];
 
   // serverSearch: the list endpoint takes ?q= (db/container_search.py). The other kinds are
@@ -122,7 +126,7 @@
       empty: 'A deck is a list of cards, built from your copies or planned to buy. Start blank, from a preconstructed decklist, or from a Jumpstart theme.',
       href: d => `/decks/${d.id}`,
       cards: getCardCount,
-      facts: containerFacts('deck'),
+      facts: deckFacts,
       actions: () => [{ label: 'New deck', primary: true, onSelect: () => newDeck() }, { label: 'New group', onSelect: newGroup }],
       more: [{ label: 'New Commander deck…', href: '/deck-builder' }],
       lead: d => colourLead(d.deck_colors),
@@ -134,14 +138,15 @@
         colour: { label: 'Colours', key: d => { const m = mainColours(d.deck_colors); return m.length > 1 ? 'M' : m[0] || 'C'; }, order: () => [...WUBRG, 'M', 'C'], name: k => COLOUR[k] },
         none: oneGroup('All decks'),
       },
-      columns: ['name', 'format', 'state', 'cards', 'price', 'notes', 'changed'],
+      columns: ['name', 'format', 'cards', 'price', 'notes', 'changed'],
       own: {
-        name: { label: 'Deck' },
+        name: { label: 'Deck', fit: true },
         format: { label: 'Format', w: '104px', cell: d => d.format ? `<span data-q="f:${esc(d.format)}">${esc(formatName(d.format))}</span>` : dash },
-        state: { label: 'State', w: '112px', cell: stateChip },
         notes: { label: 'Notes', w: 'minmax(0, 1fr)', wide: true, cell: d => `<span title="${esc(d.plan || d.description)}">${esc(getNotes(d))}</span>` },
       },
       sorts: ['name', 'value', 'cards', 'changed', 'format', 'state', 'colors', 'notes'],
+      // Constructed is the normal state and carries no mark.
+      mark: d => d.state === 'constructed' ? '' : `st-${d.state}`,
       tags: d => d.is_precon ? '<span class="tag" data-q="is:precon" title="Preconstructed">P</span>' : '',
       phoneLine: d => esc([d.format ? formatName(d.format) : 'No format', STATE_LABELS[d.state], d.is_precon ? 'precon' : ''].filter(Boolean).join(' · ')),
       meta: d => [d.format ? `<span class="badge" data-q="f:${esc(d.format)}">${esc(formatName(d.format))}</span>` : '',
@@ -374,7 +379,7 @@
     actions: () => [{ label: 'New deck', primary: true, onSelect: () => newDeck() }, { label: 'Edit', onSelect: () => editGroup() }],
     more: [{ label: 'Release all decks…', onSelect: () => releaseGroup() },
       { label: 'Delete group…', danger: true, onSelect: () => deleteGroup() }],
-    facts: () => [stat(group.decks.length, 'deck'), stat(group.card_count, 'card'), { value: money(group.total_value), label: '' }],
+    facts: rows => [stat(group.decks.length, 'deck'), stat(group.card_count, 'card'), { value: money(group.total_value), label: '' }, ...stateKey(rows)],
   };
 
   const path = location.pathname.replace(/\/+$/, '').slice(1);
@@ -528,13 +533,14 @@
     return out;
   }
 
+  const fits = new WeakMap();
   function table(list) {
     const columns = ctl.resolve(kind.columns, Object.fromEntries(kind.columns.map(k => [k, { ...COLUMNS[k], ...kind.own[k] }])));
     const solo = list.length === 1 && !list[0].name;
-    return ctl.render({ ...(solo ? { rows: list[0].rows } : { groups: list }), cols: columns, kind,
+    return ctl.render({ ...(solo ? { rows: list[0].rows } : { groups: list }), cols: columns, fit: fits.get(rows) || fits.set(rows, ctl.measure(rows, columns, { kind, lead: kind.lead, tags: kind.tags, href: kind.href })).get(rows), kind,
       sort: S.sort, dir: S.dir,
       lead: kind.lead, phoneLine: kind.phoneLine, href: kind.href, tags: kind.tags, phoneCol: kind.phoneCol, phoneEnd: kind.phoneEnd || '84px',
-      rowClass: r => kind.cards(r) ? '' : 'empty0' });
+      rowClass: r => [kind.cards(r) ? '' : 'empty0', kind.mark?.(r)].filter(Boolean).join(' ') });
   }
 
   const tile = r => `<a class="itile" href="${esc(kind.href(r))}">
@@ -610,6 +616,12 @@
   });
 
   byId('q').addEventListener('input', e => setQuery(e.target.value));
+
+  // The key's counts are searches; one that is already the search clears it.
+  byId('head').addEventListener('click', e => {
+    const key = e.target.closest('.statekey');
+    if (key) setQuery(S.q.trim() === key.dataset.q ? '' : key.dataset.q);
+  });
 
   byId('list').addEventListener('click', async e => {
     const t = e.target;

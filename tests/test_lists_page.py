@@ -420,11 +420,28 @@ def test_a_group_page_shows_its_crumb_totals_description_and_decks(open_list):
     p = open_list("/deck-groups/5", data=GROUP_DATA)
     assert p.locator(".phead .crumb a").get_attribute("href") == "/decks"
     assert p.locator(".phead h1").inner_text() == "Gauntlet"
-    assert p.locator(".phead .stats span").all_inner_texts() == ["3 decks", "60 cards", "$4,567.80"]
+    assert p.locator(".phead .stats span").all_inner_texts()[:3] == ["3 decks", "60 cards", "$4,567.80"]
+    assert p.locator(".phead .statekey").all_inner_texts() == ["3\nidea"]
     assert p.locator(".phead .desc").inner_text() == "Eight packs."
     assert p.locator(".phead .actions .btn-primary").all_inner_texts() == ["New deck"]
     assert names(p) == ["A", "B", "C"]
     assert p.locator(".trow a.nm").first.get_attribute("href") == "/decks/1"
+
+
+def test_a_deck_state_is_a_row_mark_and_a_count_in_the_key_not_a_column(open_list):
+    decks = [_deck(ROWS[0], id=1, state="ready"), _deck(ROWS[0], id=2, name="Two", state="constructed"),
+             _deck(ROWS[0], id=3, name="Three", state="constructed"), _deck(ROWS[0], id=4, name="Four", state="idea")]
+    asked = []
+    p = open_list("/decks", width=1054, data={"/api/decks": decks}, asked=asked)
+    assert p.locator(".chead .c-state").count() == 0
+    assert [t.replace("\n", " ") for t in p.locator(".phead .statekey").all_inner_texts()] == ["1 idea", "1 ready", "2 constructed"]
+    assert p.locator(".trow.st-ready").count() == 1 and p.locator(".trow.st-idea").count() == 1
+    assert p.locator(".trow.st-constructed").count() == 0
+
+    p.locator(".statekey.st-ready").click()
+    expect(p.locator("#q")).to_have_value("state:ready")
+    p.locator(".statekey.st-ready").click()
+    expect(p.locator("#q")).to_have_value("")
 
 
 def test_a_group_is_searched_with_the_decks_terms(open_list):
