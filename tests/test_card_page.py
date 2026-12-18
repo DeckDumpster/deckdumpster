@@ -106,9 +106,11 @@ def test_your_printings_are_the_links_first_then_by_copies_then_value_and_stay_p
 
     # The condition starts past the picture on a wide screen, and a phone drops the indent.
     left = lambda selector: page.locator(f"#copies {selector}").first.bounding_box()["x"]  # noqa: E731
+    expect(page.locator("#copies .copyrow .cond").first).to_be_visible()
     picture = page.locator("#copies .prow .frame").first.bounding_box()
     assert left(".copyrow .cond") > picture["x"] + picture["width"]
     page.set_viewport_size({"width": 390, "height": 844})
+    expect(page.locator("#copies .copyrow .cond").first).to_be_visible()
     assert left(".copyrow .cond") == left(".prow .frame")
 
 
