@@ -427,13 +427,14 @@ def collection_list(get_conn, params: dict):
                 p.layout,
                 p.face0_mana_cost as face0_mana,
                 p.face1_mana_cost as face1_mana,
+                -- Ahead of the other MIN/MAXes: the bare c.finish follows the last one.
+                {_GROUP_ORDER_COLUMNS},
                 c.finish, c.condition, {_GROUP_STATUS} as status,
                 {_GROUP_HOLDER_KEY} as holder_key,
                 {_GROUP_HOLDER_NAME} as holder_name,
                 COALESCE(COUNT(DISTINCT c.id), 0) as qty,
                 MAX(c.acquired_at) as acquired_at,
                 CASE WHEN c.id IS NOT NULL THEN 1 ELSE 0 END as owned,
-                {_GROUP_ORDER_COLUMNS},
                 {_ENRICH_COLUMNS}
         """
         def _body(
