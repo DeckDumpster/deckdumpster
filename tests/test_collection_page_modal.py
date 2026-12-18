@@ -331,15 +331,39 @@ def test_card_detail_names_the_holding_cube_and_releases_from_it(page, monkeypat
     assert posts == [{"copy_ids": [5]}]
 
 
-def test_a_collection_row_names_and_links_its_cube(page, monkeypatch):
+def test_a_collection_row_names_and_links_its_cube_in_location_only(page, monkeypatch):
     _hold(monkeypatch)
     monkeypatch.setitem(CARD, "location", {"kind": "cube", "id": 7, "name": "Vintage <Cube>"})
     page.reload()
 
-    for where in (".c-location a", ".c-name a.tag.cube"):
-        link = page.locator(f'#vtbody {where}[href="/cubes/7"]')
-        link.wait_for()
-        assert link.inner_text() == "Vintage <Cube>"
+    link = page.locator('#vtbody .c-location a[href="/cubes/7"]')
+    link.wait_for()
+    assert link.inner_text() == "Vintage <Cube>"
+    expect(page.locator("#vtbody .c-name .line1 .tag")).to_have_count(0)
+
+
+def test_an_unowned_wanted_row_says_so_in_status_and_on_its_second_line(page, monkeypatch):
+    monkeypatch.setitem(CARD, "owned", False)
+    _serve_json(page, "**/api/wishlist?*", [{"id": 1, "oracle_id": "bolt", "printing_id": None, "name": CARD["name"]}])
+    page.reload()
+
+    status = page.locator('#vtbody .c-status [data-q="is:wanted"]')
+    expect(status).to_have_text("Wanted")
+    expect(page.locator("#vtbody .c-name .line1 .tag")).to_have_count(0)
+
+    page.set_viewport_size({"width": 800, "height": 900})
+    line = page.locator('#vtbody .c-name .under [data-q="is:wanted"]')
+    expect(line).to_be_visible()
+    expect(line).to_have_text("Wanted")
+    assert _asked_for(page, line.click) == "is:wanted"
+
+
+def test_an_ordered_row_has_no_tag_beside_its_name(page, monkeypatch):
+    monkeypatch.setitem(CARD, "status", "ordered")
+    page.reload()
+
+    expect(page.locator("#vtbody .c-status")).to_have_text("Ordered")
+    expect(page.locator("#vtbody .c-name .line1 .tag")).to_have_count(0)
 
 
 def _asked_for(page, act):
