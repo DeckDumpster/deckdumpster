@@ -280,6 +280,18 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 :is(.trow, .crow):is(.st-ordered, .st-other, .st-missing, .st-offlist) { box-shadow: inset 3px 0 0 var(--st); }
 .trow:is(.st-ordered, .st-other, .st-missing, .st-offlist) .c-name .nm, .crow:is(.st-ordered, .st-other, .st-missing, .st-offlist) .nm { color: var(--st); }
 .trow.st-other .c-name .nm, .crow.st-other .nm { font-style: italic; }
+/* A deck that is not constructed marks its row the same way: ready is accent; an idea is muted and italic. */
+.trow.st-ready { box-shadow: inset 3px 0 0 var(--accent); }
+.trow.st-ready .c-name .nm { color: var(--accent); }
+.trow.st-idea { box-shadow: inset 3px 0 0 var(--text-muted); }
+.trow.st-idea .c-name .nm { color: var(--text-muted); font-style: italic; }
+/* A held count of a cube line only partly filled: the quantity is muted. */
+.c-qty .of { color: var(--text-muted); }
+/* The key of a list's states: one count with its dot, each the search for its state. */
+.statekey { all: unset; display: inline-flex; align-items: center; gap: var(--space-1); cursor: pointer; }
+.statekey:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.statekey i { width: 8px; height: 8px; border-radius: var(--radius-pill); display: inline-block; background: var(--text-muted); }
+.statekey.st-ready i { background: var(--accent); }
 .ctable .trow.sel { background: var(--accent-soft); }
 .ctable .r { text-align: right; justify-content: flex-end; }
 .ctable .trow > span { min-width: 0; }

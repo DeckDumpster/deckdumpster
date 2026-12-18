@@ -174,7 +174,7 @@ const DD = (() => {
   // on a phone the buttons leave the header and ⋯ holds them all.
   function pageHeader(host, { crumb = [], title, stats = [], actions = [], more = [] }) {
     const trail = crumb.map(c => `<a href="${esc(c.href)}">${esc(c.label)}</a>`).join(' / ');
-    const facts = stats.map(s => `<span>${s.value != null ? `<b class="num">${esc(s.value)}</b> ` : ''}${esc(s.label)}</span>`).join('');
+    const facts = stats.map(s => s.html ? `<span>${s.html}</span>` : `<span>${s.value != null ? `<b class="num">${esc(s.value)}</b> ` : ''}${esc(s.label)}</span>`).join('');
     host.innerHTML = `<div class="phead"><div class="titles">${trail ? `<nav class="crumb" aria-label="Breadcrumb">${trail}</nav>` : ''}
       <h1>${esc(title)}</h1>${facts ? `<div class="stats">${facts}</div>` : ''}</div><div class="actions"></div></div>`;
     const bar = host.querySelector('.actions');

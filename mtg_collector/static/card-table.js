@@ -54,8 +54,8 @@
   // when it isn't the column key.
   const COLUMNS = {
     qty: { label: 'Qty', w: '36px', r: true, cell: c => `<span class="num">${c.owned === false ? '—' : c.qty}</span>` },
-    name: { label: 'Card', w: 'minmax(0, 1.5fr)', cell: nameCell },
-    type: { label: 'Type', w: 'minmax(0, 1fr)', cell: c => typeCell(c) },
+    name: { label: 'Card', w: 'minmax(0, 1fr)', cell: nameCell },
+    type: { label: 'Type', w: 'minmax(0, 1fr)', fit: true, cell: c => typeCell(c) },
     mana: { label: 'Cost', w: '96px', sort: 'cmc', cell: c => `<span data-q="mv=${esc(c.cmc)}">${DD.cost(c.mana_cost)}</span>` },
     set: { label: 'Set', w: '72px', cell: c => `<i class="ss ss-${esc(DD.keyrune(c.set_code))} ss-fw r-${esc(c.rarity)}" data-q="r:${esc((c.rarity || '').slice(0, 1))}" title="${esc(c.rarity)}"></i><span data-q="s:${esc(c.set_code)}">${esc(c.set)}</span>` },
     // A number too long for the column is cut with an ellipsis; the title says it whole.
@@ -85,17 +85,38 @@
   const resolve = (keys, extra = {}) => keys.map(k => ({ key: k, ...(COLUMNS[k] || {}), ...(extra[k] || {}) }));
   const sortKey = col => col.sort || col.key;
 
+  /* measure(rows, cols, o): the width in px of each column marked `fit`, as the 95th percentile of
+     its cells' natural widths over rows (one in twenty truncates). Give it the whole list, not the
+     rows a search leaves, so the widths hold still as the search changes. Pass the result to
+     render as o.fit; with no rows it is empty and the column keeps its own w. */
+  function measure(rows, cols, o = {}) {
+    const out = {};
+    if (!rows.length) return out;
+    const box = document.createElement('div');
+    box.className = 'ctable';
+    box.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;padding:0';
+    for (const col of cols.filter(c => c.fit)) {
+      box.innerHTML = rows.map(c => `<span class="c-${col.key}" style="display:block;width:max-content">${col.cell(c, { ...o, cols })}</span>`).join('');
+      document.body.append(box);
+      const need = [...box.children].map(n => n.getBoundingClientRect().width).sort((a, b) => a - b);
+      box.remove();
+      out[col.key] = Math.ceil(need[Math.floor((need.length - 1) * 0.95)] + 1) + 'px';
+    }
+    return out;
+  }
+
   /* render(o): o.rows, or o.groups [{ id, name, icon, n, end, rows }]; o.cols (from resolve);
-     o.sort, o.dir; o.select and o.sel (a Set of i); o.phoneCol: the column a phone shows at the
+     o.sort, o.dir; o.fit (from measure); o.select and o.sel (a Set of i); o.phoneCol: the column a phone shows at the
      row's end in place of the price, with o.phoneEnd its width; o.compact: one line a row, no art;
      o.tags(c); o.href(c): the page the name links to; o.rowClass(c); o.foot (html under the table). The header's buttons carry
      data-sort; checkboxes data-pick and data-selall. */
   function render(o) {
     const cols = o.cols, all = o.groups ? o.groups.flatMap(g => g.rows) : o.rows;
     const lead = o.select ? ['24px'] : [];
-    const template = [...lead, ...cols.map(c => c.w)].join(' ');
+    const width = c => o.fit?.[c.key] || c.w;
+    const template = [...lead, ...cols.map(width)].join(' ');
     // A tablet drops the columns that go under the name (under) and those only a desktop has room for (wide).
-    const tabletTemplate = [...lead, ...cols.filter(c => !c.under && !c.wide).map(c => c.w)].join(' ');
+    const tabletTemplate = [...lead, ...cols.filter(c => !c.under && !c.wide).map(width)].join(' ');
     const phoneTemplate = `${o.select ? '24px ' : ''}minmax(0, 1fr) ${o.phoneEnd || '72px'}`;
     const classes = c => `c-${c.key}${c.r ? ' r' : ''}${c.under ? ' c-under' : ''}${c.wide ? ' c-wide' : ''}`;
     const head = (o.select ? `<span class="c-sel"><input type="checkbox" aria-label="Select all" data-selall ${o.sel.size && o.sel.size === all.length ? 'checked' : ''}></span>` : '') +
@@ -131,5 +152,5 @@
     draw();
   }
 
-  DD.ctable = { COLUMNS, SORTERS, resolve, sort, sortKey, render, mount, typeCell, sfUrl, ckUrl };
+  DD.ctable = { COLUMNS, SORTERS, resolve, sort, sortKey, measure, render, mount, typeCell, sfUrl, ckUrl };
 })();
