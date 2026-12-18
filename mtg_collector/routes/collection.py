@@ -66,6 +66,8 @@ _SAME_BINDER = (
     " = COUNT(DISTINCT c.id) AND MIN(c.binder_id) = MAX(c.binder_id)"
 )
 _SAME_BOX = _SAME_BINDER.replace("binder_id", "box_id")
+# Not part of a row's identity: a row names an order only when all its copies share it.
+_SAME_ORDER = _SAME_BINDER.replace("binder_id", "order_id")
 _SAME_CUBE = (
     "CASE WHEN COUNT(DISTINCT hc.collection_id) = COUNT(DISTINCT c.id)"
     " AND MIN(hc.cube_id) = MAX(hc.cube_id)"
@@ -109,6 +111,13 @@ _HOLDER_NAME = _holder(
 _SPLIT = f"MIN({_HOLDER_KEY}) <> MAX({_HOLDER_KEY})"
 _GROUP_HOLDER_KEY = f"CASE WHEN {_SPLIT} THEN 'mixed:' ELSE MIN({_HOLDER_KEY}) END"
 _GROUP_HOLDER_NAME = f"CASE WHEN {_SPLIT} THEN 'mixed' ELSE MIN({_HOLDER_NAME}) END"
+_GROUP_ORDER_COLUMNS = ", ".join(
+    f"{_SAME_ORDER} THEN MIN({column}) END as {name}" for column, name in (
+        ("c.order_id", "order_id"), ("o.seller_name", "order_seller"),
+        ("o.order_number", "order_number"), ("o.order_date", "order_date"),
+        ("c.purchase_price", "purchase_price"),
+    )
+)
 _GROUP_STATUS = "CASE WHEN MIN(c.status) <> MAX(c.status) THEN 'mixed' ELSE MIN(c.status) END"
 # Sort keys each template resolves to its own expression, as it does _NAME.
 _LOCATION = "<location>"
@@ -418,17 +427,14 @@ def collection_list(get_conn, params: dict):
                 p.layout,
                 p.face0_mana_cost as face0_mana,
                 p.face1_mana_cost as face1_mana,
+                -- Ahead of the other MIN/MAXes: the bare c.finish follows the last one.
+                {_GROUP_ORDER_COLUMNS},
                 c.finish, c.condition, {_GROUP_STATUS} as status,
                 {_GROUP_HOLDER_KEY} as holder_key,
                 {_GROUP_HOLDER_NAME} as holder_name,
                 COALESCE(COUNT(DISTINCT c.id), 0) as qty,
                 MAX(c.acquired_at) as acquired_at,
                 CASE WHEN c.id IS NOT NULL THEN 1 ELSE 0 END as owned,
-                c.order_id,
-                o.seller_name as order_seller,
-                o.order_number as order_number,
-                o.order_date as order_date,
-                c.purchase_price,
                 {_ENRICH_COLUMNS}
         """
         def _body(
@@ -581,11 +587,7 @@ def collection_list(get_conn, params: dict):
                 {_GROUP_HOLDER_NAME} as holder_name,
                 COUNT(DISTINCT c.id) as qty,
                 MAX(c.acquired_at) as acquired_at,
-                c.order_id,
-                o.seller_name as order_seller,
-                o.order_number as order_number,
-                o.order_date as order_date,
-                c.purchase_price,
+                {_GROUP_ORDER_COLUMNS},
                 {_SAME_DECK_AND_ZONE} THEN MIN(dc.deck_id) END as deck_id,
                 {_SAME_DECK_AND_ZONE} THEN MIN(dc.zone) END as deck_zone,
                 {_SAME_BINDER} THEN MIN(c.binder_id) END as binder_id,
@@ -601,7 +603,7 @@ def collection_list(get_conn, params: dict):
         # they are the same values by the join, but only the collection copy
         # is what idx_collection_card_name indexes, and SQLite will not
         # cross the join to prove p.printing_id is c.printing_id.
-        owned_key = ("c.printing_id", "c.finish", "c.condition", "c.status", "c.order_id")
+        owned_key = ("c.printing_id", "c.finish", "c.condition", "c.status")
 
         def _body(
             joins: str, *, index_hint: str = "", agg_select: str = "",
@@ -642,7 +644,7 @@ def collection_list(get_conn, params: dict):
             _build_extra_joins(enrich="prices"),
             agg_select=agg_select_sql,
         )
-        identity = ("printing_id", "finish", "condition", "status", "order_id")
+        identity = ("printing_id", "finish", "condition", "status")
         places_sql = f"""
             SELECT {", ".join(owned_key)}, {_HOLDER_KEY} as holder_key,
                    MIN({_HOLDER_NAME}) as holder_name, COUNT(DISTINCT c.id) as qty

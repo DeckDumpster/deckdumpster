@@ -224,8 +224,6 @@ def _key_value(term, row, conn):
         return row["printing_id"]
     if term in ("c.finish", "c.condition", "c.status"):
         return row[term.split(".")[1]]
-    if term == "c.order_id":
-        return row.get("order_id")
     if term == "c.id":
         return row.get("collection_id")
     if term == "dc.id":
