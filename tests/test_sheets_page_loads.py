@@ -753,8 +753,8 @@ def test_the_card_sheet_shows_the_printings_copies_price_history_and_flavor(open
     assert page.locator(".sheet .copyrow").count() == 2
     assert page.locator(".sheet .pricebox svg").count() == 1
     assert page.inner_text(".sheet .flavor") == "It grows."
-    page.locator(".sheet .copyrow .cid").first.click()
-    assert "Copy #41" in page.inner_text(".sheet .copysheet")
+    page.locator(".sheet .copyrow .cond").first.click()
+    assert page.locator(".copypanel[data-copy='41']").count() == 1
     assert errors == []
 
 
@@ -769,15 +769,15 @@ def test_the_card_sheet_wants_the_printing_that_was_tapped(open_owned):
 
 
 @pytest.mark.parametrize("status, menu, item, posted", [
-    ("owned", '.copysheet [data-act="status"]', "List", ("/api/collection/41/dispose", {"new_status": "listed"})),
-    ("ordered", None, '.copysheet [data-act="receive"]', ("/api/collection/41/receive", None)),
+    ("owned", '.copypanel [data-act="status"]', "List", ("/api/collection/41/dispose", {"new_status": "listed"})),
+    ("ordered", None, '.copypanel [data-act="receive"]', ("/api/collection/41/receive", None)),
     ("owned", '.cardsheet [data-act="sell"]', "Mark sold", ("/api/collection/41/dispose", {"new_status": "sold"})),
 ])
 def test_a_write_from_the_card_sheet_updates_the_pips(open_owned, status, menu, item, posted):
     held = [_copy(41, status=status)]
     page, writes, errors = _open_details(open_owned, held=held)
-    if not menu or "copysheet" in menu:
-        page.locator(".sheet .copyrow .cid").click()
+    if not menu or "copypanel" in menu:
+        page.locator(".sheet .copyrow .cond").click()
 
     held.clear()
     with page.expect_response(f"**{posted[0]}"):
@@ -795,7 +795,7 @@ def test_a_write_from_the_card_sheet_updates_the_pips(open_owned, status, menu, 
 def test_a_copy_is_deleted_only_once_the_sheet_confirms_it(open_owned):
     page, writes, errors = _open_details(open_owned)
 
-    page.locator(".sheet .copyrow .cid").first.click()
+    page.locator(".sheet .copyrow .cond").first.click()
     page.click('.sheet [data-act="copymore"]')
     page.click('.menu-list button:has-text("Delete copy")')
     assert writes == []
@@ -813,7 +813,7 @@ def test_deleting_a_copy_added_this_visit_uncounts_it(open_owned):
     assert "1 added this visit" in page.inner_text(".visit-line")
 
     page.locator(".bt [data-info]").first.click()
-    page.locator(".sheet .copyrow .cid").click()
+    page.locator(".sheet .copyrow .cond").click()
     page.click('.sheet [data-act="copymore"]')
     page.click('.menu-list button:has-text("Delete copy")')
     with page.expect_response("**/api/collection/90*"):

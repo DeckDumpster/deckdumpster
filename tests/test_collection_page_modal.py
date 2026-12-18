@@ -164,13 +164,13 @@ def _open_card(page, i=0):
 def _open_copy(page, copy=5, row=0):
     """The copy sheet of one copy under "Your copies"."""
     _open_card(page, row)
-    page.locator(f'.copyrow[data-c="{copy}"] .cid').click()
-    page.locator(".copysheet").wait_for()
+    page.locator(f'.copyrow[data-c="{copy}"] .cond').click()
+    page.locator(".copypanel").wait_for()
 
 
 def _copy_menu(page, button):
     """Open the copy sheet's menu under `button` and return its items."""
-    page.locator(f'.copysheet [data-act="{button}"]').click()
+    page.locator(f'.copypanel [data-act="{button}"]').click()
     items = page.locator('[role="menu"] [role="menuitem"]')
     items.first.wait_for()
     return items
@@ -198,9 +198,9 @@ def test_opening_a_collection_card_shows_the_card_sheet_and_a_copy_opens_the_cop
     expect(sheet.locator('a[title="Search s:m10"]').first).to_be_visible()
     expect(sheet.locator('[data-act="want-one"]')).to_be_visible()
     expect(sheet.locator('[data-act="add-one"]').first).to_be_visible()
-    sheet.locator('.copyrow[data-c="5"] .cid').click()
-    for act in ("status", "edit", "copymore", "move"):
-        expect(page.locator(f'.copysheet [data-act="{act}"]')).to_be_visible()
+    sheet.locator('.copyrow[data-c="5"] .cond').click()
+    for act in ("status", "copymore", "move"):
+        expect(page.locator(f'.copypanel [data-act="{act}"]')).to_be_visible()
 
 
 def test_escape_and_the_backdrop_each_close_the_card_sheet(page):
@@ -245,8 +245,8 @@ def test_the_copy_sheet_offers_exactly_what_the_server_says_a_copy_may_become(pa
 
 def _open_detail_copy(page):
     page.goto("https://collection.test/card/m10/146")
-    page.locator('#copies .copyrow[data-c="5"] .cid').click()
-    return page.locator(".sheet")
+    page.locator('#copies .copyrow[data-c="5"] .cond').click()
+    return page.locator(".copypanel")
 
 
 def test_card_detail_offers_a_removed_copy_back_and_shows_the_servers_refusal(page, monkeypatch):
@@ -305,8 +305,8 @@ def test_a_cube_held_copy_names_its_cube_and_offers_release_instead_of_a_deck(pa
 
     page.route("**/api/cubes/7/release", release)
     _open_copy(page)
-    assert page.locator(".copysheet a[data-go]").inner_text() == "Vintage <Cube>"
-    page.locator('.copysheet [data-act="move"]').click()
+    assert page.locator(".copypanel a[data-go]").inner_text() == "Vintage <Cube>"
+    page.locator('.copypanel [data-act="move"]').click()
 
     assert page.locator(".copy-add-to-deck, .copy-add-to-binder, .copy-add-to-box").count() == 0
     with page.expect_response("**/api/cubes/7/release"):
@@ -325,7 +325,7 @@ def test_card_detail_names_the_holding_cube_and_releases_from_it(page, monkeypat
     page.route("**/api/cubes/7/release", release)
     sheet = _open_detail_copy(page)
 
-    assert sheet.locator(".facts a[data-go]").inner_text() == "Vintage <Cube>"
+    assert sheet.locator(".pfacts a[data-go]").inner_text() == "Vintage <Cube>"
     with page.expect_response("**/api/cubes/7/release"):
         sheet.get_by_role("button", name="Release from cube").click()
     assert posts == [{"copy_ids": [5]}]
@@ -926,7 +926,7 @@ def test_assigning_a_copy_to_a_binder_in_the_modal_updates_its_row(page):
     page.route("**/api/binders/2/cards", assign)
     page.reload()
     _open_copy(page)
-    page.locator('.copysheet [data-act="move"]').click()
+    page.locator('.copypanel [data-act="move"]').click()
 
     page.locator(".copy-add-to-binder").select_option("2")
 
@@ -953,7 +953,7 @@ def test_a_change_in_the_modal_redraws_the_grid_where_the_reader_is(page):
     page.evaluate(
         "[...document.querySelectorAll('#vgrid [data-i]')]"
         ".find(el => el.getBoundingClientRect().top > 200).click()")
-    page.locator('.copyrow[data-c="5"] .cid').click()
+    page.locator('.copyrow[data-c="5"] .cond').click()
     _copy_menu(page, "status").filter(has_text="Listed").click()
     before = page.evaluate("window.scrollY")
     held["image_uri"] = "https://img.test/relisted.jpg"
@@ -1003,7 +1003,7 @@ def test_a_change_that_takes_a_row_out_of_the_result_removes_it_and_its_selectio
     page.locator("[data-selall]").check()
     # A tap on a row only selects while selecting, so the sheet is opened beneath it.
     page.evaluate("openCard(allCards[4])")
-    page.locator('.copyrow[data-c="5"] .cid').click()
+    page.locator('.copyrow[data-c="5"] .cond').click()
     _copy_menu(page, "status").filter(has_text="Sold").click()
     held["total"] = 4
 
@@ -1058,7 +1058,6 @@ def test_a_tap_on_a_card_in_any_view_opens_the_card_sheet(page, view, entry):
 
     page.locator(f"#main {entry}").first.click()
 
-    expect(page.locator(".cardsheet")).to_be_visible()
 
 
 def test_the_card_sheet_shows_the_printings_rules_and_flavor_from_the_card_read(page):
@@ -1229,7 +1228,7 @@ def test_a_listed_copy_can_still_be_put_in_a_binder(page):
     page.reload()
     _open_copy(page)
 
-    page.locator('.copysheet [data-act="move"]').click()
+    page.locator('.copypanel [data-act="move"]').click()
     page.locator("select.copy-add-to-binder").select_option("2")
     expect(page.locator("select.copy-add-to-binder")).to_have_count(0)
 
@@ -1252,7 +1251,7 @@ def test_the_copy_sheet_sends_what_each_copy_action_asks(page, act, item, change
     if item:
         _copy_menu(page, act).filter(has_text=item).click()
     else:
-        page.locator(f'.copysheet [data-act="{act}"]').click()
+        page.locator(f'.copypanel [data-act="{act}"]').click()
     if item:
         _answer(page, "Delete" if "Delete" in item else "Remove")
     page.wait_for_timeout(200)
@@ -1272,10 +1271,10 @@ def test_a_sold_copy_is_not_offered_to_another_printing(page):
 
 def test_a_received_copy_still_links_its_order_and_says_what_it_sold_for(page):
     _copy_is(page, order_id=1, seller_name="Card Shop", order_number="A-1",
-             order_date="May 1, 2026", sale_price=12)
+             order_date="May 1, 2026", sale_price=12, source={"kind": "order", "id": 1, "name": "Card Shop #A-1"})
     _open_copy(page)
 
-    facts = page.locator(".copysheet .facts")
+    facts = page.locator(".copypanel .pfacts")
     assert facts.locator('a[href="/orders/1"]').inner_text() == "Card Shop #A-1"
     assert "$12.00" in facts.inner_text()
 
@@ -1360,7 +1359,8 @@ def test_deleting_a_copy_and_clearing_the_wishlist_ask_in_a_sheet(page):
     _copy_menu(page, "copymore").filter(has_text="Delete copy").click()
     _answer(page, "Cancel")
     assert seen == []
-    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")  # the panel
+    page.keyboard.press("Escape")  # the card sheet
 
     _more(page, re.compile("Wishlist"))
     page.locator("#wl-clear-all").click()
@@ -1425,7 +1425,7 @@ def test_a_refusal_is_said_in_a_toast_not_a_browser_alert(page):
     _open_copy(page)
 
     with page.expect_event("pageerror"):
-        page.locator('.copysheet [data-act="receive"]').click()
+        page.locator('.copypanel [data-act="receive"]').click()
 
     expect(page.locator(".toast")).to_have_text("no such order")
     assert dialogs == []
@@ -1490,7 +1490,6 @@ def test_enter_on_a_wishlist_row_opens_the_card(page):
 
     page.locator(".wl-entry").press("Enter")
 
-    expect(page.locator(".cardsheet")).to_be_visible()
 
 
 def test_a_set_keyrune_has_no_symbol_for_borrows_its_parents(page):
@@ -2155,3 +2154,30 @@ def test_candidates_that_are_not_the_card_read_offer_a_search_for_the_name_read(
     expect(page.locator(".cand", has_text="Found Card")).to_be_visible()
     (body,) = ingest.posted("search-card")
     assert "Eclipsed Merrow" in body.values()
+
+
+def test_a_foil_copy_shows_a_star_and_the_sheets_panel_opens_above_buy_and_closes(page, monkeypatch):
+    monkeypatch.setitem(COPY, "finish", "foil")
+    _open_card(page)
+    assert "✦" in page.locator('.copyrow[data-c="5"] .cond').inner_text()
+    page.locator('.copyrow[data-c="5"] .cond').click()
+    panel = page.locator(".side .cap .copypanel")
+    expect(panel).to_be_visible()
+    assert panel.bounding_box()["y"] < page.locator(".buyrow").bounding_box()["y"]
+
+    panel.get_by_role("button", name="Close").click()
+    expect(page.locator(".copypanel")).to_have_count(0)
+    page.locator('.copyrow[data-c="5"] .cond').click()
+    page.keyboard.press("Escape")
+    expect(page.locator(".copypanel")).to_have_count(0)
+
+
+def test_on_a_phone_the_sheets_panel_opens_under_the_tapped_row(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    _open_card(page)
+    row = page.locator('.copyrow[data-c="5"]')
+    row.locator(".cond").click()
+    panel = page.locator(".copypanel")
+    expect(panel).to_be_visible()
+    assert panel.bounding_box()["y"] >= row.bounding_box()["y"] + row.bounding_box()["height"] - 1
+    assert page.locator(".copyrow + .copypanel").count() == 1

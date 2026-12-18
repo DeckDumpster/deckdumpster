@@ -15,7 +15,7 @@ def steps(harness):
     harness.click_by_selector("#vgrid .tile >> nth=0")
     harness.wait_for_visible(".cardsheet", timeout=5_000)
     harness.click_by_selector(".copyrow:has(.where.free) >> nth=0")
-    harness.click_by_selector(".copysheet [data-act='move']")
+    harness.click_by_selector(".copypanel [data-act='move']")
     harness.select_by_label("select.copy-add-to-deck", "Bolt Tribal")
     harness.wait_for_text("Bolt Tribal", timeout=5_000)
     harness.screenshot("final_state")

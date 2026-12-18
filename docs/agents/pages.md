@@ -166,8 +166,10 @@ the page supplies; `/static/components.html` shows them. A count of a card above
 over its art, on a tile and on a list row (`card-table.js` draws it from the row's `qty`); a page
 writes no count badge of its own.
 A page turns a copy from the server into the sheet's copy with `DD.card.copyOf` and draws a
-printing's rows with `DD.card.copyRows` (oldest landed first, on order last). Landed and From come
-from `CollectionRepository.origin_of`.
+printing's rows with `DD.card.copyRows` (oldest landed first, on order last): Cond., Landed, Status, Location,
+with no id and no finish column (a foil copy has ✦). Selecting a row opens `DD.card.copyPanel` in the left
+column under the set line, or under the row on a phone; there is no second sheet, and ✕ or Escape clears it.
+Landed and From come from `CollectionRepository.origin_of`; From is a line of the panel.
 A card not simply held is marked by its row's class, `st-ordered`, `st-other`, `st-missing` or
 `st-offlist` (`.trow` and `.crow`): name colour and left bar, drawn once in `components.css`. A page
 writes no standing colour and puts no standing badge under a name.
