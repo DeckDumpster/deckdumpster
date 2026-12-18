@@ -296,7 +296,7 @@ const OWN_COLUMNS = {
   status: { label: 'Status', w: '72px', cell: c => statusText(c),
     under: c => enabledCols.includes('location') ? '' : statusText(c) },
   // On a tablet the place leaves the table for a line under the name, with the status.
-  location: { label: 'Location', w: 'minmax(0, 1fr)', cell: c => locationText(c), under: c => whereLine(c) },
+  location: { label: 'Location', w: 'minmax(0, 1fr)', fit: true, cell: c => locationText(c), under: c => whereLine(c) },
   added: { label: 'Added', w: '52px', r: true, cell: c => {
     if (!c.acquired_at) return '';
     const d = new Date(c.acquired_at);
@@ -304,9 +304,14 @@ const OWN_COLUMNS = {
   } },
 };
 const COLUMNS = ctl.resolve(COLUMN_KEYS.map(([, key]) => key), OWN_COLUMNS);
-// While Location is off, the card name takes its share of the width.
-const onColumns = () => COLUMNS.filter(c => enabledCols.includes(OLD_OF[c.key]))
-  .map(c => c.key === 'name' && !enabledCols.includes('location') ? { ...c, w: 'minmax(0, 2.5fr)' } : c);
+const onColumns = () => COLUMNS.filter(c => enabledCols.includes(OLD_OF[c.key]));
+// Type and Location are measured over the first page of rows, once; the card name takes the rest.
+let fitted = null;
+function fitOf() {
+  const loaded = allCards.filter(Boolean);
+  if (!fitted && loaded.length) fitted = ctl.measure(loaded, COLUMNS);
+  return fitted;
+}
 
 // ── Rows: exactly the search's rows — one per printing, finish, condition, status and place ──
 function toRow(r, i) {
@@ -501,7 +506,7 @@ const fragment = html => {
 function renderList() {
   const compact = currentView === 'compact';
   const cols = onColumns();
-  const options = { cols, sort: sortColumn, dir: sortOrder, select: multiSelectMode, sel: selectedCards, tags, compact, rowClass,
+  const options = { cols, fit: fitOf(), sort: sortColumn, dir: sortOrder, select: multiSelectMode, sel: selectedCards, tags, compact, rowClass,
     // A phone shows the status on its own line only when no Location line carries it.
     phoneLine: c => esc(c.type_line) };
   main.innerHTML = ctl.render({ ...options, rows: [] });
@@ -582,7 +587,7 @@ function renderGrid() {
 function renderSkeleton() {
   dropScroll?.();
   dropScroll = repaint = null;
-  main.innerHTML = ctl.render({ cols: onColumns(), rows: [], sort: sortColumn, dir: sortOrder });
+  main.innerHTML = ctl.render({ cols: onColumns(), fit: fitOf(), rows: [], sort: sortColumn, dir: sortOrder });
   main.querySelector('.ctable').insertAdjacentHTML('beforeend',
     '<div class="trow skeleton-row" aria-hidden="true"><div class="skeleton-cell"></div></div>'.repeat(20));
 }

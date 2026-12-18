@@ -42,6 +42,7 @@
     group: 'type', sort: 'mv', lsort: 'cmc', ldir: 'asc', q: PARAMS.get('q') || '', edit: false, basics: false,
   };
   let DECK, ROWS = [], CARDS = [], EXPECTED = [], COMMANDER, MANA, VALID, COMPLETE, COLW = null;
+  const FIT = new WeakMap();
   let gridSize;
 
   // ── Server ──
@@ -294,7 +295,7 @@
   const mark = c => c.offlist ? 'st-offlist' : c.need.tobuy > 0 ? 'st-missing' : c.need.ordered > 0 ? 'st-ordered' : '';
   const rowClass = c => [needOf(c) ? 'need' : '', mark(c), c.basicsRow ? `basics${S.basics ? ' open' : ''}` : ''].join(' ');
   function renderList(cards) {
-    return ctl.render({ groups: groups(cards), cols: columns(), sort: S.lsort, dir: S.ldir, tags, phoneCol: 'mana', phoneEnd: 'auto', rowClass });
+    return ctl.render({ groups: groups(cards), cols: columns(), fit: FIT.get(ROWS) || FIT.set(ROWS, ctl.measure(ROWS, columns())).get(ROWS), sort: S.lsort, dir: S.ldir, tags, phoneCol: 'mana', phoneEnd: 'auto', rowClass });
   }
   function renderCompact(cards) {
     const row = c => DD.cols.row(c, {

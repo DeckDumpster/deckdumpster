@@ -81,7 +81,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const qs = p.toString();
     history.replaceState(null, '', qs ? `${location.pathname}?${qs}` : location.pathname);
   }
-  let CUBE, LINES = [], EXTRAS = [], ROWS = [], COLW = null, gridSize;
+  let CUBE, LINES = [], EXTRAS = [], ROWS = [], ALL = [], FIT = null, COLW = null, gridSize;
 
   // A decklist has no room for steppers, so editing draws the list; a phone edits in the card sheet.
   const view = () => (S.edit && S.view === 'columns' && !phone.matches ? 'table' : S.view);
@@ -156,6 +156,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       return { ...toRow(l), extra: false, key: 'l:' + l.oracle_id, ...n, top: STATES.find(s => n.states[s] > 0) || 'held' };
     });
     EXTRAS = cube.not_on_list.map(c => ({ ...toRow(c), extra: true, key: 'e:' + c.copy_id, qty: 1 }));
+    ALL = [...LINES, ...EXTRAS];
+    FIT = null;
   }
   async function load() {
     take(await request(BASE));
@@ -319,12 +321,11 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const editable = c => !c.extra && !c.basicsRow;
   // A card with no printing has no set, number or price to show or to link.
   const printed = key => (c, o) => (c.set_code ? ctl.COLUMNS[key].cell(c, o) : key === 'price' ? '—' : '');
-  const standing = c => (c.extra || c.basicsRow ? '' : chip(c) || '<span class="muted">Held</span>');
   const OWN_COLUMNS = {
-    qty: { label: 'In cube', w: '56px' },
+    // A line only partly filled says so here: held/qty. The words are in the card sheet.
+    qty: { label: 'In cube', w: '56px', cell: c => (!c.extra && !c.basicsRow && c.states.held > 0 && c.states.held < c.qty
+      ? `<span class="num">${c.states.held}<span class="of">/${c.qty}</span></span>` : `<span class="num">${c.qty}</span>`) },
     step: { label: 'In cube', w: '92px', nosort: true, cell: c => (editable(c) ? stepper(c) : `<span class="num">${c.qty}</span>`) },
-    // On a tablet and a phone the column goes; the row's mark (name colour and left bar) says it.
-    standing: { label: 'Standing', w: '148px', wide: true, cell: standing },
     set: { cell: printed('set') }, cn: { cell: printed('cn') }, price: { cell: printed('price') },
     printing: { label: 'Printing', w: '120px', nosort: true,
       cell: c => (editable(c) ? `<button type="button" class="btn btn-ghost" data-swap title="Preferred printing of ${esc(c.name)}">${esc(preferred(c))} ▾</button>` : '') },
@@ -334,9 +335,9 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const OWN_SORTERS = { standing: c => (c.top ? STATES.indexOf(c.top) : STATES.length), rarity: rarityRank };
   function renderList(found) {
     const editing = S.edit && !phone.matches;
-    const cols = ctl.resolve([editing ? 'step' : 'qty', 'name', 'type', 'mana', 'standing',
+    const cols = ctl.resolve([editing ? 'step' : 'qty', 'name', 'type', 'mana',
       ...(editing ? ['printing'] : ['set', 'cn']), 'price', ...(editing ? ['cut'] : [])], OWN_COLUMNS);
-    return ctl.render({ groups: sections(found).map(s => ({ ...s, rows: fold(s.rows) })), cols, sort: S.lsort, dir: S.ldir, rowClass });
+    return ctl.render({ groups: sections(found).map(s => ({ ...s, rows: fold(s.rows) })), cols, fit: (FIT ??= ctl.measure(ALL, cols)), sort: S.lsort, dir: S.ldir, rowClass });
   }
 
   const tile = c => `<div class="tile ${rowClass(c)}" tabindex="0" data-i="${c.i}" data-key="${esc(c.key)}" title="${esc(title(c))}">${DD.frame(c)}${DD.count(c.qty)}${
