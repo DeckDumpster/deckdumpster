@@ -637,14 +637,15 @@ def test_a_saved_column_choice_loses_location_once(page):
 
 
 def test_a_long_collector_number_is_cut_on_one_line_and_whole_in_its_title(page, monkeypatch):
+    cell = page.locator("#vtbody .trow > .c-cn")
+    one_line = cell.bounding_box()["height"]
     monkeypatch.setitem(CARD, "collector_number", "NEO-175")
     page.reload()
 
-    cell = page.locator("#vtbody .trow > .c-cn")
     expect(cell.locator("[title]")).to_have_attribute("title", "NEO-175")
     assert cell.bounding_box()["width"] == 52
     assert cell.evaluate("e => e.scrollWidth > e.clientWidth && getComputedStyle(e).textOverflow") == "ellipsis"
-    assert cell.locator("[title]").evaluate("e => e.getClientRects().length") == 1
+    assert cell.bounding_box()["height"] == one_line
 
 
 def _on_a_phone(page):
