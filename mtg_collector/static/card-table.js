@@ -86,7 +86,7 @@
   const sortKey = col => col.sort || col.key;
 
   /* measure(rows, cols, o): the width in px of each column marked `fit`, as the 95th percentile of
-     its cells' natural widths over rows (one in twenty truncates). Give it the whole list, not the
+     its cells' natural widths over rows (about one in twenty truncates; a short list truncates none). Give it the whole list, not the
      rows a search leaves, so the widths hold still as the search changes. Pass the result to
      render as o.fit; with no rows it is empty and the column keeps its own w. */
   function measure(rows, cols, o = {}) {
@@ -96,11 +96,13 @@
     box.className = 'ctable';
     box.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;padding:0';
     for (const col of cols.filter(c => c.fit)) {
-      box.innerHTML = rows.map(c => `<span class="c-${col.key}" style="display:block;width:max-content">${col.cell(c, { ...o, cols })}</span>`).join('');
+      box.innerHTML = rows.map(c => `<span class="c-${col.key}" style="width:max-content">${col.cell(c, { ...o, cols })}</span>`).join('');
       document.body.append(box);
+      // A cell that is a plain inline span takes the width as a block; a grid or flex cell keeps its own display.
+      for (const n of box.children) if (getComputedStyle(n).display === 'inline') n.style.display = 'block';
       const need = [...box.children].map(n => n.getBoundingClientRect().width).sort((a, b) => a - b);
       box.remove();
-      out[col.key] = Math.ceil(need[Math.floor((need.length - 1) * 0.95)] + 1) + 'px';
+      out[col.key] = Math.ceil(need[Math.ceil((need.length - 1) * 0.95)] + 1) + 'px';
     }
     return out;
   }
