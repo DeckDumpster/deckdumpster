@@ -639,9 +639,9 @@ Multi-select state is tracked via a `Set` of indices into the `allCards` array. 
 | **Owned (normal)** | Full opacity row | Full color card image with rarity border gradient |
 | **Owned (foil/etched)** | "F" or "E" inline tag | Rainbow shimmer overlay + animated foil streak |
 | **Owned (qty > 1)** | Qty column shows count | Red qty badge (e.g., "3x") top-right |
-| **Ordered** | 70% opacity, orange left border, "ORD" tag | 80% brightness, orange dot bottom-left |
+| **Ordered** | 70% opacity, orange left border, Status "Ordered" | 80% brightness, orange dot bottom-left |
 | **Unowned** | 45% opacity | Grayscale 85%, brightness 55%, 60% opacity. No foil effects. |
-| **Unowned + Wanted** | 70% opacity, "W" green tag | Grayscale 30%, brightness 75%, 85% opacity. Green "Want" badge top-left. |
+| **Unowned + Wanted** | 70% opacity, Status "Wanted" | Grayscale 30%, brightness 75%, 85% opacity. Green "Want" badge top-left. |
 | **Selected (multi-select)** | Red-tinted background row | Checkbox checked |
 | **Treatment badges** | Inline tags: BL, SC, EA, FA, P, F, E | Overlay badges: BL, SC, EA, FA, Foil, Etched |
 
