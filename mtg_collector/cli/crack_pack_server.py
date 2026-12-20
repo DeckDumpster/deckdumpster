@@ -4708,7 +4708,12 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         try:
             init_db(conn)
-            if not OrderRepository(conn).update_fields(order_id, data):
+            try:
+                updated = OrderRepository(conn).update_fields(order_id, data)
+            except ValueError as e:
+                self._send_json({"error": str(e)}, 400)
+                return
+            if not updated:
                 self._send_json({"error": "Not found"}, 404)
                 return
             conn.commit()
