@@ -14,6 +14,7 @@ from playwright.sync_api import expect
 
 from tests.test_box_controls_page import ORIGIN, browser, page  # noqa: F401
 from tests.test_boxes import call, db_path, make, query  # noqa: F401
+from tests.viewport import resize
 
 
 @pytest.fixture
@@ -105,14 +106,21 @@ def test_your_printings_are_the_links_first_then_by_copies_then_value_and_stay_p
     expect(_in_view(page)).to_contain_text("Test Two")
 
     # The condition starts past the picture on a wide screen, and a phone drops the indent.
-    left = lambda selector: page.locator(f"#copies {selector}").first.bounding_box()["x"]  # noqa: E731
-    expect(page.locator("#copies .copyrow .cond").first).to_be_visible()
-    picture = page.locator("#copies .prow .frame").first.bounding_box()
-    assert left(".copyrow .cond") > picture["x"] + picture["width"]
-    page.set_viewport_size({"width": 390, "height": 844})
-    expect(page.locator("#copies .copyrow .cond").first).to_be_visible()
-    expect(page.locator("#copies .prow .frame").first).to_be_visible()
-    assert left(".copyrow .cond") == left(".prow .frame")
+    def _measure():
+        expect(page.locator("#copies .copyrow .cond").first).to_be_visible()
+        expect(page.locator("#copies .prow .frame").first).to_be_visible()
+        return page.evaluate("""() => {
+            const cond = document.querySelector('#copies .copyrow .cond').getBoundingClientRect();
+            const picture = document.querySelector('#copies .prow .frame').getBoundingClientRect();
+            return {cond: cond.x, picture: picture.x, pictureRight: picture.right};
+        }""")
+
+    wide = _measure()
+    assert wide["cond"] > wide["pictureRight"]
+    # card-detail.js redraws #copies on phone.addEventListener('change', render); wait for that frame.
+    resize(page, 390, 844)
+    phone = _measure()
+    assert phone["cond"] == phone["picture"]
 
 
 def test_a_card_you_have_none_of_lists_every_printing_cheapest_first(page, db_path, two_printings):  # noqa: F811
@@ -182,11 +190,16 @@ def test_each_copy_says_when_it_landed_and_from_where_oldest_first(page, db_path
     assert rows.evaluate_all("els => els.map(e => e.dataset.c)") == ["2", "1", "4", "3"]
     assert rows.locator(".landed").evaluate_all("els => els.map(e => e.textContent)") == [
         "2026-03-13", "2026-10-05", "2026-11-20", "—"]
-    boxes = [rows.nth(i).locator(".landed").bounding_box() for i in range(4)]
+    expect(rows.first.locator(".landed")).to_be_visible()
+    expect(rows.first.locator(".cond")).to_be_visible()
+    boxes = rows.evaluate_all("""els => els.map(e => {
+        const landed = e.querySelector('.landed').getBoundingClientRect();
+        const cond = e.querySelector('.cond').getBoundingClientRect();
+        return {x: landed.x, y: landed.y, condBottom: cond.bottom};
+    })""")
     assert len({b["x"] for b in boxes}) == 1
     # One line a row on every width: Landed is a column, From waits in the panel.
-    cond = rows.first.locator(".cond").bounding_box()
-    assert boxes[0]["y"] < cond["y"] + cond["height"]
+    assert boxes[0]["y"] < boxes[0]["condBottom"]
     assert page.evaluate("document.documentElement.scrollWidth") <= width
 
     facts = page.locator(".copypanel .pfacts")

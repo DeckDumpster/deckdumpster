@@ -45,6 +45,11 @@ The order tools and the `/api/orders` routes share `OrderRepository`: `add_card`
 split database enforces no foreign key), `update_fields` and `receive_order`. `delete_order` is refused while a copy
 is still `ordered`; copies that arrived stay and lose their `order_id`. `create_order`
 refuses a number already recorded for that seller, the order import's identity rule.
+`import_order` takes `text` or `orders` (data, made into parsed orders by
+`ingest.structured_orders`); its dry run returns a `preview_id`, and a commit may name that
+instead of the input (`mcp_imports._PREVIEWS`, in memory, one hour, per person, so a restart
+forgets it). `cube_id` is an assign target like deck, binder and box. Canceling an order is
+`update_order` with `shipping_status: canceled`; no upload URL exists.
 `POST /api/orders` records an order by hand (`services/ingest.py:create_hand_order`, through
 `OrderRepository.create` as `create_order` does): its card lines become `ordered` copies.
 `create_order` and `add_order_copies` take an optional `cube_id`: the cube holds every copy the

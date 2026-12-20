@@ -198,8 +198,9 @@ TOOLS = (
     ToolSpec(
         "update_order",
         "Change an order's fields. Partial: an absent key is left unchanged, and null (or "
-        "an empty string, for a text field) clears it. The copies are untouched. Returns "
-        "what get_order returns.",
+        "an empty string, for a text field) clears it. The copies are untouched, except that "
+        "shipping_status canceled cancels the order: its copies still on order are released "
+        "(received copies stay) and the order is kept. Returns what get_order returns.",
         _object({"id": _ID, **_ORDER_PROPERTIES}, ("id",)),
         _update_order, _prepare_update_order),
     ToolSpec(
