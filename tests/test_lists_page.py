@@ -338,7 +338,7 @@ def test_an_order_row_shows_what_is_stored_and_marks_only_a_late_pending_one_ove
     expect(row("Late")).not_to_contain_text("Shipped")
     expect(row("Vague")).not_to_contain_text("Shipping not confirmed")
     expect(p.locator(".trow.o-late").locator("a.nm")).to_have_text(["Late"])
-    expect(p.locator("button", has_text="Receive")).to_have_count(0)
+    expect(p.locator(".trow button")).to_have_count(0)
     menu(p, "None")
     menu(p, "Expected delivery")
     assert names(p) == ["Arrived", "Late", "DueToday", "Later", "Undated", "Vague", "Yearless"]
