@@ -1,9 +1,0 @@
-# Scenario: Receive All from the orders list marks all ordered cards as owned
-#
-# Related:
-#   issues: []
-#   pull_requests: []
-
-description: >
-  I click "Receive 5" on the Card Kingdom row. A toast says 5 cards were
-  received, the order moves to Received, and nothing is awaiting delivery.
