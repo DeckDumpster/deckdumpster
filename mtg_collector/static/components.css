@@ -305,7 +305,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .trow:not(.o-way):not(.o-late) .c-odue { color: var(--text-muted); }
 /* The order number opens the order on the seller's site. */
 .c-onum a.ext { color: var(--text-muted); text-decoration: none; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.c-onum a.ext:hover { color: var(--text); text-decoration: underline; }
+@media (hover: hover) { .c-onum a.ext:hover { color: var(--text); text-decoration: underline; } }
 .c-onum a.ext::after { content: " \2197"; }
 .ctable .trow.sel { background: var(--accent-soft); }
 .ctable .r { text-align: right; justify-content: flex-end; }
