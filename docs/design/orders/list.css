@@ -1,0 +1,38 @@
+/* Orders list: the mock behind shots/list-after.jpg. These are the exact rules it applied
+   on top of the live page; lists.js changes noted beside them.
+
+   Columns (lists.js orders.columns): name, onum, odate, odue, cards, ototal. No orecv:
+   an order is received from its own page, where the cards are checked.
+   At 1440px: --cols: minmax(0, 1fr) 222px 72px 72px 56px 72px. The order number is measured
+   (#917): its width is the longest number's, and the seller takes the 1fr. */
+.ctable.pcol { --cols: minmax(0, 1fr) 222px 72px 72px 56px 72px; }
+
+/* The seller line carries no shipping text (the free-text shipping_status tag is gone). */
+
+/* Dates: one form in both columns, "Dec 29"; the year only when it is not this year
+   ("Dec 29, 2025"). Expected is always the expected date, never "Received" or "Overdue":
+   the row says that. */
+
+/* Row marks (#917): on the way is accent, overdue is danger and its date is danger too.
+   A received order has no mark and its expected date is muted. */
+.trow.o-way  { box-shadow: inset 3px 0 0 var(--accent); }
+.trow.o-way .c-name .nm { color: var(--accent); }
+.trow.o-late { box-shadow: inset 3px 0 0 var(--danger); }
+.trow.o-late .c-name .nm, .trow.o-late .c-odue { color: var(--danger); }
+.trow:not(.o-way):not(.o-late) .c-odue { color: var(--text-muted); }
+
+/* The order number opens the order on the seller's site, in a new tab.
+   TCGplayer: https://store.tcgplayer.com/myaccount/orderhistory?SearchString=<order_number>
+   (verified 2026-12-20: shows exactly that order). Card Kingdom: to confirm signed in. */
+.c-onum a.ext { color: var(--text-muted); text-decoration: none; display: block;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-onum a.ext:hover { color: var(--text); text-decoration: underline; }
+.c-onum a.ext::after { content: " \2197"; color: var(--text-muted); }
+
+/* The key after the stats: one count per state present, each the search for it
+   (is:pending and not overdue, is:overdue, is:received). */
+.statekey { display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; }
+.statekey i { width: 8px; height: 8px; border-radius: var(--radius-pill); display: inline-block;
+  background: var(--text-muted); }
+.statekey.o-way i  { background: var(--accent); }
+.statekey.o-late i { background: var(--danger); }
