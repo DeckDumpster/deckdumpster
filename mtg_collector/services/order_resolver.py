@@ -60,6 +60,8 @@ def resolve_orders(
 
 
 TOTAL_FIELDS = ("subtotal", "shipping", "tax", "total")
+#: What a re-import refreshes. A paste that does not state one leaves it alone.
+SHIPPING_FIELDS = ("shipping_status", "tracking_number", "estimated_delivery")
 
 
 def _cents(value):
@@ -72,8 +74,9 @@ def compare_to_stored(resolved: ResolvedOrder, order_repo, conn) -> Dict:
     Returns ``{"import_state", "differences", "order_id", "lacking"}``.
     ``lacking`` is a list of ``(item, count)`` the stored order has fewer
     copies of than the paste, by (printing_id, finish, condition, price).
-    Items that resolved to no printing take no part. shipping_status and
-    estimated_delivery are not compared.
+    Items that resolved to no printing take no part. A shipping status, tracking
+    number or expected delivery the paste states and the stored order lacks or
+    has otherwise is a "shipping" difference. A canceled paste lacks no copies.
     """
     parsed = resolved.parsed
     stored = order_repo.find(parsed.order_number, parsed.seller_name)
@@ -153,12 +156,17 @@ def compare_to_stored(resolved: ResolvedOrder, order_repo, conn) -> Dict:
         if sv != pv:
             differences.append({"kind": "total", "field": f, "stored": sv, "pasted": pv})
 
+    for f in SHIPPING_FIELDS:
+        sv, pv = getattr(stored, f), getattr(parsed, f)
+        if pv is not None and sv != pv:
+            differences.append({"kind": "shipping", "field": f, "stored": sv, "pasted": pv})
+
     # A copy is lacking when the paste has more copies of a (printing, finish,
     # condition) than the stored order. A pure re-pricing (same count) adds
     # nothing: the stored copies are the same physical cards. The added copies
     # take the pasted prices the stored order has fewer of.
     lacking = []
-    for ident, p_prices in pg.items():
+    for ident, p_prices in ({} if parsed.shipping_status == "canceled" else pg).items():
         shortage = sum(p_prices.values()) - sum(sg.get(ident, {}).values())
         for price, n in sorted(p_prices.items(), key=lambda kv: (kv[0] is None, kv[0])):
             if shortage <= 0:
@@ -360,6 +368,21 @@ def _add_missing_copies(comparison, order_repo, collection_repo, conn, status, s
     return added
 
 
+def _refresh_shipping(comparison, parsed, order_repo) -> bool:
+    """Write the shipping fields the paste states and the stored order differs in.
+    A cancellation releases the order's copies still on order (OrderRepository.update)."""
+    changed = {d["field"]: d["pasted"] for d in comparison["differences"] if d["kind"] == "shipping"}
+    if not changed:
+        return False
+    order = order_repo.get(comparison["order_id"])
+    for name, value in changed.items():
+        setattr(order, name, value)
+    if "tracking_number" in changed:
+        order.tracking_url = parsed.tracking_url
+    order_repo.update(order)
+    return True
+
+
 def commit_orders(
     resolved_orders: List[ResolvedOrder],
     order_repo,
@@ -396,11 +419,13 @@ def commit_orders(
         # never taken from the client.
         comparison = compare_to_stored(resolved, order_repo, conn)
         if comparison["import_state"] != "new":
+            refreshed = _refresh_shipping(comparison, parsed, order_repo)
             added = _add_missing_copies(
                 comparison, order_repo, collection_repo, conn, status, source, ts, batch_repo, summary,
             )
-            summary["orders_updated" if added else "orders_skipped"] += 1
-            if added:
+            changed = added or refreshed
+            summary["orders_updated" if changed else "orders_skipped"] += 1
+            if changed:
                 summary["order_ids"].append(comparison["order_id"])
             continue
 
@@ -417,6 +442,8 @@ def commit_orders(
             total=parsed.total,
             shipping_status=parsed.shipping_status,
             estimated_delivery=parsed.estimated_delivery,
+            tracking_number=parsed.tracking_number,
+            tracking_url=parsed.tracking_url,
             created_at=ts,
         )
         order_id = order_repo.add(order)
@@ -426,7 +453,8 @@ def commit_orders(
         batch_id = order_repo.add_batch(order_id, order) if batch_repo else None
 
         batch_card_count = 0
-        for item in resolved.items:
+        # A canceled order's copies are never on their way: it adds none.
+        for item in ([] if parsed.shipping_status == "canceled" else resolved.items):
             if not item.printing_id:
                 summary["errors"].append(item.error or f"Unresolved: {item.parsed.card_name}")
                 continue
