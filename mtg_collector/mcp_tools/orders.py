@@ -9,6 +9,7 @@ from mtg_collector.db.models import (
     Order,
     OrderRepository,
 )
+from mtg_collector.db.order_fields import SHIPPING_STATUSES
 from mtg_collector.mcp_server import (
     _ID,
     _NULLABLE_NUMBER,
@@ -87,7 +88,10 @@ def _create_order(tenant: _Tenant, args: dict) -> dict:
             raise Refusal(
                 f"order number {order.order_number!r} from this seller is already order "
                 f"{existing.id}; add copies to it with add_order_copies")
-        order_id = repo.create(order)
+        try:
+            order_id = repo.create(order)
+        except ValueError as e:
+            raise Refusal(str(e)) from None
         _add_lines(conn, order_id, args)
         return _order_document(repo, order_id)
 
@@ -102,7 +106,10 @@ def _update_order(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
         repo = OrderRepository(conn)
         _require_order(repo, order_id)
-        repo.update_fields(order_id, _patch(args))
+        try:
+            repo.update_fields(order_id, _patch(args))
+        except ValueError as e:
+            raise Refusal(str(e)) from None
         return _order_document(repo, order_id)
 
 
@@ -141,6 +148,7 @@ def _delete_order(tenant: _Tenant, args: dict) -> dict:
 _ORDER_PROPERTIES = {
     **{name: _NULLABLE_STRING for name in OrderRepository.EDITABLE_FIELDS},
     **{name: _NULLABLE_NUMBER for name in ("subtotal", "shipping", "tax", "total")},
+    "shipping_status": {"type": ["string", "null"], "enum": [*SHIPPING_STATUSES, None]},
 }
 _ORDER_LINES = {
     "type": "array",

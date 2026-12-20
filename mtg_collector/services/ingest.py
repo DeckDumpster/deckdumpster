@@ -46,7 +46,7 @@ from mtg_collector.utils import normalize_condition, normalize_finish
 
 _ORDER_FIELDS = (
     "order_number", "source", "seller_name", "order_date", "subtotal", "shipping", "tax",
-    "total", "shipping_status", "estimated_delivery",
+    "total", "shipping_status", "estimated_delivery", "tracking_number", "tracking_url",
 )
 _ITEM_FIELDS = (
     "card_name", "set_hint", "condition", "foil", "quantity", "price", "treatment",
@@ -441,7 +441,10 @@ def create_hand_order(conn, data: dict) -> dict:
              if line.strip()]
     if not lines:
         raise IngestError("Add at least one card line")
-    order_id = repo.create(order)
+    try:
+        order_id = repo.create(order)
+    except ValueError as e:
+        raise IngestError(str(e)) from None
     printings = PrintingRepository(conn)
     cards = CardRepository(conn)
     for number, line in lines:
