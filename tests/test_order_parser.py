@@ -9,12 +9,12 @@ To run: pytest tests/test_order_parser.py -v
 import pytest
 
 from mtg_collector.services.order_parser import (
+    _extract_treatment,
+    _parse_ck_description,
+    _parse_condition_and_foil,
+    _parse_dollar,
     detect_order_format,
     parse_order,
-    _parse_condition_and_foil,
-    _extract_treatment,
-    _parse_dollar,
-    _parse_ck_description,
 )
 
 
@@ -357,7 +357,7 @@ class TestTcgHtmlParsing:
                 <span class="orderTitle">TCGPLAYER DIRECT #</span><br/>
                 {order_number}
             </span>'''
-            seller_section = f'''<span class="orderSummary breakword">
+            seller_section = '''<span class="orderSummary breakword">
                 <span class="orderTitle">SHIPPED BY</span><br/>
                 TCGplayer Direct
                 <span class="orderTitle" data-aid="spn-sellerorderwidget-trackingnumber">Shipping Not Confirmed</span><br/>
@@ -423,7 +423,7 @@ class TestTcgHtmlParsing:
         assert len(orders) == 1
         assert orders[0].seller_name == "Test Seller"
         assert orders[0].order_number == "ABC-123"
-        assert orders[0].order_date == "January 1, 2026"
+        assert orders[0].order_date == "2026-01-01"
         assert len(orders[0].items) == 1
         assert orders[0].items[0].card_name == "Lightning Bolt"
 
@@ -479,7 +479,7 @@ class TestTcgHtmlParsing:
     def test_estimated_delivery(self):
         html = self._make_order_html()
         orders = parse_order(html, "tcg_html")
-        assert orders[0].estimated_delivery == "March 02, 2026"
+        assert orders[0].estimated_delivery == "2026-03-02"
 
     def test_financial_total(self):
         html = self._make_order_html(total="$25.99")
@@ -783,3 +783,36 @@ class TestRealTcgHtml:
         for o in orders:
             for item in o.items:
                 assert item.card_name, f"Item in order {o.order_number} missing card name"
+
+
+class TestTcgShippingStatus:
+    """The label in spn-sellerorderwidget-trackingnumber, and the number after it."""
+
+    @staticmethod
+    def _read(markup):
+        from bs4 import BeautifulSoup
+
+        from mtg_collector.services.order_parser import ParsedOrder, _read_tracking
+
+        soup = BeautifulSoup(f"<div>{markup}</div>", "html.parser")
+        order = ParsedOrder()
+        _read_tracking(order, soup.find("span", attrs={"data-aid": "spn-sellerorderwidget-trackingnumber"}))
+        return order
+
+    LABEL = '<span class="orderTitle" data-aid="spn-sellerorderwidget-trackingnumber">{}</span>'
+
+    def test_not_confirmed(self):
+        order = self._read(self.LABEL.format("Shipping Not Confirmed") + "<br/>")
+        assert (order.shipping_status, order.tracking_number, order.tracking_url) == ("not_confirmed", None, None)
+
+    def test_shipped_with_tracking_keeps_number_and_link(self):
+        order = self._read(self.LABEL.format("Shipped With Tracking:") + ' <a href="#">AC092646</a><br/>')
+        assert (order.shipping_status, order.tracking_number, order.tracking_url) == (
+            "shipped", "AC092646", "https://tcgp.shipment.co/track/AC092646")
+
+    def test_shipped_without_tracking_has_no_number(self):
+        order = self._read(self.LABEL.format("Shipped Without Tracking") + "<br/>")
+        assert (order.shipping_status, order.tracking_number) == ("shipped", None)
+
+    def test_canceled(self):
+        assert self._read(self.LABEL.format("Canceled") + "<br/>").shipping_status == "canceled"

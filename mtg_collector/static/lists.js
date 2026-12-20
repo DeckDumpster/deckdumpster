@@ -361,8 +361,8 @@
         orecv: { label: '', w: '116px', nosort: true, cell: o => o.ordered_count ? `<button type="button" class="btn" data-receive="${o.id}">Receive ${o.ordered_count}</button>` : '' },
       },
       sorts: ['odate', 'odue', 'ototal', 'cards', 'name'],
-      tags: o => o.shipping_status ? `<span class="loc">${esc(o.shipping_status)}</span>` : '',
-      phoneLine: o => esc([sourceName(o.source), day(orderDay(o)), count(o.card_count, 'card'), o.total != null ? money(o.total) : '', o.shipping_status].filter(Boolean).join(' · ')),
+      tags: o => o.shipping_status ? `<span class="loc">${esc(shippingLabel(o.shipping_status))}</span>` : '',
+      phoneLine: o => esc([sourceName(o.source), day(orderDay(o)), count(o.card_count, 'card'), o.total != null ? money(o.total) : '', shippingLabel(o.shipping_status)].filter(Boolean).join(' · ')),
       meta: o => `${o.source ? badge(sourceName(o.source)) : ''}${o.ordered_count ? (overdue(o) ? badge('Overdue', 'badge-danger-soft')
         : badge(`${o.ordered_count} coming${o.estimated_delivery ? ' ' + o.estimated_delivery : ''}`, 'badge-accent')) : ''}`,
       foot: o => `<span><b class="num">${o.card_count}</b> cards</span><span>${day(orderDay(o))}</span><span class="v num">${money(o.total)}</span>`,

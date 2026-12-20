@@ -118,8 +118,7 @@ async function loadCards() {
 
 // ── Header ─────────────────────────────────────────────────
 const shortDay = d => new Date(d).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
-// A stored date is free text; one that names no day is shown as stored.
-const dayText = text => Number.isNaN(deliveryTime(text)) ? text : shortDay(deliveryTime(text));
+const dayText = text => shortDay(deliveryTime(text));
 
 function standing() {
   const waiting = pending().length;
@@ -157,7 +156,9 @@ function renderHead() {
   $('receipt').hidden = false;
   $('receipt').innerHTML = [['Cards', paid], ['Subtotal', O.subtotal], ['Shipping', O.shipping], ['Tax', O.tax], ['Total', O.total]]
     .filter(([, v]) => v != null).map(([label, v]) => `<span>${label} <b class="num">${money(v)}</b></span>`).join('')
-    + (O.shipping_status ? `<span>${esc(O.shipping_status)}</span>` : '');
+    + (O.shipping_status ? `<span>${esc(shippingLabel(O.shipping_status))}</span>` : '')
+    + (O.tracking_number ? `<span>Tracking ${O.tracking_url ? `<a href="${esc(O.tracking_url)}" target="_blank" rel="noopener">${esc(O.tracking_number)}</a>` : esc(O.tracking_number)}</span>` : '')
+    + (O.seller_url ? `<span><a href="${esc(O.seller_url)}" target="_blank" rel="noopener">View on seller's site</a></span>` : '');
   $('notes').hidden = !O.notes;
   $('notes').textContent = O.notes || '';
 }
@@ -272,18 +273,13 @@ function formSheet(title, body, onSubmit) {
   return sheet;
 }
 
-const isoDay = t => {
-  const d = new Date(t), two = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-};
-const longDay = iso => new Date(`${iso}T12:00`).toLocaleDateString('en-US', {month: 'long', day: '2-digit', year: 'numeric'});
-
-// A date picker shows any text that names a day; other text gets a text box, so it is seen.
 function dateField(name, label) {
-  const text = O[name] || '';
-  const day = deliveryTime(text);
-  const [type, value] = !text ? ['date', ''] : Number.isNaN(day) ? ['text', text] : ['date', isoDay(day)];
-  return `<label><span class="label">${label}</span><input class="field" type="${type}" name="${name}" value="${esc(value)}"></label>`;
+  return `<label><span class="label">${label}</span><input class="field" type="date" name="${name}" value="${esc(O[name] || '')}"></label>`;
+}
+
+function statusField() {
+  const options = [['', '—'], ...Object.entries(SHIPPING_STATUS_LABELS)];
+  return `<label><span class="label">Shipping status</span><select class="select" name="shipping_status">${options.map(([k, l]) => opt(k, l, k === (O.shipping_status || ''))).join('')}</select></label>`;
 }
 
 function openEdit() {
@@ -293,7 +289,7 @@ function openEdit() {
   const body = `
     <div class="two">${textField('seller_name', 'Seller')}<label><span class="label">Source</span><select class="select" name="source">${sources.map(([k, l]) => opt(k, l, k === (O.source || ''))).join('')}</select></label></div>
     <div class="two">${textField('order_number', 'Order number')}${dateField('order_date', 'Date')}</div>
-    <div class="two">${textField('shipping_status', 'Shipping status')}${dateField('estimated_delivery', 'Expected delivery')}</div>
+    <div class="two">${statusField()}${dateField('estimated_delivery', 'Expected delivery')}</div>
     <div class="four">${AMOUNTS.map(k => `<label><span class="label">${k[0].toUpperCase() + k.slice(1)}</span><input class="field num" type="number" step="any" name="${k}" value="${esc(O[k] ?? '')}"></label>`).join('')}</div>
     <label><span class="label">Notes</span><textarea class="field" name="notes">${esc(O.notes || '')}</textarea></label>
     ${foot('Save')}`;
@@ -306,7 +302,6 @@ function openEdit() {
       if (el.value === shown.get(el.name)) continue;
       const text = el.value.trim();
       if (AMOUNTS.includes(el.name)) changes[el.name] = text === '' ? null : Number(text);
-      else if (el.name === 'estimated_delivery' && el.type === 'date' && text) changes[el.name] = longDay(text);
       else changes[el.name] = text || null;
     }
     if (!Object.keys(changes).length) { open.close(); return; }

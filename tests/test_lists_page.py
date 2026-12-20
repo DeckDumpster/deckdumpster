@@ -80,12 +80,12 @@ def _order(oid, seller, delivery, ordered=1, shipping=None, source="tcgplayer"):
 # In the order GET /api/orders returns them (newest first).
 ORDERS = [
     _order(7, "Undated", None),
-    _order(6, "Vague", "sometime soon", shipping="Label made"),
-    _order(5, "Yearless", "June 20", source="cardkingdom"),
-    _order(4, "Later", "July 04, 2026"),
+    _order(6, "Vague", None, shipping="not_confirmed"),
+    _order(5, "Yearless", None, source="cardkingdom"),
+    _order(4, "Later", "2026-07-04"),
     _order(3, "DueToday", "2026-06-15"),
-    _order(2, "Late", "June 14, 2026", shipping="1Z<b>999"),
-    _order(1, "Arrived", "May 02, 2026", ordered=0),
+    _order(2, "Late", "2026-06-14", shipping="shipped"),
+    _order(1, "Arrived", "2026-05-02", ordered=0),
 ]
 
 DATA = {"/api/decks": DECKS, "/api/cubes": CUBES, "/api/binders": BINDERS, "/api/boxes": BOXES,
@@ -332,9 +332,9 @@ def test_the_completion_sort_orders_by_share_not_by_count_and_no_meter_reads_nan
 def test_an_order_row_shows_what_is_stored_and_marks_only_a_late_pending_one_overdue(open_list):
     p = open_list("/orders")
     row = lambda seller: p.locator(".trow", has=p.get_by_role("link", name=seller, exact=True))  # noqa: E731
-    expect(row("Late")).to_contain_text("1Z<b>999")
-    expect(row("Later")).to_contain_text("July 04, 2026")
-    expect(row("Vague")).to_contain_text("sometime soon")
+    expect(row("Late")).to_contain_text("Shipped")
+    expect(row("Later")).to_contain_text("2026-07-04")
+    expect(row("Vague")).to_contain_text("Shipping not confirmed")
     expect(row("Late")).to_contain_text("$1,234.50")
     expect(p.locator(".trow", has=p.locator(".badge-danger-soft")).locator("a.nm")).to_have_text(["Late"])
     menu(p, "None")

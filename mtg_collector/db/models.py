@@ -9,6 +9,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from mtg_collector.db import order_fields
 from mtg_collector.db.card_entry import owned_copies, shown_printing
 from mtg_collector.db.card_rules import card_texts
 from mtg_collector.db.collector_number import number_sortable
@@ -115,10 +116,14 @@ class Order:
     shipping: Optional[float] = None
     tax: Optional[float] = None
     total: Optional[float] = None
-    shipping_status: Optional[str] = None
-    estimated_delivery: Optional[str] = None
+    shipping_status: Optional[str] = None  # 'not_confirmed' | 'shipped' | 'canceled'
+    estimated_delivery: Optional[str] = None  # ISO date
     notes: Optional[str] = None
     created_at: Optional[str] = None
+    tracking_number: Optional[str] = None
+    tracking_url: Optional[str] = None
+    #: The order on the seller's site; worked out from source and number, never stored.
+    seller_url: Optional[str] = None
 
 
 @dataclass
@@ -1342,6 +1347,18 @@ class CollectionRepository:
         touch_containers(self.conn, ts, binders=[binder_id])
         return deleted
 
+    def erase_on_order(self, order_id: int) -> int:
+        """Delete an order's copies that are still ``ordered``, and with them any
+        deck or cube hold on them (the store drops those with the copy). Received
+        copies stay. Returns how many went."""
+        ids = [r["id"] for r in self.conn.execute(
+            "SELECT id FROM collection WHERE order_id = ? AND status = 'ordered'",
+            (order_id,))]
+        ts = now_iso()
+        for entry_id in ids:
+            self._erase(entry_id, ts)
+        return len(ids)
+
     def delete_all_with_lineage(self, ids: List[int]) -> int:
         """Delete every one of these copies, or none. Returns how many.
 
@@ -1506,14 +1523,15 @@ class OrderRepository:
         """Add a new order. Returns the new ID."""
         if order.created_at is None:
             order.created_at = now_iso()
+        self._normalize(order)
 
         cursor = self.conn.execute(
             """
             INSERT INTO orders
             (order_number, source, seller_name, order_date, subtotal,
              shipping, tax, total, shipping_status, estimated_delivery,
-             notes, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             notes, created_at, tracking_number, tracking_url)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 order.order_number,
@@ -1528,9 +1546,21 @@ class OrderRepository:
                 order.estimated_delivery,
                 order.notes,
                 order.created_at,
+                order.tracking_number,
+                order.tracking_url,
             ),
         )
         return cursor.lastrowid
+
+    @staticmethod
+    def _normalize(order: Order) -> None:
+        """Hold the fields to what they store: ISO dates, a known shipping status.
+        Raises ValueError for text that is neither."""
+        order.order_date = order_fields.iso_date(order.order_date)
+        order.estimated_delivery = order_fields.iso_date(order.estimated_delivery)
+        order.shipping_status = order_fields.shipping_status(order.shipping_status)
+        order.tracking_number = order.tracking_number or None
+        order.tracking_url = order.tracking_url or None
 
     def get(self, order_id: int) -> Optional[Order]:
         """Get an order by ID."""
@@ -1566,7 +1596,8 @@ class OrderRepository:
         query += " GROUP BY o.id ORDER BY o.created_at DESC"
 
         cursor = self.conn.execute(query, params)
-        return [dict(row) for row in cursor]
+        return [{**row, "seller_url": order_fields.order_link(row["source"], row["order_number"])}
+                for row in map(dict, cursor)]
 
     def get_order_cards(self, order_id: int) -> List[Dict[str, Any]]:
         """Get all collection entries for an order, each priced in its own finish."""
@@ -1648,20 +1679,28 @@ class OrderRepository:
         return len(ids)
 
     def update(self, order: Order) -> bool:
-        """Update an order. Returns True if updated."""
+        """Update an order. Returns True if updated.
+
+        An order that is ``canceled`` lets go of its copies still on order, however
+        it came to be canceled."""
+        self._normalize(order)
         cursor = self.conn.execute(
             """
             UPDATE orders SET order_number=?, source=?, seller_name=?, order_date=?,
                 subtotal=?, shipping=?, tax=?, total=?,
-                shipping_status=?, estimated_delivery=?, notes=?
+                shipping_status=?, estimated_delivery=?, notes=?,
+                tracking_number=?, tracking_url=?
             WHERE id = ?
             """,
             (
                 order.order_number, order.source, order.seller_name, order.order_date,
                 order.subtotal, order.shipping, order.tax, order.total,
-                order.shipping_status, order.estimated_delivery, order.notes, order.id,
+                order.shipping_status, order.estimated_delivery, order.notes,
+                order.tracking_number, order.tracking_url, order.id,
             ),
         )
+        if cursor.rowcount and order.shipping_status == "canceled":
+            CollectionRepository(self.conn).erase_on_order(order.id)
         return cursor.rowcount > 0
 
     def update_fields(self, order_id: int, changes: Dict[str, Any]) -> bool:
@@ -1716,6 +1755,9 @@ class OrderRepository:
             estimated_delivery=row["estimated_delivery"],
             notes=row["notes"],
             created_at=row["created_at"],
+            tracking_number=row["tracking_number"],
+            tracking_url=row["tracking_url"],
+            seller_url=order_fields.order_link(row["source"], row["order_number"]),
         )
 
 

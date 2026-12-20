@@ -10,22 +10,22 @@ import tempfile
 import pytest
 
 from mtg_collector.db import (
-    get_connection,
-    init_db,
     CardRepository,
-    SetRepository,
-    PrintingRepository,
     CollectionRepository,
     OrderRepository,
+    PrintingRepository,
+    SetRepository,
+    get_connection,
+    init_db,
 )
 from mtg_collector.db.connection import close_connection
 from mtg_collector.db.models import CollectionEntry, Order
 from mtg_collector.services.order_parser import ParsedOrder, ParsedOrderItem
 from mtg_collector.services.order_resolver import (
-    resolve_orders,
-    commit_orders,
-    ResolvedOrder,
     ResolvedItem,
+    ResolvedOrder,
+    commit_orders,
+    resolve_orders,
 )
 
 # Minimal test card data inserted directly into the DB

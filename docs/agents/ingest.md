@@ -6,7 +6,7 @@
 
 ## Order ingestion
 
-`order_parser.py` auto-detects format (`tcg_html`, `tcg_text`, `ck_text`) → `ParsedOrder`. `order_resolver.py` maps vendor set names to DB set codes via `SET_NAME_MAP` + DB lookup, then resolves to specific printings with treatment-aware matching (borderless, extended art, showcase, etched, etc.). Idempotent — duplicate `(order_number, seller_name)` is a no-op.
+`order_parser.py` auto-detects format (`tcg_html`, `tcg_text`, `ck_text`) → `ParsedOrder`. `order_resolver.py` maps vendor set names to DB set codes via `SET_NAME_MAP` + DB lookup, then resolves to specific printings with treatment-aware matching (borderless, extended art, showcase, etched, etc.). An order's dates are ISO (`YYYY-MM-DD`) and its `shipping_status` is `not_confirmed`, `shipped` or `canceled` (null when the source gives none), with an optional `tracking_number` and `tracking_url`; the rules live in `db/order_fields.py` and `OrderRepository` applies them to every write. `seller_url` (TCGplayer only) is worked out from source and number, not stored. Re-importing a stored order `(order_number, seller_name)` adds the copies it lacks and refreshes the shipping status, tracking and expected delivery the paste states (a paste that states none leaves them alone). An order that becomes `canceled`, by any route, deletes its copies still `ordered` along with their deck and cube holds; a canceled paste adds no copies.
 
 ## OCR ingest pipeline
 
