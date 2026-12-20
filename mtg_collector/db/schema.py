@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 69
+SCHEMA_VERSION = 70
 
 
 class SchemaIntegrityError(Exception):
@@ -105,10 +105,12 @@ CREATE TABLE IF NOT EXISTS orders (
     shipping REAL,
     tax REAL,
     total REAL,
-    shipping_status TEXT,
+    shipping_status TEXT CHECK (shipping_status IN ('not_confirmed', 'shipped', 'canceled')),
     estimated_delivery TEXT,
     notes TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    tracking_number TEXT,
+    tracking_url TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_orders_number ON orders(order_number);
 
@@ -1403,6 +1405,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v67_to_v68(conn)
         if current < 69:
             _migrate_v68_to_v69(conn)
+        if current < 70:
+            _migrate_v69_to_v70(conn)
 
     # Record schema version
     conn.execute(
@@ -3537,6 +3541,39 @@ def _migrate_v67_to_v68(conn: sqlite3.Connection):
     columns = {r[1] for r in conn.execute("PRAGMA table_info(ingest_images)")}
     if columns and "picked_by_person" not in columns:
         conn.execute("ALTER TABLE ingest_images ADD COLUMN picked_by_person TEXT")
+
+
+def _migrate_v69_to_v70(conn: sqlite3.Connection):
+    """Orders keep ISO dates, a shipping status from a fixed list, and a tracking number
+    and link.  Old text is read by the same rules new text is: a date it cannot read
+    and a status it does not say (such as "Delivered", which comes from the copies)
+    become null."""
+    from mtg_collector.db import order_fields
+
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(orders)")}
+    if not columns:
+        return
+    for name in ("tracking_number", "tracking_url"):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE orders ADD COLUMN {name} TEXT")
+    if not {"order_date", "estimated_delivery", "shipping_status"} <= columns:
+        return  # a table from before these fields held none of their text
+
+    def date_or_none(text):
+        try:
+            return order_fields.iso_date(text)
+        except ValueError:
+            return None
+
+    for row in conn.execute(
+        "SELECT id, order_date, estimated_delivery, shipping_status FROM orders"
+    ).fetchall():
+        conn.execute(
+            "UPDATE orders SET order_date = ?, estimated_delivery = ?, shipping_status = ? "
+            "WHERE id = ?",
+            (date_or_none(row[1]), date_or_none(row[2]),
+             order_fields.legacy_shipping_status(row[3]), row[0]),
+        )
 
 
 def _migrate_v68_to_v69(conn: sqlite3.Connection):

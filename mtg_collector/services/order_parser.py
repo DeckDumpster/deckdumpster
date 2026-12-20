@@ -4,6 +4,8 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
+from mtg_collector.db.order_fields import iso_date, tracking_url
+
 
 @dataclass
 class ParsedOrderItem:
@@ -28,8 +30,10 @@ class ParsedOrder:
     shipping: Optional[float] = None
     tax: Optional[float] = None
     total: Optional[float] = None
-    shipping_status: Optional[str] = None
-    estimated_delivery: Optional[str] = None
+    shipping_status: Optional[str] = None   # 'not_confirmed' | 'shipped' | 'canceled'
+    estimated_delivery: Optional[str] = None  # ISO date
+    tracking_number: Optional[str] = None
+    tracking_url: Optional[str] = None
     items: List[ParsedOrderItem] = field(default_factory=list)
 
 
@@ -158,6 +162,32 @@ def _parse_tcg_html(html: str) -> List[ParsedOrder]:
     return orders
 
 
+def _read_tracking(order: ParsedOrder, label_span) -> None:
+    """Read TCGplayer's shipping label ("Shipping Not Confirmed", "Shipped With Tracking:
+    AC092646", "Shipped Without Tracking", "Canceled") and the number after it, which
+    follows the label up to the line break."""
+    label = label_span.get_text(" ", strip=True)
+    after = []
+    for node in label_span.next_siblings:
+        if getattr(node, "name", None) == "br":
+            break
+        after.append(node.get_text(" ", strip=True) if hasattr(node, "get_text") else str(node).strip())
+    lowered = label.lower()
+    if lowered.startswith("shipping not confirmed"):
+        order.shipping_status = "not_confirmed"
+    elif lowered.startswith("shipped"):
+        order.shipping_status = "shipped"
+    elif lowered.startswith(("canceled", "cancelled")):
+        order.shipping_status = "canceled"
+    else:
+        raise ValueError(f"unknown TCGplayer shipping status {label!r}")
+    if order.shipping_status == "shipped" and "without" not in lowered:
+        number = (label.partition(":")[2] + " " + " ".join(after)).strip()
+        if number:
+            order.tracking_number = number.split()[0]
+            order.tracking_url = tracking_url("tcgplayer", order.tracking_number)
+
+
 def _parse_tcg_html_wrap(wrap) -> Optional[ParsedOrder]:
     """Parse a single orderWrap div into a ParsedOrder."""
     order = ParsedOrder(source="tcgplayer")
@@ -167,7 +197,7 @@ def _parse_tcg_html_wrap(wrap) -> Optional[ParsedOrder]:
     if header:
         date_span = header.find("span", attrs={"data-aid": "spn-sellerorderwidget-orderdate"})
         if date_span:
-            order.order_date = date_span.get_text(strip=True)
+            order.order_date = iso_date(date_span.get_text(strip=True))
 
         # Order number: look for "Order Number" title or "TCGPLAYER DIRECT #"
         header_spans = header.find_all("span", recursive=False)
@@ -200,7 +230,7 @@ def _parse_tcg_html_wrap(wrap) -> Optional[ParsedOrder]:
     # Shipping status
     tracking = wrap.find("span", attrs={"data-aid": "spn-sellerorderwidget-trackingnumber"})
     if tracking:
-        order.shipping_status = tracking.get_text(strip=True)
+        _read_tracking(order, tracking)
 
     # Estimated delivery
     shipped_spans = wrap.find_all("span", class_="orderSummary")
@@ -208,7 +238,7 @@ def _parse_tcg_html_wrap(wrap) -> Optional[ParsedOrder]:
         text = s.get_text()
         m = re.search(r'est\.?\s*delivery by ([^)]+)\)', text)
         if m:
-            order.estimated_delivery = m.group(1).strip()
+            order.estimated_delivery = iso_date(m.group(1).strip())
             break
 
     # ── Financial summary ──

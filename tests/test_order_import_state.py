@@ -136,10 +136,80 @@ def test_price_or_total_difference_is_changed_but_adds_nothing(db_path):
     assert _rows(db_path, "ORD-P") == 1
 
 
-def test_shipping_status_alone_is_unchanged(db_path):
-    _store(db_path, [_order("ORD-S", shipping_status="Processing")])
-    resolved = _resolve(db_path, [_order("ORD-S", shipping_status="Delivered", estimated_delivery="2026-12-09")])
+def _stored_order(db_path, number):
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT * FROM orders WHERE order_number = ?", (number,)).fetchone()
+    conn.close()
+    return dict(row)
+
+
+def test_shipping_difference_alone_is_changed_and_commit_applies_it(db_path):
+    _store(db_path, [_order("ORD-S", shipping_status="not_confirmed", estimated_delivery="2026-12-09")])
+    pasted = _order("ORD-S", shipping_status="shipped", tracking_number="AC1",
+                    tracking_url="https://tcgp.shipment.co/track/AC1", estimated_delivery="2026-12-12")
+    resolved = _resolve(db_path, [pasted])
+    assert resolved[0]["import_state"] == "changed"
+    assert {d["field"] for d in resolved[0]["differences"]} == {
+        "shipping_status", "tracking_number", "estimated_delivery"}
+    summary = _commit(db_path, resolved)
+    assert (summary["orders_updated"], summary["cards_added"]) == (1, 0)
+    stored = _stored_order(db_path, "ORD-S")
+    assert (stored["shipping_status"], stored["tracking_number"], stored["tracking_url"],
+            stored["estimated_delivery"]) == (
+        "shipped", "AC1", "https://tcgp.shipment.co/track/AC1", "2026-12-12")
+
+
+def test_a_paste_that_states_no_shipping_leaves_the_stored_values(db_path):
+    _store(db_path, [_order("ORD-K", shipping_status="shipped", tracking_number="AC1")])
+    resolved = _resolve(db_path, [_order("ORD-K")])
     assert resolved[0]["import_state"] == "unchanged"
+    _commit(db_path, resolved)
+    assert _stored_order(db_path, "ORD-K")["tracking_number"] == "AC1"
+
+
+def test_a_canceled_order_releases_its_on_order_copies_and_holds(db_path):
+    from mtg_collector.db.models import CubeRepository
+
+    _store(db_path, [_order("ORD-C", [_item(qty=2)], shipping_status="not_confirmed")])
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    ids = [r[0] for r in conn.execute("SELECT id FROM collection ORDER BY id")]
+    conn.execute("UPDATE collection SET status = 'owned' WHERE id = ?", (ids[1],))
+    cube = CubeRepository(conn).add({"name": "Hold"})
+    CubeRepository(conn).hold_copies(cube, [ids[0]])
+    conn.commit()
+    conn.close()
+
+    canceled = _order("ORD-C", [_item(qty=2)], shipping_status="canceled")
+    summary = _commit(db_path, _resolve(db_path, [canceled]))
+    assert summary["cards_added"] == 0
+    assert _count(db_path, "SELECT id FROM collection") == ids[1]  # only the received copy stays
+    assert _count(db_path, "SELECT COUNT(*) FROM cube_copies") == 0
+    # The same canceled page again adds nothing.
+    again = _commit(db_path, _resolve(db_path, [canceled]))
+    assert (again["cards_added"], again["orders_updated"]) == (0, 0)
+    assert _count(db_path, "SELECT COUNT(*) FROM collection") == 1
+
+
+def test_a_new_canceled_order_adds_no_copies(db_path):
+    summary = _store(db_path, [_order("ORD-N", shipping_status="canceled")])
+    assert (summary["orders_created"], summary["cards_added"]) == (1, 0)
+
+
+def test_every_way_of_canceling_releases_the_copies(db_path):
+    from mtg_collector.db.models import OrderRepository
+
+    _store(db_path, [_order("ORD-E", shipping_status="not_confirmed")])
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    repo = OrderRepository(conn)
+    order = repo.find("ORD-E", "Seller")
+    assert repo.update_fields(order.id, {"shipping_status": "canceled"})
+    assert conn.execute("SELECT COUNT(*) FROM collection").fetchone()[0] == 0
+    with pytest.raises(ValueError):
+        repo.update_fields(order.id, {"shipping_status": "Delivered"})
+    conn.close()
 
 
 def test_unresolved_item_takes_no_part_in_comparison(db_path):

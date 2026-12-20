@@ -110,6 +110,7 @@ details.unchanged .ord + .ord { margin-top: var(--space-3); }
 <script src="/static/components.js"></script>
 <script src="/static/card-table.js"></script>
 <script src="/static/card-entry.js"></script>
+<script src="/static/order-delivery.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = DD.esc;
@@ -294,7 +295,12 @@ const commitBar = (label, ready) => `<div class="commit">${destination()}<button
 
 const TOTAL_LABELS = { subtotal: 'Subtotal', shipping: 'Shipping', tax: 'Tax', total: 'Total' };
 const moneyList = v => Array.isArray(v) ? v.map(money).join(', ') : money(v);
+const SHIPPING_LABELS = { shipping_status: 'Shipping status', tracking_number: 'Tracking', estimated_delivery: 'Expected delivery' };
 function diffLine(d) {
+  if (d.kind === 'shipping') {
+    const say = v => v == null ? 'none' : d.field === 'shipping_status' ? shippingLabel(v) : v;
+    return `${SHIPPING_LABELS[d.field]}: ${esc(say(d.stored))} → ${esc(say(d.pasted))}`;
+  }
   if (d.kind === 'total') return `${TOTAL_LABELS[d.field]}: ${money(d.stored)} → ${money(d.pasted)}`;
   const what = esc(`${d.card_name} (${(d.set_code || '').toUpperCase()} #${d.collector_number || ''}${d.finish && d.finish !== 'nonfoil' ? ', ' + d.finish : ''})`);
   if (d.kind === 'missing_in_stored') return `${what}: added`;
