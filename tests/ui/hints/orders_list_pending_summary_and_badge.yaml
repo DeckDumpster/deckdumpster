@@ -6,5 +6,4 @@ fixture_data:
   order_2_pending: 5
 notes: >
   The search box `#q` is the only filter. Rows are `.trow`, the count of a
-  search `#tcount`, sort and group the `#viewmore` menu. The receive button
-  is `[data-receive="<order id>"]`.
+  search `#tcount`, sort and group the `#viewmore` menu.
