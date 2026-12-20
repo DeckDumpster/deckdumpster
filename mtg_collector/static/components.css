@@ -60,6 +60,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 /* ── Mana, set, rarity: the site's own vector art (Mana, Keyrune) ── */
 .cost { display: inline-flex; gap: 2px; vertical-align: middle; }
 .cost .ms { font-size: var(--ms-cost); }
+/* The vendor sheet sets line-height 1.35em on a 1.3em circle, which drops every glyph below centre. */
+.ms-cost { line-height: 1.3em; }
 .setmark { font: var(--text-xs) var(--font-mono); text-transform: uppercase; white-space: nowrap; }
 .setmark .ss { font-size: var(--text-md); vertical-align: -2px; margin-right: var(--space-1); }
 .r-common { color: var(--rarity-common); } .r-uncommon { color: var(--rarity-uncommon); }
