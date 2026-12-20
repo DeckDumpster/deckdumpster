@@ -70,9 +70,10 @@ def tracking_url(source: Optional[str], tracking_number: Optional[str]) -> Optio
 
 
 def order_link(source: Optional[str], order_number: Optional[str]) -> Optional[str]:
-    """The order on the seller's site, or None where the format is not known
-    (Card Kingdom's is not confirmed)."""
+    """The order on the seller's site, or None where the source has no known site."""
     if source == "tcgplayer" and order_number:
         return ("https://store.tcgplayer.com/myaccount/orderhistory?SearchString="
                 + quote(order_number, safe=""))
+    if source == "cardkingdom" and order_number:
+        return "https://www.cardkingdom.com/myaccount/invoice/" + quote(order_number, safe="")
     return None
