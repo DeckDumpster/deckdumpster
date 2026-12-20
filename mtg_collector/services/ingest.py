@@ -22,6 +22,7 @@ from mtg_collector.db.models import (
     CardRepository,
     CollectionEntry,
     CollectionRepository,
+    CubeRepository,
     DeckRepository,
     Order,
     OrderRepository,
@@ -31,6 +32,7 @@ from mtg_collector.db.models import (
     SealedProductRepository,
     SetRepository,
 )
+from mtg_collector.db.order_fields import iso_date, shipping_status, tracking_url
 from mtg_collector.importers import detect_format, get_importer
 from mtg_collector.importers.decklist import parse_line
 from mtg_collector.services.order_parser import ParsedOrder, ParsedOrderItem, parse_order
@@ -87,6 +89,7 @@ def _complete_batch(conn, batch_id: int | None, collection_ids: list[int]) -> No
 #: The containers ``assign_target`` can name, as ``<kind>:<id>``.
 _TARGET_REPOSITORIES = {
     "deck": DeckRepository, "binder": BinderRepository, "box": BoxRepository,
+    "cube": CubeRepository,
 }
 
 
@@ -122,6 +125,11 @@ def assign_copies(conn, destination: tuple[str, int, str] | None,
     repo = _TARGET_REPOSITORIES[kind](conn)
     if kind == "deck":
         repo.add_cards(ident, collection_ids, zone=zone)
+    elif kind == "cube":
+        try:
+            repo.hold_copies(ident, collection_ids)
+        except ValueError as e:
+            raise IngestError(str(e)) from None
     else:
         repo.add_cards(ident, collection_ids)
     conn.commit()
@@ -317,6 +325,37 @@ def parse_orders(data: dict) -> list[dict]:
             "items": [{k: asdict(item)[k] for k in _ITEM_FIELDS} for item in order.items],
         })
     return orders
+
+
+def structured_orders(orders: list[dict]) -> list[dict]:
+    """Orders given as data (``import_order``'s ``orders``) in the shape ``parse_orders``
+    returns, so they resolve and commit as page text does."""
+    result = []
+    for order in orders:
+        try:
+            fields = {
+                **{k: order.get(k) for k in _ORDER_FIELDS},
+                "source": order.get("source", "tcgplayer"),
+                "order_date": iso_date(order.get("order_date")),
+                "estimated_delivery": iso_date(order.get("estimated_delivery")),
+                "shipping_status": shipping_status(order.get("shipping_status")),
+            }
+        except ValueError as e:
+            raise IngestError(f"order {order.get('order_number')}: {e}") from None
+        fields["tracking_url"] = fields["tracking_url"] or tracking_url(
+            fields["source"], fields["tracking_number"])
+        items = []
+        for item in order.get("items", []):
+            finish = normalize_finish(item.get("finish") or "")
+            items.append({
+                "card_name": item["name"], "set_hint": item.get("set"),
+                "condition": normalize_condition(item.get("condition") or "Near Mint"),
+                "foil": finish != "nonfoil", "quantity": item.get("qty", 1),
+                "price": item.get("price"), "treatment": None,
+                "rarity_hint": None, "collector_number": None,
+            })
+        result.append({**fields, "items": items})
+    return result
 
 
 def _parsed_order(data: dict) -> ParsedOrder:

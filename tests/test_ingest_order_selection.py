@@ -930,7 +930,7 @@ def test_a_correction_gives_the_state_and_differences_import_order_gives(stored,
     monkeypatch.setattr(mcp_imports.ingest, "parse_orders", lambda data: copy.deepcopy(orders))
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
-    tool = mcp_imports.import_order(conn, {"text": "x", "corrections": correction})["orders"]
+    tool = mcp_imports.import_order(conn, "t", {"text": "x", "corrections": correction})["orders"]
     conn.close()
 
     assert page[0]["import_state"] == tool[0]["import_state"] == "changed"
