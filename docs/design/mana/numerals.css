@@ -1,0 +1,8 @@
+/* Mana symbols: glyph centred in its circle, as printed on the card.
+   mana-font 1.18.0 draws .ms-cost as a 1.3em circle but gives it line-height 1.35em,
+   which drops every glyph ~2.5% below centre. The numerals fill the circle almost edge
+   to edge, so on them the drop reads as wonky; the pips' margin hides it.
+   Glyph sizes are left alone: Scryfall's card symbols print numerals at the same size.
+   Goes in components.css, after the vendor sheet. */
+
+.ms-cost { line-height: 1.3em; }
