@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector import mcp_imports
 from mtg_collector.cli import crack_pack_server as cps
@@ -843,8 +843,16 @@ def test_the_page_takes_the_stored_theme(opened, theme):
 @pytest.mark.parametrize("tab", ["order", "list", "ids"])
 def test_the_quantity_starts_at_one_place_on_a_found_and_a_not_found_line(opened, tab):
     page, _, missing = _open_with_a_missing_line(opened, tab)
-    lefts = [_row(page, missing).locator(".c-qty").bounding_box()["x"],
-             _rows(page).first.locator(".c-qty").bounding_box()["x"]]
+    # import.html loads decks/binders/boxes in the background and calls renderPreview() again
+    # when they arrive, replacing #preview; #dest appears once that redraw has settled.
+    expect(page.locator("#dest")).to_be_visible()
+    expect(_row(page, missing).locator(".c-qty")).to_be_visible()
+    expect(_rows(page).first.locator(".c-qty")).to_be_visible()
+    lefts = _rows(page).evaluate_all("""(rows, missing) => {
+        const miss = rows.find(r => r.textContent.includes(missing));
+        return [miss.querySelector('.c-qty').getBoundingClientRect().x,
+                rows[0].querySelector('.c-qty').getBoundingClientRect().x];
+    }""", missing)
 
     assert lefts[0] == lefts[1]
 
