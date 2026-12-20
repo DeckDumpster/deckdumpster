@@ -39,12 +39,11 @@ def _order(oid, seller, status, delivery, ordered=1):
 # In the order GET /api/orders returns them (newest first).
 ORDERS = [
     _order(7, "Undated", None, None),
-    _order(6, "Vague", "Label made", "sometime soon"),
-    _order(5, "Yearless", None, "June 20"),
-    _order(4, "Later", "Shipped", "July 04, 2026"),
-    _order(3, "DueToday", "Shipped", "2026-06-15"),
-    _order(2, "Late", "1Z<b>999", "June 14, 2026"),
-    _order(1, "Arrived", "Delivered", "May 02, 2026", ordered=0),
+    _order(6, "Vague", "not_confirmed", None),
+    _order(4, "Later", "shipped", "2026-07-04"),
+    _order(3, "DueToday", "shipped", "2026-06-15"),
+    _order(2, "Late", "shipped", "2026-06-14"),
+    _order(1, "Arrived", "shipped", "2026-05-02", ordered=0),
 ]
 
 
@@ -58,8 +57,7 @@ def _copy(cid, name, **extra):
 
 class Server:
     def __init__(self):
-        self.order = _order(2, "Late", "In transit", "June 14, 2026")
-        self.order["order_date"] = "June 1, 2026"
+        self.order = _order(2, "Late", "shipped", "2026-06-14")
         self.cards = [
             _copy(11, "Lightning Bolt"),
             _copy(12, "Sphinx of the Unreasonably Long Name // And Its Other Face",
@@ -240,7 +238,7 @@ def test_order_detail_receives_one_copy_and_then_the_rest(page, server):
 
 
 def test_order_detail_shows_stored_dates_and_saves_only_what_changed(page, server):
-    server.order.update(order_date="December 14, 2026", estimated_delivery="December 29, 2026")
+    server.order.update(order_date="2026-12-14", estimated_delivery="2026-12-29")
     _open(page)
     sheet = _edit(page)
     expect(sheet.locator("[name=order_date]")).to_have_value("2026-12-14")
@@ -251,18 +249,17 @@ def test_order_detail_shows_stored_dates_and_saves_only_what_changed(page, serve
     assert server.puts == [{"notes": "signed for"}]
 
 
-def test_order_detail_keeps_text_that_names_no_day_and_stores_a_cleared_field_and_a_zero(page, server):
-    server.order["estimated_delivery"] = "sometime soon"
+def test_order_detail_says_the_status_in_words_and_stores_a_cleared_field_and_a_zero(page, server):
     _open(page)
-    expect(page.locator(".badge-danger-soft")).to_have_count(0)
+    expect(page.locator(".receipt")).to_contain_text("Shipped")
     sheet = _edit(page)
-    expect(sheet.locator("[name=estimated_delivery]")).to_have_value("sometime soon")
-    sheet.locator("[name=shipping_status]").fill("")
+    sheet.locator("[name=shipping_status]").select_option("canceled")
     sheet.locator("[name=tax]").fill("")
     sheet.locator("[name=total]").fill("0")
     _save(page, sheet)
+    expect(page.locator(".receipt")).to_contain_text("Canceled")
     expect(page.locator(".receipt")).to_contain_text("Total $0.00")
-    assert server.puts == [{"shipping_status": None, "tax": None, "total": 0}]
+    assert server.puts == [{"shipping_status": "canceled", "tax": None, "total": 0}]
 
 
 def test_order_detail_marks_overdue_until_the_day_moves_or_the_order_arrives(page, server):
@@ -273,7 +270,7 @@ def test_order_detail_marks_overdue_until_the_day_moves_or_the_order_arrives(pag
     _save(page, sheet)
     expect(page.locator(".phead")).to_contain_text("2 coming by Jun 30")
     expect(page.locator(".phead")).not_to_contain_text("Overdue")
-    assert server.puts == [{"estimated_delivery": "June 30, 2026"}]
+    assert server.puts == [{"estimated_delivery": "2026-06-30"}]
     sheet = _edit(page)
     sheet.locator("[name=estimated_delivery]").fill("2026-06-01")
     _save(page, sheet)

@@ -132,7 +132,7 @@ DEMO_ORDERS = [
         "shipping": 2.99,
         "tax": 2.12,
         "total": 30.08,
-        "shipping_status": "Delivered",
+        "shipping_status": "shipped",
         "cards_slice": slice(35, 40),  # indices into DEMO_CARDS
     },
     {
@@ -144,7 +144,7 @@ DEMO_ORDERS = [
         "shipping": 0.00,
         "tax": 4.25,
         "total": 46.75,
-        "shipping_status": "Shipped",
+        "shipping_status": "shipped",
         "cards_slice": slice(40, 45),  # indices into DEMO_CARDS
     },
 ]
