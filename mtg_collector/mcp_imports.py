@@ -5,6 +5,8 @@ Each step takes the tenant's connection and the tool's arguments, and calls what
 ``IngestError``; ``mcp_tools.ingest`` holds the tools' names, schemas and transaction.
 """
 
+import time
+import uuid
 from urllib.parse import quote
 
 from mtg_collector.db.models import (
@@ -37,9 +39,9 @@ def _correct_lines(conn, lines: list[dict], corrections: list[dict], name_key: s
 
 def _commit_target(args: dict) -> dict:
     """The page's assignment and batch fields, from the tool's arguments."""
-    targets = [kind for kind in ("deck", "binder", "box") if f"{kind}_id" in args]
+    targets = [kind for kind in ("deck", "binder", "box", "cube") if f"{kind}_id" in args]
     if len(targets) > 1:
-        raise IngestError("give one of deck_id, binder_id or box_id, not both")
+        raise IngestError("give one of deck_id, binder_id, box_id or cube_id, not both")
     data = {k: args[k] for k in ("product_type", "batch_set_code") if k in args}
     for kind in targets:
         data["assign_target"] = f"{kind}:{int(args[f'{kind}_id'])}"
@@ -88,18 +90,51 @@ def import_ids(conn, args: dict) -> dict:
     return result
 
 
-def import_order(conn, args: dict) -> dict:
+#: Parsed orders a dry run kept for its commit: (tenant, preview_id) -> (expires, orders).
+_PREVIEWS: dict[tuple, tuple[float, list[dict]]] = {}
+PREVIEW_SECONDS = 3600
+
+
+def _keep_preview(tenant_id, orders: list[dict]) -> str:
+    now = time.monotonic()
+    for key in [k for k, (expires, _) in _PREVIEWS.items() if expires <= now]:
+        del _PREVIEWS[key]
+    preview_id = uuid.uuid4().hex
+    _PREVIEWS[tenant_id, preview_id] = (now + PREVIEW_SECONDS, orders)
+    return preview_id
+
+
+def _order_input(tenant_id, args: dict) -> list[dict]:
+    """The parsed orders a call is about: its preview, its ``orders`` or its ``text``."""
+    given = [k for k in ("preview_id", "orders", "text") if k in args]
+    if len(given) != 1:
+        raise IngestError("give one of text, orders or preview_id")
+    if given[0] == "preview_id":
+        kept = _PREVIEWS.get((tenant_id, args["preview_id"]))
+        if kept is None or kept[0] <= time.monotonic():
+            raise IngestError(
+                f"no such dry run: preview_id {args['preview_id']!r} is unknown or expired; "
+                "send the orders again")
+        if not args.get("commit"):
+            raise IngestError("preview_id is for committing: give commit: true")
+        return kept[1]
+    if given[0] == "orders":
+        return ingest.structured_orders(args["orders"])
     try:
-        orders = ingest.parse_orders({"text": args["text"], "format": args.get("format", "auto")})
+        return ingest.parse_orders({"text": args["text"], "format": args.get("format", "auto")})
     except ValueError as e:
         raise IngestError(f"Failed to parse order: {e}") from None
+
+
+def import_order(conn, tenant_id, args: dict) -> dict:
+    orders = _order_input(tenant_id, args)
     if not any(order["items"] for order in orders):
-        raise IngestError("no order found in the text")
+        raise IngestError("no order found in the input")
     skipped_orders = {int(i) for i in args.get("skip_orders", [])}
     corrections = args.get("corrections", [])
     for index in sorted(skipped_orders | {int(c["order"]) for c in corrections}):
         if not 0 <= index < len(orders):
-            raise IngestError(f"no order {index}; the text has {len(orders)}")
+            raise IngestError(f"no order {index}; the input has {len(orders)}")
 
     # The last correction of a line is the one that stands.
     last = {(int(c["order"]), int(c["index"])): c["printing_id"] for c in corrections}
@@ -112,7 +147,9 @@ def import_order(conn, args: dict) -> dict:
         for o, order in enumerate(resolved)
     ]
     result = {"orders": shown}
-    if args.get("commit"):
+    if not args.get("commit"):
+        result["preview_id"] = _keep_preview(tenant_id, orders)
+    else:
         wanted = []
         for o, order in enumerate(resolved):
             items = [item for i, item in enumerate(order["items"]) if (o, i) not in left_out]

@@ -450,22 +450,41 @@ TOOLS = (
         "the Order ingest page does; format defaults to auto-detect. Without commit: true "
         "nothing is stored: each order comes back with its index (order), import_state (new, "
         "unchanged or changed against the stored order of the same number and seller, with "
-        "differences) and items, each with its index, what it resolved to and error. To "
-        "correct, edit the text, pass corrections (order, index, and the printing_id the "
-        "line should be, or null to leave it out) or skip_orders, then call again with "
-        "commit: true. A commit creates each new order with its copies, ordered unless "
+        "differences) and items, each with its index, what it resolved to and error, and a "
+        "preview_id. Instead of text, orders gives the orders as data (order_number, source, "
+        "seller_name, order_date and estimated_delivery as YYYY-MM-DD, subtotal, shipping, "
+        "tax, total, shipping_status not_confirmed, shipped or canceled, tracking_number, "
+        "items of name, set, condition, finish, price, qty), which resolves as the same page "
+        "text would. To commit, call again with commit: true and that preview_id instead of "
+        "the text or orders (kept for an hour); corrections (order, index, and the "
+        "printing_id the line should be, or null to leave it out) and skip_orders go with "
+        "either call. A commit creates each new order with its copies, ordered unless "
         "status says owned, in the order's batch; an order already stored gains only the "
         "copies it lacks. committed.order_ids names the orders that gained copies. "
-        f"{_DESTINATION_HELP}",
-        _object({"text": _STRING,
+        f"{_DESTINATION_HELP} cube_id puts the new copies in a cube, as on create_order; an "
+        "unknown cube refuses the whole call.",
+        _object({"text": _STRING, "preview_id": _STRING, "cube_id": _ID,
+                 "orders": {"type": "array", "minItems": 1, "items": _object(
+                     {**{k: _NULLABLE_STRING for k in (
+                         "order_number", "source", "seller_name", "order_date",
+                         "shipping_status", "tracking_number", "estimated_delivery")},
+                      **{k: {"type": ["number", "null"]} for k in (
+                          "subtotal", "shipping", "tax", "total")},
+                      "items": {"type": "array", "items": _object(
+                          {"name": _STRING, "set": _NULLABLE_STRING,
+                           "condition": _NULLABLE_STRING, "finish": _NULLABLE_STRING,
+                           "price": {"type": ["number", "null"]},
+                           "qty": {"type": "integer", "minimum": 1}},
+                          ("name",))}},
+                     ("order_number", "items"))},
                  "format": {**_STRING, "enum": list(ORDER_FORMATS)},
                  "corrections": {"type": "array", "items": _object(
                      {"order": {"type": "integer", "minimum": 0}, **_CORRECTION},
                      ("order", "index", "printing_id"))},
                  "skip_orders": {"type": "array", "items": {"type": "integer", "minimum": 0}},
                  "status": {**_STRING, "enum": ["ordered", "owned"]},
-                 **_COMMIT_PROPERTIES}, ("text",)),
-        _ingesting(import_order)),
+                 **_COMMIT_PROPERTIES}),
+        _batch_step(import_order)),
     ToolSpec(
         "import_ids",
         "Add cards typed by set code and collector number, as the Manual ID page does. Each "

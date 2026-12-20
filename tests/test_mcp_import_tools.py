@@ -572,3 +572,70 @@ def test_import_order_names_a_stored_order_only_when_it_gains_copies(world):
     same = world.ok("import_order", text=_ck_invoice(3), commit=True)["committed"]
     assert (same["orders_skipped"], same["cards_added"], same["order_ids"]) == (1, 0, [])
     assert len(world.ok("get_order", id=order_id)["copies"]) == 3
+
+
+def _structured(world, number="ST-1", **extra):
+    return {"order_number": number, "source": "tcgplayer", "seller_name": "Shop",
+            "order_date": "2026-12-20", "shipping_status": "shipped",
+            "items": [{"name": "Counterspell", "set": "Foundations",
+                       "condition": "Lightly Played", "finish": "Normal", "price": 1.5,
+                       "qty": 2}], **extra}
+
+
+def test_a_commit_naming_the_dry_run_stores_the_orders_without_sending_them_again(world):
+    preview = world.ok("import_order", orders=[_structured(world)])
+    [line] = preview["orders"][0]["items"]
+    assert line["printing_id"] == _printing(world, "tmp", "57")
+    assert world.ok("list_orders") == {"orders": []}
+    done = world.ok("import_order", preview_id=preview["preview_id"], commit=True)
+    [stored] = world.ok("list_orders")["orders"]
+    assert done["committed"]["order_ids"] == [stored["id"]]
+    assert (stored["shipping_status"], stored["order_date"]) == ("shipped", "2026-12-20")
+    assert len(world.ok("get_order", id=stored["id"])["copies"]) == 2
+
+
+def test_an_order_as_data_dry_runs_as_the_same_order_as_text(world):
+    text = world.ok("import_order", text=ORDER_TEXT)["orders"][0]["items"]
+    data = world.ok("import_order", orders=[_structured(world)])["orders"][0]["items"]
+    keys = ("printing_id", "condition", "quantity", "resolved", "error")
+    assert [{k: i[k] for k in keys} for i in data] == [{k: i[k] for k in keys} for i in text]
+
+
+def test_a_commit_naming_an_unknown_dry_run_is_refused_and_stores_nothing(world):
+    assert "unknown or expired" in world.refused(
+        "import_order", preview_id="nope", commit=True)
+    assert world.ok("list_orders") == {"orders": []}
+
+
+def test_a_commit_from_a_dry_run_takes_corrections_and_skip_orders(world):
+    other = world.other["printing_id"]
+    preview_id = world.ok("import_order", orders=[_structured(world)])["preview_id"]
+    assert "nothing to commit" in world.refused(
+        "import_order", preview_id=preview_id, commit=True, skip_orders=[0])
+    done = world.ok("import_order", preview_id=preview_id, commit=True,
+                    corrections=[{"order": 0, "index": 0, "printing_id": other}])
+    [order_id] = done["committed"]["order_ids"]
+    assert {c["printing_id"] for c in world.ok("get_order", id=order_id)["copies"]} == {other}
+
+
+def test_import_order_with_a_cube_holds_the_new_copies_and_an_unknown_cube_stores_nothing(world):
+    assert "not found" in world.refused(
+        "import_order", text=ORDER_TEXT, commit=True, cube_id=999)
+    assert world.ok("list_orders") == {"orders": []}
+    cube_id = world.ok("create_cube", name="Buying")["cube"]["id"]
+    done = world.ok("import_order", text=ORDER_TEXT, commit=True, cube_id=cube_id)
+    [order_id] = done["committed"]["order_ids"]
+    ids = {c["copy_id"] for c in world.ok("get_order", id=order_id)["copies"]}
+    assert {c["copy_id"] for c in world.ok("get_cube", id=cube_id)["cube"]["copies"]} == ids
+
+
+def test_canceling_an_order_through_update_order_releases_its_on_order_copies(world):
+    cube_id = world.ok("create_cube", name="Buying")["cube"]["id"]
+    done = world.ok("import_order", text=ORDER_TEXT, commit=True, cube_id=cube_id)
+    [order_id] = done["committed"]["order_ids"]
+    first = world.ok("get_order", id=order_id)["copies"][0]["copy_id"]
+    world.ok("receive_order", id=order_id, copy_ids=[first])
+    world.ok("update_order", id=order_id, shipping_status="canceled")
+    after = world.ok("get_order", id=order_id)
+    assert [c["status"] for c in after["copies"]] == ["owned"]
+    assert [c["copy_id"] for c in world.ok("get_cube", id=cube_id)["cube"]["copies"]] == [first]
