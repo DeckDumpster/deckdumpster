@@ -1,9 +1,0 @@
-start_page: /orders
-fixture_data:
-  order_id: 2
-  pending_before: 5
-  pending_after: 0
-notes: >
-  The search box `#q` is the only filter. Rows are `.trow`, the count of a
-  search `#tcount`, sort and group the `#viewmore` menu. The receive button
-  is `[data-receive="2"]`.

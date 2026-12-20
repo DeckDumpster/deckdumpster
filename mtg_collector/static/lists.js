@@ -104,6 +104,14 @@
   const SOURCE = { tcgplayer: ['TCGplayer', 'tcg'], cardkingdom: ['Card Kingdom', 'ck'], other: ['Other', 'other'] };
   const sourceName = s => SOURCE[s]?.[0] || s || '';
   const overdue = o => isOverdue(o.estimated_delivery, o.ordered_count);
+  // An order is on the way, overdue, received, or canceled with nothing received; a cancel lets go of
+  // the copies still on order, so the copies left on a canceled order are the ones that arrived.
+  const orderState = o => !o.ordered_count ? (o.shipping_status === 'canceled' && !o.card_count ? 'canceled' : 'received')
+    : overdue(o) ? 'late' : 'way';
+  const ORDER_STATES = [['way', 'on the way', 'is:pending -is:overdue'], ['late', 'overdue', 'is:overdue'],
+    ['received', 'received', 'is:received'], ['canceled', 'canceled', 'is:canceled']];
+  const orderKey = rows => ORDER_STATES.filter(([s]) => rows.some(o => orderState(o) === s)).map(([s, label, q]) => ({
+    html: `<button type="button" class="statekey st-${s}" data-q="${q}" title="Search ${q}"><i></i><b class="num">${rows.filter(o => orderState(o) === s).length}</b> ${label}</button>` }));
   const orderDay = o => o.order_date || o.created_at;
 
   const standing = c => [c.to_buy ? badge(`${c.to_buy} to buy`, 'badge-danger-soft') : '', c.on_order ? badge(`${c.on_order} on order`, 'badge-accent') : ''].join('');
@@ -324,8 +332,9 @@
       facts: rows => {
         const coming = total(rows, 'ordered_count');
         return [stat(rows.length, 'order'), coming ? stat(coming, 'card awaiting delivery', 'cards awaiting delivery') : { label: 'nothing awaiting delivery' },
-          { value: money(total(rows, 'total')), label: 'spent' }];
+          { value: money(total(rows, 'total')), label: 'spent' }, ...orderKey(rows)];
       },
+      mark: o => ({ way: 'o-way', late: 'o-late', canceled: 'o-canceled' })[orderState(o)] || '',
       actions: () => [{ label: 'Import an order', primary: true, href: '/import?k=order' }],
       more: [{ label: 'Record an order by hand…', onSelect: () => newOrder() }],
       lead: () => '',
@@ -334,12 +343,12 @@
         src: (o, v) => (SOURCE[o.source]?.[1] || '').startsWith(v) || (o.source || '').startsWith(v),
         year: (o, v) => orderDay(o).startsWith(v),
       },
-      flags: { pending: o => o.ordered_count > 0, received: o => !o.ordered_count, overdue },
+      flags: { pending: o => o.ordered_count > 0, received: o => orderState(o) === 'received', canceled: o => orderState(o) === 'canceled', overdue },
       text: o => [o.seller_name, o.order_number, o.notes],
       groups: {
         state: {
-          label: 'Delivery', key: o => o.ordered_count ? 'pending' : 'received', order: () => ['pending', 'received'],
-          name: k => k === 'pending' ? 'Awaiting delivery' : 'Received',
+          label: 'Delivery', key: o => o.ordered_count ? 'pending' : orderState(o), order: () => ['pending', 'received', 'canceled'],
+          name: k => ({ pending: 'Awaiting delivery', received: 'Received', canceled: 'Canceled' })[k],
           end: rows => rows[0].ordered_count ? `<span>${count(total(rows, 'ordered_count'), 'card')} coming</span>` : '',
         },
         month: { label: 'Month', key: o => orderDay(o).slice(0, 7), name: month },
@@ -347,24 +356,23 @@
         none: oneGroup('All orders'),
       },
       sort: 'odate',
-      columns: ['name', 'onum', 'odate', 'odue', 'cards', 'ototal', 'orecv'],
+      columns: ['name', 'onum', 'odate', 'odue', 'cards', 'ototal'],
       phoneCol: 'odue', phoneEnd: '104px',
       own: {
-        name: { label: 'Seller' },
-        onum: { label: 'Order', w: 'minmax(0, .7fr)', wide: true, nosort: true, cell: o => o.order_number ? `<span class="num muted" title="${esc(o.order_number)}">${esc(o.order_number)}</span>` : dash },
-        odate: { label: 'Ordered', w: '96px', cell: o => day(orderDay(o)) },
-        // The expected delivery is free text, shown as stored.
-        odue: { label: 'Expected', w: '128px', cell: o => !o.ordered_count ? '<span class="muted">Received</span>'
-          : overdue(o) ? `<span class="badge badge-danger-soft" title="Expected ${esc(o.estimated_delivery)}">Overdue</span>`
-          : `<span title="${o.ordered_count} of ${o.card_count} cards not yet arrived">${esc(o.estimated_delivery || 'No date')} <span class="badge badge-accent num">${o.ordered_count}</span></span>` },
+        name: { label: 'Seller', w: 'minmax(0, 1fr)' },
+        onum: { label: 'Order', fit: true, wide: true, nosort: true, cell: o => !o.order_number ? dash
+          : o.seller_url ? `<a class="num ext" href="${esc(o.seller_url)}" target="_blank" rel="noopener" title="Open order ${esc(o.order_number)} on the seller's site">${esc(o.order_number)}</a>`
+          : `<span class="num muted" title="${esc(o.order_number)}">${esc(o.order_number)}</span>` },
+        odate: { label: 'Ordered', w: '72px', cell: o => day(orderDay(o)) },
+        // Always the expected date; the row's mark says whether it is on the way, overdue or received.
+        odue: { label: 'Expected', w: '72px', cell: o => o.estimated_delivery ? day(o.estimated_delivery)
+          : `<span${orderState(o) === 'way' || orderState(o) === 'late' ? '' : ' class="muted"'}>No date</span>` },
         ototal: { label: 'Total', w: '72px', r: true, wide: true, cell: o => `<span class="num">${money(o.total)}</span>` },
-        orecv: { label: '', w: '116px', nosort: true, cell: o => o.ordered_count ? `<button type="button" class="btn" data-receive="${o.id}">Receive ${o.ordered_count}</button>` : '' },
       },
       sorts: ['odate', 'odue', 'ototal', 'cards', 'name'],
-      tags: o => o.shipping_status ? `<span class="loc">${esc(shippingLabel(o.shipping_status))}</span>` : '',
-      phoneLine: o => esc([sourceName(o.source), day(orderDay(o)), count(o.card_count, 'card'), o.total != null ? money(o.total) : '', shippingLabel(o.shipping_status)].filter(Boolean).join(' · ')),
+      phoneLine: o => esc([sourceName(o.source), day(orderDay(o)), count(o.card_count, 'card'), o.total != null ? money(o.total) : ''].filter(Boolean).join(' · ')),
       meta: o => `${o.source ? badge(sourceName(o.source)) : ''}${o.ordered_count ? (overdue(o) ? badge('Overdue', 'badge-danger-soft')
-        : badge(`${o.ordered_count} coming${o.estimated_delivery ? ' ' + o.estimated_delivery : ''}`, 'badge-accent')) : ''}`,
+        : badge(`${o.ordered_count} coming${o.estimated_delivery ? ' ' + day(o.estimated_delivery) : ''}`, 'badge-accent')) : ''}`,
       foot: o => `<span><b class="num">${o.card_count}</b> cards</span><span>${day(orderDay(o))}</span><span class="v num">${money(o.total)}</span>`,
     },
   };
@@ -636,19 +644,6 @@
     if (head) {
       const sort = head.dataset.sort;
       sortBy(sort, S.sort === sort ? flipped() : SORT[sort][1]);
-      return;
-    }
-    const receive = t.closest('[data-receive]');
-    if (receive) {
-      const order = rows.find(o => o.id === Number(receive.dataset.receive));
-      receive.disabled = true;
-      try {
-        const { received } = await call(`/api/orders/${order.id}/receive`, {});
-        DD.toast(`Received ${count(received, 'card')} from ${order.name}`);
-      } catch (err) {
-        DD.toast(err.message);
-      }
-      await load();
       return;
     }
     const term = t.closest('[data-q]');

@@ -332,26 +332,18 @@ def test_the_completion_sort_orders_by_share_not_by_count_and_no_meter_reads_nan
 def test_an_order_row_shows_what_is_stored_and_marks_only_a_late_pending_one_overdue(open_list):
     p = open_list("/orders")
     row = lambda seller: p.locator(".trow", has=p.get_by_role("link", name=seller, exact=True))  # noqa: E731
-    expect(row("Late")).to_contain_text("Shipped")
-    expect(row("Later")).to_contain_text("2026-07-04")
-    expect(row("Vague")).to_contain_text("Shipping not confirmed")
+    expect(row("Later")).to_contain_text("Jul 4")
+    expect(row("Late")).to_contain_text("Jun 14")
     expect(row("Late")).to_contain_text("$1,234.50")
-    expect(p.locator(".trow", has=p.locator(".badge-danger-soft")).locator("a.nm")).to_have_text(["Late"])
+    expect(row("Late")).not_to_contain_text("Shipped")
+    expect(row("Vague")).not_to_contain_text("Shipping not confirmed")
+    expect(p.locator(".trow.o-late").locator("a.nm")).to_have_text(["Late"])
+    expect(p.locator(".trow button")).to_have_count(0)
     menu(p, "None")
     menu(p, "Expected delivery")
     assert names(p) == ["Arrived", "Late", "DueToday", "Later", "Undated", "Vague", "Yearless"]
     menu(p, "Newest")
     assert names(p) == [o["seller_name"] for o in ORDERS]
-
-
-def test_receive_on_a_row_receives_that_order_and_says_a_refusal(open_list):
-    writes = []
-    p = open_list("/orders", writes=writes, answers={"/api/orders/2/receive": (409, {"error": "Not now"})})
-    p.locator('[data-receive="2"]').click()
-    expect(p.locator(".toast")).to_have_text("Not now")
-    p.locator('[data-receive="7"]').click()
-    expect(p.locator(".toast")).to_contain_text("Received 1 card from Undated")
-    assert [w[1] for w in writes] == ["/api/orders/2/receive", "/api/orders/7/receive"]
 
 
 def test_decks_are_filed_under_their_group_and_cube_folded(open_list):
