@@ -1,0 +1,16 @@
+/* Card sheet: flipping (or moving between printings) must not move the card.
+   The scrim centres a sheet on desktop and pins it to the bottom on phone, so a taller back
+   face grows the sheet at both ends (desktop) or at its top (phone), and the card image and
+   the flip button move under the pointer. Pin the card sheet's top instead: it grows only
+   downward, the way the card page's right half does. Other sheets keep their placement.
+   Goes in components.css, after the .scrim rules. */
+
+@media (min-width: 600px) {
+  .scrim:has(.cardsheet) { align-items: flex-start; padding-top: max(var(--space-6), 6vh); }
+  .scrim:has(.cardsheet) > .sheet { max-height: calc(100vh - max(var(--space-6), 6vh) - var(--space-6)); }
+}
+/* Phone: the sheet stays a bottom sheet, at its full height, so a flip changes nothing above
+   the fold; the content scrolls inside it as it does today. */
+@media (max-width: 599px) {
+  .scrim:has(.cardsheet) > .sheet { height: 88vh; }
+}
