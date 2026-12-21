@@ -1,0 +1,22 @@
+/* Order page links: the mock behind shots/detail-links-after.png.
+
+   1. The design system has no base rule for <a>. Each context styles its own (.copypanel a,
+      .facts a, .crumb a ...), so a link added anywhere new renders in browser-default blue.
+      Give components.css a base rule, so a link cannot be unstyled. Contexts may still override it. */
+a { color: inherit; text-decoration: underline; text-decoration-color: var(--border); }
+@media (hover: hover) { a:hover { text-decoration-color: currentColor; } }
+
+/* 2. The order number in the header is the seller link, as it is in the list (#931):
+      ↗, muted, underline on hover. The separate "View on seller's site" text goes. */
+.stats a.onum { color: inherit; text-decoration: none; }
+.stats a.onum::after { content: " \2197"; color: var(--text-muted); }
+@media (hover: hover) { .stats a.onum:hover { color: var(--text); text-decoration: underline; } }
+
+/* 3. The tracking number keeps the receipt's muted text and gets ↗. It shows in full: the
+      29-digit USPS numbers differ only in the middle, so a truncated one is ambiguous. */
+.receipt a { color: inherit; text-decoration: none; }
+.receipt a.ext::after { content: " \2197"; color: var(--text-muted); }
+@media (hover: hover) { .receipt a:hover { color: var(--text); text-decoration: underline; } }
+
+/* 4. The header date follows the list's rule: "Dec 15", with the year only when it is not
+      this year. */
