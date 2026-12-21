@@ -51,3 +51,5 @@
 
 /* Phone: the subline loses its standing word (the row mark carries it) and a merged row
    shows "2 × $0.05" in the price slot. */
+.o-each { display: none; }
+@media (max-width: 599px) { .o-each { display: inline; } }

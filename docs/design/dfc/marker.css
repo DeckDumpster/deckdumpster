@@ -7,3 +7,12 @@
    The name shrinks with an ellipsis; the marker never does. */
 .line1:has(.dfc) { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dfc { flex: none; font-size: 14px; line-height: 1; color: var(--text-muted); }
+
+/* The card modal and the card page: the flip button carries the symbol and names the other
+   face, so the page says there is a back and what it is. The title gets no marker: beside the
+   mana cost it reads as a mana symbol.
+     front in view:  <button class="btn btn-ghost flip"><i class="ms ms-dfc-back dfc"></i><span>Kefka, Ruler of Ruin</span></button>
+     back in view:   <button class="btn btn-ghost flip"><i class="ms ms-dfc-front dfc"></i><span>Kefka, Court Mage</span></button> */
+.flip:has(.dfc) { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.flip .dfc { font-size: 16px; }
+.flip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -100,7 +100,7 @@
     const u = r.querySelector('.under');
     if (u) u.textContent = u.textContent.replace(/ · (arrived|ordered)$/, '');
     const q = Number(r.querySelector('.c-qty')?.textContent || 1);
-    if (q > 1) r.querySelector('.c-paid').insertAdjacentHTML('afterbegin', `<span class="muted num u-phone">${q} × </span>`);
+    if (q > 1) r.querySelector('.c-paid').insertAdjacentHTML('afterbegin', `<span class="muted num o-each">${q} × </span>`);
   }
   // Type: measured over the whole order (#917); the card name takes the 1fr.
   const probe = document.createElement('span');
