@@ -820,7 +820,7 @@ def test_the_page_is_built_from_the_shared_parts(opened):
     html = (STATIC / "import.html").read_text()
 
     assert re.findall(r'<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"', html) == [
-        "/static/tokens.css", "/static/components.css"]
+        "/static/tokens.css", "/static/vendor/mana-font/mana.min.css", "/static/components.css"]
     assert len(re.findall(r"<style>", html)) == 1
     assert [f for f in lint(STATIC) if f.file == "import.html"] == []
     page.wait_for_selector(".site nav a")

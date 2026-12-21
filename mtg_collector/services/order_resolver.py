@@ -29,6 +29,7 @@ class ResolvedItem:
     set_code: Optional[str] = None
     collector_number: Optional[str] = None
     image_uri: Optional[str] = None
+    layout: Optional[str] = None
     error: Optional[str] = None
     linked_collection_id: Optional[int] = None  # if matched to existing entry
 
@@ -264,6 +265,7 @@ def _find_card_local(
             set_code=p.set_code,
             collector_number=p.collector_number,
             image_uri=p.image_uri,
+            layout=p.layout,
             error=error,
         )
 
@@ -319,6 +321,7 @@ def _resolve_item(
             resolved.set_code = p.set_code
             resolved.collector_number = p.collector_number
             resolved.image_uri = p.image_uri
+            resolved.layout = p.layout
             return resolved
 
     # Try local DB — full name

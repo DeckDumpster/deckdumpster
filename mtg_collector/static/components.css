@@ -327,6 +327,10 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .thumb .q { position: absolute; top: var(--space-1); right: var(--space-1); }
 @media (min-width: 600px) { .ctable .q.q-phone { display: none; } }
 .ctable .c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+/* The double-faced marker (components.js, dfcMark): the name is cut, the marker never. */
+.line1:has(.dfc), .ctable .c-name .line1:has(.dfc) { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.line1 > .nm:has(+ .dfc) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dfc { flex: none; font-size: var(--ms-chip); line-height: 1; color: var(--text-muted); }
 .ctable .c-name .line1 { display: flex; gap: var(--space-1); align-items: center; min-width: 0; }
 .ctable .c-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
 .ctable .c-name .face + .face::before { content: " // "; color: var(--text-muted); }

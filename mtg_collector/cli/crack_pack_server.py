@@ -577,6 +577,7 @@ def _format_candidates(raw_cards):
         formatted.append({
             "printing_id": c["id"],
             "name": c.get("name", "???"),
+            "layout": c.get("layout"),
             "set_code": c.get("set", "???"),
             "set_name": c.get("set_name", ""),
             "collector_number": c.get("collector_number", "???"),
@@ -1923,6 +1924,7 @@ def detect_card_corners(connect, tenant_id, original_name, file_content) -> dict
         resolved_cards.append({
             "printing_id": card_data["id"],
             "name": card_data.get("name", "Unknown"),
+            "layout": card_data.get("layout"),
             "image_uri": image_uri,
             "set_code": set_code,
             "collector_number": card_data.get("collector_number", cn_raw),

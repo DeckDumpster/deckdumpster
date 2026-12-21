@@ -16,7 +16,7 @@ def set_value_cards(conn, sets: list[str], source: str = "tcgplayer",
     placeholders = ",".join("?" for _ in sets)
     params = [source, db_price_type] + [s.lower() for s in sets]
     rows = conn.execute(
-        f"""SELECT c.name, p.set_code, s.set_name, p.collector_number,
+        f"""SELECT c.name, p.layout, p.set_code, s.set_name, p.collector_number,
                    p.rarity, c.colors, lp.price,
                    p.finishes, p.frame_effects, p.border_color,
                    p.full_art, p.promo, p.promo_types, p.image_uri,

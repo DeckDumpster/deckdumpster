@@ -131,7 +131,7 @@
       draw();
     }
     const cardRow = c => ({
-      oracle_id: c.oracle_id, name: c.name, type_line: c.type_line || '', mana_cost: c.mana_cost || '', cmc: c.cmc || 0,
+      oracle_id: c.oracle_id, name: c.name, layout: c.layout, type_line: c.type_line || '', mana_cost: c.mana_cost || '', cmc: c.cmc || 0,
       set: c.set_code.toUpperCase(), set_code: c.set_code, set_name: c.set_name, cn: c.collector_number, rarity: c.rarity,
       image_uri: c.image_uri, tcg: c.tcg_price, ck: c.ck_price, ck_url: c.ck_url, qty: c.quantity ?? 1, owned: c.status !== 'buy' });
     const lineOf = oracleId => lines.find(l => l.oracle_id === oracleId);
@@ -249,7 +249,7 @@
       const cols = ctl.resolve(['name', 'type', 'mana', ...(S.group === 'cat' ? [] : ['bcat']), 'bst', 'price'], COLS);
       $('table').innerHTML = ctl.render({ groups, cols, sort: S.sort, dir: S.dir, compact: S.view === 'compact', phoneCol: 'bst', phoneEnd: '84px',
         tags: c => `${c.line.off_plan ? ' <span class="badge">Not on the plan</span>' : ''}${c.line.sideboard ? ' <span class="badge">Sideboard</span>' : ''}`,
-        phoneLine: c => `${esc(S.group === 'cat' ? c.type_line.split(' — ')[0] : CAT_NAME[c.line.category])}${c.mana_cost ? ' · ' + DD.cost(c.mana_cost) : ''}`,
+        phoneLine: c => `${esc(S.group === 'cat' ? DD.listType(c).split(' — ')[0] : CAT_NAME[c.line.category])}${c.mana_cost ? ' · ' + DD.cost(c.mana_cost) : ''}`,
         rowClass: c => c.line.status === 'buy' ? 'dim' : '' });
       for (const b of page.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === S.view));
       drawBasics();

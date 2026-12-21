@@ -508,7 +508,7 @@ function renderList() {
   const cols = onColumns();
   const options = { cols, fit: fitOf(), sort: sortColumn, dir: sortOrder, select: multiSelectMode, sel: selectedCards, tags, compact, rowClass,
     // A phone shows the status on its own line only when no Location line carries it.
-    phoneLine: c => esc(c.type_line) };
+    phoneLine: c => esc(DD.listType(c)) };
   main.innerHTML = ctl.render({ ...options, rows: [] });
   const table = main.querySelector('.ctable');
   const top = document.createElement('div'), body = document.createElement('div'), bottom = document.createElement('div');
@@ -1266,8 +1266,8 @@ function openWishlist(opener) {
     const entries = Object.values(wishlistMap);
     host.innerHTML = `<h2>Wishlist <span class="muted num">${entries.length}</span></h2>
       ${entries.length ? `<ul class="wl" id="wishlist-panel-list">${entries.map(e => `<li class="wl-entry" data-wl-id="${e.id}" data-printing-id="${esc(e.printing_id || '')}" tabindex="0">
-        <span><span class="nm">${esc((e.name || '').split(' // ')[0])}</span> ${e.mana_cost ? DD.cost(e.mana_cost) : ''}
-        <div class="meta">${e.type_line ? `${esc(e.type_line)} · ` : ''}${e.set_code ? `${esc(e.set_code.toUpperCase())}${e.collector_number ? ` #${esc(e.collector_number)}` : ''}` : 'any printing'}</div>
+        <span>${DD.cardName(e, e.mana_cost ? DD.cost(e.mana_cost) : '')}
+        <div class="meta">${e.type_line ? `${esc(DD.listType(e))} · ` : ''}${e.set_code ? `${esc(e.set_code.toUpperCase())}${e.collector_number ? ` #${esc(e.collector_number)}` : ''}` : 'any printing'}</div>
         ${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ''}</span>
         <span class="meta num">${e.added_at ? esc(e.added_at.slice(5, 10).replace('-', '/')) : ''}</span>
         <button type="button" class="btn btn-icon btn-ghost wl-remove" title="Remove" aria-label="Remove ${esc(e.name)}">×</button></li>`).join('')}</ul>`

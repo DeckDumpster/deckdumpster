@@ -4,7 +4,7 @@
    a column with `under` leaves the table for a line under the name; on a phone a row is the
    thumbnail, the name with its lines, and one value at the end.
 
-   A row has the search_cards shape, normalised: i (its index, for data-i), name, type_line,
+   A row has the search_cards shape, normalised: i (its index, for data-i), name, type_line, layout,
    mana_cost, cmc, set (upper case), set_code (lower), cn, rarity, image_uri, tcg, ck, ck_url,
    qty, owned. A qty above one is drawn over the row's art, as the grid draws it (not on a row
    with owned: false or basicsRow). A row with an image shows its card under a hovering pointer; peek: false on a row
@@ -21,7 +21,7 @@
   const priceLink = (url, value, cls, label = '') => `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener">${label}${DD.money(value)}</a>`;
 
   function typeCell(c) {
-    return (c.type_line || '').split(' // ').map(face => {
+    return DD.listType(c).split(' // ').map(face => {
       const [main, sub = ''] = face.split(' — ');
       const primary = main.split(/\s+/).reverse().find(w => TYPE_WORDS.includes(w));
       const mainHtml = primary ? `<span data-q="t:${primary.toLowerCase()}">${esc(main)}</span>` : esc(main);
@@ -41,13 +41,13 @@
     const phoneOnly = o.cols.some(col => col.key === 'qty' || col.key === 'step') ? 'q-phone' : '';
     const count = o.lead || c.owned === false || c.basicsRow ? '' : DD.count(c.qty, phoneOnly);
     const lead = o.lead ? o.lead(c) : o.compact ? '' : `<span class="thumb"><img src="${esc(img)}" alt="" loading="lazy">${count}</span>`;
-    const faces = c.name.split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
+    const faces = DD.listName(c).split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
     // A column that has nothing to say for a row adds no line.
     const unders = o.cols.filter(col => col.under).map(col => col.under(c, o)).filter(Boolean).map(h => `<span class="under u-tablet">${h}</span>`).join('');
     const name = o.href ? `<a class="nm" href="${esc(o.href(c))}">${faces}</a>` : `<span class="nm">${faces}</span>`;
     return `${lead}<span class="txt">
-      <span class="line1">${name}${o.compact ? count : ''}${o.tags ? o.tags(c) : ''}</span>
-      <span class="under u-phone">${o.phoneLine ? o.phoneLine(c) : esc(c.type_line)}</span>${unders}</span>`;
+      <span class="line1">${name}${DD.dfcMark(c)}${o.compact ? count : ''}${o.tags ? o.tags(c) : ''}</span>
+      <span class="under u-phone">${o.phoneLine ? o.phoneLine(c) : esc(DD.listType(c))}</span>${unders}</span>`;
   }
 
   // The columns every list has. w is the width in the grid; r: right-aligned; sort: the sort key
