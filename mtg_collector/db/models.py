@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 from collections import Counter
 from dataclasses import asdict, dataclass, field
+from datetime import date
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from mtg_collector.db import order_fields
@@ -1479,7 +1480,8 @@ class OrderRepository:
     #: What a caller may set on an order; id and created_at are the store's.
     EDITABLE_FIELDS = (
         "order_number", "source", "seller_name", "order_date", "subtotal",
-        "shipping", "tax", "total", "shipping_status", "estimated_delivery", "notes")
+        "shipping", "tax", "total", "shipping_status", "estimated_delivery", "notes",
+        "tracking_number", "tracking_url")
 
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
@@ -1580,8 +1582,16 @@ class OrderRepository:
         )
         return [self._row_to_order(row) for row in cursor]
 
-    def list_all(self, source: Optional[str] = None) -> List[Dict[str, Any]]:
-        """List all orders with card counts and ordered counts."""
+    def list_all(self, source: Optional[str] = None,
+                 order_numbers: Optional[List[str]] = None,
+                 pending: bool = False,
+                 since: Optional[str] = None) -> List[Dict[str, Any]]:
+        """List orders, newest first, with card counts and ordered counts.
+
+        Each filter given narrows the list: ``source``; ``order_numbers`` (any of);
+        ``pending`` (copies still on order); ``since`` (an ISO order date, on or after).
+        Raises ValueError for a ``since`` that is not an ISO date.
+        """
         query = """
             SELECT o.*, COUNT(c.id) as card_count,
                    SUM(CASE WHEN c.status = 'ordered' THEN 1 ELSE 0 END) as ordered_count
@@ -1589,11 +1599,20 @@ class OrderRepository:
             LEFT JOIN collection c ON c.order_id = o.id
             WHERE 1=1
         """
-        params = []
+        params: list = []
         if source:
             query += " AND o.source = ?"
             params.append(source)
-        query += " GROUP BY o.id ORDER BY o.created_at DESC"
+        if order_numbers is not None:
+            query += f" AND o.order_number IN ({','.join('?' * len(order_numbers))})"
+            params.extend(order_numbers)
+        if since:
+            query += " AND o.order_date >= ?"
+            params.append(date.fromisoformat(since).isoformat())
+        query += " GROUP BY o.id"
+        if pending:
+            query += " HAVING ordered_count > 0"
+        query += " ORDER BY o.created_at DESC"
 
         cursor = self.conn.execute(query, params)
         return [{**row, "seller_url": order_fields.order_link(row["source"], row["order_number"])}

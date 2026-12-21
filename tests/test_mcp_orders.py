@@ -240,6 +240,7 @@ def test_another_tenants_order_is_unknown(world, name, extra):
     ("create_order", {"lines": [{"qty": 1}]}),
     ("add_order_copies", {"id": 1, "lines": [{"printing_id": "x", "qty": 0}]}),
     ("receive_order", {"id": 1, "copy_ids": []}),
+    ("update_order", {"id": 1, "shipping_status": "Shipped With Tracking: AC092646"}),
 ])
 def test_bad_order_arguments_are_a_json_rpc_error(world, name, arguments):
     body = world.rpc("tools/call", {"name": name, "arguments": arguments})
@@ -327,3 +328,40 @@ def test_the_orders_page_cards_carry_what_a_card_list_shows(world):
     assert cards[0]["type_line"] == detail["type_line"]
     assert cards[0]["tcg_price"] == (
         None if detail["tcg_price"] is None else float(detail["tcg_price"]))
+
+
+def test_list_orders_filters_all_apply_and_match_the_api(world):
+    old = _order(world, order_number="A", source="tcgplayer", order_date="2026-12-01")
+    new = _order(world, order_number="B", source="tcgplayer", order_date="2026-12-10")
+    other = _order(world, order_number="C", source="cardkingdom", order_date="2026-12-12")
+    world.ok("receive_order", id=new["order"]["id"])
+
+    def numbers(**filters):
+        return sorted(o["order_number"] for o in world.ok("list_orders", **filters)["orders"])
+
+    assert numbers() == ["A", "B", "C"]
+    assert numbers(source="tcgplayer") == ["A", "B"]
+    assert numbers(order_numbers=["A", "C"]) == ["A", "C"]
+    assert numbers(pending=True) == ["A", "C"]
+    assert numbers(since="2026-12-10") == ["B", "C"]
+    assert numbers(source="tcgplayer", since="2026-12-10", pending=True) == []
+    assert numbers(source="cardkingdom", since="2026-12-10", pending=True) == ["C"]
+    api = world.api("GET", "/api/orders?source=tcgplayer&order_numbers=A,B&since=2026-12-02")
+    assert [o["order_number"] for o in api] == ["B"]
+    assert old and other
+
+
+def test_update_order_records_shipping_with_tracking_in_their_own_fields(world):
+    order_id = _order(world, source="tcgplayer")["order"]["id"]
+    order = world.ok("update_order", id=order_id, shipping_status="shipped",
+                     tracking_number="AC092646",
+                     tracking_url="https://tcgp.shipment.co/track/AC092646")["order"]
+    assert (order["shipping_status"], order["tracking_number"], order["tracking_url"]) == (
+        "shipped", "AC092646", "https://tcgp.shipment.co/track/AC092646")
+    assert world.ok("get_order", id=order_id)["order"] == order
+
+
+def test_update_order_refuses_a_delivery_that_is_not_an_iso_date(world):
+    order_id = _order(world)["order"]["id"]
+    assert "ISO date" in world.refused(
+        "update_order", id=order_id, estimated_delivery="December 24, 2026")
