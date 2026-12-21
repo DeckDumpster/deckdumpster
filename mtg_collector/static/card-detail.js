@@ -127,7 +127,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   function renderHero(p, face, two) {
     const image = face ? p.image_uri.replace('/front/', '/back/') : p.image_uri;
     $('hero').innerHTML = `${DD.frame(asFrame(p, image))}
-      ${two ? '<button type="button" class="btn btn-ghost flip" data-act="flip">↻ Flip</button>' : ''}
+      ${two ? DD.card.flipButton(CARD, face) : ''}
       <div class="cap"><div class="pset">${Q.set(p)}</div>
         ${p.flavor_name ? `<div class="pmeta">Printed as <i>${esc(p.flavor_name)}</i></div>` : ''}
         <div class="pmeta pline">${Q.setmark(p)}${Q.treatments(p)}</div>
