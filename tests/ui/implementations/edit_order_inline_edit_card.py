@@ -7,7 +7,7 @@ Changes a copy's condition and finish in its card sheet, then reloads.
 
 def steps(harness):
     # start_page: /orders/1 — auto-navigated by test runner.
-    card = ".trow[data-i]:has-text('Cathar Commando')"
+    card = ".trow[data-i]:has-text('Cathar Commando') .nm"
     harness.click_by_selector(card)
     harness.select_by_label(".sheet select[data-ed='condition']", "Lightly Played")
     harness.wait_for_text("Saved")
