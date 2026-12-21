@@ -1,0 +1,47 @@
+/* Order page: the mock behind shots/detail-*.png. Applied on top of the live page by detail-mock.js.
+
+   Hierarchy, top to bottom:
+     1. who: the seller (h1)
+     2. where and how much: source as the link out, order date, cards, money (one line)
+     3. where it is: one status line, coloured like the list's row marks (#931), with the
+        tracking link as an action, never the number
+     4. the rest (order number, tracking number, subtotal, shipping, tax, notes) folded into
+        "Order details", there to copy, never in the way */
+
+.ohead .stats a.src { color: var(--text); text-decoration: none; font-weight: var(--weight-strong); }
+.ohead .stats a.src::after, .ostatus a::after { content: " \2197"; color: var(--text-muted); font-weight: var(--weight); }
+@media (hover: hover) { .ohead .stats a.src:hover, .ostatus a:hover { text-decoration: underline; } }
+
+/* The status line. One state, one colour: on the way is accent, overdue danger, arrived ok,
+   not shipped and canceled muted. */
+.ostatus { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3);
+  padding: 0 var(--space-4) var(--space-3); font-size: var(--text-sm); color: var(--text-muted); }
+.ostatus .st { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: var(--weight-strong); }
+.ostatus .st i { width: 8px; height: 8px; border-radius: var(--radius-pill); background: var(--text-muted); }
+.ostatus.way  .st { color: var(--accent); }  .ostatus.way  .st i { background: var(--accent); }
+.ostatus.late .st { color: var(--danger); }  .ostatus.late .st i { background: var(--danger); }
+.ostatus.ok   .st { color: var(--ok); }      .ostatus.ok   .st i { background: var(--ok); }
+.ostatus a { color: var(--text); text-decoration: none; }
+
+/* Order details: folded by default. Ids are monospace and copyable. */
+.odetails { padding: 0 var(--space-4) var(--space-3); font-size: var(--text-sm); color: var(--text-muted); }
+.odetails summary { cursor: pointer; width: max-content; list-style: none; }
+.odetails summary::-webkit-details-marker { display: none; }
+.odetails summary::before { content: "\25B8  "; }
+.odetails[open] summary::before { content: "\25BE  "; }
+.odetails dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); margin: var(--space-2) 0 0; }
+.odetails dt { color: var(--text-muted); }
+.odetails dd { margin: 0; color: var(--text); }
+.odetails dd .num { font-family: var(--font-mono); }
+
+/* The table: no Standing column. Copies still on the way are marked rows (#917), and identical
+   copies (same printing, condition, finish and price) are one row with a Qty. Type is measured
+   over the whole order and the card name takes the 1fr. A double-faced card shows its front
+   face's type only; the card sheet has both. Price is "Now" (TCGplayer), with no CK line:
+   this page is about what was paid. */
+.trow.o-way { box-shadow: inset 3px 0 0 var(--accent); }
+.c-qty { text-align: right; }
+.c-qty .one { color: var(--text-muted); }
+
+/* Phone: the subline loses its standing word (the row mark carries it) and a merged row
+   shows "2 × $0.05" in the price slot. */
