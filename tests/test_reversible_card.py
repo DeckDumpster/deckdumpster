@@ -22,7 +22,14 @@ from mtg_collector.db import (
     get_connection,
     init_db,
 )
-from mtg_collector.services.bulk_import import ScryfallBulkClient, ensure_set_populated, resolve_reversible_oracle_id
+from mtg_collector.db.card_rules import card_rules
+from mtg_collector.db.models import Set
+from mtg_collector.services.bulk_import import (
+    ScryfallBulkClient,
+    cache_card_data,
+    ensure_set_populated,
+    resolve_reversible_oracle_id,
+)
 
 
 # -- Fixtures: synthetic reversible_card data matching Scryfall's shape --
@@ -234,6 +241,33 @@ class TestReversibleCardBulkImport:
         assert printing.oracle_id == REVERSIBLE_ORACLE_ID
         assert printing.set_code == "ecl"
         assert printing.collector_number == "347"
+
+    def test_an_import_stores_each_faces_stats(self, tmp_path):
+        battle = {**NORMAL_CARD_DATA, "layout": "transform", "card_faces": [
+            {"name": "Siege", "defense": "5"},
+            {"name": "Beast", "power": "4", "toughness": "4"},
+        ]}
+        conn = sqlite3.connect(tmp_path / "cards.sqlite")
+        conn.row_factory = sqlite3.Row
+        init_db(conn)
+        SetRepository(conn).upsert(Set(set_code=battle["set"], set_name="Imported"))
+        cache_card_data(ScryfallBulkClient(), CardRepository(conn), SetRepository(conn),
+                        PrintingRepository(conn), battle)
+        imported = card_rules(conn, [battle["id"]])[battle["id"]]
+        assert imported["defense"] == "5"
+        assert (imported["face1_power"], imported["face1_toughness"]) == ("4", "4")
+        assert "power" not in imported and "face1_defense" not in imported
+
+        # A database from before the columns gets the same values from raw_json.
+        for column in ("defense", "face1_power", "face1_toughness", "face1_loyalty",
+                       "face1_defense"):
+            conn.execute(f"ALTER TABLE printings DROP COLUMN {column}")
+        conn.execute("DELETE FROM schema_version")
+        conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (70, 'x')")
+        conn.commit()
+        init_db(conn)
+        assert card_rules(conn, [battle["id"]])[battle["id"]] == imported
+        conn.close()
 
     def test_normal_card_unaffected(self):
         """Normal cards with top-level oracle_id should work as before."""

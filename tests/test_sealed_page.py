@@ -171,7 +171,8 @@ def test_opening_the_last_unit_unticked_removes_the_entry_and_keeps_the_cards(pa
     _submit(page)
     assert [e for e in entries(db_path) if e[0] == "kit"] == []
     assert query(db_path, "SELECT COUNT(*) AS n FROM collection WHERE source = 'sealed_open'") == [{"n": 1}]
-    assert "Test Bundle" not in _names(page)
+    # The sheet closes before the page has read the list again.
+    expect(page.locator(".ctable .trow .nm", has_text="Test Bundle")).to_have_count(0)
 
 
 def test_a_product_of_unknown_kind_reads_other(page, db_path):  # noqa: F811

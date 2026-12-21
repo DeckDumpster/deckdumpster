@@ -11,6 +11,9 @@ import json
 
 from mtg_collector.search.keywords import RARITY_ORDER
 
+_STATS = tuple(face + stat for face in ("", "face1_")
+               for stat in ("power", "toughness", "loyalty", "defense"))
+
 #: A rarity's rank as SQL, NULL for one the order does not name.
 _RANK = "CASE other.rarity {} END".format(
     " ".join(f"WHEN '{rarity}' THEN {rank}" for rarity, rank in RARITY_ORDER.items()))
@@ -19,7 +22,8 @@ _RANK = "CASE other.rarity {} END".format(
 def card_rules(conn, printing_ids) -> dict[str, dict]:
     """{printing_id: rules fields and flavor text} for the ids that are printings.
 
-    ``power`` and ``toughness`` are absent when the card has none. ``min_rarity`` is the
+    ``power``, ``toughness``, ``loyalty`` and ``defense`` are the front face's and the
+    ``face1_`` ones the back face's, each absent when that face has none. ``min_rarity`` is the
     lowest rarity of any printing of the card in the catalog. ``flavor_text`` is the
     printing's own, as stored (a double-faced card's is its first face's), or None.
     One statement binding one
@@ -28,7 +32,8 @@ def card_rules(conn, printing_ids) -> dict[str, dict]:
     ids = list(printing_ids)
     rows = conn.execute(
         f"""
-        SELECT p.printing_id, p.power, p.toughness, p.flavor_text, p.raw_json,
+        SELECT p.printing_id, {", ".join(f"p.{stat}" for stat in _STATS)},
+               p.flavor_text, p.raw_json,
                card.oracle_text, card.keywords,
                (SELECT other.rarity FROM printings other
                 WHERE other.oracle_id = p.oracle_id AND {_RANK} IS NOT NULL
@@ -47,7 +52,7 @@ def card_rules(conn, printing_ids) -> dict[str, dict]:
             "min_rarity": row["min_rarity"],
             "flavor_text": row["flavor_text"] or None,
         }
-        for stat in ("power", "toughness"):
+        for stat in _STATS:
             if row[stat] is not None:
                 rules[stat] = row[stat]
         found[row["printing_id"]] = rules
