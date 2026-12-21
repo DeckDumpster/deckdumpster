@@ -23,6 +23,7 @@ from mtg_collector.db import (
     init_db,
 )
 from mtg_collector.db.card_rules import card_rules
+from mtg_collector.db.models import Set
 from mtg_collector.services.bulk_import import (
     ScryfallBulkClient,
     cache_card_data,
@@ -249,6 +250,7 @@ class TestReversibleCardBulkImport:
         conn = sqlite3.connect(tmp_path / "cards.sqlite")
         conn.row_factory = sqlite3.Row
         init_db(conn)
+        SetRepository(conn).upsert(Set(set_code=battle["set"], set_name="Imported"))
         cache_card_data(ScryfallBulkClient(), CardRepository(conn), SetRepository(conn),
                         PrintingRepository(conn), battle)
         rules = card_rules(conn, [battle["id"]])[battle["id"]]
