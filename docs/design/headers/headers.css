@@ -1,0 +1,15 @@
+/* Page headers: one shape for every page that is one thing (a deck, cube, binder, box, set,
+   order, batch, deck group, the deck builder, set value). The site bar already says which
+   section you are in (the nav item is current), so the header does not say it again: no
+   breadcrumb. The title is the thing's name; the line under it starts with what kind of thing
+   it is only where the section does not already say so (a cube's "Set cube", a deck's format).
+   On a phone the nav is behind ☰, so the bar names the current section beside the logo,
+   which is the cue the breadcrumb used to give there. Goes in components.css. */
+
+.phead .crumb { display: none; }
+
+.site .section { display: none; }
+@media (max-width: 599px) {
+  .site .section { display: inline; margin-left: var(--space-2); font-weight: var(--weight-strong);
+    color: var(--text); text-decoration: none; }
+}
