@@ -5,4 +5,4 @@
 #   pull_requests: []
 
 description: >
-  On a double-faced card's page, Flip shows the back face with its own name and type.
+  On a double-faced card's page, the flip button names the other face; tapping it shows that face with its own name and type.

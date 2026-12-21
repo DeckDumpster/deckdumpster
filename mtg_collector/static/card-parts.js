@@ -24,6 +24,7 @@
    menuItems(name, card, copies, copy, onSelect) and priceHistory(box, seg, H, state, options)
                                            are the sheet's parts, for a page about one card
    DD.card.treatTags(card)                 a tag per treatment the printing has
+   DD.card.flipButton(card, face)          a two-faced card's button to its other face; face is 0 or 1
    DD.card.finishPips(owned)               a pip per finish, owned as binderTile takes it
    DD.card.grid(cards)                     the grid of card images
    DD.card.binderTile(card)                art, finish pips, number, price; card.owned is
@@ -226,6 +227,15 @@
   // ── The card sheet: a short card page, the same wherever a card is tapped. ──
   const printing = card => `${card.set} ${card.cn}`;
 
+  // The button under a two-faced card's picture names the face it turns to, with that face's
+  // symbol. A reversible card has one name for both faces. A printing under a name of its own is
+  // named by its front alone, so the back's comes from oracle_name.
+  function flipButton(card, face) {
+    const [front, back] = card.name.split(' // ');
+    const other = face ? front : back ?? card.oracle_name?.split(' // ')[1] ?? front;
+    return `<button type="button" class="btn btn-ghost flip" data-act="flip" title="Show ${esc(other)}" aria-label="Show ${esc(other)}"><i class="ms ms-dfc-${face ? 'front' : 'back'}" aria-hidden="true"></i><span>${esc(other)}</span></button>`;
+  }
+
   function cardPane(card, ctx, copies, history, face, viewed) {
     const panel = viewed ? copyPanel(viewed) : '';
     const two = DD.TWO_FACED.includes(card.layout);
@@ -240,7 +250,7 @@
       <div class="ctitlebox"><div class="ctitle"><h2>${Q.name(faces[face] || faces[0])}</h2>${face ? '' : Q.cost(card.mana_cost)}</div>
         <div class="ctype">${Q.type(types[face] || types[0])}</div></div>
       <div class="side">${DD.frame({ ...card, name: faces[face] || faces[0], image, foil: 0 })}
-        ${two ? `<button type="button" class="btn btn-ghost flip" data-act="flip" title="Show ${esc(faces[face ? 0 : 1])}">↻ Flip</button>` : ''}
+        ${two ? flipButton(card, face) : ''}
         <div class="cap">${card.set_code ? `<div class="pset">${Q.set(card)}</div>
           <div class="pmeta pline">${Q.setmark(card)}${Q.treatments(card)}</div>` : ''}
           <div class="pmeta">${[Q.rarity(card.rarity), Q.artist(card.artist), fin].filter(Boolean).join(' · ')}</div>
@@ -418,5 +428,5 @@
     `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === currentId}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
       <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
 
-  DD.card = { Q, term, rules, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, buyRow, treatTags, finishPips, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  DD.card = { Q, term, rules, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, buyRow, treatTags, finishPips, flipButton, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();
