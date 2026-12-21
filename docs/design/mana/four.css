@@ -1,0 +1,7 @@
+/* Mana symbols: the {4} as printed. mana-font centres the 4's bounding box in the circle, but
+   the printed card sets it left of centre (its heavy stem is on the right) and its box sits on
+   the circle's centre line, where mana-font's sits 1.6% below it. Measured on Aberrant Return
+   (ECC 27) with measure-scan.js: card box -2.9% / 0.0%, mana-font 0.0% / +1.6% of the circle.
+   Goes in components.css, after .ms-cost. 1.3em is the circle, so 1% of it is 0.013em. */
+
+.ms-cost.ms-4::before { position: relative; left: -0.04em; top: -0.02em; }
