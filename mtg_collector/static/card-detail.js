@@ -12,7 +12,6 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const PRINTINGS_SHOWN = 10;   // printings listed before "Show all"
   const HELD = ['owned', 'ordered', 'listed'];
   const ACTIVE = ['owned', 'listed'];   // what can be placed, refinished and reprinted
-  const TWO_FACED = ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token'];
   const PLACES = { deck: 'decks', binder: 'binders', box: 'boxes' };
   // [series key, its name, its short name, colour]
   const SERIES = [['tcgplayer_normal', 'TCGplayer market', 'TCG', 1], ['cardkingdom_buylist_normal', 'Card Kingdom buys at', 'CK buys', 2],
@@ -109,7 +108,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   }
 
   function render() {
-    const p = inView(), two = TWO_FACED.includes(p.layout);
+    const p = inView(), two = DD.TWO_FACED.includes(p.layout);
     const face = two ? S.face : 0;
     const pick = (text, separator) => (two ? (text || '').split(separator)[face] ?? '' : text || '');
     const name = two ? pick(CARD.name, ' // ') : CARD.name;

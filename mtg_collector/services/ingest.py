@@ -211,6 +211,7 @@ def resolve_csv(conn, data: dict) -> dict:
                 "quantity": qty,
                 "printing_id": printing_id,
                 "image_uri": printing.image_uri or "" if printing else "",
+                "layout": printing.layout if printing else None,
                 "resolved": True,
                 "error": None,
                 "raw": row.get("raw", {}),
@@ -288,6 +289,7 @@ def printing_fields(conn, printing_id: str) -> dict:
         "set_name": SetRepository(conn).get(printing.set_code).set_name,
         "collector_number": printing.collector_number,
         "image_uri": printing.image_uri or "",
+        "layout": printing.layout,
     }
 
 
@@ -307,6 +309,7 @@ def _correct_order_lines(conn, resolved: list[ResolvedOrder], corrections: list[
         fields = printing_fields(conn, correction["printing_id"])
         item.printing_id, item.error = fields["printing_id"], None
         item.card_name, item.image_uri = fields["name"], fields["image_uri"]
+        item.layout = fields["layout"]
         item.set_code = fields["set_code"]
         item.collector_number = fields["collector_number"]
 
@@ -411,6 +414,7 @@ def resolve_order_data(conn, orders: list[dict], corrections: list[dict] = ()) -
                     "collector_number": item.collector_number,
                     "printing_id": item.printing_id,
                     "image_uri": item.image_uri,
+                    "layout": item.layout,
                     "condition": item.parsed.condition,
                     "foil": item.parsed.foil,
                     "quantity": item.parsed.quantity,
@@ -576,6 +580,7 @@ def resolve_ids(conn, data: dict) -> dict:
             "foil": e.get("foil", False),
             "printing_id": card_data["id"],
             "card_name": card_data.get("name", "Unknown"),
+            "layout": card_data.get("layout"),
             "image_uri": image_uris.get("normal", image_uris.get("small", "")),
             "actual_rarity": actual_rarity,
             "rarity_mismatch": rarity not in (None, "promo", "token") and actual_rarity != rarity,

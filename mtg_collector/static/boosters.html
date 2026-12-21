@@ -279,7 +279,7 @@ function togglePick(c) {
 function picksPanel() {
   const sum = total(picks);
   return `<aside class="picks"><h2>Picks <span class="muted num" id="pick-count">${picks.length}</span>${sum ? `<span class="end num" id="pick-total">${money(sum)}</span>` : ''}</h2>
-    ${picks.length ? picks.map((c, i) => `<div class="pick"><img src="${esc(c.image_uri.replace('/normal/', '/small/'))}" alt=""><span>${esc(c.name)}<small>${esc(c.set_code.toUpperCase())} #${esc(c.collector_number)}${c.foil ? ' · foil' : ''}</small></span><span class="num muted">${price(c) ? money(price(c).value) : ''}</span><button type="button" class="x" data-unpick="${i}" aria-label="Remove ${esc(c.name)}">✕</button></div>`).join('')
+    ${picks.length ? picks.map((c, i) => `<div class="pick"><img src="${esc(c.image_uri.replace('/normal/', '/small/'))}" alt=""><span>${DD.cardName(c)}<small>${esc(c.set_code.toUpperCase())} #${esc(c.collector_number)}${c.foil ? ' · foil' : ''}</small></span><span class="num muted">${price(c) ? money(price(c).value) : ''}</span><button type="button" class="x" data-unpick="${i}" aria-label="Remove ${esc(c.name)}">✕</button></div>`).join('')
       + '<div class="acts"><button type="button" class="btn" data-act="copypicks">Copy</button><button type="button" class="btn btn-ghost" data-act="clearpicks">Clear all</button></div>'
       : '<p class="none">Tap a card face up to pick it. Picks are kept on this device until you clear them.</p>'}</aside>`;
 }

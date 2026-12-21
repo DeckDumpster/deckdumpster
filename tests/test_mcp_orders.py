@@ -52,6 +52,8 @@ def test_create_order_adds_ordered_copies_that_the_orders_page_lists(world):
     (listed,) = world.api("GET", "/api/orders")
     assert (listed["id"], listed["card_count"], listed["ordered_count"]) == (order_id, 3, 3)
     assert world.ok("list_orders") == {"orders": [listed]}
+    # The order page's card list says which cards have a back.
+    assert all("layout" in c for c in world.api("GET", f"/api/orders/{order_id}/cards"))
 
 
 @pytest.mark.parametrize("line,message", [

@@ -1624,7 +1624,7 @@ class OrderRepository:
             f"""
             SELECT c.*, card.name, card.type_line, card.cmc,
                    COALESCE(NULLIF(card.mana_cost, ''), p.face0_mana_cost, '') AS mana_cost,
-                   p.set_code, p.collector_number, p.rarity, p.image_uri, s.set_name,
+                   p.set_code, p.collector_number, p.rarity, p.image_uri, p.layout, s.set_name,
                    {_COPY_ENRICH_COLUMNS}
             FROM collection c
             JOIN printings p ON c.printing_id = p.printing_id
@@ -1873,7 +1873,10 @@ class WishlistRepository:
                 w.id, w.oracle_id, w.printing_id, w.max_price,
                 w.priority, w.notes, w.added_at, w.source, w.fulfilled_at,
                 card.name, card.type_line, card.mana_cost,
-                p.set_code, p.collector_number, p.image_uri
+                p.set_code, p.collector_number, p.image_uri,
+                -- An entry for any printing takes the card's layout from one that isn't reversible.
+                COALESCE(p.layout, (SELECT a.layout FROM printings a WHERE a.oracle_id = w.oracle_id
+                                     ORDER BY a.layout = 'reversible_card' LIMIT 1)) AS layout
             FROM wishlist w
             JOIN cards card ON w.oracle_id = card.oracle_id
             LEFT JOIN printings p ON w.printing_id = p.printing_id
@@ -3606,7 +3609,7 @@ class DeckRepository:
     def get_expected_cards(self, deck_id: int) -> List[Dict]:
         """Return the expected card list with card names joined via printing."""
         rows = self.conn.execute(
-            "SELECT e.printing_id, p.oracle_id, c.name, p.set_code, p.collector_number, "
+            "SELECT e.printing_id, p.oracle_id, c.name, p.layout, p.set_code, p.collector_number, "
             "e.zone, e.quantity, e.finish "
             "FROM deck_expected_cards e "
             "JOIN printings p ON e.printing_id = p.printing_id "
@@ -3821,7 +3824,7 @@ class DeckRepository:
         Returns {present, missing, extra} with location info for missing cards.
         """
         expected = self.conn.execute(
-            "SELECT p.oracle_id, c.name, e.zone, e.quantity "
+            "SELECT p.oracle_id, c.name, p.layout, e.zone, e.quantity "
             "FROM deck_expected_cards e "
             "JOIN printings p ON e.printing_id = p.printing_id "
             "JOIN cards c ON p.oracle_id = c.oracle_id "
@@ -3831,7 +3834,7 @@ class DeckRepository:
 
         # Count actual cards by oracle_id+zone in this deck
         actual_rows = self.conn.execute(
-            "SELECT p.oracle_id, card.name, dc.zone AS deck_zone, COUNT(*) as qty "
+            "SELECT p.oracle_id, card.name, p.layout, dc.zone AS deck_zone, COUNT(*) as qty "
             "FROM deck_cards dc "
             "JOIN printings p ON dc.printing_id = p.printing_id "
             "JOIN cards card ON p.oracle_id = card.oracle_id "
@@ -3855,7 +3858,7 @@ class DeckRepository:
             expected_keys.add(key)
             actual_qty = actual_map.get(key, 0)
             entry = {
-                "oracle_id": r["oracle_id"], "name": r["name"],
+                "oracle_id": r["oracle_id"], "name": r["name"], "layout": r["layout"],
                 "zone": r["zone"], "expected_qty": r["quantity"],
                 "actual_qty": actual_qty,
             }
@@ -3885,7 +3888,7 @@ class DeckRepository:
             key = f"{r['oracle_id']}|{r['deck_zone']}"
             if key not in expected_keys:
                 extra.append({
-                    "oracle_id": r["oracle_id"], "name": r["name"],
+                    "oracle_id": r["oracle_id"], "name": r["name"], "layout": r["layout"],
                     "zone": r["deck_zone"], "actual_qty": r["qty"],
                 })
 
@@ -4915,7 +4918,7 @@ class BatchRepository:
     def get_cards(self, batch_id: int) -> List[Dict[str, Any]]:
         cursor = self.conn.execute(
             f"""SELECT c.id, c.printing_id, c.finish, c.condition, c.status,
-                      p.set_code, p.collector_number, p.rarity, p.image_uri,
+                      p.set_code, p.collector_number, p.rarity, p.image_uri, p.layout,
                       card.name, card.type_line, card.mana_cost, card.cmc, card.colors,
                       s.set_name,
                       COALESCE(
