@@ -201,7 +201,7 @@ def test_clearing_a_set_search_drops_it_from_the_address(browser_page):
 
 
 def test_an_order_with_no_cards_offers_to_add_one(browser_page):
-    browser_page.route("**/api/orders/1", lambda route: route.fulfill(json={"id": 1, "seller_name": "S"}))
+    browser_page.route("**/api/orders/1", lambda route: route.fulfill(json={"id": 1, "seller_name": "S", "created_at": "2026-01-01T00:00:00Z"}))
     browser_page.route("**/api/orders/1/cards", lambda route: route.fulfill(json=[]))
     browser_page.goto("/orders/1")
     browser_page.locator(".empty", has_text="No cards on this order yet.").locator("button").click()

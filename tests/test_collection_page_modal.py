@@ -82,7 +82,7 @@ def _fulfill(route):
     elif path == "/api/collection/copies":
         out = [COPY]
     elif path == "/api/orders/1":
-        out = {"id": 1}
+        out = {"id": 1, "created_at": "2026-01-01T00:00:00Z"}
     elif path == "/api/orders/1/cards":
         out = [{**CARD, "id": 5, "status": "owned", "condition": "Near Mint"}]
     elif path == "/api/card/by-set-cn":
