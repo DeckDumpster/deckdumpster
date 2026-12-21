@@ -57,6 +57,22 @@ esac
 export INSTANCE="${INSTANCE:-ci-test}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export UV_CACHE_DIR="${UV_CACHE_DIR:-.uv-cache}"
+# Per-phase wall times, one JSON line each: {"tier","outcome","seconds"}. The Spira host
+# reads ci-timings/tiers.jsonl from the artifact (sp-hdwmf7). Written on red phases too.
+CI_TIMINGS_DIR="${CI_TIMINGS_DIR:-$PWD/ci-timings}"
+mkdir -p "$CI_TIMINGS_DIR"
+_record_phase() {
+    printf '{"tier":"%s","outcome":"%s","seconds":%s}\n' "$1" "$2" "$3" >> "$CI_TIMINGS_DIR/tiers.jsonl"
+}
+# phase NAME CMD...: run CMD, record its wall time and outcome, return its status.
+phase() {
+    local name="$1" rc=0 t0=$SECONDS
+    shift
+    "$@" || rc=$?
+    _record_phase "$name" "$([ "$rc" -eq 0 ] && echo pass || echo fail)" "$((SECONDS - t0))"
+    return "$rc"
+}
+
 # Where runner-deps.sh's `nix profile install` puts mcp-conformance.
 export PATH="$PATH:$HOME/.nix-profile/bin"
 
@@ -79,6 +95,7 @@ mtgc_store_activate
 # that failed anywhere still cleaned up. A trap is that, and it also covers a
 # hand-run interrupted partway.
 GATE_PROBE_FILE=""
+GATE_PIDS=()
 UNIT_PID=""
 UNIT_LOG=""
 AUTH_DIR=""
@@ -92,6 +109,7 @@ _ci_cleanup() {
         kill "$UNIT_PID" 2>/dev/null || true
     fi
     [ -z "${UNIT_LOG:-}" ] || rm -f "$UNIT_LOG"
+    for _p in "${GATE_PIDS[@]:-}"; do [ -z "$_p" ] || kill "$_p" 2>/dev/null || true; done
     [ -z "${AUTH_DIR:-}" ] || rm -rf "$AUTH_DIR"
 }
 trap _ci_cleanup EXIT
@@ -130,7 +148,7 @@ echo "==> Tiers: ${DECKDUMP_CI_TIERS}"
 # It checks; it does not install. Installing needs sudo, and a test script that
 # quietly apt-installs on someone's laptop is worse than the gap it closes.
 echo "==> Runner dependencies"
-bash deploy/runner-deps.sh --check
+phase runner-deps bash deploy/runner-deps.sh --check
 
 # Before the job writes several gigabytes: is there room? A run that fills the
 # disk does not fail as a disk error -- at 697M free a cargo link reported
@@ -170,18 +188,18 @@ if _needs_container; then
 fi
 
 echo "==> Install dependencies"
-uv sync
+phase uv-sync uv sync
 
 # rapidocr fetches the English model on first use and does not checksum a fresh
 # download, so fetch and verify before a test can be charged with a bad one.
 if _has_tier unit; then
     echo "==> OCR models"
-    uv run python deploy/ocr_model.py
+    phase ocr-models uv run python deploy/ocr_model.py
 fi
 
 if _needs_browser; then
     echo "==> Install Playwright browser"
-    uv run shot-scraper install
+    phase playwright-install uv run shot-scraper install
 fi
 
 # 127.0.0.1, NEVER localhost. `podman port` reports `0.0.0.0:<port>` -- an IPv4
@@ -264,8 +282,6 @@ wait_for_server() {
 
 # Per-test timings the workflow uploads as an artifact whether the run passes or fails.
 # One progress file per tier (tests/conftest.py adds the xdist worker suffix).
-CI_TIMINGS_DIR="${CI_TIMINGS_DIR:-$PWD/ci-timings}"
-mkdir -p "$CI_TIMINGS_DIR"
 
 # Evidence that outlives the run (sp-undk0p). PR 445's gate sat 110 minutes on an idle VM,
 # was cancelled, and left no log, no timings and no annotations, so the batch could not be
@@ -348,7 +364,7 @@ _capture_evidence() {
 # `timeout` leads its own process group and signals all of it, so a hung pytest, its xdist
 # workers and any child holding the pipe to `tee` all die together; -k escalates to KILL.
 run_tier() {
-    local tier="$1" rc=0 f limit log
+    local tier="$1" rc=0 f limit log t0=$SECONDS
     shift
     limit="$(tier_timeout "$tier")"
     log="$CI_EVIDENCE_DIR/${tier}.log"
@@ -359,6 +375,7 @@ run_tier() {
         [ -e "$f" ] || continue
         cp "$f" "$CI_TIMINGS_DIR/${tier}-$(basename "$f")"
     done
+    _record_phase "$tier" "$([ "$rc" -eq 0 ] && echo pass || echo fail)" "$((SECONDS - t0))"
     if [ "$rc" -ne 0 ]; then
         _capture_evidence "$tier" "$rc" "$log" "$limit"
     fi
@@ -393,7 +410,7 @@ if _needs_container; then
     echo "==> Build and start test container (container-store isolation gate)"
     # This instance holds no Anthropic key: its demo photos, read while setup.sh
     # loads them, and the integration tier's uploads need the offline fake agent.
-    MTGC_FAKE_AGENT=1 bash deploy/store-isolation-gate.sh --keep "$GATE_PROBE_FILE" "$INSTANCE"
+    MTGC_FAKE_AGENT=1 phase container-build bash deploy/store-isolation-gate.sh --keep "$GATE_PROBE_FILE" "$INSTANCE"
     # Everything below talks to the instance in the probe store it was built in.
     # adopt only names the store; activate puts the podman shim on PATH, which is
     # what makes `podman port/ps/logs` below look there and not in the default store.
@@ -401,12 +418,12 @@ if _needs_container; then
     mtgc_store_activate
 
     echo "==> Wait for server"
-    wait_for_server
+    phase wait-for-server wait_for_server
 fi
 
 if _has_tier lint; then
     echo "==> Lint"
-    uv run ruff check mtg_collector/
+    phase lint uv run ruff check mtg_collector/
 fi
 
 join_unit_tier
@@ -416,20 +433,53 @@ if _has_tier integration; then
     run_tier integration uv run pytest tests/integration/ --durations=50 --instance "$INSTANCE"
 fi
 
+# The two gates below start their own containers and volumes and only read the built image
+# (and, for handles.sh's last check, the standing instance), so they run beside the UI tier
+# rather than after the integration tier. Output is replayed at the join.
+GATE_LOGS=()
+start_gate() {
+    local name="$1" log
+    shift
+    log="$(mktemp)"
+    phase "$name" "$@" >"$log" 2>&1 &
+    GATE_PIDS+=("$!")
+    GATE_LOGS+=("$log")
+}
+
+join_gates() {
+    local i rc=0 grc
+    for i in "${!GATE_PIDS[@]}"; do
+        grc=0
+        wait "${GATE_PIDS[$i]}" || grc=$?
+        echo "==> Gate output"
+        cat "${GATE_LOGS[$i]}"
+        rm -f "${GATE_LOGS[$i]}"
+        [ "$grc" -eq 0 ] || { echo "==> Gate FAILED (exit $grc)" >&2; rc=$grc; }
+    done
+    GATE_PIDS=()
+    return "$rc"
+}
+
 if _has_tier integration; then
     # The multi-tenant front door against a real container and a real JWKS
     # server (sp-0knuwi). The pytest half of the isolation gate,
     # tests/test_isolation_gate.py, runs in the unit tier above.
-    echo "==> Isolation gate: handles.sh"
-    bash deploy/handles.sh
+    echo "==> Isolation gate: handles.sh (background, joined after ui)"
+    start_gate handles bash deploy/handles.sh
 
     # The tenant zone's governance against a MinIO standing in for the bucket
     # (lakehouse bead 10): every claim seen green and red.
-    echo "==> Tenant-zone governance gate: tests/lake/tenant_zone.sh"
-    bash tests/lake/tenant_zone.sh
+    echo "==> Tenant-zone governance gate: tests/lake/tenant_zone.sh (background)"
+    start_gate tenant-zone bash tests/lake/tenant_zone.sh
 fi
 
+UI_RC=0
 if _has_tier ui; then
     echo "==> Run UI scenario tests"
-    run_tier ui uv run pytest tests/ui/ --durations=50 --instance "$INSTANCE"
+    run_tier ui uv run pytest tests/ui/ --durations=50 --instance "$INSTANCE" || UI_RC=$?
 fi
+
+GATES_RC=0
+join_gates || GATES_RC=$?
+[ "$UI_RC" -eq 0 ] || exit "$UI_RC"
+exit "$GATES_RC"

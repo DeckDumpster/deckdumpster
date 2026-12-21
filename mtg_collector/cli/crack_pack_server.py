@@ -2572,7 +2572,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json({"error": "Not found"}, 404)
         elif path == "/api/orders":
-            self._api_orders_list()
+            self._api_orders_list(params)
         elif path.startswith("/api/orders/") and path.endswith("/cards"):
             oid = path[len("/api/orders/"):-len("/cards")]
             self._api_order_cards(int(oid))
@@ -4664,15 +4664,25 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     # ── Order API endpoints ──
 
-    def _api_orders_list(self):
-        """List all orders with card counts."""
+    def _api_orders_list(self, params: dict):
+        """List orders with card counts: all, or those the query's filters keep."""
         from mtg_collector.db.models import OrderRepository
         from mtg_collector.db.schema import init_db
         conn = self._get_conn()
         init_db(conn)
         repo = OrderRepository(conn)
-        orders = repo.list_all()
-        conn.close()
+        numbers = [n for v in params.get("order_numbers", []) for n in v.split(",") if n]
+        try:
+            orders = repo.list_all(
+                source=params.get("source", [None])[0],
+                order_numbers=numbers or None,
+                pending=params.get("pending", [""])[0].lower() in ("1", "true"),
+                since=params.get("since", [None])[0])
+        except ValueError:
+            self._send_json({"error": "since must be an ISO date, YYYY-MM-DD"}, 400)
+            return
+        finally:
+            conn.close()
         self._send_json(orders)
 
     def _api_order_cards(self, order_id: int):

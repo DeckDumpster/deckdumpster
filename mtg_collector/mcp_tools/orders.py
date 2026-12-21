@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from datetime import date
 
 from mtg_collector.db.models import (
     CubeRepository,
@@ -15,6 +16,7 @@ from mtg_collector.mcp_server import (
     _NULLABLE_NUMBER,
     _NULLABLE_STRING,
     _STRING,
+    _STRING_LIST,
     Refusal,
     ToolSpec,
     _object,
@@ -71,7 +73,13 @@ def _add_lines(conn, order_id: int, args: dict) -> None:
 
 def _list_orders(tenant: _Tenant, args: dict) -> dict:
     with tenant.transaction() as conn:
-        return {"orders": OrderRepository(conn).list_all()}
+        try:
+            orders = OrderRepository(conn).list_all(
+                source=args.get("source"), order_numbers=args.get("order_numbers"),
+                pending=bool(args.get("pending")), since=args.get("since"))
+        except ValueError:
+            raise Refusal("since must be an ISO date, YYYY-MM-DD") from None
+        return {"orders": orders}
 
 
 def _get_order(tenant: _Tenant, args: dict) -> dict:
@@ -97,8 +105,14 @@ def _create_order(tenant: _Tenant, args: dict) -> dict:
 
 
 def _prepare_update_order(args: dict) -> dict:
-    return _refuse_unknown_keys(
-        args, "update_order", ("id", *OrderRepository.EDITABLE_FIELDS))
+    _refuse_unknown_keys(args, "update_order", ("id", *OrderRepository.EDITABLE_FIELDS))
+    delivery = args.get("estimated_delivery")
+    if delivery:
+        try:
+            date.fromisoformat(delivery)
+        except (TypeError, ValueError):
+            raise Refusal("estimated_delivery must be an ISO date, YYYY-MM-DD, or empty") from None
+    return args
 
 
 def _update_order(tenant: _Tenant, args: dict) -> dict:
@@ -180,9 +194,15 @@ _ORDER_CUBE_HELP = (
 TOOLS = (
     ToolSpec(
         "list_orders",
-        "Every order, newest first, as the Orders page lists them: its fields, card_count "
-        "and ordered_count (how many of its copies have not arrived).",
-        _object(), _list_orders),
+        "Orders, newest first, as the Orders page lists them: its fields, card_count "
+        "and ordered_count (how many of its copies have not arrived). With no filters, "
+        "every order; filters given together all apply.",
+        _object({
+            "source": _STRING,
+            "order_numbers": _STRING_LIST,
+            "pending": {"type": "boolean"},
+            "since": {**_STRING, "description": "ISO date; orders dated on or after it"},
+        }), _list_orders),
     ToolSpec(
         "get_order",
         "One order: its fields under order, and under copies every copy on it, each with "
@@ -198,7 +218,10 @@ TOOLS = (
     ToolSpec(
         "update_order",
         "Change an order's fields. Partial: an absent key is left unchanged, and null (or "
-        "an empty string, for a text field) clears it. The copies are untouched, except that "
+        "an empty string, for a text field) clears it. shipping_status is not_confirmed, "
+        "shipped or canceled; tracking_number and tracking_url are separate fields (\"Shipped "
+        "With Tracking: AC092646\" is shipped with tracking_number AC092646); "
+        "estimated_delivery is an ISO date. The copies are untouched, except that "
         "shipping_status canceled cancels the order: its copies still on order are released "
         "(received copies stay) and the order is kept. Returns what get_order returns.",
         _object({"id": _ID, **_ORDER_PROPERTIES}, ("id",)),
