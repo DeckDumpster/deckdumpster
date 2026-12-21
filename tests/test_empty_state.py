@@ -8,7 +8,7 @@ the helper runs in Chromium, as `test_sets_page.py` runs shared.js.
 import re
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from tests.test_page_header import PATHS, STATIC, _get, server  # noqa: F401
 from tests.viewport import resize
@@ -844,11 +844,33 @@ def test_a_two_faced_card_flips_and_a_wished_card_offers_to_leave_the_wishlist(g
     assert sheet.locator(".rules .ms-gup").count() == 1
     assert "cheap" in sheet.locator(".lists").inner_text()
     page.click("[data-act=wl-remove]")
+    flip = sheet.locator(".flip")
+
+    def shows(name, glyph):
+        expect(flip).to_have_text(name)
+        expect(flip).to_have_accessible_name(f"Show {name}")
+        expect(flip).to_have_attribute("title", f"Show {name}")
+        expect(flip.locator(f".ms-dfc-{glyph}")).to_have_count(1)
+
+    shows("Back", "back")
     page.click("[data-act=flip]")
+    shows("Front", "front")
     assert sheet.locator(".ctitle h2").inner_text() == "Back"
     assert "/back/" in sheet.locator(".side img").get_attribute("src")
     assert sheet.locator(".rules .ms-tap").count() == 1
     assert page.evaluate("window.acts") == ["wl-remove"]
+    page.click("[data-act=flip]")
+    shows("Back", "back")
+
+    # One name for both faces; and a printing's own name, which is its front's only.
+    for card, front, back in (
+            ({"name": "Twin", "layout": "reversible_card"}, "Twin", "Twin"),
+            ({"name": "Own Name", "oracle_name": "Front // Back", "layout": "transform"}, "Own Name", "Back")):
+        page.keyboard.press("Escape")
+        page.evaluate("card => DD.card.sheet.open({set: 'ISD', set_code: 'isd', cn: '1', image_uri: '', ...card}, {})", card)
+        shows(back, "back")
+        page.click("[data-act=flip]")
+        shows(front, "front")
 
 
 def test_a_price_range_narrows_the_history(gallery):

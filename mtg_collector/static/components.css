@@ -453,6 +453,10 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .cardsheet .side { grid-area: side; align-self: start; }
 .cardsheet .copyrow { padding-left: var(--space-3); }
 .cardsheet .side .flip { margin-top: var(--space-2); width: 100%; }
+/* The flip button, in the sheet and on the card page: a long name is cut, the symbol never is. */
+.flip { padding: 0 var(--space-1); }
+.flip .ms { flex: none; font-size: var(--text-md); }
+.flip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cardsheet .side .cap { margin-top: var(--space-3); }
 .cardsheet .side .pset { font-weight: var(--weight-strong); }
 .cardsheet .side .pmeta { color: var(--text-muted); font-size: var(--text-xs); margin-top: var(--space-1); }
