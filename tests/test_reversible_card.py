@@ -253,11 +253,21 @@ class TestReversibleCardBulkImport:
         SetRepository(conn).upsert(Set(set_code=battle["set"], set_name="Imported"))
         cache_card_data(ScryfallBulkClient(), CardRepository(conn), SetRepository(conn),
                         PrintingRepository(conn), battle)
-        rules = card_rules(conn, [battle["id"]])[battle["id"]]
+        imported = card_rules(conn, [battle["id"]])[battle["id"]]
+        assert imported["defense"] == "5"
+        assert (imported["face1_power"], imported["face1_toughness"]) == ("4", "4")
+        assert "power" not in imported and "face1_defense" not in imported
+
+        # A database from before the columns gets the same values from raw_json.
+        for column in ("defense", "face1_power", "face1_toughness", "face1_loyalty",
+                       "face1_defense"):
+            conn.execute(f"ALTER TABLE printings DROP COLUMN {column}")
+        conn.execute("DELETE FROM schema_version")
+        conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (70, 'x')")
+        conn.commit()
+        init_db(conn)
+        assert card_rules(conn, [battle["id"]])[battle["id"]] == imported
         conn.close()
-        assert rules["defense"] == "5"
-        assert (rules["face1_power"], rules["face1_toughness"]) == ("4", "4")
-        assert "power" not in rules and "face1_defense" not in rules
 
     def test_normal_card_unaffected(self):
         """Normal cards with top-level oracle_id should work as before."""
