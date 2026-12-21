@@ -239,9 +239,18 @@ def test_a_double_faced_card_carries_the_text_of_both_faces(world):
     assert front != back
     assert card["oracle_text"] == f"{front}\n//\n{back}"
     assert card["power"] == "4"
+    assert not {"face1_power", "face1_toughness"} & set(card)  # the back is a land
     instant = world.ok("get_card", set="FDN", collector_number="188")
     assert instant["type_line"] == "Instant" and instant["oracle_text"]
     assert not {"power", "toughness"} & set(instant)
+
+
+def test_each_face_carries_its_own_stats(world):
+    card = world.ok("get_card", set="FIN", collector_number="398")
+    assert (card["power"], card["toughness"]) == ("4", "5")
+    assert (card["face1_power"], card["face1_toughness"]) == ("5", "7")
+    walker = world.ok("get_card", set="MH3", collector_number="237")
+    assert walker["face1_loyalty"] == "3" and "loyalty" not in walker
 
 
 def test_a_reversible_cards_repeated_face_text_is_given_once(world):
@@ -287,7 +296,7 @@ def test_every_card_object_carries_the_rules_fields(world):
 def test_the_tool_descriptions_name_the_rules_fields(world):
     tools = {t["name"]: t["description"] for t in world.rpc("tools/list")["result"]["tools"]}
     for name in ("search_cards", "get_card"):
-        for field in RULES_FIELDS:
+        for field in (*RULES_FIELDS, "loyalty", "defense", "face1_power", "face1_loyalty"):
             assert field in tools[name], (name, field)
     assert "line holding //" in tools["get_deck"]
 

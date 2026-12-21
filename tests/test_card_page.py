@@ -225,3 +225,28 @@ def test_a_selected_copy_opens_a_panel_that_escape_and_close_clear(page, db_path
     page.locator("#copies .copyrow").first.locator(".cond").click()
     page.locator("[data-panel-close]").click()
     expect(page.locator(".copypanel")).to_have_count(0)
+
+
+def test_flipping_shows_each_faces_own_stats_on_the_page_and_in_the_modal(page, db_path, two_printings):  # noqa: F811
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE cards SET name = 'Siege // Walker', type_line = 'Battle // Planeswalker' "
+                 "WHERE name = ?", (two_printings,))
+    conn.execute("UPDATE printings SET layout = 'transform', image_uri = 'https://img.test/front/a.jpg', "
+                 "defense = '5', face1_loyalty = '3'")
+    conn.commit()
+    conn.close()
+
+    def both_faces(face_text, flip):
+        expect(face_text).to_contain_text("Defense 5")
+        expect(face_text).not_to_contain_text("Loyalty")
+        flip.click()
+        expect(face_text).to_contain_text("Loyalty 3")
+        expect(face_text).not_to_contain_text("Defense")
+
+    page.goto(f"{ORIGIN}/card/tst/1")
+    both_faces(page.locator("#type"), page.locator('.hero [data-act="flip"]'))
+
+    page.goto(f"{ORIGIN}/collection")
+    page.locator("#vtbody .trow .nm", has_text="Siege").first.click()
+    sheet = page.locator(".cardsheet")
+    both_faces(sheet.locator(".oracle"), sheet.locator('[data-act="flip"]'))
