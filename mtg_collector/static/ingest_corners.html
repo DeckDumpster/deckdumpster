@@ -10,6 +10,7 @@
 <script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
 <link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
 <link rel="stylesheet" href="/static/components.css">
 <style>
 /* Page layout only, in tokens; every part is components.css's. */
@@ -221,7 +222,7 @@ function noteHtml(r) {
 function rowHtml(c, i) {
   return `<div class="rrow${c.fixed ? ' fixed' : ''}${c === S.read.refused ? ' refused' : ''}" data-r="${i}">
     <span class="thumb"><img src="${esc(c.image_uri || '/static/card_back.jpeg')}" alt="${esc(c.name)}" loading="lazy"></span>
-    <span class="who"><span class="nm">${esc(c.name)}</span><span class="sub">${DD.setmark({ set: c.set_code.toUpperCase(), cn: c.collector_number, rarity: c.rarity })}<button class="fix" data-fix="${i}">Wrong card?</button></span></span>
+    <span class="who">${DD.cardName(c)}<span class="sub">${DD.setmark({ set: c.set_code.toUpperCase(), cn: c.collector_number, rarity: c.rarity })}<button class="fix" data-fix="${i}">Wrong card?</button></span></span>
     <span class="ctl"><span class="seg" role="group" aria-label="Finish"><button data-finish="nonfoil" aria-pressed="${!c.foil}">Non-foil</button><button data-finish="foil" aria-pressed="${!!c.foil}">Foil</button></span>
     <select class="select" data-cond aria-label="Condition">${CONDS.map(([v, short]) => `<option value="${v}"${c.condition === v ? ' selected' : ''} title="${v}">${short}</option>`).join('')}</select></span>
     <button class="btn btn-icon btn-ghost x" data-rm="${i}" aria-label="Remove ${esc(c.name)}">✕</button></div>`;
@@ -393,7 +394,7 @@ function findSheet(title, query, onPick) {
 
 const printingOf = c => ({
   printing_id: c.printing_id, name: c.name, set_code: c.set_code,
-  collector_number: c.collector_number, rarity: c.rarity, image_uri: c.image_uri,
+  collector_number: c.collector_number, rarity: c.rarity, image_uri: c.image_uri, layout: c.layout,
 });
 
 // A card found for a reading the photo did not resolve, or added by hand.

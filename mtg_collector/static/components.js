@@ -14,6 +14,20 @@
 const DD = (() => {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const phone = matchMedia('(max-width: 599px)');
+
+  // ── What a list says of a card. One with two faces is named and typed by its front face and
+  // marked as having a back; split, adventure and flip cards have both halves on the one face
+  // and are said whole. It goes by the layout, never by "//" in the name.
+  const TWO_FACED = ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token'];
+  const twoFaced = c => TWO_FACED.includes(c.layout);
+  const listName = c => twoFaced(c) ? c.name.split(' // ')[0] : c.name;
+  const listType = c => twoFaced(c) ? (c.type_line || '').split(' // ')[0] : c.type_line || '';
+  const dfcMark = c => twoFaced(c) ? `<i class="ms ms-dfc-front dfc" role="img" aria-label="Double-faced" title="${esc(c.name.split(' // ').at(-1))} on the back"></i>` : '';
+  // The name with its marker, and `after` (html) on the same line.
+  const cardName = (c, after = '') => {
+    const name = `<span class="nm">${esc(listName(c))}</span>`;
+    return twoFaced(c) ? `<span class="line1">${name}${dfcMark(c)}${after}</span>` : `${name}${after && ' ' + after}`;
+  };
   const el = (tag, cls, html) => {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -385,5 +399,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, menu, sheet, toast, review, reviewAssign, pageHeader, themeControl, stepper, progress, money, symbolClass, cost, keyrune, setmark, frame, count, peek };
+  return { esc, TWO_FACED, listName, listType, dfcMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, themeControl, stepper, progress, money, symbolClass, cost, keyrune, setmark, frame, count, peek };
 })();

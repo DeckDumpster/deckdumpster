@@ -1699,3 +1699,59 @@ def test_everything_to_tap_on_a_phone_is_tall_enough(phone):
     phone.locator(_row("snap")).tap()
     phone.locator(".sheet .cube-sect").wait_for()
     assert _short_targets(phone, ".cube-sect", "button", 42) == []
+
+
+def _faced(oracle_id, name, type_line, layout):
+    return {**CUBE["lines"][1], **_show(oracle_id, name, type_line, 1, "{R}", ["R"], "common", 1.0),
+            "layout": layout, "printing_id": f"p-{oracle_id}"}
+
+
+KEFKA = "Kefka, Court Mage // Kefka, Ruler of Ruin"
+LONG = "Sphinx of the Unreasonably and Implausibly Long Front Name"
+FACED = {**CUBE, "not_on_list": [], "lines": [
+    _faced("kefka", KEFKA, "Legendary Creature — Human Wizard // Legendary Creature — Avatar", "transform"),
+    _faced("long", f"{LONG} // Its Back", "Sorcery // Land", "modal_dfc"),
+    _faced("fire", "Fire // Ice", "Instant // Instant", "split"),
+    _faced("giant", "Bonecrusher Giant // Stomp", "Creature — Giant // Instant — Adventure", "adventure"),
+    _faced("flip", "Akki Lavarunner // Tok-Tok, Volcano Born", "Creature — Goblin // Legendary Creature — Goblin", "flip"),
+]}
+
+
+@pytest.mark.parametrize("view", ["columns", "table"])
+def test_a_double_faced_card_is_listed_by_its_front_face_and_marked(page, view):
+    _show_cube(page, FACED)
+    _view(page, view)
+
+    said = {oracle_id: (" // ".join(page.locator(f"{_row(oracle_id)} .nm > *").all_inner_texts())
+                        or page.locator(f"{_row(oracle_id)} .nm").inner_text(),
+                        page.locator(f"{_row(oracle_id)} .dfc").count())
+            for oracle_id in ("kefka", "long", "fire", "giant", "flip")}
+
+    assert said == {
+        "kefka": ("Kefka, Court Mage", 1), "long": (LONG, 1), "fire": ("Fire // Ice", 0),
+        "giant": ("Bonecrusher Giant // Stomp", 0),
+        "flip": ("Akki Lavarunner // Tok-Tok, Volcano Born", 0)}
+    mark = page.get_by_role("img", name="Double-faced").first
+    assert page.locator(f"{_row('kefka')} .dfc").get_attribute("title") == "Kefka, Ruler of Ruin on the back"
+    expect(mark).to_be_visible()
+    if view == "table":
+        assert page.locator(f"{_row('kefka')} .c-type .main").all_inner_texts() == ["Legendary Creature"]
+        assert page.locator(f"{_row('flip')} .c-type .main").count() == 2
+    _search(page, "ruler of ruin")
+    expect(page.locator(".line")).to_have_count(1)
+    expect(page.locator(_row("kefka"))).to_be_visible()
+
+
+@pytest.mark.parametrize("view", ["columns", "table"])
+def test_on_a_phone_a_long_name_is_cut_and_its_marker_stays(page, view):
+    _narrow(page)
+    _show_cube(page, FACED)
+    _view(page, view)
+
+    name, mark, row = (page.locator(f"{_row('long')}{s}").bounding_box() for s in (" .nm", " .dfc", ""))
+
+    assert page.locator(f"{_row('long')} .nm").evaluate("e => e.scrollWidth > e.clientWidth")
+    assert name["x"] + name["width"] <= mark["x"]
+    assert mark["width"] > 0 and mark["x"] + mark["width"] <= row["x"] + row["width"]
+    if view == "table":
+        assert page.locator(f"{_row('long')} .u-phone").inner_text() == "Sorcery"

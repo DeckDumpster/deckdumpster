@@ -360,7 +360,7 @@
       <div class="panel" id="p-legality"><h2>Legality <span class="muted">${esc(fmt)}</span></h2>${legality}
         <p class="muted note">The check covers each card's legality; deck size and copy limits are counted above: ${total()} of ${FORMAT[DECK.format]?.[1] || '—'} cards.</p></div>
       <div class="panel"><h2>Types</h2><dl class="kv">${Object.entries(types).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<dt><span data-q="t:${t.toLowerCase()}">${plural(t)}</span></dt><dd>${n}</dd>`).join('')}</dl></div>
-      <div class="panel"><h2>Value <span class="muted">${money(DECK.total_value)} TCGplayer market</span></h2><dl class="kv">${dear.map(c => `<dt><a href="#" data-i="${c.i}">${esc(c.name)}</a></dt><dd><a href="#" data-i="${c.i}">${money(c.tcg)}</a></dd>`).join('')}</dl></div>
+      <div class="panel"><h2>Value <span class="muted">${money(DECK.total_value)} TCGplayer market</span></h2><dl class="kv">${dear.map(c => `<dt><a href="#" data-i="${c.i}">${DD.cardName(c)}</a></dt><dd><a href="#" data-i="${c.i}">${money(c.tcg)}</a></dd>`).join('')}</dl></div>
       ${expectedPanel()}`;
   }
 
@@ -376,7 +376,7 @@
     if (!COMPLETE) {
       // An idea holds no copies to check against: its list is the plan itself.
       return panel(`${EXPECTED.reduce((s, c) => s + c.quantity, 0)} cards`,
-        scryfall + EXPECTED.map(c => `<div class="listrow"><span>${esc(c.name)}</span><span class="num">${c.quantity}</span>${remove(c)}</div>`).join(''));
+        scryfall + EXPECTED.map(c => `<div class="listrow"><span>${DD.cardName(c)}</span><span class="num">${c.quantity}</span>${remove(c)}</div>`).join(''));
     }
     const { present, missing, extra } = COMPLETE;
     const block = (title, list, row) => list.length ? `<h3>${title} (${list.length})</h3>${list.map(row).join('')}` : '';
@@ -384,10 +384,10 @@
     const unassigned = missing.flatMap(c => c.locations.filter(free).map(l => l.collection_id));
     return panel(`${present.length}/${present.length + missing.length} present, ${missing.length} missing, ${extra.length} extra`,
       scryfall
-      + block('Present', present, c => `<div class="listrow"><span>${esc(c.name)}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
-      + block('Missing', missing, c => `<div class="listrow"><span>${esc(c.name)} ${c.locations.map(l => `<button type="button" class="tag location-tag" data-reassemble="${l.collection_id}">${esc(where(l))}</button>`).join(' ')}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
+      + block('Present', present, c => `<div class="listrow"><span>${DD.cardName(c)}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
+      + block('Missing', missing, c => `<div class="listrow"><span>${DD.cardName(c, c.locations.map(l => `<button type="button" class="tag location-tag" data-reassemble="${l.collection_id}">${esc(where(l))}</button>`).join(' '))}</span><span class="num">${c.actual_qty}/${c.expected_qty}</span>${remove(c)}</div>`)
       + (unassigned.length ? `<p><button type="button" class="btn" id="reassemble-all" data-reassemble="${unassigned.join(',')}">Reassemble ${unassigned.length} unassigned card${unassigned.length > 1 ? 's' : ''}</button></p>` : '')
-      + block('Extra', extra, c => `<div class="listrow"><span>${esc(c.name)}</span><span class="num">×${c.actual_qty}</span><span></span></div>`));
+      + block('Extra', extra, c => `<div class="listrow"><span>${DD.cardName(c)}</span><span class="num">×${c.actual_qty}</span><span></span></div>`));
   }
 
   function render() {

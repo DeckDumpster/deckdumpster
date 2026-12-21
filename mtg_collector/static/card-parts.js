@@ -36,7 +36,6 @@
 (function () {
   const esc = DD.esc, money = DD.money;
   const phone = matchMedia('(max-width: 599px)');
-  const TWO_FACED = ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token'];
   const WHERE = { deck: 'Deck', cube: 'Cube', binder: 'Binder', box: 'Box', order: 'Order' };
   const STATUS = { owned: '', ordered: 'badge-accent', listed: 'badge-warn', lost: 'badge-danger-soft' };
   const STATUS_LABEL = { owned: 'Owned', ordered: 'On order', listed: 'Listed', lost: 'Lost' };
@@ -229,7 +228,7 @@
 
   function cardPane(card, ctx, copies, history, face, viewed) {
     const panel = viewed ? copyPanel(viewed) : '';
-    const two = TWO_FACED.includes(card.layout);
+    const two = DD.TWO_FACED.includes(card.layout);
     const image = face ? card.image_uri.replace('/front/', '/back/') : card.image_uri;
     const faces = card.name.split(' // '), types = (card.type_line || '').split(' // '), texts = (card.oracle_text || '').split('\n//\n');
     const wish = ctx.wish?.(card);
