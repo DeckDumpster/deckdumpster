@@ -206,7 +206,7 @@ def _more(page, label):
 def _receive_all(page):
     page.click(".phead >> text=/^Receive \\d+$/")
     page.locator(".sheet button", has_text="Receive").click()
-    expect(page.locator(".phead")).to_contain_text("All arrived")
+    expect(page.locator("#receipt .ostatus")).to_contain_text(re.compile("All \\d+ arrived"))
 
 
 def test_order_detail_is_built_on_the_shared_parts():
@@ -221,18 +221,21 @@ def test_order_detail_receives_one_copy_and_then_the_rest(page, server):
     _open(page)
     expect(page.locator(".phead")).to_contain_text("Orders /")
     expect(page.locator(".phead h1")).to_have_text("Late")
-    expect(page.locator(".phead .stats")).to_contain_text("N-2")
-    expect(page.locator(".phead .stats")).to_contain_text("Jun 1, 2026")
+    expect(page.locator(".phead .stats")).to_contain_text("Ordered Jun 1")
+    expect(page.locator(".phead .stats")).not_to_contain_text("2026")
+    expect(page.locator(".phead .stats")).not_to_contain_text("N-2")  # the number is in Order details
+    expect(page.locator(".odetails dt:text-is('Order number') + dd")).to_have_text("N-2")
     expect(page.locator(".phead .stats")).to_contain_text("2 cards")
     _card_sheet(page).locator("button", has_text="Mark arrived").click()
     expect(page.locator(".scrim")).to_have_count(0)
     assert server.writes == [("POST", "/api/orders/2/receive", {"card_ids": [11]})]
-    expect(_line(page, "Lightning Bolt")).to_contain_text("Arrived")
-    expect(_line(page, "Sphinx")).to_contain_text("Ordered")
+    expect(_line(page, "Lightning Bolt")).not_to_have_class(re.compile("o-way"))
+    expect(_line(page, "Sphinx")).to_have_class(re.compile("o-way"))
+    expect(page.locator("#receipt .ostatus")).to_contain_text("1 of 2 arrived · overdue")
     page.click(".phead >> text=Receive 1")
     assert len(server.writes) == 1  # asks first
     page.locator(".sheet button", has_text="Receive 1").click()
-    expect(page.locator(".phead")).to_contain_text("All arrived")
+    expect(page.locator("#receipt .ostatus")).to_have_text("All 2 arrived")
     assert server.writes[1] == ("POST", "/api/orders/2/receive", None)
     expect(page.locator(".phead >> text=/^Receive/")).to_have_count(0)
 
@@ -245,38 +248,40 @@ def test_order_detail_shows_stored_dates_and_saves_only_what_changed(page, serve
     expect(sheet.locator("[name=estimated_delivery]")).to_have_value("2026-12-29")
     sheet.locator("[name=notes]").fill("signed for")
     _save(page, sheet)
-    expect(page.locator(".notes")).to_have_text("signed for")
+    expect(page.locator(".odetails dt:text-is('Notes') + dd")).to_have_text("signed for")
     assert server.puts == [{"notes": "signed for"}]
 
 
 def test_order_detail_says_the_status_in_words_and_stores_a_cleared_field_and_a_zero(page, server):
     _open(page)
-    expect(page.locator(".receipt")).to_contain_text("Shipped")
+    expect(page.locator("#receipt .ostatus")).to_contain_text("Overdue")
+    expect(page.locator("#receipt .ostatus")).to_contain_text("expected Jun 14")
     sheet = _edit(page)
     sheet.locator("[name=shipping_status]").select_option("canceled")
     sheet.locator("[name=tax]").fill("")
     sheet.locator("[name=total]").fill("0")
     _save(page, sheet)
-    expect(page.locator(".receipt")).to_contain_text("Canceled")
-    expect(page.locator(".receipt")).to_contain_text("Total $0.00")
+    expect(page.locator("#receipt .ostatus")).to_have_text("Canceled")  # no date, no tracking link
+    expect(page.locator(".odetails dt:text-is('Total') + dd")).to_have_text("$0.00")
     assert server.puts == [{"shipping_status": "canceled", "tax": None, "total": 0}]
 
 
 def test_order_detail_marks_overdue_until_the_day_moves_or_the_order_arrives(page, server):
     _open(page)
-    expect(page.locator(".phead")).to_contain_text("Overdue")
+    expect(page.locator("#receipt .ostatus")).to_contain_text("Overdue")
     sheet = _edit(page)
     sheet.locator("[name=estimated_delivery]").fill("2026-06-30")
     _save(page, sheet)
-    expect(page.locator(".phead")).to_contain_text("2 coming by Jun 30")
-    expect(page.locator(".phead")).not_to_contain_text("Overdue")
+    expect(page.locator("#receipt .ostatus")).to_contain_text("On the way")
+    expect(page.locator("#receipt .ostatus")).to_contain_text("expected Jun 30")
+    expect(page.locator("#receipt .ostatus")).not_to_contain_text("Overdue")
     assert server.puts == [{"estimated_delivery": "2026-06-30"}]
     sheet = _edit(page)
     sheet.locator("[name=estimated_delivery]").fill("2026-06-01")
     _save(page, sheet)
-    expect(page.locator(".phead")).to_contain_text("Overdue")
+    expect(page.locator("#receipt .ostatus")).to_contain_text("Overdue")
     _receive_all(page)
-    expect(page.locator(".phead")).not_to_contain_text("Overdue")
+    expect(page.locator("#receipt .ostatus")).not_to_contain_text("Overdue")
 
 
 def test_order_detail_shows_a_refused_save_and_keeps_the_stored_overdue_mark(page, server):
@@ -286,7 +291,7 @@ def test_order_detail_shows_a_refused_save_and_keeps_the_stored_overdue_mark(pag
     sheet.locator("[name=estimated_delivery]").fill("2026-06-30")
     _save(page, sheet)
     expect(page.locator(".toast")).to_have_text("database is locked")
-    expect(page.locator(".phead")).to_contain_text("Overdue")
+    expect(page.locator("#receipt .ostatus")).to_contain_text("Overdue")
 
 
 def test_order_detail_sends_a_second_save_only_after_the_first_answers(page, server):
@@ -311,10 +316,10 @@ def test_order_detail_rows_show_each_copy_and_search_is_the_only_filter(page, se
     server.cards[0]["status"] = "owned"
     _open(page)
     sphinx = _line(page, "Sphinx")
-    for text in ("Legendary Creature", "Sphinx", "Ordered", "$1,234.50", "$5,000.00", "0012", "MP"):
+    for text in ("Legendary Creature", "Sphinx", "$1,234.50", "$5,000.00", "0012", "MP"):
         expect(sphinx).to_contain_text(text)
     expect(sphinx.locator(".c-mana .cost")).to_have_attribute("aria-label", "{4}{U}{U}")
-    expect(_line(page, "Lightning Bolt")).to_contain_text("Arrived")
+    expect(_line(page, "Lightning Bolt")).not_to_have_class(re.compile("o-way"))
     page.fill("#q", "is:ordered")
     expect(page.locator(".ctable .trow")).to_have_count(1)
     expect(sphinx).to_be_visible()
@@ -581,3 +586,98 @@ def test_order_detail_on_a_phone_fits_keeps_its_actions_in_the_menu_and_one_pric
     expect(touch.locator(".sheet .cardsheet")).to_be_visible()
     expect(touch.locator(".peek")).to_have_count(0)
     ctx.close()
+
+
+def test_every_link_takes_its_colour_from_the_theme(page, server):
+    server.order.update(tracking_url="https://track.test/1")
+    _open(page)
+    page.evaluate("document.body.insertAdjacentHTML('beforeend', '<a id=probe href=#>x</a>')")
+    assert _style(page, "#probe", "color") == _style(page, "body", "color")
+    assert _style(page, "#receipt .ostatus a", "color") == _token(page, "--text")
+
+
+def test_order_detail_merges_identical_copies_and_acts_on_one(page, server):
+    server.cards = [_copy(11, "Lightning Bolt", printing_id="p"), _copy(12, "Lightning Bolt", printing_id="p"),
+                    _copy(13, "Lightning Bolt", printing_id="p", condition="Damaged"),
+                    _copy(14, "Lightning Bolt", printing_id="p", purchase_price=2.0)]
+    _open(page)
+    rows = page.locator(".ctable .trow")
+    expect(rows).to_have_count(3)
+    quantities = [int(q) for q in rows.locator(".c-qty").all_inner_texts()]
+    assert sorted(quantities) == [1, 1, 2] and sum(quantities) == 4
+    expect(page.locator(".phead .stats")).to_contain_text("4 cards")
+    page.fill("#q", "is:ordered")
+    expect(page.locator("#tcount")).to_contain_text("4 of 4")
+    page.fill("#q", "")
+    merged = rows.filter(has=page.locator(".c-qty .num", has_text="2"))
+    merged.locator(".nm").click()
+    page.locator(".sheet button", has_text="Mark arrived").click()
+    assert len(server.writes) == 1 and server.writes[0][1] == "/api/orders/2/receive"
+    expect(page.locator("#receipt .ostatus")).to_contain_text("1 of 4 arrived")
+    expect(page.locator(".ctable .trow.o-way")).to_have_count(3)
+    page.click("#view [data-view=grid]")
+    expect(page.locator(".tile[data-i]")).to_have_count(4)
+
+
+def test_order_detail_status_line_for_each_state(page, server):
+    status = page.locator("#receipt .ostatus")
+    server.order.update(shipping_status="not_confirmed", estimated_delivery="2026-06-30")
+    _open(page)
+    expect(status).to_contain_text("Not shipped yet")
+    expect(status).to_contain_text("expected Jun 30")
+    expect(page.locator("#receipt .odone")).to_have_count(0)
+    server.order.update(shipping_status="canceled")
+    page.reload()
+    expect(status).to_have_text("Canceled")
+    server.order.update(shipping_status="shipped", tracking_number="9400", tracking_url="https://track.test/9400")
+    page.reload()
+    expect(status.locator("a")).to_have_attribute("href", "https://track.test/9400")
+    expect(page.locator(".odetails dt:text-is('Tracking number') + dd")).to_have_text("9400")
+    assert "9400" not in status.inner_text() + page.locator(".phead").inner_text()
+    server.cards = [_copy(11, "Lightning Bolt", status="owned")]
+    page.reload()
+    expect(status).to_have_text("Arrived")
+    expect(page.locator("#receipt.odone")).to_have_count(1)
+    server.cards = []
+    page.reload()
+    expect(status).to_have_text("No cards")
+    expect(page.locator("#receipt.odone")).to_have_count(0)
+
+
+def test_order_detail_names_its_source_as_the_link_out(page, server):
+    server.order.update(source="cardkingdom", seller_name="Card Kingdom", seller_url="https://ck.test/o/2", order_date=None)
+    _open(page)
+    link = page.locator(".phead .stats a.src")
+    expect(link).to_have_text("Open on Card Kingdom")
+    expect(link).to_have_attribute("target", "_blank")
+    expect(page.locator(".phead .stats")).to_contain_text(re.compile("Added (May 31|Jun 1)"))
+    expect(page.locator("body")).not_to_contain_text("View on seller")
+    server.order.update(seller_url=None)
+    page.reload()
+    expect(page.locator(".phead .stats a")).to_have_count(0)
+    expect(page.locator(".phead .stats")).not_to_contain_text("Card Kingdom")
+
+
+def test_order_detail_names_a_double_faced_card_by_layout_and_overdue_wins(page, server):
+    server.order.update(shipping_status="not_confirmed", estimated_delivery="2026-06-01", tracking_url=None)
+    server.cards = [
+        _copy(11, "Delver of Secrets // Insectile Aberration", layout="transform", type_line="Creature — Human Wizard // Creature — Human Insect"),
+        _copy(12, "Fire // Ice", layout="split", type_line="Instant // Instant")]
+    _open(page)
+    expect(page.locator("#receipt .ostatus")).to_have_text(re.compile("^Overdue\\s*expected Jun 1$"))
+    expect(page.locator(".ctable .trow .nm")).to_have_text(["Delver of Secrets", "FireIce"])  # a split card keeps both faces
+    expect(_line(page, "Delver").locator(".dfc")).to_have_count(1)
+    expect(_line(page, "Delver").locator(".c-type")).not_to_contain_text("Insect")
+    expect(_line(page, "Fire").locator(".dfc")).to_have_count(0)
+
+
+def test_order_detail_canceled_with_some_arrived_and_a_merged_row_on_a_phone(page, server):
+    server.order.update(shipping_status="canceled")
+    server.cards = [_copy(11, "Lightning Bolt", printing_id="p", status="owned", purchase_price=0.05),
+                    _copy(12, "Lightning Bolt", printing_id="p", status="owned", purchase_price=0.05),
+                    _copy(13, "Shock", status="ordered")]
+    page.set_viewport_size({"width": 390, "height": 800})
+    _open(page)
+    expect(page.locator("#receipt .ostatus")).to_have_text("2 of 3 arrived · canceled")
+    expect(_line(page, "Lightning Bolt").locator(".o-each")).to_have_text("2 ×")
+    expect(_line(page, "Lightning Bolt").locator(".thumb .q")).to_have_count(0)

@@ -39,7 +39,7 @@
     // Beside a quantity column the badge is the phone's, which drops that column; with no art
     // (compact) it follows the name.
     const phoneOnly = o.cols.some(col => col.key === 'qty' || col.key === 'step') ? 'q-phone' : '';
-    const count = o.lead || c.owned === false || c.basicsRow ? '' : DD.count(c.qty, phoneOnly);
+    const count = o.lead || o.noCount || c.owned === false || c.basicsRow ? '' : DD.count(c.qty, phoneOnly);
     const lead = o.lead ? o.lead(c) : o.compact ? '' : `<span class="thumb"><img src="${esc(img)}" alt="" loading="lazy">${count}</span>`;
     const faces = DD.listName(c).split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
     // A column that has nothing to say for a row adds no line.
@@ -110,7 +110,7 @@
   /* render(o): o.rows, or o.groups [{ id, name, icon, n, end, rows }]; o.cols (from resolve);
      o.sort, o.dir; o.fit (from measure); o.select and o.sel (a Set of i); o.phoneCol: the column a phone shows at the
      row's end in place of the price, with o.phoneEnd its width; o.compact: one line a row, no art;
-     o.tags(c); o.href(c): the page the name links to; o.rowClass(c); o.foot (html under the table). The header's buttons carry
+     o.tags(c); o.noCount: no count badge on the art (the page shows it elsewhere); o.href(c): the page the name links to; o.rowClass(c); o.foot (html under the table). The header's buttons carry
      data-sort; checkboxes data-pick and data-selall. */
   function render(o) {
     const cols = o.cols, all = o.groups ? o.groups.flatMap(g => g.rows) : o.rows;
