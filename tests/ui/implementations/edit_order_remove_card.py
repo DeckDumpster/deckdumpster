@@ -9,7 +9,7 @@ def steps(harness):
     # start_page: /orders/1 — auto-navigated by test runner.
     harness.wait_for_visible(".trow[data-i]")
     harness.assert_text_present("5 cards")
-    harness.click_by_selector(".trow[data-i] >> nth=0")
+    harness.click_by_selector(".trow[data-i] .nm >> nth=0")
     harness.click_by_selector(".sheet [data-act='remove']")
     harness.wait_for_text("4 cards")
     harness.assert_element_count(".trow[data-i]", 4)
