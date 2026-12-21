@@ -34,6 +34,12 @@
 .odetails dd { margin: 0; color: var(--text); }
 .odetails dd .num { font-family: var(--font-mono); }
 
+/* A finished order needs one line, not two: "All 62 arrived  > Order details". Opened, the
+   details take their own row. */
+.odone { display: flex; flex-wrap: wrap; align-items: baseline; }
+.odone .ostatus { padding-right: 0; }
+.odone .odetails[open] { flex-basis: 100%; }
+
 /* The table: no Standing column. Copies still on the way are marked rows (#917), and identical
    copies (same printing, condition, finish and price) are one row with a Qty. Type is measured
    over the whole order and the card name takes the 1fr. A double-faced card shows its front

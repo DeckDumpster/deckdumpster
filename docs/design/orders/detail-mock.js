@@ -4,7 +4,7 @@
   const id = Number(location.pathname.split('/')[2]);
   const O = await fetch(`/api/orders/${id}`).then(r => r.json()).then(d => d.order || d);
   const cards = await fetch(`/api/orders/${id}/cards`).then(r => r.json());
-  const css = await fetch('https://raw.githubusercontent.com/DeckDumpster/deckdumpster/design/cube-tweaks/docs/design/orders/detail.css').then(r => r.ok ? r.text() : '').catch(() => '');
+  const css = await fetch('https://raw.githubusercontent.com/DeckDumpster/deckdumpster/' + (window.MOCK_REF || 'design/cube-tweaks') + '/docs/design/orders/detail.css').then(r => r.ok ? r.text() : '').catch(() => '');
   if (css) document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`);
 
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
@@ -57,7 +57,7 @@
   const details = `<details class="odetails"><summary>Order details</summary><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>`;
   const receipt = document.querySelector('#receipt');
   receipt.hidden = false;
-  receipt.className = '';
+  receipt.className = waiting || !n || O.shipping_status === 'canceled' ? '' : 'odone';  // finished: status and details share a line
   receipt.innerHTML = status + details;
 
   // The table.
@@ -85,6 +85,15 @@
     }
     r.querySelector('.c-paid').insertAdjacentHTML('beforebegin', '<span class="c-qty r"><span class="num one">1</span></span>');
     seen.set(key, r);
+  }
+  // Front face only, with the double-faced marker (docs/design/dfc). The mock tells two faces by
+  // the name; the page must use layout, so that split and adventure cards keep their names.
+  document.head.insertAdjacentHTML('beforeend', '<style>.c-name .line1:has(.dfc){display:flex;align-items:center;gap:6px;min-width:0}.dfc{flex:none;font-size:14px;line-height:1;color:var(--text-muted)}</style>');
+  for (const nm of table.querySelectorAll('.trow .nm')) {
+    const faces = nm.querySelectorAll('.face');
+    if (faces.length < 2) continue;
+    nm.insertAdjacentHTML('afterend', `<i class="ms ms-dfc-front dfc" role="img" aria-label="Double-faced" title="${esc(faces[1].textContent)} on the back"></i>`);
+    faces[1].remove();
   }
   // Phone: drop the standing word from the subline; a merged row shows its count by the price.
   for (const r of table.querySelectorAll('.trow')) {

@@ -1,0 +1,9 @@
+/* The double-faced marker: mana-font's ms-dfc-front (the triangle printed on the front of a
+   double-faced card) after the front face's name, in every list of cards.
+   Shown for layout transform, modal_dfc, reversible_card and double_faced_token (TWO_FACED in
+   card-parts.js), never for split, adventure, flip or meld.
+     <span class="nm">Kefka, Court Mage</span><i class="ms ms-dfc-front dfc" role="img"
+       aria-label="Double-faced" title="Kefka, Ruler of Ruin on the back"></i>
+   The name shrinks with an ellipsis; the marker never does. */
+.line1:has(.dfc) { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dfc { flex: none; font-size: 14px; line-height: 1; color: var(--text-muted); }
