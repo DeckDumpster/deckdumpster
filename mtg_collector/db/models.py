@@ -96,6 +96,11 @@ class Printing:
     games: List[str] = field(default_factory=list)
     face0_mana_cost: Optional[str] = None
     face1_mana_cost: Optional[str] = None
+    defense: Optional[str] = None
+    face1_power: Optional[str] = None
+    face1_toughness: Optional[str] = None
+    face1_loyalty: Optional[str] = None
+    face1_defense: Optional[str] = None
 
     def get_card_data(self) -> Optional[Dict]:
         """Parse and return the full card data as a dict."""
@@ -628,9 +633,12 @@ class PrintingRepository:
              finishes, artist, image_uri, raw_json,
              power, toughness, loyalty, layout, flavor_text, flavor_name,
              watermark, digital, reserved, reprint, produced_mana, games,
-             face0_mana_cost, face1_mana_cost, number_sortable, card_name)
+             face0_mana_cost, face1_mana_cost, number_sortable,
+             defense, face1_power, face1_toughness, face1_loyalty, face1_defense,
+             card_name)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?,
                     (SELECT name FROM cards WHERE oracle_id = ?))
             ON CONFLICT(set_code, collector_number) DO UPDATE SET
                 printing_id = excluded.printing_id,
@@ -660,7 +668,12 @@ class PrintingRepository:
                 games = excluded.games,
                 face0_mana_cost = excluded.face0_mana_cost,
                 face1_mana_cost = excluded.face1_mana_cost,
-                number_sortable = excluded.number_sortable
+                number_sortable = excluded.number_sortable,
+                defense = excluded.defense,
+                face1_power = excluded.face1_power,
+                face1_toughness = excluded.face1_toughness,
+                face1_loyalty = excluded.face1_loyalty,
+                face1_defense = excluded.face1_defense
             """,
             (
                 p.printing_id,
@@ -692,6 +705,11 @@ class PrintingRepository:
                 p.face0_mana_cost,
                 p.face1_mana_cost,
                 number_sortable(p.collector_number),
+                p.defense,
+                p.face1_power,
+                p.face1_toughness,
+                p.face1_loyalty,
+                p.face1_defense,
                 p.oracle_id,
             ),
         )

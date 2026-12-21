@@ -23,7 +23,9 @@ _SEARCH_EXAMPLES = (
     'o:"draw a card" r>=rare (rare or better cards that draw a card)',
 )
 _RULES_FIELDS = (
-    "oracle_text, power and toughness (absent when the card has none), keywords, and "
+    "oracle_text; power, toughness, loyalty and defense of the front face and face1_power, "
+    "face1_toughness, face1_loyalty and face1_defense of the back face (each absent when "
+    "that face has none); keywords; and "
     "min_rarity (the lowest rarity of any printing of the card, common < uncommon < rare "
     "< mythic; special or bonus only when it has no other)"
 )

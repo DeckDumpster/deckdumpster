@@ -2,7 +2,7 @@
    binder tiles, and the cards-a-row control. Load components.js first.
 
    A card is a row in card-table.js's shape, and the sheet also reads layout, oracle_text, power,
-   toughness, keywords, artist, finishes, finish, border_color, frame_effects, full_art, promo.
+   toughness, loyalty, defense (the last four also as face1_*, the back face's), keywords, artist, finishes, finish, border_color, frame_effects, full_art, promo.
    Load copy-status.js too: it names what a copy may become.
 
    DD.card.sheet.open(card, ctx)          opens the sheet; returns {el, close, refresh}
@@ -74,7 +74,16 @@
     artist: a => a ? ql(term('a', a), esc(a)) : '',
     finish: f => ql(f === 'nonfoil' ? 'not:foil' : `is:${f}`, f === 'nonfoil' ? 'non-foil' : esc(f)),
     pt: (p, t) => `${ql(`pow=${p}`, esc(p))}/${ql(`tou=${t}`, esc(t))}`,
+    loyalty: v => `Loyalty ${ql(`loy=${v}`, esc(v))}`,
     keyword: k => ql(term('kw', k.toLowerCase()), esc(k)),
+  };
+
+  // The numbers one face prints: power/toughness, loyalty, defense. '' for a face with none.
+  const faceStats = (card, face) => {
+    const of = stat => card[face ? `face1_${stat}` : stat];
+    return [of('power') != null && Q.pt(of('power'), of('toughness')),
+      of('loyalty') != null && Q.loyalty(of('loyalty')),
+      of('defense') != null && `Defense ${esc(of('defense'))}`].filter(Boolean).join(' · ');
   };
 
   // ── Copies ──
@@ -244,7 +253,7 @@
     const wish = ctx.wish?.(card);
     const flavor = ctx.flavor?.(printing(card))?.[face];
     const fin = arr(card.finishes || '["nonfoil"]').map(Q.finish).join(', ');
-    const pt = card.power != null && !face ? `<div class="muted num pt">${Q.pt(card.power, card.toughness)}</div>` : '';
+    const stats = faceStats(card, face);
     const keywords = card.keywords?.length ? `<div class="keywords">${card.keywords.map(Q.keyword).join('')}</div>` : '';
     return `<div class="cardsheet">
       <div class="ctitlebox"><div class="ctitle"><h2>${Q.name(faces[face] || faces[0])}</h2>${face ? '' : Q.cost(card.mana_cost)}</div>
@@ -258,7 +267,7 @@
           ${copies ? buyRow(card, copies) : ''}</div>
         </div>
       <div class="main">
-        <div class="oracle"><p class="rules">${rules(texts[face] ?? texts[0])}</p>${pt}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${keywords}</div>
+        <div class="oracle"><p class="rules">${rules(texts[face] ?? texts[0])}</p>${stats ? `<div class="muted num pt">${stats}</div>` : ''}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${keywords}</div>
         ${ctx.extra ? ctx.extra(card) : ''}
         ${copies ? `<section class="sect"><div class="sect-head"><h2>Your copies</h2><span class="stats">${copies.length ? `<b>${copies.length}</b>` : 'none of this printing'}</span></div>
           ${copies.length ? `<div class="rows" role="grid">${copyRows(copies, { selected: viewed?.id, panel: phone.matches ? panel : '' })}</div>` : '<div class="none">You have no copy of this printing.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div>'}</section>` : ''}
@@ -428,5 +437,5 @@
     `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === currentId}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
       <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
 
-  DD.card = { Q, term, rules, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, buyRow, treatTags, finishPips, flipButton, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  DD.card = { Q, term, rules, faceStats, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, buyRow, treatTags, finishPips, flipButton, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();
