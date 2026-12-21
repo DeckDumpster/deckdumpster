@@ -288,6 +288,8 @@ class ScryfallBulkClient:
         faces = data.get("card_faces", [])
         face0 = faces[0] if faces else {}
 
+        face1 = faces[1] if len(faces) > 1 else {}
+
         def _pfield(key, default=None):
             val = data.get(key)
             if val is not None:
@@ -323,6 +325,11 @@ class ScryfallBulkClient:
             games=data.get("games", []),
             face0_mana_cost=faces[0].get("mana_cost") if faces else None,
             face1_mana_cost=faces[1].get("mana_cost") if len(faces) > 1 else None,
+            defense=_pfield("defense"),
+            face1_power=face1.get("power"),
+            face1_toughness=face1.get("toughness"),
+            face1_loyalty=face1.get("loyalty"),
+            face1_defense=face1.get("defense"),
         )
 
 

@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 70
+SCHEMA_VERSION = 71
 
 
 class SchemaIntegrityError(Exception):
@@ -557,6 +557,11 @@ CREATE TABLE IF NOT EXISTS printings (
     games TEXT,            -- JSON array: ["paper", "mtgo", "arena"]
     face0_mana_cost TEXT,
     face1_mana_cost TEXT,
+    defense TEXT,
+    face1_power TEXT,
+    face1_toughness TEXT,
+    face1_loyalty TEXT,
+    face1_defense TEXT,
     -- Denormalised copy of cards.name, so the collection's default sort can be
     -- served by an index.  See idx_printings_card_name below for why this has
     -- to live on printings rather than being read across the join.
@@ -1407,6 +1412,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v68_to_v69(conn)
         if current < 70:
             _migrate_v69_to_v70(conn)
+        if current < 71:
+            _migrate_v70_to_v71(conn)
 
     # Record schema version
     conn.execute(
@@ -3593,6 +3600,34 @@ def _migrate_v68_to_v69(conn: sqlite3.Connection):
             recorded_at TEXT NOT NULL
         );
     """)
+
+
+def _migrate_v70_to_v71(conn: sqlite3.Connection):
+    """Add the front face's defense and the back face's stats, backfilled from
+    raw_json.  A tenant file holds no printings: the catalogue gets the columns
+    when a writer next opens it."""
+    from mtg_collector.db.connection import shared_is_attached
+
+    if shared_is_attached(conn):
+        return
+    existing = {r[1] for r in conn.execute("PRAGMA table_info(printings)")}
+    for col_name in ("defense", "face1_power", "face1_toughness", "face1_loyalty", "face1_defense"):
+        if col_name not in existing:
+            conn.execute(f"ALTER TABLE printings ADD COLUMN {col_name} TEXT")
+
+    if "raw_json" in existing:
+        conn.execute("""
+            UPDATE printings SET
+                defense = COALESCE(
+                    json_extract(raw_json, '$.defense'),
+                    json_extract(raw_json, '$.card_faces[0].defense')
+                ),
+                face1_power = json_extract(raw_json, '$.card_faces[1].power'),
+                face1_toughness = json_extract(raw_json, '$.card_faces[1].toughness'),
+                face1_loyalty = json_extract(raw_json, '$.card_faces[1].loyalty'),
+                face1_defense = json_extract(raw_json, '$.card_faces[1].defense')
+            WHERE raw_json IS NOT NULL
+        """)
 
 
 def _migrate_v64_to_v65(conn: sqlite3.Connection):
