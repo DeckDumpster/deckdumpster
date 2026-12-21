@@ -15,10 +15,33 @@
 <link rel="stylesheet" href="/static/card-entry.css">
 <style>
 /* Page layout only, in tokens. */
-.onum { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text-muted); }
-.receipt { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); padding: 0 var(--space-4) var(--space-3); font-size: var(--text-sm); color: var(--text-muted); }
-.receipt b { color: var(--text); font-weight: var(--weight-strong); }
-.notes { padding: 0 var(--space-4) var(--space-3); color: var(--text-muted); font-size: var(--text-sm); max-width: 72ch; margin: 0; white-space: pre-line; }
+.ohead .stats a.src { color: var(--text); text-decoration: none; font-weight: var(--weight-strong); }
+.ohead .stats a.src::after, .ostatus a::after { content: " \2197"; color: var(--text-muted); font-weight: var(--weight); }
+@media (hover: hover) { .ohead .stats a.src:hover, .ostatus a:hover { text-decoration: underline; } }
+/* The status line: one state, one colour, as the list's row marks. */
+.ostatus { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: 0 var(--space-4) var(--space-3); font-size: var(--text-sm); color: var(--text-muted); }
+.ostatus .st { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: var(--weight-strong); }
+.ostatus .st i { width: 8px; height: 8px; border-radius: var(--radius-pill); background: var(--text-muted); }
+.ostatus.way .st { color: var(--accent); }  .ostatus.way .st i { background: var(--accent); }
+.ostatus.late .st { color: var(--danger); } .ostatus.late .st i { background: var(--danger); }
+.ostatus.ok .st { color: var(--ok); }       .ostatus.ok .st i { background: var(--ok); }
+.ostatus a { color: var(--text); text-decoration: none; }
+/* Order details: folded. Ids are monospace and selectable. */
+.odetails { padding: 0 var(--space-4) var(--space-3); font-size: var(--text-sm); color: var(--text-muted); }
+.odetails summary { cursor: pointer; width: max-content; list-style: none; }
+.odetails summary::-webkit-details-marker { display: none; }
+.odetails summary::before { content: "\25B8  "; }
+.odetails[open] summary::before { content: "\25BE  "; }
+.odetails dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); margin: var(--space-2) 0 0; }
+.odetails dd { margin: 0; color: var(--text); white-space: pre-line; max-width: 72ch; }
+.odetails dd .mono { font-family: var(--font-mono); }
+/* A finished order has status and details on one line; opened, the details take their own row. */
+.odone { display: flex; flex-wrap: wrap; align-items: baseline; }
+.odone .ostatus { padding-right: 0; }
+.odone .odetails[open] { flex-basis: 100%; }
+.c-qty .one { color: var(--text-muted); }
+.o-each { display: none; }
+@media (max-width: 599px) { .o-each { display: inline; } }
 .stickybar { position: sticky; top: 52px; z-index: 10; background: var(--bg); }
 .stickybar .toolbar { position: static; }
 .toolbar .search { flex: 1; max-width: 480px; margin-right: auto; position: relative; }
@@ -47,9 +70,8 @@
 <body>
 <div class="site" data-current="/orders"></div>
 
-<div id="head"></div>
-<div class="receipt" id="receipt" hidden></div>
-<p class="notes" id="notes" hidden></p>
+<div id="head" class="ohead"></div>
+<div id="receipt" hidden></div>
 
 <div class="stickybar" id="bar" hidden><div class="toolbar">
   <div class="search"><input class="field" id="q" placeholder="Search this order (e.g. is:ordered r:r)" aria-label="Search this order"><span class="tcount" id="tcount"></span></div>
@@ -75,7 +97,7 @@ const FIN = {nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched'};
 const SRC = {tcgplayer: 'TCGplayer', cardkingdom: 'Card Kingdom', other: 'Other'};
 const AMOUNTS = ['subtotal', 'shipping', 'tax', 'total'];
 
-let O, ROWS = [];
+let O, ROWS = [], FIT = null;
 const S = {view: 'table', q: '', group: 'none', lsort: 'name', ldir: 'asc'};
 const pending = () => ROWS.filter(c => c.status === 'ordered');
 const plural = n => `${n} card${n === 1 ? '' : 's'}`;
@@ -113,26 +135,52 @@ async function loadCards() {
   const cards = await request(`/api/orders/${orderId}/cards`);
   ROWS = cards.map((c, i) => ({...c, i, qty: 1, owned: true, set: c.set_code.toUpperCase(), cn: c.collector_number,
     type_line: c.type_line || '', rarity: c.rarity || '', tcg: c.tcg_price, ck: c.ck_price}));
+  FIT = null;
   render();
 }
 
 // ── Header ─────────────────────────────────────────────────
-const shortDay = d => new Date(d).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
-const dayText = text => shortDay(deliveryTime(text));
+// "Dec 15"; the year only when it is not this year.
+function day(text) {
+  const d = new Date(text.length === 10 ? text + 'T00:00' : text);
+  return d.toLocaleDateString('en-US', {month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() && {year: 'numeric'})});
+}
 
-function standing() {
-  const waiting = pending().length;
-  if (!waiting) return ROWS.length ? '<span class="badge badge-ok">All arrived</span>' : '';
-  if (isOverdue(O.estimated_delivery, waiting)) {
-    return `<span class="badge badge-danger-soft" title="Expected ${esc(O.estimated_delivery)}">Overdue</span>`;
+function sourceLink() {
+  const src = SRC[O.source] || O.source || '';
+  if (!O.seller_url) return src && O.seller_name !== src ? `<span>${esc(src)}</span>` : '';
+  return `<a class="src" href="${esc(O.seller_url)}" target="_blank" rel="noopener" title="See this order on ${esc(src)}">${O.seller_name === src ? 'Open on ' : ''}${esc(src)}</a>`;
+}
+
+// Where it is: [class, the state in words, the rest of the line].
+function statusLine() {
+  const n = ROWS.length, waiting = pending().length;
+  const track = O.tracking_url ? `<a href="${esc(O.tracking_url)}" target="_blank" rel="noopener">Track package</a>` : '';
+  const expected = O.estimated_delivery ? `expected ${day(O.estimated_delivery)}` : '';
+  let cls, st, rest = [];
+  if (O.shipping_status === 'canceled') { cls = 'off'; st = 'Canceled'; }
+  else if (!waiting) { cls = 'ok'; st = !n ? 'No cards' : n === 1 ? 'Arrived' : `All ${n} arrived`; }
+  else if (isOverdue(O.estimated_delivery, waiting)) { cls = 'late'; st = 'Overdue'; rest = [expected, track]; }
+  else {
+    const shipped = O.shipping_status === 'shipped';
+    cls = shipped ? 'way' : 'off';
+    st = shipped ? 'On the way' : 'Not shipped yet';
+    rest = [expected, track];
   }
-  const day = deliveryTime(O.estimated_delivery);
-  const by = Number.isNaN(day) ? '' : ' by ' + new Date(day).toLocaleDateString('en-US', {month: 'short', day: 'numeric'});
-  return `<span><span class="badge badge-accent num">${waiting} coming</span>${esc(by)}</span>`;
+  if (waiting && waiting < n) st = `${n - waiting} of ${n} arrived · ${st.toLowerCase()}`;
+  return `<div class="ostatus ${cls}"><span class="st"><i></i>${st}</span>${rest.filter(Boolean).map(x => `<span>${x}</span>`).join('')}</div>`;
+}
+
+function orderDetails(paid, open) {
+  const mono = v => v && `<span class="mono">${esc(v)}</span>`;
+  const rows = [['Order number', mono(O.order_number)], ['Tracking number', mono(O.tracking_number)], ['Cards', ROWS.length ? money(paid) : null],
+    ...[['Subtotal', O.subtotal], ['Shipping', O.shipping], ['Tax', O.tax], ['Total', O.total]].map(([k, v]) => [k, v != null && `<span class="num">${money(v)}</span>`]),
+    ['Notes', O.notes && esc(O.notes)]].filter(([, v]) => v);
+  return `<details class="odetails"${open ? ' open' : ''}><summary>Order details</summary><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>`;
 }
 
 function renderHead() {
-  const waiting = pending().length;
+  const waiting = pending().length, n = ROWS.length;
   const title = O.seller_name || `Order #${O.id}`;
   document.title = `${title} — deckdumpster`;
   DD.pageHeader($('head'), {
@@ -145,35 +193,31 @@ function renderHead() {
       {label: 'Delete order…', danger: true, onSelect: openDelete}],
   });
   $('head').querySelector('.crumb').append(' /');
-  $('head').querySelector('.stats').innerHTML = [
-    O.order_number ? `<span class="onum" title="Order number">${esc(O.order_number)}</span>` : '',
-    O.source ? `<span>${esc(SRC[O.source] || O.source)}</span>` : '',
-    `<span>${esc(O.order_date ? dayText(O.order_date) : shortDay(O.created_at))}</span>`,
-    `<span><b class="num">${ROWS.length}</b> card${ROWS.length === 1 ? '' : 's'}</span>`,
-    standing(),
-  ].join('');
   const paid = ROWS.reduce((s, c) => s + (c.purchase_price || 0), 0);
+  $('head').querySelector('.stats').innerHTML = [
+    sourceLink(),
+    O.order_date ? `<span>Ordered ${day(O.order_date)}</span>` : `<span title="No order date was imported">Added ${day(O.created_at)}</span>`,
+    `<span><b class="num">${n}</b> ${n === 1 ? 'card' : 'cards'} for <b class="num">${money(paid)}</b></span>`,
+    O.total != null ? `<span><b class="num">${money(O.total)}</b> total</span>` : '',
+  ].join('');
+  const open = $('receipt').querySelector('details')?.open;
   $('receipt').hidden = false;
-  $('receipt').innerHTML = [['Cards', paid], ['Subtotal', O.subtotal], ['Shipping', O.shipping], ['Tax', O.tax], ['Total', O.total]]
-    .filter(([, v]) => v != null).map(([label, v]) => `<span>${label} <b class="num">${money(v)}</b></span>`).join('')
-    + (O.shipping_status ? `<span>${esc(shippingLabel(O.shipping_status))}</span>` : '')
-    + (O.tracking_number ? `<span>Tracking ${O.tracking_url ? `<a href="${esc(O.tracking_url)}" target="_blank" rel="noopener">${esc(O.tracking_number)}</a>` : esc(O.tracking_number)}</span>` : '')
-    + (O.seller_url ? `<span><a href="${esc(O.seller_url)}" target="_blank" rel="noopener">View on seller's site</a></span>` : '');
-  $('notes').hidden = !O.notes;
-  $('notes').textContent = O.notes || '';
+  // A finished order has its status and details on one line.
+  $('receipt').className = waiting || !n || O.shipping_status === 'canceled' ? '' : 'odone';
+  $('receipt').innerHTML = statusLine() + orderDetails(paid, open);
 }
 
-// ── Cards: one row a copy, since each copy has its own condition, finish and price ──
+// ── Cards: one row for identical copies, with a Qty; Grid draws a tile a copy ──
 const OWN = {
-  ost: {label: 'Standing', w: '84px', sort: 'ost', cell: c => c.status === 'ordered'
-    ? '<span class="badge badge-accent" data-q="is:ordered">Ordered</span>'
-    : '<span class="muted" data-q="is:arrived">Arrived</span>'},
   cond: {label: 'Cond.', w: '52px', sort: 'cond', wide: true,
     cell: c => `<span title="${esc(c.condition)}">${esc(COND[c.condition] || c.condition)}</span>`},
+  // Identical copies are one row: a Qty of more than one says so, and a phone shows it by the price.
+  qty: {label: 'Qty', w: '44px', r: true, cell: c => `<span class="num${c.qty > 1 ? '' : ' one'}">${c.qty}</span>`},
   paid: {label: 'Paid', w: '64px', r: true, sort: 'paid',
-    cell: c => c.purchase_price != null ? `<span class="num">${money(c.purchase_price)}</span>` : '<span class="muted">—</span>'},
+    cell: c => (c.purchase_price != null ? `<span class="num">${c.qty > 1 ? `<span class="muted o-each">${c.qty} × </span>` : ''}${money(c.purchase_price)}</span>` : '<span class="muted">—</span>')},
+  // What it is worth now; this page is about what was paid, so no Card Kingdom line.
+  price: {label: 'Now', w: '64px', cell: (c, o) => ctl.COLUMNS.price.cell({...c, ck: null}, o)},
 };
-OWN.price = {w: '72px'};  // the mockup's width; the Paid column sits beside it
 const SORTERS = {ost: c => c.status, cond: c => Object.keys(COND).indexOf(c.condition), paid: c => c.purchase_price ?? -1};
 const tags = c => c.finish !== 'nonfoil'
   ? `<span class="tag foil" title="${FIN[c.finish]}" data-q="is:${esc(c.finish)}">${c.finish === 'foil' ? 'F' : 'E'}</span>` : '';
@@ -201,11 +245,22 @@ const visible = () => {
   const terms = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return ROWS.filter(c => terms.every(t => matches(c, t)));
 };
+// Identical copies (same printing, condition, finish, price paid and standing) are one row with a Qty.
+// Opening a merged row opens one of its copies.
+function fold(cards) {
+  const by = new Map();
+  for (const c of cards) {
+    const key = [c.printing_id, c.condition, c.finish, c.purchase_price, c.status].join('|');
+    if (by.has(key)) by.get(key).qty++;
+    else by.set(key, {...c});
+  }
+  return [...by.values()];
+}
 const sorted = cards => ctl.sort(cards, S.lsort, S.ldir, SORTERS);
 function groups(cards) {
   const g = GROUPS[S.group], by = {};
   for (const c of cards) (by[g.key(c)] ||= []).push(c);
-  return g.order.filter(k => by[k]).map(k => ({id: k, name: g.name(k), n: by[k].length, rows: sorted(by[k])}));
+  return g.order.filter(k => by[k]).map(k => ({id: k, name: g.name(k), n: by[k].reduce((n, c) => n + c.qty, 0), rows: sorted(by[k])}));
 }
 
 const tile = c => `<div class="tile" tabindex="0" data-i="${c.i}">${DD.frame(c)}${c.status === 'ordered' ? '<span class="badge badge-accent q">Ordered</span>' : ''}</div>`;
@@ -227,11 +282,15 @@ function renderCards() {
     $('cards').innerHTML = `<div class="tiles-wrap">${groups(cards).map(g => `<section class="group">${g.name ? `<h2>${esc(g.name)}<span class="num">${g.n}</span></h2>` : ''}<div class="tiles">${g.rows.map(tile).join('')}</div></section>`).join('')}</div>`;
     return;
   }
+  const rows = fold(cards);
+  const cols = ctl.resolve(['name', 'type', 'mana', 'set', 'cn', 'cond', 'qty', 'paid', 'price'], OWN);
+  // The type column is as wide as the order needs, to a limit; the name takes the rest.
+  FIT ??= (fit => ({type: Math.min(240, parseInt(fit.type, 10)) + 'px'}))(ctl.measure(ROWS, cols));
   $('cards').innerHTML = ctl.render({
-    ...(S.group === 'none' ? {rows: sorted(cards)} : {groups: groups(cards)}),
-    cols: ctl.resolve(['name', 'type', 'mana', 'set', 'cn', 'cond', 'ost', 'paid', 'price'], OWN),
-    sort: S.lsort, dir: S.ldir, tags, compact: S.view === 'compact', phoneCol: 'paid', phoneEnd: '72px',
-    phoneLine: c => `${esc(c.set)} #${esc(c.cn)} · ${esc(COND[c.condition] || c.condition)} · ${c.status === 'ordered' ? 'ordered' : 'arrived'}`,
+    ...(S.group === 'none' ? {rows: sorted(rows)} : {groups: groups(rows)}),
+    cols, fit: FIT, sort: S.lsort, dir: S.ldir, tags, compact: S.view === 'compact', phoneCol: 'paid', phoneEnd: 'auto', noCount: true,
+    rowClass: c => (c.status === 'ordered' ? 'o-way' : ''),
+    phoneLine: c => `${esc(c.set)} #${esc(c.cn)} · ${esc(COND[c.condition] || c.condition)}`,
   });
 }
 
