@@ -47,15 +47,22 @@
 
   // ── Server ──
   async function api(url, method = 'GET', body) {
-    const res = await fetch(url, body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const data = await res.json();
-    if (!res.ok || data.error) throw new Error([data.error || `HTTP ${res.status}`, ...(data.details || [])].join('\n'));
+    let data;
+    try {
+      data = await DD.fetchJson(url, body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'that');
+    } catch (e) {
+      throw new Error([e.message, ...(e.data?.details || [])].join('\n'));
+    }
+    if (data.error) throw new Error([data.error, ...(data.details || [])].join('\n'));
     return data;
   }
   const act = fn => async (...args) => { try { await fn(...args); } catch (e) { DD.toast(e.message); } };
   const details = new Map();
   const detail = id => {
-    if (!details.has(id)) details.set(id, api(`/api/card/${id}`));
+    if (!details.has(id)) {
+      // A failed read is not kept: trying again asks again.
+      details.set(id, DD.fetchJson(`/api/card/${id}`, undefined, 'this card').catch(e => { details.delete(id); throw e; }));
+    }
     return details.get(id);
   };
 
@@ -707,10 +714,16 @@
         ${swappable(c) ? button('deck-swap', 'Another printing…') : ''}${button('deck-zone', 'Move to ▾')}${commanderable ? button('deck-mkcmd', 'Make commander') : ''}${editable(c) ? button('deck-cut', 'Remove', ' btn-ghost') : ''}</div></section>`;
   }
   async function openCard(c, opener) {
-    const [info, copies, series] = await Promise.all([
-      detail(c.printing_id), api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`),
-      api(`/api/price-history/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`),
-    ]);
+    let info, copies, series;
+    try {
+      [info, copies, series] = await Promise.all([
+        detail(c.printing_id), api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`),
+        api(`/api/price-history/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`),
+      ]);
+    } catch (e) {
+      DD.toast(e.message, { retry: () => openCard(c, opener) });
+      return;
+    }
     let held = copies.filter(x => HELD.includes(x.status)).map(DD.card.copyOf);
     const card = { ...c, ...info, name: c.name, set: c.set, set_code: c.set_code, cn: c.cn, finish: c.finish, tcg: c.tcg, ck: c.ck, ck_url: c.ck_url };
     const history = Object.fromEntries(Object.entries(series).map(([k, points]) => [k, points.map(p => [p.date, p.price])]));

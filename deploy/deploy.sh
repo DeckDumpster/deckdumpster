@@ -159,6 +159,18 @@ else
 
     bash "$SCRIPT_DIR/freeze.sh" check "$INSTANCE"
 
+    # The shared card catalogue is migrated only by a writer, never through a
+    # tenant connection, so the new build would otherwise read columns the
+    # catalogue lacks until the midnight import (sp-ndvq3a). Upgrade it with the
+    # new image BEFORE the restart: the old build is still serving, and a failure
+    # here stops the deploy (set -e) with the catalogue at its old version, since
+    # the version is recorded last. Safe beside the import: SQLite serialises the
+    # two writers and the migrations are idempotent.
+    echo "==> Upgrading the card catalogue with the new image..."
+    podman run --rm -v "mtgc-${INSTANCE}-data:/data:Z" \
+        -e MTGC_HOME=/data -e MTGC_SHARED_DB= \
+        --entrypoint mtg "mtgc:${INSTANCE}" db upgrade-catalogue
+
     echo "==> Restarting $SERVICE_NAME..."
     systemctl --user restart "$SERVICE_NAME"
 
@@ -209,6 +221,9 @@ echo "==> Health check: $SERVICE_NAME (port $PORT)..."
 for i in $(seq 1 $MAX_ATTEMPTS); do
     if curl -skf --connect-timeout 3 "${MACHINE_AUTH[@]}" "${SCHEME}://localhost:${PORT}${PROBE_PATH}" > /dev/null 2>&1; then
         echo "==> Health check passed (attempt $i/$MAX_ATTEMPTS)"
+        # A page that cannot load is not a deploy: read a card, a deck's cards and
+        # the collection the way a person does (sp-ndvq3a).
+        bash "$SCRIPT_DIR/signed-read.sh" "$INSTANCE" || exit 1
         # Installing is not arming: a plain redeploy never enables a timer.
         # The deploy workflow sets this to re-arm a serving check that was held.
         if [ "${MTGC_ARM_SERVING_CHECK:-}" = 1 ]; then
