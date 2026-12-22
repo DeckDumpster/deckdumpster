@@ -13,8 +13,8 @@
 .trow.folder .fold span { display: inline-block; transition: transform .15s; }
 .trow.folder[aria-expanded="true"] .fold span { transform: rotate(90deg); }
 .trow.folder .stack { flex: none; width: 34px; height: 24px; position: relative; margin-right: var(--space-2); }
-.trow.folder .stack i { position: absolute; top: 2px; width: 16px; height: 20px; border-radius: 3px; border: 1px solid var(--border);
-  background: var(--surface-2); }
+.trow.folder .stack i { position: absolute; top: 2px; width: 16px; height: 20px; border-radius: 3px; border: 1.5px solid var(--text-muted);
+  background: var(--surface); }
 .trow.folder .stack i:nth-child(1) { left: 0; transform: rotate(-10deg); }
 .trow.folder .stack i:nth-child(2) { left: 8px; }
 .trow.folder .stack i:nth-child(3) { left: 16px; transform: rotate(10deg); }
