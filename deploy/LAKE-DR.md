@@ -9,7 +9,7 @@ pokedumpster's chain runs 06:00-07:30 on the same box; this one does not overlap
 |---|---|---|---|---|
 | land | `mtgc-land` | `mtg data land`, `fetch-edhrec`; then `lake-sync.sh raw` | `mtgc-lake` | `raw/` only; **no catalogue byte** |
 | derive | `mtgc-derive` | `mtg data derive`, `import-edhrec` | none (offline) | `shared.sqlite`, its sole writer |
-| prices | `mtgc-prices` | `import-sealed-products`, `fetch-prices`, `fetch-sealed-prices`, `lake-build`, `lake-check-age`, `lake-verify`; then `lake-sync.sh raw`, `catalog` | `mtgc-lake` | `raw/`, Iceberg `prices` / `sealed_prices` |
+| prices | `mtgc-prices` | `import-sealed-products`, `fetch-prices`, `fetch-sealed-prices`, `lake-build`, `lake-check-age`; then `lake-sync.sh raw`, `catalog`, then `lake-verify` (a failed check never holds back the upload) | `mtgc-lake` | `raw/`, Iceberg `prices` / `sealed_prices` |
 | ship | `mtgc-ship` | `mtg lake ship` | `mtgc-tenant` | `tenant/` |
 | value | `mtgc-value` | `mtg lake value` | `mtgc-tenant` | each tenant's `collection_value_history`; a series that does not count the tenant's held cards is `REFUSED` (unit fails, stored one kept) |
 
