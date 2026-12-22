@@ -1174,6 +1174,22 @@ The ceiling is derived from the instance name, not recorded in the env file the
 way `--http-port` and `--tls-certs` are, so the regeneration `deploy.sh`
 performs cannot drop it and there is nothing to go stale.
 
+## Signed-in read (`signed-read.sh`)
+
+After a deploy, and on every run of the serving check, `deploy/signed-read.sh <instance>` reads a
+deck's cards, the collection and one card of it as the tenant the deploy's machine client is bound
+to, and each must answer 200 with JSON. Prod is read through its public URL (the CDN); any other
+instance at its own origin. Nothing is seeded: the tenant must already hold a deck and a card, or
+the check fails and says so.
+
+Bind the client once, read-only (GET only; every write is refused):
+`mtg tenant machine add <handle> <client id>` (`list`, `remove`). On an instance with no machine
+client or no binding the check prints "SKIPPED the signed-in read"; on prod it fails.
+
+The catalogue upgrade (`mtg db upgrade-catalogue`) runs just before the restart. If the new build
+then fails to start, the old build refuses the upgraded (newer) catalogue until the new one runs, so
+fix forward.
+
 ## CDN deploy check
 
 > A deploy check that does not traverse the CDN is not a deploy check.

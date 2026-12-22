@@ -7526,6 +7526,9 @@ def run(args):
     _shared_db_path = os.environ.get("MTGC_SHARED_DB")
     if _shared_db_path:
         print(f"[startup] Shared reference DB: {_shared_db_path}", flush=True)
+        from mtg_collector.db.connection import require_catalogue_current
+
+        require_catalogue_current(_shared_db_path)
     # Presence of MTGC_HTTP_PORT is the switch for the second, plain-HTTP
     # listener; blank is absence. A non-empty non-integer raises and the process
     # exits non-zero.

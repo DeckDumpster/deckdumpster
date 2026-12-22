@@ -161,14 +161,8 @@ const phone = matchMedia('(max-width: 599px)');
 const ctl = DD.ctable;
 const money = DD.money;
 
-async function api(url, options) {
-  const res = await fetch(url, options);
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    DD.toast(body.error || `${url}: HTTP ${res.status}`);
-    throw new Error(`${url}: HTTP ${res.status}`);
-  }
-  return res.json();
+async function api(url, options, what) {
+  try { return await DD.fetchJson(url, options, what); } catch (e) { DD.toast(e.message); throw e; }
 }
 const send = (url, method, body) => api(url, {
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -943,13 +937,19 @@ async function openCard(card, opener) {
   const token = ++opening;
   const seen = {};
   const loadCopies = async () => {
-    seen.copies = await api(`/api/collection/copies?printing_id=${encodeURIComponent(card.printing_id)}`);
+    seen.copies = await api(`/api/collection/copies?printing_id=${encodeURIComponent(card.printing_id)}`, undefined, 'this card');
   };
-  const [detail, history] = await Promise.all([
-    api(`/api/card/${encodeURIComponent(card.printing_id)}`),
-    api(`/api/price-history/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.collector_number)}`),
-    loadCopies(),
-  ]);
+  let detail, history;
+  try {
+    [detail, history] = await Promise.all([
+      api(`/api/card/${encodeURIComponent(card.printing_id)}`, undefined, 'this card'),
+      api(`/api/price-history/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.collector_number)}`, undefined, 'this card'),
+      loadCopies(),
+    ]);
+  } catch (e) {
+    DD.toast(e.message, { retry: () => openCard(card, opener) });
+    return;
+  }
   if (token !== opening) return;
 
   const shown = { ...detail, ...card, set: card.set_code.toUpperCase(), set_code: card.set_code.toLowerCase(), cn: card.collector_number,
@@ -1288,8 +1288,10 @@ function openWishlist(opener) {
       const printingId = row.dataset.printingId;
       if (!printingId) return;
       // find() visits holes rather than skipping them.
-      const card = allCards.find(c => c && c.printing_id === printingId)
-        || toRow(await api(`/api/card/${printingId}`), null);
+      let card = allCards.find(c => c && c.printing_id === printingId);
+      if (!card) {
+        try { card = toRow(await api(`/api/card/${printingId}`, undefined, 'this card'), null); } catch { return; }
+      }
       layer.close();
       openCard(card, opener);
     } else if (e.target.closest('#wl-copy-ck')) {

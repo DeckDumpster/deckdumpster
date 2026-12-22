@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.deploy_host import declared_host_env
+from tests.deploy_host import declared_host_env, with_signed_read
 
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
@@ -59,7 +59,7 @@ def host(tmp_path):
         ("podman", PODMAN_STUB),
         ("systemctl", SYSTEMCTL_STUB),
         ("loginctl", LINGER_STUB),
-        ("curl", NOOP_STUB),
+        ("curl", with_signed_read(NOOP_STUB)),
     ):
         stub = bin_dir / name
         stub.write_text(body)

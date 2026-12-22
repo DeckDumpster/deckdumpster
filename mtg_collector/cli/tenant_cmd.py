@@ -1,4 +1,4 @@
-"""Tenant lifecycle: mtg tenant create|list|rename|detach|reattach|purge|adopt|migrate|set-key|check-keys|identity|lake-key"""
+"""Tenant lifecycle: mtg tenant create|list|rename|detach|reattach|purge|adopt|migrate|set-key|check-keys|identity|machine|lake-key"""
 
 import base64
 import os
@@ -109,6 +109,19 @@ def register(subparsers):
     s.add_argument("email")
     s.set_defaults(func=run_identity_remove)
     ident.set_defaults(func=lambda a: ident.print_help())
+
+    mach = sub.add_parser("machine", help="Bind a machine client to a tenant, for reads only")
+    msub = mach.add_subparsers(dest="machine_command", metavar="<subcommand>")
+    s = msub.add_parser("add", help="Bind a machine client id to a tenant")
+    s.add_argument("handle")
+    s.add_argument("client_id")
+    s.set_defaults(func=run_machine_add)
+    s = msub.add_parser("list", help="List active machine bindings")
+    s.set_defaults(func=run_machine_list)
+    s = msub.add_parser("remove", help="Unbind a machine client")
+    s.add_argument("client_id")
+    s.set_defaults(func=run_machine_remove)
+    mach.set_defaults(func=lambda a: mach.print_help())
 
     lk = sub.add_parser("lake-key", help="Lake (tenant zone) key custody: init, backup, register, tombstone, status")
     lsub = lk.add_subparsers(dest="lake_key_command", metavar="<subcommand>")
@@ -369,6 +382,21 @@ def _identity_remove(conn, args):
     print(f"unbound {args.email.strip().lower()}")
 
 
+def _machine_add(conn, args):
+    registry.add_machine_binding(conn, args.handle, args.client_id)
+    print(f"bound machine client {args.client_id} -> {args.handle} (reads only)")
+
+
+def _machine_list(conn, args):
+    for r in registry.list_machine_bindings(conn):
+        print(f"{r['client_id']:<40}{r['handle']:<34}{r['database_id']}")
+
+
+def _machine_remove(conn, args):
+    registry.remove_machine_binding(conn, args.client_id)
+    print(f"unbound machine client {args.client_id}")
+
+
 def _lake_init(conn, args):
     path = crypto.master_key_path()
     try:
@@ -434,6 +462,9 @@ run_set_key = _guarded(_set_key)
 run_identity_add = _guarded(_identity_add)
 run_identity_list = _guarded(_identity_list)
 run_identity_remove = _guarded(_identity_remove)
+run_machine_add = _guarded(_machine_add)
+run_machine_list = _guarded(_machine_list)
+run_machine_remove = _guarded(_machine_remove)
 run_lake_init = _guarded(_lake_init)
 run_lake_backup = _guarded(_lake_backup)
 run_lake_register = _guarded(_lake_register)

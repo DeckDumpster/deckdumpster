@@ -5,7 +5,8 @@
 //   DD.pageHeader(el, {crumb, title, stats, actions, more})
 //   DD.menu(button, items)     a popover, or a sheet on a phone
 //   DD.sheet(content, opener)  a sheet; returns {el, close}
-//   DD.toast(message, {undo})
+//   DD.toast(message, {undo, retry})   retry: a "Try again" button that runs it
+//   DD.fetchJson(url, options, what)   the parsed JSON, or a plain sentence thrown: "Couldn't load <what> (server error)"
 //   DD.review({title, text, verb, ids, facts, groups, run})   one action over many copies
 //   DD.reviewAssign({text, note, picks, missing, run})        assigning free copies
 //   DD.money(value)            "$3,667.51", or "—" for no price
@@ -214,7 +215,7 @@ const DD = (() => {
 
   // ── Toast: one message at a time, with Undo where there is one; it leaves by itself.
   let toastTimer;
-  function toast(message, { undo } = {}) {
+  function toast(message, { undo, retry } = {}) {
     let host = document.querySelector('.toast-host');
     if (!host) {
       host = el('div', 'toast-host');
@@ -230,9 +231,29 @@ const DD = (() => {
       button.addEventListener('click', () => { leave(); undo(); });
       note.append(button);
     }
+    if (retry) {
+      const again = el('button', 'btn btn-ghost', 'Try again');
+      again.type = 'button';
+      again.addEventListener('click', () => { leave(); retry(); });
+      note.append(again);
+    }
     clearTimeout(toastTimer);
     host.replaceChildren(note);
-    toastTimer = setTimeout(leave, undo ? 7000 : 3000);
+    toastTimer = setTimeout(leave, undo || retry ? 7000 : 3000);
+  }
+
+  // ── Fetch: the one way a page reads JSON.  A refusal that says why (`{error}`) is shown
+  // as the server worded it; anything else (a 500, a body that is not JSON) is a plain
+  // sentence, never "JSON.parse: unexpected character" or "HTTP 500".
+  async function fetchJson(url, options, what = 'that') {
+    let res;
+    try { res = await fetch(url, options); } catch { throw new Error(`Couldn't load ${what} (no connection)`); }
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); } catch { /* answered below */ }
+    if (res.ok && data !== undefined) return data;
+    if (data && typeof data.error === 'string' && res.status < 500) throw Object.assign(new Error(data.error), { data });
+    throw new Error(`Couldn't load ${what} (${res.status < 500 && !res.ok ? `error ${res.status}` : 'server error'})`);
   }
 
   // ── Review sheet: what an action over many copies will do, before it does it.
@@ -399,5 +420,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, TWO_FACED, listName, listType, dfcMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, themeControl, stepper, progress, money, symbolClass, cost, keyrune, setmark, frame, count, peek };
+  return { esc, TWO_FACED, listName, listType, dfcMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, themeControl, stepper, progress, money, fetchJson, symbolClass, cost, keyrune, setmark, frame, count, peek };
 })();

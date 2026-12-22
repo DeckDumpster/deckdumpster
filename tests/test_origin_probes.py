@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.deploy_host import SIGNED_READ_ENV, with_signed_read
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -60,11 +61,11 @@ exit 0
 def _run(tmp_path, script, mode, *, down=False, args=(), keys=""):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
-    for name, body in (("podman", PODMAN_STUB), ("curl", CURL_STUB)):
+    for name, body in (("podman", PODMAN_STUB), ("curl", with_signed_read(CURL_STUB))):
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", MODE=mode, HOME=str(tmp_path),
-               CURL_CALL_LOG=str(tmp_path / "curl.log"), MTGC_INSTANCE="prod", KEYS=keys)
+               CURL_CALL_LOG=str(tmp_path / "curl.log"), MTGC_INSTANCE="prod", KEYS=keys, **SIGNED_READ_ENV)
     env.pop("MTGC_ORIGIN_URL", None)
     if down:
         env["CONTAINER_DOWN"] = "1"
@@ -155,12 +156,13 @@ def test_origin_probe_carries_the_machine_token(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "podman").write_text(PODMAN_STUB)
-    (bin_dir / "curl").write_text(
-        '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$ARGS_LOG"\nprintf 200\n')
+    (bin_dir / "curl").write_text(with_signed_read(
+        '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$ARGS_LOG"\nprintf 200\n'))
     for n in ("podman", "curl"):
         (bin_dir / n).chmod(0o755)
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", MODE="multitenant",
-               HOME=str(tmp_path), ARGS_LOG=str(log), MTGC_MACHINE_TOKEN="tok123")
+               HOME=str(tmp_path), ARGS_LOG=str(log), MTGC_MACHINE_TOKEN="tok123",
+               MTGC_PUBLIC_URL=SIGNED_READ_ENV["MTGC_PUBLIC_URL"])
     r = subprocess.run(["bash", str(DEPLOY_DIR / "serving-check.sh"), "prod"],
                        capture_output=True, text=True, env=env, cwd=tmp_path,
                        timeout=DEFAULT_TIMEOUT)
