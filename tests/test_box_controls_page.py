@@ -241,4 +241,4 @@ def test_card_detail_does_not_pass_off_an_unread_box_list_as_no_boxes(page):
 
     other.goto(f"{ORIGIN}/card/tst/1")
 
-    other.get_by_text("/api/boxes: HTTP 500").wait_for()
+    other.get_by_text("Couldn't load your boxes (server error)").wait_for()

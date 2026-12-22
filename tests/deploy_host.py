@@ -21,6 +21,33 @@ def install_hostname_stub(bin_dir, name=None):
     stub.chmod(0o755)
 
 
+#: The first lines of a curl stub: answers signed-read.sh's four reads of a prod instance (what a
+#: person reads, through the public address) and leaves every other URL to the stub below it.
+SIGNED_READ_ANSWERS = r"""url=""; out=""; prev=""
+for a in "$@"; do [ "$prev" = -o ] && out="$a"; prev="$a"; url="$a"; done
+case "$url" in
+    https://public.test/api/decks) body='[{"id":1}]' ;;
+    https://public.test/api/decks/1/cards) body='[]' ;;
+    https://public.test/api/collection) body='{"rows":[{"printing_id":"p"}]}' ;;
+    https://public.test/api/card/p) body='{"name":"x"}' ;;
+    *) body= ;;
+esac
+if [ -n "$body" ]; then
+    [ -n "$out" ] && printf '%s' "$body" > "$out"
+    case "$*" in *-w*) printf 200 ;; esac
+    exit 0
+fi
+"""
+#: The environment those reads need: a machine token in hand and the public address.
+SIGNED_READ_ENV = {"MTGC_MACHINE_TOKEN": "stub-token", "MTGC_PUBLIC_URL": "https://public.test"}
+
+
+def with_signed_read(stub: str) -> str:
+    """A curl stub that also answers the signed-in read."""
+    first, _, rest = stub.partition("\n")
+    return first + "\n" + SIGNED_READ_ANSWERS + rest
+
+
 def declared_host_env(bin_dir, name=None):
     """os.environ as the declared host would run the installers: stub on PATH, no CI claim."""
     install_hostname_stub(bin_dir, name)
@@ -28,4 +55,5 @@ def declared_host_env(bin_dir, name=None):
     env.pop("MTGC_CI_RUNNER", None)
     env.pop("RUNNER_NAME", None)
     env["PATH"] = f"{bin_dir}:{env['PATH']}"
+    env.update(SIGNED_READ_ENV)
     return env

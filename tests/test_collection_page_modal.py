@@ -1451,7 +1451,7 @@ def test_a_refusal_is_said_in_a_toast_not_a_browser_alert(page):
     expect(page.locator(".toast")).to_have_text("no such order")
     assert dialogs == []
     # The refusal still stops the action loudly, as it did behind the alert.
-    assert page.errors == ["/api/collection/5/receive: HTTP 400"]
+    assert page.errors == ["no such order"]
     page.errors.clear()
 
 

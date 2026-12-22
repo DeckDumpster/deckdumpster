@@ -63,7 +63,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     return data.printing_id;
   }
   async function readPlaces() {
-    const [deck, binder, box] = await Promise.all(Object.values(PLACES).map(kind => request(`/api/${kind}`)));
+    const [deck, binder, box] = await Promise.all(Object.values(PLACES).map(kind => request(`/api/${kind}`, 'GET', undefined, `your ${kind}`)));
     PLACED = { deck, binder, box };
   }
   function mostHeld() {
