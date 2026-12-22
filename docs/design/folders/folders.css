@@ -1,0 +1,22 @@
+/* Decks index: a cube's packs (and a deck group) are a row, not a heading. Today a closed
+   folder is drawn as a group heading with nothing under it, its controls in small text at the
+   far right ("Open cube →", "Show 18"), so the decks in it read as missing. Draw it as a row the
+   size of a deck's, in the decks' own columns: a chevron to open it in place, the folder's name
+   (a link to the cube or group page), a Cube or Group tag, the deck count where a deck has its
+   format, and its cards and value. Open, its decks follow, indented under a rule. Folders sit
+   under their own heading, "Cubes and groups", above the decks that are in none.
+   Goes in components.css (or lists.html's own sheet). */
+
+.trow.folder .fold { flex: none; width: 24px; height: 24px; display: inline-grid; place-items: center; margin-right: var(--space-1);
+  border: 0; background: none; color: var(--text-muted); cursor: pointer; border-radius: var(--radius); font-size: var(--text-md); }
+.trow.folder .fold:hover { background: var(--surface-2); color: var(--text); }
+.trow.folder .fold span { display: inline-block; transition: transform .15s; }
+.trow.folder[aria-expanded="true"] .fold span { transform: rotate(90deg); }
+.trow.folder .stack { flex: none; width: 34px; height: 24px; position: relative; margin-right: var(--space-2); }
+.trow.folder .stack i { position: absolute; top: 2px; width: 16px; height: 20px; border-radius: 3px; border: 1px solid var(--border);
+  background: var(--surface-2); }
+.trow.folder .stack i:nth-child(1) { left: 0; transform: rotate(-10deg); }
+.trow.folder .stack i:nth-child(2) { left: 8px; }
+.trow.folder .stack i:nth-child(3) { left: 16px; transform: rotate(10deg); }
+.trow.folder .nm { font-weight: var(--weight-strong); }
+.trow.in-folder > .c-name { padding-left: calc(24px + var(--space-1)); box-shadow: inset 2px 0 0 var(--border); }
