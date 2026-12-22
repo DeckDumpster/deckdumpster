@@ -101,6 +101,19 @@ class MultiTenantResolver:
         finally:
             conn.close()
 
+    def _machine_database_id(self, client: str) -> str | None:
+        from mtg_collector.db import registry
+
+        conn = registry.open_registry(self._registry_path, create=False)
+        try:
+            return registry.resolve_machine_client(conn, client)
+        finally:
+            conn.close()
+
+    def machine_bound(self, client: str) -> bool:
+        """True when the registry binds this machine client to a tenant."""
+        return self._machine_database_id(client) is not None
+
     @staticmethod
     def _access_token(scope):
         from mtg_collector import access
@@ -137,6 +150,13 @@ class MultiTenantResolver:
         from mtg_collector import access
         from mtg_collector.db import registry
 
+        # Written by OidcMiddleware alone, for a GET by a machine client the registry binds.
+        machine = scope.get("mtgc.machine_client")
+        if machine is not None:
+            database_id = self._machine_database_id(machine)
+            if database_id is None:
+                raise Forbidden(f"machine client {machine} is not bound to a tenant")
+            return TenantId(database_id, _mint=_MINT)
         # Written by OidcMiddleware alone, once the access token has passed.
         bearer = scope.get("mtgc.bearer_user")
         email = bearer.email if bearer is not None else self._oidc_email(scope)

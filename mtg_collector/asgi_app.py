@@ -284,8 +284,9 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
         also = getattr(resolver, "carries_valid_access", None) if multi else None
         learn = getattr(resolver, "learn_subject", None) if multi else None
         lookup = getattr(resolver, "subject_email", None) if multi else None
+        bound = getattr(resolver, "machine_bound", None) if multi else None
         app.add_middleware(OidcMiddleware, oidc=oidc, also_accepts=also, multi=multi,
-                           learn_subject=learn, subject_email=lookup)
+                           learn_subject=learn, subject_email=lookup, machine_bound=bound)
     app.add_route("/health", _health, methods=["GET"], include_in_schema=False)
     # Native families first; Starlette matches in registration order, so
     # anything they do not claim falls through to the adapter below.

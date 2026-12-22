@@ -1,13 +1,14 @@
 """The control plane: which tenants exist, who may reach them, and their secrets.
 
-`registry.sqlite` holds five tables and no tenant data. `user` maps a handle —
+`registry.sqlite` holds six tables and no tenant data. `user` maps a handle —
 a human label, reusable once retired — to an opaque `database_id`, and the
 database_id is the only thing any path is ever built from (see
 `mtg_collector.tenancy.paths`). `user_identity` binds a verified email to one
 database_id. `tenant_key` holds a tenant's encrypted secret. `lake_tenant_key`
 holds whether that tenant's lake key may still be derived. `subject_binding`
 remembers which email an OIDC `(issuer, sub)` signed in as, for access tokens
-that carry no email; it names no tenant, so `user_identity` still decides that.
+that carry no email; it names no tenant, so `user_identity` still decides that. `machine_binding`
+binds a client_credentials client id to one database_id, for reads only.
 
 Rules live in the schema as CHECKs and partial unique indexes, not only in the
 functions below, so a hand-written INSERT cannot break them.
@@ -29,7 +30,7 @@ from mtg_collector.lake import keys as lake_keys
 from mtg_collector.tenancy import keycrypt, paths
 from mtg_collector.utils import now_iso
 
-REGISTRY_VERSION = 3
+REGISTRY_VERSION = 4
 
 REGISTRY_SQL = """
 CREATE TABLE IF NOT EXISTS user (
@@ -77,6 +78,17 @@ CREATE TABLE IF NOT EXISTS subject_binding (
     learned_at TEXT NOT NULL,
     PRIMARY KEY (issuer, sub)
 );
+
+-- A machine client (MTGC_MACHINE_CLIENTS) bound to a tenant.  Reads only: the
+-- app refuses every method but GET for it (oidc.OidcMiddleware).
+CREATE TABLE IF NOT EXISTS machine_binding (
+    client_id   TEXT NOT NULL CHECK (length(client_id) > 0 AND client_id = trim(client_id)),
+    database_id TEXT NOT NULL REFERENCES user(database_id),
+    created_at  TEXT NOT NULL,
+    retired_at  TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS machine_binding_active_client
+    ON machine_binding(client_id) WHERE retired_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS tenant_key (
     database_id TEXT PRIMARY KEY REFERENCES user(database_id),
@@ -387,6 +399,43 @@ def resolve_identity(conn, email: str) -> Optional[str]:
         "SELECT i.database_id FROM user_identity i JOIN user u USING (database_id) "
         "WHERE i.email = ? AND i.retired_at IS NULL AND u.retired_at IS NULL",
         (_normalise_email(email),),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def add_machine_binding(conn, handle: str, client_id: str) -> None:
+    row = find_tenant(conn, handle)
+    with _tx(conn):
+        conn.execute(
+            "INSERT INTO machine_binding (client_id, database_id, created_at) VALUES (?, ?, ?)",
+            (client_id.strip(), row["database_id"], now_iso()),
+        )
+
+
+def remove_machine_binding(conn, client_id: str) -> None:
+    with _tx(conn):
+        n = conn.execute(
+            "UPDATE machine_binding SET retired_at = ? WHERE client_id = ? AND retired_at IS NULL",
+            (now_iso(), client_id.strip()),
+        ).rowcount
+        if n == 0:
+            raise RegistryError(f"no active machine binding {client_id!r}")
+
+
+def list_machine_bindings(conn):
+    return conn.execute(
+        "SELECT b.client_id, u.handle, b.database_id, b.created_at "
+        "FROM machine_binding b JOIN user u USING (database_id) "
+        "WHERE b.retired_at IS NULL AND u.retired_at IS NULL ORDER BY b.client_id"
+    ).fetchall()
+
+
+def resolve_machine_client(conn, client_id: str) -> Optional[str]:
+    """The database_id a machine client is bound to, or None."""
+    row = conn.execute(
+        "SELECT b.database_id FROM machine_binding b JOIN user u USING (database_id) "
+        "WHERE b.client_id = ? AND b.retired_at IS NULL AND u.retired_at IS NULL",
+        (client_id,),
     ).fetchone()
     return row[0] if row else None
 

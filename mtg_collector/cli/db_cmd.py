@@ -1,5 +1,7 @@
 """Database management commands: mtg db init/refresh/split"""
 
+import os
+
 from mtg_collector.db import (
     SCHEMA_OBJECTS,
     SCHEMA_VERSION,
@@ -20,6 +22,13 @@ def register(subparsers):
         "--force", action="store_true", help="Recreate tables even if they exist"
     )
     init_parser.set_defaults(func=run_init)
+
+    # db upgrade-catalogue
+    upgrade_parser = db_subparsers.add_parser(
+        "upgrade-catalogue",
+        help="Bring the shared card catalogue to this build's schema (deploy runs it first)",
+    )
+    upgrade_parser.set_defaults(func=run_upgrade_catalogue)
 
     # db verify
     verify_parser = db_subparsers.add_parser(
@@ -71,6 +80,29 @@ def run_init(args):
     else:
         print(f"Database already up to date (version {SCHEMA_VERSION})")
         print(f"Location: {args.db_path}")
+
+
+def run_upgrade_catalogue(args):
+    """Migrate the shared catalogue file itself, as its own writer.
+
+    A catalogue is migrated only when a writer opens it, never through a tenant
+    connection, so a deploy runs this before the new build serves.  Idempotent,
+    and the version row is written last: a failure leaves the old version.
+    """
+    from mtg_collector.db.connection import file_schema_version, open_connection
+    from mtg_collector.tenancy import paths as tenant_paths
+
+    path = os.environ.get("MTGC_SHARED_DB") or str(tenant_paths.shared_file())
+    if not os.path.exists(path):
+        print(f"No shared catalogue at {path}; nothing to upgrade")
+        return
+    conn = open_connection(path, timeout=120.0)
+    try:
+        before = file_schema_version(conn)
+        init_db(conn)
+        print(f"Catalogue {path}: schema {before} -> {file_schema_version(conn)}")
+    finally:
+        conn.close()
 
 
 def run_verify(args):
