@@ -67,12 +67,39 @@ def test_verify_passes_after_a_priced_card_leaves_the_map(conn, catalog):
     assert lake.verify(conn, catalog) == []
 
 
-def test_build_names_a_card_with_no_id_and_verify_reports_its_price(conn, catalog, capsys):
+def test_build_lands_a_card_with_no_id_and_verify_passes(conn, catalog):
     conn.execute("INSERT INTO prices VALUES ('zzz','9','tcgplayer','foil',3.0,'2026-10-10')")
-    assert lake.build(conn, catalog)["prices"] == 3
-    assert "no MTGJSON id for zzz 9" in capsys.readouterr().out
-    problems = lake.verify(conn, catalog)
-    assert len(problems) == 1 and "catalog.prices 2026-10-10" in problems[0]
+    assert lake.build(conn, catalog)["prices"] == 4
+    assert lake.verify(conn, catalog) == []
+    rows = catalog.load_table(lake.PRICES).scan().to_arrow().to_pylist()
+    assert [r["uuid"] for r in rows if r["set_code"] == "zzz"] == [None]
+
+
+def test_build_completes_a_short_day_once_and_alters_nothing(conn, catalog):
+    # a lake built when rows without an id were left out, with the old required column
+    conn.execute("INSERT INTO prices VALUES ('zzz','9','tcgplayer','foil',3.0,'2026-10-10')")
+    lake.build(conn, catalog)
+    table = catalog.load_table(lake.PRICES)
+    table.delete("set_code = 'zzz'")
+    assert lake.verify(conn, catalog)
+    before = sorted(map(str, catalog.load_table(lake.PRICES).scan().to_arrow().to_pylist()))
+
+    assert lake.build(conn, catalog)["prices"] == 1
+    assert lake.verify(conn, catalog) == []
+    after = sorted(map(str, catalog.load_table(lake.PRICES).scan().to_arrow().to_pylist()))
+    assert set(before) <= set(after) and len(after) == len(before) + 1
+    assert lake.build(conn, catalog)["prices"] == 0
+
+
+def test_ensure_tables_makes_a_required_uuid_optional(conn, catalog):
+    from pyiceberg.schema import Schema
+    from pyiceberg.types import LongType, NestedField, StringType
+    old = Schema(*(NestedField(i, n, LongType() if n == "price_cents" else StringType(), required=True)
+                   for i, n in enumerate(lake.PRICES_COLUMNS, start=1)))
+    catalog.create_namespace_if_not_exists(lake.NAMESPACE)
+    catalog.create_table(lake.PRICES, schema=old)
+    lake.ensure_tables(catalog)
+    assert not catalog.load_table(lake.PRICES).schema().find_field("uuid").required
 
 
 def test_verify_detects_a_day_on_one_side_only(conn, catalog):

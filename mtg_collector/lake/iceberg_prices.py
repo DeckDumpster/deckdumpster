@@ -12,9 +12,11 @@ catalog is a catalog migration and not a data migration.
 `price_type` is the stored value: normal / foil, with a `buylist_` prefix for
 Card Kingdom's buylist.  The build is per day and append-only: a day already in
 the table is never rewritten, so a rerun lands nothing new.  A price whose card
-has no MTGJSON uuid when its day is appended is not landed, and `build` names the
-card.  The import rewrites the uuid map, so a card can leave it after its past
-prices landed: `verify` therefore never reads the map.  pyiceberg and
+has no MTGJSON uuid lands with a null `uuid`: set code and collector number identify
+the card.  The import rewrites the uuid map, so a card can leave it after its past
+prices landed: `verify` therefore never reads the map.  A day the lake holds short
+(rows once left out for want of a uuid) is completed by `build`, adding only the
+rows it lacks.  pyiceberg and
 pyarrow are imported where used so the pure helpers (and the guard) stay
 importable without them.
 """
@@ -61,7 +63,7 @@ def _schemas():
         return NestedField(i, n, StringType(), required=req)
 
     prices = Schema(
-        s(1, "uuid"), s(2, "set_code"), s(3, "collector_number"), s(4, "source"),
+        s(1, "uuid", req=False), s(2, "set_code"), s(3, "collector_number"), s(4, "source"),
         s(5, "price_type"), NestedField(6, "price_cents", LongType(), required=True),
         s(7, "observed_date"),
     )
@@ -82,9 +84,14 @@ def _schemas():
 def ensure_tables(catalog):
     catalog.create_namespace_if_not_exists(NAMESPACE)
     prices, sealed, spec = _schemas()
+    prices_table = catalog.create_table_if_not_exists(
+        PRICES, schema=prices, partition_spec=spec(), properties={"format-version": "2"})
+    if prices_table.schema().find_field("uuid").required:
+        with prices_table.update_schema() as update:
+            update.make_column_optional("uuid")
+        prices_table = catalog.load_table(PRICES)
     return (
-        catalog.create_table_if_not_exists(
-            PRICES, schema=prices, partition_spec=spec(), properties={"format-version": "2"}),
+        prices_table,
         catalog.create_table_if_not_exists(
             SEALED_PRICES, schema=sealed, partition_spec=spec(), properties={"format-version": "2"}),
     )
@@ -171,40 +178,64 @@ def _day_batches(rows, chunk=_APPEND_ROWS):
         yield buf
 
 
-def _with_id(rows, unmapped: dict):
-    """The price rows that have a uuid; the rest are noted as card -> days."""
-    for r in rows:
-        if r[0] is None:
-            unmapped.setdefault((r[1], r[2]), set()).add(r[-1])
-        else:
-            yield r
+_KEY = slice(1, 5)  # set_code, collector_number, source, price_type
+
+
+def _lake_counts(table) -> dict[str, int]:
+    return {day: acc[0] for day, acc in _lake_summary(table, []).items()}
+
+
+def _complete_short_days(conn: sqlite3.Connection, table) -> int:
+    """Append, for each day the lake holds fewer prices than SQLite, the rows it lacks.
+
+    Only missing rows are added; no row already in the lake is touched.  A day that
+    is complete is skipped, so a rerun lands nothing.
+    """
+    from pyiceberg.expressions import EqualTo
+
+    have = _lake_counts(table)
+    n = 0
+    for day, count in conn.execute(
+        "SELECT observed_at, COUNT(*) FROM prices GROUP BY observed_at ORDER BY observed_at"
+    ).fetchall():
+        if day not in have or have[day] >= count:
+            continue
+        held = set()
+        for batch in table.scan(
+            row_filter=EqualTo("observed_date", day),
+            selected_fields=("set_code", "collector_number", "source", "price_type"),
+        ).to_arrow_batch_reader():
+            held.update(zip(*(batch.column(c).to_pylist() for c in (
+                "set_code", "collector_number", "source", "price_type"))))
+        missing = (r for r in iter_price_rows(conn, [day]) if tuple(r[_KEY]) not in held)
+        for chunk in _day_batches(missing):
+            table.append(_arrow(PRICES_COLUMNS, chunk, table))
+            n += len(chunk)
+        print(f"  completed {day}: {count - have[day]} price(s) the lake lacked")
+    return n
 
 
 def build(conn: sqlite3.Connection, catalog) -> dict[str, int]:
-    """Append every day SQLite holds and the lake does not.  Returns rows landed.
+    """Append every day SQLite holds and the lake does not, then complete any day
+    the lake holds short.  Returns rows landed.
 
     One day at a time, in chunks: the working set is a chunk of rows, not the
     backlog.  A first build with an empty lake lands every day ever imported.
     """
     prices, sealed = ensure_tables(catalog)
     landed = {}
-    unmapped: dict[tuple[str, str], set[str]] = {}
     for name, table, which, columns, fetch in (
         ("prices", prices, "prices", PRICES_COLUMNS, iter_price_rows),
         ("sealed_prices", sealed, "sealed_prices", SEALED_COLUMNS, iter_sealed_rows),
     ):
         n = 0
         for day in sorted(_sqlite_dates(conn, which) - lake_dates(table)):
-            rows = fetch(conn, [day])
-            if name == "prices":
-                rows = _with_id(rows, unmapped)
-            for chunk in _day_batches(rows):
+            for chunk in _day_batches(fetch(conn, [day])):
                 table.append(_arrow(columns, chunk, table))
                 n += len(chunk)
+        if name == "prices":
+            n += _complete_short_days(conn, table)
         landed[name] = n
-    for (set_code, number), days in sorted(unmapped.items()):
-        print(f"  no MTGJSON id for {set_code} {number}: prices not landed for "
-              f"{len(days)} day(s), {min(days)} to {max(days)}")
     return landed
 
 
