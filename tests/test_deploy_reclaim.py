@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.deploy_host import declared_host_env
+from tests.deploy_host import declared_host_env, with_signed_read
 
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
@@ -212,7 +212,7 @@ def host(tmp_path):
         "podman": PODMAN_STUB,
         "systemctl": SYSTEMCTL_STUB,
         "loginctl": NOOP_STUB,
-        "curl": NOOP_STUB,
+        "curl": with_signed_read(NOOP_STUB),
         "sleep": NOOP_STUB,
     })
     home = tmp_path / "home"

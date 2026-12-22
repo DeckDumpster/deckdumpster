@@ -71,6 +71,14 @@ writes the catalogue: price fetches are the chain's `mtgc-prices` link / `mtg da
 (`tests/test_catalog_placement.py` pins it). `mtg data rebuild-growth` walks `db/tenants.py`'s
 tenant list, skips and reports a failing tenant, and exits 2 when partial.
 
+A migration that returns early when `shared_is_attached(conn)` ("the catalogue gets it when a
+writer next opens it") is run by `mtg db upgrade-catalogue`, which opens the shared file as its own
+writer. `deploy/deploy.sh` runs it with the new image **before** the restart, so a failure stops the
+deploy with the old build serving and the catalogue at its old version (the version row is written
+last). The server refuses to start on a catalogue older than `SCHEMA_VERSION`
+(`require_catalogue_current`), naming both versions and that command. A new migration of this kind
+needs no extra step; one that must not run on a catalogue needs no change either.
+
 ## Card data access policy
 
 All runtime lookups MUST use the local database. Never Scryfall API. See `architecture/CARD_DATA_ACCESS.md`. The Scryfall API is only used by `mtg setup` / `mtg cache all` to populate the DB.

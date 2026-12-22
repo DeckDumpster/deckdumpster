@@ -32,4 +32,7 @@ if [ "$ORIGIN_MODE" = multitenant ]; then
         exit 1
     fi
 fi
+# A card, a deck's cards and the collection must load, not only /health (sp-ndvq3a).
+bash "$SCRIPT_DIR/signed-read.sh" "$INSTANCE" >&2 \
+    || { echo "serving-check: ${INSTANCE} FAILED (signed-in read)" >&2; exit 1; }
 echo "serving-check: ${INSTANCE} OK (${ORIGIN_MODE}, ${ORIGIN_URL}${ORIGIN_PROBE})"

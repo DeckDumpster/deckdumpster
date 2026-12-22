@@ -190,6 +190,27 @@ def _dispose(page, label):
     page.locator(".dispose-btn").click()
 
 
+def test_a_card_read_that_answers_500_says_so_plainly_and_offers_to_try_again(page):
+    asked = []
+
+    def broken_once(route):
+        asked.append(1)
+        if len(asked) == 1:
+            route.fulfill(status=500, content_type="text/plain", body="Internal Server Error")
+        else:
+            route.fallback()
+
+    page.route("**/api/card/p-bolt", broken_once)
+    page.locator('#vtbody .trow[data-i="0"] .nm').click()
+
+    toast = page.locator(".toast")
+    expect(toast).to_contain_text("Couldn't load this card (server error)")
+    expect(toast).not_to_contain_text("JSON.parse")
+    expect(toast).not_to_contain_text("HTTP 500")
+    toast.get_by_role("button", name="Try again").click()
+    page.locator(".cardsheet").wait_for()
+
+
 def test_opening_a_collection_card_shows_the_card_sheet_and_a_copy_opens_the_copy_sheet(page):
     _open_card(page)
 
@@ -1430,7 +1451,7 @@ def test_a_refusal_is_said_in_a_toast_not_a_browser_alert(page):
     expect(page.locator(".toast")).to_have_text("no such order")
     assert dialogs == []
     # The refusal still stops the action loudly, as it did behind the alert.
-    assert page.errors == ["/api/collection/5/receive: HTTP 400"]
+    assert page.errors == ["no such order"]
     page.errors.clear()
 
 

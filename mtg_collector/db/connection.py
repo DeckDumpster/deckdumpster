@@ -136,6 +136,31 @@ def refuse_if_newer(conn, schema: str = "main") -> None:
         )
 
 
+class SchemaTooOldError(Exception):
+    """The card catalogue records a schema older than this code reads."""
+
+
+def require_catalogue_current(path: str) -> None:
+    """Raise unless the catalogue file at `path` is at the schema this code needs.
+
+    A catalogue is migrated only by a writer, so a deploy upgrades it before the
+    new code serves (`mtg db upgrade-catalogue`); this is the refusal when it did not.
+    """
+    from mtg_collector.db.schema import SCHEMA_VERSION
+
+    conn = sqlite3.connect(_ro_uri(path), timeout=10.0, uri=True)
+    try:
+        found = file_schema_version(conn)
+    finally:
+        conn.close()
+    if found < SCHEMA_VERSION:
+        raise SchemaTooOldError(
+            f"the card catalogue {path} records schema version {found}, but this code "
+            f"needs {SCHEMA_VERSION}. Upgrade it with `mtg db upgrade-catalogue` "
+            "(deploy/deploy.sh does this before it restarts the service)."
+        )
+
+
 def attach_shared(conn, shared_db_path):
     """ATTACH the shared catalogue read-only and create temp views to shadow local tables.
 

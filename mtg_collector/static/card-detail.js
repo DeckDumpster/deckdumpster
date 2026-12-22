@@ -28,16 +28,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   let ORDER = [];   // printing ids as "Your copies" lists them, fixed when the page opens
   const series = new Map();
 
-  async function request(url, method = 'GET', body) {
-    const res = await fetch(url, { method, ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
-    if (!res.ok) {
-      const text = await res.text();
-      let message = `${url}: HTTP ${res.status}`;
-      try { message = JSON.parse(text).error || message; } catch { /* not JSON: the status says it */ }
-      throw new Error(message);
-    }
-    return res.json();
-  }
+  const request = (url, method = 'GET', body, what = 'that') =>
+    DD.fetchJson(url, { method, ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) }, what);
   // An action the server refuses says why, and the page shows what the store now holds.
   async function attempt(write) {
     try { await write(); } catch (e) { DD.toast(e.message); }
@@ -62,7 +54,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const query = named ? `set=${encodeURIComponent(named.set_code)}&cn=${encodeURIComponent(named.cn)}`
       : parts.length === 2 ? `name=${encodeURIComponent(parts[1])}`
         : `set=${encodeURIComponent(parts[1].toLowerCase())}&cn=${encodeURIComponent(parts.slice(2).join('/'))}`;
-    const data = await request(`/api/card/page?${query}`);
+    const data = await request(`/api/card/page?${query}`, 'GET', undefined, 'this card');
     CARD = { ...data.card, name: data.card.oracle_name || data.card.name };
     PRINTINGS = data.printings.map(row);
     CUBES = data.cubes;
@@ -71,7 +63,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     return data.printing_id;
   }
   async function readPlaces() {
-    const [deck, binder, box] = await Promise.all(Object.values(PLACES).map(kind => request(`/api/${kind}`)));
+    const [deck, binder, box] = await Promise.all(Object.values(PLACES).map(kind => request(`/api/${kind}`, 'GET', undefined, `your ${kind}`)));
     PLACED = { deck, binder, box };
   }
   function mostHeld() {
@@ -484,7 +476,14 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     try {
       [named] = await Promise.all([read(), readPlaces()]);
     } catch (e) {
-      return say(e.message);
+      say(e.message);
+      const again = document.createElement('button');
+      again.type = 'button';
+      again.className = 'btn';
+      again.textContent = 'Try again';
+      again.addEventListener('click', start);
+      page.firstElementChild.append(again);
+      return;
     }
     S.sel = named || mostHeld();
     ORDER = openingOrder(named);

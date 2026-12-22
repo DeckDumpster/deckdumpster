@@ -28,7 +28,9 @@ Automation (the deploy job's cdn-check, probes) does not sign in: it presents
 with no credential at all, except /health once ``MTGC_HEALTH_REQUIRE_AUTH=1`` (default 0):
 then it needs a session, the automation token, or a Pocket ID
 client_credentials bearer JWT whose client id is in ``MTGC_MACHINE_CLIENTS`` (comma
-separated). A machine bearer is bound to no tenant and reaches /health and nothing else.
+separated). A machine bearer reaches /health and nothing else, unless the tenant registry
+binds its client to a tenant (``mtg tenant machine add``): then it may also GET ``/api/*`` as
+that tenant, and every other method is refused.
 
 With ``MTGC_MCP_RESOURCE`` set, a Pocket ID access token for that resource is a bearer
 on ``/mcp`` (which then takes nothing else of a person's) and on ``/api/*``. Pages stay
@@ -462,12 +464,14 @@ class OidcMiddleware:
     signed in outside the group gets the 403 page. Public probes and automation
     (bearer token) pass. With a resource server configured, ``/mcp`` is judged by the
     access token alone, and so is an ``/api/*`` request that presents a bearer; this
-    layer is the only writer of ``scope["mtgc.bearer_user"]``.
+    layer is the only writer of ``scope["mtgc.bearer_user"]`` and ``scope["mtgc.machine_client"]``.
     """
 
     def __init__(self, app, oidc: Oidc, also_accepts=None, multi: bool = False,
-                 learn_subject=None, subject_email=None):
+                 learn_subject=None, subject_email=None, machine_bound=None):
         self.app = app
+        # Multi-tenant mode: client id -> True when the registry binds it to a tenant.
+        self.machine_bound = machine_bound
         self.oidc = oidc
         self.mcp = (McpAuth(oidc, registry_decides=multi, subject_email=subject_email)
                     if oidc.cfg.mcp_resource is not None else None)
@@ -505,6 +509,15 @@ class OidcMiddleware:
         if machine is not None:
             if path == HEALTH_PATH:
                 await self.app(scope, receive, send)
+            elif (path.startswith("/api/") and self.machine_bound is not None
+                  and await asyncio.to_thread(self.machine_bound, machine)):
+                if scope["method"] != "GET":
+                    await JSONResponse(
+                        {"error": "a machine client bound to a tenant may only read (GET)"},
+                        status_code=405, headers={"allow": "GET"})(scope, receive, send)
+                else:
+                    scope["mtgc.machine_client"] = machine
+                    await self.app(scope, receive, send)
             else:
                 await JSONResponse(
                     {"error": "a machine token reaches /health and nothing else"},
