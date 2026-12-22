@@ -1,0 +1,17 @@
+/* Site search in the bar. The ⌕ link (U+2315, which reads as a squiggle at that size) becomes a
+   magnifier button. It opens a search field in the bar itself, and Enter goes to
+   /collection?q=…. Esc or ✕ closes it; / opens it from anywhere that is not a field. On
+   /collection the page's own search box is the search, so the button focuses that.
+   Desktop: the field opens in the bar's free space, to the left of the bar's end buttons.
+   Phone: the field covers the bar, logo to end, with ✕ to close. Goes in components.css. */
+
+.site .sbtn svg { width: 18px; height: 18px; display: block; }
+.site .sform { display: none; align-items: center; gap: var(--space-1); }
+.site.searching .sform { display: flex; }
+.site .sform input { width: 300px; }
+.site .sform .sclose { flex: none; }
+@media (min-width: 600px) { .site.searching .sbtn { display: none; } }
+@media (max-width: 599px) {
+  .site.searching .sform { position: absolute; inset: 0; padding: 0 var(--space-3); background: var(--surface); z-index: 2; }
+  .site .sform input { width: auto; flex: 1; min-width: 0; }
+}
