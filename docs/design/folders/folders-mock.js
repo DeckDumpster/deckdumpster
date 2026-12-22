@@ -24,6 +24,8 @@
     if (cell('cards')) cell('cards').innerHTML = `<span class="num">${cards.replace(/\D/g, '')}</span>`;
     if (cell('price')) cell('price').innerHTML = `<span class="num">${value}</span>`;
     for (const c of ['notes', 'changed', 'updated']) if (cell(c)) cell(c).innerHTML = '';
+    // the page listens for fold clicks on the list, so its button stays in the list, hidden
+    if (btn) { btn.hidden = true; row.append(btn); }
     row.querySelector('.fold').addEventListener('click', e => { e.stopPropagation(); btn?.click(); });
     // the heading's row of decks, when open
     for (const r of g.querySelectorAll('.trow')) r.classList.add('in-folder');
