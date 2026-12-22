@@ -21,15 +21,15 @@ def install_hostname_stub(bin_dir, name=None):
     stub.chmod(0o755)
 
 
-#: The first lines of a curl stub: answers signed-read.sh's four reads of a prod instance (what a
+#: The first lines of a curl stub: answers signed-read.sh's four reads (what a
 #: person reads, through the public address) and leaves every other URL to the stub below it.
 SIGNED_READ_ANSWERS = r"""url=""; out=""; prev=""
 for a in "$@"; do [ "$prev" = -o ] && out="$a"; prev="$a"; url="$a"; done
 case "$url" in
-    https://public.test/api/decks) body='[{"id":1}]' ;;
-    https://public.test/api/decks/1/cards) body='[]' ;;
-    https://public.test/api/collection) body='{"rows":[{"printing_id":"p"}]}' ;;
-    https://public.test/api/card/p) body='{"name":"x"}' ;;
+    */api/decks) body='[{"id":1}]' ;;
+    */api/decks/1/cards) body='[]' ;;
+    */api/collection) body='{"rows":[{"printing_id":"p"}]}' ;;
+    */api/card/p) body='{"name":"x"}' ;;
     *) body= ;;
 esac
 if [ -n "$body" ]; then
