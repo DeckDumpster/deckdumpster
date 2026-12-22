@@ -1,0 +1,31 @@
+/* Finishes you can tell apart at a glance, everywhere a card's image is drawn: grid tiles,
+   list-row art, the hover peek, the card page and the card sheet. One rule set, in
+   components.css, replacing .frame.foil::before and collection.html's .tile.foil::after.
+
+   Foil: a holographic wash blended in colour (it tints the art rather than greying it) and a
+   fixed diagonal glint, so it reads with no motion at all. The light streak passes once when
+   the card comes into view, and again on hover where there is a pointer; it no longer loops on
+   every tile, which on a grid of foils was busy and kept the page repainting. Reduced motion:
+   no streak.
+   Etched: a cool metallic brushed sheen, no rainbow, so it is not mistaken for foil. */
+
+.foil-fx, .etched-fx { position: relative; isolation: isolate; }
+.foil-fx > img, .etched-fx > img { display: block; }
+
+.foil-fx::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 1;
+  background: linear-gradient(115deg, #ff5f6d, #ffc371 20%, #7cffcb 40%, #57b8ff 60%, #c56cff 80%, #ff5f6d);
+  mix-blend-mode: color; opacity: .32; }
+.foil-fx::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2;
+  background: linear-gradient(125deg, transparent 38%, rgba(255,255,255,.22) 47%, rgba(255,255,255,.34) 50%, rgba(255,255,255,.22) 53%, transparent 62%)
+    0 0 / 260% 260% no-repeat;
+  background-position: 30% 30%;            /* the fixed glint */
+  animation: foil-pass 1.6s ease-out 1; }
+@media (hover: hover) and (pointer: fine) { .foil-fx:hover::after { animation: foil-pass 1.2s ease-out 1; } }
+@keyframes foil-pass { from { background-position: 100% 100%; } to { background-position: 30% 30%; } }
+
+.etched-fx::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 1;
+  background: repeating-linear-gradient(100deg, rgba(220,230,240,.0) 0 3px, rgba(220,230,240,.10) 3px 4px),
+              linear-gradient(135deg, rgba(200,215,230,.22), rgba(120,135,150,.10) 50%, rgba(220,230,240,.22));
+  mix-blend-mode: screen; }
+
+@media (prefers-reduced-motion: reduce) { .foil-fx::after, .foil-fx:hover::after { animation: none; } }
