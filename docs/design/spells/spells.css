@@ -1,0 +1,21 @@
+/* A card with a second spell on its one face (layout adventure or prepare: Bofur, Reliable
+   Guardian // Concerted Care; Abigale, Poet Laureate // Heroic Stanza). The card is the
+   creature; the spell is printed in a panel beside its rules. Show it the same way: the title,
+   cost and type line are the creature's, and the rules box holds the creature's rules and then
+   the spell's own panel, with its name, cost and type. In a list the row is the creature, with
+   the spell's name after it, muted, the first thing cut when the name is too long.
+   Goes in components.css. */
+
+/* card page and card sheet: the spell's panel inside the rules box */
+.oracle .spell { margin-top: var(--space-3); padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2, rgba(255,255,255,.03)); }
+.oracle .spell .shead { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
+.oracle .spell .sname { font-weight: var(--weight-strong); }
+.oracle .spell .stype { color: var(--text-muted); font-size: var(--text-sm); }
+.oracle .spell .rules { margin-top: var(--space-1); }
+
+/* lists: the spell's name after the creature's */
+.line1 .spellname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-muted); font-size: var(--text-sm); }
+.line1:has(.spellname) { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.line1:has(.spellname) .nm { flex: 0 0 auto; }
