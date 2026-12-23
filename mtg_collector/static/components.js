@@ -259,19 +259,20 @@ const DD = (() => {
   // ── Review sheet: what an action over many copies will do, before it does it.
   //   ids     every id the action would take
   //   facts   chosen => [[label, value]], counted again when a box changes
-  //   groups  [{title, box, rows: [{id, name, what}]}], the ones to look at: `what` is
+  //   groups  [{title, box, rows: [{id or ids, name, what}]}], the ones to look at: `what` is
   //           markup, and `box`, when given, words the box that can leave the group out
   //   run     async chosen => …; a refusal it throws is shown and the sheet stays
+  const idsOf = r => r.ids ?? [r.id];
   function review({ title, text, verb, ids, facts = () => [], groups = [], run }) {
     const self = sheet(`<div class="review-sheet"><h2>${esc(title)}</h2><p class="muted">${esc(text)}</p><dl class="facts"></dl>
-      ${groups.map((g, i) => `<h3>${esc(g.title)} (${g.rows.length})</h3>
+      ${groups.map((g, i) => `<h3>${esc(g.title)} (${g.rows.flatMap(idsOf).length})</h3>
         ${g.box ? `<label class="leave"><input type="checkbox" data-group="${i}" checked> ${esc(g.box)}</label>` : ''}
         <div class="rows-scroll">${g.rows.map(r => `<div class="listrow"><span>${esc(r.name)}</span><span class="what">${r.what}</span></div>`).join('')}</div>`).join('')}
       <p class="err" role="alert"></p>
       <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-primary" id="confirm"></button></div></div>`);
     const q = s => self.el.querySelector(s);
     const chosen = () => {
-      const left = new Set(groups.flatMap((g, i) => (q(`[data-group="${i}"]`)?.checked === false ? g.rows.map(r => r.id) : [])));
+      const left = new Set(groups.flatMap((g, i) => (q(`[data-group="${i}"]`)?.checked === false ? g.rows.flatMap(idsOf) : [])));
       return ids.filter(id => !left.has(id));
     };
     const draw = () => {
