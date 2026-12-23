@@ -33,7 +33,7 @@ PRINTING = "print-1"
 NEW_COLUMNS = ("defense", "face1_power", "face1_toughness", "face1_loyalty", "face1_defense")
 
 
-def _catalogue_one_version_behind(path):
+def _catalogue_at_version_70(path):
     """A catalogue as the previous build left it: no new columns, version 70."""
     with closing(sqlite3.connect(path)) as c:
         init_db(c)
@@ -45,8 +45,7 @@ def _catalogue_one_version_behind(path):
         for col in NEW_COLUMNS:
             c.execute(f"ALTER TABLE printings DROP COLUMN {col}")
         c.execute("DELETE FROM schema_version")
-        c.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, 'then')",
-                  (SCHEMA_VERSION - 1,))
+        c.execute("INSERT INTO schema_version (version, applied_at) VALUES (70, 'then')")
         c.commit()
 
 
@@ -62,7 +61,7 @@ def world(tmp_path, monkeypatch, jwks):
     monkeypatch.setenv("MTGC_MULTITENANT", "1")
     monkeypatch.delenv("MTGC_SHARED_DB", raising=False)
     shared = paths.shared_file()
-    _catalogue_one_version_behind(shared)
+    _catalogue_at_version_70(shared)
     monkeypatch.setenv("MTGC_SHARED_DB", str(shared))
     monkeypatch.setattr(cps, "_shared_db_path", str(shared))
     reg = registry.open_registry()
@@ -98,7 +97,7 @@ def test_app_refuses_a_catalogue_older_than_it_needs(world):
     with pytest.raises(SchemaTooOldError) as err:
         require_catalogue_current(str(world.shared))
     text = str(err.value)
-    assert str(SCHEMA_VERSION - 1) in text and str(SCHEMA_VERSION) in text
+    assert "70" in text and str(SCHEMA_VERSION) in text
     assert "mtg db upgrade-catalogue" in text
 
 
