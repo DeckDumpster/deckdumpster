@@ -435,8 +435,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const freeOf = line => [...line.free].sort((a, b) => isOther(line, a, CUBE.source_rule) - isOther(line, b, CUBE.source_rule));
   const move = (action, copyId) => send('POST', `${BASE}/${action}`, { copy_ids: [copyId] });
 
-  // The places a line has, in the order the sheet lists them: each copy filling it, then the
-  // ordered copies nothing holds, then the gaps. A copy in a pack is the pack's to change.
+  // The places a line has, what needs attention first: a gap, a copy on order, another printing,
+  // then what is settled. A copy in a pack is the pack's to change.
   function slotsOf(line) {
     const rule = CUBE.source_rule;
     const owned = new Set(line.held.map(c => c.copy_id));
@@ -447,8 +447,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       ...loose.map(c => ({ copy: c, held: false, state: 'ordered' })),
       ...Array.from({ length: line.qty - filling.length - loose.length }, () => ({ copy: null, held: false, state: 'missing' })),
     ];
-    const order = ['held', 'other', 'ordered', 'missing'];
-    return slots.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+    return slots.sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state));
   }
 
   // The best use of what is free. A gap takes any copy; a copy on order, then one of another
