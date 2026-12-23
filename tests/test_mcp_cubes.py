@@ -24,7 +24,7 @@ from tests.mcp_world import (  # noqa: F401 (fixtures)
 EXPECTED_TOOLS = {
     "list_cubes", "get_cube", "create_cube", "update_cube", "delete_cube", "set_cube_list",
     "set_cube_line", "build_cube_list", "hold_cube_copies", "release_cube_copies",
-    "add_cube_packs", "remove_cube_packs",
+    "swap_cube_copies", "add_cube_packs", "remove_cube_packs",
 }
 
 
@@ -67,9 +67,11 @@ def test_a_cube_is_listed_edited_cut_renamed_and_deleted_with_every_change_logge
         c["oracle_id"]: (1, c["printing_id"])}
     assert {ln["name"] for ln in listed["lines"]} == {a["name"], b["name"], c["name"]}
     assert len(listed["changes"]) == 3
-    edited = world.ok("set_cube_line", id=cube_id, oracle_id=a["oracle_id"], qty=3)["cube"]
+    world.ok("set_cube_line", id=cube_id, oracle_id=a["oracle_id"], qty=3)
+    edited = world.ok("get_cube", id=cube_id)["cube"]
     assert _cube_lines(edited)[a["oracle_id"]] == (3, None)
-    cut = world.ok("set_cube_line", id=cube_id, oracle_id=b["oracle_id"], qty=0)["cube"]
+    world.ok("set_cube_line", id=cube_id, oracle_id=b["oracle_id"], qty=0)
+    cut = world.ok("get_cube", id=cube_id)["cube"]
     assert b["oracle_id"] not in _cube_lines(cut)
     change = cut["changes"][-1]
     assert (change["oracle_id"], change["qty_before"], change["qty_after"]) == (
@@ -278,12 +280,15 @@ def test_cutting_a_line_leaves_its_copies_held_and_release_frees_them(world):
     ids = _copy_ids(world.two)
     cube = world.ok("create_cube", name="Lines")["cube"]["id"]
     world.ok("set_cube_line", id=cube, oracle_id=oracle, qty=1)
-    held = world.ok("hold_cube_copies", id=cube, copy_ids=ids)["cube"]
+    world.ok("hold_cube_copies", id=cube, copy_ids=ids)
+    held = world.ok("get_cube", id=cube)["cube"]
     assert [c["line"] for c in held["copies"]] == [oracle, None]
-    cut = world.ok("set_cube_line", id=cube, oracle_id=oracle, qty=0)["cube"]
+    world.ok("set_cube_line", id=cube, oracle_id=oracle, qty=0)
+    cut = world.ok("get_cube", id=cube)["cube"]
     assert cut["lines"] == [] and [c["line"] for c in cut["copies"]] == [None, None]
     assert world.ok("collection_summary")["reserved_copies"] == 2
-    assert world.ok("release_cube_copies", id=cube, copy_ids=ids)["cube"]["copies"] == []
+    world.ok("release_cube_copies", id=cube, copy_ids=ids)
+    assert world.ok("get_cube", id=cube)["cube"]["copies"] == []
     assert world.ok("collection_summary")["reserved_copies"] == 0
     assert "does not hold" in world.refused("release_cube_copies", id=cube, copy_ids=ids)
 
@@ -534,7 +539,7 @@ def test_receiving_one_copy_over_the_page_keeps_the_cube_hold(world):
 
 def test_deleting_an_ordered_copy_a_cube_holds_leaves_the_line_short_again(world):
     cube_id, oracle, _, ordered = _ordered_for_cube(world)
-    held = world.ok("hold_cube_copies", id=cube_id, copy_ids=[ordered])["cube"]
+    held = world.ok("hold_cube_copies", id=cube_id, copy_ids=[ordered])
     short = _line(held, oracle)["counts"]["short"]
     world.ok("delete_copy", copy_id=ordered)
     cube = world.ok("get_cube", id=cube_id)["cube"]
@@ -630,7 +635,8 @@ def test_a_cut_line_and_a_copy_past_the_quantity_are_listed_as_not_on_the_list(w
     cube = world.ok("get_cube", id=cube_id)["cube"]
     assert _counts(_line(cube, oracle))["held"] == 2
     assert [(x["copy_id"], x["oracle_id"]) for x in cube["not_on_list"]] == [(ids[1], oracle)]
-    cut = world.ok("set_cube_line", id=cube_id, oracle_id=oracle, qty=0)["cube"]
+    world.ok("set_cube_line", id=cube_id, oracle_id=oracle, qty=0)
+    cut = world.ok("get_cube", id=cube_id)["cube"]
     assert cut["lines"] == []
     assert [x["copy_id"] for x in cut["not_on_list"]] == ids
     assert [c["copy_id"] for c in cut["copies"]] == ids
@@ -813,3 +819,109 @@ def test_list_cubes_returns_only_the_cubes_a_query_matches(world):
     assert names(q="charlie", metadata={"v": 2}) == []
     listed = world.ok("list_cubes")["cubes"]
     assert world.ok("list_cubes", q="is:short")["cubes"] == [listed[0], listed[2]]
+
+
+# ── Swaps ──
+
+
+def _holds(world, cube):
+    return sorted(c["copy_id"] for c in world.ok("get_cube", id=cube)["cube"]["copies"])
+
+
+def _swap_world(world):
+    """A cube holding an ordered copy of two and a copy of other, with both owned copies
+    of two and one of one free. Returns (cube, ordered, other's copy, two's copies)."""
+    cube, _, _, ordered = _ordered_for_cube(world)
+    printed = world.other["copy_ids"][0]
+    world.ok("hold_cube_copies", id=cube, copy_ids=[ordered, printed])
+    return cube, ordered, printed, _copy_ids(world.two)
+
+
+def test_a_swap_moves_every_pair_at_once_and_turned_round_restores_the_holds(world):
+    cube, ordered, printed, (first, second) = _swap_world(world)
+    before = _holds(world, cube)
+    swaps = [{"out": ordered, "in": first}, {"out": printed, "in": None},
+             {"out": None, "in": second}]
+
+    world.ok("swap_cube_copies", id=cube, swaps=swaps)
+
+    assert _holds(world, cube) == sorted([first, second])
+    assert _status(world, ordered) == "ordered"  # still on its order, held by nothing
+    line = _line(world.ok("get_cube", id=cube)["cube"], _oracle(world, world.two))
+    assert [c["copy_id"] for c in line["on_order"]] == [ordered]
+    assert line["on_order"][0]["set_code"] and line["on_order"][0]["collector_number"]
+
+    world.ok("swap_cube_copies", id=cube,
+             swaps=[{"out": s["in"], "in": s["out"]} for s in swaps])
+    assert _holds(world, cube) == before
+
+
+def test_a_refused_swap_names_every_copy_at_fault_and_moves_nothing(world):
+    cube, ordered, _, (first, second) = _swap_world(world)
+    theirs = _held_cube(world, "Theirs", [second])
+    deck = world.deck("Pack")
+    world.ok("set_deck_lines", id=deck, lines=[world.line(world.one)])
+    world.ok("add_cube_packs", id=cube, deck_ids=[deck])
+    packed = world.one["copy_ids"][0]
+    before = _holds(world, cube), _holds(world, theirs)
+
+    message = world.refused("swap_cube_copies", id=cube, swaps=[
+        {"out": ordered, "in": first}, {"out": packed, "in": None},
+        {"out": 99999, "in": second}])
+
+    assert f"copy {packed} is held by the cube's pack 'Pack'" in message
+    assert "does not hold copy 99999" in message
+    assert f"copy {second} is held by cube 'Theirs'" in message
+    assert f"copy {first} " not in message and f"copy {ordered} " not in message
+    assert (_holds(world, cube), _holds(world, theirs)) == before
+
+
+@pytest.mark.parametrize("swaps,message", [
+    ([], "swaps must be a list"),
+    ("x", "swaps must be a list"),
+    ([5], "an object with out and in"),
+    ([{"out": 1, "into": 2}], "an object with out and in"),
+    ([{"out": "1", "in": None}], "a copy id or null"),
+    ([{"out": True, "in": None}], "a copy id or null"),
+    ([{"out": None, "in": None}], "needs out, in or both"),
+    ([{"out": 1, "in": 1}], "copy 1 is named twice"),
+    ([{"out": None, "in": 2}, {"out": None, "in": 2}], "copy 2 is named twice"),
+])
+def test_a_swap_that_says_no_clear_move_is_refused_over_the_api(world, swaps, message):
+    cube = world.ok("create_cube", name="Mine")["cube"]["id"]
+    reply = _page(world, "POST", f"/api/cubes/{cube}/swap", json={"swaps": swaps})
+    assert reply.status_code == 400 and message in reply.json()["error"], reply.text
+
+
+def test_the_api_swaps_as_the_tool_does_and_answers_with_the_cube(world):
+    cube, ordered, printed, (first, _) = _swap_world(world)
+    out = world.api("POST", f"/api/cubes/{cube}/swap",
+                    json={"swaps": [{"out": ordered, "in": first}]})
+    assert sorted(c["copy_id"] for c in out["copies"]) == sorted([first, printed])
+
+
+def test_the_copy_writes_answer_with_only_the_cards_they_touched(world):
+    cube, ordered, printed, (first, second) = _swap_world(world)
+    two, one = _oracle(world, world.two), _oracle(world, world.one)
+    world.ok("set_cube_line", id=cube, oracle_id=one, qty=1)
+    loose = _oracle(world, world.other)
+
+    def check(answer, lines, extras=()):
+        whole = world.ok("get_cube", id=cube)["cube"]
+        listed = next(c for c in world.ok("list_cubes")["cubes"] if c["id"] == cube)
+        assert answer == {
+            "cube": {k: listed[k] for k in ("id", "name", "held", "on_order", "to_buy")},
+            "lines": [ln for ln in whole["lines"] if ln["oracle_id"] in lines],
+            "not_on_list": [c for c in whole["not_on_list"] if c["oracle_id"] in extras]}
+        assert [ln["oracle_id"] for ln in answer["lines"]] == list(lines)
+
+    check(world.ok("swap_cube_copies", id=cube, swaps=[{"out": ordered, "in": first}]), [two])
+    check(world.ok("hold_cube_copies", id=cube, copy_ids=[second]), [two])
+    check(world.ok("release_cube_copies", id=cube, copy_ids=[second]), [two])
+    check(world.ok("set_cube_line", id=cube, oracle_id=one, qty=2), [one])
+    check(world.ok("set_cube_line", id=cube, oracle_id=one, qty=0), [])
+    # A copy of a card off the list has no line: it is said in not_on_list.
+    world.ok("release_cube_copies", id=cube, copy_ids=[printed])
+    answer = world.ok("hold_cube_copies", id=cube, copy_ids=[printed])
+    check(answer, [], [loose])
+    assert [c["copy_id"] for c in answer["not_on_list"]] == [printed]

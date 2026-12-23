@@ -54,6 +54,10 @@ forgets it). `cube_id` is an assign target like deck, binder and box. Canceling 
 `OrderRepository.create` as `create_order` does): its card lines become `ordered` copies.
 `create_order` and `add_order_copies` take an optional `cube_id`: the cube holds every copy the
 call creates, in the same transaction, through `CubeRepository.hold_copies`.
+`hold_cube_copies`, `release_cube_copies` and `swap_cube_copies` (`POST /api/cubes/<id>/swap`) are one
+write, `CubeRepository._exchange`: copies out and copies in, all or nothing. Those three and
+`set_cube_line` answer with `CubeRepository.changed` (the totals and the lines of the cards named),
+because a whole cube is more than an agent's client accepts; the page's routes still answer with it.
 `get_deck` (and `create_deck`) also return each line's card and a `lines_digest`
 (`mtg_collector/mcp_digest.py`; its field list is part of the contract). A refusal whose
 wording the contract fixes, where the schema would speak first, goes in a tool's `prepare`.
