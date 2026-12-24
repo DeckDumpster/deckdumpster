@@ -212,6 +212,51 @@ def test_every_way_of_canceling_releases_the_copies(db_path):
     conn.close()
 
 
+@pytest.mark.parametrize("version,status", [(71, "canceled"), (69, "Canceled")],
+                         ids=["already an enum", "still free text"])
+@pytest.mark.parametrize("foreign_keys", [True, False], ids=["one file", "split"])
+def test_migrating_lets_go_of_what_a_canceled_order_still_had_on_order(
+        db_path, version, status, foreign_keys):
+    """#968: v70 wrote ``canceled`` from the old text and left the copies ``ordered``."""
+    from mtg_collector.db.models import CubeRepository
+
+    _store(db_path, [_order("ORD-X", [_item(qty=4)], shipping_status="not_confirmed"),
+                     _order("ORD-Y", [_item(name="Other Card", cn="2", qty=2)],
+                            shipping_status="shipped")])
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    received, loose, in_cube, in_deck = [r[0] for r in conn.execute(
+        "SELECT c.id FROM collection c JOIN orders o ON o.id = c.order_id "
+        "WHERE o.order_number = 'ORD-X' ORDER BY c.id")]
+    conn.execute("UPDATE collection SET status = 'owned' WHERE id = ?", (received,))
+    cube = CubeRepository(conn).add({"name": "Hold"})
+    CubeRepository(conn).hold_copies(cube, [in_cube])
+    deck = conn.execute("INSERT INTO decks (name, created_at, updated_at) "
+                        "VALUES ('D', 'then', 'then')").lastrowid
+    conn.execute("INSERT INTO deck_cards (deck_id, printing_id, collection_id) "
+                 "VALUES (?, 'p1', ?)", (deck, in_deck))
+    # As that upgrade found it (free text) or left it: canceled, by a write that touched no copy.
+    conn.execute("PRAGMA ignore_check_constraints = ON")
+    conn.execute("UPDATE orders SET shipping_status = ? WHERE order_number = 'ORD-X'", (status,))
+    conn.execute("DELETE FROM schema_version")
+    conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, 'then')", (version,))
+    conn.commit()
+    conn.execute(f"PRAGMA foreign_keys = {'ON' if foreign_keys else 'OFF'}")
+
+    init_db(conn)
+
+    left = [tuple(r) for r in conn.execute(
+        "SELECT o.order_number, c.status, COUNT(*) FROM collection c "
+        "JOIN orders o ON o.id = c.order_id GROUP BY 1, 2 ORDER BY 1")]
+    assert left == [("ORD-X", "owned", 1), ("ORD-Y", "ordered", 2)]
+    assert conn.execute("SELECT id FROM collection WHERE status = 'owned'").fetchone()[0] == received
+    assert conn.execute("SELECT COUNT(*) FROM cube_copies").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM deck_cards").fetchone()[0] == 0
+    assert [r[0] for r in conn.execute(
+        "SELECT card_count FROM batches ORDER BY name")] == [1, 2]
+    conn.close()
+
+
 def test_unresolved_item_takes_no_part_in_comparison(db_path):
     _store(db_path, [_order("ORD-U")])
     order = _order("ORD-U", [_item(), _item(name="No Such Card", cn="99")], total=1.5)
