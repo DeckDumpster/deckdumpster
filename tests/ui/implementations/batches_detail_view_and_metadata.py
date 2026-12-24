@@ -21,7 +21,7 @@ def steps(harness):
     harness.assert_text_present("Orazca Puzzle-Door")
     harness.screenshot("detail_view")
     # Back to the list
-    harness.click_by_selector(".crumb a[href='/batches']")
+    harness.page.go_back()
     # Verify we're back on the list view
     harness.wait_for_text("Wednesday evening scan")
     harness.screenshot("final_state")

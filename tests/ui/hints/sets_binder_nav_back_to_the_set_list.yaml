@@ -1,9 +1,9 @@
 start_page: "/sets/spg"
 involves:
-  - "the breadcrumb in the page header (.crumb a, 'Sets')"
+  - "Sets in the site bar (.site nav a)"
   - "the set list at /sets it lands on (search #q, rows #list .trow)"
 fixture_data:
   set: "spg"
 notes: >
-  Start on a set page and wait for its grid, so the breadcrumb is clicked on a
+  Start on a set page and wait for its grid, so the link is clicked on a
   settled page. Assert on the landed page, not just the URL.

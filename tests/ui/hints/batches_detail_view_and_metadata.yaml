@@ -1,13 +1,12 @@
 start_page: /batches
 involves:
   - "'New cards from LGS' in the /batches list"
-  - ".phead with the Batches crumb, the batch name and its facts (type, date, card count)"
+  - ".phead with the batch name and its facts (type, date, card count)"
   - "card rows (.ctable .trow)"
-  - ".crumb link returning to /batches"
 fixture_data:
   demo_batch: "'New cards from LGS' with 4 cards including Judith, Orazca Puzzle-Door, Preacher of the Schism, The Pride of Hull Clade"
 notes: >
   1. Navigate to /batches. 2. Click the "New cards from LGS" batch.
   3. Verify the batch name, type "Corners", card count and card names
-  (e.g. "Judith, Carnage Connoisseur"). 4. Click the Batches crumb.
+  (e.g. "Judith, Carnage Connoisseur"). 4. Go back.
   5. Verify the list is shown again.

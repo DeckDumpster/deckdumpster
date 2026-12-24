@@ -363,7 +363,7 @@ PARTS = {
     "buttons": ".btn-danger", "fields": ".field", "segmented": ".seg", "badges": ".badge-ok",
     "stats": ".stat", "card-frame": ".frame", "menu": ".menu-list", "sheet": ".sheet",
     "review": ".review", "checks": ".check", "empty": ".empty", "toast": ".toast",
-    "breadcrumb": ".crumb", "stepper": ".stepper", "progress": ".progress", "tabs": ".tabs", "chips": ".chip",
+    "stepper": ".stepper", "progress": ".progress", "tabs": ".tabs", "chips": ".chip",
     "card-sheet": "[data-open-card]", "card-list": ".colcards .crow", "card-table": ".ctable .trow",
     "cards-a-row": ".gridsize .stepper", "binder-tile": ".bt .pip",
 }
@@ -470,7 +470,8 @@ def test_the_site_header_is_one_52px_line(gallery, width):
     header = page.locator("[data-part=site-header] .site")
     assert header.bounding_box()["height"] == 52
     assert header.locator(".brand").get_attribute("href") == "/"
-    assert header.get_by_role("link", name="Search").get_attribute("href") == "/collection"
+    header.get_by_role("button", name="Search the collection").click()
+    assert header.locator(".sform input").is_visible() and header.bounding_box()["height"] == 52
 
 
 def test_at_1024_every_nav_link_shows_whole(gallery):

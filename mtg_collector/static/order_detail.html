@@ -184,7 +184,6 @@ function renderHead() {
   const title = O.seller_name || `Order #${O.id}`;
   document.title = `${title} — deckdumpster`;
   DD.pageHeader($('head'), {
-    crumb: [{label: 'Orders', href: '/orders'}],
     title,
     stats: [{label: ''}],
     actions: [...(waiting ? [{label: `Receive ${waiting}`, primary: true, onSelect: openReceive}] : []),
@@ -192,7 +191,6 @@ function renderHead() {
     more: [{label: 'Add a card…', onSelect: openAdd}, {label: 'Copy the card list', onSelect: copyList}, '-',
       {label: 'Delete order…', danger: true, onSelect: openDelete}],
   });
-  $('head').querySelector('.crumb').append(' /');
   const paid = ROWS.reduce((s, c) => s + (c.purchase_price || 0), 0);
   $('head').querySelector('.stats').innerHTML = [
     sourceLink(),

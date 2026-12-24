@@ -13,6 +13,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.cli.page_routes import PAGE_ROUTES
@@ -171,3 +172,105 @@ def test_home_opens_with_the_new_site_header_and_no_page_header(server):
         assert re.search(rf'="/static/{asset}(\.[0-9a-f]+)?\.{suffix}"', html), asset
     # The `.site` is empty markup; the link to / is the one components.js writes into it.
     assert '<a class="brand" href="/">' in (STATIC / "components.js").read_text()
+
+
+#: The section each page is in, by the address of its index. Home and the search help are in none.
+SECTIONS = {
+    "/collection": ["/collection", "/card/fdn/1"], "/decks": ["/decks", "/decks/1", "/deck-builder", "/deck-groups/1"],
+    "/cubes": ["/cubes", "/cubes/1"], "/binders": ["/binders", "/binders/1"], "/boxes": ["/boxes", "/boxes/1"],
+    "/sealed": ["/sealed"], "/orders": ["/orders", "/orders/1"], "/sets": ["/sets", "/sets/fdn", "/set-value"],
+    "/upload": ["/upload", "/batches", "/batches/1"],
+}
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def visit(browser, server):
+    contexts = []
+
+    def open_page(path, width=1280):
+        context = browser.new_context(base_url="http://%s:%d" % server.server_address, viewport={"width": width, "height": 800})
+        contexts.append(context)
+        page = context.new_page()
+        page.route("https://**", lambda route: route.abort())
+        page.goto(path)
+        page.locator(".site .brand").wait_for()
+        return page
+
+    yield open_page
+    for context in contexts:
+        context.close()
+
+
+@pytest.mark.parametrize("index, path", [(i, p) for i, paths in SECTIONS.items() for p in paths])
+def test_on_a_phone_the_bar_names_the_section_and_links_to_it(visit, index, path):
+    page = visit(path, 390)
+    section = page.locator(".site .section")
+    expect(section).to_be_visible()
+    assert section.get_attribute("href") == index
+    assert section.inner_text() == page.locator(".site nav [aria-current=page]").text_content()
+    assert page.locator(".crumb").count() == 0
+    assert page.locator(".site").evaluate("s => s.scrollWidth <= s.clientWidth")
+
+
+def test_with_the_links_showing_the_section_is_not_said_twice(visit):
+    page = visit("/binders")
+    expect(page.locator(".site nav a[href='/binders']")).to_be_visible()
+    expect(page.locator(".site .section")).to_be_hidden()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.parametrize("how", ["button", "key"])
+def test_the_bar_searches_the_collection_from_any_page(visit, how, width):
+    page = visit("/binders", width)
+    page.locator(".sbtn").click() if how == "button" else page.keyboard.press("/")
+    field = page.locator(".sform input")
+    expect(field).to_be_focused()
+    assert field.input_value() == ""
+    if width == 390:
+        bar, form = (page.locator(s).bounding_box() for s in (".site", ".sform"))
+        assert (form["x"], form["width"]) == (bar["x"], bar["width"])
+    page.keyboard.type("t:dragon c:r")
+    page.keyboard.press("Enter")
+    page.wait_for_url("**/collection?q=t%3Adragon+c%3Ar")
+    expect(page.locator("#search-input")).to_have_value("t:dragon c:r")
+
+
+@pytest.mark.parametrize("shut", ["Escape", ".sclose"])
+def test_the_bars_search_closes_and_forgets_what_was_typed(visit, shut):
+    page = visit("/binders", 390)
+    page.keyboard.press("/")
+    page.keyboard.type("abc")
+    page.keyboard.press(shut) if shut == "Escape" else page.locator(shut).click()
+    expect(page.locator(".sform")).to_be_hidden()
+    expect(page.locator(".sbtn")).to_be_focused()
+    page.keyboard.press("/")
+    expect(page.locator(".sform input")).to_have_value("")
+    page.keyboard.press("Enter")
+    page.wait_for_url("**/collection")
+
+
+def test_a_slash_typed_in_a_field_or_over_a_sheet_does_not_open_the_search(visit):
+    page = visit("/binders")
+    page.locator("#q").fill("a")
+    page.locator("#q").press("/")
+    expect(page.locator("#q")).to_have_value("a/")
+    expect(page.locator(".sform")).to_be_hidden()
+    page.locator(".site .settings").click()
+    page.keyboard.press("/")
+    expect(page.locator(".sform")).to_be_hidden()
+
+
+@pytest.mark.parametrize("how", ["button", "key"])
+def test_on_the_collection_the_search_is_the_pages_own_box(visit, how):
+    page = visit("/collection")
+    page.locator(".sbtn").click() if how == "button" else page.keyboard.press("/")
+    expect(page.locator("#search-input")).to_be_focused()
+    expect(page.locator(".sform")).to_be_hidden()

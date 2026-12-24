@@ -153,7 +153,7 @@ loads (`tests/design_lint.py`, run by `tests/test_design_lint.py`). `/static/tok
 
 A page takes its parts from `static/components.css` and `static/components.js`, shown at
 `/static/components.html`. Its site header is an empty `<div class="site" data-current="/decks">`;
-the links are written only in `components.js`, and `tests/test_page_header.py` accepts exactly one. `DD.pageHeader` (actions given once; ⋯ takes the buttons on a
+the links are written only in `components.js`, and `tests/test_page_header.py` accepts exactly one. No page has a breadcrumb: the bar marks the section, and names it beside the logo where the links are behind ☰. The bar's search (its button, or `/`) goes to `/collection?q=`; a page whose own box searches the collection marks it `data-site-search`. Every page of one deck draws its name with `DD.deckTitle`. `DD.pageHeader` (actions given once; ⋯ takes the buttons on a
 phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast`, `DD.stepper`,
 `DD.progress`, and `DD.review`, the sheet for an action that moves many copies at once (`DD.reviewAssign` words it for assigning free copies). A list row is `.listrow`: a name, what is said of it, an optional last cell. Hover styles go inside `@media (hover: hover)`.
 

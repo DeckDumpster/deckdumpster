@@ -56,7 +56,7 @@ function containerPage({
   sorts = CARD_SORTS, defaultSort = 'name', columns, ownColumns = {},
   cardSection = () => '', wireSheet = () => {}, onClick = () => false,
 }) {
-  const { plural: path, title, group: crumb } = CONTAINER_KINDS[kind];
+  const { plural: path, title } = CONTAINER_KINDS[kind];
   const id = Number(location.pathname.split('/')[2]);
   const api = `/api/${path}/${id}`;
   const keys = { sort: `${kind}Sort`, reversed: `${kind}Reversed`, group: `${kind}Group` };
@@ -108,7 +108,6 @@ function containerPage({
   // ── Header ──
   function drawHead() {
     DD.pageHeader(byId('head'), {
-      crumb: [{ label: crumb, href: `/${path}` }],
       title: container.name,
       stats: [
         { value: container.card_count, label: container.card_count === 1 ? 'card' : 'cards' },
@@ -124,7 +123,6 @@ function containerPage({
       ],
     });
     const head = byId('head');
-    head.querySelector('.crumb').append(' /');
     head.querySelector('h1').id = `${kind}-name`;
     const stats = head.querySelectorAll('.stats > span');
     stats[1].id = `${kind}-value`;

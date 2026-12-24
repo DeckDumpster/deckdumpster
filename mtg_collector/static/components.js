@@ -2,7 +2,8 @@
 // <head> first: the Settings sheet and the theme control speak to `ddTheme`.
 //
 //   <div class="site" data-current="/cubes"></div>   the site header; filled on load
-//   DD.pageHeader(el, {crumb, title, stats, actions, more})
+//   DD.pageHeader(el, {title, stats, actions, more})
+//   DD.deckTitle({deck, commander, open, unset, facts})   a deck's title block, on every page of one deck
 //   DD.menu(button, items)     a popover, or a sheet on a phone
 //   DD.sheet(content, opener)  a sheet; returns {el, close}
 //   DD.toast(message, {undo, retry})   retry: a "Try again" button that runs it
@@ -171,19 +172,56 @@ const DD = (() => {
     <rect x="3.5" y="6" width="14" height="20" rx="2.2" transform="rotate(-13 10.5 16)" class="card card-under" mask="url(#dd-brand-mask)"/>
     <rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" class="card"/></svg>`;
 
+  const MAGNIFIER = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
+
+  // The bar's search of the collection. The collection page has a box of its own (data-site-search),
+  // so there the button and / go to that one.
+  function siteSearch(host) {
+    const form = host.querySelector('.sform'), input = form.elements.q, button = host.querySelector('.sbtn');
+    const show = on => { form.hidden = !on; host.classList.toggle('searching', on); };
+    const open = () => {
+      const own = document.querySelector('[data-site-search]');
+      if (own) { own.focus(); return; }
+      show(true);
+      input.focus();
+    };
+    const close = () => { input.value = ''; show(false); button.focus(); };
+    button.addEventListener('click', open);
+    form.querySelector('.sclose').addEventListener('click', close);
+    input.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    form.addEventListener('submit', e => {
+      input.value = input.value.trim();
+      if (!input.value) { e.preventDefault(); location.href = '/collection'; }
+    });
+    return open;
+  }
+  // / opens it, except while typing, over a sheet or menu, or in a browser shortcut.
+  let openSearch;
+  addEventListener('keydown', e => {
+    if (e.key !== '/' || !openSearch || layers.length || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    e.preventDefault();
+    openSearch();
+  });
+
   function siteHeader(host) {
     const current = host.dataset.current;
     if (current && !NAV.some(([href]) => href === current)) throw new Error(`no nav link ${current}`);
+    const section = NAV.find(([href]) => href === current);
+    // Where the links are behind ☰, the section's name stands beside the logo.
     host.innerHTML = `<button type="button" class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
-      <a class="brand" href="/">${BRAND}<span>deck<b>dumpster</b></span></a>
+      <a class="brand" href="/">${BRAND}<span>deck<b>dumpster</b></span></a>${section ? `<a class="section" href="${current}">${section[1]}</a>` : ''}
       <nav>${NAV.map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
-      <div class="end"><a class="btn btn-icon btn-ghost" href="/collection" aria-label="Search">⌕</a>
+      <div class="end"><form class="sform" role="search" action="/collection" hidden><input class="field" name="q" placeholder="Search your cards (t:creature c:w)" aria-label="Search the collection" autocomplete="off" spellcheck="false">
+          <button type="button" class="btn btn-icon btn-ghost sclose" aria-label="Close search">✕</button></form>
+        <button type="button" class="btn btn-icon btn-ghost sbtn" aria-label="Search the collection" title="Search (/)">${MAGNIFIER}</button>
         <button type="button" class="btn btn-icon btn-ghost settings" aria-label="Settings">⚙</button></div>`;
     host.querySelector('.menu').addEventListener('click', e => {
       let self;
       const list = menuList(NAV.map(([href, label]) => ({ href, label, current: href === current })), () => self.close());
       self = sheet(list, e.currentTarget);
     });
+    openSearch = siteSearch(host);
     host.querySelector('.settings').addEventListener('click', e => {
       const body = el('div', '', '<h2>Settings</h2><span class="label">Theme</span><div></div>');
       themeControl(body.lastChild);
@@ -193,10 +231,9 @@ const DD = (() => {
 
   // ── Page header. `actions` are the header's text buttons and `more` is what ⋯ holds;
   // on a phone the buttons leave the header and ⋯ holds them all.
-  function pageHeader(host, { crumb = [], title, stats = [], actions = [], more = [] }) {
-    const trail = crumb.map(c => `<a href="${esc(c.href)}">${esc(c.label)}</a>`).join(' / ');
+  function pageHeader(host, { title, stats = [], actions = [], more = [] }) {
     const facts = stats.map(s => s.html ? `<span>${s.html}</span>` : `<span>${s.value != null ? `<b class="num">${esc(s.value)}</b> ` : ''}${esc(s.label)}</span>`).join('');
-    host.innerHTML = `<div class="phead"><div class="titles">${trail ? `<nav class="crumb" aria-label="Breadcrumb">${trail}</nav>` : ''}
+    host.innerHTML = `<div class="phead"><div class="titles">
       <h1>${esc(title)}</h1>${facts ? `<div class="stats">${facts}</div>` : ''}</div><div class="actions"></div></div>`;
     const bar = host.querySelector('.actions');
     for (const action of actions) {
@@ -217,6 +254,23 @@ const DD = (() => {
       menu(dots, [...moved, ...(moved.length && more.length ? ['-'] : []), ...more]);
     });
     bar.append(dots);
+  }
+
+  // ── A deck's title block: the commander's art, the deck's name, and under it what kind of deck
+  // it is, its commander and its state, then `facts` (html), the page's own counts. `open` is the
+  // attribute that makes the page open the commander's card; `unset` (html) stands where a deck
+  // with no commander would name one.
+  const DECK_KIND = { commander: 'Commander', standard: 'Standard', modern: 'Modern', pioneer: 'Pioneer', legacy: 'Legacy', vintage: 'Vintage', pauper: 'Pauper', jumpstart: 'Jumpstart' };
+  const DECK_STATE = { idea: ['Idea', 'badge'], ready: ['Ready', 'badge badge-accent'], constructed: ['Constructed', 'badge badge-ok'] };
+  function deckTitle({ deck, commander, open = '', unset = '', facts = '' }) {
+    const kind = [DECK_KIND[deck.format] || deck.format, deck.is_precon && 'precon'].filter(Boolean).join(' · ');
+    const [state, badge] = DECK_STATE[deck.state];
+    const card = commander && `href="/card/${encodeURIComponent(commander.set_code)}/${encodeURIComponent(commander.cn)}" ${open}`;
+    const colors = commander?.colors.length ? commander.colors : ['C'];
+    const named = commander ? `<a class="cmd" ${card}><span class="ci">${colors.map(c => `<i class="ms ms-${esc(c.toLowerCase())} ms-cost"></i>`).join('')}</span> ${esc(commander.name)}</a>` : unset;
+    return `<div class="deckhead">${commander?.image_uri ? `<a class="art" ${card} tabindex="-1" aria-hidden="true"><img src="${esc(commander.image_uri.replace(/\/(large|normal|small)\//, '/art_crop/'))}" alt=""></a>` : ''}
+      <div><h1 id="title">${esc(deck.name)}</h1>
+      <div class="stats" id="facts">${kind ? `<span>${esc(kind)}</span>` : ''}${named ? `<span id="commander">${named}</span>` : ''}<span class="${badge}">${state}</span>${facts}</div></div></div>`;
   }
 
   // ── Toast: one message at a time, with Undo where there is one; it leaves by itself.
@@ -427,5 +481,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, TWO_FACED, listName, listType, dfcMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, themeControl, stepper, progress, money, fetchJson, symbolClass, cost, keyrune, setmark, frame, count, peek };
+  return { esc, TWO_FACED, listName, listType, dfcMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, deckTitle, DECK_KIND, themeControl, stepper, progress, money, fetchJson, symbolClass, cost, keyrune, setmark, frame, count, peek };
 })();

@@ -87,11 +87,19 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 @media (hover: hover) { .site nav a:hover { color: var(--text); } }
 .site .end { margin-left: auto; display: flex; gap: var(--space-1); }
 .site .menu { display: none; }
-@media (max-width: 1023px) { .site nav { display: none; } .site .menu { display: inline-flex; } }
+.site .section { display: none; font-weight: var(--weight-strong); color: var(--text); text-decoration: none; }
+@media (max-width: 1023px) { .site nav { display: none; } .site .menu { display: inline-flex; } .site .section { display: inline; } }
+/* The bar's search opens beside its buttons; on a phone it covers the bar. */
+.site .sform { display: flex; align-items: center; gap: var(--space-1); }
+.site .sform[hidden] { display: none; }
+.site .sform input { width: 300px; }
+.site.searching .sbtn { display: none; }
+@media (max-width: 599px) {
+  .site.searching .sform { position: absolute; inset: 0; padding: 0 var(--space-3); background: var(--bg); z-index: 2; }
+  .site .sform input { width: auto; flex: 1; min-width: 0; }
+}
 
 /* ── Page header ─────────────────────────────────────────── */
-.crumb { font-size: var(--text-sm); color: var(--text-muted); }
-.crumb a { color: inherit; }
 .phead { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-3); }
 .phead .titles { flex: 1; min-width: 0; }
 .phead h1 { margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: var(--weight-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -99,6 +107,16 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .phead .stats b { color: var(--text); font-weight: var(--weight-strong); }
 .phead .actions { display: flex; gap: var(--space-2); }
 @media (min-width: 600px) { .phead .actions .phone-only { display: none; } }
+.phead .desc { margin: var(--space-2) 0 0; color: var(--text-muted); max-width: 64ch; overflow-wrap: anywhere; }
+/* A deck's title block (DD.deckTitle). */
+.deckhead { display: flex; gap: var(--space-4); align-items: center; }
+.deckhead > div { min-width: 0; }
+.deckhead .art { flex: none; }
+.deckhead .art img { display: block; width: 92px; aspect-ratio: 626 / 457; object-fit: cover; object-position: 50% 18%; border-radius: var(--radius-sm); }
+.deckhead .cmd { color: inherit; text-decoration: none; }
+.deckhead .ci { display: inline-flex; gap: 2px; vertical-align: middle; }
+@media (hover: hover) { .deckhead .cmd:hover { color: var(--text); } }
+@media (max-width: 599px) { .deckhead .art img { width: 64px; } }
 @media (max-width: 599px) { .phead h1 { font-size: var(--text-lg); white-space: normal; overflow-wrap: anywhere; } .phead .actions .btn:not(.btn-icon) { display: none; } }
 
 /* ── Toolbar ─────────────────────────────────────────────── */

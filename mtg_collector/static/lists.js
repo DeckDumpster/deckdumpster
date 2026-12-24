@@ -580,11 +580,10 @@
 
   function drawHeader() {
     const head = byId('head');
-    DD.pageHeader(head, { title: group ? group.name : kind.title, crumb: group ? [{ label: 'Decks', href: '/decks' }] : [],
+    DD.pageHeader(head, { title: group ? group.name : kind.title,
       stats: group || rows.length ? kind.facts(rows) : [], actions: kind.actions(), more: kind.more || [] });
     if (!group) return;
     document.title = `${group.name} — deckdumpster`;
-    head.querySelector('.crumb').append(' /');
     if (group.description) head.querySelector('.titles').insertAdjacentHTML('beforeend', `<p class="desc">${esc(group.description)}</p>`);
   }
 

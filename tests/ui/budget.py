@@ -8,7 +8,7 @@ wall clock on a shared box measures the box.
 That is not theoretical. On the deployment box — 4 CPUs, shared with every other
 agent's test suite — a `tests/ui -k sets_` run at load average 61-85 produced 14
 failures, of which **14 were Playwright timeouts and 0 were assertion failures**
-(de-6q2). One of them, `sets_binder_breadcrumb_back_to_the_set_list`, has a
+(de-6q2). One of them, `sets_binder_nav_back_to_the_set_list`, has a
 Playwright call log showing the click succeeded and the page navigated: the
 behaviour under test held, and the harness raised anyway. A suite that reds
 without a single assertion firing is not measuring the app.

@@ -1,8 +1,7 @@
 """
 Hand-written implementation for batches_detail_back_preserves_filter.
 
-Searches for corner batches, opens one, and follows the breadcrumb back to the
-list.
+Searches for corner batches, opens one, and goes back to the list.
 """
 
 
@@ -23,7 +22,7 @@ def steps(harness):
     harness.wait_for_visible(".deckline")
 
     # Back to the list
-    harness.click_by_selector(".crumb a[href='/batches']")
+    harness.page.go_back()
 
     # Verify the list reappears with batches visible
     harness.wait_for_text("Wednesday evening scan")

@@ -346,8 +346,34 @@ def test_the_table_and_the_colour_pips_sit_where_the_design_draws_them(builder):
     page.goto("https://deck.test/deck-builder")
     assert page.locator('.cpick:has-text("Grand Arbiter") .ci').evaluate(gap) == 0
     page.goto(f"https://deck.test/deck-builder/{deck}")
-    assert page.locator(".cmdhead .ci").evaluate(gap) == 2
+    assert page.locator(".deckhead .ci").evaluate(gap) == 2
     assert round(page.locator("#table .chead .c-price").bounding_box()["width"]) == 72
+
+
+@pytest.mark.parametrize("built", [False, True], ids=["idea", "constructed"])
+def test_the_deck_page_and_the_builder_head_a_deck_the_same_way(builder, built):
+    db, page = builder
+    deck = _new_deck(db)
+    _sql(db, "UPDATE printings SET image_uri = 'https://img.test/normal/a.jpg' WHERE oracle_id = 'o-arbiter'")
+    if built:
+        _sql(db, "UPDATE decks SET state_id = ? WHERE id = ?", DECK_STATE_CONSTRUCTED, deck)
+
+    def head(address):
+        page.goto(f"https://deck.test{address}/{deck}")
+        page.locator(".deckhead .cmd").wait_for()
+        block = page.locator(".deckhead")
+        return {"art": block.locator("img").get_attribute("src"), "name": block.locator("h1").inner_text(),
+                "facts": block.locator(".stats > *").all_inner_texts()[:3], "commander": block.locator(".cmd").get_attribute("href"),
+                "pips": block.locator(".ci i").evaluate_all("is => is.map(i => i.className)")}
+
+    shown = head("/decks")
+    assert shown == head("/deck-builder")
+    assert shown["art"] == "https://img.test/art_crop/a.jpg"
+    assert shown["facts"][0] == "Commander" and "Grand Arbiter" in shown["facts"][1]
+    assert shown["facts"][2] == ("Constructed" if built else "Idea")
+    page.goto(f"https://deck.test/decks/{deck}")
+    page.locator(".deckhead .cmd").click()
+    page.locator(".cardsheet").wait_for()
 
 
 def test_a_phone_keeps_the_decks_name_on_one_line_without_scrolling_sideways(builder):
@@ -355,7 +381,7 @@ def test_a_phone_keeps_the_decks_name_on_one_line_without_scrolling_sideways(bui
     deck = _new_deck(db, name="Olivia's court of every vampire I have ever opened")
     page.set_viewport_size({"width": 390, "height": 813})
     page.goto(f"https://deck.test/deck-builder/{deck}")
-    title = page.locator(".cmdhead h1")
+    title = page.locator(".deckhead h1")
     assert title.evaluate("h => h.clientHeight < 1.5 * parseFloat(getComputedStyle(h).lineHeight)")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
