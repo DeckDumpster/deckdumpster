@@ -65,13 +65,21 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .cost .ms { font-size: var(--ms-cost); }
 /* The vendor sheet sets line-height 1.35em on a 1.3em circle, which drops every glyph below centre. */
 .ms-cost { line-height: 1.3em; }
-/* The font centres each numeral; the printed card sets these to one side. Measured on card images
-   by scripts/measure_mana.py: 1% of the circle is 0.013em. */
-.ms-cost:is(.ms-2, .ms-3, .ms-4, .ms-6, .ms-8, .ms-9, .ms-10, .ms-11, .ms-13, .ms-x)::before { position: relative; }
-.ms-cost:is(.ms-2, .ms-3, .ms-13)::before { left: 0.04em; }
-.ms-cost.ms-10::before { left: 0.03em; }
-.ms-cost:is(.ms-6, .ms-8, .ms-9, .ms-11, .ms-x)::before { left: -0.02em; }
-.ms-cost.ms-4::before { left: -0.055em; }
+/* A glyph alone in its circle is placed by a transform. A browser sets a line of text on a whole
+   screen pixel, and rounds the font's 0.9375em ascent to one, which put a glyph up to a pixel high or
+   low at the sizes costs are drawn at; a transform keeps the fraction and takes that rounding back.
+   0.13em down centres it: half the 0.3em over its line, less the 0.02em the font draws it low. */
+:root { --screen-px: 1px; }
+@media (min-resolution: 1.5dppx) { :root { --screen-px: 0.5px; } }
+@media (min-resolution: 2.5dppx) { :root { --screen-px: calc(1px / 3); } }
+.ms-cost:is(.ms-w, .ms-u, .ms-b, .ms-r, .ms-g, .ms-c, .ms-tap, .ms-untap, .ms-0, .ms-1, .ms-2, .ms-3, .ms-4, .ms-5, .ms-6, .ms-7, .ms-8, .ms-9, .ms-10, .ms-11, .ms-12, .ms-13, .ms-14, .ms-15, .ms-16, .ms-17, .ms-18, .ms-19, .ms-20, .ms-x, .ms-y, .ms-z)::before { --right: 0em; display: block; line-height: 1;
+  transform: translate(var(--right), calc(0.13em + 0.9375em - round(0.9375em, var(--screen-px)))); }
+/* The font centres a numeral from side to side; the printed card sets some to one side. Measured on
+   card images by scripts/measure_mana.py: 1% of the circle is 0.013em. */
+.ms-cost:is(.ms-2, .ms-3, .ms-13)::before { --right: 0.04em; }
+.ms-cost.ms-10::before { --right: 0.03em; }
+.ms-cost:is(.ms-6, .ms-8, .ms-9, .ms-11, .ms-x)::before { --right: -0.02em; }
+.ms-cost.ms-4::before { --right: -0.055em; }
 .setmark { font: var(--text-xs) var(--font-mono); text-transform: uppercase; white-space: nowrap; }
 .setmark .ss { font-size: var(--text-md); vertical-align: -2px; margin-right: var(--space-1); }
 .r-common { color: var(--rarity-common); } .r-uncommon { color: var(--rarity-uncommon); }
