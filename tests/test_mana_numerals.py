@@ -7,6 +7,7 @@ To run: uv run pytest tests/test_mana_numerals.py -v
 
 from io import BytesIO
 from pathlib import Path
+from statistics import median
 
 import pytest
 from PIL import Image
@@ -101,5 +102,8 @@ def test_at_the_sizes_costs_are_drawn_a_glyph_is_centred_in_height(browser, tmp_
     off = {(px, s): round(drawn(px, s), 2) for px in SIZES for s in symbols}
     assert page.evaluate("devicePixelRatio") == density
     dense.close()
-    # The circle and the glyph are each drawn on whole screen pixels, so they can part by one.
-    assert {k: v for k, v in off.items() if abs(v) > min(0.7, 1.05 / density)} == {}
+    # Which way one glyph's edges are rounded is the rasteriser's, and differs between systems; where
+    # the row sits is the style sheet's, so a size is judged by its middle glyph. The circle and the
+    # glyphs are each drawn on whole screen pixels, so they can part by one.
+    rows = {px: median(off[px, s] for s in symbols) for px in SIZES}
+    assert {px: v for px, v in rows.items() if abs(v) > min(0.7, 1.05 / density)} == {}, (rows, off)
