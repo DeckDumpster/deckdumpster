@@ -2509,7 +2509,7 @@ def _sorted_copies(conn: sqlite3.Connection, scope: str, params: tuple, mine, ex
             if held_here:
                 bucket["held_on_order"].append({**copy, **extra(r)})
             elif r["deck_id"] is None and r["cube_id"] is None:
-                bucket["on_order"].append(copy)
+                bucket["on_order"].append({**copy, **printed})
         elif r["is_free"]:
             bucket["free"].append({**copy, **printed})
         elif r["cube_id"] is not None or r["deck_id"] is not None \
@@ -5372,8 +5372,8 @@ class CubeRepository:
         * ``elsewhere``: owned copies another deck or cube holds, or a binder or box: listed,
           never taken (a copy another cube's pack holds names that deck and its cube);
         * each line and ``not_on_list`` entry has its card's ``oracle_text`` (every face's),
-          and each held, held_on_order or free copy its printing's ``set_code`` and
-          ``collector_number``;
+          and each held, held_on_order, on_order or free copy its printing's ``set_code``
+          and ``collector_number``;
         * each held_on_order and on_order copy has its ``order_id``;
         * ``counts``: held, held_on_order, on_order, free, elsewhere,
           short = max(0, q - held - held_on_order) and to_buy = max(0, short - on_order - free).
@@ -5485,34 +5485,85 @@ class CubeRepository:
         cube = DeckRepository(self.conn).cube_holder_of(copy_id)
         return f"copy {copy_id} is held by cube {cube['name']!r}"
 
-    def hold_copies(self, cube_id: int, copy_ids: List[int]) -> None:
-        """Take copies for the cube, all or nothing.  Each must be owned or ordered, in no
-        binder or box and held by nothing; the refusal names every copy that is not."""
+    def _why_not_releasable(self, cube_id: int, copy_id: int) -> Optional[str]:
+        """Why this cube cannot give a copy back, or None when it holds it directly."""
+        if self.conn.execute(
+                "SELECT 1 FROM cube_copies WHERE cube_id = ? AND collection_id = ?",
+                (cube_id, copy_id)).fetchone():
+            return None
+        pack = self.conn.execute(
+            "SELECT d.name FROM cube_packs cp JOIN deck_cards dc ON dc.deck_id = cp.deck_id "
+            "JOIN decks d ON d.id = cp.deck_id WHERE cp.cube_id = ? AND dc.collection_id = ?",
+            (cube_id, copy_id)).fetchone()
+        if pack is not None:
+            return f"copy {copy_id} is held by the cube's pack {pack['name']!r}"
+        return f"the cube does not hold copy {copy_id}"
+
+    def _exchange(self, cube_id: int, out: List[int], into: List[int]) -> None:
+        """Give back the copies ``out`` and take ``into``, all or nothing; the refusal
+        names every copy at fault and why."""
         if self.get(cube_id) is None:
             raise ValueError(f"cube {cube_id} not found")
-        copy_ids = list(dict.fromkeys(copy_ids))
-        problems = [why for why in map(self._why_not_holdable, copy_ids) if why]
+        problems = [why for why in (
+            *(self._why_not_releasable(cube_id, c) for c in out),
+            *map(self._why_not_holdable, into)) if why]
         if problems:
             raise ValueError("; ".join(problems))
-        for copy_id in copy_ids:
-            self.conn.execute(
-                "INSERT INTO cube_copies (collection_id, cube_id) VALUES (?, ?)",
-                (copy_id, cube_id))
+        self.conn.executemany(
+            "DELETE FROM cube_copies WHERE collection_id = ?", [(c,) for c in out])
+        self.conn.executemany(
+            "INSERT INTO cube_copies (collection_id, cube_id) VALUES (?, ?)",
+            [(c, cube_id) for c in into])
         self._touch(cube_id, now_iso())
 
+    def hold_copies(self, cube_id: int, copy_ids: List[int]) -> None:
+        """Take copies for the cube, all or nothing.  Each must be owned or ordered, in no
+        binder or box and held by nothing."""
+        self._exchange(cube_id, [], list(dict.fromkeys(copy_ids)))
+
     def release_copies(self, cube_id: int, copy_ids: List[int]) -> None:
-        """Give copies back, all or nothing; each must be one this cube holds."""
-        if self.get(cube_id) is None:
-            raise ValueError(f"cube {cube_id} not found")
-        copy_ids = list(dict.fromkeys(copy_ids))
-        held = {r["collection_id"] for r in self.conn.execute(
-            "SELECT collection_id FROM cube_copies WHERE cube_id = ?", (cube_id,))}
-        missing = [c for c in copy_ids if c not in held]
-        if missing:
-            raise ValueError("copies the cube does not hold: " + ", ".join(map(str, missing)))
-        for copy_id in copy_ids:
-            self.conn.execute("DELETE FROM cube_copies WHERE collection_id = ?", (copy_id,))
-        self._touch(cube_id, now_iso())
+        """Give copies back, all or nothing; each must be one this cube holds directly."""
+        self._exchange(cube_id, list(dict.fromkeys(copy_ids)), [])
+
+    def swap_copies(self, cube_id: int, swaps: List[Dict[str, Any]]) -> None:
+        """Each swap gives back the copy ``out`` and takes the copy ``in``; either may be
+        None, for a plain hold or release.  All or nothing, by the rules of ``hold_copies``
+        and ``release_copies``, and no copy is named twice.  Which copy is better is the
+        caller's to say.  The same swaps with ``in`` and ``out`` exchanged undo it."""
+        if not isinstance(swaps, list) or not swaps:
+            raise ValueError("swaps must be a list of one or more {out, in}")
+        for swap in swaps:
+            if not isinstance(swap, dict) or set(swap) - {"out", "in"}:
+                raise ValueError("each swap must be an object with out and in")
+            if any(c is not None and (not isinstance(c, int) or isinstance(c, bool))
+                   for c in swap.values()):
+                raise ValueError("out and in must each be a copy id or null")
+            if swap.get("out") is None and swap.get("in") is None:
+                raise ValueError("a swap needs out, in or both")
+        out = [s["out"] for s in swaps if s.get("out") is not None]
+        into = [s["in"] for s in swaps if s.get("in") is not None]
+        twice = [c for c, n in Counter(out + into).items() if n > 1]
+        if twice:
+            raise ValueError("; ".join(f"copy {c} is named twice" for c in twice))
+        self._exchange(cube_id, out, into)
+
+    def oracle_ids_of(self, copy_ids: List[int]) -> List[str]:
+        """The card of each of these copies, each card once."""
+        return [r["oracle_id"] for r in self.conn.execute(
+            "SELECT DISTINCT p.oracle_id FROM collection c "
+            "JOIN printings p ON p.printing_id = c.printing_id "
+            "WHERE c.id IN (SELECT value FROM json_each(?))", (json.dumps(copy_ids),))]
+
+    def changed(self, cube_id: int, oracle_ids: List[str]) -> Dict[str, Any]:
+        """What a write to these cards left: the cube's id, name and totals (as
+        ``list_all`` counts them), and the cards' ``lines`` and ``not_on_list`` entries
+        as ``document`` gives them."""
+        cube = self.get(cube_id)
+        self._add_totals_and_packs([cube])
+        view = self.view(cube_id)
+        return {"cube": {k: cube[k] for k in ("id", "name", "held", "on_order", "to_buy")},
+                **{part: [e for e in view[part] if e["oracle_id"] in oracle_ids]
+                   for part in ("lines", "not_on_list")}}
 
     def calling_for(self, oracle_id: str) -> List[Dict[str, Any]]:
         """Each cube whose list names the card, by name: the line's ``qty``, its

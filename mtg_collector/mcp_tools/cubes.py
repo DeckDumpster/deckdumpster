@@ -11,6 +11,7 @@ from mtg_collector.db.models import (
 from mtg_collector.mcp_server import (
     _DECK_ID,
     _ID,
+    _NULLABLE_ID,
     _NULLABLE_STRING,
     _STRING,
     Refusal,
@@ -110,7 +111,7 @@ def _set_cube_line(tenant: _Tenant, args: dict) -> dict:
         if repo.get(cube_id) is None:
             raise _unknown_cube(cube_id)
         repo.set_line(cube_id, args["oracle_id"], args["qty"], args.get("printing_id"))
-        return _cube_document(repo, cube_id)
+        return repo.changed(cube_id, [args["oracle_id"]])
 
 
 def _hold_cube_copies(tenant: _Tenant, args: dict) -> dict:
@@ -119,7 +120,7 @@ def _hold_cube_copies(tenant: _Tenant, args: dict) -> dict:
         if repo.get(cube_id) is None:
             raise _unknown_cube(cube_id)
         repo.hold_copies(cube_id, args["copy_ids"])
-        return _cube_document(repo, cube_id)
+        return repo.changed(cube_id, repo.oracle_ids_of(args["copy_ids"]))
 
 
 def _release_cube_copies(tenant: _Tenant, args: dict) -> dict:
@@ -128,7 +129,17 @@ def _release_cube_copies(tenant: _Tenant, args: dict) -> dict:
         if repo.get(cube_id) is None:
             raise _unknown_cube(cube_id)
         repo.release_copies(cube_id, args["copy_ids"])
-        return _cube_document(repo, cube_id)
+        return repo.changed(cube_id, repo.oracle_ids_of(args["copy_ids"]))
+
+
+def _swap_cube_copies(tenant: _Tenant, args: dict) -> dict:
+    cube_id = int(args["id"])
+    with _cube_transaction(tenant) as repo:
+        if repo.get(cube_id) is None:
+            raise _unknown_cube(cube_id)
+        repo.swap_copies(cube_id, args["swaps"])
+        return repo.changed(cube_id, repo.oracle_ids_of(
+            [c for swap in args["swaps"] for c in swap.values() if c is not None]))
 
 
 def _add_cube_packs(tenant: _Tenant, args: dict) -> dict:
@@ -165,6 +176,13 @@ _CUBE_LINE = _object(
 )
 
 
+#: What a write to a few cards of a cube answers, for its tool's description.
+_ANSWERS_CHANGED = (
+    "Returns only what changed: cube (id, name and its totals held, on_order and to_buy, as "
+    "list_cubes counts them), and the lines and not_on_list entries of the cards named, as "
+    "get_cube gives them; get_cube returns everything.")
+
+
 _METADATA = {"type": "object", "propertyNames": {"minLength": 1},
              "additionalProperties": {"type": ["string", "number", "boolean"]}}
 
@@ -197,7 +215,7 @@ TOOLS = (
         "preferred printing_id or null; and per line where the copies that could fill it "
         "stand, any printing filling it: held, held_on_order, on_order, free and elsewhere "
         "(copy lists; held_on_order is ordered copies the cube or its packs hold, on_order "
-        "ordered copies nothing holds; each held, held_on_order and free copy has its printing's "
+        "ordered copies nothing holds; each held, held_on_order, on_order and free copy has its printing's "
         "set_code and collector_number; each held_on_order and on_order copy has its "
         "order_id; elsewhere has each copy's holder deck, cube, binder "
         "or box) and counts {held, held_on_order, on_order, free, elsewhere, short, to_buy}), "
@@ -263,7 +281,7 @@ TOOLS = (
         "set_cube_line",
         "Set one card's line: qty and preferred printing_id (absent or null: no "
         "preference). Adds the line when the card is not on the list; qty 0 cuts it. "
-        "Returns what get_cube returns.",
+        + _ANSWERS_CHANGED,
         _object({"id": _ID, "oracle_id": _STRING,
                  "qty": {"type": "integer", "minimum": 0, "maximum": 1000},
                  "printing_id": _NULLABLE_STRING}, ("id", "oracle_id", "qty")),
@@ -286,15 +304,29 @@ TOOLS = (
         "box and held by no deck or cube; otherwise the whole call is refused, naming each copy "
         "and why, and nothing changes. A held copy is reserved: no deck can take it. "
         "Editing the cube's list never moves a copy. Receiving an ordered copy keeps it in the "
-        "cube. Returns what get_cube returns.",
+        "cube. " + _ANSWERS_CHANGED,
         _object({"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
                 ("id", "copy_ids")),
         _hold_cube_copies),
     ToolSpec(
         "release_cube_copies",
-        "Give copies back from a cube, by copy id. Each must be held by this cube, else "
-        "the whole call is refused and nothing changes. Returns what get_cube returns.",
+        "Give copies back from a cube, by copy id. Each must be held by this cube directly, not "
+        "by one of its packs, else the whole call is refused and nothing changes. "
+        + _ANSWERS_CHANGED,
         _object({"id": _ID, "copy_ids": {"type": "array", "items": _ID, "minItems": 1}},
                 ("id", "copy_ids")),
         _release_cube_copies),
+    ToolSpec(
+        "swap_cube_copies",
+        "Replace copies a cube holds with others, by copy id, in one step. In each swap the "
+        "copy out leaves the cube and the copy in joins it; null out only takes a copy, null "
+        "in only gives one back. out must be held by this cube directly, not by one of its "
+        "packs; in must be owned or ordered, in no binder or box and held by no deck or cube. "
+        "No copy may be named twice. All or nothing: any refusal names each copy at fault and "
+        "why, and nothing changes. A copy on order that is given back stays on its order. The "
+        "server does not judge which copy is better. The same call with in and out exchanged "
+        "undoes it. " + _ANSWERS_CHANGED,
+        _object({"id": _ID, "swaps": {"type": "array", "minItems": 1, "items": _object(
+            {"out": _NULLABLE_ID, "in": _NULLABLE_ID}, ("out", "in"))}}, ("id", "swaps")),
+        _swap_cube_copies),
 )

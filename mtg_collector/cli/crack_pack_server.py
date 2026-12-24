@@ -5063,8 +5063,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn.close()
 
     def _cubes_route(self, method: str, path: str, params: dict | None = None):
-        """/api/cubes[/:id[/list | /paste | /build | /hold | /release | /add-packs | /remove-packs
-        | /lines/:oracle_id]] -- CRUDL plus the list ops.  DELETE takes packs=detach|delete."""
+        """/api/cubes[/:id[/list | /paste | /build | /hold | /release | /swap | /add-packs
+        | /remove-packs | /lines/:oracle_id]] -- CRUDL plus the list ops.  DELETE takes packs=detach|delete."""
         parts = path[len("/api/cubes"):].strip("/").split("/") if path != "/api/cubes" else [""]
         cid = parts[0]
         action = parts[1] if len(parts) > 1 else ""
@@ -5072,7 +5072,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         shape = (action, bool(oracle_id))
         if cid and not cid.isdigit() or len(parts) > 3 or shape not in (
                 ("", False), ("list", False), ("build", False), ("hold", False),
-                ("release", False), ("add-packs", False), ("remove-packs", False),
+                ("release", False), ("swap", False), ("add-packs", False), ("remove-packs", False),
                 ("paste", False), ("lines", True)):
             self._send_json({"error": "Not found"}, 404)
             return
@@ -5143,6 +5143,10 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                     isinstance(i, int) and not isinstance(i, bool) for i in ids):
                 raise ValueError("copy_ids must be a list of copy ids")
             (repo.hold_copies if action == "hold" else repo.release_copies)(cid, ids)
+        elif action == "swap":
+            if method != "POST":
+                return not_allowed
+            repo.swap_copies(cid, body.get("swaps"))
         elif action in ("add-packs", "remove-packs"):
             ids = body.get("deck_ids")
             if method != "POST":

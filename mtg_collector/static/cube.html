@@ -88,6 +88,14 @@
 .add-collection-form > * { min-width: 0; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; }
 .add-collection-form > button { grid-column: 1 / -1; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: var(--weight-strong); cursor: pointer; }
 .cube-sect .buyrow .btn { flex: 1; }
+/* One row a place in the line: printing, standing, then the moves at the right edge. A line of many scrolls. */
+.cube-sect .slots { margin-top: var(--space-3); border-top: 1px solid var(--border); max-height: 40vh; overflow-y: auto; }
+.cube-sect .slot { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--tap); border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
+.cube-sect .slot .pr { font: var(--text-xs) var(--font-mono); }
+.cube-sect .slot .is { color: var(--text-muted); }
+.cube-sect .slot.st-other .is { color: var(--other); } .cube-sect .slot.st-ordered .is { color: var(--accent); } .cube-sect .slot.st-missing .is { color: var(--danger); }
+.cube-sect .slot .do { display: flex; gap: var(--space-1); }
+@media (max-width: 599px) { .cube-sect .slot:has(.btn-primary) { grid-template-columns: 84px minmax(0, 1fr); padding: var(--space-2) 0; } .cube-sect .slot:has(.btn-primary) .do { grid-column: 1 / -1; } .cube-sect .slot .do .btn-primary { flex: 1; } }
 .cube-sect .stepper span { min-width: 3ch; }
 .cube-sect a { color: var(--accent); }
 @media (pointer: coarse) { .stickybar .chip { min-height: var(--row); } }

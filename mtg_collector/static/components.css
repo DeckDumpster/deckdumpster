@@ -141,6 +141,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .review-sheet .what b { color: var(--other); font-weight: var(--weight-strong); }
 .review-sheet .err { margin: var(--space-2) 0 0; color: var(--danger); white-space: pre-line; }
 .review-sheet .err:empty { display: none; }
+/* A long list never pushes the button off the screen. */
+.review-sheet .foot { position: sticky; bottom: calc(-1 * var(--space-6)); margin-bottom: calc(-1 * var(--space-6)); padding: var(--space-3) 0 var(--space-4); border-top: 1px solid var(--border); background: var(--surface); }
 
 /* The empty state emptyState() (shared.js) writes: what is absent, then the one action
    that fills it. No page or other stylesheet restyles it. */

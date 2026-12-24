@@ -127,6 +127,7 @@ def _object(properties: dict | None = None, required: tuple = ()) -> dict:
 
 _STRING = {"type": "string"}
 _ID = {"type": "integer", "minimum": 1, "maximum": _SQLITE_INT_MAX}
+_NULLABLE_ID = {**_ID, "type": ["integer", "null"]}
 _DECK_ID = _object({"id": _ID}, ("id",))
 
 
