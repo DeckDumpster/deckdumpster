@@ -55,13 +55,13 @@
 body.contain .thumb img, body.contain .tile img { object-fit: contain; object-position: center; }
 /* The whole card in the thumbnail: the image's box is the card's, so all four corners are the card's. */
 body.contain .thumb img { width: auto; margin: auto; border-radius: var(--radius-card); }
+body.contain .thumb .fx { inset: 0 auto 0 50%; width: auto; aspect-ratio: 488 / 680; transform: translateX(-50%); border-radius: var(--radius-card); }
 
 /* Grid view. */
 .gridwrap { padding: var(--space-3) var(--space-4) var(--space-12); }
 .tiles .tile { border-radius: var(--radius-card); overflow: hidden; aspect-ratio: 488 / 680; background: var(--surface-2); }
 .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tile.unowned img { opacity: .45; filter: grayscale(.6); }
-.tile.foil::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--foil-sheen); }
 .tile .w { position: absolute; top: var(--space-1); left: var(--space-1); }
 .tile .od { position: absolute; bottom: var(--space-2); right: var(--space-2); width: 10px; height: 10px; border-radius: var(--radius-pill); background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
 .tile input { position: absolute; bottom: var(--space-2); left: var(--space-2); }
@@ -329,10 +329,9 @@ function tags(c) {
 const rowClass = c => [c.status === 'ordered' ? 'st-ordered' : '', c.owned ? '' : 'unowned'].filter(Boolean).join(' ');
 
 function tile(c) {
-  const foil = c.owned && (c.finish === 'foil' || c.finish === 'etched');
   const wanted = !c.owned && getWishlistEntry(c);
-  return `<div class="tile${c.owned ? '' : ' unowned'}${foil ? ' foil' : ''}${selectedCards.has(c.i) ? ' sel' : ''}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
-    <img src="${esc(c.image_uri || '')}" alt="${esc(c.name)}" loading="lazy">
+  return `<div class="tile${c.owned ? '' : ' unowned'}${selectedCards.has(c.i) ? ' sel' : ''}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
+    ${DD.finished(`<img src="${esc(c.image_uri || '')}" alt="${esc(c.name)}" loading="lazy">`, DD.finishOf(c))}
     ${c.owned ? DD.count(c.qty) : ''}${wanted ? '<span class="badge badge-warn w">Want</span>' : ''}
     ${c.status === 'ordered' ? '<span class="od" title="Ordered"></span>' : ''}${multiSelectMode ? `<input type="checkbox" data-pick="${c.i}" ${selectedCards.has(c.i) ? 'checked' : ''} aria-label="Select ${esc(c.name)}">` : ''}</div>`;
 }

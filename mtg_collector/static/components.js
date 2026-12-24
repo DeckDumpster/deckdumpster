@@ -365,11 +365,22 @@ const DD = (() => {
   // Keyrune set symbol coloured by rarity, then set code and collector number.
   const setmark = c => `<span class="setmark r-${esc(c.rarity)}" title="${esc(c.rarity)}"><i class="ss ss-${esc(keyrune(c.set))} ss-fw"></i>${esc(c.set)} ${esc(c.cn)}</span>`;
 
+  // ── A card's finish, drawn over its image (.foil-fx and .etched-fx in components.css). ──
+  // The finish copies share; mixed ones, or none, are drawn plain.
+  const sharedFinish = copies => (new Set(copies.map(c => c.finish)).size === 1 ? copies[0].finish : 'nonfoil');
+  // A row's: owned is false for a card you don't have, or [{finish, qty}] where a row is a printing
+  // in every finish; mixed says a row's copies don't all have its finish.
+  const finishOf = c => (Array.isArray(c.owned) ? sharedFinish(c.owned.filter(o => o.qty > 0))
+    : c.owned === false || c.mixed ? 'nonfoil' : c.finish);
+  const finishClass = finish => ({ foil: 'foil-fx', etched: 'etched-fx' })[finish] ?? '';
+  // An image outside a frame, under its finish.
+  const finished = (img, finish) => (finishClass(finish) ? `<span class="fx ${finishClass(finish)}">${img}</span>` : img);
+
   // The card frame: rarity edge on top, set edge below (offset when the card isn't from
   // the set being browsed).
-  function frame(c, { browsing } = {}) {
+  function frame(c, { browsing, finish = finishOf(c) } = {}) {
     const cls = ['frame', `fr-${esc(c.rarity)}`];
-    if (c.foil ? c.foil === c.qty : c.finish === 'foil') cls.push('foil');
+    if (finishClass(finish)) cls.push(finishClass(finish));
     if (browsing && String(c.set).toLowerCase() !== browsing.toLowerCase()) cls.push('offset');
     return `<span class="${cls.join(' ')}"><img loading="lazy" src="${esc(c.image ?? c.image_uri)}" alt="${esc(c.name)}"></span>`;
   }
@@ -390,8 +401,7 @@ const DD = (() => {
   peek.attr = c => {
     const image = c.image ?? c.image_uri;
     if (!image || c.peek === false) return '';
-    const finish = (c.foil ? c.foil === c.qty : c.finish === 'foil') ? 'foil' : 'nonfoil';
-    return ` data-peek="${esc(JSON.stringify({ name: c.name, rarity: c.rarity, image, finish }))}"`;
+    return ` data-peek="${esc(JSON.stringify({ name: c.name, rarity: c.rarity, image, finish: finishOf(c) }))}"`;
   };
 
   function peekedAt(target) {
@@ -427,5 +437,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, TWO_FACED, listName, listType, dfcMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, themeControl, stepper, progress, money, fetchJson, symbolClass, cost, keyrune, setmark, frame, count, peek };
+  return { esc, TWO_FACED, listName, listType, dfcMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, themeControl, stepper, progress, money, fetchJson, symbolClass, cost, keyrune, setmark, sharedFinish, finishOf, finished, frame, count, peek };
 })();

@@ -40,7 +40,7 @@
     // (compact) it follows the name.
     const phoneOnly = o.cols.some(col => col.key === 'qty' || col.key === 'step') ? 'q-phone' : '';
     const count = o.lead || o.noCount || c.owned === false || c.basicsRow ? '' : DD.count(c.qty, phoneOnly);
-    const lead = o.lead ? o.lead(c) : o.compact ? '' : `<span class="thumb"><img src="${esc(img)}" alt="" loading="lazy">${count}</span>`;
+    const lead = o.lead ? o.lead(c) : o.compact ? '' : `<span class="thumb">${DD.finished(`<img src="${esc(img)}" alt="" loading="lazy">`, DD.finishOf(c))}${count}</span>`;
     const faces = DD.listName(c).split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
     // A column that has nothing to say for a row adds no line.
     const unders = o.cols.filter(col => col.under).map(col => col.under(c, o)).filter(Boolean).map(h => `<span class="under u-tablet">${h}</span>`).join('');

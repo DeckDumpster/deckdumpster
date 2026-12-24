@@ -13,10 +13,12 @@ import json
 import re
 import threading
 from functools import partial
+from io import BytesIO
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import pytest
+from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
@@ -821,6 +823,89 @@ def test_a_foil_tag_is_drawn_as_the_design_draws_it(page, monkeypatch):
 
     assert drawn[:2] == ["11px", "5px"]
     assert drawn[2].startswith("linear-gradient(120deg, rgba(255, 138, 138, 0.333)")
+
+
+FINISHES = [("foil", "foil-fx"), ("etched", "etched-fx"), ("nonfoil", None)]
+
+
+@pytest.mark.parametrize("finish, drawn", FINISHES)
+def test_a_tile_and_a_rows_thumbnail_and_its_peek_show_the_copys_finish(page, monkeypatch, finish, drawn):
+    monkeypatch.setitem(CARD, "finish", finish)
+
+    def effects(root):
+        return page.locator(f"{root} .foil-fx, {root} .etched-fx, {root}.foil-fx, {root}.etched-fx").evaluate_all(
+            "els => els.map(e => [...e.classList].find(c => c.endsWith('-fx')))")
+
+    page.reload()
+    page.locator("#vtbody .trow .thumb img").hover()
+    expect(page.locator(".peek .frame")).to_be_visible()
+    assert effects("#vtbody .thumb") == effects(".peek .frame") == ([drawn] if drawn else [])
+    page.goto("https://collection.test/collection?view=grid")
+    page.locator(".tile img").wait_for()
+    assert effects(".tile") == ([drawn] if drawn else [])
+    if drawn:
+        image, over = (page.locator(s).bounding_box() for s in (".tile img", f".tile .{drawn}"))
+        assert image == over
+
+
+@pytest.mark.parametrize("view, image", [("list", ".thumb img"), ("grid", ".tile img")])
+def test_each_finish_changes_how_the_art_looks(page, monkeypatch, view, image):
+    """Measured on flat art, since a class alone does not say the effect is painted over the image."""
+    page.emulate_media(reduced_motion="reduce")
+    art = "data:image/svg+xml," + quote('<svg xmlns="http://www.w3.org/2000/svg" width="488" height="680">'
+                                        '<rect width="488" height="680" fill="#5a82aa"/></svg>')
+    monkeypatch.setitem(CARD, "image_uri", art)
+    left = {}
+    for finish, _ in FINISHES:
+        monkeypatch.setitem(CARD, "finish", finish)
+        page.goto(f"https://collection.test/collection?view={view}")
+        page.locator(image).wait_for()
+        shot = Image.open(BytesIO(page.locator(image).screenshot())).convert("RGB")
+        width, height = shot.size
+        left[finish] = [shot.getpixel((width // 5 + dx, height * 2 // 3)) for dx in range(6)]  # clear of the glint
+
+    def apart(a, b):
+        return max(abs(x - y) for p, q in zip(left[a], left[b]) for x, y in zip(p, q))
+    assert apart("nonfoil", "nonfoil") == 0
+    assert min(apart("foil", "nonfoil"), apart("etched", "nonfoil"), apart("foil", "etched")) >= 12, left
+
+
+def test_a_card_you_do_not_own_shows_no_finish(page, monkeypatch):
+    monkeypatch.setitem(CARD, "finish", "foil")
+    monkeypatch.setitem(CARD, "owned", False)
+    page.goto("https://collection.test/collection?view=grid")
+    page.locator(".tile img").wait_for()
+    assert page.locator(".foil-fx").count() == 0
+
+
+@pytest.mark.parametrize("finish, drawn", FINISHES)
+def test_the_modal_shows_the_finish_of_the_copy_in_view(page, monkeypatch, finish, drawn):
+    monkeypatch.setitem(COPY, "finish", finish)
+    _open_card(page)
+    frame = page.locator(".cardsheet .side .frame")
+    expect(frame).to_have_class("frame fr-common")
+    page.locator('.copyrow[data-c="5"] .cond').click()
+    expect(frame).to_have_class(f"frame fr-common {drawn}" if drawn else "frame fr-common")
+    page.locator(".copypanel").get_by_role("button", name="Close").click()
+    expect(frame).to_have_class("frame fr-common")
+
+
+@pytest.mark.parametrize("motion, passes", [("no-preference", "foil-pass"), ("reduce", "none")])
+def test_with_reduced_motion_a_foils_streak_stays_still(page, monkeypatch, motion, passes):
+    monkeypatch.setitem(CARD, "finish", "foil")
+    page.emulate_media(reduced_motion=motion)
+    page.goto("https://collection.test/collection?view=grid")
+    fx = page.locator(".tile .foil-fx")
+    streak = "el => { const s = getComputedStyle(el, '::after'); return [s.animationName, s.animationIterationCount]; }"
+    assert fx.evaluate(streak) == [passes, "1"]
+    fx.hover()
+    assert fx.evaluate(streak)[0] == (passes if passes == "none" else "foil-pass-again")
+
+
+def test_the_foil_effect_is_written_once():
+    rules = [f.name for f in STATIC.rglob("*") if f.suffix in (".css", ".html", ".js") for line in f.read_text().splitlines()
+             if re.search(r"\.(foil|etched)-fx::before \{ background|--foil-sheen|foilwash|\.(tile|frame)\.foil[ :]", line)]
+    assert rules == ["components.css", "components.css"]
 
 
 def test_with_card_kingdom_the_only_price_source_a_row_shows_its_price(page, monkeypatch):

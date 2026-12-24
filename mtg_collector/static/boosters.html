@@ -250,7 +250,7 @@ function tile(c) {
   return DD.card.binderTile(card, {
     bare: true,
     cls: picked ? 'picked' : '',
-    artCls: c.foil ? 'foilwash' : '',
+    finish: c.foil ? 'foil' : 'nonfoil',
     marks: c.foil ? '<span class="badge">Foil</span>' : '',
     over: (picked ? '<span class="pk">PICKED</span>' : '') + rate,
     more: inPack ? `<button type="button" class="pip" data-info title="Card details" aria-label="Details of ${esc(c.name)}">i</button>` : '',

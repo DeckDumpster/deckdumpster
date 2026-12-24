@@ -19,6 +19,6 @@ def steps(harness):
     # Opening the Foil sheet reads its 322 cards then, so 5 s: it waits out a
     # fetch and a render the scenario itself asked for.
     harness.click_by_selector(".sec[data-sheet='foil'] > button")
-    harness.wait_for_visible(".sec[data-sheet='foil'] .art.foilwash", timeout=5_000)
+    harness.wait_for_visible(".sec[data-sheet='foil'] .art .foil-fx", timeout=5_000)
 
     harness.screenshot("final_state")

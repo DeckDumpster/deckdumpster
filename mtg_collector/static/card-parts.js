@@ -275,7 +275,7 @@
     return `<div class="cardsheet">
       <div class="ctitlebox"><div class="ctitle"><h2>${Q.name(faces[face] || faces[0])}</h2>${face ? '' : Q.cost(card.mana_cost)}</div>
         <div class="ctype">${Q.type(types[face] || types[0])}</div></div>
-      <div class="side">${image ? DD.frame({ ...card, name: faces[face] || faces[0], image, foil: 0 }) : '<span class="frame blank"></span>'}
+      <div class="side">${image ? DD.frame({ ...card, name: faces[face] || faces[0], image }, { finish: viewed ? viewed.finish : 'nonfoil' }) : '<span class="frame blank"></span>'}
         ${two ? flipButton(card, face) : ''}
         <div class="cap">${card.set_code ? `<div class="pset">${Q.set(card)}</div>
           <div class="pmeta pline">${card.rarity ? Q.setmark(card) : ''}${Q.treatments(card)}</div>` : ''}
@@ -415,8 +415,8 @@
   // A page's own states of the tile; a list of what you hold passes none. down is the card face down, giving
   // nothing away. bare says nothing about holdings on the art (no dimming, count or want mark). cls, artCls,
   // marks (beside the treatment tags), over (on the art), more (after the finish pips), price (in place of the
-  // TCGplayer one) and foot (under the row) add to it.
-  function binderTile(c, { down, bare, cls = '', artCls = '', marks = '', over = '', more = '', price, foot = '' } = {}) {
+  // TCGplayer one) and foot (under the row) add to it. finish is the card's own, where owned is not about it.
+  function binderTile(c, { down, bare, cls = '', artCls = '', marks = '', over = '', more = '', price, foot = '', finish = DD.finishOf(c) } = {}) {
     if (down) return `<div class="bt down" data-tile="${c.i}"><div class="art" data-i="${c.i}" tabindex="0" title="Turn it over" aria-label="Turn a card over"><span class="back"></span></div><div class="pips"></div></div>`;
     const held = c.owned.reduce((n, o) => n + o.qty, 0), wanted = !held && c.wishlist_id != null;
     const state = bare || held ? '' : wanted ? 'want' : 'need';
@@ -424,7 +424,7 @@
     const treat = marks + treatTags(c);
     price ??= c.tcg != null ? `<a class="pr" href="${esc(DD.ctable.sfUrl(c))}" target="_blank" rel="noopener" title="TCGplayer market, on Scryfall">${money(c.tcg)}</a>` : '';
     return `<div class="bt ${state} ${cls}" data-tile="${c.i}"><div class="art ${artCls}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
-      <img src="${esc(c.image_uri)}" alt="${esc(c.name)}" loading="lazy">
+      ${DD.finished(`<img src="${esc(c.image_uri)}" alt="${esc(c.name)}" loading="lazy">`, finish)}
       ${bare ? '' : DD.count(held)}${!bare && wanted ? '<span class="badge badge-warn w">Want</span>' : ''}${over}${treat ? `<span class="tr">${treat}</span>` : ''}</div>
       <div class="pips"><span class="cn">#${esc(c.cn)}</span>${pips}${more}${price}</div>${foot}</div>`;
   }

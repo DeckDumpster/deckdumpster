@@ -44,7 +44,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const cheapestFirst = list => [...list].sort((a, b) => (a.tcg ?? Infinity) - (b.tcg ?? Infinity));
   const row = p => ({ ...p, set: p.set_code.toUpperCase(), cn: p.collector_number,
     tcg: p.tcg_price == null ? null : Number(p.tcg_price), ck: p.ck_price == null ? null : Number(p.ck_price) });
-  const asFrame = (p, image = p.image_uri) => ({ name: CARD.name, rarity: p.rarity, set: p.set, image, finish: p.finishes.length === 1 ? p.finishes[0] : 'nonfoil' });
+  const asFrame = (p, finish, image = p.image_uri) => ({ name: CARD.name, rarity: p.rarity, set: p.set, image, finish });
   const address = p => `/card/${encodeURIComponent(p.set_code)}/${encodeURIComponent(p.cn)}`;
   const wishFor = p => WISHES.find(w => w.printing_id === p.printing_id || (!w.printing_id && w.oracle_id === CARD.oracle_id));
 
@@ -118,7 +118,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   // The printing in view: its image, what it is, and what it costs and fetches.
   function renderHero(p, face, two) {
     const image = face ? p.image_uri.replace('/front/', '/back/') : p.image_uri;
-    $('hero').innerHTML = `${DD.frame(asFrame(p, image))}
+    $('hero').innerHTML = `${DD.frame(asFrame(p, p.copies.find(c => c.id === S.copy)?.finish ?? 'nonfoil', image))}
       ${two ? DD.card.flipButton(CARD, face) : ''}
       <div class="cap"><div class="pset">${Q.set(p)}</div>
         ${p.flavor_name ? `<div class="pmeta">Printed as <i>${esc(p.flavor_name)}</i></div>` : ''}
@@ -135,7 +135,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   // A printing: a header over its copies, or (bare) a row of the printings list.
   function printingRow(p, bare) {
     return `<div class="prow${bare ? ' bare' : ''}" data-p="${esc(p.printing_id)}" aria-selected="${p.printing_id === S.sel}" tabindex="0" role="row">
-      ${DD.frame(asFrame(p))}
+      ${DD.frame(asFrame(p, DD.sharedFinish(held(p))))}
       ${bare ? '' : `<span class="qty num">${held(p).length}×</span>`}
       ${DD.setmark(p)}
       <span class="pname"><b>${esc(p.set_name)}</b><small><span class="only-phone">${esc(p.set)} #${esc(p.cn)} · </span>${p.flavor_name ? `<i>${esc(p.flavor_name)}</i> · ` : ''}${esc(p.artist || '')}</small></span>

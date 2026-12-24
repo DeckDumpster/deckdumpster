@@ -250,3 +250,22 @@ def test_flipping_shows_each_faces_own_stats_on_the_page_and_in_the_modal(page, 
     page.locator("#vtbody .trow .nm", has_text="Siege").first.click()
     sheet = page.locator(".cardsheet")
     both_faces(sheet.locator(".oracle"), sheet.locator('[data-act="flip"]'))
+
+
+@pytest.mark.parametrize("finish, drawn", [("foil", ["foil-fx"]), ("etched", ["etched-fx"]), ("nonfoil", [])])
+def test_the_card_page_shows_the_finish_of_the_copy_in_view(page, two_printings, db_path, finish, drawn):  # noqa: F811
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE collection SET finish = ?", (finish,))
+    conn.commit()
+    conn.close()
+    page.goto(f"{ORIGIN}/card/tst/1")
+    effect = "e => [...e.classList].filter(c => c.endsWith('-fx'))"
+    image = page.locator("#hero .frame")
+    assert image.evaluate(effect) == []
+    # Its row stands for all its copies, which share the finish.
+    assert page.locator('.prow[aria-selected="true"] .frame').evaluate(effect) == drawn
+
+    page.locator("#copies .copyrow").first.click()
+    expect(page.locator(".copypanel")).to_be_visible()
+
+    assert image.evaluate(effect) == drawn
