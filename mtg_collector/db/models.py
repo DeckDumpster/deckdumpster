@@ -3293,13 +3293,14 @@ class DeckRepository:
     def _usual_printing(self, oracle_id: str) -> str:
         """The printing to plan for a card named without one: the newest owned, else
         the newest that is not digital."""
+        # `+` keeps the status term off its index: see docs/agents/queries.md.
         return self.conn.execute(
             "SELECT p.printing_id FROM printings p "
             "JOIN sets s ON s.set_code = p.set_code "
             "WHERE p.oracle_id = ? AND s.digital = 0 "
             "AND COALESCE(s.set_type, '') NOT IN ('token', 'memorabilia') "
             "ORDER BY EXISTS (SELECT 1 FROM collection col "
-            "  WHERE col.printing_id = p.printing_id AND col.status = 'owned') DESC, "
+            "  WHERE col.printing_id = p.printing_id AND +col.status = 'owned') DESC, "
             "s.released_at DESC, p.number_sortable, p.printing_id LIMIT 1",
             (oracle_id,)).fetchone()["printing_id"]
 

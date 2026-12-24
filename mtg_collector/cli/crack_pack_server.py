@@ -5778,13 +5778,14 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     def _api_printings_by_oracle(self, oracle_id: str):
         """Return all printings for an oracle_id with set name and owned count."""
         conn = self._get_conn()
+        # `+` keeps the status term off its index: see docs/agents/queries.md.
         rows = conn.execute(
             """SELECT p.printing_id, p.oracle_id, p.set_code,
                       p.collector_number, p.rarity, p.image_uri, p.finishes,
                       s.set_name,
                       (SELECT COUNT(*) FROM collection c
                        WHERE c.printing_id = p.printing_id
-                       AND c.status = 'owned') as owned_count
+                       AND +c.status = 'owned') as owned_count
                FROM printings p
                JOIN sets s ON p.set_code = s.set_code
                WHERE p.oracle_id = ? AND s.digital = 0
