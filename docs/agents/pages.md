@@ -173,7 +173,7 @@ with no id and no finish column (a foil copy has ✦). Selecting a row opens `DD
 column under the set line, or under the row on a phone; there is no second sheet, and ✕ or Escape clears it.
 Landed and From come from `CollectionRepository.origin_of`; From is a line of the panel.
 A list names and types a card with `DD.listName`, `DD.listType`, `DD.dfcMark` and `DD.cardName`
-(`components.js`): a layout in `DD.TWO_FACED` is its front face's and marked, every other card is
+(`components.js`): a layout in `DD.TWO_FACED` (the layouts `is:dfc` finds) is its front face's and marked, an art card's type is "Art card", every other card is
 said whole. So an endpoint that feeds a list returns `layout`, and its page loads `mana.min.css`.
 A card not simply held is marked by its row's class, `st-ordered`, `st-other`, `st-missing` or
 `st-offlist` (`.trow` and `.crow`): name colour and left bar, drawn once in `components.css`. A page
