@@ -402,12 +402,15 @@ def test_the_sheet_opens_on_the_printing_held_and_switches_to_the_one_wanted(pag
         assert "$20.00" in price.inner_text()
         switch.get_by_role("button", name="Held: FDN #632").click()
     assert pressed.inner_text() == "Held: FDN #632"
-    assert "$7.50" in price.inner_text() and "Foundations" in sheet.inner_text()
+    # The sheet is open before that printing's price has landed.
+    expect(price).to_contain_text("$7.50")
+    expect(sheet).to_contain_text("Foundations")
 
     switch.get_by_role("button", name="Wanted: M10 #1").click()
 
     expect(pressed).to_have_text("Wanted: M10 #1")
-    assert "$20.00" in price.inner_text() and page.locator(".sheet").count() == 1
+    expect(price).to_contain_text("$20.00")
+    assert page.locator(".sheet").count() == 1
 
 
 def test_a_not_on_list_copy_offers_release(page):
