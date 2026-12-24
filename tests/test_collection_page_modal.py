@@ -1601,12 +1601,28 @@ def test_a_set_keyrune_has_no_symbol_for_borrows_its_parents(page):
 def test_a_foil_only_printing_still_charts_its_prices(page):
     days = [{"date": "2026-01-01", "price": 2.0}, {"date": "2026-02-01", "price": 3.0}]
     _json(page, "**/api/price-history/**", {"tcgplayer_foil": days, "cardkingdom_buylist_foil": days})
+    _json(page, "**/api/collection/copies?*", [{**COPY, "finish": "foil"}])
     _open_card(page)
 
     key = page.locator(".sheet .serieskey")
     expect(key).to_contain_text("TCGplayer foil")
     expect(key).to_contain_text("Card Kingdom buys foil at")
     assert page.locator(".sheet .chart path.line").count() == 2
+
+
+def test_the_modal_charts_the_finish_you_own_from_the_stores_you_price_by(page):
+    days = [{"date": "2026-01-01", "price": 2.0}, {"date": "2026-02-01", "price": 3.0}]
+    _json(page, "**/api/price-history/**", {f"{store}_{finish}": days for finish in ("normal", "foil")
+                                            for store in ("tcgplayer", "cardkingdom_buylist")})
+    _json(page, "**/api/settings", {"price_sources": "ck"})
+    _open_card(page)
+
+    expect(page.locator(".sheet .serieskey > span:not(:last-child)")).to_have_text(["Card Kingdom buys at"])
+    page.locator(".sheet").get_by_role("button", name="All prices").click()
+    expect(page.locator(".sheet .chart path.line")).to_have_count(4)
+    page.keyboard.press("Escape")
+    _open_card(page)
+    expect(page.locator(".sheet .chart path.line")).to_have_count(4)  # the choice lasts while the page is open
 
 
 # -- the Review page: every photo not yet filed, and the printing to file it as ----------

@@ -40,6 +40,6 @@ def steps(harness):
 
     harness.wait_for_visible(".pricebox svg")
     # History long enough for a shorter range: pick it.
-    harness.click_by_selector('#range [data-r="3M"]')
-    harness.assert_visible('#range [data-r="3M"][aria-pressed="true"]')
+    harness.click_by_selector('.cs-range [data-r="3M"]')
+    harness.assert_visible('.cs-range [data-r="3M"][aria-pressed="true"]')
     harness.screenshot("final_state")
