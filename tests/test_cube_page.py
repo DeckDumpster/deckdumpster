@@ -20,6 +20,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.schema import init_db
+from mtg_collector.search.compiler import _IS_FLAG_MAP
 from tests.legacy_handler import BoundCrackPackHandler
 from tests.viewport import resize
 
@@ -401,12 +402,15 @@ def test_the_sheet_opens_on_the_printing_held_and_switches_to_the_one_wanted(pag
         assert "$20.00" in price.inner_text()
         switch.get_by_role("button", name="Held: FDN #632").click()
     assert pressed.inner_text() == "Held: FDN #632"
-    assert "$7.50" in price.inner_text() and "Foundations" in sheet.inner_text()
+    # The sheet is open before that printing's price has landed.
+    expect(price).to_contain_text("$7.50")
+    expect(sheet).to_contain_text("Foundations")
 
     switch.get_by_role("button", name="Wanted: M10 #1").click()
 
     expect(pressed).to_have_text("Wanted: M10 #1")
-    assert "$20.00" in price.inner_text() and page.locator(".sheet").count() == 1
+    expect(price).to_contain_text("$20.00")
+    assert page.locator(".sheet").count() == 1
 
 
 def test_a_not_on_list_copy_offers_release(page):
@@ -1906,6 +1910,7 @@ FACED = {**CUBE, "not_on_list": [], "lines": [
     _faced("fire", "Fire // Ice", "Instant // Instant", "split"),
     _faced("giant", "Bonecrusher Giant // Stomp", "Creature — Giant // Instant — Adventure", "adventure"),
     _faced("flip", "Akki Lavarunner // Tok-Tok, Volcano Born", "Creature — Goblin // Legendary Creature — Goblin", "flip"),
+    {**_faced("art", "Sephiroth // Sephiroth, Fabled SOLDIER", "Card // Card", "art_series"), "mana_cost": ""},
 ]}
 
 
@@ -1917,21 +1922,28 @@ def test_a_double_faced_card_is_listed_by_its_front_face_and_marked(page, view):
     said = {oracle_id: (" // ".join(page.locator(f"{_row(oracle_id)} .nm > *").all_inner_texts())
                         or page.locator(f"{_row(oracle_id)} .nm").inner_text(),
                         page.locator(f"{_row(oracle_id)} .dfc").count())
-            for oracle_id in ("kefka", "long", "fire", "giant", "flip")}
+            for oracle_id in ("kefka", "long", "fire", "giant", "flip", "art")}
 
     assert said == {
         "kefka": ("Kefka, Court Mage", 1), "long": (LONG, 1), "fire": ("Fire // Ice", 0),
         "giant": ("Bonecrusher Giant // Stomp", 0),
-        "flip": ("Akki Lavarunner // Tok-Tok, Volcano Born", 0)}
+        "flip": ("Akki Lavarunner // Tok-Tok, Volcano Born", 0), "art": ("Sephiroth", 1)}
     mark = page.get_by_role("img", name="Double-faced").first
     assert page.locator(f"{_row('kefka')} .dfc").get_attribute("title") == "Kefka, Ruler of Ruin on the back"
     expect(mark).to_be_visible()
     if view == "table":
         assert page.locator(f"{_row('kefka')} .c-type .main").all_inner_texts() == ["Legendary Creature"]
         assert page.locator(f"{_row('flip')} .c-type .main").count() == 2
+        assert page.locator(f"{_row('art')} .c-type").inner_text() == "Art card"
     _search(page, "ruler of ruin")
     expect(page.locator(".line")).to_have_count(1)
     expect(page.locator(_row("kefka"))).to_be_visible()
+
+
+def test_every_layout_is_dfc_finds_is_marked_double_faced(page):
+    _show_cube(page, FACED)
+    found = re.findall(r"'(\w+)'", _IS_FLAG_MAP["dfc"])
+    assert sorted(page.evaluate("DD.TWO_FACED")) == sorted(found)
 
 
 @pytest.mark.parametrize("view", ["columns", "table"])

@@ -369,7 +369,8 @@
     }
 
     // A read that came in is drawn around what is in use, neither of which leaves the page: the
-    // image already loading, and the page's own section while something in it has the focus.
+    // image already loading, and the page's own section while something in it has the focus or
+    // the read changed nothing in it.
     function settle(html) {
       const fresh = document.createElement('div');
       fresh.innerHTML = html;
@@ -378,7 +379,7 @@
       for (const part of ['.ctitlebox', '.side', '.cardsheet-foot']) body.querySelector(part).replaceWith(fresh.querySelector(part));
       const parts = [...main[1].children], at = parts.findIndex(p => p.matches('.extra'));
       let extra = main[0].querySelector('.extra');
-      if (!extra.contains(document.activeElement)) { extra.replaceWith(parts[at]); extra = parts[at]; }
+      if (!extra.contains(document.activeElement) && extra.outerHTML !== parts[at].outerHTML) { extra.replaceWith(parts[at]); extra = parts[at]; }
       for (const old of [...main[0].children]) if (old !== extra) old.remove();
       extra.before(...parts.slice(0, at));
       extra.after(...parts.slice(at + 1));
