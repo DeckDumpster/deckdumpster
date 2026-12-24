@@ -139,6 +139,11 @@ per printing: measured 1,141 ms against 25 ms once statistics exist. Aggregating
 leaves `printing_id` as the only join term, so the plan does not depend on statistics that
 are not there — 44 ms with none at all. Do not "simplify" it back to a direct join.
 
+**A subquery run once per printing has the same trap**, and there `+` is the fix:
+`WHERE c.printing_id = p.printing_id AND +c.status = 'owned'` keeps the status term off its
+index, so copies are found by printing. Without it `/api/printings/by-oracle` took 2.1 s for
+Forest's 881 printings. `tests/test_printings_scan.py` reads the plans.
+
 **Prices key on the printing's `finishes`, not on a copy's `c.finish`** the way
 /api/collection does: this view passes `PRINTING_IS_FOIL` to the shared enrichment, that
 one passes `COPY_IS_FOIL` (see "Price and Card Kingdom link"). The pocket this view exists
