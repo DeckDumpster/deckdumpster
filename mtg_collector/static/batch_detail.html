@@ -276,28 +276,22 @@ async function copyList() {
 }
 
 // ── The card sheet ──
-let opening = false;
-async function openCard(row, opener) {
-  if (opening) return;
-  opening = true;
+function openCard(row, opener) {
   const setCn = `${encodeURIComponent(row.set_code)}/${encodeURIComponent(row.cn)}`;
   const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(row.printing_id)}`;
-  let detail, copies, series;
-  try {
-    [detail, copies, series] = await Promise.all([
-      request(`/api/card/by-set-cn?set=${encodeURIComponent(row.set_code)}&cn=${encodeURIComponent(row.cn)}`),
-      request(copiesUrl),
-      request(`/api/price-history/${setCn}`),
-    ]);
-  } catch (e) {
-    DD.toast(e.message);
-    return;
-  } finally {
-    opening = false;
-  }
-  const history = Object.fromEntries(Object.entries(series).map(([k, v]) => [k, v.map(p => [p.date, p.price])]));
-  const card = { ...detail, ...row };
-  let sheet;
+  const card = { ...row };
+  let detail, copies = null, sheet;
+  const load = {
+    card: async () => {
+      detail = await request(`/api/card/by-set-cn?set=${encodeURIComponent(row.set_code)}&cn=${encodeURIComponent(row.cn)}`);
+      return { ...detail, ...row };
+    },
+    copies: async () => {
+      const found = await request(copiesUrl);
+      copies ??= found;   // a write's own read is the newer one
+    },
+    history: async () => DD.card.series(await request(`/api/price-history/${setCn}`)),
+  };
 
   // A write, then the page and the sheet as the store now has them.
   async function after(write) {
@@ -352,9 +346,9 @@ async function openCard(row, opener) {
   }
 
   sheet = DD.card.sheet.open(card, {
-    copies: () => copies.map(DD.card.copyOf),
-    history: () => history,
-    flavor: () => (detail.flavor_text ? [detail.flavor_text] : null),
+    copies: () => copies?.map(DD.card.copyOf) ?? null,
+    load,
+    flavor: () => [card.flavor_text],
     act,
   }, { opener });
 }

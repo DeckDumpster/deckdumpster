@@ -488,7 +488,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       await request(`${BASE}/swap`, 'POST', { swaps });
     } finally {  // refused or not, what is shown next is the cube as it now is
       await load();
-      await reopenCard();
+      reopenCard();
     }
     DD.toast(said, last ? {} : { undo: act(() => swap(swaps.map(s => ({ in: s.out, out: s.in })), 'Undone', true)) });
   }
@@ -604,19 +604,24 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   }
   // The sheet shows the card you hold: a line held only in another printing opens on that printing,
   // and its Printing row switches between the printings held and the one the line asks for.
-  async function openCard(row, opener, show) {
+  function openCard(row, opener, show) {
     const choices = printingsFor(row);
     const own = { set_code: row.set_code, cn: row.cn };
     const shown = show || (choices.length && !row.states.held ? choices[0] : own);
     const asked = samePrinting(shown, own);
-    const info = shown.set_code
-      ? await request(`/api/card/by-set-cn?set=${encodeURIComponent(shown.set_code)}&cn=${encodeURIComponent(shown.cn)}`) : {};
     const key = row.key;
     const current = () => [...LINES, ...EXTRAS].find(c => c.key === key);
+    // What the cube says of the card; another printing's rarity, image and price are read.
     const card = asked
-      ? { ...info, name: row.name, type_line: row.type_line, mana_cost: row.mana_cost, cmc: row.cmc, rarity: row.rarity,
+      ? { name: row.name, type_line: row.type_line, mana_cost: row.mana_cost, cmc: row.cmc, rarity: row.rarity,
         image_uri: row.image_uri, oracle_text: row.oracle_text, layout: row.layout, set: row.set, set_code: row.set_code, cn: row.cn, tcg: row.price }
-      : { ...info, set: info.set_code.toUpperCase(), cn: info.collector_number, tcg: info.tcg_price, ck: info.ck_price };
+      : { name: row.name, type_line: row.type_line, mana_cost: row.mana_cost, cmc: row.cmc, oracle_text: row.oracle_text, layout: row.layout,
+        set: shown.set_code.toUpperCase(), set_code: shown.set_code, cn: shown.cn };
+    const known = { ...card };
+    const load = shown.set_code && { card: async () => {
+      const info = await request(`/api/card/by-set-cn?set=${encodeURIComponent(shown.set_code)}&cn=${encodeURIComponent(shown.cn)}`);
+      return asked ? { ...info, ...known } : { ...info, set: info.set_code.toUpperCase(), cn: info.collector_number, tcg: info.tcg_price, ck: info.ck_price };
+    } };
     const sheetAct = act(async (name, { sheet }) => {
       const c = current();
       // show:<set>:<number> opens the sheet again on that printing.
@@ -641,16 +646,16 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       if (current()) sheet.refresh();
       else sheet.close();
     });
-    const sheet = DD.card.sheet.open(card, { act: sheetAct, extra: () => (current() ? cubeSection(current(), shown, asked ? null : card) : '') }, { opener });
+    const sheet = DD.card.sheet.open(card, { load, act: sheetAct, extra: () => (current() ? cubeSection(current(), shown, asked ? null : card) : '') }, { opener });
     cardOpen = { sheet, current, opener };
   }
   // The card sheet as the cube now is; a card that left the cube closes it.
   let cardOpen = null;
-  async function reopenCard() {
+  function reopenCard() {
     if (!cardOpen?.sheet.el.isConnected) return;
     const { sheet, current, opener } = cardOpen;
     sheet.close();
-    if (current()) await openCard(current(), opener);
+    if (current()) openCard(current(), opener);
   }
 
   // ── Adding a card: a name search over the whole catalogue, owned or not ──
@@ -933,7 +938,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       if (t.closest('[data-cut]')) return cut(c);
       if (t.closest('[data-swap]')) return printingSheet(c);
       if (t.closest('.stepper')) return;
-      await openCard(c, entry);
+      openCard(c, entry);
     }));
     addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.trow, .tile, .crow')) e.target.click(); });
     // Turning a phone changes which layout applies; an open sheet keeps what was typed in it.

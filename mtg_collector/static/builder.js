@@ -535,19 +535,26 @@
         onSelect: () => { S.sort = k; S.dir = k === 'price' ? 'desc' : 'asc'; drawTable(); } }))];
 
     // ── The card sheet ──
-    // `row` is a line, the commander, or a suggestion; only a line has an "In this deck" part.
-    async function openCard(set, cn, oracleId) {
-      const full = await api(`/api/card/by-set-cn?set=${encodeURIComponent(set)}&cn=${encodeURIComponent(cn)}`);
-      let copies = [], history = {};
-      const reread = async () => {
-        copies = (await api(`/api/collection/copies?printing_id=${full.printing_id}`)).map(DD.card.copyOf);
+    // `row` is a line, the commander, or a suggestion; only a line, named by its oracleId, has
+    // an "In this deck" part.
+    function openCard(row, oracleId) {
+      const setCn = `${encodeURIComponent(row.set_code)}/${encodeURIComponent(row.cn)}`, cardPage = `/card/${setCn}`;
+      const card = { ...row };
+      let full = null, copies = null;
+      const readFull = async () => (full ??= await api(`/api/card/by-set-cn?set=${encodeURIComponent(row.set_code)}&cn=${encodeURIComponent(row.cn)}`));
+      const copiesNow = async printingId => (await api(`/api/collection/copies?printing_id=${printingId}`)).map(DD.card.copyOf);
+      const reread = async () => { copies = await copiesNow((await readFull()).printing_id); };
+      const load = {
+        card: async () => {
+          const found = await readFull();
+          return { ...found, set: found.set_code.toUpperCase(), cn: found.collector_number, tcg: found.tcg_price, ck: found.ck_price };
+        },
+        copies: async () => {
+          const found = await copiesNow((await readFull()).printing_id);
+          copies ??= found;   // a write's own read is the newer one
+        },
+        history: async () => DD.card.series(await api(`/api/price-history/${setCn}`)),
       };
-      await reread();
-      for (const [series, points] of Object.entries(await api(`/api/price-history/${full.set_code}/${encodeURIComponent(full.collector_number)}`))) {
-        history[series] = points.map(p => [p.date, p.price]);
-      }
-      const card = { ...full, set: full.set_code.toUpperCase(), cn: full.collector_number, tcg: full.tcg_price, ck: full.ck_price };
-      const cardPage = `/card/${encodeURIComponent(full.set_code)}/${encodeURIComponent(full.collector_number)}`;
       const inDeck = () => {
         const l = oracleId && lineOf(oracleId);
         if (!l) return '';
@@ -560,8 +567,8 @@
       };
       const ctx = {
         copies: () => copies,
-        history: () => history,
-        flavor: () => [full.flavor_text],
+        load,
+        flavor: () => [card.flavor_text],
         extra: inDeck,
         act(name, { copy: held, sheet }) {
           const l = oracleId && lineOf(oracleId);
@@ -635,12 +642,12 @@
       }
       const term = t.closest('[data-q]');
       if (term) { e.preventDefault(); setQuery(term.dataset.q); return; }
-      if (t.closest('[data-cmd]')) { const c = view.commander; attempt(() => openCard(c.set_code, c.collector_number)); return; }
+      if (t.closest('[data-cmd]')) { openCard(cardRow(view.commander)); return; }
       const sugg = t.closest('[data-sugg]');
-      if (sugg) { const [set, cn] = sugg.dataset.sugg.split(' '); attempt(() => openCard(set, cn)); return; }
+      if (sugg) { const [set, cn] = sugg.dataset.sugg.split(' '); openCard(cardRow(view.categories.flatMap(c => c.suggestions || []).find(s => s.set_code === set && s.collector_number === cn))); return; }
       if (t.closest('a, button')) return;
       const row = t.closest('.trow[data-i]');
-      if (row) { const c = rows[+row.dataset.i]; attempt(() => openCard(c.set_code, c.cn, c.oracle_id)); }
+      if (row) { const c = rows[+row.dataset.i]; openCard(c, c.oracle_id); }
     });
     page.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.trow, [data-cmd]')) e.target.click(); });
     // A card's category, chosen in its sheet (which is outside #page).

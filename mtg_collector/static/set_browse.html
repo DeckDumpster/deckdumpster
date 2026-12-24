@@ -263,7 +263,7 @@ function search(q) {
 // ── Adding ─────────────────────────────────────────────────
 const step = createCopyQueue();
 /* The card sheet on screen: its card, its copies, and the layer. */
-let sheetCard = null, sheetView = null, sheetCopies = [];
+let sheetCard = null, sheetView = null, sheetCopies = null;
 const sheetShows = c => sheetCard === c && sheetView?.el.isConnected;
 
 /* Change what a printing holds, and move the meters if a pocket filled or emptied.
@@ -328,32 +328,22 @@ function sheetExtra() {
     <div class="addrows">${rows}${error ? `<div class="err">${esc(error)}</div>` : ''}</div></section>`;
 }
 
-let opening = false;
-async function openCard(c, opener) {
-  if (opening) return;
-  opening = true;
+function openCard(c, opener) {
   const set = encodeURIComponent(c.set_code), cn = encodeURIComponent(c.cn);
-  let info, copies, series;
-  try {
-    [info, copies, series] = await Promise.all([
-      api(`/api/card/by-set-cn?set=${set}&cn=${cn}`),
-      copiesOf(c),
-      api(`/api/price-history/${set}/${cn}`),
-    ]);
-  } catch (e) {
-    DD.toast(e.message);
-    return;
-  } finally {
-    opening = false;
-  }
-  const prices = Object.fromEntries(Object.entries(series).map(([k, points]) => [k, points.map(p => [p.date, p.price])]));
   sheetCard = c;
-  sheetCopies = copies;
-  const card = { ...info, ...c };
+  sheetCopies = null;
+  const card = { ...c };
   sheetView = DD.card.sheet.open(card, {
-    copies: () => sheetCopies.map(DD.card.copyOf),
-    history: () => prices,
-    flavor: () => (info.flavor_text ? [info.flavor_text] : null),
+    copies: () => sheetCopies?.map(DD.card.copyOf) ?? null,
+    load: {
+      card: async () => ({ ...await api(`/api/card/by-set-cn?set=${set}&cn=${cn}`), ...c }),
+      copies: async () => {
+        const found = await copiesOf(c);
+        if (sheetCard === c) sheetCopies ??= found;   // a write's own read is the newer one
+      },
+      history: async () => DD.card.series(await api(`/api/price-history/${set}/${cn}`)),
+    },
+    flavor: () => [card.flavor_text],
     extra: sheetExtra,
     act: (name, { copy, sheet }) => sheetAct(name, copy, sheet, c).catch(e => DD.toast(e.message)),
   }, { opener });

@@ -42,7 +42,7 @@ const DD = (() => {
 
   function layer(node, opener, { outside, modal, focus }) {
     const self = {
-      el: node, opener, modal,
+      el: node, opener, modal, since: performance.now(),
       outside,
       close() {
         const at = layers.indexOf(self);
@@ -65,6 +65,12 @@ const DD = (() => {
   });
   document.addEventListener('click', e => {
     const top = layers.at(-1);
+    // The second click of the double click that opened a sheet is not for the sheet.
+    if (top?.modal && e.detail > 1 && performance.now() - top.since < 500) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (top && top.outside(e.target)) top.close();
   }, true);
   // Focus stays in a sheet while it is the top layer.
