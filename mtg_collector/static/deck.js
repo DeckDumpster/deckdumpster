@@ -713,22 +713,18 @@
       <div class="buyrow">${editable(c) ? `<span class="stepper"><button type="button" data-act="deck-dec" aria-label="One fewer"${count ? '' : ' disabled'}>−</button><span class="num">${count}</span><button type="button" data-act="deck-inc" aria-label="One more">+</button></span>` : ''}
         ${swappable(c) ? button('deck-swap', 'Another printing…') : ''}${button('deck-zone', 'Move to ▾')}${commanderable ? button('deck-mkcmd', 'Make commander') : ''}${editable(c) ? button('deck-cut', 'Remove', ' btn-ghost') : ''}</div></section>`;
   }
-  async function openCard(c, opener) {
-    let info, copies, series;
-    try {
-      [info, copies, series] = await Promise.all([
-        detail(c.printing_id), api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`),
-        api(`/api/price-history/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`),
-      ]);
-    } catch (e) {
-      DD.toast(e.message, { retry: () => openCard(c, opener) });
-      return;
-    }
-    let held = copies.filter(x => HELD.includes(x.status)).map(DD.card.copyOf);
-    const card = { ...c, ...info, name: c.name, set: c.set, set_code: c.set_code, cn: c.cn, finish: c.finish, tcg: c.tcg, ck: c.ck, ck_url: c.ck_url };
-    const history = Object.fromEntries(Object.entries(series).map(([k, points]) => [k, points.map(p => [p.date, p.price])]));
-    const readCopies = async () => {
-      held = (await api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`)).filter(x => HELD.includes(x.status)).map(DD.card.copyOf);
+  function openCard(c, opener) {
+    let held = null;
+    const card = { ...c }, own = { name: c.name, set: c.set, set_code: c.set_code, cn: c.cn, finish: c.finish, tcg: c.tcg, ck: c.ck, ck_url: c.ck_url };
+    const copiesNow = async () => (await api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`)).filter(x => HELD.includes(x.status)).map(DD.card.copyOf);
+    const readCopies = async () => { held = await copiesNow(); };
+    const load = {
+      card: async () => ({ ...await detail(c.printing_id), ...own }),
+      copies: async () => {
+        const found = await copiesNow();
+        held ??= found;   // a write's own read is the newer one
+      },
+      history: async () => DD.card.series(await api(`/api/price-history/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`)),
     };
     const refresh = async sheet => {
       await readCopies();
@@ -782,7 +778,7 @@
       location.href = cardPage(c);
     });
     DD.card.sheet.open(card, {
-      copies: () => held, act: sheetAct, history: () => history, flavor: () => [info.flavor_text], extra: () => deckSection(c),
+      copies: () => held, load, act: sheetAct, flavor: () => [card.flavor_text], extra: () => deckSection(c),
     }, { opener });
   }
 
@@ -879,7 +875,7 @@
       if (stepper) return step(c, +stepper.dataset.step);
       if (t.closest('[data-cut]')) return cut(c);
       if (t.closest('[data-swap]')) return printingSheet(c);
-      await openCard(c, entry);
+      openCard(c, entry);
     }));
     addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.trow, .tile, .crow')) e.target.click(); });
     phone.addEventListener('change', () => { if (DECK) render(); });

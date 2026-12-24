@@ -190,7 +190,52 @@ def _dispose(page, label):
     page.locator(".dispose-btn").click()
 
 
-def test_a_card_read_that_answers_500_says_so_plainly_and_offers_to_try_again(page):
+#: What the card sheet reads once it is open, and what each part says until its read is in.
+READS = {"card": "**/api/card/p-bolt", "copies": "**/api/collection/copies?*", "prices": "**/api/price-history/**"}
+
+
+def _hold_reads(page, *parts):
+    """Hold those reads until each is let go: {part: [route, …]}."""
+    held = {part: [] for part in parts}
+
+    def hold(part):
+        return lambda route: held[part].append(route)
+
+    for part in parts:
+        page.route(READS[part], hold(part))
+    return held
+
+
+def test_the_card_sheet_opens_before_any_of_its_reads_is_in_and_fills_as_they_come(page):
+    held = _hold_reads(page, *READS)
+    sheet = page.locator(".sheet")
+
+    _open_card(page)
+    expect(sheet.locator("h2").first).to_have_text("Lightning Bolt")
+    expect(sheet.locator(".side img")).to_have_attribute("src", CARD["image_uri"])
+    expect(sheet.locator("[role=status]")).to_have_count(3)
+    # Nothing is said of the card or its copies that is not known yet.
+    expect(sheet.get_by_text("You have no copy")).to_have_count(0)
+    expect(sheet.locator('[data-act="add-one"], [data-act="buy"]')).to_have_count(0)
+
+    held["copies"][0].fallback()
+    expect(sheet.locator(".copyrow")).to_have_count(1)
+    expect(sheet.locator("[role=status]")).to_have_count(2)
+    held["card"][0].fallback()
+    expect(sheet.locator(".rules")).to_have_text(DETAIL["oracle_text"])
+    expect(sheet.locator(".flavor")).to_have_text(DETAIL["flavor_text"])
+    expect(sheet.locator('[data-act="add-one"]')).to_be_visible()
+    held["prices"][0].fallback()
+    expect(sheet.locator("[role=status]")).to_have_count(0)
+    expect(sheet.locator("[role=alert]")).to_have_count(0)
+
+
+@pytest.mark.parametrize("part,says", [
+    ("card", "Couldn't load this card (server error)"),
+    ("copies", "Couldn't load your copies (server error)"),
+    ("prices", "Couldn't load its prices (server error)"),
+])
+def test_a_read_that_answers_500_says_so_in_its_part_of_the_sheet_and_can_be_tried_again(page, part, says):
     asked = []
 
     def broken_once(route):
@@ -200,15 +245,43 @@ def test_a_card_read_that_answers_500_says_so_plainly_and_offers_to_try_again(pa
         else:
             route.fallback()
 
-    page.route("**/api/card/p-bolt", broken_once)
-    page.locator('#vtbody .trow[data-i="0"] .nm').click()
+    page.route(READS[part], broken_once)
+    _open_card(page)
 
-    toast = page.locator(".toast")
-    expect(toast).to_contain_text("Couldn't load this card (server error)")
-    expect(toast).not_to_contain_text("JSON.parse")
-    expect(toast).not_to_contain_text("HTTP 500")
-    toast.get_by_role("button", name="Try again").click()
-    page.locator(".cardsheet").wait_for()
+    alert = page.locator(".sheet [role=alert]")
+    expect(alert.locator("span")).to_have_text(says)
+    alert.get_by_role("button", name="Try again").click()
+    expect(page.locator(".sheet [role=alert], .sheet [role=status]")).to_have_count(0)
+    assert len(asked) == 2
+    expect(page.locator(".sheet .rules")).to_have_text(DETAIL["oracle_text"])
+    expect(page.locator(".sheet .copyrow")).to_have_count(1)
+
+
+def test_a_double_click_on_a_card_opens_its_sheet_and_does_nothing_in_it(page):
+    page.locator('#vtbody .trow[data-i="0"] .nm').dblclick()
+    expect(page.locator(".cardsheet")).to_be_visible()
+
+    # Near the edge, the second click falls on the backdrop, which closes a sheet.
+    page.keyboard.press("Escape")
+    expect(page.locator(".cardsheet")).to_have_count(0)
+    page.locator('#vtbody .trow[data-i="0"]').dblclick(position={"x": 5, "y": 5})
+    expect(page.locator(".cardsheet")).to_be_visible()
+    assert page.url.endswith("/collection")
+
+
+def test_a_read_that_comes_in_late_leaves_what_is_being_typed(page):
+    held = _hold_reads(page, "prices")
+    page.goto("https://collection.test/orders/1")
+    page.locator(".ctable .trow .nm").click()
+    paid = page.locator('.sheet [data-ed="purchase_price"]')
+    paid.click()
+    page.keyboard.type("12")
+
+    held["prices"][0].fallback()
+    expect(page.locator(".sheet [role=status]")).to_have_count(0)
+    page.keyboard.type("5")
+
+    expect(paid).to_have_value("125")
 
 
 def test_opening_a_collection_card_shows_the_card_sheet_and_a_copy_opens_the_copy_sheet(page):

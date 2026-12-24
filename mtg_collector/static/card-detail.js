@@ -194,7 +194,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const p = inView();
     if (!series.has(p.printing_id)) {
       series.set(p.printing_id, request(`/api/price-history/${encodeURIComponent(p.set_code)}/${encodeURIComponent(p.cn)}`)
-        .then(data => Object.fromEntries(Object.entries(data).map(([k, points]) => [k, points.map(x => [x.date, x.price])]))));
+        .then(DD.card.series));
     }
     const H = await series.get(p.printing_id);
     if (p.printing_id !== S.sel) return;

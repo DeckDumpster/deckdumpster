@@ -16,6 +16,12 @@
      act(name, {card, copy, sheet})  a button or menu item was chosen; the page does it, and
                      calls sheet.refresh() or sheet.close()
      history("SET CN")?   {"<source>_<price type>": [[date, price]]}
+     load?                what the page has still to read: {card, copies, history}, each a function
+                          answering a promise. The sheet opens at once on what the card already
+                          says, and each part says it is loading, or why it failed with a Try
+                          again, until its read is in. card answers the card's fields; history
+                          answers the prices, in place of ctx.history; copies is kept by the page,
+                          whose copies() answers null until then
      flavor("SET CN")?    flavor text, one per face
      wish(card)?          the wishlist entry, {set_code, added_at, name, notes}, or null
      extra(card)?         html of a section the page adds
@@ -23,6 +29,7 @@
    DD.card.copyRows(copies, {selected, panel}), copyPanel(copy, options), buyRow(card, copies),
    menuItems(name, card, copies, copy, onSelect) and priceHistory(box, seg, H, state, options)
                                            are the sheet's parts, for a page about one card
+   DD.card.series(answer)                  /api/price-history's answer as history takes it
    DD.card.treatTags(card)                 a tag per treatment the printing has
    DD.card.flipButton(card, face)          a two-faced card's button to its other face; face is 0 or 1
    DD.card.finishPips(owned)               a pip per finish, owned as binderTile takes it
@@ -245,45 +252,58 @@
     return `<button type="button" class="btn btn-ghost flip" data-act="flip" title="Show ${esc(other)}" aria-label="Show ${esc(other)}"><i class="ms ms-dfc-${face ? 'front' : 'back'}" aria-hidden="true"></i><span>${esc(other)}</span></button>`;
   }
 
-  function cardPane(card, ctx, copies, history, face, viewed) {
+  // GET /api/price-history's answer, as the sheet and the card page chart it.
+  const series = answer => Object.fromEntries(Object.entries(answer).map(([k, points]) => [k, points.map(p => [p.date, p.price])]));
+
+  // Where a part of the sheet will be, until its read is in.
+  const pending = (part, { error }) => (error
+    ? `<div class="none" role="alert"><span>${esc(error)}</span><button type="button" class="btn" data-retry="${part}">Try again</button></div>`
+    : `<div class="none${part === 'history' ? ' prices' : ''}" role="status">Loading…</div>`);
+
+  function cardPane(card, ctx, copies, history, face, viewed, reading) {
     const panel = viewed ? copyPanel(viewed) : '';
     const two = DD.TWO_FACED.includes(card.layout);
+    // Everything that acts on the card or its copies waits for both.
+    const ready = copies && !reading.card;
     const image = face ? card.image_uri.replace('/front/', '/back/') : card.image_uri;
     const faces = card.name.split(' // '), types = (card.type_line || '').split(' // '), texts = (card.oracle_text || '').split('\n//\n');
     const wish = ctx.wish?.(card);
     const flavor = ctx.flavor?.(printing(card))?.[face];
-    const fin = arr(card.finishes || '["nonfoil"]').map(Q.finish).join(', ');
+    const fin = reading.card && !card.finishes ? '' : arr(card.finishes || '["nonfoil"]').map(Q.finish).join(', ');
     const stats = faceStats(card, face);
-    const keywords = card.keywords?.length ? `<div class="keywords">${card.keywords.map(Q.keyword).join('')}</div>` : '';
+    const keywords = arr(card.keywords).map(Q.keyword).join('');
     return `<div class="cardsheet">
       <div class="ctitlebox"><div class="ctitle"><h2>${Q.name(faces[face] || faces[0])}</h2>${face ? '' : Q.cost(card.mana_cost)}</div>
         <div class="ctype">${Q.type(types[face] || types[0])}</div></div>
-      <div class="side">${DD.frame({ ...card, name: faces[face] || faces[0], image, foil: 0 })}
+      <div class="side">${image ? DD.frame({ ...card, name: faces[face] || faces[0], image, foil: 0 }) : '<span class="frame blank"></span>'}
         ${two ? flipButton(card, face) : ''}
         <div class="cap">${card.set_code ? `<div class="pset">${Q.set(card)}</div>
-          <div class="pmeta pline">${Q.setmark(card)}${Q.treatments(card)}</div>` : ''}
+          <div class="pmeta pline">${card.rarity ? Q.setmark(card) : ''}${Q.treatments(card)}</div>` : ''}
           <div class="pmeta">${[Q.rarity(card.rarity), Q.artist(card.artist), fin].filter(Boolean).join(' · ')}</div>
           ${phone.matches ? '' : panel}
-          ${copies ? buyRow(card, copies) : ''}</div>
+          ${ready ? buyRow(card, copies) : ''}</div>
         </div>
       <div class="main">
-        <div class="oracle"><p class="rules">${rules(texts[face] ?? texts[0])}</p>${stats ? `<div class="muted num pt">${stats}</div>` : ''}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${keywords}</div>
-        ${ctx.extra ? ctx.extra(card) : ''}
+        <div class="oracle">${reading.card && (reading.card.error || card.oracle_text == null) ? pending('card', reading.card) : ''}<p class="rules">${rules(texts[face] ?? texts[0])}</p>${stats ? `<div class="muted num pt">${stats}</div>` : ''}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${keywords ? `<div class="keywords">${keywords}</div>` : ''}</div>
+        <div class="extra">${ctx.extra ? ctx.extra(card) : ''}</div>
+        ${!copies && reading.copies ? `<section class="sect"><div class="sect-head"><h2>Your copies</h2></div>${pending('copies', reading.copies)}</section>` : ''}
         ${copies ? `<section class="sect"><div class="sect-head"><h2>Your copies</h2><span class="stats">${copies.length ? `<b>${copies.length}</b>` : 'none of this printing'}</span></div>
           ${copies.length ? `<div class="rows" role="grid">${copyRows(copies, { selected: viewed?.id, panel: phone.matches ? panel : '' })}</div>` : '<div class="none">You have no copy of this printing.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div>'}</section>` : ''}
         ${wish ? `<section class="sect lists"><div class="sect-head"><h2>On your wishlist</h2><span class="stats">${wish.set_code ? 'this printing' : 'any printing'} · added ${esc(wish.added_at)}</span></div>
           <div class="rows"><div class="lrow"><span class="k">Want</span><div>${esc(wish.name)}${wish.notes ? `<small>${esc(wish.notes)}</small>` : ''}</div></div></div></section>` : ''}
         ${history ? `<section class="sect"><div class="sect-head"><h2>Price</h2><span class="stats">${DD.setmark(card)}</span><div class="end"><div class="seg cs-range" role="group" aria-label="Range"></div></div></div>
           <div class="pricebox"></div></section>` : ''}
+        ${reading.history ? `<section class="sect"><div class="sect-head"><h2>Price</h2></div>${pending('history', reading.history)}</section>` : ''}
       </div></div>
-    <div class="cardsheet-foot">${!copies ? '' : `${wish ? '<button type="button" class="btn" data-act="wl-remove">Remove from wishlist</button>' : '<button type="button" class="btn" data-act="want-one">Want</button>'}
+    <div class="cardsheet-foot">${!ready ? '' : `${wish ? '<button type="button" class="btn" data-act="wl-remove">Remove from wishlist</button>' : '<button type="button" class="btn" data-act="want-one">Want</button>'}
       <button type="button" class="btn" data-act="add-one">Add a copy…</button>`}${card.set_code ? `<a class="btn btn-primary" href="/card/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.cn)}">Card page →</a>` : ''}</div>`;
   }
 
   function open(card, ctx, { opener } = {}) {
     const body = document.createElement('div');
     const state = { face: 0, range: 'All', copy: null };
-    let copies;
+    const reading = {};   // each part of ctx.load not in yet: {}, or {error} once it has failed
+    let copies, prices;
     const layer = DD.sheet(body, opener);
     const panel = layer.el.querySelector('.sheet');
     const sheet = { el: layer.el, close: layer.close, refresh: () => draw() };
@@ -293,25 +313,57 @@
 
     // A printing with no series has no Price section.
     const history = () => {
-      const H = ctx.history?.(printing(card));
+      const H = prices ?? ctx.history?.(printing(card));
       return H && SERIES.some(([k]) => H[k]?.length) ? H : null;
     };
     const chart = () => {
       const box = body.querySelector('.pricebox');
       if (box) drawHistory(box, body.querySelector('.cs-range'), history(), state);
     };
-    function draw() {
+    function draw({ settling } = {}) {
       copies = ctx.copies?.(card) ?? null;
       const viewed = copies && byId(state.copy);
       if (!viewed) state.copy = null;
       const held = body.contains(document.activeElement);
-      body.innerHTML = cardPane(card, ctx, copies, history(), state.face, viewed);
+      const html = cardPane(card, ctx, copies, history(), state.face, viewed, reading);
+      if (settling) settle(html);
+      else body.innerHTML = html;
       // Measured once it is in the page, since the chart takes its box's width.
       chart();
-      if (held) panel.focus();
+      if (held && !body.contains(document.activeElement)) panel.focus();
+    }
+
+    // A read that came in is drawn around what is in use, neither of which leaves the page: the
+    // image already loading, and the page's own section while something in it has the focus.
+    function settle(html) {
+      const fresh = document.createElement('div');
+      fresh.innerHTML = html;
+      const [image, main] = ['.side .frame', '.main'].map(s => [body.querySelector(s), fresh.querySelector(s)]);
+      if (image[0].outerHTML === image[1].outerHTML) image[1].replaceWith(image[0]);
+      for (const part of ['.ctitlebox', '.side', '.cardsheet-foot']) body.querySelector(part).replaceWith(fresh.querySelector(part));
+      const parts = [...main[1].children], at = parts.findIndex(p => p.matches('.extra'));
+      let extra = main[0].querySelector('.extra');
+      if (!extra.contains(document.activeElement)) { extra.replaceWith(parts[at]); extra = parts[at]; }
+      for (const old of [...main[0].children]) if (old !== extra) old.remove();
+      extra.before(...parts.slice(0, at));
+      extra.after(...parts.slice(at + 1));
+    }
+    async function read(part) {
+      reading[part] = {};
+      try {
+        const found = await ctx.load[part]();
+        if (part === 'card') Object.assign(card, found);
+        if (part === 'history') prices = found;
+        delete reading[part];
+      } catch (e) {
+        reading[part] = { error: e.message };
+      }
+      if (body.isConnected) draw({ settling: true });
     }
 
     body.addEventListener('click', e => {
+      const retry = e.target.closest('[data-retry]');
+      if (retry) { read(retry.dataset.retry); draw(); return; }
       const range = e.target.closest('.cs-range [data-r]');
       if (range) { state.range = range.dataset.r; chart(); return; }
       const row = e.target.closest('.copyrow');
@@ -331,6 +383,7 @@
       if (e.key === 'Escape' && state.copy != null) { e.stopPropagation(); state.copy = null; draw(); panel.focus(); }
     });
     phone.addEventListener('change', () => { if (body.isConnected) draw(); });
+    for (const part of Object.keys(ctx.load ?? {})) read(part);
     draw();
     return sheet;
   }
@@ -437,5 +490,5 @@
     `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === currentId}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
       <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
 
-  DD.card = { Q, term, rules, faceStats, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, buyRow, treatTags, finishPips, flipButton, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  DD.card = { Q, term, rules, faceStats, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, buyRow, series, treatTags, finishPips, flipButton, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();

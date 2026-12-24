@@ -432,28 +432,22 @@ function containerPage({
   }
 
   // ── The card sheet ──
-  let opening = false;
-  async function openCard(entry, opener) {
-    if (opening) return;
-    opening = true;
+  function openCard(entry, opener) {
     const setCn = `${encodeURIComponent(entry.set_code)}/${encodeURIComponent(entry.cn)}`;
     const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(entry.printing_id)}`;
-    let detail, copies, series;
-    try {
-      [detail, copies, series] = await Promise.all([
-        request(`/api/card/by-set-cn?set=${encodeURIComponent(entry.set_code)}&cn=${encodeURIComponent(entry.cn)}`),
-        request(copiesUrl),
-        request(`/api/price-history/${setCn}`),
-      ]);
-    } catch (e) {
-      DD.toast(e.message);
-      return;
-    } finally {
-      opening = false;
-    }
-    const history = Object.fromEntries(Object.entries(series).map(([k, v]) => [k, v.map(p => [p.date, p.price])]));
-    const shownCard = { ...detail, ...entry };
-    let sheet;
+    const shownCard = { ...entry };
+    let detail, copies = null, sheet;
+    const load = {
+      card: async () => {
+        detail = await request(`/api/card/by-set-cn?set=${encodeURIComponent(entry.set_code)}&cn=${encodeURIComponent(entry.cn)}`);
+        return { ...detail, ...entry };
+      },
+      copies: async () => {
+        const found = await request(copiesUrl);
+        copies ??= found;   // a write's own read is the newer one
+      },
+      history: async () => DD.card.series(await request(`/api/price-history/${setCn}`)),
+    };
 
     // After a write from the sheet: the copies as the store now has them, or no sheet
     // once the copy it was opened on has left.
@@ -490,9 +484,9 @@ function containerPage({
     const open = url => window.open(url, '_blank', 'noopener');
 
     function act(name, { copy }) {
-      const owned = copies.filter(c => c.status === 'owned');
-      const mark = status => (owned.length === 1 ? dispose(owned[0], status)
-        : menuAt('sell', owned.map(c => ({ label: `#${c.id} · ${c.finish} · ${c.condition}`, onSelect: () => dispose(c, status) }))));
+      const owned = () => copies.filter(c => c.status === 'owned');
+      const mark = status => (owned().length === 1 ? dispose(owned()[0], status)
+        : menuAt('sell', owned().map(c => ({ label: `#${c.id} · ${c.finish} · ${c.condition}`, onSelect: () => dispose(c, status) }))));
       if (name.startsWith('status-')) return dispose(copy, name.slice('status-'.length));
       const actions = {
         move1: () => moveMenu('move1', entry),
@@ -522,9 +516,9 @@ function containerPage({
     }
 
     sheet = DD.card.sheet.open(shownCard, {
-      copies: () => copies.map(DD.card.copyOf),
-      history: () => history,
-      flavor: () => (detail.flavor_text ? [detail.flavor_text] : null),
+      copies: () => copies?.map(DD.card.copyOf) ?? null,
+      load,
+      flavor: () => [shownCard.flavor_text],
       extra: () => {
         const now = card(entry.id);
         if (!now) return '';

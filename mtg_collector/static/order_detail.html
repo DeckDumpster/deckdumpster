@@ -476,26 +476,24 @@ function onThisOrder(row) {
     <div class="acts">${row.status === 'ordered' ? '<button type="button" class="btn" data-act="recv1">Mark arrived</button>' : ''}<button type="button" class="btn" data-act="replace">Another printing…</button><button type="button" class="btn btn-danger" data-act="remove">Remove from order…</button></div></div></section>`;
 }
 
-let opening = false;
-async function openCard(row, opener) {
-  if (opening) return;
-  opening = true;
+function openCard(row, opener) {
   const setCn = `${encodeURIComponent(row.set_code)}/${encodeURIComponent(row.cn)}`;
   const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(row.printing_id)}`;
-  let detail, copies, series;
-  const loaded = await attempt(async () => {
-    [detail, copies, series] = await Promise.all([
-      request(`/api/card/by-set-cn?set=${encodeURIComponent(row.set_code)}&cn=${encodeURIComponent(row.cn)}`),
-      request(copiesUrl),
-      request(`/api/price-history/${setCn}`),
-    ]);
-  });
-  opening = false;
-  if (!loaded) return;
-  const history = Object.fromEntries(Object.entries(series).map(([k, v]) => [k, v.map(p => [p.date, p.price])]));
-  const card = {...detail, ...row};
+  const card = {...row};
   const onOrder = () => ROWS.find(c => c.id === row.id);
-  let sheet;
+  let detail, copies = null, sheet;
+  const load = {
+    card: async () => {
+      detail = await request(`/api/card/by-set-cn?set=${encodeURIComponent(row.set_code)}&cn=${encodeURIComponent(row.cn)}`);
+      // A write while this was read has already put the row's newer fields on the card.
+      return {...detail, ...card};
+    },
+    copies: async () => {
+      const found = await request(copiesUrl);
+      copies ??= found;   // a write's own read is the newer one
+    },
+    history: async () => DD.card.series(await request(`/api/price-history/${setCn}`)),
+  };
 
   // A write, then the page and the sheet as the store now has them. The sheet leaves
   // with its copy: removed, or now another printing.
@@ -566,9 +564,9 @@ async function openCard(row, opener) {
   }
 
   sheet = DD.card.sheet.open(card, {
-    copies: () => copies.map(DD.card.copyOf),
-    history: () => history,
-    flavor: () => (detail.flavor_text ? [detail.flavor_text] : null),
+    copies: () => copies?.map(DD.card.copyOf) ?? null,
+    load,
+    flavor: () => [card.flavor_text],
     extra: () => (onOrder() ? onThisOrder(onOrder()) : ''),
     act,
   }, {opener});

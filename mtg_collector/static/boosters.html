@@ -149,7 +149,7 @@ const step = createCopyQueue();
 let batch = null, batchId = null;
 const added = new Map();   // "printing|finish" -> copies this visit added and still holds
 /* The open card sheet: its tile's card, and what the store says about that printing. */
-let sheetCard = null, sheetView = null, sheetData = null, sheetOpening = false;
+let sheetCard = null, sheetView = null, sheetData = null;
 /* Ids of the copies this visit added, so deleting one from the sheet uncounts it. */
 const visitIds = new Set();
 
@@ -498,32 +498,25 @@ async function api(url, method = 'GET', body) {
 }
 const copiesOf = async c => (await api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`)).filter(x => HELD.includes(x.status));
 const cardName = c => c.name.split(' // ')[0];
-async function openCard(c, opener) {
-  if (sheetOpening) return;
-  sheetOpening = true;
+function openCard(c, opener) {
   const set = c.set_code.toLowerCase(), cn = c.collector_number;
-  let info, copies, series;
-  try {
-    [info, copies, series] = await Promise.all([
-      api(`/api/card/by-set-cn?set=${encodeURIComponent(set)}&cn=${encodeURIComponent(cn)}`),
-      copiesOf(c),
-      api(`/api/price-history/${encodeURIComponent(set)}/${encodeURIComponent(cn)}`),
-    ]);
-  } catch (e) {
-    DD.toast(e.message);
-    return;
-  } finally {
-    sheetOpening = false;
-  }
-  const history = Object.fromEntries(Object.entries(series).map(([k, points]) => [k, points.map(p => [p.date, p.price])]));
+  const data = { copies: null };
   sheetCard = c;
-  sheetData = { copies };
-  const card = { ...info, ...c, set: c.set_code.toUpperCase(), set_code: set, cn, full_art: c.is_full_art,
+  sheetData = data;
+  const row = { ...c, set: c.set_code.toUpperCase(), set_code: set, cn, full_art: c.is_full_art,
     tcg: c.tcg_price ? +c.tcg_price : null, ck: c.ck_price ? +c.ck_price : null };
+  const card = { ...row };
   sheetView = DD.card.sheet.open(card, {
-    copies: () => sheetData.copies.map(DD.card.copyOf),
-    history: () => history,
-    flavor: () => (info.flavor_text ? [info.flavor_text] : null),
+    copies: () => data.copies?.map(DD.card.copyOf) ?? null,
+    load: {
+      card: async () => ({ ...await api(`/api/card/by-set-cn?set=${encodeURIComponent(set)}&cn=${encodeURIComponent(cn)}`), ...row }),
+      copies: async () => {
+        const found = await copiesOf(c);
+        data.copies ??= found;   // a write's own read is the newer one
+      },
+      history: async () => DD.card.series(await api(`/api/price-history/${encodeURIComponent(set)}/${encodeURIComponent(cn)}`)),
+    },
+    flavor: () => [card.flavor_text],
     extra: sheetExtra,
     act: (name, { copy, sheet }) => sheetAct(name, copy, sheet, card).catch(e => DD.toast(e.message)),
   }, { opener });

@@ -932,33 +932,27 @@ const assignSelectedToDeck = () => assignSelected('decks', 'deck', 'assign-deck-
 const assignSelectedToBinder = () => assignSelected('binders', 'binder', 'assign-binder-select', {});
 
 // ── The card sheet: the shared one; this page gives it the copies, history, flavor and wishlist. ──
-let opening = 0;
-async function openCard(card, opener) {
-  const token = ++opening;
-  const seen = {};
-  const loadCopies = async () => {
-    seen.copies = await api(`/api/collection/copies?printing_id=${encodeURIComponent(card.printing_id)}`, undefined, 'this card');
-  };
-  let detail, history;
-  try {
-    [detail, history] = await Promise.all([
-      api(`/api/card/${encodeURIComponent(card.printing_id)}`, undefined, 'this card'),
-      api(`/api/price-history/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.collector_number)}`, undefined, 'this card'),
-      loadCopies(),
-    ]);
-  } catch (e) {
-    DD.toast(e.message, { retry: () => openCard(card, opener) });
-    return;
-  }
-  if (token !== opening) return;
-
-  const shown = { ...detail, ...card, set: card.set_code.toUpperCase(), set_code: card.set_code.toLowerCase(), cn: card.collector_number,
-    oracle_text: detail.oracle_text, power: detail.power, toughness: detail.toughness, keywords: detail.keywords };
-  const series = Object.fromEntries(Object.entries(history).map(([k, points]) => [k, points.map(p => [p.date, p.price])]));
+function openCard(card, opener) {
+  const seen = { copies: null };
+  const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(card.printing_id)}`;
+  const loadCopies = async () => { seen.copies = await api(copiesUrl, undefined, 'your copies'); };
+  const row = { ...card, set: card.set_code.toUpperCase(), set_code: card.set_code.toLowerCase(), cn: card.collector_number };
+  const shown = { ...row, oracle_text: null };
   const ctx = {
-    copies: () => seen.copies.map(DD.card.copyOf),
-    history: () => series,
-    flavor: () => [detail.flavor_text],
+    copies: () => seen.copies?.map(DD.card.copyOf) ?? null,
+    load: {
+      card: async () => {
+        const detail = await DD.fetchJson(`/api/card/${encodeURIComponent(card.printing_id)}`, undefined, 'this card');
+        return { ...detail, ...row, oracle_text: detail.oracle_text, power: detail.power, toughness: detail.toughness, keywords: detail.keywords };
+      },
+      copies: async () => {
+        const found = await DD.fetchJson(copiesUrl, undefined, 'your copies');
+        seen.copies ??= found;   // a write's own read is the newer one
+      },
+      history: async () => DD.card.series(await DD.fetchJson(
+        `/api/price-history/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.collector_number)}`, undefined, 'its prices')),
+    },
+    flavor: () => [shown.flavor_text],
     wish: () => {
       const entry = getWishlistEntry(card);
       return entry && { set_code: entry.set_code, name: entry.name, notes: entry.notes,
