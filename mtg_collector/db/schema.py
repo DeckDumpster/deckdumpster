@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 71
+SCHEMA_VERSION = 72
 
 
 class SchemaIntegrityError(Exception):
@@ -1414,6 +1414,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v69_to_v70(conn)
         if current < 71:
             _migrate_v70_to_v71(conn)
+        if current < 72:
+            _migrate_v71_to_v72(conn)
 
     # Record schema version
     conn.execute(
@@ -3600,6 +3602,28 @@ def _migrate_v68_to_v69(conn: sqlite3.Connection):
             recorded_at TEXT NOT NULL
         );
     """)
+
+
+def _migrate_v71_to_v72(conn: sqlite3.Connection):
+    """Let go of the copies still on order in a canceled order, as canceling one does
+    (`CollectionRepository.erase_on_order`).  v70 read old statuses as ``canceled``
+    without that step, so those copies counted as on their way for good.  Received
+    copies stay.  The delete triggers drop any deck or cube hold with the copy."""
+    from mtg_collector.utils import now_iso
+
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(orders)")}
+    if "shipping_status" not in columns:
+        return  # a catalogue file holds no orders
+    rows = conn.execute(
+        "SELECT c.id, c.batch_id, c.binder_id FROM collection c JOIN orders o ON o.id = c.order_id "
+        "WHERE o.shipping_status = 'canceled' AND c.status = 'ordered'"
+    ).fetchall()
+    ts = now_iso()
+    for copy_id, batch_id, binder_id in rows:
+        conn.execute("DELETE FROM ingest_lineage WHERE collection_id = ?", (copy_id,))
+        conn.execute("UPDATE batches SET card_count = card_count - 1 WHERE id = ?", (batch_id,))
+        conn.execute("UPDATE binders SET updated_at = ? WHERE id = ?", (ts, binder_id))
+        conn.execute("DELETE FROM collection WHERE id = ?", (copy_id,))
 
 
 def _migrate_v70_to_v71(conn: sqlite3.Connection):
