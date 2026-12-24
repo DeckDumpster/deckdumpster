@@ -19,10 +19,11 @@ const DD = (() => {
   // ── What a list says of a card. One with two faces is named and typed by its front face and
   // marked as having a back; split, adventure and flip cards have both halves on the one face
   // and are said whole. It goes by the layout, never by "//" in the name.
-  const TWO_FACED = ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token'];
+  const TWO_FACED = ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token', 'art_series'];
   const twoFaced = c => TWO_FACED.includes(c.layout);
   const listName = c => twoFaced(c) ? c.name.split(' // ')[0] : c.name;
-  const listType = c => twoFaced(c) ? (c.type_line || '').split(' // ')[0] : c.type_line || '';
+  // An art card's printed type is "Card" on both faces, which says nothing.
+  const listType = c => c.layout === 'art_series' ? 'Art card' : twoFaced(c) ? (c.type_line || '').split(' // ')[0] : c.type_line || '';
   const dfcMark = c => twoFaced(c) ? `<i class="ms ms-dfc-front dfc" role="img" aria-label="Double-faced" title="${esc(c.name.split(' // ').at(-1))} on the back"></i>` : '';
   // The name with its marker, and `after` (html) on the same line.
   const cardName = (c, after = '') => {

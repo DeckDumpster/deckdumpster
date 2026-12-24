@@ -1269,6 +1269,25 @@ def test_flipping_a_double_faced_card_drops_the_front_faces_flavor(page, monkeyp
     assert page.locator(".cardsheet .flavor").count() == 0
 
 
+@pytest.mark.parametrize("size", [(1280, 1400), (390, 900)], ids=["desktop", "phone"])
+def test_flipping_to_a_longer_face_leaves_the_sheets_top_and_the_card_where_they_were(page, monkeypatch, size):
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    monkeypatch.setitem(CARD, "layout", "transform")
+    monkeypatch.setitem(CARD, "name", "Delver of Secrets // Insectile Aberration")
+    monkeypatch.setitem(DETAIL, "oracle_text", "Flying\n//\n" + "It does one more thing.\n" * 30)
+    monkeypatch.setitem(DETAIL, "flavor_text", None)
+    page.reload()
+    _open_card(page)
+    expect(page.locator(".cardsheet .none[role=status]")).to_have_count(0)
+    boxes = lambda: [page.locator(s).bounding_box() for s in (".sheet", ".cardsheet .frame", ".cardsheet .flip")]  # noqa: E731
+    front, rules = boxes(), page.locator(".oracle").bounding_box()["height"]
+
+    page.locator('.cardsheet [data-act="flip"]').click()
+
+    assert page.locator(".oracle").bounding_box()["height"] > rules + 100
+    assert [b["y"] for b in boxes()] == [b["y"] for b in front]
+
+
 def _rows(page, rows, **envelope):
     def fulfill(route):
         route.fulfill(status=200, content_type="application/json", body=json.dumps(
