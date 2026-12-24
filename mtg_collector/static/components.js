@@ -40,9 +40,9 @@ const DD = (() => {
   };
   // What follows the name: the marker, or the spell.
   const nameEnd = c => {
+    if (!turns(c) && !hasSpell(c)) return '';
     const other = c.name.split(' // ')[1];
     if (hasSpell(c)) return other ? `<span class="spellname">${esc(other)}</span>` : '';
-    if (!turns(c)) return '';
     const [label, where] = c.layout === 'flip' ? ['Flip card', 'upside down'] : ['Double-faced', 'on the back'];
     return `<i class="ms ms-dfc-front dfc" role="img" aria-label="${label}" title="${esc(other ?? c.name)} ${where}"></i>`;
   };

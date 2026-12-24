@@ -1159,8 +1159,8 @@ def test_the_card_sheet_shows_the_printings_rules_and_flavor_from_the_card_read(
 
     _open_card(page)
 
-    assert page.locator(".cardsheet .rules").inner_text() == DETAIL["oracle_text"]
-    assert page.locator(".cardsheet .flavor").inner_text() == DETAIL["flavor_text"]
+    expect(page.locator(".cardsheet .rules")).to_have_text(DETAIL["oracle_text"])
+    expect(page.locator(".cardsheet .flavor")).to_have_text(DETAIL["flavor_text"])
 
 
 def test_a_printing_with_no_flavor_text_has_no_flavor_line(page, monkeypatch):

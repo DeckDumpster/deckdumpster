@@ -275,7 +275,7 @@ function about(l) {
 }
 
 const COLUMNS = DD.ctable.resolve(['name', 'acts', 'qty'], {
-  name: { nosort: true, w: 'minmax(0, 1fr)', cell: l => `<span class="thumb">${l.image ? `<img src="${esc(l.image.replace('/normal/', '/small/'))}" alt="" loading="lazy">` : ''}${DD.count(l.qty, 'q-phone')}</span><span class="txt"><span class="line1"><span class="nm">${esc(DD.listName(l))}</span>${DD.dfcMark(l)}</span><small>${about(l)}</small>${l.warn ? `<span class="warn">${esc(l.warn)}</span>` : ''}</span>` },
+  name: { nosort: true, w: 'minmax(0, 1fr)', cell: l => `<span class="thumb">${l.image ? `<img src="${esc(l.image.replace('/normal/', '/small/'))}" alt="" loading="lazy">` : ''}${DD.count(l.qty, 'q-phone')}</span><span class="txt"><span class="line1"><span class="nm">${esc(DD.listName(l))}</span>${DD.nameEnd(l)}</span><small>${about(l)}</small>${l.warn ? `<span class="warn">${esc(l.warn)}</span>` : ''}</span>` },
   acts: { label: '', nosort: true, w: '150px', cell: actions },
   qty: { nosort: true, w: '32px', cell: l => `<span class="num">${l.qty}×</span>` },
 });
