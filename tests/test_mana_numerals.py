@@ -46,7 +46,7 @@ def test_each_numeral_is_within_one_percent_of_where_cards_print_it(page, tmp_pa
                      for s in ("vendor/mana-font/mana.min.css", "tokens.css", "components.css"))
     symbols = "".join(f'<i id="s{s}" class="ms ms-{s} ms-cost" style="font-size:400px;margin:0;display:block"></i>' for s in PRINTED)
     (tmp_path / "costs.html").write_text(f"<!doctype html>{sheets}<body style=\"background:#fff\">{symbols}", encoding="utf-8")
-    page.goto((tmp_path / "costs.html").as_uri(), wait_until="domcontentloaded")
+    page.goto((tmp_path / "costs.html").as_uri())  # with its style sheets, which name the font
     page.evaluate("document.fonts.load('400px Mana')")
     assert page.evaluate("[...document.fonts].some(f => f.family.includes('Mana') && f.status === 'loaded')")
 
