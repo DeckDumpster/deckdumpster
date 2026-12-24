@@ -19,12 +19,18 @@ _RANK = "CASE other.rarity {} END".format(
     " ".join(f"WHEN '{rarity}' THEN {rank}" for rarity, rank in RARITY_ORDER.items()))
 
 
+#: Layouts that print two spells on one face, each part a card face in the Scryfall object.
+_TWO_SPELLS = ("adventure", "prepare", "split")
+
+
 def card_rules(conn, printing_ids) -> dict[str, dict]:
     """{printing_id: rules fields and flavor text} for the ids that are printings.
 
     ``power``, ``toughness``, ``loyalty`` and ``defense`` are the front face's and the
     ``face1_`` ones the back face's, each absent when that face has none. ``min_rarity`` is the
-    lowest rarity of any printing of the card in the catalog. ``flavor_text`` is the
+    lowest rarity of any printing of the card in the catalog. ``faces`` is there for a card
+    that prints two spells on one face: each part's name, cost, type and text, in printed order.
+    ``flavor_text`` is the
     printing's own, as stored (a double-faced card's is its first face's), or None.
     One statement binding one
     parameter per id: callers pass at most a page (1000).
@@ -33,7 +39,7 @@ def card_rules(conn, printing_ids) -> dict[str, dict]:
     rows = conn.execute(
         f"""
         SELECT p.printing_id, {", ".join(f"p.{stat}" for stat in _STATS)},
-               p.flavor_text, p.raw_json,
+               p.flavor_text, p.layout, p.raw_json,
                card.oracle_text, card.keywords,
                (SELECT other.rarity FROM printings other
                 WHERE other.oracle_id = p.oracle_id AND {_RANK} IS NOT NULL
@@ -55,6 +61,10 @@ def card_rules(conn, printing_ids) -> dict[str, dict]:
         for stat in _STATS:
             if row[stat] is not None:
                 rules[stat] = row[stat]
+        if row["layout"] in _TWO_SPELLS and row["raw_json"]:
+            rules["faces"] = [
+                {field: face[field] for field in ("name", "mana_cost", "type_line", "oracle_text")}
+                for face in json.loads(row["raw_json"])["card_faces"]]
         found[row["printing_id"]] = rules
     return found
 

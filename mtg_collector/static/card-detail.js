@@ -44,7 +44,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const cheapestFirst = list => [...list].sort((a, b) => (a.tcg ?? Infinity) - (b.tcg ?? Infinity));
   const row = p => ({ ...p, set: p.set_code.toUpperCase(), cn: p.collector_number,
     tcg: p.tcg_price == null ? null : Number(p.tcg_price), ck: p.ck_price == null ? null : Number(p.ck_price) });
-  const asFrame = (p, image = p.image_uri) => ({ name: CARD.name, rarity: p.rarity, set: p.set, image, finish: p.finishes.length === 1 ? p.finishes[0] : 'nonfoil' });
+  const asFrame = p => ({ name: CARD.name, rarity: p.rarity, set: p.set, image: p.image_uri, finish: p.finishes.length === 1 ? p.finishes[0] : 'nonfoil' });
   const address = p => `/card/${encodeURIComponent(p.set_code)}/${encodeURIComponent(p.cn)}`;
   const wishFor = p => WISHES.find(w => w.printing_id === p.printing_id || (!w.printing_id && w.oracle_id === CARD.oracle_id));
 
@@ -100,15 +100,16 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   }
 
   function render() {
-    const p = inView(), two = DD.TWO_FACED.includes(p.layout);
+    const p = inView(), two = DD.turns(p);
     const face = two ? S.face : 0;
-    const pick = (text, separator) => (two ? (text || '').split(separator)[face] ?? '' : text || '');
-    const name = two ? pick(CARD.name, ' // ') : CARD.name;
+    // The layout is the printing's: one printing of a card may be two-faced and another not.
+    const card = { ...CARD, layout: p.layout };
+    const name = face ? CARD.name.split(' // ')[face] ?? '' : DD.listName(card);
     document.title = `${CARD.name} — deckdumpster`;
-    $('name').innerHTML = `<span>${Q.name(name)}</span>${face ? '' : Q.cost(CARD.mana_cost)}`;
+    $('name').innerHTML = `<span>${Q.name(name)}</span>${face ? '' : Q.cost(DD.listCost(card))}`;
     const stats = DD.card.faceStats(CARD, face);
-    $('type').innerHTML = Q.type(pick(CARD.type_line, ' // ')) + (stats ? ` · ${stats}` : '');
-    $('oracle').innerHTML = `<p class="rules">${rules(pick(CARD.oracle_text, '\n//\n'))}</p>${p.flavor_text && !face ? `<p class="flavor">${esc(p.flavor_text)}</p>` : ''}`;
+    $('type').innerHTML = Q.type(face ? (CARD.type_line || '').split(' // ')[face] ?? '' : DD.listType(card)) + (stats ? ` · ${stats}` : '');
+    $('oracle').innerHTML = `${DD.card.rulesText(card, face)}${p.flavor_text && !face ? `<p class="flavor">${esc(p.flavor_text)}</p>` : ''}`;
     renderHero(p, face, two);
     renderPrintings();
     renderCubes();
@@ -117,8 +118,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
 
   // The printing in view: its image, what it is, and what it costs and fetches.
   function renderHero(p, face, two) {
-    const image = face ? p.image_uri.replace('/front/', '/back/') : p.image_uri;
-    $('hero').innerHTML = `${DD.frame(asFrame(p, image))}
+    $('hero').innerHTML = `${DD.frame({ ...asFrame(p), ...DD.card.faceImage(p, face) })}
       ${two ? DD.card.flipButton(CARD, face) : ''}
       <div class="cap"><div class="pset">${Q.set(p)}</div>
         ${p.flavor_name ? `<div class="pmeta">Printed as <i>${esc(p.flavor_name)}</i></div>` : ''}

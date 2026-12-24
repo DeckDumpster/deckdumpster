@@ -46,7 +46,7 @@
     const unders = o.cols.filter(col => col.under).map(col => col.under(c, o)).filter(Boolean).map(h => `<span class="under u-tablet">${h}</span>`).join('');
     const name = o.href ? `<a class="nm" href="${esc(o.href(c))}">${faces}</a>` : `<span class="nm">${faces}</span>`;
     return `${lead}<span class="txt">
-      <span class="line1">${name}${DD.dfcMark(c)}${o.compact ? count : ''}${o.tags ? o.tags(c) : ''}</span>
+      <span class="line1">${name}${DD.nameEnd(c)}${o.compact ? count : ''}${o.tags ? o.tags(c) : ''}</span>
       <span class="under u-phone">${o.phoneLine ? o.phoneLine(c) : esc(DD.listType(c))}</span>${unders}</span>`;
   }
 
@@ -56,7 +56,7 @@
     qty: { label: 'Qty', w: '36px', r: true, cell: c => `<span class="num">${c.owned === false ? '—' : c.qty}</span>` },
     name: { label: 'Card', w: 'minmax(0, 1fr)', cell: nameCell },
     type: { label: 'Type', w: 'minmax(0, 1fr)', fit: true, cell: c => typeCell(c) },
-    mana: { label: 'Cost', w: '96px', sort: 'cmc', cell: c => `<span data-q="mv=${esc(c.cmc)}">${DD.cost(c.mana_cost)}</span>` },
+    mana: { label: 'Cost', w: '96px', sort: 'cmc', cell: c => `<span data-q="mv=${esc(c.cmc)}">${DD.cost(DD.listCost(c))}</span>` },
     set: { label: 'Set', w: '72px', cell: c => `<i class="ss ss-${esc(DD.keyrune(c.set_code))} ss-fw r-${esc(c.rarity)}" data-q="r:${esc((c.rarity || '').slice(0, 1))}" title="${esc(c.rarity)}"></i><span data-q="s:${esc(c.set_code)}">${esc(c.set)}</span>` },
     // A number too long for the column is cut with an ellipsis; the title says it whole.
     cn: { label: '#', w: '52px', cell: c => {

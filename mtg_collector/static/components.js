@@ -16,19 +16,40 @@ const DD = (() => {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const phone = matchMedia('(max-width: 599px)');
 
-  // ── What a list says of a card. One with two faces is named and typed by its front face and
-  // marked as having a back; split, adventure and flip cards have both halves on the one face
-  // and are said whole. It goes by the layout, never by "//" in the name.
+  // ── What a list says of a card. One that turns to a second face (or, a flip card, upside down)
+  // is named and typed by its front and marked. One with a spell printed beside its rules (an
+  // adventure, an omen, a prepared spell) is itself, and the spell's name follows, muted. A split
+  // card's halves are equal and it is said whole. It goes by the layout, never by "//" in the name.
   const TWO_FACED = ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token', 'art_series'];
-  const twoFaced = c => TWO_FACED.includes(c.layout);
-  const listName = c => twoFaced(c) ? c.name.split(' // ')[0] : c.name;
-  // An art card's printed type is "Card" on both faces, which says nothing.
-  const listType = c => c.layout === 'art_series' ? 'Art card' : twoFaced(c) ? (c.type_line || '').split(' // ')[0] : c.type_line || '';
-  const dfcMark = c => twoFaced(c) ? `<i class="ms ms-dfc-front dfc" role="img" aria-label="Double-faced" title="${esc(c.name.split(' // ').at(-1))} on the back"></i>` : '';
-  // The name with its marker, and `after` (html) on the same line.
+  const SPELL_ASIDE = ['adventure', 'prepare'];
+  const turns = c => c.layout === 'flip' || TWO_FACED.includes(c.layout);
+  const hasSpell = c => SPELL_ASIDE.includes(c.layout);
+  const twoSpells = c => c.layout === 'split' || hasSpell(c);
+  const listName = c => turns(c) || hasSpell(c) ? c.name.split(' // ')[0] : c.name;
+  const listType = c => {
+    // An art card's printed type is "Card" on both faces, which says nothing.
+    if (c.layout === 'art_series') return 'Art card';
+    const types = (c.type_line || '').split(' // ');
+    return turns(c) || hasSpell(c) ? types[0] : [...new Set(types)].join(' // ');
+  };
+  // Beside a land, which costs nothing, the one cost in the string is the spell's.
+  const listCost = c => {
+    const cost = c.mana_cost || '';
+    if (hasSpell(c) && /\bLand\b/.test(listType(c))) return '';
+    return hasSpell(c) || turns(c) ? cost.split(' // ')[0] : cost;
+  };
+  // What follows the name: the marker, or the spell.
+  const nameEnd = c => {
+    const other = c.name.split(' // ')[1];
+    if (hasSpell(c)) return other ? `<span class="spellname">${esc(other)}</span>` : '';
+    if (!turns(c)) return '';
+    const [label, where] = c.layout === 'flip' ? ['Flip card', 'upside down'] : ['Double-faced', 'on the back'];
+    return `<i class="ms ms-dfc-front dfc" role="img" aria-label="${label}" title="${esc(other ?? c.name)} ${where}"></i>`;
+  };
+  // The name with what follows it, and `after` (html) on the same line.
   const cardName = (c, after = '') => {
-    const name = `<span class="nm">${esc(listName(c))}</span>`;
-    return twoFaced(c) ? `<span class="line1">${name}${dfcMark(c)}${after}</span>` : `${name}${after && ' ' + after}`;
+    const name = `<span class="nm">${esc(listName(c))}</span>`, end = nameEnd(c);
+    return end ? `<span class="line1">${name}${end}${after}</span>` : `${name}${after && ' ' + after}`;
   };
   const el = (tag, cls, html) => {
     const node = document.createElement(tag);
@@ -372,6 +393,7 @@ const DD = (() => {
     const cls = ['frame', `fr-${esc(c.rarity)}`];
     if (c.foil ? c.foil === c.qty : c.finish === 'foil') cls.push('foil');
     if (browsing && String(c.set).toLowerCase() !== browsing.toLowerCase()) cls.push('offset');
+    if (c.turned) cls.push('turned');
     return `<span class="${cls.join(' ')}"><img loading="lazy" src="${esc(c.image ?? c.image_uri)}" alt="${esc(c.name)}"></span>`;
   }
 
@@ -428,5 +450,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, TWO_FACED, listName, listType, dfcMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, themeControl, stepper, progress, money, fetchJson, symbolClass, cost, keyrune, setmark, frame, count, peek };
+  return { esc, TWO_FACED, turns, twoSpells, listName, listType, listCost, nameEnd, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, themeControl, stepper, progress, money, fetchJson, symbolClass, cost, keyrune, setmark, frame, count, peek };
 })();

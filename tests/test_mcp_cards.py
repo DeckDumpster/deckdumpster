@@ -245,6 +245,14 @@ def test_a_double_faced_card_carries_the_text_of_both_faces(world):
     assert not {"power", "toughness"} & set(instant)
 
 
+def test_a_card_with_two_spells_on_one_face_carries_each(world):
+    room = world.ok("get_card", set="DSK", collector_number="43")
+    assert [(f["name"], f["mana_cost"], f["type_line"]) for f in room["faces"]] == [
+        ("Bottomless Pool", "{U}", "Enchantment — Room"), ("Locker Room", "{4}{U}", "Enchantment — Room")]
+    assert room["oracle_text"] == "\n//\n".join(f["oracle_text"] for f in room["faces"])
+    assert "faces" not in world.ok("get_card", set="LCI", collector_number="88")
+
+
 def test_each_face_carries_its_own_stats(world):
     card = world.ok("get_card", set="FIN", collector_number="398")
     assert (card["power"], card["toughness"]) == ("4", "5")
