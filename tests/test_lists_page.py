@@ -346,16 +346,64 @@ def test_an_order_row_shows_what_is_stored_and_marks_only_a_late_pending_one_ove
     assert names(p) == [o["seller_name"] for o in ORDERS]
 
 
-def test_decks_are_filed_under_their_group_and_cube_folded(open_list):
-    group = {"id": 5, "name": "Gauntlet"}
-    decks = [_deck(ROWS[0], deck_group="Gauntlet", deck_group_id=5), _deck(ROWS[1], cube_id=7, cube_name="Vintage"),
-             _deck(ROWS[2])]
-    p = open_list("/decks", data={"/api/decks": decks, "/api/deck-groups": [group, {"id": 6, "name": "Spare"}]})
-    assert names(p) == ["C"]
-    assert [a.get_attribute("href") for a in p.locator(".tgroup .end a").all()] == [
-        "/deck-groups/5", "/deck-groups/6", "/cubes/7"]
-    p.locator("[data-fold]").first.click()
-    assert names(p) == ["A", "C"]
+FILED = {"/api/decks": [_deck(ROWS[0], deck_group="Gauntlet", deck_group_id=5), _deck(ROWS[1], cube_id=7, cube_name="Vintage"),
+                        _deck(ROWS[2]), _deck({**ROWS[1], "id": 4, "name": "D"}, cube_id=7, cube_name="Vintage")],
+         "/api/deck-groups": [{"id": 5, "name": "Gauntlet"}, {"id": 6, "name": "Spare"}]}
+
+
+def test_a_cubes_packs_and_a_deck_group_are_rows_that_open_in_place(open_list):
+    p = open_list("/decks", data=FILED)
+    assert names(p) == ["Gauntlet", "Spare", "Vintage", "C"]
+    assert p.locator(".tgroup h2").all_inner_texts() == ["Cubes and groups\n3", "Modern\n1"]
+    cube = p.locator(".trow.folder", has_text="Vintage")
+    assert [cube.locator(c).inner_text() for c in (".tag", ".c-format", ".c-cards", ".c-price .num")] == ["Cube", "2 decks", "60", "$18.00"]
+    assert cube.locator("a.nm").get_attribute("href") == "/cubes/7"
+    group = p.locator(".trow.folder", has_text="Gauntlet")
+    assert (group.locator(".tag").inner_text(), group.locator("a.nm").get_attribute("href")) == ("Group", "/deck-groups/5")
+    deck = p.locator(".trow:not(.folder)").first
+    assert abs(cube.bounding_box()["height"] - deck.bounding_box()["height"]) <= 2
+    assert p.locator(".trow.folder", has_text="Spare").locator(".fold").is_disabled()
+
+    fold = cube.get_by_role("button", name="Decks in Vintage")
+    fold.click()
+    assert names(p) == ["Gauntlet", "Spare", "Vintage", "B", "D", "C"]
+    expect(fold).to_have_attribute("aria-expanded", "true")
+    expect(fold).to_be_focused()
+    edge = "e => e.querySelector('.txt, .lead').getBoundingClientRect().left"
+    assert p.locator(".trow.filed").first.evaluate(edge) > p.locator(".trow", has_text="C").last.evaluate(edge)
+    fold.click()
+    assert names(p) == ["Gauntlet", "Spare", "Vintage", "C"]
+
+    cube.locator(".c-cards").click()
+    p.wait_for_url("**/cubes/7")
+
+
+def test_a_search_shows_the_folders_with_a_match_open(open_list):
+    p = open_list("/decks", data=FILED)
+    p.locator("#q").fill("D")
+    expect(p.locator(".trow")).to_have_count(2)
+    assert names(p) == ["Vintage", "D"]
+    assert p.locator(".fold").is_disabled()
+
+
+def test_on_a_phone_a_folders_chevron_and_name_are_separate_targets(open_list):
+    p = open_list("/decks", width=390, data=FILED)
+    row = p.locator(".trow.folder", has_text="Vintage")
+    fold, name = (row.locator(s).bounding_box() for s in (".fold", "a.nm"))
+    assert min(fold["width"], fold["height"]) >= 44
+    assert abs(row.bounding_box()["height"] - p.locator(".trow:not(.folder)").first.bounding_box()["height"]) <= 2
+    assert fold["x"] + fold["width"] <= name["x"]
+    assert row.locator(".under.u-phone").inner_text() == "2 decks"
+    assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    row.locator(".fold").click()
+    assert names(p) == ["Gauntlet", "Spare", "Vintage", "B", "D", "C"]
+
+
+def test_in_the_grid_a_folder_is_one_tile(open_list):
+    p = open_list("/decks?view=grid", data=FILED)
+    tile = p.locator(".itile.folder", has_text="Vintage")
+    assert (tile.get_attribute("href"), tile.locator(".badge").all_inner_texts()) == ("/cubes/7", ["Cube", "2 decks"])
+    assert p.locator(".itile:not(.folder) h3").all_inner_texts() == ["C"]
 
 
 @pytest.mark.parametrize("path, button, fills, endpoint, body", [

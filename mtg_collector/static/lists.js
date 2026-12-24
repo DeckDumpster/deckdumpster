@@ -500,29 +500,31 @@
 
   const foldButton = (id, isOpen, n) => `<button type="button" data-fold="${esc(id)}" aria-expanded="${isOpen}">${isOpen ? 'Hide' : `Show ${n}`}</button>`;
 
+  // A folder is a row among the decks': what it is called and leads to, and its decks' totals.
+  // Open, its decks are the rows after it.
   function folders(shown) {
     const found = new Map();
+    const add = (id, type, name, href) => found.set(id, { id, folder: type, name, href, rows: [], peek: false });
     // An empty group is listed too, but not by a search.
-    if (!matched) for (const g of deckGroups) found.set(`g${g.id}`, { id: `g${g.id}`, name: g.name, type: 'Group', href: `/deck-groups/${g.id}`, rows: [] });
+    if (!matched) for (const g of deckGroups) add(`g${g.id}`, 'Group', g.name, `/deck-groups/${g.id}`);
     for (const r of shown) {
       const id = kind.folder(r);
       if (!id) continue;
       if (!found.has(id)) {
-        found.set(id, id[0] === 'g' ? { id, name: r.deck_group, type: 'Group', href: `/deck-groups/${r.deck_group_id}`, rows: [] }
-          : { id, name: r.cube_name, type: 'Cube', href: `/cubes/${r.cube_id}`, rows: [] });
+        if (id[0] === 'g') add(id, 'Group', r.deck_group, `/deck-groups/${r.deck_group_id}`);
+        else add(id, 'Cube', r.cube_name, `/cubes/${r.cube_id}`);
       }
       found.get(id).rows.push(r);
     }
-    return [...found.values()].sort((a, b) => collator.compare(a.name, b.name)).map(f => {
-      const isOpen = !!matched || open.has(f.id), n = f.rows.length;
-      return { id: f.id, name: f.name, icon: `<span class="kind muted">${f.type}</span>`, n, rows: isOpen ? sorted(f.rows) : [],
-        end: `<span class="not-phone">${count(total(f.rows, 'card_count'), 'card')} · ${money(total(f.rows, 'total_value'))}</span>
-          <a href="${f.href}">Open<span class="not-phone"> ${f.type.toLowerCase()}</span> →</a>${matched || !n ? '' : foldButton(f.id, isOpen, n)}` };
-    });
+    return [...found.values()].sort((a, b) => collator.compare(a.name, b.name)).map(f => ({ ...f, isOpen: f.rows.length > 0 && (!!matched || open.has(f.id)),
+      card_count: f.rows.reduce((n, r) => n + kind.cards(r), 0), total_value: total(f.rows, 'total_value') }));
   }
+  const deckCount = f => count(f.rows.length, 'deck');
 
   function groups(shown) {
-    const out = kind.folder ? folders(shown) : [];
+    const filed = kind.folder ? folders(shown) : [];
+    const out = filed.length ? [{ id: 'folders', name: 'Cubes and groups', n: filed.length,
+      rows: filed.flatMap(f => [f, ...(f.isOpen && S.view === 'list' ? sorted(f.rows).map(r => ({ ...r, filed: true })) : [])]) }] : [];
     const loose = kind.folder ? shown.filter(r => !kind.folder(r)) : shown;
     const g = kind.groups[S.group] || Object.values(kind.groups)[0];
     const by = new Map();
@@ -541,17 +543,34 @@
     return out;
   }
 
+  const STACK = '<span class="stack" aria-hidden="true"><i></i><i></i><i></i></span>';
+  // The chevron is there while there is something to open; a search holds its folders open.
+  const folderLead = f => `<button type="button" class="fold" data-fold="${esc(f.id)}" aria-expanded="${f.isOpen}" aria-label="Decks in ${esc(f.name)}"${matched || !f.rows.length ? ' disabled' : ''}>›</button>${STACK}`;
+
   const fits = new WeakMap();
   function table(list) {
-    const columns = ctl.resolve(kind.columns, Object.fromEntries(kind.columns.map(k => [k, { ...COLUMNS[k], ...kind.own[k] }])));
+    // A folder's row says its deck count where a deck has its format, and nothing where it has nothing to say.
+    const inFolder = { format: deckCount, notes: () => '', changed: () => '' };
+    const columns = ctl.resolve(kind.columns, Object.fromEntries(kind.columns.map(k => {
+      const col = { ...COLUMNS[k], ...kind.own[k] };
+      return [k, inFolder[k] && kind.folder ? { ...col, cell: (r, o) => r.folder ? inFolder[k](r) : col.cell(r, o) } : col];
+    })));
     const solo = list.length === 1 && !list[0].name;
-    return ctl.render({ ...(solo ? { rows: list[0].rows } : { groups: list }), cols: columns, fit: fits.get(rows) || fits.set(rows, ctl.measure(rows, columns, { kind, lead: kind.lead, tags: kind.tags, href: kind.href })).get(rows), kind,
-      sort: S.sort, dir: S.dir,
-      lead: kind.lead, phoneLine: kind.phoneLine, href: kind.href, tags: kind.tags, phoneCol: kind.phoneCol, phoneEnd: kind.phoneEnd || '84px',
-      rowClass: r => [kind.cards(r) ? '' : 'empty0', kind.mark?.(r)].filter(Boolean).join(' ') });
+    const row = { kind, lead: r => r.folder ? folderLead(r) : kind.lead(r), href: r => r.folder ? r.href : kind.href(r),
+      tags: r => r.folder ? `<span class="tag">${r.folder}</span>` : kind.tags?.(r) ?? '' };
+    // Measured over every row the page can show, so a search holds the widths still.
+    if (!fits.has(rows)) fits.set(rows, ctl.measure(kind.folder ? [...rows, ...folders(rows)] : rows, columns, row));
+    return ctl.render({ ...(solo ? { rows: list[0].rows } : { groups: list }), cols: columns, fit: fits.get(rows),
+      sort: S.sort, dir: S.dir, ...row, phoneLine: r => r.folder ? deckCount(r) : kind.phoneLine(r),
+      phoneCol: kind.phoneCol, phoneEnd: kind.phoneEnd || '84px',
+      rowClass: r => r.folder ? 'folder' : [kind.cards(r) ? '' : 'empty0', r.filed ? 'filed' : '', kind.mark?.(r)].filter(Boolean).join(' ') });
   }
 
-  const tile = r => `<a class="itile" href="${esc(kind.href(r))}">
+  const folderTile = f => `<a class="itile folder" href="${esc(f.href)}">
+    <div class="top"><h3>${esc(f.name)}</h3>${STACK}</div>
+    <div class="meta">${badge(f.folder)}${badge(deckCount(f))}</div>
+    <div class="foot"><span><b class="num">${f.card_count.toLocaleString()}</b> cards</span><span class="v num">${money(f.total_value)}</span></div></a>`;
+  const tile = r => r.folder ? folderTile(r) : `<a class="itile" href="${esc(kind.href(r))}">
     <div class="top"><h3>${esc(r.name)}</h3>${kind.lead(r)}</div>
     ${kind.meta(r) ? `<div class="meta">${kind.meta(r)}</div>` : ''}
     ${(kind.notes ? kind.notes(r) : r.description) ? `<div class="notes">${esc(kind.notes ? kind.notes(r) : r.description)}</div>` : ''}
@@ -631,6 +650,7 @@
     if (key) setQuery(S.q.trim() === key.dataset.q ? '' : key.dataset.q);
   });
 
+  const follow = row => { location.href = row.querySelector('a.nm').href; };
   byId('list').addEventListener('click', async e => {
     const t = e.target;
     const fold = t.closest('[data-fold]');
@@ -638,6 +658,7 @@
       const id = fold.dataset.fold;
       if (!open.delete(id)) open.add(id);
       drawList();
+      byId('list').querySelector(`[data-fold="${CSS.escape(id)}"]`).focus();
       return;
     }
     const head = t.closest('.chead [data-sort]');
@@ -651,10 +672,10 @@
     if (t.closest('[data-reset]')) { setQuery(''); return; }
     if (t.closest('[data-new]')) { kind.actions().find(a => a.primary).onSelect(); return; }
     const row = t.closest('.trow[data-i]');
-    if (row && !t.closest('a, button')) location.href = kind.href(rows[row.dataset.i]);
+    if (row && !t.closest('a, button')) follow(row);
   });
   byId('list').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.matches('.trow')) location.href = kind.href(rows[e.target.dataset.i]);
+    if (e.key === 'Enter' && e.target.matches('.trow')) follow(e.target);
   });
 
   // ── Forms: one sheet for every create ──
