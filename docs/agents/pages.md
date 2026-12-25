@@ -101,7 +101,7 @@ Card images come from the Scryfall CDN via `printings.image_uri`. The `image_dis
 
 ## Card detail page
 
-`/card/:set/:cn` (e.g. `/card/lci/150`), and `/card/<name>`: `card_detail.html` and `card-detail.js`, built on the shared page and card parts. One printing is in view (image, Buy and Sell, price history): the one the link names, or for a name the one held most, else the cheapest. Tapping another replaces the address. It reads `GET /api/card/page` (`db/card_page.py`): every printing with its price, the copies under each, and the cubes that call for the card. `tests/test_card_page.py` walks it.
+`/card/:set/:cn` (e.g. `/card/lci/150`), and `/card/<name>`: `card_detail.html` and `card-detail.js`, built on the shared page and card parts. One printing is in view (image, Buy and Sell, price history): the one the link names, or for a name the one held most, else the cheapest. Tapping another replaces the address. It reads `GET /api/card/page` (`db/card_page.py`): every printing with its price, the copies under each, and the cubes that call for the card. The price chart there and in the card modal draws the finishes of your copies of that printing from the stores in the `price_sources` setting, every finish if you have no copy; **All prices** draws the rest (`drawHistory` in `card-parts.js`). `tests/test_card_page.py` walks it.
 
 ## Unified deck page
 

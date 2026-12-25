@@ -13,9 +13,6 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const HELD = ['owned', 'ordered', 'listed'];
   const ACTIVE = ['owned', 'listed'];   // what can be placed, refinished and reprinted
   const PLACES = { deck: 'decks', binder: 'binders', box: 'boxes' };
-  // [series key, its name, its short name, colour]
-  const SERIES = [['tcgplayer_normal', 'TCGplayer market', 'TCG', 1], ['cardkingdom_buylist_normal', 'Card Kingdom buys at', 'CK buys', 2],
-    ['tcgplayer_foil', 'TCGplayer market, foil', 'TCG foil', 3], ['cardkingdom_buylist_foil', 'Card Kingdom buys foil at', 'CK foil', 4]];
   const { Q, rules } = DD.card;
   const money = DD.money;
   const phone = matchMedia('(max-width: 599px)');
@@ -93,7 +90,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         <section class="sect lists" id="lists"><div class="sect-head"><h2>In lists</h2><span class="stats">cubes that call for this card</span></div>
           <div class="rows" id="listrows"></div></section>
         <section class="sect" id="price"><div class="sect-head"><h2>Price</h2><span class="stats" id="pstats"></span>
-          <div class="end"><div class="seg" id="range" role="group" aria-label="Range"></div></div></div>
+          <div class="end" id="pricectl"></div></div>
           <div class="pricebox" id="pricebox"></div></section>
       </div>`;
     wire();
@@ -196,14 +193,15 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       series.set(p.printing_id, request(`/api/price-history/${encodeURIComponent(p.set_code)}/${encodeURIComponent(p.cn)}`)
         .then(DD.card.series));
     }
-    const H = await series.get(p.printing_id);
+    const [H, stores] = await Promise.all([series.get(p.printing_id), DD.card.priceStores()]);
     if (p.printing_id !== S.sel) return;
-    const has = SERIES.some(([k]) => H[k]?.length);
+    const has = DD.card.hasPrices(H);
     $('price').hidden = !has;
     if (!has) return;
     $('pstats').innerHTML = DD.setmark(p);
-    const marks = [...new Set(inView().copies.map(c => Number(c.purchase_price)).filter(v => v > 0))];
-    DD.card.priceHistory($('pricebox'), $('range'), H, S, { series: SERIES, marks });
+    const { copies } = inView();
+    const marks = [...new Set(copies.map(c => Number(c.purchase_price)).filter(v => v > 0))];
+    DD.card.priceHistory($('pricebox'), $('pricectl'), H, S, { copies, stores, marks });
   }
 
   // Tapping a printing puts it in view, and the address names it.
@@ -412,10 +410,6 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     $('more').addEventListener('click', moreMenu);
     $('browse').addEventListener('click', () => { S.others = !S.others; render(); });
     $('more-pr').addEventListener('click', () => { S.all = true; render(); });
-    $('range').addEventListener('click', e => {
-      const button = e.target.closest('[data-r]');
-      if (button) { S.range = button.dataset.r; renderPrice(); }
-    });
     page.addEventListener('change', e => {
       if (e.target.matches('[data-finish]')) write(() => request(`/api/collection/${S.copy}`, 'PUT', { finish: e.target.value }));
     });
