@@ -337,6 +337,25 @@ def test_a_flip_card_turns_its_one_image_over_and_shows_the_other_half(page, db_
     turns(sheet, sheet.locator(".ctitle"), sheet.locator(".ctype"), sheet.locator(".oracle"), sheet.locator(".pt"))
 
 
+@pytest.mark.parametrize("finish, drawn", [("foil", ["foil-fx"]), ("etched", ["etched-fx"]), ("nonfoil", [])])
+def test_the_card_page_shows_the_finish_of_the_copy_in_view(page, two_printings, db_path, finish, drawn):  # noqa: F811
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE collection SET finish = ?", (finish,))
+    conn.commit()
+    conn.close()
+    page.goto(f"{ORIGIN}/card/tst/1")
+    effect = "e => [...e.classList].filter(c => c.endsWith('-fx'))"
+    image = page.locator("#hero .frame")
+    assert image.evaluate(effect) == []
+    # Its row stands for all its copies, which share the finish.
+    assert page.locator('.prow[aria-selected="true"] .frame').evaluate(effect) == drawn
+
+    page.locator("#copies .copyrow").first.click()
+    expect(page.locator(".copypanel")).to_be_visible()
+
+    assert image.evaluate(effect) == drawn
+
+
 FOUR = {"tcgplayer_normal": 10, "cardkingdom_buylist_normal": 6, "tcgplayer_foil": 90, "cardkingdom_buylist_foil": 60}
 NAMES = {"tcgplayer_normal": "TCGplayer market", "cardkingdom_buylist_normal": "Card Kingdom buys at",
          "tcgplayer_foil": "TCGplayer foil", "cardkingdom_buylist_foil": "Card Kingdom buys foil at"}

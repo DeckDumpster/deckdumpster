@@ -153,7 +153,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     CUBE = cube;
     LINES = cube.lines.map(l => {
       const n = count(l, cube.source_rule);
-      return { ...toRow(l), extra: false, key: 'l:' + l.oracle_id, ...n, top: STATES.find(s => n.states[s] > 0) || 'held' };
+      return { ...toRow(l), finish: DD.sharedFinish(l.held), extra: false, key: 'l:' + l.oracle_id, ...n, top: STATES.find(s => n.states[s] > 0) || 'held' };
     });
     EXTRAS = cube.not_on_list.map(c => ({ ...toRow(c), extra: true, key: 'e:' + c.copy_id, qty: 1 }));
     ALL = [...LINES, ...EXTRAS];

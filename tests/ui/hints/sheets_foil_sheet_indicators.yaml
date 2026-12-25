@@ -2,11 +2,11 @@ start_page: "/sheets#set=blb&product=play"
 involves:
   - "Foil badge in sheet headers .sec .meta .badge"
   - "foil pills .vpill.foil in the variants table"
-  - "foil wash .art.foilwash on the cards of the Foil sheet"
+  - "foil wash .art .foil-fx on the cards of the Foil sheet"
 fixture_data:
   set: "blb"
   product: "play"
   foil_sheets: ["foilLand", "foil"]
 notes: >
   Load BLB play via the deep link. Foil sheets carry a Foil badge and their
-  variant pills the foil style. Open the Foil sheet and verify .art.foilwash.
+  variant pills the foil style. Open the Foil sheet and verify .art .foil-fx.

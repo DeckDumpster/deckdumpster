@@ -239,7 +239,23 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .frame.fr-rare { --fr: var(--frame-rare); }
 .frame.fr-mythic { --fr: var(--frame-mythic); }
 .frame.offset { --fs: var(--frame-offset); }
-.frame.foil::before { content: ""; position: absolute; inset: var(--frame-width); border-radius: var(--card-r); background: var(--foil-sheen); pointer-events: none; z-index: 1; }
+
+/* ── Finish: drawn over a card's image wherever one is (DD.frame, DD.finished) ──
+   Foil is a holographic wash that tints the art, and a fixed glint; a streak of light passes once as
+   the card appears and again under a hovering pointer. Etched is a cool brushed sheen, no rainbow. */
+.fx { display: block; width: 100%; height: 100%; }
+.foil-fx, .etched-fx { position: relative; isolation: isolate; }
+.foil-fx::before, .foil-fx::after, .etched-fx::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none; }
+.frame.foil-fx::before, .frame.foil-fx::after, .frame.etched-fx::before { inset: var(--frame-width); border-radius: var(--card-r); }
+.foil-fx::before { background: var(--foil-holo); mix-blend-mode: color; opacity: .32; }
+.foil-fx::after { background: var(--foil-glint) 30% 30% / 260% 260% no-repeat; }
+.etched-fx::before { background: var(--etched-sheen); mix-blend-mode: screen; }
+@media (prefers-reduced-motion: no-preference) {
+  .foil-fx::after { animation: foil-pass 1.6s ease-out; }
+  @media (hover: hover) and (pointer: fine) { .foil-fx:hover::after { animation: foil-pass-again 1.2s ease-out; } }
+}
+@keyframes foil-pass { from { background-position: 100% 100%; } }
+@keyframes foil-pass-again { from { background-position: 100% 100%; } }
 .peek { position: fixed; z-index: 40; width: 244px; pointer-events: none; border-radius: var(--radius-lg); overflow: hidden;
   box-shadow: 0 12px 40px var(--shadow-strong); }
 
@@ -389,7 +405,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
    rounded at the card's proportion (as .frame), they clip the white Scryfall paints outside them. The
    bottom corners cut across the card and keep the thumbnail's own small radius. */
 .ctable .thumb { container-type: inline-size; }
-.ctable .thumb img { border-radius: var(--radius-card-top) var(--radius-card-top) 0 0; }
+.ctable .thumb .fx { position: absolute; inset: 0; }
+.ctable .thumb img, .ctable .thumb .fx { border-radius: var(--radius-card-top) var(--radius-card-top) 0 0; }
 .ctable .thumb .q { position: absolute; top: var(--space-1); right: var(--space-1); }
 @media (min-width: 600px) { .ctable .q.q-phone { display: none; } }
 .ctable .c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -490,7 +507,6 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .bt .art .back { position: absolute; inset: 0; background: var(--card-back); border: 6px solid var(--card-back-edge); border-radius: inherit; }
 .bt.picked .art { outline: 3px solid var(--accent); outline-offset: 2px; }
 .bt .art .pk { position: absolute; left: 0; right: 0; top: 40%; text-align: center; background: var(--accent); color: var(--accent-ink); font-size: var(--text-xs); font-weight: var(--weight-strong); padding: 2px 0; letter-spacing: .08em; }
-.bt .art.foilwash::after { content: ''; position: absolute; inset: 0; background: var(--pip-foil); opacity: .2; mix-blend-mode: screen; pointer-events: none; }
 .bt .art .rate { position: absolute; right: var(--space-1); top: var(--space-1); }
 .bt .pip-error { color: var(--danger); font-size: var(--text-xs); }
 .bt .pips { display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-muted); min-height: 24px; }

@@ -175,9 +175,11 @@
   --ramp-4: #0e3d7e;
 }
 
-/* foil sheen: a data effect laid over foil card images (the site's own rainbow wash) */
+/* a card's finish, laid over its image (components.css, Finish) */
 :root {
-  --foil-sheen: repeating-linear-gradient(135deg, #ff000014, #ffa50014 5%, #ffff0014 10%, #00c80014 15%, #008cff14 20%, #8200ff14 25%, #ff000014 30%);
+  --foil-holo: linear-gradient(115deg, #ff5f6d, #ffc371 20%, #7cffcb 40%, #57b8ff 60%, #c56cff 80%, #ff5f6d);
+  --foil-glint: linear-gradient(125deg, transparent 38%, #ffffff38 47%, #ffffff57 50%, #ffffff38 53%, transparent 62%);
+  --etched-sheen: repeating-linear-gradient(100deg, transparent 0 3px, #dce6f01a 3px 4px), linear-gradient(135deg, #c8d7e638, #7887961a 50%, #dce6f038);
   /* a card's flag on its row: the design source's size and padding, and the stronger rainbow of the foil one */
   --tag-size: 11px;
   --tag-pad: 5px;
