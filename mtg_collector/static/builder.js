@@ -47,7 +47,7 @@
   function createPage() {
     const state = { q: '', found: [], pick: null, refuse: null };
     document.title = 'New Commander deck — deckdumpster';
-    page.innerHTML = `<div class="phead"><div class="titles"><div class="crumb"><a href="/decks">Decks</a> /</div><h1>New Commander deck</h1>
+    page.innerHTML = `<div class="phead"><div class="titles"><h1>New Commander deck</h1>
         <div class="stats"><span>Choose a commander you own. Its colours bound every card the builder adds.</span></div></div></div>
       <div id="refuse"></div>
       <div class="create"><div class="toolbar"><div class="search"><input class="field" id="cq" placeholder="Search your legendary creatures (e.g. c:br t:vampire)" aria-label="Search commanders" autocomplete="off"></div></div>
@@ -216,11 +216,10 @@
       const dear = sum(buyLines(), l => (l.tcg_price || 0) * l.to_buy);
       const free = freeCount(), buy = buyCount();
       document.title = `${deck.name} — deck builder`;
-      $('phead').innerHTML = `<div class="titles"><div class="crumb"><a href="/decks">Decks</a> /</div>
-          <div class="cmdhead">${commander ? `<img src="${esc(artCrop(commander.image_uri))}" alt="${esc(commander.name)}" tabindex="0" data-cmd>` : ''}<div><h1>${esc(deck.name)}</h1>
-          <div class="stats"><span><b class="num">${total()}</b> of 100</span>${commander ? `<span>${ciHtml(view.color_identity || [])} ${esc(commander.name)}</span>` : ''}
-            <span class="badge">${constructed() ? 'Constructed' : 'Planning'}</span><span><b class="num">${assigned}</b> assigned</span>
-            ${buy ? `<span class="st buy">${buy} to buy · ${money(dear)}</span>` : ''}</div></div></div></div>
+      const facts = `<span><b class="num">${total()}</b> of 100</span><span><b class="num">${assigned}</b> assigned</span>
+        ${buy ? `<span class="st buy">${buy} to buy · ${money(dear)}</span>` : ''}`;
+      $('phead').innerHTML = `<div class="titles">${DD.deckTitle({ deck, facts, open: 'data-cmd',
+        commander: commander && { name: commander.name, set_code: commander.set_code, cn: commander.collector_number, image_uri: commander.image_uri, colors: view.color_identity || [] } })}</div>
         <div class="actions">${free ? `<button type="button" class="btn btn-primary" data-act="assignfree">Assign ${plural(free, 'free copy', 'free copies')}</button>`
           : `<a class="btn btn-primary" href="/decks/${deckId}">Open the deck</a>`}
           ${buy ? `<button type="button" class="btn" data-act="buy" aria-haspopup="menu">Buy ${buy} ▾</button>` : ''}
@@ -642,14 +641,14 @@
       }
       const term = t.closest('[data-q]');
       if (term) { e.preventDefault(); setQuery(term.dataset.q); return; }
-      if (t.closest('[data-cmd]')) { openCard(cardRow(view.commander)); return; }
+      if (t.closest('[data-cmd]')) { e.preventDefault(); openCard(cardRow(view.commander)); return; }
       const sugg = t.closest('[data-sugg]');
       if (sugg) { const [set, cn] = sugg.dataset.sugg.split(' '); openCard(cardRow(view.categories.flatMap(c => c.suggestions || []).find(s => s.set_code === set && s.collector_number === cn))); return; }
       if (t.closest('a, button')) return;
       const row = t.closest('.trow[data-i]');
       if (row) { const c = rows[+row.dataset.i]; openCard(c, c.oracle_id); }
     });
-    page.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.trow, [data-cmd]')) e.target.click(); });
+    page.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.trow')) e.target.click(); });
     // A card's category, chosen in its sheet (which is outside #page).
     document.addEventListener('change', e => {
       const select = e.target.closest('[data-setcat]');

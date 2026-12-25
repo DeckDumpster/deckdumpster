@@ -65,6 +65,41 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .cost .ms { font-size: var(--ms-cost); }
 /* The vendor sheet sets line-height 1.35em on a 1.3em circle, which drops every glyph below centre. */
 .ms-cost { line-height: 1.3em; }
+/* A glyph alone in its circle is placed by a transform. A browser sets a line of text on a whole
+   screen pixel, and rounds the font's 0.9375em ascent to one, which put a glyph up to a pixel high or
+   low at the sizes costs are drawn at; a transform keeps the fraction and takes that rounding back.
+   0.15em down is the disc's middle; the font draws the colours 0.02em low. */
+:root { --screen-px: 1px; }
+@media (min-resolution: 1.5dppx) { :root { --screen-px: 0.5px; } }
+@media (min-resolution: 2.5dppx) { :root { --screen-px: calc(1px / 3); } }
+.ms-cost:is(.ms-w, .ms-u, .ms-b, .ms-r, .ms-g, .ms-c, .ms-tap, .ms-untap, .ms-0, .ms-1, .ms-2, .ms-3, .ms-4, .ms-5, .ms-6, .ms-7, .ms-8, .ms-9, .ms-10, .ms-11, .ms-12, .ms-13, .ms-14, .ms-15, .ms-16, .ms-17, .ms-18, .ms-19, .ms-20, .ms-x, .ms-y, .ms-z)::before { --right: 0em; --down: -0.02em; --scale: 1; display: block; line-height: 1;
+  transform: translate(var(--right), calc(0.15em + var(--down) + 0.9375em - round(0.9375em, var(--screen-px)))) scale(var(--scale)); }
+/* Even padding round each numeral, and none nearer the rim than a fifth of the way in: written by
+   scripts/measure_mana.py. */
+.ms-cost.ms-0::before { --right: -0.001em; --down: -0.020em; --scale: 1.00; }
+.ms-cost.ms-1::before { --right: 0.019em; --down: -0.055em; --scale: 0.95; }
+.ms-cost.ms-2::before { --right: 0.014em; --down: -0.070em; --scale: 0.93; }
+.ms-cost.ms-3::before { --right: 0.026em; --down: -0.033em; --scale: 1.00; }
+.ms-cost.ms-4::before { --right: -0.059em; --down: -0.060em; --scale: 0.93; }
+.ms-cost.ms-5::before { --right: -0.000em; --down: -0.002em; --scale: 0.90; }
+.ms-cost.ms-6::before { --right: -0.033em; --down: -0.022em; --scale: 0.96; }
+.ms-cost.ms-7::before { --right: 0.000em; --down: 0.041em; --scale: 0.91; }
+.ms-cost.ms-8::before { --right: -0.000em; --down: -0.024em; --scale: 1.00; }
+.ms-cost.ms-9::before { --right: 0.032em; --down: -0.017em; --scale: 0.96; }
+.ms-cost.ms-10::before { --right: 0.045em; --down: -0.028em; --scale: 0.86; }
+.ms-cost.ms-11::before { --right: 0.006em; --down: -0.048em; --scale: 0.88; }
+.ms-cost.ms-12::before { --right: 0.028em; --down: -0.045em; --scale: 0.85; }
+.ms-cost.ms-13::before { --right: 0.041em; --down: -0.024em; --scale: 0.85; }
+.ms-cost.ms-14::before { --right: 0.019em; --down: -0.043em; --scale: 0.83; }
+.ms-cost.ms-15::before { --right: 0.015em; --down: -0.003em; --scale: 0.83; }
+.ms-cost.ms-16::before { --right: 0.029em; --down: -0.019em; --scale: 0.88; }
+.ms-cost.ms-17::before { --right: 0.034em; --down: 0.000em; --scale: 0.83; }
+.ms-cost.ms-18::before { --right: 0.031em; --down: -0.031em; --scale: 0.89; }
+.ms-cost.ms-19::before { --right: 0.055em; --down: -0.017em; --scale: 0.91; }
+.ms-cost.ms-20::before { --right: 0.024em; --down: -0.040em; --scale: 0.86; }
+.ms-cost.ms-x::before { --right: 0.010em; --down: -0.023em; --scale: 0.83; }
+.ms-cost.ms-y::before { --right: 0.000em; --down: 0.052em; --scale: 0.92; }
+.ms-cost.ms-z::before { --right: 0.004em; --down: -0.024em; --scale: 0.91; }
 .setmark { font: var(--text-xs) var(--font-mono); text-transform: uppercase; white-space: nowrap; }
 .setmark .ss { font-size: var(--text-md); vertical-align: -2px; margin-right: var(--space-1); }
 .r-common { color: var(--rarity-common); } .r-uncommon { color: var(--rarity-uncommon); }
@@ -87,11 +122,19 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 @media (hover: hover) { .site nav a:hover { color: var(--text); } }
 .site .end { margin-left: auto; display: flex; gap: var(--space-1); }
 .site .menu { display: none; }
-@media (max-width: 1023px) { .site nav { display: none; } .site .menu { display: inline-flex; } }
+.site .section { display: none; font-weight: var(--weight-strong); color: var(--text); text-decoration: none; }
+@media (max-width: 1023px) { .site nav { display: none; } .site .menu { display: inline-flex; } .site .section { display: inline; } }
+/* The bar's search opens beside its buttons; on a phone it covers the bar. */
+.site .sform { display: flex; align-items: center; gap: var(--space-1); }
+.site .sform[hidden] { display: none; }
+.site .sform input { width: 300px; }
+.site.searching .sbtn { display: none; }
+@media (max-width: 599px) {
+  .site.searching .sform { position: absolute; inset: 0; padding: 0 var(--space-3); background: var(--bg); z-index: 2; }
+  .site .sform input { width: auto; flex: 1; min-width: 0; }
+}
 
 /* ── Page header ─────────────────────────────────────────── */
-.crumb { font-size: var(--text-sm); color: var(--text-muted); }
-.crumb a { color: inherit; }
 .phead { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-3); }
 .phead .titles { flex: 1; min-width: 0; }
 .phead h1 { margin: 0; font-size: var(--text-xl); line-height: var(--leading-tight); font-weight: var(--weight-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -99,6 +142,16 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .phead .stats b { color: var(--text); font-weight: var(--weight-strong); }
 .phead .actions { display: flex; gap: var(--space-2); }
 @media (min-width: 600px) { .phead .actions .phone-only { display: none; } }
+.phead .desc { margin: var(--space-2) 0 0; color: var(--text-muted); max-width: 64ch; overflow-wrap: anywhere; }
+/* A deck's title block (DD.deckTitle). */
+.deckhead { display: flex; gap: var(--space-4); align-items: center; }
+.deckhead > div { min-width: 0; }
+.deckhead .art { flex: none; }
+.deckhead .art img { display: block; width: 92px; aspect-ratio: 626 / 457; object-fit: cover; object-position: 50% 18%; border-radius: var(--radius-sm); }
+.deckhead .cmd { color: inherit; text-decoration: none; }
+.deckhead .ci { display: inline-flex; gap: 2px; vertical-align: middle; }
+@media (hover: hover) { .deckhead .cmd:hover { color: var(--text); } }
+@media (max-width: 599px) { .deckhead .art img { width: 64px; } }
 @media (max-width: 599px) { .phead h1 { font-size: var(--text-lg); white-space: normal; overflow-wrap: anywhere; } .phead .actions .btn:not(.btn-icon) { display: none; } }
 
 /* ── Toolbar ─────────────────────────────────────────────── */

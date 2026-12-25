@@ -27,9 +27,11 @@
      extra(card)?         html of a section the page adds
 
    DD.card.copyRows(copies, {selected, panel}), copyPanel(copy, options), buyRow(card, copies),
-   menuItems(name, card, copies, copy, onSelect) and priceHistory(box, seg, H, state, options)
+   menuItems(name, card, copies, copy, onSelect) and priceHistory(box, controls, H, state, options)
                                            are the sheet's parts, for a page about one card
    DD.card.series(answer)                  /api/price-history's answer as history takes it
+   DD.card.hasPrices(H)                    whether any of it can be charted
+   DD.card.priceStores()                   a promise of the stores you price by, from Settings
    DD.card.treatTags(card)                 a tag per treatment the printing has
    DD.card.flipButton(card, face)          the button to the other face of a card that turns; face is 0 or 1
    DD.card.rulesText(card, face, stats)    the rules box's text, a second spell in a panel of its own
@@ -50,10 +52,15 @@
   const STATUS = { owned: '', ordered: 'badge-accent', listed: 'badge-warn', lost: 'badge-danger-soft' };
   const STATUS_LABEL = { owned: 'Owned', ordered: 'On order', listed: 'Listed', lost: 'Lost' };
   const FINISH = { nonfoil: ['N', 'Non-foil'], foil: ['F', 'Foil'], etched: ['E', 'Etched'] };
-  // Colour is the store (1, 2); a foil series is the same colour, dashed (3, 4).
-  const SERIES = [['tcgplayer_normal', 'TCGplayer market', 'TCG', 1], ['cardkingdom_buylist_normal', 'Card Kingdom buys at', 'CK buys', 2],
-    ['tcgplayer_foil', 'TCGplayer foil', 'TCG foil', 3], ['cardkingdom_buylist_foil', 'Card Kingdom buys foil at', 'CK buys foil', 4]];
-  const STORES = [['tcgplayer_', 'TCGplayer'], ['cardkingdom_', 'Card Kingdom']];
+  // Colour is the store (1, 2); a foil series is the same colour, dashed (3, 4). store is the
+  // name the price_sources setting gives it. Etched copies are priced as foil.
+  const SERIES = [
+    { key: 'tcgplayer_normal', name: 'TCGplayer market', short: 'TCG', n: 1, store: 'tcg', foil: false },
+    { key: 'cardkingdom_buylist_normal', name: 'Card Kingdom buys at', short: 'CK buys', n: 2, store: 'ck', foil: false },
+    { key: 'tcgplayer_foil', name: 'TCGplayer foil', short: 'TCG foil', n: 3, store: 'tcg', foil: true },
+    { key: 'cardkingdom_buylist_foil', name: 'Card Kingdom buys foil at', short: 'CK foil', n: 4, store: 'ck', foil: true }];
+  const STORES = { tcg: 'TCGplayer', ck: 'Card Kingdom' };
+  const HELD = ['owned', 'ordered', 'listed'];
   const RANGES = [['3M', 3], ['6M', 6], ['All', 0]];
 
   const arr = v => Array.isArray(v) ? v : JSON.parse(v || '[]');
@@ -186,27 +193,55 @@
     k === '-' ? '-' : { label: menuLabel(text, end), danger, onSelect: () => onSelect(k) });
 
   // ── Price history: one printing, its series on one dollar axis ──
-  // series is [key, name, short name, colour number]; marks are prices drawn across the chart.
-  function drawHistory(box, seg, H, state, { series = SERIES, marks = [] } = {}) {
-    // Only the series this printing has, and only the ranges its history is long enough to need.
-    const have = series.filter(([k]) => H[k]?.length);
-    const first = Math.min(...have.map(([k]) => +new Date(H[k][0][0]))), last = Math.max(...have.map(([k]) => +new Date(H[k].at(-1)[0])));
+  const hasPrices = H => SERIES.some(({ key }) => H[key]?.length);
+  // Read once for the page; a failed read is not kept.
+  let storesRead;
+  const priceStores = () => storesRead ??= DD.fetchJson('/api/settings', undefined, 'your settings')
+    .then(settings => (settings.price_sources || 'tcg,ck').split(','))
+    .catch(e => { storesRead = undefined; throw e; });
+  // Mine or All prices, for every chart until the page is left.
+  let allPrices = false;
+
+  // Mine is the finishes of your copies of the printing (every finish, with none) from the stores
+  // you price by; All prices is every series it has, offered to an owner when it adds a line.
+  // copies are the printing's own, marks are prices drawn across the chart, and controls is where
+  // the two choices go.
+  function drawHistory(box, controls, H, state, { copies = [], stores = Object.keys(STORES), marks = [] } = {}) {
+    const held = copies.filter(c => HELD.includes(c.status));
+    const foils = new Set(held.map(c => c.finish !== 'nonfoil'));
+    const every = SERIES.filter(({ key }) => H[key]?.length);
+    const mine = every.filter(s => stores.includes(s.store) && (!held.length || foils.has(s.foil)));
+    const choice = held.length > 0 && mine.length < every.length;
+    const have = choice && allPrices ? every : mine;
+    const first = Math.min(...have.map(({ key }) => +new Date(H[key][0][0]))), last = Math.max(...have.map(({ key }) => +new Date(H[key].at(-1)[0])));
+    // Only the ranges the history is long enough to need.
     const ranges = RANGES.filter(([, m]) => !m || last - first > m * 30.4 * 864e5);
     if (!ranges.some(r => r[0] === state.range)) state.range = 'All';
-    seg.innerHTML = ranges.map(([l]) => `<button type="button" data-r="${l}" aria-pressed="${state.range === l}">${l}</button>`).join('');
-    seg.hidden = ranges.length < 2;
+    const button = (data, label, on) => `<button type="button" ${data} aria-pressed="${on}">${label}</button>`;
+    controls.innerHTML = (choice ? `<div class="seg cs-which" role="group" aria-label="Prices shown">${button('data-all="0"', 'Mine', !allPrices)}${button('data-all="1"', 'All prices', allPrices)}</div>` : '')
+      + (ranges.length > 1 ? `<div class="seg cs-range" role="group" aria-label="Range">${ranges.map(([l]) => button(`data-r="${l}"`, l, state.range === l)).join('')}</div>` : '');
+    controls.onclick = e => {
+      const { all, r } = e.target.closest('button')?.dataset ?? {};
+      if (r) state.range = r;
+      else if (all) allPrices = all === '1';
+      else return;
+      drawHistory(box, controls, H, state, { copies, stores, marks });
+      controls.querySelector(r ? `[data-r="${r}"]` : `[data-all="${all}"]`)?.focus();
+    };
     const months = RANGES.find(r => r[0] === state.range)[1];
     const from = months ? last - months * 30.4 * 864e5 : 0;
-    const ser = have.map(([k, name, short, n]) => ({ name, short, n, pts: H[k].map(([d, v]) => [+new Date(d), v, d]).filter(([t]) => t >= from) }))
+    const ser = have.map(s => ({ ...s, pts: H[s.key].map(([d, v]) => [+new Date(d), v, d]).filter(([t]) => t >= from) }))
       .filter(s => s.pts.length);
-    const missing = STORES.filter(([store]) => !have.some(s => s[0].startsWith(store))).map(s => s[1]);
+    // A store you price by with no line: it has no price at all, or none for the finish you own.
+    const missing = stores.filter(store => !have.some(s => s.store === store)).map(store =>
+      `<span>No ${STORES[store]} ${every.some(s => s.store === store) ? (foils.has(true) ? 'foil ' : 'non-foil ') : ''}prices for this printing</span>`).join('');
     // A legend for two series; one series is named by this caption.
-    box.innerHTML = `<div class="serieskey">${ser.length > 1 ? ser.map(s => `<span><i class="k${s.n}"></i>${s.name}</span>`).join('') : esc(ser[0].name)}
-        ${missing.length ? `<span>No ${missing.join(' or ')} prices for this printing</span>` : ''}
+    box.innerHTML = `<div class="serieskey">${ser.length > 1 ? ser.map(s => `<span><i class="k${s.n}"></i>${s.name}</span>`).join('') : ser.map(s => `<span>${s.name}</span>`).join('')}
+        ${missing}
         ${last - first < 60 * 864e5 ? `<span>Tracked since ${new Date(first).toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>` : ''}</div>
-      <div class="chart"></div>
-      <details><summary>Show as a table</summary>${priceTable(ser)}</details>`;
-    drawChart(box.querySelector('.chart'), ser, marks);
+      ${ser.length ? `<div class="chart"></div>
+      <details><summary>Show as a table</summary>${priceTable(ser)}</details>` : ''}`;
+    if (ser.length) drawChart(box.querySelector('.chart'), ser, marks);
   }
 
   function priceTable(ser) {
@@ -314,7 +349,7 @@
           ${copies.length ? `<div class="rows" role="grid">${copyRows(copies, { selected: viewed?.id, panel: phone.matches ? panel : '' })}</div>` : '<div class="none">You have no copy of this printing.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div>'}</section>` : ''}
         ${wish ? `<section class="sect lists"><div class="sect-head"><h2>On your wishlist</h2><span class="stats">${wish.set_code ? 'this printing' : 'any printing'} · added ${esc(wish.added_at)}</span></div>
           <div class="rows"><div class="lrow"><span class="k">Want</span><div>${esc(wish.name)}${wish.notes ? `<small>${esc(wish.notes)}</small>` : ''}</div></div></div></section>` : ''}
-        ${history ? `<section class="sect"><div class="sect-head"><h2>Price</h2><span class="stats">${DD.setmark(card)}</span><div class="end"><div class="seg cs-range" role="group" aria-label="Range"></div></div></div>
+        ${history ? `<section class="sect"><div class="sect-head"><h2>Price</h2><span class="stats">${DD.setmark(card)}</span><div class="end"></div></div>
           <div class="pricebox"></div></section>` : ''}
         ${reading.history ? `<section class="sect"><div class="sect-head"><h2>Price</h2></div>${pending('history', reading.history)}</section>` : ''}
       </div></div>
@@ -326,7 +361,7 @@
     const body = document.createElement('div');
     const state = { face: 0, range: 'All', copy: null };
     const reading = {};   // each part of ctx.load not in yet: {}, or {error} once it has failed
-    let copies, prices;
+    let copies, prices, stores;
     const layer = DD.sheet(body, opener);
     const panel = layer.el.querySelector('.sheet');
     const sheet = { el: layer.el, close: layer.close, refresh: () => draw() };
@@ -337,11 +372,11 @@
     // A printing with no series has no Price section.
     const history = () => {
       const H = prices ?? ctx.history?.(printing(card));
-      return H && SERIES.some(([k]) => H[k]?.length) ? H : null;
+      return H && hasPrices(H) ? H : null;
     };
     const chart = () => {
       const box = body.querySelector('.pricebox');
-      if (box) drawHistory(box, body.querySelector('.cs-range'), history(), state);
+      if (box) drawHistory(box, box.closest('.sect').querySelector('.end'), history(), state, { copies: copies ?? [], stores });
     };
     function draw({ settling } = {}) {
       copies = ctx.copies?.(card) ?? null;
@@ -375,9 +410,9 @@
     async function read(part) {
       reading[part] = {};
       try {
-        const found = await ctx.load[part]();
+        const [found, priced] = await Promise.all([ctx.load[part](), part === 'history' ? priceStores() : null]);
         if (part === 'card') Object.assign(card, found);
-        if (part === 'history') prices = found;
+        if (part === 'history') [prices, stores] = [found, priced];
         delete reading[part];
       } catch (e) {
         reading[part] = { error: e.message };
@@ -388,8 +423,6 @@
     body.addEventListener('click', e => {
       const retry = e.target.closest('[data-retry]');
       if (retry) { read(retry.dataset.retry); draw(); return; }
-      const range = e.target.closest('.cs-range [data-r]');
-      if (range) { state.range = range.dataset.r; chart(); return; }
       const row = e.target.closest('.copyrow');
       const copy = byId(row ? row.dataset.c : state.copy);
       if (e.target.closest('[data-go]')) { e.preventDefault(); act('go', copy); return; }
@@ -514,5 +547,5 @@
     `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === currentId}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
       <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
 
-  DD.card = { Q, term, rules, rulesText, faceImage, faceStats, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, buyRow, series, treatTags, finishPips, flipButton, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  DD.card = { Q, term, rules, rulesText, faceImage, faceStats, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, hasPrices, priceStores, buyRow, series, treatTags, finishPips, flipButton, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();

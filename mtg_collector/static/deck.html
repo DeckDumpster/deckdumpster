@@ -14,11 +14,7 @@
 <link rel="stylesheet" href="/static/components.css">
 <style>
 /* Page layout only, in tokens. */
-.phead .commander { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); color: var(--text-muted); }
-.phead .commander:empty { display: none; }
-.phead .commander .cmd { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; }
-.phead .commander .cmd img { width: 46px; height: 34px; object-fit: cover; object-position: top; border-radius: var(--radius-sm); }
-.phead .commander .unset { font-style: italic; }
+.phead .unset { font-style: italic; }
 .phead .stats .ok { color: var(--ok); }
 .bad { color: var(--danger); }
 .linkbtn { border: 0; background: transparent; padding: 0; cursor: pointer; text-decoration: underline; }
@@ -104,18 +100,14 @@
 .picker-card .end { font-size: var(--text-xs); }
 .deck-sect .buyrow .btn { flex: 1; }
 .deck-sect .stepper span { min-width: 3ch; }
-@media (max-width: 599px) { .stats-pane { padding: var(--space-3); grid-template-columns: minmax(0, 1fr); } .phead .commander .cmd img { display: none; } }
+@media (max-width: 599px) { .stats-pane { padding: var(--space-3); grid-template-columns: minmax(0, 1fr); } }
 </style>
 </head>
 <body>
 <div class="site" data-current="/decks"></div>
 
 <div class="phead">
-  <div class="titles">
-    <h1 id="title"></h1>
-    <div class="stats" id="facts"></div>
-    <div class="commander" id="commander"></div>
-  </div>
+  <div class="titles" id="titles"><h1 id="title"></h1></div>
   <div class="actions">
     <button type="button" class="btn btn-primary" id="addbtn">Add cards</button>
     <button type="button" class="btn" id="edit">Edit</button>
