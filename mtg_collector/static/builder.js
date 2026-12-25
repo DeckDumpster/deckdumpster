@@ -248,7 +248,7 @@
       const cols = ctl.resolve(['name', 'type', 'mana', ...(S.group === 'cat' ? [] : ['bcat']), 'bst', 'price'], COLS);
       $('table').innerHTML = ctl.render({ groups, cols, sort: S.sort, dir: S.dir, compact: S.view === 'compact', phoneCol: 'bst', phoneEnd: '84px',
         tags: c => `${c.line.off_plan ? ' <span class="badge">Not on the plan</span>' : ''}${c.line.sideboard ? ' <span class="badge">Sideboard</span>' : ''}`,
-        phoneLine: c => `${esc(S.group === 'cat' ? DD.listType(c).split(' — ')[0] : CAT_NAME[c.line.category])}${c.mana_cost ? ' · ' + DD.cost(c.mana_cost) : ''}`,
+        phoneLine: c => `${esc(S.group === 'cat' ? DD.listType(c).split(' — ')[0] : CAT_NAME[c.line.category])}${DD.listCost(c) ? ' · ' + DD.cost(DD.listCost(c)) : ''}`,
         rowClass: c => c.line.status === 'buy' ? 'dim' : '' });
       for (const b of page.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === S.view));
       drawBasics();

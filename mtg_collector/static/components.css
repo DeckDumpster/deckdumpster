@@ -233,6 +233,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
   border-radius: calc(5.5% + var(--frame-width)) / calc(3.95% + var(--frame-width));
   background: linear-gradient(to bottom, var(--fr, var(--frame-common)), var(--fs, var(--frame-set))); }
 .frame > img { display: block; width: 100%; aspect-ratio: 488 / 680; object-fit: cover; border-radius: var(--card-r); background: var(--surface-2); }
+.frame.turned img { transform: rotate(180deg); }
 .frame.blank::after { content: ""; display: block; aspect-ratio: 488 / 680; border-radius: var(--card-r); background: var(--surface-2); }
 .frame.fr-uncommon { --fr: var(--frame-uncommon); }
 .frame.fr-rare { --fr: var(--frame-rare); }
@@ -409,9 +410,11 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .thumb .q { position: absolute; top: var(--space-1); right: var(--space-1); }
 @media (min-width: 600px) { .ctable .q.q-phone { display: none; } }
 .ctable .c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-/* The double-faced marker (components.js, dfcMark): the name is cut, the marker never. */
-.line1:has(.dfc), .ctable .c-name .line1:has(.dfc) { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.line1 > .nm:has(+ .dfc) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* What follows a name (components.js, nameEnd). The name is cut before the marker, never the
+   marker; a spell printed beside the card's rules is cut first of all. */
+.line1:has(.dfc, .spellname), .ctable .c-name .line1:has(.dfc, .spellname) { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.line1 > .nm:has(+ .dfc, + .spellname) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.spellname { flex: 1 1 0; max-width: max-content; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--text-sm); }
 .dfc { flex: none; font-size: var(--ms-chip); line-height: 1; color: var(--text-muted); }
 .ctable .c-name .line1 { display: flex; gap: var(--space-1); align-items: center; min-width: 0; }
 .ctable .c-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
@@ -550,6 +553,15 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 /* Flavor belongs to the printing in view, so it changes with it; rules belong to the card. */
 .oracle .flavor { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border); color: var(--text-muted); font-style: italic; }
 .oracle .pt { margin-top: var(--space-2); }
+/* The second spell of a card, or each half of a split one, in a panel of its own (rulesText). */
+.oracle .spell { margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.oracle .shead { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
+.oracle .sname { font-weight: var(--weight-strong); }
+.oracle .stype { color: var(--text-muted); font-size: var(--text-sm); }
+.oracle .spell .rules { margin-top: var(--space-1); }
+.oracle .halves { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-2); }
+.oracle .halves .spell { margin-top: 0; }
+.oracle .halves + .rules { margin-top: var(--space-2); }
 .oracle .ms { font-size: var(--ms-oracle); vertical-align: -1px; }
 .cardsheet .keywords { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
 .buyrow { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }

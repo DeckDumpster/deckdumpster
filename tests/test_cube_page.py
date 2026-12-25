@@ -1908,7 +1908,7 @@ FACED = {**CUBE, "not_on_list": [], "lines": [
     _faced("kefka", KEFKA, "Legendary Creature — Human Wizard // Legendary Creature — Avatar", "transform"),
     _faced("long", f"{LONG} // Its Back", "Sorcery // Land", "modal_dfc"),
     _faced("fire", "Fire // Ice", "Instant // Instant", "split"),
-    _faced("giant", "Bonecrusher Giant // Stomp", "Creature — Giant // Instant — Adventure", "adventure"),
+    {**_faced("giant", "Bonecrusher Giant // Stomp", "Creature — Giant // Instant — Adventure", "adventure"), "mana_cost": "{R} // {1}{R}"},
     _faced("flip", "Akki Lavarunner // Tok-Tok, Volcano Born", "Creature — Goblin // Legendary Creature — Goblin", "flip"),
     {**_faced("art", "Sephiroth // Sephiroth, Fabled SOLDIER", "Card // Card", "art_series"), "mana_cost": ""},
 ]}
@@ -1926,18 +1926,37 @@ def test_a_double_faced_card_is_listed_by_its_front_face_and_marked(page, view):
 
     assert said == {
         "kefka": ("Kefka, Court Mage", 1), "long": (LONG, 1), "fire": ("Fire // Ice", 0),
-        "giant": ("Bonecrusher Giant // Stomp", 0),
-        "flip": ("Akki Lavarunner // Tok-Tok, Volcano Born", 0), "art": ("Sephiroth", 1)}
+        "giant": ("Bonecrusher Giant", 0), "flip": ("Akki Lavarunner", 1), "art": ("Sephiroth", 1)}
+    assert page.locator(f"{_row('giant')} .spellname").inner_text() == "Stomp"
+    assert page.locator(f"{_row('giant')} .cost .ms").count() == 1
+    assert page.locator(f"{_row('flip')} .dfc").get_attribute("title") == "Tok-Tok, Volcano Born upside down"
     mark = page.get_by_role("img", name="Double-faced").first
     assert page.locator(f"{_row('kefka')} .dfc").get_attribute("title") == "Kefka, Ruler of Ruin on the back"
     expect(mark).to_be_visible()
     if view == "table":
         assert page.locator(f"{_row('kefka')} .c-type .main").all_inner_texts() == ["Legendary Creature"]
-        assert page.locator(f"{_row('flip')} .c-type .main").count() == 2
+        types = {i: page.locator(f"{_row(i)} .c-type .main").all_inner_texts() for i in ("fire", "giant", "flip")}
+        assert types == {"fire": ["Instant"], "giant": ["Creature"], "flip": ["Creature"]}
         assert page.locator(f"{_row('art')} .c-type").inner_text() == "Art card"
     _search(page, "ruler of ruin")
     expect(page.locator(".line")).to_have_count(1)
     expect(page.locator(_row("kefka"))).to_be_visible()
+
+
+def test_a_spell_beside_a_land_leaves_the_land_without_a_cost_and_is_cut_before_its_name(page):
+    ishgard = {**_faced("town", "Ishgard, the Holy See // Faith & Grief", "Land — Town // Sorcery — Adventure", "adventure"),
+               "mana_cost": "{3}{W}{W}"}
+    _narrow(page)
+    _show_cube(page, {**FACED, "lines": [ishgard]})
+    _view(page, "table")
+    row = page.locator(_row("town"))
+    assert row.locator(".cost .ms").count() == 0
+    name, spell = row.locator(".nm"), row.locator(".spellname")
+    page.evaluate("document.querySelector('.line1:has(.spellname)').style.width = '180px'")
+    # The name is as wide as it is with all the room it wants: not a letter lost to the spell.
+    wide = "e => { const c = e.cloneNode(true); c.style.cssText = 'position:absolute;overflow:visible'; e.after(c); const w = c.getBoundingClientRect().width; c.remove(); return w; }"
+    assert abs(name.bounding_box()["width"] - name.evaluate(wide)) < 0.05
+    assert spell.evaluate("e => e.scrollWidth > e.clientWidth")
 
 
 def test_every_layout_is_dfc_finds_is_marked_double_faced(page):

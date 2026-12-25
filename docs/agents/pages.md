@@ -172,9 +172,13 @@ printing's rows with `DD.card.copyRows` (oldest landed first, on order last): Co
 with no id and no finish column (a foil copy has ✦). Selecting a row opens `DD.card.copyPanel` in the left
 column under the set line, or under the row on a phone; there is no second sheet, and ✕ or Escape clears it.
 Landed and From come from `CollectionRepository.origin_of`; From is a line of the panel.
-A list names and types a card with `DD.listName`, `DD.listType`, `DD.dfcMark` and `DD.cardName`
-(`components.js`): a layout in `DD.TWO_FACED` (the layouts `is:dfc` finds) is its front face's and marked, an art card's type is "Art card", every other card is
-said whole. So an endpoint that feeds a list returns `layout`, and its page loads `mana.min.css`.
+A list names, types and costs a card with `DD.listName`, `DD.listType`, `DD.listCost`, `DD.nameEnd` and
+`DD.cardName` (`components.js`), by its layout. One that turns (`DD.turns`: `DD.TWO_FACED`, the layouts `is:dfc`
+finds, and `flip`) is its front face's and marked; an art card's type is "Art card"; an `adventure` (omens
+too) or `prepare` card is its own, with the spell's name muted after it; a split card is said whole, a type
+both halves share once. The card page and the sheet draw the rules with `DD.card.rulesText`: a second spell, or
+each half of a split card, is a panel, from the `faces` that `card_rules.py` returns for those layouts.
+So an endpoint that feeds a list returns `layout`, and its page loads `mana.min.css`.
 A card not simply held is marked by its row's class, `st-ordered`, `st-other`, `st-missing` or
 `st-offlist` (`.trow` and `.crow`): name colour and left bar, drawn once in `components.css`. A page
 writes no standing colour and puts no standing badge under a name.

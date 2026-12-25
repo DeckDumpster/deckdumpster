@@ -12,7 +12,7 @@
 
   function row(c, o = {}) {
     return `<div class="crow${o.cls ? ' ' + o.cls : ''}" data-i="${c.i}"${DD.peek.attr(c)} tabindex="0" title="${esc(o.title || c.name)}">
-      <span class="qty num">${o.qty ?? c.qty}</span>${DD.cardName(c)}${DD.cost(c.mana_cost || '')}</div>`;
+      <span class="qty num">${o.qty ?? c.qty}</span>${DD.cardName(c)}${DD.cost(DD.listCost(c))}</div>`;
   }
 
   function render(sections, rowFn) {

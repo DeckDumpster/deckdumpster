@@ -942,7 +942,7 @@ function openCard(card, opener) {
     load: {
       card: async () => {
         const detail = await DD.fetchJson(`/api/card/${encodeURIComponent(card.printing_id)}`, undefined, 'this card');
-        return { ...detail, ...row, oracle_text: detail.oracle_text, power: detail.power, toughness: detail.toughness, keywords: detail.keywords };
+        return { ...detail, ...row, oracle_text: detail.oracle_text, power: detail.power, toughness: detail.toughness, keywords: detail.keywords, faces: detail.faces };
       },
       copies: async () => {
         const found = await DD.fetchJson(copiesUrl, undefined, 'your copies');
@@ -1259,7 +1259,7 @@ function openWishlist(opener) {
     const entries = Object.values(wishlistMap);
     host.innerHTML = `<h2>Wishlist <span class="muted num">${entries.length}</span></h2>
       ${entries.length ? `<ul class="wl" id="wishlist-panel-list">${entries.map(e => `<li class="wl-entry" data-wl-id="${e.id}" data-printing-id="${esc(e.printing_id || '')}" tabindex="0">
-        <span>${DD.cardName(e, e.mana_cost ? DD.cost(e.mana_cost) : '')}
+        <span>${DD.cardName(e, DD.cost(DD.listCost(e)))}
         <div class="meta">${e.type_line ? `${esc(DD.listType(e))} · ` : ''}${e.set_code ? `${esc(e.set_code.toUpperCase())}${e.collector_number ? ` #${esc(e.collector_number)}` : ''}` : 'any printing'}</div>
         ${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ''}</span>
         <span class="meta num">${e.added_at ? esc(e.added_at.slice(5, 10).replace('-', '/')) : ''}</span>

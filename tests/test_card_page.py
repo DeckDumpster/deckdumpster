@@ -6,6 +6,7 @@ database, as `test_box_controls_page.py` does.
 To run: uv run pytest tests/test_card_page.py -v
 """
 
+import json
 import re
 import sqlite3
 
@@ -250,6 +251,90 @@ def test_flipping_shows_each_faces_own_stats_on_the_page_and_in_the_modal(page, 
     page.locator("#vtbody .trow .nm", has_text="Siege").first.click()
     sheet = page.locator(".cardsheet")
     both_faces(sheet.locator(".oracle"), sheet.locator('[data-act="flip"]'))
+
+
+ROOM = "(You may cast either half.)"
+TWO_SPELLS = {
+    "adventure": ("{W} // {1}{W}", [("Bofur", "{W}", "Legendary Creature — Dwarf", "Lifelink"),
+                                    ("Concerted Care", "{1}{W}", "Instant — Adventure", "Gain hexproof.")]),
+    "prepare": ("{1}{W}{B} // {1}{W}", [("Abigale", "{1}{W}{B}", "Creature — Bird", "Flying"),
+                                        ("Heroic Stanza", "{1}{W}", "Sorcery", "Put a counter.")]),
+    "split": ("{U} // {4}{U}", [("Fire", "{U}", "Instant", "Two damage."), ("Ice", "{4}{U}", "Sorcery", "Tap it.")]),
+    "room": ("{U} // {4}{U}", [("Bottomless Pool", "{U}", "Enchantment — Room", f"Return it.\n{ROOM}"),
+                               ("Locker Room", "{4}{U}", "Enchantment — Room", f"Draw a card.\n{ROOM}")]),
+}
+
+
+def _print_as(db_path, name, layout, cost, parts, **stats):  # noqa: F811
+    faces = [dict(zip(("name", "mana_cost", "type_line", "oracle_text"), part)) for part in parts]
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE cards SET name = ?, type_line = ?, mana_cost = ?, oracle_text = ? WHERE name = ?",
+                 (*(" // ".join(f[k] for f in faces) for k in ("name", "type_line")), cost, faces[0]["oracle_text"], name))
+    conn.execute("UPDATE printings SET layout = ?, raw_json = ?, flavor_text = 'Said once.', image_uri = 'https://img.test/front/a.jpg' "
+                 "WHERE oracle_id = (SELECT oracle_id FROM cards WHERE name = ?)",
+                 (layout, json.dumps({"card_faces": faces}), " // ".join(f["name"] for f in faces)))
+    for column, value in stats.items():
+        conn.execute(f"UPDATE printings SET {column} = ?", (value,))
+    conn.commit()
+    conn.close()
+
+
+@pytest.mark.parametrize("kind", TWO_SPELLS)
+def test_a_cards_two_spells_are_told_apart_on_the_page_and_in_the_modal(page, db_path, two_printings, kind):  # noqa: F811
+    cost, parts = TWO_SPELLS[kind]
+    equal = kind in ("split", "room")
+    _print_as(db_path, two_printings, "split" if equal else kind, cost, parts)
+    names, types = [p[0] for p in parts], list(dict.fromkeys(p[2] for p in parts))
+
+    def told(title, type_line, oracle):
+        expect(oracle.locator(".spell .sname")).to_have_text(names if equal else names[1:])
+        expect(oracle.locator(".spell .stype")).to_have_text([p[2] for p in parts][0 if equal else 1:])
+        assert oracle.locator(".spell .cost").evaluate_all("els => els.map(e => e.getAttribute('aria-label'))") == \
+            [p[1] for p in parts][0 if equal else 1:]
+        expect(title).to_contain_text(" // ".join(names) if equal else names[0])
+        assert (names[1] in title.inner_text()) == equal
+        costs = title.locator(".cost").evaluate_all("els => els.map(e => [e.getAttribute('aria-label'), e.children.length])")
+        assert costs == [[p[1], p[1].count("{")] for p in (parts if equal else parts[:1])]
+        assert type_line.inner_text().split(" · ")[0] == (" // ".join(types) if equal else types[0])
+        text = oracle.inner_text()
+        assert all(text.count(p[3].split("\n")[0]) == 1 for p in parts)
+        assert text.count(ROOM) == (kind == "room")
+        assert "//" not in text
+
+    page.goto(f"{ORIGIN}/card/tst/1")
+    told(page.locator("#name"), page.locator("#type"), page.locator("#oracle"))
+
+    page.goto(f"{ORIGIN}/collection")
+    page.locator("#vtbody .trow .nm", has_text=names[0]).first.click()
+    sheet = page.locator(".cardsheet")
+    told(sheet.locator(".ctitle"), sheet.locator(".ctype"), sheet.locator(".oracle"))
+
+
+def test_a_flip_card_turns_its_one_image_over_and_shows_the_other_half(page, db_path, two_printings):  # noqa: F811
+    _print_as(db_path, two_printings, "flip", "{3}{R}", [
+        ("Akki Lavarunner", "{3}{R}", "Creature — Goblin Warrior", "Haste"),
+        ("Tok-Tok", "", "Legendary Creature — Goblin Shaman", "Protection from red")],
+        power="1", toughness="1", face1_power="2", face1_toughness="2")
+
+    def turns(root, name, type_line, oracle, stats):
+        expect(name).to_contain_text("Akki Lavarunner")
+        expect(stats).to_contain_text("1/1")
+        root.locator('[data-act="flip"]').click()
+        expect(name).to_contain_text("Tok-Tok")
+        expect(type_line).to_contain_text("Goblin Shaman")
+        expect(oracle).to_contain_text("Protection from red")
+        expect(stats).to_contain_text("2/2")
+        image = root.locator(".frame img").first
+        assert "/front/" in image.get_attribute("src")
+        assert image.evaluate("e => getComputedStyle(e).transform").startswith("matrix(-1")
+
+    page.goto(f"{ORIGIN}/card/tst/1")
+    turns(page.locator(".hero"), page.locator("#name"), page.locator("#type"), page.locator("#oracle"), page.locator("#type"))
+
+    page.goto(f"{ORIGIN}/collection")
+    page.locator("#vtbody .trow .nm", has_text="Akki").first.click()
+    sheet = page.locator(".cardsheet")
+    turns(sheet, sheet.locator(".ctitle"), sheet.locator(".ctype"), sheet.locator(".oracle"), sheet.locator(".pt"))
 
 
 @pytest.mark.parametrize("finish, drawn", [("foil", ["foil-fx"]), ("etched", ["etched-fx"]), ("nonfoil", [])])

@@ -25,7 +25,9 @@ _SEARCH_EXAMPLES = (
 _RULES_FIELDS = (
     "oracle_text; power, toughness, loyalty and defense of the front face and face1_power, "
     "face1_toughness, face1_loyalty and face1_defense of the back face (each absent when "
-    "that face has none); keywords; and "
+    "that face has none); faces, for a card that prints two spells on one face (an "
+    "adventure, omen, prepared spell or split card): the name, mana_cost, type_line and "
+    "oracle_text of each; keywords; and "
     "min_rarity (the lowest rarity of any printing of the card, common < uncommon < rare "
     "< mythic; special or bonus only when it has no other)"
 )

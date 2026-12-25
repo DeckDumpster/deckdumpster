@@ -33,7 +33,9 @@
    DD.card.hasPrices(H)                    whether any of it can be charted
    DD.card.priceStores()                   a promise of the stores you price by, from Settings
    DD.card.treatTags(card)                 a tag per treatment the printing has
-   DD.card.flipButton(card, face)          a two-faced card's button to its other face; face is 0 or 1
+   DD.card.flipButton(card, face)          the button to the other face of a card that turns; face is 0 or 1
+   DD.card.rulesText(card, face, stats)    the rules box's text, a second spell in a panel of its own
+   DD.card.faceImage(card, face)           {image, turned} for DD.frame
    DD.card.finishPips(owned)               a pip per finish, owned as binderTile takes it
    DD.card.grid(cards)                     the grid of card images
    DD.card.binderTile(card)                art, finish pips, number, price; card.owned is
@@ -77,8 +79,9 @@
     [p => p.promo, 'P', 'Promo', 'is:promo']];
   const Q = {
     name: n => ql(`"${n}"`, esc(n)),
-    // The cost searches the exact cost; its symbols are one tap target, not one each.
-    cost: manaCost => manaCost ? ql(`m:${manaCost.split(' // ')[0]}`, DD.cost(manaCost), 'qcost') : '',
+    // The cost searches the exact cost; its symbols are one tap target, not one each. A split
+    // card's two costs are both drawn.
+    cost: manaCost => manaCost ? ql(`m:${manaCost.split(' // ')[0]}`, manaCost.split(' // ').map(DD.cost).join('<span class="muted">//</span>'), 'qcost') : '',
     // Every word of the type line, supertypes and subtypes alike.
     type: line => line.split(/(\s+|—)/).map(w => /^[\w'’-]+$/.test(w) ? ql(`t:${w.toLowerCase()}`, esc(w)) : esc(w)).join(''),
     setmark: c => `<span class="setmark r-${esc(c.rarity)}">${ql(`r:${c.rarity}`, `<i class="ss ss-${esc(DD.keyrune(c.set_code))} ss-fw"></i>`)}${ql(`s:${c.set_code}`, esc(c.set))} ${ql(`s:${c.set_code} cn:${c.cn}`, esc(c.cn))}</span>`,
@@ -99,6 +102,23 @@
       of('loyalty') != null && Q.loyalty(of('loyalty')),
       of('defense') != null && `Defense ${esc(of('defense'))}`].filter(Boolean).join(' · ');
   };
+
+  // The rules box's text. A spell printed beside the card's rules has a panel of its own under
+  // them; a split card's halves are two panels, and the lines both end with (Fuse, a Room's doors)
+  // are said once, after them. `card.faces` has the parts; `stats` (html) goes with the card's rules.
+  const para = t => t ? `<p class="rules">${rules(t)}</p>` : '';
+  const spell = f => `<div class="spell"><div class="shead"><span class="sname">${esc(f.name)}</span>${DD.cost(f.mana_cost)}<span class="stype">${Q.type(f.type_line)}</span></div>${para(f.oracle_text)}</div>`;
+  function rulesText(card, face, stats = '') {
+    const text = card.oracle_text || '';
+    if (!card.faces) return para(DD.turns(card) ? text.split('\n//\n')[face] ?? text : text) + stats;
+    if (card.layout !== 'split') return para(card.faces[0].oracle_text) + stats + spell(card.faces[1]);
+    const halves = card.faces.map(f => f.oracle_text.split('\n')), shared = [];
+    while (halves[0].length && halves[1].length && halves[0].at(-1) === halves[1].at(-1)) { shared.unshift(halves[0].pop()); halves[1].pop(); }
+    return `<div class="halves">${card.faces.map((f, i) => spell({ ...f, oracle_text: halves[i].join('\n') })).join('')}</div>${para(shared.join('\n'))}`;
+  }
+  // What a card's frame shows of a face: the back's own image, or a flip card's one image turned.
+  const faceImage = (card, face) => ({ image: face && card.layout !== 'flip' ? card.image_uri.replace('/front/', '/back/') : card.image_uri,
+    turned: !!face && card.layout === 'flip' });
 
   // ── Copies ──
   const fromText = c => (c.from ? `<a href="${esc(c.from.href)}">${esc(c.from.name)}</a>` : 'Import');
@@ -297,20 +317,23 @@
 
   function cardPane(card, ctx, copies, history, face, viewed, reading) {
     const panel = viewed ? copyPanel(viewed) : '';
-    const two = DD.TWO_FACED.includes(card.layout);
+    const two = DD.turns(card);
     // Everything that acts on the card or its copies waits for both.
     const ready = copies && !reading.card;
-    const image = face ? card.image_uri.replace('/front/', '/back/') : card.image_uri;
-    const faces = card.name.split(' // '), types = (card.type_line || '').split(' // '), texts = (card.oracle_text || '').split('\n//\n');
+    // The parts of a card with two spells come with the card's own read.
+    const waiting = reading.card && DD.twoSpells(card) && !card.faces;
+    const shown = faceImage(card, face);
+    const name = face ? card.name.split(' // ')[face] ?? card.name : DD.listName(card);
+    const type = face ? (card.type_line || '').split(' // ')[face] ?? card.type_line ?? '' : DD.listType(card);
     const wish = ctx.wish?.(card);
     const flavor = ctx.flavor?.(printing(card))?.[face];
     const fin = reading.card && !card.finishes ? '' : arr(card.finishes || '["nonfoil"]').map(Q.finish).join(', ');
     const stats = faceStats(card, face);
     const keywords = arr(card.keywords).map(Q.keyword).join('');
     return `<div class="cardsheet">
-      <div class="ctitlebox"><div class="ctitle"><h2>${Q.name(faces[face] || faces[0])}</h2>${face ? '' : Q.cost(card.mana_cost)}</div>
-        <div class="ctype">${Q.type(types[face] || types[0])}</div></div>
-      <div class="side">${image ? DD.frame({ ...card, name: faces[face] || faces[0], image }, { finish: viewed ? viewed.finish : 'nonfoil' }) : '<span class="frame blank"></span>'}
+      <div class="ctitlebox"><div class="ctitle"><h2>${Q.name(name)}</h2>${face ? '' : Q.cost(DD.listCost(card))}</div>
+        <div class="ctype">${Q.type(type)}</div></div>
+      <div class="side">${shown.image ? DD.frame({ ...card, ...shown, name }, { finish: viewed ? viewed.finish : 'nonfoil' }) : '<span class="frame blank"></span>'}
         ${two ? flipButton(card, face) : ''}
         <div class="cap">${card.set_code ? `<div class="pset">${Q.set(card)}</div>
           <div class="pmeta pline">${card.rarity ? Q.setmark(card) : ''}${Q.treatments(card)}</div>` : ''}
@@ -319,7 +342,7 @@
           ${ready ? buyRow(card, copies) : ''}</div>
         </div>
       <div class="main">
-        <div class="oracle">${reading.card && (reading.card.error || card.oracle_text == null) ? pending('card', reading.card) : ''}<p class="rules">${rules(texts[face] ?? texts[0])}</p>${stats ? `<div class="muted num pt">${stats}</div>` : ''}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${keywords ? `<div class="keywords">${keywords}</div>` : ''}</div>
+        <div class="oracle">${reading.card && (reading.card.error || card.oracle_text == null || waiting) ? pending('card', reading.card) : ''}${waiting ? '' : rulesText(card, face, stats && `<div class="muted num pt">${stats}</div>`)}${flavor ? `<p class="flavor">${esc(flavor)}</p>` : ''}${keywords ? `<div class="keywords">${keywords}</div>` : ''}</div>
         <div class="extra">${ctx.extra ? ctx.extra(card) : ''}</div>
         ${!copies && reading.copies ? `<section class="sect"><div class="sect-head"><h2>Your copies</h2></div>${pending('copies', reading.copies)}</section>` : ''}
         ${copies ? `<section class="sect"><div class="sect-head"><h2>Your copies</h2><span class="stats">${copies.length ? `<b>${copies.length}</b>` : 'none of this printing'}</span></div>
@@ -524,5 +547,5 @@
     `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === currentId}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
       <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
 
-  DD.card = { Q, term, rules, faceStats, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, hasPrices, priceStores, buyRow, series, treatTags, finishPips, flipButton, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
+  DD.card = { Q, term, rules, rulesText, faceImage, faceStats, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, hasPrices, priceStores, buyRow, series, treatTags, finishPips, flipButton, tile, grid, binderTile, binder, gridSize, sheet: { open, attach } };
 })();
