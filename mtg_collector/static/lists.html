@@ -42,13 +42,27 @@
 @media (max-width: 599px) { .ctable .c-price .sub { display: block; } }
 .ctable .trow.empty0 .nm { color: var(--text-muted); }
 .ctable .progress, .itile .foot .progress { display: flex; width: 100%; --progress-w: auto; }
-.ctable .tgroup h2 .end a, .itiles-wrap .group > h2 .end a { color: var(--text-muted); }
 .ctable .tgroup h2 .end button, .itiles-wrap .group > h2 .end button { all: unset; cursor: pointer; color: var(--accent); }
 .ctable .tgroup h2 .end button:focus-visible, .itiles-wrap .group > h2 .end button:focus-visible { outline: 2px solid var(--accent); }
+/* A folder: a cube's packs or a deck group, a row the size of a deck's. Its decks follow it, indented under a rule. */
+.trow.folder .fold { flex: none; width: 32px; height: 32px; margin-right: calc(-1 * var(--space-2)); display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; color: var(--text-muted); font-size: var(--text-lg); cursor: pointer; }
+.trow.folder .fold[aria-expanded="true"] { transform: rotate(90deg); }
+.trow.folder .fold:disabled { opacity: .4; cursor: default; }
+@media (hover: hover) { .trow.folder .fold:enabled:hover { background: var(--surface-2); color: var(--text); } }
+.trow.folder .fold, .trow.folder .stack { align-self: center; }
+.trow.folder .nm { font-weight: var(--weight-strong); }
+.trow.folder .c-format { color: var(--text-muted); }
+.trow.filed .c-name { padding-left: var(--space-6); box-shadow: inset 2px 0 0 var(--border); }
+.stack { flex: none; width: 72px; height: 24px; position: relative; }
+.stack i { position: absolute; top: 2px; left: 8px; width: 16px; height: 20px; border-radius: var(--radius-sm); border: 1.5px solid var(--text-muted); background: var(--surface); }
+.stack i:nth-child(1) { transform: translateX(-8px) rotate(-10deg); }
+.stack i:nth-child(3) { transform: translateX(8px) rotate(10deg); }
+.itile .stack { width: 34px; }
+@media (max-width: 599px) { .trow.folder .fold { width: 44px; height: 44px; margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-1)) calc(-1 * var(--space-3)); } .trow.folder .stack { width: 34px; } }
 /* Tiles. */
 .itiles-wrap { padding: 0 var(--space-4) var(--space-12); }
 .itiles-wrap .group > h2 { margin: var(--space-6) 0 var(--space-2); font-size: var(--text-sm); display: flex; gap: var(--space-2); align-items: baseline; }
-.itiles-wrap .group > h2 .num, .itiles-wrap .group > h2 .kind { color: var(--text-muted); font-weight: var(--weight); }
+.itiles-wrap .group > h2 .num { color: var(--text-muted); font-weight: var(--weight); }
 .itiles-wrap .group > h2 .end { margin-left: auto; font-weight: var(--weight); font-size: var(--text-xs); display: flex; gap: var(--space-2); }
 .itiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: var(--space-3); }
 .itile { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }

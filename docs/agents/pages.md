@@ -57,6 +57,8 @@ naming a copy.
 `static/lists.html` with `lists.js`, built on the shared page parts and `card-table.js`; the path says
 the kind. A kind is one entry of `KINDS`: rows, columns, groups, sorts, search terms, tile, header
 actions and new form. The search box is the only filter. `q`, `sort`, `sort_dir` (written only when the sort is reversed), `view` and `group` are kept in the URL (defaults left out, read first) and per kind in localStorage (the fallback); the cube page does the same with its own `cube*` keys. `tests/test_lists_page.py` walks it. A deck that is not constructed marks its row (a bar and the name's colour) and has no State column; the header's key counts the states that have a deck, each a search. A list never repeats a row's mark in a column. A column marked `fit` in `card-table.js` (Type, a deck's name, Location) is measured by `DD.ctable.measure` over the whole list, and the name takes the remaining `1fr`.
+On `/decks` a cube's packs and a deck group are each a folder: a row under "Cubes and groups" whose chevron
+opens its decks in place and whose name leads to the cube or group (`folders()` in `lists.js`); in the grid, one tile.
 A deck group's page
 (`/deck-groups/:id`) is the `group` kind: the decks kind over one group's decks, with Edit, Release
 and Delete. `static/deck-list.js` holds what a deck row and the New deck form show.
