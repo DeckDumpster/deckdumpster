@@ -138,9 +138,6 @@
   <div class="empty"><p>No photos waiting for review.</p><a class="btn btn-primary" href="#">Upload photos</a></div>
   <div data-part="toast" style="display:flex;align-items:center;justify-content:center"><div class="toast" data-toast>Released 6 copies from the cube <button class="btn btn-ghost">Undo</button></div></div>
 </div></section>
-<section class="spec" data-part="breadcrumb"><h2>Breadcrumb</h2>
-<p class="why">The list a page belongs to, above its name.</p>
-<div class="stage flush" id="crumbed"></div></section>
 <section class="spec" data-part="stepper"><h2>Stepper</h2>
 <p class="why">A small count changed one at a time. It stops at its ends.</p>
 <div class="stage"></div></section>
@@ -186,7 +183,6 @@ $('open-review').addEventListener('click', () => DD.reviewAssign({
 }));
 
 document.querySelector('[data-toast] button').addEventListener('click', () => DD.toast('6 copies are back in the cube'));
-DD.pageHeader($('crumbed'), { crumb: [{ label: 'Cubes', href: '/cubes' }], title: 'Innistrad (Set)' });
 DD.stepper(stage('stepper'), { value: 2, min: 0, max: 4 });
 $('meters').innerHTML = DD.progress(212, 264, 'Owned') + DD.progress(264, 264, 'Base set');
 

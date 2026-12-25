@@ -17,17 +17,17 @@ def steps(harness):
 
     # Click Decks link and verify navigation
     harness.click_by_selector("a.lk[href='/decks']")
-    harness.wait_for_text("Decks")
+    harness.wait_for_visible(".site nav a[href='/decks'][aria-current='page']")
     harness.navigate("/")
 
     # Click Binders link and verify navigation
     harness.click_by_selector("a.lk[href='/binders']")
-    harness.wait_for_text("Binders")
+    harness.wait_for_visible(".site nav a[href='/binders'][aria-current='page']")
     harness.navigate("/")
 
     # Click Sealed link and verify navigation
     harness.click_by_selector("a.lk[href='/sealed']")
     harness.wait_for_visible("#q")
-    harness.wait_for_text("Sealed")
+    harness.wait_for_visible(".site nav a[href='/sealed'][aria-current='page']")
 
     harness.screenshot("final_state")

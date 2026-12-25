@@ -408,9 +408,9 @@ def more(p, label):
     p.locator(".menu-list button", has_text=label).click()
 
 
-def test_a_group_page_shows_its_crumb_totals_description_and_decks(open_list):
+def test_a_group_page_shows_its_totals_description_and_decks(open_list):
     p = open_list("/deck-groups/5", data=GROUP_DATA)
-    assert p.locator(".phead .crumb a").get_attribute("href") == "/decks"
+    assert p.locator(".site .section").get_attribute("href") == "/decks"
     assert p.locator(".phead h1").inner_text() == "Gauntlet"
     assert p.locator(".phead .stats span").all_inner_texts()[:3] == ["3 decks", "60 cards", "$4,567.80"]
     assert p.locator(".phead .statekey").all_inner_texts() == ["3\nidea"]

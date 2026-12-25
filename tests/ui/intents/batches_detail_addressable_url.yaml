@@ -8,14 +8,14 @@ description: >
   When I navigate directly to /batches/:id for a specific batch, I see
   a standalone, bookmarkable detail page — not an in-SPA modal. The
   page shows the batch name as the heading, its type, the deck it went
-  to when it has one, and a list of its cards, with a Batches breadcrumb
-  returning me to the batches list.
+  to when it has one, and a list of its cards, and the site
+  bar marks Add cards, the section it belongs to.
 start_page: /batches/1
 involves:
   - 'page heading "Wednesday evening scan"'
   - 'type "Corners" among the facts under the heading'
   - '"In Bolt Tribal · sideboard" (.deckline)'
   - 'card list (.ctable) containing the three cards'
-  - 'breadcrumb link "Batches" returning to /batches'
+  - '"Add cards" marked current in the site bar'
 fixture_data:
   batch: "Batch 1 'Wednesday evening scan' assigned to deck 'Bolt Tribal' zone 'sideboard'"

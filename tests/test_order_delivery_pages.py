@@ -219,7 +219,7 @@ def test_order_detail_is_built_on_the_shared_parts():
 
 def test_order_detail_receives_one_copy_and_then_the_rest(page, server):
     _open(page)
-    expect(page.locator(".phead")).to_contain_text("Orders /")
+    expect(page.locator(".site .section")).to_have_text("Orders")
     expect(page.locator(".phead h1")).to_have_text("Late")
     expect(page.locator(".phead .stats")).to_contain_text("Ordered Jun 1")
     expect(page.locator(".phead .stats")).not_to_contain_text("2026")

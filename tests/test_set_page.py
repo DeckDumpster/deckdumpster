@@ -116,8 +116,7 @@ def test_header_sections_and_tile(site):
     page = site.open()
     assert page.locator("h1").inner_text() == "Fra"
     assert page.locator("h1 .ss-fra").count() == 1
-    assert page.locator(".crumb").evaluate(
-        "c => c.textContent + getComputedStyle(c, '::after').content") == 'Sets" /"'
+    assert page.locator(".site .section").text_content() == "Sets"
     assert _meters(page) == ["1 / 2", "1 / 4"]
     assert page.locator(".actions .btn-primary").inner_text() == "Buy 3 missing ▾"
     assert page.locator(".sec h2").evaluate_all("hs => hs.map(h => h.textContent)") == ["Base set2", "Extended1", "Promos1"]

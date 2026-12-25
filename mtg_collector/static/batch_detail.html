@@ -112,7 +112,6 @@ function drawHead() {
   const value = rows.reduce((sum, c) => sum + (c.tcg || 0) * c.qty, 0);
   const assign = batch.deck_id || !n ? [] : [{ label: 'Put in a deck…', primary: true, onSelect: openAssign }];
   DD.pageHeader(byId('head'), {
-    crumb: [{ label: 'Batches', href: '/batches' }],
     title: nameOf(),
     stats: [
       { label: TYPES[batch.batch_type] || batch.batch_type },
@@ -126,7 +125,6 @@ function drawHead() {
     more: [{ label: 'Copy the card list', onSelect: copyList }, '-', { label: 'Undo this import…', danger: true, onSelect: openUndo }],
   });
   const head = byId('head');
-  head.querySelector('.crumb').append(' /');
   if (batch.deck_id) {
     const deck = decks.find(d => d.id === batch.deck_id);
     const zone = batch.deck_zone && batch.deck_zone !== 'mainboard' ? ` · ${DD.esc(batch.deck_zone)}` : '';

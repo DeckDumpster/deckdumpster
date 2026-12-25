@@ -98,7 +98,7 @@ def test_the_sheet_opens_at_once_and_fills_in(site, which):
     page, base, paths, name = site
     held = []
     page.goto(base + paths[which])
-    entry = page.locator("[data-cmd]" if which == "builder" else
+    entry = page.locator(".cmd[data-cmd]" if which == "builder" else
                          f'[data-i]:has-text("{name}"), [data-i][title^="{name}"], [data-i]:has([alt="{name}"])').first
     expect(entry).to_be_visible()
     page.route(READS, lambda route: held.append(route))
