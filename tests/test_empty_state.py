@@ -874,6 +874,16 @@ def test_a_two_faced_card_flips_and_a_wished_card_offers_to_leave_the_wishlist(g
         shows(front, "front")
 
 
+@pytest.mark.parametrize("card, finish", [
+    ({"finish": "etched"}, "etched"), ({"finish": "foil", "mixed": True}, "nonfoil"), ({"finish": "foil", "owned": False}, "nonfoil"),
+    ({"owned": [{"finish": "nonfoil", "qty": 0}, {"finish": "foil", "qty": 2}]}, "foil"),
+    ({"owned": [{"finish": "nonfoil", "qty": 1}, {"finish": "foil", "qty": 2}]}, "nonfoil"),
+    ({"owned": [{"finish": "foil", "qty": 0}]}, "nonfoil"),
+])
+def test_a_row_of_copies_shows_a_finish_only_when_they_all_share_it(gallery, card, finish):
+    assert gallery().evaluate("c => DD.finishOf(c)", card) == finish
+
+
 def test_a_price_range_narrows_the_history(gallery):
     page = gallery()
     page.evaluate("""() => {

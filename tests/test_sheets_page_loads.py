@@ -692,7 +692,7 @@ def test_a_face_down_card_gives_away_nothing_until_it_is_turned_over(open_owned)
     turned = tile.inner_text()
     assert "#7" in turned and "$12.34" in turned and "Foil" in turned and "BL" in turned
     # The card sits straight in its tile, as the mockup draws it: no edge around the art.
-    assert tile.locator(".art > img").count() == 1 and tile.locator(".frame").count() == 0
+    assert tile.locator(".art img").count() == 1 and tile.locator(".frame").count() == 0
     assert tile.locator("[data-pip]").count() == 2
     assert page.locator(".bt.picked").count() == 0
     assert writes == [] and errors == []

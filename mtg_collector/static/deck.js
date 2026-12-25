@@ -79,6 +79,7 @@
       const key = c.printing_id + '|' + c.deck_zone;
       const row = rows.get(key) || { ...c, quantity: 0, copy_ids: [] };
       row.quantity += c.quantity ?? 1;
+      row.mixed ||= c.finish !== row.finish;
       if (c.id != null) row.copy_ids.push(c.id);
       rows.set(key, row);
     }
