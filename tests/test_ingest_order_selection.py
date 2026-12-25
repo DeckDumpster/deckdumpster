@@ -824,8 +824,7 @@ def test_the_page_is_built_from_the_shared_parts(opened):
     assert len(re.findall(r"<style>", html)) == 1
     assert [f for f in lint(STATIC) if f.file == "import.html"] == []
     page.wait_for_selector(".site nav a")
-    # The mockup marks no header link as current.
-    assert page.locator(".site nav a[aria-current]").count() == 0
+    assert page.locator(".site nav a[aria-current=page]").inner_text() == "Add cards"
     assert page.locator("select:not(#fmt)").count() == 0
 
 

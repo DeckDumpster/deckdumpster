@@ -10,11 +10,8 @@
   const DECK_ID = +location.pathname.split('/').filter(Boolean)[1];
   const PARAMS = new URLSearchParams(location.search);
 
-  const FORMAT = {
-    commander: ['Commander', 100], standard: ['Standard', 60], modern: ['Modern', 60], pioneer: ['Pioneer', 60],
-    legacy: ['Legacy', 60], vintage: ['Vintage', 60], pauper: ['Pauper', 60], jumpstart: ['Jumpstart', 20],
-  };
-  const STATE = { idea: ['Idea', 'badge'], ready: ['Ready', 'badge-accent'], constructed: ['Constructed', 'badge-ok'] };
+  // A deck's size: 60 in any named format but these two, and none in a format of its own.
+  const deckSize = format => ({ commander: 100, jumpstart: 20 })[format] || (DD.DECK_KIND[format] ? 60 : null);
   const ZONES = [['commander', 'Commander'], ['mainboard', 'Mainboard'], ['sideboard', 'Sideboard']];
   const zoneName = z => ZONES.find(([k]) => k === z)[1];
   // What the plan still needs of a line, in the order it needs attention.
@@ -170,21 +167,17 @@
 
   // ── Header ──
   function renderHead() {
-    const d = DECK, [fmt, size] = FORMAT[d.format] || [d.format || '', 0], n = total(), [state, badge] = STATE[d.state];
-    $('title').textContent = d.name;
+    const d = DECK, fmt = DD.DECK_KIND[d.format], size = deckSize(d.format), n = total();
     document.title = `${d.name} — deckdumpster`;
-    const legal = !VALID.checked ? '' : VALID.valid ? `<span class="ok" title="Every card is legal in ${esc(fmt)}">✓ Legal</span>`
+    const legal = !VALID.checked ? '' : VALID.valid ? `<span class="ok" title="Every card is legal in ${esc(fmt || d.format)}">✓ Legal</span>`
       : `<button type="button" class="linkbtn bad" data-tab="stats">${VALID.problems.length} not legal</button>`;
-    $('facts').innerHTML = `${fmt ? `<span>${esc(fmt)}${d.is_precon ? ' · precon' : ''}</span>` : ''}
-      <span><b class="num">${n}</b>${size ? `<span class="not-phone"> of ${size}</span>` : ''} cards</span><span><b class="num">${money(d.total_value)}</b></span>
-      <span class="badge ${badge}">${state}</span>${legal}${d.deck_group ? `<a id="group" href="/deck-groups/${d.deck_group_id}">${esc(d.deck_group)}</a>` : ''}`;
-    if (d.format === 'commander') {
-      $('commander').innerHTML = COMMANDER
-        ? `<span>Commander</span><a class="cmd" href="/card/${encodeURIComponent(COMMANDER.set_code)}/${encodeURIComponent(COMMANDER.cn)}" data-i="${COMMANDER.i}">${COMMANDER.image_uri ? `<img src="${esc(COMMANDER.image_uri)}" alt="">` : ''}${esc(COMMANDER.name)}</a>`
-        : `<span class="unset">No commander set</span><button type="button" class="btn btn-ghost" id="setcmd" aria-haspopup="menu">Set commander ▾</button>`;
-    } else {
-      $('commander').innerHTML = d.description ? `<span>${esc(d.description)}</span>` : '';
-    }
+    const facts = `<span><b class="num">${n}</b>${size ? `<span class="not-phone"> of ${size}</span>` : ''} cards</span><span><b class="num">${money(d.total_value)}</b></span>
+      ${legal}${d.deck_group ? `<a id="group" href="/deck-groups/${d.deck_group_id}">${esc(d.deck_group)}</a>` : ''}`;
+    const led = d.format === 'commander';
+    $('titles').innerHTML = DD.deckTitle({ deck: d, facts, open: led && COMMANDER ? `data-i="${COMMANDER.i}"` : '',
+      commander: led && COMMANDER ? { ...COMMANDER, colors: arr(COMMANDER.color_identity) } : null,
+      unset: led ? '<span class="unset">No commander set</span> <button type="button" class="btn btn-ghost" id="setcmd" aria-haspopup="menu">Set commander ▾</button>' : '' })
+      + (!led && d.description ? `<p class="desc">${esc(d.description)}</p>` : '');
     $('tabs').innerHTML = [['cards', 'Cards', n], ['stats', 'Stats', null]].map(([k, l, c]) =>
       `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${l}${c != null ? `<span class="num">${c}</span>` : ''}</button>`).join('');
     $('edit').textContent = S.edit ? 'Done' : 'Edit';
@@ -339,7 +332,7 @@
     const m = MANA, ks = ['0', '1', '2', '3', '4', '5', '6', '7'];
     const at = (o, k) => o[k] || 0;
     const max = Math.max(1, ...ks.map(k => at(m.curve, k)), ...ks.map(k => at(m.typical_curve, k)));
-    const fmt = FORMAT[DECK.format]?.[0] || DECK.format || 'no format';
+    const fmt = DD.DECK_KIND[DECK.format] || DECK.format || 'no format';
     const plus = k => k === '7' ? '+' : '';
     const curve = `<div class="curve" role="img" aria-label="Mana curve: ${ks.map(k => `${k}: ${at(m.curve, k)}`).join(', ')}">${ks.map(k => {
       const v = at(m.curve, k), t = at(m.typical_curve, k);
@@ -366,7 +359,7 @@
         <div class="mhead">Basics, by each colour's share of the pips</div><dl class="kv">${Object.entries(m.basics_split).map(([n, b]) => `<dt>${esc(n)}</dt><dd>${b.count}</dd>`).join('')}</dl>
         ${S.edit && Object.keys(m.basics_split).length ? '<div class="foot"><button type="button" class="btn" data-basics>Set basics to this split</button></div>' : ''}</div>
       <div class="panel" id="p-legality"><h2>Legality <span class="muted">${esc(fmt)}</span></h2>${legality}
-        <p class="muted note">The check covers each card's legality; deck size and copy limits are counted above: ${total()} of ${FORMAT[DECK.format]?.[1] || '—'} cards.</p></div>
+        <p class="muted note">The check covers each card's legality; deck size and copy limits are counted above: ${total()} of ${deckSize(DECK.format) || '—'} cards.</p></div>
       <div class="panel"><h2>Types</h2><dl class="kv">${Object.entries(types).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<dt><span data-q="t:${t.toLowerCase()}">${plural(t)}</span></dt><dd>${n}</dd>`).join('')}</dl></div>
       <div class="panel"><h2>Value <span class="muted">${money(DECK.total_value)} TCGplayer market</span></h2><dl class="kv">${dear.map(c => `<dt><a href="#" data-i="${c.i}">${DD.cardName(c)}</a></dt><dd><a href="#" data-i="${c.i}">${money(c.tcg)}</a></dd>`).join('')}</dl></div>
       ${expectedPanel()}`;

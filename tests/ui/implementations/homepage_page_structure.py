@@ -289,8 +289,8 @@ def phone(harness):
             assert len(columns) == 2, f"links sit in {len(columns)} columns"
             assert round(boxes[0]["y"]) == round(boxes[1]["y"]) < round(boxes[2]["y"])
         assert page.locator(".lk .d:visible").count() == 0, "a link shows its line"
-        for name in ("Menu", "Search", "Settings"):
-            assert page.locator(f".site [aria-label='{name}']").is_visible(), name
+        for name in ("Menu", "Search the collection", "Settings"):
+            assert page.locator(f".site .btn[aria-label='{name}']").is_visible(), name
         assert page.locator(".site .brand").is_visible()
         assert page.locator(".site nav a:visible").count() == 0, "the header shows a nav link"
         assert page.locator("button:visible", has_text="⋯").count() == 0

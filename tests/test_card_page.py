@@ -269,3 +269,84 @@ def test_the_card_page_shows_the_finish_of_the_copy_in_view(page, two_printings,
     expect(page.locator(".copypanel")).to_be_visible()
 
     assert image.evaluate(effect) == drawn
+
+
+FOUR = {"tcgplayer_normal": 10, "cardkingdom_buylist_normal": 6, "tcgplayer_foil": 90, "cardkingdom_buylist_foil": 60}
+NAMES = {"tcgplayer_normal": "TCGplayer market", "cardkingdom_buylist_normal": "Card Kingdom buys at",
+         "tcgplayer_foil": "TCGplayer foil", "cardkingdom_buylist_foil": "Card Kingdom buys foil at"}
+
+
+@pytest.fixture
+def priced(page, two_printings, db_path):  # noqa: F811
+    """Opens a printing whose history has the given series; the owned copy is tst #1."""
+    def open_(series=FOUR, finish="nonfoil", sources="tcg,ck", path="/card/tst/1"):
+        conn = sqlite3.connect(db_path)
+        conn.execute("UPDATE collection SET finish = ?", (finish,))
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('price_sources', ?)", (sources,))
+        conn.commit()
+        conn.close()
+        page.route("**/api/price-history/**", lambda route: route.fulfill(json={
+            key: [{"date": "2026-08-01", "price": top}, {"date": "2026-12-01", "price": top - 1}]
+            for key, top in series.items()}))
+        page.goto(f"{ORIGIN}{path}")
+        page.locator(".pricebox .serieskey").wait_for()
+        return page
+    return open_
+
+
+def _drawn(page):  # noqa: F811
+    """The series in the chart's table, and the highest figure on its axis."""
+    names = page.locator(".pricebox thead th").evaluate_all("ths => ths.slice(1).map(t => t.textContent)")
+    axis = page.locator(".chart .axis text").evaluate_all(
+        "ts => Math.max(...ts.map(t => t.textContent).filter(t => t[0] === '$').map(t => +t.slice(1)))")
+    return names, axis
+
+
+@pytest.mark.parametrize("finish, sources, shown, axis", [
+    ("nonfoil", "tcg,ck", ["tcgplayer_normal", "cardkingdom_buylist_normal"], 10),
+    ("foil", "tcg,ck", ["tcgplayer_foil", "cardkingdom_buylist_foil"], 100),
+    ("etched", "tcg,ck", ["tcgplayer_foil", "cardkingdom_buylist_foil"], 100),
+    ("nonfoil", "tcg", ["tcgplayer_normal"], 10),
+    ("nonfoil", "ck", ["cardkingdom_buylist_normal"], 6),
+])
+def test_the_chart_draws_your_copies_finish_from_the_stores_you_price_by(priced, finish, sources, shown, axis):
+    page = priced(finish=finish, sources=sources)
+    assert _drawn(page) == ([NAMES[k] for k in shown], axis)
+    assert "No " not in page.locator(".serieskey").inner_text()
+
+    page.get_by_role("button", name="All prices").click()
+    assert _drawn(page) == (list(NAMES.values()), 100)
+    expect(page.get_by_role("button", name="All prices")).to_be_focused()
+    page.get_by_role("button", name="Mine").click()
+    assert _drawn(page)[0] == [NAMES[k] for k in shown]
+
+
+def test_a_printing_you_own_no_copy_of_draws_every_finish_and_has_no_mine(priced):
+    page = priced(path="/card/ts2/7")
+    assert _drawn(page)[0] == list(NAMES.values())
+    assert page.locator(".cs-which").count() == 0
+
+
+def test_all_prices_is_offered_only_when_it_adds_a_line(priced):
+    page = priced(series={k: v for k, v in FOUR.items() if k.endswith("normal")})
+    assert len(_drawn(page)[0]) == 2
+    assert page.locator(".cs-which").count() == 0
+
+
+@pytest.mark.parametrize("series, sources, said", [
+    (["tcgplayer_normal"], "tcg,ck", "No Card Kingdom prices for this printing"),
+    (["tcgplayer_normal"], "tcg", None),
+    (["tcgplayer_normal", "cardkingdom_buylist_foil"], "tcg,ck", "No Card Kingdom non-foil prices for this printing"),
+    (["tcgplayer_foil"], "tcg", "No TCGplayer non-foil prices for this printing"),
+])
+def test_only_a_store_you_price_by_is_said_to_have_no_prices(priced, series, sources, said):
+    page = priced(series={k: FOUR[k] for k in series}, sources=sources)
+    text = page.locator(".serieskey").inner_text()
+    assert (said in text) if said else ("No " not in text)
+
+
+def test_the_range_keeps_to_the_lines_shown(priced):
+    page = priced()
+    page.locator(".cs-range [data-r='3M']").click()
+    assert len(_drawn(page)[0]) == 2
+    expect(page.locator(".cs-range [data-r='3M']")).to_have_attribute("aria-pressed", "true")

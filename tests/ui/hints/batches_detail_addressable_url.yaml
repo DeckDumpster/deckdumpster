@@ -3,7 +3,7 @@ involves:
   - 'page title "Wednesday evening scan" in .phead'
   - '"Corners" and the deck (.deckline) among the header facts'
   - 'card rows (.ctable .trow)'
-  - '.crumb link back to /batches'
+  - '"Add cards" marked current in the site bar'
 fixture_data:
   batch_id: 1
   batch_name: "Wednesday evening scan"
@@ -16,5 +16,5 @@ notes: >
   Start on /batches/1 directly — no prior navigation through the list.
   Wait for a card row, which appears only after the pathname-based fetch
   resolves. Assert the batch name, the Corners type, the Bolt Tribal /
-  sideboard assignment, "Condemn" (one of the three cards) and the
-  Batches crumb.
+  sideboard assignment, "Condemn" (one of the three cards) and Add
+  cards marked current in the site bar.

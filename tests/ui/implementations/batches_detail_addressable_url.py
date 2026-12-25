@@ -21,7 +21,7 @@ def steps(harness):
     # At least one of the three cards is listed.
     harness.assert_text_present("Condemn")
 
-    # The way back to the list.
-    harness.assert_visible(".crumb a[href='/batches']")
+    # The section it belongs to.
+    harness.assert_visible(".site nav a[href='/upload'][aria-current='page']")
 
     harness.screenshot("final_state")

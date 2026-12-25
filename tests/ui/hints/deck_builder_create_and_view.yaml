@@ -1,8 +1,8 @@
 start_page: /deck-builder
 involves:
   - "search input#cq, then button#create"
-  - "builder: .cmdhead with the commander's art and the deck name"
-  - "stats: '1 of 100', the commander, 'Planning'"
+  - "builder: .deckhead with the commander's art and the deck name"
+  - "stats: '1 of 100', the commander, 'Idea'"
   - "side panel: Template, Curve, To fill the gaps"
 fixture_data:
   commander: "Bonny Pall, Clearcutter (GU, oracle_id: fcb811a8-c6e6-4bc4-b64b-8963a7183669)"

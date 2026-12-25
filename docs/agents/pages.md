@@ -57,6 +57,8 @@ naming a copy.
 `static/lists.html` with `lists.js`, built on the shared page parts and `card-table.js`; the path says
 the kind. A kind is one entry of `KINDS`: rows, columns, groups, sorts, search terms, tile, header
 actions and new form. The search box is the only filter. `q`, `sort`, `sort_dir` (written only when the sort is reversed), `view` and `group` are kept in the URL (defaults left out, read first) and per kind in localStorage (the fallback); the cube page does the same with its own `cube*` keys. `tests/test_lists_page.py` walks it. A deck that is not constructed marks its row (a bar and the name's colour) and has no State column; the header's key counts the states that have a deck, each a search. A list never repeats a row's mark in a column. A column marked `fit` in `card-table.js` (Type, a deck's name, Location) is measured by `DD.ctable.measure` over the whole list, and the name takes the remaining `1fr`.
+On `/decks` a cube's packs and a deck group are each a folder: a row under "Cubes and groups" whose chevron
+opens its decks in place and whose name leads to the cube or group (`folders()` in `lists.js`); in the grid, one tile.
 A deck group's page
 (`/deck-groups/:id`) is the `group` kind: the decks kind over one group's decks, with Edit, Release
 and Delete. `static/deck-list.js` holds what a deck row and the New deck form show.
@@ -101,7 +103,7 @@ Card images come from the Scryfall CDN via `printings.image_uri`. The `image_dis
 
 ## Card detail page
 
-`/card/:set/:cn` (e.g. `/card/lci/150`), and `/card/<name>`: `card_detail.html` and `card-detail.js`, built on the shared page and card parts. One printing is in view (image, Buy and Sell, price history): the one the link names, or for a name the one held most, else the cheapest. Tapping another replaces the address. It reads `GET /api/card/page` (`db/card_page.py`): every printing with its price, the copies under each, and the cubes that call for the card. `tests/test_card_page.py` walks it.
+`/card/:set/:cn` (e.g. `/card/lci/150`), and `/card/<name>`: `card_detail.html` and `card-detail.js`, built on the shared page and card parts. One printing is in view (image, Buy and Sell, price history): the one the link names, or for a name the one held most, else the cheapest. Tapping another replaces the address. It reads `GET /api/card/page` (`db/card_page.py`): every printing with its price, the copies under each, and the cubes that call for the card. The price chart there and in the card modal draws the finishes of your copies of that printing from the stores in the `price_sources` setting, every finish if you have no copy; **All prices** draws the rest (`drawHistory` in `card-parts.js`). `tests/test_card_page.py` walks it.
 
 ## Unified deck page
 
@@ -153,7 +155,7 @@ loads (`tests/design_lint.py`, run by `tests/test_design_lint.py`). `/static/tok
 
 A page takes its parts from `static/components.css` and `static/components.js`, shown at
 `/static/components.html`. Its site header is an empty `<div class="site" data-current="/decks">`;
-the links are written only in `components.js`, and `tests/test_page_header.py` accepts exactly one. `DD.pageHeader` (actions given once; ⋯ takes the buttons on a
+the links are written only in `components.js`, and `tests/test_page_header.py` accepts exactly one. No page has a breadcrumb: the bar marks the section, and names it beside the logo where the links are behind ☰. The bar's search (its button, or `/`) goes to `/collection?q=`; a page whose own box searches the collection marks it `data-site-search`. Every page of one deck draws its name with `DD.deckTitle`. `DD.pageHeader` (actions given once; ⋯ takes the buttons on a
 phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast`, `DD.stepper`,
 `DD.progress`, and `DD.review`, the sheet for an action that moves many copies at once (`DD.reviewAssign` words it for assigning free copies). A card's image shows its finish by one rule set, `.foil-fx` and `.etched-fx` in `components.css`: `DD.frame` draws it, and an image outside a frame goes through `DD.finished(img, DD.finishOf(card))`. A row that groups copies shows a finish only when they all share it (`DD.sharedFinish`); the card page and the modal show the copy in view's. A list row is `.listrow`: a name, what is said of it, an optional last cell. Hover styles go inside `@media (hover: hover)`.
 

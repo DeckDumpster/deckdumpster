@@ -16,7 +16,6 @@
 /* Page layout only, in tokens. */
 .viz { --grid: color-mix(in srgb, var(--text) 10%, transparent); }
 /* The mockup's trail ends in a slash. */
-.phead .crumb::after { content: " /"; }
 /* No header actions, so their column takes no room from the facts. */
 .phead .actions:empty { display: none; }
 #empty:empty { display: none; }
@@ -254,7 +253,7 @@ function renderHeader(rows) {
     stats.push({ label: `${S.sets.length} set${S.sets.length === 1 ? '' : 's'}` }, { value: rows.length, label: 'printings' },
       { label: `owned ${total(held)}` }, { label: `the rest ${total(toBuy)}` });
   }
-  DD.pageHeader($('phead'), { crumb: [{ href: '/sets', label: 'Sets' }], title: 'Set value', stats });
+  DD.pageHeader($('phead'), { title: 'Set value', stats });
 }
 function renderTotals(rows) {
   const priced = rows.filter(c => c.price != null);
