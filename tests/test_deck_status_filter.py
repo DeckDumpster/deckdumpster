@@ -1131,12 +1131,12 @@ def test_moving_an_off_list_line_leaves_the_plan_alone(world, visit):
     world.plan(("a", 8, "mainboard"))
     plan = world.expected()
     page = visit()
-    off = [i for i, line in enumerate(_lines(page)) if line[3] == "not on list"][0]
+    off = [i for i, line in enumerate(_lines(page)) if line[3] == "extra"][0]
     page.locator("#cards .trow .c-name").nth(off).click()
     page.locator('.sheet [data-act="deck-zone"]').click()
     page.locator(".popover [role=menuitem]", has_text="Sideboard").click()
     _toast(page, "Bolt moved to the sideboard")
-    assert _lines(page) == [("Instants", "Bolt", "8", ""), ("Sideboard", "Bolt", "1", "not on list")]
+    assert _lines(page) == [("Instants", "Bolt", "8", ""), ("Sideboard", "Bolt", "1", "extra")]
     assert world.expected() == plan
 
 
@@ -1210,12 +1210,12 @@ def test_the_lines_group_by_zone_and_type_and_search_is_the_only_filter(world, v
     assert (drawn[0][:2], drawn[-1][:2]) == (("Commander", "Chief"), ("Sideboard", "Side"))
     badges = {name: standing for _, name, _, standing in drawn}
     assert (badges["Buy"], badges["Ordered"], badges["Short"], badges["Off"]) == (
-        "1 to buy", "1 on order", "1 short", "not on list")
+        "1 to buy", "1 on order", "1 short", "not in the plan")
     groups = page.locator("#cards .tgroup h2").all_inner_texts()
     assert any("Commander" in g and "1" in g for g in groups) and any("Sideboard" in g and "1" in g for g in groups)
     marks = """rows => Object.fromEntries(rows.map(r => [r.querySelector('.nm').textContent,
         [...r.classList].filter(c => c.startsWith('st-')).join(' ')]))"""
-    want = {"Buy": "st-missing", "Ordered": "st-ordered", "Short": "", "Off": "st-offlist", "Chief": "", "Side": ""}
+    want = {"Buy": "st-missing", "Ordered": "st-ordered", "Short": "", "Off": "st-extra", "Chief": "", "Side": ""}
     assert page.locator("#cards .trow").evaluate_all(marks) == want
     page.locator('#view [data-view="compact"]').click()
     assert page.locator("#cards .crow").evaluate_all(marks) == want
@@ -1224,7 +1224,7 @@ def test_the_lines_group_by_zone_and_type_and_search_is_the_only_filter(world, v
     # Short alone has no standing colour, so its name stays muted.
     assert len({name("Short"), name("Buy"), name("Ordered"), name("Off"), name("Chief")}) == 5
     page.locator('#view [data-view="list"]').click()
-    assert [_search(page, t) for t in ("is:tobuy", "is:ordered", "is:short", "is:offlist")] == [
+    assert [_search(page, t) for t in ("is:tobuy", "is:ordered", "is:short", "is:extra")] == [
         ["Buy"], ["Ordered"], ["Short"], ["Off"]]
     assert _search(page, "t:creature") == ["Chief", "Off"]
     assert page.locator("select").count() == 0
@@ -2071,7 +2071,7 @@ def test_setting_the_split_on_a_constructed_deck_takes_free_copies_and_plans_the
     page.locator("#q").fill("Island")
     assert _lines(page) == [("Lands", "Island", "3", f"{split['Island'] - 3} to buy")]
     page.locator("#q").fill("")
-    assert not [line for line in _lines(page) if line[3] == "not on list"]
+    assert not [line for line in _lines(page) if line[3] in ("extra", "not in the plan")]
 
 
 def test_a_refused_split_says_the_servers_message_and_changes_nothing(world, visit):

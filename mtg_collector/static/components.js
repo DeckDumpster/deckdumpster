@@ -47,6 +47,8 @@ const DD = (() => {
     const [label, where] = c.layout === 'flip' ? ['Flip card', 'upside down'] : ['Double-faced', 'on the back'];
     return `<i class="ms ms-dfc-front dfc" role="img" aria-label="${label}" title="${esc(other ?? c.name)} ${where}"></i>`;
   };
+  // How many copies past the number wanted, said after the name.
+  const extraMark = n => n > 0 ? `<span class="xtra">${n} extra</span>` : '';
   // The name with what follows it, and `after` (html) on the same line.
   const cardName = (c, after = '') => {
     const name = `<span class="nm">${esc(listName(c))}</span>`, end = nameEnd(c);
@@ -463,7 +465,8 @@ const DD = (() => {
   }
 
   // How many of a card, over its art: a grid tile's and a list row's. One is not counted.
-  const count = (n, cls = '') => n > 1 ? `<span class="badge q${cls && ' ' + cls}">${n}×</span>` : '';
+  // `of`: how many are wanted, given when there are more than that: 3/2.
+  const count = (n, cls = '', of) => n > 1 ? `<span class="badge q${cls && ' ' + cls}">${of ? `${n}/${of}` : `${n}×`}</span>` : '';
 
   // ── The hover peek: a pointer that can hover sees the card under it, beside it. A card row
   // says which card it is with peek.attr(c), so every page that draws the shared rows has it.
@@ -514,5 +517,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, TWO_FACED, turns, twoSpells, listName, listType, listCost, nameEnd, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, deckTitle, DECK_KIND, themeControl, stepper, progress, money, fetchJson, symbolClass, cost, keyrune, setmark, sharedFinish, finishOf, finished, frame, count, peek };
+  return { esc, TWO_FACED, turns, twoSpells, listName, listType, listCost, nameEnd, extraMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, deckTitle, DECK_KIND, themeControl, stepper, progress, money, fetchJson, symbolClass, cost, keyrune, setmark, sharedFinish, finishOf, finished, frame, count, peek };
 })();

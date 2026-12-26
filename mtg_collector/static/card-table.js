@@ -39,7 +39,7 @@
     // Beside a quantity column the badge is the phone's, which drops that column; with no art
     // (compact) it follows the name.
     const phoneOnly = o.cols.some(col => col.key === 'qty' || col.key === 'step') ? 'q-phone' : '';
-    const count = o.lead || o.noCount || c.owned === false || c.basicsRow ? '' : DD.count(c.qty, phoneOnly);
+    const count = o.lead || o.noCount || c.owned === false || c.basicsRow ? '' : c.over ? DD.count(c.over, phoneOnly, c.qty) : DD.count(c.qty, phoneOnly);
     const lead = o.lead ? o.lead(c) : o.compact ? '' : `<span class="thumb">${DD.finished(`<img src="${esc(img)}" alt="" loading="lazy">`, DD.finishOf(c))}${count}</span>`;
     const faces = DD.listName(c).split(' // ').map(n => `<span class="face">${esc(n)}</span>`).join('');
     // A column that has nothing to say for a row adds no line.

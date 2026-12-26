@@ -332,7 +332,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .colcards h3 { margin: var(--space-2) 0 0; padding: 0 var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-strong); color: var(--text-muted);
   text-transform: uppercase; letter-spacing: .04em; break-after: avoid; break-inside: avoid; }
 .colcards h3 .ms { font-size: var(--ms-heading); margin-right: var(--space-1); vertical-align: -1px; }
-.crow { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; height: 26px; padding: 0 var(--space-1);
+.crow { display: grid; grid-template-columns: var(--crow-qty, 18px) minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; height: 26px; padding: 0 var(--space-1);
   border-radius: var(--radius-sm); cursor: pointer; break-inside: avoid; }
 .crow .qty { color: var(--text-muted); text-align: right; }
 .crow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -355,22 +355,23 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 /* ── Standing marks: one rule for every card list. A row whose card is not simply held says so
    twice, in its name's colour and in a bar of the same colour down its left edge, and never in a
    badge that takes a line of its own: on order (accent), held in another printing (teal, italic),
-   missing (danger), not on the list (warn). A page sets the class on the row; the words say it in
+   missing (danger), more copies than wanted, or a card not wanted (extra: warn). A page sets the class on the row; the words say it in
    the card sheet and, where there is room, in a column of their own. */
 .trow.st-ordered, .crow.st-ordered { --st: var(--accent); }
 .trow.st-other, .crow.st-other { --st: var(--other); }
 .trow.st-missing, .crow.st-missing { --st: var(--danger); }
-.trow.st-offlist, .crow.st-offlist { --st: var(--warn); }
-:is(.trow, .crow):is(.st-ordered, .st-other, .st-missing, .st-offlist) { box-shadow: inset 3px 0 0 var(--st); }
-.trow:is(.st-ordered, .st-other, .st-missing, .st-offlist) .c-name .nm, .crow:is(.st-ordered, .st-other, .st-missing, .st-offlist) .nm { color: var(--st); }
+.trow.st-extra, .crow.st-extra { --st: var(--warn); }
+:is(.trow, .crow):is(.st-ordered, .st-other, .st-missing, .st-extra) { box-shadow: inset 3px 0 0 var(--st); }
+.trow:is(.st-ordered, .st-other, .st-missing, .st-extra) .c-name .nm, .crow:is(.st-ordered, .st-other, .st-missing, .st-extra) .nm { color: var(--st); }
 .trow.st-other .c-name .nm, .crow.st-other .nm { font-style: italic; }
 /* A deck that is not constructed marks its row the same way: ready is accent; an idea is muted and italic. */
 .trow.st-ready { box-shadow: inset 3px 0 0 var(--accent); }
 .trow.st-ready .c-name .nm { color: var(--accent); }
 .trow.st-idea { box-shadow: inset 3px 0 0 var(--text-muted); }
 .trow.st-idea .c-name .nm { color: var(--text-muted); font-style: italic; }
-/* A held count of a cube line only partly filled: the quantity is muted. */
-.c-qty .of { color: var(--text-muted); }
+/* A cube line's count that is not its quantity, short or over: held is plain, the quantity muted. */
+.crow .qty:has(.of) { color: var(--text); white-space: nowrap; }
+:is(.c-qty, .crow .qty) .of { color: var(--text-muted); }
 /* The key of a list's states: one count with its dot, each the search for its state. */
 .statekey { all: unset; display: inline-flex; align-items: center; gap: var(--space-1); cursor: pointer; }
 .statekey:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -412,10 +413,11 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable .c-name .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 /* What follows a name (components.js, nameEnd). The name is cut before the marker, never the
    marker; a spell printed beside the card's rules is cut first of all. */
-.line1:has(.dfc, .spellname), .ctable .c-name .line1:has(.dfc, .spellname) { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.line1 > .nm:has(+ .dfc, + .spellname) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.line1:has(.dfc, .spellname, .xtra), .ctable .c-name .line1:has(.dfc, .spellname, .xtra) { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.line1 > .nm:has(+ .dfc, + .spellname, + .xtra) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .spellname { flex: 1 1 0; max-width: max-content; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--text-sm); }
 .dfc { flex: none; font-size: var(--ms-chip); line-height: 1; color: var(--text-muted); }
+.xtra { flex: none; font-size: var(--text-xs); color: var(--warn); white-space: nowrap; }
 .ctable .c-name .line1 { display: flex; gap: var(--space-1); align-items: center; min-width: 0; }
 .ctable .c-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
 .ctable .c-name .face + .face::before { content: " // "; color: var(--text-muted); }
