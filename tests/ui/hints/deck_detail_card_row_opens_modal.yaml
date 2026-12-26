@@ -2,11 +2,11 @@ start_page: /decks/1
 involves:
   - '#cards .trow .nm'
   - '.sheet .cardsheet'
-  - '.sheet .deck-sect'
+  - '.cardsheet .here'
 fixture_data:
   deck_id: 1
   card_name: "Beast-Kin Ranger"
   card_type: "Creature"
 notes: >
   Tapping a card in the deck's list opens the shared card modal with the
-  card's details and an In this deck section; Escape closes it.
+  card's details and a section named for the deck, In Bolt Tribal; Escape closes it.

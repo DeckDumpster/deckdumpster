@@ -10,7 +10,6 @@ def steps(harness):
     harness.wait_for_visible(".trow[data-i]")
     harness.assert_text_present("5 cards")
     harness.click_by_selector(".trow[data-i] .nm >> nth=0")
-    harness.click_by_selector(".copyline .cond >> nth=0")
     harness.click_by_selector(".copypanel [data-do='more']")
     harness.click_by_selector("[role=menuitem]:has-text('Delete copy')")
     harness.click_by_selector(".sheet-form button[type=submit]")

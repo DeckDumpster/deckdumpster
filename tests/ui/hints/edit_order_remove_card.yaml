@@ -1,7 +1,7 @@
 start_page: /orders/1
 involves:
-  - 'a card row (.trow[data-i]) opens the card modal'
-  - 'its copy (.copyline .cond), then ⋯ (.copypanel [data-do="more"]) and "Delete copy…"'
+  - 'a card row (.trow[data-i]) opens the card modal with the copy panel of its copy'
+  - '⋯ (.copypanel [data-do="more"]) and "Delete copy…"'
   - 'the sheet that asks (.sheet-form), with its Delete button'
 fixture_data:
   initial_card_count: 5

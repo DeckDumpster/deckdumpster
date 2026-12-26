@@ -1,6 +1,7 @@
 start_page: /orders/1
 involves:
-  - 'its copy (.copyline .cond), then ⋯ (.copypanel [data-do="more"]) and "Replace with another card…"'
+  - 'a card row (.trow[data-i]) opens the card modal with the copy panel of its copy'
+  - '⋯ (.copypanel [data-do="more"]) and "Replace with another card…"'
   - 'search field (.sheet input[name="q"])'
   - 'results dropdown (#search-dropdown .ac-item)'
   - 'picking a result replaces the copy and closes the sheets'

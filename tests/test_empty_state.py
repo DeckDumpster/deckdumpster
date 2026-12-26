@@ -600,10 +600,15 @@ def test_an_offer_to_undo_outlasts_the_next_message_and_waits_while_pointed_at(g
     notes = page.locator(".toast-host .toast")
     assert [n.split("\n")[0] for n in notes.all_inner_texts()] == ["Released A", "Released B", "Saved"]
     notes.first.hover()
+    page.wait_for_function("document.querySelector('.toast:hover')")
     page.clock.run_for(20_000)
-    assert notes.count() == 1 and "Released A" in notes.inner_text()
-    notes.get_by_role("button", name="Undo").click()
-    assert notes.inner_text() == "Undoing…"
+    assert notes.count() == 3  # none leaves, which would move the others from under the pointer
+    notes.first.get_by_role("button", name="Undo").click()
+    assert notes.first.inner_text() == "Undoing…"
+    page.mouse.move(5, 5)
+    page.wait_for_function("!document.querySelector('.toast-host:hover')")
+    page.clock.run_for(20_000)
+    assert notes.all_inner_texts() == ["Undoing…"]
     page.evaluate("window.finish()")
     notes.wait_for(state="detached")
 
@@ -699,7 +704,7 @@ def test_the_views_and_the_open_sheet_fit_a_phone(gallery):
     page.click(f"{LIST} .tile[data-i='0']")
     assert page.locator(".cardsheet").is_visible()
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
-    assert page.eval_on_selector(".cardsheet", "e => e.closest('.sheet').scrollWidth <= e.closest('.sheet').clientWidth")
+    assert page.eval_on_selector(".sheet", "e => e.scrollWidth <= e.clientWidth")
 
 
 #: A table of three cards, one with a very long name, grouped, with a column of the page's own.
@@ -803,6 +808,37 @@ def test_a_tap_on_a_foil_pip_reports_the_card_and_finish_once_and_opens_no_sheet
 
 def _menu(page):
     return page.locator(".popover [role=menuitem]").all_inner_texts()
+
+
+def test_two_quick_presses_in_a_modal_just_opened_both_count(gallery):
+    page = gallery()
+    page.evaluate(OPEN_MODAL, [[LISTED, OWNED], {}])
+    # In one go, as the half second after the opening is short.
+    page.evaluate("""() => { for (const detail of [1, 2])
+        document.querySelector('.here [data-act=out]').dispatchEvent(new MouseEvent('click', {bubbles: true, detail})); }""")
+    assert page.evaluate("window.acts") == [["out", 8], ["out", 8]]
+
+
+@pytest.mark.parametrize("released", [True, False], ids=["released", "its release never told"])
+def test_a_press_outlasts_a_redraw_that_comes_during_it(gallery, released):
+    page = gallery()
+    page.evaluate(OPEN_MODAL, [[LISTED, OWNED], {}])
+    expect(page.locator(".sheet .pricebox[role=status]")).to_have_count(0)
+    button = page.locator(".here").get_by_role("button", name="Take out")
+    box = button.bounding_box()
+    page.mouse.move(box["x"] + 5, box["y"] + 5)
+    if released:
+        page.mouse.down()
+    else:
+        button.dispatch_event("pointerdown")
+    page.evaluate("window.copies.shift(); window.handle.refresh()")
+    page.wait_for_timeout(200)
+    assert page.locator(".rest .copyline").count() == 1  # not drawn over while it is pressed
+    if released:
+        page.mouse.up()
+        page.wait_for_function("window.acts.length")
+        assert page.evaluate("window.acts") == [["out", 8]]
+    expect(page.locator(".rest .copyline")).to_have_count(0)
 
 
 def test_a_copy_offers_only_what_its_status_allows(gallery):

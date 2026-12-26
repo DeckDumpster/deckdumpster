@@ -32,7 +32,9 @@ def steps(harness):
     harness.screenshot("picker_open_in_modal")
     # Click a different printing
     harness.click_by_selector('.printings [data-printing][aria-current="false"] >> nth=0')
-    # After changing, the modal refreshes — only 1 copy remains
+    # After changing, the modal lists both copies still, now of two printings
     harness.wait_for_hidden(".printings")
-    harness.assert_element_count(".copyline[data-c]", 1)
+    harness.page.wait_for_function(
+        "new Set([...document.querySelectorAll('.copyline[data-c] .pr')].map(e => e.innerText)).size === 2")
+    harness.assert_element_count(".copyline[data-c]", 2)
     harness.screenshot("final_state")

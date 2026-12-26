@@ -2,9 +2,8 @@ start_page: /collection
 involves:
   - 'card grid or table showing collection cards'
   - 'card modal overlay (.cardsheet)'
-  - 'copies container in modal (id #copies-container)'
-  - '"Change" button in copy section (class .change-printing-btn)'
-  - 'printing picker list (class .printing-picker-list)'
+  - 'a copy (.copyline .cond) opens its panel (.copypanel); ⋯ ([data-do="more"]) has "Change printing"'
+  - 'printing picker (.printings)'
   - 'printing option for a different set ([data-printing] in .printings)'
 fixture_data:
   card_name: "Unstoppable Slasher"
@@ -12,6 +11,6 @@ fixture_data:
 notes: >
   1. Navigate to /collection. 2. Search for "Unstoppable" to find Unstoppable Slasher.
   3. Click the card to open the modal. 4. Wait for copies to load in modal.
-  5. Click "Change" button in the copy section. 6. Wait for picker.
-  7. Click a different printing. 8. Modal refreshes — the copy disappears from this
-  printing's copy list since it moved to a new printing.
+  5. Click a copy, then ⋯ and "Change printing" in its panel. 6. Wait for picker.
+  7. Click a different printing. 8. Modal refreshes — both copies are listed still, one
+  under its new printing.

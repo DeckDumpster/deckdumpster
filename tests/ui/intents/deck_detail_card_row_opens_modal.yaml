@@ -8,4 +8,4 @@
 
 description: >
   Tapping a card in the deck's list opens the shared card sheet with the
-  card's details and an In this deck section; Escape closes it.
+  card's details and a section named for the deck, In Bolt Tribal; Escape closes it.

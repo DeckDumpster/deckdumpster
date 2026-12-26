@@ -17,7 +17,7 @@ order", "short") "extra" or "not in the plan", and a banner offers to buy what i
 **Edit mode** gives each line a quantity stepper, a remove button and, on an unconstructed
 deck, a printing swap.
 
-**The card modal** (tap a card) has an In this deck section: quantity, Another printing,
+**The card modal** (tap a card) has a section named for the deck (In Bolt Tribal): quantity, Another printing,
 Move to, Make commander and Remove, and a link to the card page.
 
 **Stats.** Mana curve, colours, lands, legality, types, value, and the expected list with

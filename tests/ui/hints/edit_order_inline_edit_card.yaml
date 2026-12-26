@@ -1,7 +1,6 @@
 start_page: /orders/1
 involves:
-  - 'a card row (.trow[data-i]) opens the card modal (.sheet)'
-  - 'its copy (.copyline .cond) opens the copy panel (.copypanel)'
+  - 'a card row (.trow[data-i]) opens the card modal (.sheet) with the copy panel (.copypanel) of its copy'
   - 'condition select (.copypanel select[data-edit="condition"])'
   - 'finish select (.copypanel select[data-edit="finish"])'
 fixture_data:

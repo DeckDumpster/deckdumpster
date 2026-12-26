@@ -161,8 +161,28 @@
         if (row) button.disabled = true;
       }
     }
+    // A button drawn over between its press and its release would never be clicked: a drawing asked
+    // for meanwhile waits until the press is over, or a second, for one whose end is never told.
+    let held = null, owed = false;
+    function letGo() {
+      clearTimeout(held);
+      held = null;
+      if (owed) { owed = false; draw(); }
+    }
+    body.addEventListener('pointerdown', e => {
+      if (!e.target.closest('button, a, .copyline')) return;
+      clearTimeout(held);
+      held = setTimeout(letGo, 1000);
+      // The click comes after the release, on a touch screen a moment after.
+      const up = () => { if (held) { clearTimeout(held); held = setTimeout(letGo, 100); } };
+      window.addEventListener('pointerup', up, { once: true });
+      window.addEventListener('pointercancel', up, { once: true });
+    });
+    // What the click itself changes is drawn at once.
+    body.addEventListener('click', () => { if (held) { clearTimeout(held); held = null; setTimeout(letGo); } }, true);
     function draw() {
       if (!body.isConnected || waiting) return;
+      if (held) { owed = true; return; }
       // A number being typed is not drawn over: the drawing waits until the field is left.
       const typing = body.contains(document.activeElement) && document.activeElement.matches('input') && document.activeElement;
       if (typing) {
