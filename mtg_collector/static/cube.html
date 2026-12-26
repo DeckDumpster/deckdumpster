@@ -59,8 +59,6 @@
 #cards { --ctable-top: calc(52px + var(--stickyh, 57px)); }
 /* The jump strip lands a Grid group below the sticky bars, as the list's own groups do. */
 #cards section.group { scroll-margin-top: var(--ctable-top); }
-/* A line held in several printings wraps its switch. */
-.cube-sect .seg { flex-wrap: wrap; }
 .ctable .trow.dim .c-name .thumb img { opacity: .55; }
 .ctable .more { margin-left: var(--space-1); color: var(--text-muted); font-size: var(--text-xs); }
 .ctable .c-step .stepper button { width: 24px; height: 24px; }
@@ -79,7 +77,7 @@
 .pack { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; min-height: var(--tap); border-bottom: 1px solid var(--border); }
 .pack a { color: var(--text); flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .panel td { overflow-wrap: anywhere; }
-/* Sheets: the cube's forms, its pickers and its section of the card sheet. */
+/* Sheets: the cube's forms and its pickers. */
 .sheet .label { margin-top: var(--space-3); }
 .sheet .field { width: 100%; }
 .sheet label.check { display: flex; grid-template-columns: none; gap: var(--space-2); align-items: center; padding: var(--space-2) 0; border: 0; background: transparent; }
@@ -87,17 +85,6 @@
 .add-collection-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .add-collection-form > * { min-width: 0; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; }
 .add-collection-form > button { grid-column: 1 / -1; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: var(--weight-strong); cursor: pointer; }
-.cube-sect .buyrow .btn { flex: 1; }
-/* One row a place in the line: printing, standing, then the moves at the right edge. A line of many scrolls. */
-.cube-sect .slots { margin-top: var(--space-3); border-top: 1px solid var(--border); max-height: 40vh; overflow-y: auto; }
-.cube-sect .slot { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--tap); border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
-.cube-sect .slot .pr { font: var(--text-xs) var(--font-mono); }
-.cube-sect .slot .is { color: var(--text-muted); }
-.cube-sect .slot.st-other .is { color: var(--other); } .cube-sect .slot.st-ordered .is { color: var(--accent); } .cube-sect .slot.st-missing .is { color: var(--danger); } .cube-sect .slot.st-extra .is { color: var(--warn); }
-.cube-sect .slot .do { display: flex; gap: var(--space-1); }
-@media (max-width: 599px) { .cube-sect .slot:has(.btn-primary) { grid-template-columns: 84px minmax(0, 1fr); padding: var(--space-2) 0; } .cube-sect .slot:has(.btn-primary) .do { grid-column: 1 / -1; } .cube-sect .slot .do .btn-primary { flex: 1; } }
-.cube-sect .stepper span { min-width: 3ch; }
-.cube-sect a { color: var(--accent); }
 @media (pointer: coarse) { .stickybar .chip { min-height: var(--row); } }
 @media (max-width: 599px) { .phead { padding-bottom: var(--space-2); } .meterbox { margin-top: var(--space-2); } .stickybar .chips { padding-block: var(--space-1); } }
 </style>
@@ -146,6 +133,7 @@
 <script src="/static/components.js"></script>
 <script src="/static/copy-status.js"></script>
 <script src="/static/card-parts.js"></script>
+<script src="/static/card-modal.js"></script>
 <script src="/static/card-table.js"></script>
 <script src="/static/card-columns.js"></script>
 <script src="/static/card-entry.js"></script>

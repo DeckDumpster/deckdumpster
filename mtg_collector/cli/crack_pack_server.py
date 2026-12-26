@@ -158,21 +158,30 @@ def card_detail(conn, printing_id: str) -> dict | None:
 
 
 def cube_page(repo, cube_id: int) -> dict:
-    """The cube's document, and ``printings``: ``card_detail`` of each printing the page's
-    card sheet can open on, those its lines and loose copies show and those their copies are.
-    The page alone reads them; the /mcp cube tools answer the document without."""
+    """The cube's document, and ``printings``: ``card_detail`` of each printing its lines and
+    loose copies show and of each you have a copy of among its cards, with those ``copies``.
+    So the page's card modal opens whole. The page alone reads them; the /mcp cube tools
+    answer the document without."""
+    from mtg_collector.db.models import CollectionRepository
+
     cube = repo.document(cube_id)
     entries = cube["lines"] + cube["not_on_list"]
-    shown = {(e["set_code"], e["collector_number"]) for e in entries if e["set_code"]}
-    ids = {row["printing_id"] for row in repo.conn.execute(
+    shown = sorted({(e["set_code"], e["collector_number"]) for e in entries if e["set_code"]})
+    cards = sorted({e["oracle_id"] for e in entries})
+    ids = [row["printing_id"] for row in repo.conn.execute(
         """SELECT p.printing_id FROM json_each(?) want
              JOIN printings p ON p.set_code = want.value ->> 0
-                             AND p.collector_number = want.value ->> 1""",
-        (json.dumps(sorted(shown)),))}
-    for line in cube["lines"]:
-        for part in ("held", "held_on_order", "on_order", "free", "elsewhere"):
-            ids.update(copy["printing_id"] for copy in line[part])
-    return {**cube, "printings": [card_detail(repo.conn, i) for i in sorted(ids)]}
+                             AND p.collector_number = want.value ->> 1
+           UNION
+           SELECT p.printing_id FROM json_each(?) card
+             JOIN printings p ON p.oracle_id = card.value
+             JOIN collection c ON c.printing_id = p.printing_id
+            WHERE c.status IN ('owned', 'ordered', 'listed')
+            ORDER BY 1""",
+        (json.dumps(shown), json.dumps(cards)))]
+    copies = CollectionRepository(repo.conn)
+    return {**cube, "printings": [
+        {**card_detail(repo.conn, i), "copies": copies.get_copies(i)} for i in ids]}
 
 
 class DeckCreateRefused(ValueError):
