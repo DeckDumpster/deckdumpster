@@ -4,12 +4,12 @@
 
   outputs = { self, nixpkgs }:
     let
-      system = "x86_64-linux";
-      pkgs = import nixpkgs { inherit system; };
+      systems = [ "x86_64-linux" "aarch64-darwin" ];
+      each = f: nixpkgs.lib.genAttrs systems (system: f (import nixpkgs { inherit system; }));
       # The kit's conformance suite for /mcp, unchanged, at one kit release. The kit
       # ships no binary and publishes crates only to a private registry, so it is
       # built from the tag; the hash pins the tree the tag named.
-      mcp-conformance = pkgs.rustPlatform.buildRustPackage rec {
+      mcp-conformance = pkgs: pkgs.rustPlatform.buildRustPackage rec {
         pname = "mcp-conformance";
         version = "0.1.9";
         src = pkgs.fetchFromGitHub {
@@ -24,14 +24,16 @@
         meta.mainProgram = "mcp-conformance";
       };
     in {
-      packages.${system} = { inherit mcp-conformance; };
+      packages = each (pkgs: { mcp-conformance = mcp-conformance pkgs; });
 
-      devShells.${system}.default = pkgs.mkShell {
-        packages = [
-          pkgs.python312
-          pkgs.uv
-        ];
-        UV_PYTHON_DOWNLOADS = "never";
-      };
+      devShells = each (pkgs: {
+        default = pkgs.mkShell {
+          packages = [
+            pkgs.python312
+            pkgs.uv
+          ];
+          UV_PYTHON_DOWNLOADS = "never";
+        };
+      });
     };
 }
