@@ -22,7 +22,6 @@ from mtg_collector.cli.page_routes import PageRoute, match_page_route
 from mtg_collector.db.browse_cards import attach_browse_fields
 from mtg_collector.db.card_entry import owned_copies, shown_printing
 from mtg_collector.db.card_rules import card_rules
-from mtg_collector.db.mtgjson_faces import front_face_bulk_sql
 from mtg_collector.db.connection import get_db_path, open_catalog_connection, open_connection
 from mtg_collector.db.enrich import (
     CK_PRICE_SQL,
@@ -34,6 +33,7 @@ from mtg_collector.db.enrich import (
     first_price_source,
     price_sql,
 )
+from mtg_collector.db.mtgjson_faces import front_face_bulk_sql
 from mtg_collector.db.set_value import set_value_cards
 from mtg_collector.http_cache import (
     CACHE_API,
