@@ -8,11 +8,11 @@ phone ⋯ holds all three.
 Two tabs, Cards and Stats.
 
 **Cards.** The search box is the only filter (name, `t:`, `c:`, `zone:`, `is:tobuy`,
-`is:ordered`, `is:short`, `is:offlist`, `is:held`). Three views: Compact (a decklist in
+`is:ordered`, `is:short`, `is:extra`, `is:held`). Three views: Compact (a decklist in
 columns), List (rows with art) and Grid (card images, with a cards-a-row control); the view
 and the count are kept across reload. Lines group by zone (commander first, sideboard last)
 and by type, each with its count. A planned deck's lines say what they lack ("to buy", "on
-order", "short") or "not on list", and a banner offers to buy what is missing.
+order", "short") "extra" or "not in the plan", and a banner offers to buy what is missing.
 
 **Edit mode** gives each line a quantity stepper, a remove button and, on an unconstructed
 deck, a printing swap.

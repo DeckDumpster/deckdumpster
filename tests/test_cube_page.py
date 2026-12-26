@@ -413,12 +413,13 @@ def test_the_sheet_opens_on_the_printing_held_and_switches_to_the_one_wanted(pag
     assert page.locator(".sheet").count() == 1
 
 
-def test_a_not_on_list_copy_offers_release(page):
-    assert page.locator(".colcards h2", has_text="Held, not on the list").count() == 1
-    page.locator(".extra").click()
+def test_a_card_with_no_line_is_not_part_of_this_cube_and_offers_release(page):
+    assert page.locator(".colcards h2", has_text="Not part of this cube").count() == 1
+    page.locator(".stray").click()
+    assert page.locator(".cube-sect dd").first.inner_text() == "Not part of this cube"
 
     page.locator(".sheet").get_by_role("button", name="Release").click()
-    page.wait_for_selector(".extra", state="detached")
+    page.wait_for_selector(".stray", state="detached")
 
     assert POSTS == [("/api/cubes/7/swap", {"swaps": [{"in": None, "out": 21}]})]
     assert page.locator(".sheet").count() == 0
@@ -759,7 +760,7 @@ def test_counting_takes_the_lowest_copies_then_unheld_orders_and_reads_the_rules
     rule = {"set_code": "m10", "set_name": "Magic 2010", "no_basics": False,
             "qty": {"common": 1, "uncommon": 1, "rare": 1, "mythic": 1}}
     _show_cube(page, {**CUBE, "source_rule": rule, "not_on_list": [], "lines": [
-        # Two copies for a line of one: the lower id, on order, fills it.
+        # Two copies for a line of one: the lower id, on order, fills it. The other is extra.
         _line("birds", held=[copy(9)], held_on_order=[copy(8)], printing_id="p-9",
               counts=counts(held=1, held_on_order=1)),
         # No preferred printing: a copy of another set than the rule's counts apart.
@@ -769,8 +770,8 @@ def test_counting_takes_the_lowest_copies_then_unheld_orders_and_reads_the_rules
               counts=counts(held=1, on_order=3)),
     ]})
 
-    assert list(_legend(page).values()) == [1, 1, 3, 0]  # held, other printing, on order, missing
-    for oracle_id, state in (("birds", "st-ordered"), ("tower", "st-other"), ("bolt", "st-ordered")):
+    assert list(_legend(page).values()) == [1, 1, 3, 0, 1]  # held, other printing, on order, missing, extra
+    for oracle_id, state in (("birds", "st-extra"), ("tower", "st-other"), ("bolt", "st-ordered")):
         assert page.locator(f"{_row(oracle_id)}.{state}").count() == 1, oracle_id
 
     # A line only partly filled says so in In cube: held/qty. A line held in full reads its quantity.
@@ -784,12 +785,83 @@ def test_counting_takes_the_lowest_copies_then_unheld_orders_and_reads_the_rules
     assert _slots(sheet) == [["M10 #3", "On order"], ["M10 #4", "On order"], ["M10 #6", "Held", "Release"]]
 
 
-def test_cards_off_the_list_answer_no_standing_term(page):
-    assert page.locator(".extra").count() == 1
+def _copies(*ids, printing_id="p-birds", **more):
+    return [{"copy_id": i, "printing_id": printing_id, "finish": "nonfoil", "set_code": "m10",
+             "collector_number": "1", "pack_id": None, **more} for i in ids]
+
+
+def _over(extra_strays=()):
+    """Birds: three held for two. Bolt: one held and one on order for one. Tower: a double-faced
+    card with the four it wants. Snap: held as asked."""
+    def counts(held, held_on_order=0):
+        return {**COUNTS, "free": 0, "short": 0, "held": held, "held_on_order": held_on_order}
+
+    past = [{**{k: v for k, v in _line(card).items() if k not in ("qty", "held", "counts")},
+             "copy_id": copy_id, "finish": "nonfoil"} for card, copy_id in (("birds", 43), ("bolt", 52))]
+    return {**CUBE, "not_on_list": [*past, *extra_strays], "lines": [
+        _line("birds", qty=2, held=_copies(41, 42, 43), counts=counts(3)),
+        _line("bolt", qty=1, held=_copies(51, printing_id="p-bolt"),
+              held_on_order=_copies(52, printing_id="p-bolt", order_id=123), counts=counts(1, 1)),
+        _line("tower", qty=4, layout="transform", name="Command Tower // Tower Command",
+              held=_copies(61, 62, 63, 64, printing_id="p-tower"), counts=counts(4)),
+        _line("snap", held=_copies(71, printing_id="p-snap-b"), free=[], counts=counts(1)),
+    ]}
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_a_card_past_its_quantity_says_so_on_its_own_row_in_every_view(page, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    _show_cube(page, _over())
+
+    for view, number in (("columns", ".qty"), ("table", ".c-qty" if width > 600 else ".q"), ("images", ".q")):
+        _view(page, view)
+        for card, said in (("birds", "3/2"), ("bolt", "2/1")):
+            row = page.locator(f"{_row(card)}.st-extra")
+            assert row.locator(number).inner_text() == said, (view, card)
+            assert row.get_by_text("1 extra", exact=True).is_visible(), (view, card)
+        assert page.locator(".st-extra").count() == 2, view
+        assert page.locator(f"{_row('tower')}").get_by_text("extra").count() == 0, view
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), view
+    # They are on their rows, not drawn again at the end.
+    assert page.locator(".stray").count() == 0 and page.locator("h2", has_text="Not part of").count() == 0
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_header_counts_every_extra_copy_and_searches_for_them(page, width):
+    page.set_viewport_size({"width": width, "height": 844})
+    stray = CUBE["not_on_list"][0]
+    _show_cube(page, _over([stray]))
+    count = page.locator('#legend [data-term="is:extra"]')
+
+    assert count.inner_text() .split() == ["3", "extra"] and count.is_visible()
+    # They count toward neither the copies held nor the bar.
+    assert _meter(page) == {"held": 8, "other printing": 0, "on order": 0, "missing": 0}
+
+    count.click()
+    assert page.locator("#q").input_value() == "is:extra"
+    assert sorted(_names(page)) == ["Birds of Paradise", "Lightning Bolt"]
+    assert page.locator(".stray .nm").all_inner_texts() == ["Brain Weevil"]
+    _search(page, "-is:extra")
+    assert sorted(_names(page)) == ["Command Tower", "Snapcaster Mage"]
+    assert page.locator(".stray").count() == 0
+
+    _show_cube(page, {**CUBE, "not_on_list": []})
+    assert page.locator('#legend [data-term="is:extra"]').count() == 0
+
+
+def test_grouped_by_status_the_cards_past_their_quantity_are_extra(page):
+    _show_cube(page, _over())
+    _group(page, "Status")
+
+    assert [t.split("\n")[0] for t in page.locator(".colcards h2").all_inner_texts()] == ["Extra", "Held"]
+
+
+def test_a_card_with_no_line_answers_no_standing_term_but_extra(page):
+    assert page.locator(".stray").count() == 1
 
     for term in ("is:missing", "-is:missing"):
         _search(page, term)
-        assert page.locator(".extra").count() == 0, term
+        assert page.locator(".stray").count() == 0, term
 
 
 def test_the_grid_takes_cards_a_row_and_marks_quantity_and_standing(page):
@@ -1653,6 +1725,25 @@ def test_the_card_sheet_uses_an_owned_copy_for_one_on_order_and_releases_any_dir
         assert ids["heir"][1] not in holds()
         _undo(page)
         assert _slots(sheet) == [on_order, ["ISD #2", "Held", "Release"]] and ids["heir"][1] in holds()
+
+
+def test_releasing_an_extra_copy_from_its_card_sheet_settles_the_row_and_the_header(swap_db, browser):
+    with _swapping(swap_db, browser, DESKTOP) as (page, ids, holds, _):
+        extras = page.locator('#legend [data-term="is:extra"]')
+        assert extras.inner_text().split() == ["1", "extra"]
+        sheet = _open_card(page, "past")
+        assert sheet.locator(".cube-sect dd").nth(1).inner_text() == "1 extra"
+        extra = sheet.locator(".slot.st-extra")
+        assert extra.locator(".is").inner_text() == "Extra · #123"
+
+        extra.get_by_role("button", name="Release").click()
+
+        expect(page.locator(".slot.st-extra")).to_have_count(0)
+        expect(extras).to_have_count(0)
+        assert page.locator(f"{_row('past')} .qty").inner_text() == "1"
+        assert ids["past"][1] not in holds()
+        _undo(page)
+        expect(extras).to_have_text(re.compile(r"1\s*extra"))
 
 
 def test_a_gap_is_filled_from_the_printing_picked_and_a_packs_copy_has_no_buttons(swap_db, browser):

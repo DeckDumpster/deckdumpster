@@ -113,7 +113,7 @@ Card images come from the Scryfall CDN via `printings.image_uri`. The `image_dis
 
 ## Cube page
 
-`/cubes/:id` serves `cube.html` with `cube.js`, built on the shared page and card parts: Compact (colour columns, the default), List and Grid, with Packs and History. The search box is the only filter (`is:missing|ordered|other|held`, `c:`, words); a legend count writes its `is:` term. The jump strip of groups shows in every view (in Compact only while it is one column). Choosing the chosen sort again in ⇅ reverses it (`localStorage` `cubeDir`). A line under the completion bar puts every free copy to its best use (`planSwaps`: missing, then on order, then another printing), through the review sheet and one `swap`; the card sheet has a row for each place in a line, with Swap, Assign and Release. Every such write is a `swap`, and its toast's Undo is the same swap turned round. A line held only in another printing opens its card sheet on that printing. Editing is a mode, and in it a desktop's Compact is drawn as the List. `tests/test_cube_page.py` walks it.
+`/cubes/:id` serves `cube.html` with `cube.js`, built on the shared page and card parts: Compact (colour columns, the default), List and Grid, with Packs and History. The search box is the only filter (`is:missing|ordered|other|held|extra`, `c:`, words); a legend count writes its `is:` term. The jump strip of groups shows in every view (in Compact only while it is one column). Choosing the chosen sort again in ⇅ reverses it (`localStorage` `cubeDir`). A line under the completion bar puts every free copy to its best use (`planSwaps`: missing, then on order, then another printing), through the review sheet and one `swap`; the card sheet has a row for each place in a line, with Swap, Assign and Release. Every such write is a `swap`, and its toast's Undo is the same swap turned round. Copies past a line's quantity are extra: its row reads 3/2 and "1 extra", the header counts them, and the bar does not; a card with no line is under "Not part of this cube". A line held only in another printing opens its card sheet on that printing. Editing is a mode, and in it a desktop's Compact is drawn as the List. `tests/test_cube_page.py` walks it.
 
 ## Shared helpers
 
@@ -180,7 +180,7 @@ both halves share once. The card page and the sheet draw the rules with `DD.card
 each half of a split card, is a panel, from the `faces` that `card_rules.py` returns for those layouts.
 So an endpoint that feeds a list returns `layout`, and its page loads `mana.min.css`.
 A card not simply held is marked by its row's class, `st-ordered`, `st-other`, `st-missing` or
-`st-offlist` (`.trow` and `.crow`): name colour and left bar, drawn once in `components.css`. A page
+`st-extra` (`.trow` and `.crow`): name colour and left bar, drawn once in `components.css`. A page
 writes no standing colour and puts no standing badge under a name.
 
 ## Price formatting

@@ -2,7 +2,7 @@
 
    A deck is its assigned copies; the expected list is a plan. A line is one printing
    in one zone, and the difference between the two is each line's plan standing:
-   to buy, on order, short, or not on the list. */
+   to buy, on order, short, extra, or not in the plan. */
 (function () {
   const $ = id => document.getElementById(id);
   const esc = DD.esc, money = DD.money, ctl = DD.ctable;
@@ -69,7 +69,7 @@
     return {
       ...l, zone: l.deck_zone, colors: arr(l.colors), set: (l.set_code || '').toUpperCase(), set_code: l.set_code || '',
       cn: l.collector_number ?? '', tcg: l.tcg_price == null ? (l.price ?? null) : +l.tcg_price,
-      ck: l.ck_price == null ? null : +l.ck_price, qty: l.quantity, owned: true, need: {}, offlist: false,
+      ck: l.ck_price == null ? null : +l.ck_price, qty: l.quantity, owned: true, need: {}, offlist: false, unplanned: false,
     };
   }
   // One line per printing and zone, counting its copies.
@@ -94,7 +94,7 @@
     let listed = CARDS;
     let off = plan.not_on_list.map(c => ({ ...c, id: c.copy_id, deck_zone: c.zone, quantity: 1 }));
     if (constructed) {
-      // Its cards are its copies; one past its line's quantity, or with no line, is off the list.
+      // Its cards are its copies; one past its line's quantity, or with no line, is drawn apart.
       const extra = new Set(plan.not_on_list.map(c => c.copy_id));
       const copies = CARDS.filter(c => c.id != null);
       const isOff = c => extra.has(c.id) || !lines.has(key(c, c.deck_zone));
@@ -119,7 +119,9 @@
       says.lacking = true;
       says.need = { tobuy: n.to_buy, ordered: n.ordered, short: n.short - n.ordered - n.to_buy };
     }
-    return rows.concat(byPrinting(off).map(c => ({ ...toRow(c), offlist: true })));
+    // Past what the plan asks for, or a card the plan never names.
+    const named = new Set(plan.lines.map(l => l.oracle_id));
+    return rows.concat(byPrinting(off).map(c => ({ ...toRow(c), offlist: true, unplanned: !named.has(c.oracle_id) })));
   }
 
   const needOf = c => Object.keys(NEED).find(k => c.need[k] > 0);
@@ -182,9 +184,11 @@
       `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${l}${c != null ? `<span class="num">${c}</span>` : ''}</button>`).join('');
     $('edit').textContent = S.edit ? 'Done' : 'Edit';
     $('edit').className = S.edit ? 'btn btn-primary' : 'btn';
-    const tobuy = ROWS.reduce((s, c) => s + (c.need.tobuy || 0), 0), off = ROWS.filter(c => c.offlist).reduce((s, c) => s + c.qty, 0);
-    $('banner').hidden = !tobuy && !off;
-    $('banner').innerHTML = `${tobuy ? `<span><b class="num">${tobuy}</b> cards of the plan to buy</span>` : ''}${off ? `<span><b class="num">${off}</b> held, not on the list</span>` : ''}
+    const tobuy = ROWS.reduce((s, c) => s + (c.need.tobuy || 0), 0);
+    const apart = unplanned => ROWS.filter(c => c.offlist && c.unplanned === unplanned).reduce((s, c) => s + c.qty, 0);
+    const over = apart(false), stray = apart(true);
+    $('banner').hidden = !tobuy && !over && !stray;
+    $('banner').innerHTML = `${tobuy ? `<span><b class="num">${tobuy}</b> cards of the plan to buy</span>` : ''}${over ? `<span><b class="num">${over}</b> extra</span>` : ''}${stray ? `<span><b class="num">${stray}</b> not in the plan</span>` : ''}
       ${tobuy ? `<button type="button" class="btn btn-primary" id="buy" aria-haspopup="menu">Buy ${tobuy} ▾</button>` : ''}`;
   }
 
@@ -206,7 +210,7 @@
       const t = raw.replace(/"/g, '');
       let m;
       if ((m = t.match(/^is:(tobuy|ordered|short)$/))) return c.need[m[1]] > 0;
-      if (t === 'is:offlist') return c.offlist;
+      if (t === 'is:extra') return c.offlist;
       if (t === 'is:held') return !needOf(c) && !c.offlist;
       if (t === 'is:foil') return c.finish === 'foil';
       if (t === 'is:etched') return c.finish === 'etched';
@@ -231,7 +235,7 @@
   // ── The list: the shared table, grouped, with the deck's own columns ──
   const editable = c => !c.cardOnly && !c.basicsRow && !(c.offlist && DECK.state !== 'constructed');
   const swappable = c => DECK.state !== 'constructed' && !c.offlist && !c.cardOnly && !c.basicsRow;
-  const standing = c => c.offlist ? '<span class="badge badge-warn">not on list</span>'
+  const standing = c => c.offlist ? `<span class="badge badge-warn">${c.unplanned ? 'not in the plan' : 'extra'}</span>`
     : Object.entries(NEED).filter(([k]) => c.need[k] > 0).map(([k, [label, cls]]) => `<span class="badge ${cls}">${c.need[k]} ${label}</span>`).join('');
   const qtyText = c => c.cardOnly ? '' : c.qty;
   const OWN_COLUMNS = {
@@ -293,7 +297,7 @@
     return out;
   }
   // The row's standing mark (components.css): to buy wins over on order; short alone has none.
-  const mark = c => c.offlist ? 'st-offlist' : c.need.tobuy > 0 ? 'st-missing' : c.need.ordered > 0 ? 'st-ordered' : '';
+  const mark = c => c.offlist ? 'st-extra' : c.need.tobuy > 0 ? 'st-missing' : c.need.ordered > 0 ? 'st-ordered' : '';
   const rowClass = c => [needOf(c) ? 'need' : '', mark(c), c.basicsRow ? `basics${S.basics ? ' open' : ''}` : ''].join(' ');
   function renderList(cards) {
     return ctl.render({ groups: groups(cards), cols: columns(), fit: FIT.get(ROWS) || FIT.set(ROWS, ctl.measure(ROWS, columns())).get(ROWS), sort: S.lsort, dir: S.ldir, tags, phoneCol: 'mana', phoneEnd: 'auto', rowClass });
@@ -404,7 +408,7 @@
   const reload = () => { details.clear(); return load(); };
 
   // The rows a step on c counts: its printing in its zone. A constructed deck counts copies,
-  // those off the list too though they are drawn apart; an idea or ready deck counts its plan.
+  // the extra ones too though they are drawn apart; an idea or ready deck counts its plan.
   const stepped = c => ROWS.filter(x => x.printing_id === c.printing_id && x.zone === c.zone && !x.cardOnly && editable(x));
   async function step(c, delta) {
     let count;

@@ -34,7 +34,7 @@
 .legend button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
 .legend b { color: var(--text); font-weight: var(--weight-strong); }
 .legend .m-held::before { background: var(--ok); } .legend .m-other::before { background: var(--other); }
-.legend .m-ordered::before { background: var(--accent); } .legend .m-missing::before { background: var(--danger); }
+.legend .m-ordered::before { background: var(--accent); } .legend .m-missing::before { background: var(--danger); } .legend .m-extra::before { background: var(--warn); }
 .legend .of { margin-left: auto; }
 /* Missing copies the collection already has free: one line under the bar, and the way to take them all. */
 .fillnote { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); max-width: 640px; margin-top: var(--space-3);
@@ -93,7 +93,7 @@
 .cube-sect .slot { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--tap); border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
 .cube-sect .slot .pr { font: var(--text-xs) var(--font-mono); }
 .cube-sect .slot .is { color: var(--text-muted); }
-.cube-sect .slot.st-other .is { color: var(--other); } .cube-sect .slot.st-ordered .is { color: var(--accent); } .cube-sect .slot.st-missing .is { color: var(--danger); }
+.cube-sect .slot.st-other .is { color: var(--other); } .cube-sect .slot.st-ordered .is { color: var(--accent); } .cube-sect .slot.st-missing .is { color: var(--danger); } .cube-sect .slot.st-extra .is { color: var(--warn); }
 .cube-sect .slot .do { display: flex; gap: var(--space-1); }
 @media (max-width: 599px) { .cube-sect .slot:has(.btn-primary) { grid-template-columns: 84px minmax(0, 1fr); padding: var(--space-2) 0; } .cube-sect .slot:has(.btn-primary) .do { grid-column: 1 / -1; } .cube-sect .slot .do .btn-primary { flex: 1; } }
 .cube-sect .stepper span { min-width: 3ch; }

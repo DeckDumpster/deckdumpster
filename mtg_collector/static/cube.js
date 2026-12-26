@@ -28,9 +28,9 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const colourOf = c => (/\bLand\b/.test(front(c)) ? 'L' : !c.colors.length ? 'C' : c.colors.length > 1 ? 'M' : c.colors[0]);
   const rarityRank = c => (RARITIES.includes(c.rarity) ? RARITIES.indexOf(c.rarity) : RARITIES.length);
   // Precedence: what needs attention first.
-  const STATES = ['missing', 'ordered', 'other', 'held'];
-  const STATE_LABEL = { missing: 'missing', ordered: 'on order', other: 'other printing', held: 'held' };
-  const STATE_BADGE = { missing: 'badge-danger-soft', ordered: 'badge-accent', other: 'badge-other', held: 'badge-ok' };
+  const STATES = ['missing', 'extra', 'ordered', 'other', 'held'];
+  const STATE_LABEL = { missing: 'missing', extra: 'extra', ordered: 'on order', other: 'other printing', held: 'held' };
+  const STATE_BADGE = { missing: 'badge-danger-soft', extra: 'badge-warn', ordered: 'badge-accent', other: 'badge-other', held: 'badge-ok' };
 
   const colourName = k => COLOURS.find(c => c[0] === k);
   const GROUPS = {
@@ -38,7 +38,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     type: { label: 'Type', key: typeOf, order: [...TYPES, 'Other'], name: t => (t === 'Sorcery' ? 'Sorceries' : t === 'Other' ? t : t + 's') },
     mv: { label: 'Mana value', key: c => String(Math.min(Math.floor(c.cmc || 0), 7)), order: ['0', '1', '2', '3', '4', '5', '6', '7'], name: k => (k === '7' ? 'MV 7+' : 'MV ' + k) },
     rarity: { label: 'Rarity', key: c => (RARITIES.includes(c.rarity) ? c.rarity : 'other'), order: [...RARITIES, 'other'], name: r => r[0].toUpperCase() + r.slice(1) },
-    status: { label: 'Status', key: c => c.top || 'extra', order: [...STATES, 'extra'], name: s => (s === 'extra' ? 'Not on the list' : STATE_LABEL[s][0].toUpperCase() + STATE_LABEL[s].slice(1)) },
+    status: { label: 'Status', key: c => c.top, order: STATES, name: s => STATE_LABEL[s][0].toUpperCase() + STATE_LABEL[s].slice(1) },
   };
   const byName = (a, b) => a.name.localeCompare(b.name);
   // key: the list's column for this sort and the way it runs.
@@ -81,7 +81,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const qs = p.toString();
     history.replaceState(null, '', qs ? `${location.pathname}?${qs}` : location.pathname);
   }
-  let CUBE, LINES = [], EXTRAS = [], ROWS = [], ALL = [], FIT = null, COLW = null, gridSize;
+  let CUBE, LINES = [], STRAYS = [], ROWS = [], ALL = [], FIT = null, COLW = null, gridSize;
 
   // A decklist has no room for steppers, so editing draws the list; a phone edits in the card sheet.
   const view = () => (S.edit && S.view === 'columns' && !phone.matches ? 'table' : S.view);
@@ -117,7 +117,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   /* ── Counting ──
      A line of qty q is filled by the q lowest copy ids among what the cube holds, held or
      on order; then by ordered copies nothing holds.  A held copy of another printing
-     than the line's (or, with none, another set than the rule's) is counted apart. */
+     than the line's (or, with none, another set than the rule's) is counted apart.
+     What the cube holds past q is extra: on top of the q, never one of them. */
   function count(line, rule) {
     const owned = new Set(line.held.map(c => c.copy_id));
     const filling = [...line.held, ...line.held_on_order]
@@ -127,7 +128,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const held = mine.length - otherCopies.length;
     const ordered = filling.length - mine.length
       + Math.min(line.counts.on_order, line.qty - filling.length);
-    return { states: { held, other: otherCopies.length, ordered, missing: line.qty - held - otherCopies.length - ordered }, otherCopies };
+    const extra = line.held.length + line.held_on_order.length - filling.length;
+    return { states: { held, other: otherCopies.length, ordered, extra, missing: line.qty - held - otherCopies.length - ordered }, otherCopies };
   }
 
   // A line or a loose copy, in the shape the shared parts take.
@@ -142,21 +144,23 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   function chip(c) {
     if (!c.top || c.top === 'held') return '';
     const n = c.states[c.top];
-    const label = c.top === 'other' ? 'other printing' : n === c.qty ? STATE_LABEL[c.top] : `${n} ${STATE_LABEL[c.top]}`;
-    const extra = STATES.filter(s => s !== c.top && s !== 'held' && c.states[s] > 0).length;
-    return `<span class="badge ${STATE_BADGE[c.top]}" title="${esc(c.top === 'other' ? heldAs(c) : stateText(c))}">${label}</span>${extra ? `<span class="more">+${extra}</span>` : ''}`;
+    const label = c.top === 'other' ? 'other printing' : n === c.qty && c.top !== 'extra' ? STATE_LABEL[c.top] : `${n} ${STATE_LABEL[c.top]}`;
+    const more = STATES.filter(s => s !== c.top && s !== 'held' && c.states[s] > 0).length;
+    return `<span class="badge ${STATE_BADGE[c.top]}" title="${esc(c.top === 'other' ? heldAs(c) : stateText(c))}">${label}</span>${more ? `<span class="more">+${more}</span>` : ''}`;
   }
-  const rowClass = c => [c.extra ? 'extra' : c.basicsRow ? `basics${S.basics ? ' open' : ''}` : 'line',
+  const rowClass = c => [c.stray ? 'stray st-extra' : c.basicsRow ? `basics${S.basics ? ' open' : ''}` : 'line',
     c.top && c.top !== 'held' ? `st-${c.top}` : '', c.top === 'missing' || c.top === 'ordered' ? 'dim' : ''].join(' ').trim();
 
   function take(cube) {
     CUBE = cube;
     LINES = cube.lines.map(l => {
       const n = count(l, cube.source_rule);
-      return { ...toRow(l), finish: DD.sharedFinish(l.held), extra: false, key: 'l:' + l.oracle_id, ...n, top: STATES.find(s => n.states[s] > 0) || 'held' };
+      return { ...toRow(l), finish: DD.sharedFinish(l.held), stray: false, key: 'l:' + l.oracle_id, ...n, over: n.states.extra ? l.qty + n.states.extra : 0, top: STATES.find(s => n.states[s] > 0) || 'held' };
     });
-    EXTRAS = cube.not_on_list.map(c => ({ ...toRow(c), extra: true, key: 'e:' + c.copy_id, qty: 1 }));
-    ALL = [...LINES, ...EXTRAS];
+    // A card with no line at all; a line's own extra copies are said on its row.
+    const listed = new Set(cube.lines.map(l => l.oracle_id));
+    STRAYS = cube.not_on_list.filter(c => !listed.has(c.oracle_id)).map(c => ({ ...toRow(c), stray: true, key: 'e:' + c.copy_id, qty: 1 }));
+    ALL = [...LINES, ...STRAYS];
     FIT = null;
   }
   async function load() {
@@ -189,6 +193,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   }
 
   const total = key => LINES.reduce((n, l) => n + l.states[key], 0);
+  // Every copy past what the cube calls for: a line's, and all of a card with no line.
+  const extras = () => total('extra') + STRAYS.length;
   const copies = () => LINES.reduce((n, l) => n + l.qty, 0);
   const buying = () => CUBE.buy_list.reduce((n, b) => n + b.qty, 0);
 
@@ -215,6 +221,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     $('legend').innerHTML = parts.map(([k, v, l]) => v
       ? `<button type="button" class="count m-${k}" data-term="is:${k}" aria-pressed="${S.q.trim() === 'is:' + k}" title="Search is:${k}"><b class="num">${v}</b> ${l}</button>`
       : `<span class="count m-${k} not-phone"><b class="num">0</b> ${l}</span>`).join('')
+      + (extras() ? `<button type="button" class="count m-extra" data-term="is:extra" aria-pressed="${S.q.trim() === 'is:extra'}" title="Search is:extra"><b class="num">${extras()}</b> extra</button>` : '')
       + `<span class="of not-phone">${n - total('missing')} of ${n} copies</span>`;
 
     const plan = planSwaps(), of = (...kinds) => plan.filter(p => kinds.includes(p.kind)).length;
@@ -238,7 +245,9 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   function hit(c, raw) {
     const t = raw.replace(/"/g, '');
     let m;
-    if ((m = t.match(/^(-?)is:(missing|ordered|other|held)$/))) return !c.extra && (c.states[m[2]] > 0) !== !!m[1];
+    if (t === 'is:extra') return !!c.stray || c.states.extra > 0;
+    if (t === '-is:extra') return !c.stray && !c.states.extra;
+    if ((m = t.match(/^(-?)is:(missing|ordered|other|held)$/))) return !c.stray && (c.states[m[2]] > 0) !== !!m[1];
     if ((m = t.match(/^c:([wubrgmcl]+)$/))) return m[1].includes(colourOf(c).toLowerCase());
     if ((m = t.match(/^t:(.+)/))) return (c.type_line || '').toLowerCase().includes(m[1]);
     if ((m = t.match(/^s:(.+)/))) return c.set_code === m[1];
@@ -249,7 +258,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   function visible() {
     const terms = S.q.trim().toLowerCase().match(/(?:[a-z-]+[:=])?"[^"]*"|\S+/g) || [];
     const found = list => list.filter(c => terms.every(t => hit(c, t)));
-    return { lines: found(LINES), extras: found(EXTRAS) };
+    return { lines: found(LINES), strays: found(STRAYS) };
   }
 
   // ── Toolbar ──
@@ -259,7 +268,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       `<button type="button" data-view="${k}" aria-pressed="${v === k}" aria-label="${l}" title="${l}">${icon}<span class="only-wide"> ${l}</span></button>`).join('');
     $('gridsize').hidden = v !== 'images';
     const found = S.q.trim() ? visible() : null;
-    $('tcount').innerHTML = found ? `<b class="num">${found.lines.length + found.extras.length}</b> of ${LINES.length}` : '';
+    $('tcount').innerHTML = found ? `<b class="num">${found.lines.length + found.strays.length}</b> of ${LINES.length}` : '';
   }
 
   // ── Cards ──
@@ -271,8 +280,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   };
 
   // The groups on screen, each with its rows; in one group, its basic lands fold into one row
-  // unless a search is narrowing the list. What the cube holds off its list comes last.
-  function sections({ lines, extras }) {
+  // unless a search is narrowing the list. The cards the cube holds but does not call for come last.
+  function sections({ lines, strays }) {
     const g = GROUPS[group()], by = new Map();
     for (const c of lines) {
       const k = g.key(c);
@@ -280,21 +289,25 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       by.get(k).push(c);
     }
     const out = g.order.filter(k => by.has(k)).map(k => ({ id: k, name: g.name(k), n: by.get(k).length, rows: sortRows(by.get(k)) }));
-    if (extras.length) out.push({ id: 'extra', name: 'Held, not on the list', n: extras.length, rows: sortRows(extras) });
+    if (strays.length) out.push({ id: 'stray', name: 'Not part of this cube', n: strays.length, rows: sortRows(strays) });
     return out;
   }
   function fold(rows) {
-    const basics = rows.filter(c => !c.extra && isBasic(c));
+    const basics = rows.filter(c => !c.stray && isBasic(c));
     if (!basics.length || S.q.trim()) return rows;
-    const n = basics.reduce((s, c) => s + c.qty, 0);
+    const n = basics.reduce((s, c) => s + c.qty, 0), extra = basics.reduce((s, c) => s + c.states.extra, 0);
     const row = { i: 'basics', basicsRow: true, peek: false, name: 'Basic lands', qty: n, type_line: [...new Set(basics.map(c => c.name))].join(', '),
-      mana_cost: '', cmc: '', colors: [], set: '', set_code: '', cn: '', tcg: null, ck: null, states: { held: 0 } };
+      mana_cost: '', cmc: '', colors: [], set: '', set_code: '', cn: '', tcg: null, ck: null, states: { held: 0, extra }, over: extra ? n + extra : 0 };
     return [...rows.filter(c => !basics.includes(c)), row, ...(S.basics ? basics.map(c => ({ ...c, sub: true })) : [])];
   }
 
+  // More held than wanted: 3/2, and how many extra after the name.
+  const overText = c => `${c.over}<span class="of">/${c.qty}</span>`;
+  const extraOf = c => c.states?.extra || 0;
   const compactRow = c => DD.cols.row(c, {
     cls: [rowClass(c), c.sub ? 'sub' : ''].join(' ').trim(),
     title: c.basicsRow ? c.type_line : title(c),
+    qty: c.over ? overText(c) : c.qty, extra: extraOf(c),
   });
   const icon = k => {
     const colour = colourName(k);
@@ -313,6 +326,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   function layoutCompact() {
     const el = document.querySelector('#cards .colcards');
     if (!el) return;
+    document.documentElement.style.setProperty('--crow-qty', LINES.some(c => c.over) ? '26px' : '18px');
     COLW ??= DD.cols.measure(ROWS.map(c => compactRow(c)).join(''));
     // The chips are a jump index, shown only when the flow is down to one column.
     $('colchips').hidden = DD.cols.layout(el, $('cards'), COLW) > 1 || el.querySelectorAll('h2').length < 2;
@@ -320,12 +334,12 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
 
   // ── The list: the shared table, grouped, with the cube's own columns ──
   const stepper = c => `<span class="stepper"><button type="button" data-step="-1" aria-label="One fewer ${esc(c.name)}">−</button><span class="num">${c.qty}</span><button type="button" data-step="1" aria-label="One more ${esc(c.name)}">+</button></span>`;
-  const editable = c => !c.extra && !c.basicsRow;
+  const editable = c => !c.stray && !c.basicsRow;
   // A card with no printing has no set, number or price to show or to link.
   const printed = key => (c, o) => (c.set_code ? ctl.COLUMNS[key].cell(c, o) : key === 'price' ? '—' : '');
   const OWN_COLUMNS = {
-    // A line only partly filled says so here: held/qty. The words are in the card sheet.
-    qty: { label: 'In cube', w: '56px', cell: c => (!c.extra && !c.basicsRow && c.states.held > 0 && c.states.held < c.qty
+    // A line only partly filled, or past its quantity, says so here: held/qty. The words are in the card sheet.
+    qty: { label: 'In cube', w: '56px', cell: c => (c.over ? `<span class="num">${overText(c)}</span>` : !c.stray && !c.basicsRow && c.states.held > 0 && c.states.held < c.qty
       ? `<span class="num">${c.states.held}<span class="of">/${c.qty}</span></span>` : `<span class="num">${c.qty}</span>`) },
     step: { label: 'In cube', w: '92px', nosort: true, cell: c => (editable(c) ? stepper(c) : `<span class="num">${c.qty}</span>`) },
     set: { cell: printed('set') }, cn: { cell: printed('cn') }, price: { cell: printed('price') },
@@ -339,10 +353,10 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const editing = S.edit && !phone.matches;
     const cols = ctl.resolve([editing ? 'step' : 'qty', 'name', 'type', 'mana',
       ...(editing ? ['printing'] : ['set', 'cn']), 'price', ...(editing ? ['cut'] : [])], OWN_COLUMNS);
-    return ctl.render({ groups: sections(found).map(s => ({ ...s, rows: fold(s.rows) })), cols, fit: (FIT ??= ctl.measure(ALL, cols)), sort: S.lsort, dir: S.ldir, rowClass });
+    return ctl.render({ groups: sections(found).map(s => ({ ...s, rows: fold(s.rows) })), cols, fit: (FIT ??= ctl.measure(ALL, cols)), sort: S.lsort, dir: S.ldir, rowClass, tags: c => DD.extraMark(extraOf(c)) });
   }
 
-  const tile = c => `<div class="tile ${rowClass(c)}" tabindex="0" data-i="${c.i}" data-key="${esc(c.key)}" title="${esc(title(c))}">${DD.frame(c)}${DD.count(c.qty)}${
+  const tile = c => `<div class="tile ${rowClass(c)}" tabindex="0" data-i="${c.i}" data-key="${esc(c.key)}" title="${esc(title(c))}">${DD.frame(c)}${c.over ? DD.count(c.over, '', c.qty) : DD.count(c.qty)}${
     chip(c) ? `<span class="stchip">${chip(c).replace(/<span class="more">.*<\/span>/, '')}</span>` : ''}</div>`;
   function renderImages(found) {
     return `<div class="tiles-wrap">${sections(found).map(s => {
@@ -354,10 +368,10 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   }
 
   function renderCards() {
-    const found = visible(), v = view(), any = found.lines.length + found.extras.length;
+    const found = visible(), v = view(), any = found.lines.length + found.strays.length;
     $('colchips').hidden = true;
     $('cards').dataset.view = v;
-    $('cards').innerHTML = !(LINES.length + EXTRAS.length) ? '<div class="empty"><p>No cards yet.</p><button type="button" class="btn" data-add>Add a card</button></div>'
+    $('cards').innerHTML = !(LINES.length + STRAYS.length) ? '<div class="empty"><p>No cards yet.</p><button type="button" class="btn" data-add>Add a card</button></div>'
       : !any ? `<div class="empty"><p>No cards match <b>${esc(S.q.trim())}</b>.</p><button type="button" class="btn" data-reset>Clear search</button></div>`
       : v === 'columns' ? renderCompact(found) : v === 'images' ? renderImages(found) : renderList(found);
     // The jump strip: in Compact only while its columns fold to one, since side by side the groups
@@ -396,7 +410,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
 
   function render() {
     if (S.tab === 'packs' && !CUBE.packs.length) S.tab = 'cards';
-    ROWS = [...LINES, ...EXTRAS];
+    ROWS = [...LINES, ...STRAYS];
     ROWS.forEach((c, i) => { c.i = i; });
     renderHead();
     renderToolbar();
@@ -435,15 +449,17 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const freeOf = line => [...line.free].sort((a, b) => isOther(line, a, CUBE.source_rule) - isOther(line, b, CUBE.source_rule)
     || (a.finish !== 'nonfoil') - (b.finish !== 'nonfoil') || a.copy_id - b.copy_id);
 
-  // The places a line has, what needs attention first: a gap, a copy on order, another printing,
+  // The places a line has, what needs attention first: a gap, a copy past its number, one on order, another printing,
   // then what is settled. A copy in a pack is the pack's to change.
   function slotsOf(line) {
     const rule = CUBE.source_rule;
     const owned = new Set(line.held.map(c => c.copy_id));
     const filling = [...line.held, ...line.held_on_order].sort((a, b) => a.copy_id - b.copy_id).slice(0, line.qty);
+    const past = [...line.held, ...line.held_on_order].filter(c => !filling.includes(c));
     const loose = line.on_order.slice(0, line.qty - filling.length);
     const slots = [
       ...filling.map(c => ({ copy: c, held: true, state: !owned.has(c.copy_id) ? 'ordered' : isOther(line, c, rule) ? 'other' : 'held' })),
+      ...past.map(c => ({ copy: c, held: true, state: 'extra' })),
       ...loose.map(c => ({ copy: c, held: false, state: 'ordered' })),
       ...Array.from({ length: line.qty - filling.length - loose.length }, () => ({ copy: null, held: false, state: 'missing' })),
     ];
@@ -471,7 +487,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   // How many copies stand in each state once these swaps are made, by the page's own count.
   function totalsAfter(swaps) {
     const out = new Set(swaps.map(s => s.out)), into = new Set(swaps.map(s => s.in));
-    const stays = c => !out.has(c.copy_id), sum = { held: 0, other: 0, ordered: 0, missing: 0 };
+    const stays = c => !out.has(c.copy_id), sum = { held: 0, other: 0, ordered: 0, extra: 0, missing: 0 };
     for (const line of LINES) {
       const onOrder = line.held_on_order.filter(stays);
       const { states } = count({ ...line, held: [...line.held.filter(stays), ...line.free.filter(c => into.has(c.copy_id))], held_on_order: onOrder,
@@ -557,7 +573,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const samePrinting = (a, b) => a.set_code === b.set_code && String(a.cn) === String(b.cn);
   // The printings the sheet can switch between for a line: each other one held, then the one it asks for.
   function printingsFor(c) {
-    if (c.extra || !c.set_code) return [];
+    if (c.stray || !c.set_code) return [];
     const wanted = { set_code: c.set_code, cn: c.cn, label: 'Wanted' };
     const held = c.otherCopies.map(x => ({ set_code: x.set_code, cn: x.collector_number, label: 'Held' }))
       .filter((x, i, all) => all.findIndex(y => samePrinting(x, y)) === i);
@@ -568,7 +584,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const freePrintings = c => freeOf(c).filter((f, i, all) => all.findIndex(x => x.printing_id === f.printing_id) === i);
   // One row for each place the line has: what fills it, and the one move that betters it.
   // Naming the copy that comes in lets the button say what to do with the cards in hand.
-  const SLOT = { held: 'Held', other: 'Other printing', ordered: 'On order', missing: 'Missing' };
+  const SLOT = { extra: 'Extra', held: 'Held', other: 'Other printing', ordered: 'On order', missing: 'Missing' };
   function slotRows(c) {
     const printings = freePrintings(c), best = printings.find(f => !isOther(c, f, CUBE.source_rule));
     const btn = (name, label, cls) => `<button type="button" class="btn ${cls}" data-act="${name}">${label}</button>`;
@@ -577,7 +593,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       let go = '';
       if (state === 'missing' && printings.length > 1) go = btn('pick', 'Assign ▾', 'btn-primary');
       else if (state === 'missing' && printings.length) go = btn(`swap::${printings[0].copy_id}`, `Assign ${esc(printingName(printings[0]))}`, 'btn-primary');
-      else if (state !== 'held' && state !== 'missing' && best && !fixed) go = btn(`swap:${out}:${best.copy_id}`, best.printing_id === copy.printing_id ? 'Use the one you own' : `Swap for ${esc(printingName(best))}`, 'btn-primary');
+      else if ((state === 'ordered' || state === 'other') && best && !fixed) go = btn(`swap:${out}:${best.copy_id}`, best.printing_id === copy.printing_id ? 'Use the one you own' : `Swap for ${esc(printingName(best))}`, 'btn-primary');
       const order = copy?.order_id ? ` · <a href="/orders/${copy.order_id}">#${copy.order_id}</a>` : '';
       return `<div class="slot st-${state}"><span class="pr">${copy ? esc(printingName(copy)) : '—'}</span><span class="is">${SLOT[state]}${order}</span>
         <span class="do">${go}${held && !fixed ? btn(`swap:${out}:`, 'Release', 'btn-ghost') : ''}</span></div>`;
@@ -594,12 +610,12 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         `<button type="button" data-act="show:${esc(x.set_code)}:${esc(x.cn)}" aria-pressed="${samePrinting(x, shown)}">${x.label}: ${esc(x.set_code.toUpperCase())} #${esc(x.cn)}</button>`).join('')}</span>`
       : esc(preferred(c));
     const act = (name, label, cls = '') => `<button type="button" class="btn${cls}" data-act="${name}">${label}</button>`;
-    const buttons = c.extra ? (c.pack_id ? '' : act(`swap:${c.copy_id}:`, 'Release'))
+    const buttons = c.stray ? (c.pack_id ? '' : act(`swap:${c.copy_id}:`, 'Release'))
       : (S.edit ? `<span class="stepper"><button type="button" data-act="qty-dec" aria-label="One fewer">−</button><span class="num">${c.qty}</span><button type="button" data-act="qty-inc" aria-label="One more">+</button></span>
           ${act('printing', `${esc(preferred(c))} ▾`)}${act('cut', 'Cut', ' btn-danger')}` : '');
     return `<section class="sect cube-sect"><div class="sect-head"><h2>In this cube</h2></div>
-      <dl class="facts">${c.extra ? '' : `<dt>Quantity</dt><dd class="num">${c.qty}</dd>`}${c.extra ? '<dt>Status</dt><dd>Held, not on the list</dd>' : `<dt>Printing</dt><dd>${printing}</dd>`}<dt>Price</dt><dd class="num">${price}</dd></dl>
-      ${c.extra ? '' : `<div class="slots">${slotRows(c)}</div>`}
+      <dl class="facts">${c.stray ? '' : `<dt>Quantity</dt><dd class="num">${c.qty}</dd>`}${c.stray || c.over ? `<dt>Status</dt><dd>${c.stray ? 'Not part of this cube' : `${c.states.extra} extra`}</dd>` : ''}${c.stray ? '' : `<dt>Printing</dt><dd>${printing}</dd>`}<dt>Price</dt><dd class="num">${price}</dd></dl>
+      ${c.stray ? '' : `<div class="slots">${slotRows(c)}</div>`}
       ${buttons ? `<div class="buyrow">${buttons}</div>` : ''}</section>`;
   }
   // The sheet shows the card you hold: a line held only in another printing opens on that printing,
@@ -610,7 +626,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const shown = show || (choices.length && !row.states.held ? choices[0] : own);
     const asked = samePrinting(shown, own);
     const key = row.key;
-    const current = () => [...LINES, ...EXTRAS].find(c => c.key === key);
+    const current = () => [...LINES, ...STRAYS].find(c => c.key === key);
     // What the cube says of the card; another printing's rarity, image and price are read.
     const card = asked
       ? { name: row.name, type_line: row.type_line, mana_cost: row.mana_cost, cmc: row.cmc, rarity: row.rarity,
@@ -637,7 +653,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       }
       if (name.startsWith('swap:')) {
         const [out, into] = name.split(':').slice(1).map(x => (x ? +x : null));
-        const all = c.extra ? [c] : [...c.held, ...c.held_on_order, ...c.free], named = id => printingName(all.find(x => x.copy_id === id));
+        const all = c.stray ? [c] : [...c.held, ...c.held_on_order, ...c.free], named = id => printingName(all.find(x => x.copy_id === id));
         return swap([{ in: into, out }], into ? `${out ? 'Swapped in' : 'Assigned'} ${named(into)}` : `Released ${named(out)}`);
       }
       if (name === 'cut') await cut(c);
