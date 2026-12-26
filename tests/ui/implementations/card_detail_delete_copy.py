@@ -12,6 +12,7 @@ def steps(harness):
     harness.wait_for_visible(".copypanel")
     harness.click_by_selector('.copypanel [data-do="more"]')
     harness.click_by_selector('.popover button:has-text("Delete copy")')
+    harness.click_by_selector(".sheet-form button[type=submit]")
     harness.wait_for_hidden(".sheet")
     harness.wait_for_hidden(".copyrow")
     harness.screenshot("final_state")

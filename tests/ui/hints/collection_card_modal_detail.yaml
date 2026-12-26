@@ -3,7 +3,7 @@ involves:
   - "card grid #vgrid .tile elements"
   - "card modal overlay .cardsheet"
   - "card modal .cardsheet"
-  - "Escape closes the card sheet"
+  - "Escape closes the card modal"
 fixture_data: {}
 notes: >
   Navigate to /collection. Wait for #vgrid .tile. Click the first

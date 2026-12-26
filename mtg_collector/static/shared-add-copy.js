@@ -83,6 +83,41 @@ async function removeNewestCopy(printingId, finish) {
   }
 }
 
+/* The card modal's place on a page whose cards carry `owned`, [{finish, qty}]: this printing's
+   copies, and a stepper for each finish it comes in.
+   cond() the condition a new copy gets; error() why the last step failed, or nothing;
+   step(finish, delta) makes one; marks and more are html, act(name) runs a button in more. */
+function finishPlace(card, {cond, error, step, marks = '', more = () => '', act = () => {}}) {
+  const label = f => ({nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched'})[f] || f;
+  const stepper = ({finish, qty}) => `<span>${esc(label(finish))} <span class="stepper"><button type="button" data-act="drop-${esc(finish)}" aria-label="One fewer ${esc(finish)}"${qty ? '' : ' disabled'}>−</button><span class="num" data-count="${esc(finish)}">${qty}</span><button type="button" data-act="take-${esc(finish)}" aria-label="One more ${esc(finish)}">+</button></span></span>`;
+  return {
+    title: 'Your copies',
+    copies: all => all.filter(c => c.printing_id === card.printing_id).map(copy => ({copy})),
+    stats: rows => `${rows.length ? `<b>${rows.length}</b>` : ''}${marks}`,
+    controls: () => `${card.owned.map(stepper).join('')}<span>added in ${esc(cond())}</span>${more()}${error() ? `<span class="err" role="alert">${esc(error())}</span>` : ''}`,
+    act: (name, copy, button, write) => {
+      const [, verb, finish] = name.match(/^(take|drop)-(.+)$/) || [];
+      return verb ? write(() => step(finish, verb === 'take' ? 1 : -1)) : act(name);
+    },
+  };
+}
+
+/* What the store now holds of a card, after a write in its modal: each of the page's cards is
+   given its printing's copies, and `added` ("printing|finish" -> copies this visit added) counts
+   the ids in visitIds that are still there. */
+async function recountCopies(card, cards, {added, visitIds}, hold = (c, change) => change()) {
+  const {printings} = await DD.fetchJson(`/api/card/page?set=${encodeURIComponent(card.set_code)}&cn=${encodeURIComponent(card.cn ?? card.collector_number)}`, undefined, 'your copies');
+  const held = new Map(printings.map(p => [p.printing_id, p.copies.filter(c => c.status === 'owned')]));
+  for (const c of cards) {
+    const copies = held.get(c.printing_id);
+    if (copies) hold(c, () => { for (const o of c.owned) o.qty = copies.filter(x => x.finish === o.finish).length; });
+  }
+  for (const key of added.keys()) {
+    const [printing, finish] = key.split('|');
+    if (held.has(printing)) added.set(key, held.get(printing).filter(x => x.finish === finish && visitIds.has(x.id)).length);
+  }
+}
+
 /* Open the add form for `card` in `container`, or close it if it is open.
    card needs printing_id and finishes; onAdded(result, body) runs after a
    success, with what the server answered and what was posted. */

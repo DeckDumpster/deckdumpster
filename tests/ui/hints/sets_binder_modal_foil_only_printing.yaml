@@ -1,7 +1,7 @@
 start_page: "/sets/spg?q=Mana%20Crypt"
 involves:
   - "search #q, narrowed by cn:17a and cn:17"
-  - "card art .bt .art and the card sheet .cardsheet"
+  - "card art .bt .art and the card modal .cardsheet"
   - "one stepper per finish, its count [data-count]"
   - "the foil-kind tag on the tile, .bt .tr .tag"
 fixture_data:

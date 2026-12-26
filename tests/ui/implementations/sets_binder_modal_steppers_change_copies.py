@@ -6,8 +6,8 @@ once, and checks the count, the tile behind the sheet, and the header meter
 after each step.
 """
 
-NONFOIL_PLUS = '.cardsheet [data-step="1"][data-fin="nonfoil"]'
-NONFOIL_MINUS = '.cardsheet [data-step="-1"][data-fin="nonfoil"]'
+NONFOIL_PLUS = '.cardsheet [data-act="take-nonfoil"]'
+NONFOIL_MINUS = '.cardsheet [data-act="drop-nonfoil"]'
 NONFOIL_COUNT = '.cardsheet [data-count="nonfoil"]'
 METER = ".meters .progress:last-child .num"
 
@@ -47,7 +47,7 @@ def steps(harness):
 
     # Nothing to take away yet, so neither minus is live.
     disabled = harness.page.eval_on_selector_all(
-        '.cardsheet [data-step="-1"]', "els => els.map(e => e.disabled)")
+        '.cardsheet [data-act^="drop-"]', "els => els.map(e => e.disabled)")
     assert disabled == [True, True], f"A minus was live on an empty pocket: {disabled}"
 
     # First +: fills the pocket, so the meter moves by one printing.
@@ -72,7 +72,7 @@ def steps(harness):
     harness.click_by_selector(NONFOIL_MINUS)
     _until_count(harness, 1)
     assert _meter(harness) == "2 / 165", "Removing one of two copies emptied the pocket"
-    harness.assert_element_count(".addrows .err", 0)
+    harness.assert_element_count(".placebar .err", 0)
 
     label, cls = _pip(harness)
     assert label == "N", f"Tile pip reads {label!r}, expected no count at one copy"

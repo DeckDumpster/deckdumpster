@@ -23,6 +23,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.tenancy.apikey import NO_KEY_MESSAGE
+from tests.card_page_answer import card_page
 from tests.legacy_handler import BoundCrackPackHandler
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
@@ -91,8 +92,8 @@ def _fulfill(route):
         out = CARD
     elif path == "/api/card/page":
         printing = {**CARD, "finishes": json.loads(CARD["finishes"]), "tcg_price": None, "ck_price": None,
-                    "copies": [{**COPY, "status_history": [], "value": None}]}
-        out = {"card": CARD, "printing_id": "p-bolt", "printings": [printing], "cubes": []}
+                    "flavor_text": DETAIL["flavor_text"], "copies": [{**COPY, "status_history": [], "value": None}]}
+        out = {"card": {**CARD, "oracle_text": DETAIL["oracle_text"]}, "printing_id": "p-bolt", "printings": [printing], "cubes": []}
     elif path == "/api/card/p-bolt":
         out = {**CARD, **DETAIL}
     elif path.startswith("/api/price-history/"):
@@ -164,15 +165,15 @@ def _open_card(page, i=0):
 
 
 def _open_copy(page, copy=5, row=0):
-    """The copy sheet of one copy under "Your copies"."""
+    """The panel of one copy under "Your copies"."""
     _open_card(page, row)
-    page.locator(f'.copyrow[data-c="{copy}"] .cond').click()
+    page.locator(f'.copyline[data-c="{copy}"] .cond').click()
     page.locator(".copypanel").wait_for()
 
 
 def _copy_menu(page, button):
     """Open the copy sheet's menu under `button` and return its items."""
-    page.locator(f'.copypanel [data-act="{button}"]').click()
+    page.locator(f'.copypanel [data-do="{button}"]').click()
     items = page.locator('[role="menu"] [role="menuitem"]')
     items.first.wait_for()
     return items
@@ -183,17 +184,13 @@ def _serve_json(page, pattern, body):
         status=200, content_type="application/json", body=json.dumps(body)))
 
 
-def _copy_is(page, **change):
-    _serve_json(page, "**/api/collection/copies?*", [{**COPY, **change}])
+def _dispose_form(page):
+    """The form that asks for a price or a note before a copy's status changes."""
+    return page.locator(".sheet-form").last
 
 
-def _dispose(page, label):
-    _copy_menu(page, "status").filter(has_text=label).click()
-    page.locator(".dispose-btn").click()
-
-
-#: What the card sheet reads once it is open, and what each part says until its read is in.
-READS = {"card": "**/api/card/p-bolt", "copies": "**/api/collection/copies?*", "prices": "**/api/price-history/**"}
+#: What the card modal reads once it is open.
+READS = {"card": "**/api/card/page?*", "prices": "**/api/price-history/**"}
 
 
 def _hold_reads(page, *parts):
@@ -208,36 +205,31 @@ def _hold_reads(page, *parts):
     return held
 
 
-def test_the_card_sheet_opens_before_any_of_its_reads_is_in_and_fills_as_they_come(page):
+def test_the_modal_opens_before_any_of_its_reads_is_in_and_keeps_its_shape_as_they_come(page):
     held = _hold_reads(page, *READS)
     sheet = page.locator(".sheet")
 
     _open_card(page)
     expect(sheet.locator("h2").first).to_have_text("Lightning Bolt")
     expect(sheet.locator(".side img")).to_have_attribute("src", CARD["image_uri"])
-    expect(sheet.locator("[role=status]")).to_have_count(3)
-    # Nothing is said of the card or its copies that is not known yet.
-    expect(sheet.get_by_text("You have no copy")).to_have_count(0)
-    expect(sheet.locator('[data-act="add-one"], [data-act="buy"]')).to_have_count(0)
-
-    held["copies"][0].fallback()
-    expect(sheet.locator(".copyrow")).to_have_count(1)
     expect(sheet.locator("[role=status]")).to_have_count(2)
+    # Nothing is said of your copies that is not known yet, and none can be added.
+    expect(sheet.get_by_text("You have no copy")).to_have_count(0)
+    expect(sheet.locator('[data-act="add-one"]')).to_have_count(0)
+
     held["card"][0].fallback()
+    expect(sheet.locator(".copyline[data-c]")).to_have_count(1)
     expect(sheet.locator(".rules")).to_have_text(DETAIL["oracle_text"])
     expect(sheet.locator(".flavor")).to_have_text(DETAIL["flavor_text"])
     expect(sheet.locator('[data-act="add-one"]')).to_be_visible()
+    expect(sheet.locator("[role=status]")).to_have_count(1)
     held["prices"][0].fallback()
     expect(sheet.locator("[role=status]")).to_have_count(0)
     expect(sheet.locator("[role=alert]")).to_have_count(0)
 
 
-@pytest.mark.parametrize("part,says", [
-    ("card", "Couldn't load this card (server error)"),
-    ("copies", "Couldn't load your copies (server error)"),
-    ("prices", "Couldn't load its prices (server error)"),
-])
-def test_a_read_that_answers_500_says_so_in_its_part_of_the_sheet_and_can_be_tried_again(page, part, says):
+@pytest.mark.parametrize("part", list(READS))
+def test_a_read_that_answers_500_says_so_in_its_part_of_the_modal_and_can_be_tried_again(page, part):
     asked = []
 
     def broken_once(route):
@@ -251,12 +243,12 @@ def test_a_read_that_answers_500_says_so_in_its_part_of_the_sheet_and_can_be_tri
     _open_card(page)
 
     alert = page.locator(".sheet [role=alert]")
-    expect(alert.locator("span")).to_have_text(says)
+    expect(alert.locator("span")).to_have_text("Couldn't load this card (server error)")
     alert.get_by_role("button", name="Try again").click()
     expect(page.locator(".sheet [role=alert], .sheet [role=status]")).to_have_count(0)
     assert len(asked) == 2
     expect(page.locator(".sheet .rules")).to_have_text(DETAIL["oracle_text"])
-    expect(page.locator(".sheet .copyrow")).to_have_count(1)
+    expect(page.locator(".sheet .copyline[data-c]")).to_have_count(1)
 
 
 def test_a_double_click_on_a_card_opens_its_sheet_and_does_nothing_in_it(page):
@@ -275,28 +267,33 @@ def test_a_read_that_comes_in_late_leaves_what_is_being_typed(page):
     held = _hold_reads(page, "prices")
     page.goto("https://collection.test/orders/1")
     page.locator(".ctable .trow .nm").click()
-    paid = page.locator('.sheet [data-ed="purchase_price"]')
+    paid = page.locator('.sheet [data-edit="purchase_price"]')
     paid.click()
     page.keyboard.type("12")
 
     held["prices"][0].fallback()
-    expect(page.locator(".sheet [role=status]")).to_have_count(0)
+    page.wait_for_timeout(200)
     page.keyboard.type("5")
-
     expect(paid).to_have_value("125")
 
+    paid.press("Tab")  # once the field is left, what came in is drawn
+    expect(page.locator(".sheet [role=status]")).to_have_count(0)
 
-def test_opening_a_collection_card_shows_the_card_sheet_and_a_copy_opens_the_copy_sheet(page):
+
+def test_opening_a_collection_card_shows_the_modal_and_a_copy_opens_its_panel(page):
     _open_card(page)
 
     sheet = page.locator(".sheet")
     assert sheet.count() == 1
     expect(sheet.locator('a[title="Search s:m10"]').first).to_be_visible()
-    expect(sheet.locator('[data-act="want-one"]')).to_be_visible()
-    expect(sheet.locator('[data-act="add-one"]').first).to_be_visible()
-    sheet.locator('.copyrow[data-c="5"] .cond').click()
-    for act in ("status", "copymore", "move"):
-        expect(page.locator(f'.copypanel [data-act="{act}"]')).to_be_visible()
+    expect(sheet.locator('[data-act="want"]')).to_be_visible()
+    expect(sheet.locator('[data-act="add-one"]')).to_be_visible()
+    # The collection is not a place a copy is in: there is one group, and no "other" copies.
+    expect(sheet.locator(".rest h2")).to_have_text("Your copies")
+    expect(sheet.locator(".here")).to_have_count(0)
+    sheet.locator('.copyline[data-c="5"] .cond').click()
+    for step in ("status", "more", "place"):
+        expect(page.locator(f'.copypanel [data-do="{step}"]')).to_be_visible()
 
 
 def test_escape_and_the_backdrop_each_close_the_card_sheet(page):
@@ -327,7 +324,7 @@ def test_a_sold_copy_offers_going_back_to_owned_in_the_copy_sheet(page, monkeypa
 
     assert _copy_menu(page, "status").all_inner_texts() == ["Back to owned"]
     page.keyboard.press("Escape")
-    assert "Delete copy…" not in _copy_menu(page, "copymore").all_inner_texts()
+    assert "Delete copy…" not in _copy_menu(page, "more").all_inner_texts()
 
 
 def test_the_copy_sheet_offers_exactly_what_the_server_says_a_copy_may_become(page, monkeypatch):
@@ -363,23 +360,25 @@ def test_card_detail_offers_a_removed_copy_back_and_shows_the_servers_refusal(pa
     expect(page.locator(".toast")).to_have_text(refusal)
 
 
-def test_the_card_sheets_copy_row_names_a_sold_copys_status(page, monkeypatch):
+def test_a_sold_copy_is_listed_as_sold_and_not_counted(page, monkeypatch):
     monkeypatch.setitem(COPY, "status", "sold")
     monkeypatch.setitem(COPY, "allowed_statuses", ["owned"])
     _open_card(page)
 
-    assert "sold" in page.locator('.copyrow[data-c="5"]').inner_text().lower()
+    expect(page.locator('.copyline[data-c="5"] .where')).to_have_text("Sold")
+    expect(page.locator(".rest .stats")).to_have_text("none now")
 
 
 def test_removing_a_held_card_from_an_order_shows_the_servers_refusal(page):
     refusal = "copy 5 is held by cube 'Keeper' (id 1); release it from the cube first"
     page.route("**/api/collection/5*", lambda route: route.fulfill(
         status=400, content_type="application/json", body=json.dumps({"error": refusal})))
-    page.on("dialog", lambda dialog: dialog.accept())
     page.goto("https://collection.test/orders/1")
     page.locator(".ctable .trow .nm").click()
 
-    page.locator(".sheet button", has_text="Remove from order").click()
+    page.locator('.sheet [data-do="more"]').click()
+    page.get_by_role("menuitem", name="Delete copy…").click()
+    _answer(page, "Delete")
 
     expect(page.locator(".toast")).to_have_text(refusal)
     expect(page.locator(".ctable .trow")).to_have_count(1)
@@ -401,12 +400,9 @@ def test_a_cube_held_copy_names_its_cube_and_offers_release_instead_of_a_deck(pa
 
     page.route("**/api/cubes/7/release", release)
     _open_copy(page)
-    assert page.locator(".copypanel a[data-go]").inner_text() == "Vintage <Cube>"
-    page.locator('.copypanel [data-act="move"]').click()
-
-    assert page.locator(".copy-add-to-deck, .copy-add-to-binder, .copy-add-to-box").count() == 0
+    assert page.locator('.copypanel .pfacts a[href="/cubes/7"]').inner_text() == "Vintage <Cube>"
     with page.expect_response("**/api/cubes/7/release"):
-        page.locator(".copy-release-cube").click()
+        page.locator(".copypanel").get_by_role("button", name="Release from cube").click()
     assert posts == [("https://collection.test/api/cubes/7/release", {"copy_ids": [5]})]
 
 
@@ -421,7 +417,7 @@ def test_card_detail_names_the_holding_cube_and_releases_from_it(page, monkeypat
     page.route("**/api/cubes/7/release", release)
     sheet = _open_detail_copy(page)
 
-    assert sheet.locator(".pfacts a[data-go]").inner_text() == "Vintage <Cube>"
+    assert sheet.locator('.pfacts a[href="/cubes/7"]').inner_text() == "Vintage <Cube>"
     with page.expect_response("**/api/cubes/7/release"):
         sheet.get_by_role("button", name="Release from cube").click()
     assert posts == [{"copy_ids": [5]}]
@@ -594,6 +590,7 @@ def _capture_adds(page):
 
 
 def _open_add_form(page, where):
+    """The add form, one and the same from both."""
     if where == "card detail":
         page.goto("https://collection.test/card/m10/146")
         page.locator("#add").click()
@@ -601,7 +598,8 @@ def _open_add_form(page, where):
         # The rows were fetched before the test set the card's finishes.
         page.reload()
         _open_card(page)
-        page.locator('.sheet [data-act="add-one"]').last.click()
+        page.locator('.sheet [data-act="add-one"]').click()
+    return page.locator(".sheet-form")
 
 
 ADD_FORMS = ["card detail", "collection"]
@@ -611,14 +609,14 @@ ADD_FORMS = ["card detail", "collection"]
 def test_an_add_posts_the_finish_condition_and_quantity_chosen(page, monkeypatch, where):
     monkeypatch.setitem(CARD, "finishes", '["nonfoil", "foil"]')
     posted = _capture_adds(page)
-    _open_add_form(page, where)
+    form = _open_add_form(page, where)
 
-    assert page.locator("#add-finish").input_value() == ""
-    page.locator("#add-finish").select_option("foil")
-    page.locator("#add-condition").select_option("Lightly Played")
-    page.locator("#add-qty").fill("2")
-    page.locator("#add-confirm-btn").click()
-    page.wait_for_selector(".add-collection-form", state="detached")
+    assert form.locator("[name=finish]").input_value() == ""  # two finishes: neither is assumed
+    form.locator("[name=finish]").select_option("foil")
+    form.locator("[name=condition]").select_option("Lightly Played")
+    form.locator("[name=qty]").fill("2")
+    with page.expect_response(lambda r: r.request.method == "POST"):
+        form.get_by_role("button", name="Add", exact=True).click()
 
     (body,) = posted
     assert (body["finish"], body["condition"], body["qty"]) == ("foil", "Lightly Played", 2)
@@ -628,10 +626,10 @@ def test_an_add_posts_the_finish_condition_and_quantity_chosen(page, monkeypatch
 def test_a_one_finish_printing_is_preselected_with_near_mint(page, monkeypatch, where):
     monkeypatch.setitem(CARD, "finishes", '["etched"]')
     posted = _capture_adds(page)
-    _open_add_form(page, where)
+    form = _open_add_form(page, where)
 
-    page.locator("#add-confirm-btn").click()
-    page.wait_for_selector(".add-collection-form", state="detached")
+    with page.expect_response(lambda r: r.request.method == "POST"):
+        form.get_by_role("button", name="Add", exact=True).click()
 
     (body,) = posted
     assert (body["finish"], body["condition"], body["qty"]) == ("etched", "Near Mint", 1)
@@ -644,10 +642,14 @@ def test_an_add_takes_every_wishlist_entry_it_fulfilled_off_the_collection_page(
     ]
     page.route("**/api/wishlist*", lambda route: route.fulfill(
         status=200, content_type="application/json", body=json.dumps(wishlist)))
-    page.route("**/api/collection", lambda route: route.fallback()
-               if route.request.method != "POST" else route.fulfill(
-                   status=200, content_type="application/json", body=json.dumps(
-                       {"id": 9, "fulfilled_wishlist_id": 1, "fulfilled_wishlist_ids": [1, 2]})))
+
+    def add(route):
+        if route.request.method != "POST":
+            return route.fallback()
+        wishlist.clear()  # the server fulfils both
+        route.fulfill(json={"id": 9, "fulfilled_wishlist_id": 1, "fulfilled_wishlist_ids": [1, 2]})
+
+    page.route("**/api/collection", add)
 
     def count():
         page.locator("#more-menu-btn").click()
@@ -659,10 +661,11 @@ def test_an_add_takes_every_wishlist_entry_it_fulfilled_off_the_collection_page(
     page.locator("#vtbody .trow .nm").wait_for()
     assert count() == "Wishlist (2)"
     _open_card(page)
-    page.locator('.sheet [data-act="add-one"]').last.click()
+    page.locator('.sheet [data-act="add-one"]').click()
 
-    page.locator("#add-confirm-btn").click()
-    page.wait_for_selector(".add-collection-form", state="detached")
+    page.locator(".sheet-form").get_by_role("button", name="Add", exact=True).click()
+    page.locator(".toast", has_text="Added Lightning Bolt").wait_for()
+    expect(page.locator('.sheet [data-act="want"]')).to_have_text("Want")
     page.keyboard.press("Escape")
 
     assert count() == "Wishlist (0)"
@@ -884,7 +887,7 @@ def test_the_modal_shows_the_finish_of_the_copy_in_view(page, monkeypatch, finis
     _open_card(page)
     frame = page.locator(".cardsheet .side .frame")
     expect(frame).to_have_class("frame fr-common")
-    page.locator('.copyrow[data-c="5"] .cond').click()
+    page.locator('.copyline[data-c="5"] .cond').click()
     expect(frame).to_have_class(f"frame fr-common {drawn}" if drawn else "frame fr-common")
     page.locator(".copypanel").get_by_role("button", name="Close").click()
     expect(frame).to_have_class("frame fr-common")
@@ -944,10 +947,10 @@ def test_a_status_change_in_the_copy_sheet_sends_the_price_and_note(page, label,
     _open_copy(page)
     _copy_menu(page, "status").filter(has_text=re.compile(label, re.I)).click()
     if status == "sold":
-        page.locator(".dispose-price").fill("4.50")
-    page.locator(".dispose-note").fill("at the shop")
+        _dispose_form(page).locator("[name=price]").fill("4.50")
+    _dispose_form(page).locator("[name=note]").fill("at the shop")
     with page.expect_response("**/api/collection/5/dispose"):
-        page.locator(".dispose-btn").click()
+        _dispose_form(page).locator("[type=submit]").click()
 
     body = {"new_status": status, "note": "at the shop", **({"sale_price": 4.5} if status == "sold" else {})}
     assert writes == [("POST", "/api/collection/5/dispose", body)]
@@ -962,22 +965,23 @@ def test_the_sell_menu_disposes_of_an_owned_copy(page, monkeypatch, act, status)
     page.locator('.cardsheet [data-act="sell"]').click()
     page.get_by_role("menuitem", name=re.compile(f"mark {status}", re.I)).click()
     with page.expect_response("**/api/collection/5/dispose"):
-        page.locator(".dispose-btn").click()
+        _dispose_form(page).locator("[type=submit]").click()
 
     assert writes == [("POST", "/api/collection/5/dispose", {"new_status": status})]
 
 
-def test_want_adds_the_printing_once_and_it_can_be_taken_off(page):
-    writes = _sent(page)
+def test_want_adds_the_printing_and_it_can_be_taken_off(page):
+    writes, wished = _sent(page), []
+    page.route("**/api/wishlist?*", lambda route: route.fulfill(json=wished))
     _open_card(page)
-    with page.expect_response("**/api/wishlist"):
-        page.locator('[data-act="want-one"]').click()
-    remove = page.locator('[data-act="wl-remove"]')
-    remove.wait_for()
-    page.locator('.cardsheet [data-act="buy"]').click()
-    page.get_by_role("menuitem", name="Add to wishlist").click()
-    with page.expect_response("**/api/wishlist/9"):
-        remove.click()
+    want = page.locator('.cardsheet-foot [data-act="want"]')
+    wished.append({"id": 9, "oracle_id": "bolt", "printing_id": "p-bolt", "name": "Lightning Bolt", "notes": "cheap"})
+    want.click()
+    expect(want).to_have_text("Remove from wishlist")
+    expect(page.locator(".wishline")).to_contain_text("cheap")
+    wished.clear()
+    want.click()
+    expect(want).to_have_text("Want")
 
     assert writes == [
         ("POST", "/api/wishlist", {"name": "Lightning Bolt", "set_code": "m10", "collector_number": "146"}),
@@ -1081,7 +1085,7 @@ def test_a_change_in_the_modal_updates_the_row_where_the_reader_is(page):
     before = page.evaluate("window.scrollY")
     placed.update(name="Trade binder", kind="binder", id=2)
 
-    page.locator(".dispose-btn").click()
+    _dispose_form(page).locator("[type=submit]").click()
 
     expect(page.locator('#vtbody .trow[data-i="360"] > .c-location')).to_have_text("Trade binder")
     assert page.evaluate("window.scrollY") == before
@@ -1105,9 +1109,9 @@ def test_assigning_a_copy_to_a_binder_in_the_modal_updates_its_row(page):
     page.route("**/api/binders/2/cards", assign)
     page.reload()
     _open_copy(page)
-    page.locator('.copypanel [data-act="move"]').click()
+    page.locator('.copypanel [data-do="place"]').click()
 
-    page.locator(".copy-add-to-binder").select_option("2")
+    page.locator('select[name="binder"]').select_option("2")
 
     expect(page.locator("#vtbody .trow > .c-location")).to_have_text("Trade binder")
 
@@ -1132,12 +1136,12 @@ def test_a_change_in_the_modal_redraws_the_grid_where_the_reader_is(page):
     page.evaluate(
         "[...document.querySelectorAll('#vgrid [data-i]')]"
         ".find(el => el.getBoundingClientRect().top > 200).click()")
-    page.locator('.copyrow[data-c="5"] .cond').click()
+    page.locator('.copyline[data-c="5"] .cond').click()
     _copy_menu(page, "status").filter(has_text="Listed").click()
     before = page.evaluate("window.scrollY")
     held["image_uri"] = "https://img.test/relisted.jpg"
 
-    page.locator(".dispose-btn").click()
+    _dispose_form(page).locator("[type=submit]").click()
 
     page.wait_for_selector("#vgrid img[src*='relisted']", state="attached")
     assert page.evaluate("window.scrollY") == before
@@ -1182,11 +1186,11 @@ def test_a_change_that_takes_a_row_out_of_the_result_removes_it_and_its_selectio
     page.locator("[data-selall]").check()
     # A tap on a row only selects while selecting, so the sheet is opened beneath it.
     page.evaluate("openCard(allCards[4])")
-    page.locator('.copyrow[data-c="5"] .cond').click()
+    page.locator('.copyline[data-c="5"] .cond').click()
     _copy_menu(page, "status").filter(has_text="Sold").click()
     held["total"] = 4
 
-    page.locator(".dispose-btn").click()
+    _dispose_form(page).locator("[type=submit]").click()
 
     page.wait_for_selector("#vtbody .trow[data-i='4']", state="detached")
     assert page.locator("#vtbody .trow").count() == 4
@@ -1239,7 +1243,7 @@ def test_a_tap_on_a_card_in_any_view_opens_the_card_sheet(page, view, entry):
 
 
 
-def test_the_card_sheet_shows_the_printings_rules_and_flavor_from_the_card_read(page):
+def test_the_modal_shows_the_printings_rules_and_flavor(page):
     assert not set(DETAIL) & set(CARD)
 
     _open_card(page)
@@ -1278,7 +1282,7 @@ def test_flipping_to_a_longer_face_leaves_the_sheets_top_and_the_card_where_they
     monkeypatch.setitem(DETAIL, "flavor_text", None)
     page.reload()
     _open_card(page)
-    expect(page.locator(".cardsheet .none[role=status]")).to_have_count(0)
+    expect(page.locator(".cardsheet [role=status]")).to_have_count(0)
     boxes = lambda: [page.locator(s).bounding_box() for s in (".sheet", ".cardsheet .frame", ".cardsheet .flip")]  # noqa: E731
     front, rules = boxes(), page.locator(".oracle").bounding_box()["height"]
 
@@ -1398,7 +1402,13 @@ def _json(page, pattern, body):
 
 
 def _copy_is(page, **change):
-    _json(page, "**/api/collection/copies?*", [{**COPY, **change}])
+    _copies_are(page, {**COPY, **change})
+
+
+def _copies_are(page, *copies):
+    """What both reads of the copies answer: the page's own and the card modal's."""
+    _json(page, "**/api/collection/copies?*", copies)
+    _json(page, "**/api/card/page?*", card_page(CARD, copies, **{**CARD, **DETAIL}))
 
 
 def _writes(page, pattern, answer=None):
@@ -1426,19 +1436,19 @@ def test_a_listed_copy_can_still_be_put_in_a_binder(page):
     page.reload()
     _open_copy(page)
 
-    page.locator('.copypanel [data-act="move"]').click()
-    page.locator("select.copy-add-to-binder").select_option("2")
-    expect(page.locator("select.copy-add-to-binder")).to_have_count(0)
+    page.locator('.copypanel [data-do="place"]').click()
+    with page.expect_response("**/api/binders/2/cards"):
+        page.locator('select[name="binder"]').select_option("2")
 
     assert seen == [("POST", "/api/binders/2/cards", {"collection_ids": [5]})]
 
 
 @pytest.mark.parametrize("act, item, change, expected", [
     ("receive", None, {"status": "ordered"}, ("POST", "/api/collection/5/receive", None)),
-    ("copymore", "Delete copy", {}, ("DELETE", "/api/collection/5?confirm=true", None)),
-    ("copymore", "Refinish from photo", {"image_id": 7, "image_md5": "abc"},
+    ("more", "Delete copy", {}, ("DELETE", "/api/collection/5?confirm=true", None)),
+    ("more", "Refinish from photo", {"image_id": 7, "image_md5": "abc"},
      ("POST", "/api/ingest2/refinish", {"image_id": 7})),
-    ("copymore", "Re-run recognition", {"image_id": 7, "image_md5": "abc"},
+    ("more", "Re-run recognition", {"image_id": 7, "image_md5": "abc"},
      ("POST", "/api/ingest2/reset", {"image_id": 7})),
 ], ids=["receive", "delete", "refinish", "reprocess"])
 def test_the_copy_sheet_sends_what_each_copy_action_asks(page, act, item, change, expected):
@@ -1449,9 +1459,9 @@ def test_the_copy_sheet_sends_what_each_copy_action_asks(page, act, item, change
     if item:
         _copy_menu(page, act).filter(has_text=item).click()
     else:
-        page.locator(f'.copypanel [data-act="{act}"]').click()
+        page.locator(f'.copypanel [data-do="{act}"]').click()
     if item:
-        _answer(page, "Delete" if "Delete" in item else "Remove")
+        _answer(page, "Delete" if "Delete" in item else "Take them out")
     page.wait_for_timeout(200)
 
     assert seen == [expected]
@@ -1461,10 +1471,7 @@ def test_a_sold_copy_is_not_offered_to_another_printing(page):
     _copy_is(page, status="sold", allowed_statuses=["owned"])
     _open_copy(page)
 
-    _copy_menu(page, "copymore").filter(has_text="Change printing").click()
-
-    expect(page.get_by_text("A sold copy can't change printing")).to_be_visible()
-    assert page.locator(".printings").count() == 0
+    assert "Change printing…" not in _copy_menu(page, "more").all_inner_texts()
 
 
 def test_a_received_copy_still_links_its_order_and_says_what_it_sold_for(page):
@@ -1481,8 +1488,10 @@ def test_a_wishlist_card_outside_the_result_opens_with_its_prices(page):
     _json(page, "**/api/wishlist?*", [{"id": 1, "name": "Elsewhere", "oracle_id": "other",
                                        "printing_id": "p-other", "set_code": "m10",
                                        "collector_number": "9"}])
-    _json(page, "**/api/card/p-other", {**CARD, **DETAIL, "printing_id": "p-other", "name": "Elsewhere",
-                                        "oracle_id": "other", "tcg_price": "3.50", "ck_price": "1.25"})
+    other = {**CARD, "printing_id": "p-other", "name": "Elsewhere", "oracle_id": "other",
+             "collector_number": "9", "tcg_price": "3.50", "ck_price": "1.25"}
+    _json(page, "**/api/card/p-other", {**other, **DETAIL})
+    _json(page, "**/api/card/page?*", card_page(other, [], **{**other, **DETAIL}))
     page.reload()
     page.locator("#vtbody .trow .nm").first.wait_for()
 
@@ -1554,7 +1563,7 @@ def test_deleting_a_copy_and_clearing_the_wishlist_ask_in_a_sheet(page):
     seen = _writes(page, re.compile(r".*/api/(collection/5|wishlist/1).*"))
     page.reload()
     _open_copy(page)
-    _copy_menu(page, "copymore").filter(has_text="Delete copy").click()
+    _copy_menu(page, "more").filter(has_text="Delete copy").click()
     _answer(page, "Cancel")
     assert seen == []
     page.keyboard.press("Escape")  # the panel
@@ -1588,15 +1597,15 @@ def test_a_new_deck_for_the_selection_is_named_in_a_sheet(page):
 
 @pytest.mark.parametrize("item, status", [("Mark a copy listed", "listed"), ("Mark a copy sold", "sold")])
 def test_marking_a_copy_listed_or_sold_asks_which_of_the_owned_copies(page, item, status):
-    _serve_json(page, "**/api/collection/copies?*", [COPY, {**COPY, "id": 6}])
+    _copies_are(page, COPY, {**COPY, "id": 6, "binder_id": 2, "binder_name": "Rares"})
     seen = _writes(page, "**/api/collection/6/dispose")
     page.reload()
     _open_card(page)
     page.locator('.cardsheet [data-act="sell"]').click()
     page.get_by_role("menuitem", name=item).click()
 
-    page.locator('.sheet .copy-pick[data-c="6"]').click()
-    page.locator(".dispose-btn").click()
+    page.get_by_role("menuitem", name="Rares").click()
+    _dispose_form(page).locator("[type=submit]").click()
     page.wait_for_timeout(200)
 
     assert seen == [("POST", "/api/collection/6/dispose", {"new_status": status})]
@@ -1622,14 +1631,11 @@ def test_a_refusal_is_said_in_a_toast_not_a_browser_alert(page):
         status=400, content_type="application/json", body=json.dumps({"error": "no such order"})))
     _open_copy(page)
 
-    with page.expect_event("pageerror"):
-        page.locator('.copypanel [data-act="receive"]').click()
+    page.locator('.copypanel [data-do="receive"]').click()
 
     expect(page.locator(".toast")).to_have_text("no such order")
+    expect(page.locator(".copypanel [data-do=receive]")).to_be_enabled()
     assert dialogs == []
-    # The refusal still stops the action loudly, as it did behind the alert.
-    assert page.errors == ["no such order"]
-    page.errors.clear()
 
 
 def test_another_printing_is_chosen_by_its_art(page):
@@ -1639,7 +1645,7 @@ def test_another_printing_is_chosen_by_its_art(page):
                 [{**printing, "printing_id": COPY.get("printing_id", "p-bolt")}, {**printing, "printing_id": "p-new"}])
     seen = _writes(page, "**/api/collection/5")
     _open_copy(page)
-    _copy_menu(page, "copymore").filter(has_text="Change printing").click()
+    _copy_menu(page, "more").filter(has_text="Change printing").click()
 
     page.locator('.printings [data-printing="p-new"]').click()
     expect(page.locator(".printings")).to_have_count(0)
@@ -1705,7 +1711,7 @@ def test_a_set_keyrune_has_no_symbol_for_borrows_its_parents(page):
 def test_a_foil_only_printing_still_charts_its_prices(page):
     days = [{"date": "2026-01-01", "price": 2.0}, {"date": "2026-02-01", "price": 3.0}]
     _json(page, "**/api/price-history/**", {"tcgplayer_foil": days, "cardkingdom_buylist_foil": days})
-    _json(page, "**/api/collection/copies?*", [{**COPY, "finish": "foil"}])
+    _copies_are(page, {**COPY, "finish": "foil"})
     _open_card(page)
 
     key = page.locator(".sheet .serieskey")
@@ -2373,15 +2379,15 @@ def test_candidates_that_are_not_the_card_read_offer_a_search_for_the_name_read(
 def test_a_foil_copy_shows_a_star_and_the_sheets_panel_opens_above_buy_and_closes(page, monkeypatch):
     monkeypatch.setitem(COPY, "finish", "foil")
     _open_card(page)
-    assert "✦" in page.locator('.copyrow[data-c="5"] .cond').inner_text()
-    page.locator('.copyrow[data-c="5"] .cond').click()
+    assert "✦" in page.locator('.copyline[data-c="5"] .cond').inner_text()
+    page.locator('.copyline[data-c="5"] .cond').click()
     panel = page.locator(".side .cap .copypanel")
     expect(panel).to_be_visible()
     assert panel.bounding_box()["y"] < page.locator(".buyrow").bounding_box()["y"]
 
     panel.get_by_role("button", name="Close").click()
     expect(page.locator(".copypanel")).to_have_count(0)
-    page.locator('.copyrow[data-c="5"] .cond').click()
+    page.locator('.copyline[data-c="5"] .cond').click()
     page.keyboard.press("Escape")
     expect(page.locator(".copypanel")).to_have_count(0)
 
@@ -2389,9 +2395,9 @@ def test_a_foil_copy_shows_a_star_and_the_sheets_panel_opens_above_buy_and_close
 def test_on_a_phone_the_sheets_panel_opens_under_the_tapped_row(page):
     page.set_viewport_size({"width": 390, "height": 844})
     _open_card(page)
-    row = page.locator('.copyrow[data-c="5"]')
+    row = page.locator('.copyline[data-c="5"]')
     row.locator(".cond").click()
     panel = page.locator(".copypanel")
     expect(panel).to_be_visible()
     assert panel.bounding_box()["y"] >= row.bounding_box()["y"] + row.bounding_box()["height"] - 1
-    assert page.locator(".copyrow + .copypanel").count() == 1
+    assert page.locator(".copyline + .copypanel").count() == 1

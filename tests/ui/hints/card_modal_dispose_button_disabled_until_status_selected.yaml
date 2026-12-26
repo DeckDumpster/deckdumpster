@@ -3,22 +3,11 @@ involves:
   - "#view-grid-btn — switches collection to grid view (more stable click target than table rows, which can collide with header-cell filters)"
   - "#vgrid .tile[data-i='0'] — first card in the grid; clicking it opens the modal"
   - ".cardsheet — modal container"
-  - ".dispose-btn — Dispose button inside the modal's Copies section; rendered with disabled attribute"
-  - ".dispose-select — the disposition dropdown (Sold/Traded/Gifted/Lost/Listed)"
+  - ".copyline — one copy; a tap opens its panel, .copypanel"
+  - ".copypanel [data-do='status'] — the Status menu"
+  - ".sheet-form — asks for the sale price and a note once a status is chosen"
 fixture_data:
   owned_cards: "Standard --test fixture has 45 cards with status='owned'"
 notes: >
-  IMPORTANT: switch to grid view before clicking a card. Clicking
-  #vtbody .trow in table view collides with header-cell filter controls
-  in Playwright (see prior memory).
-
-  1. Navigate to /collection. 2. Click #view-grid-btn. 3. Wait for
-  #vgrid .tile[data-i='0'] to be visible. 4. Click #vgrid .tile[data-i='0'].
-  5. Wait for .cardsheet. The modal lazily loads the
-  copies section. 6. Wait for .dispose-btn to appear (the copies fetch
-  may take a beat). 7. Assert that .dispose-btn is visible and has the
-  disabled attribute (use assert_visible on .dispose-btn[disabled]).
-  8. select_by_label on .dispose-select picking "Sold". 9. The select's
-  change handler enables the button — assert that .dispose-btn no
-  longer has the disabled attribute (use assert_visible on
-  .dispose-btn:not([disabled])). 10. Screenshot.
+  In grid view open the first card and tap its first copy. No .sheet-form is there. Choose Sold
+  from Status and verify the form's submit button is enabled.

@@ -81,9 +81,9 @@ a recorded one. Every writer that puts a card in the commander zone calls it, as
 built from the shared page and card parts, with its own layout in `container-page.css` (tokens only).
 It owns the header, the search (the only filter, applied in the page), the views (Compact, List, Grid),
 group and sort, selecting, the move (which warns when a copy leaves a deck), Add cards, Edit, Delete
-and the card sheet. `binder.js` and `box.js` pass what differs: the form, the headed facts, and the
+and what the card modal says of the place. `binder.js` and `box.js` pass what differs: the form, the headed facts, and the
 binder's Pages view (its default: pockets, empty ones fillable, copies in no pocket after), Page and
-slot sort, and page/slot fields in the card sheet. View, sort and group are remembered per kind; cards
+slot sort, and page/slot fields in the card modal. View, sort and group are remembered per kind; cards
 a row is the one count every list shares. A refusal is said in a toast and nowhere else.
 
 ## Binder writes
@@ -107,7 +107,7 @@ Card images come from the Scryfall CDN via `printings.image_uri`. The `image_dis
 
 ## Unified deck page
 
-`/decks/:id` serves `deck.html` with `deck.js`, built on the shared page and card parts: Cards (Compact, List, Grid; the search box is the only filter) and Stats tabs, the commander header, edit mode, the card sheet with Move to, expected-list import and completeness, Bling and Release. Its release and legality reads are `POST /api/decks/:id/release` and `GET /api/decks/:id/validate`. `tests/test_deck_status_filter.py` walks it. The deck list links to `/decks/:id`, and its ⋯ starts a Commander deck.
+`/decks/:id` serves `deck.html` with `deck.js`, built on the shared page and card parts: Cards (Compact, List, Grid; the search box is the only filter) and Stats tabs, the commander header, edit mode, the card modal with Move to, expected-list import and completeness, Bling and Release. Its release and legality reads are `POST /api/decks/:id/release` and `GET /api/decks/:id/validate`. `tests/test_deck_status_filter.py` walks it. The deck list links to `/decks/:id`, and its ⋯ starts a Commander deck.
 
 `/deck-builder` (start a Commander deck from a commander you own) and `/deck-builder/:id` (plan it) serve `builder.html` with `builder.js`, built on the shared page parts. It reads the deck whole from `GET /api/deck-builder/:id/build` (`DeckBuilderService.build_view`: each line's standing, its free copies and the printings its plan names, the template's counts and the free copies for a gap) and again after every change. The header's Assign opens the review sheet: a constructed deck takes the chosen copies, any other is built (`materialize`, `leave` naming the copies not to take). `tests/test_deck_status_filter.py` walks it; `testenv shots` fills its captures from `scripts/shots_builder.py`.
 
@@ -131,10 +131,10 @@ writes no dropdown of its own; `tests/test_card_entry_pages.py` fails a page tha
 
 `static/shared-add-copy.js` is the one add control: finish (from the printing's `finishes`,
 preselected only when there is one), condition and quantity, posted to `POST /api/collection`.
-It comes as a form (Collection, Card detail, the cube page's name box) and as the tile's
-finish pips plus a stepper per finish in the card sheet, for a page that shows cards you may
-not own. A page that adds a copy loads it rather than building its own. The set page and
-Boosters add by pip: they draw the card parts' binder tile and card sheet and send through
+It comes as a form (the cube page's name box) and as the tile's finish pips plus a stepper per
+finish in the card modal (`finishPlace`), for a page that shows cards you may not own. Everywhere
+else a copy is added from the card modal or the card page (`add` in `copy-actions.js`). The set page and
+Boosters add by pip: they draw the card parts' binder tile, open the card modal and send through
 `createCopyQueue` in `shared-add-copy.js` (optimistic add, rollback);
 the Boosters page gets each card's `owned` per finish from `db/browse_cards.py`
 (`/api/generate` and `/api/sheets`, each card with `owned` and its total `owned_qty`). The endpoint and the /mcp
@@ -161,15 +161,15 @@ phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast` (3 s; 15 s
 
 ## Shared card parts
 
-**The card modal is one, `DD.card.modal` in `static/card-modal.js`**: it does everything about the card and its copies (Buy, Sell, wishlist, adding, the copies of every printing in one table, the price chart), and a page passes its `place`: the title, rows, controls and moves that say what the card is there. Its head comment is the contract. The cube page uses it; the other pages still open `DD.card.sheet` and move to it one at a time (issue #983). Do not add to `DD.card.sheet`.
+**The card modal is one, `DD.card.modal` in `static/card-modal.js`**: it does everything about the card and its copies (Buy, Sell, wishlist, adding, the copies of every printing in one table, the price chart), and a page passes its `place`: the title, rows, controls and moves that say what the card is there. Its head comment is the contract. Every page opens it; a page never draws a modal, a copy row or a copy action of its own. With no `place` (the collection) it is the card and your copies. What can be done to one copy is `copy-actions.js`, on the card page too; it asks in a sheet, never in a browser dialog. A page's card rows carry their rules (`with_rules` in `db/card_rules.py`), so the modal opens on all the card says.
 
-A page lists cards with these, after `components.js`: `static/card-parts.js` (the card sheet,
-grid and binder tiles, the cards-a-row control), `card-table.js` (the one table of cards, its List
-view) and `card-columns.js` (Compact). A card sheet given no `copies` draws no copy list or copy actions. A page opens the sheet at once on the row it has and passes what it still has to read as `load` (`card`, `copies`, `history`); the sheet says each part is loading, or why it failed with Try again. Never await a read before opening it. Each file's head comment states the row shape it takes and what
+A page lists cards with these, after `components.js`: `static/card-parts.js` (grid
+and binder tiles, the cards-a-row control), `card-table.js` (the one table of cards, its List
+view) and `card-columns.js` (Compact). A page opens the modal at once on the row it has; what is still to be read says it is loading, or why it failed with Try again. Never await a read before opening it. Each file's head comment states the row shape it takes and what
 the page supplies; `/static/components.html` shows them. A count of a card above one is `DD.count(n)`
 over its art, on a tile and on a list row (`card-table.js` draws it from the row's `qty`); a page
 writes no count badge of its own.
-A page turns a copy from the server into the sheet's copy with `DD.card.copyOf` and draws a
+A page turns a copy from the server into the modal's copy with `DD.card.copyOf` and draws a
 printing's rows with `DD.card.copyRows` (oldest landed first, on order last): Cond., Landed, Status, Location,
 with no id and no finish column (a foil copy has ✦). Selecting a row opens `DD.card.copyPanel` in the left
 column under the set line, or under the row on a phone; there is no second sheet, and ✕ or Escape clears it.

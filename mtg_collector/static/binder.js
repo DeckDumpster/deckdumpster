@@ -35,57 +35,37 @@ function pagesHtml(shown, cards) {
   return `<div class="pages">${sheets.join('')}${rest}</div>`;
 }
 
-function positionHtml(c) {
-  const field = (name, label, value, max) => `<label><span class="label">${label}</span><input class="field num" type="number" min="1" ${max ? `max="${max}"` : ''} inputmode="numeric" data-pos="${name}" value="${value ?? ''}"></label>`;
-  return `<div class="posed">${field('page', 'Page', c.page)}${field('slot', `Slot (1–${slotsPerPage()})`, c.slot, slotsPerPage())}
-    <button type="button" class="btn btn-ghost" data-act="clearpos" ${c.page == null ? 'disabled' : ''}>Clear</button></div>
-    <p class="muted note" id="poserr" role="status">Saves when you leave the fields. Two copies may share a pocket.</p>`;
-}
+const pocketState = c => `<button type="button" class="btn btn-ghost" data-act="pocket" title="Change its page and slot">${
+  c.page == null ? 'Give it a pocket…' : `Page ${c.page}, slot ${c.slot}`}</button>`;
 
-// A copy's page and slot, saved as a pair once the person has left both fields.
-function wirePosition(sheet, id, after) {
-  const field = name => sheet.el.querySelector(`[data-pos="${name}"]`);
-  const say = text => {
+// A copy's page and slot, saved as a pair. A pair the binder cannot hold is refused in the sheet.
+function pocketSheet(c, write) {
+  const field = (name, label, value, max = '') => `<label><span class="label">${label}</span><input class="field num" type="number" min="1" ${max && `max="${max}"`} inputmode="numeric" name="${name}" value="${value ?? ''}"${name === 'page' ? ' autofocus' : ''}></label>`;
+  const sheet = DD.sheet(`<form id="pocket-form" novalidate><h2>Pocket of ${DD.esc(c.name)}</h2>
+    <div class="posed">${field('page', 'Page', c.page)}${field('slot', `Slot (1–${slotsPerPage()})`, c.slot, slotsPerPage())}</div>
+    <p class="muted note" id="poserr" role="status">Two copies may share a pocket.</p>
+    <div class="foot">${c.page == null ? '' : '<button type="button" class="btn btn-ghost" data-clear>No pocket</button>'}<button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`);
+  const save = (page, slot) => {
+    sheet.close();
+    if (page === c.page && slot === c.slot) return;
+    write(async () => {
+      await binderPage.request(`/api/binders/${binderPage.row().id}/cards/${c.id}`, 'PUT', { page, slot });
+      return { said: page == null ? `${c.name} is in no pocket` : `${c.name} is on page ${page}, slot ${slot}` };
+    });
+  };
+  const refuse = text => {
     const line = sheet.el.querySelector('#poserr');
     line.textContent = text;
-    line.style.color = text ? 'var(--danger)' : '';
+    line.style.color = 'var(--danger)';
   };
-  // One save at a time, so an earlier pair never lands after a later one.
-  let saving = Promise.resolve();
-  async function save(page, slot) {
-    const card = binderPage.card(id);
-    if (!card) return;
-    if ((page === '') !== (slot === '')) return say('Enter both a page and a slot, or clear both.');
-    if (slot !== '' && Number(slot) > slotsPerPage()) {
-      return say(`Slot ${slot} is past the binder's ${slotsPerPage()} slots a page.`);
-    }
-    const pair = { page: page === '' ? null : Number(page), slot: slot === '' ? null : Number(slot) };
-    if (pair.page === card.page && pair.slot === card.slot) return say('');
-    try {
-      await binderPage.request(`/api/binders/${binderPage.row().id}/cards/${id}`, 'PUT', pair);
-    } catch (e) {
-      say('');
-      DD.toast(e.message);
-      return;
-    }
-    await binderPage.load();
-    say('');
-    const clear = sheet.el.querySelector('[data-act="clearpos"]');
-    if (clear) clear.disabled = pair.page === null;
-  }
-  sheet.el.addEventListener('focusout', e => {
-    if (!e.target.closest('[data-pos]') || e.relatedTarget?.matches?.('[data-pos]')) return;
-    const page = field('page').value, slot = field('slot').value;
-    saving = saving.then(() => save(page, slot));
+  sheet.el.querySelector('form').addEventListener('submit', e => {
+    e.preventDefault();
+    const page = e.target.elements.page.value, slot = e.target.elements.slot.value;
+    if ((page === '') !== (slot === '')) return refuse('Enter both a page and a slot.');
+    if (Number(slot) > slotsPerPage()) return refuse(`Slot ${slot} is past the binder's ${slotsPerPage()} slots a page.`);
+    return save(page === '' ? null : Number(page), slot === '' ? null : Number(slot));
   });
-  sheet.el.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.closest('[data-pos]')) e.target.blur();
-  });
-  sheet.el.addEventListener('click', e => {
-    if (!e.target.closest('[data-act="clearpos"]')) return;
-    saving = saving.then(() => after(() =>
-      binderPage.request(`/api/binders/${binderPage.row().id}/cards/${id}`, 'PUT', { page: null, slot: null })));
-  });
+  sheet.el.querySelector('[data-clear]')?.addEventListener('click', () => save(null, null));
 }
 
 const capitalised = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -117,8 +97,8 @@ const binderPage = containerPage({
       cell: c => (c.finish === 'nonfoil' ? '<span class="muted">Non-foil</span>' : capitalised(c.finish)),
     },
   },
-  cardSection: positionHtml,
-  wireSheet: wirePosition,
+  copyState: pocketState,
+  copyAct: (name, card, write) => pocketSheet(card, write),
   onClick: target => {
     const empty = target.closest('[data-fill]');
     if (empty) binderPage.openAdd(empty.dataset.fill);

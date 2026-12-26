@@ -174,45 +174,21 @@ Available columns (from `ALL_COLUMNS`):
 
 At 768px and narrower the Status and Location columns are hidden, and what they say is a line under the card name (`.card-where`).
 
-### 3.6 Card Detail Modal (`.card-modal-overlay`)
+### 3.6 Card modal (`.scrim .cardsheet`)
 
-Full-screen overlay modal showing card details. Opened by clicking any card row/tile.
+The one card modal every page opens (`static/card-modal.js`). A tap on a row's name or a tile opens
+it; Escape, ✕ or the backdrop closes it.
 
-| Element | ID | Type | Description |
-|---------|----|------|-------------|
-| Modal overlay | `card-modal-overlay` | `<div>` | Full-screen semi-transparent backdrop. Click outside modal to close. |
-| Modal close button | `modal-close` | `<button class="modal-close">` | X button in top-right corner. |
-| Front card image | `modal-img-front` | `<img>` | Full-size card front image. |
-| Back card image | `modal-img-back` | `<img>` | Back face for DFC cards, or card back image. |
-| Flip container | `modal-flip` | `<div class="card-flip-container">` | 3D flip animation container. Toggles `flipped` class for 180-degree Y rotation. |
-| Flip button | `modal-flip-btn` | `<button class="flip-btn">` | Circular button in bottom-right of image area. Flips card between front and back. |
-| Modal details panel | `modal-details` | `<div class="card-modal-details">` | 320px scrollable right panel with card metadata. |
-| Want button (in modal) | `modal-want-btn` | `<button class="want-btn">` | Toggles card on/off wishlist. Shows "Want" or "Wanted" with green styling when active. |
-| Add to Collection button | `modal-add-btn` | `<button class="add-collection-btn">` | Opens inline form to add another copy to collection. |
-| **Add Collection Form** (inline, toggled) | `add-collection-form-container` | `<div>` | Contains date, price, source inputs and confirm button. |
-| Add date input | `add-date` | `<input type="date">` | Defaults to today. |
-| Add price input | `add-price` | `<input type="number">` | Purchase price. Step 0.01. |
-| Add source input | `add-source` | `<input type="text">` | Source/origin label. |
-| Add confirm button | `add-confirm-btn` | `<button>` | Submits `POST /api/collection` to add card copy. |
-| **Per-Copy Sections** | `copies-container` | `<div>` | Dynamically loaded. One `copy-section` per physical copy. |
-| Receive button (per copy) | (dynamic) `.receive-btn` | `<button>` | Marks an ordered copy as received. `POST /api/collection/:id/receive`. |
-| Dispose select (per copy) | (dynamic) `.dispose-select` | `<select>` | Options: Sold, Traded, Gifted, Lost, Listed (if owned), Unlist (if listed). |
-| Dispose price input | (dynamic) `.dispose-price` | `<input type="number">` | Sale price for disposition. |
-| Dispose note input | (dynamic) `.dispose-note` | `<input type="text">` | Note for disposition. |
-| Dispose button | (dynamic) `.dispose-btn` | `<button>` | Submits disposition via `POST /api/collection/:id/dispose`. |
-| Delete copy button | (dynamic) `.delete-copy-btn` | `<button>` | Deletes individual copy. Confirms with dialog. `DELETE /api/collection/:id?confirm=true`. |
-| Reprocess button | (dynamic) `.reprocess-btn` | `<button>` | Re-identifies card from original image. `POST /api/ingest2/reset`. Only shown for image-ingested cards. |
-| Refinish button | (dynamic) `.refinish-btn` | `<button>` | Removes card to fix finish, re-enters ingest. `POST /api/ingest2/refinish`. Only shown for image-ingested cards. |
-| Add to Deck dropdown (per copy) | (dynamic) `.copy-add-to-deck` | `<select>` | Assign unassigned copy to a deck. Includes "New Deck..." option. |
-| Add to Binder dropdown (per copy) | (dynamic) `.copy-add-to-binder` | `<select>` | Assign unassigned copy to a binder. Includes "New Binder..." option. |
-| Remove from Deck link | (dynamic) `.copy-remove-deck` | `<a>` | Removes copy from its current deck. |
-| Remove from Binder link | (dynamic) `.copy-remove-binder` | `<a>` | Removes copy from its current binder. |
-| Move to Deck dropdown | (dynamic) `.copy-move-to-deck` | `<select>` | Moves copy from binder to a deck. Includes "New Deck..." option. |
-| Move to Binder dropdown | (dynamic) `.copy-move-to-binder` | `<select>` | Moves copy from deck to a binder. Includes "New Binder..." option. |
-| **Price History Chart** | `price-chart-section` | `<div>` | Chart.js line chart. Hidden if no price data. |
-| Price chart canvas | `price-chart-canvas` | `<canvas>` | 150px tall chart area. |
-| Price range pills | `price-range-pills` | `<div>` | 5 time-range buttons: 1M (30d), 3M (90d), 6M (180d), 1Y (365d), ALL (0). Disabled if data range is shorter than period. |
-| **Filterable elements** in modal | (various) `.filterable` | `<span>`, `<div>` | Card name, type, set, rarity, finish, treatment tags in modal are clickable. Clicking closes modal and applies that value as a filter. Uses `data-filter-type` and `data-filter-value` attributes. |
+| Element | Selector | Description |
+|---------|----------|-------------|
+| Name, cost, type | `.ctitle`, `.ctype` | With the rules, power and toughness, and flavor text in `.oracle`. A two-faced card has `.flip` |
+| Buy, Sell, wishlist | `[data-act="buy"]`, `[data-act="sell"]`, `[data-act="want"]` | Buy and Sell open menus; Sell only with an owned copy |
+| Add a copy | `[data-act="add-one"]` | Opens `.sheet-form` with `[name=finish]` (none chosen when there are two), `condition`, `qty`, `price`, `date`, `source` |
+| Your copies | `.copyline[data-c]` | Every copy of every printing: printing, condition, date, where it is. Copies you no longer have come last |
+| The copy picked | `.copypanel` | Opens under its row on a tap: `[data-edit="finish"]`, `[data-edit="condition"]`, `[data-edit="purchase_price"]`, saved on change |
+| Its moves | `.copypanel [data-do]` | `receive`, `place` (deck, binder, box, or a new one), `status` (asks price or note), `more` (Change printing, History, Delete copy) |
+| Price | `.prices .pricebox` | The chart with its range buttons `.cs-range [data-r]`, or "No prices for this printing." |
+| Card page | `.sheet a.btn-primary` | `/card/:set/:cn` |
 
 ### 3.7 Wishlist Panel (`wishlist-panel`)
 

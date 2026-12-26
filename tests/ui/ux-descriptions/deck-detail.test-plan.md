@@ -10,7 +10,7 @@ Scenarios, by intent file under `tests/ui/intents/`:
 - `deck_detail_add_cards_hides_assigned`: The add-cards picker of a constructed deck offers only copies no deck, binder or box holds.
 - `deck_detail_add_individual_copy`: The add-cards picker offers the one free copy of a card, and adding it puts it in the deck.
 - `deck_detail_card_links_to_card_page`: From a deck's list I open a card's sheet and follow its Card page link to the card's own page.
-- `deck_detail_card_row_opens_modal`: Tapping a card in the deck's list opens the shared card sheet with the card's details and an In this deck section; Escape closes it.
+- `deck_detail_card_row_opens_modal`: Tapping a card in the deck's list opens the card modal with the card's details and an In this deck section; Escape closes it.
 - `deck_detail_delete_redirects_to_list`: I delete a deck from its ⋯ menu, confirm the browser's question, and am returned to the deck list without it.
 - `deck_detail_direct_navigation`: Going straight to /decks/:id shows the deck's name, format, state and size, its cards by type and zone, the Cards and Stats tabs, and Add cards, Edit and ⋯.
 - `deck_detail_edit_properties`: From ⋯ I open Deck details, rename the deck and change its format, save, and the header shows the new values.

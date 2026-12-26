@@ -10,7 +10,7 @@ def steps(harness):
     harness.navigate("/decks/1")
     harness.click_by_selector('#cards .trow:has-text("Beast-Kin Ranger") .nm')
     harness.wait_for_visible(".sheet .cardsheet")
-    harness.assert_text_present("In this deck")
+    harness.assert_text_present("In Bolt Tribal")
     harness.assert_text_present("Creature")
     harness.assert_text_present("Card page")
     harness.screenshot("modal_open")

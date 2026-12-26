@@ -1,4 +1,4 @@
-"""Every page that opens the card sheet opens it before its reads are in, then fills it.
+"""Every page that opens the card modal opens it before its reads are in, then fills it.
 
 Tier 1 -- the real handler over a copy of the fixture database, in a browser. Boosters,
 which needs booster data, is walked by test_sheets_page_loads.py.
@@ -108,9 +108,11 @@ def test_the_sheet_opens_at_once_and_fills_in(site, which):
     (named.first if named.count() else entry).click()
     sheet = page.locator(".sheet")
     expect(sheet.locator(".ctitle h2")).to_have_text(name)
-    # Rules text, copies and prices; a deck's rows bring the first, and a cube's page all but prices.
-    waits = {"cube": 1, "deck": 2}.get(which, 3)
-    expect(sheet.locator(WAITING)).to_have_count(waits)
+    # Every page's own read has brought the rules; only the copies and the prices are waited for,
+    # and a cube's page has read the copies too.
+    expect(sheet.locator(WAITING)).to_have_count(1 if which == "cube" else 2)
+    rules = sheet.locator(".oracle").inner_text() if which not in ("collection", "set") else None
+    assert rules is None or rules.strip()
 
     page.unroute(READS)
     for route in held:
@@ -118,6 +120,10 @@ def test_the_sheet_opens_at_once_and_fills_in(site, which):
     expect(sheet.locator(WAITING)).to_have_count(0)
     expect(sheet.locator("[role=alert]")).to_have_count(0)
     assert sheet.locator(".rules").inner_text().strip()
-    expect(sheet.locator(".copyrow, .copyline[data-c]")).to_have_count(5)
+    assert rules in (None, sheet.locator(".oracle").inner_text())
+    expect(sheet.locator(".copyline[data-c]")).to_have_count(5)
     expect(sheet.locator(".pricebox svg")).to_have_count(1)
+    # No style of the page's own moves the modal's parts: the image starts where the modal does.
+    top = sheet.locator(".cardsheet").bounding_box()["y"]
+    assert abs(sheet.locator(".side .frame").bounding_box()["y"] - top) < 2
     expect(sheet.locator('[data-act="add-one"]')).to_be_visible()

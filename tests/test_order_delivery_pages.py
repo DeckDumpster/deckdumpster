@@ -15,13 +15,14 @@ import datetime
 import json
 import re
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.cli.page_routes import match_page_route
+from tests.card_page_answer import card_page
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 ORIGIN = "http://mtgc.test"
@@ -120,7 +121,8 @@ class Server:
             if method == "DELETE":
                 self.cards = [c for c in self.cards if c["id"] != cid]
             else:
-                next(c for c in self.cards if c["id"] == cid).update(body)
+                named = {"name": "Shock", "collector_number": "99"} if "printing_id" in body else {}
+                next(c for c in self.cards if c["id"] == cid).update(body, **named)
         return {"ok": True}
 
     def _read(self, path):
@@ -130,16 +132,15 @@ class Server:
             return self.order
         if path == "/api/orders/2/cards":
             return self.cards
-        if path == "/api/card/by-set-cn":
-            return {"name": "Lightning Bolt", "set_code": "m10", "set_name": "Magic 2010",
-                    "collector_number": "11", "rarity": "common", "type_line": "Instant",
-                    "mana_cost": "{R}", "cmc": 1, "oracle_text": "Deal 3 damage.", "keywords": [],
-                    "finishes": '["nonfoil","foil"]', "layout": "normal", "image_uri": "",
-                    "printing_id": "p11"}
-        if path == "/api/collection/copies":
-            return [{**c, "seller_name": "Late", "allowed_statuses": ["owned"],
-                     "status_allows_delete": True} for c in self.cards if c["id"] == 11]
+        if path == "/api/wishlist":
+            return []
         return {}
+
+    def card(self, route):
+        """The card modal's read: the printing asked for, with the copies of it."""
+        number = parse_qs(urlparse(route.request.url).query)["cn"][0]
+        copies = [{**c, "seller_name": "Late"} for c in self.cards if c["collector_number"] == number]
+        route.fulfill(json=card_page({**copies[0], "finishes": '["nonfoil","foil"]'}, copies, oracle_text="Deal 3 damage."))
 
     def search(self, route):
         route.fulfill(json={"candidates": [{
@@ -169,6 +170,7 @@ def page(browser, server):
     p.on("pageerror", lambda e: errors.append(str(e)))
     p.route("**/*", server.answer)
     p.route("**/api/ingest2/search-card", server.search)
+    p.route("**/api/card/page?*", server.card)
     yield p
     ctx.close()
     assert errors == []
@@ -226,8 +228,11 @@ def test_order_detail_receives_one_copy_and_then_the_rest(page, server):
     expect(page.locator(".phead .stats")).not_to_contain_text("N-2")  # the number is in Order details
     expect(page.locator(".odetails dt:text-is('Order number') + dd")).to_have_text("N-2")
     expect(page.locator(".phead .stats")).to_contain_text("2 cards")
-    _card_sheet(page).locator("button", has_text="Mark arrived").click()
-    expect(page.locator(".scrim")).to_have_count(0)
+    sheet = _card_sheet(page)
+    expect(sheet.locator(".here h2")).to_have_text("On Late’s order")
+    sheet.locator("button", has_text="Mark arrived").click()
+    expect(sheet.locator("button", has_text="Mark arrived")).to_have_count(0)  # the modal stays, and follows
+    page.keyboard.press("Escape")
     assert server.writes == [("POST", "/api/orders/2/receive", {"card_ids": [11]})]
     expect(_line(page, "Lightning Bolt")).not_to_have_class(re.compile("o-way"))
     expect(_line(page, "Sphinx")).to_have_class(re.compile("o-way"))
@@ -335,15 +340,15 @@ def test_order_detail_columns_start_at_the_same_place_in_every_row(page):
     assert len(lefts) == 2 and lefts[0] == lefts[1]
 
 
-def test_order_detail_saves_a_copys_fields_from_its_card_sheet(page, server):
+def test_order_detail_saves_a_copys_fields_from_its_card_modal(page, server):
     _open(page)
     sheet = _card_sheet(page)
-    sheet.locator("[data-ed=condition]").select_option("Damaged")
+    sheet.locator("[data-edit=condition]").select_option("Damaged")
     expect(_line(page, "Lightning Bolt")).to_contain_text("DMG")
-    sheet.locator("[data-ed=finish]").select_option("foil")
+    sheet.locator("[data-edit=finish]").select_option("foil")
     expect(_line(page, "Lightning Bolt").locator(".tag")).to_have_text("F")
-    sheet.locator("[data-ed=purchase_price]").fill("0")
-    sheet.locator("[data-ed=purchase_price]").press("Tab")
+    sheet.locator("[data-edit=purchase_price]").fill("0")
+    sheet.locator("[data-edit=purchase_price]").press("Tab")
     expect(_line(page, "Lightning Bolt")).to_contain_text("$0.00")
     assert server.writes == [("PUT", "/api/collection/11", {"condition": "Damaged"}),
                              ("PUT", "/api/collection/11", {"finish": "foil"}),
@@ -354,20 +359,22 @@ def test_order_detail_shows_a_refused_copy_change_and_what_is_stored(page, serve
     server.refusal = "copy 11 has no such finish"
     _open(page)
     sheet = _card_sheet(page)
-    sheet.locator("[data-ed=finish]").select_option("etched")
+    sheet.locator("[data-edit=finish]").select_option("foil")
     expect(page.locator(".toast")).to_have_text("copy 11 has no such finish")
-    expect(sheet.locator("[data-ed=finish]")).to_have_value("nonfoil")
+    expect(sheet.locator("[data-edit=finish]")).to_have_value("nonfoil")
 
 
 def test_order_detail_replaces_and_removes_a_copy(page, server):
     _open(page)
-    _card_sheet(page).locator("button", has_text="Another printing").click()
+    _card_sheet(page).locator('[data-do="more"]').click()
+    page.get_by_role("menuitem", name="Replace with another card…").click()
     page.locator(".sheet [name=q]").fill("Shock")
     page.locator("#search-dropdown .ac-item").click()
     expect(page.locator(".scrim")).to_have_count(0)
     assert server.writes == [("PUT", "/api/collection/11", {"printing_id": "new"})]
-    page.on("dialog", lambda d: d.accept())
-    _card_sheet(page, "Sphinx").locator("button", has_text="Remove from order").click()
+    _card_sheet(page, "Sphinx").locator('[data-do="more"]').click()
+    page.get_by_role("menuitem", name="Delete copy…").click()
+    page.locator(".sheet-form").get_by_role("button", name="Delete").click()
     expect(page.locator(".ctable .trow")).to_have_count(1)
     assert server.writes[1] == ("DELETE", "/api/collection/12", None)
 
@@ -611,7 +618,9 @@ def test_order_detail_merges_identical_copies_and_acts_on_one(page, server):
     page.fill("#q", "")
     merged = rows.filter(has=page.locator(".c-qty .num", has_text="2"))
     merged.locator(".nm").click()
-    page.locator(".sheet button", has_text="Mark arrived").click()
+    page.locator(".sheet button", has_text="Mark arrived").first.click()
+    expect(page.locator("#receipt .ostatus")).to_contain_text("1 of 4 arrived")
+    page.keyboard.press("Escape")
     assert len(server.writes) == 1 and server.writes[0][1] == "/api/orders/2/receive"
     expect(page.locator("#receipt .ostatus")).to_contain_text("1 of 4 arrived")
     expect(page.locator(".ctable .trow.o-way")).to_have_count(3)

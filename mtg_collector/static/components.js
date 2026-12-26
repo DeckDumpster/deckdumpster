@@ -88,10 +88,13 @@ const DD = (() => {
     e.preventDefault();
     layers.at(-1).close();
   });
+  let firstClick = 0;   // when the clicks being counted (e.detail) began
   document.addEventListener('click', e => {
     const top = layers.at(-1);
-    // The second click of the double click that opened a sheet is not for the sheet.
-    if (top?.modal && e.detail > 1 && performance.now() - top.since < 500) {
+    if (e.detail <= 1) firstClick = performance.now();
+    // The second click of the double click that opened a sheet is not for the sheet; two quick
+    // ones made in it are.
+    if (top?.modal && e.detail > 1 && firstClick <= top.since && performance.now() - top.since < 500) {
       e.preventDefault();
       e.stopPropagation();
       return;
@@ -298,9 +301,13 @@ const DD = (() => {
   }
 
   // ── Toast: one message at a time, which leaves by itself. One with Undo or Try again stays
-  // longer, waits while it is pointed at, and is not pushed out by the next message: the last
-  // three stand together. An undo that answers a promise says it is working until it settles.
+  // longer and is not pushed out by the next message: the last three stand together. While one is
+  // pointed at none leaves, so that it stays under the pointer. An undo that answers a promise
+  // says it is working until it settles.
   const TOAST = { said: 3000, offered: 15000, together: 3 };
+  // Asked when a message's time is up, not told by pointerleave: that is not sent once what was
+  // under the pointer is gone, as a pressed Undo is. A touch leaves :hover behind it.
+  const attended = host => host.matches(':focus-within') || (matchMedia('(hover: hover)').matches && host.matches(':hover'));
   function toast(message, { undo, retry } = {}) {
     let host = document.querySelector('.toast-host');
     if (!host) {
@@ -312,7 +319,7 @@ const DD = (() => {
     note.append(el('span', '', esc(message)));
     let timer;
     const leave = () => { clearTimeout(timer); note.remove(); };
-    const stay = () => { clearTimeout(timer); timer = setTimeout(leave, undo || retry ? TOAST.offered : TOAST.said); };
+    const stay = time => { timer = setTimeout(() => (attended(host) ? stay(TOAST.said) : leave()), time); };
     if (undo) {
       const button = el('button', 'btn btn-ghost', 'Undo');
       button.type = 'button';
@@ -334,11 +341,7 @@ const DD = (() => {
     for (const old of [...host.children]) if (!old.querySelector('button')) old.remove();
     while (host.children.length >= TOAST.together) host.firstChild.remove();
     host.append(note);
-    if (undo || retry) {
-      for (const on of ['pointerenter', 'focusin']) note.addEventListener(on, () => clearTimeout(timer));
-      for (const off of ['pointerleave', 'focusout']) note.addEventListener(off, () => note.isConnected && note.querySelector('button') && stay());
-    }
-    stay();
+    stay(undo || retry ? TOAST.offered : TOAST.said);
   }
 
   // ── Fetch: the one way a page reads JSON.  A refusal that says why (`{error}`) is shown

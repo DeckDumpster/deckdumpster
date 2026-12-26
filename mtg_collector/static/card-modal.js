@@ -14,9 +14,11 @@
        controls()?      html of the bar over the rows: what can be changed about the card here
        action(copy, row) the one move a row offers, {act, label, primary?, menu?}, or null; asked for
                         copies elsewhere too, with no row. The first primary of a group is highlighted
+       pick?            the id of a copy whose panel is open from the start: the copy that was tapped
+       menu(copy, write)?  items added to a copy's ⋯ menu
        rank(copy)?      where a copy elsewhere comes among the others, lowest first
-       act(name, copy, button)  runs one of the place's own actions. After a write it answers
-                        {said?, undo?} for the toast; with nothing written, nothing
+       act(name, copy, button, write)  runs one of the place's own actions. write(work) makes a
+                        write; work answers {said?, undo?} for the toast, and at, a printing to show
        gone()?          whether the card has left the place, which closes the modal
      changed()          the page's own read, after a write made here */
 (function () {
@@ -24,6 +26,7 @@
   const phone = matchMedia('(max-width: 599px)');
   const FEW = 8;   // rows a group shows before "Show all"
   const HELD = ['owned', 'ordered', 'listed'];
+  const LEFT = status => `<span class="muted">${esc(status[0].toUpperCase() + status.slice(1))}</span>`;
   const series = new Map();
   const list = v => (typeof v === 'string' ? JSON.parse(v) : v ?? []);
 
@@ -57,7 +60,7 @@
 
   function modal(card, place, { opener, changed = async () => {} } = {}) {
     const body = document.createElement('div');
-    const s = { face: 0, copy: null, all: new Set(), range: 'All' };
+    const s = { face: 0, copy: place?.pick ?? null, all: new Set(), range: 'All' };
     let read = null, at = null, error = null, prices = null, stores, wishes = [];
     const layer = DD.sheet(body, opener);
     const panel = layer.el.querySelector('.sheet');
@@ -66,7 +69,7 @@
     // ── What is shown ──
     const printing = id => read?.printings.find(p => p.printing_id === id);
     const copies = () => (read?.printings ?? []).flatMap(p => p.copies.map(c => ({ ...c, set_code: p.set_code, collector_number: p.collector_number })))
-      .filter(c => HELD.includes(c.status));
+      .filter(c => !place || HELD.includes(c.status));
     const find = id => copies().find(c => String(c.id) === String(id));
     // The card in the printing in view: its picture, set line, prices and chart follow the copy picked.
     function shown() {
@@ -93,7 +96,7 @@
     const readWishes = async () => { wishes = await request(`/api/wishlist?name=${encodeURIComponent(front())}`); };
 
     // ── Drawing ──
-    const copyPanel = () => (find(s.copy) ? C.copyPanel(C.copyOf(find(s.copy))) : '');
+    const copyPanel = () => { const c = find(s.copy); return c ? copyActions.panel(c, list(printing(c.printing_id).finishes)) : ''; };
     function group(name, title, stats, rows, bar = '') {
       const open = s.all.has(name) || rows.length <= FEW + 1;
       let highlighted = false;
@@ -112,7 +115,9 @@
       if (!read) return `<section class="sect ${name}" role="status" aria-label="Loading your copies"><div class="sect-head"><h2>${title}</h2></div><div class="rows">${'<div class="copyline wait"><span></span></div>'.repeat(Math.min(place?.expect || 1, FEW))}</div></section>`;
       const all = copies();
       if (!place) {
-        return all.length ? group('rest', title, `<b>${all.length}</b>`, all.map(copy => ({ copy })))
+        // The collection also finds what has left it: those rows come last, and are not counted.
+        const [held, gone] = [true, false].map(is => all.filter(c => HELD.includes(c.status) === is));
+        return all.length ? group('rest', title, held.length ? `<b>${held.length}</b>` : 'none now', [...held.map(copy => ({ copy })), ...gone.map(copy => ({ copy, state: LEFT(copy.status), tone: 'gone' }))])
           : `<section class="sect rest"><div class="sect-head"><h2>${title}</h2></div><div class="none">You have no copy of this card.<button type="button" class="btn" data-act="add-one">Add a copy…</button></div></section>`;
       }
       const here = place.copies(all), ids = new Set(here.map(r => r.copy?.id));
@@ -124,6 +129,7 @@
       return group('here', title, place.stats?.(here) ?? `<b>${here.length}</b>`, here, place.controls?.())
         + (rest.length ? group('rest', 'Your other copies', `<b>${rest.length}</b>`, rest.map(copy => ({ copy }))) : '');
     }
+    const wishLine = w => `<p class="wishline muted">On your wishlist${w.printing_id ? '' : ', any printing'}${w.added_at ? `, since ${esc(new Date(w.added_at).toLocaleDateString('en-CA'))}` : ''}${w.notes ? `: ${esc(w.notes)}` : ''}</p>`;
     // The button or row the keyboard is on, found again in the next drawing.
     function keepFocus() {
       const on = document.activeElement;
@@ -135,13 +141,15 @@
         if (!body.contains(document.activeElement)) panel.focus({ preventScroll: true });
       };
     }
+    let waiting = false;
     // Where the button last pressed is, as a selector, so that it is found again after a drawing;
     // and one for each write under way.
     let pressed = null;
     const working = [];
     function placeOf(button) {
       const row = button.closest('.copyline[data-c]');
-      return `${row ? `.copyline[data-c="${row.dataset.c}"] ` : ''}[data-act="${button.dataset.act}"]`;
+      const { act, do: step } = button.dataset;
+      return `${row ? `.copyline[data-c="${row.dataset.c}"] ` : ''}${act ? `[data-act="${act}"]` : `[data-do="${step}"]`}`;
     }
     function showWorking() {
       for (const at of working) {
@@ -153,8 +161,35 @@
         if (row) button.disabled = true;
       }
     }
+    // A button drawn over between its press and its release would never be clicked: a drawing asked
+    // for meanwhile waits until the press is over, or a second, for one whose end is never told.
+    let held = null, owed = false;
+    function letGo() {
+      clearTimeout(held);
+      held = null;
+      if (owed) { owed = false; draw(); }
+    }
+    body.addEventListener('pointerdown', e => {
+      if (!e.target.closest('button, a, .copyline')) return;
+      clearTimeout(held);
+      held = setTimeout(letGo, 1000);
+      // The click comes after the release, on a touch screen a moment after.
+      const up = () => { if (held) { clearTimeout(held); held = setTimeout(letGo, 100); } };
+      window.addEventListener('pointerup', up, { once: true });
+      window.addEventListener('pointercancel', up, { once: true });
+    });
+    // What the click itself changes is drawn at once.
+    body.addEventListener('click', () => { if (held) { clearTimeout(held); held = null; setTimeout(letGo); } }, true);
     function draw() {
-      if (!body.isConnected) return;
+      if (!body.isConnected || waiting) return;
+      if (held) { owed = true; return; }
+      // A number being typed is not drawn over: the drawing waits until the field is left.
+      const typing = body.contains(document.activeElement) && document.activeElement.matches('input') && document.activeElement;
+      if (typing) {
+        waiting = true;
+        typing.addEventListener('blur', () => { waiting = false; setTimeout(draw); }, { once: true });
+        return;
+      }
       const c = shown(), stats = C.faceStats(c, s.face), face = C.faceImage(c, s.face), second = i => (c[i] || '').split(' // ')[1] ?? c[i];
       const name = s.face ? second('name') : DD.listName(c), type = s.face ? second('type_line') : DD.listType(c);
       const keywords = list(c.keywords), viewed = find(s.copy), scrolled = panel.scrollTop, refocus = keepFocus();
@@ -168,14 +203,14 @@
             ${viewed && !phone.matches ? copyPanel() : ''}
             ${C.buyRow(c, mine())}</div></div>
         <div class="main"><section class="oracle">${C.rulesText(c, s.face, stats && `<div class="muted num pt">${stats}</div>`)}${c.flavor_text && !s.face ? `<p class="flavor">${esc(c.flavor_text)}</p>` : ''}${keywords.length ? `<div class="keywords">${keywords.map(Q.keyword).join('')}</div>` : ''}</section>
-          ${sections()}
+          ${sections()}${wish() ? wishLine(wish()) : ''}
           ${c.set_code ? `<section class="sect prices"><div class="sect-head"><h2>Price</h2><span class="stats">${DD.setmark(c)}</span><div class="end"></div></div><div class="pricebox"${prices ? '' : ' role="status" aria-label="Loading prices"'}></div></section>` : ''}</div></div>
         <div class="cardsheet-foot"><button type="button" class="btn" data-act="want">${wish() ? 'Remove from wishlist' : 'Want'}</button>${at ? '<button type="button" class="btn" data-act="add-one">Add a copy…</button>' : ''}${c.set_code ? `<a class="btn btn-primary" href="/card/${address(c.set_code, c.cn)}">Card page →</a>` : ''}</div>`;
       // The picture already loaded stays, so another drawing never blinks.
       const after = body.querySelector('.side .frame');
       if (before && before.outerHTML === after.outerHTML) after.replaceWith(before);
       const box = body.querySelector('.pricebox');
-      if (prices?.error) box.innerHTML = `<div class="none" role="alert">${esc(prices.error)}</div>`;
+      if (prices?.error) box.innerHTML = `<div class="none" role="alert"><span>${esc(prices.error)}</span><button type="button" class="btn" data-retry="prices">Try again</button></div>`;
       else if (prices && C.hasPrices(prices)) C.priceHistory(box, box.closest('.sect').querySelector('.end'), prices, s, { copies: mine().map(C.copyOf), stores });
       else if (prices) box.innerHTML = '<div class="none">No prices for this printing.</div>';
       showWorking();
@@ -188,7 +223,9 @@
       if (!body.isConnected) return;
       if (place?.gone?.()) { layer.close(); return; }
       await Promise.all([readCard(), readWishes()]);
-      if (at && !printing(at)) show(read.printings[0]?.printing_id);
+      // A copy given another printing takes the view with it.
+      const to = find(s.copy)?.printing_id ?? (at && !printing(at) ? read.printings[0]?.printing_id : at);
+      if (to) show(to); else at = null;
       draw();
     }
     // One write at a time, each from what the one before left: two quick taps on + are two more.
@@ -204,15 +241,16 @@
         let done;
         try { done = await work(); } catch (e) { DD.toast(e.message); }
         if (done?.said) DD.toast(done.said, done.undo ? { undo: () => takeBack(done.undo) } : {});
-        await reread();
+        await reread(done?.at);
       }).finally(() => {
         working.splice(working.indexOf(from), 1);
         draw();
       }));
     };
-    async function reread() {
+    async function reread(at) {
       try {
         await changed();
+        if (at && printing(at)) show(at);
         await refresh();
       } catch (e) { DD.toast(e.message); }
     }
@@ -225,7 +263,8 @@
     }));
     const open = url => window.open(url, '_blank', 'noopener');
     const search = () => encodeURIComponent(front());
-    const dispose = (copy, to) => write(() => request(`/api/collection/${copy.id}/dispose`, 'POST', { new_status: to }));
+    const copyActions = C.copyActions({ write, more: copy => place?.menu?.(copy, write) ?? [], find: id => ({ ...find(id), oracle_id: shown().oracle_id }) });
+    const dispose = copyActions.dispose;
     // Marking from the Sell menu: the one owned copy of this printing, or a choice of them.
     function mark(to) {
       const some = mine().filter(c => c.status === 'owned');
@@ -235,10 +274,6 @@
         return { label: `${c.cond}${c.finish === 'nonfoil' ? '' : ` ${c.finish}`} · ${c.where.name || 'Free'}`, onSelect: () => dispose(copy, to) };
       }));
     }
-    const add = finish => write(async () => {
-      await request('/api/collection', 'POST', { printing_id: at, finish });
-      return { said: `Added ${front()}` };
-    });
     const tcg = () => open(`https://www.tcgplayer.com/search/magic/product?q=${search()}`);
     // What is done the same from every page, by the name of its button or menu item.
     const OWN = {
@@ -252,33 +287,31 @@
         else await request('/api/wishlist', 'POST', { name: front(), set_code: c.set_code, collector_number: c.cn });
         return { said: w ? 'Removed from your wishlist' : 'Added to your wishlist' };
       }),
-      'add-one': (copy, button) => {
-        const finishes = list(shown().finishes);
-        if (finishes.length === 1) return add(finishes[0]);
-        return DD.menu(button, finishes.map(f => ({ label: { nonfoil: 'Non-foil', foil: 'Foil', etched: 'Etched' }[f], onSelect: () => add(f) })));
-      },
-      receive: copy => write(() => request(`/api/collection/${copy.id}/receive`, 'POST')),
-      delete: copy => confirm(`Delete copy #${copy.id}? This cannot be undone.`) && write(() => request(`/api/collection/${copy.id}?confirm=true`, 'DELETE')),
+      'add-one': () => copyActions.add({ name: front(), printing_id: at, finishes: list(shown().finishes) }),
     };
-    // The card page's, until the modal does them itself.
-    for (const name of ['move', 'edit', 'printing', 'refinish', 'reprocess']) OWN[name] = () => { const c = shown(); location.href = `/card/${address(c.set_code, c.cn)}`; };
 
     function run(name, copy, button) {
       if (name === 'flip') { s.face = s.face ? 0 : 1; return draw(); }
-      if (['buy', 'sell', 'status', 'copymore'].includes(name)) {
-        return DD.menu(button, C.menuItems(name, shown(), mine().map(C.copyOf), copy && C.copyOf(copy), item => run(item, copy, button)));
+      if (name === 'buy' || name === 'sell') {
+        return DD.menu(button, C.menuItems(name, shown(), mine().map(C.copyOf), null, item => run(item, copy, button)));
       }
-      if (name.startsWith('status-')) return dispose(copy, name.slice(7));
       if (OWN[name]) return OWN[name](copy, button);
       return place.act(name, copy, button, write);
     }
     body.addEventListener('click', e => {
-      if (e.target.closest('a')) return;
-      if (e.target.closest('[data-retry]')) { start(); return; }
+      if (e.target.closest('a, select, input')) return;
+      const control = e.target.closest('[data-act], [data-do]');
+      if (control) pressed = placeOf(control);
+      if (copyActions.click(e)) return;
+      const retry = e.target.closest('[data-retry]');
+      if (retry) {
+        if (retry.dataset.retry) { const id = at; at = null; show(id); draw(); } else start();
+        return;
+      }
       const all = e.target.closest('[data-all]'), button = e.target.closest('[data-act]'), row = e.target.closest('.copyline[data-c]');
       if (all) { s.all.add(all.dataset.all); draw(); }
       else if (e.target.closest('[data-panel-close]')) { s.copy = null; draw(); }
-      else if (button) { pressed = placeOf(button); run(button.dataset.act, find(row ? row.dataset.c : s.copy), button); }
+      else if (button) run(button.dataset.act, find(row ? row.dataset.c : s.copy), button);
       else if (row) {
         const copy = find(row.dataset.c);
         s.copy = String(s.copy) === row.dataset.c ? null : row.dataset.c;
@@ -286,10 +319,11 @@
         draw();
       }
     });
+    body.addEventListener('change', e => { pressed = null; copyActions.change(e); });
     // On the panel, which holds the focus after a copy is picked by pointer.
     panel.addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.matches('.copyline')) e.target.click();
-      if (e.key === 'Escape' && s.copy != null) { e.preventDefault(); e.stopPropagation(); s.copy = null; draw(); }
+      if (e.key === 'Escape' && s.copy != null && String(s.copy) !== String(place?.pick)) { e.preventDefault(); e.stopPropagation(); s.copy = null; draw(); }
     });
     const turned = () => (body.isConnected ? draw() : phone.removeEventListener('change', turned));
     phone.addEventListener('change', turned);

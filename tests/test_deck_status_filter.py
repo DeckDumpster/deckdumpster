@@ -223,7 +223,8 @@ def test_the_builder_starts_a_commander_deck_and_plans_it(browser, tmp_path):
         assert names() == ["Mind Stone", "Sol Ring"]
         page.locator('.tmpl[data-cat="ramp"]').click()
         row("Sol Ring").locator(".nm").click()
-        page.locator("[data-setcat]").select_option("Card Advantage")
+        page.locator('[data-act="line-category"]').click()
+        page.get_by_role("menuitemradio", name="Card Advantage").click()
         see("1 / 12", '.tmpl[data-cat="draw"]')
         assert names("draw") == ["Sol Ring"]
         page.keyboard.press("Escape")
@@ -253,6 +254,7 @@ def test_the_builder_starts_a_commander_deck_and_plans_it(browser, tmp_path):
         with page.expect_response(lambda r: r.url.endswith("/expected-cards/swap")):
             page.get_by_role("button", name="Test Set counter2").click()
         see("counter2", '#table .trow:has-text("Counterspell")')
+        page.keyboard.press("Escape")
 
         menu("Reassemble from my collection")
         see("Assigned", '#table .trow:has-text("Ponder")')
@@ -540,8 +542,8 @@ def test_deleting_a_copy_from_its_sheet_asks_first(builder):
         return _sql(db, "SELECT COUNT(*) FROM collection WHERE printing_id = 'counter'")[0][0]
 
     def ask():
-        page.locator(".copyrow .cond").click()
-        page.locator('[data-act="copymore"]').click()
+        page.locator(".copyline .cond").click()
+        page.locator('[data-do="more"]').click()
         page.get_by_role("menuitem", name="Delete copy…").click()
         page.get_by_text("This cannot be undone.").wait_for()
 
@@ -686,11 +688,12 @@ def test_a_copys_status_is_changed_from_its_sheet(builder, status, action, becom
     _plan(db, deck, "1 Counterspell (TST) counter")
     page.goto(f"https://deck.test/deck-builder/{deck}")
     page.locator("#table .trow .nm").click()
-    page.locator(".copyrow .cond").click()
+    page.locator(".copyline .cond").click()
     button = page.get_by_role("button", name=action)
     if not button.count():
-        page.locator('[data-act="status"]').click()
-        button = page.get_by_role("menuitem", name=action)
+        page.locator('[data-do="status"]').click()
+        page.get_by_role("menuitem", name=action).click()
+        button = page.locator(".sheet-form").get_by_role("button", name=action)
     with page.expect_response(lambda r: r.request.method == "POST"):
         button.click()
     assert _sql(db, "SELECT status FROM collection WHERE printing_id = 'counter'") == [(becomes,)]
@@ -704,11 +707,14 @@ def test_a_refused_change_from_a_copys_sheet_is_said_where_it_can_be_read(builde
     assert _call(db, "POST", f"/api/deck-builder/{deck}/cards", {"collection_id": copy_id})[0] < 300
     page.goto(f"https://deck.test/deck-builder/{deck}")
     page.locator("#table .trow .nm").click()
-    page.locator(".copyrow .cond").click()
-    page.locator('[data-act="status"]').click()
+    page.locator(".copyline .cond").click()
+    page.locator('[data-do="status"]').click()
     page.get_by_role("menuitem", name="Lost").click()
-    page.locator("#refuse [role=alert]").wait_for()
-    page.locator("#refuse button").click(timeout=2000)  # nothing lies over the sentence
+    page.locator(".sheet-form").get_by_role("button", name="Lost").click()
+    said = page.locator(".toast")
+    said.wait_for()
+    said.click(trial=True, timeout=2000)  # nothing lies over the sentence
+    assert page.locator(".sheet .cardsheet").count() == 1
     assert _sql(db, "SELECT status FROM collection WHERE id = ?", copy_id) == [("owned",)]
 
 
@@ -968,6 +974,15 @@ def _menu(page, button, item):
     page.locator(".menu-list [role^=menuitem]", has_text=item).click()
 
 
+def _lines_become(page, lines):
+    """The page says a change is done, then reads the deck again: wait for that read."""
+    for _ in range(50):
+        if _lines(page) == lines:
+            return
+        page.wait_for_timeout(100)
+    assert _lines(page) == lines
+
+
 def _open_line(page, name, group):
     index = [(g, n) for g, n, _, _ in _lines(page)].index((group, name))
     page.locator("#cards .trow .c-name").nth(index).click()
@@ -1094,7 +1109,7 @@ def test_moving_a_held_planned_line_takes_the_plan_with_it(world, visit, held):
     before = _lines(page)
     _move(page, "Bolt", "Instants", "Sideboard")
     _toast(page, "Bolt moved to the sideboard")
-    assert _lines(page) == [("Sideboard", "Bolt", "1", before[0][3])]
+    _lines_become(page, [("Sideboard", "Bolt", "1", before[0][3])])
     assert world.expected() == [("bolt", "sideboard", 1, "nonfoil")]
 
 
@@ -1119,7 +1134,7 @@ def test_moving_one_printing_of_a_planned_basic_leaves_the_other(world, visit):
     page.locator('.sheet [data-act="deck-zone"]').click()
     page.locator(".popover [role=menuitem]", has_text="Sideboard").click()
     _toast(page, "Swamp moved to the sideboard")
-    assert _lines(page) == [("Lands", "Swamp", "4", ""), ("Sideboard", "Swamp", "4", "")]
+    _lines_become(page, [("Lands", "Swamp", "4", ""), ("Sideboard", "Swamp", "4", "")])
 
 
 def test_moving_an_off_list_line_leaves_the_plan_alone(world, visit):
@@ -1136,7 +1151,7 @@ def test_moving_an_off_list_line_leaves_the_plan_alone(world, visit):
     page.locator('.sheet [data-act="deck-zone"]').click()
     page.locator(".popover [role=menuitem]", has_text="Sideboard").click()
     _toast(page, "Bolt moved to the sideboard")
-    assert _lines(page) == [("Instants", "Bolt", "8", ""), ("Sideboard", "Bolt", "1", "extra")]
+    _lines_become(page, [("Instants", "Bolt", "8", ""), ("Sideboard", "Bolt", "1", "extra")])
     assert world.expected() == plan
 
 
@@ -1338,8 +1353,9 @@ def test_the_curves_last_label_finds_every_mana_value_it_counts(world, visit):
         page.locator('[data-tab="stats"]').click()
 
 
-def _sheet_count(page, count, zone="mainboard"):
-    page.locator(".sheet .deck-sect .stats", has_text=f"{count} in the {zone}").wait_for()
+def _sheet_count(page, count, zone="Mainboard"):
+    expect(page.locator(".sheet .here .stepper .num")).to_have_text(str(count))
+    expect(page.locator('.sheet .here [data-act="deck-zone"]')).to_have_text(f"{zone} ▾")
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, PHONE])
@@ -1351,10 +1367,10 @@ def test_stepping_from_the_card_sheet_keeps_it_open_on_the_new_count(world, visi
     page = visit(viewport)
     _open_line(page, "Bears", "Creatures")
     for name, count in [("One more", 2), ("One more", 3), ("One fewer", 2)]:
-        page.locator(".sheet .deck-sect .stepper").get_by_role("button", name=name).click()
+        page.locator(".sheet .here .stepper").get_by_role("button", name=name).click()
         _toast(page, f"Bears: {count} in the deck")
         _sheet_count(page, count)
-        assert page.locator(".sheet .deck-sect .stepper .num").inner_text() == str(count)
+        assert page.locator(".sheet .here .stepper .num").inner_text() == str(count)
         assert _lines(page) == [("Creatures", "Bears", str(count), "")]
         assert len(world.held()) == count
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -1678,12 +1694,12 @@ def test_a_copy_is_deleted_from_its_sheet_once_confirmed(world, visit):
     world.plan(("bears", 1, "mainboard"))
     [copy] = world.own("bears")
     page = visit()
-    page.on("dialog", lambda d: d.accept())
     _open_line(page, "Bears", "Creatures")
-    page.locator(".sheet .copyrow .cond").click()
-    page.locator('.sheet [data-act="copymore"]').click()
+    page.locator(".sheet .copyline .cond").click()
+    page.locator('.sheet [data-do="more"]').click()
+    page.get_by_role("menuitem", name="Delete copy").click()
     with page.expect_response(lambda r: r.request.method == "DELETE") as deleted:
-        page.get_by_role("menuitem", name="Delete copy").click()
+        page.locator(".sheet-form").get_by_role("button", name="Delete", exact=True).click()
     assert deleted.value.status == 200
     assert world.run("SELECT COUNT(*) FROM collection WHERE id = ?", copy) == [(0,)]
 

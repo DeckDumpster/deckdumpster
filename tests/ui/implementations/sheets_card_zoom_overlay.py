@@ -18,7 +18,7 @@ def steps(harness):
     harness.click_by_selector(".sec[data-sheet='common'] .bt .art")
 
     harness.wait_for_visible(".cardsheet")
-    harness.wait_for_visible(".cardsheet [data-step]")
+    harness.wait_for_visible(".cardsheet .placebar .stepper")
 
     harness.screenshot("zoom_open")
 

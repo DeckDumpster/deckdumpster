@@ -1,13 +1,12 @@
 start_page: /orders/1
 involves:
-  - 'a card row (.trow[data-i]) opens the card sheet (.sheet)'
-  - 'condition select (.sheet select[data-ed="condition"])'
-  - 'finish select (.sheet select[data-ed="finish"])'
-  - 'a "Saved" toast (.toast) after each change'
+  - 'a card row (.trow[data-i]) opens the card modal (.sheet) with the copy panel (.copypanel) of its copy'
+  - 'condition select (.copypanel select[data-edit="condition"])'
+  - 'finish select (.copypanel select[data-edit="finish"])'
 fixture_data:
   card_name: "Cathar Commando"
   new_condition: "Lightly Played"
   new_finish: "Foil"
 notes: >
-  Open the Cathar Commando row, set both selects, waiting for "Saved"
-  after each. Reload, open the row again and read both selects.
+  Open the Cathar Commando row, set both selects, waiting for the
+  copy row to show each. Reload, open the row again and read both selects.

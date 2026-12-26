@@ -26,10 +26,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.cli.page_routes import match_page_route
+from tests.card_page_answer import card_page
 from tests.design_lint import lint
 from tests.test_page_header import server  # noqa: F401  (the real handler)
 
@@ -301,7 +302,7 @@ def _card(number, printing_id, owned, **extra):
 
 
 def _copy(copy_id, finish="nonfoil", status="owned"):
-    return {"id": copy_id, "finish": finish, "status": status, "condition": "Near Mint",
+    return {"id": copy_id, "finish": finish, "status": status, "condition": "Near Mint", "printing_id": "p-one", "status_history": [],
             "allowed_statuses": ["listed"], "status_allows_delete": True}
 
 
@@ -330,6 +331,7 @@ def open_owned(browser):
         pages.append(page)
         writes, errors = [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
+        copies = held if held is not None else [_copy(41), _copy(7)]
 
         def reply(route, body, status=200):
             route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
@@ -342,25 +344,32 @@ def open_owned(browser):
                 if refuse:
                     reply(route, {"error": refuse}, 400)
                 else:
+                    if writes[-1]["printing_id"] == "p-one" and not any(c["id"] == 90 for c in copies):
+                        copies.insert(0, _copy(90, finish=writes[-1]["finish"]))
                     reply(route, {"id": 90, "ids": [90], "batch_id": 7})
             elif path == "/api/collection/copies":
-                reply(route, held if held is not None else [_copy(41), _copy(7)])
+                finish = parse_qs(urlparse(request.url).query).get("finish")
+                reply(route, [c for c in copies if not finish or c["finish"] in finish])
             elif path.endswith(("/dispose", "/receive")):
                 writes.append((path, json.loads(request.post_data) if request.post_data else None))
                 reply(route, {"ok": True})
             elif path == "/api/collection/90":
-                held.clear()
+                copies.clear()
                 reply(route, {"ok": True})
-            elif path == "/api/card/by-set-cn":
-                reply(route, {"oracle_id": "o-one", "oracle_text": "Trample", "flavor_text": "It grows."})
+            elif path == "/api/card/page":
+                shown = {**_card(1, "p-one", 1), "set_code": "blb", "collector_number": "1", "flavor_text": "It grows."}
+                reply(route, card_page(shown, copies, oracle_id="o-one", oracle_text="Trample"))
             elif path.startswith("/api/price-history/"):
                 reply(route, {"tcgplayer_normal": [{"date": "2026-01-01", "price": 1.0},
                                                    {"date": "2026-02-01", "price": 2.0}]})
+            elif path == "/api/wishlist" and request.method == "GET":
+                reply(route, [])
             elif path == "/api/wishlist":
                 writes.append((path, json.loads(request.post_data)))
                 reply(route, {"id": 5})
-            elif path == "/api/collection/41":
+            elif path in ("/api/collection/41", "/api/collection/7"):
                 writes.append(f"{request.method} {path}")
+                copies[:] = [c for c in copies if c["id"] != int(path.rsplit("/", 1)[1])]
                 reply(route, {"ok": True})
             elif path == "/api/settings" and settings:
                 reply(route, settings)
@@ -438,9 +447,9 @@ def test_the_condition_chosen_on_the_page_is_what_every_add_posts(open_owned):
     page.click('[data-tab="sheets"]')
     page.locator(".bt .art").first.click()
     with page.expect_response("**/api/collection"):
-        page.click('[data-fin="foil"][data-step="1"]')
+        page.click('[data-act="take-foil"]')
 
-    assert page.inner_text('[data-count="foil"]') == "1"
+    expect(page.locator('[data-count="foil"]')).to_have_text("1")
     page.keyboard.press("Escape")
     with page.expect_response("**/api/collection"):
         page.locator(".bt").nth(1).locator(".pip.foil").click()
@@ -455,10 +464,10 @@ def test_the_modal_minus_removes_the_newest_copy_of_that_finish(open_owned):
 
     page.locator(".bt .art").first.click()
     with page.expect_response("**/api/collection/41*"):
-        page.click('[data-fin="nonfoil"][data-step="-1"]')
+        page.click('[data-act="drop-nonfoil"]')
 
+    expect(page.locator('[data-count="nonfoil"]')).to_have_text("1")  # the older copy is left
     assert writes == ["DELETE /api/collection/41"]
-    assert _filled(page, "nonfoil") == [False, False, False]
     assert errors == []
 
 
@@ -497,7 +506,7 @@ def test_a_cracked_card_is_viewed_in_the_shared_modal_without_being_picked(open_
 
     page.locator(".bt [data-info]").first.click()
 
-    page.wait_for_selector(".sheet .cardsheet [data-step]")
+    page.wait_for_selector(".sheet .placebar .stepper")
     assert page.locator(".bt.picked").count() == 0
     assert writes == [] and errors == []
 
@@ -747,60 +756,67 @@ def _open_details(open_owned, **kwargs):
     return page, writes, errors
 
 
-def test_the_card_sheet_shows_the_printings_copies_price_history_and_flavor(open_owned):
+def test_the_modal_shows_the_printings_copies_price_history_and_flavor(open_owned):
     page, _, errors = _open_details(open_owned)
 
-    assert page.locator(".sheet .copyrow").count() == 2
-    assert page.locator(".sheet .pricebox svg").count() == 1
+    expect(page.locator(".sheet .copyline[data-c]")).to_have_count(2)
+    expect(page.locator(".sheet .pricebox svg")).to_have_count(1)
     assert page.inner_text(".sheet .flavor") == "It grows."
-    page.locator(".sheet .copyrow .cond").first.click()
+    page.locator(".sheet .copyline .cond").first.click()
     assert page.locator(".copypanel[data-copy='41']").count() == 1
     assert errors == []
 
 
-def test_the_card_sheet_wants_the_printing_that_was_tapped(open_owned):
+def test_the_modal_wants_the_printing_that_was_tapped(open_owned):
     page, writes, errors = _open_details(open_owned)
 
-    with page.expect_response("**/api/wishlist"):
-        page.click('.sheet [data-act="want-one"]')
+    with page.expect_response(lambda r: r.url.endswith("/api/wishlist")):
+        page.click('.sheet .cardsheet-foot [data-act="want"]')
 
     assert writes == [("/api/wishlist", {"name": "Card 1", "set_code": "blb", "collector_number": "1"})]
     assert errors == []
 
 
 @pytest.mark.parametrize("status, menu, item, posted", [
-    ("owned", '.copypanel [data-act="status"]', "List", ("/api/collection/41/dispose", {"new_status": "listed"})),
-    ("ordered", None, '.copypanel [data-act="receive"]', ("/api/collection/41/receive", None)),
+    ("owned", '.copypanel [data-do="status"]', "List", ("/api/collection/41/dispose", {"new_status": "listed"})),
+    ("ordered", None, '.copypanel [data-do="receive"]', ("/api/collection/41/receive", None)),
     ("owned", '.cardsheet [data-act="sell"]', "Mark sold", ("/api/collection/41/dispose", {"new_status": "sold"})),
 ])
-def test_a_write_from_the_card_sheet_updates_the_pips(open_owned, status, menu, item, posted):
+def test_a_write_from_the_modal_updates_the_pips(open_owned, status, menu, item, posted):
     held = [_copy(41, status=status)]
     page, writes, errors = _open_details(open_owned, held=held)
     if not menu or "copypanel" in menu:
-        page.locator(".sheet .copyrow .cond").click()
+        page.locator(".sheet .copyline .cond").click()
+    else:
+        page.locator(".sheet .copyline .cond").wait_for()
 
+    if menu:
+        page.click(menu)
+        page.click(f'.menu-list button:has-text("{item}")')
     held.clear()
     with page.expect_response(f"**{posted[0]}"):
-        if menu:
-            page.click(menu)
-            page.click(f'.menu-list button:has-text("{item}")')
-        else:
-            page.click(item)
-    page.wait_for_selector(".sheet :text('You have no copy of this printing.')")
+        page.click(".sheet-form [type=submit]" if menu else item)
+    expect(page.locator(".sheet .copyline[data-c]")).to_have_count(0)
+    expect(page.locator(".sheet .working")).to_have_count(0)
 
     assert writes == [posted]
     assert _filled(page, "nonfoil") == [False, False] and errors == []
 
 
-def test_a_copy_is_deleted_only_once_the_sheet_confirms_it(open_owned):
-    page, writes, errors = _open_details(open_owned)
-
-    page.locator(".sheet .copyrow .cond").first.click()
-    page.click('.sheet [data-act="copymore"]')
+def _delete(page, answer="Delete"):
+    page.click('.sheet [data-do="more"]')
     page.click('.menu-list button:has-text("Delete copy")')
+    page.click(f'.sheet-form button:has-text("{answer}")')
+
+
+def test_a_copy_is_deleted_only_once_confirmed(open_owned):
+    page, writes, errors = _open_details(open_owned)
+    page.locator(".sheet .copyline .cond").first.click()
+
+    _delete(page, "Cancel")
     assert writes == []
     with page.expect_response("**/api/collection/41*"):
-        page.click(".sheet [data-yes]")
+        _delete(page)
 
     assert writes == ["DELETE /api/collection/41"] and errors == []
 
@@ -813,11 +829,9 @@ def test_deleting_a_copy_added_this_visit_uncounts_it(open_owned):
     assert "1 added this visit" in page.inner_text(".visit-line")
 
     page.locator(".bt [data-info]").first.click()
-    page.locator(".sheet .copyrow .cond").click()
-    page.click('.sheet [data-act="copymore"]')
-    page.click('.menu-list button:has-text("Delete copy")')
+    page.locator(".sheet .copyline .cond").first.click()
     with page.expect_response("**/api/collection/90*"):
-        page.click(".sheet [data-yes]")
+        _delete(page)
     page.wait_for_selector(".visit-line:has-text('0 added this visit')")
 
     assert errors == []
@@ -938,8 +952,7 @@ def test_the_condition_chosen_in_the_bar_is_what_a_pip_and_the_card_sheet_use(op
     page.locator("#pack-grid [data-info]").first.click()
 
     assert writes[0]["condition"] == "Heavily Played"
-    assert "in Heavily Played" in page.inner_text(".sheet .cardsheet")
-    assert page.locator(".sheet select").count() == 0 and page.locator(".sheet .main a[target]").count() == 0
+    expect(page.locator(".sheet .placebar")).to_contain_text("in Heavily Played")
     assert errors == []
 
 
@@ -1001,7 +1014,7 @@ def test_the_page_is_built_from_the_shared_parts(server, path):  # noqa: F811
         stem, _, suffix = asset.rpartition(".")
         assert re.search(rf'="/static/{stem}(\.[0-9a-f]+)?\.{suffix}"', html), asset
     # The tile and the card sheet are the card parts', never the page's own markup.
-    for part in ('class="btn', 'class="tabs"', "DD.card.binderTile(", "DD.card.sheet.open("):
+    for part in ('class="btn', 'class="tabs"', "DD.card.binderTile(", "DD.card.modal("):
         assert part in html, part
     assert not re.search(r'class="(bt|pips)[ "$]', html)
     styles = "".join(re.findall(r"<style>(.*?)</style>", html, re.S))
@@ -1026,7 +1039,7 @@ def test_removing_an_older_copy_neither_names_the_batch_nor_lowers_the_visits_co
 
     # A copy owned before the visit starts no batch and is not one of its adds.
     page.locator("#pack-grid [data-info]").first.click()
-    page.locator('.sheet [data-step="-1"][data-fin="nonfoil"]').click()
+    page.locator('.sheet [data-act="drop-nonfoil"]').click()
     page.wait_for_selector(".toast")
     assert page.inner_text(".visit-line") == "Nothing added yet"
     page.keyboard.press("Escape")
@@ -1040,8 +1053,8 @@ def test_removing_an_older_copy_neither_names_the_batch_nor_lowers_the_visits_co
     assert writes[-1]["batch"]["set_code"] == "dsk"
 
     page.locator("#pack-grid [data-info]").first.click()
-    with page.expect_response("**/api/collection/41*"):
-        page.locator('.sheet [data-step="-1"][data-fin="nonfoil"]').click()
+    with page.expect_response("**/api/collection/7*"):
+        page.locator('.sheet [data-act="drop-nonfoil"]').click()
     assert page.inner_text(".visit-line").startswith("1 added this visit")
     assert errors == []
 
@@ -1056,7 +1069,7 @@ def test_a_pick_is_removed_from_the_panel_or_the_card_sheet_and_stays_removed(op
 
     def from_the_sheet(card, label):
         page.locator("#pack-grid [data-info]").nth(card).click()
-        page.locator(f".sheet [data-pickone]:has-text('{label}')").click()
+        page.locator(f".sheet [data-act=pickone]:text-is('{label}')").click()
 
     from_the_sheet(0, "Pick")
     from_the_sheet(1, "Pick")

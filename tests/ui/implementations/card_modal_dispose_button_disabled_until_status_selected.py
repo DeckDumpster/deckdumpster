@@ -16,10 +16,10 @@ def steps(harness):
     # Open the card sheet.
     harness.click_by_selector("#vgrid .tile[data-i='0']")
     # Its copies are listed in the sheet; open the first.
-    harness.click_by_selector(".copyrow >> nth=0")
+    harness.click_by_selector(".copyline .cond >> nth=0")
     # No disposal can be made until a status has been chosen.
-    harness.assert_element_count(".dispose-btn", 0)
-    harness.click_by_selector(".copypanel [data-act='status']")
+    harness.assert_element_count(".sheet-form", 0)
+    harness.click_by_selector(".copypanel [data-do='status']")
     harness.click_by_selector("[role=menuitem] >> text=/sold/i")
-    harness.assert_visible(".dispose-btn:not([disabled])")
+    harness.assert_visible(".sheet-form button[type=submit]:not([disabled])")
     harness.screenshot("final_state")

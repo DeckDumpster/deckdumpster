@@ -75,70 +75,23 @@ def _open_card_copy(page):
 
 
 def _open_collection_copy(page):
-    """The copy sheet of copy 1, and its "Put in…" sheet."""
+    """The collection's card modal, on copy 1."""
     page.goto(f"{ORIGIN}/collection")
     page.locator("#vtbody .trow .nm").first.click()
-    page.locator('.copyrow[data-c="1"] .cond').click()
-    page.locator('.copypanel [data-act="move"]').click()
-    page.wait_for_selector("select.copy-add-to-box")
+    page.locator('.copyline[data-c="1"] .cond').click()
+    page.wait_for_selector(".copypanel")
 
 
-def _collection_shows(page, where):
-    """Each change closes the move sheet: once the copy sheet says where, open it again."""
-    expect(page.locator(".copypanel .pfacts")).to_contain_text(where)
-    page.locator('.copypanel [data-act="move"]').click()
-
-
-def _copy_one(page, selector):
-    return page.locator(f'{selector}[data-copy-id="1"]')
-
-
-def _until_place(page, db_path, selector, place):  # noqa: F811
-    """The control shows only once the page has re-read the copy the server moved."""
-    _copy_one(page, selector).wait_for()
-    assert places(db_path)[1] == place
-
-
-def test_a_copy_modal_boxes_a_copy_moves_it_and_takes_it_out(page, db_path):  # noqa: F811
+@pytest.mark.parametrize("open_copy", [_open_collection_copy, _open_card_copy], ids=["modal", "card page"])
+def test_a_copy_is_boxed_moved_and_taken_out_the_same_way_from_the_modal_and_the_card_page(page, db_path, open_copy):  # noqa: F811
     binder = make(db_path, "binders", "Rares")
-    page.on("dialog", lambda d: d.accept("Shoebox") if d.type == "prompt" else d.accept())
-    _open_collection_copy(page)
-    show = _collection_shows
-
-    _copy_one(page, "select.copy-add-to-box").select_option("__new__")
-    # The collection page names a new container in its own sheet.
-    page.locator("#ask-field").fill("Shoebox")
-    page.get_by_role("button", name="Create", exact=True).click()
-    show(page, "Shoebox")
-    _copy_one(page, ".copy-remove-box").wait_for()
-    [box] = query(db_path, "SELECT id, name FROM boxes")
-    assert box["name"] == "Shoebox"
-    assert places(db_path)[1] == (None, box["id"])
-    assert "Shoebox" in _copy_one(page, ".copy-remove-box").locator("..").inner_text()
-
-    _copy_one(page, "select.copy-move-to-binder").select_option(str(binder))
-    show(page, "Rares")
-    _until_place(page, db_path, ".copy-remove-binder", (binder, None))
-
-    _copy_one(page, "select.copy-move-to-box").select_option(str(box["id"]))
-    show(page, "Shoebox")
-    _until_place(page, db_path, ".copy-remove-box", (None, box["id"]))
-
-    _copy_one(page, ".copy-remove-box").click()
-    expect(page.locator('.copypanel [data-act="move"]')).to_have_text("Put in…")
-    expect(page.locator(".copypanel .pfacts")).not_to_contain_text("Where")
-    page.locator('.copypanel [data-act="move"]').click()
-    _until_place(page, db_path, "select.copy-add-to-box", (None, None))
-
-
-def test_card_detail_boxes_a_copy_moves_it_and_takes_it_out(page, db_path):  # noqa: F811
-    binder = make(db_path, "binders", "Rares")
-    page.on("dialog", lambda d: d.accept("Shoebox"))
-    _open_card_copy(page)
+    open_copy(page)
     where = page.locator(".copypanel .pfacts")
 
     page.get_by_role("button", name="Put in…").click()
     page.select_option('select[name="box"]', "__new__")
+    page.locator(".sheet-form [name=name]").fill("Shoebox")
+    page.get_by_role("button", name="Create", exact=True).click()
     where.get_by_role("link", name="Shoebox").wait_for()
     [box] = query(db_path, "SELECT id, name FROM boxes")
     assert places(db_path)[1] == (None, box["id"])
@@ -239,6 +192,7 @@ def test_card_detail_does_not_pass_off_an_unread_box_list_as_no_boxes(page):
     other = page.context.new_page()
     other.route("**/api/boxes", lambda route: route.fulfill(status=500, body="boom"))
 
-    other.goto(f"{ORIGIN}/card/tst/1")
+    _open_card_copy(other)
+    other.get_by_role("button", name="Put in…").click()
 
     other.get_by_text("Couldn't load your boxes (server error)").wait_for()

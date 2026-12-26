@@ -113,9 +113,6 @@ body.contain .thumb .fx { inset: 0 auto 0 50%; width: auto; aspect-ratio: 488 / 
 .field-row { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-3); }
 .field-row label { font-size: var(--text-xs); color: var(--text-muted); }
 .field-row .select, .field-row .field { width: 100%; }
-.add-collection-form { display: grid; gap: var(--space-2); }
-.add-collection-form > * { min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); color: var(--text); }
-.pick-list { display: grid; gap: var(--space-2); }
 </style>
 </head>
 <body>
@@ -145,12 +142,13 @@ body.contain .thumb .fx { inset: 0 auto 0 50%; width: auto; aspect-ratio: 488 / 
 
 <script src="/static/shared.js"></script>
 <script src="/static/components.js"></script>
+<script src="/static/copy-status.js"></script>
 <script src="/static/card-parts.js"></script>
+<script src="/static/copy-actions.js"></script>
+<script src="/static/card-modal.js"></script>
 <script src="/static/card-table.js"></script>
 <script src="/static/card-entry.js"></script>
-<script src="/static/shared-add-copy.js"></script>
 <script src="/static/buy-lists.js"></script>
-<script src="/static/copy-status.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const searchInput = $('search-input');
@@ -223,14 +221,6 @@ async function loadWishlist() {
   wishlistByPrinting = {};
   wishlistByOracle = {};
   for (const e of entries) _addWishlistEntry(e);
-}
-async function addWant(card) {
-  const body = { name: card.name.split(' // ')[0] };
-  if (card.set_code) body.set_code = card.set_code;
-  if (card.collector_number) body.collector_number = card.collector_number;
-  const result = await send('/api/wishlist', 'POST', body);
-  _addWishlistEntry({ id: result.id, oracle_id: card.oracle_id, printing_id: result.printing_id,
-    name: card.name, set_code: card.set_code, collector_number: card.collector_number });
 }
 async function removeWant(entry) {
   await api(`/api/wishlist/${entry.id}`, { method: 'DELETE' });
@@ -930,218 +920,22 @@ async function assignSelected(kind, noun, selectId, extra) {
 const assignSelectedToDeck = () => assignSelected('decks', 'deck', 'assign-deck-select', { zone: $('assign-deck-zone').value });
 const assignSelectedToBinder = () => assignSelected('binders', 'binder', 'assign-binder-select', {});
 
-// ── The card sheet: the shared one; this page gives it the copies, history, flavor and wishlist. ──
+// ── The card modal: the shared one, on your copies ──
 function openCard(card, opener) {
-  const seen = { copies: null };
-  const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(card.printing_id)}`;
-  const loadCopies = async () => { seen.copies = await api(copiesUrl, undefined, 'your copies'); };
-  const row = { ...card, set: card.set_code.toUpperCase(), set_code: card.set_code.toLowerCase(), cn: card.collector_number };
-  const shown = { ...row, oracle_text: null };
-  const ctx = {
-    copies: () => seen.copies?.map(DD.card.copyOf) ?? null,
-    load: {
-      card: async () => {
-        const detail = await DD.fetchJson(`/api/card/${encodeURIComponent(card.printing_id)}`, undefined, 'this card');
-        return { ...detail, ...row, oracle_text: detail.oracle_text, power: detail.power, toughness: detail.toughness, keywords: detail.keywords, faces: detail.faces };
-      },
-      copies: async () => {
-        const found = await DD.fetchJson(copiesUrl, undefined, 'your copies');
-        seen.copies ??= found;   // a write's own read is the newer one
-      },
-      history: async () => DD.card.series(await DD.fetchJson(
-        `/api/price-history/${encodeURIComponent(card.set_code)}/${encodeURIComponent(card.collector_number)}`, undefined, 'its prices')),
+  DD.card.modal({ ...card, set: card.set_code.toUpperCase(), set_code: card.set_code.toLowerCase(), cn: card.collector_number }, null, {
+    opener,
+    changed: async () => {
+      // A copy can go to a new deck, binder or box, and a new copy can fill a wish.
+      await Promise.all([loadWishlist(), loadContainerData()]);
+      await refreshRows();
     },
-    flavor: () => [shown.flavor_text],
-    wish: () => {
-      const entry = getWishlistEntry(card);
-      return entry && { set_code: entry.set_code, name: entry.name, notes: entry.notes,
-        added_at: entry.added_at ? new Date(entry.added_at).toLocaleDateString() : 'today' };
-    },
-    act: (name, { copy, sheet }) => actOn(name, { card: shown, copy: copy && seen.copies.find(c => c.id === copy.id), sheet, reload: async () => {
-      await loadCopies();
-      sheet.refresh();
-      refreshRows();
-    }, copies: seen.copies }),
-  };
-  DD.card.sheet.open(shown, ctx, { opener });
-}
-
-// A copy still in the collection: it can be filed, refinished or given another printing.
-const isActive = copy => copy.status === 'owned' || copy.status === 'listed';
-const holderUrl = copy => copy.cube_id ? `/cubes/${copy.cube_id}` : copy.deck_id ? `/decks/${copy.deck_id}`
-  : copy.binder_id ? `/binders/${copy.binder_id}` : copy.box_id ? `/boxes/${copy.box_id}` : `/orders/${copy.order_id}`;
-const openUrl = url => window.open(url, '_blank', 'noopener');
-
-async function actOn(name, at) {
-  const { card, copy, sheet, reload } = at;
-  if (name.startsWith('status-')) return statusSheet(copy, name.slice('status-'.length), reload);
-  switch (name) {
-    case 'go': location.href = holderUrl(copy); return;
-    case 'tcg': case 'tcglist': openUrl(ctl.sfUrl(card)); return;
-    case 'ck': case 'cksell': openUrl(ctl.ckUrl(card)); return;
-    case 'want': case 'want-one':
-      if (getWishlistEntry(card)) { DD.toast('Already on your wishlist'); return; }
-      await addWant(card);
-      break;
-    case 'wl-remove': await removeWant(getWishlistEntry(card)); break;
-    case 'marklisted': case 'marksold': {
-      const to = name === 'marklisted' ? 'listed' : 'sold';
-      const owned = at.copies.filter(c => c.status === 'owned');
-      return owned.length === 1 ? statusSheet(owned[0], to, reload) : pickCopySheet(owned, to, reload);
-    }
-    case 'add-one': return addSheet(card, reload);
-    case 'receive': {
-      const result = await api(`/api/collection/${copy.id}/receive`, { method: 'POST' });
-      if (!result.received) DD.toast(`Copy #${copy.id} was not received`);
-      return reload();
-    }
-    case 'move': return moveSheet(copy, reload);
-    case 'edit': return finishSheet(copy, reload);
-    case 'printing':
-      if (!isActive(copy)) { DD.toast(`A ${copy.status} copy can't change printing`); return; }
-      return printingSheet(card, copy, reload);
-    case 'refinish': return fromPhoto(copy, at.copies, 'refinish', reload);
-    case 'reprocess': return fromPhoto(copy, at.copies, 'reset', reload);
-    case 'delete':
-      if (!await ask({ title: `Delete copy #${copy.id}?`, body: 'This cannot be undone.', ok: 'Delete', danger: true })) return;
-      await api(`/api/collection/${copy.id}?confirm=true`, { method: 'DELETE' });
-      return reload();
-    default: throw new Error(`no action ${name}`);
-  }
-  repaint?.();
-  sheet.refresh();
+  });
 }
 
 function openSheetOf(html) {
   const host = document.createElement('div');
   host.innerHTML = html;
   return { host, layer: DD.sheet(host) };
-}
-
-// Which of the owned copies is to be marked.
-function pickCopySheet(copies, to, reload) {
-  const rows = copies.map(c => {
-    const { cond, where } = DD.card.copyOf(c);
-    return `<button type="button" class="btn copy-pick" data-c="${c.id}">#${c.id} · ${esc(finishLabel(c.finish))} · ${esc(cond)} · ${esc(where.name || 'Free')}</button>`;
-  }).join('');
-  const { host, layer } = openSheetOf(`<h2>Which copy?</h2><div class="pick-list">${rows}</div>
-    <div class="foot"><button type="button" class="btn" data-close>Cancel</button></div>`);
-  host.addEventListener('click', e => {
-    const picked = e.target.closest('.copy-pick');
-    if (!picked) return;
-    layer.close();
-    statusSheet(copies.find(c => String(c.id) === picked.dataset.c), to, reload);
-  });
-}
-
-function statusSheet(copy, to, reload) {
-  const label = copyStatusLabel(copy.status, to);
-  const { host, layer } = openSheetOf(`<h2>${esc(label)} — copy #${copy.id}</h2>
-    ${to === 'sold' ? '<div class="field-row"><label for="dispose-price">Price</label><input type="number" step="0.01" class="field dispose-price" id="dispose-price"></div>' : ''}
-    <div class="field-row"><label for="dispose-note">Note</label><input type="text" class="field dispose-note" id="dispose-note"></div>
-    <div class="foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn btn-primary dispose-btn">${esc(label)}</button></div>`);
-  host.querySelector('.dispose-btn').addEventListener('click', async () => {
-    const body = { new_status: to };
-    const price = host.querySelector('.dispose-price')?.value;
-    const note = host.querySelector('.dispose-note').value;
-    if (price) body.sale_price = parseFloat(price);
-    if (note) body.note = note;
-    await send(`/api/collection/${copy.id}/dispose`, 'POST', body);
-    layer.close();
-    await reload();
-  });
-}
-
-function finishSheet(copy, reload) {
-  const finishes = parseJsonField(copy.available_finishes);
-  const editable = isActive(copy) && finishes.length > 1;
-  const { host, layer } = openSheetOf(`<h2>Edit copy #${copy.id}</h2>
-    <div class="field-row"><label for="change-finish">Finish</label><select class="select change-finish-select" id="change-finish"${editable ? '' : ' disabled'}>
-    ${(editable ? finishes : [copy.finish]).map(f => `<option value="${esc(f)}"${f === copy.finish ? ' selected' : ''}>${esc(finishLabel(f))}</option>`).join('')}</select></div>
-    <div class="foot"><button type="button" class="btn" data-close>Close</button></div>`);
-  host.querySelector('select').addEventListener('change', async e => {
-    await send(`/api/collection/${copy.id}`, 'PUT', { finish: e.target.value });
-    layer.close();
-    await reload();
-  });
-}
-
-async function printingSheet(card, copy, reload) {
-  const printings = await api(`/api/printings/by-oracle/${card.oracle_id}`);
-  const { host, layer } = openSheetOf(`<h2>Change printing</h2>${DD.card.printingPicker(printings, copy.printing_id)}`);
-  host.addEventListener('click', async e => {
-    const option = e.target.closest('[data-printing][aria-current="false"]');
-    if (!option) return;
-    await send(`/api/collection/${copy.id}`, 'PUT', { printing_id: option.dataset.printing });
-    layer.close();
-    await reload();
-  });
-}
-
-// Refinish and re-run recognition take back every card the photo produced.
-async function fromPhoto(copy, copies, endpoint, reload) {
-  if (!copy.image_id) { DD.toast(`Copy #${copy.id} was not added from a photo`); return; }
-  const fromImage = copies.filter(c => c.image_md5 === copy.image_md5).length;
-  const doing = endpoint === 'reset' ? 're-identify them' : 'fix the finish';
-  const what = fromImage > 1 ? `ALL ${fromImage} cards from this image` : 'this card';
-  if (!await ask({ title: 'Remove from the collection?', body: `This will remove ${what} from your collection so you can ${doing}.`, ok: 'Remove', danger: true })) return;
-  await send(`/api/ingest2/${endpoint}`, 'POST', { image_id: copy.image_id });
-  await reload();
-}
-
-// Where a copy sits, and where it can go. A cube's copy can only be released from it.
-const KINDS = [['deck', 'decks', 'Deck'], ['binder', 'binders', 'Binder'], ['box', 'boxes', 'Box']];
-function moveSheet(copy, reload) {
-  if (!isActive(copy)) { DD.toast(`A ${copy.status} copy can't be put in a deck, binder or box`); return; }
-  const lists = { deck: allDecks, binder: allBinders, box: allBoxes };
-  const held = KINDS.find(([kind]) => copy[`${kind}_id`])?.[0];
-  const verb = held ? 'move-to' : 'add-to';
-  const body = copy.cube_id
-    ? `<p>Held by the cube <a href="/cubes/${copy.cube_id}">${esc(copy.cube_name)}</a>.</p>
-       <button type="button" class="btn copy-release-cube" data-copy-id="${copy.id}">Release from cube</button>`
-    : KINDS.filter(([kind]) => !(kind === held && kind !== 'box')).map(([kind, , noun]) => `<div class="field-row">
-        <label for="move-${kind}">${held ? 'Move' : 'Add'} to ${noun.toLowerCase()}</label>
-        <select class="select copy-${verb}-${kind}" id="move-${kind}" data-copy-id="${copy.id}" data-kind="${kind}"><option value="">Choose…</option>
-        ${options(lists[kind].filter(c => !(kind === 'box' && c.id === copy.box_id)))}<option value="__new__">New ${noun}...</option></select></div>`).join('')
-      + (held ? `<button type="button" class="btn copy-remove-${held}" data-copy-id="${copy.id}">Remove from ${held} ${esc(copy[`${held}_name`])}</button>` : '');
-  const { host, layer } = openSheetOf(`<h2>${held || copy.cube_id ? 'Move' : 'Put'} copy #${copy.id}</h2>${body}
-    <div class="foot"><button type="button" class="btn" data-close>Close</button></div>`);
-  const ids = { collection_ids: [copy.id] };
-  const done = async () => {
-    layer.close();
-    await reload();
-    loadContainerData();
-  };
-  host.addEventListener('change', async e => {
-    const select = e.target.closest('select');
-    if (!select?.value) return;
-    const [, kinds, noun] = KINDS.find(([kind]) => kind === select.dataset.kind);
-    const id = await chosenContainer(select.value, kinds, noun.toLowerCase());
-    if (id === null) { select.value = ''; return; }
-    await send(`/api/${kinds}/${id}/cards${held ? '/move' : ''}`, 'POST', kinds === 'decks' ? { ...ids, zone: 'mainboard' } : ids);
-    await done();
-  });
-  host.addEventListener('click', async e => {
-    if (e.target.closest('.copy-release-cube')) {
-      await send(`/api/cubes/${copy.cube_id}/release`, 'POST', { copy_ids: [copy.id] });
-      await done();
-    } else if (held && e.target.closest(`.copy-remove-${held}`)) {
-      const [, kinds] = KINDS.find(([kind]) => kind === held);
-      await send(`/api/${kinds}/${copy[`${held}_id`]}/cards`, 'DELETE', ids);
-      await done();
-    }
-  });
-}
-
-function addSheet(card, reload) {
-  const { host, layer } = openSheetOf(`<h2>Add a copy — ${esc(card.name)}</h2><div id="add-collection-form-container"></div>`);
-  toggleAddCopyForm(host.querySelector('#add-collection-form-container'), card, { onAdded: result => {
-    for (const id of result.fulfilled_wishlist_ids || []) {
-      if (wishlistMap[id]) _removeWishlistEntry(wishlistMap[id]);
-    }
-    layer.close();
-    reload();
-  } });
 }
 
 // ── Result statistics ──

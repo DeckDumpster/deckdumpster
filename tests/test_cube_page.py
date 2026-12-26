@@ -159,7 +159,7 @@ def _with_printings(cube):
                      "id": copy["copy_id"], "printing_id": copy["printing_id"], "finish": copy["finish"],
                      "condition": "Near Mint", "status": "ordered" if ordered else "owned",
                      "order_id": copy.get("order_id"), "landed_at": None if ordered else "2026-01-02", "source": None,
-                     "allowed_statuses": [], "status_allows_delete": False,
+                     "allowed_statuses": [], "status_allows_delete": False, "status_history": [],
                      **({f"{place[0]}_id": place[1], f"{place[0]}_name": place[2]} if place else {})})
 
     for line in cube["lines"]:
@@ -1914,6 +1914,7 @@ def test_a_gap_is_filled_from_the_copy_picked_and_a_packs_copy_has_no_button(swa
 def test_the_modals_rows_keep_to_a_line_with_their_buttons_on_screen(swap_db, browser, viewport):
     with _swapping(swap_db, browser, viewport) as (page, *_):
         sheet = _open_card(page, "lives")
+        expect(sheet.locator(":is(.sect, .pricebox)[role=status]")).to_have_count(0)  # its last drawing
         sheet.locator(".here .copyline").scroll_into_view_if_needed()
         row, *buttons = [x.bounding_box() for x in [sheet.locator(".here .copyline"), *sheet.locator(".here button").all()]]
         assert all(b["x"] >= 0 and b["x"] + b["width"] <= viewport["width"] for b in buttons)

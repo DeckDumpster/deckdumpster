@@ -81,13 +81,15 @@ def test_the_sheet_of_each_copy_shows_its_status_and_holder_under_the_boxs_total
     assert page.locator("#box-value").inner_text() == "$7.50"
     assert page.locator(".ctable .c-price a:not(.ck)").all_inner_texts() == ["$2.50"] * 3
     _row(page, 0).locator(".c-name").click()
-    copies = page.locator(".sheet .copyrow")
-    copies.first.wait_for()
-    text = " ".join(copies.all_inner_texts())
-    for part in ("Burn", "Vintage", "On order", "Owned"):
-        assert part in text
-    # A box has no pages: the sheet offers no position fields.
-    assert page.locator(".sheet [data-pos]").count() == 0
+    copies = page.locator(".sheet .here .copyline[data-c]")
+    expect(copies).to_have_count(3)
+    # Each copy's panel says what else holds it.
+    for copy_id, part in ((1, "Burn"), (2, "Vintage")):
+        if not page.locator(f'.copypanel[data-copy="{copy_id}"]').count():
+            page.locator(f'.copyline[data-c="{copy_id}"] .cond').click()
+        expect(page.locator(".copypanel .pfacts")).to_contain_text(part)
+    # A box has no pages: the modal offers no pocket.
+    assert page.locator('.sheet [data-act="pocket"]').count() == 0
 
 
 def test_copies_move_from_a_box_to_another_box_and_to_a_binder(page, db_path, box):  # noqa: F811

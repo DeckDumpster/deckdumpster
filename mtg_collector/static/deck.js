@@ -159,7 +159,7 @@
     // A planned line the deck holds no copy of carries only the plan's few facts.
     await Promise.all(ROWS.filter(c => c.finishes === undefined && c.printing_id).map(async c => {
       const d = await detail(c.printing_id);
-      Object.assign(c, { oracle_text: d.oracle_text, keywords: d.keywords, artist: d.artist, power: d.power, toughness: d.toughness, finishes: d.finishes, rarity: d.rarity, set_name: d.set_name });
+      for (const k of ['oracle_text', 'keywords', 'flavor_text', 'faces', 'artist', 'power', 'toughness', 'loyalty', 'defense', 'face1_power', 'face1_toughness', 'face1_loyalty', 'face1_defense', 'finishes', 'rarity', 'set_name']) c[k] = d[k];
     }));
     commanderRows(built.commander);
     ROWS.forEach((c, i) => { c.i = i; });
@@ -410,17 +410,31 @@
   // The rows a step on c counts: its printing in its zone. A constructed deck counts copies,
   // the extra ones too though they are drawn apart; an idea or ready deck counts its plan.
   const stepped = c => ROWS.filter(x => x.printing_id === c.printing_id && x.zone === c.zone && !x.cardOnly && editable(x));
-  async function step(c, delta) {
-    let count;
-    // A refused step still reads the deck again, so the page shows what the store holds.
-    try { ({ new_qty: count } = await post('/cards/quantity', { printing_id: c.printing_id, zone: c.zone, delta })); }
+  // Each write answers what the toast says. The page and the card modal both make them.
+  const WRITE = {
+    step: async (c, delta) => `${c.name}: ${(await post('/cards/quantity', { printing_id: c.printing_id, zone: c.zone, delta })).new_qty} in the deck`,
+    cut: async c => {
+      if (!c.qty) await post('/expected-cards/remove', { oracle_id: c.oracle_id, zone: c.zone });
+      else for (let n = 0; n < c.qty; n++) await post('/cards/quantity', { printing_id: c.printing_id, zone: c.zone, delta: -1 });
+      return `${c.name} is out of the deck`;
+    },
+    move: async (c, zone) => {
+      await post('/lines/move', { printing_id: c.printing_id, from_zone: c.zone, zone, not_on_list: c.offlist });
+      return `${c.name} moved to the ${zone}`;
+    },
+    swap: async (c, printing) => { await post('/expected-cards/swap', { old_printing_id: c.printing_id, new_printing_id: printing }); },
+    commander: async c => {
+      if (c.zone !== 'commander') await WRITE.move(c, 'commander');
+      await api(`/api/decks/${DECK_ID}`, 'PUT', { commander_oracle_id: c.oracle_id, commander_printing_id: c.printing_id });
+      return `${c.name} is the commander`;
+    },
+  };
+  // A write from the page. A refused one still reads the deck again, so the page shows what the store holds.
+  async function change(write, ...args) {
+    let said;
+    try { said = await WRITE[write](...args); }
     finally { await reload(); }
-    DD.toast(`${c.name}: ${count} in the deck`);
-  }
-  async function cut(c) {
-    if (!c.qty) await post('/expected-cards/remove', { oracle_id: c.oracle_id, zone: c.zone });
-    else for (let n = 0; n < c.qty; n++) await post('/cards/quantity', { printing_id: c.printing_id, zone: c.zone, delta: -1 });
-    await reload();
+    if (said) DD.toast(said);
   }
   async function setBasics() {
     const counts = Object.fromEntries(Object.entries(MANA.basics_split).map(([name, b]) => [name, b.count]));
@@ -430,18 +444,6 @@
       await reload();  // a refused write too: the page shows what the store holds
     }
     DD.toast(`Basics set: ${Object.entries(counts).map(([name, n]) => `${n} ${name}`).join(', ')}`);
-  }
-  const moveLine = (c, zone) => post('/lines/move', { printing_id: c.printing_id, from_zone: c.zone, zone, not_on_list: c.offlist });
-  async function move(c, zone) {
-    await moveLine(c, zone);
-    await reload();
-    DD.toast(`${c.name} moved to the ${zone}`);
-  }
-  async function makeCommander(c) {
-    if (c.zone !== 'commander') await moveLine(c, 'commander');
-    await api(`/api/decks/${DECK_ID}`, 'PUT', { commander_oracle_id: c.oracle_id, commander_printing_id: c.printing_id });
-    await reload();
-    DD.toast(`${c.name} is the commander`);
   }
   // One entry per legendary creature: its line that says what the card lacks, or would, else its off-list line.
   function legends() {
@@ -466,15 +468,14 @@
     f.q('#confirm').addEventListener('click', act(async () => { f.close(); await run(); }));
   }
 
-  async function printingSheet(c) {
+  async function printingSheet(c, swap = id => change('swap', c, id)) {
     const printings = await api(`/api/printings/by-oracle/${c.oracle_id}`);
     const f = form(`Another printing of ${c.name}`, DD.card.printingPicker(printings, c.printing_id), CANCEL);
     f.el.addEventListener('click', act(async e => {
       const pick = e.target.closest('[data-printing]');
       if (!pick || pick.dataset.printing === c.printing_id) return;
-      await post('/expected-cards/swap', { old_printing_id: c.printing_id, new_printing_id: pick.dataset.printing });
       f.close();
-      await reload();
+      await swap(pick.dataset.printing);
     }));
   }
 
@@ -699,85 +700,58 @@
     copy: async () => { await navigator.clipboard.writeText(buildTCGList(wanted())); DD.toast('Copied the buy list'); },
   };
 
-  // ── The card sheet: the shared one, with the deck's own section ──
-  const HELD = ['owned', 'ordered', 'listed', 'lost'];
-  const cardPage = c => `/card/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`;
-  function deckSection(c) {
-    if (c.cardOnly) return '';
-    const count = editable(c) ? sum(stepped(c)) : c.qty;
-    const commanderable = DECK.format === 'commander' && isLegend(c) && c.zone !== 'commander';
-    const button = (name, label, cls = '') => `<button type="button" class="btn${cls}" data-act="${name}"${name === 'deck-zone' ? ' aria-haspopup="menu"' : ''}>${label}</button>`;
-    return `<section class="sect deck-sect"><div class="sect-head"><h2>In this deck</h2><span class="stats"><b>${count}</b> in the ${esc(zoneName(c.zone).toLowerCase())}${standing(c) ? ' · ' + standing(c) : ''}</span></div>
-      <div class="buyrow">${editable(c) ? `<span class="stepper"><button type="button" data-act="deck-dec" aria-label="One fewer"${count ? '' : ' disabled'}>−</button><span class="num">${count}</span><button type="button" data-act="deck-inc" aria-label="One more">+</button></span>` : ''}
-        ${swappable(c) ? button('deck-swap', 'Another printing…') : ''}${button('deck-zone', 'Move to ▾')}${commanderable ? button('deck-mkcmd', 'Make commander') : ''}${editable(c) ? button('deck-cut', 'Remove', ' btn-ghost') : ''}</div></section>`;
-  }
+  // ── The card modal: the shared one, with what the card is to this deck ──
   function openCard(c, opener) {
-    let held = null;
-    const card = { ...c }, own = { name: c.name, set: c.set, set_code: c.set_code, cn: c.cn, finish: c.finish, tcg: c.tcg, ck: c.ck, ck_url: c.ck_url };
-    const copiesNow = async () => (await api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`)).filter(x => HELD.includes(x.status)).map(DD.card.copyOf);
-    const readCopies = async () => { held = await copiesNow(); };
-    const load = {
-      card: async () => ({ ...await detail(c.printing_id), ...own }),
-      copies: async () => {
-        const found = await copiesNow();
-        held ??= found;   // a write's own read is the newer one
+    // The line opened, as the last read has it; it follows a move to another board or printing.
+    let line = c;
+    function found() {
+      const at = ROWS.filter(x => x.printing_id === line.printing_id && x.zone === line.zone && !x.cardOnly && (editable(x) || !editable(line)));
+      return at.find(x => x.offlist === line.offlist) || at[0];
+    }
+    const now = () => (line = found() || line);
+    const count = () => (editable(now()) ? sum(stepped(line)) : line.qty);
+    const built = () => DECK.state === 'constructed';
+    const button = (name, label, cls = '') => `<button type="button" class="btn${cls}" data-act="${name}"${label.endsWith('▾') ? ' aria-haspopup="menu"' : ''}>${label}</button>`;
+    const place = {
+      title: `In ${esc(DECK.name)}`,
+      expect: Math.max(c.qty, 1),
+      gone: () => !found(),
+      copies: all => [
+        ...all.filter(x => x.deck_id === +DECK_ID).map(copy => ({ copy, state: esc(zoneName(copy.deck_zone)) })),
+        ...Array.from({ length: now().need.tobuy || 0 }, () => ({ ghost: `${line.set} ${line.cn}`, state: 'To buy', tone: 'missing' })),
+      ],
+      stats: () => standing(now()),
+      controls: () => `${editable(now()) ? `<span>${built() ? 'Holds' : 'Plays'} <span class="stepper"><button type="button" data-act="deck-dec" aria-label="One fewer"${count() ? '' : ' disabled'}>−</button><span class="num">${count()}</span><button type="button" data-act="deck-inc" aria-label="One more">+</button></span></span>` : ''}
+        <span>in ${button('deck-zone', `${zoneName(line.zone)} ▾`)}</span>${swappable(line) ? button('deck-swap', 'Another printing…') : ''}${
+        DECK.format === 'commander' && isLegend(line) && line.zone !== 'commander' ? button('deck-mkcmd', 'Make commander') : ''}${editable(line) ? button('deck-cut', 'Remove', ' btn-ghost push') : ''}`,
+      // A free copy fills a line that is short of one.
+      action: (copy, row) => {
+        if (row) return copy ? null : { act: 'buy', label: 'Buy', menu: true };
+        const fills = built() && now().need.short > 0 && copy.status === 'owned' && DD.card.copyOf(copy).where.kind === 'unassigned';
+        return fills ? { act: 'deck-assign', label: 'Assign', primary: true } : null;
       },
-      history: async () => DD.card.series(await api(`/api/price-history/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`)),
+      act: (name, copy, at, write) => {
+        const make = (kind, arg, to) => write(async () => {
+          const said = await WRITE[kind](now(), arg);
+          if (to) line = { ...line, ...to };
+          return { said, at: to?.printing_id };
+        });
+        const run = {
+          'deck-inc': () => make('step', 1),
+          'deck-dec': () => make('step', -1),
+          'deck-cut': () => make('cut'),
+          'deck-mkcmd': () => make('commander', null, { zone: 'commander' }),
+          'deck-zone': () => DD.menu(at, ZONES.filter(([z]) => z !== now().zone).map(([zone, label]) => ({ label, onSelect: () => make('move', zone, { zone }) }))),
+          'deck-swap': () => act(printingSheet)(now(), id => make('swap', id, { printing_id: id })),
+          'deck-assign': () => write(async () => {
+            await post('/cards', { collection_ids: [copy.id], zone: now().zone });
+            return { said: `Assigned ${copy.set_code.toUpperCase()} ${copy.collector_number}` };
+          }),
+        };
+        return run[name]();
+      },
     };
-    const refresh = async sheet => {
-      await readCopies();
-      await reload();
-      sheet.refresh();
-    };
-    const dispose = (id, status) => api(`/api/collection/${id}/dispose`, 'POST', { new_status: status });
-    const open = url => window.open(url, '_blank');
-    const want = async () => {
-      await api('/api/wishlist', 'POST', { name: c.name.split(' // ')[0], set_code: c.set_code, collector_number: c.cn });
-      DD.toast('Added to the wishlist');
-    };
-    const tcgSearch = `https://www.tcgplayer.com/search/magic/product?q=${encodeURIComponent(c.name.split(' // ')[0])}`;
-    const sheetAct = act(async (name, { copy, sheet }) => {
-      const owned = () => held.find(x => x.status === 'owned');
-      const then = async fn => { sheet.close(); await fn(); };
-      if (name === 'deck-inc' || name === 'deck-dec') {
-        try { await step(c, name === 'deck-inc' ? 1 : -1); }
-        finally {
-          // The sheet stays on its line's new row, and closes with a line that has left the deck.
-          const rows = stepped(c);
-          if (rows.length) {
-            c = rows.find(x => x.offlist === c.offlist) || rows[0];
-            await readCopies();
-            sheet.refresh();
-          } else sheet.close();
-        }
-        return;
-      }
-      if (name === 'deck-cut') return then(() => cut(c));
-      if (name === 'deck-swap') return then(() => printingSheet(c));
-      if (name === 'deck-mkcmd') return then(() => makeCommander(c));
-      if (name === 'deck-zone') {
-        DD.menu(sheet.el.querySelector('[data-act="deck-zone"]'), ZONES.filter(([z]) => z !== c.zone).map(([z, label]) => ({ label, onSelect: act(() => then(() => move(c, z))) })));
-        return;
-      }
-      if (name === 'go') { location.href = copy.where.href; return; }
-      if (name === 'receive') { await api(`/api/collection/${copy.id}/receive`, 'POST'); return refresh(sheet); }
-      if (name.startsWith('status-')) { await dispose(copy.id, name.slice(7)); return refresh(sheet); }
-      if (name === 'marklisted' || name === 'marksold') { await dispose(owned().id, name === 'marklisted' ? 'listed' : 'sold'); return refresh(sheet); }
-      if (name === 'delete') {
-        if (!confirm(`Delete copy #${copy.id}?`)) return;
-        await api(`/api/collection/${copy.id}?confirm=true`, 'DELETE');
-        return refresh(sheet);
-      }
-      if (name === 'want' || name === 'want-one') return want();
-      if (name === 'tcg' || name === 'tcglist') { open(tcgSearch); return; }
-      if (name === 'ck') { open(ctl.ckUrl(c)); return; }
-      if (name === 'cksell') { open(`https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bsearch%5D=mtg_advanced&filter%5Bname%5D=${encodeURIComponent(c.name.split(' // ')[0])}`); return; }
-      // Adding, editing and placing one copy are the card page's.
-      location.href = cardPage(c);
-    });
-    DD.card.sheet.open(card, {
-      copies: () => held, load, act: sheetAct, flavor: () => [card.flavor_text], extra: () => deckSection(c),
-    }, { opener });
+    DD.card.modal(c, c.cardOnly ? null : place, { opener, changed: reload });
   }
 
   // ── Menus ──
@@ -843,7 +817,7 @@
       if (tab) { S.tab = tab.dataset.tab; return render(); }
       if (t.closest('#setcmd')) {
         const found = legends();
-        return DD.menu(t.closest('#setcmd'), found.length ? found.map(c => ({ label: c.name, onSelect: act(() => makeCommander(c)) })) : [{ heading: 'No legendary creature in this deck' }]);
+        return DD.menu(t.closest('#setcmd'), found.length ? found.map(c => ({ label: c.name, onSelect: act(() => change('commander', c)) })) : [{ heading: 'No legendary creature in this deck' }]);
       }
       if (t.closest('[data-basics]')) return setBasics();
       if (t.closest('#buy')) return DD.menu(t.closest('#buy'), [['tcg', 'TCGplayer'], ['ck', 'Card Kingdom'], ['copy', 'Copy the buy list']].map(([k, label]) => ({ label, onSelect: act(BUY[k]) })));
@@ -870,8 +844,8 @@
       if (entry.dataset.i === 'basics') { S.basics = !S.basics; return renderCards(); }
       const c = ROWS[+entry.dataset.i];
       const stepper = t.closest('[data-step]');
-      if (stepper) return step(c, +stepper.dataset.step);
-      if (t.closest('[data-cut]')) return cut(c);
+      if (stepper) return change('step', c, +stepper.dataset.step);
+      if (t.closest('[data-cut]')) return change('cut', c);
       if (t.closest('[data-swap]')) return printingSheet(c);
       openCard(c, entry);
     }));

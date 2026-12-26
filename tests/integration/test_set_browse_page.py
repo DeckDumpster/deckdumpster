@@ -28,6 +28,8 @@ PAGE_ASSETS = (
     "/static/copy-status.js",
     "/static/card-parts.js",
     "/static/card-table.js",
+    "/static/copy-actions.js",
+    "/static/card-modal.js",
     "/static/shared-add-copy.js",
     "/static/buy-lists.js",
 )

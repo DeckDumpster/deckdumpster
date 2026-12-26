@@ -65,7 +65,7 @@ and buying what is missing.
 | ⋯ → Open a booster… | `/crack#set={code}` |
 | ⋯ → Build a set cube… | `/cubes?set={code}` (New cube opens on that set's rule) |
 | Review this pass `#batch-link` | `/batches/{id}` |
-| Card sheet → Card page | `/card/{set}/{cn}` |
+| Card modal → Card page | `/card/{set}/{cn}` |
 
 ---
 
@@ -98,7 +98,7 @@ and buying what is missing.
 | ⇅ | `#viewmore` | Group by Section (default), Rarity, Have / need, None; Sort by Number, Name, Rarity, Price, Copies; direction |
 | Condition | `#cond`, visit line `#visit` | What a pip adds, kept for the visit |
 | Tile | `.bt[data-tile]`: `.art`, `[data-pip]` (`.on` when held), `.cn`, `.pr`, `.tr .tag` | `.need` not owned, `.want` wishlisted; a failed add says so in `.pip-error` |
-| Card sheet | `.cardsheet` | Opened by the art or a list row: the shared card sheet, plus a stepper per finish `[data-step][data-fin]`, `[data-count]` |
+| Card modal | `.cardsheet` | Opened by the art or a list row: the card modal, with a stepper per finish `[data-act="take-<finish>"]`, `[data-act="drop-<finish>"]`, `[data-count]` in `.placebar` |
 
 ---
 
@@ -144,7 +144,7 @@ and buying what is missing.
 
 ### Flow 3: Inspect a pocket, and step its copies
 
-Tap the art. The card sheet shows the printing, your copies, and − n + per finish. − removes
+Tap the art. The card modal shows the printing, your copies, and − n + per finish. − removes
 the newest copy of that finish.
 
 ### Flow 4: Share or restore a view
@@ -239,7 +239,7 @@ The address carries `q`, `view`, `group`, `sort`, `dir` and `cols`, each elided 
 The page reads the whole set once (`/api/set-browse/:code?limit=1000`, paged if a set is
 larger); search, sort and grouping are applied in the page. A pip add is optimistic and posts
 `{printing_id, finish, condition, source: "binder", batch}`; the batch's uuid is minted on the
-first add, so browsing creates none. The card sheet reads `/api/card/by-set-cn`,
+first add, so browsing creates none. The card modal reads `/api/card/by-set-cn`,
 `/api/collection/copies` and `/api/price-history` when it opens.
 
 ---

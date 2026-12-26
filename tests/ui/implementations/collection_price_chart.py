@@ -73,6 +73,7 @@ def steps(harness):
     harness.wait_for_attached(f'#vgrid .tile img[alt="{UNPRICED}"]', timeout=5_000)
     harness.click_by_selector(f'#vgrid .tile:has(img[alt="{UNPRICED}"])')
     harness.wait_for_visible(".cardsheet", timeout=10_000)
-    # Scroll down — chart section should not be visible.
-    harness.wait_for_hidden(".cardsheet .pricebox", timeout=2_000)
+    # Its price section says there is nothing to draw.
+    harness.wait_for_text("No prices for this printing", timeout=5_000)
+    harness.assert_element_count(".cardsheet .pricebox svg", 0)
     harness.screenshot("final_state")

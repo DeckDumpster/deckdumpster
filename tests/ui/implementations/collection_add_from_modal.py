@@ -18,9 +18,9 @@ def steps(harness):
     harness.click_by_selector(".sheet [data-act='add-one']")
     # Fill in purchase details.
     # The printing has two finishes, so one has to be chosen.
-    harness.select_by_label("#add-finish", "Nonfoil")
-    harness.fill_by_selector("#add-price", "5.00")
-    harness.fill_by_selector("#add-source", "LGS")
+    harness.select_by_label(".sheet-form [name='finish']", "Non-foil")
+    harness.fill_by_selector(".sheet-form [name='price']", "5.00")
+    harness.fill_by_selector(".sheet-form [name='source']", "LGS")
     # Confirm the addition.
-    harness.click_by_selector("#add-confirm-btn")
+    harness.click_by_selector(".sheet-form button[type=submit]")
     harness.screenshot("final_state")

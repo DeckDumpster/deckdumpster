@@ -5,8 +5,8 @@
 #   pull_requests: []
 
 description: >
-  When viewing a card in the collection modal, I can click the "Change"
-  button in an owned copy's section to open the printing picker inline.
+  When viewing a card in the collection modal, I can choose "Change printing"
+  from an owned copy's ⋯ menu to open the printing picker.
   The picker shows all available printings. After selecting a different
-  printing, the modal refreshes and the copy disappears from the current
-  printing's copy list (since it now belongs to a different printing).
+  printing, the modal stays open and the copy is listed
+  under the printing chosen.

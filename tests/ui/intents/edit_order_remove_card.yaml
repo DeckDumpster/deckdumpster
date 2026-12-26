@@ -5,5 +5,5 @@
 #   pull_requests: []
 
 description: >
-  On an order page I open a card, choose "Remove from order" and accept the
-  confirmation. The card leaves the list and the order shows one card fewer.
+  On an order page I open a card, delete its copy from the copy's ⋯ menu and
+  confirm. The card leaves the list and the order shows one card fewer.

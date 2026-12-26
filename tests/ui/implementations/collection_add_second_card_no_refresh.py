@@ -21,11 +21,11 @@ def steps(harness):
     harness.click_by_selector(".sheet [data-act='add-one']")
     # Fill in purchase details for the first card.
     # The printing has two finishes, so one has to be chosen.
-    harness.select_by_label("#add-finish", "Nonfoil")
-    harness.fill_by_selector("#add-price", "1.00")
-    harness.fill_by_selector("#add-source", "TestFirst")
+    harness.select_by_label(".sheet-form [name='finish']", "Non-foil")
+    harness.fill_by_selector(".sheet-form [name='price']", "1.00")
+    harness.fill_by_selector(".sheet-form [name='source']", "TestFirst")
     # Confirm the addition.
-    harness.click_by_selector("#add-confirm-btn")
+    harness.click_by_selector(".sheet-form button[type=submit]")
     harness.screenshot("first_card_added")
     # Close the modal.
     harness.press_key("Escape")
@@ -37,9 +37,9 @@ def steps(harness):
     harness.click_by_selector(".sheet [data-act='add-one']")
     # The form must appear. Fill in details for the second card.
     # The printing has two finishes, so one has to be chosen.
-    harness.select_by_label("#add-finish", "Nonfoil")
-    harness.fill_by_selector("#add-price", "2.00")
-    harness.fill_by_selector("#add-source", "TestSecond")
+    harness.select_by_label(".sheet-form [name='finish']", "Non-foil")
+    harness.fill_by_selector(".sheet-form [name='price']", "2.00")
+    harness.fill_by_selector(".sheet-form [name='source']", "TestSecond")
     # Confirm the second addition.
-    harness.click_by_selector("#add-confirm-btn")
+    harness.click_by_selector(".sheet-form button[type=submit]")
     harness.screenshot("second_card_added")

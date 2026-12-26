@@ -16,6 +16,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
+from tests.card_page_answer import card_page
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 _CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -38,7 +39,7 @@ COPIES = [
     _copy(1, "Grizzly Bears", price=1.5, tcg_price="1.5", ck_price="0.5",
           deck_id=5, deck_name="Burn"),
     _copy(2, LONG, finish="foil", status="ordered", cube_id=6, cube_name="Box", page=2, slot=1),
-    _copy(3, "Zebra", status="sold", page=1, slot=9, price=7.25, tcg_price="7.25"),
+    _copy(3, "Zebra", page=1, slot=9, price=7.25, tcg_price="7.25"),
 ]
 BINDER = {"id": 1, "name": "Trade Binder", "color": "blue", "binder_type": "9-pocket",
           "storage_location": "Shelf, top", "description": "The good ones.", "card_count": 3,
@@ -59,6 +60,7 @@ class Store:
         self.writes = []
         self.queries = []
         self.total = 1  # what the server says the whole result holds
+        self.taken = {}  # the copies last taken out, by id
         self.elsewhere = []  # copies of a held printing that are not in this binder
         self.refuse = {}  # path -> error text
 
@@ -86,19 +88,17 @@ class Store:
             return answer({"total": self.total if found else 0,
                            "rows": [{**_copy(8, "Ornithopter"), "qty": 2}] if found else []})
         if path == "/api/collection/copies":
-            if "finish" in query:
-                return answer(self.picked)
-            cid = int(query["printing_id"][0][1:])
-            return answer([{**c, "purchase_price": None, "allowed_statuses": ["listed", "sold"],
-                            "status_allows_delete": True, "binder_id": 1, "binder_name": "Trade Binder"}
-                           if not (c["deck_id"] or c["cube_id"]) else
-                           {**c, "purchase_price": None, "allowed_statuses": [], "status_allows_delete": False}
-                           for c in self.cards + self.elsewhere if c["printing_id"] == f"p{cid}"])
-        if path == "/api/card/by-set-cn":
-            return answer({"finishes": '["nonfoil"]', "oracle_text": "", "keywords": [], "flavor_text": None})
+            return answer(self.picked)
+        if path == "/api/card/page":
+            pid = f"p{query['cn'][0]}"
+            shown = next(c for c in COPIES if c["printing_id"] == pid)
+            here = [{**c, "binder_id": 1, "binder_name": "Trade Binder"} for c in self.cards]
+            return answer(card_page(shown, [c for c in here + self.elsewhere if c["printing_id"] == pid]))
+        if path == "/api/wishlist":
+            return answer([])
         if path.startswith("/api/price-history/"):
             return answer({})
-        answers = {"/api/binders": [BINDER, OTHER], "/api/binders/1": BINDER, "/api/boxes": [],
+        answers = {"/api/binders": [BINDER, OTHER], "/api/binders/1": BINDER, "/api/boxes": [], "/api/decks": [],
                    "/api/binders/1/cards": self.cards}
         if path in answers:
             return answer(answers[path])
@@ -115,8 +115,9 @@ class Store:
             cid = int(path.rsplit("/", 1)[1])
             next(c for c in self.cards if c["id"] == cid).update(body)
         elif method == "POST" and path == "/api/binders/1/cards":
-            self.cards += [_copy(cid, "Ornithopter") for cid in body["collection_ids"]]
+            self.cards += [self.taken.get(cid) or _copy(cid, "Ornithopter") for cid in body["collection_ids"]]
         elif method in ("DELETE", "POST") and body and "collection_ids" in body:
+            self.taken = {c["id"]: c for c in self.cards if c["id"] in body["collection_ids"]}
             self.cards = [c for c in self.cards if c["id"] not in body["collection_ids"]]
 
 
@@ -179,10 +180,6 @@ def _open_card(page, name):
     sheet = page.locator(".sheet .cardsheet")
     sheet.wait_for()
     return page.locator(".sheet")
-
-
-def _pos(sheet, name):
-    return sheet.locator(f'[data-pos="{name}"]')
 
 
 def _fits(page):
@@ -396,78 +393,63 @@ def test_columns_start_in_the_same_place_on_every_row(page):
     assert len(set(starts)) == 1, starts
 
 
-# ── The card sheet ───────────────────────────────────────────
+# ── The card modal ───────────────────────────────────────────
 
 
-def test_the_sheet_shows_the_copys_condition_status_and_holder(page):
+def test_the_modal_shows_where_the_copy_is_and_opens_on_its_panel(page):
     sheet = _open_card(page, "Grizzly Bears")
 
-    row = sheet.locator(".copyrow")
-    assert "NM" in row.inner_text()
-    assert "Owned" in row.inner_text()
-    assert "Burn" in row.inner_text()
+    expect(sheet.locator(".here h2")).to_have_text("In Trade Binder")
+    row = sheet.locator(".here .copyline")
+    assert [row.locator(c).inner_text() for c in (".pr", ".cond", ".where")] == ["M10 1", "NM", "Give it a pocket…"]
+    expect(sheet.locator(".copypanel .pfacts")).to_contain_text("Burn")
 
 
-def test_leaving_both_position_fields_saves_the_pair_once(page, store):
+def _pocket_form(sheet, page_no, slot):
+    """The pocket form of the copy, filled in and sent."""
+    sheet.locator('.here [data-act="pocket"]').click()
+    form = sheet.page.locator("#pocket-form")
+    form.locator("[name=page]").fill(page_no)
+    form.locator("[name=slot]").fill(slot)
+    form.locator("[name=slot]").press("Enter")
+    return form
+
+
+def test_a_copy_is_given_a_pocket_with_one_save(page, store):
     sheet = _open_card(page, "Grizzly Bears")
-    _pos(sheet, "page").fill("1")
-    _pos(sheet, "page").press("Tab")
-    assert store.writes == []
+    _pocket_form(sheet, "1", "2")
 
-    _pos(sheet, "slot").fill("2")
-    with page.expect_response("**/api/binders/1/cards/1"):
-        _pos(sheet, "slot").press("Enter")
-    expect(sheet.locator('[data-act="clearpos"]')).to_be_enabled()
-
+    expect(sheet.locator('.here [data-act="pocket"]')).to_have_text("Page 1, slot 2")
     assert store.writes == [("PUT", "/api/binders/1/cards/1", {"page": 1, "slot": 2})]
 
 
-def test_clearing_both_fields_clears_the_position(page, store):
+def test_a_copy_is_taken_out_of_its_pocket_and_stays_in_the_binder(page, store):
     sheet = _open_card(page, LONG)
-    _pos(sheet, "page").fill("")
-    _pos(sheet, "page").press("Tab")
-    _pos(sheet, "slot").fill("")
-    with page.expect_response("**/api/binders/1/cards/2"):
-        _pos(sheet, "slot").press("Enter")
+    sheet.locator('.here [data-act="pocket"]').click()
+    page.get_by_role("button", name="No pocket").click()
 
+    expect(sheet.locator('.here [data-act="pocket"]')).to_have_text("Give it a pocket…")
     assert store.writes == [("PUT", "/api/binders/1/cards/2", {"page": None, "slot": None})]
 
 
 @pytest.mark.parametrize("pair,message", [
-    (("4", ""), "Enter both a page and a slot, or clear both."),
+    (("4", ""), "Enter both a page and a slot."),
     (("1", "10"), "Slot 10 is past the binder's 9 slots a page."),
 ])
 def test_a_pair_the_binder_cannot_hold_is_not_sent_and_says_why(page, store, pair, message):
-    sheet = _open_card(page, "Grizzly Bears")
-    _pos(sheet, "page").fill(pair[0])
-    _pos(sheet, "page").press("Tab")
-    _pos(sheet, "slot").fill(pair[1])
-    _pos(sheet, "slot").press("Enter")
+    form = _pocket_form(_open_card(page, "Grizzly Bears"), *pair)
 
-    expect(sheet.locator("#poserr")).to_have_text(message)
+    expect(form.locator("#poserr")).to_have_text(message)
     assert store.writes == []
 
 
-def test_moving_from_the_sheet_takes_the_copy_off_the_page(page, store):
+def test_moving_from_the_modal_takes_the_copy_off_the_page(page, store):
     sheet = _open_card(page, "Zebra")
-    sheet.locator('[data-act="move1"]').click()
-    page.get_by_role("menuitem", name="Foil Collection (binder)").click()
+    sheet.locator('[data-do="place"]').click()
+    page.select_option('select[name="binder"]', label="Foil Collection")
 
     expect(page.locator(".cardsheet")).to_have_count(0)
     assert store.writes == [("POST", "/api/binders/2/cards/move", {"collection_ids": [3]})]
-
-
-def test_moving_a_deck_held_copy_that_is_not_in_the_binder_names_its_deck_first(page, store):
-    store.elsewhere = [_copy(30, "Zebra", printing_id="p3", deck_id=5, deck_name="Burn")]
-    sheet = _open_card(page, "Zebra")
-    sheet.locator('.copyrow[data-c="30"] .cond').click()
-    sheet.locator('[data-act="move"]').click()
-    page.get_by_role("menuitem", name="Foil Collection (binder)").click()
-
-    warning = page.locator("#move-confirm")
-    assert 'Zebra (deck "Burn")' in warning.inner_text()
-    warning.get_by_role("button", name="Cancel").click()
-    assert store.writes == []
 
 
 def test_a_search_that_matches_the_copy_under_the_top_of_a_pocket_draws_that_copy(page, store):
@@ -617,16 +599,13 @@ def test_a_refused_read_of_a_picks_copies_is_said_in_a_toast(page):
     expect(page.locator(".toast")).to_have_text("database is locked")
 
 
-def test_a_refused_pocket_save_is_said_in_a_toast_and_not_under_the_fields(page, store):
+def test_a_refused_pocket_save_is_said_in_a_toast(page, store):
     store.refuse["/api/binders/1/cards/1"] = "no such pocket"
     sheet = _open_card(page, "Grizzly Bears")
-    _pos(sheet, "page").fill("1")
-    _pos(sheet, "page").press("Tab")
-    _pos(sheet, "slot").fill("2")
-    _pos(sheet, "slot").press("Enter")
+    _pocket_form(sheet, "1", "2")
 
     expect(page.locator(".toast")).to_have_text("no such pocket")
-    expect(sheet.locator("#poserr")).to_have_text("")
+    expect(sheet.locator('.here [data-act="pocket"]')).to_have_text("Give it a pocket…")
 
 
 def test_a_pocket_picked_in_the_pages_view_is_checked_and_outlined(page):
@@ -793,56 +772,55 @@ def test_the_page_fits_a_phone(page, view):
         assert row.locator(".c-price a:visible").all_inner_texts() == ["$1.50"]
 
 
-def test_removing_from_the_sheet_takes_the_copy_out_of_the_binder(page, store):
+def test_taking_a_copy_out_from_the_modal_can_be_undone_to_the_same_pocket(page, store):
     sheet = _open_card(page, "Zebra")
-    sheet.locator('[data-act="remove1"]').click()
+    sheet.locator('.here [data-act="take-out"]').click()
 
     expect(page.locator(".cardsheet")).to_have_count(0)
     expect(_row(page, "Zebra")).to_have_count(0)
-    assert store.writes == [("DELETE", "/api/binders/1/cards", {"collection_ids": [3]})]
+    page.locator(".toast button", has_text="Undo").click()
+    page.locator(".toast", has_text="Undone").wait_for()
+    assert store.writes == [("DELETE", "/api/binders/1/cards", {"collection_ids": [3]}),
+                            ("POST", "/api/binders/1/cards", {"collection_ids": [3]}),
+                            ("PUT", "/api/binders/1/cards/3", {"page": 1, "slot": 9})]
 
 
-def _copy_pane(page, name, copy_id):
-    sheet = _open_card(page, name)
-    sheet.locator(f'.copyrow[data-c="{copy_id}"] .cond').click()
-    return sheet
+def test_a_status_picked_in_the_modal_is_sent(page, store):
+    sheet = _open_card(page, "Grizzly Bears")
+    sheet.locator('[data-do="status"]').click()
+    page.get_by_role("menuitem").filter(has_text=re.compile("sold", re.I)).click()
+    with page.expect_response("**/api/collection/1/dispose"):
+        page.locator("form [name=price]").press("Enter")
+
+    assert store.writes == [("POST", "/api/collection/1/dispose", {"new_status": "sold"})]
 
 
-def test_a_status_picked_in_the_sheet_is_sent(page, store):
-    sheet = _copy_pane(page, "Zebra", 3)
-    sheet.locator('[data-act="status"]').click()
-    with page.expect_response("**/api/collection/3/dispose"):
-        page.get_by_role("menuitem").filter(has_text=re.compile("sold", re.I)).click()
-
-    assert store.writes == [("POST", "/api/collection/3/dispose", {"new_status": "sold"})]
-
-
-def test_an_ordered_copy_is_marked_received_from_the_sheet(page, store):
-    sheet = _copy_pane(page, LONG, 2)
+def test_an_ordered_copy_is_marked_received_from_the_modal(page, store):
+    sheet = _open_card(page, LONG)
     with page.expect_response("**/api/collection/2/receive"):
-        sheet.locator('[data-act="receive"]').click()
+        sheet.locator('[data-do="receive"]').click()
 
     assert store.writes == [("POST", "/api/collection/2/receive", None)]
 
 
-def test_a_copy_is_deleted_from_the_sheet_only_once_confirmed(page, store):
-    sheet = _copy_pane(page, "Zebra", 3)
-    page.once("dialog", lambda d: d.dismiss())
-    sheet.locator('[data-act="copymore"]').click()
-    page.get_by_role("menuitem", name="Delete copy").click()
-    assert store.writes == []
-
-    page.once("dialog", lambda d: d.accept())
-    sheet.locator('[data-act="copymore"]').click()
-    with page.expect_response("**/api/collection/3?confirm=true"):
+def test_a_copy_is_deleted_from_the_modal_only_once_confirmed(page, store):
+    sheet = _open_card(page, "Grizzly Bears")
+    for answer, writes in (("Cancel", []), ("Delete", [("DELETE", "/api/collection/1", None)])):
+        sheet.locator('[data-do="more"]').click()
         page.get_by_role("menuitem", name="Delete copy").click()
+        page.locator(".sheet-form").get_by_role("button", name=answer).click()
+        expect(page.locator(".sheet-form, .working")).to_have_count(0)
+        assert store.writes == writes
 
-    assert store.writes == [("DELETE", "/api/collection/3", None)]
 
-
-def test_a_copy_is_added_from_the_sheet(page, store):
+def test_a_copy_is_added_from_the_modal(page, store):
     sheet = _open_card(page, "Zebra")
+    sheet.locator(".cardsheet-foot [data-act='add-one']").click()
+    page.locator("form [name=price]").fill("2.5")
     with page.expect_response(lambda r: r.url.endswith("/api/collection") and r.request.method == "POST"):
-        sheet.locator(".cardsheet-foot [data-act='add-one']").click()
+        page.get_by_role("button", name="Add", exact=True).click()
 
-    assert store.writes == [("POST", "/api/collection", {"printing_id": "p3", "finish": "nonfoil"})]
+    [(method, path, body)] = store.writes
+    assert (method, path) == ("POST", "/api/collection")
+    assert {k: v for k, v in body.items() if k != "acquired_at"} == {
+        "printing_id": "p3", "finish": "nonfoil", "condition": "Near Mint", "qty": 1, "purchase_price": 2.5}

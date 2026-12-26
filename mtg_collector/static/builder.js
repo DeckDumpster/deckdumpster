@@ -131,7 +131,7 @@
       draw();
     }
     const cardRow = c => ({
-      oracle_id: c.oracle_id, name: c.name, layout: c.layout, type_line: c.type_line || '', mana_cost: c.mana_cost || '', cmc: c.cmc || 0,
+      ...c, type_line: c.type_line || '', mana_cost: c.mana_cost || '', cmc: c.cmc || 0,
       set: c.set_code.toUpperCase(), set_code: c.set_code, set_name: c.set_name, cn: c.collector_number, rarity: c.rarity,
       image_uri: c.image_uri, tcg: c.tcg_price, ck: c.ck_price, ck_url: c.ck_url, qty: c.quantity ?? 1, owned: c.status !== 'buy' });
     const lineOf = oracleId => lines.find(l => l.oracle_id === oracleId);
@@ -467,14 +467,14 @@
         location.href = '/decks';
       }));
     }
-    async function printings(line) {
+    async function printings(line, make = change) {
       const found = await api(`/api/printings/by-oracle/${line.oracle_id}`);
       const { body, sheet } = form(`Another printing of ${line.name}`, DD.card.printingPicker(found, line.printing_id), '');
       body.querySelector('.printings').addEventListener('click', e => {
         const pick = e.target.closest('[data-printing]');
         if (!pick || pick.dataset.printing === line.printing_id) return;
         sheet.close();
-        change(() => api(`/api/decks/${deckId}/expected-cards/swap`, 'POST', { old_printing_id: line.printing_id, new_printing_id: pick.dataset.printing }),
+        make(() => api(`/api/decks/${deckId}/expected-cards/swap`, 'POST', { old_printing_id: line.printing_id, new_printing_id: pick.dataset.printing }),
           `${line.name} is planned in that printing now`);
       });
     }
@@ -533,74 +533,47 @@
       ...[['cmc', 'mana value'], ['name', 'name'], ['price', 'price']].map(([k, label]) => ({ label: `Sort by ${label}`, checked: S.sort === k,
         onSelect: () => { S.sort = k; S.dir = k === 'price' ? 'desc' : 'asc'; drawTable(); } }))];
 
-    // ── The card sheet ──
-    // `row` is a line, the commander, or a suggestion; only a line, named by its oracleId, has
-    // an "In this deck" part.
+    // ── The card modal: the shared one, with what the card is to this deck ──
+    // `row` is a line, the commander, or a suggestion; only a line, named by its oracleId, has a place in the deck.
     function openCard(row, oracleId) {
-      const setCn = `${encodeURIComponent(row.set_code)}/${encodeURIComponent(row.cn)}`, cardPage = `/card/${setCn}`;
-      const card = { ...row };
-      let full = null, copies = null;
-      const readFull = async () => (full ??= await api(`/api/card/by-set-cn?set=${encodeURIComponent(row.set_code)}&cn=${encodeURIComponent(row.cn)}`));
-      const copiesNow = async printingId => (await api(`/api/collection/copies?printing_id=${printingId}`)).map(DD.card.copyOf);
-      const reread = async () => { copies = await copiesNow((await readFull()).printing_id); };
-      const load = {
-        card: async () => {
-          const found = await readFull();
-          return { ...found, set: found.set_code.toUpperCase(), cn: found.collector_number, tcg: found.tcg_price, ck: found.ck_price };
+      const now = () => lineOf(oracleId);
+      const inDeck = path => `/api/deck-builder/${deckId}/${path}`;
+      const button = (name, label, cls = '') => `<button type="button" class="btn ${cls}" data-act="line-${name}"${label.endsWith('▾') ? ' aria-haspopup="menu"' : ''}>${esc(label)}</button>`;
+      const place = {
+        title: `In ${esc(view.deck.name)}`,
+        gone: () => !now(),
+        copies: all => [
+          ...all.filter(c => c.deck_id === +deckId).map(copy => ({ copy, state: 'Assigned' })),
+          ...Array.from({ length: now().to_buy }, () => ({ ghost: `${now().set_code.toUpperCase()} ${now().collector_number}`, state: 'To buy', tone: 'missing' }))],
+        stats: () => esc(standing(now())[0]),
+        controls: () => `<span>counts as ${button('category', `${CAT_NAME[now().category]} ▾`)}</span>${
+          !constructed() && now().planned ? button('printing', 'Another printing…') : ''}${button('cut', 'Remove', 'btn-ghost push')}`,
+        // A free copy, or one another deck, binder or box has, for a line without its own.
+        action: (copy, line) => {
+          const l = now();
+          if (line) return copy ? null : { act: 'buy', label: 'Buy', menu: true };
+          if (freeFor(l).length && l.free.some(c => c.copy_id === copy.id)) return { act: 'line-assign', label: 'Assign', primary: true };
+          return takes(l) && l.place.copy_id === copy.id ? { act: 'line-take', label: 'Take it' } : null;
         },
-        copies: async () => {
-          const found = await copiesNow((await readFull()).printing_id);
-          copies ??= found;   // a write's own read is the newer one
-        },
-        history: async () => DD.card.series(await api(`/api/price-history/${setCn}`)),
-      };
-      const inDeck = () => {
-        const l = oracleId && lineOf(oracleId);
-        if (!l) return '';
-        const button = (name, label, cls = '') => `<button type="button" class="btn ${cls}" data-act="line-${name}">${esc(label)}</button>`;
-        return `<section class="sect"><div class="sect-head"><h2>In this deck</h2><span class="stats">${esc(standing(l)[0])}</span></div>
-          <div class="in-deck"><label>Category<select class="select" data-setcat="${esc(l.oracle_id)}">${view.categories.map(c =>
-            `<option value="${esc(c.name)}"${c.name === l.category ? ' selected' : ''}>${CAT_NAME[c.name]}</option>`).join('')}</select></label>
-          <div class="row">${l.status === 'free' ? button('assign', 'Assign the free copy', 'btn-primary') : ''}${takes(l) ? button('take', `Take it from ${l.place.name}`) : ''}${l.status === 'buy' ? button('buy', 'Buy it…') : ''}
-            ${!constructed() && l.planned ? button('printing', 'Another printing…') : ''}${button('cut', 'Remove from the deck', 'btn-ghost')}</div></div></section>`;
-      };
-      const ctx = {
-        copies: () => copies,
-        load,
-        flavor: () => [card.flavor_text],
-        extra: inDeck,
-        act(name, { copy: held, sheet }) {
-          const l = oracleId && lineOf(oracleId);
-          // A refusal is said in the page's bar, so the sheet gets out of its way.
-          const after = async work => {
-            let done = false;
-            try { done = await change(work); } finally { if (!done) sheet.close(); }
-            if (done) { await reread(); sheet.refresh(); }
+        act: (name, copy, at, write) => {
+          const l = now(), zone = l.sideboard ? 'sideboard' : 'mainboard';
+          // A refusal is said in the builder's own words.
+          const make = (work, said) => write(async () => {
+            try { await work(); } catch (e) { throw new Error(failureText(e)); }
+            return { said };
+          });
+          const run = {
+            'line-assign': () => make(() => api(inDeck('cards'), 'POST', { collection_id: copy.id, zone }), `Assigned a free copy of ${l.name}`),
+            'line-take': () => make(() => api(`/api/decks/${deckId}/cards/move`, 'POST', { collection_ids: [copy.id], zone }), `Moved ${l.name} from ${l.place.name}`),
+            'line-cut': () => make(() => api(inDeck('cards'), 'DELETE', { oracle_id: l.oracle_id }), `Removed ${l.name}${l.held ? '; its copy is free' : ''}`),
+            'line-printing': () => attempt(() => printings(l, make)),
+            'line-category': () => DD.menu(at, view.categories.map(c => ({ label: CAT_NAME[c.name], checked: c.name === l.category,
+              onSelect: () => make(() => api(inDeck('category'), 'PUT', { oracle_id: l.oracle_id, category: c.name }), `${l.name} counts as ${CAT_NAME[c.name].toLowerCase()} now`) }))),
           };
-          if (name === 'line-assign') { sheet.close(); assign(l); }
-          else if (name === 'line-take') { sheet.close(); take(l); }
-          else if (name === 'line-cut') { sheet.close(); cut(l); }
-          else if (name === 'line-printing') { sheet.close(); attempt(() => printings(l)); }
-          else if (name === 'line-buy') DD.menu(sheet.el.querySelector('[data-act="line-buy"]'),
-            [['tcg', 'TCGplayer'], ['ck', 'Card Kingdom'], ['wish', 'Add it to the wishlist']].map(([k, label]) => ({ label, onSelect: () => buyFrom([{ name: l.name, set_code: l.set_code, collector_number: l.collector_number }], k) })));
-          else if (name === 'tcg' || name === 'ck') buyFrom([{ name: card.name, set_code: card.set_code, collector_number: card.cn }], name);
-          else if (name === 'want' || name === 'want-one') buyFrom([{ name: card.name, set_code: card.set_code, collector_number: card.cn }], 'wish');
-          else if (name.startsWith('status-')) after(() => api(`/api/collection/${held.id}/dispose`, 'POST', { new_status: name.slice(7) }));
-          else if (name === 'receive') after(() => api(`/api/collection/${held.id}/receive`, 'POST'));
-          else if (name === 'delete') {
-            const confirm = form('Delete copy', `<p>Delete copy #${esc(held.id)}? This cannot be undone.</p>`,
-              '<button type="button" class="btn btn-danger" id="f-delete">Delete</button>');
-            confirm.body.querySelector('#f-delete').addEventListener('click', () => {
-              confirm.sheet.close();
-              after(() => api(`/api/collection/${held.id}?confirm=true`, 'DELETE'));
-            });
-          }
-          else if (name === 'go' && held) location.href = held.where.href;
-          // Everything else a copy can have done to it is the card page's.
-          else location.href = cardPage;
+          return run[name]();
         },
       };
-      DD.card.sheet.open(card, ctx);
+      DD.card.modal(row, oracleId && now() ? place : null, { changed: load });
     }
 
     // ── Listening ──
@@ -649,14 +622,6 @@
       if (row) { const c = rows[+row.dataset.i]; openCard(c, c.oracle_id); }
     });
     page.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.trow')) e.target.click(); });
-    // A card's category, chosen in its sheet (which is outside #page).
-    document.addEventListener('change', e => {
-      const select = e.target.closest('[data-setcat]');
-      if (!select) return;
-      const line = lineOf(select.dataset.setcat);
-      change(() => api(`/api/deck-builder/${deckId}/category`, 'PUT', { oracle_id: line.oracle_id, category: select.value }),
-        `${line.name} counts as ${CAT_NAME[select.value].toLowerCase()} now`);
-    });
     phone.addEventListener('change', () => view && drawHead());
 
     attempt(async () => {

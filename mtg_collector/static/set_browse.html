@@ -34,10 +34,6 @@
 .bt { grid-template-columns: minmax(0, 1fr); }
 .bt .pips { flex-wrap: wrap; }
 .ctable .c-pips .pip { margin-right: 2px; }
-.addrows { display: grid; gap: var(--space-2); justify-items: start; }
-.addrow { display: flex; align-items: center; gap: var(--space-3); }
-.addrow .fin { width: 72px; }
-.addrows .err { color: var(--danger); font-size: var(--text-xs); }
 @media (max-width: 599px) {
   .binder { padding: 0 var(--space-2) var(--space-12); }
   .bgrid { gap: var(--space-2); }
@@ -63,6 +59,8 @@
 <script src="/static/components.js"></script>
 <script src="/static/copy-status.js"></script>
 <script src="/static/card-parts.js"></script>
+<script src="/static/copy-actions.js"></script>
+<script src="/static/card-modal.js"></script>
 <script src="/static/card-table.js"></script>
 <script src="/static/shared-add-copy.js"></script>
 <script src="/static/buy-lists.js"></script>
@@ -83,8 +81,6 @@ const FOIL_KINDS = { surgefoil: 'Surge', galaxyfoil: 'Galaxy', ripplefoil: 'Ripp
 const SECTIONS = [['base', 'Base set'], ['extended', 'Extended'], ['promo', 'Promos']];
 const RARITY = ['mythic', 'rare', 'uncommon', 'common', 'special', 'bonus'];
 const SORTS = [['number', 'Number'], ['name', 'Name'], ['rarity', 'Rarity'], ['price', 'Price'], ['qty', 'Copies']];
-/* The statuses a copy the collection still holds can have. */
-const HELD = ['owned', 'ordered', 'listed', 'lost'];
 
 let SET = null, ROWS = [], completion = {}, sources = 'tcg,ck';
 
@@ -260,9 +256,6 @@ function search(q) {
 
 // ── Adding ─────────────────────────────────────────────────
 const step = createCopyQueue();
-/* The card sheet on screen: its card, its copies, and the layer. */
-let sheetCard = null, sheetView = null, sheetCopies = null;
-const sheetShows = c => sheetCard === c && sheetView?.el.isConnected;
 
 /* Change what a printing holds, and move the meters if a pocket filled or emptied.
    They count printings: a second copy fills nothing new. */
@@ -285,14 +278,13 @@ async function change(c, finish, delta) {
   if (delta > 0) batch ||= { batch_uuid: crypto.randomUUID(), batch_type: 'binder_click', name: `${SET.set_name} binder`, set_code: CODE };
   errors.delete(id);
   const bump = d => hold(c, () => { entry.qty += d; });
-  const redraw = () => { render(); if (sheetShows(c)) sheetView.refresh(); };
   bump(delta);
-  redraw();
+  render();
   const result = await step(id, finish, delta, { condition: S.cond, source: 'binder', batch });
   if (!result.ok) {
     bump(-delta);
     errors.set(id, result.message);
-    redraw();
+    render();
     DD.toast(result.message);
     return;
   }
@@ -306,108 +298,23 @@ async function change(c, finish, delta) {
   renderVisit();
   DD.toast(delta > 0 ? `Added ${c.name}, ${FINISH[finish].toLowerCase()}, ${S.cond}`
     : `Removed a ${FINISH[finish].toLowerCase()} ${c.name}: the copy added last`);
-  if (sheetShows(c)) await reread();
 }
 
-// ── The card sheet ─────────────────────────────────────────
+// ── The card modal ─────────────────────────────────────────
 async function api(url, method = 'GET', body) {
   const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
 }
-const copiesOf = async c => (await api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`)).filter(x => HELD.includes(x.status));
-const frontName = c => c.name.split(' // ')[0];
-
-function sheetExtra() {
-  const c = sheetCard, error = errors.get(c.printing_id);
-  const rows = c.owned.map(({ finish, qty }) => `<div class="addrow"><span class="fin">${FINISH[finish]}</span><span class="stepper"><button type="button" data-step="-1" data-fin="${finish}" aria-label="One fewer ${finish}"${qty ? '' : ' disabled'}>−</button><span data-count="${finish}">${qty}</span><button type="button" data-step="1" data-fin="${finish}" aria-label="One more ${finish}">+</button></span></div>`).join('');
-  return `<section class="sect"><div class="sect-head"><h2>Add to the collection</h2><span class="stats">in ${esc(S.cond)} ${treatMarks(c)}</span></div>
-    <div class="addrows">${rows}${error ? `<div class="err">${esc(error)}</div>` : ''}</div></section>`;
-}
 
 function openCard(c, opener) {
-  const set = encodeURIComponent(c.set_code), cn = encodeURIComponent(c.cn);
-  sheetCard = c;
-  sheetCopies = null;
-  const card = { ...c };
-  sheetView = DD.card.sheet.open(card, {
-    copies: () => sheetCopies?.map(DD.card.copyOf) ?? null,
-    load: {
-      card: async () => ({ ...await api(`/api/card/by-set-cn?set=${set}&cn=${cn}`), ...c }),
-      copies: async () => {
-        const found = await copiesOf(c);
-        if (sheetCard === c) sheetCopies ??= found;   // a write's own read is the newer one
-      },
-      history: async () => DD.card.series(await api(`/api/price-history/${set}/${cn}`)),
-    },
-    flavor: () => [card.flavor_text],
-    extra: sheetExtra,
-    act: (name, { copy, sheet }) => sheetAct(name, copy, sheet, c).catch(e => DD.toast(e.message)),
-  }, { opener });
-  sheetView.el.addEventListener('click', e => {
-    const b = e.target.closest('[data-step]');
-    if (b) change(c, b.dataset.fin, +b.dataset.step);
-  });
-}
-
-/* The sheet's copies as the store now has them. */
-async function reread() {
-  const c = sheetCard, copies = await copiesOf(c);
-  if (sheetCard !== c) return;
-  sheetCopies = copies;
-  sheetView.refresh();
-}
-/* A write to one copy from the sheet: then the sheet, the pips and the meters say what is owned now. */
-async function write(request) {
-  const c = sheetCard;
-  await request();
-  await reread();
-  hold(c, () => { for (const o of c.owned) o.qty = sheetCopies.filter(x => x.status === 'owned' && x.finish === o.finish).length; });
-  render();
-}
-function deleteCopy(copy) {
-  const ask = DD.sheet(`<h2>Delete copy #${esc(copy.id)}?</h2><p>This cannot be undone.</p>
-    <div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-danger" data-yes>Delete</button></div>`);
-  ask.el.querySelector('[data-yes]').addEventListener('click', () => {
-    ask.close();
-    const c = sheetCard;
-    write(async () => {
-      await api(`/api/collection/${copy.id}?confirm=true`, 'DELETE');
-      const mine = `${c.printing_id}|${copy.finish}`;
-      if (visitIds.delete(copy.id)) added.set(mine, added.get(mine) - 1);
-    }).catch(e => DD.toast(e.message));
-  });
-}
-
-async function sheetAct(name, copy, sheet, c) {
-  const button = at => sheet.el.querySelector(`[data-act="${at}"]`);
-  const dispose = (id, status) => write(() => api(`/api/collection/${id}/dispose`, 'POST', { new_status: status }));
-  if (name.startsWith('status-')) return dispose(copy.id, name.slice('status-'.length));
-  if (name === 'marklisted' || name === 'marksold') {
-    const status = name === 'marklisted' ? 'listed' : 'sold', owned = sheetCopies.filter(x => x.status === 'owned');
-    if (owned.length === 1) return dispose(owned[0].id, status);
-    return DD.menu(button('sell'), owned.map(x => ({ label: `#${x.id} · ${x.finish} · ${x.condition}`, onSelect: () => dispose(x.id, status).catch(e => DD.toast(e.message)) })));
-  }
-  if (name === 'receive') return write(() => api(`/api/collection/${copy.id}/receive`, 'POST'));
-  if (name === 'delete') return deleteCopy(copy);
-  if (name === 'add-one') {
-    const finishes = c.owned.map(o => o.finish);
-    if (finishes.length === 1) return change(c, finishes[0], 1);
-    return DD.menu(button('add-one'), finishes.map(f => ({ label: FINISH[f], onSelect: () => change(c, f, 1) })));
-  }
-  if (name === 'want' || name === 'want-one') {
-    await api('/api/wishlist', 'POST', { name: frontName(c), set_code: c.set_code, collector_number: c.cn });
-    return DD.toast(`${c.name} is on your wishlist`);
-  }
-  const external = {
-    tcg: () => ctl.sfUrl(c), tcglist: () => ctl.sfUrl(c), ck: () => ctl.ckUrl(c),
-    cksell: () => `https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bsearch%5D=mtg_advanced&filter%5Bname%5D=${encodeURIComponent(frontName(c))}`,
-  }[name];
-  if (external) return window.open(external(), '_blank', 'noopener');
-  if (name === 'go' && copy.where.href) { location.href = copy.where.href; return; }
-  /* Moving a copy, editing it and re-reading its photo are the card page's. */
-  location.href = `/card/${encodeURIComponent(c.set_code)}/${encodeURIComponent(c.cn)}`;
+  DD.card.modal(c, finishPlace(c, {
+    cond: () => S.cond, error: () => errors.get(c.printing_id), marks: treatMarks(c), step: (finish, delta) => change(c, finish, delta),
+  }), { opener, changed: async () => {
+    await recountCopies(c, ROWS, { added, visitIds }, hold);
+    render();
+  } });
 }
 
 // ── Buying the missing ─────────────────────────────────────
