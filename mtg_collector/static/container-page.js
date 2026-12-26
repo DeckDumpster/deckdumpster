@@ -430,7 +430,20 @@ function containerPage({
   }
 
   // ── The card sheet ──
+  const readAgain = () => load();
   function openCard(entry, opener) {
+    if (!location.search.includes('old')) {
+      return DD.card.modal(entry, {
+        title: `In ${DD.esc(container.name)}`,
+        gone: () => !cards.some(x => x.printing_id === entry.printing_id),
+        copies: all => all.filter(x => x[`${kind}_id`] === id).map(copy => {
+          const at = card(copy.id);
+          return { copy, state: at?.page != null ? `Page ${at.page}${at.slot != null ? `, slot ${at.slot}` : ''}` : '<span class="muted">No page yet</span>' };
+        }),
+        action: r => (r ? ['take-out', 'Take out', false] : null),
+        act: async (name, copy) => { await request(`${api}/cards`, 'DELETE', { collection_ids: [copy.id] }); DD.toast(`Took it out of ${container.name}`); },
+      }, { opener, changed: readAgain });
+    }
     const setCn = `${encodeURIComponent(entry.set_code)}/${encodeURIComponent(entry.cn)}`;
     const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(entry.printing_id)}`;
     const shownCard = { ...entry };

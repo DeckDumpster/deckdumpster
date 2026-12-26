@@ -559,7 +559,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const printingsOf = oracleId => request(`/api/printings/by-oracle/${encodeURIComponent(oracleId)}`);
 
   // "No preference" first; choosing sends the line's new printing.
-  async function printingSheet(line) {
+  async function printingSheet(line, after = () => {}) {
     const printings = await printingsOf(line.oracle_id);
     const f = form(`Preferred printing of ${line.name}`,
       `<button type="button" class="btn" data-printing="" aria-current="${!line.printing_id}">No preference</button>${DD.card.printingPicker(printings, line.printing_id)}`, CANCEL);
@@ -568,6 +568,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       if (!pick || pick.dataset.printing === (line.printing_id || '')) return;
       f.close();
       await send('PUT', lineUrl(line.oracle_id), { qty: line.qty, printing_id: pick.dataset.printing || null });
+      after();
     }));
   }
 
@@ -622,7 +623,9 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   }
   // The sheet shows the card you hold: a line held only in another printing opens on that printing,
   // and its Printing row switches between the printings held and the one the line asks for.
+  // ?old in the address opens the sheet as it was, for comparing the two.
   function openCard(row, opener, show) {
+    if (!location.search.includes('old')) return openModal(row, opener);
     const choices = printingsFor(row);
     const own = { set_code: row.set_code, cn: row.cn };
     const shown = show || (choices.length && !row.states.held ? choices[0] : own);
@@ -662,6 +665,67 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     });
     const sheet = DD.card.sheet.open(card, { act: sheetAct, flavor: () => [card.flavor_text], extra: () => (current() ? cubeSection(current(), shown, asked ? null : card) : '') }, { opener });
     cardOpen = { sheet, current, opener };
+  }
+  // ── The one card modal, with what the card is to this cube ──
+  function openModal(row, opener) {
+    const key = row.key, current = () => [...LINES, ...STRAYS].find(c => c.key === key);
+    const choices = printingsFor(row), at = choices.length && !row.states.held ? choices[0] : { set_code: row.set_code, cn: row.cn };
+    const p = PRINTINGS.get(printingKey(at.set_code, at.cn));
+    const card = { ...p, name: row.name, set: at.set_code.toUpperCase(), set_code: at.set_code, cn: at.cn, tcg: p.tcg_price, ck: p.ck_price };
+    const STATE = { extra: 'Extra', other: 'Other printing', ordered: 'On order', missing: 'Missing' };
+    const byId = id => slots().find(x => x.copy?.copy_id === id);
+    const slots = () => (current()?.stray ? [{ copy: current(), held: true, state: 'extra' }] : current() ? slotsOf(current()) : []);
+    const count = (n, tone, label) => (n ? ` <span class="badge ${tone}">${n} ${label}</span>` : '');
+    const place = {
+      title: `In ${esc(CUBE.name)}`,
+      expect: slots().length,
+      gone: () => !current(),
+      copies: all => slots().map(x => (x.copy
+        ? { copy: all.find(c => c.id === x.copy.copy_id), state: x.state === 'held' ? '<span class="muted">In the cube</span>' : x.state === 'ordered' && x.copy.order_id ? `On order · <a href="/orders/${x.copy.order_id}">#${x.copy.order_id}</a>` : STATE[x.state],
+          tone: x.state === 'held' ? '' : x.state, fixed: x.copy.pack_id && `in ${CUBE.packs.find(k => k.id === x.copy.pack_id)?.name}` }
+        : { ghost: current().printing_id ? `${current().set} ${current().cn}` : 'Any', state: 'Missing', tone: 'missing' })).filter(r => r.ghost || r.copy),
+      stats: () => {
+        const c = current();
+        if (c.stray) return 'not on its list';
+        const n = c.states;
+        return `<b>${n.held + n.other + n.extra}</b> of ${c.qty}${count(n.extra, 'badge-warn', 'extra')}${count(n.ordered, 'badge-accent', 'on order')}${count(n.missing, 'badge-danger-soft', 'missing')}`;
+      },
+      controls: () => (current().stray ? 'The list has no line for this card.<button type="button" class="btn btn-ghost push" data-act="line">Add it to the list</button>'
+        : `<span>Wants <span class="stepper"><button type="button" data-act="qty-dec" aria-label="One fewer">−</button><span class="num">${current().qty}</span><button type="button" data-act="qty-inc" aria-label="One more">+</button></span></span>
+          <span>in <button type="button" class="btn" data-act="which">${esc(preferred(current()).replace('No preference', 'any printing'))} ▾</button></span>
+          <button type="button" class="btn btn-ghost push" data-act="cut">Cut</button>`),
+      action: (r, copy) => {
+        const c = current();
+        if (r?.ghost) return ['buy-one', 'Buy ▾', false, true];
+        if (r) return byId(copy.id).copy.pack_id || !byId(copy.id).held ? null : ['release', 'Release', false];
+        if (c.stray || !c.free.some(f => f.copy_id === copy.id)) return null;
+        const free = { ...copy, collector_number: copy.collector_number };
+        if (c.states.missing) return ['take', 'Assign', true];
+        const out = slots().find(x => (x.state === 'ordered' || x.state === 'other') && !x.copy.pack_id && !isOther(c, free, CUBE.source_rule));
+        return out ? ['take', 'Swap in', true] : null;
+      },
+      // The copies that could fill the line first, the printing it asks for before any other.
+      rank: copy => { const i = freeOf(current()).findIndex(f => f.copy_id === copy.id); return i < 0 ? Infinity : i; },
+      act: async (name, copy, button) => {
+        const c = current();
+        if (name === 'release') return quietSwap([{ in: null, out: copy.id }], 'Released');
+        if (name === 'take') {
+          const out = c.states.missing ? null : slots().find(x => x.state === 'ordered' || x.state === 'other');
+          return quietSwap([{ in: copy.id, out: out?.held ? out.copy.copy_id : null }], 'Assigned');
+        }
+        if (name === 'buy-one') return void DD.menu(button, [{ label: 'TCGplayer', onSelect: () => window.open(ctl.sfUrl(c), '_blank') }, { label: 'Card Kingdom', onSelect: () => window.open(ctl.ckUrl(c), '_blank') }]);
+        if (name === 'which') return printingSheet(c, () => m.refresh());
+        if (name === 'line') return void await send('PUT', lineUrl(c.oracle_id), { qty: 1 });
+        if (name === 'cut') return cut(c);
+        await step(c, name === 'qty-inc' ? 1 : -1);
+      },
+    };
+    async function quietSwap(swaps, said, last) {
+      await request(`${BASE}/swap`, 'POST', { swaps });
+      await load();
+      DD.toast(said, last ? {} : { undo: act(async () => { await quietSwap(swaps.map(x => ({ in: x.out, out: x.in })), 'Undone', true); await m.refresh(); }) });
+    }
+    const m = DD.card.modal(card, place, { opener, changed: load });
   }
   // The card sheet as the cube now is; a card that left the cube closes it.
   let cardOpen = null;

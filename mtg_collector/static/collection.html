@@ -146,6 +146,7 @@ body.contain .thumb .fx { inset: 0 auto 0 50%; width: auto; aspect-ratio: 488 / 
 <script src="/static/shared.js"></script>
 <script src="/static/components.js"></script>
 <script src="/static/card-parts.js"></script>
+<script src="/static/card-modal.js"></script>
 <script src="/static/card-table.js"></script>
 <script src="/static/card-entry.js"></script>
 <script src="/static/shared-add-copy.js"></script>
@@ -932,6 +933,7 @@ const assignSelectedToBinder = () => assignSelected('binders', 'binder', 'assign
 
 // ── The card sheet: the shared one; this page gives it the copies, history, flavor and wishlist. ──
 function openCard(card, opener) {
+  if (!location.search.includes('old')) return DD.card.modal({ ...card, set: card.set_code.toUpperCase(), set_code: card.set_code.toLowerCase(), cn: card.collector_number }, null, { opener, changed: fetchCollection });
   const seen = { copies: null };
   const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(card.printing_id)}`;
   const loadCopies = async () => { seen.copies = await api(copiesUrl, undefined, 'your copies'); };

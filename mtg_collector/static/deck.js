@@ -712,6 +712,24 @@
         ${swappable(c) ? button('deck-swap', 'Another printing…') : ''}${button('deck-zone', 'Move to ▾')}${commanderable ? button('deck-mkcmd', 'Make commander') : ''}${editable(c) ? button('deck-cut', 'Remove', ' btn-ghost') : ''}</div></section>`;
   }
   function openCard(c, opener) {
+    if (!location.search.includes('old')) {
+      const rows = () => stepped(c), now = () => rows()[0] ?? c;
+      const m = DD.card.modal(c, {
+        title: `In ${esc(DECK.name)}`,
+        gone: () => !ROWS.some(x => x.printing_id === c.printing_id && x.zone === c.zone),
+        copies: all => all.filter(x => x.deck_id === +DECK_ID).map(copy => ({ copy, state: esc(zoneName(copy.deck_zone || c.zone)) })),
+        stats: mine => `<b>${mine.length}</b>${standing(now()) ? ' ' + standing(now()) : ''}`,
+        controls: () => `${editable(now()) ? `<span>Plays <span class="stepper"><button type="button" data-act="deck-dec" aria-label="One fewer">−</button><span class="num">${sum(rows())}</span><button type="button" data-act="deck-inc" aria-label="One more">+</button></span></span>` : ''}
+          <span>in <button type="button" class="btn" data-act="deck-zone">${esc(zoneName(c.zone))} ▾</button></span>${editable(now()) ? '<button type="button" class="btn btn-ghost push" data-act="deck-cut">Remove</button>' : ''}`,
+        action: () => null,
+        act: async (name, copy, button) => {
+          if (name === 'deck-inc' || name === 'deck-dec') return void await step(now(), name === 'deck-inc' ? 1 : -1);
+          if (name === 'deck-cut') return cut(now());
+          DD.menu(button, ZONES.filter(([z]) => z !== c.zone).map(([z, label]) => ({ label, onSelect: act(async () => { await move(now(), z); m.close(); }) })));
+        },
+      }, { opener, changed: reload });
+      return m;
+    }
     let held = null;
     const card = { ...c }, own = { name: c.name, set: c.set, set_code: c.set_code, cn: c.cn, finish: c.finish, tcg: c.tcg, ck: c.ck, ck_url: c.ck_url };
     const copiesNow = async () => (await api(`/api/collection/copies?printing_id=${encodeURIComponent(c.printing_id)}`)).filter(x => HELD.includes(x.status)).map(DD.card.copyOf);
