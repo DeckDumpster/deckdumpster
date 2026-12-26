@@ -301,20 +301,25 @@ const DD = (() => {
   }
 
   // ── Toast: one message at a time, which leaves by itself. One with Undo or Try again stays
-  // longer and is not pushed out by the next message: the last three stand together. While one is
+  // longer, can be dismissed, and is not pushed out by the next message: the last three stand together. While one is
   // pointed at none leaves, so that it stays under the pointer. An undo that answers a promise
   // says it is working until it settles.
-  const TOAST = { said: 3000, offered: 15000, together: 3 };
+  const TOAST = { said: 3000, offered: 8000, together: 3 };
   // Asked when a message's time is up, not told by pointerleave: that is not sent once what was
-  // under the pointer is gone, as a pressed Undo is. A touch leaves :hover behind it.
-  const attended = host => host.matches(':focus-within') || (matchMedia('(hover: hover)').matches && host.matches(':hover'));
+  // under the pointer is gone, as a pressed Undo is. A pointer the message came up under, or one
+  // that has pressed a button there, points at nothing until it moves.
+  let pointed = false;
+  const attended = host => host.matches(':focus-within') || (pointed && host.matches(':hover'));
   function toast(message, { undo, retry } = {}) {
     let host = document.querySelector('.toast-host');
     if (!host) {
       host = el('div', 'toast-host');
       host.setAttribute('role', 'status');
+      host.addEventListener('pointermove', e => { pointed = e.pointerType === 'mouse'; });
+      host.addEventListener('click', () => { pointed = false; });
       document.body.append(host);
     }
+    if (!host.matches(':hover')) pointed = false;
     const note = el('div', 'toast');
     note.append(el('span', '', esc(message)));
     let timer;
@@ -337,6 +342,13 @@ const DD = (() => {
       again.type = 'button';
       again.addEventListener('click', () => { leave(); retry(); });
       note.append(again);
+    }
+    if (undo || retry) {
+      const dismiss = el('button', 'btn btn-ghost btn-icon', '✕');
+      dismiss.type = 'button';
+      dismiss.setAttribute('aria-label', 'Dismiss');
+      dismiss.addEventListener('click', leave);
+      note.append(dismiss);
     }
     for (const old of [...host.children]) if (!old.querySelector('button')) old.remove();
     while (host.children.length >= TOAST.together) host.firstChild.remove();

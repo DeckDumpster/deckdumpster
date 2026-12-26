@@ -156,7 +156,7 @@ loads (`tests/design_lint.py`, run by `tests/test_design_lint.py`). `/static/tok
 A page takes its parts from `static/components.css` and `static/components.js`, shown at
 `/static/components.html`. Its site header is an empty `<div class="site" data-current="/decks">`;
 the links are written only in `components.js`, and `tests/test_page_header.py` accepts exactly one. No page has a breadcrumb: the bar marks the section, and names it beside the logo where the links are behind ☰. The bar's search (its button, or `/`) goes to `/collection?q=`; a page whose own box searches the collection marks it `data-site-search`. Every page of one deck draws its name with `DD.deckTitle`. `DD.pageHeader` (actions given once; ⋯ takes the buttons on a
-phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast` (3 s; 15 s with an Undo or Try again, which up to three keep side by side), `DD.stepper`,
+phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast` (3 s; 8 s and a ✕ with an Undo or Try again, which up to three keep together), `DD.stepper`,
 `DD.progress`, and `DD.review`, the sheet for an action that moves many copies at once (`DD.reviewAssign` words it for assigning free copies). A card's image shows its finish by one rule set, `.foil-fx` and `.etched-fx` in `components.css`: `DD.frame` draws it, and an image outside a frame goes through `DD.finished(img, DD.finishOf(card))`. A row that groups copies shows a finish only when they all share it (`DD.sharedFinish`); the card page and the modal show the copy in view's. A list row is `.listrow`: a name, what is said of it, an optional last cell. Hover styles go inside `@media (hover: hover)`.
 
 ## Shared card parts

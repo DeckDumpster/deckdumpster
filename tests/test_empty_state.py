@@ -613,6 +613,33 @@ def test_an_offer_to_undo_outlasts_the_next_message_and_waits_while_pointed_at(g
     notes.wait_for(state="detached")
 
 
+def test_a_message_with_undo_leaves_by_itself_in_seconds_or_at_once_when_dismissed(gallery):
+    page = gallery(clock=True)
+    page.evaluate("DD.toast('Released A', {undo: () => { window.undone = true; }})")
+    page.evaluate("DD.toast('Released B', {undo: () => {}})")
+    notes = page.locator(".toast-host .toast")
+    notes.first.get_by_role("button", name="Dismiss").click()
+    assert notes.count() == 1 and "Released B" in notes.inner_text()
+    assert not page.evaluate("window.undone")
+    page.mouse.move(5, 5)
+    page.wait_for_function("!document.querySelector('.toast-host:hover')")
+    page.clock.run_for(9_000)
+    assert notes.count() == 0
+
+
+def test_a_message_that_comes_up_under_a_still_pointer_leaves_by_itself(gallery):
+    page = gallery(clock=True)
+    page.evaluate("DD.toast('Released A', {undo: async () => DD.toast('Undone')})")
+    notes = page.locator(".toast-host .toast")
+    page.mouse.move(*page.evaluate("""() => { const r = document.querySelector('.toast-host .toast').getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2]; }"""))
+    page.evaluate("document.querySelector('.toast-host button').click()")
+    expect(notes).to_have_text("Undone")
+    page.wait_for_function("document.querySelector('.toast-host:hover')")
+    page.clock.run_for(4_000)
+    assert notes.count() == 0
+
+
 def test_a_stepper_stops_at_its_ends(gallery):
     page = gallery()
     page.evaluate("""DD.stepper(document.querySelector('[data-part=stepper] .stage'),

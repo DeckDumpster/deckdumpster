@@ -221,6 +221,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .toast { display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
   background: var(--text); color: var(--bg); border-radius: var(--radius); font-weight: var(--weight-strong); }
 .toast .btn-ghost { color: var(--bg); }
+.toast .btn-icon { margin-left: calc(-1 * var(--space-2)); }
 @media (hover: hover) { .toast .btn-ghost:hover { color: var(--text); } }
 /* Work under way: a ring that turns, before the words. */
 .busy::before, [aria-busy="true"].btn::before { content: ""; flex: none; display: inline-block; width: 12px; height: 12px; margin-right: var(--space-2); vertical-align: -1px;
