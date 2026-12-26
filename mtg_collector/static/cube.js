@@ -81,7 +81,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const qs = p.toString();
     history.replaceState(null, '', qs ? `${location.pathname}?${qs}` : location.pathname);
   }
-  let CUBE, PRINTINGS = new Map(), LINES = [], STRAYS = [], ROWS = [], ALL = [], FIT = null, COLW = null, gridSize;
+  let CUBE, PRINTINGS = [], LINES = [], STRAYS = [], ROWS = [], ALL = [], FIT = null, COLW = null, gridSize;
 
   // A decklist has no room for steppers, so editing draws the list; a phone edits in the card sheet.
   const view = () => (S.edit && S.view === 'columns' && !phone.matches ? 'table' : S.view);
@@ -151,10 +151,9 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const rowClass = c => [c.stray ? 'stray st-extra' : c.basicsRow ? `basics${S.basics ? ' open' : ''}` : 'line',
     c.top && c.top !== 'held' ? `st-${c.top}` : '', c.top === 'missing' || c.top === 'ordered' ? 'dim' : ''].join(' ').trim();
 
-  const printingKey = (set, cn) => `${set.toLowerCase()} ${cn}`;
   function take(cube) {
     CUBE = cube;
-    PRINTINGS = new Map(cube.printings.map(p => [printingKey(p.set_code, p.collector_number), p]));
+    PRINTINGS = cube.printings;
     LINES = cube.lines.map(l => {
       const n = count(l, cube.source_rule);
       return { ...toRow(l), finish: DD.sharedFinish(l.held), stray: false, key: 'l:' + l.oracle_id, ...n, over: n.states.extra ? l.qty + n.states.extra : 0, top: STATES.find(s => n.states[s] > 0) || 'held' };
@@ -499,16 +498,16 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     return sum;
   }
 
-  // One write, and Undo is the same write turned round. A card sheet left open is opened
-  // again, on the printing now held.
+  // One write, and Undo is the same write turned round. A card modal left open follows.
+  const turned = swaps => swaps.map(s => ({ in: s.out, out: s.in }));
   async function swap(swaps, said, last = false) {
     try {
       await request(`${BASE}/swap`, 'POST', { swaps });
     } finally {  // refused or not, what is shown next is the cube as it now is
       await load();
-      reopenCard();
+      await cardOpen?.refresh();
     }
-    DD.toast(said, last ? {} : { undo: act(() => swap(swaps.map(s => ({ in: s.out, out: s.in })), 'Undone', true)) });
+    DD.toast(said, last ? {} : { undo: act(() => swap(turned(swaps), 'Undone', true)) });
   }
 
   // `what` for a row of the sheet, and its box, by what the copy does.
@@ -567,109 +566,81 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       const pick = e.target.closest('[data-printing]');
       if (!pick || pick.dataset.printing === (line.printing_id || '')) return;
       f.close();
-      await send('PUT', lineUrl(line.oracle_id), { qty: line.qty, printing_id: pick.dataset.printing || null });
+      await request(lineUrl(line.oracle_id), 'PUT', { qty: line.qty, printing_id: pick.dataset.printing || null });
+      await load();
+      await cardOpen?.refresh();
     }));
   }
 
-  // ── The card sheet: the shared one, with the cube's own section ──
-  const samePrinting = (a, b) => a.set_code === b.set_code && String(a.cn) === String(b.cn);
-  // The printings the sheet can switch between for a line: each other one held, then the one it asks for.
-  function printingsFor(c) {
-    if (c.stray || !c.set_code) return [];
-    const wanted = { set_code: c.set_code, cn: c.cn, label: 'Wanted' };
-    const held = c.otherCopies.map(x => ({ set_code: x.set_code, cn: x.collector_number, label: 'Held' }))
-      .filter((x, i, all) => all.findIndex(y => samePrinting(x, y)) === i);
-    // A line with no preference can show the very printing held: it is offered once.
-    return held.length ? [...held, ...(held.some(x => samePrinting(x, wanted)) ? [] : [wanted])] : [];
-  }
-  // The printings a line's free copies come in, each once.
-  const freePrintings = c => freeOf(c).filter((f, i, all) => all.findIndex(x => x.printing_id === f.printing_id) === i);
-  // One row for each place the line has: what fills it, and the one move that betters it.
-  // Naming the copy that comes in lets the button say what to do with the cards in hand.
-  const SLOT = { extra: 'Extra', held: 'Held', other: 'Other printing', ordered: 'On order', missing: 'Missing' };
-  function slotRows(c) {
-    const printings = freePrintings(c), best = printings.find(f => !isOther(c, f, CUBE.source_rule));
-    const btn = (name, label, cls) => `<button type="button" class="btn ${cls}" data-act="${name}">${label}</button>`;
-    return slotsOf(c).map(({ copy, held, state }) => {
-      const out = held ? copy.copy_id : '', fixed = copy?.pack_id;
-      let go = '';
-      if (state === 'missing' && printings.length > 1) go = btn('pick', 'Assign ▾', 'btn-primary');
-      else if (state === 'missing' && printings.length) go = btn(`swap::${printings[0].copy_id}`, `Assign ${esc(printingName(printings[0]))}`, 'btn-primary');
-      else if ((state === 'ordered' || state === 'other') && best && !fixed) go = btn(`swap:${out}:${best.copy_id}`, best.printing_id === copy.printing_id ? 'Use the one you own' : `Swap for ${esc(printingName(best))}`, 'btn-primary');
-      const order = copy?.order_id ? ` · <a href="/orders/${copy.order_id}">#${copy.order_id}</a>` : '';
-      return `<div class="slot st-${state}"><span class="pr">${copy ? esc(printingName(copy)) : '—'}</span><span class="is">${SLOT[state]}${order}</span>
-        <span class="do">${go}${held && !fixed ? btn(`swap:${out}:`, 'Release', 'btn-ghost') : ''}</span></div>`;
-    }).join('');
-  }
-  // shown: the printing in view; other: its card, when it is not the line's own, whose price is given.
-  function cubeSection(c, shown, other) {
-    const p = other ? { ...other, price: other.tcg } : c;
-    const price = p.price == null ? '—' : p.set_code
-      ? `${money(p.price)} · <a href="${esc(ctl.sfUrl(p))}" target="_blank" rel="noopener">Scryfall</a> · <a href="${esc(ctl.ckUrl(p))}" target="_blank" rel="noopener">Card Kingdom</a>` : money(p.price);
-    const choices = printingsFor(c);
-    const printing = choices.length
-      ? `<span class="seg" role="group" aria-label="Printing shown">${choices.map(x =>
-        `<button type="button" data-act="show:${esc(x.set_code)}:${esc(x.cn)}" aria-pressed="${samePrinting(x, shown)}">${x.label}: ${esc(x.set_code.toUpperCase())} #${esc(x.cn)}</button>`).join('')}</span>`
-      : esc(preferred(c));
-    const act = (name, label, cls = '') => `<button type="button" class="btn${cls}" data-act="${name}">${label}</button>`;
-    const buttons = c.stray ? (c.pack_id ? '' : act(`swap:${c.copy_id}:`, 'Release'))
-      : (S.edit ? `<span class="stepper"><button type="button" data-act="qty-dec" aria-label="One fewer">−</button><span class="num">${c.qty}</span><button type="button" data-act="qty-inc" aria-label="One more">+</button></span>
-          ${act('printing', `${esc(preferred(c))} ▾`)}${act('cut', 'Cut', ' btn-danger')}` : '');
-    return `<section class="sect cube-sect"><div class="sect-head"><h2>In this cube</h2></div>
-      <dl class="facts">${c.stray ? '' : `<dt>Quantity</dt><dd class="num">${c.qty}</dd>`}${c.stray || c.over ? `<dt>Status</dt><dd>${c.stray ? 'Not part of this cube' : `${c.states.extra} extra`}</dd>` : ''}${c.stray ? '' : `<dt>Printing</dt><dd>${printing}</dd>`}<dt>Price</dt><dd class="num">${price}</dd></dl>
-      ${c.stray ? '' : `<div class="slots">${slotRows(c)}</div>`}
-      ${buttons ? `<div class="buyrow">${buttons}</div>` : ''}</section>`;
-  }
-  // The sheet shows the card you hold: a line held only in another printing opens on that printing,
-  // and its Printing row switches between the printings held and the one the line asks for.
-  function openCard(row, opener, show) {
-    const choices = printingsFor(row);
-    const own = { set_code: row.set_code, cn: row.cn };
-    const shown = show || (choices.length && !row.states.held ? choices[0] : own);
-    const asked = samePrinting(shown, own);
-    const key = row.key;
-    const current = () => [...LINES, ...STRAYS].find(c => c.key === key);
-    // The printing whole, as the cube's read brought it; the line's own fields stand over it.
-    const info = PRINTINGS.get(printingKey(shown.set_code, shown.cn));
-    const whole = info && { ...info, set: info.set_code.toUpperCase(), cn: info.collector_number, tcg: info.tcg_price, ck: info.ck_price };
-    const card = asked
-      ? { ...whole, name: row.name, type_line: row.type_line, mana_cost: row.mana_cost, cmc: row.cmc, rarity: row.rarity,
-        image_uri: row.image_uri, oracle_text: row.oracle_text, layout: row.layout, set: row.set, set_code: row.set_code, cn: row.cn, tcg: row.price }
-      : whole;
-    const sheetAct = act(async (name, { sheet }) => {
-      const c = current();
-      // show:<set>:<number> opens the sheet again on that printing.
-      if (name.startsWith('show:')) {
-        const [, set_code, cn] = name.split(':');
-        sheet.close();
-        return openCard(c, opener, { set_code, cn });
-      }
-      if (name === 'printing') return printingSheet(c);
-      if (name === 'pick') {
-        return DD.menu(sheet.el.querySelector('[data-act="pick"]'), freePrintings(c)
-          .map(f => ({ label: printingName(f), onSelect: () => sheetAct(`swap::${f.copy_id}`, { sheet }) })));
-      }
-      if (name.startsWith('swap:')) {
-        const [out, into] = name.split(':').slice(1).map(x => (x ? +x : null));
-        const all = c.stray ? [c] : [...c.held, ...c.held_on_order, ...c.free], named = id => printingName(all.find(x => x.copy_id === id));
-        return swap([{ in: into, out }], into ? `${out ? 'Swapped in' : 'Assigned'} ${named(into)}` : `Released ${named(out)}`);
-      }
-      if (name === 'cut') await cut(c);
-      else await step(c, name === 'qty-inc' ? 1 : -1);
-      // The sheet follows the cube as read again; a card that left it closes.
-      if (current()) sheet.refresh();
-      else sheet.close();
-    });
-    const sheet = DD.card.sheet.open(card, { act: sheetAct, flavor: () => [card.flavor_text], extra: () => (current() ? cubeSection(current(), shown, asked ? null : card) : '') }, { opener });
-    cardOpen = { sheet, current, opener };
-  }
-  // The card sheet as the cube now is; a card that left the cube closes it.
+  // ── The card modal: the shared one, with what the card is to this cube ──
+  const STANDING = { extra: 'Extra', held: '<span class="muted">In the cube</span>', other: 'Other printing', ordered: 'On order', missing: 'Missing' };
   let cardOpen = null;
-  function reopenCard() {
-    if (!cardOpen?.sheet.el.isConnected) return;
-    const { sheet, current, opener } = cardOpen;
-    sheet.close();
-    if (current()) openCard(current(), opener);
+  function openCard(row, opener) {
+    const oracle = row.oracle_id;
+    // A line; or, for a card with none, the loose copies the cube holds of it.
+    const line = () => LINES.find(c => c.oracle_id === oracle), strays = () => STRAYS.filter(c => c.oracle_id === oracle);
+    const slots = () => (line() ? slotsOf(line()) : strays().map(copy => ({ copy, held: true, state: 'extra' })));
+    const loose = !line();
+    const slotOf = copy => slots().find(x => x.copy?.copy_id === copy.id);
+    // The place a free copy would take: a gap, or a copy it betters.
+    function placeFor(copy) {
+      const c = line(), free = c?.free.find(f => f.copy_id === copy.id);
+      if (!free) return null;
+      const open = slots().filter(x => !x.copy?.pack_id), at = state => open.find(x => x.state === state);
+      return at('missing') || (isOther(c, free, CUBE.source_rule) ? null : at('ordered') || at('other')) || null;
+    }
+    const badge = (n, tone, label) => (n ? ` <span class="badge ${tone}">${n} ${label}</span>` : '');
+    const setLine = body => async () => { await request(lineUrl(oracle), 'PUT', body()); return {}; };
+    const place = {
+      title: `In ${esc(CUBE.name)}`,
+      seed: () => ({ printings: PRINTINGS.filter(p => p.oracle_id === oracle) }),
+      gone: () => (loose ? !line() && !strays().length : !line()),
+      copies: all => slots().map(({ copy, state }) => {
+        const tone = state === 'held' ? '' : state;
+        if (!copy) return { ghost: line().printing_id ? `${line().set} ${line().cn}` : 'Any', state: STANDING.missing, tone };
+        const pack = copy.pack_id && CUBE.packs.find(p => p.id === copy.pack_id);
+        const order = copy.order_id && state !== 'held' ? ` · <a href="/orders/${copy.order_id}">#${copy.order_id}</a>` : '';
+        return { copy: all.find(c => c.id === copy.copy_id), state: `${pack ? `In ${esc(pack.name)}${state === 'held' ? '' : ` · ${STANDING[state]}`}` : STANDING[state]}${order}`, tone };
+      }),
+      stats: () => {
+        const c = line();
+        if (!c) return 'not part of this cube';
+        const n = c.states;
+        return `<b>${n.held + n.other + n.extra}</b> of ${c.qty}${badge(n.extra, 'badge-warn', 'extra')}${badge(n.other, 'badge-other', 'other printing')}${badge(n.ordered, 'badge-accent', 'on order')}${badge(n.missing, 'badge-danger-soft', 'missing')}`;
+      },
+      controls: () => (line() ? `<span>Wants <span class="stepper"><button type="button" data-act="qty-dec" aria-label="One fewer">−</button><span class="num">${line().qty}</span><button type="button" data-act="qty-inc" aria-label="One more">+</button></span></span>
+          <span>in <button type="button" class="btn" data-act="which">${line().printing_id ? esc(preferred(line())) : 'any printing'} ▾</button></span>
+          <button type="button" class="btn btn-ghost push" data-act="cut">Cut</button>`
+        : '<button type="button" class="btn btn-ghost" data-act="list">Add it to the list</button>'),
+      action: (copy, r) => {
+        if (r && !copy) return { act: 'buy', label: 'Buy', menu: true };
+        if (r) return slotOf(copy).held && !slotOf(copy).copy.pack_id ? { act: 'release', label: 'Release' } : null;
+        const to = placeFor(copy);
+        return to && { act: 'take', label: to.copy ? 'Swap in' : 'Assign', primary: true };
+      },
+      // The copies that could take a place first, in the order the review sheet would use them.
+      rank: copy => { const i = line() ? freeOf(line()).findIndex(f => f.copy_id === copy.id) : -1; return i < 0 ? Infinity : i; },
+      act: (name, copy, button, write) => {
+        if (name === 'which') return act(printingSheet)(line());
+        if (name === 'list') return write(setLine(() => ({ qty: strays().length })));
+        if (name === 'cut') return write(setLine(() => ({ qty: 0 })));
+        if (name === 'qty-inc' || name === 'qty-dec') {
+          return write(setLine(() => { const qty = line().qty + (name === 'qty-inc' ? 1 : -1); return qty > 0 ? { qty, printing_id: line().printing_id } : { qty: 0 }; }));
+        }
+        return write(async () => {
+          const to = name === 'take' ? placeFor(copy) : null;
+          if (name === 'take' ? !to : !slotOf(copy)) return {};  // a second tap: the first has done it
+          const swaps = [name === 'release' ? { in: null, out: copy.id } : { in: copy.id, out: to.held ? to.copy.copy_id : null }];
+          await request(`${BASE}/swap`, 'POST', { swaps });
+          const said = `${name === 'release' ? 'Released' : to.copy ? 'Swapped in' : 'Assigned'} ${printingName(copy)}`;
+          return { said, undo: act(() => swap(turned(swaps), 'Undone', true)) };
+        });
+      },
+    };
+    // The modal opens on the card you hold: a line held only in another printing, on that printing.
+    const at = !row.stray && row.otherCopies.length && !row.states.held ? row.otherCopies[0] : null;
+    const card = at ? { ...row, set: at.set_code.toUpperCase(), set_code: at.set_code, cn: at.collector_number } : row;
+    cardOpen = DD.card.modal({ ...card, tcg: row.price }, place, { opener, changed: load });
   }
 
   // ── Adding a card: a name search over the whole catalogue, owned or not ──

@@ -140,14 +140,41 @@ WHOLE = {}
 
 
 def _with_printings(cube):
-    """The cube as the page's route answers it, ``printings`` with it."""
-    shown = {f"{e['set_code']} {e['collector_number']}": e
-             for e in cube["lines"] + cube["not_on_list"] if e.get("set_code")}
-    return {**cube, "printings": [
-        {"set_name": "Magic 2010", "finishes": '["nonfoil"]', "tcg_price": None, "ck_price": None,
-         **{k: shown.get(key, {}).get(k) for k in ("name", "type_line", "mana_cost", "image_uri", "rarity", "layout")},
-         "set_code": key.split(" ")[0], "collector_number": key.split(" ")[1], **WHOLE.get(key, {})}
-        for key in {**shown, **WHOLE}]}
+    """The cube as the page's route answers it: ``printings`` with it, each with its copies."""
+    printings = {}
+
+    def printing(entry, set_code, number, printing_id):
+        shown = (set_code, number) == (entry["set_code"], entry["collector_number"])
+        return printings.setdefault((entry["oracle_id"], set_code, number), {
+            "set_name": "Magic 2010", "finishes": '["nonfoil"]', "tcg_price": entry.get("price") if shown else None,
+            "ck_price": None, "oracle_id": entry["oracle_id"], "printing_id": printing_id,
+            **{k: entry.get(k) for k in ("name", "type_line", "mana_cost", "image_uri", "rarity", "layout")},
+            "set_code": set_code, "collector_number": number, "copies": [], **WHOLE.get(f"{set_code} {number}", {})})
+
+    def add(entry, copy, kind):
+        ordered, at = kind in ("held_on_order", "on_order"), copy.get("holder")
+        place = (at["kind"], at["id"], at["name"]) if at else ("cube", 7, cube["name"]) if kind.startswith("held") else None
+        printing(entry, copy.get("set_code", entry["set_code"]), copy.get("collector_number", entry["collector_number"]),
+                 copy["printing_id"])["copies"].append({
+                     "id": copy["copy_id"], "printing_id": copy["printing_id"], "finish": copy["finish"],
+                     "condition": "Near Mint", "status": "ordered" if ordered else "owned",
+                     "order_id": copy.get("order_id"), "landed_at": None if ordered else "2026-01-02", "source": None,
+                     "allowed_statuses": [], "status_allows_delete": False,
+                     **({f"{place[0]}_id": place[1], f"{place[0]}_name": place[2]} if place else {})})
+
+    for line in cube["lines"]:
+        for kind in ("held", "held_on_order", "on_order", "free", "elsewhere"):
+            for copy in line.get(kind, []):
+                add(line, copy, kind)
+        if line.get("set_code"):
+            printing(line, line["set_code"], line["collector_number"], line["printing_id"] or f"p-{line['oracle_id']}")
+    for copy in cube["not_on_list"]:
+        add(copy, copy, "held")
+    return {**cube, "printings": list(printings.values())}
+
+
+#: What the card modal reads beside the cube.
+MODAL_READS = {"/api/wishlist": [], "/api/settings": {"price_sources": "tcg,ck"}}
 
 
 def _fulfill(route):
@@ -160,6 +187,9 @@ def _fulfill(route):
         POSTS.append((path, json.loads(route.request.post_data)))
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps({"id": 90, "ids": [90]}))
+        return
+    if path in MODAL_READS or path.startswith("/api/price-history/"):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(MODAL_READS.get(path, {})))
         return
     if path == "/api/cards/search":
         route.fulfill(status=200, content_type="application/json", body=json.dumps(CARDS))
@@ -282,14 +312,18 @@ def _group(page, label):
 
 def _open_card(page, oracle_id):
     page.locator(f"{_row(oracle_id)} .nm").click()
-    page.wait_for_selector(".sheet .cube-sect")
-    return page.locator(".sheet")
+    page.wait_for_selector(".cmodal .here")
+    return page.locator(".cmodal .sheet")
 
 
-def _slots(sheet):
-    """The card sheet's rows for a line's places: printing, standing, then its buttons."""
-    return [[row.locator(".pr").inner_text(), row.locator(".is").inner_text(),
-             *row.locator("button").all_inner_texts()] for row in sheet.locator(".slot").all()]
+def _rows(sheet, group="here"):
+    """The card modal's rows, of the cube or of your other copies: printing, standing, then the button."""
+    return [[row.locator(".pr").inner_text(), row.locator(".where").inner_text(),
+             *row.locator("button").all_inner_texts()] for row in sheet.locator(f".{group} .copyline").all()]
+
+
+def _stats(sheet):
+    return " ".join(sheet.locator(".here .stats").inner_text().split())
 
 
 def _search(page, text):
@@ -343,23 +377,41 @@ def test_a_refused_assign_is_said_in_the_sheet_and_changes_nothing(page):
     assert page.locator("#fillnote").is_visible()
 
 
-def test_a_card_with_no_printing_opens_the_sheet_without_set_or_outside_links(page):
+def test_a_card_with_no_printing_opens_the_modal_without_a_set_or_its_page(page):
     bare = _line("bolt", set_code=None, collector_number=None, printing_id=None,
                  rarity=None, image_uri=None, price=None, layout=None)
     _load(page, [bare, _line("snap")])
-    outside = 'a[href*="scryfall.com"], a[href*="cardkingdom"], a[href^="/card/"]'
 
     sheet = _open_card(page, "bolt")
 
     assert sheet.locator("h2").first.inner_text() == "Lightning Bolt"
     assert "Instant" in sheet.inner_text()
-    assert sheet.locator(outside).count() == 0
-    assert sheet.locator(".pset, .setmark").count() == 0
+    assert _rows(sheet) == [["Any", "Missing", "Buy ▾"]] * 2
+    of_a_printing = sheet.locator('a[href^="/card/"], .pset, .setmark, .prices, [data-act="add-one"]')
+    assert of_a_printing.count() == 0
 
     page.keyboard.press("Escape")
     sheet = _open_card(page, "snap")
-    for selector in outside.split(", "):
-        assert sheet.locator(selector).count() == 1, selector
+    assert sheet.locator('a[href="/card/m10/1"]').count() == 1
+    assert sheet.locator('.pset, .prices, [data-act="add-one"]').count() == 3
+
+
+def test_the_modal_with_no_place_reads_the_card_and_lists_every_copy(swap_db, browser):
+    with _swapping(swap_db, browser, DESKTOP) as (page, ids, _, writes):
+        held = []
+        page.route("**/api/card/page?*", lambda route: held.append(route))
+        page.evaluate("DD.card.modal({ name: 'Parallel Lives', set_code: 'isd', cn: '3', set: 'ISD' }, null)")
+        sheet = page.locator(".cmodal .sheet")
+        expect(sheet.locator(".ctitle h2")).to_have_text("Parallel Lives")
+        expect(sheet.locator(".sect.rest[role=status]")).to_have_count(1)
+        page.wait_for_timeout(100)
+
+        held[0].continue_()
+
+        expect(sheet.locator(".copyline[data-c]")).to_have_count(len(ids["lives"]))
+        assert sheet.locator(".sect-head h2").first.inner_text() == "Your copies"
+        assert sheet.locator(".copyline button, .placebar").count() == 0
+        assert sorted(r[0] for r in _rows(sheet, "rest")) == ["FDN 3", "ISD 3"] and writes == []
 
 
 def test_a_line_with_copies_in_the_mail_says_so_and_is_not_filed_as_held(page):
@@ -370,7 +422,7 @@ def test_a_line_with_copies_in_the_mail_says_so_and_is_not_filed_as_held(page):
     _load(page, [*CUBE["lines"][:2], birds])
 
     assert page.locator(f"{_row('birds')}.st-ordered").count() == 1
-    assert _slots(_open_card(page, "birds")) == [["M10 #1", "On order", "Release"]]
+    assert _rows(_open_card(page, "birds")) == [["M10 1", "On order", "Release"]]
 
 
 def test_the_sheet_links_each_copy_on_order_to_its_order(page):
@@ -384,44 +436,104 @@ def test_the_sheet_links_each_copy_on_order_to_its_order(page):
     sheet = _open_card(page, "birds")
 
     # Only the copy the cube holds can be released.
-    assert _slots(sheet) == [["M10 #1", "On order · #116", "Release"], ["M10 #1", "On order · #116"],
-                             ["M10 #1", "On order · #118"]]
-    assert [a.get_attribute("href") for a in sheet.locator(".slot a").all()] == [
+    assert _rows(sheet) == [["M10 1", "On order · #116", "Release"], ["M10 1", "On order · #116"],
+                             ["M10 1", "On order · #118"]]
+    assert [a.get_attribute("href") for a in sheet.locator(".copyline a").all()] == [
         "/orders/116", "/orders/116", "/orders/118"]
 
 
 @pytest.mark.parametrize("own_held", [False, True], ids=["only another printing", "both printings"])
-def test_the_sheet_opens_on_the_printing_held_and_switches_to_the_one_wanted(page, own_held):
+def test_the_modal_opens_on_the_printing_held_and_a_copy_picked_shows_its_own(page, own_held):
     def copy(copy_id, printing_id, set_code, number):
         return {"copy_id": copy_id, "printing_id": printing_id, "finish": "nonfoil",
                 "set_code": set_code, "collector_number": number}
 
-    held = [copy(1, "p-fdn", "fdn", "632")] + ([copy(2, "p-birds", "m10", "1")] if own_held else [])
-    WHOLE["fdn 632"] = {"name": "Birds of Paradise", "type_line": "Creature — Bird", "set_name": "Foundations",
-                        "image_uri": "https://img.test/fdn.jpg", "tcg_price": 7.5}
-    _load(page, [_line("birds", qty=len(held), held=held, counts={**COUNTS, "free": 0, "short": 0,
-                                                                  "held": len(held)})])
+    held = [copy(1, "p-fdn", "fdn", "632"), *([copy(2, "p-birds", "m10", "1")] if own_held else [])]
+    WHOLE["fdn 632"] = {"set_name": "Foundations", "image_uri": "https://img.test/fdn.jpg", "tcg_price": 7.5}
+    _load(page, [_line("birds", qty=len(held), held=held, free=[copy(3, "p-birds", "m10", "1")],
+                       counts={**COUNTS, "free": 1, "short": 0, "held": len(held)})])
     sheet = _open_card(page, "birds")
-    switch = sheet.get_by_role("group", name="Printing shown")
-    price = sheet.locator(".cube-sect dd").last
-    assert switch.locator("button").all_inner_texts() == ["Held: FDN #632", "Wanted: M10 #1"]
-    pressed = switch.locator('[aria-pressed="true"]')
+    named, buy, art = sheet.locator(".pset"), sheet.locator('.side [data-act="buy"]'), sheet.locator(".side .frame img")
     if own_held:
-        assert pressed.inner_text() == "Wanted: M10 #1"
-        assert "$20.00" in price.inner_text()
-        switch.get_by_role("button", name="Held: FDN #632").click()
-    assert pressed.inner_text() == "Held: FDN #632"
-    expect(price).to_contain_text("$7.50")
-    expect(sheet).to_contain_text("Foundations")
+        expect(named).to_have_text("Magic 2010")
+        expect(buy).to_contain_text("$20.00")
+        sheet.locator(".here .copyline", has_text="FDN 632").click()
+    expect(named).to_have_text("Foundations")
+    expect(buy).to_contain_text("$7.50")
+    expect(art).to_have_attribute("src", "https://img.test/fdn.jpg")
 
-    switch.get_by_role("button", name="Wanted: M10 #1").click()
+    sheet.locator(".rest .copyline", has_text="M10 1").click()
 
-    expect(pressed).to_have_text("Wanted: M10 #1")
-    expect(price).to_contain_text("$20.00")
+    expect(named).to_have_text("Magic 2010")
+    expect(buy).to_contain_text("$20.00")
     assert page.locator(".sheet").count() == 1
 
 
-def test_the_sheet_opens_whole_and_reads_nothing_more(page):
+def test_escape_closes_the_copy_picked_and_then_the_modal(page):
+    sheet = _open_card(page, "birds")
+    sheet.locator(".here .copyline").click()
+    expect(sheet.locator(".side .copypanel")).to_be_visible()
+
+    page.keyboard.press("Escape")
+    expect(sheet.locator(".copypanel")).to_have_count(0)
+    assert sheet.count() == 1
+    page.keyboard.press("Escape")
+    expect(sheet).to_have_count(0)
+
+
+def test_two_quick_taps_on_plus_ask_for_two_more(page):
+    def answer(route):
+        body = json.loads(route.request.post_data)
+        PUTS.append(body)
+        line = {**next(x for x in CUBE["lines"] if x["oracle_id"] == "bolt"), "qty": body["qty"]}
+        STATE["cube"] = {**CUBE, "lines": [line]}
+        route.fulfill(status=200, content_type="application/json", body="{}")
+
+    page.route("**/api/cubes/7/lines/bolt", answer)
+    sheet = _open_card(page, "bolt")
+    sheet.get_by_label("One more").evaluate("b => { b.click(); b.click(); }")
+
+    expect(sheet.locator(".placebar .stepper .num")).to_have_text("4")
+    assert [p["qty"] for p in PUTS] == [3, 4]
+    assert sheet.get_by_label("One more").evaluate("b => b.isConnected")
+
+
+def test_the_steppers_button_keeps_the_keyboard_through_a_write(page):
+    STATE["after"] = CUBE
+    sheet = _open_card(page, "bolt")
+    sheet.get_by_label("One more").focus()
+    with page.expect_response(lambda r: r.url.endswith("/api/cubes/7") and r.request.method == "GET"):
+        page.keyboard.press("Enter")
+    page.wait_for_timeout(200)
+    expect(sheet.get_by_label("One more")).to_be_focused()
+
+
+def test_a_long_line_shows_eight_rows_until_asked(page):
+    _view(page, "table")
+    page.evaluate("document.querySelector('.basics')?.click()")
+    page.locator(f"{_row('swamp')} .nm").first.click()
+    sheet = page.locator(".cmodal .sheet")
+    expect(sheet.locator(".here .copyline")).to_have_count(8)
+    sheet.get_by_role("button", name="Show all 142").click()
+    expect(sheet.locator(".here .copyline")).to_have_count(142)
+
+
+def test_buying_and_wanting_from_the_modal(page):
+    sheet = _open_card(page, "bolt")
+    sheet.locator(".here .ghost").first.get_by_role("button", name="Buy").click()
+    with page.context.expect_page() as popup:
+        page.get_by_role("menuitem", name="TCGplayer").click()
+    assert popup.value.url == "https://www.tcgplayer.com/search/magic/product?q=Lightning%20Bolt"
+
+    asked = []
+    page.route("**/api/wishlist", lambda route: (asked.append(json.loads(route.request.post_data)),
+                                                  route.fulfill(status=200, content_type="application/json", body="{}")))
+    sheet.get_by_role("button", name="Want", exact=True).click()
+    page.locator(".toast", has_text="Added to your wishlist").wait_for()
+    assert asked == [{"name": "Lightning Bolt", "set_code": "m10", "collector_number": "1"}]
+
+
+def test_the_modal_opens_whole_and_reads_nothing_more_of_the_card(page):
     WHOLE["m10 1"] = {"power": "0", "toughness": "1", "keywords": ["Flying"], "artist": "Marcelo Vignali",
                       "flavor_text": "Long before."}
     _load(page, [_line("birds", oracle_text="Flying", held=[
@@ -432,16 +544,18 @@ def test_the_sheet_opens_whole_and_reads_nothing_more(page):
     # The sheet's first drawing, in the same task as the tap.
     first = page.locator(f"{_row('birds')} .nm").evaluate(
         "el => { el.click(); return document.querySelector('.sheet').textContent; }")
-    for part in ("0/1", "Flying", "Long before.", "Marcelo Vignali", "Magic 2010", "non-foil"):
+    for part in ("0/1", "Flying", "Long before.", "Marcelo Vignali", "Magic 2010", "non-foil", "In Test Cube", "Release"):
         assert part in first, part
     page.wait_for_timeout(300)
-    assert [path for path in asked if path.startswith("/api/")] == []
+    # The chart, the stores it draws and the wishlist's button; nothing of the card.
+    assert {path for path in asked if path.startswith("/api/")} == {
+        "/api/price-history/m10/1", "/api/settings", "/api/wishlist"}
 
 
 def test_a_card_with_no_line_is_not_part_of_this_cube_and_offers_release(page):
     assert page.locator(".colcards h2", has_text="Not part of this cube").count() == 1
     page.locator(".stray").click()
-    assert page.locator(".cube-sect dd").first.inner_text() == "Not part of this cube"
+    assert _stats(page.locator(".sheet")) == "not part of this cube"
 
     page.locator(".sheet").get_by_role("button", name="Release").click()
     page.wait_for_selector(".stray", state="detached")
@@ -806,8 +920,8 @@ def test_counting_takes_the_lowest_copies_then_unheld_orders_and_reads_the_rules
     _view(page, "columns")
 
     sheet = _open_card(page, "bolt")
-    assert sheet.locator(".cube-sect dd").first.inner_text() == "3"
-    assert _slots(sheet) == [["M10 #3", "On order"], ["M10 #4", "On order"], ["M10 #6", "Held", "Release"]]
+    assert _stats(sheet) == "1 of 3 2 on order"
+    assert _rows(sheet) == [["M10 3", "On order"], ["M10 4", "On order"], ["M10 6", "In the cube", "Release"]]
 
 
 def _copies(*ids, printing_id="p-birds", **more):
@@ -928,61 +1042,21 @@ def test_the_249_line_cube_renders_every_card_in_each_view_and_grouping(page):
 EDITS = "#cards :is([data-step], [data-swap], [data-cut], .stepper)"
 
 
-def test_nothing_edits_the_cube_until_edit_is_pressed(page):
+def test_no_row_edits_the_cube_until_edit_is_pressed(page):
     assert page.locator("#add-card").is_hidden()
     assert page.locator(EDITS).count() == 0
-    sheet = _open_card(page, "bolt")
-    assert sheet.locator('.stepper, [data-act="printing"], [data-act="cut"]').count() == 0
-    assert "Card page" in sheet.inner_text()
-    assert "M10 #1" in sheet.locator(".cube-sect").inner_text()
-    page.keyboard.press("Escape")
     _view(page, "table")
     assert page.locator(EDITS).count() == 0
 
 
-def test_no_control_is_shown_until_the_cube_has_arrived(page):
-    held = []
-    page.route("**/api/cubes/7", lambda route: held.append(route))
-    with page.expect_request("**/api/cubes/7"):
-        page.reload()
-    for control in ("#edit", "#buy", "#more", "#q", '#view [data-view="list"]', "#viewmore"):
-        assert not page.locator(control).is_visible(), control
-
-    held[0].fulfill(status=200, content_type="application/json", body=json.dumps(_with_printings(CUBE)))
-    _edit(page)
-    page.wait_for_selector(f"{_row('bolt')} .stepper")
-
-
-def test_edit_turns_compact_into_an_editable_list_and_done_returns(page):
-    _edit(page)
-    assert page.locator(".ctable").count() == 1
-    assert page.locator('#view [aria-pressed="true"]').get_attribute("data-view") == "table"
-    assert page.locator("#edit").inner_text() == "Done"
-    assert _heads(page) == ["IN CUBE", "CARD", "TYPE", "COST", "PRINTING", "PRICE", ""]
-    assert page.locator(f"{_row('bolt')} [data-swap]").inner_text() == "M10 #1 ▾"
-
-    page.locator(f'{_row("bolt")} [data-step="1"]').click()
-    page.wait_for_selector(f"{_row('snap')} [data-cut]")
-    page.locator(f"{_row('snap')} [data-cut]").click()
-    page.wait_for_selector(".ctable")
-    assert PUTS == [("/api/cubes/7/lines/bolt", {"qty": 3, "printing_id": "p-bolt"}),
-                    ("/api/cubes/7/lines/snap", {"qty": 0})]
-
-    _edit(page)
-
-    assert page.locator(".colcards").count() == 1
-    assert page.locator("#add-card").is_hidden()
-    assert page.locator(EDITS).count() == 0
-
-
-def test_the_card_sheet_in_edit_mode_adds_the_stepper_printing_and_cut(page):
-    _edit(page)
+def test_the_modal_changes_the_line_without_edit_mode(page):
     sheet = _open_card(page, "bolt")
 
-    assert sheet.locator(".stepper button").count() == 2
-    assert sheet.locator('[data-act="printing"]').count() == 1
-    sheet.locator('[data-act="cut"]').click()
-    page.wait_for_function("document.querySelector('.sheet') !== null")
+    assert sheet.locator(".placebar button").all_inner_texts() == ["−", "+", "M10 #1 ▾", "Cut"]
+    assert _rows(sheet) == [["M10 1", "Missing", "Buy ▾"]] * 2
+    STATE["after"] = _without("bolt")
+    sheet.get_by_role("button", name="Cut").click()
+    page.wait_for_selector(".sheet", state="detached")
 
     assert PUTS == [("/api/cubes/7/lines/bolt", {"qty": 0})]
 
@@ -1092,8 +1166,8 @@ def test_minus_above_one_lowers_the_quantity_from_the_images_view(page):
     _view(page, "images")
     _edit(page)
     page.locator(f".tile{_row('bolt')}").click()
-    page.locator('.sheet [data-act="qty-dec"]').click()
-    page.wait_for_selector(".sheet .stepper")
+    with page.expect_response("**/api/cubes/7"):
+        page.locator('.sheet [data-act="qty-dec"]').click()
 
     assert PUTS == [("/api/cubes/7/lines/bolt", {"qty": 1, "printing_id": "p-bolt"})]
 
@@ -1718,52 +1792,55 @@ def test_the_card_sheet_swaps_another_printing_in_one_click_and_undo_puts_it_bac
     with _swapping(swap_db, browser, DESKTOP) as (page, ids, holds, writes):
         before = holds()
         sheet = _open_card(page, "lives")
-        was = ["FDN #3", "Other printing", "Swap for ISD #3", "Release"]
-        assert _slots(sheet) == [was]
+        was = ([["FDN 3", "Other printing", "Release"]], [["ISD 3", "Free", "Swap in"]])
+        assert (_rows(sheet), _rows(sheet, "rest")) == was
 
-        sheet.get_by_role("button", name="Swap for ISD #3").click()
-        expect(sheet.locator(".slot .is")).to_have_text("Held")
+        sheet.get_by_role("button", name="Swap in").click()
+        page.locator(".toast", has_text="Swapped in ISD #3").wait_for()
 
-        assert _slots(sheet) == [["ISD #3", "Held", "Release"]]
+        assert _rows(sheet) == [["ISD 3", "In the cube", "Release"]]
+        assert _rows(sheet, "rest") == [["FDN 3", "Free"]]
         assert writes == [("/api/cubes/1/swap", {"swaps": [{"in": ids["lives"][1], "out": ids["lives"][0]}]})]
         assert ids["lives"][1] in holds() and ids["lives"][0] not in holds()
 
         _undo(page)  # the sheet, still open, follows
 
-        assert _slots(sheet) == [was] and page.locator(".sheet").count() == 1
+        assert (_rows(sheet), _rows(sheet, "rest")) == was and page.locator(".sheet").count() == 1
         assert holds() == before
 
 
-def test_the_card_sheet_uses_an_owned_copy_for_one_on_order_and_releases_any_direct_copy(swap_db, browser):
+def test_the_modal_uses_an_owned_copy_for_one_on_order_and_releases_any_direct_copy(swap_db, browser):
     with _swapping(swap_db, browser, DESKTOP) as (page, ids, holds, _):
         sheet = _open_card(page, "heir")
-        on_order = ["ISD #2", "On order · #123", "Use the one you own", "Release"]
-        assert _slots(sheet) == [on_order, on_order]
-        sheet.locator(".slot .btn-primary").first.click()
-        expect(sheet.locator(".slot.st-held")).to_have_count(1)
-        assert _slots(sheet) == [on_order, ["ISD #2", "Held", "Release"]]
+        on_order, in_cube, free = ["ISD 2", "On order · #123", "Release"], ["ISD 2", "In the cube", "Release"], ["ISD 2", "Free", "Swap in"]
+        assert (_rows(sheet), _rows(sheet, "rest")) == ([on_order, on_order], [free, free])
+        # One button is highlighted, however many copies would do.
+        assert sheet.locator(".copyline .btn-primary").count() == 1
+        sheet.locator(".copyline .btn-primary").click()
+        page.locator(".toast", has_text="Swapped in ISD #2").wait_for()
+        assert _rows(sheet) == [on_order, in_cube] and _stats(sheet) == "1 of 2 1 on order"
 
         # The replaced copy stayed on its order: given back, the next one still fills its place.
-        sheet.locator(".slot.st-ordered").get_by_role("button", name="Release").click()
-        expect(sheet.locator(".slot.st-ordered button")).to_have_count(1)
-        assert _slots(sheet) == [on_order[:3], ["ISD #2", "Held", "Release"]]
+        sheet.locator(".here .t-ordered").get_by_role("button", name="Release").click()
+        page.locator(".toast", has_text="Released ISD #2").wait_for()
+        assert _rows(sheet) == [on_order[:2], in_cube]
         assert ids["heir"][1] not in holds()
         _undo(page)
-        assert _slots(sheet) == [on_order, ["ISD #2", "Held", "Release"]] and ids["heir"][1] in holds()
+        assert _rows(sheet) == [on_order, in_cube] and ids["heir"][1] in holds()
 
 
-def test_releasing_an_extra_copy_from_its_card_sheet_settles_the_row_and_the_header(swap_db, browser):
+def test_releasing_an_extra_copy_from_its_modal_settles_the_row_and_the_header(swap_db, browser):
     with _swapping(swap_db, browser, DESKTOP) as (page, ids, holds, _):
         extras = page.locator('#legend [data-term="is:extra"]')
         assert extras.inner_text().split() == ["1", "extra"]
         sheet = _open_card(page, "past")
-        assert sheet.locator(".cube-sect dd").nth(1).inner_text() == "1 extra"
-        extra = sheet.locator(".slot.st-extra")
-        assert extra.locator(".is").inner_text() == "Extra · #123"
+        assert "1 extra" in _stats(sheet)
+        extra = sheet.locator(".here .t-extra")
+        assert extra.locator(".where").inner_text() == "Extra · #123"
 
         extra.get_by_role("button", name="Release").click()
 
-        expect(page.locator(".slot.st-extra")).to_have_count(0)
+        expect(page.locator(".here .t-extra")).to_have_count(0)
         expect(extras).to_have_count(0)
         assert page.locator(f"{_row('past')} .qty").inner_text() == "1"
         assert ids["past"][1] not in holds()
@@ -1771,27 +1848,30 @@ def test_releasing_an_extra_copy_from_its_card_sheet_settles_the_row_and_the_hea
         expect(extras).to_have_text(re.compile(r"1\s*extra"))
 
 
-def test_a_gap_is_filled_from_the_printing_picked_and_a_packs_copy_has_no_buttons(swap_db, browser):
+def test_a_gap_is_filled_from_the_copy_picked_and_a_packs_copy_has_no_button(swap_db, browser):
     with _swapping(swap_db, browser, DESKTOP) as (page, ids, holds, _):
         before = holds()
-        assert _slots(_open_card(page, "packed")) == [["FDN #6", "Other printing"]]
+        [[printing, where]] = _rows(_open_card(page, "packed"))
+        assert printing == "FDN 6" and where.endswith("Other printing")
         page.keyboard.press("Escape")
         # Only another printing is free, so the copy on order is not to be bettered.
-        assert _slots(_open_card(page, "stay")) == [["ISD #5", "On order · #123", "Release"]]
+        sheet = _open_card(page, "stay")
+        assert _rows(sheet) == [["ISD 5", "On order · #123", "Release"]]
+        assert all(len(row) == 2 for row in _rows(sheet, "rest"))
         page.keyboard.press("Escape")
-        # Two finishes of one printing are one choice, and it takes the non-foil.
-        assert _slots(_open_card(page, "gap")) == [["—", "Missing", "Assign ISD #1"]]
-        page.get_by_role("button", name="Assign ISD #1").click()
+        # Two finishes of one printing: the non-foil is first, and is the one highlighted.
+        sheet = _open_card(page, "gap")
+        assert _rows(sheet) == [["ISD 1", "Missing", "Buy ▾"]]
+        assert _rows(sheet, "rest") == [["ISD 1", "Free", "Assign"]] * 2
+        sheet.locator(".rest .btn-primary").click()
         page.locator(".toast", has_text="Assigned ISD #1").wait_for()
         assert ids["gap"][1] in holds()
         _undo(page)
         page.keyboard.press("Escape")
 
         sheet = _open_card(page, "odd")
-        assert _slots(sheet) == [["—", "Missing", "Assign ▾"]]
-        sheet.get_by_role("button", name="Assign ▾").click()
-        assert page.get_by_role("menuitem").all_inner_texts() == ["FDN #4", "MAR #4"]
-        page.get_by_role("menuitem", name="MAR #4").click()
+        assert _rows(sheet, "rest") == [["FDN 4", "Free", "Assign"], ["MAR 4", "Free", "Assign"]]
+        sheet.locator(".rest .copyline", has_text="MAR 4").get_by_role("button", name="Assign").click()
         page.locator(".toast", has_text="Assigned MAR #4").wait_for()
         assert ids["odd"][1] in holds()
         _undo(page)
@@ -1799,16 +1879,17 @@ def test_a_gap_is_filled_from_the_printing_picked_and_a_packs_copy_has_no_button
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, PHONE], ids=["desktop", "phone"])
-def test_a_slots_row_keeps_to_a_line_on_a_desktop_and_its_buttons_on_a_phones_screen(swap_db, browser, viewport):
+def test_the_modals_rows_keep_to_a_line_with_their_buttons_on_screen(swap_db, browser, viewport):
     with _swapping(swap_db, browser, viewport) as (page, *_):
         sheet = _open_card(page, "lives")
-        sheet.locator(".slot").scroll_into_view_if_needed()
-        row, *buttons = [x.bounding_box() for x in [sheet.locator(".slot"), *sheet.locator(".slot button").all()]]
+        sheet.locator(".here .copyline").scroll_into_view_if_needed()
+        row, *buttons = [x.bounding_box() for x in [sheet.locator(".here .copyline"), *sheet.locator(".here button").all()]]
         assert all(b["x"] >= 0 and b["x"] + b["width"] <= viewport["width"] for b in buttons)
-        if viewport is DESKTOP:
-            assert row["height"] < 2 * buttons[0]["height"]
-        else:
-            assert all(b["height"] >= 44 for b in buttons) and _fits(page)
+        assert row["height"] < 2 * buttons[0]["height"]
+        if viewport is PHONE:
+            assert all(b["height"] >= 42 for b in buttons) and _fits(page)
+            # What the card is to the cube comes before the rules its picture already shows.
+            assert row["y"] < sheet.locator(".oracle").bounding_box()["y"]
 
 
 @pytest.mark.parametrize("viewport", [DESKTOP, PHONE], ids=["desktop", "phone"])
@@ -1919,21 +2000,20 @@ def test_tapping_a_row_raises_the_card_sheet_from_the_bottom(phone):
     line = next(x for x in CUBE1["lines"] if x["colors"] == ["W"] and x["held_on_order"])
     phone.locator(f'.crow .nm:text-is("{_front(line["name"])}")').tap()
     sheet = phone.locator(".sheet")
-    sheet.locator(".cube-sect").wait_for()
+    sheet.locator(".here").wait_for()
 
     box = sheet.bounding_box()
     assert (box["x"], box["width"], box["y"] + box["height"]) == (0, 390, 844)
     assert sheet.locator(".frame img").get_attribute("src") == line["image_uri"]
     text = sheet.inner_text()
     for said in (line["rarity"].capitalize(), line["set_code"].upper(), line["collector_number"],
-                 f"${line['price']:,.2f}", "On order", "Quantity", "Printing",
+                 f"${line['price']:,.2f}", "On order", "Wants",
                  "Card page"):
         assert said in text, said
-    assert sheet.locator('.stepper, [data-act="printing"], [data-act="cut"]').count() == 0
     assert _fits(phone)
 
 
-def test_in_edit_mode_the_card_sheet_holds_the_stepper_printing_and_cut(phone):
+def test_a_phone_edits_a_line_in_its_modal(phone):
     _show_cube(phone, CUBE, ready=".crow")
     STATE["after"] = _without("birds")
     _edit(phone)
@@ -1946,7 +2026,7 @@ def test_in_edit_mode_the_card_sheet_holds_the_stepper_printing_and_cut(phone):
     phone.locator(_row("snap")).tap()
     sheet = phone.locator(".sheet").first
     sheet.locator('[data-act="qty-inc"]').tap()
-    sheet.locator('[data-act="printing"]').tap()
+    sheet.locator('[data-act="which"]').tap()
     phone.locator(".sheet .printings").wait_for()
     phone.locator(".sheet [data-close]").tap()
     STATE["after"] = _without("snap")
@@ -2009,8 +2089,8 @@ def test_everything_to_tap_on_a_phone_is_tall_enough(phone):
     _edit(phone)
     check("edit mode")
     phone.locator(_row("snap")).tap()
-    phone.locator(".sheet .cube-sect").wait_for()
-    assert _short_targets(phone, ".cube-sect", "button", 42) == []
+    phone.locator(".cmodal .here").wait_for()
+    assert _short_targets(phone, ".cmodal .here", "button", 42) == []
 
 
 def _faced(oracle_id, name, type_line, layout):

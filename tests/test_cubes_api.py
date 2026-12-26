@@ -400,7 +400,9 @@ def test_the_page_s_read_carries_every_printing_its_card_sheet_opens_on(db_path)
     assert (whole["power"], whole["artist"], whole["flavor_text"]) == ("1", "An Artist", "Said once.")
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
+    copies = whole.pop("copies")
     assert whole == card_detail(conn, held)
+    assert [(c["id"], c["cube_name"]) for c in copies] == [(copy_id, "C")]
     conn.close()
 
 

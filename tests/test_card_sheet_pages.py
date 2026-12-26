@@ -21,6 +21,7 @@ from tests.legacy_handler import BoundCrackPackHandler
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 
 #: The reads the sheet fills from.
+WAITING = ":is(.none, .sect, .pricebox)[role=status]"
 READS = re.compile(r"/api/(card/|price-history/|collection/copies\?)")
 
 
@@ -107,18 +108,16 @@ def test_the_sheet_opens_at_once_and_fills_in(site, which):
     (named.first if named.count() else entry).click()
     sheet = page.locator(".sheet")
     expect(sheet.locator(".ctitle h2")).to_have_text(name)
-    # Rules text, copies and prices; a deck's and a cube's rows bring the first, and a cube's
-    # sheet lists no copies or prices.
-    waits = {"cube": 0, "deck": 2}.get(which, 3)
-    expect(sheet.locator(".none[role=status]")).to_have_count(waits)
+    # Rules text, copies and prices; a deck's rows bring the first, and a cube's page all but prices.
+    waits = {"cube": 1, "deck": 2}.get(which, 3)
+    expect(sheet.locator(WAITING)).to_have_count(waits)
 
     page.unroute(READS)
     for route in held:
         route.continue_()
-    expect(sheet.locator(".none[role=status]")).to_have_count(0)
+    expect(sheet.locator(WAITING)).to_have_count(0)
     expect(sheet.locator("[role=alert]")).to_have_count(0)
     assert sheet.locator(".rules").inner_text().strip()
-    if which != "cube":
-        expect(sheet.locator(".copyrow")).to_have_count(5)
-        expect(sheet.locator(".pricebox svg")).to_have_count(1)
-        expect(sheet.locator('[data-act="add-one"]')).to_be_visible()
+    expect(sheet.locator(".copyrow, .copyline[data-c]")).to_have_count(5)
+    expect(sheet.locator(".pricebox svg")).to_have_count(1)
+    expect(sheet.locator('[data-act="add-one"]')).to_be_visible()

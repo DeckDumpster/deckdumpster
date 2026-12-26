@@ -620,6 +620,43 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .copypanel .history div { padding: var(--space-1) 0; border-top: 1px solid var(--border); }
 .copypanel .history .date { margin-right: var(--space-2); }
 .rows .copypanel { margin: 0; padding: var(--space-2) var(--space-3); background: var(--surface-2); border-top: 1px solid var(--border); }
+/* The card modal's one copies table (card-modal.js): printing, condition, day landed, where it is, one action. */
+.copyline { display: grid; grid-template-columns: 72px 36px 84px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: var(--tap); padding: 0 var(--space-1) 0 var(--space-3); border-top: 1px solid var(--border); cursor: pointer; }
+.copyline:first-child { border-top: 0; }
+.copyline .pr { font: var(--text-xs) var(--font-mono); white-space: nowrap; }
+.copyline .cond, .copyline .landed { font: var(--text-xs) var(--font-mono); color: var(--text-muted); white-space: nowrap; }
+.copyline .cond span { color: var(--text); }
+.copyline .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
+.copyline .where a { color: inherit; }
+.copyline.ghost { cursor: default; border-top-style: dashed; }
+.copyline.ghost .pr { color: var(--text-muted); }
+.copyline.t-extra { box-shadow: inset 3px 0 0 var(--warn); } .copyline.t-extra .where { color: var(--warn); }
+.copyline.t-missing { box-shadow: inset 3px 0 0 var(--danger); } .copyline.t-missing .where { color: var(--danger); }
+.copyline.t-ordered { box-shadow: inset 3px 0 0 var(--accent); } .copyline.t-ordered .where { color: var(--accent); }
+.copyline.t-other { box-shadow: inset 3px 0 0 var(--other); } .copyline.t-other .where { color: var(--other); }
+.copyline[aria-selected="true"] { background: var(--surface-2); }
+@media (hover: hover) { .copyline[data-c]:hover { background: var(--surface-2); } }
+.copyline.wait span { height: 10px; grid-column: 1 / 5; border-radius: var(--radius-pill); background: var(--surface-2); }
+.cmodal .rows .more { width: 100%; border-top: 1px solid var(--border); border-radius: 0; }
+.cmodal .pricebox[role="status"] { min-height: 246px; }
+/* What can be changed about the card in the place it was opened from. */
+.placebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3); background: var(--surface-2); color: var(--text-muted); font-size: var(--text-sm); }
+.placebar .push { margin-left: auto; }
+.placebar > span { display: inline-flex; align-items: center; gap: var(--space-2); }
+.placebar .stepper span { min-width: 3ch; color: var(--text); }
+.placebar + [role="grid"] .copyline:first-child { border-top: 1px solid var(--border); }
+@media (max-width: 599px) {
+  .copyline { grid-template-columns: 64px 36px minmax(0, 1fr) auto; gap: var(--space-2); }
+  .copyline .landed { display: none; }
+  /* The picture already says the rules: what the card is to this place comes first. */
+  .cmodal .main { display: flex; flex-direction: column; }
+  .cmodal .main > .here { order: 1; margin-top: var(--space-4); }
+  .cmodal .main > .rest { order: 2; margin-top: var(--space-4); }
+  .cmodal .main > .oracle { order: 3; margin-top: var(--space-4); }
+  .cmodal .main > .prices { order: 4; }
+  .placebar { gap: var(--space-2); }
+  .placebar .btn { padding-inline: var(--space-2); }
+}
 .facts { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-3) 0 0; padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .facts dt { color: var(--text-muted); }
 .facts dd { margin: 0; }
