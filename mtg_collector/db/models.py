@@ -1186,30 +1186,37 @@ class CollectionRepository:
         return None
 
     def origin_of(self, copy_id: int) -> Dict[str, Any]:
-        """When a copy landed in the collection and where it came from.
+        """``origins_of`` one copy."""
+        return self.origins_of([copy_id])[copy_id]
+
+    def origins_of(self, copy_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+        """{copy id: when it landed in the collection and where it came from}.
 
         ``landed_at`` is the first time it became owned (``acquired_at`` when the log
         has no such change), None while on order. ``source`` is its order, else its
         batch, as {kind, id, name}, else None.
         """
-        row = self.conn.execute(
-            """SELECT c.status, c.acquired_at, c.order_id, c.batch_id, bat.name AS batch_name,
+        rows = self.conn.execute(
+            """SELECT c.id, c.status, c.acquired_at, c.order_id, c.batch_id, bat.name AS batch_name,
                       (SELECT changed_at FROM status_log
                         WHERE collection_id = c.id AND to_status = 'owned'
                         ORDER BY changed_at, id LIMIT 1) AS owned_at
                FROM collection c
                LEFT JOIN batches bat ON bat.id = c.batch_id
-               WHERE c.id = ?""",
-            (copy_id,),
-        ).fetchone()
-        source = None
-        if row["order_id"] is not None:
-            source = {"kind": "order", "id": row["order_id"], "name": f"Order #{row['order_id']}"}
-        elif row["batch_id"] is not None:
-            source = {"kind": "batch", "id": row["batch_id"],
-                      "name": row["batch_name"] or f"Batch #{row['batch_id']}"}
-        landed_at = None if row["status"] == "ordered" else row["owned_at"] or row["acquired_at"]
-        return {"landed_at": landed_at, "source": source}
+               WHERE c.id IN (SELECT value FROM json_each(?))""",
+            (json.dumps(copy_ids),),
+        )
+        origins = {}
+        for row in rows:
+            source = None
+            if row["order_id"] is not None:
+                source = {"kind": "order", "id": row["order_id"], "name": f"Order #{row['order_id']}"}
+            elif row["batch_id"] is not None:
+                source = {"kind": "batch", "id": row["batch_id"],
+                          "name": row["batch_name"] or f"Batch #{row['batch_id']}"}
+            landed_at = None if row["status"] == "ordered" else row["owned_at"] or row["acquired_at"]
+            origins[row["id"]] = {"landed_at": landed_at, "source": source}
+        return origins
 
     def get_copies(
         self,
@@ -1219,6 +1226,16 @@ class CollectionRepository:
         status: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Return individual collection rows for a card, joined with order and lineage info."""
+        return self.copies_by_printing([printing_id], finish, condition, status)[printing_id]
+
+    def copies_by_printing(
+        self,
+        printing_ids: List[str],
+        finish: Optional[str] = None,
+        condition: Optional[str] = None,
+        status: Optional[str] = None,
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """``get_copies`` of each printing, in the same few statements however many there are."""
         query = """
             SELECT
                 c.id, c.printing_id, c.finish, c.condition, c.language,
@@ -1245,9 +1262,9 @@ class CollectionRepository:
             LEFT JOIN ingest_lineage il ON il.collection_id = c.id
             LEFT JOIN ingest_images ii ON il.image_md5 = ii.md5
             LEFT JOIN printings p ON c.printing_id = p.printing_id
-            WHERE c.printing_id = ?
+            WHERE c.printing_id IN (SELECT value FROM json_each(?))
         """
-        params: List[Any] = [printing_id]
+        params: List[Any] = [json.dumps(printing_ids)]
 
         if finish:
             query += " AND c.finish = ?"
@@ -1260,17 +1277,25 @@ class CollectionRepository:
             params.append(status)
 
         query += " ORDER BY c.acquired_at DESC"
-        cursor = self.conn.execute(query, params)
-        copies = []
-        for row in cursor:
+        rows = self.conn.execute(query, params).fetchall()
+        ids = [row["id"] for row in rows]
+        history: Dict[int, List[Dict[str, Any]]] = {i: [] for i in ids}
+        for change in self.conn.execute(
+                "SELECT collection_id, from_status, to_status, changed_at, note FROM status_log "
+                "WHERE collection_id IN (SELECT value FROM json_each(?)) ORDER BY changed_at, id",
+                (json.dumps(ids),)):
+            entry = dict(change)
+            history[entry.pop("collection_id")].append(entry)
+        origins = self.origins_of(ids)
+        found: Dict[str, List[Dict[str, Any]]] = {i: [] for i in printing_ids}
+        for row in rows:
             copy = dict(row)
-            # Attach status history
-            copy['status_history'] = self.get_status_history(copy['id'])
-            copy.update(self.origin_of(copy['id']))
+            copy['status_history'] = history[copy['id']]
+            copy.update(origins[copy['id']])
             copy['allowed_statuses'] = list(self.VALID_TRANSITIONS[copy['status']])
             copy['status_allows_delete'] = copy['status'] in self.DELETABLE_STATUSES
-            copies.append(copy)
-        return copies
+            found[copy['printing_id']].append(copy)
+        return found
 
     def copies_of(self, printing_id: str) -> List[Dict[str, Any]]:
         """One row per copy of a printing, by id: where it is and whether a

@@ -297,8 +297,10 @@ const DD = (() => {
       <div class="stats" id="facts">${kind ? `<span>${esc(kind)}</span>` : ''}${named ? `<span id="commander">${named}</span>` : ''}<span class="${badge}">${state}</span>${facts}</div></div></div>`;
   }
 
-  // ── Toast: one message at a time, with Undo where there is one; it leaves by itself.
-  let toastTimer;
+  // ── Toast: one message at a time, which leaves by itself. One with Undo or Try again stays
+  // longer, waits while it is pointed at, and is not pushed out by the next message: the last
+  // three stand together. An undo that answers a promise says it is working until it settles.
+  const TOAST = { said: 3000, offered: 15000, together: 3 };
   function toast(message, { undo, retry } = {}) {
     let host = document.querySelector('.toast-host');
     if (!host) {
@@ -308,11 +310,19 @@ const DD = (() => {
     }
     const note = el('div', 'toast');
     note.append(el('span', '', esc(message)));
-    const leave = () => { clearTimeout(toastTimer); note.remove(); };
+    let timer;
+    const leave = () => { clearTimeout(timer); note.remove(); };
+    const stay = () => { clearTimeout(timer); timer = setTimeout(leave, undo || retry ? TOAST.offered : TOAST.said); };
     if (undo) {
       const button = el('button', 'btn btn-ghost', 'Undo');
       button.type = 'button';
-      button.addEventListener('click', () => { leave(); undo(); });
+      button.addEventListener('click', async () => {
+        const undoing = undo();
+        if (!undoing?.then) { leave(); return; }
+        clearTimeout(timer);
+        note.replaceChildren(el('span', 'busy', 'Undoing…'));
+        try { await undoing; } finally { leave(); }
+      });
       note.append(button);
     }
     if (retry) {
@@ -321,9 +331,14 @@ const DD = (() => {
       again.addEventListener('click', () => { leave(); retry(); });
       note.append(again);
     }
-    clearTimeout(toastTimer);
-    host.replaceChildren(note);
-    toastTimer = setTimeout(leave, undo || retry ? 7000 : 3000);
+    for (const old of [...host.children]) if (!old.querySelector('button')) old.remove();
+    while (host.children.length >= TOAST.together) host.firstChild.remove();
+    host.append(note);
+    if (undo || retry) {
+      for (const on of ['pointerenter', 'focusin']) note.addEventListener(on, () => clearTimeout(timer));
+      for (const off of ['pointerleave', 'focusout']) note.addEventListener(off, () => note.isConnected && note.querySelector('button') && stay());
+    }
+    stay();
   }
 
   // ── Fetch: the one way a page reads JSON.  A refusal that says why (`{error}`) is shown

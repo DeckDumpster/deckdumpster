@@ -575,6 +575,8 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   // ── The card modal: the shared one, with what the card is to this cube ──
   const STANDING = { extra: 'Extra', held: '<span class="muted">In the cube</span>', other: 'Other printing', ordered: 'On order', missing: 'Missing' };
   let cardOpen = null;
+  // The copies released since the page was opened: each can be put back from its row.
+  const RELEASED = new Set();
   function openCard(row, opener) {
     const oracle = row.oracle_id;
     // A line; or, for a card with none, the loose copies the cube holds of it.
@@ -616,10 +618,11 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         if (r && !copy) return { act: 'buy', label: 'Buy', menu: true };
         if (r) return slotOf(copy).held && !slotOf(copy).copy.pack_id ? { act: 'release', label: 'Release' } : null;
         const to = placeFor(copy);
-        return to && { act: 'take', label: to.copy ? 'Swap in' : 'Assign', primary: true };
+        if (to) return { act: 'take', label: to.copy ? 'Swap in' : 'Assign', primary: true };
+        return RELEASED.has(copy.id) && ['unassigned', 'order'].includes(DD.card.copyOf(copy).where.kind) ? { act: 'back', label: 'Put back' } : null;
       },
       // The copies that could take a place first, in the order the review sheet would use them.
-      rank: copy => { const i = line() ? freeOf(line()).findIndex(f => f.copy_id === copy.id) : -1; return i < 0 ? Infinity : i; },
+      rank: copy => { if (RELEASED.has(copy.id)) return -1; const i = line() ? freeOf(line()).findIndex(f => f.copy_id === copy.id) : -1; return i < 0 ? Infinity : i; },
       act: (name, copy, button, write) => {
         if (name === 'which') return act(printingSheet)(line());
         if (name === 'list') return write(setLine(() => ({ qty: strays().length })));
@@ -629,11 +632,12 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
         }
         return write(async () => {
           const to = name === 'take' ? placeFor(copy) : null;
-          if (name === 'take' ? !to : !slotOf(copy)) return {};  // a second tap: the first has done it
-          const swaps = [name === 'release' ? { in: null, out: copy.id } : { in: copy.id, out: to.held ? to.copy.copy_id : null }];
+          if (name === 'take' ? !to : name === 'release' ? !slotOf(copy) : slotOf(copy)) return {};  // a second tap: the first has done it
+          const swaps = [name === 'release' ? { in: null, out: copy.id } : name === 'back' ? { in: copy.id, out: null } : { in: copy.id, out: to.held ? to.copy.copy_id : null }];
           await request(`${BASE}/swap`, 'POST', { swaps });
-          const said = `${name === 'release' ? 'Released' : to.copy ? 'Swapped in' : 'Assigned'} ${printingName(copy)}`;
-          return { said, undo: act(() => swap(turned(swaps), 'Undone', true)) };
+          if (name === 'release') RELEASED.add(copy.id); else RELEASED.delete(copy.id);
+          const said = `${name === 'release' ? 'Released' : name === 'back' ? 'Put back' : to.copy ? 'Swapped in' : 'Assigned'} ${printingName(copy)}`;
+          return { said, undo: () => request(`${BASE}/swap`, 'POST', { swaps: turned(swaps) }) };
         });
       },
     };

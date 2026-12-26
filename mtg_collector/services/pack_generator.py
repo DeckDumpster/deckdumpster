@@ -14,6 +14,11 @@ def ck_url_for(conn, printing_id: str, foil: bool = False) -> str:
         front_face_sql("ck_url, ck_url_foil"),
         (printing_id,),
     ).fetchone()
+    return ck_url_of(row, foil)
+
+
+def ck_url_of(row, foil: bool = False) -> str:
+    """The URL a front face's row (``ck_url``, ``ck_url_foil``) gives, "" when there is none."""
     if not row:
         return ""
     ck_url = (row["ck_url_foil"] if foil else row["ck_url"]) or ""
