@@ -8,6 +8,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from mtg_collector.cli.crack_pack_server import card_detail
 from mtg_collector.db.collector_number import number_sortable
 from mtg_collector.db.schema import init_db
 from tests.legacy_handler import bare_handler
@@ -378,6 +379,29 @@ def test_the_cube_read_carries_rules_text_each_copys_set_and_number_and_the_rule
         assert (copy["copy_id"], copy["set_code"], copy["collector_number"]) == (
             copy_id, "oth", "41")
     assert cube["source_rule"]["set_name"] == "Test Set"
+
+
+def test_the_page_s_read_carries_every_printing_its_card_sheet_opens_on(db_path):
+    """The printing each line shows and the one each copy is, as /api/card says it."""
+    copy_id = _seed_display(db_path)
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE printings SET power = '1', toughness = '1', artist = 'An Artist', "
+                 "flavor_text = 'Said once.' WHERE printing_id = 'p2'")
+    held = conn.execute("SELECT printing_id FROM collection WHERE id = ?", (copy_id,)).fetchone()[0]
+    conn.commit()
+    conn.close()
+    cid = call(db_path, "POST", "/api/cubes", {"name": "C"})[1]["id"]
+    call(db_path, "PUT", f"/api/cubes/{cid}/list", {"lines": [
+        {"oracle_id": "o1", "qty": 1, "printing_id": "p1"}, {"oracle_id": "o2", "qty": 1}]})
+    _, cube = call(db_path, "POST", f"/api/cubes/{cid}/hold", {"copy_ids": [copy_id]})
+    printings = {(p["set_code"], p["collector_number"]): p for p in cube["printings"]}
+    assert {(ln["set_code"], ln["collector_number"]) for ln in cube["lines"]} <= set(printings)
+    whole = next(p for p in cube["printings"] if p["printing_id"] == held)
+    assert (whole["power"], whole["artist"], whole["flavor_text"]) == ("1", "An Artist", "Said once.")
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    assert whole == card_detail(conn, held)
+    conn.close()
 
 
 def test_a_line_names_its_preferred_printing_for_image_and_price(db_path):

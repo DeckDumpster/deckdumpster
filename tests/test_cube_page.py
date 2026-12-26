@@ -135,6 +135,21 @@ def _fulfill_new_cube(route, path):
     route.fulfill(status=status, content_type="application/json", body=json.dumps(out))
 
 
+#: "set number" -> what the cube's read says of that printing beyond its line's own fields.
+WHOLE = {}
+
+
+def _with_printings(cube):
+    """The cube as the page's route answers it, ``printings`` with it."""
+    shown = {f"{e['set_code']} {e['collector_number']}": e
+             for e in cube["lines"] + cube["not_on_list"] if e.get("set_code")}
+    return {**cube, "printings": [
+        {"set_name": "Magic 2010", "finishes": '["nonfoil"]', "tcg_price": None, "ck_price": None,
+         **{k: shown.get(key, {}).get(k) for k in ("name", "type_line", "mana_cost", "image_uri", "rarity", "layout")},
+         "set_code": key.split(" ")[0], "collector_number": key.split(" ")[1], **WHOLE.get(key, {})}
+        for key in {**shown, **WHOLE}]}
+
+
 def _fulfill(route):
     path = urlparse(route.request.url).path
     if (route.request.method in ("POST", "DELETE") and path == "/api/cubes") \
@@ -145,10 +160,6 @@ def _fulfill(route):
         POSTS.append((path, json.loads(route.request.post_data)))
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps({"id": 90, "ids": [90]}))
-        return
-    if path == "/api/card/by-set-cn":
-        route.fulfill(status=200, content_type="application/json",
-                      body=json.dumps({"set_name": "Magic 2010", "finishes": '["nonfoil"]'}))
         return
     if path == "/api/cards/search":
         route.fulfill(status=200, content_type="application/json", body=json.dumps(CARDS))
@@ -185,7 +196,7 @@ def _fulfill(route):
                 route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
                 return
             STATE["cube"] = STATE.get("after", AFTER)
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(STATE["cube"]))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(_with_printings(STATE["cube"])))
         return
     if path == "/api/cubes":
         cube = STATE["cube"]
@@ -226,6 +237,7 @@ def page(browser):
     POSTS.clear()
     PUTS.clear()
     REFUSE.clear()
+    WHOLE.clear()
     STATE.pop("after", None)
     STATE["cube"] = CUBE
     WRITE_REPLY["reply"] = (200, CUBE)
@@ -385,13 +397,10 @@ def test_the_sheet_opens_on_the_printing_held_and_switches_to_the_one_wanted(pag
                 "set_code": set_code, "collector_number": number}
 
     held = [copy(1, "p-fdn", "fdn", "632")] + ([copy(2, "p-birds", "m10", "1")] if own_held else [])
+    WHOLE["fdn 632"] = {"name": "Birds of Paradise", "type_line": "Creature — Bird", "set_name": "Foundations",
+                        "image_uri": "https://img.test/fdn.jpg", "tcg_price": 7.5}
     _load(page, [_line("birds", qty=len(held), held=held, counts={**COUNTS, "free": 0, "short": 0,
                                                                   "held": len(held)})])
-    page.route("**/api/card/by-set-cn?set=fdn*", lambda route: route.fulfill(
-        content_type="application/json", body=json.dumps({
-            "name": "Birds of Paradise", "set_code": "fdn", "set_name": "Foundations",
-            "collector_number": "632", "tcg_price": 7.5, "ck_price": None, "finishes": '["nonfoil"]'})))
-
     sheet = _open_card(page, "birds")
     switch = sheet.get_by_role("group", name="Printing shown")
     price = sheet.locator(".cube-sect dd").last
@@ -402,7 +411,6 @@ def test_the_sheet_opens_on_the_printing_held_and_switches_to_the_one_wanted(pag
         assert "$20.00" in price.inner_text()
         switch.get_by_role("button", name="Held: FDN #632").click()
     assert pressed.inner_text() == "Held: FDN #632"
-    # The sheet is open before that printing's price has landed.
     expect(price).to_contain_text("$7.50")
     expect(sheet).to_contain_text("Foundations")
 
@@ -411,6 +419,23 @@ def test_the_sheet_opens_on_the_printing_held_and_switches_to_the_one_wanted(pag
     expect(pressed).to_have_text("Wanted: M10 #1")
     expect(price).to_contain_text("$20.00")
     assert page.locator(".sheet").count() == 1
+
+
+def test_the_sheet_opens_whole_and_reads_nothing_more(page):
+    WHOLE["m10 1"] = {"power": "0", "toughness": "1", "keywords": ["Flying"], "artist": "Marcelo Vignali",
+                      "flavor_text": "Long before."}
+    _load(page, [_line("birds", oracle_text="Flying", held=[
+        {"copy_id": 31, "printing_id": "p-birds", "finish": "nonfoil", "pack_id": None,
+         "set_code": "m10", "collector_number": "1"}])])
+    asked = []
+    page.on("request", lambda r: asked.append(urlparse(r.url).path))
+    # The sheet's first drawing, in the same task as the tap.
+    first = page.locator(f"{_row('birds')} .nm").evaluate(
+        "el => { el.click(); return document.querySelector('.sheet').textContent; }")
+    for part in ("0/1", "Flying", "Long before.", "Marcelo Vignali", "Magic 2010", "non-foil"):
+        assert part in first, part
+    page.wait_for_timeout(300)
+    assert [path for path in asked if path.startswith("/api/")] == []
 
 
 def test_a_card_with_no_line_is_not_part_of_this_cube_and_offers_release(page):
@@ -923,7 +948,7 @@ def test_no_control_is_shown_until_the_cube_has_arrived(page):
     for control in ("#edit", "#buy", "#more", "#q", '#view [data-view="list"]', "#viewmore"):
         assert not page.locator(control).is_visible(), control
 
-    held[0].fulfill(status=200, content_type="application/json", body=json.dumps(CUBE))
+    held[0].fulfill(status=200, content_type="application/json", body=json.dumps(_with_printings(CUBE)))
     _edit(page)
     page.wait_for_selector(f"{_row('bolt')} .stepper")
 

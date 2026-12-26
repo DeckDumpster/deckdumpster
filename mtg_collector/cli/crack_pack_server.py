@@ -157,6 +157,24 @@ def card_detail(conn, printing_id: str) -> dict | None:
     return result
 
 
+def cube_page(repo, cube_id: int) -> dict:
+    """The cube's document, and ``printings``: ``card_detail`` of each printing the page's
+    card sheet can open on, those its lines and loose copies show and those their copies are.
+    The page alone reads them; the /mcp cube tools answer the document without."""
+    cube = repo.document(cube_id)
+    entries = cube["lines"] + cube["not_on_list"]
+    shown = {(e["set_code"], e["collector_number"]) for e in entries if e["set_code"]}
+    ids = {row["printing_id"] for row in repo.conn.execute(
+        """SELECT p.printing_id FROM json_each(?) want
+             JOIN printings p ON p.set_code = want.value ->> 0
+                             AND p.collector_number = want.value ->> 1""",
+        (json.dumps(sorted(shown)),))}
+    for line in cube["lines"]:
+        for part in ("held", "held_on_order", "on_order", "free", "elsewhere"):
+            ids.update(copy["printing_id"] for copy in line[part])
+    return {**cube, "printings": [card_detail(repo.conn, i) for i in sorted(ids)]}
+
+
 class DeckCreateRefused(ValueError):
     """A deck the caller has to describe differently."""
 
@@ -5113,7 +5131,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if method == "GET":
                 return 200, repo.list_all(q=q)
             if method == "POST":
-                return 201, repo.document(repo.add(body))
+                return 201, cube_page(repo, repo.add(body))
             return not_allowed
         if repo.get(cid) is None:
             return 404, {"error": "Cube not found"}
@@ -5162,7 +5180,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 raise ValueError("qty is required")
             repo.set_line(cid, oracle_id, body["qty"], body.get("printing_id"))
         elif method == "GET":
-            return 200, repo.document(cid)
+            return 200, cube_page(repo, cid)
         elif method == "PUT":
             repo.update(cid, body)
         elif method == "DELETE":
@@ -5172,7 +5190,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             return 200, {"deleted": cid}
         else:
             return not_allowed
-        return 200, repo.document(cid)
+        return 200, cube_page(repo, cid)
 
     def _deck_groups_route(self, method: str, path: str, params: dict):
         """/api/deck-groups[/:id[/release]] -- full CRUDL plus release-all."""
