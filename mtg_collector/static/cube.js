@@ -81,7 +81,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const qs = p.toString();
     history.replaceState(null, '', qs ? `${location.pathname}?${qs}` : location.pathname);
   }
-  let CUBE, LINES = [], STRAYS = [], ROWS = [], ALL = [], FIT = null, COLW = null, gridSize;
+  let CUBE, PRINTINGS = new Map(), LINES = [], STRAYS = [], ROWS = [], ALL = [], FIT = null, COLW = null, gridSize;
 
   // A decklist has no room for steppers, so editing draws the list; a phone edits in the card sheet.
   const view = () => (S.edit && S.view === 'columns' && !phone.matches ? 'table' : S.view);
@@ -151,8 +151,10 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
   const rowClass = c => [c.stray ? 'stray st-extra' : c.basicsRow ? `basics${S.basics ? ' open' : ''}` : 'line',
     c.top && c.top !== 'held' ? `st-${c.top}` : '', c.top === 'missing' || c.top === 'ordered' ? 'dim' : ''].join(' ').trim();
 
+  const printingKey = (set, cn) => `${set.toLowerCase()} ${cn}`;
   function take(cube) {
     CUBE = cube;
+    PRINTINGS = new Map(cube.printings.map(p => [printingKey(p.set_code, p.collector_number), p]));
     LINES = cube.lines.map(l => {
       const n = count(l, cube.source_rule);
       return { ...toRow(l), finish: DD.sharedFinish(l.held), stray: false, key: 'l:' + l.oracle_id, ...n, over: n.states.extra ? l.qty + n.states.extra : 0, top: STATES.find(s => n.states[s] > 0) || 'held' };
@@ -627,17 +629,13 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const asked = samePrinting(shown, own);
     const key = row.key;
     const current = () => [...LINES, ...STRAYS].find(c => c.key === key);
-    // What the cube says of the card; another printing's rarity, image and price are read.
+    // The printing whole, as the cube's read brought it; the line's own fields stand over it.
+    const info = PRINTINGS.get(printingKey(shown.set_code, shown.cn));
+    const whole = info && { ...info, set: info.set_code.toUpperCase(), cn: info.collector_number, tcg: info.tcg_price, ck: info.ck_price };
     const card = asked
-      ? { name: row.name, type_line: row.type_line, mana_cost: row.mana_cost, cmc: row.cmc, rarity: row.rarity,
+      ? { ...whole, name: row.name, type_line: row.type_line, mana_cost: row.mana_cost, cmc: row.cmc, rarity: row.rarity,
         image_uri: row.image_uri, oracle_text: row.oracle_text, layout: row.layout, set: row.set, set_code: row.set_code, cn: row.cn, tcg: row.price }
-      : { name: row.name, type_line: row.type_line, mana_cost: row.mana_cost, cmc: row.cmc, oracle_text: row.oracle_text, layout: row.layout,
-        set: shown.set_code.toUpperCase(), set_code: shown.set_code, cn: shown.cn };
-    const known = { ...card };
-    const load = shown.set_code && { card: async () => {
-      const info = await request(`/api/card/by-set-cn?set=${encodeURIComponent(shown.set_code)}&cn=${encodeURIComponent(shown.cn)}`);
-      return asked ? { ...info, ...known } : { ...info, set: info.set_code.toUpperCase(), cn: info.collector_number, tcg: info.tcg_price, ck: info.ck_price };
-    } };
+      : whole;
     const sheetAct = act(async (name, { sheet }) => {
       const c = current();
       // show:<set>:<number> opens the sheet again on that printing.
@@ -662,7 +660,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       if (current()) sheet.refresh();
       else sheet.close();
     });
-    const sheet = DD.card.sheet.open(card, { load, act: sheetAct, extra: () => (current() ? cubeSection(current(), shown, asked ? null : card) : '') }, { opener });
+    const sheet = DD.card.sheet.open(card, { act: sheetAct, flavor: () => [card.flavor_text], extra: () => (current() ? cubeSection(current(), shown, asked ? null : card) : '') }, { opener });
     cardOpen = { sheet, current, opener };
   }
   // The card sheet as the cube now is; a card that left the cube closes it.
