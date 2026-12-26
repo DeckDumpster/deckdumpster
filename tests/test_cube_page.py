@@ -1741,8 +1741,14 @@ def _meter(page):
     return {what: int(n) for n, what in (part.split(" ", 1) for part in said.split(", "))}
 
 
+def _said(page, text):
+    """The toast is up, and the modal shows what the store then held."""
+    page.locator(".toast", has_text=text).wait_for()
+    expect(page.locator(".cmodal .working")).to_have_count(0)
+
+
 def _undo(page):
-    page.locator(".toast button", has_text="Undo").click()
+    page.locator(".toast button", has_text="Undo").last.click()
     page.locator(".toast", has_text="Undone").wait_for()
 
 
@@ -1796,7 +1802,7 @@ def test_the_card_sheet_swaps_another_printing_in_one_click_and_undo_puts_it_bac
         assert (_rows(sheet), _rows(sheet, "rest")) == was
 
         sheet.get_by_role("button", name="Swap in").click()
-        page.locator(".toast", has_text="Swapped in ISD #3").wait_for()
+        _said(page, "Swapped in ISD #3")
 
         assert _rows(sheet) == [["ISD 3", "In the cube", "Release"]]
         assert _rows(sheet, "rest") == [["FDN 3", "Free"]]
@@ -1817,12 +1823,12 @@ def test_the_modal_uses_an_owned_copy_for_one_on_order_and_releases_any_direct_c
         # One button is highlighted, however many copies would do.
         assert sheet.locator(".copyline .btn-primary").count() == 1
         sheet.locator(".copyline .btn-primary").click()
-        page.locator(".toast", has_text="Swapped in ISD #2").wait_for()
+        _said(page, "Swapped in ISD #2")
         assert _rows(sheet) == [on_order, in_cube] and _stats(sheet) == "1 of 2 1 on order"
 
         # The replaced copy stayed on its order: given back, the next one still fills its place.
         sheet.locator(".here .t-ordered").get_by_role("button", name="Release").click()
-        page.locator(".toast", has_text="Released ISD #2").wait_for()
+        _said(page, "Released ISD #2")
         assert _rows(sheet) == [on_order[:2], in_cube]
         assert ids["heir"][1] not in holds()
         _undo(page)
@@ -1848,6 +1854,32 @@ def test_releasing_an_extra_copy_from_its_modal_settles_the_row_and_the_header(s
         expect(extras).to_have_text(re.compile(r"1\s*extra"))
 
 
+def test_a_release_shows_at_once_and_the_copy_can_be_put_back_from_its_row(swap_db, browser):
+    with _swapping(swap_db, browser, DESKTOP) as (page, ids, holds, _):
+        before, held_back = holds(), {"swap": [], "read": []}
+        sheet = _open_card(page, "past")
+        page.route("**/api/cubes/1/swap", lambda route: held_back["swap"].append(route), times=1)
+        page.route("**/api/cubes/1", lambda route: held_back["read"].append(route), times=1)
+        row = sheet.locator(f'.copyline[data-c="{ids["past"][1]}"]')
+        working = re.compile("working")
+        row.get_by_role("button", name="Release").click()
+        expect(row).to_have_class(working)
+        expect(row.locator("button")).to_be_disabled()
+        assert page.locator(".toast").count() == 0
+
+        held_back["swap"][0].continue_()  # the store has taken it; the cube is still being read again
+        page.locator(".toast", has_text="Released ISD #7").wait_for()
+        expect(row).to_have_class(working)
+        held_back["read"][0].continue_()
+        expect(row).not_to_have_class(working)
+
+        # The toast gone, the row still offers it.
+        page.locator(".toast").evaluate("t => t.remove()")
+        row.get_by_role("button", name="Put back").click()
+        _said(page, "Put back ISD #7")
+        assert holds() == before
+
+
 def test_a_gap_is_filled_from_the_copy_picked_and_a_packs_copy_has_no_button(swap_db, browser):
     with _swapping(swap_db, browser, DESKTOP) as (page, ids, holds, _):
         before = holds()
@@ -1864,7 +1896,7 @@ def test_a_gap_is_filled_from_the_copy_picked_and_a_packs_copy_has_no_button(swa
         assert _rows(sheet) == [["ISD 1", "Missing", "Buy ▾"]]
         assert _rows(sheet, "rest") == [["ISD 1", "Free", "Assign"]] * 2
         sheet.locator(".rest .btn-primary").click()
-        page.locator(".toast", has_text="Assigned ISD #1").wait_for()
+        _said(page, "Assigned ISD #1")
         assert ids["gap"][1] in holds()
         _undo(page)
         page.keyboard.press("Escape")
@@ -1872,7 +1904,7 @@ def test_a_gap_is_filled_from_the_copy_picked_and_a_packs_copy_has_no_button(swa
         sheet = _open_card(page, "odd")
         assert _rows(sheet, "rest") == [["FDN 4", "Free", "Assign"], ["MAR 4", "Free", "Assign"]]
         sheet.locator(".rest .copyline", has_text="MAR 4").get_by_role("button", name="Assign").click()
-        page.locator(".toast", has_text="Assigned MAR #4").wait_for()
+        _said(page, "Assigned MAR #4")
         assert ids["odd"][1] in holds()
         _undo(page)
         assert holds() == before

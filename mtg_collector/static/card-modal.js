@@ -135,6 +135,24 @@
         if (!body.contains(document.activeElement)) panel.focus({ preventScroll: true });
       };
     }
+    // Where the button last pressed is, as a selector, so that it is found again after a drawing;
+    // and one for each write under way.
+    let pressed = null;
+    const working = [];
+    function placeOf(button) {
+      const row = button.closest('.copyline[data-c]');
+      return `${row ? `.copyline[data-c="${row.dataset.c}"] ` : ''}[data-act="${button.dataset.act}"]`;
+    }
+    function showWorking() {
+      for (const at of working) {
+        const button = at && body.querySelector(at);
+        if (!button) continue;
+        button.setAttribute('aria-busy', 'true');
+        const row = button.closest('.copyline'), stepper = button.closest('.stepper');
+        (row || stepper)?.classList.add('working');
+        if (row) button.disabled = true;
+      }
+    }
     function draw() {
       if (!body.isConnected) return;
       const c = shown(), stats = C.faceStats(c, s.face), face = C.faceImage(c, s.face), second = i => (c[i] || '').split(' // ')[1] ?? c[i];
@@ -160,6 +178,7 @@
       if (prices?.error) box.innerHTML = `<div class="none" role="alert">${esc(prices.error)}</div>`;
       else if (prices && C.hasPrices(prices)) C.priceHistory(box, box.closest('.sect').querySelector('.end'), prices, s, { copies: mine().map(C.copyOf), stores });
       else if (prices) box.innerHTML = '<div class="none">No prices for this printing.</div>';
+      showWorking();
       panel.scrollTop = scrolled;
       refocus();
     }
@@ -174,15 +193,35 @@
     }
     // One write at a time, each from what the one before left: two quick taps on + are two more.
     let last = Promise.resolve();
-    const write = work => (last = last.then(async () => {
-      if (!body.isConnected) return;
-      let done;
-      try { done = await work(); } catch (e) { DD.toast(e.message); }
+    // The button it came from says so from the tap until what is shown is what the store holds;
+    // the toast comes as soon as the store has taken it.
+    const write = work => {
+      const from = pressed;
+      working.push(from);
+      showWorking();
+      return (last = last.then(async () => {
+        if (!body.isConnected) return;
+        let done;
+        try { done = await work(); } catch (e) { DD.toast(e.message); }
+        if (done?.said) DD.toast(done.said, done.undo ? { undo: () => takeBack(done.undo) } : {});
+        await reread();
+      }).finally(() => {
+        working.splice(working.indexOf(from), 1);
+        draw();
+      }));
+    };
+    async function reread() {
       try {
         await changed();
         await refresh();
       } catch (e) { DD.toast(e.message); }
-      if (done?.said) DD.toast(done.said, done.undo ? { undo: done.undo } : {});
+    }
+    // An undo takes its turn after the writes before it, and works once the modal is closed too.
+    const takeBack = undo => (last = last.then(async () => {
+      let said = 'Undone';
+      try { await undo(); } catch (e) { said = e.message; }
+      await reread();
+      DD.toast(said);
     }));
     const open = url => window.open(url, '_blank', 'noopener');
     const search = () => encodeURIComponent(front());
@@ -239,7 +278,7 @@
       const all = e.target.closest('[data-all]'), button = e.target.closest('[data-act]'), row = e.target.closest('.copyline[data-c]');
       if (all) { s.all.add(all.dataset.all); draw(); }
       else if (e.target.closest('[data-panel-close]')) { s.copy = null; draw(); }
-      else if (button) run(button.dataset.act, find(row ? row.dataset.c : s.copy), button);
+      else if (button) { pressed = placeOf(button); run(button.dataset.act, find(row ? row.dataset.c : s.copy), button); }
       else if (row) {
         const copy = find(row.dataset.c);
         s.copy = String(s.copy) === row.dataset.c ? null : row.dataset.c;

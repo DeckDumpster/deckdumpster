@@ -222,7 +222,13 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
   background: var(--text); color: var(--bg); border-radius: var(--radius); font-weight: var(--weight-strong); }
 .toast .btn-ghost { color: var(--bg); }
 @media (hover: hover) { .toast .btn-ghost:hover { color: var(--text); } }
-.toast-host { position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; width: max-content; max-width: calc(100% - 2 * var(--space-4)); }
+/* Work under way: a ring that turns, before the words. */
+.busy::before, [aria-busy="true"].btn::before { content: ""; flex: none; display: inline-block; width: 12px; height: 12px; margin-right: var(--space-2); vertical-align: -1px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: turn .8s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .busy::before, [aria-busy="true"].btn::before { animation-duration: 4s; } }
+.btn[aria-busy="true"]::before { margin-right: 0; }
+.toast-host { display: grid; gap: var(--space-2); justify-items: center; position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 70; width: max-content; max-width: calc(100% - 2 * var(--space-4)); }
 
 /* ── Card frame: rarity at the top fading to the set edge at the bottom ── */
 /* A card's corners are part of the card: 1/8in on a 63 x 88mm card, about 5% of its width and 3.6% of
@@ -635,6 +641,9 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .copyline.t-ordered { box-shadow: inset 3px 0 0 var(--accent); } .copyline.t-ordered .where { color: var(--accent); }
 .copyline.t-other { box-shadow: inset 3px 0 0 var(--other); } .copyline.t-other .where { color: var(--other); }
 .copyline[aria-selected="true"] { background: var(--surface-2); }
+.copyline.working > :not(.do) { opacity: .45; }
+.copyline.working .do .btn { opacity: 1; }
+.placebar .stepper.working .num { opacity: .45; }
 @media (hover: hover) { .copyline[data-c]:hover { background: var(--surface-2); } }
 .copyline.wait span { height: 10px; grid-column: 1 / 5; border-radius: var(--radius-pill); background: var(--surface-2); }
 .cmodal .rows .more { width: 100%; border-top: 1px solid var(--border); border-radius: 0; }

@@ -592,6 +592,22 @@ def test_a_toast_shows_one_message_offers_undo_and_leaves(gallery):
     assert host.count() == 0
 
 
+def test_an_offer_to_undo_outlasts_the_next_message_and_waits_while_pointed_at(gallery):
+    page = gallery(clock=True)
+    page.evaluate("DD.toast('Released A', {undo: () => new Promise(done => { window.finish = done; })})")
+    page.evaluate("DD.toast('Released B', {undo: () => {}})")
+    page.evaluate("DD.toast('Saved')")
+    notes = page.locator(".toast-host .toast")
+    assert [n.split("\n")[0] for n in notes.all_inner_texts()] == ["Released A", "Released B", "Saved"]
+    notes.first.hover()
+    page.clock.run_for(20_000)
+    assert notes.count() == 1 and "Released A" in notes.inner_text()
+    notes.get_by_role("button", name="Undo").click()
+    assert notes.inner_text() == "Undoing…"
+    page.evaluate("window.finish()")
+    notes.wait_for(state="detached")
+
+
 def test_a_stepper_stops_at_its_ends(gallery):
     page = gallery()
     page.evaluate("""DD.stepper(document.querySelector('[data-part=stepper] .stage'),
