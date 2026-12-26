@@ -305,39 +305,29 @@ const DD = (() => {
   // pointed at none leaves, so that it stays under the pointer. An undo that answers a promise
   // says it is working until it settles.
   const TOAST = { said: 3000, offered: 15000, together: 3 };
-  const stays = new Map();   // each message shown -> what starts its time again, or stops it
-  let pointedAt = false;
-  function timeToasts(host) {
-    if (!host.children.length) pointedAt = false;
-    const wait = pointedAt || host.matches(':focus-within');
-    for (const [note, time] of stays) if (host.contains(note)) time(wait); else stays.delete(note);
-  }
+  // Asked when a message's time is up, not told by pointerleave: that is not sent once what was
+  // under the pointer is gone, as a pressed Undo is. A touch leaves :hover behind it.
+  const attended = host => host.matches(':focus-within') || (matchMedia('(hover: hover)').matches && host.matches(':hover'));
   function toast(message, { undo, retry } = {}) {
     let host = document.querySelector('.toast-host');
     if (!host) {
       host = el('div', 'toast-host');
       host.setAttribute('role', 'status');
       document.body.append(host);
-      host.addEventListener('pointerenter', () => { pointedAt = true; timeToasts(host); });
-      host.addEventListener('pointerleave', () => { pointedAt = false; timeToasts(host); });
-      for (const moved of ['focusin', 'focusout']) host.addEventListener(moved, () => setTimeout(timeToasts, 0, host));
     }
     const note = el('div', 'toast');
     note.append(el('span', '', esc(message)));
     let timer;
-    const time = wait => { clearTimeout(timer); if (!wait) timer = setTimeout(leave, undo || retry ? TOAST.offered : TOAST.said); };
-    // The others are timed again only if this one had held them: it was being pressed.
-    const leave = () => { time(true); stays.delete(note); const held = note.contains(document.activeElement); note.remove(); if (held || !host.children.length) timeToasts(host); };
+    const leave = () => { clearTimeout(timer); note.remove(); };
+    const stay = time => { timer = setTimeout(() => (attended(host) ? stay(TOAST.said) : leave()), time); };
     if (undo) {
       const button = el('button', 'btn btn-ghost', 'Undo');
       button.type = 'button';
       button.addEventListener('click', async () => {
         const undoing = undo();
         if (!undoing?.then) { leave(); return; }
-        time(true);
-        stays.delete(note);
+        clearTimeout(timer);
         note.replaceChildren(el('span', 'busy', 'Undoing…'));
-        timeToasts(host);
         try { await undoing; } finally { leave(); }
       });
       note.append(button);
@@ -351,8 +341,7 @@ const DD = (() => {
     for (const old of [...host.children]) if (!old.querySelector('button')) old.remove();
     while (host.children.length >= TOAST.together) host.firstChild.remove();
     host.append(note);
-    stays.set(note, time);
-    time(pointedAt || host.matches(':focus-within'));
+    stay(undo || retry ? TOAST.offered : TOAST.said);
   }
 
   // ── Fetch: the one way a page reads JSON.  A refusal that says why (`{error}`) is shown
