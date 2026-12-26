@@ -1,7 +1,7 @@
 start_page: "/sets/spg?q=is%3Aneed"
 involves:
-  - "card art .bt .art (opens the card sheet)"
-  - "the card sheet .cardsheet with .ctitle h2"
+  - "card art .bt .art (opens the card modal)"
+  - "the card modal .cardsheet with .ctitle h2"
   - "finish pips .pip.on (must stay at zero)"
   - "the All printings meter"
 fixture_data:

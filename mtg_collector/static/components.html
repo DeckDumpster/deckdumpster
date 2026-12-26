@@ -52,7 +52,7 @@
     <a class="btn btn-ghost" href="/cubes">Cube page</a><a class="btn btn-ghost" id="card-page">Card page</a><a class="btn btn-ghost" href="/static/tokens.html">Tokens</a><a class="btn btn-ghost" href="https://github.com/DeckDumpster/deckdumpster/tree/design/system/docs/design/system/inventory">Inventory</a>
   </div>
 </div>
-<p class="muted">Every component is built from tokens only, and each one replaces a cluster of variants from the census. Hover a row on desktop to peek at the card; tap any card to open its sheet.</p>
+<p class="muted">Every component is built from tokens only, and each one replaces a cluster of variants from the census. Hover a row on desktop to peek at the card; tap any card to open its modal.</p>
 <section class="spec" data-part="site-header"><h2>Site header</h2>
 <p class="why">Replaces a nav that wraps to three lines on a phone. Desktop shows the sections inline; below 1024px they fold into a menu sheet, so the header is always one 52px line. The menu, settings and search sit in fixed places.</p>
 <div class="stage flush"><div class="site" data-current="/cubes"></div></div></section>
@@ -94,7 +94,7 @@
 <p class="why">Kept from today's site: every card image wears a 2px edge, rarity at the top (black, silver, gold, red) fading to the set edge at the bottom. The set edge marks a card from another set than the one being browsed (a reprint in a set cube); it moves from purple to teal so it can't be mistaken for the violet accent. Foils keep the rainbow sheen. Tiles, the card sheet, the hover peek and review candidates all use this one frame.</p>
 <div class="stage"><div class="frames" id="frames"></div></div></section>
 <section class="spec" data-part="card-list"><h2>Card list: three views</h2>
-<p class="why">Every list of cards is Compact (a decklist in columns), List (the card table) or Grid. Grid sets its cards a row with − n + in the toolbar, or in the ⇅ menu on a phone, and keeps a count for each. Hover a row on desktop to peek at the card; tap any card to open its sheet.</p>
+<p class="why">Every list of cards is Compact (a decklist in columns), List (the card table) or Grid. Grid sets its cards a row with − n + in the toolbar, or in the ⇅ menu on a phone, and keeps a count for each. Hover a row on desktop to peek at the card; tap any card to open its modal.</p>
 <div class="stage flush viewdemo"><div class="toolbar">
   <div class="seg" role="group" aria-label="View" id="views"><button type="button" aria-pressed="true" aria-label="Compact" title="Compact">≡</button><button type="button" aria-pressed="false" aria-label="List" title="List">☰</button><button type="button" aria-pressed="false" aria-label="Grid" title="Grid">▦</button></div>
   <span id="gridsize" hidden></span>
@@ -109,8 +109,8 @@
 <section class="spec" data-part="binder-tile"><h2>Binder tile</h2>
 <p class="why">The art, then a pip for each finish that adds a copy with a tap, the number and the price.</p>
 <div class="stage"><div class="bgrid" id="binder"></div><ul data-tapped></ul></div></section>
-<section class="spec" data-part="card-sheet"><h2>Card sheet</h2>
-<p class="why">One card, wherever it is tapped: art, rules and flavor, the printing with Buy and Sell, your copies and where each is, price history, and a section the page adds.</p>
+<section class="spec" data-part="card-modal"><h2>Card modal</h2>
+<p class="why">One card, wherever it is tapped: art, rules and flavor, the printing with Buy and Sell, your copies and where each is, and price history. The page it is opened from adds one section, for what the card is there.</p>
 <div class="stage"><button type="button" class="btn" data-open-card>Open a card</button></div></section>
 <section class="spec" data-part="menu"><h2>Overflow menu and form sheet</h2>
 <p class="why">The overflow menu holds an object's less frequent verbs, with destructive ones last and in red. All create and edit forms (binder, box, deck, cube, group, sealed, add copy) use one form sheet.</p>
@@ -153,6 +153,8 @@
 <script src="/static/components.js"></script>
 <script src="/static/copy-status.js"></script>
 <script src="/static/card-parts.js"></script>
+<script src="/static/copy-actions.js"></script>
+<script src="/static/card-modal.js"></script>
 <script src="/static/card-table.js"></script>
 <script src="/static/card-columns.js"></script>
 <script>
@@ -205,21 +207,35 @@ function cardParts(sample, set) {
   const cards = sample.map((c, i) => ({ ...c, i, set: set.toUpperCase(), set_code: set, set_name: 'Innistrad',
     image_uri: c.image, oracle_text: c.oracle, tcg: c.price, ck: null, finishes: ['nonfoil', 'foil'],
     owned: [{ finish: 'nonfoil', qty: c.qty - c.ordered - c.foil > 0 ? c.qty - c.ordered - c.foil : 0 }, { finish: 'foil', qty: c.foil }] }));
-  const ctx = {
-    copies: () => [
-      { id: 1, finish: 'nonfoil', cond: 'NM', status: 'owned', landed: '2026-10-05', landedAt: '2026-10-05', from: { name: 'Trade binder', href: '/batches/1' }, where: { kind: 'binder', name: 'Innistrad trade binder' },
-        allowed_statuses: ['listed', 'sold', 'traded', 'gifted', 'lost', 'removed', 'ordered'], status_allows_delete: true },
-      { id: 2, finish: 'foil', cond: 'LP', status: 'ordered', where: { kind: 'order', name: 'Card Kingdom' },
-        allowed_statuses: ['owned'], status_allows_delete: true },
-    ],
-    history: () => ({ tcgplayer_normal: [['2026-06-01', 0.8], ['2026-08-01', 1.1], ['2026-10-01', 0.9], ['2026-12-01', 1.4]] }),
-    flavor: () => ['Sample flavor text.'],
-    extra: () => '<section class="sect" data-extra><div class="sect-head"><h2>In this cube</h2><span class="stats">a section the page adds</span></div></section>',
-    act: (name, { card }) => DD.toast(`${name}: ${card.name}`),
+  // The card modal, opened from a place that holds the card's first copy.
+  const held = { condition: 'Near Mint', status_history: [], status_allows_delete: true };
+  const openCard = (card, opener) => {
+    const copies = [
+      { ...held, id: 1, printing_id: 'sample', finish: 'nonfoil', status: 'owned', allowed_statuses: ['listed', 'sold', 'traded', 'gifted', 'lost', 'removed', 'ordered'],
+        landed_at: '2026-10-05', binder_id: 1, binder_name: 'Innistrad trade binder', source: { kind: 'batch', id: 1, name: 'Trade binder' } },
+      { ...held, id: 2, printing_id: 'sample', finish: 'foil', status: 'ordered', allowed_statuses: ['owned'], order_id: 1, seller_name: 'Card Kingdom' },
+    ];
+    DD.card.modal(card, {
+      title: 'In this cube',
+      seed: () => ({ printings: [{ ...card, printing_id: 'sample', collector_number: card.cn, tcg_price: card.tcg, ck_price: card.ck, flavor_text: 'Sample flavor text.', copies }] }),
+      copies: all => all.slice(0, 1).map(copy => ({ copy, state: 'A row the page adds' })),
+      action: (copy, row) => (row ? { act: 'release', label: 'Release' } : { act: 'take', label: 'Assign', primary: true }),
+      act: (name, copy, button, write) => write(async () => ({ said: `${name}: ${card.name}`, undo: async () => {} })),
+    }, { opener });
   };
   const host = $('cardlist');
   const cardOf = i => cards[i];
-  DD.card.sheet.attach(host, cardOf, ctx);
+  const opens = root => {
+    const tap = e => {
+      const entry = e.target.closest('[data-i]');
+      if (!entry || e.target.closest('a, button, input, [data-q]')) return;
+      e.preventDefault();
+      openCard(cardOf(+entry.dataset.i), entry);
+    };
+    root.addEventListener('click', tap);
+    root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-i]')) tap(e); });
+  };
+  opens(host);
   host.addEventListener('click', e => {
     const q = e.target.closest('[data-q]');
     if (q) location.href = `/collection?q=${encodeURIComponent(q.dataset.q)}`;
@@ -279,16 +295,16 @@ function cardParts(sample, set) {
   const own = { location: { label: 'Location', w: 'minmax(0, 1fr)', cell: c => place(c), under: c => place(c) } };
   DD.ctable.mount($('ctable'), { groups, cols: DD.ctable.resolve(['qty', 'name', 'type', 'mana', 'location', 'price'], own),
     sorters: { location: place }, sort: 'cmc', dir: 'asc' });
-  DD.card.sheet.attach($('ctable'), cardOf, ctx);
+  opens($('ctable'));
 
   $('binder').innerHTML = cards.slice(0, 6).map(DD.card.binderTile).join('');
-  DD.card.sheet.attach($('binder'), cardOf, ctx);
+  opens($('binder'));
   DD.card.binder($('binder'), cardOf, (card, finish) => {
     const line = document.createElement('li');
     line.textContent = `${card.name} · ${finish}`;
     document.querySelector('[data-tapped]').append(line);
   });
-  document.querySelector('[data-open-card]').addEventListener('click', () => DD.card.sheet.open(cards.find(c => c.rarity === 'mythic'), ctx));
+  document.querySelector('[data-open-card]').addEventListener('click', () => openCard(cards.find(c => c.rarity === 'mythic')));
 }
 
 fetch('/static/gallery/isd-sample.json').then(r => {

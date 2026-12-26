@@ -1,6 +1,6 @@
 start_page: "/sets/spg?q=Lord%20of%20Atlantis"
 involves:
-  - "card art .bt .art (opens the card sheet)"
+  - "card art .bt .art (opens the card modal)"
   - "steppers .cardsheet [data-step][data-fin] and counts [data-count]"
   - "the finish pip on the tile behind the sheet"
   - "the All printings meter"

@@ -14,8 +14,8 @@ def steps(harness):
     # Open the card sheet, then the copy sheet of the free copy, where it is filed from.
     harness.click_by_selector("#vgrid .tile >> nth=0")
     harness.wait_for_visible(".cardsheet", timeout=5_000)
-    harness.click_by_selector(".copyrow:has(.where.free) >> nth=0")
-    harness.click_by_selector(".copypanel [data-act='move']")
-    harness.select_by_label("select.copy-add-to-binder", "Trade Binder")
+    harness.click_by_selector('.copyline:has(.where:text-is("Free")) .cond >> nth=0')
+    harness.click_by_selector(".copypanel [data-do='place']")
+    harness.select_by_label(".sheet-form select[name='binder']", "Trade Binder")
     harness.wait_for_text("Trade Binder", timeout=5_000)
     harness.screenshot("final_state")

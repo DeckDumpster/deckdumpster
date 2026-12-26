@@ -44,6 +44,8 @@
 <script src="/static/components.js"></script>
 <script src="/static/copy-status.js"></script>
 <script src="/static/card-parts.js"></script>
+<script src="/static/copy-actions.js"></script>
+<script src="/static/card-modal.js"></script>
 <script src="/static/card-table.js"></script>
 <script src="/static/card-list-view.js"></script>
 <script src="/static/container-page.js"></script>
@@ -74,7 +76,7 @@ const state = {
   view: kept('batchView', CONTAINER_VIEWS, 'list'), group: kept('batchGroup', GROUPS, 'none'),
   sort: kept('batchSort', SORTS, 'name'), dir: localStorage.getItem('batchDir') || 'asc', q: '',
 };
-let batch, rows = [], photos = [], decks = [];
+let batch, batchIds = new Set(), rows = [], photos = [], decks = [];
 
 const capitalised = s => s.charAt(0).toUpperCase() + s.slice(1);
 const nameOf = () => batch.name || `${TYPES[batch.batch_type] || batch.batch_type} #${batch.id}`;
@@ -273,82 +275,14 @@ async function copyList() {
   DD.toast('Copied the card list');
 }
 
-// ── The card sheet ──
+// ── The card modal: the shared one, with the copies this batch added ──
 function openCard(row, opener) {
-  const setCn = `${encodeURIComponent(row.set_code)}/${encodeURIComponent(row.cn)}`;
-  const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(row.printing_id)}`;
-  const card = { ...row };
-  let detail, copies = null, sheet;
-  const load = {
-    card: async () => {
-      detail = await request(`/api/card/by-set-cn?set=${encodeURIComponent(row.set_code)}&cn=${encodeURIComponent(row.cn)}`);
-      return { ...detail, ...row };
-    },
-    copies: async () => {
-      const found = await request(copiesUrl);
-      copies ??= found;   // a write's own read is the newer one
-    },
-    history: async () => DD.card.series(await request(`/api/price-history/${setCn}`)),
-  };
-
-  // A write, then the page and the sheet as the store now has them.
-  async function after(write) {
-    try {
-      await write();
-    } catch (e) {
-      DD.toast(e.message);
-    }
-    await load();
-    copies = await request(copiesUrl);
-    sheet.refresh();
-  }
-  const dispose = (copy, status) => after(() => request(`/api/collection/${copy.id}/dispose`, 'POST', { new_status: status }));
-  const menuAt = (name, items) => DD.menu(sheet.el.querySelector(`[data-act="${name}"]`), items);
-  const addCopy = finish => after(async () => {
-    await request('/api/collection', 'POST', { printing_id: row.printing_id, finish });
-    DD.toast(`Added a ${finish} copy of ${row.name}`);
-  });
-  const open = url => window.open(url, '_blank', 'noopener');
-
-  function act(name, { copy }) {
-    if (name.startsWith('status-')) return dispose(copy, name.slice('status-'.length));
-    const owned = copies.filter(c => c.status === 'owned');
-    const mark = status => (owned.length === 1 ? dispose(owned[0], status)
-      : menuAt('sell', owned.map(c => ({ label: `#${c.id} · ${c.finish} · ${c.condition}`, onSelect: () => dispose(c, status) }))));
-    const want = () => after(async () => {
-      await request('/api/wishlist', 'POST', { name: row.name, set_code: row.set_code, collector_number: row.cn });
-      DD.toast(`${row.name} is on your wishlist`);
-    });
-    const actions = {
-      receive: () => after(() => request(`/api/collection/${copy.id}/receive`, 'POST')),
-      delete: () => confirm(`Delete copy #${copy.id}? This cannot be undone.`)
-        && after(() => request(`/api/collection/${copy.id}?confirm=true`, 'DELETE')),
-      go: () => { location.href = DD.card.copyOf(copies.find(c => c.id === copy.id)).where.href; },
-      'add-one': () => {
-        const finishes = JSON.parse(detail.finishes || '["nonfoil"]');
-        if (finishes.length === 1) return addCopy(finishes[0]);
-        return menuAt('add-one', finishes.map(f => ({ label: f, onSelect: () => addCopy(f) })));
-      },
-      'want-one': want,
-      want,
-      tcg: () => open(DD.ctable.sfUrl(card)),
-      ck: () => open(DD.ctable.ckUrl(card)),
-      cksell: () => open(`https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bsearch%5D=mtg_advanced&filter%5Bname%5D=${encodeURIComponent(row.name)}`),
-      tcglist: () => open(DD.ctable.sfUrl(card)),
-      marklisted: () => mark('listed'),
-      marksold: () => mark('sold'),
-    };
-    // Moving a copy, editing it and re-reading its photo are the card page's.
-    const run = actions[name] || (() => { location.href = `/card/${setCn}`; });
-    return run();
-  }
-
-  sheet = DD.card.sheet.open(card, {
-    copies: () => copies?.map(DD.card.copyOf) ?? null,
-    load,
-    flavor: () => [card.flavor_text],
-    act,
-  }, { opener });
+  DD.card.modal(row, {
+    title: `From ${DD.esc(nameOf())}`,
+    expect: row.qty,
+    copies: all => all.filter(c => batchIds.has(c.id)).map(copy => ({ copy })),
+    action: () => null,
+  }, { opener, changed: load });
 }
 
 // ── Wiring ──
@@ -383,6 +317,7 @@ async function load() {
   const [found, allDecks] = await Promise.all([request(`${api}/cards`), request('/api/decks')]);
   batch = found.batch;
   rows = lines(found.cards);
+  batchIds = new Set(found.cards.map(c => c.id));
   photos = found.photos;
   decks = allDecks;
   drawHead();

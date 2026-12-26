@@ -159,7 +159,7 @@ def _with_printings(cube):
                      "id": copy["copy_id"], "printing_id": copy["printing_id"], "finish": copy["finish"],
                      "condition": "Near Mint", "status": "ordered" if ordered else "owned",
                      "order_id": copy.get("order_id"), "landed_at": None if ordered else "2026-01-02", "source": None,
-                     "allowed_statuses": [], "status_allows_delete": False,
+                     "allowed_statuses": [], "status_allows_delete": False, "status_history": [],
                      **({f"{place[0]}_id": place[1], f"{place[0]}_name": place[2]} if place else {})})
 
     for line in cube["lines"]:

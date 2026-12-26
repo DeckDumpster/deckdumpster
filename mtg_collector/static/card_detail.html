@@ -50,12 +50,6 @@
 .prow .price { text-align: right; }
 .prow[aria-selected="true"] { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-soft); }
 .only-phone { display: none; }
-.sheet-form { display: grid; gap: var(--space-3); }
-.sheet-form h2, .sheet-form .foot { margin: 0; }
-.sheet-form label { display: grid; }
-.add-collection-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-.add-collection-form > * { min-width: 0; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; }
-.add-collection-form > button { grid-column: 1 / -1; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: var(--weight-strong); cursor: pointer; }
 .copypanel .printings { max-height: 40vh; overflow: auto; }
 @media (max-width: 1023px) { .cardpage { grid-template-columns: 220px minmax(0, 1fr); column-gap: var(--space-6); } }
 @media (max-width: 599px) {
@@ -82,7 +76,7 @@
 <script src="/static/components.js"></script>
 <script src="/static/copy-status.js"></script>
 <script src="/static/card-parts.js"></script>
-<script src="/static/shared-add-copy.js"></script>
+<script src="/static/copy-actions.js"></script>
 <script src="/static/card-detail.js"></script>
 </body>
 </html>

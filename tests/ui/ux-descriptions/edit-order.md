@@ -21,13 +21,14 @@ deletes an order that has nothing left on the way.
 | Search | `#q`, `#tcount` | The only filter: names, `is:ordered`, `is:arrived`, `r:`, `s:`, `t:`, `mv=`, `is:foil` |
 | Views | `#view button[data-view]` | `table` (List), `compact`, `grid` |
 | Group and sort | `#viewmore` | Group by none, standing or rarity; sort by name, price paid, price now, standing |
-| Cards | `.trow[data-i]`, `.tile[data-i]` | One row or tile per copy; click opens the card sheet |
+| Cards | `.trow[data-i]`, `.tile[data-i]` | One row or tile per copy; click opens the card modal |
 
-## 3. Card sheet
+## 3. Card modal
 
-The shared card sheet with an "On this order" section: condition, finish and price paid
-(`[data-ed]`, saved as they change), Mark arrived (ordered copies), "Another printing…"
-(`[data-act="replace"]`) and "Remove from order…" (`[data-act="remove"]`, confirmed).
+The card modal with an "On this order" section: the order's copies, each with Mark arrived while it
+is on the way. A copy's panel (`.copypanel`) changes its condition, finish and price paid
+(`[data-edit]`, saved as they change); its ⋯ has "Replace with another card…" and "Delete copy…",
+which asks in a sheet.
 
 ## 4. States and refusals
 

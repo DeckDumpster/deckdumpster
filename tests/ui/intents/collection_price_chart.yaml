@@ -16,4 +16,4 @@ description: >
   pills (1M, 3M, 6M, 1Y, ALL). The 1M pill is active by default.
   Clicking a different pill re-filters the chart data. Pills whose
   range exceeds the available data span are greyed out. If a card has
-  no price history at all, the chart section is hidden entirely.
+  no price history at all, the section says there are none.

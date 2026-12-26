@@ -364,7 +364,7 @@ PARTS = {
     "stats": ".stat", "card-frame": ".frame", "menu": ".menu-list", "sheet": ".sheet",
     "review": ".review", "checks": ".check", "empty": ".empty", "toast": ".toast",
     "stepper": ".stepper", "progress": ".progress", "tabs": ".tabs", "chips": ".chip",
-    "card-sheet": "[data-open-card]", "card-list": ".colcards .crow", "card-table": ".ctable .trow",
+    "card-modal": "[data-open-card]", "card-list": ".colcards .crow", "card-table": ".ctable .trow",
     "cards-a-row": ".gridsize .stepper", "binder-tile": ".bt .pip",
 }
 PHONE = {"viewport": {"width": 390, "height": 844}, "has_touch": True, "is_mobile": True}
@@ -629,65 +629,66 @@ def _view(page, name):
 
 
 @pytest.mark.parametrize("view, entry", [("Compact", ".crow[data-i='0']"), ("List", ".trow[data-i='0'] .nm"), ("Grid", ".tile[data-i='0']")])
-def test_a_card_tapped_in_any_view_opens_the_same_sheet(gallery, view, entry):
+def test_a_card_tapped_in_any_view_opens_the_same_modal(gallery, view, entry):
     page = gallery()
     _view(page, view)
     page.click(f"{LIST} {entry}")
     sheet = page.locator(".cardsheet")
     for part in [
         ".side .frame img", ".oracle .rules", ".oracle .flavor", ".side .cap .pset", "[data-act=buy]",
-        "[data-act=sell]", ".copyrow .where", ".pricebox svg", "[data-extra]",
+        "[data-act=sell]", ".here .copyline .where", ".rest .copyline .where", ".prices",
     ]:
-        assert sheet.locator(part).first.is_visible(), part
-    assert sheet.locator(".copyrow").count() == 2
-    assert sheet.locator(".copyrow .where").first.inner_text().split() != []
+        expect(sheet.locator(part).first).to_be_visible()
+    assert sheet.locator(".copyline").count() == 2
 
 
-#: A card nothing is known about beyond its printing, and what a page hands the sheet for it.
-OPEN_SHEET = """([copies, extras]) => {
-    const card = {name: 'Plain Card', type_line: 'Creature — Zombie', mana_cost: '{B}', cmc: 1, set: 'ISD',
-        set_code: 'isd', set_name: 'Innistrad', cn: '85', rarity: 'common', image_uri: '', tcg: 1.5, ck: 1,
-        oracle_text: 'First strike', artist: 'A', finishes: ['nonfoil']};
+#: A card opened from a place that holds window.copies, and what the place was asked to do.
+OPEN_MODAL = """([copies, card]) => {
     window.acts = [];
     window.copies = copies;
-    window.handle = DD.card.sheet.open(card,
-        {copies: () => window.copies, act: (name, what) => window.acts.push([name, what.card.name]), ...extras});
+    window.handle = DD.card.modal({name: 'Plain Card', type_line: 'Creature — Zombie', mana_cost: '{B}', cmc: 1, set: 'ISD',
+        set_code: 'isd', set_name: 'Innistrad', cn: '85', rarity: 'common', image_uri: '', oracle_text: 'First strike',
+        artist: 'A', finishes: ['nonfoil'], ...card}, {
+        title: 'In the box',
+        seed: () => ({printings: [{printing_id: 'p', set_code: 'isd', collector_number: '85', set_name: 'Innistrad', tcg_price: 1.5,
+            ck_price: 1, finishes: ['nonfoil'], ...card, copies: window.copies}]}),
+        copies: all => all.filter(c => c.box_id).map(copy => ({copy})),
+        action: (copy, row) => row ? {act: 'out', label: 'Take out'} : {act: 'in', label: 'Put in', primary: true},
+        act: (name, copy, button, write) => { window.acts.push([name, copy.id]); },
+    });
 }"""
-#: A copy as /api/collection/copies describes what it may become.
+#: Copies as /api/card/page gives them.
 LISTED = {
-    "id": 7, "finish": "nonfoil", "cond": "NM", "status": "listed", "where": {"kind": "binder", "name": "Trades"},
+    "id": 7, "printing_id": "p", "finish": "nonfoil", "condition": "Near Mint", "status": "listed",
+    "binder_id": 1, "binder_name": "Trades", "status_history": [],
     "allowed_statuses": ["owned", "sold"], "status_allows_delete": False,
 }
 OWNED = {
-    **LISTED, "id": 8, "status": "owned", "status_allows_delete": True,
+    **LISTED, "id": 8, "status": "owned", "status_allows_delete": True, "binder_id": None, "box_id": 2, "box_name": "The box",
     "allowed_statuses": ["listed", "sold", "traded", "gifted", "lost", "removed", "ordered"],
 }
 
 
-def test_the_sheet_offers_no_sell_without_an_owned_copy_and_opens_without_flavour_or_history(gallery):
+def test_the_modal_offers_no_sell_without_an_owned_copy_and_opens_without_flavour(gallery):
     page = gallery()
-    page.evaluate(OPEN_SHEET, [[LISTED], {}])
+    page.evaluate(OPEN_MODAL, [[LISTED], {}])
     sheet = page.locator(".cardsheet")
     assert sheet.locator("[data-act=buy]").is_visible()
     assert sheet.locator("[data-act=sell]").count() == 0
-    assert sheet.locator(".flavor, .pricebox").count() == 0
+    assert sheet.locator(".flavor").count() == 0
     assert sheet.locator(".oracle .rules").inner_text() == "First strike"
-    assert "Trades" in sheet.locator(".copyrow .where").inner_text()
+    assert "Trades" in sheet.locator(".rest .copyline .where").inner_text()
 
 
-def test_the_sheet_links_to_the_search_and_the_card_page_and_reports_what_is_chosen(gallery):
+def test_the_modal_links_to_the_search_and_the_card_page_and_gives_the_place_its_own_actions(gallery):
     page = gallery()
-    page.evaluate(OPEN_SHEET, [[OWNED], {}])
+    page.evaluate(OPEN_MODAL, [[LISTED, OWNED], {}])
     sheet = page.locator(".cardsheet")
     assert sheet.locator(".ctitle a").first.get_attribute("href") == "/collection?q=%22Plain%20Card%22"
     assert page.locator(".sheet a.btn-primary").get_attribute("href") == "/card/isd/85"
-    sheet.locator("[data-act=sell]").click()
-    page.click("[role=menuitem]:has-text('Mark listed')")
-    sheet.locator(".copyrow").click()
-    page.click(".copypanel [data-act=move]")
-    page.click("[data-panel-close]")
-    assert sheet.locator(".side .frame").is_visible()
-    assert page.evaluate("window.acts") == [["marklisted", "Plain Card"], ["move", "Plain Card"]]
+    sheet.locator(".here").get_by_role("button", name="Take out").click()
+    sheet.locator(".rest").get_by_role("button", name="Put in").click()
+    assert page.evaluate("window.acts") == [["out", 8], ["in", 7]]
 
 
 def test_the_views_and_the_open_sheet_fit_a_phone(gallery):
@@ -806,61 +807,38 @@ def _menu(page):
 
 def test_a_copy_offers_only_what_its_status_allows(gallery):
     page = gallery()
-    page.evaluate(OPEN_SHEET, [[LISTED, OWNED], {}])
-    page.click(".copyrow[data-c='7']")
-    page.click("[data-act=status]")
+    page.evaluate(OPEN_MODAL, [[LISTED, OWNED], {}])
+    page.click(".copyline[data-c='7'] .cond")
+    page.click("[data-do=status]")
     assert _menu(page) == ["Unlist", "Sold"]
     page.keyboard.press("Escape")
-    page.click("[data-act=copymore]")
+    page.click("[data-do=more]")
     assert "Delete copy…" not in _menu(page)
     page.keyboard.press("Escape")
     page.click("[data-panel-close]")
-    page.click(".copyrow[data-c='8']")
-    page.click("[data-act=copymore]")
+    page.click(".copyline[data-c='8'] .cond")
+    page.click("[data-do=more]")
     assert "Delete copy…" in _menu(page)
 
 
 def test_a_redraw_keeps_the_copy_in_view_and_leaves_one_that_is_gone(gallery):
     page = gallery()
-    page.evaluate(OPEN_SHEET, [[LISTED, OWNED], {}])
-    page.click(".copyrow[data-c='8']")
+    page.evaluate(OPEN_MODAL, [[LISTED, OWNED], {}])
+    page.press(".copyline[data-c='8']", "Enter")
     page.evaluate("window.copies.shift(); window.handle.refresh()")
+    expect(page.locator(".rest")).to_have_count(0)
     assert page.locator(".copypanel[data-copy='8']").count() == 1
     page.evaluate("window.copies.length = 0; window.handle.refresh()")
-    assert page.locator(".copypanel").count() == 0
-    assert page.locator(".cardsheet .none").is_visible()
+    expect(page.locator(".copypanel")).to_have_count(0)
 
 
-def test_an_action_from_a_tapped_card_can_redraw_its_sheet(gallery):
+def test_a_two_faced_card_flips(gallery):
     page = gallery()
-    page.evaluate("""copy => {
-        document.body.innerHTML = '<div id="t"><div data-i="0" tabindex="0">A card</div></div>';
-        const card = {name: 'Plain Card', set: 'ISD', set_code: 'isd', cn: '85', rarity: 'common', image_uri: '', type_line: 'Land'};
-        const copies = [];
-        DD.card.sheet.attach(document.getElementById('t'), () => card,
-            {copies: () => copies, act: (name, {sheet}) => { copies.push(copy); sheet.refresh(); }});
-    }""", OWNED)
-    page.press("#t [data-i]", "Enter")
-    page.click(".cardsheet [data-act=add-one]:visible >> nth=0")
-    assert page.locator(".cardsheet .copyrow").count() == 1
-    page.press(".copyrow", "Enter")
-    assert page.locator(".copypanel").is_visible()
-
-
-def test_a_two_faced_card_flips_and_a_wished_card_offers_to_leave_the_wishlist(gallery):
-    page = gallery()
-    page.evaluate("""() => {
-        const card = {name: 'Front // Back', layout: 'transform', set: 'ISD', set_code: 'isd', cn: '1', rarity: 'rare',
-            image_uri: 'https://cards.scryfall.io/normal/front/a.jpg', type_line: 'Creature // Creature',
-            oracle_text: '{G/U/P}: Grow\\n//\\n{T}: Howl'};
-        window.acts = [];
-        DD.card.sheet.open(card, {copies: () => [], act: name => window.acts.push(name),
-            wish: () => ({set_code: 'isd', added_at: '2026-01-02', name: 'Front', notes: 'cheap'})});
-    }""")
+    page.evaluate(OPEN_MODAL, [[], {
+        "name": "Front // Back", "layout": "transform", "image_uri": "https://cards.scryfall.io/normal/front/a.jpg",
+        "type_line": "Creature // Creature", "oracle_text": "{G/U/P}: Grow\n//\n{T}: Howl"}])
     sheet = page.locator(".cardsheet")
     assert sheet.locator(".rules .ms-gup").count() == 1
-    assert "cheap" in sheet.locator(".lists").inner_text()
-    page.click("[data-act=wl-remove]")
     flip = sheet.locator(".flip")
 
     def shows(name, glyph):
@@ -875,7 +853,6 @@ def test_a_two_faced_card_flips_and_a_wished_card_offers_to_leave_the_wishlist(g
     assert sheet.locator(".ctitle h2").inner_text() == "Back"
     assert "/back/" in sheet.locator(".side img").get_attribute("src")
     assert sheet.locator(".rules .ms-tap").count() == 1
-    assert page.evaluate("window.acts") == ["wl-remove"]
     page.click("[data-act=flip]")
     shows("Back", "back")
 
@@ -884,7 +861,7 @@ def test_a_two_faced_card_flips_and_a_wished_card_offers_to_leave_the_wishlist(g
             ({"name": "Twin", "layout": "reversible_card"}, "Twin", "Twin"),
             ({"name": "Own Name", "oracle_name": "Front // Back", "layout": "transform"}, "Own Name", "Back")):
         page.keyboard.press("Escape")
-        page.evaluate("card => DD.card.sheet.open({set: 'ISD', set_code: 'isd', cn: '1', image_uri: '', ...card}, {})", card)
+        page.evaluate(OPEN_MODAL, [[], card])
         shows(back, "back")
         page.click("[data-act=flip]")
         shows(front, "front")
@@ -902,13 +879,11 @@ def test_a_row_of_copies_shows_a_finish_only_when_they_all_share_it(gallery, car
 
 def test_a_price_range_narrows_the_history(gallery):
     page = gallery()
-    page.evaluate("""() => {
-        const card = {name: 'Old Card', set: 'ISD', set_code: 'isd', cn: '1', rarity: 'rare', image_uri: '', type_line: 'Land'};
-        DD.card.sheet.open(card, {copies: () => [], history: () => ({tcgplayer_normal:
-            [['2025-01-01', 1], ['2025-06-01', 2], ['2025-11-01', 3], ['2025-12-01', 4]]})});
-    }""")
+    page.route("**/api/price-history/**", lambda route: route.fulfill(json={"tcgplayer_normal": [
+        {"date": day, "price": n} for n, day in enumerate(("2025-01-01", "2025-06-01", "2025-11-01", "2025-12-01"), 1)]}))
+    page.evaluate(OPEN_MODAL, [[], {}])
     rows = page.locator(".pricebox tbody tr")
-    assert rows.count() == 4
+    expect(rows).to_have_count(4)
     page.click(".cs-range [data-r='3M']")
     assert rows.count() == 2
     assert page.locator(".cs-range [data-r='3M']").get_attribute("aria-pressed") == "true"

@@ -4,7 +4,7 @@ involves:
   - "data rows #vtbody .trow"
   - "card name cells .nm"
   - "card modal overlay .cardsheet"
-  - "Escape closes the card sheet"
+  - "Escape closes the card modal"
 fixture_data: {}
 notes: >
   Navigate to /collection. Wait for data rows in #vtbody. Click a card name

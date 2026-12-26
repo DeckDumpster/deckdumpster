@@ -49,12 +49,12 @@ function containerTermMatches(c, term) {
    render(shown, cards) giving its html.  viewKey/defaultView: the view remembered.
    sorts: the sort options, which order the cards within each group.
    columns: the list view's column keys; ownColumns: the specs of those card-table.js lacks.
-   cardSection(card): what this page adds to a copy's sheet; wireSheet(sheet, id) listens in it.
+   copyState(card): what a copy's row says in the card modal; copyAct(name, card, write) runs a button in it.
    Returns the page's handle: {request, row(), cards(), card(id), load(), openAdd(slot)}. */
 function containerPage({
   kind, form, facts = () => [], views = [], viewKey = `${kind}View`, defaultView = 'list',
   sorts = CARD_SORTS, defaultSort = 'name', columns, ownColumns = {},
-  cardSection = () => '', wireSheet = () => {}, onClick = () => false,
+  copyState = () => `<span class="muted">In this ${kind}</span>`, copyAct = () => {}, onClick = () => false,
 }) {
   const { plural: path, title } = CONTAINER_KINDS[kind];
   const id = Number(location.pathname.split('/')[2]);
@@ -251,7 +251,7 @@ function containerPage({
 
   // The move endpoint takes a copy out of its deck, so say which before it does.
   // `moving` are the records of the copies themselves: the card sheet can move one that is not in this container.
-  function move(moving, targetKind, targetId, done = () => {}) {
+  function move(moving, targetKind, targetId) {
     const ids = moving.map(c => c.id);
     const to = targets().find(t => t.kind === targetKind && t.id === targetId);
     const go = async () => {
@@ -262,7 +262,6 @@ function containerPage({
         draw();
         DD.toast(`Moved ${plural(ids.length, 'card')} to ${to.name}`);
       }
-      done(ok);
     };
     const decked = moving.filter(c => c.deck_id);
     if (!decked.length) return go();
@@ -429,104 +428,32 @@ function containerPage({
     });
   }
 
-  // ── The card sheet ──
+  // ── The card modal: the shared one, with the copies of the card in this container ──
   function openCard(entry, opener) {
-    const setCn = `${encodeURIComponent(entry.set_code)}/${encodeURIComponent(entry.cn)}`;
-    const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(entry.printing_id)}`;
-    const shownCard = { ...entry };
-    let detail, copies = null, sheet;
-    const load = {
-      card: async () => {
-        detail = await request(`/api/card/by-set-cn?set=${encodeURIComponent(entry.set_code)}&cn=${encodeURIComponent(entry.cn)}`);
-        return { ...detail, ...entry };
+    let mine = [entry.id];
+    DD.card.modal(entry, {
+      title: `In ${DD.esc(container.name)}`,
+      pick: entry.id,
+      gone: () => !mine.some(card),
+      copies: all => {
+        const rows = all.filter(c => c[`${kind}_id`] === id).sort((a, b) => (b.id === entry.id) - (a.id === entry.id));
+        mine = rows.map(c => c.id);
+        return rows.map(copy => ({ copy, state: copyState(card(copy.id) || copy) }));
       },
-      copies: async () => {
-        const found = await request(copiesUrl);
-        copies ??= found;   // a write's own read is the newer one
+      action: (copy, row) => (row ? { act: 'take-out', label: 'Take out' } : null),
+      act: (name, copy, button, write) => {
+        if (name !== 'take-out') return copyAct(name, card(copy.id), write);
+        const ids = { collection_ids: [copy.id] }, was = card(copy.id);
+        return write(async () => {
+          await request(`${api}/cards`, 'DELETE', ids);
+          return { said: `Took ${entry.name} out of ${container.name}`,
+            undo: async () => {
+              await request(`${api}/cards`, 'POST', ids);
+              if (was.page != null) await request(`${api}/cards/${copy.id}`, 'PUT', { page: was.page, slot: was.slot });
+            } };
+        });
       },
-      history: async () => DD.card.series(await request(`/api/price-history/${setCn}`)),
-    };
-
-    // After a write from the sheet: the copies as the store now has them, or no sheet
-    // once the copy it was opened on has left.
-    async function after(fn) {
-      await change(fn);
-      copies = await request(copiesUrl);
-      if (!card(entry.id)) sheet.close();
-      else sheet.refresh();
-    }
-    const dispose = (copy, status) => after(() =>
-      request(`/api/collection/${copy.id}/dispose`, 'POST', { new_status: status }));
-    const menuAt = (name, items) => DD.menu(sheet.el.querySelector(`[data-act="${name}"]`), items);
-    const moveMenu = (name, copy) => menuAt(name, targets().map(t => ({
-      label: `${t.name} (${t.kind})`,
-      onSelect: () => move([copy], t.kind, t.id, async ok => {
-        if (!ok) return;
-        copies = await request(copiesUrl);
-        if (!card(entry.id)) sheet.close(); else sheet.refresh();
-      }),
-    })));
-    const addCopy = finish => after(async () => {
-      await request('/api/collection', 'POST', { printing_id: entry.printing_id, finish });
-      DD.toast(`Added a ${finish} copy of ${entry.name}`);
-    });
-    const want = async () => {
-      try {
-        await request('/api/wishlist', 'POST', { name: entry.name, set_code: entry.set_code, collector_number: entry.cn });
-      } catch (e) {
-        DD.toast(e.message);
-        return;
-      }
-      DD.toast(`${entry.name} is on your wishlist`);
-    };
-    const open = url => window.open(url, '_blank', 'noopener');
-
-    function act(name, { copy }) {
-      const owned = () => copies.filter(c => c.status === 'owned');
-      const mark = status => (owned().length === 1 ? dispose(owned()[0], status)
-        : menuAt('sell', owned().map(c => ({ label: `#${c.id} · ${c.finish} · ${c.condition}`, onSelect: () => dispose(c, status) }))));
-      if (name.startsWith('status-')) return dispose(copy, name.slice('status-'.length));
-      const actions = {
-        move1: () => moveMenu('move1', entry),
-        move: () => moveMenu('move', { ...copies.find(c => c.id === copy.id), name: entry.name }),
-        remove1: () => after(() => request(`${api}/cards`, 'DELETE', { collection_ids: [entry.id] })),
-        receive: () => after(() => request(`/api/collection/${copy.id}/receive`, 'POST')),
-        delete: () => confirm(`Delete copy #${copy.id}? This cannot be undone.`)
-          && after(() => request(`/api/collection/${copy.id}?confirm=true`, 'DELETE')),
-        go: () => { location.href = DD.card.copyOf(copies.find(c => c.id === copy.id)).where.href; },
-        'add-one': () => {
-          const finishes = JSON.parse(detail.finishes || '["nonfoil"]');
-          if (finishes.length === 1) return addCopy(finishes[0]);
-          return menuAt('add-one', finishes.map(f => ({ label: f, onSelect: () => addCopy(f) })));
-        },
-        'want-one': want,
-        want,
-        tcg: () => open(DD.ctable.sfUrl(shownCard)),
-        ck: () => open(DD.ctable.ckUrl(shownCard)),
-        cksell: () => open(`https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bsearch%5D=mtg_advanced&filter%5Bname%5D=${encodeURIComponent(entry.name)}`),
-        tcglist: () => open(DD.ctable.sfUrl(shownCard)),
-        marklisted: () => mark('listed'),
-        marksold: () => mark('sold'),
-      };
-      // Editing a copy, changing its printing and re-reading its photo are the card page's.
-      const run = actions[name] || (() => { location.href = `/card/${setCn}`; });
-      return run();
-    }
-
-    sheet = DD.card.sheet.open(shownCard, {
-      copies: () => copies?.map(DD.card.copyOf) ?? null,
-      load,
-      flavor: () => [shownCard.flavor_text],
-      extra: () => {
-        const now = card(entry.id);
-        if (!now) return '';
-        return `<section class="sect incontainer"><div class="sect-head"><h2>In this ${kind}</h2></div>${cardSection(now)}
-          <div class="row"><button type="button" class="btn" data-act="move1">Move to…</button>
-          <button type="button" class="btn btn-danger" data-act="remove1">Remove from ${kind}</button></div></section>`;
-      },
-      act,
-    }, { opener });
-    wireSheet(sheet, entry.id, copy => after(copy));
+    }, { opener, changed: load });
   }
 
   // ── Menus and controls ──

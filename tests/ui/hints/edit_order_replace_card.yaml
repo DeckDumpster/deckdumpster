@@ -1,6 +1,6 @@
 start_page: /orders/1
 involves:
-  - '"Another printing" button (.sheet [data-act="replace"])'
+  - 'its copy (.copyline .cond), then ⋯ (.copypanel [data-do="more"]) and "Replace with another card…"'
   - 'search field (.sheet input[name="q"])'
   - 'results dropdown (#search-dropdown .ac-item)'
   - 'picking a result replaces the copy and closes the sheets'
@@ -8,5 +8,5 @@ fixture_data:
   original_card: "Witness Protection"
   search_query: "Beast-Kin Ranger"
 notes: >
-  Open the Witness Protection row, press Another printing, type the query,
+  Open the Witness Protection row, choose Replace with another card, type the query,
   click the first result, and verify the old name is gone.

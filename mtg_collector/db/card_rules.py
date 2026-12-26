@@ -30,12 +30,9 @@ def card_rules(conn, printing_ids) -> dict[str, dict]:
     ``face1_`` ones the back face's, each absent when that face has none. ``min_rarity`` is the
     lowest rarity of any printing of the card in the catalog. ``faces`` is there for a card
     that prints two spells on one face: each part's name, cost, type and text, in printed order.
-    ``flavor_text`` is the
-    printing's own, as stored (a double-faced card's is its first face's), or None.
-    One statement binding one
-    parameter per id: callers pass at most a page (1000).
+    ``flavor_text`` is the printing's own, as stored (a double-faced card's is its first
+    face's), or None. One statement, with one parameter however many ids there are.
     """
-    ids = list(printing_ids)
     rows = conn.execute(
         f"""
         SELECT p.printing_id, {", ".join(f"p.{stat}" for stat in _STATS)},
@@ -46,9 +43,9 @@ def card_rules(conn, printing_ids) -> dict[str, dict]:
                 ORDER BY {_RANK} LIMIT 1) AS min_rarity
         FROM printings p
         JOIN cards card ON p.oracle_id = card.oracle_id
-        WHERE p.printing_id IN ({",".join("?" * len(ids))})
+        WHERE p.printing_id IN (SELECT value FROM json_each(?))
         """,
-        ids,
+        (json.dumps(list(printing_ids)),),
     ).fetchall()
     found = {}
     for row in rows:
@@ -67,6 +64,15 @@ def card_rules(conn, printing_ids) -> dict[str, dict]:
                 for face in json.loads(row["raw_json"])["card_faces"]]
         found[row["printing_id"]] = rules
     return found
+
+
+def with_rules(conn, cards: list[dict]) -> list[dict]:
+    """These rows of a page's card list, each with its printing's ``card_rules``, so that the
+    card modal opens on all the card says."""
+    rules = card_rules(conn, {card["printing_id"] for card in cards})
+    for card in cards:
+        card.update(rules[card["printing_id"]])
+    return cards
 
 
 def card_texts(conn, oracle_ids) -> dict[str, str]:

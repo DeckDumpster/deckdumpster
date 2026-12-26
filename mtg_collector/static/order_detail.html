@@ -59,11 +59,6 @@
 .form .field, .form .select { width: 100%; }
 /* In a sheet the dropdown takes its place in the flow, so the sheet cannot clip it. */
 .form .card-entry .ac-dropdown { position: static; }
-.copyed { display: grid; gap: var(--space-2); }
-.copyed .line { display: grid; grid-template-columns: 1fr 1fr 96px; gap: var(--space-2); align-items: end; }
-.copyed .line label { min-width: 0; }
-.copyed .line .field, .copyed .line .select { width: 100%; }
-.copyed .acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 @media (max-width: 599px) { #view .view-name { display: none; } }
 </style>
 </head>
@@ -83,6 +78,8 @@
 <script src="/static/components.js"></script>
 <script src="/static/copy-status.js"></script>
 <script src="/static/card-parts.js"></script>
+<script src="/static/copy-actions.js"></script>
+<script src="/static/card-modal.js"></script>
 <script src="/static/card-table.js"></script>
 <script src="/static/card-entry.js"></script>
 <script src="/static/order-delivery.js"></script>
@@ -429,9 +426,9 @@ function openAdd() {
   });
 }
 
-// Today's Replace: the copy takes the printing chosen.
+// The copy becomes one of the printing chosen, of this card or another.
 function openReplace(copyId, done) {
-  const sheet = formSheet('Another printing', `${CARD_FIELD}<div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button></div>`, () => {});
+  const sheet = formSheet('Replace with another card', `${CARD_FIELD}<div class="foot"><button type="button" class="btn btn-ghost" data-close>Cancel</button></div>`, () => {});
   printingField(sheet.el.querySelector('[name=q]'), async card => {
     sheet.close();
     await done(() => request(`/api/collection/${copyId}`, 'PUT', {printing_id: card.printing_id}));
@@ -464,121 +461,26 @@ async function copyList() {
   });
 }
 
-// ── A copy's card sheet ────────────────────────────────────
-
-function onThisOrder(row) {
-  return `<section class="sect"><div class="sect-head"><h2>On this order</h2><span class="stats">copy ${row.id}</span></div><div class="copyed">
-    <div class="line"><label><span class="label">Condition</span><select class="select" data-ed="condition">${Object.keys(COND).map(k => opt(k, k, k === row.condition)).join('')}</select></label>
-      <label><span class="label">Finish</span><select class="select" data-ed="finish">${Object.entries(FIN).map(([k, l]) => opt(k, l, k === row.finish)).join('')}</select></label>
-      <label><span class="label">Paid</span><input class="field num" type="number" step="any" data-ed="purchase_price" value="${esc(row.purchase_price ?? '')}"></label></div>
-    <div class="acts">${row.status === 'ordered' ? '<button type="button" class="btn" data-act="recv1">Mark arrived</button>' : ''}<button type="button" class="btn" data-act="replace">Another printing…</button><button type="button" class="btn btn-danger" data-act="remove">Remove from order…</button></div></div></section>`;
-}
-
+// ── The card modal: the shared one, with the copies on this order ──
 function openCard(row, opener) {
-  const setCn = `${encodeURIComponent(row.set_code)}/${encodeURIComponent(row.cn)}`;
-  const copiesUrl = `/api/collection/copies?printing_id=${encodeURIComponent(row.printing_id)}`;
-  const card = {...row};
-  const onOrder = () => ROWS.find(c => c.id === row.id);
-  let detail, copies = null, sheet;
-  const load = {
-    card: async () => {
-      detail = await request(`/api/card/by-set-cn?set=${encodeURIComponent(row.set_code)}&cn=${encodeURIComponent(row.cn)}`);
-      // A write while this was read has already put the row's newer fields on the card.
-      return {...detail, ...card};
+  // A copy given another card has left this one's modal, though it is still on the order.
+  let mine = [row.id];
+  DD.card.modal(row, {
+    title: `On ${esc(O.seller_name ? `${O.seller_name}’s order` : `Order #${O.id}`)}`,
+    pick: row.id,
+    gone: () => !ROWS.some(c => mine.includes(c.id) && c.name === row.name),
+    copies: all => {
+      const here = all.filter(c => c.order_id === orderId).sort((a, b) => (b.id === row.id) - (a.id === row.id));
+      mine = here.map(c => c.id);
+      return here.map(copy => (copy.status === 'ordered' ? {copy, state: 'On order', tone: 'ordered'} : {copy, state: 'Arrived'}));
     },
-    copies: async () => {
-      const found = await request(copiesUrl);
-      copies ??= found;   // a write's own read is the newer one
-    },
-    history: async () => DD.card.series(await request(`/api/price-history/${setCn}`)),
-  };
-
-  // A write, then the page and the sheet as the store now has them. The sheet leaves
-  // with its copy: removed, or now another printing.
-  async function after(write) {
-    await attempt(write);
-    await attempt(async () => {
-      await loadCards();
-      copies = await request(copiesUrl);
-    });
-    const now = onOrder();
-    if (!now || now.printing_id !== row.printing_id) { sheet.close(); return; }
-    Object.assign(card, now);
-    sheet.refresh();
-  }
-  const receive = id => ROWS.some(c => c.id === id)
-    ? request(`/api/orders/${orderId}/receive`, 'POST', {card_ids: [id]})
-    : request(`/api/collection/${id}/receive`, 'POST');
-  const remove = (id, question) => {
-    if (!confirm(question)) return;
-    after(() => request(`/api/collection/${id}?confirm=true`, 'DELETE'));
-  };
-  const dispose = (id, status) => after(() => request(`/api/collection/${id}/dispose`, 'POST', {new_status: status}));
-  const menuAt = (name, items) => DD.menu(sheet.el.querySelector(`[data-act="${name}"]`), items);
-  const addCopy = finish => after(async () => {
-    await request('/api/collection', 'POST', {printing_id: row.printing_id, finish});
-    DD.toast(`Added a ${finish} copy of ${row.name}`);
-  });
-  const open = url => window.open(url, '_blank', 'noopener');
-
-  function act(name, {copy}) {
-    if (name.startsWith('status-')) return dispose(copy.id, name.slice('status-'.length));
-    const owned = () => copies.filter(c => c.status === 'owned');
-    const mark = status => (owned().length === 1 ? dispose(owned()[0].id, status)
-      : menuAt('sell', owned().map(c => ({label: `#${c.id} · ${c.finish} · ${c.condition}`, onSelect: () => dispose(c.id, status)}))));
-    const actions = {
-      recv1: () => after(async () => {
-        await receive(row.id);
-        DD.toast(`${row.name} arrived`);
-      }).then(() => sheet.close()),
-      receive: () => after(() => receive(copy.id)),
-      replace: () => openReplace(row.id, after),
-      printing: () => openReplace(copy.id, after),
-      remove: () => remove(row.id, 'Remove this card from the order?'),
-      delete: () => remove(copy.id, `Delete copy #${copy.id}? This cannot be undone.`),
-      go: () => {
-        location.href = DD.card.copyOf(copies.find(c => c.id === copy.id)).where.href;
-      },
-      'add-one': () => {
-        const finishes = JSON.parse(detail.finishes || '["nonfoil"]');
-        if (finishes.length === 1) return addCopy(finishes[0]);
-        return menuAt('add-one', finishes.map(f => ({label: f, onSelect: () => addCopy(f)})));
-      },
-      'want-one': () => attempt(async () => {
-        await request('/api/wishlist', 'POST', {name: row.name, set_code: row.set_code, collector_number: row.cn});
-        DD.toast(`${row.name} is on your wishlist`);
-      }),
-      want: () => actions['want-one'](),
-      tcg: () => open(ctl.sfUrl(card)),
-      ck: () => open(ctl.ckUrl(card)),
-      cksell: () => open(`https://www.cardkingdom.com/purchasing/mtg_singles?filter%5Bsearch%5D=mtg_advanced&filter%5Bname%5D=${encodeURIComponent(row.name)}`),
-      tcglist: () => open(ctl.sfUrl(card)),
-      marklisted: () => mark('listed'),
-      marksold: () => mark('sold'),
-    };
-    // Moving a copy, editing it and re-reading its photo are the card page's.
-    const run = actions[name] || (() => { location.href = `/card/${setCn}`; });
-    return run();
-  }
-
-  sheet = DD.card.sheet.open(card, {
-    copies: () => copies?.map(DD.card.copyOf) ?? null,
-    load,
-    flavor: () => [card.flavor_text],
-    extra: () => (onOrder() ? onThisOrder(onOrder()) : ''),
-    act,
-  }, {opener});
-  // A copy's fields save as they change.
-  sheet.el.addEventListener('change', e => {
-    const field = e.target.closest('[data-ed]');
-    if (!field) return;
-    const name = field.dataset.ed;
-    const value = name !== 'purchase_price' ? field.value : field.value === '' ? null : Number(field.value);
-    after(async () => {
-      await request(`/api/collection/${row.id}`, 'PUT', {[name]: value});
-      DD.toast('Saved');
-    });
-  });
+    action: (copy, line) => (line && copy.status === 'ordered' ? {act: 'arrived', label: 'Mark arrived', primary: true} : null),
+    menu: (copy, write) => (copy.order_id === orderId ? [{label: 'Replace with another card…', onSelect: () => openReplace(copy.id, write)}] : []),
+    act: (name, copy, button, write) => write(async () => {
+      await request(`/api/orders/${orderId}/receive`, 'POST', {card_ids: [copy.id]});
+      return {said: `${row.name} arrived`};
+    }),
+  }, {opener, changed: loadCards});
 }
 
 // ── Wiring ─────────────────────────────────────────────────

@@ -9,12 +9,12 @@ def steps(harness):
     # start_page: /card/blb/124
     harness.wait_for_text("Artist's Talent")
     harness.click_by_selector("#add")
-    harness.wait_for_visible(".add-collection-form")
+    harness.wait_for_visible(".sheet-form")
     # The printing has two finishes, so one has to be chosen.
-    harness.select_by_label("#add-finish", "Nonfoil")
-    harness.fill_by_selector("#add-price", "3.50")
-    harness.fill_by_selector("#add-source", "LGS")
-    harness.click_by_selector("#add-confirm-btn")
-    harness.wait_for_hidden(".add-collection-form")
+    harness.select_by_label(".sheet-form [name='finish']", "Non-foil")
+    harness.fill_by_selector(".sheet-form [name='price']", "3.50")
+    harness.fill_by_selector(".sheet-form [name='source']", "LGS")
+    harness.click_by_selector(".sheet-form button[type=submit]")
+    harness.wait_for_hidden(".sheet-form")
     harness.wait_for_visible(".copyrow")
     harness.screenshot("final_state")

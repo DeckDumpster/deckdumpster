@@ -543,7 +543,6 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .cardsheet > .ctitlebox { grid-area: title; }
 .cardsheet > .main { grid-area: main; min-width: 0; }
 .cardsheet .side { grid-area: side; align-self: start; }
-.cardsheet .copyrow { padding-left: var(--space-3); }
 .cardsheet .side .flip { margin-top: var(--space-2); width: 100%; }
 /* The flip button, in the sheet and on the card page: a long name is cut, the symbol never is. */
 .flip { padding: 0 var(--space-1); }
@@ -590,8 +589,6 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
   background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); color: var(--text-muted); }
 .sect .none .btn, .oracle .none .btn { margin-left: auto; }
 .oracle .none { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); color: var(--text-muted); }
-.cardsheet .extra { display: contents; }
-.sect .none.prices { min-height: 246px; }
 .rows { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .lists .lrow { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--space-3); align-items: center; min-height: var(--tap); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); }
 .lists .lrow:first-child { border-top: 0; }
@@ -601,7 +598,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
   margin: var(--space-6) 0 calc(-1 * var(--space-6)); padding: var(--space-3) 0 var(--space-4); border-top: 1px solid var(--border); background: var(--surface); }
 /* One copy of a printing: condition (✦ after it when foil), the day it landed, status, where it
    sits. Location is the one flexible column. The indent lines the columns up under a printing's
-   header on the card page; the card sheet shows one printing and has none. */
+   header on the card page. */
 .rows { container: rows / inline-size; }
 .copyrow { display: grid; grid-template-columns: 32px 84px 64px minmax(0, 1fr); align-items: center; gap: var(--space-3);
   min-height: var(--tap); padding: 0 var(--space-3) 0 calc(var(--space-3) + 32px + var(--space-3)); border-top: 1px solid var(--border); cursor: pointer; }
@@ -620,8 +617,15 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .copypanel .ph { display: flex; align-items: center; justify-content: space-between; font-variant: small-caps; letter-spacing: .04em; }
 .copypanel .pfacts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; }
 .copypanel .pfacts dd { margin: 0; overflow-wrap: anywhere; }
+.copypanel .pfacts [data-edit] { width: 100%; min-width: 0; }
+.sheet-form { display: grid; gap: var(--space-3); }
+.sheet-form h2, .sheet-form .foot { margin: 0; }
+.sheet-form label { display: grid; min-width: 0; }
+.sheet-form .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.sheet-form .two > * > .field, .sheet-form .two > * > .select { width: 100%; min-width: 0; }
+.wishline { margin: var(--space-3) 0 0; font-size: var(--text-sm); }
 .copypanel a { color: inherit; text-decoration: underline; text-decoration-color: var(--border); }
-.copypanel .foot { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.copypanel .foot, .sheet .copypanel .foot { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-2); margin-top: var(--space-3); }
 .copypanel .history { margin-top: var(--space-3); }
 .copypanel .history div { padding: var(--space-1) 0; border-top: 1px solid var(--border); }
 .copypanel .history .date { margin-right: var(--space-2); }
@@ -651,6 +655,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 /* What can be changed about the card in the place it was opened from. */
 .placebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3); background: var(--surface-2); color: var(--text-muted); font-size: var(--text-sm); }
 .placebar .push { margin-left: auto; }
+.placebar .err { color: var(--danger); }
 .placebar > span { display: inline-flex; align-items: center; gap: var(--space-2); }
 .placebar .stepper span { min-width: 3ch; color: var(--text); }
 .placebar + [role="grid"] .copyline:first-child { border-top: 1px solid var(--border); }

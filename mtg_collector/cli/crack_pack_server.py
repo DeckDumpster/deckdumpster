@@ -21,7 +21,7 @@ from mtg_collector.access import multitenant_enabled
 from mtg_collector.cli.page_routes import PageRoute, match_page_route
 from mtg_collector.db.browse_cards import attach_browse_fields
 from mtg_collector.db.card_entry import owned_copies, shown_printing
-from mtg_collector.db.card_rules import card_rules
+from mtg_collector.db.card_rules import card_rules, with_rules
 from mtg_collector.db.connection import get_db_path, open_catalog_connection, open_connection
 from mtg_collector.db.enrich import (
     CK_PRICE_SQL,
@@ -4733,7 +4733,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         init_db(conn)
         repo = OrderRepository(conn)
-        cards = repo.get_order_cards(order_id)
+        cards = with_rules(conn, repo.get_order_cards(order_id))
         conn.close()
         self._send_json(cards)
 
@@ -5000,7 +5000,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             conn.close()
             self._send_json({"error": "Batch not found"}, 404)
             return
-        cards = repo.get_cards(batch_id)
+        cards = with_rules(conn, repo.get_cards(batch_id))
         for card in cards:
             # As the deck, binder and box card lists send them: prices as strings.
             card["tcg_price"] = None if card["tcg_price"] is None else str(card["tcg_price"])
@@ -5566,7 +5566,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         from mtg_collector.db.models import DeckRepository
         repo = DeckRepository(conn)
         zone = params.get("zone", [None])[0]
-        cards = self._finish_deck_cards(repo.get_cards_for_state(deck_id, zone=zone))
+        cards = self._finish_deck_cards(with_rules(conn, repo.get_cards_for_state(deck_id, zone=zone)))
         conn.close()
         self._send_json(cards)
 
@@ -6302,6 +6302,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             svc = DeckBuilderService(conn)
             result = (svc.build_view(deck_id) if what == "build"
                       else svc.owned_by_name(deck_id, params.get("q", [""])[0].strip()))
+            if what == "build":
+                with_rules(conn, result["lines"] + ([result["commander"]] if result["commander"] else []))
         except ValueError as e:
             self._send_json({"error": str(e)}, 404)
             return
@@ -6691,7 +6693,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn = self._get_conn()
         from mtg_collector.db.models import BinderRepository
         repo = BinderRepository(conn)
-        cards = self._finish_deck_cards(repo.get_cards(binder_id))
+        cards = self._finish_deck_cards(with_rules(conn, repo.get_cards(binder_id)))
         conn.close()
         self._send_json(cards)
 
@@ -6809,7 +6811,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 return 200, {"ok": True}
             return not_allowed
         if method == "GET" and rest == ("cards",):
-            return 200, CrackPackHandler._finish_deck_cards(repo.get_cards(bid))
+            return 200, CrackPackHandler._finish_deck_cards(with_rules(repo.conn, repo.get_cards(bid)))
         if method not in ("POST", "DELETE") or (method == "DELETE" and rest != ("cards",)):
             return not_allowed
         ids = body.get("collection_ids")

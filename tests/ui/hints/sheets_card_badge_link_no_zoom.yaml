@@ -2,7 +2,7 @@ start_page: "/sheets#set=blb&product=play"
 involves:
   - "card tiles .sheet section .bt"
   - "the tile's one price, a link .bt a.pr (target=_blank)"
-  - "card sheet .cardsheet (absent unless the art is tapped)"
+  - "card modal .cardsheet (absent unless the art is tapped)"
   - "sheet headers .sec[data-sheet] > button"
 fixture_data:
   set: "blb"

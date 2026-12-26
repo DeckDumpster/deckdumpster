@@ -1,11 +1,11 @@
 start_page: /orders/1
 involves:
-  - 'a card row (.trow[data-i]) opens the card sheet'
-  - '"Remove from order" button (.sheet [data-act="remove"])'
-  - 'browser confirm() dialog is auto-accepted'
+  - 'a card row (.trow[data-i]) opens the card modal'
+  - 'its copy (.copyline .cond), then ⋯ (.copypanel [data-do="more"]) and "Delete copy…"'
+  - 'the sheet that asks (.sheet-form), with its Delete button'
 fixture_data:
   initial_card_count: 5
   expected_card_count_after: 4
 notes: >
-  Verify "5 cards", open the first row, press Remove from order, and wait
+  Verify "5 cards", open the first row, delete its copy, and wait
   for "4 cards".

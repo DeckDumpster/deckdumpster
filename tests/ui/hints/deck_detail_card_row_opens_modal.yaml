@@ -8,5 +8,5 @@ fixture_data:
   card_name: "Beast-Kin Ranger"
   card_type: "Creature"
 notes: >
-  Tapping a card in the deck's list opens the shared card sheet with the
+  Tapping a card in the deck's list opens the shared card modal with the
   card's details and an In this deck section; Escape closes it.

@@ -18,13 +18,13 @@ def steps(harness):
     harness.click_by_text("Unstoppable Slasher")
     # Wait for the card modal to open with copies loaded
     harness.wait_for_visible(".cardsheet")
-    harness.wait_for_visible(".copyrow", timeout=5_000)
+    harness.wait_for_visible(".copyline[data-c]", timeout=5_000)
     # Verify 2 copies are shown initially
-    harness.assert_element_count(".copyrow", 2)
+    harness.assert_element_count(".copyline[data-c]", 2)
     harness.screenshot("modal_with_two_copies")
     # Click "Change" on the first copy to open the printing picker
-    harness.click_by_selector(".copyrow .cond >> nth=0")
-    harness.click_by_selector(".copypanel [data-act='copymore']")
+    harness.click_by_selector(".copyline .cond >> nth=0")
+    harness.click_by_selector(".copypanel [data-do='more']")
     harness.click_by_text("Change printing")
     harness.wait_for_visible(".printings")
     # The printing the copy has now is marked
@@ -34,5 +34,5 @@ def steps(harness):
     harness.click_by_selector('.printings [data-printing][aria-current="false"] >> nth=0')
     # After changing, the modal refreshes — only 1 copy remains
     harness.wait_for_hidden(".printings")
-    harness.assert_element_count(".copyrow", 1)
+    harness.assert_element_count(".copyline[data-c]", 1)
     harness.screenshot("final_state")

@@ -1,7 +1,7 @@
 start_page: "/sheets#set=blb&product=play"
 involves:
   - "card art .sec[data-sheet='common'] .bt .art"
-  - "card sheet .cardsheet, closed by Escape"
+  - "card modal .cardsheet, closed by Escape"
   - "add steppers in the sheet, [data-step]"
   - "sheet headers .sec[data-sheet] > button"
 fixture_data:

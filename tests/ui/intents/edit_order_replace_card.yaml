@@ -5,6 +5,6 @@
 #   pull_requests: []
 
 description: >
-  On an order page I open a card, choose "Another printing", search for a
-  different card and pick it. The list refreshes: the old card is gone and
+  On an order page I open a card, choose "Replace with another card" on its copy, search
+  for a different card and pick it. The list refreshes: the old card is gone and
   the one I picked is in its place.
