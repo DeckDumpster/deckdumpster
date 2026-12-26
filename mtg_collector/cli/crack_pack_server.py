@@ -22,6 +22,7 @@ from mtg_collector.cli.page_routes import PageRoute, match_page_route
 from mtg_collector.db.browse_cards import attach_browse_fields
 from mtg_collector.db.card_entry import owned_copies, shown_printing
 from mtg_collector.db.card_rules import card_rules
+from mtg_collector.db.mtgjson_faces import front_face_bulk_sql
 from mtg_collector.db.connection import get_db_path, open_catalog_connection, open_connection
 from mtg_collector.db.enrich import (
     CK_PRICE_SQL,
@@ -47,7 +48,7 @@ from mtg_collector.http_cache import (
 )
 from mtg_collector.search.keywords import load_keywords
 from mtg_collector.services import ingest
-from mtg_collector.services.pack_generator import PackGenerator, UnknownSheet, ck_url_for
+from mtg_collector.services.pack_generator import PackGenerator, UnknownSheet, ck_url_of
 from mtg_collector.services.sealed import JUMPSTART_TYPES
 from mtg_collector.static_assets import hasher_for
 from mtg_collector.tenancy import current_tenant
@@ -55,15 +56,6 @@ from mtg_collector.tenancy import images as image_store
 from mtg_collector.tenancy import paths as tenant_paths
 from mtg_collector.tenancy.connection import require_tenant, tenant_connection, tenant_db_path
 from mtg_collector.tenancy.fairpool import FairPool
-
-
-def _latest_price(conn, set_code: str, collector_number: str, source: str, price_type: str) -> str | None:
-    """Look up a single price from the latest_prices view."""
-    row = conn.execute(
-        "SELECT price FROM latest_prices WHERE set_code = ? AND collector_number = ? AND source = ? AND price_type = ?",
-        (set_code.lower(), collector_number, source, price_type),
-    ).fetchone()
-    return str(row[0]) if row else None
 
 
 def price_history(conn, set_code: str, collector_number: str) -> dict[str, list]:
@@ -88,7 +80,14 @@ def price_history(conn, set_code: str, collector_number: str) -> dict[str, list]
 
 def card_detail(conn, printing_id: str) -> dict | None:
     """Full card data for one printing: what /api/card and the MCP get_card serve."""
-    row = conn.execute(
+    return card_details(conn, [printing_id]).get(printing_id)
+
+
+def card_details(conn, printing_ids: list[str]) -> dict[str, dict]:
+    """``card_detail`` of each of these that is a printing, in the same few statements
+    however many there are."""
+    wanted = (json.dumps(printing_ids),)
+    rows = conn.execute(
         """
         SELECT
             card.oracle_id, card.name, card.type_line, card.mana_cost, card.cmc,
@@ -104,14 +103,29 @@ def card_detail(conn, printing_id: str) -> dict | None:
         FROM printings p
         JOIN cards card ON p.oracle_id = card.oracle_id
         JOIN sets s ON p.set_code = s.set_code
-        WHERE p.printing_id = ?
+        WHERE p.printing_id IN (SELECT value FROM json_each(?))
         """,
-        (printing_id,),
-    ).fetchone()
+        wanted,
+    ).fetchall()
+    ids = [row["printing_id"] for row in rows]
+    rules = card_rules(conn, ids)
+    prices = {
+        (r["printing_id"], r["source"], r["price_type"]): str(r["price"])
+        for r in conn.execute(
+            """SELECT p.printing_id, lp.source, lp.price_type, lp.price
+                 FROM json_each(?) want
+                CROSS JOIN printings p ON p.printing_id = want.value
+                CROSS JOIN latest_prices lp ON lp.set_code = lower(p.set_code)
+                                           AND lp.collector_number = p.collector_number""", wanted)
+    }
+    urls = {
+        r["printing_id"]: r for r in conn.execute(
+            front_face_bulk_sql("mp.printing_id, mp.ck_url, mp.ck_url_foil", "SELECT value FROM json_each(?)"), wanted)
+    }
+    return {row["printing_id"]: _card_detail(row, rules[row["printing_id"]], prices, urls.get(row["printing_id"])) for row in rows}
 
-    if not row:
-        return None
 
+def _card_detail(row, rules: dict, prices: dict, url) -> dict:
     mana_cost = row["mana_cost"]
     if not mana_cost:
         face0 = row["face0_mana"] or ""
@@ -142,18 +156,17 @@ def card_detail(conn, printing_id: str) -> dict | None:
         "promo_types": row["promo_types"],
         "finishes": row["finishes"],
         "layout": row["layout"] or "normal",
-        **card_rules(conn, [printing_id])[printing_id],
+        **rules,
     }
 
-    # Prices from SQLite
-    sc = row["set_code"].lower()
-    cn = row["collector_number"]
+    printing_id = row["printing_id"]
     finishes = json.loads(row["finishes"]) if row["finishes"] else []
     foil_only = "nonfoil" not in finishes
     price_type = "foil" if foil_only else "normal"
-    result["ck_price"] = _latest_price(conn, sc, cn, "cardkingdom", f"buylist_{price_type}") or _latest_price(conn, sc, cn, "cardkingdom", price_type)
-    result["tcg_price"] = _latest_price(conn, sc, cn, "tcgplayer", price_type)
-    result["ck_url"] = ck_url_for(conn, printing_id, foil_only)
+    result["ck_price"] = (prices.get((printing_id, "cardkingdom", f"buylist_{price_type}"))
+                          or prices.get((printing_id, "cardkingdom", price_type)))
+    result["tcg_price"] = prices.get((printing_id, "tcgplayer", price_type))
+    result["ck_url"] = ck_url_of(url, foil_only)
     return result
 
 
@@ -179,9 +192,8 @@ def cube_page(repo, cube_id: int) -> dict:
             WHERE c.status IN ('owned', 'ordered', 'listed')
             ORDER BY 1""",
         (json.dumps(shown), json.dumps(cards)))]
-    copies = CollectionRepository(repo.conn)
-    return {**cube, "printings": [
-        {**card_detail(repo.conn, i), "copies": copies.get_copies(i)} for i in ids]}
+    cards, copies = card_details(repo.conn, ids), CollectionRepository(repo.conn).copies_by_printing(ids)
+    return {**cube, "printings": [{**cards[i], "copies": copies[i]} for i in ids]}
 
 
 class DeckCreateRefused(ValueError):

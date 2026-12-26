@@ -74,7 +74,7 @@ def printings_of(conn, oracle_id: str) -> list[dict]:
             (oracle_id,),
         )
     }
-    repo = CollectionRepository(conn)
+    copies = CollectionRepository(conn).copies_by_printing(list(held))
     printings = []
     for row in rows:
         printing = dict(row)
@@ -83,7 +83,7 @@ def printings_of(conn, oracle_id: str) -> list[dict]:
         printing["promo"] = bool(printing["promo"])
         printing["copies"] = [
             {**copy, "value": values[copy["id"]]}
-            for copy in (repo.get_copies(row["printing_id"]) if row["printing_id"] in held else [])
+            for copy in copies.get(row["printing_id"], [])
         ]
         printings.append(printing)
     return printings
