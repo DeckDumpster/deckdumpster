@@ -96,16 +96,16 @@ def register(subparsers):
     s = sub.add_parser("generate-master-key", help="Print a new master key for tenant secrets")
     s.set_defaults(func=lambda a: print(keycrypt.generate_master_key()))
 
-    ident = sub.add_parser("identity", help="Bind verified emails to tenants")
+    ident = sub.add_parser("identity", help="Invite people to tenants by verified email")
     isub = ident.add_subparsers(dest="identity_command", metavar="<subcommand>")
-    s = isub.add_parser("add", help="Bind an email to a tenant")
+    s = isub.add_parser("add", help="Invite an email; the first account to sign in with it keeps the tenant")
     s.add_argument("handle")
     s.add_argument("email")
     s.set_defaults(func=run_identity_add)
-    s = isub.add_parser("list", help="List active bindings")
+    s = isub.add_parser("list", help="List active invitations and who signs in with each")
     s.add_argument("handle", nargs="?")
     s.set_defaults(func=run_identity_list)
-    s = isub.add_parser("remove", help="Unbind an email")
+    s = isub.add_parser("remove", help="Withdraw an invitation, and the access of the account that claimed it")
     s.add_argument("email")
     s.set_defaults(func=run_identity_remove)
     ident.set_defaults(func=lambda a: ident.print_help())
@@ -374,7 +374,8 @@ def _identity_add(conn, args):
 
 def _identity_list(conn, args):
     for r in registry.list_identities(conn, args.handle):
-        print(f"{r['email']:<40}{r['handle']:<34}{r['database_id']}")
+        account = f"signs in as {r['account_email']}" if r["claimed"] else "not signed in yet"
+        print(f"{r['email']:<40}{r['handle']:<34}{r['database_id']}  {account}")
 
 
 def _identity_remove(conn, args):

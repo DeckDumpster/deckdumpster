@@ -3,9 +3,9 @@
 ## Tenants (registry and `mtg tenant`)
 
 `$MTGC_HOME/registry.sqlite` (`db/registry.py`) is the control plane: `user` (handle ->
-opaque ULID `database_id`, `retired_at`, `purged_at`), `user_identity` (email -> database_id),
+opaque ULID `database_id`, `retired_at`, `purged_at`), `user_identity` (invited email, and the account that claimed it -> database_id),
 `tenant_key` (encrypted). Rules are schema CHECKs and partial unique indexes (one active
-handle; one active tenant per email; purge only after detach), not just function checks.
+handle; one active tenant per email and per account; purge only after detach), not just function checks.
 `mtg_collector/tenancy/paths.py` is the **only** constructor of tenant paths and takes a
 database_id, never a handle; it refuses lowercase or malformed ULIDs. A re-created handle
 gets a new ULID, so it can never reach the old files or replica. `mtg tenant
@@ -14,8 +14,17 @@ create|list|rename|detach|reattach|purge|adopt|migrate|set-key|identity` is the 
 encrypted under `MTGC_MASTER_KEY` / `MTGC_MASTER_KEY_FILE` (`tenancy/keycrypt.py`, stdlib
 only), bound to the database_id. Serving is opt-in: `MTGC_MULTITENANT=1` (which needs
 `MTGC_HTTP_PORT`, the loopback origin behind Cloudflare Access) resolves each request's verified
-identity to a tenant through the registry (401 bad/absent JWT, 403 unbound email, nothing is
-provisioned on lookup). Unset, the one configured tenant serves everything, as before.
+identity to a tenant through the registry (401 bad/absent JWT, 403 unbound, no tenant is
+created on lookup). Unset, the one configured tenant serves everything, as before.
+
+**The account decides, not its email.** `mtg tenant identity add <handle> <email>` is an
+invitation. The first Pocket ID account to arrive with that email claims it
+(`registry.resolve_account`), and from then on its `(issuer, sub)` opens the tenant, so people
+may change their email in Pocket ID freely. An email never opens a claimed invitation, and an
+account that has a tenant never claims another, so taking over an address opens nothing. An
+Access JWT names only an email, so it opens only an unclaimed one. Someone whose Pocket ID
+account was deleted and made again is a new account: `identity remove` the address, then
+`identity add` it. `identity list` shows the invited email and the one the account uses now.
 
 ## Bring-your-own-key OCR
 
@@ -36,10 +45,10 @@ and validates access tokens, following `dumpster-kit-mcp-auth`; `OidcMiddleware`
 a bearer counts. `/mcp` is judged by the token alone (never the cookie, never a redirect,
 always `no-store`), `/api/*` is when it presents a bearer, and pages stay cookie-only. The
 resource URL is the one accepted audience. The middleware alone writes
-`scope["mtgc.bearer_user"]`, and `MultiTenantResolver` binds its email through the registry
-like a session's. Pocket ID access tokens carry only `sub`, and userinfo refuses a
+`scope["mtgc.bearer_user"]`, and `MultiTenantResolver` binds it through the registry
+like a session. Pocket ID access tokens carry only `sub`, and userinfo refuses a
 resource-audienced token (never call it), so a website sign-in records `(issuer, sub) -> email`
-in the registry's `subject_binding` and a bearer is named from that. An unlearned subject is a
+in the registry's `subject_binding` and a bearer is named from that; its `sub` opens the tenant. An unlearned subject is a
 403 `unknown_subject` telling the person to sign in once at `/auth/login`; renewing a session
 teaches nothing. Where nothing states groups the registry decides; single-tenant mode refuses.
 `tests/test_mcp_auth.py` is the gate.

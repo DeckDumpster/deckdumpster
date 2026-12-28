@@ -71,7 +71,7 @@ class Forbidden(Exception):
 
 
 class MultiTenantResolver:
-    """Verified identity -> registry -> TenantId. Never creates anything.
+    """Verified identity -> registry -> TenantId. Never creates a tenant.
 
     The id it mints is the tenant's opaque database_id, the only thing a path is
     ever built from.
@@ -135,8 +135,12 @@ class MultiTenantResolver:
             return False
         return True
 
-    def _oidc_email(self, scope):
-        """The verified email of a signed-in session in the required group, else None."""
+    def _account(self, scope) -> tuple[str, str] | None:
+        """The (sub, email) of an admitted access token or a signed-in session, else None."""
+        # Written by OidcMiddleware alone, once the access token has passed.
+        bearer = scope.get("mtgc.bearer_user")
+        if bearer is not None:
+            return bearer.sub, bearer.email
         if self._oidc is None:
             return None
         from starlette.requests import Request
@@ -144,7 +148,7 @@ class MultiTenantResolver:
         user = self._oidc.session(Request(scope))
         if user is None or self._oidc.cfg.required_group not in user["groups"]:
             return None
-        return user["email"] or None
+        return user["sub"], user["email"]
 
     def resolve(self, scope) -> TenantId:
         from mtg_collector import access
@@ -157,24 +161,36 @@ class MultiTenantResolver:
             if database_id is None:
                 raise Forbidden(f"machine client {machine} is not bound to a tenant")
             return TenantId(database_id, _mint=_MINT)
-        # Written by OidcMiddleware alone, once the access token has passed.
-        bearer = scope.get("mtgc.bearer_user")
-        email = bearer.email if bearer is not None else self._oidc_email(scope)
-        if email is None:
+        account = self._account(scope)
+        if account is None:
             token = self._access_token(scope)
             if token is None:
                 raise access.AccessDenied("no Access token or sign-in session")
             email = self._verifier.verify(token).email
-        identity = access.VerifiedIdentity(email=email)
+        else:
+            email = account[1]
         conn = registry.open_registry(self._registry_path, create=False)
         try:
-            database_id = registry.resolve_identity(conn, identity.email)
+            if account is None:
+                # An Access token names no account, only an email, and an email may change
+                # hands: once an account claimed the invitation, only that account opens it.
+                database_id = registry.resolve_invitation(conn, email)
+            else:
+                database_id = registry.resolve_account(
+                    conn, self._oidc.cfg.issuer, account[0], email)
+            taken = database_id is None and registry.resolve_identity(conn, email) is not None
         finally:
             conn.close()
+        if taken:
+            raise Forbidden(
+                f"{email} was invited to a tenant that another account already opened: sign in at "
+                f"/auth/login with that account, or ask the operator to run "
+                f"`mtg tenant identity remove {email}` and add it again"
+            )
         if database_id is None:
             raise Forbidden(
-                f"{identity.email} is not bound to a tenant: "
-                f"ask the operator to run `mtg tenant identity add <handle> {identity.email}`"
+                f"{email or 'this account'} is not bound to a tenant: ask the operator to run "
+                f"`mtg tenant identity add <handle> {email or '<email>'}`"
             )
         return TenantId(database_id, _mint=_MINT)
 
