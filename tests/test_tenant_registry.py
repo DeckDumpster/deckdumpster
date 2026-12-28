@@ -197,6 +197,58 @@ def test_a_version_2_registry_gains_subject_bindings_and_keeps_its_tenants(reg):
             registry.learn_subject(c, "https://id.example", "", "a@example.com")
 
 
+ISSUER = "https://id.example"
+
+
+def test_a_version_4_registry_links_everyone_who_signed_in_to_their_account(reg):
+    ids = {h: registry.create_tenant(reg, h) for h in ("alice", "bobby", "carol")}
+    for handle in ids:
+        registry.add_identity(reg, handle, f"{handle}@example.com")
+    registry.learn_subject(reg, ISSUER, "u1", "alice@example.com")
+    registry.learn_subject(reg, ISSUER, "u2", "bobby@example.com")
+    registry.learn_subject(reg, ISSUER, "u3", "bobby@example.com")
+    reg.execute("DROP INDEX user_identity_active_account")
+    reg.execute("ALTER TABLE user_identity DROP COLUMN account_sub")
+    reg.execute("ALTER TABLE user_identity DROP COLUMN account_issuer")
+    reg.execute("PRAGMA user_version = 4")
+
+    with closing(registry.open_registry(create=False)) as c:
+        assert [(r["handle"], r["claimed"], r["account_email"])
+                for r in registry.list_identities(c)] == [
+            ("alice", 1, "alice@example.com"), ("bobby", 0, None), ("carol", 0, None)]
+        assert registry.resolve_account(c, ISSUER, "u1", "changed@example.com") == ids["alice"]
+        # Two accounts had used Bobby's address, so the next one to come with it claims it.
+        assert registry.resolve_account(c, ISSUER, "u3", "bobby@example.com") == ids["bobby"]
+        assert registry.resolve_account(c, ISSUER, "u2", "bobby@example.com") is None
+    with closing(registry.open_registry(create=False)) as c:
+        with pytest.raises(sqlite3.IntegrityError):
+            c.execute("UPDATE user_identity SET account_issuer = ?, account_sub = 'u1' "
+                      "WHERE email = 'carol@example.com'", (ISSUER,))
+        with pytest.raises(sqlite3.IntegrityError):
+            c.execute("UPDATE user_identity SET account_sub = 'u9' "
+                      "WHERE email = 'carol@example.com'")
+
+
+def test_an_account_claims_one_invitation_and_the_lifecycle_follows_it(reg):
+    a, b = registry.create_tenant(reg, "alice"), registry.create_tenant(reg, "bobby")
+    registry.add_identity(reg, "alice", "a@example.com")
+    registry.add_identity(reg, "bobby", "b@example.com")
+    assert registry.resolve_account(reg, ISSUER, "u1", " A@Example.com ") == a
+    assert registry.resolve_account(reg, ISSUER, "u1", "b@example.com") == a
+    assert registry.resolve_invitation(reg, "a@example.com") is None
+    assert registry.resolve_invitation(reg, "b@example.com") == b
+    assert registry.resolve_account(reg, "https://other.example", "u1", "a@example.com") is None
+
+    registry.detach_tenant(reg, "alice")
+    assert registry.resolve_account(reg, ISSUER, "u1", "a@example.com") is None
+    registry.reattach_tenant(reg, "alice")
+    assert registry.resolve_account(reg, ISSUER, "u1", "new@example.com") == a
+
+    registry.remove_identity(reg, "a@example.com")
+    assert registry.resolve_account(reg, ISSUER, "u1", "a@example.com") is None
+    assert registry.resolve_account(reg, ISSUER, "u1", "b@example.com") == b
+
+
 def test_tenant_refused_per_file_if_newer(reg):
     from mtg_collector.db.connection import SchemaTooNewError
     from mtg_collector.db.schema import SCHEMA_VERSION

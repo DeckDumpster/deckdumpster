@@ -88,3 +88,45 @@ def test_neither_is_refused(multi):
     assert client.get("/api/sets", headers={access.HEADER: "junk",
                                             "Sec-Fetch-Mode": "cors"}).status_code == 401
     assert seen == []
+
+
+def test_a_person_who_changes_their_email_keeps_their_tenant(multi, provider):
+    client, ids, seen = multi
+    sign_in(client, provider, [GROUP])
+    client.get("/api/sets")
+    sign_in(client, provider, [GROUP], code="c2", email="new@example.org")
+    assert client.get("/api/sets").status_code == 200
+    assert seen == [ids["alice"], ids["alice"]]
+
+
+def test_an_email_someone_gave_up_opens_nothing_for_the_next_account(multi, provider):
+    client, ids, seen = multi
+    sign_in(client, provider, [GROUP])
+    client.get("/api/sets")
+    sign_in(client, provider, [GROUP], code="c2", email="new@example.org")
+    sign_in(client, provider, [GROUP], code="c3", sub="u2", email="me@example.org")
+    r = client.get("/api/sets")
+    assert r.status_code == 403 and "another account" in r.json()["error"]
+    # An Access token names only the email, so it opens nothing either.
+    client.cookies.clear()
+    r = client.get("/api/sets", headers={access.HEADER: _token("me@example.org")})
+    assert r.status_code == 403
+    assert seen == [ids["alice"]]
+    # control arm: the exit the message names admits the new account
+    reg = registry.open_registry()
+    registry.remove_identity(reg, "me@example.org")
+    registry.add_identity(reg, "alice", "me@example.org")
+    reg.close()
+    sign_in(client, provider, [GROUP], code="c4", sub="u2", email="me@example.org")
+    assert client.get("/api/sets").status_code == 200
+
+
+def test_someone_invited_after_signing_in_need_not_sign_in_again(multi, provider):
+    client, ids, seen = multi
+    sign_in(client, provider, [GROUP], sub="u3", email="late@example.org")
+    assert client.get("/api/sets").status_code == 403
+    reg = registry.open_registry()
+    registry.add_identity(reg, "bobby", "late@example.org")
+    reg.close()
+    assert client.get("/api/sets").status_code == 200
+    assert seen == [ids["bobby"]]

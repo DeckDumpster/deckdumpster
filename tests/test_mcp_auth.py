@@ -254,7 +254,7 @@ def test_a_token_outside_the_group_is_insufficient_scope(world):
 
 def test_without_groups_the_registry_decides(world):
     assert_admitted_as(world, token(world.provider, groups=None), "alice")
-    stranger = token(world.provider, groups=None, email="nobody@x.org")
+    stranger = token(world.provider, groups=None, email="nobody@x.org", sub="u9")
     world.bound.clear()
     for path in ("/mcp", "/api/decks"):
         assert world.client.get(path, headers=bearer(stranger)).status_code == 403, path
@@ -308,13 +308,13 @@ def test_a_subject_learned_for_one_tenant_never_reads_another(world):
                            bearer(pocket_id_token(p, sub="u2")))
 
 
-def test_signing_in_again_moves_the_binding(world):
+def test_an_account_that_takes_another_persons_email_keeps_its_own_tenant(world):
     p = world.provider
     t = pocket_id_token(p, sub="u1")
     website_sign_in(world.client, p)
     assert_admitted_as(world, t, "alice")
     website_sign_in(world.client, p, code="c2", email=BOBBY)
-    assert_admitted_as(world, t, "bobby")
+    assert_admitted_as(world, t, "alice")
 
 
 def test_a_sign_in_without_an_email_succeeds_and_teaches_nothing(world):

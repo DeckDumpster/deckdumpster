@@ -3,11 +3,12 @@
 `registry.sqlite` holds six tables and no tenant data. `user` maps a handle —
 a human label, reusable once retired — to an opaque `database_id`, and the
 database_id is the only thing any path is ever built from (see
-`mtg_collector.tenancy.paths`). `user_identity` binds a verified email to one
-database_id. `tenant_key` holds a tenant's encrypted secret. `lake_tenant_key`
+`mtg_collector.tenancy.paths`). `user_identity` invites a verified email to one
+database_id; the first OIDC account to sign in with it claims it, and from then on
+that account's `(issuer, sub)` decides, whatever its email becomes. `tenant_key` holds a tenant's encrypted secret. `lake_tenant_key`
 holds whether that tenant's lake key may still be derived. `subject_binding`
 remembers which email an OIDC `(issuer, sub)` signed in as, for access tokens
-that carry no email; it names no tenant, so `user_identity` still decides that. `machine_binding`
+that carry no email; it names no tenant, `user_identity` decides that. `machine_binding`
 binds a client_credentials client id to one database_id, for reads only.
 
 Rules live in the schema as CHECKs and partial unique indexes, not only in the
@@ -30,7 +31,7 @@ from mtg_collector.lake import keys as lake_keys
 from mtg_collector.tenancy import keycrypt, paths
 from mtg_collector.utils import now_iso
 
-REGISTRY_VERSION = 4
+REGISTRY_VERSION = 5
 
 REGISTRY_SQL = """
 CREATE TABLE IF NOT EXISTS user (
@@ -59,7 +60,10 @@ CREATE TABLE IF NOT EXISTS user_identity (
                AND email LIKE '_%@_%.%' AND email NOT LIKE '% %'),
     database_id TEXT NOT NULL REFERENCES user(database_id),
     created_at  TEXT NOT NULL,
-    retired_at  TEXT
+    retired_at  TEXT,
+    -- The OIDC account that claimed the invitation; both NULL until one has.
+    account_issuer TEXT,
+    account_sub    TEXT CHECK ((account_issuer IS NULL) = (account_sub IS NULL))
 );
 
 -- One active tenant per email.
@@ -67,8 +71,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS user_identity_active_email
     ON user_identity(email) WHERE retired_at IS NULL;
 CREATE INDEX IF NOT EXISTS user_identity_database_id ON user_identity(database_id);
 
--- Learned at website sign-in (oidc.Oidc.callback).  Maps to an email, not a
--- database_id, so a later identity add/remove applies to bearers too.
+-- Learned at website sign-in (oidc.Oidc.callback): the email an account last
+-- signed in with.  It opens nothing by itself; resolve_account decides.
 CREATE TABLE IF NOT EXISTS subject_binding (
     issuer     TEXT NOT NULL,
     sub        TEXT NOT NULL CHECK (length(sub) > 0),
@@ -120,6 +124,25 @@ CREATE TRIGGER IF NOT EXISTS lake_tenant_key_no_delete
 """
 
 
+# Version 5. Apart from REGISTRY_SQL because an older user_identity has no such columns yet.
+ACCOUNT_COLUMNS_SQL = (
+    "ALTER TABLE user_identity ADD COLUMN account_issuer TEXT",
+    "ALTER TABLE user_identity ADD COLUMN account_sub TEXT "
+    "CHECK ((account_issuer IS NULL) = (account_sub IS NULL))",
+    # Whoever already signed in keeps their tenant even if their email changes before
+    # their next visit. An email two accounts used is left for the next one to claim.
+    "UPDATE user_identity SET (account_issuer, account_sub) = "
+    "(SELECT s.issuer, s.sub FROM subject_binding s WHERE s.email = user_identity.email) "
+    "WHERE retired_at IS NULL AND "
+    "(SELECT count(*) FROM subject_binding s WHERE s.email = user_identity.email) = 1",
+)
+ACCOUNT_INDEX_SQL = (
+    "CREATE UNIQUE INDEX IF NOT EXISTS user_identity_active_account "
+    "ON user_identity(account_issuer, account_sub) "
+    "WHERE retired_at IS NULL AND account_sub IS NOT NULL"
+)
+
+
 class RegistryError(Exception):
     """A registry rule refused the operation."""
 
@@ -146,8 +169,18 @@ def open_registry(path=None, *, create: bool = True) -> sqlite3.Connection:
         )
     if found < REGISTRY_VERSION:
         conn.executescript(REGISTRY_SQL)
+        _add_account_columns(conn)
         conn.execute(f"PRAGMA user_version = {REGISTRY_VERSION}")
     return conn
+
+
+def _add_account_columns(conn) -> None:
+    with _tx(conn):
+        columns = {r["name"] for r in conn.execute("PRAGMA table_info(user_identity)")}
+        if "account_sub" not in columns:
+            for statement in ACCOUNT_COLUMNS_SQL:
+                conn.execute(statement)
+        conn.execute(ACCOUNT_INDEX_SQL)
 
 
 class _tx:
@@ -382,8 +415,10 @@ def remove_identity(conn, email: str) -> None:
 
 def list_identities(conn, handle: Optional[str] = None):
     sql = (
-        "SELECT i.email, u.handle, i.database_id, i.created_at "
+        "SELECT i.email, u.handle, i.database_id, i.created_at, "
+        "       i.account_sub IS NOT NULL AS claimed, s.email AS account_email "
         "FROM user_identity i JOIN user u USING (database_id) "
+        "LEFT JOIN subject_binding s ON s.issuer = i.account_issuer AND s.sub = i.account_sub "
         "WHERE i.retired_at IS NULL AND u.retired_at IS NULL"
     )
     args: tuple = ()
@@ -394,13 +429,54 @@ def list_identities(conn, handle: Optional[str] = None):
 
 
 def resolve_identity(conn, email: str) -> Optional[str]:
-    """The database_id an email is bound to, or None. Never creates anything."""
+    """The database_id an email was invited to, claimed or not, or None."""
     row = conn.execute(
         "SELECT i.database_id FROM user_identity i JOIN user u USING (database_id) "
         "WHERE i.email = ? AND i.retired_at IS NULL AND u.retired_at IS NULL",
         (_normalise_email(email),),
     ).fetchone()
     return row[0] if row else None
+
+
+def resolve_invitation(conn, email: str) -> Optional[str]:
+    """The database_id of an invitation no account has claimed, or None."""
+    row = conn.execute(
+        "SELECT i.database_id FROM user_identity i JOIN user u USING (database_id) "
+        "WHERE i.email = ? AND i.account_sub IS NULL "
+        "AND i.retired_at IS NULL AND u.retired_at IS NULL",
+        (_normalise_email(email),),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _account_database_id(conn, issuer: str, sub: str) -> Optional[str]:
+    row = conn.execute(
+        "SELECT i.database_id FROM user_identity i JOIN user u USING (database_id) "
+        "WHERE i.account_issuer = ? AND i.account_sub = ? "
+        "AND i.retired_at IS NULL AND u.retired_at IS NULL",
+        (issuer, sub),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def resolve_account(conn, issuer: str, sub: str, email: str) -> Optional[str]:
+    """The database_id an OIDC account opens, or None.
+
+    `email` counts only for an account that has no tenant: it claims the invitation
+    sent to that address, if no other account has.
+    """
+    database_id = _account_database_id(conn, issuer, sub)
+    if database_id is not None or resolve_invitation(conn, email) is None:
+        return database_id
+    with _tx(conn):
+        # Read again under the write lock: a page's requests arrive together.
+        if _account_database_id(conn, issuer, sub) is None:
+            conn.execute(
+                "UPDATE user_identity SET account_issuer = ?, account_sub = ? "
+                "WHERE email = ? AND retired_at IS NULL AND account_sub IS NULL",
+                (issuer, sub, _normalise_email(email)),
+            )
+    return _account_database_id(conn, issuer, sub)
 
 
 def add_machine_binding(conn, handle: str, client_id: str) -> None:
