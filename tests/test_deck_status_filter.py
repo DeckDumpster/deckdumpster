@@ -974,13 +974,13 @@ def _menu(page, button, item):
     page.locator(".menu-list [role^=menuitem]", has_text=item).click()
 
 
-def _lines_become(page, lines):
-    """The page says a change is done, then reads the deck again: wait for that read."""
+def _lines_become(page, lines, of=lambda drawn: drawn):
+    """The card modal says a change is done, then the page reads the deck again: wait for that read."""
     for _ in range(50):
-        if _lines(page) == lines:
+        if of(_lines(page)) == lines:
             return
         page.wait_for_timeout(100)
-    assert _lines(page) == lines
+    assert of(_lines(page)) == lines
 
 
 def _open_line(page, name, group):
@@ -1059,8 +1059,8 @@ def test_set_commander_moves_the_line_and_records_both_ids(world, visit, through
         _open_line(page, "Zzz Chief", "Creatures")
         page.locator('.sheet [data-act="deck-mkcmd"]').click()
     _toast(page, "Zzz Chief is the commander")
+    _lines_become(page, ("Commander", "Zzz Chief"), of=lambda drawn: drawn[0][:2])
     assert "Zzz Chief" in page.locator("#commander").inner_text()
-    assert _lines(page)[0][:2] == ("Commander", "Zzz Chief")
     deck = world.get("/api/decks/1")
     assert (deck["commander_printing_id"], deck["commander_oracle_id"]) == ("zzz", "o-zzz")
 
@@ -1073,7 +1073,8 @@ def test_moving_a_planned_line_of_an_idea_deck_keeps_its_quantity_and_finish(wor
     page = visit()
     _move(page, "Bolt", "Instants", "Sideboard")
     _toast(page, "Bolt moved to the sideboard")
-    assert ("Sideboard", "Bolt", "2", "2 to buy") in _lines(page)
+    _lines_become(page, [("Sideboard", "Bolt", "2", "2 to buy")],
+                  of=lambda drawn: [line for line in drawn if line[1] == "Bolt"])
     assert world.expected() == [("bears", "mainboard", 1, "nonfoil"), ("bolt", "sideboard", 2, "foil")]
 
 
@@ -1084,7 +1085,7 @@ def test_moving_onto_a_zone_that_plans_the_printing_makes_one_line(world, visit)
     page = visit()
     _move(page, "Bolt", "Instants", "Sideboard")
     _toast(page, "Bolt moved to the sideboard")
-    assert [line[:3] for line in _lines(page)] == [("Sideboard", "Bolt", "4")]
+    _lines_become(page, [("Sideboard", "Bolt", "4")], of=lambda drawn: [line[:3] for line in drawn])
 
 
 def test_moving_a_line_of_a_constructed_deck_with_no_list_moves_its_copies(world, visit):
@@ -1094,7 +1095,7 @@ def test_moving_a_line_of_a_constructed_deck_with_no_list_moves_its_copies(world
     page = visit()
     _move(page, "Bears", "Creatures", "Sideboard")
     _toast(page, "Bears moved to the sideboard")
-    assert _lines(page) == [("Sideboard", "Bears", "2", "")]
+    _lines_become(page, [("Sideboard", "Bears", "2", "")])
     assert world.held() == [(i, "sideboard") for i in ids]
 
 
@@ -1371,7 +1372,7 @@ def test_stepping_from_the_card_sheet_keeps_it_open_on_the_new_count(world, visi
         _toast(page, f"Bears: {count} in the deck")
         _sheet_count(page, count)
         assert page.locator(".sheet .here .stepper .num").inner_text() == str(count)
-        assert _lines(page) == [("Creatures", "Bears", str(count), "")]
+        _lines_become(page, [("Creatures", "Bears", str(count), "")])
         assert len(world.held()) == count
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
