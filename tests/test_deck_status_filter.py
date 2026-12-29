@@ -996,7 +996,7 @@ def _move(page, name, group, to):
 
 
 @pytest.mark.parametrize("on", ["decks", "deck-builder"])
-@pytest.mark.parametrize("line", ["gap", "on order", "on order, not held", "another printing"])
+@pytest.mark.parametrize("line", ["gap", "on order", "on order, not held", "another printing", "extra"])
 def test_a_free_copy_takes_the_place_on_a_line_that_it_betters(world, visit, line, on):
     world.card("bears", "Bears")
     world.card("alt", "Bears", oracle="o-bears")
@@ -1005,6 +1005,9 @@ def test_a_free_copy_takes_the_place_on_a_line_that_it_betters(world, visit, lin
     if line == "another printing":
         world.own("alt", zone="mainboard")
         world.own("alt")  # itself the wrong printing: it only fills a gap
+    elif line == "extra":
+        world.own("bears", zone="mainboard")
+        world.own("alt", zone="mainboard")  # past the plan's one: nothing is swapped for it
     elif line != "gap":
         worse = world.own("bears", zone="mainboard" if line == "on order" else None)
         world.run("UPDATE collection SET status = 'ordered' WHERE id = ?", worse[0])
@@ -1015,6 +1018,10 @@ def test_a_free_copy_takes_the_place_on_a_line_that_it_betters(world, visit, lin
     else:
         page.goto("https://deck.test/deck-builder/1")
         page.locator("#table .trow .nm").click()
+    if line == "extra":
+        expect(page.locator(f'.sheet .rest .copyline[data-c="{free}"]')).to_have_count(1)
+        expect(page.locator(".sheet .rest .copyline button")).to_have_count(0)
+        return
     label = "Assign" if line == "gap" else "Swap in"
     offers = page.locator(".sheet .rest .copyline button")
     expect(offers).to_have_text([label])

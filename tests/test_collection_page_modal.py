@@ -219,9 +219,13 @@ def test_the_modal_shows_nothing_of_the_card_until_it_can_show_it_whole(page):
     expect(sheet.locator(".rules")).to_have_text(DETAIL["oracle_text"])
     expect(sheet.locator(".flavor")).to_have_text(DETAIL["flavor_text"])
     expect(sheet.locator("[role=status]")).to_have_count(1)  # the chart, in the space held for it
+    before = sheet.bounding_box()
     held["prices"][0].fallback()
     expect(sheet.locator("[role=status]")).to_have_count(0)
     expect(sheet.locator("[role=alert]")).to_have_count(0)
+    # This card has no prices: the space stays held.
+    expect(sheet.locator(".pricebox")).to_have_text("No prices for this printing.")
+    assert sheet.bounding_box() == before
 
 
 @pytest.mark.parametrize("part", list(READS))

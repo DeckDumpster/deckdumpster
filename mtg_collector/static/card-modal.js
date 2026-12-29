@@ -2,7 +2,7 @@
    A page passes only its place: what the card is to the page it was opened from.
 
    DD.card.modal(card, place, {opener, changed}) -> {el, close, refresh}
-     card   a row in card-table.js's shape; what it already says is drawn at once
+     card   the page's row for it, in card-table.js's shape
      place  null (Collection, a set), or
        title            html, "In Innistrad (Set)"
        seed()?          {printings}, each whole with its copies, from what the page has read; the
@@ -309,7 +309,13 @@
       if (copyActions.click(e)) return;
       const retry = e.target.closest('[data-retry]');
       if (retry) {
-        if (retry.dataset.retry) { const id = at; at = null; show(id); draw(); } else start();
+        if (retry.dataset.retry) { const id = at; at = null; show(id); draw(); }
+        else {
+          // The alert stays until the read answers; its button says it is being asked.
+          retry.setAttribute('aria-busy', 'true');
+          retry.disabled = true;
+          start();
+        }
         return;
       }
       const all = e.target.closest('[data-all]'), button = e.target.closest('[data-act]'), row = e.target.closest('.copyline[data-c]');
