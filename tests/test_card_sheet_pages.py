@@ -108,7 +108,7 @@ def test_the_card_is_drawn_whole_and_nothing_in_it_moves(site, which, viewport):
     page, base, paths, name = site
     assert page.request.post(base + "/api/wishlist", data={"name": name}).ok
     held = []
-    resize(page, viewport)
+    resize(page, viewport["width"], viewport["height"])
     page.goto(base + paths[which])
     entry = page.locator(".cmd[data-cmd]" if which == "builder" else
                          f'[data-i]:has-text("{name}"), [data-i][title^="{name}"], [data-i]:has([alt="{name}"])').first

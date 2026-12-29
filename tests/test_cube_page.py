@@ -541,9 +541,9 @@ def test_the_modal_opens_whole_and_reads_nothing_more_of_the_card(page):
          "set_code": "m10", "collector_number": "1"}])])
     asked = []
     page.on("request", lambda r: asked.append(urlparse(r.url).path))
-    # The sheet's first drawing, in the same task as the tap.
-    first = page.locator(f"{_row('birds')} .nm").evaluate(
-        "el => { el.click(); return document.querySelector('.sheet').textContent; }")
+    page.locator(f"{_row('birds')} .nm").click()
+    page.locator(".sheet .cardsheet").wait_for()
+    first = page.locator(".sheet").text_content()
     for part in ("0/1", "Flying", "Long before.", "Marcelo Vignali", "Magic 2010", "non-foil", "In Test Cube", "Release"):
         assert part in first, part
     page.wait_for_timeout(300)

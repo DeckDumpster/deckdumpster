@@ -338,7 +338,7 @@
         error = null;
         const own = read.printings.find(p => p.set_code.toLowerCase() === card.set_code?.toLowerCase() && String(p.collector_number) === String(card.cn));
         if (own) show(own.printing_id);
-      }, e => { error = e.message; }).then(() => {
+      }).catch(e => { error = e.message; }).then(() => {
         layer.el.classList.remove('opening');
         draw();
       });

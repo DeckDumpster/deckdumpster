@@ -689,6 +689,14 @@ OPEN_MODAL = """([copies, card]) => {
         act: (name, copy, button, write) => { window.acts.push([name, copy.id]); },
     });
 }"""
+
+
+def _open_modal(page, given):
+    """Open the modal on those copies and card, and wait for its drawing."""
+    page.evaluate(OPEN_MODAL, given)
+    page.locator(".cardsheet").wait_for()
+
+
 #: Copies as /api/card/page gives them.
 LISTED = {
     "id": 7, "printing_id": "p", "finish": "nonfoil", "condition": "Near Mint", "status": "listed",
@@ -703,7 +711,7 @@ OWNED = {
 
 def test_the_modal_offers_no_sell_without_an_owned_copy_and_opens_without_flavour(gallery):
     page = gallery()
-    page.evaluate(OPEN_MODAL, [[LISTED], {}])
+    _open_modal(page, [[LISTED], {}])
     sheet = page.locator(".cardsheet")
     assert sheet.locator("[data-act=buy]").is_visible()
     assert sheet.locator("[data-act=sell]").count() == 0
@@ -714,7 +722,7 @@ def test_the_modal_offers_no_sell_without_an_owned_copy_and_opens_without_flavou
 
 def test_the_modal_links_to_the_search_and_the_card_page_and_gives_the_place_its_own_actions(gallery):
     page = gallery()
-    page.evaluate(OPEN_MODAL, [[LISTED, OWNED], {}])
+    _open_modal(page, [[LISTED, OWNED], {}])
     sheet = page.locator(".cardsheet")
     assert sheet.locator(".ctitle a").first.get_attribute("href") == "/collection?q=%22Plain%20Card%22"
     assert page.locator(".sheet a.btn-primary").get_attribute("href") == "/card/isd/85"
@@ -729,7 +737,7 @@ def test_the_views_and_the_open_sheet_fit_a_phone(gallery):
         _view(page, view)
         assert page.evaluate("document.documentElement.scrollWidth") <= 390, view
     page.click(f"{LIST} .tile[data-i='0']")
-    assert page.locator(".cardsheet").is_visible()
+    page.locator(".cardsheet").wait_for()
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
     assert page.eval_on_selector(".sheet", "e => e.scrollWidth <= e.clientWidth")
 
@@ -830,7 +838,7 @@ def test_a_tap_on_a_foil_pip_reports_the_card_and_finish_once_and_opens_no_sheet
     assert page.locator("[data-part=binder-tile] [data-tapped] li").all_inner_texts() == [f"{name} · foil"]
     assert page.locator(".cardsheet").count() == 0
     tile.locator(".art").click()
-    assert page.locator(".cardsheet").is_visible()
+    expect(page.locator(".cardsheet")).to_be_visible()
 
 
 def _menu(page):
@@ -839,7 +847,7 @@ def _menu(page):
 
 def test_two_quick_presses_in_a_modal_just_opened_both_count(gallery):
     page = gallery()
-    page.evaluate(OPEN_MODAL, [[LISTED, OWNED], {}])
+    _open_modal(page, [[LISTED, OWNED], {}])
     # In one go, as the half second after the opening is short.
     page.evaluate("""() => { for (const detail of [1, 2])
         document.querySelector('.here [data-act=out]').dispatchEvent(new MouseEvent('click', {bubbles: true, detail})); }""")
@@ -849,7 +857,7 @@ def test_two_quick_presses_in_a_modal_just_opened_both_count(gallery):
 @pytest.mark.parametrize("released", [True, False], ids=["released", "its release never told"])
 def test_a_press_outlasts_a_redraw_that_comes_during_it(gallery, released):
     page = gallery()
-    page.evaluate(OPEN_MODAL, [[LISTED, OWNED], {}])
+    _open_modal(page, [[LISTED, OWNED], {}])
     expect(page.locator(".sheet .pricebox[role=status]")).to_have_count(0)
     button = page.locator(".here").get_by_role("button", name="Take out")
     box = button.bounding_box()
@@ -870,7 +878,7 @@ def test_a_press_outlasts_a_redraw_that_comes_during_it(gallery, released):
 
 def test_a_copy_offers_only_what_its_status_allows(gallery):
     page = gallery()
-    page.evaluate(OPEN_MODAL, [[LISTED, OWNED], {}])
+    _open_modal(page, [[LISTED, OWNED], {}])
     page.click(".copyline[data-c='7'] .cond")
     page.click("[data-do=status]")
     assert _menu(page) == ["Unlist", "Sold"]
@@ -886,7 +894,7 @@ def test_a_copy_offers_only_what_its_status_allows(gallery):
 
 def test_a_redraw_keeps_the_copy_in_view_and_leaves_one_that_is_gone(gallery):
     page = gallery()
-    page.evaluate(OPEN_MODAL, [[LISTED, OWNED], {}])
+    _open_modal(page, [[LISTED, OWNED], {}])
     page.press(".copyline[data-c='8']", "Enter")
     page.evaluate("window.copies.shift(); window.handle.refresh()")
     expect(page.locator(".rest")).to_have_count(0)
@@ -897,7 +905,7 @@ def test_a_redraw_keeps_the_copy_in_view_and_leaves_one_that_is_gone(gallery):
 
 def test_a_two_faced_card_flips(gallery):
     page = gallery()
-    page.evaluate(OPEN_MODAL, [[], {
+    _open_modal(page, [[], {
         "name": "Front // Back", "layout": "transform", "image_uri": "https://cards.scryfall.io/normal/front/a.jpg",
         "type_line": "Creature // Creature", "oracle_text": "{G/U/P}: Grow\n//\n{T}: Howl"}])
     sheet = page.locator(".cardsheet")
@@ -924,7 +932,7 @@ def test_a_two_faced_card_flips(gallery):
             ({"name": "Twin", "layout": "reversible_card"}, "Twin", "Twin"),
             ({"name": "Own Name", "oracle_name": "Front // Back", "layout": "transform"}, "Own Name", "Back")):
         page.keyboard.press("Escape")
-        page.evaluate(OPEN_MODAL, [[], card])
+        _open_modal(page, [[], card])
         shows(back, "back")
         page.click("[data-act=flip]")
         shows(front, "front")
@@ -944,7 +952,7 @@ def test_a_price_range_narrows_the_history(gallery):
     page = gallery()
     page.route("**/api/price-history/**", lambda route: route.fulfill(json={"tcgplayer_normal": [
         {"date": day, "price": n} for n, day in enumerate(("2025-01-01", "2025-06-01", "2025-11-01", "2025-12-01"), 1)]}))
-    page.evaluate(OPEN_MODAL, [[], {}])
+    _open_modal(page, [[], {}])
     rows = page.locator(".pricebox tbody tr")
     expect(rows).to_have_count(4)
     page.click(".cs-range [data-r='3M']")

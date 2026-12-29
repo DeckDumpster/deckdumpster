@@ -1203,7 +1203,8 @@ def test_moving_to_the_commander_zone_shows_the_card_and_records_it(world, visit
     page = visit()
     _move(page, "Aaa Chief", "Creatures", "Commander")
     _toast(page, "Aaa Chief moved to the commander")
-    assert "Aaa Chief" in page.locator("#commander").inner_text()
+    # The message comes before the page has read the deck again.
+    expect(page.locator("#commander")).to_contain_text("Aaa Chief")
     deck = world.get("/api/decks/1")
     assert (deck["commander_oracle_id"], deck["commander_printing_id"]) == ("o-aaa", "aaa")
 
