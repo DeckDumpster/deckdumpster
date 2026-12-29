@@ -712,9 +712,25 @@
     const count = () => (editable(now()) ? sum(stepped(line)) : line.qty);
     const built = () => DECK.state === 'constructed';
     const button = (name, label, cls = '') => `<button type="button" class="btn${cls}" data-act="${name}"${label.endsWith('▾') ? ' aria-haspopup="menu"' : ''}>${label}</button>`;
+    const plannedOf = l => EXPECTED.filter(e => e.oracle_id === l.oracle_id && e.zone === l.zone).map(e => e.printing_id);
+    const wrong = (l, copy) => { const planned = plannedOf(l); return planned.length > 0 && !planned.includes(copy.printing_id); };
+    // The place a free copy would take on the line: {label, out: the copy it takes out, if the deck holds one}.
+    function placeFor(copy) {
+      const l = now();
+      if (!built() || copy.status !== 'owned' || DD.card.copyOf(copy).where.kind !== 'unassigned' || CARDS.some(x => x.id === copy.id)) return null;
+      const lines = ROWS.filter(x => x.oracle_id === l.oracle_id && x.zone === l.zone);
+      const need = k => lines.some(x => x.need[k] > 0);
+      // A copy past the plan's number fills nothing, so nothing is swapped for it.
+      const extra = new Set(lines.filter(x => x.offlist).flatMap(x => x.copy_ids));
+      const mine = CARDS.filter(x => x.oracle_id === l.oracle_id && x.deck_zone === l.zone && x.id != null && !extra.has(x.id));
+      const swap = out => ({ label: 'Swap in', out: out?.id });
+      const ordered = mine.find(x => x.status === 'ordered');
+      const other = mine.find(x => x.status === 'owned' && wrong(l, x));
+      return DD.card.placeFor({ wrong: wrong(l, copy), gap: need('short') && { label: 'Assign' },
+        ordered: (ordered || need('ordered')) && swap(ordered), other: other && swap(other) });
+    }
     const place = {
       title: `In ${esc(DECK.name)}`,
-      expect: Math.max(c.qty, 1),
       gone: () => !found(),
       copies: all => [
         ...all.filter(x => x.deck_id === +DECK_ID).map(copy => ({ copy, state: esc(zoneName(copy.deck_zone)) })),
@@ -724,12 +740,14 @@
       controls: () => `${editable(now()) ? `<span>${built() ? 'Holds' : 'Plays'} <span class="stepper"><button type="button" data-act="deck-dec" aria-label="One fewer"${count() ? '' : ' disabled'}>−</button><span class="num">${count()}</span><button type="button" data-act="deck-inc" aria-label="One more">+</button></span></span>` : ''}
         <span>in ${button('deck-zone', `${zoneName(line.zone)} ▾`)}</span>${swappable(line) ? button('deck-swap', 'Another printing…') : ''}${
         DECK.format === 'commander' && isLegend(line) && line.zone !== 'commander' ? button('deck-mkcmd', 'Make commander') : ''}${editable(line) ? button('deck-cut', 'Remove', ' btn-ghost push') : ''}`,
-      // A free copy fills a line that is short of one.
+      // A free copy fills a line that is short of one, or betters one of the line's.
       action: (copy, row) => {
         if (row) return copy ? null : { act: 'buy', label: 'Buy', menu: true };
-        const fills = built() && now().need.short > 0 && copy.status === 'owned' && DD.card.copyOf(copy).where.kind === 'unassigned';
-        return fills ? { act: 'deck-assign', label: 'Assign', primary: true } : null;
+        const to = placeFor(copy);
+        return to ? { act: 'deck-assign', label: to.label, primary: true } : null;
       },
+      // The copies that could take a place first, those of a planned printing ahead.
+      rank: copy => (placeFor(copy) ? Number(wrong(now(), copy)) : Infinity),
       act: (name, copy, at, write) => {
         const make = (kind, arg, to) => write(async () => {
           const said = await WRITE[kind](now(), arg);
@@ -744,8 +762,13 @@
           'deck-zone': () => DD.menu(at, ZONES.filter(([z]) => z !== now().zone).map(([zone, label]) => ({ label, onSelect: () => make('move', zone, { zone }) }))),
           'deck-swap': () => act(printingSheet)(now(), id => make('swap', id, { printing_id: id })),
           'deck-assign': () => write(async () => {
-            await post('/cards', { collection_ids: [copy.id], zone: now().zone });
-            return { said: `Assigned ${copy.set_code.toUpperCase()} ${copy.collector_number}` };
+            const to = placeFor(copy);
+            if (!to) return {};  // a second tap: the first has done it
+            if (to.out) await post('/cards/swap', { out_copy_id: to.out, in_copy_id: copy.id });
+            else await post('/cards', { collection_ids: [copy.id], zone: now().zone });
+            // The line the modal is on is now that of the printing put in.
+            line = { ...line, printing_id: copy.printing_id };
+            return { said: `${to.label === 'Assign' ? 'Assigned' : 'Swapped in'} ${copy.set_code.toUpperCase()} ${copy.collector_number}`, at: copy.printing_id };
           }),
         };
         return run[name]();

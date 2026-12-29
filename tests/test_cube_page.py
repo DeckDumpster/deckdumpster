@@ -402,12 +402,12 @@ def test_the_modal_with_no_place_reads_the_card_and_lists_every_copy(swap_db, br
         page.route("**/api/card/page?*", lambda route: held.append(route))
         page.evaluate("DD.card.modal({ name: 'Parallel Lives', set_code: 'isd', cn: '3', set: 'ISD' }, null)")
         sheet = page.locator(".cmodal .sheet")
-        expect(sheet.locator(".ctitle h2")).to_have_text("Parallel Lives")
-        expect(sheet.locator(".sect.rest[role=status]")).to_have_count(1)
         page.wait_for_timeout(100)
+        expect(sheet.locator(".cardsheet")).to_have_count(0)
 
         held[0].continue_()
 
+        expect(sheet.locator(".ctitle h2")).to_have_text("Parallel Lives")
         expect(sheet.locator(".copyline[data-c]")).to_have_count(len(ids["lives"]))
         assert sheet.locator(".sect-head h2").first.inner_text() == "Your copies"
         assert sheet.locator(".copyline button, .placebar").count() == 0
@@ -541,9 +541,9 @@ def test_the_modal_opens_whole_and_reads_nothing_more_of_the_card(page):
          "set_code": "m10", "collector_number": "1"}])])
     asked = []
     page.on("request", lambda r: asked.append(urlparse(r.url).path))
-    # The sheet's first drawing, in the same task as the tap.
-    first = page.locator(f"{_row('birds')} .nm").evaluate(
-        "el => { el.click(); return document.querySelector('.sheet').textContent; }")
+    page.locator(f"{_row('birds')} .nm").click()
+    page.locator(".sheet .cardsheet").wait_for()
+    first = page.locator(".sheet").text_content()
     for part in ("0/1", "Flying", "Long before.", "Marcelo Vignali", "Magic 2010", "non-foil", "In Test Cube", "Release"):
         assert part in first, part
     page.wait_for_timeout(300)

@@ -2,12 +2,11 @@
    A page passes only its place: what the card is to the page it was opened from.
 
    DD.card.modal(card, place, {opener, changed}) -> {el, close, refresh}
-     card   a row in card-table.js's shape; what it already says is drawn at once
+     card   the page's row for it, in card-table.js's shape
      place  null (Collection, a set), or
        title            html, "In Innistrad (Set)"
        seed()?          {printings}, each whole with its copies, from what the page has read; the
                         modal then reads no card of its own, and nothing arrives after it opens
-       expect?          how many rows to hold room for, where there is no seed
        copies(all)      this place's rows, in order: {copy, state, tone?} for a copy it holds,
                         {ghost, state, tone} for one it lacks; state is html
        stats(rows)?     html beside the title
@@ -20,7 +19,13 @@
        act(name, copy, button, write)  runs one of the place's own actions. write(work) makes a
                         write; work answers {said?, undo?} for the toast, and at, a printing to show
        gone()?          whether the card has left the place, which closes the modal
-     changed()          the page's own read, after a write made here */
+     changed()          the page's own read, after a write made here
+
+   The sheet is opened at once and shows the card when everything it will say is read, so that
+   nothing in it moves afterwards: only the price chart comes later, into space held for it.
+
+   DD.card.placeFor({wrong, gap, ordered, other}) is which place on a deck's or cube's line a
+   free copy takes. */
 (function () {
   const esc = DD.esc, C = DD.card, Q = C.Q;
   const phone = matchMedia('(max-width: 599px)');
@@ -63,8 +68,8 @@
     const s = { face: 0, copy: place?.pick ?? null, all: new Set(), range: 'All' };
     let read = null, at = null, error = null, prices = null, stores, wishes = [];
     const layer = DD.sheet(body, opener);
+    layer.el.classList.add('cmodal', 'opening');
     const panel = layer.el.querySelector('.sheet');
-    layer.el.classList.add('cmodal');
 
     // ── What is shown ──
     const printing = id => read?.printings.find(p => p.printing_id === id);
@@ -112,7 +117,6 @@
     function sections() {
       const title = place ? place.title : 'Your copies', name = place ? 'here' : 'rest';
       if (error) return `<section class="sect ${name}"><div class="none" role="alert"><span>${esc(error)}</span><button type="button" class="btn" data-retry>Try again</button></div></section>`;
-      if (!read) return `<section class="sect ${name}" role="status" aria-label="Loading your copies"><div class="sect-head"><h2>${title}</h2></div><div class="rows">${'<div class="copyline wait"><span></span></div>'.repeat(Math.min(place?.expect || 1, FEW))}</div></section>`;
       const all = copies();
       if (!place) {
         // The collection also finds what has left it: those rows come last, and are not counted.
@@ -181,7 +185,7 @@
     // What the click itself changes is drawn at once.
     body.addEventListener('click', () => { if (held) { clearTimeout(held); held = null; setTimeout(letGo); } }, true);
     function draw() {
-      if (!body.isConnected || waiting) return;
+      if (!body.isConnected || waiting || layer.el.classList.contains('opening')) return;
       if (held) { owed = true; return; }
       // A number being typed is not drawn over: the drawing waits until the field is left.
       const typing = body.contains(document.activeElement) && document.activeElement.matches('input') && document.activeElement;
@@ -305,7 +309,13 @@
       if (copyActions.click(e)) return;
       const retry = e.target.closest('[data-retry]');
       if (retry) {
-        if (retry.dataset.retry) { const id = at; at = null; show(id); draw(); } else start();
+        if (retry.dataset.retry) { const id = at; at = null; show(id); draw(); }
+        else {
+          // The alert stays until the read answers; its button says it is being asked.
+          retry.setAttribute('aria-busy', 'true');
+          retry.disabled = true;
+          start();
+        }
         return;
       }
       const all = e.target.closest('[data-all]'), button = e.target.closest('[data-act]'), row = e.target.closest('.copyline[data-c]');
@@ -329,19 +339,21 @@
     phone.addEventListener('change', turned);
 
     function start() {
-      error = null;
-      const opened = () => {
+      // A wishlist that cannot be read does not hold the card back; a refusal shows when Want is pressed.
+      Promise.all([readCard(), readWishes().catch(() => {})]).then(() => {
+        error = null;
         const own = read.printings.find(p => p.set_code.toLowerCase() === card.set_code?.toLowerCase() && String(p.collector_number) === String(card.cn));
         if (own) show(own.printing_id);
+      }).catch(e => { error = e.message; }).then(() => {
+        layer.el.classList.remove('opening');
         draw();
-      };
-      if (place?.seed) { read = place.seed(); opened(); }
-      else { draw(); readCard().then(opened, e => { error = e.message; draw(); }); }
-      // Only the button that says Want waits on it; a refusal shows when it is pressed.
-      readWishes().then(() => wish() && draw(), () => {});
+      });
     }
     start();
     return { el: layer.el, close: layer.close, refresh };
   }
   C.modal = modal;
+  // A gap first, then a copy on order, then one of another printing; a free copy that is itself
+  // of the wrong printing only fills a gap.
+  C.placeFor = ({ wrong, gap, ordered, other }) => gap || (wrong ? null : ordered || other) || null;
 })();
