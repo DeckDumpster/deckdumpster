@@ -133,7 +133,7 @@ def test_the_card_is_drawn_whole_and_nothing_in_it_moves(site, which, viewport):
     assert sheet.locator(".wishline").count() == 1
     assert sheet.locator(".rules").inner_text().strip()
     assert sheet.locator(":is(.none, .sect)[role=status], .sect [role=alert]").count() == 0
-    if which not in ("collection", "set"):
+    if which in ("cube", "binder", "box", "deck"):  # an order or batch here holds every copy
         assert "Your other copies" in sheet.locator(".sect-head h2").all_text_contents()
     expect(sheet.locator(".side .frame")).to_be_visible()
     still = ".side .frame, .cap, .sect-head h2, .copyline, .wishline, .rules, .pricebox"
