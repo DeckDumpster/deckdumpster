@@ -279,7 +279,6 @@ async function copyList() {
 function openCard(row, opener) {
   DD.card.modal(row, {
     title: `From ${DD.esc(nameOf())}`,
-    expect: row.qty,
     copies: all => all.filter(c => batchIds.has(c.id)).map(copy => ({ copy })),
     action: () => null,
   }, { opener, changed: load });

@@ -17,12 +17,20 @@ from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
 from tests.legacy_handler import BoundCrackPackHandler
+from tests.viewport import resize
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 
 #: The reads the sheet fills from.
-WAITING = ":is(.none, .sect, .pricebox)[role=status]"
-READS = re.compile(r"/api/(card/|price-history/|collection/copies\?)")
+READS = re.compile(r"/api/(card/|price-history/|collection/copies\?|wishlist\?name=)")
+
+
+def _until(page, true):
+    for _ in range(100):
+        if true():
+            return
+        page.wait_for_timeout(50)
+    assert true()
 
 
 @pytest.fixture(scope="module")
@@ -94,10 +102,13 @@ def site(fixture_copy, browser):
     assert errors == []
 
 
+@pytest.mark.parametrize("viewport", [{"width": 1280, "height": 900}, {"width": 390, "height": 844}], ids=["desktop", "phone"])
 @pytest.mark.parametrize("which", ["collection", "set", "cube", "order", "batch", "binder", "box", "deck", "builder"])
-def test_the_sheet_opens_at_once_and_fills_in(site, which):
+def test_the_card_is_drawn_whole_and_nothing_in_it_moves(site, which, viewport):
     page, base, paths, name = site
+    assert page.request.post(base + "/api/wishlist", data={"name": name}).ok
     held = []
+    resize(page, viewport)
     page.goto(base + paths[which])
     entry = page.locator(".cmd[data-cmd]" if which == "builder" else
                          f'[data-i]:has-text("{name}"), [data-i][title^="{name}"], [data-i]:has([alt="{name}"])').first
@@ -107,23 +118,37 @@ def test_the_sheet_opens_at_once_and_fills_in(site, which):
     named = entry.locator(".nm")   # a tile is its image; a row's other cells are searches
     (named.first if named.count() else entry).click()
     sheet = page.locator(".sheet")
-    expect(sheet.locator(".ctitle h2")).to_have_text(name)
-    # Every page's own read has brought the rules; only the copies and the prices are waited for,
-    # and a cube's page has read the copies too.
-    expect(sheet.locator(WAITING)).to_have_count(1 if which == "cube" else 2)
-    rules = sheet.locator(".oracle").inner_text() if which not in ("collection", "set") else None
-    assert rules is None or rules.strip()
+    # A cube's page has read the card with its own read; the others ask for it now.
+    reads = ["wishlist"] if which == "cube" else ["card/page", "wishlist"]
+    _until(page, lambda: all(any(part in r.request.url for r in held) for part in reads))
+    expect(sheet).to_have_count(1)
+    expect(sheet.locator(".cardsheet")).to_have_count(0)
 
+    for route in [r for r in held if "price-history" not in r.request.url]:
+        held.remove(route)
+        route.continue_()
+    sheet.locator(".cardsheet").wait_for()
+    # The first drawing: counted as it stands, with no waiting for more to come.
+    assert sheet.locator(".copyline[data-c]").count() == 5
+    assert sheet.locator(".wishline").count() == 1
+    assert sheet.locator(".rules").inner_text().strip()
+    assert sheet.locator(":is(.none, .sect)[role=status], .sect [role=alert]").count() == 0
+    if which not in ("collection", "set"):
+        assert "Your other copies" in sheet.locator(".sect-head h2").all_text_contents()
+    expect(sheet.locator(".side .frame")).to_be_visible()
+    still = ".side .frame, .cap, .sect-head h2, .copyline, .wishline, .rules, .pricebox"
+
+    def placed():
+        return [(round(b["x"]), round(b["y"])) for b in (x.bounding_box() for x in sheet.locator(still).all()) if b]
+
+    before = placed()
     page.unroute(READS)
     for route in held:
         route.continue_()
-    expect(sheet.locator(WAITING)).to_have_count(0)
-    expect(sheet.locator("[role=alert]")).to_have_count(0)
-    assert sheet.locator(".rules").inner_text().strip()
-    assert rules in (None, sheet.locator(".oracle").inner_text())
-    expect(sheet.locator(".copyline[data-c]")).to_have_count(5)
     expect(sheet.locator(".pricebox svg")).to_have_count(1)
+    assert placed() == before
     # No style of the page's own moves the modal's parts: the image starts where the modal does.
-    top = sheet.locator(".cardsheet").bounding_box()["y"]
-    assert abs(sheet.locator(".side .frame").bounding_box()["y"] - top) < 2
+    if viewport["width"] > 600:
+        top = sheet.locator(".cardsheet").bounding_box()["y"]
+        assert abs(sheet.locator(".side .frame").bounding_box()["y"] - top) < 2
     expect(sheet.locator('[data-act="add-one"]')).to_be_visible()

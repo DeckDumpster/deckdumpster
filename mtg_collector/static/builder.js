@@ -539,6 +539,16 @@
       const now = () => lineOf(oracleId);
       const inDeck = path => `/api/deck-builder/${deckId}/${path}`;
       const button = (name, label, cls = '') => `<button type="button" class="btn ${cls}" data-act="line-${name}"${label.endsWith('▾') ? ' aria-haspopup="menu"' : ''}>${esc(label)}</button>`;
+      const freeCopy = (l, copy) => l.free.find(c => c.copy_id === copy.id);
+      const wrong = (l, free) => l.planned_printing_ids.length > 0 && !l.planned_printing_ids.includes(free.printing_id);
+      // The place a free copy would take on the line: {label, out: the copy it takes out, if the deck holds one}.
+      function placeFor(copy) {
+        const l = now(), free = freeCopy(l, copy);
+        if (!free) return null;
+        const swap = out => ({ label: 'Swap in', out });
+        return DD.card.placeFor({ wrong: wrong(l, free), gap: l.short > l.ordered && { label: 'Assign' },
+          ordered: l.ordered > 0 && swap(l.ordered_ids[0]), other: l.other_ids.length > 0 && swap(l.other_ids[0]) });
+      }
       const place = {
         title: `In ${esc(view.deck.name)}`,
         gone: () => !now(),
@@ -548,13 +558,16 @@
         stats: () => esc(standing(now())[0]),
         controls: () => `<span>counts as ${button('category', `${CAT_NAME[now().category]} ▾`)}</span>${
           !constructed() && now().planned ? button('printing', 'Another printing…') : ''}${button('cut', 'Remove', 'btn-ghost push')}`,
-        // A free copy, or one another deck, binder or box has, for a line without its own.
+        // A free copy for a line without its own or with a lesser one, or one another deck, binder or box has.
         action: (copy, line) => {
           const l = now();
           if (line) return copy ? null : { act: 'buy', label: 'Buy', menu: true };
-          if (freeFor(l).length && l.free.some(c => c.copy_id === copy.id)) return { act: 'line-assign', label: 'Assign', primary: true };
+          const to = placeFor(copy);
+          if (to) return { act: 'line-assign', label: to.label, primary: true };
           return takes(l) && l.place.copy_id === copy.id ? { act: 'line-take', label: 'Take it' } : null;
         },
+        // The copies that could take a place first, those of a planned printing ahead.
+        rank: copy => (placeFor(copy) ? Number(wrong(now(), freeCopy(now(), copy))) : Infinity),
         act: (name, copy, at, write) => {
           const l = now(), zone = l.sideboard ? 'sideboard' : 'mainboard';
           // A refusal is said in the builder's own words.
@@ -563,7 +576,15 @@
             return { said };
           });
           const run = {
-            'line-assign': () => make(() => api(inDeck('cards'), 'POST', { collection_id: copy.id, zone }), `Assigned a free copy of ${l.name}`),
+            'line-assign': () => write(async () => {
+              const to = placeFor(copy);
+              if (!to) return {};  // a second tap: the first has done it
+              try {
+                if (to.out) await api(`/api/decks/${deckId}/cards/swap`, 'POST', { out_copy_id: to.out, in_copy_id: copy.id });
+                else await api(inDeck('cards'), 'POST', { collection_id: copy.id, zone });
+              } catch (e) { throw new Error(failureText(e)); }
+              return { said: `${to.label === 'Assign' ? 'Assigned' : 'Swapped in'} a free copy of ${l.name}` };
+            }),
             'line-take': () => make(() => api(`/api/decks/${deckId}/cards/move`, 'POST', { collection_ids: [copy.id], zone }), `Moved ${l.name} from ${l.place.name}`),
             'line-cut': () => make(() => api(inDeck('cards'), 'DELETE', { oracle_id: l.oracle_id }), `Removed ${l.name}${l.held ? '; its copy is free' : ''}`),
             'line-printing': () => attempt(() => printings(l, make)),

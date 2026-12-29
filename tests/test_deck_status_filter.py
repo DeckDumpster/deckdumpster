@@ -995,6 +995,35 @@ def _move(page, name, group, to):
     page.locator(".popover [role=menuitem]", has_text=to).click()
 
 
+@pytest.mark.parametrize("on", ["decks", "deck-builder"])
+@pytest.mark.parametrize("line", ["gap", "on order", "on order, not held", "another printing"])
+def test_a_free_copy_takes_the_place_on_a_line_that_it_betters(world, visit, line, on):
+    world.card("bears", "Bears")
+    world.card("alt", "Bears", oracle="o-bears")
+    world.deck("constructed")
+    world.plan(("bears", 1, "mainboard"))
+    if line == "another printing":
+        world.own("alt", zone="mainboard")
+        world.own("alt")  # itself the wrong printing: it only fills a gap
+    elif line != "gap":
+        worse = world.own("bears", zone="mainboard" if line == "on order" else None)
+        world.run("UPDATE collection SET status = 'ordered' WHERE id = ?", worse[0])
+    free = world.own("bears")[0]
+    page = visit()
+    if on == "decks":
+        _open_line(page, "Bears", "Creatures")
+    else:
+        page.goto("https://deck.test/deck-builder/1")
+        page.locator("#table .trow .nm").click()
+    label = "Assign" if line == "gap" else "Swap in"
+    offers = page.locator(".sheet .rest .copyline button")
+    expect(offers).to_have_text([label])
+    offers.click()
+    _toast(page, "Assigned" if line == "gap" else "Swapped in")
+    expect(page.locator(f'.sheet .here .copyline[data-c="{free}"]')).to_have_count(1)
+    assert world.held() == [(free, "mainboard")]
+
+
 @pytest.mark.parametrize("fmt, size", [("commander", 100), ("standard", 60)])
 def test_the_header_names_the_deck_its_size_value_state_and_group(world, visit, fmt, size):
     world.card("bears", "Grizzly Bears")

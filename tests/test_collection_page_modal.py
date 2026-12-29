@@ -205,24 +205,20 @@ def _hold_reads(page, *parts):
     return held
 
 
-def test_the_modal_opens_before_any_of_its_reads_is_in_and_keeps_its_shape_as_they_come(page):
+def test_the_modal_shows_nothing_of_the_card_until_it_can_show_it_whole(page):
     held = _hold_reads(page, *READS)
     sheet = page.locator(".sheet")
 
-    _open_card(page)
-    expect(sheet.locator("h2").first).to_have_text("Lightning Bolt")
-    expect(sheet.locator(".side img")).to_have_attribute("src", CARD["image_uri"])
-    expect(sheet.locator("[role=status]")).to_have_count(2)
-    # Nothing is said of your copies that is not known yet, and none can be added.
-    expect(sheet.get_by_text("You have no copy")).to_have_count(0)
-    expect(sheet.locator('[data-act="add-one"]')).to_have_count(0)
+    page.locator('#vtbody .trow[data-i="0"] .nm').click()
+    expect(sheet).to_have_css("opacity", "0")
+    expect(sheet.locator(".cardsheet")).to_have_count(0)
 
     held["card"][0].fallback()
+    expect(sheet).to_have_css("opacity", "1")
     expect(sheet.locator(".copyline[data-c]")).to_have_count(1)
     expect(sheet.locator(".rules")).to_have_text(DETAIL["oracle_text"])
     expect(sheet.locator(".flavor")).to_have_text(DETAIL["flavor_text"])
-    expect(sheet.locator('[data-act="add-one"]')).to_be_visible()
-    expect(sheet.locator("[role=status]")).to_have_count(1)
+    expect(sheet.locator("[role=status]")).to_have_count(1)  # the chart, in the space held for it
     held["prices"][0].fallback()
     expect(sheet.locator("[role=status]")).to_have_count(0)
     expect(sheet.locator("[role=alert]")).to_have_count(0)

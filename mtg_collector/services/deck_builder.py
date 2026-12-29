@@ -1042,7 +1042,9 @@ class DeckBuilderService:
         ``collector_number``, those of a printing in ``planned_printing_ids`` first),
         then by ones a deck, cube, binder or box holds; ``to_buy`` is what no owned copy can fill.  Its ``status`` is the
         first of those that applies: ``free``, ``order``, ``away`` (``place`` says
-        which) or ``buy``; a line with nothing short is ``in``.  The commander is not
+        which) or ``buy``; a line with nothing short is ``in``.  ``ordered_ids`` are the
+        copies on order the deck holds, ``other_ids`` the held copies of a printing its
+        plan does not name.  The commander is not
         a line.  Reading moves no copy."""
         deck = self.repo.get(deck_id)
         if not deck:
@@ -1088,6 +1090,9 @@ class DeckBuilderService:
                     "ordered": ordered, "to_buy": to_buy,
                     "off_plan": has_plan and len(held) > card["planned"],
                     "free": free, "planned_printing_ids": printing_ids,
+                    "ordered_ids": [c["copy_id"] for c in copies["held_on_order"]],
+                    "other_ids": [c["copy_id"] for c in held
+                                  if printing_ids and c["printing_id"] not in printing_ids],
                     "place": None, "status": "in"}
             if short:
                 if free and short > ordered:
