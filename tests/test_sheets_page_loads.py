@@ -767,6 +767,26 @@ def test_the_modal_shows_the_printings_copies_price_history_and_flavor(open_owne
     assert errors == []
 
 
+def test_the_card_is_drawn_whole_and_nothing_in_it_moves_when_the_prices_come(open_owned):
+    page, _, errors = open_owned(CRACK_URL + "#set=blb&product=play&seed=1&surprise=0")
+    held = []
+    page.route("**/api/price-history/**", lambda route: held.append(route))
+    page.locator(".bt [data-info]").first.click()
+    sheet = page.locator(".sheet")
+    sheet.locator(".cardsheet").wait_for()
+    assert sheet.locator(".copyline[data-c]").count() == 2
+
+    def placed():
+        return [x.bounding_box()["y"] for x in sheet.locator(".sect-head h2, .copyline, .pricebox").all()]
+
+    before = placed()
+    for route in held:
+        route.fallback()
+    expect(sheet.locator(".pricebox svg")).to_have_count(1)
+    assert placed() == before
+    assert errors == []
+
+
 def test_the_modal_wants_the_printing_that_was_tapped(open_owned):
     page, writes, errors = _open_details(open_owned)
 

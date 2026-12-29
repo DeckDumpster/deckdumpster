@@ -584,6 +584,7 @@ def test_order_detail_on_a_phone_fits_keeps_its_actions_in_the_menu_and_one_pric
     asked = []
     touch.on("request", lambda r: asked.append(r.url))
     touch.route("**/*", server.answer)
+    touch.route("**/api/card/page?*", server.card)
     _open(touch)
     name = _line(touch, "Lightning Bolt").locator(".nm")
     name.hover()

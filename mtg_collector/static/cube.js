@@ -589,7 +589,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
       const c = line(), free = c?.free.find(f => f.copy_id === copy.id);
       if (!free) return null;
       const open = slots().filter(x => !x.copy?.pack_id), at = state => open.find(x => x.state === state);
-      return at('missing') || (isOther(c, free, CUBE.source_rule) ? null : at('ordered') || at('other')) || null;
+      return DD.card.placeFor({ wrong: isOther(c, free, CUBE.source_rule), gap: at('missing'), ordered: at('ordered'), other: at('other') });
     }
     const badge = (n, tone, label) => (n ? ` <span class="badge ${tone}">${n} ${label}</span>` : '');
     const setLine = body => async () => { await request(lineUrl(oracle), 'PUT', body()); return {}; };

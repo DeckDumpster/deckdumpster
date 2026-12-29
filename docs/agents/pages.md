@@ -165,7 +165,7 @@ phone), `DD.menu` (popover, sheet on a phone), `DD.sheet`, `DD.toast` (3 s; 8 s 
 
 A page lists cards with these, after `components.js`: `static/card-parts.js` (grid
 and binder tiles, the cards-a-row control), `card-table.js` (the one table of cards, its List
-view) and `card-columns.js` (Compact). A page opens the modal at once on the row it has; what is still to be read says it is loading, or why it failed with Try again. Never await a read before opening it. Each file's head comment states the row shape it takes and what
+view) and `card-columns.js` (Compact). A page calls the modal at once with the row it has, and never awaits a read first. The modal dims the page at once and shows the card only when its copies and wishlist entry are read, so nothing in it moves afterwards; a failed read says why, with Try again. A free copy's place on a deck's or cube's line is `DD.card.placeFor`. Each file's head comment states the row shape it takes and what
 the page supplies; `/static/components.html` shows them. A count of a card above one is `DD.count(n)`
 over its art, on a tile and on a list row (`card-table.js` draws it from the row's `qty`); a page
 writes no count badge of its own.
