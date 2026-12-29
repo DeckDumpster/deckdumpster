@@ -206,12 +206,16 @@
     const ser = have.map(s => ({ ...s, pts: H[s.key].map(([d, v]) => [+new Date(d), v, d]).filter(([t]) => t >= from) }))
       .filter(s => s.pts.length);
     // A store you price by with no line: it has no price at all, or none for the finish you own.
-    const missing = stores.filter(store => !have.some(s => s.store === store)).map(store =>
-      `<span>No ${STORES[store]} ${every.some(s => s.store === store) ? (foils.has(true) ? 'foil ' : 'non-foil ') : ''}prices for this printing</span>`).join('');
+    // A finish you own that no store has a price for is said once, with no store.
+    const finish = foils.has(true) ? 'foil ' : 'non-foil ';
+    const unpriced = held.length && !every.some(s => foils.has(s.foil)) ? [finish]
+      : stores.filter(store => !have.some(s => s.store === store))
+        .map(store => `${STORES[store]} ${every.some(s => s.store === store) ? finish : ''}`);
+    const missing = unpriced.map(what => `<span>No ${what}prices for this printing</span>`).join('');
     // A legend for two series; one series is named by this caption.
     box.innerHTML = `<div class="serieskey">${ser.length > 1 ? ser.map(s => `<span><i class="k${s.n}"></i>${s.name}</span>`).join('') : ser.map(s => `<span>${s.name}</span>`).join('')}
         ${missing}
-        ${last - first < 60 * 864e5 ? `<span>Tracked since ${new Date(first).toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>` : ''}</div>
+        ${have.length && last - first < 60 * 864e5 ? `<span>Tracked since ${new Date(first).toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>` : ''}</div>
       ${ser.length ? `<div class="chart"></div>
       <details><summary>Show as a table</summary>${priceTable(ser)}</details>` : ''}`;
     if (ser.length) drawChart(box.querySelector('.chart'), ser, marks);

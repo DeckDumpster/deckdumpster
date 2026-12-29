@@ -412,6 +412,14 @@ def test_a_printing_you_own_no_copy_of_draws_every_finish_and_has_no_mine(priced
     assert page.locator(".cs-which").count() == 0
 
 
+def test_a_finish_with_no_history_draws_no_line_and_offers_all_prices(priced):
+    page = priced(series={k: v for k, v in FOUR.items() if k.endswith("normal")}, finish="foil")
+    expect(page.locator(".serieskey > span")).to_have_text(["No foil prices for this printing"])
+    assert page.locator(".pricebox svg, .pricebox table").count() == 0
+    page.get_by_role("button", name="All prices").click()
+    assert _drawn(page)[0] == [NAMES["tcgplayer_normal"], NAMES["cardkingdom_buylist_normal"]]
+
+
 def test_all_prices_is_offered_only_when_it_adds_a_line(priced):
     page = priced(series={k: v for k, v in FOUR.items() if k.endswith("normal")})
     assert len(_drawn(page)[0]) == 2
@@ -422,7 +430,7 @@ def test_all_prices_is_offered_only_when_it_adds_a_line(priced):
     (["tcgplayer_normal"], "tcg,ck", "No Card Kingdom prices for this printing"),
     (["tcgplayer_normal"], "tcg", None),
     (["tcgplayer_normal", "cardkingdom_buylist_foil"], "tcg,ck", "No Card Kingdom non-foil prices for this printing"),
-    (["tcgplayer_foil"], "tcg", "No TCGplayer non-foil prices for this printing"),
+    (["tcgplayer_foil"], "tcg", "No non-foil prices for this printing"),
 ])
 def test_only_a_store_you_price_by_is_said_to_have_no_prices(priced, series, sources, said):
     page = priced(series={k: FOUR[k] for k in series}, sources=sources)
