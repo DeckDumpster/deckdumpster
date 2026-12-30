@@ -428,7 +428,7 @@ def test_deck_add_cards_integrity_error_does_not_lock_db(single_db_path):
         # The IntegrityError must reach the caller, not be converted into a
         # tidy JSON error response.
         with pytest.raises(sqlite3.IntegrityError):
-            decks.deck_add_cards(get_conn, 
+            decks.deck_add_cards(get_conn,
                 1, {"collection_ids": [1], "zone": "not_a_real_zone"})
 
         # ...and the connection must have been released, so the next write
@@ -585,7 +585,7 @@ def test_view_create_error_does_not_lock_db(single_db_path):
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            views.view_create(get_conn, 
+            views.view_create(get_conn,
                 {"name": "Boom View", "filters_json": '{"q": "t:creature"}'})
 
         _assert_writes_still_work(single_db_path, "after_view_create_error")
@@ -745,7 +745,7 @@ def test_batch_assign_deck_error_does_not_lock_db(single_db_path):
     get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            lambda: batches.batch_assign_deck(get_conn, 
+            lambda: batches.batch_assign_deck(get_conn,
                 1, {"deck_id": 1, "deck_zone": "bogus_zone"}),
             sqlite3.IntegrityError,
         )
@@ -757,7 +757,7 @@ def test_deck_create_error_does_not_leak_conn(single_db_path):
     get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            lambda: decks.deck_create(get_conn, 
+            lambda: decks.deck_create(get_conn,
                 {"name": "X", "origin_variation": "abc"}),
             ValueError,
         )
@@ -791,7 +791,7 @@ def test_deck_reassemble_error_does_not_leak_conn(single_db_path):
     get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            lambda: decks.deck_reassemble(get_conn, 
+            lambda: decks.deck_reassemble(get_conn,
                 1, {"collection_ids": [{"unbindable": 1}]}),
             sqlite3.ProgrammingError,
         )
@@ -817,7 +817,7 @@ def test_builder_remove_card_error_does_not_leak_conn(single_db_path):
     get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            lambda: deck_builder.builder_remove_card(get_conn, 
+            lambda: deck_builder.builder_remove_card(get_conn,
                 1, {"collection_id": {"unbindable": 1}}),
             sqlite3.ProgrammingError,
         )
@@ -883,7 +883,7 @@ def test_sealed_collection_dispose_non_valueerror_does_not_lock_db(single_db_pat
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.ProgrammingError):
-            sealed.collection_dispose(get_conn, 
+            sealed.collection_dispose(get_conn,
                 1, {"new_status": "sold", "quantity": 1,
                     "sale_price": {"usd": 5}})
 
@@ -903,7 +903,7 @@ def test_sealed_collection_bulk_dispose_error_does_not_lock_db(single_db_path):
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.ProgrammingError):
-            sealed.collection_bulk_dispose(get_conn, 
+            sealed.collection_bulk_dispose(get_conn,
                 {"ids": [1, {"bad": "id"}], "new_status": "sold"})
 
         _assert_writes_still_work(single_db_path, "after_sealed_bulk_error")
@@ -1127,7 +1127,7 @@ def test_wishlist_bulk_add_item_error_does_not_lock_db(single_db_path):
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(AttributeError):
-            wishlist.wishlist_bulk_add(get_conn, 
+            wishlist.wishlist_bulk_add(get_conn,
                 {"cards": [{"name": "Local Card"}, "not-a-dict"]})
 
         _assert_wal_write_lock_free(single_db_path, "after_wishlist_bulk_error")

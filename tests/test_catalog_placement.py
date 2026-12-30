@@ -117,10 +117,10 @@ _CATALOG_WRITERS = {
     "get_shared_write_path", "rebuild_collection_card_names", "cache_all", "cache_set",
 }
 _PACKAGE = Path(__file__).parent.parent / "mtg_collector"
-#: Where a request is handled: the routes, what they share with the tools, and the server.
-_SERVER = [*(_PACKAGE / "routes").glob("*.py"), _PACKAGE / "asgi_app.py",
-           _PACKAGE / "native_reply.py", _PACKAGE / "services" / "card_reads.py",
-           _PACKAGE / "cli" / "crack_pack_server.py"]
+#: Where a request is handled: the app's own modules, the routes, what they share with the
+#: tools, and the module of the server command.
+_SERVER = [*_PACKAGE.glob("*.py"), *(_PACKAGE / "routes").glob("*.py"),
+           *(_PACKAGE / "services").glob("*.py"), _PACKAGE / "cli" / "crack_pack_server.py"]
 
 
 def _referenced_names(tree):

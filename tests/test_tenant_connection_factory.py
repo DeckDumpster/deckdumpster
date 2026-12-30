@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 import pytest
+import requests
 from starlette.testclient import TestClient
 
 from mtg_collector import access
@@ -87,6 +88,11 @@ def test_every_native_router_opens_the_requesting_tenants_file(tmp_path, monkeyp
         return real(path, *a, **kw)
 
     monkeypatch.setattr(connection, "open_connection", spy)
+
+    def no_network(*a, **kw):
+        raise requests.ConnectionError("no network in tests")
+
+    monkeypatch.setattr(requests, "get", no_network)  # /api/shorten is among the routes called
     client = TestClient(app, raise_server_exceptions=False)
     # Every module under routes/ is a native family; each must be registered.
     native = []
