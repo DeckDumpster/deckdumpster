@@ -164,8 +164,15 @@ def test_a_version_5_registry_loses_the_handle_and_every_account_opens_as_before
     old = sqlite3.connect(paths.registry_file())
     old.executescript("""
         CREATE TABLE user (
-            database_id TEXT PRIMARY KEY,
-            handle      TEXT NOT NULL CHECK (length(handle) BETWEEN 3 AND 32),
+            database_id TEXT PRIMARY KEY
+                CHECK (length(database_id) = 26
+                       AND database_id NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
+                       AND substr(database_id, 1, 1) <= '7'),
+            handle      TEXT NOT NULL
+                CHECK (length(handle) BETWEEN 3 AND 32
+                       AND handle GLOB '[a-z]*'
+                       AND handle NOT GLOB '*[^a-z0-9-]*'
+                       AND handle NOT GLOB '*-'),
             created_at  TEXT NOT NULL,
             retired_at  TEXT,
             purged_at   TEXT,
