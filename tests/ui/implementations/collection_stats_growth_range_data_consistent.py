@@ -8,6 +8,7 @@ that regresses silently (a wrong opening balance changes one point, not the
 shape of the chart).
 """
 
+from tests.stored_series import container_script
 
 # Identical seed to collection_stats_growth_chart_renders: acquisitions spread
 # over 120 days, price rows only every 5th day so a window start can land in a
@@ -80,6 +81,7 @@ def _select_range(harness, data_range, expected_points):
 
 def steps(harness):
     harness.db_exec(_SEED)
+    harness.db_exec(container_script())
 
     harness.navigate("/collection")
     harness.wait_for_visible("#vtbody .trow", timeout=15_000)

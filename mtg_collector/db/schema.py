@@ -849,8 +849,8 @@ WHERE p.observed_at = (
 # stored series that never notices the collection changing.
 GROWTH_CACHE_SQL = """
 -- Materialized daily series for the UNFILTERED collection: one row per day,
--- cumulative, absolute.  Built by mtg_collector/db/growth.py, which is also
--- where the reason it can only serve the unfiltered case is written down.
+-- cumulative, absolute.  Written only by mtg_collector/lake/valuation.py;
+-- mtg_collector/db/growth.py says why it serves only the unfiltered case.
 -- Money is INTEGER cents, exactly as the computed route sums it.
 CREATE TABLE IF NOT EXISTS collection_value_history (
     d TEXT PRIMARY KEY,            -- YYYY-MM-DD (UTC)

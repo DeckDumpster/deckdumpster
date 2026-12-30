@@ -6,6 +6,7 @@ result-stats modal and verifies the "Growth over time" chart actually renders
 instead of falling back to the empty-state placeholder.
 """
 
+from tests.stored_series import container_script
 
 # Spread acquired_at over the last 120 days and write price rows every 5th day
 # (deliberate gaps, so the server-side forward-fill is exercised) for both
@@ -59,6 +60,7 @@ def steps(harness):
     # The --test fixture has no acquisition spread and almost no prices, so
     # the chart would otherwise be a single point at $0.
     harness.db_exec(_SEED)
+    harness.db_exec(container_script())
 
     # Reload so the collection list is served from the seeded DB.
     harness.navigate("/collection")

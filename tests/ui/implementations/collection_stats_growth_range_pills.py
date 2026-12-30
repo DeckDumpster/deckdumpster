@@ -7,6 +7,7 @@ that clicking an enabled pill moves the active selection while clicking a
 greyed-out one does nothing.
 """
 
+from tests.stored_series import container_script
 
 # Spread acquired_at over the last 120 days and write price rows every 5th day
 # (deliberate gaps, so the server-side forward-fill is exercised) for both
@@ -55,6 +56,7 @@ def steps(harness):
     # 120 days of history: long enough for 1M (30) and 3M (90), short enough
     # that 6M (180) and 1Y (365) must be disabled.
     harness.db_exec(_SEED)
+    harness.db_exec(container_script())
 
     harness.navigate("/collection")
     harness.wait_for_visible("#vtbody .trow", timeout=15_000)

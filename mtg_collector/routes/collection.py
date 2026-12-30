@@ -903,11 +903,14 @@ def collection_growth(get_conn, params: dict):
     The two are separate branches on "was a query supplied?", not a fast path
     that falls back — there is one table and a filter would need a different
     one, so a filtered request never consults it and never has a miss to
-    recover from. The unfiltered branch rebuilds the table when it is stale
-    and then reads it, so the answer always comes from freshly-valid data.
+    recover from. The unfiltered branch only reads: the lake's valuation is
+    the table's one writer. It answers with what is stored, plus `written_at`
+    (when that was, null if never) and `behind` (the collection, the prices or
+    the day have moved since).
 
     `?range=` is the window length in days (0 / absent = full history). The
-    window is the last `range` days ending today; it is clamped to the first
+    window is the last `range` days ending today (on the stored series, ending
+    on its last day); it is clamped to the first
     acquisition, so asking for more days than the collection has is the same
     as asking for everything. The series is cumulative and every point is
     absolute, so a windowed response is bit-identical to the corresponding
@@ -989,8 +992,6 @@ def collection_growth(get_conn, params: dict):
                 range_days=range_days,
             )
         else:
-            if not growth.history_is_current(conn):
-                growth.rebuild_history(conn)
             result = growth.read_history(conn, range_days)
     finally:
         conn.close()

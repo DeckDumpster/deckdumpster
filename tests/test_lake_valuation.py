@@ -1,13 +1,17 @@
 """Offline valuation from the zone (lakehouse 12): row-identical to the online series."""
 
 import argparse
+import ast
 import datetime as dt
 import json
+import re
 import shutil
 import sqlite3
+from pathlib import Path
 
 import pytest
 
+import mtg_collector
 from mtg_collector.cli import lake_cmd
 from mtg_collector.db import growth, registry
 from mtg_collector.db.schema import init_db
@@ -124,10 +128,38 @@ def test_store_writes_the_series(tenant, work_and_state):
     c, _ = tenant
     work, state = work_and_state
     result = valuation.series(work, valuation.holdings(state, A))
-    assert valuation.store(c, result) == len(result[1])
-    assert growth.history_is_current(c)
-    assert growth.read_history(c) == growth.payload(*growth.series_rows(
+    assert valuation.store(c, result, growth.collection_rev(c)) == len(result[1])
+    stored = growth.read_history(c)
+    assert stored.pop("written_at") and stored.pop("behind") is False
+    assert stored == growth.payload(*growth.series_rows(
         c, where_sql=growth.UNFILTERED_WHERE, params=[]))
+
+
+def test_unshipped_holdings_make_the_series_read_as_behind(tenant, work_and_state):
+    c, _ = tenant
+    work, state = work_and_state
+    result = valuation.series(work, valuation.holdings(state, A))
+    valuation.store(c, result, valuation.reflected_rev(c, state, A))
+    assert growth.read_history(c)["behind"] is True
+
+    with pytest.MonkeyPatch.context() as shipped:
+        shipped.setattr(shipper, "cursor", lambda *_: c.execute("SELECT MAX(seq) FROM holdings_outbox").fetchone()[0])
+        valuation.store(c, result, valuation.reflected_rev(c, state, A))
+    assert growth.read_history(c)["behind"] is False
+
+
+def test_only_the_lake_writes_the_series():
+    package = Path(mtg_collector.__file__).parent
+    write = re.compile(r"\b(INSERT(\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(\s+OR\s+\w+)?|DELETE\s+FROM)"
+                       r"\s+(\w+\.)?collection_value_history", re.IGNORECASE)
+    writers = {
+        path.relative_to(package).as_posix()
+        for path in package.rglob("*.py")
+        # Parsed, so that a statement split over adjacent literals is one string.
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and write.search(node.value)
+    }
+    assert writers == {"lake/valuation.py"}
 
 
 @pytest.fixture

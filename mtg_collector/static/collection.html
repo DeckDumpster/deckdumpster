@@ -1010,11 +1010,15 @@ async function growthChart(host) {
     if (!data.dates.length) { chart.innerHTML = '<p class="muted growth-empty">No acquisition history for the current filter</p>'; return; }
     for (const p of pills) p.setAttribute('aria-pressed', String(+p.dataset.range === range));
     chart.series = data;   // what is drawn, for whoever reads the chart
-    chart.innerHTML = growthSvg(data);
+    chart.innerHTML = growthSvg(data) + (data.behind ? `<p class="muted growth-age">${esc(valueHistoryAge(data))}</p>` : '');
   };
 
   let data = await load(90);
-  if (!data.dates.length) { chart.innerHTML = '<p class="muted growth-empty">No acquisition history for the current filter</p>'; return; }
+  if (!data.dates.length) {
+    const why = data.behind ? valueHistoryAge(data) : 'No acquisition history for the current filter';
+    chart.innerHTML = `<p class="muted growth-empty">${esc(why)}</p>`;
+    return;
+  }
   // Ranges are sized by the whole collection's span, not the fetched window.
   const span = (Date.now() - new Date(data.earliest).getTime()) / 864e5;
   for (const p of pills) p.disabled = +p.dataset.range > 0 && span < +p.dataset.range;
