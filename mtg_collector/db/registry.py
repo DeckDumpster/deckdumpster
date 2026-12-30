@@ -19,9 +19,6 @@ Lifecycle: create -> active; detach -> retired (files stay, nobody can reach
 them); reattach -> active again; purge -> files and key gone, row kept. A purged
 row is never deleted: its database_id stays spent, and its email may be invited
 to a new account with a new database_id and so a new set of files.
-
-`user.handle` is not read. It stays, filled from the database_id, so that the build
-before this one can be put back; a registry without the column opens too.
 """
 
 import os
@@ -36,10 +33,7 @@ from mtg_collector.lake import keys as lake_keys
 from mtg_collector.tenancy import keycrypt, paths
 from mtg_collector.utils import now_iso
 
-REGISTRY_VERSION = 5
-# What a registry without `user.handle` may record. It is opened as it is, so that
-# the change which drops the column can itself be reverted.
-WITHOUT_HANDLE_VERSION = 6
+REGISTRY_VERSION = 6
 
 REGISTRY_SQL = """
 CREATE TABLE IF NOT EXISTS user (
@@ -47,19 +41,11 @@ CREATE TABLE IF NOT EXISTS user (
         CHECK (length(database_id) = 26
                AND database_id NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
                AND substr(database_id, 1, 1) <= '7'),
-    handle      TEXT NOT NULL
-        CHECK (length(handle) BETWEEN 3 AND 32
-               AND handle GLOB '[a-z]*'
-               AND handle NOT GLOB '*[^a-z0-9-]*'
-               AND handle NOT GLOB '*-'),
     created_at  TEXT NOT NULL,
     retired_at  TEXT,
     purged_at   TEXT,
     CHECK (purged_at IS NULL OR retired_at IS NOT NULL)
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS user_active_handle
-    ON user(handle) WHERE retired_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS user_identity (
     email       TEXT NOT NULL
@@ -188,7 +174,7 @@ def open_registry(path=None, *, create: bool = True) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     found = conn.execute("PRAGMA user_version").fetchone()[0]
-    if found > REGISTRY_VERSION and (found != WITHOUT_HANDLE_VERSION or _has_handle(conn)):
+    if found > REGISTRY_VERSION:
         conn.close()
         raise RegistryTooNewError(
             f"registry records version {found}, this code understands up to "
@@ -197,6 +183,7 @@ def open_registry(path=None, *, create: bool = True) -> sqlite3.Connection:
     if found < REGISTRY_VERSION:
         conn.executescript(REGISTRY_SQL)
         _add_account_columns(conn)
+        _drop_handle_column(conn)
         conn.execute(f"PRAGMA user_version = {REGISTRY_VERSION}")
     conn.execute(NAME_SQL)
     return conn
@@ -211,23 +198,12 @@ def _add_account_columns(conn) -> None:
         conn.execute(ACCOUNT_INDEX_SQL)
 
 
-def _has_handle(conn) -> bool:
-    return "handle" in {r["name"] for r in conn.execute("PRAGMA table_info(user)")}
-
-
-def _filler_handle(database_id: str) -> str:
-    """What the previous build's checks accept, unique to the account."""
-    return f"id-{database_id.lower()}"
-
-
-def _insert_user(conn, database_id: str) -> None:
-    row = {"database_id": database_id, "created_at": now_iso()}
-    if _has_handle(conn):
-        row["handle"] = _filler_handle(database_id)
-    conn.execute(
-        f"INSERT INTO user ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
-        tuple(row.values()),
-    )
+def _drop_handle_column(conn) -> None:
+    """Version 6. The index goes first: SQLite keeps a column an index names."""
+    with _tx(conn):
+        if "handle" in {r["name"] for r in conn.execute("PRAGMA table_info(user)")}:
+            conn.execute("DROP INDEX IF EXISTS user_active_handle")
+            conn.execute("ALTER TABLE user DROP COLUMN handle")
 
 
 class _tx:
@@ -306,6 +282,12 @@ def invitable(conn, email: str) -> str:
     return email
 
 
+def _insert_user(conn, database_id: str) -> None:
+    conn.execute(
+        "INSERT INTO user (database_id, created_at) VALUES (?, ?)", (database_id, now_iso()),
+    )
+
+
 def _invite(conn, database_id: str, email: str) -> None:
     conn.execute(
         "INSERT INTO user_identity (email, database_id, created_at) VALUES (?, ?, ?)",
@@ -380,13 +362,6 @@ def reattach_tenant(conn, name: str) -> str:
     if not paths.tenant_db_file(row["database_id"]).exists():
         raise RegistryError(f"tenant {row['database_id']} has no database file to reattach")
     with _tx(conn):
-        if _has_handle(conn):
-            # The previous build let a later account take a detached one's handle.
-            conn.execute(
-                "UPDATE user SET handle = ? WHERE database_id = ? "
-                "AND handle IN (SELECT handle FROM user WHERE retired_at IS NULL)",
-                (_filler_handle(row["database_id"]), row["database_id"]),
-            )
         conn.execute(
             "UPDATE user SET retired_at = NULL WHERE database_id = ?", (row["database_id"],),
         )

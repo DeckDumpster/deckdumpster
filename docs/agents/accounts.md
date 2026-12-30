@@ -6,8 +6,7 @@
 `database_id`, `retired_at`, `purged_at`), `user_identity` (invited email, and the account that
 claimed it -> database_id), `tenant_key` (encrypted), `account_name`. Rules are schema CHECKs and partial unique
 indexes (one active account per email and per OIDC account; purge only after detach), not just
-function checks. `user.handle` is a column nothing reads, filled from the database_id so that
-an older build can be put back. `mtg_collector/tenancy/paths.py` is the **only** constructor of tenant paths and
+function checks. `mtg_collector/tenancy/paths.py` is the **only** constructor of tenant paths and
 takes a database_id, never an email; it refuses lowercase or malformed ULIDs.
 `mtg tenant create <email>` makes an account and invites the address; `adopt`, `legacy-migrate` and
 `import-archive` do the same for a database they bring in. Every other command names an account by
