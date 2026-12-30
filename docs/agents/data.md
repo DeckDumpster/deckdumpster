@@ -42,7 +42,7 @@ collection_views (id PK)         — saved filters + column layout for the colle
 - `edhrec_recommendations` — fetched by `mtgc-land` and imported by `mtgc-derive`.
 - `prices`, `price_fetch_log` — append-only price time series and ingest log.
 - `collection_value_history`, `collection_value_history_meta`, `collection_rev` — the
-  materialized growth series, what it was built from, and the trigger-maintained stamp
+  materialized growth series (written only by `mtg lake value`), what it was built from, and the trigger-maintained stamp
   that says when the collection last changed. See `nightly.md`, "Growth chart".
 
 Schema version is `SCHEMA_VERSION` in `db/schema.py` — read the constant, never a
@@ -68,8 +68,7 @@ objects only, and `get_current_version` reads `main.schema_version` (unqualified
 the catalogue's). `cards_fts` is reached by plain name resolution: a tenant file holds none, so
 SQLite falls through to `shared`; the v53 migration drops a split-mode copy. No request handler
 writes the catalogue: price fetches are the chain's `mtgc-prices` link / `mtg data fetch-prices` only
-(`tests/test_catalog_placement.py` pins it). `mtg data rebuild-growth` walks `db/tenants.py`'s
-tenant list, skips and reports a failing tenant, and exits 2 when partial.
+(`tests/test_catalog_placement.py` pins it).
 
 A migration that returns early when `shared_is_attached(conn)` ("the catalogue gets it when a
 writer next opens it") is run by `mtg db upgrade-catalogue`, which opens the shared file as its own

@@ -185,17 +185,28 @@ def miscount(tenant: sqlite3.Connection, result) -> str | None:
     return f"newest day {newest} counts {counted} card(s); the tenant holds {held}"
 
 
-def store(tenant: sqlite3.Connection, result) -> int:
+def reflected_rev(tenant: sqlite3.Connection, state: sqlite3.Connection, database_id: str) -> int:
+    """The collection revision a series built from the zone now reflects: the
+    tenant's current one, or -1 (no revision, so it reads as behind) while the
+    zone has not been shipped every change.  The revision is read first, so an
+    edit landing between the two reads as behind too.
+    """
+    rev = growth.collection_rev(tenant)
+    return -1 if pending(tenant, state, database_id) else rev
+
+
+def store(tenant: sqlite3.Connection, result, rev: int) -> int:
     """Write the offline series as the tenant's stored history.  Returns days stored.
 
-    The meta stamps are the tenant's own current revision and price import: once
-    this is the only writer nothing reads them to decide staleness.
+    The one writer of `collection_value_history`.  The meta stamps (`rev`, from
+    `reflected_rev`, and the price import) are what a reader compares to say
+    whether the series is behind.
     """
     from mtg_collector.utils import now_iso
 
     earliest, rows = result
     through_d = growth.end_date(earliest) if earliest is not None else None
-    rev, log_id = growth.collection_rev(tenant), growth.price_log_id(tenant)
+    log_id = growth.price_log_id(tenant)
     tenant.execute("DELETE FROM collection_value_history")
     tenant.executemany(
         "INSERT INTO collection_value_history (d, n, tcg_cents, ck_cents) VALUES (?,?,?,?)", rows)

@@ -187,13 +187,14 @@ def run_value(args):
                         differ.append(i)
                         print(f"  [{i}] DIFFER on {len(c.differing)} point(s); first: {c.differing[0]}")
                 else:
+                    rev = valuation.reflected_rev(tenant, state, i)
                     result = valuation.series(work, valuation.holdings(state, i))
                     why = valuation.miscount(tenant, result)
                     if why:
                         refused.append(i)
                         print(f"  [{i}] REFUSED: {why}")
                         continue
-                    days = valuation.store(tenant, result)
+                    days = valuation.store(tenant, result, rev)
                     print(f"  [{i}] collection value history: {days} day(s) written")
             finally:
                 tenant.close()

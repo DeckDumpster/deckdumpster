@@ -17,7 +17,6 @@ from mtg_collector.db.schema import (
     init_db,
     rebuild_fts,
 )
-from mtg_collector.db import tenants
 
 CATALOG = set(SHARED_TABLES) | set(SHARED_VIEWS) | set(SHARED_VIRTUAL)
 
@@ -146,37 +145,6 @@ def test_guard_positive_control():
     assert _CATALOG_WRITERS & set(_referenced_names(tree))
 
 
-# ── D8: the offline per-tenant growth job ──
-
-
-def test_growth_walks_the_registry_and_reports_partial(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("MTGC_HOME", str(tmp_path))
-    reg = sqlite3.connect(tmp_path / "registry.sqlite")
-    reg.executescript(REGISTRY_SCHEMA_SQL)
-    ids = ["01HZZZZZZZZZZZZZZZZZZZZZZA", "01HZZZZZZZZZZZZZZZZZZZZZZB", "01HZZZZZZZZZZZZZZZZZZZZZZC"]
-    for h, i in zip("abc", ids):
-        reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES (?, ?, 'now')", (h, i))
-    reg.execute("UPDATE user SET retired_at = 'now' WHERE handle = 'c'")
-    reg.commit()
-    reg.close()
-    assert [l for l, _ in tenants.list_tenants("unused")] == ids[:2]
-
-    seen = []
-
-    def open_tenant(path):
-        if path.endswith(ids[0] + ".sqlite"):
-            raise RuntimeError("corrupt")
-        seen.append(path)
-        return sqlite3.connect(":memory:")
-
-    code = tenants.rebuild_growth_all(
-        "unused", rebuild=lambda c: 7, open_tenant=open_tenant)
-    out = capsys.readouterr().out
-    assert code == tenants.PARTIAL_EXIT
-    assert len(seen) == 1 and seen[0].endswith(ids[1] + ".sqlite")
-    assert "PARTIAL" in out and ids[0] in out
-
-
 def test_registry_rules():
     c = sqlite3.connect(":memory:")
     c.executescript(REGISTRY_SCHEMA_SQL)
@@ -188,37 +156,3 @@ def test_registry_rules():
         c.execute(ins, ("Bob", "01HZZZZZZZZZZZZZZZZZZZZZZC"))
     with pytest.raises(sqlite3.IntegrityError):
         c.execute(ins, ("bob", "01hzzzzzzzzzzzzzzzzzzzzzzc"))
-
-
-def test_single_tenant_mode_is_the_configured_db(tmp_path, monkeypatch):
-    monkeypatch.setenv("MTGC_HOME", str(tmp_path))
-    assert tenants.list_tenants("/x/collection.sqlite") == [("single", "/x/collection.sqlite")]
-
-
-def test_growth_rebuild_opens_tenants_against_the_shared_catalogue(tmp_path, monkeypatch):
-    """The price chain runs with no MTGC_SHARED_DB; tenants must still pass and stay catalogue-free."""
-    monkeypatch.setenv("MTGC_HOME", str(tmp_path))
-    monkeypatch.delenv("MTGC_SHARED_DB", raising=False)
-    monkeypatch.delenv("MTGC_DB", raising=False)
-    sc = sqlite3.connect(tmp_path / "shared.sqlite")
-    init_db(sc)
-    sc.commit()
-    sc.close()
-    reg = sqlite3.connect(tmp_path / "registry.sqlite")
-    reg.executescript(REGISTRY_SCHEMA_SQL)
-    ids = ["01HZZZZZZZZZZZZZZZZZZZZZZA", "01HZZZZZZZZZZZZZZZZZZZZZZB"]
-    (tmp_path / "tenants").mkdir()
-    for h, i in zip("ab", ids):
-        reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES (?, ?, 'now')", (h, i))
-        c = open_connection(str(tmp_path / "tenants" / f"{i}.sqlite"), str(tmp_path / "shared.sqlite"))
-        init_db(c)
-        c.commit()
-        c.close()
-    reg.commit()
-    reg.close()
-    before = {i: _names(tmp_path / "tenants" / f"{i}.sqlite") for i in ids}
-
-    assert tenants.rebuild_growth_all(str(tmp_path / "collection.sqlite")) == 0
-    for i in ids:
-        assert not (_names(tmp_path / "tenants" / f"{i}.sqlite") & CATALOG)
-        assert before[i] <= _names(tmp_path / "tenants" / f"{i}.sqlite")

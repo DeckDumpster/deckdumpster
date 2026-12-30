@@ -58,12 +58,19 @@ branch on "was a query supplied?", not a fast path with a fallback — a filtere
 never consults the table and so never has a miss to recover from. **Do not add a rule that
 tries to serve some filters from it.**
 
-Staleness is decided against three recorded facts, never a heuristic: `collection_rev`
+The table has one writer, the lake's valuation (`mtg lake value`, the chain's `mtgc-value`
+link; `lake/valuation.store`). No request and no import writes it, and
+`tests/test_lake_valuation.py` fails if other code does. The endpoint serves what is stored
+with `written_at` (null if never written) and `behind`, and both pages that draw it say how
+old it is when it is behind. So a card added today is on the unfiltered chart after the next
+run of the chain; a filtered chart has it at once. A new instance has no series until the
+chain has run; a test that needs one writes it with `tests/stored_series.py`.
+
+`behind` is decided against three recorded facts, never a heuristic: `collection_rev`
 (bumped by triggers on `collection`, and only for `printing_id` / `finish` / `acquired_at` /
 `status` — a binder move or an edited note is not in the series), the last `price_fetch_log`
-id, and the last day stored. `mtg data fetch-prices` rebuilds after each import; the endpoint
-rebuilds on the request that first finds the table stale, because otherwise one added card
-would leave the chart on the slow route until the next 08:00 UTC run of the chain.
+id, and the last day stored. A valuation run while holdings are still unshipped stores a
+revision that matches none, so its series reads as behind.
 
 ## Lakehouse timer chain
 

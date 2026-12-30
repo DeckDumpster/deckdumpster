@@ -8,8 +8,10 @@ To run: uv run pytest tests/test_mcp_value.py -v
 
 import pytest
 
+from mtg_collector.db.connection import open_connection
 from tests import mcp_world
 from tests.mcp_world import INVALID_PARAMS, provider, template, world  # noqa: F401  (fixtures)
+from tests.stored_series import write_series
 from tests.test_container_value import seed_containers
 
 EXPECTED_TOOLS = {
@@ -82,6 +84,14 @@ def test_get_value_takes_an_id_for_a_container_and_none_for_the_collection(world
     assert error["message"].startswith("invalid arguments for get_value")
 
 
+def _write_series(db):
+    conn = open_connection(str(db))
+    try:
+        write_series(conn)
+    finally:
+        conn.close()
+
+
 def _two_sets(world):
     return [code for (code,) in mcp_world.query(
         world.db,
@@ -100,7 +110,7 @@ def test_get_set_values_returns_what_the_set_value_page_reads(world, pricing):
 
 
 def test_get_value_history_returns_the_recorded_points(world):
-    world.api("GET", "/api/collection/growth")  # records the series
+    _write_series(world.db)
     # Figures no computation would give, so only the record can have answered.
     mcp_world.execute(world.db, "UPDATE collection_value_history"
                                 " SET tcg_cents = 12345, ck_cents = 678")
@@ -118,6 +128,7 @@ def test_get_value_history_returns_the_recorded_points(world):
 
 def test_get_value_history_takes_the_charts_window(seeded):
     world, _ = seeded  # copies acquired in 2025, so the history is long
+    _write_series(world.db)
     page = world.api("GET", "/api/collection/growth?range=7")
 
     assert len(page["dates"]) == 8

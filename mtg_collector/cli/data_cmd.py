@@ -108,11 +108,6 @@ def register(subparsers):
     )
 
     data_sub.add_parser(
-        "rebuild-growth",
-        help="Rebuild the growth series of every tenant (offline; exits 2 if any failed)",
-    )
-
-    data_sub.add_parser(
         "import",
         help="Import AllPrintings.json into SQLite (cards, booster sheets, configs)",
     )
@@ -260,9 +255,6 @@ def _run(args):
         fetch_allprintings(force=args.force, db_path=getattr(args, "db_path", None))
     elif args.data_command == "fetch-prices":
         _fetch_prices(force=args.force)
-    elif args.data_command == "rebuild-growth":
-        from mtg_collector.db.connection import get_db_path
-        rebuild_growth(get_db_path(getattr(args, "db_path", None)))
     elif args.data_command == "import":
         from mtg_collector.db.connection import get_db_path
         db_path = get_db_path(getattr(args, "db_path", None))
@@ -322,7 +314,7 @@ def _run(args):
         db_path = get_db_path(getattr(args, "db_path", None))
         derive_catalog(db_path, raw_root=args.raw_root, run_id=args.run)
     else:
-        print("Usage: mtg data {land|derive|fetch|fetch-prices|rebuild-growth|import|import-prices|check-prices|fetch-sealed-prices|import-sealed-products|fetch-edhrec|import-edhrec|lake-build|lake-check-age|lake-verify|lake-guard-selftest|backfill-sets|check-catalog|refresh-catalog|export-price-history|price-backfill} [options]")
+        print("Usage: mtg data {land|derive|fetch|fetch-prices|import|import-prices|check-prices|fetch-sealed-prices|import-sealed-products|fetch-edhrec|import-edhrec|lake-build|lake-check-age|lake-verify|lake-guard-selftest|backfill-sets|check-catalog|refresh-catalog|export-price-history|price-backfill} [options]")
 
 
 def _lake_command(command: str) -> int:
@@ -1120,20 +1112,6 @@ def _fetch_prices(force: bool = False):
         import_prices(db_path)
     except Exception as e:
         print(f"Warning: auto-import failed: {e}", file=sys.stderr)
-
-    # Rebuild every tenant's materialized growth series. The import above is
-    # exactly what makes them stale, and this is a scheduled job, so it is the
-    # right place to pay for a full-history aggregation. It runs per tenant,
-    # offline, and a failing tenant is reported and skipped, not hidden.
-    rebuild_growth(db_path)
-
-
-def rebuild_growth(db_path: str):
-    from mtg_collector.db.tenants import rebuild_growth_all
-
-    code = rebuild_growth_all(db_path)
-    if code:
-        sys.exit(code)
 
 
 def _ensure_uuid_map(conn: sqlite3.Connection):

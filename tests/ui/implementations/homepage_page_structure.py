@@ -7,6 +7,7 @@ them, its value line, the orders callout, and the phone layout.
 import datetime as dt
 import re
 
+from tests.stored_series import container_script
 from tests.ui.budget import ROUND_TRIP_BUDGET_MS
 
 # Six batches (so "the last five" leaves one out), one order awaiting two copies
@@ -236,6 +237,23 @@ def history_ends_yesterday(harness):
     page.unroute(GROWTH)
 
 
+def history_behind(harness):
+    """A card added since the series was stored: its figures, and their age."""
+    page = harness.page
+    stored = get(harness, "/api/collection/growth?range=30")
+    harness.db_exec("import sqlite3; c = sqlite3.connect('/data/collection.sqlite'); "
+                    "c.execute(\"UPDATE collection SET finish = finish WHERE id = "
+                    "(SELECT MIN(id) FROM collection)\"); c.commit()")
+    load(harness)
+    reads_behind = page.inner_text("#series-age")
+    assert reads_behind.startswith("Value history as of "), reads_behind
+    vals = [float(v) for v in page.get_attribute("#spark", "data-vals").split(",")]
+    check(harness, vals, stored["tcg_values"], "the line when behind")
+    check(harness, get(harness, "/api/collection/growth?range=30")["written_at"],
+          stored["written_at"], "written_at after being asked")
+    harness.db_exec(container_script())
+
+
 def price_source(harness):
     page = harness.page
     check(harness, page.inner_text("#value-label"),
@@ -305,12 +323,14 @@ def phone(harness):
 def steps(harness):
     no_callout(harness)
     harness.db_exec(_SEED)
+    harness.db_exec(container_script())
     themes(harness)
     figures(harness)
     line(harness)
     history_pending(harness)
     history_failed(harness)
     history_ends_yesterday(harness)
+    history_behind(harness)
     load(harness)
     phone(harness)
     callout(harness)

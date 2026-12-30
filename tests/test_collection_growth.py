@@ -1,16 +1,13 @@
 """
 The growth chart's two routes to the same numbers (de-tz9).
 
-`/api/collection/growth` reads the unfiltered series out of the materialized
+`/api/collection/growth` reads the unfiltered series out of the stored
 `collection_value_history` table and computes everything else from `collection`
-+ `prices`.  Two routes to one answer is a licence to disagree, so these tests
-are mostly about the ways the stored one could be wrong:
++ `prices`.  The lake's valuation writes the table, so these tests are about:
 
-  * it must equal the computed one, point for point, before anything moves;
-  * it must stop being used the moment the collection or the prices move under
-    it — the failure mode of a cache is not slowness, it is a confident wrong
-    number;
-  * a filtered request must never touch it, because it describes a population
+  * the stored series equals the computed one, point for point, when current;
+  * a request never writes it, and says when it is behind and how old it is;
+  * a filtered request never touches it, because it describes a population
     the filter has already excluded rows from.
 
 To run: uv run pytest tests/test_collection_growth.py -v
@@ -26,6 +23,7 @@ import pytest
 from mtg_collector.db import growth
 from mtg_collector.db.schema import init_db, refresh_latest_prices
 from tests.legacy_handler import bare_handler
+from tests.stored_series import write_series
 
 
 def _day(offset: int) -> str:
@@ -152,11 +150,29 @@ def _computed(conn, **kwargs):
     return growth.compute_series(conn, **kwargs)
 
 
+def _figures(body):
+    """The series itself, without what says how old a stored one is."""
+    return {k: v for k, v in body.items() if k not in ("written_at", "behind")}
+
+
+def _stored(conn):
+    return (conn.execute("SELECT * FROM collection_value_history ORDER BY d").fetchall(),
+            conn.execute("SELECT * FROM collection_value_history_meta").fetchall())
+
+
+@pytest.fixture
+def written(db_path, conn):
+    write_series(conn)
+
+
+@pytest.mark.usefixtures("written")
 class TestTheTwoRoutesAgree:
     """The materialized series is the computed one, or it is a bug."""
 
     def test_unfiltered_matches_the_computed_series(self, db_path, conn):
-        assert _growth(db_path) == _computed(conn)
+        body = _growth(db_path)
+        assert body["behind"] is False and body["written_at"]
+        assert _figures(body) == _computed(conn)
 
     def test_the_numbers_are_the_ones_arithmetic_gives(self, db_path):
         """Pinned by hand, so an error shared by both routes still fails.
@@ -196,103 +212,42 @@ class TestTheTwoRoutesAgree:
         assert windowed["earliest"] == full["earliest"]
 
     def test_windows_agree_with_the_computed_route(self, db_path, conn):
-        assert _growth(db_path, range=5) == _computed(conn, range_days=5)
+        assert _figures(_growth(db_path, range=5)) == _computed(conn, range_days=5)
 
 
-class TestStaleness:
-    """What must invalidate the stored series, and what must not."""
+class TestAskingNeverWrites:
+    """The lake writes the series; a request reads it and says how old it is."""
 
-    def test_a_new_card_is_visible_immediately(self, db_path, conn):
-        """The failure this guards: a card added after the last rebuild is
-        simply absent from the chart until the next 06:00 price fetch."""
-        before = _growth(db_path)  # materializes
-        conn.execute("INSERT INTO sets (set_code, set_name) VALUES ('two', 'Other')")
-        _add_card(conn, 9, "Delta", set_code="two")
-        _own(conn, 9, -6, copies=3)
-        conn.commit()
+    def test_a_series_never_written_is_empty_and_behind(self, db_path, conn):
+        assert _growth(db_path) == {**growth.EMPTY_SERIES, "written_at": None, "behind": True}
+        assert _stored(conn) == ([], [])
 
-        after = _growth(db_path)
-        assert after != before
-        assert after == _computed(conn)
-        assert after["counts"][-1] == before["counts"][-1] + 3
-
-    def test_a_backdated_card_rewrites_history(self, db_path, conn):
-        """A card acquired before the series starts moves `earliest` and every
-        point after it — the stored table cannot be patched, only rebuilt."""
+    @pytest.mark.parametrize("change", [
+        "INSERT INTO collection (printing_id, finish, acquired_at, source, status)"
+        " SELECT printing_id, finish, acquired_at, source, status FROM collection WHERE id = 1",
+        "UPDATE collection SET status = 'sold' WHERE id = 1",
+        "UPDATE collection SET finish = 'foil' WHERE id = 1",
+        "INSERT INTO price_fetch_log (fetched_at, source_file, dates_imported, rows_inserted)"
+        " VALUES ('x', 'x', '[]', 0)",
+        "UPDATE collection_value_history_meta SET through_d = '2000-01-01'",
+    ])
+    def test_a_series_behind_is_served_as_stored(self, db_path, conn, written, change):
         before = _growth(db_path)
-        conn.execute("INSERT INTO sets (set_code, set_name) VALUES ('two', 'Other')")
-        _add_card(conn, 9, "Delta", set_code="two")
-        _own(conn, 9, -40)
+        conn.execute(change)
         conn.commit()
+        table = _stored(conn)
 
         after = _growth(db_path)
-        assert after["earliest"] == _day(-40)
-        assert before["earliest"] == _day(-10)
-        assert after == _computed(conn)
+        assert after["behind"] is True
+        assert after["written_at"] == before["written_at"]
+        assert after["counts"] == before["counts"][-len(after["counts"]):]
+        assert _stored(conn) == table
 
-    def test_selling_a_card_leaves_the_series(self, db_path, conn):
-        before = _growth(db_path)
-        conn.execute("UPDATE collection SET status = 'sold' WHERE printing_id = 'print-2'")
-        conn.commit()
-
-        after = _growth(db_path)
-        assert after["counts"][-1] == before["counts"][-1] - 1
-        assert after == _computed(conn)
-
-    def test_refinishing_a_card_reprices_it(self, db_path, conn):
-        """finish decides which price series a card is valued from, so it
-        changes the answer without changing the count."""
-        _price(conn, 1, -4, tcg=99.00, price_type="foil")
-        conn.commit()
-        before = _growth(db_path)
-
-        conn.execute("UPDATE collection SET finish = 'foil' WHERE printing_id = 'print-1'")
-        conn.commit()
-
-        after = _growth(db_path)
-        assert after["counts"] == before["counts"]
-        assert after["tcg_values"][-1] != before["tcg_values"][-1]
-        assert after == _computed(conn)
-
-    def test_new_prices_are_visible_immediately(self, db_path, conn):
-        """A price import is the other thing that moves the series, and it
-        moves days already stored, not just today's."""
-        before = _growth(db_path)
-        _price(conn, 2, -2, tcg=50.00)
-        _log_price_fetch(conn)
-        conn.commit()
-
-        after = _growth(db_path)
-        assert after["tcg_values"][-1] == before["tcg_values"][-1] + 40.00
-        assert after == _computed(conn)
-
-    def test_an_unrelated_edit_keeps_the_stored_series(self, db_path, conn):
-        """Notes and binder assignments are not in the series, so editing one
-        must not throw away a perfectly good build."""
-        _growth(db_path)
-        built_at = conn.execute(
-            "SELECT built_at FROM collection_value_history_meta"
-        ).fetchone()[0]
-
+    def test_an_unrelated_edit_leaves_it_current(self, db_path, conn, written):
+        """Notes are not in the series, so editing one does not make it old."""
         conn.execute("UPDATE collection SET notes = 'foo' WHERE id = 1")
         conn.commit()
-        assert growth.history_is_current(conn)
-
-        _growth(db_path)
-        assert conn.execute(
-            "SELECT built_at FROM collection_value_history_meta"
-        ).fetchone()[0] == built_at
-
-    def test_a_valid_build_is_reused(self, db_path, conn):
-        """The point of the exercise: the second request does not rebuild."""
-        _growth(db_path)
-        assert growth.history_is_current(conn)
-
-        conn.execute("UPDATE collection_value_history SET n = -1")
-        conn.commit()
-        # Read straight out of the table, sabotage included — proof the second
-        # request never recomputed.
-        assert set(_growth(db_path)["counts"]) == {-1}
+        assert _growth(db_path)["behind"] is False
 
 
 class TestTriggers:
@@ -341,10 +296,9 @@ class TestFilteredRequestsGoTheOtherWay:
         assert body["counts"][-1] == 2
         assert body["tcg_values"][-1] == 6.00
 
-    def test_a_filter_does_not_read_the_stored_table(self, db_path, conn):
+    def test_a_filter_does_not_read_the_stored_table(self, db_path, conn, written):
         """Sabotage the table, then filter: a filtered answer that changed
         would mean the fast path leaked into a query it cannot serve."""
-        _growth(db_path)
         conn.execute("UPDATE collection_value_history SET n = -1, tcg_cents = -1")
         conn.commit()
 
@@ -353,11 +307,8 @@ class TestFilteredRequestsGoTheOtherWay:
         assert body["tcg_values"][-1] == 6.00
 
     def test_a_filter_does_not_write_the_stored_table(self, db_path, conn):
-        """...and it does not overwrite the unfiltered build with its own,
-        narrower numbers."""
-        unfiltered = _growth(db_path)
         _growth(db_path, q="Alpha")
-        assert _growth(db_path) == unfiltered
+        assert _stored(conn) == ([], [])
 
     def test_a_status_filter_still_computes(self, db_path, conn):
         conn.execute("UPDATE collection SET status = 'sold' WHERE printing_id = 'print-2'")
@@ -365,7 +316,7 @@ class TestFilteredRequestsGoTheOtherWay:
         body = _growth(db_path, q="status:sold")
         assert body["counts"][-1] == 1
 
-    def test_blank_query_is_the_unfiltered_case(self, db_path):
+    def test_blank_query_is_the_unfiltered_case(self, db_path, written):
         """A query bar holding whitespace is what an empty one posts."""
         assert _growth(db_path, q="   ") == _growth(db_path)
 
@@ -408,62 +359,24 @@ class TestThePriceFilterIsTheDisplayedPrice:
 
 
 class TestEmptyCollection:
-    def test_empty_collection_returns_the_empty_series(self, db_path, conn):
-        conn.execute("DELETE FROM collection")
-        conn.commit()
-        assert _growth(db_path) == growth.EMPTY_SERIES
-
-    def test_an_empty_build_does_not_age_out(self, db_path, conn):
+    def test_a_stored_empty_series_does_not_age_out(self, db_path, conn):
         """There is no day axis to fall behind, so only a collection change can
-        make "nothing" the wrong answer."""
+        make "nothing" old."""
         conn.execute("DELETE FROM collection")
         conn.commit()
-        _growth(db_path)
-        assert growth.history_is_current(conn)
-
-    def test_the_first_card_after_an_empty_build_shows_up(self, db_path, conn):
-        conn.execute("DELETE FROM collection")
-        conn.commit()
-        assert _growth(db_path) == growth.EMPTY_SERIES
-
-        _own(conn, 1, -3, copies=2)
-        conn.commit()
+        write_series(conn)
         body = _growth(db_path)
-        assert body["earliest"] == _day(-3)
-        assert body["counts"][-1] == 2
+        assert body["behind"] is False
+        assert _figures(body) == growth.EMPTY_SERIES
 
-
-class TestRebuildHistory:
-    """What the price timer calls."""
-
-    def test_rebuild_stores_every_day_and_validates(self, db_path, conn):
-        days = growth.rebuild_history(conn)
-        assert days == len(_computed(conn)["dates"])
-        assert conn.execute(
-            "SELECT COUNT(*) FROM collection_value_history"
-        ).fetchone()[0] == days
-        assert growth.history_is_current(conn)
-
-    def test_a_warmed_table_is_what_the_request_serves(self, db_path, conn):
-        """The timer's job: the first chart of the day costs a table read."""
-        growth.rebuild_history(conn)
-        conn.execute("UPDATE collection_value_history SET n = -1")
+        _own(conn, 1, -3)
         conn.commit()
-        assert set(_growth(db_path)["counts"]) == {-1}
+        assert _growth(db_path)["behind"] is True
 
-    def test_rebuild_is_idempotent(self, db_path, conn):
-        growth.rebuild_history(conn)
-        first = _growth(db_path)
-        growth.rebuild_history(conn)
-        assert _growth(db_path) == first
 
-    def test_rebuild_leaves_no_staging_tables_behind(self, conn):
-        """The timer reuses one process-wide connection, so a leftover TEMP
-        table would collide on the next run rather than being dropped with the
-        request's connection."""
-        growth.rebuild_history(conn)
-        growth.rebuild_history(conn)
-        names = {
-            r[0] for r in conn.execute("SELECT name FROM temp.sqlite_master")
-        }
-        assert names & {"pop_t", "keys_t", "seg_t"} == set()
+def test_computing_a_series_leaves_no_staging_tables_behind(conn):
+    """A leftover TEMP table would collide on the next run over one connection."""
+    write_series(conn)
+    write_series(conn)
+    names = {r[0] for r in conn.execute("SELECT name FROM temp.sqlite_master")}
+    assert names & {"pop_t", "keys_t", "seg_t"} == set()

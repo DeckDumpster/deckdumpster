@@ -36,3 +36,10 @@ function parseJsonField(val) {
   if (Array.isArray(val)) return val;
   try { return JSON.parse(val); } catch { return []; }
 }
+
+// The words for a stored value history that is behind: when it was written, if it ever was.
+function valueHistoryAge(history) {
+  if (history.written_at === null) return 'The value history has not been worked out yet. It is written overnight.';
+  const when = new Date(history.written_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `Value history as of ${when}`;
+}
