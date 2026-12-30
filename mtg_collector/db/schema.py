@@ -732,7 +732,7 @@ CREATE TABLE IF NOT EXISTS mtgjson_decks (
 );
 CREATE INDEX IF NOT EXISTS idx_mtgjson_decks_type ON mtgjson_decks(type);
 CREATE INDEX IF NOT EXISTS idx_mtgjson_decks_set_type ON mtgjson_decks(set_code, type);
-CREATE INDEX IF NOT EXISTS idx_printings_oracle ON printings(oracle_id, printing_id);
+CREATE INDEX IF NOT EXISTS idx_printings_oracle ON printings(oracle_id);
 CREATE INDEX IF NOT EXISTS idx_printings_set ON printings(set_code);
 CREATE INDEX IF NOT EXISTS idx_cards_name ON cards(name);
 
@@ -784,9 +784,13 @@ CREATE INDEX IF NOT EXISTS idx_printings_rarity_name ON printings(
     card_name, printing_id);
 CREATE INDEX IF NOT EXISTS idx_printings_number_name
     ON printings(CAST(collector_number AS INTEGER), card_name, printing_id);
-CREATE INDEX IF NOT EXISTS idx_cards_cmc ON cards(cmc, name);
-CREATE INDEX IF NOT EXISTS idx_cards_type ON cards(type_line, name);
-CREATE INDEX IF NOT EXISTS idx_cards_color ON cards(color_identity, name);
+-- The + is what keeps these to that walk, which writes it too: without it a
+-- filter such as mv=3 takes them, and reads the catalogue for an owned page.
+-- What a count driven from the cards reads, and by the same + nothing else does.
+CREATE INDEX IF NOT EXISTS idx_printings_oracle_count ON printings((+oracle_id), printing_id);
+CREATE INDEX IF NOT EXISTS idx_cards_cmc ON cards((+cmc), name);
+CREATE INDEX IF NOT EXISTS idx_cards_type ON cards((+type_line), name);
+CREATE INDEX IF NOT EXISTS idx_cards_color ON cards((+color_identity), name);
 
 -- Full-text search on cards (external content mode — no data duplication)
 CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
@@ -3684,15 +3688,13 @@ def _migrate_v73_to_v74(conn: sqlite3.Connection):
     for column in ("price_tcg", "price_ck"):
         if column not in columns:
             conn.execute(f"ALTER TABLE printings ADD COLUMN {column} REAL")
-    refresh_printing_prices(conn)
-    # The same name over a second column, which a count can then read alone.
-    conn.execute("DROP INDEX IF EXISTS idx_printings_oracle")
+    if conn.execute("SELECT 1 FROM latest_prices LIMIT 1").fetchone():
+        refresh_printing_prices(conn)
     start = SCHEMA_SQL.index("CREATE INDEX IF NOT EXISTS idx_printings_price_tcg")
     end = SCHEMA_SQL.index("-- Full-text search on cards")
     for statement in SCHEMA_SQL[start:end].split(";"):
         if statement.strip():
             conn.execute(statement)
-    conn.execute("CREATE INDEX idx_printings_oracle ON printings(oracle_id, printing_id)")
 
 
 def _migrate_v71_to_v72(conn: sqlite3.Connection):

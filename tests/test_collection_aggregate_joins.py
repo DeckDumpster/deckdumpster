@@ -210,7 +210,7 @@ def test_a_join_the_where_or_another_join_reads_is_kept(joined_db, query, table)
 
 @pytest.mark.parametrize("query,needed", [
     ("is:unowned", set()),
-    ("t:instant is:unowned", {"cards"}),
+    ("t:instant is:unowned", {"printings"}),  # the cards drive
     ("r:rare is:unowned", set()),
 ])
 def test_an_unowned_count_joins_only_what_the_search_needs_whatever_the_sort(joined_db, query, needed):

@@ -496,7 +496,7 @@ class TestMigrationV15ToV16:
                 version INTEGER PRIMARY KEY,
                 applied_at TEXT NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS cards (
+            CREATE TABLE IF NOT EXISTS cards ( cmc REAL, type_line TEXT, color_identity TEXT,
                 oracle_id TEXT PRIMARY KEY,
                 name TEXT NOT NULL
             );

@@ -299,3 +299,33 @@ def test_a_page_of_a_broad_search_does_not_read_the_whole_result(catalogues, mon
     small, large = (_steps_to_find_a_page(*c, ask) for c in catalogues)
     # Four times the matches. Reading them all would take four times the steps.
     assert large <= small + 3, (small, large)
+
+
+def test_the_count_of_a_card_clause_reads_the_cards_and_no_printing_row(catalogues):
+    tenant, shared = catalogues[0]
+    conn = _RecordingConnection(tenant)
+    conn._conn.close()
+    conn._conn = open_connection(str(tenant), str(shared))
+    conn._conn.row_factory = sqlite3.Row
+    reply = collection_list(lambda: conn, {"q": ["t:creature is:unowned"], "limit": ["10"]})
+    sql, params = next(s for s in conn.statements if s[0].startswith("SELECT COUNT(*)"))
+    plan = [r[3] for r in conn.execute(f"EXPLAIN QUERY PLAN {sql}", params)]
+    conn.really_close()
+    assert reply.status == 200
+    assert any("SEARCH p USING COVERING INDEX idx_printings_oracle_count" in s for s in plan), plan
+
+
+def test_a_printing_cached_after_its_price_is_given_it(tmp_path):
+    conn = sqlite3.connect(tmp_path / "c.sqlite")
+    conn.row_factory = sqlite3.Row
+    init_db(conn)
+    conn.execute(
+        "INSERT INTO prices (set_code, collector_number, source, price_type, price, observed_at) "
+        "VALUES ('s0', '1', 'tcgplayer', 'normal', 2.5, '2025-01-01')")
+    refresh_latest_prices(conn)
+    CardRepository(conn).upsert(Card(oracle_id="o", name="Late"))
+    SetRepository(conn).upsert(Set(set_code="s0", set_name="s0"))
+    PrintingRepository(conn).upsert(Printing(
+        printing_id="p", oracle_id="o", set_code="s0", collector_number="1", finishes=["nonfoil"]))
+    assert conn.execute("SELECT price_tcg FROM printings").fetchone()[0] == 2.5
+    conn.close()

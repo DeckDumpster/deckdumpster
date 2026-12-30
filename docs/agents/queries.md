@@ -107,6 +107,26 @@ What keeps the first statement, and the count, from reading every printing:
   sort ties every row, so the term is left out of the ORDER BY and `is:unowned` by date
   added walks the name index. The cursor still carries it. The totals are zero unread.
 
+## A broad search is read in its sort's order
+
+A result of more than `WALK_ABOVE` rows (the count runs first, or the cursor carries it)
+is not found and then sorted. `_walked_page` reads the rows with no copy off an index in
+the sort's order, with printings (or, for a card's own sort, cards) held as the outer loop
+by `CROSS JOIN`, and stops at the page. A copy changes what a row sorts by (its finish
+prices it; date, location and the rest are only its), so the rows with a copy are found
+from `collection`, sorted, and merged in by `UNION ALL`: their cost grows with the
+collection. Shared-link card lists are never walked.
+
+- **Each sort has an index**, in `db/schema.py`. A new sort on this endpoint needs one.
+- **A price sort reads `printings.price_tcg` / `price_ck`**, what a printing with no copy
+  is priced at. `refresh_printing_prices()` writes them, from `refresh_latest_prices()` and
+  `PrintingRepository.upsert`; write `latest_prices` any other way and they are stale.
+- **The `cards` indexes are on `+cmc`, `+type_line`, `+color_identity`** and only the walk
+  writes the `+`. On the bare columns, `mv=3` took them and read the catalogue for an owned
+  page. `idx_printings_oracle_count` is kept to the count the same way.
+- **The walk passes every non-match before the page.** A search on the attribute it is
+  sorted by (`t:creature` sorted by type) has its matches in one stretch of that order.
+
 ## Paging `/api/collection`: keyset cursor, not OFFSET
 
 Every full page carries `next_cursor`; send it back as `cursor=` and the next window seeks
