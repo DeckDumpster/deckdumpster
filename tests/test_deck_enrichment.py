@@ -27,7 +27,10 @@ import tempfile
 import pytest
 
 from mtg_collector.db.schema import init_db, refresh_latest_prices
-from tests.legacy_handler import bare_handler
+from mtg_collector.native_reply import tenant_opener
+from mtg_collector.routes import collection as collection_routes
+from mtg_collector.routes import decks
+from tests.direct_call import answer
 
 NOW = "2025-01-01T00:00:00.000Z"
 
@@ -156,32 +159,19 @@ class _RecordingConn:
         return getattr(self._conn, name)
 
 
-def _make_handler(db_path, recording=False):
+def _answer(db_path, route, *args, conns=None):
+    """(status, body); ``conns``, when given, collects the connections the route opens."""
+    get_conn = None
+    if conns is not None:
+        def get_conn():
+            conns.append(_RecordingConn(tenant_opener(db_path)()))
+            return conns[-1]
 
-    handler = bare_handler()
-    handler.db_path = db_path
-    handler.generator = object()  # truthy, never called by this path
-    handler._responses = []
-    handler._conns = []
-    handler._send_json = lambda obj, status=200: handler._responses.append((status, obj))
-
-    if recording:
-        real_get_conn = handler._get_conn
-
-        def recording_get_conn():
-            wrapped = _RecordingConn(real_get_conn())
-            handler._conns.append(wrapped)
-            return wrapped
-
-        handler._get_conn = recording_get_conn
-
-    return handler
+    return answer(db_path, route, *args, get_conn=get_conn)
 
 
 def _deck_cards(db_path, deck_id, **params):
-    handler = _make_handler(db_path)
-    handler._api_deck_cards(deck_id, {k: [v] for k, v in params.items()})
-    status, body = handler._responses[-1]
+    status, body = _answer(db_path, decks.deck_cards, deck_id, {k: [v] for k, v in params.items()})
     assert status == 200, body
     return {c["name"]: c for c in body}
 
@@ -202,13 +192,8 @@ def test_deck_price_agrees_with_the_collection_list(deck_db):
     """Same copy, two pages, one number."""
 
     path, constructed, _ = deck_db
-    handler = bare_handler()
-    handler.db_path = path
-    handler.generator = object()
-    responses = []
-    handler._send_json = lambda obj, status=200: responses.append(obj)
-    handler._api_collection({})
-    collection = {c["name"]: c for c in responses[-1]["rows"]}
+    _, body = _answer(path, collection_routes.collection_list, {})
+    collection = {c["name"]: c for c in body["rows"]}
 
     deck = _deck_cards(path, constructed)
     for name in ("Alpha", "Bravo", "Charlie", "Delta"):
@@ -251,17 +236,13 @@ def test_enrichment_joins_do_not_multiply_rows(deck_db):
     """One row per deck entry, despite four enrichment joins and a card with
     two mtgjson rows."""
     path, constructed, _ = deck_db
-    handler = _make_handler(path)
-    handler._api_deck_cards(constructed, {})
-    _, body = handler._responses[-1]
+    _, body = _answer(path, decks.deck_cards, constructed, {})
     assert len(body) == 4, [c["name"] for c in body]
 
 
 def test_zone_filter_still_applies(deck_db):
     path, constructed, _ = deck_db
-    handler = _make_handler(path)
-    handler._api_deck_cards(constructed, {"zone": ["sideboard"]})
-    _, body = handler._responses[-1]
+    _, body = _answer(path, decks.deck_cards, constructed, {"zone": ["sideboard"]})
     assert body == []
 
 
@@ -297,11 +278,10 @@ def test_no_statement_binds_params_proportional_to_the_deck(deck_db):
     path, constructed, _ = deck_db
 
     def _max_params():
-        handler = _make_handler(path, recording=True)
-        handler._api_deck_cards(constructed, {})
-        status, body = handler._responses[-1]
+        conns = []
+        status, body = _answer(path, decks.deck_cards, constructed, {}, conns=conns)
         assert status == 200, body
-        return max(c for conn in handler._conns for c in conn.param_counts), len(body)
+        return max(c for conn in conns for c in conn.param_counts), len(body)
 
     small_max, small_rows = _max_params()
 

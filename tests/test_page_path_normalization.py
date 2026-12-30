@@ -15,29 +15,34 @@ These assert the behaviour -- which page is served, what the endpoint answers --
 never the shape of the dispatch that produces it.
 """
 
-from unittest.mock import patch
-
 import pytest
+from starlette.testclient import TestClient
 
-from mtg_collector.cli import crack_pack_server as cps
-from tests.legacy_handler import bare_handler
+from mtg_collector.asgi_app import create_app
+from mtg_collector.cli.page_routes import PAGE_ROUTES
+from mtg_collector.services.card_reads import _parse_set_code
 
 
-def _bare_handler(path: str):
-    handler = bare_handler()
-    handler.path = path
-    return handler
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    """The app over a static tree where each page's file says its own name."""
+    static = tmp_path_factory.mktemp("static")
+    for route in PAGE_ROUTES:
+        (static / route.template).write_text(route.template)
+    return TestClient(create_app(None, static, str(static / "nodb.sqlite")))
+
+
+@pytest.fixture(autouse=True)
+def _client(app):
+    global client
+    client = app
 
 
 def _page_served(path: str) -> str:
-    """The static file `path` serves, whichever of the two serve helpers ran."""
-    handler = _bare_handler(path)
-    with patch.object(cps.CrackPackHandler, "_serve_static") as plain, \
-         patch.object(cps.CrackPackHandler, "_serve_static_with_data") as with_data:
-        handler.do_GET()
-    calls = plain.call_args_list + with_data.call_args_list
-    assert len(calls) == 1, f"{path} served {len(calls)} pages"
-    return calls[0].args[0]
+    """The static file `path` serves."""
+    response = client.get(path)
+    assert response.status_code == 200, f"{path} -> {response.status_code}"
+    return response.text
 
 
 def test_sets_with_a_trailing_slash_is_the_index():
@@ -88,12 +93,8 @@ class TestTheEmptyCodeError:
     """
 
     def _answer(self, path: str):
-        handler = _bare_handler(path)
-        with patch.object(cps.CrackPackHandler, "_send_json") as send:
-            handler.do_GET()
-        send.assert_called_once()
-        payload, status = send.call_args.args
-        return status, payload
+        response = client.get(path)
+        return response.status_code, response.json()
 
     def test_an_empty_code_is_a_400(self):
         status, _payload = self._answer("/api/set-browse/")
@@ -122,14 +123,14 @@ class TestTheCacheMessageSurvives:
     only that case, and still that case."""
 
     def test_a_well_formed_code_gets_past_the_code_check(self):
-        assert cps._parse_set_code("ZZZ") == "zzz"
+        assert _parse_set_code("ZZZ") == "zzz"
 
     @pytest.mark.parametrize("code", ["lci", "10e", "4bb", "plist", "unfin1"])
     def test_real_set_code_shapes_are_well_formed(self, code):
         """Codes have grown from three characters to six and mix digits in, so
         the check is alphanumeric with no length bound -- a cap would reject a
         real set as malformed."""
-        assert cps._parse_set_code(code) == code
+        assert _parse_set_code(code) == code
 
 
 @pytest.mark.parametrize("path,expected", [

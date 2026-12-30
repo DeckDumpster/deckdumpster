@@ -22,7 +22,8 @@ import pytest
 
 from mtg_collector.db import growth
 from mtg_collector.db.schema import init_db, refresh_latest_prices
-from tests.legacy_handler import bare_handler
+from mtg_collector.routes import collection
+from tests.direct_call import answer
 from tests.stored_series import write_series
 
 
@@ -126,13 +127,7 @@ def conn(db_path):
 def _growth(db_path, **params):
     """Call /api/collection/growth and return the response body."""
 
-    handler = bare_handler()
-    handler.db_path = db_path
-    handler.generator = object()  # truthy, never called by this path
-    responses = []
-    handler._send_json = lambda obj, status=200: responses.append((status, obj))
-    handler._api_collection_growth({k: [str(v)] for k, v in params.items()})
-    status, body = responses[-1]
+    status, body = answer(db_path, collection.collection_growth, {k: [str(v)] for k, v in params.items()})
     assert status == 200, body
     return body
 

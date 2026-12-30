@@ -1,5 +1,5 @@
 """
-Test _api_jumpstart_insert_deck handles duplicate lands and connection cleanup.
+Test jumpstart_insert_deck handles duplicate lands and connection cleanup.
 
 Two bugs combined to permanently lock the database:
 1. Card list containing a land that also gets auto-appended (e.g. "Forest"
@@ -27,7 +27,8 @@ from mtg_collector.db.models import (
     SetRepository,
 )
 from mtg_collector.db.schema import init_db
-from tests.legacy_handler import bare_handler
+from mtg_collector.routes import jumpstart
+from tests.direct_call import answer
 
 
 @pytest.fixture
@@ -64,30 +65,18 @@ def db_path():
     os.unlink(path)
 
 
-def _make_handler(db_path):
-    """Build a minimal mock CrackPackHandler with just enough to call the method."""
-
-    handler = bare_handler()
-    handler.db_path = db_path
-    handler._responses = []
-
-    def fake_send_json(obj, status=200):
-        handler._responses.append((status, obj))
-
-    handler._send_json = fake_send_json
-    return handler
+def _insert(db_path, data):
+    return answer(db_path, jumpstart.jumpstart_insert_deck, data)
 
 
 def test_successful_insert(db_path):
     """Basic smoke test: a valid insert creates a deck."""
-    handler = _make_handler(db_path)
-    handler._api_jumpstart_insert_deck({
+    status, resp = _insert(db_path, {
         "color": "G",
         "theme": "Stompy",
         "cards": ["Lightning Bolt", "Giant Growth"],
     })
-    assert handler._responses[-1][0] == 201
-    resp = handler._responses[-1][1]
+    assert status == 201
     assert resp["name"] == "Stompy (Jumpstart)"
     assert resp["deck_id"] > 0
 
@@ -100,14 +89,12 @@ def test_card_list_with_duplicate_land_succeeds(db_path):
     this creates a duplicate (printing_id, zone) and violates the UNIQUE
     constraint on deck_expected_cards.
     """
-    handler = _make_handler(db_path)
-    handler._api_jumpstart_insert_deck({
+    status, resp = _insert(db_path, {
         "color": "G",
         "theme": "Landfall",
         "cards": ["Lightning Bolt", "Forest"],
     })
-    assert handler._responses[-1][0] == 201
-    resp = handler._responses[-1][1]
+    assert status == 201
     # Forest should appear once with combined quantity
     forests = [c for c in resp["cards"] if c["name"] == "Forest"]
     assert len(forests) == 1
@@ -116,14 +103,12 @@ def test_card_list_with_duplicate_land_succeeds(db_path):
 
 def test_card_list_with_duplicate_thriving_land_succeeds(db_path):
     """Card list containing the thriving land must not crash."""
-    handler = _make_handler(db_path)
-    handler._api_jumpstart_insert_deck({
+    status, resp = _insert(db_path, {
         "color": "G",
         "theme": "Ramp",
         "cards": ["Lightning Bolt", "Thriving Grove"],
     })
-    assert handler._responses[-1][0] == 201
-    resp = handler._responses[-1][1]
+    assert status == 201
     groves = [c for c in resp["cards"] if c["name"] == "Thriving Grove"]
     assert len(groves) == 1
     assert groves[0]["quantity"] == 2  # 1 from card list + 1 auto-appended
@@ -131,22 +116,21 @@ def test_card_list_with_duplicate_thriving_land_succeeds(db_path):
 
 def test_duplicate_deck_name_returns_409_without_locking(db_path):
     """Inserting a deck with a duplicate name returns 409 and doesn't lock the DB."""
-    handler = _make_handler(db_path)
 
-    handler._api_jumpstart_insert_deck({
+    status, resp = _insert(db_path, {
         "color": "G",
         "theme": "Stompy",
         "cards": ["Lightning Bolt", "Giant Growth"],
     })
-    assert handler._responses[-1][0] == 201
+    assert status == 201
 
     # Second insert with same theme → 409 (duplicate deck name)
-    handler._api_jumpstart_insert_deck({
+    status, resp = _insert(db_path, {
         "color": "G",
         "theme": "Stompy",
         "cards": ["Lightning Bolt", "Giant Growth"],
     })
-    assert handler._responses[-1][0] == 409
+    assert status == 409
 
     # DB must still be writable
     conn = sqlite3.connect(db_path, timeout=2)
@@ -175,7 +159,6 @@ def test_integrity_error_does_not_lock_db(db_path):
     conn.commit()
     conn.close()
 
-    handler = _make_handler(db_path)
 
     # Wrap sqlite3.Connection in a proxy that redirects last_insert_rowid()
     # to return the collider deck id, triggering a UNIQUE constraint violation.
@@ -222,7 +205,7 @@ def test_integrity_error_does_not_lock_db(db_path):
         # Before the fix, the exception propagated without closing conn,
         # leaving a write lock. After the fix, finally closes it.
         try:
-            handler._api_jumpstart_insert_deck({
+            status, resp = _insert(db_path, {
                 "color": "G",
                 "theme": "Doomed",
                 "cards": ["Lightning Bolt"],

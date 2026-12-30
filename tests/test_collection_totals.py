@@ -26,7 +26,9 @@ import tempfile
 import pytest
 
 from mtg_collector.db.schema import init_db, refresh_latest_prices
-from tests.legacy_handler import bare_handler
+from mtg_collector.native_reply import tenant_opener
+from mtg_collector.routes import collection
+from tests.direct_call import answer
 
 NOW = "2025-01-01T00:00:00.000Z"
 
@@ -132,19 +134,16 @@ def _call(db_path, params, sql_log=None):
     executes — which is how the counting a window does can be asserted on
     rather than inferred from a number that would be the same either way.
     """
-    from mtg_collector.cli.crack_pack_server import CrackPackHandler
-
-    handler = bare_handler()
-    handler.db_path = db_path
-    handler.generator = object()  # truthy, never called by this path
+    get_conn = None
     if sql_log is not None:
-        conn = CrackPackHandler._get_conn(handler)
+        conn = tenant_opener(db_path)()
         conn.set_trace_callback(sql_log.append)
-        handler._get_conn = lambda: conn
-    responses = []
-    handler._send_json = lambda obj, status=200: responses.append((status, obj))
-    handler._api_collection({k: [str(v)] for k, v in params.items()})
-    status, body = responses[-1]
+
+        def get_conn():
+            return conn
+
+    status, body = answer(db_path, collection.collection_list,
+                          {k: [str(v)] for k, v in params.items()}, get_conn=get_conn)
     assert status == 200, body
     return body
 
@@ -561,14 +560,8 @@ def _recorded(db_path, **params):
             pass  # the test reads the plans after the handler is done
 
     rec = _Recording(db_path)
-    handler = bare_handler()
-    handler.db_path = db_path
-    handler.generator = object()
-    handler._get_conn = lambda: rec
-    responses = []
-    handler._send_json = lambda obj, status=200: responses.append((status, obj))
-    handler._api_collection({k: [str(v)] for k, v in params.items()})
-    status, body = responses[-1]
+    status, body = answer(db_path, collection.collection_list,
+                          {k: [str(v)] for k, v in params.items()}, get_conn=lambda: rec)
     assert status == 200, body
     return body, rec, statements
 

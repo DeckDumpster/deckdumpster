@@ -1,17 +1,16 @@
-"""/api/cubes: create, read, list, update and delete, through the handler's own route."""
+"""/api/cubes: create, read, list, update and delete, through the app."""
 
 import json
 import sqlite3
 import tempfile
 from os import unlink
-from urllib.parse import parse_qs
 
 import pytest
 
-from mtg_collector.cli.crack_pack_server import card_detail
 from mtg_collector.db.collector_number import number_sortable
 from mtg_collector.db.schema import init_db
-from tests.legacy_handler import bare_handler
+from mtg_collector.services.card_reads import card_detail
+from tests.direct_call import request
 from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
 
 
@@ -32,14 +31,7 @@ def db_path():
 
 
 def call(db_path, method, path, body=None):
-    handler = bare_handler()
-    handler.db_path = db_path
-    out = []
-    handler._send_json = lambda obj, status=200: out.append((status, obj))
-    handler._read_json_body = lambda: body
-    path, _, query = path.partition("?")
-    handler._cubes_route(method, path, parse_qs(query))
-    return out[-1]
+    return request(db_path, method, path, body)
 
 
 def test_cube_crud_over_the_api(db_path):
@@ -491,13 +483,7 @@ def test_a_paste_names_a_set_the_card_was_not_printed_in(bolt_db):
 
 def test_the_card_search_finds_cards_by_name_owned_or_not(bolt_db):
     def get(url):
-        handler = bare_handler()
-        handler.db_path = bolt_db
-        handler.path = url
-        out = []
-        handler._send_json = lambda obj, status=200: out.append((status, obj))
-        handler.do_GET()
-        return out[-1]
+        return request(bolt_db, "GET", url)
 
     status, found = get("/api/cards/search?q=light+bol")
     assert (status, [c["name"] for c in found]) == (200, ["Lightning Bolt"])

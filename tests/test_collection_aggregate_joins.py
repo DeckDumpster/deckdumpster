@@ -31,7 +31,9 @@ import tempfile
 import pytest
 
 from mtg_collector.db.schema import init_db, refresh_latest_prices
-from tests.legacy_handler import bare_handler
+from mtg_collector.native_reply import tenant_opener
+from mtg_collector.routes import collection
+from tests.direct_call import answer
 
 NOW = "2025-01-01T00:00:00.000Z"
 
@@ -149,13 +151,7 @@ class _RecordingConn:
 def _call(db_path, **params):
     """Run /api/collection and return (body, statements)."""
 
-    handler = bare_handler()
-    handler.db_path = db_path
-    handler.generator = object()
-    responses = []
-    handler._send_json = lambda obj, status=200: responses.append((status, obj))
-
-    real_get_conn = handler._get_conn
+    real_get_conn = tenant_opener(db_path)
     recorded = []
 
     def get_conn():
@@ -163,9 +159,8 @@ def _call(db_path, **params):
         recorded.append(wrapped)
         return wrapped
 
-    handler._get_conn = get_conn
-    handler._api_collection({k: [str(v)] for k, v in params.items()})
-    status, body = responses[-1]
+    status, body = answer(db_path, collection.collection_list,
+                          {k: [str(v)] for k, v in params.items()}, get_conn=get_conn)
     assert status == 200, body
     return body, recorded[0].statements
 
