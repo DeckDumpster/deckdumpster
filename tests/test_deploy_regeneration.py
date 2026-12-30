@@ -380,8 +380,8 @@ def test_a_tenant_key_can_be_stored_under_the_generated_master_key(
 
     conn = registry.open_registry()
     try:
-        database_id = registry.create_tenant(conn, "alice")
-        registry.set_tenant_key(conn, "alice", "sk-not-a-real-key")
+        database_id = registry.create_tenant(conn, "alice@x.org")
+        registry.set_tenant_key(conn, "alice@x.org", "sk-not-a-real-key")
         assert registry.get_tenant_key(conn, database_id) == "sk-not-a-real-key"
     finally:
         conn.close()

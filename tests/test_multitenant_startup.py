@@ -46,8 +46,7 @@ def test_server_starts_multitenant_and_serves_the_tenant(tmp_path, monkeypatch):
     legacy = str(tmp_path / "collection.sqlite")
     _monolith(legacy)
     reg = registry.open_registry()
-    upgrade.migrate_legacy(reg, "ryan", legacy)
-    registry.add_identity(reg, "ryan", _Identity.email)
+    upgrade.migrate_legacy(reg, _Identity.email, legacy)
     reg.close()
 
     captured = {}

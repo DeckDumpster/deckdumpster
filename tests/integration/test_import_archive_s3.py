@@ -37,7 +37,7 @@ def _bucket_keys(s3):
 
 
 def test_import_puts_every_image_and_writes_no_local_image(s3_server, store, tmp_path):
-    dbid = archive.import_archive(_build(tmp_path), "friend", "f@example.com")
+    dbid = archive.import_archive(_build(tmp_path), "f@example.com")
     for member, (kind, name) in KINDS.items():
         body = s3_server.client.get_object(Bucket=s3_server.bucket, Key=f"tenant-files/{dbid}/{kind}/{name}")["Body"].read()
         assert body == FILES[member]
@@ -63,7 +63,7 @@ def test_import_writes_no_image_to_local_disk(store, tmp_path, s3_server, monkey
         return real(tenant_id, watch(), **kw)
 
     monkeypatch.setattr(images, "put_many", spy)
-    dbid = archive.import_archive(_build(tmp_path), "friend", "f@example.com")
+    dbid = archive.import_archive(_build(tmp_path), "f@example.com")
     assert len(held) == len(FILES)
     assert all(type(d) is bytes for d in held)
     assert not (store / "tenant-files").exists()
@@ -77,7 +77,7 @@ def test_a_hash_mismatch_purges_the_tenant_and_its_objects(store, tmp_path, s3_s
     bad = _alter(_build(tmp_path), "images/source_images/b_1234.jpg", tmp_path / "bad.tar.gz")
     before = _bucket_keys(s3_server)
     with pytest.raises(archive.ArchiveError, match="hash check"):
-        archive.import_archive(bad, "friend", "f@example.com")
+        archive.import_archive(bad, "f@example.com")
     assert _tenants() == []
     assert _bucket_keys(s3_server) == before
     c = registry.open_registry()
@@ -92,7 +92,7 @@ def test_a_hash_mismatch_purges_the_tenant_and_its_objects(store, tmp_path, s3_s
 
 def test_dry_run_puts_nothing(store, tmp_path, s3_server):
     before = _bucket_keys(s3_server)
-    archive.import_archive(_build(tmp_path), "friend", "f@example.com", dry_run=True)
+    archive.import_archive(_build(tmp_path), "f@example.com", dry_run=True)
     assert _bucket_keys(s3_server) == before
     assert _tenants() == []
 
@@ -112,6 +112,6 @@ def test_nested_image_path_is_refused_by_name(store, tmp_path, s3_server):
             tout.addfile(m, io.BytesIO(data))
     before = _bucket_keys(s3_server)
     with pytest.raises(archive.ArchiveError, match="images/ingest_images/sub/c.jpg"):
-        archive.import_archive(str(out), "friend", "f@example.com")
+        archive.import_archive(str(out), "f@example.com")
     assert _bucket_keys(s3_server) == before
     assert _tenants() == []

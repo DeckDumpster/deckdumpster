@@ -190,7 +190,8 @@ class MultiTenantResolver:
         if database_id is None:
             raise Forbidden(
                 f"{email or 'this account'} is not bound to a tenant: ask the operator to run "
-                f"`mtg tenant identity add <handle> {email or '<email>'}`"
+                f"`mtg tenant create {email or '<email>'}` for a new one, or "
+                f"`mtg tenant identity add <email or id> {email or '<email>'}` to share one"
             )
         return TenantId(database_id, _mint=_MINT)
 

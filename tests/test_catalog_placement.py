@@ -9,7 +9,6 @@ import pytest
 
 from mtg_collector.db.connection import open_connection
 from mtg_collector.db.schema import (
-    REGISTRY_SCHEMA_SQL,
     SCHEMA_OBJECTS,
     SHARED_TABLES,
     SHARED_VIEWS,
@@ -148,16 +147,3 @@ def test_the_catalog_write_routes_are_gone():
 def test_guard_positive_control():
     tree = ast.parse("from x import fetch_sealed_prices\nfetch_sealed_prices(1)")
     assert _CATALOG_WRITERS & set(_referenced_names(tree))
-
-
-def test_registry_rules():
-    c = sqlite3.connect(":memory:")
-    c.executescript(REGISTRY_SCHEMA_SQL)
-    ins = "INSERT INTO user (handle, database_id, created_at) VALUES (?, ?, 'now')"
-    c.execute(ins, ("ann", "01HZZZZZZZZZZZZZZZZZZZZZZA"))
-    with pytest.raises(sqlite3.IntegrityError):
-        c.execute(ins, ("ann", "01HZZZZZZZZZZZZZZZZZZZZZZB"))
-    with pytest.raises(sqlite3.IntegrityError):
-        c.execute(ins, ("Bob", "01HZZZZZZZZZZZZZZZZZZZZZZC"))
-    with pytest.raises(sqlite3.IntegrityError):
-        c.execute(ins, ("bob", "01hzzzzzzzzzzzzzzzzzzzzzzc"))

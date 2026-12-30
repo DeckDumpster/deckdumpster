@@ -61,7 +61,7 @@ exits 3 or 2 every night and is not read is a channel gone silent.
 Offline-first, from the job image (never the app), with the lake master key and
 `MTGC_LAKE_TENANT_URI` set under the `mtgc-tenant` role:
 
-    mtg-erase <handle> --confirm <handle>
+    mtg-erase <email or id> --confirm <email or id>
 
 Order: tombstone the lake key (the shipper is refused from here on), delete every
 object under `tenant/database_id=<ULID>/`, **prove** the prefix lists empty and the

@@ -39,10 +39,8 @@ def origin(tmp_path, monkeypatch, jwks):
     monkeypatch.setenv("MTGC_HOME", str(tmp_path))
     monkeypatch.setenv("MTGC_MULTITENANT", "1")
     reg = registry.open_registry()
-    registry.create_tenant(reg, "alice")
-    registry.create_tenant(reg, "bobby")
-    registry.add_identity(reg, "alice", A_EMAIL)
-    registry.add_identity(reg, "bobby", B_EMAIL)
+    registry.create_tenant(reg, A_EMAIL)
+    registry.create_tenant(reg, B_EMAIL)
     reg.close()
     verifier = access.AccessVerifier(access.load_config(jwks.env))
     app = create_app(None, STATIC, str(tmp_path / "legacy.sqlite"),
