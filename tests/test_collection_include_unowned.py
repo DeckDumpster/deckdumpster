@@ -183,17 +183,17 @@ def test_the_user_path_in_the_browser(db):
         expect(unowned).to_have_count(0)  # nothing typed: the collection
         page.locator("#search-input").fill("card")
         expect(line).to_have_text(re.compile(r"^\d+ results, \d+ owned"))
-        flags = lambda: rows.evaluate_all(  # noqa: E731
-            "els => els.map(e => e.classList.contains('unowned'))")
-        assert flags() == sorted(flags()) and set(flags()) == {True, False}
+        # The table draws only the rows in view, so the order is read off the result.
+        flags = "allCards.map(c => c.owned)"
+        parted = page.evaluate(flags)
+        assert parted == sorted(parted, reverse=True) and set(parted) == {True, False}
 
         sortbtn.click()
         expect(owned_first).to_have_attribute("aria-checked", "true")
         owned_first.click()
-        expect(page.locator('#vtbody .trow[data-i="0"]')).to_be_visible()
         page.wait_for_function(
-            "() => { const f = [...document.querySelectorAll('#vtbody .trow[data-i]')]"
-            ".map(e => e.classList.contains('unowned')); return f.indexOf(true) < f.lastIndexOf(false); }")
+            "() => { const f = allCards.map(c => c?.owned);"
+            " return f.indexOf(false) >= 0 && f.indexOf(false) < f.lastIndexOf(true); }")
         page.reload()  # remembered
         rows.first.wait_for()
         sortbtn.click()
