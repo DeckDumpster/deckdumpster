@@ -33,6 +33,8 @@ from mtg_collector.mcp_auth import McpAuth
 from mtg_collector.mcp_server import McpEndpoint
 from mtg_collector.oidc import OidcMiddleware
 from mtg_collector.routes import batches as batches_routes
+from mtg_collector.routes import binders as binders_routes
+from mtg_collector.routes import boxes as boxes_routes
 from mtg_collector.routes import collection as collection_routes
 from mtg_collector.routes import cubes as cubes_routes
 from mtg_collector.routes import deck_builder as deck_builder_routes
@@ -42,6 +44,8 @@ from mtg_collector.routes import jumpstart as jumpstart_routes
 from mtg_collector.routes import orders as orders_routes
 from mtg_collector.routes import precons as precons_routes
 from mtg_collector.routes import sealed as sealed_routes
+from mtg_collector.routes import views as views_routes
+from mtg_collector.routes import wishlist as wishlist_routes
 from mtg_collector.tenancy import Forbidden, SingleTenantResolver, bind
 
 # The only routes served without an identity in multi-tenant mode: ops probes
@@ -300,6 +304,8 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     # Native families first; Starlette matches in registration order, so
     # anything they do not claim falls through to the adapter below.
     app.include_router(batches_routes.create_router(db_path))
+    app.include_router(binders_routes.create_router(db_path))
+    app.include_router(boxes_routes.create_router(db_path))
     app.include_router(collection_routes.create_router(db_path))
     app.include_router(cubes_routes.create_router(db_path))
     app.include_router(deck_builder_routes.create_router(db_path))
@@ -309,6 +315,8 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     app.include_router(orders_routes.create_router(db_path))
     app.include_router(precons_routes.create_router(db_path))
     app.include_router(sealed_routes.create_router(db_path, generator))
+    app.include_router(views_routes.create_router(db_path))
+    app.include_router(wishlist_routes.create_router(db_path))
     app.add_route("/mcp", mcp, methods=["GET", "POST", "DELETE"], include_in_schema=False)
     app.add_route(
         "/{path:path}",

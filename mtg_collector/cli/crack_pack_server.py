@@ -16,7 +16,7 @@ from mtg_collector.access import multitenant_enabled
 from mtg_collector.cli.page_routes import PageRoute, match_page_route
 from mtg_collector.db.browse_cards import attach_browse_fields
 from mtg_collector.db.card_entry import owned_copies, shown_printing
-from mtg_collector.db.card_rules import card_rules, with_rules
+from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.connection import get_db_path, open_catalog_connection
 from mtg_collector.db.enrich import (
     CK_PRICE_SQL,
@@ -2646,287 +2646,91 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     # ===== Binder API handlers =====
 
     def _api_binders_list(self, params: dict | None = None):
-        conn = self._get_conn()
-        from mtg_collector.db.models import BinderRepository
-        repo = BinderRepository(conn)
-        self._send_json(repo.list_all((params or {}).get("q", [None])[0]))
-        conn.close()
+        from mtg_collector.routes import binders as route
+
+        self._send_result(route.binders_list(self._get_conn, params or {}))
 
     def _api_binder_get(self, binder_id: int):
-        conn = self._get_conn()
-        from mtg_collector.db.models import BinderRepository
-        repo = BinderRepository(conn)
-        binder = repo.get(binder_id)
-        conn.close()
-        if binder is None:
-            self._send_json({"error": "Binder not found"}, 404)
-            return
-        self._send_json(binder)
+        from mtg_collector.routes import binders as route
+
+        self._send_result(route.binder_get(self._get_conn, binder_id))
 
     def _api_binder_create(self, data: dict):
-        conn = self._get_conn()
-        from mtg_collector.db.models import Binder, BinderRepository
-        repo = BinderRepository(conn)
-        binder = Binder(
-            id=None, name=data.get("name"), description=data.get("description"),
-            color=data.get("color"), binder_type=data.get("binder_type"),
-            storage_location=data.get("storage_location"),
-            slots_per_page=data.get("slots_per_page"),
-        )
-        try:
-            binder_id = repo.add(binder)
-            conn.commit()
-            result = repo.get(binder_id)
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 400)
-            return
-        finally:
-            conn.close()
-        self._send_json(result, 201)
+        from mtg_collector.routes import binders as route
+
+        self._send_result(route.binder_create(self._get_conn, data))
 
     def _api_binder_update(self, binder_id: int, data: dict):
-        conn = self._get_conn()
-        from mtg_collector.db.models import BinderRepository
-        repo = BinderRepository(conn)
-        try:
-            if not repo.get(binder_id):
-                self._send_json({"error": "Binder not found"}, 404)
-                return
-            repo.update(binder_id, data)
-            conn.commit()
-            result = repo.get(binder_id)
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 400)
-            return
-        finally:
-            conn.close()
-        self._send_json(result)
+        from mtg_collector.routes import binders as route
+
+        self._send_result(route.binder_update(self._get_conn, binder_id, data))
 
     def _api_binder_delete(self, binder_id: int):
-        conn = self._get_conn()
-        from mtg_collector.db.models import BinderRepository
-        repo = BinderRepository(conn)
-        try:
-            if not repo.delete(binder_id):
-                self._send_json({"error": "Binder not found"}, 404)
-                return
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True})
+        from mtg_collector.routes import binders as route
+
+        self._send_result(route.binder_delete(self._get_conn, binder_id))
 
     def _api_binder_cards(self, binder_id: int):
-        conn = self._get_conn()
-        from mtg_collector.db.models import BinderRepository
-        repo = BinderRepository(conn)
-        cards = self._finish_deck_cards(with_rules(conn, repo.get_cards(binder_id)))
-        conn.close()
-        self._send_json(cards)
+        from mtg_collector.routes import binders as route
+
+        self._send_result(route.binder_cards(self._get_conn, binder_id))
 
     def _api_binder_set_position(self, binder_id: int, collection_id: int, data: dict):
-        if "page" not in data or "slot" not in data:
-            self._send_json({"error": "page and slot are required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import BinderNotFound, BinderRepository
-        try:
-            BinderRepository(conn).set_position(binder_id, collection_id,
-                                                data["page"], data["slot"])
-            conn.commit()
-        except BinderNotFound as e:
-            self._send_json({"error": str(e)}, 404)
-            return
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 400)
-            return
-        finally:
-            conn.close()
-        self._send_json({"ok": True})
+        from mtg_collector.routes import binders as route
 
-    def _binder_copy_call(self, data: dict, act):
-        """Run ``act(repo, collection_ids)`` and answer with the number it changed."""
-        collection_ids = data.get("collection_ids", [])
-        if not collection_ids:
-            self._send_json({"error": "collection_ids is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import BinderNotFound, BinderRepository
-        try:
-            count = act(BinderRepository(conn), collection_ids)
-            conn.commit()
-        except BinderNotFound as e:
-            self._send_json({"error": str(e)}, 404)
-            return
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 409)
-            return
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "count": count})
+        self._send_result(route.binder_set_position(
+            self._get_conn, binder_id, collection_id, data))
 
     def _api_binder_add_cards(self, binder_id: int, data: dict):
-        self._binder_copy_call(data, lambda repo, ids: repo.add_cards(binder_id, ids))
+        from mtg_collector.routes import binders as route
+
+        self._send_result(route.binder_add_cards(self._get_conn, binder_id, data))
 
     def _api_binder_remove_cards(self, binder_id: int, data: dict):
-        self._binder_copy_call(data, lambda repo, ids: repo.remove_cards(binder_id, ids))
+        from mtg_collector.routes import binders as route
+
+        self._send_result(route.binder_remove_cards(self._get_conn, binder_id, data))
 
     def _api_binder_move_cards(self, binder_id: int, data: dict):
-        self._binder_copy_call(data, lambda repo, ids: repo.move_cards(ids, binder_id))
+        from mtg_collector.routes import binders as route
+
+        self._send_result(route.binder_move_cards(self._get_conn, binder_id, data))
 
     # ===== Box API handlers =====
 
     def _boxes_route(self, method: str, path: str, params: dict | None = None):
-        """/api/boxes[/:id[/cards[/move]]] -- CRUDL plus the copies in a box.  A move
-        targets the box named; POST /api/binders/:id/cards/move targets a binder."""
-        parts = path[len("/api/boxes"):].strip("/").split("/")
-        bid, rest = parts[0], tuple(parts[1:])
-        if bid and not bid.isdigit() or rest not in ((), ("cards",), ("cards", "move")):
-            self._send_json({"error": "Not found"}, 404)
-            return
-        body = None
-        if method in ("POST", "PUT") or (method == "DELETE" and rest):
-            body = self._read_json_body()
-            if body is None:
-                return
-        from mtg_collector.db.models import BoxNotFound, BoxRepository
-        conn = self._get_conn()
-        try:
-            try:
-                status, out = self._boxes_dispatch(
-                    BoxRepository(conn), method, int(bid) if bid else None, rest, body,
-                    (params or {}).get("q", [None])[0])
-            except BoxNotFound:
-                status, out = 404, {"error": "Box not found"}
-            except ValueError as e:
-                # A refused placement is a conflict; a refused field is a bad request.
-                status, out = (409 if rest else 400), {"error": str(e)}
-            if status < 300:
-                conn.commit()
-            else:
-                conn.rollback()
-        finally:
-            conn.close()
-        self._send_json(out, status)
+        from mtg_collector.routes import boxes as route
 
-    @staticmethod
-    def _boxes_dispatch(repo, method, bid, rest, body, q=None):
-        from mtg_collector.db.models import Box, BoxNotFound
-
-        not_allowed = (405, {"error": "Method not allowed"})
-        if body is not None and not isinstance(body, dict):
-            return 400, {"error": "the body must be a JSON object"}
-        if bid is None:
-            if method == "GET":
-                return 200, repo.list_all(q)
-            if method == "POST":
-                new_id = repo.add(Box(id=None, name=body.get("name"),
-                                      description=body.get("description")))
-                return 201, repo.get(new_id)
-            return not_allowed
-        box = repo.get(bid)
-        if box is None:
-            raise BoxNotFound(bid)
-        if not rest:
-            if method == "GET":
-                return 200, box
-            if method == "PUT":
-                repo.update(bid, body)
-                return 200, repo.get(bid)
-            if method == "DELETE":
-                repo.delete(bid)
-                return 200, {"ok": True}
-            return not_allowed
-        if method == "GET" and rest == ("cards",):
-            return 200, CrackPackHandler._finish_deck_cards(with_rules(repo.conn, repo.get_cards(bid)))
-        if method not in ("POST", "DELETE") or (method == "DELETE" and rest != ("cards",)):
-            return not_allowed
-        ids = body.get("collection_ids")
-        if not isinstance(ids, list) or not ids or not all(
-                isinstance(i, int) and not isinstance(i, bool) for i in ids):
-            return 400, {"error": "collection_ids must be a list of copy ids"}
-        if method == "DELETE":
-            count = repo.remove_cards(bid, ids)
-        elif rest == ("cards",):
-            count = repo.add_cards(bid, ids)
-        else:
-            count = repo.move_cards(ids, bid)
-        return 200, {"ok": True, "count": count}
+        result = route.boxes(self._get_conn, method, path, params or {}, self._read_json_body)
+        if result is not None:
+            self._send_result(result)
 
     # ===== Collection View API handlers =====
 
     def _api_views_list(self):
-        conn = self._get_conn()
-        from mtg_collector.db.models import CollectionViewRepository
-        repo = CollectionViewRepository(conn)
-        self._send_json(repo.list_all())
-        conn.close()
+        from mtg_collector.routes import views as route
+
+        self._send_result(route.views_list(self._get_conn))
 
     def _api_view_get(self, view_id: int):
-        conn = self._get_conn()
-        from mtg_collector.db.models import CollectionViewRepository
-        repo = CollectionViewRepository(conn)
-        view = repo.get(view_id)
-        conn.close()
-        if view is None:
-            self._send_json({"error": "View not found"}, 404)
-            return
-        self._send_json(view)
+        from mtg_collector.routes import views as route
+
+        self._send_result(route.view_get(self._get_conn, view_id))
 
     def _api_view_create(self, data: dict):
-        name = data.get("name")
-        filters_json = data.get("filters_json")
-        if not name:
-            self._send_json({"error": "name is required"}, 400)
-            return
-        if filters_json is None:
-            self._send_json({"error": "filters_json is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import CollectionView, CollectionViewRepository
-        repo = CollectionViewRepository(conn)
-        if isinstance(filters_json, dict):
-            filters_json = json.dumps(filters_json)
-        view = CollectionView(
-            id=None, name=name, description=data.get("description"),
-            filters_json=filters_json,
-        )
-        try:
-            view_id = repo.add(view)
-            conn.commit()
-            result = repo.get(view_id)
-        finally:
-            conn.close()
-        self._send_json(result, 201)
+        from mtg_collector.routes import views as route
+
+        self._send_result(route.view_create(self._get_conn, data))
 
     def _api_view_update(self, view_id: int, data: dict):
-        conn = self._get_conn()
-        from mtg_collector.db.models import CollectionViewRepository
-        repo = CollectionViewRepository(conn)
-        try:
-            if not repo.get(view_id):
-                self._send_json({"error": "View not found"}, 404)
-                return
-            if "filters_json" in data and isinstance(data["filters_json"], dict):
-                data["filters_json"] = json.dumps(data["filters_json"])
-            repo.update(view_id, data)
-            conn.commit()
-            result = repo.get(view_id)
-        finally:
-            conn.close()
-        self._send_json(result)
+        from mtg_collector.routes import views as route
+
+        self._send_result(route.view_update(self._get_conn, view_id, data))
 
     def _api_view_delete(self, view_id: int):
-        conn = self._get_conn()
-        from mtg_collector.db.models import CollectionViewRepository
-        repo = CollectionViewRepository(conn)
-        try:
-            if not repo.delete(view_id):
-                self._send_json({"error": "View not found"}, 404)
-                return
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True})
+        from mtg_collector.routes import views as route
+
+        self._send_result(route.view_delete(self._get_conn, view_id))
 
     def _api_shorten(self, params):
         import requests
@@ -2948,152 +2752,39 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Shortening failed"}, 502)
 
     def _api_wishlist_list(self, params: dict):
-        """List wishlist entries."""
-        from mtg_collector.db.models import WishlistRepository
-        from mtg_collector.db.schema import init_db
+        from mtg_collector.routes import wishlist as route
 
-        conn = self._get_conn()
-        init_db(conn)
-
-        repo = WishlistRepository(conn)
-        fulfilled_param = params.get("fulfilled", [""])[0]
-        fulfilled = None
-        if fulfilled_param == "true":
-            fulfilled = True
-        elif fulfilled_param == "false":
-            fulfilled = False
-
-        name = params.get("name", [""])[0] or None
-        limit_str = params.get("limit", [""])[0]
-        limit = int(limit_str) if limit_str else None
-
-        entries = repo.list_all(fulfilled=fulfilled, name=name, limit=limit)
-        conn.close()
-        self._send_json(entries)
+        self._send_result(route.wishlist_list(self._get_conn, params))
 
     def _api_wishlist_get(self, wid: int):
-        """One wishlist entry."""
-        from mtg_collector.db.models import WishlistRepository
-        from mtg_collector.db.schema import init_db
+        from mtg_collector.routes import wishlist as route
 
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            entry = WishlistRepository(conn).view(wid)
-        finally:
-            conn.close()
-
-        if entry is None:
-            self._send_json({"error": "Not found"}, 404)
-        else:
-            self._send_json(entry)
+        self._send_result(route.wishlist_get(self._get_conn, wid))
 
     def _api_wishlist_add(self, data: dict):
-        """Add a wishlist entry."""
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.db.wishlist_writes import WishlistRefused, add_entry
+        from mtg_collector.routes import wishlist as route
 
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            entry = add_entry(conn, data, "server")
-            conn.commit()
-        except WishlistRefused as e:
-            self._send_json({"error": str(e)}, e.status)
-            return
-        finally:
-            conn.close()
-
-        self._send_json(entry)
+        self._send_result(route.wishlist_add(self._get_conn, data))
 
     def _api_wishlist_bulk_add(self, data: dict):
-        """Bulk-add cards to the wishlist."""
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.db.wishlist_writes import add_entry
+        from mtg_collector.routes import wishlist as route
 
-        cards = data.get("cards", [])
-        if not cards:
-            self._send_json({"added": [], "errors": []})
-            return
-
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-
-            added = []
-            errors = []
-
-            for item in cards:
-                name = (item.get("name") or "").strip()
-                try:
-                    added.append(add_entry(conn, item, "server"))
-                except Exception as exc:
-                    errors.append({"name": name, "error": str(exc)})
-
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"added": added, "errors": errors})
+        self._send_result(route.wishlist_bulk_add(self._get_conn, data))
 
     def _api_wishlist_update(self, wid: int, data: dict):
-        """Change a wishlist entry (partial update)."""
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.db.wishlist_writes import WishlistRefused, update_entry
+        from mtg_collector.routes import wishlist as route
 
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            entry = update_entry(conn, wid, data)
-            conn.commit()
-        except WishlistRefused as e:
-            self._send_json({"error": str(e)}, e.status)
-            return
-        finally:
-            conn.close()
-
-        if entry is None:
-            self._send_json({"error": "Not found"}, 404)
-        else:
-            self._send_json(entry)
+        self._send_result(route.wishlist_update(self._get_conn, wid, data))
 
     def _api_wishlist_delete(self, wid: int):
-        """Delete a wishlist entry."""
-        from mtg_collector.db.models import WishlistRepository
-        from mtg_collector.db.schema import init_db
+        from mtg_collector.routes import wishlist as route
 
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            repo = WishlistRepository(conn)
-            deleted = repo.delete(wid)
-            conn.commit()
-        finally:
-            conn.close()
-
-        if deleted:
-            self._send_json({"ok": True})
-        else:
-            self._send_json({"error": "Not found"}, 404)
+        self._send_result(route.wishlist_delete(self._get_conn, wid))
 
     def _api_wishlist_fulfill(self, wid: int):
-        """Mark a wishlist entry as fulfilled."""
-        from mtg_collector.db.models import WishlistRepository
-        from mtg_collector.db.schema import init_db
+        from mtg_collector.routes import wishlist as route
 
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-
-            repo = WishlistRepository(conn)
-            fulfilled = repo.fulfill(wid)
-            conn.commit()
-        finally:
-            conn.close()
-
-        if fulfilled:
-            self._send_json({"ok": True})
-        else:
-            self._send_json({"error": "Not found"}, 404)
+        self._send_result(route.wishlist_fulfill(self._get_conn, wid))
 
     def _api_set_browse(self, set_code: str, params: dict):
         """One set as a binder page: every printing, owned counts, prices."""
