@@ -11,12 +11,12 @@ Route counts are `do_GET`/`do_POST`/`do_PUT`/`do_DELETE` branches in
 |---|---|---|---|
 | 1 | **collection** | `/api/collection*` (GET 4, POST 4, PUT 1, DELETE 2), `/api/search` alias | **native** (sp-5y2g2x) |
 | 2 | **decks** + deck-builder | `/api/decks*`, `/api/deck-builder*`, `/api/deck-groups*`, `/api/cubes*`, `/api/precons*`, `/api/jumpstart*`, in `routes/decks.py`, `deck_builder.py`, `cubes.py`, `precons.py`, `jumpstart.py` | **native** (sp-pcgs1b) |
-| 3 | binders + set-browse | `binders` 3/3/1/2, `set-browse` 1 | legacy |
+| 3 | binders + set-browse | `/api/binders*`, `/api/boxes*` in `routes/binders.py`, `boxes.py`; `set-browse` 1 | **native** (sp-o05qzq), except `set-browse` |
 | 4 | ingest (OCR, corners, ids, import, batches) | `/api/ingest2*`, `/api/ingest/image/*`, `/api/source-image/*`, `/api/corners*`, `/api/ingest-ids*`, `/api/import*`, `/api/batches*`, `/api/corner-batches*`, in `routes/ingest.py`, `batches.py` | **native** (sp-ll4jpu) |
 | 5 | orders | `/api/orders*`, `/api/order/*`, in `routes/orders.py` | **native** (sp-4yzt24) |
 | 6 | sealed | `/api/sealed*`, `/api/products`, in `routes/sealed.py` | **native** (sp-4yzt24) |
 | 7 | catalog reads | `sets`, `cached-sets`, `card`, `cards`, `printings`, `sheets`, `generate`, `set-value-data`, `price-history`, `prices-status`, `fetch-prices`, `search-suggest` | legacy |
-| 8 | wishlist, views, settings, shorten | `wishlist` 1/3/-/1, `views` 2/1/1/1, `settings` 1/-/1, `shorten` | legacy |
+| 8 | wishlist, views, settings, shorten | `/api/wishlist*`, `/api/views*` in `routes/wishlist.py`, `views.py`; `settings` 1/-/1, `shorten` | **native** (sp-o05qzq), except `settings` and `shorten` |
 | 9 | pages and static | `PAGE_ROUTES`, `/static/*` | legacy |
 
 The last bead deletes the adapter and `CrackPackHandler`.
