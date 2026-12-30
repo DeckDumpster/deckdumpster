@@ -150,8 +150,11 @@ def test_settings_on_the_home_page_change_and_clear_the_name(visit, client):
     client.put("/api/settings", json={"first_login_shown": "1"}, headers=_as(ALICE))
     page = visit("/")
     field = page.get_by_label("Your name")
-    for name, kept in (("Ryan", "Ryan"), ("", None)):
-        field.fill(name)
-        with page.expect_response("**/api/name"):
+    for before, name, kept in (("", "Ryan", "Ryan"), ("Ryan", "", None)):
+        # Loaded afresh, so that nothing of the last save can still write to the field.
+        page.reload()
+        expect(field).to_have_value(before)
+        with page.expect_response(lambda r: r.request.method == "PUT"):
+            field.fill(name)
             page.locator("#name-form button").click()
         assert client.get("/api/name", headers=_as(ALICE)).json()["name"] == kept
