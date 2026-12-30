@@ -6,10 +6,19 @@ import json
 from pathlib import Path
 
 from fastapi import APIRouter, Request
+from starlette.responses import RedirectResponse
 
 from mtg_collector.cli.page_routes import PageRoute, match_page_route
 from mtg_collector.http_cache import CACHE_DOCUMENT, CACHE_HASHED_ASSET
-from mtg_collector.native_reply import Json, raw_path, respond, send
+from mtg_collector.native_reply import (
+    Json,
+    raw_path,
+    request_tenant_id,
+    respond,
+    send,
+    tenant_opener,
+)
+from mtg_collector.routes.settings import get_settings
 from mtg_collector.static_assets import hasher_for
 
 #: Every method the last route takes; Starlette adds HEAD to a GET route.
@@ -58,11 +67,27 @@ def _normalize_page_path(path: str) -> str:
     return path.rstrip("/") or "/"
 
 
-def create_router(static_dir: Path) -> APIRouter:
+def create_router(static_dir: Path, db_path: str) -> APIRouter:
     """The last route: a page, a static file, or a JSON 404. It takes every
     path, so it is included after all the others."""
     router = APIRouter()
     assets = hasher_for(static_dir)
+    get_conn = tenant_opener(db_path)
+
+    def first_login_redirect(path: str) -> str | None:
+        """Where the first-login page sends a request for the page `path`, or None.
+
+        An account that has not been shown the page is sent to it from every other
+        page; one that has, or a site with no accounts, is sent away from it. The
+        page itself records that it was shown, once it is visible.
+        """
+        welcome = path == "/welcome"
+        if request_tenant_id() is None:
+            return "/" if welcome else None
+        shown = get_settings(get_conn).obj.get("first_login_shown") == "1"
+        if welcome:
+            return "/" if shown else None
+        return None if shown else "/welcome"
 
     def serve_static(request: Request, filename: str):
         """Serve one file out of the static directory (de-l23 for the digest).
@@ -103,6 +128,9 @@ def create_router(static_dir: Path) -> APIRouter:
         path = _normalize_page_path(raw_path(request))
         page = match_page_route(path)
         if page is not None:
+            elsewhere = first_login_redirect(path)
+            if elsewhere is not None:
+                return RedirectResponse(elsewhere, 302, headers={"Cache-Control": CACHE_DOCUMENT})
             return serve_page(request, page)
         if path.startswith("/static/"):
             return serve_static(request, path[len("/static/"):])

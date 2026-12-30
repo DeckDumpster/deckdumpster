@@ -102,9 +102,10 @@ def test_every_native_router_opens_the_requesting_tenants_file(tmp_path, monkeyp
         family = importlib.import_module(f"mtg_collector.routes.{mod.stem}")
         takes = inspect.signature(family.create_router).parameters
         if "db_path" not in takes:
-            continue  # the pages: they open no database
-        extra = {"generator": None} if "generator" in takes else {}
-        native += [r for r in family.create_router(legacy, **extra).routes
+            continue
+        given = {"generator": None, "static_dir": STATIC}
+        extra = {name: value for name, value in given.items() if name in takes}
+        native += [r for r in family.create_router(db_path=legacy, **extra).routes
                    if hasattr(r, "endpoint")]
     assert len(native) >= 10  # positive control: the routers were found
     families = {r.endpoint.__module__ for r in native}
@@ -116,7 +117,8 @@ def test_every_native_router_opens_the_requesting_tenants_file(tmp_path, monkeyp
             expect = str(paths.tenant_db_file(ids[handle]))
             hit = 0
             for r in routes:
-                url = re.sub(r"\{[^}:]+(:int)?\}", "1", r.path)
+                # The pages' one route takes every path; a real page is what reads.
+                url = re.sub(r"\{[^}:]+(:int)?\}", "1", r.path.replace("{path:path}", "collection"))
                 for method in sorted(r.methods - {"HEAD", "OPTIONS"}):
                     opened.clear()
                     client.request(method, url, json={}, headers={access.HEADER: jwks.token(email)})
