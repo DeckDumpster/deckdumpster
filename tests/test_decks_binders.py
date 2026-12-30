@@ -19,8 +19,6 @@ import tempfile
 import pytest
 
 from mtg_collector.db.models import (
-    DECK_STATE_CONSTRUCTED,
-    DECK_STATE_IDEA,
     Binder,
     BinderRepository,
     Card,
@@ -29,6 +27,8 @@ from mtg_collector.db.models import (
     CollectionRepository,
     CollectionView,
     CollectionViewRepository,
+    DECK_STATE_CONSTRUCTED,
+    DECK_STATE_IDEA,
     Deck,
     DeckRepository,
     Printing,

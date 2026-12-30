@@ -13,7 +13,7 @@ import pytest
 
 from mtg_collector.db import registry
 from mtg_collector.db.registry import RegistryError
-from mtg_collector.db.schema import init_db, rebuild_fts, refresh_latest_prices
+from mtg_collector.db.schema import init_db, refresh_latest_prices, rebuild_fts
 from mtg_collector.tenancy import keycrypt, paths, upgrade
 
 # Purging lists the tenant's S3 objects; these tests are not about images.

@@ -7,10 +7,11 @@ card_faces[0] when it's missing at the top level.
 To run: uv run pytest tests/test_reversible_card.py -v
 """
 
+import json
 import sqlite3
 import tempfile
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -29,6 +30,7 @@ from mtg_collector.services.bulk_import import (
     ensure_set_populated,
     resolve_reversible_oracle_id,
 )
+
 
 # -- Fixtures: synthetic reversible_card data matching Scryfall's shape --
 

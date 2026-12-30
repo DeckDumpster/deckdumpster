@@ -25,8 +25,8 @@ from types import SimpleNamespace
 import pytest
 
 from mtg_collector.db.schema import init_db
-from tests.subprocess_run import DEFAULT_TIMEOUT
 from tests.test_deploy_store import REPO_ROOT, Host
+from tests.subprocess_run import DEFAULT_TIMEOUT
 
 
 @pytest.fixture

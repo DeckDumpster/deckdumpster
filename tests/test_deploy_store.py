@@ -20,6 +20,7 @@ exercise the same code paths a deploy triggers. The podman stub logs its argv,
 which is how "was this call scoped to the right store" is asserted.
 """
 
+import os
 import re
 import subprocess
 import time
@@ -28,6 +29,7 @@ from pathlib import Path
 import pytest
 
 from tests.deploy_host import declared_host_env
+
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent

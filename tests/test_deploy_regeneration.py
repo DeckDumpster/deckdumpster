@@ -10,6 +10,7 @@ These tests drive the real `setup.sh` with podman/systemd/loginctl stubbed out,
 so they exercise the same code path `deploy.sh` triggers.
 """
 
+import os
 import subprocess
 from pathlib import Path
 

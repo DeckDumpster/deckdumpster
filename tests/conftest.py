@@ -427,9 +427,9 @@ def s3_server(request):
     on exit. Stores are resolved the way the instance's own are (container_store).
     """
     import uuid
-    from types import SimpleNamespace
 
     import boto3
+    from types import SimpleNamespace
 
     from tests import s3_minio
     from tests.container_store import podman_argv

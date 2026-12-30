@@ -10,6 +10,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import uuid as uuid_mod
 
 import pytest
 
@@ -148,8 +149,7 @@ def crack(db, sealed_collection_id, deck_name, set_code="j25", condition="Near M
     import uuid as _uuid
 
     from mtg_collector.db.models import (
-        BatchRepository,
-        CollectionEntry,
+        Batch, BatchRepository, CollectionEntry, CollectionRepository,
         SealedCollectionRepository,
     )
 

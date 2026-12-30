@@ -9,11 +9,12 @@ import pytest
 
 from mtg_collector.db.connection import (
     attach_shared,
-    close_connection,
     get_connection,
     get_shared_write_path,
+    close_connection,
 )
-from mtg_collector.db.schema import init_db
+from mtg_collector.db.schema import SHARED_TABLES, SHARED_VIEWS, init_db
+
 
 # ── Fixtures ──
 

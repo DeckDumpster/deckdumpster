@@ -10,11 +10,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
+from tests.subprocess_run import DEFAULT_TIMEOUT
+
 from mtg_collector.cli.crack_pack_server import (
     _build_tls_context,
     _resolve_external_tls_paths,
 )
-from tests.subprocess_run import DEFAULT_TIMEOUT
 
 pytestmark = pytest.mark.skipif(
     shutil.which("openssl") is None, reason="openssl is required to mint test certificates"

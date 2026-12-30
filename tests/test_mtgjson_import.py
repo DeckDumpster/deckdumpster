@@ -16,6 +16,7 @@ from mtg_collector.db.connection import close_connection, get_connection
 from mtg_collector.db.schema import SCHEMA_VERSION, get_current_version, init_db
 from mtg_collector.services.pack_generator import PackGenerator
 
+
 # =============================================================================
 # Fixtures
 # =============================================================================

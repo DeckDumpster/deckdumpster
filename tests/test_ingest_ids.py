@@ -15,15 +15,16 @@ To run: pytest tests/test_ingest_ids.py -v
 
 import pytest
 
-from mtg_collector.cli.ingest_ids import resolve_and_add_ids
 from mtg_collector.db import (
-    CardRepository,
-    CollectionRepository,
-    PrintingRepository,
-    SetRepository,
     get_connection,
+    CardRepository,
+    SetRepository,
+    PrintingRepository,
+    CollectionRepository,
 )
 from mtg_collector.db.connection import close_connection
+from mtg_collector.cli.ingest_ids import resolve_and_add_ids, RARITY_MAP
+from mtg_collector.utils import normalize_condition
 
 # Test cards from FDN set (present in fixture)
 # FDN 150 = Aegis Turtle (common)
