@@ -45,6 +45,9 @@
 .prefs .row { display: flex; align-items: center; gap: var(--space-3); justify-content: space-between; min-height: var(--tap); padding: 0 var(--space-3); }
 .prefs .row + .row { border-top: 1px solid var(--border); }
 .prefs .note { font-size: var(--text-xs); }
+.prefs label { white-space: nowrap; }
+.prefs .end { display: flex; gap: var(--space-2); min-width: 0; }
+.prefs .end .field { width: 100%; min-width: 0; }
 @media (hover: hover) {
   .lk:hover { border-color: var(--accent); }
   .recent a:hover { background: var(--surface-2); }
@@ -114,6 +117,8 @@
         <div class="row"><span>Card images</span><div class="seg" role="group" aria-label="Card images" id="image-display"><button type="button" data-v="crop" aria-pressed="false">Crop</button><button type="button" data-v="contain" aria-pressed="false">Whole card</button></div></div>
         <div class="row"><span>Prices from</span><div class="seg" role="group" aria-label="Prices from" id="price-sources"><button type="button" data-v="tcg" aria-pressed="false">TCGplayer</button><button type="button" data-v="ck" aria-pressed="false">Card Kingdom</button></div></div>
         <div class="row"><span>Include cards I don't own</span><div class="seg" role="group" aria-label="Include cards I don't own" id="include-unowned"><button type="button" data-v="0" aria-pressed="false">Off</button><button type="button" data-v="1" aria-pressed="false">On</button></div></div>
+        <form class="row" id="name-form" hidden><label for="name">Your name</label><span class="end"><input class="field" id="name" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn">Save</button></span></form>
+        <span class="muted note" id="name-note" hidden>Friends see your name. 2 to 20 letters, numbers, - or _. Leave it empty to clear it.</span>
         <span class="muted note">Saved to your account.</span>
       </div></section>
     </div>
@@ -320,6 +325,27 @@ $('price-sources').addEventListener('click', async e => {
   await showValue(settings, await read('/api/collection/summary'));
 });
 
+// The name friends see. A site without accounts has none, and shows no field for one.
+async function showName() {
+  const { accounts, name } = await read('/api/name');
+  if (!accounts) return;
+  $('name').value = name || '';
+  $('name-form').hidden = $('name-note').hidden = false;
+}
+
+$('name-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const res = await fetch('/api/name', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: $('name').value }),
+  });
+  const answer = await res.json();
+  if (!res.ok) return DD.toast(answer.error);
+  $('name').value = answer.name || '';
+  DD.toast('Saved');
+});
+
 // Each part fills as its own read answers, and a failed read leaves only its part empty.
 const settingsRead = read('/api/settings');
 const summaryRead = read('/api/collection/summary');
@@ -331,6 +357,7 @@ showSealed();
 showOrders();
 showBatches();
 showReading();
+showName();
 </script>
 </body>
 </html>

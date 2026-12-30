@@ -18,7 +18,14 @@ def serving(static_dir, db_path):
         # As the command's startup does, open the file before listening: that puts it in
         # WAL mode, which concurrent first requests cannot all switch it to.
         open_connection(str(db_path)).close()
-    server = _new_listener(create_app(None, Path(static_dir), str(db_path)), 0)
+    with serving_app(create_app(None, Path(static_dir), str(db_path))) as server:
+        yield server
+
+
+@contextlib.contextmanager
+def serving_app(app):
+    """Serve an app already built, on a free port."""
+    server = _new_listener(app, 0)
     # Listening before the thread starts, so an early request waits rather than fails.
     sock = socket.create_server(("127.0.0.1", 0))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)

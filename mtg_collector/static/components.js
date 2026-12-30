@@ -2,6 +2,7 @@
 // <head> first: the Settings sheet and the theme control speak to `ddTheme`.
 //
 //   <div class="site" data-current="/cubes"></div>   the site header; filled on load
+//   <div class="site" data-bare></div>                the logo alone
 //   DD.pageHeader(el, {title, stats, actions, more})
 //   DD.deckTitle({deck, commander, open, unset, facts})   a deck's title block, on every page of one deck
 //   DD.menu(button, items)     a popover, or a sheet on a phone
@@ -232,6 +233,11 @@ const DD = (() => {
   });
 
   function siteHeader(host) {
+    // `data-bare` is the logo and nothing else: the first-login page.
+    if ('bare' in host.dataset) {
+      host.innerHTML = `<a class="brand" href="/">${BRAND}<span>deck<b>dumpster</b></span></a>`;
+      return;
+    }
     const current = host.dataset.current;
     if (current && !NAV.some(([href]) => href === current)) throw new Error(`no nav link ${current}`);
     const section = NAV.find(([href]) => href === current);

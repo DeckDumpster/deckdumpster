@@ -103,7 +103,11 @@ def _get(server, path):
     try:
         conn.request("GET", path)
         resp = conn.getresponse()
-        return resp.status, resp.read().decode()
+        body = resp.read().decode()
+        # A site without accounts has no first-login page: /welcome leads home.
+        if resp.status == 302:
+            return _get(server, resp.getheader("Location"))
+        return resp.status, body
     finally:
         conn.close()
 

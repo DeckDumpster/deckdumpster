@@ -163,7 +163,7 @@ def test_a_reused_email_gets_a_new_id_and_files(reg):
 
 
 def _previous_build():
-    """db/registry.py as build 08c4c94b has it, copied whole."""
+    """db/registry.py as the build before this one has it (3afaea8d), copied whole."""
     path = Path(__file__).parent / "fixtures" / "registry_previous_build.py"
     spec = importlib.util.spec_from_file_location("registry_previous_build", path)
     module = importlib.util.module_from_spec(spec)
@@ -171,42 +171,78 @@ def _previous_build():
     return module
 
 
-def _columns(conn):
-    return [r["name"] for r in conn.execute("PRAGMA table_info(user)")]
-
-
-def test_the_previous_builds_registry_upgrades_and_it_can_still_open_it(home):
+def test_the_previous_build_still_opens_a_registry_this_build_has_used(home):
     previous = _previous_build()
     with closing(previous.open_registry()) as old:
-        active, detached, purged = (
-            previous.create_tenant(old, f"{n}@example.com") for n in ("alice", "bobby", "carol"))
-        assert previous.resolve_account(old, ISSUER, "u1", "alice@example.com") == active
-        previous.set_tenant_key(old, active, "sk-x")
-        previous.add_machine_binding(old, active, "bot")
+        active, detached = (previous.create_tenant(old, f"{n}@example.com") for n in ("alice", "bobby"))
         previous.detach_tenant(old, detached)
-        previous.detach_tenant(old, purged)
-        previous.purge_tenant(old, purged)
-        assert "handle" in _columns(old)
+        version = old.execute("PRAGMA user_version").fetchone()[0]
+        assert not old.execute("SELECT 1 FROM sqlite_master WHERE name = 'account_name'").fetchone()
 
     with closing(registry.open_registry(create=False)) as c:
-        assert _columns(c) == ["database_id", "created_at", "retired_at", "purged_at"]
+        # The names table arrives in a registry already at this version, and records none.
+        assert registry.set_name(c, active, "Alice") == "Alice"
+        assert c.execute("PRAGMA user_version").fetchone()[0] == version
+
+    with closing(previous.open_registry(create=False)) as old:
+        assert {r["database_id"] for r in previous.list_tenants(old)} == {active, detached}
+        assert previous.resolve_account(old, ISSUER, "u1", "alice@example.com") == active
+
+
+def test_a_version_5_registry_loses_its_handle_column_and_keeps_its_accounts(reg):
+    active, detached = (registry.create_tenant(reg, f"{n}@example.com") for n in ("alice", "bobby"))
+    assert registry.resolve_account(reg, ISSUER, "u1", "alice@example.com") == active
+    registry.set_tenant_key(reg, active, "sk-x")
+    registry.add_machine_binding(reg, active, "bot")
+    registry.detach_tenant(reg, detached)
+    reg.execute("ALTER TABLE user ADD COLUMN handle TEXT")
+    reg.execute("CREATE UNIQUE INDEX user_active_handle ON user(handle) WHERE retired_at IS NULL")
+    reg.execute("PRAGMA user_version = 5")
+
+    with closing(registry.open_registry(create=False)) as c:
+        columns = [r["name"] for r in c.execute("PRAGMA table_info(user)")]
+        assert columns == ["database_id", "created_at", "retired_at", "purged_at"]
         assert c.execute("PRAGMA user_version").fetchone()[0] == registry.REGISTRY_VERSION
         assert {r["database_id"]: (registry.state(r), r["emails"]) for r in registry.list_tenants(c)} == {
-            active: ("active", "alice@example.com"), detached: ("detached", "bobby@example.com"),
-            purged: ("purged", "carol@example.com")}
+            active: ("active", "alice@example.com"), detached: ("detached", "bobby@example.com")}
         assert registry.resolve_account(c, ISSUER, "u1", "changed@example.com") == active
         assert registry.resolve_machine_client(c, "bot") == active
         assert registry.get_tenant_key(c, active) == "sk-x"
         assert registry.reattach_tenant(c, "bobby@example.com") == detached
-        new = registry.create_tenant(c, "dave@example.com")
 
-    with closing(previous.open_registry(create=False)) as old:
-        assert {r["database_id"] for r in previous.list_tenants(old)} == {active, detached, purged, new}
-        assert previous.resolve_account(old, ISSUER, "u1", "alice@example.com") == active
-        assert previous.resolve_account(old, ISSUER, "u2", "bobby@example.com") == detached
-        assert previous.resolve_account(old, ISSUER, "u3", "dave@example.com") == new
-        later = previous.create_tenant(old, "erin@example.com")
-        assert previous.resolve_identity(old, "erin@example.com") == later
+
+def test_a_name_is_unique_ignoring_capitals_and_can_be_changed_or_cleared(reg):
+    a = registry.create_tenant(reg, "a@example.com")
+    b = registry.create_tenant(reg, "b@example.com")
+    assert registry.get_name(reg, a) is None
+    assert registry.set_name(reg, a, " Jo_R-2 ") == "Jo_R-2"
+    with pytest.raises(registry.NameTaken):
+        registry.set_name(reg, b, "jo_r-2")
+    # One's own name may change its capitals.
+    assert registry.set_name(reg, a, "JO_R-2") == "JO_R-2"
+    assert registry.set_name(reg, a, "") is None
+    assert registry.set_name(reg, b, "jo_r-2") == "jo_r-2"
+    assert registry.get_name(reg, a) is None
+
+
+@pytest.mark.parametrize("name", ["a", "a" * 21, "two words", "Zoë", "a.b", "a\nb"])
+def test_a_name_outside_the_rule_is_refused(reg, name):
+    a = registry.create_tenant(reg, "a@example.com")
+    with pytest.raises(registry.NameNotAllowed):
+        registry.set_name(reg, a, name)
+    assert registry.get_name(reg, a) is None
+
+
+def test_a_detached_account_keeps_its_name_and_a_purged_one_frees_it(reg):
+    a = registry.create_tenant(reg, "a@example.com")
+    b = registry.create_tenant(reg, "b@example.com")
+    registry.set_name(reg, a, "Sam")
+    registry.detach_tenant(reg, a)
+    with pytest.raises(registry.NameTaken):
+        registry.set_name(reg, b, "sam")
+    registry.purge_tenant(reg, a)
+    assert registry.get_name(reg, a) is None
+    assert registry.set_name(reg, b, "sam") == "sam"
 
 
 def test_registry_refuses_newer_version(home):

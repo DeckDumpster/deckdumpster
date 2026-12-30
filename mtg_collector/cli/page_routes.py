@@ -38,6 +38,8 @@ class PageRoute:
 
 PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/", "index.html"),
+    # Shown once to each account; routes/pages.py sends them here.
+    PageRoute("/welcome", "welcome.html"),
     PageRoute("/crack", "boosters.html"),
     PageRoute("/sheets", "boosters.html"),
     PageRoute("/collection", "collection.html"),
