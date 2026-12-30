@@ -7,10 +7,15 @@ matching printing, owned rows first when `owned_first=1`.
 To run: uv run pytest tests/test_collection_include_unowned.py -v
 """
 
+import re
 import sqlite3
+from pathlib import Path
 
 import pytest
+from playwright.sync_api import expect, sync_playwright
 
+import mtg_collector
+from tests.live_server import serving
 from tests.test_collection_cursor import SORTS, _walk, tied_db  # noqa: F401 -- a fixture
 from tests.test_collection_totals import _call
 
@@ -148,3 +153,58 @@ def test_owned_first_needs_the_setting(db):
     _turn(db, "1")
     flags = [r["status"] in ("owned", "ordered", "mixed") for r in _rows(db, **query, owned_first="1")]
     assert flags == sorted(flags, reverse=True) and set(flags) == {True, False}
+
+
+def test_the_user_path_in_the_browser(db):
+    """Turn the setting on at Home, search, part and unpart the owned, narrow, clear."""
+    static = Path(mtg_collector.__file__).parent / "static"
+    with serving(static, db) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        base = "http://%s:%d" % server.server_address
+        rows, line = page.locator("#vtbody .trow[data-i]"), page.locator("#status")
+        unowned, sortbtn = page.locator("#vtbody .trow.unowned"), page.locator("#sortbtn")
+        owned_first = page.get_by_role("menuitemradio", name="Owned first")
+
+        page.goto(base + "/collection")
+        rows.first.wait_for()
+        expect(sortbtn).to_be_hidden()
+
+        page.goto(base + "/")
+        on = page.locator("#include-unowned [data-v='1']")
+        expect(on).to_have_attribute("aria-pressed", "false")
+        on.click()
+        page.locator(".toast").wait_for()
+
+        page.goto(base + "/collection")
+        rows.first.wait_for()
+        expect(unowned).to_have_count(0)  # nothing typed: the collection
+        page.locator("#search-input").fill("card")
+        expect(line).to_have_text(re.compile(r"^\d+ results, \d+ owned"))
+        flags = lambda: rows.evaluate_all(  # noqa: E731
+            "els => els.map(e => e.classList.contains('unowned'))")
+        assert flags() == sorted(flags()) and set(flags()) == {True, False}
+
+        sortbtn.click()
+        expect(owned_first).to_have_attribute("aria-checked", "true")
+        owned_first.click()
+        expect(page.locator('#vtbody .trow[data-i="0"]')).to_be_visible()
+        page.wait_for_function(
+            "() => { const f = [...document.querySelectorAll('#vtbody .trow[data-i]')]"
+            ".map(e => e.classList.contains('unowned')); return f.indexOf(true) < f.lastIndexOf(false); }")
+        page.reload()  # remembered
+        rows.first.wait_for()
+        sortbtn.click()
+        expect(owned_first).to_have_attribute("aria-checked", "false")
+        page.keyboard.press("Escape")
+
+        page.locator("#search-input").fill("is:owned card")
+        expect(line).to_have_text(re.compile(r"^\d+ cards"))
+        expect(unowned).to_have_count(0)
+        page.locator("#search-clear").click()
+        expect(line).to_have_text(re.compile(r"^\d+ cards"))
+        expect(unowned).to_have_count(0)
+        assert not errors, errors
+        browser.close()
