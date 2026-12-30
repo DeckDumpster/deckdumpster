@@ -155,7 +155,8 @@ def _call_collection(db_path, params):
     handler._api_collection(params)
     page, status = sent[0]
     assert status == 200, page
-    ordered = [(sql, p) for sql, p in calls if "ORDER BY" in sql]
+    # The page is the statement that is windowed.
+    ordered = [(sql, p) for sql, p in calls if "LIMIT ? OFFSET ?" in sql]
     assert len(ordered) == 1, f"expected one ordered query, got {len(ordered)}"
     # Page envelope: {rows, total, limit, offset}. The fixture is 20 rows, so
     # the default page holds all of them unless the caller asked for fewer.

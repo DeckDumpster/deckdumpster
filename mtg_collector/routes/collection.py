@@ -704,7 +704,9 @@ def collection_list(get_conn, params: dict):
         # read; the second makes the lookups a row shows, for those rows alone.
         # MAX(acquired_at) picks the copy a price sort reads its finish from.
         page_select = "SELECT p.printing_id, MAX(c.acquired_at) AS acquired_at"
-        order_by = "ORDER BY " + ", ".join(f"{e} {order_dir}" for e in run_exprs)
+        if "qty" in order_exprs[constant:]:
+            page_select += f", {agg_qty_sql} AS qty"
+        order_by = "ORDER BY " + ", ".join(f"{e} {order_dir}" for e in order_exprs[constant:])
         joins = _build_extra_joins(enrich="none")
         joins += "".join(
             f"\n{join}" for join in _ENRICH_PRICE_JOINS
