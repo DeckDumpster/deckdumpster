@@ -1,14 +1,13 @@
-"""Binders (multi-tenancy N3): native FastAPI handlers.
+"""Binders: native FastAPI handlers.
 
 The logic lives in plain functions returning a ``Json``; the native routes call
-them, and so does what is left of ``CrackPackHandler``.
+them.
 """
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from mtg_collector.cli.crack_pack_server import CrackPackHandler
 from mtg_collector.db.card_rules import with_rules
 from mtg_collector.db.models import Binder, BinderNotFound, BinderRepository
 from mtg_collector.native_reply import (
@@ -18,6 +17,7 @@ from mtg_collector.native_reply import (
     respond_to_body,
     tenant_opener,
 )
+from mtg_collector.services.card_reads import finish_deck_cards
 
 
 def binders_list(get_conn, query: dict) -> Json:
@@ -88,7 +88,7 @@ def binder_delete(get_conn, binder_id: int) -> Json:
 def binder_cards(get_conn, binder_id: int) -> Json:
     conn = get_conn()
     repo = BinderRepository(conn)
-    cards = CrackPackHandler._finish_deck_cards(with_rules(conn, repo.get_cards(binder_id)))
+    cards = finish_deck_cards(with_rules(conn, repo.get_cards(binder_id)))
     conn.close()
     return Json(cards)
 

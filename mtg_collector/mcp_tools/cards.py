@@ -110,7 +110,7 @@ def _query_help(tenant: _Tenant, args: dict) -> dict:
 
 
 def _get_card(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import card_detail
+    from mtg_collector.services.card_reads import card_detail
 
     with tenant.transaction() as conn:
         printing_id = args.get("printing_id")

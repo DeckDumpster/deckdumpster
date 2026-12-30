@@ -1,33 +1,24 @@
-"""The ASGI front door: the only listener (multi-tenancy N3, a strangler).
+"""The ASGI front door: the only listener.
 
 Every request passes the tenant middleware, which resolves a ``TenantId`` and
-binds it for the duration of the request. A route then either is a native
-FastAPI handler or falls through to the legacy adapter, which runs the existing
-``CrackPackHandler`` logic unchanged against the request and relays what it
-wrote. Routes move to native handlers family by family; the adapter shrinks to
-nothing.
+binds it for the duration of the request. The routes are FastAPI handlers in
+``mtg_collector/routes/``, a module a family; the last one, ``routes/pages.py``,
+serves the pages, the static files and the 404.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import contextvars
-import email.message
-import io
 import json
 import os
-import sys
-import threading
-import traceback
 from pathlib import Path
 
 from fastapi import FastAPI
 from starlette.requests import Request
-from starlette.responses import JSONResponse, StreamingResponse
+from starlette.responses import JSONResponse
 
 from mtg_collector.access import AccessDenied
-from mtg_collector.cli.crack_pack_server import CrackPackHandler
 from mtg_collector.http_cache import CACHE_HASHED_ASSET, CACHE_IMAGE_REDIRECT
 from mtg_collector.mcp_auth import McpAuth
 from mtg_collector.mcp_server import McpEndpoint
@@ -35,6 +26,7 @@ from mtg_collector.oidc import OidcMiddleware
 from mtg_collector.routes import batches as batches_routes
 from mtg_collector.routes import binders as binders_routes
 from mtg_collector.routes import boxes as boxes_routes
+from mtg_collector.routes import catalog as catalog_routes
 from mtg_collector.routes import collection as collection_routes
 from mtg_collector.routes import cubes as cubes_routes
 from mtg_collector.routes import deck_builder as deck_builder_routes
@@ -42,8 +34,10 @@ from mtg_collector.routes import decks as decks_routes
 from mtg_collector.routes import ingest as ingest_routes
 from mtg_collector.routes import jumpstart as jumpstart_routes
 from mtg_collector.routes import orders as orders_routes
+from mtg_collector.routes import pages as pages_routes
 from mtg_collector.routes import precons as precons_routes
 from mtg_collector.routes import sealed as sealed_routes
+from mtg_collector.routes import settings as settings_routes
 from mtg_collector.routes import views as views_routes
 from mtg_collector.routes import wishlist as wishlist_routes
 from mtg_collector.tenancy import Forbidden, SingleTenantResolver, bind
@@ -63,13 +57,6 @@ PUBLIC_ROUTES = _OPS_PROBES + _METADATA_ROUTES
 # N4: a tenant response cached at the edge would be served to another tenant.
 CACHE_TENANT = "private, no-store"
 VARY_TENANT = "Cookie, Cf-Access-Jwt-Assertion, Accept-Encoding"
-
-LEGACY_METHODS = ["GET", "POST", "PUT", "DELETE"]
-
-# The handler writes a raw HTTP/1.1 response; these are the framing headers the
-# ASGI server owns and would otherwise duplicate or contradict.
-_SERVER_OWNED = {"connection", "keep-alive", "transfer-encoding", "server", "date"}
-
 
 class TenantMiddleware:
     """Resolve the tenant, bind it, run the request inside the binding.
@@ -153,133 +140,13 @@ class TenantMiddleware:
         await send({"type": "http.response.body", "body": body})
 
 
-class _Pipe:
-    """The handler's wfile: bytes cross from its thread into an asyncio queue."""
-
-    def __init__(self, loop, queue):
-        self._loop = loop
-        self._queue = queue
-
-    def write(self, data):
-        self._loop.call_soon_threadsafe(self._queue.put_nowait, bytes(data))
-        return len(data)
-
-    def flush(self):
-        pass
-
-
-class _AdaptedHandler(CrackPackHandler):
-    """CrackPackHandler fed from an ASGI request instead of a socket."""
-
-    def __init__(self, generator, static_dir, db_path, *, request, pipe):
-        self._adapted = request
-        self._pipe = pipe
-        super().__init__(generator, static_dir, db_path, None, request["client"], None)
-
-    def setup(self):
-        self.rfile = io.BytesIO(self._adapted["body"])
-        self.wfile = self._pipe
-
-    def handle(self):
-        req = self._adapted
-        self.command = req["method"]
-        self.path = req["target"]
-        self.request_version = "HTTP/1.1"
-        self.requestline = f"{self.command} {self.path} HTTP/1.1"
-        self.close_connection = True
-        self.headers = req["headers"]
-        getattr(self, "do_" + self.command)()
-
-    def finish(self):
-        pass
-
-
-def _message_headers(scope, body: bytes) -> email.message.Message:
-    msg = email.message.Message()
-    for key, value in scope["headers"]:
-        name = key.decode("latin-1")
-        if name.lower() in ("content-length", "transfer-encoding"):
-            continue
-        msg.add_header(name, value.decode("latin-1"))
-    if body or scope["method"] in ("POST", "PUT"):
-        msg.add_header("Content-Length", str(len(body)))
-    return msg
-
-
-def make_legacy_endpoint(generator, static_dir: Path, db_path: str):
-    async def legacy(request: Request):
-        scope = request.scope
-        body = await request.body()
-        target = scope["raw_path"].decode("latin-1")
-        if scope["query_string"]:
-            target += "?" + scope["query_string"].decode("latin-1")
-        adapted = {
-            "method": scope["method"],
-            "target": target,
-            "headers": _message_headers(scope, body),
-            "body": body,
-            "client": tuple(scope["client"]) if scope.get("client") else ("", 0),
-        }
-
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue = asyncio.Queue()
-        pipe = _Pipe(loop, queue)
-        ctx = contextvars.copy_context()
-
-        def run():
-            try:
-                ctx.run(_AdaptedHandler, generator, static_dir, db_path,
-                        request=adapted, pipe=pipe)
-            except BaseException as exc:
-                traceback.print_exc(file=sys.stderr)
-                loop.call_soon_threadsafe(queue.put_nowait, exc)
-            finally:
-                loop.call_soon_threadsafe(queue.put_nowait, None)
-
-        threading.Thread(target=run, daemon=True).start()
-
-        buf = b""
-        while b"\r\n\r\n" not in buf:
-            item = await queue.get()
-            if item is None:
-                raise RuntimeError("legacy handler wrote no response")
-            if isinstance(item, BaseException):
-                raise item
-            buf += item
-        head, _, first = buf.partition(b"\r\n\r\n")
-        lines = head.split(b"\r\n")
-        status = int(lines[0].split()[1])
-        headers = []
-        for line in lines[1:]:
-            name, _, value = line.partition(b":")
-            if name.strip().lower().decode("latin-1") not in _SERVER_OWNED:
-                headers.append((name.strip().lower(), value.strip()))
-
-        async def body_iter():
-            if first:
-                yield first
-            while True:
-                chunk = await queue.get()
-                if chunk is None:
-                    return
-                if isinstance(chunk, BaseException):
-                    raise chunk
-                yield chunk
-
-        response = StreamingResponse(body_iter(), status_code=status)
-        response.raw_headers = headers
-        return response
-
-    return legacy
-
-
 async def _health(request: Request):
     return JSONResponse({"ok": True, "build": os.environ.get("MTGC_BUILD_ID") or None})
 
 
 def create_app(generator, static_dir: Path, db_path: str, resolver=None,
                multi: bool = False, oidc=None) -> FastAPI:
-    """The app: tenant middleware in front, the legacy adapter behind every path."""
+    """The app: tenant middleware in front of the families' routes."""
     mcp = McpEndpoint(db_path, generator)
 
     @contextlib.asynccontextmanager
@@ -287,8 +154,7 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
         async with mcp.run():
             yield
 
-    # No /docs, /redoc or /openapi.json yet: the legacy server never served
-    # them, and the adapter must see every path it served.
+    # No /docs, /redoc or /openapi.json: those paths are 404 like any other.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(TenantMiddleware, resolver=resolver or SingleTenantResolver(),
                        multi=multi)
@@ -301,11 +167,11 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
         app.add_middleware(OidcMiddleware, oidc=oidc, also_accepts=also, multi=multi,
                            learn_subject=learn, subject_email=lookup, machine_bound=bound)
     app.add_route("/health", _health, methods=["GET"], include_in_schema=False)
-    # Native families first; Starlette matches in registration order, so
-    # anything they do not claim falls through to the adapter below.
+    # Starlette matches in registration order, so the pages route goes last.
     app.include_router(batches_routes.create_router(db_path))
     app.include_router(binders_routes.create_router(db_path))
     app.include_router(boxes_routes.create_router(db_path))
+    app.include_router(catalog_routes.create_router(db_path, generator))
     app.include_router(collection_routes.create_router(db_path))
     app.include_router(cubes_routes.create_router(db_path))
     app.include_router(deck_builder_routes.create_router(db_path))
@@ -315,13 +181,14 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     app.include_router(orders_routes.create_router(db_path))
     app.include_router(precons_routes.create_router(db_path))
     app.include_router(sealed_routes.create_router(db_path, generator))
+    app.include_router(settings_routes.create_router(db_path))
     app.include_router(views_routes.create_router(db_path))
     app.include_router(wishlist_routes.create_router(db_path))
     app.add_route("/mcp", mcp, methods=["GET", "POST", "DELETE"], include_in_schema=False)
     app.add_route(
         "/{path:path}",
-        make_legacy_endpoint(generator, static_dir, db_path),
-        methods=LEGACY_METHODS,
+        pages_routes.create_endpoint(static_dir),
+        methods=pages_routes.METHODS,
         include_in_schema=False,
     )
     return app

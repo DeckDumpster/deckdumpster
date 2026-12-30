@@ -1,7 +1,7 @@
-"""Decks and deck groups (multi-tenancy N3): native FastAPI handlers.
+"""Decks and deck groups: native FastAPI handlers.
 
 The logic lives in plain functions of ``(get_conn, ...)`` returning a ``Json``;
-the native routes call them, and so does what is left of ``CrackPackHandler``.
+the native routes call them.
 """
 
 from __future__ import annotations
@@ -9,7 +9,6 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
-from mtg_collector.cli.crack_pack_server import CrackPackHandler
 from mtg_collector.db.card_rules import with_rules
 from mtg_collector.native_reply import (
     Json,
@@ -19,6 +18,7 @@ from mtg_collector.native_reply import (
     respond_to_body,
     tenant_opener,
 )
+from mtg_collector.services.card_reads import finish_deck_cards
 
 _METHODS = ["GET", "POST", "PUT", "DELETE"]
 
@@ -149,7 +149,7 @@ def deck_cards(get_conn, deck_id: int, params: dict):
     from mtg_collector.db.models import DeckRepository
     repo = DeckRepository(conn)
     zone = params.get("zone", [None])[0]
-    cards = CrackPackHandler._finish_deck_cards(with_rules(conn, repo.get_cards_for_state(deck_id, zone=zone)))
+    cards = finish_deck_cards(with_rules(conn, repo.get_cards_for_state(deck_id, zone=zone)))
     conn.close()
     return Json(cards)
 

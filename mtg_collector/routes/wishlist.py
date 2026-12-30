@@ -1,7 +1,7 @@
-"""Wishlist (multi-tenancy N3): native FastAPI handlers.
+"""Wishlist: native FastAPI handlers.
 
 The logic lives in plain functions returning a ``Json``; the native routes call
-them, and so does what is left of ``CrackPackHandler``. The writes the /mcp tools
+them. The writes the /mcp tools
 share are in ``db/wishlist_writes.py``.
 """
 
@@ -183,12 +183,15 @@ def create_router(db_path: str) -> APIRouter:
         return await respond_to_body(
             request, lambda data: wishlist_update(get_conn, wid, data))
 
-    @router.delete("/api/wishlist/{wid:int}")
-    def delete(request: Request, wid: int):
-        return respond(request, wishlist_delete(get_conn, wid))
+    # Where a route takes the segment as text, int() of it refuses a non-number (500).
+    @router.delete("/api/wishlist/{wid:path}")
+    def delete(request: Request, wid: str):
+        return respond(request, wishlist_delete(get_conn, int(wid)))
 
-    @router.post("/api/wishlist/{wid:int}/fulfill")
-    def fulfill(request: Request, wid: int):
-        return respond(request, wishlist_fulfill(get_conn, wid))
+    @router.post("/api/wishlist/fulfill")
+    @router.post("/api/wishlist/{wid:path}/fulfill")
+    def fulfill(request: Request):
+        wid = request.path_params.get("wid", "")
+        return respond(request, wishlist_fulfill(get_conn, int(wid)))
 
     return router

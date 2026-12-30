@@ -1,7 +1,7 @@
-"""Saved collection views (multi-tenancy N3): native FastAPI handlers.
+"""Saved collection views: native FastAPI handlers.
 
 The logic lives in plain functions returning a ``Json``; the native routes call
-them, and so does what is left of ``CrackPackHandler``.
+them.
 """
 
 from __future__ import annotations

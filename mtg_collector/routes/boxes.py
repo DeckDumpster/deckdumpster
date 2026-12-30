@@ -1,14 +1,14 @@
-"""Boxes (multi-tenancy N3): native FastAPI handlers."""
+"""Boxes: native FastAPI handlers."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
-from mtg_collector.cli.crack_pack_server import CrackPackHandler
 from mtg_collector.db.card_rules import with_rules
 from mtg_collector.db.models import Box, BoxNotFound, BoxRepository
 from mtg_collector.native_reply import Json, params, parse_body, respond, tenant_opener
+from mtg_collector.services.card_reads import finish_deck_cards
 
 _METHODS = ["GET", "POST", "PUT", "DELETE"]
 
@@ -75,7 +75,7 @@ def _boxes_dispatch(repo, method, bid, rest, body, q=None):
             return 200, {"ok": True}
         return not_allowed
     if method == "GET" and rest == ("cards",):
-        return 200, CrackPackHandler._finish_deck_cards(with_rules(repo.conn, repo.get_cards(bid)))
+        return 200, finish_deck_cards(with_rules(repo.conn, repo.get_cards(bid)))
     if method not in ("POST", "DELETE") or (method == "DELETE" and rest != ("cards",)):
         return not_allowed
     ids = body.get("collection_ids")

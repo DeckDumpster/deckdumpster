@@ -1,8 +1,7 @@
-"""Orders (multi-tenancy N3): native FastAPI handlers.
+"""Orders: native FastAPI handlers.
 
 ``/api/orders*`` and the three order import steps under ``/api/order``. The logic
-lives in plain functions returning a ``Json``; the native routes call them, and so
-does what is left of ``CrackPackHandler``. The steps the /mcp tools share are in
+lives in plain functions returning a ``Json``; the native routes call them. The steps the /mcp tools share are in
 ``services/ingest.py``.
 """
 
@@ -160,10 +159,6 @@ def create_router(db_path: str) -> APIRouter:
     async def create(request: Request):
         return await respond_to_body(request, lambda data: order_create(get_conn, data))
 
-    @router.get("/api/orders/{order_id:int}")
-    def get(request: Request, order_id: int):
-        return respond(request, order_get(get_conn, order_id))
-
     @router.put("/api/orders/{order_id:int}")
     async def update(request: Request, order_id: int):
         return await respond_to_body(
@@ -173,17 +168,29 @@ def create_router(db_path: str) -> APIRouter:
     def delete(request: Request, order_id: int):
         return respond(request, order_delete(get_conn, order_id))
 
-    @router.get("/api/orders/{order_id:int}/cards")
-    def cards(request: Request, order_id: int):
-        return respond(request, order_cards(get_conn, order_id))
+    # Where a route takes the segment as text, int() of it refuses a non-number (500).
+    @router.get("/api/orders/{order_id:path}/cards")
+    def cards(request: Request, order_id: str):
+        return respond(request, order_cards(get_conn, int(order_id)))
 
-    @router.post("/api/orders/{order_id:int}/add-card")
-    async def add_card(request: Request, order_id: int):
+    @router.get("/api/orders/{order_id:path}")
+    def get(request: Request, order_id: str):
+        if not order_id.isdigit():
+            raise ValueError(f"not an order id: {order_id!r}")
+        return respond(request, order_get(get_conn, int(order_id)))
+
+    # The bare path is the empty segment, refused the same way.
+    @router.post("/api/orders/add-card")
+    @router.post("/api/orders/{order_id:path}/add-card")
+    async def add_card(request: Request):
+        number = int(request.path_params.get("order_id", ""))
         return await respond_to_body(
-            request, lambda data: order_add_card(get_conn, order_id, data))
+            request, lambda data: order_add_card(get_conn, number, data))
 
-    @router.post("/api/orders/{order_id:int}/receive")
-    async def receive(request: Request, order_id: int):
+    @router.post("/api/orders/receive")
+    @router.post("/api/orders/{order_id:path}/receive")
+    async def receive(request: Request):
+        number = int(request.path_params.get("order_id", ""))
         # The body is optional.
         raw = await request.body()
         data = None
@@ -192,7 +199,7 @@ def create_router(db_path: str) -> APIRouter:
                 data = json.loads(raw)
             except json.JSONDecodeError:
                 return respond(request, Json({"error": "Invalid JSON"}, 400))
-        return respond(request, await run_in_threadpool(order_receive, get_conn, order_id, data))
+        return respond(request, await run_in_threadpool(order_receive, get_conn, number, data))
 
     @router.post("/api/order/parse")
     async def parse(request: Request):

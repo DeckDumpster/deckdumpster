@@ -1,6 +1,6 @@
 """Which database file a tenant's work reads, and the request's connection to it.
 
-Native routers and the legacy handler both call `tenant_connection`; neither
+Routers call `tenant_connection` through `native_reply.tenant_opener`; none
 may call `open_connection` on a path of its own. In multi-tenant mode the
 tenant's id names its file; a router that opened the server's single
 `db_path` served every tenant the legacy owner's collection (sp-81wvug).
