@@ -82,7 +82,7 @@ protected-resource metadata). A script's capability is a tool, never an HTTP cal
 
 Photo and corner ingest tools run the same module functions as the `/api/ingest2/*` and
 `/api/corners/*` routes (`add_ingest_image`, `confirm_card`, `file_ingest_images`,
-`detect_card_corners`, ... in `crack_pack_server.py`), so a change to a step goes there, once.
+`detect_card_corners`, ... in `services/photo_ingest.py`), so a change to a step goes there, once.
 `confirm_photo_cards` is the pages' confirm followed by Add to Collection. Recognition is
 queued against the caller's tenant database (`submit_recognition`) and no tool waits for it.
 An image travels as base64, so `/mcp` raises the SDK's 4 MiB request limit
