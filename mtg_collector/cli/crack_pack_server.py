@@ -2174,7 +2174,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     def _api_order_receive(self, order_id: int):
         from mtg_collector.routes import orders as route
 
-        data = self._read_json_body()  # None when no body
+        data = self._read_json_body()  # None when no body, or when refused
+        if self._body_refused:
+            return
         self._send_result(route.order_receive(self._get_conn, order_id, data))
 
     # ── Corner Ingest API endpoints ──
@@ -2276,7 +2278,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn.close()
         self._send_json(result)
 
+    # Whether the last _read_json_body answered 400 instead of returning a body.
+    _body_refused = False
+
     def _read_json_body(self):
+        self._body_refused = False
         content_length = int(self.headers.get("Content-Length", 0))
         if content_length == 0:
             return None
@@ -2284,6 +2290,7 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         try:
             return json.loads(body)
         except json.JSONDecodeError:
+            self._body_refused = True
             self._send_json({"error": "Invalid JSON"}, 400)
             return None
 
