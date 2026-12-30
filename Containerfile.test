@@ -23,13 +23,15 @@ FROM ${MINIO_IMAGE} AS minio
 # The toolchain dumpster-kit's rust-toolchain.toml names.
 FROM docker.io/library/rust:1.101.0-bookworm AS conformance
 ARG KIT_VERSION
-RUN cargo install --locked --git https://github.com/DeckDumpster/dumpster-kit \
-    --tag "v${KIT_VERSION}" --root /out --bin mcp-conformance dumpster-kit-mcp
+# Built from a checkout, as flake.nix does: its .cargo/config.toml names the registry the
+# workspace's path dependencies declare, which `cargo install --git` would not read.
+RUN git clone --quiet --depth 1 --branch "v${KIT_VERSION}" https://github.com/DeckDumpster/dumpster-kit /kit \
+    && cd /kit && cargo build --release --locked -p dumpster-kit-mcp --bin mcp-conformance
 
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm
 
 COPY --from=minio /usr/bin/minio /usr/local/bin/minio
-COPY --from=conformance /out/bin/mcp-conformance /usr/local/bin/mcp-conformance
+COPY --from=conformance /kit/target/release/mcp-conformance /usr/local/bin/mcp-conformance
 
 LABEL cards.dumpster.mtgc.build=1
 
