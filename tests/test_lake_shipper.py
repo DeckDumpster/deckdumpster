@@ -216,8 +216,8 @@ def test_run_all_exit_codes(tmp_path, monkeypatch, zone):
     from mtg_collector.db import registry
     from mtg_collector.lake import keys
     reg = registry.open_registry()
-    reg.execute("INSERT INTO user (database_id, created_at) VALUES (?, 'x')", (A,))
-    reg.execute("INSERT INTO user (database_id, created_at) VALUES (?, 'x')", (B,))
+    reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES ('aaa', ?, 'x')", (A,))
+    reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES ('bbb', ?, 'x')", (B,))
     master = os.urandom(32)
     keys.register(reg, A)
     keys.tombstone(reg, B, "gone")
@@ -252,7 +252,7 @@ def test_run_all_exit_codes(tmp_path, monkeypatch, zone):
     assert run() == shipper.EXIT_GAP
     reg.execute("DELETE FROM user WHERE database_id = ?", (B,))
     unregistered = "01CX5ZZKBKACTAV9WEVGEMMVRY"
-    reg.execute("INSERT INTO user (database_id, created_at) VALUES (?, 'x')", (unregistered,))
+    reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES ('ccc', ?, 'x')", (unregistered,))
     state.execute("DELETE FROM ship_gap")
     state.execute("UPDATE ship_cursor SET shipped_through = 3")
     assert run() == shipper.EXIT_PARTIAL
@@ -320,7 +320,7 @@ def test_run_all_exits_distinctly_on_vanished_holdings(tmp_path, monkeypatch, te
     from mtg_collector.db import registry
     from mtg_collector.lake import keys
     reg = registry.open_registry()
-    reg.execute("INSERT INTO user (database_id, created_at) VALUES (?, 'x')", (A,))
+    reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES ('aaa', ?, 'x')", (A,))
     master = os.urandom(32)
     keys.register(reg, A)
     _card(tenant)
@@ -423,8 +423,9 @@ def _check_cli(tmp_path, monkeypatch, ids, capsys):
 
     monkeypatch.setenv("MTGC_HOME", str(tmp_path / "home"))
     reg = registry.open_registry()
-    for i in ids:
-        reg.execute("INSERT OR IGNORE INTO user (database_id, created_at) VALUES (?, 'x')", (i,))
+    for n, i in enumerate(ids):
+        reg.execute("INSERT OR IGNORE INTO user (handle, database_id, created_at) VALUES (?, ?, 'x')",
+                    (f"user{n}", i))
     reg.close()
     with pytest.raises(SystemExit) as e:
         lake_cmd.run_check(SimpleNamespace(tenant=None))
@@ -486,7 +487,7 @@ def test_check_judges_an_active_tenant_whose_lake_key_is_tombstoned(tmp_path, mo
     t.commit()
     t.close()
     reg = registry.open_registry()
-    reg.execute("INSERT INTO user (database_id, created_at) VALUES (?, 'x')", (A,))
+    reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES ('user0', ?, 'x')", (A,))
     keys.tombstone(reg, A, "erased")
     reg.close()
     code, out = _check_cli(tmp_path, monkeypatch, [A], capsys)

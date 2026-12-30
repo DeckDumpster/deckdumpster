@@ -1,10 +1,12 @@
 """Registry rules, path validators, tenant key custody, and the `mtg tenant` CLI."""
 
+import importlib.util
 import os
 import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
@@ -64,7 +66,7 @@ def test_tenant_paths_refuse_names_and_traversal(home):
 
 def test_database_id_check_is_in_the_schema(reg):
     with pytest.raises(sqlite3.IntegrityError):
-        reg.execute("INSERT INTO user VALUES (?, 'now', NULL, NULL)", (ULID.lower(),))
+        reg.execute("INSERT INTO user VALUES (?, 'abc', 'now', NULL, NULL)", (ULID.lower(),))
 
 
 def test_one_active_tenant_per_email(reg):
@@ -159,61 +161,73 @@ def test_a_reused_email_gets_a_new_id_and_files(reg):
     assert registry.resolve_identity(reg, "a@example.com") == new
 
 
-def test_a_version_5_registry_loses_the_handle_and_every_account_opens_as_before(home):
+def _previous_build():
+    """db/registry.py as the build before this one has it, copied whole."""
+    path = Path(__file__).parent / "fixtures" / "registry_previous_build.py"
+    spec = importlib.util.spec_from_file_location("registry_previous_build", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_previous_build_still_opens_a_registry_this_build_has_used(home):
+    previous = _previous_build()
     active, detached, purged = (paths.new_database_id() for _ in range(3))
-    old = sqlite3.connect(paths.registry_file())
-    old.executescript("""
-        CREATE TABLE user (
-            database_id TEXT PRIMARY KEY
-                CHECK (length(database_id) = 26
-                       AND database_id NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
-                       AND substr(database_id, 1, 1) <= '7'),
-            handle      TEXT NOT NULL
-                CHECK (length(handle) BETWEEN 3 AND 32
-                       AND handle GLOB '[a-z]*'
-                       AND handle NOT GLOB '*[^a-z0-9-]*'
-                       AND handle NOT GLOB '*-'),
-            created_at  TEXT NOT NULL,
-            retired_at  TEXT,
-            purged_at   TEXT,
-            CHECK (purged_at IS NULL OR retired_at IS NOT NULL));
-        CREATE UNIQUE INDEX user_active_handle ON user(handle) WHERE retired_at IS NULL;
-    """)
-    old.executescript(registry.REGISTRY_SQL)
-    for statement in registry.ACCOUNT_COLUMNS_SQL[:2]:
-        if "account_sub" not in {r[1] for r in old.execute("PRAGMA table_info(user_identity)")}:
-            old.execute(statement)
-    for i, handle, retired, gone in ((active, "alice", None, None), (detached, "bobby", "t1", None),
-                                     (purged, "carol", "t2", "t3")):
-        old.execute("INSERT INTO user VALUES (?, ?, 'c', ?, ?)", (i, handle, retired, gone))
-        old.execute("INSERT INTO user_identity (email, database_id, created_at, retired_at) "
-                    "VALUES (?, ?, 'c', ?)", (f"{handle}@example.com", i, retired))
-    old.execute("INSERT INTO machine_binding (client_id, database_id, created_at) VALUES ('bot', ?, 'c')",
-                (active,))
-    old.execute("PRAGMA user_version = 5")
-    old.commit()
-    before = old.execute("SELECT database_id, created_at, retired_at, purged_at FROM user").fetchall()
-    old.close()
+    with closing(previous.open_registry()) as old:
+        for i, handle, retired, gone in ((active, "alice", None, None), (detached, "bobby", "t1", None),
+                                         (purged, "carol", "t2", "t3")):
+            old.execute("INSERT INTO user VALUES (?, ?, 'c', ?, ?)", (i, handle, retired, gone))
+            old.execute("INSERT INTO user_identity (email, database_id, created_at, retired_at) "
+                        "VALUES (?, ?, 'c', ?)", (f"{handle}@example.com", i, retired))
+        old.execute("INSERT INTO machine_binding (client_id, database_id, created_at) VALUES ('bot', ?, 'c')",
+                    (active,))
+        # A later account under a detached one's handle, which the previous build allowed.
+        namesake = paths.new_database_id()
+        old.execute("INSERT INTO user VALUES (?, 'bobby', 'c', NULL, NULL)", (namesake,))
     paths.ensure_private_dir(paths.tenant_db_file(detached).parent)
     paths.tenant_db_file(detached).touch()
 
     with closing(registry.open_registry(create=False)) as c:
-        assert [tuple(r) for r in c.execute("SELECT * FROM user")] == before
         assert registry.resolve_account(c, ISSUER, "u1", "alice@example.com") == active
         assert registry.resolve_machine_client(c, "bot") == active
-        assert [(r["database_id"], r["emails"]) for r in registry.list_tenants(c)] == sorted(
-            (i, f"{n}@example.com") for i, n in ((active, "alice"), (detached, "bobby"), (purged, "carol")))
+        emails = {r["database_id"]: r["emails"] for r in registry.list_tenants(c)}
+        assert emails == {active: "alice@example.com", detached: "bobby@example.com",
+                          purged: "carol@example.com", namesake: None}
         assert registry.reattach_tenant(c, "bobby@example.com") == detached
-        assert registry.resolve_identity(c, "bobby@example.com") == detached
+        new = registry.create_tenant(c, "dave@example.com")
+
+    with closing(previous.open_registry(create=False)) as old:
+        assert {r["database_id"] for r in previous.list_tenants(old)} == {
+            active, detached, purged, namesake, new}
+        assert previous.resolve_account(old, ISSUER, "u1", "alice@example.com") == active
+        assert previous.resolve_account(old, ISSUER, "u2", "bobby@example.com") == detached
+        assert previous.resolve_account(old, ISSUER, "u3", "dave@example.com") == new
+
+
+def test_a_registry_without_the_handle_column_opens_and_takes_accounts(home):
+    with closing(registry.open_registry()) as c:
+        first = registry.create_tenant(c, "a@example.com")
+        c.execute("DROP INDEX user_active_handle")
+        c.execute("ALTER TABLE user DROP COLUMN handle")
+        c.execute(f"PRAGMA user_version = {registry.WITHOUT_HANDLE_VERSION}")
+
+    with closing(registry.open_registry(create=False)) as c:
+        second = registry.create_tenant(c, "b@example.com")
+        registry.detach_tenant(c, "a@example.com")
+        registry.reattach_tenant(c, "a@example.com")
+        assert registry.resolve_identity(c, "a@example.com") == first
+        assert registry.resolve_identity(c, "b@example.com") == second
 
 
 def test_registry_refuses_newer_version(home):
     registry.open_registry().close()
-    c = sqlite3.connect(paths.registry_file())
-    c.execute(f"PRAGMA user_version = {registry.REGISTRY_VERSION + 1}")
-    c.close()
-    with pytest.raises(registry.RegistryTooNewError):
-        registry.open_registry()
+    # The second is a version that only a registry without the column may record.
+    for version in (registry.WITHOUT_HANDLE_VERSION + 1, registry.WITHOUT_HANDLE_VERSION):
+        c = sqlite3.connect(paths.registry_file())
+        c.execute(f"PRAGMA user_version = {version}")
+        c.close()
+        with pytest.raises(registry.RegistryTooNewError):
+            registry.open_registry()
 
 
 def test_a_version_2_registry_gains_subject_bindings_and_keeps_its_tenants(reg):
