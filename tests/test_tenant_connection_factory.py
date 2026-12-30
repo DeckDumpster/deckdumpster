@@ -7,6 +7,7 @@ request must open that tenant's own file.
 
 import ast
 import importlib
+import inspect
 import re
 import textwrap
 from pathlib import Path
@@ -96,7 +97,10 @@ def test_every_native_router_opens_the_requesting_tenants_file(tmp_path, monkeyp
             continue
         assert f"{mod.stem}_routes.create_router" in (PKG / "asgi_app.py").read_text(), mod.stem
         family = importlib.import_module(f"mtg_collector.routes.{mod.stem}")
-        native += [r for r in family.create_router(legacy).routes if hasattr(r, "endpoint")]
+        takes = inspect.signature(family.create_router).parameters
+        extra = {"generator": None} if "generator" in takes else {}
+        native += [r for r in family.create_router(legacy, **extra).routes
+                   if hasattr(r, "endpoint")]
     assert len(native) >= 10  # positive control: the routers were found
     families = {r.endpoint.__module__ for r in native}
     assert "mtg_collector.routes.collection" in families

@@ -39,7 +39,9 @@ from mtg_collector.routes import deck_builder as deck_builder_routes
 from mtg_collector.routes import decks as decks_routes
 from mtg_collector.routes import ingest as ingest_routes
 from mtg_collector.routes import jumpstart as jumpstart_routes
+from mtg_collector.routes import orders as orders_routes
 from mtg_collector.routes import precons as precons_routes
+from mtg_collector.routes import sealed as sealed_routes
 from mtg_collector.tenancy import Forbidden, SingleTenantResolver, bind
 
 # The only routes served without an identity in multi-tenant mode: ops probes
@@ -304,7 +306,9 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     app.include_router(decks_routes.create_router(db_path))
     app.include_router(ingest_routes.create_router(db_path))
     app.include_router(jumpstart_routes.create_router(db_path))
+    app.include_router(orders_routes.create_router(db_path))
     app.include_router(precons_routes.create_router(db_path))
+    app.include_router(sealed_routes.create_router(db_path, generator))
     app.add_route("/mcp", mcp, methods=["GET", "POST", "DELETE"], include_in_schema=False)
     app.add_route(
         "/{path:path}",
