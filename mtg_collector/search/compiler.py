@@ -1,5 +1,6 @@
 """SQL compiler: walks AST nodes and produces parameterized SQL WHERE clauses."""
 
+import re
 import sys
 import time
 
@@ -46,6 +47,7 @@ class CompiledQuery:
         "where_sql", "params", "needs_fts", "order_by", "order_dir",
         "needs_deck_join", "needs_price_join", "needs_wishlist_join",
         "has_status_filter", "include_unowned", "tz",
+        "requires_unowned", "card_where_sql", "card_params", "narrows",
     )
 
     def __init__(self, tz: str | None = None):
@@ -60,6 +62,10 @@ class CompiledQuery:
         self.has_status_filter: bool = False
         self.include_unowned: bool = False
         self.tz: str = tz or "UTC"
+        self.requires_unowned: bool = False
+        self.card_where_sql: str = ""
+        self.card_params: list = []
+        self.narrows: bool = False
 
 
 class CompileError(Exception):
@@ -81,7 +87,46 @@ def compile_query(ast: ASTNode, tz: str | None = None) -> CompiledQuery:
     sql, params = _compile_node(ast, result)
     result.where_sql = sql
     result.params = params
+    _describe_conjuncts(ast, result)
     return result
+
+
+#: Any table alias but ``card``: a clause naming none of these is about the card.
+_NOT_CARD_ALIAS = re.compile(r"(?<![\w.])(?:p|c|s|d|b|bx|o|dc|cu|hc|_wl|_lp)\.")
+
+
+def _conjuncts(node: ASTNode):
+    """The clauses every match must satisfy."""
+    if isinstance(node, AndNode):
+        for child in node.children:
+            yield from _conjuncts(child)
+    else:
+        yield node
+
+
+def _describe_conjuncts(ast: ASTNode, result: CompiledQuery) -> None:
+    """What an endpoint may rely on to plan the query.
+
+    ``requires_unowned``: no match has a copy.  ``card_where_sql``: the clauses
+    about the card alone, so that the printings can be found from the cards.
+    ``narrows``: some clause can find its printings by an index.
+    """
+    card_clauses = []
+    for node in _conjuncts(ast):
+        if isinstance(node, ComparisonNode) and node.keyword == "is_flag":
+            if node.value.lower() == "unowned":
+                result.requires_unowned = True
+        sql, params = _compile_node(node, CompiledQuery(tz=result.tz))
+        if "card." in sql and not _NOT_CARD_ALIAS.search(sql):
+            card_clauses.append(f"({sql})")
+            result.card_params.extend(params)
+        if isinstance(node, NameSearchNode) or (
+            isinstance(node, ComparisonNode) and node.keyword == "set" and node.operator in (":", "=")
+        ):
+            result.narrows = True
+    if card_clauses:
+        result.card_where_sql = " AND ".join(card_clauses)
+        result.narrows = True
 
 
 def explain(conn, compiled: CompiledQuery, mode: str = "collection") -> list[str]:
@@ -169,15 +214,17 @@ def _compile_name_search(term: str, ctx: CompiledQuery) -> tuple[str, list]:
     Matches Scryfall's behavior: bare words match card name and flavor_name
     only. Type line requires t:, oracle text requires o:.
 
-    The card.name half is rewritten as `p.oracle_id IN (subselect)` so the
-    cards table is scanned once (37k rows) instead of via per-printing index
-    lookups during a 112k-row printings scan. The flavor_name half is gated
-    on IS NOT NULL because only ~0.5% of printings have flavor names, which
-    lets SQLite short-circuit the LIKE for the vast majority.
+    The two halves are lists of printing ids, each found by its own index:
+    idx_printings_oracle from the matching cards, and the partial
+    idx_printings_flavor_name, which holds only the ~0.5% of printings that have
+    a flavor name. An OR of the two on the outer row reads every printing.
     """
     return (
-        "(p.oracle_id IN (SELECT oracle_id FROM cards WHERE name LIKE ? COLLATE NOCASE)"
-        " OR (p.flavor_name IS NOT NULL AND p.flavor_name LIKE ? COLLATE NOCASE))",
+        "p.printing_id IN ("
+        "SELECT printing_id FROM printings WHERE oracle_id IN"
+        " (SELECT oracle_id FROM cards WHERE name LIKE ? COLLATE NOCASE)"
+        " UNION ALL SELECT printing_id FROM printings"
+        " WHERE flavor_name IS NOT NULL AND flavor_name LIKE ? COLLATE NOCASE)",
         [f"%{term}%", f"%{term}%"],
     )
 
@@ -239,7 +286,10 @@ def _compile_comparison(node: ComparisonNode, ctx: CompiledQuery) -> tuple[str, 
     # --- Set ---
     if kw == "set":
         if op in (":", "="):
-            return "p.set_code = ? COLLATE NOCASE", [val]
+            # NOCASE on p.set_code itself would keep its index out of reach.
+            return (
+                "p.set_code IN (SELECT set_code FROM sets WHERE set_code = ? COLLATE NOCASE)"
+            ), [val]
         if op == "!=":
             return "p.set_code != ? COLLATE NOCASE", [val]
         return "1=1", []  # < > on sets doesn't make sense

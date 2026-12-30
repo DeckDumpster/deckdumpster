@@ -422,6 +422,7 @@ def collection_list(get_conn, params: dict):
         def _body(
             joins: str, *, copies_only: bool = False, agg_select: str = "",
             index_hint: str = "", group_by: str = _group_by("p.card_name", "p.printing_id"),
+            prefilter: str = "",
         ) -> str:
             collection_join = "JOIN" if copies_only else "LEFT JOIN"
             keep = _keep_join if not agg_select else _aggregate_body_joins(
@@ -439,15 +440,27 @@ def collection_list(get_conn, params: dict):
             {keep('bx', 'LEFT JOIN boxes bx ON c.box_id = bx.id')}
             {keep('cu', _CUBE_JOINS)}
             {joins}
-            WHERE ({where_sql}) /*SEEK_W*/
+            WHERE {prefilter}({where_sql}) /*SEEK_W*/
             {group_by} /*SEEK_H*/
         """
         agg_qty_sql = "COALESCE(COUNT(DISTINCT c.id), 0)"
         agg_select_sql = f"{agg_qty_sql} as qty, {display_price_sql} as price"
-        body_sql = _body(_build_extra_joins())
+        body_sql = _body(_build_extra_joins(), group_by="GROUP BY p.printing_id")
+        # A clause about the card alone finds its printings from the cards.
+        prefilter, prefilter_params = "", []
+        if compiled and compiled.card_where_sql:
+            prefilter = (
+                "p.oracle_id IN (SELECT card.oracle_id FROM cards card"
+                f" WHERE {compiled.card_where_sql}) AND "
+            )
+            prefilter_params = compiled.card_params
+        # An index on the clauses finds fewer rows than a walk in name order reads.
+        narrows = bool(card_pairs) or compiled.narrows
         count_body_sql = _body(
             _build_extra_joins(enrich="none"),
             agg_select=_COUNT_SELECT,
+            group_by="GROUP BY p.printing_id",
+            prefilter=prefilter,
         )
         # The sums range over copies, and this is the one template whose
         # rows need not have one: a card you do not own is a row here with
@@ -658,6 +671,12 @@ def collection_list(get_conn, params: dict):
         {k: v for k, v in sorted(params.items()) if k not in ("limit", "offset", "known_total", "cursor")},
         template, key_exprs, order_dir,
     )
+    # A card nobody owns has no date, condition, quantity, place or status: when
+    # the search requires that, such a sort term ties every row and is left out.
+    requires_unowned = bool(compiled and compiled.requires_unowned)
+    constant = int(requires_unowned and sort_col in (
+        "c.acquired_at", "c.condition", "qty", _LOCATION, _STATUS))
+    run_exprs = key_exprs[constant:]
     seek_sql, seek_params = "", []
     seek_in_having = False
     if cursor_token:
@@ -667,18 +686,52 @@ def collection_list(get_conn, params: dict):
             conn.close()
             return Json({"error": str(e)}, 400)
         offset = 0
-        seek_sql, seek_params = page_cursor.seek(key_exprs, key, order_dir == "DESC")
+        seek_sql, seek_params = page_cursor.seek(run_exprs, key[constant:], order_dir == "DESC")
         # qty, the acquired_at, the holder and the status of a group are
         # properties of the group, not of a row, so a WHERE cannot see them;
         # HAVING can.
-        seek_in_having = grouped and sort_col in ("qty", "c.acquired_at", _LOCATION, _STATUS)
-    page_body = body_sql.replace("/*SEEK_W*/", "" if seek_in_having or not seek_sql else f"AND {seek_sql}")
-    page_body = page_body.replace("/*SEEK_H*/", f"HAVING {seek_sql}" if seek_in_having else "")
+        seek_in_having = grouped and not constant and sort_col in (
+            "qty", "c.acquired_at", _LOCATION, _STATUS)
+
+    def _seek(body: str) -> str:
+        body = body.replace("/*SEEK_W*/", "" if seek_in_having or not seek_sql else f"AND {seek_sql}")
+        return body.replace("/*SEEK_H*/", f"HAVING {seek_sql}" if seek_in_having else "")
+
     key_select = ", " + ", ".join(f"{e} AS _k{i}" for i, e in enumerate(key_exprs))
-    rows = conn.execute(
-        f"{select_sql}{key_select}{page_body}{order_sql} LIMIT ? OFFSET ?",
-        [*sql_params, *seek_params, limit, offset],
-    ).fetchall()
+    if template == "unowned":
+        # Two statements. A result can be most of the catalogue, so the first
+        # finds the page's printings, joining only what the search and the sort
+        # read; the second makes the lookups a row shows, for those rows alone.
+        # MAX(acquired_at) picks the copy a price sort reads its finish from.
+        page_select = "SELECT p.printing_id, MAX(c.acquired_at) AS acquired_at"
+        order_by = "ORDER BY " + ", ".join(f"{e} {order_dir}" for e in run_exprs)
+        joins = _build_extra_joins(enrich="none")
+        joins += "".join(
+            f"\n{join}" for join in _ENRICH_PRICE_JOINS
+            if f"{join.split()[3]}." in order_by and join not in joins
+        )
+        by_name = run_exprs[0] == "p.card_name" and not narrows
+        page_body = _seek(_body(
+            joins, agg_select=f"{page_select} {order_by}", prefilter=prefilter,
+            group_by="GROUP BY p.card_name, p.printing_id" if by_name
+            else "GROUP BY p.printing_id",
+        ))
+        ids = [r["printing_id"] for r in conn.execute(
+            f"{page_select}{page_body}{order_by} LIMIT ? OFFSET ?",
+            [*prefilter_params, *sql_params, *seek_params, limit, offset],
+        )]
+        # The seek goes with it: it can leave a row only some of its copies.
+        row_body = _seek(body_sql.replace(
+            "/*SEEK_W*/", "AND p.printing_id IN (SELECT value FROM json_each(?)) /*SEEK_W*/"))
+        found = {r["printing_id"]: r for r in conn.execute(
+            f"{select_sql}{key_select}{row_body}", [*sql_params, json.dumps(ids), *seek_params],
+        )}
+        rows = [found[printing_id] for printing_id in ids]
+    else:
+        rows = conn.execute(
+            f"{select_sql}{key_select}{_seek(body_sql)}{order_sql} LIMIT ? OFFSET ?",
+            [*sql_params, *seek_params, limit, offset],
+        ).fetchall()
 
     # A short page has already answered how big the result is: the query ran
     # out of rows, so the result ends here. That covers every query whose
@@ -784,6 +837,12 @@ def collection_list(get_conn, params: dict):
     # many matches it read from, and a caller that opens a window cold would
     # have no way to learn the size of what it is walking. It is instead the
     # one figure a client can hand back — see `known_total` below.
+    def _count() -> int:
+        return conn.execute(
+            f"SELECT COUNT(*) FROM (SELECT {_COUNT_SELECT} {count_body_sql})",
+            [*(prefilter_params if template == "unowned" else []), *sql_params],
+        ).fetchone()[0]
+
     totals_in_hand = short_page and offset == 0
     price_key = "ck_price" if first_source == "ck" else "tcg_price"
     aggregates = {}
@@ -825,16 +884,14 @@ def collection_list(get_conn, params: dict):
         # 109,976 rows to add zero, and the count carries no price joins.
         # Measured on 109,976 rows: 7,271 ms combined against 2,515 ms for
         # the pair, of which the sums are under a millisecond.
-        agg = conn.execute(
+        agg = (0, 0) if requires_unowned else conn.execute(
             f"SELECT COALESCE(SUM(qty), 0), COALESCE(SUM(qty * price), 0) FROM ("
             f"SELECT {agg_select_sql} {totals_body_sql})",
             sql_params,
         ).fetchone()
         aggregates["total_qty"] = agg[0]
         aggregates["total_value"] = round(float(agg[1]), 2)
-        total = conn.execute(
-            f"SELECT COUNT(*) FROM (SELECT {_COUNT_SELECT} {count_body_sql})", sql_params
-        ).fetchone()[0]
+        total = _count()
     elif short_page:
         total = offset + len(rows)
     elif known_total is not None:
@@ -849,9 +906,7 @@ def collection_list(get_conn, params: dict):
         # matching what the page returns. The enrichment joins are left out:
         # a COUNT has no columns to enrich, and each of them matches at most
         # one row, so they cannot change the count either.
-        total = conn.execute(
-            f"SELECT COUNT(*) FROM (SELECT {_COUNT_SELECT} {count_body_sql})", sql_params
-        ).fetchone()[0]
+        total = _count()
 
     conn.close()
     # Present whenever a full page ended the window; absent once the result
