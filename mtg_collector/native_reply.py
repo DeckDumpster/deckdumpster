@@ -16,12 +16,14 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response
 
+from mtg_collector.access import multitenant_enabled
 from mtg_collector.http_cache import (
     CACHE_API,
     compute_etag,
     etag_matches,
     negotiate_gzip,
 )
+from mtg_collector.tenancy import current_tenant
 from mtg_collector.tenancy.connection import tenant_connection
 
 
@@ -39,6 +41,12 @@ def tenant_opener(db_path: str):
         return tenant_connection(db_path, cps._shared_db_path)
 
     return get_conn
+
+
+def request_tenant_id():
+    """The requesting tenant's database_id; None is single-tenant mode."""
+    tenant = current_tenant()
+    return tenant.value if multitenant_enabled() else None
 
 
 def params(request: Request) -> dict:

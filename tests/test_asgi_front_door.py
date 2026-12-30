@@ -135,7 +135,7 @@ def test_sse_streams_through_without_content_length(client, monkeypatch):
         self.wfile.write(b"event: done\ndata: {}\n\n")
 
     monkeypatch.setattr(cps.CrackPackHandler, "do_GET", sse)
-    r = client.get("/api/ingest2/process/1")
+    r = client.get("/x")
     assert r.headers["content-type"].startswith("text/event-stream")
     assert r.text == "event: a\ndata: 1\n\nevent: done\ndata: {}\n\n"
 

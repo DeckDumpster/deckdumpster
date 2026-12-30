@@ -45,7 +45,7 @@ _CARD_IDX = {"type": "integer", "minimum": 0, "maximum": _SQLITE_INT_MAX}
 @contextlib.contextmanager
 def _ingest_transaction(tenant: _Tenant):
     """A transaction whose refusals, from an ingest step, are the tool's."""
-    from mtg_collector.cli.crack_pack_server import IngestRefused
+    from mtg_collector.services.photo_ingest import IngestRefused
 
     with tenant.transaction() as conn:
         try:
@@ -56,7 +56,7 @@ def _ingest_transaction(tenant: _Tenant):
 
 def _photo_bytes(args: dict) -> tuple[str, bytes]:
     """The filename and bytes of the image a call carries."""
-    from mtg_collector.cli.crack_pack_server import IMAGE_EXTENSIONS
+    from mtg_collector.services.photo_ingest import IMAGE_EXTENSIONS
 
     name = args["filename"]
     if "/" in name or "\\" in name or "\0" in name:
@@ -73,7 +73,7 @@ def _photo_bytes(args: dict) -> tuple[str, bytes]:
 
 
 def _require_recognition(tenant: _Tenant, what: str) -> None:
-    from mtg_collector.cli.crack_pack_server import IngestRefused, require_recognition
+    from mtg_collector.services.photo_ingest import IngestRefused, require_recognition
 
     try:
         require_recognition(tenant.tenant_id, what)
@@ -82,7 +82,7 @@ def _require_recognition(tenant: _Tenant, what: str) -> None:
 
 
 def _upload_photo(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import add_ingest_image
+    from mtg_collector.services.photo_ingest import add_ingest_image
     from mtg_collector.tenancy import images as image_store
 
     name, data = _photo_bytes(args)
@@ -98,14 +98,14 @@ def _upload_photo(tenant: _Tenant, args: dict) -> dict:
 
 
 def _get_photo(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import photo_view
+    from mtg_collector.services.photo_ingest import photo_view
 
     with _ingest_transaction(tenant) as conn:
         return photo_view(conn, int(args["id"]))
 
 
 def _list_photos(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import (
+    from mtg_collector.services.photo_ingest import (
         pending_disambiguation,
         recent_ingest_images,
     )
@@ -145,7 +145,7 @@ def _chosen_finish(conn, printing_id: str, finish: str | None) -> str:
 
 
 def _confirm_photo_cards(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import (
+    from mtg_collector.services.photo_ingest import (
         confirm_card,
         file_ingest_images,
         photo_view,
@@ -178,7 +178,7 @@ def _confirm_photo_cards(tenant: _Tenant, args: dict) -> dict:
 
 
 def _correct_photo_card(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import correct_card, photo_view
+    from mtg_collector.services.photo_ingest import correct_card, photo_view
 
     image_id, card_idx = int(args["id"]), int(args["card_idx"])
     with _ingest_transaction(tenant) as conn:
@@ -189,7 +189,7 @@ def _correct_photo_card(tenant: _Tenant, args: dict) -> dict:
 
 
 def _skip_photo_card(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import photo_view, skip_card
+    from mtg_collector.services.photo_ingest import photo_view, skip_card
 
     image_id, card_idx = int(args["id"]), int(args["card_idx"])
     with _ingest_transaction(tenant) as conn:
@@ -203,7 +203,7 @@ def _skip_photo_card(tenant: _Tenant, args: dict) -> dict:
 
 
 def _delete_photo(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import delete_image
+    from mtg_collector.services.photo_ingest import delete_image
 
     image_id = int(args["id"])
     with _ingest_transaction(tenant) as conn:
@@ -212,7 +212,7 @@ def _delete_photo(tenant: _Tenant, args: dict) -> dict:
 
 
 def _reset_photo(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import photo_view, reset_image
+    from mtg_collector.services.photo_ingest import photo_view, reset_image
 
     image_id = int(args["id"])
     with _ingest_transaction(tenant) as conn:
@@ -221,7 +221,7 @@ def _reset_photo(tenant: _Tenant, args: dict) -> dict:
 
 
 def _refinish_photo(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import photo_view, refinish_image
+    from mtg_collector.services.photo_ingest import photo_view, refinish_image
 
     image_id = int(args["id"])
     with _ingest_transaction(tenant) as conn:
@@ -234,7 +234,7 @@ def _refinish_photo(tenant: _Tenant, args: dict) -> dict:
 
 
 def _detect_corners(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import IngestRefused, detect_card_corners
+    from mtg_collector.services.photo_ingest import IngestRefused, detect_card_corners
 
     _require_recognition(tenant, "corner detection")
     name, data = _photo_bytes(args)
@@ -254,7 +254,7 @@ def _detect_corners(tenant: _Tenant, args: dict) -> dict:
 
 
 def _commit_corners(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import commit_corner_cards
+    from mtg_collector.services.photo_ingest import commit_corner_cards
 
     # The page always sends one: a commit is always one batch.
     batch_uuid = args.get("batch_uuid") or str(uuid.uuid4())
