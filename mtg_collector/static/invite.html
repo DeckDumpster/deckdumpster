@@ -51,7 +51,7 @@ function form() {
   const email = VIEW.email ? `, ${DD.esc(VIEW.email)}` : '';
   main.innerHTML = `<div><h1>Ask to see ${DD.esc(who)}'s cards</h1>
       <p class="muted">${DD.esc(Who)} decides. ${DD.esc(Who)} will see ${you} and the email you sign in with${email}.</p></div>
-    <form id="ask">
+    <form id="ask" ${VIEW.your_name ? 'hidden' : ''}>
       ${VIEW.your_name ? '' : `<div><label class="label" for="name">Your name</label>
         <input class="field" id="name" placeholder="What friends call you" required autocomplete="off" autocapitalize="off" spellcheck="false">
         <p class="muted hint">Friends see this. 2 to 20 letters, numbers, - or _.</p></div>`}

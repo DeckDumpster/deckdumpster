@@ -3,19 +3,22 @@
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
 from starlette.testclient import TestClient
 
-from mtg_collector import access
+from mtg_collector import access, oidc
 from mtg_collector.asgi_app import create_app
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db import registry, sharing
 from mtg_collector.services import friends
 from mtg_collector.tenancy import MultiTenantResolver, paths
+from tests.fake_oidc import FakeProvider
 from tests.live_server import serving_app
 from tests.test_access_identity import _token, _verifier
+from tests.test_oidc_signin import env_for
 from tests.test_page_header import STATIC
 
 # Purging lists the tenant's S3 objects; these tests are not about images.
@@ -398,3 +401,20 @@ def test_the_first_login_page_leads_back_to_the_invite(visit, ryan):
     page.get_by_role("button", name="Continue to Ryan's invite").click()
     page.wait_for_url(f"**/invite/{token}")
     expect(page.get_by_role("heading")).to_have_text("Ask to see Ryan's cards")
+
+
+def test_a_sign_in_refused_for_its_group_reads_the_invites_words(app, ryan, tmp_path):
+    token = ryan.link()
+    with FakeProvider() as provider:
+        handler = oidc.Oidc(oidc.load_config(env_for(provider)))
+        signing_in = create_app(None, STATIC, str(tmp_path / "legacy.sqlite"),
+                                resolver=MultiTenantResolver(_verifier(), oidc=handler),
+                                multi=True, oidc=handler)
+        client = TestClient(signing_in, base_url="https://magic.test", follow_redirects=False)
+        assert SIGNED_OUT in client.get(f"/invite/{token}").text
+        login = client.get(f"/auth/login?return_to=/invite/{token}")
+        query = parse_qs(urlparse(login.headers["location"]).query)
+        provider.grant("c1", sub="u1", email=NOBODY, groups=["others"], nonce=query["nonce"][0])
+        refused = client.get("/auth/callback", params={"code": "c1", "state": query["state"][0]})
+        assert refused.status_code == 403
+        assert "You need an account first; ask Ryan for one." in refused.text
