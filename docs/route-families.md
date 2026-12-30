@@ -37,8 +37,6 @@ The last bead deletes the adapter and `CrackPackHandler`.
   gzip policy as `CrackPackHandler._respond`.
 - The connection comes from `tenant_opener(db_path)`, which calls `current_tenant()`
   first and so raises outside a resolved request.
-- A `CrackPackHandler._api_*` method and its dispatch are kept only where a test
-  drives them.
 
 ## Expired sign-in on an in-page action (sp-3ojucg)
 

@@ -2613,6 +2613,16 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         elif path == "/api/sealed/collection":
             self._api_sealed_collection_list(params)
         # Deck Builder API routes
+        elif path == "/api/deck-builder/commanders":
+            self._api_builder_commanders(params)
+        elif path == "/api/deck-builder/commanders/browse":
+            self._api_builder_browse_commanders(params)
+        elif path.startswith("/api/deck-builder/") and path.endswith("/search"):
+            did = path[len("/api/deck-builder/"):-len("/search")]
+            if did.isdigit():
+                self._api_builder_search(int(did), params)
+            else:
+                self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/deck-builder/") and path.endswith(("/build", "/owned")):
             did, _, what = path[len("/api/deck-builder/"):].rpartition("/")
             if did.isdigit():
@@ -2636,12 +2646,26 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             oracle_id = path[len("/api/printings/by-oracle/"):]
             self._api_printings_by_oracle(oracle_id)
         # Deck API routes
+        elif path == "/api/decks/by-origin":
+            self._api_deck_by_origin(params)
         elif path == "/api/decks":
             self._api_decks_list(params)
         elif path.startswith("/api/decks/") and path.endswith("/expected"):
             did = path[len("/api/decks/"):-len("/expected")]
             if did.isdigit():
                 self._api_deck_expected_get(int(did))
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/acquire"):
+            did = path[len("/api/decks/"):-len("/acquire")]
+            if did.isdigit():
+                self._api_deck_acquire_preview(int(did))
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/completeness"):
+            did = path[len("/api/decks/"):-len("/completeness")]
+            if did.isdigit():
+                self._api_deck_completeness(int(did))
             else:
                 self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/decks/") and path.endswith("/validate"):
@@ -2663,6 +2687,8 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json({"error": "Not found"}, 404)
         # Precon / Jumpstart import picker
+        elif path == "/api/precons/sets":
+            self._api_precons_sets(params)
         elif path == "/api/precons/decks":
             self._api_precons_decks(params)
         # Binder API routes
@@ -2876,6 +2902,33 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 self._api_builder_add_card(int(did), data)
             else:
                 self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/deck-builder/") and path.endswith("/sql-search"):
+            did = path[len("/api/deck-builder/"):-len("/sql-search")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_builder_sql_search(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/deck-builder/") and path.endswith("/add-basics"):
+            did = path[len("/api/deck-builder/"):-len("/add-basics")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_builder_add_basics(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/deck-builder/") and path.endswith("/bling"):
+            did = path[len("/api/deck-builder/"):-len("/bling")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_builder_bling(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
         # Deck POST routes
         elif path.startswith("/api/deck-groups"):
             self._deck_groups_route("POST", path, {})
@@ -2888,6 +2941,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             if data is None:
                 return
             self._api_deck_create(data)
+        elif path == "/api/precons/import":
+            data = self._read_json_body()
+            if data is None:
+                return
+            self._api_precons_import(data)
         elif path.startswith("/api/decks/") and path.endswith("/expected"):
             did = path[len("/api/decks/"):-len("/expected")]
             if did.isdigit():
@@ -2895,6 +2953,18 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 if data is None:
                     return
                 self._api_deck_expected_set(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/acquire"):
+            did = path[len("/api/decks/"):-len("/acquire")]
+            if did.isdigit():
+                self._api_deck_acquire(int(did))
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/release"):
+            did = path[len("/api/decks/"):-len("/release")]
+            if did.isdigit():
+                self._api_deck_release(int(did))
             else:
                 self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/decks/") and path.endswith("/materialize"):
@@ -2916,6 +2986,78 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 if data is None:
                     return
                 self._api_deck_reassemble(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/expected-cards/add"):
+            did = path[len("/api/decks/"):-len("/expected-cards/add")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_expected_add(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/expected-cards/remove"):
+            did = path[len("/api/decks/"):-len("/expected-cards/remove")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_expected_remove(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/cards/quantity"):
+            did = path[len("/api/decks/"):-len("/cards/quantity")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_adjust_quantity(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/expected-cards/swap"):
+            did = path[len("/api/decks/"):-len("/expected-cards/swap")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_expected_swap(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/lines/move"):
+            did = path[len("/api/decks/"):-len("/lines/move")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_move_line(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/cards/move"):
+            did = path[len("/api/decks/"):-len("/cards/move")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_move_cards(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/cards/swap"):
+            did = path[len("/api/decks/"):-len("/cards/swap")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_swap_copy(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/cards/by-name"):
+            did = path[len("/api/decks/"):-len("/cards/by-name")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_add_card_by_name(int(did), data)
             else:
                 self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/decks/") and path.endswith("/cards"):
@@ -2963,11 +3105,26 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 return
             self._api_set_value_data(data)
         # Jumpstart API routes
+        elif path == "/api/jumpstart/find-card":
+            data = self._read_json_body()
+            if data is None:
+                return
+            self._api_jumpstart_find_card(data)
         elif path == "/api/jumpstart/insert-deck":
             data = self._read_json_body()
             if data is None:
                 return
             self._api_jumpstart_insert_deck(data)
+        elif path == "/api/jumpstart/printings-by-name":
+            data = self._read_json_body()
+            if data is None:
+                return
+            self._api_jumpstart_printings_by_name(data)
+        elif path == "/api/jumpstart/sql-search":
+            data = self._read_json_body()
+            if data is None:
+                return
+            self._api_jumpstart_sql_search(data)
         else:
             self._send_json({"error": "Not found"}, 404)
 
@@ -2988,6 +3145,33 @@ class CrackPackHandler(BaseHTTPRequestHandler):
             self._boxes_route("PUT", path)
         elif path.startswith("/api/cubes"):
             self._cubes_route("PUT", path)
+        elif path.startswith("/api/deck-builder/") and path.endswith("/basics"):
+            did = path[len("/api/deck-builder/"):-len("/basics")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_builder_set_basics(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/deck-builder/") and path.endswith("/category"):
+            did = path[len("/api/deck-builder/"):-len("/category")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_builder_set_category(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/deck-builder/") and path.endswith("/plan"):
+            did = path[len("/api/deck-builder/"):-len("/plan")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_builder_save_plan(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/sealed/collection/"):
             entry_id = path[len("/api/sealed/collection/"):]
             data = self._read_json_body()
@@ -3089,6 +3273,15 @@ class CrackPackHandler(BaseHTTPRequestHandler):
                 if data is None:
                     return
                 self._api_builder_remove_card(int(did), data)
+            else:
+                self._send_json({"error": "Not found"}, 404)
+        elif path.startswith("/api/decks/") and path.endswith("/cards"):
+            did = path[len("/api/decks/"):-len("/cards")]
+            if did.isdigit():
+                data = self._read_json_body()
+                if data is None:
+                    return
+                self._api_deck_remove_cards(int(did), data)
             else:
                 self._send_json({"error": "Not found"}, 404)
         elif path.startswith("/api/decks/"):
@@ -4856,12 +5049,17 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         if result is not None:
             self._send_result(result)
 
-    def _deck_groups_route(self, method: str, path: str, params: dict | None = None):
+    def _deck_groups_route(self, method: str, path: str, params: dict):
         from mtg_collector.routes import decks as route
 
         result = route.deck_groups(self._get_conn, method, path, params or {}, self._read_json_body)
         if result is not None:
             self._send_result(result)
+
+    def _api_deck_by_origin(self, params: dict):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_by_origin(self._get_conn, params))
 
     # ---------- Precon / Jumpstart import picker ----------
 
@@ -4870,10 +5068,20 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         return route.precon_kind_predicate(kind, col)
 
+    def _api_precons_sets(self, params: dict):
+        from mtg_collector.routes import precons as route
+
+        self._send_result(route.precons_sets(self._get_conn, params))
+
     def _api_precons_decks(self, params: dict):
         from mtg_collector.routes import precons as route
 
         self._send_result(route.precons_decks(self._get_conn, params))
+
+    def _api_precons_import(self, data: dict):
+        from mtg_collector.routes import precons as route
+
+        self._send_result(route.precons_import(self._get_conn, data))
 
     def _api_deck_get(self, deck_id: int):
         from mtg_collector.routes import decks as route
@@ -4923,6 +5131,36 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         self._send_result(route.deck_add_cards(self._get_conn, deck_id, data))
 
+    def _api_deck_add_card_by_name(self, deck_id: int, data: dict):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_add_card_by_name(self._get_conn, deck_id, data))
+
+    def _api_deck_remove_cards(self, deck_id: int, data: dict):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_remove_cards(self._get_conn, deck_id, data))
+
+    def _api_deck_adjust_quantity(self, deck_id: int, data: dict):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_adjust_quantity(self._get_conn, deck_id, data))
+
+    def _api_deck_move_cards(self, deck_id: int, data: dict):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_move_cards(self._get_conn, deck_id, data))
+
+    def _api_deck_swap_copy(self, deck_id: int, data: dict):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_swap_copy(self._get_conn, deck_id, data))
+
+    def _api_deck_move_line(self, deck_id: int, data: dict):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_move_line(self._get_conn, deck_id, data))
+
     def _api_deck_expected_get(self, deck_id: int):
         from mtg_collector.routes import decks as route
 
@@ -4932,6 +5170,16 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         from mtg_collector.routes import decks as route
 
         self._send_result(route.deck_expected_set(self._get_conn, deck_id, data))
+
+    def _api_deck_expected_add(self, deck_id: int, data: dict):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_expected_add(self._get_conn, deck_id, data))
+
+    def _api_deck_expected_remove(self, deck_id: int, data: dict):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_expected_remove(self._get_conn, deck_id, data))
 
     def _api_printings_by_oracle(self, oracle_id: str):
         """Return all printings for an oracle_id with set name and owned count."""
@@ -4953,6 +5201,31 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         conn.close()
         self._send_json([dict(r) for r in rows])
 
+    def _api_deck_expected_swap(self, deck_id: int, data: dict):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_expected_swap(self._get_conn, deck_id, data))
+
+    def _api_deck_completeness(self, deck_id: int):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_completeness(self._get_conn, deck_id))
+
+    def _api_deck_acquire_preview(self, deck_id: int):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_acquire_preview(self._get_conn, deck_id))
+
+    def _api_deck_acquire(self, deck_id: int):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_acquire(self._get_conn, deck_id))
+
+    def _api_deck_release(self, deck_id: int):
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_release(self._get_conn, deck_id))
+
     def _api_deck_validate(self, deck_id: int):
         from mtg_collector.routes import decks as route
 
@@ -4970,6 +5243,11 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
     # ===== Deck Builder API handlers =====
 
+    def _api_builder_commanders(self, params: dict):
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_commanders(self._get_conn, params))
+
     def _api_builder_create(self, data: dict):
         from mtg_collector.routes import deck_builder as route
 
@@ -4980,20 +5258,60 @@ class CrackPackHandler(BaseHTTPRequestHandler):
 
         self._send_result(route.builder_get(self._get_conn, deck_id))
 
+    def _api_builder_search(self, deck_id: int, params: dict):
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_search(self._get_conn, deck_id, params))
+
     def _api_builder_add_card(self, deck_id: int, data: dict):
         from mtg_collector.routes import deck_builder as route
 
         self._send_result(route.builder_add_card(self._get_conn, deck_id, data))
+
+    def _api_builder_set_category(self, deck_id: int, data: dict):
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_set_category(self._get_conn, deck_id, data))
 
     def _api_builder_page_read(self, deck_id: int, what: str, params: dict):
         from mtg_collector.routes import deck_builder as route
 
         self._send_result(route.builder_page_read(self._get_conn, deck_id, what, params))
 
+    def _api_builder_set_basics(self, deck_id: int, data: dict):
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_set_basics(self._get_conn, deck_id, data))
+
     def _api_builder_remove_card(self, deck_id: int, data: dict):
         from mtg_collector.routes import deck_builder as route
 
         self._send_result(route.builder_remove_card(self._get_conn, deck_id, data))
+
+    def _api_builder_browse_commanders(self, params: dict):
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_browse_commanders(self._get_conn, params))
+
+    def _api_builder_save_plan(self, deck_id: int, data: dict):
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_save_plan(self._get_conn, deck_id, data))
+
+    def _api_builder_sql_search(self, deck_id: int, data: dict):
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_sql_search(self._get_conn, deck_id, data))
+
+    def _api_builder_add_basics(self, deck_id: int, data: dict):
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_add_basics(self._get_conn, deck_id, data))
+
+    def _api_builder_bling(self, deck_id: int, data: dict):
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_bling(self._get_conn, deck_id, data))
 
     def _api_builder_mana_analysis(self, deck_id: int):
         from mtg_collector.routes import deck_builder as route
@@ -5052,6 +5370,21 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(results)
 
     # ===== Jumpstart API handlers =====
+
+    def _api_jumpstart_find_card(self, data: dict):
+        from mtg_collector.routes import jumpstart as route
+
+        self._send_result(route.jumpstart_find_card(self._get_conn, data))
+
+    def _api_jumpstart_printings_by_name(self, data: dict):
+        from mtg_collector.routes import jumpstart as route
+
+        self._send_result(route.jumpstart_printings_by_name(self._get_conn, data))
+
+    def _api_jumpstart_sql_search(self, data: dict):
+        from mtg_collector.routes import jumpstart as route
+
+        self._send_result(route.jumpstart_sql_search(self._get_conn, data))
 
     def _api_jumpstart_insert_deck(self, data: dict):
         from mtg_collector.routes import jumpstart as route
