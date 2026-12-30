@@ -32,7 +32,7 @@ def client(tmp_path, monkeypatch):
 def _seed(db):
     """A commander (p0), two Elves printings (p1, p2), four owned copies and one precon."""
     conn = open_connection(str(db))
-    conn.execute("INSERT INTO sets (set_code, set_name, released_at) VALUES ('tst', 'Test Set', '2025-01-01')")
+    conn.execute("INSERT INTO sets (set_code, set_name, released_at, digital) VALUES ('tst', 'Test Set', '2025-01-01', 0)")
     for oid, name, type_line, colors in (
             ("o0", "Test Queen", "Legendary Creature — Elf", '["G"]'),
             ("o1", "Test Elves", "Creature — Elf", '["G"]')):
@@ -49,8 +49,8 @@ def _seed(db):
             " VALUES (?, 'owned', 'nonfoil', 'Near Mint', '2025-01-01', 'manual')", (pid,))
     conn.execute("INSERT INTO mtgjson_uuid_map (uuid, set_code, collector_number) VALUES ('u1', 'tst', '2')")
     conn.execute(
-        "INSERT INTO mtgjson_decks (set_code, name, base_name, type, main_count, release_date, deck_data, imported_at)"
-        " VALUES ('tst', 'Elf Box', 'Elf Box', 'Theme Deck', 3, '2025-01-01', ?, '2025-01-01')",
+        "INSERT INTO mtgjson_decks (set_code, name, base_name, type, main_count, release_date, deck_data)"
+        " VALUES ('tst', 'Elf Box', 'Elf Box', 'Theme Deck', 3, '2025-01-01', ?)",
         (json.dumps({"mainBoard": [{"uuid": "u1", "count": 2}, {"uuid": "nope", "count": 1}]}),))
     conn.commit()
     conn.close()
@@ -115,8 +115,8 @@ def test_deck_lists(client):
     deck = ok(client.post("/api/decks", json={"name": "L"}), 201)["id"]
     url = f"/api/decks/{deck}"
     refused(client.post(f"{url}/acquire"), 400, "Deck has no expected cards")
-    assert ok(client.post(f"{url}/expected", json={"decklist": "1 Test Elves"}))["count"] == 1
-    assert client.post(f"{url}/expected", json={"decklist": "1 Nope"}).json()["details"]
+    assert ok(client.post(f"{url}/expected", json={"decklist": "1 Test Elves (TST) 2"}))["count"] == 1
+    assert client.post(f"{url}/expected", json={"decklist": "1 Nope (TST) 9"}).json()["details"]
     refused(client.post(f"{url}/expected", json={}), 400, "Provide 'cards' or 'decklist'")
     assert ok(client.post(f"{url}/expected", json={"cards": [
         {"printing_id": "p1", "zone": "mainboard", "quantity": 1}]}))["count"] == 1
@@ -225,7 +225,7 @@ def test_cubes(client):
     refused(client.post(f"{url}/build", json={"x": 1}), 400, "set_code is required")
     assert ok(client.put(f"{url}/lines/o1", json={"qty": 2}))["printings"]
     ok(client.post(f"{url}/hold", json={"copy_ids": [2]}))
-    refused(client.post(f"{url}/swap", json={"x": 1}), 400, client.post(f"{url}/swap", json={"x": 2}).json()["error"])
+    refused(client.post(f"{url}/swap", json={"x": 1}), 400, "swaps must be a list of one or more {out, in}")
     ok(client.post(f"{url}/release", json={"copy_ids": [2]}))
     for action in ("add-packs", "remove-packs"):
         refused(client.post(f"{url}/{action}", json={"x": 1}), 400, "deck_ids must be a list of deck ids")
