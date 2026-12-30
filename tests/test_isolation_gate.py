@@ -50,10 +50,15 @@ def world(tmp_path, monkeypatch, jwks):
     verifier = access.AccessVerifier(access.load_config(jwks.env))
     app = create_app(None, STATIC, str(tmp_path / "legacy.sqlite"),
                      resolver=MultiTenantResolver(verifier), multi=True)
+    client = TestClient(app)
+    ha = {access.HEADER: jwks.token(A_EMAIL)}
+    hb = {access.HEADER: jwks.token(B_EMAIL)}
+    # Both have had their first login: until then every page leads to /welcome.
+    for headers in (ha, hb):
+        r = client.put("/api/settings", json={"first_login_shown": "1"}, headers=headers)
+        assert r.status_code == 200, r.text
     return type("World", (), {
-        "client": TestClient(app), "a": a, "b": b, "home": tmp_path,
-        "ha": {access.HEADER: jwks.token(A_EMAIL)},
-        "hb": {access.HEADER: jwks.token(B_EMAIL)},
+        "client": client, "a": a, "b": b, "home": tmp_path, "ha": ha, "hb": hb,
         "jwks": jwks, "app": app,
     })
 

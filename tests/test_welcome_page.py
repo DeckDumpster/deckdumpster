@@ -11,7 +11,7 @@ from mtg_collector.db import registry
 from mtg_collector.tenancy import MultiTenantResolver
 from tests.live_server import serving_app
 from tests.test_access_identity import _token, _verifier
-from tests.test_page_header import STATIC
+from tests.test_page_header import STATIC, _header_problems
 
 ALICE, BOBBY = "a@x.org", "b@x.org"
 
@@ -88,12 +88,11 @@ def browser():
 def visit(browser, app):
     contexts = []
     with serving_app(app) as server:
-        def open_page(path, email=ALICE, scheme="dark", script=None):
+        def open_page(path, script=None):
             context = browser.new_context(
                 base_url="http://%s:%d" % server.server_address,
-                viewport={"width": 390, "height": 844}, extra_http_headers=_as(email))
+                viewport={"width": 390, "height": 844}, extra_http_headers=_as(ALICE))
             contexts.append(context)
-            context.add_init_script(f"localStorage.setItem('dd-theme', '{scheme}')")
             if script:
                 context.add_init_script(script)
             page = context.new_page()
@@ -106,13 +105,13 @@ def visit(browser, app):
             context.close()
 
 
-@pytest.mark.parametrize("scheme", ["dark", "light"])
-def test_the_page_fits_a_phone_and_takes_a_name_on_the_way_to_the_collection(visit, client, scheme):
+def test_the_page_fits_a_phone_and_takes_a_name_on_the_way_to_the_collection(visit, client):
     registry_conn = registry.open_registry()
     registry.set_name(registry_conn, registry.resolve_identity(registry_conn, BOBBY), "Thaen")
     registry_conn.close()
 
-    page = visit("/", scheme=scheme)
+    assert _header_problems(client.get("/welcome", headers=_as(ALICE)).text) == []
+    page = visit("/")
     page.wait_for_url("**/welcome")
     expect(page.locator(".site .brand span")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -144,6 +143,21 @@ def test_it_counts_as_shown_only_once_it_is_visible(visit, client):
     with page.expect_response("**/api/settings"):
         page.evaluate("window.seen = 'visible'; document.dispatchEvent(new Event('visibilitychange'))")
     assert _sent_to(client, "/") is None
+
+
+def test_a_mark_that_could_not_be_kept_is_said_and_tried_again(visit, client):
+    page = visit("/welcome", script="""
+        const real = window.fetch;
+        let failed = false;
+        window.fetch = (url, options) => {
+          if (url !== '/api/settings' || failed) return real(url, options);
+          failed = true;
+          return Promise.resolve(new Response('', { status: 500 }));
+        };""")
+    expect(page.locator(".toast-host")).to_contain_text("could not be saved")
+    assert _sent_to(client, "/") == "/welcome"
+    page.get_by_role("button", name="Go to my collection").click()
+    page.wait_for_url("**/collection")
 
 
 def test_settings_on_the_home_page_change_and_clear_the_name(visit, client):

@@ -57,6 +57,11 @@ function markShown() {
   marked = put('/api/settings', { first_login_shown: '1' }).then(res => {
     if (!res.ok) throw new Error(`/api/settings: ${res.status}`);
   });
+  // Said, and forgotten, so that pressing a button tries again.
+  marked.catch(() => {
+    marked = null;
+    DD.toast('This could not be saved. Try again.');
+  });
 }
 document.addEventListener('visibilitychange', markShown);
 markShown();
@@ -70,6 +75,7 @@ document.getElementById('first').addEventListener('submit', async e => {
     if (!res.ok) return DD.toast((await res.json()).error);
   }
   // Every other page leads back here until the mark is kept.
+  markShown();
   await marked;
   location.assign(to);
 });
