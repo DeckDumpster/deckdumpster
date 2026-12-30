@@ -129,7 +129,7 @@ def test_orders(client):
 
     refused(client.post(f"{url}/add-card", json={}), 400, "printing_id is required")
     refused(client.post("/api/orders/999/add-card", json={"printing_id": "p1"}), 404,
-            "order 999 not found")
+            "order not found")
     added = ok(client.post(f"{url}/add-card", json={"printing_id": "p1"}))["id"]
     cards = ok(client.get(f"{url}/cards"))
     assert len(cards) == 2
