@@ -80,6 +80,29 @@ the refusal rather than the absence. `deck_cards` is the one join that can fan a
 row out, so it is dropped only on a template that GROUPs — `expand=copies` pages
 those duplicates and keeps it.
 
+## A page with unowned cards is found first, then looked up
+
+The `is:unowned` and `cards=` template runs two statements. The first selects the page's
+`printing_id`s, joining only what the search and the sort read; the second is the full row
+statement restricted to those ids (and to the same seek). One statement did the price, set,
+holder and link lookups for every match before LIMIT threw all but 250 away: 7.3 s for
+`is:unowned`. A new column on a row belongs in the second statement; a new join reaches the
+first only if the search or the sort reads it.
+
+What keeps the first statement, and the count, from reading every printing:
+
+- A bare word is `p.printing_id IN (...)`, two lists joined by `UNION ALL`: by `oracle_id`
+  from the matching cards, and by the partial `idx_printings_flavor_name`. An `OR` on the
+  outer row scans, and a plain `UNION` merges in `printing_id` order, which scans too.
+- Clauses about the card alone (`CompiledQuery.card_where_sql`) are repeated as
+  `p.oracle_id IN (SELECT ... FROM cards card WHERE ...)`, so the cards drive.
+- `s:` goes through `sets`, because `p.set_code = ? COLLATE NOCASE` cannot use its index.
+- The name leads the GROUP BY only when no clause finds printings by an index
+  (`CompiledQuery.narrows`); otherwise it walks the name index past every non-match.
+- When the search requires `is:unowned`, a date, condition, quantity, location or status
+  sort ties every row, so the term is left out of the ORDER BY and `is:unowned` by date
+  added walks the name index. The cursor still carries it. The totals are zero unread.
+
 ## Paging `/api/collection`: keyset cursor, not OFFSET
 
 Every full page carries `next_cursor`; send it back as `cursor=` and the next window seeks
