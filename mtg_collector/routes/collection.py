@@ -218,6 +218,21 @@ _GROUP_ORDER_COLUMNS = ", ".join(
     )
 )
 _GROUP_STATUS = "CASE WHEN MIN(c.status) <> MAX(c.status) THEN 'mixed' ELSE MIN(c.status) END"
+# Where a copy is held, under the names a row carries, when its copies agree.
+_GROUP_PLACE_COLUMNS = f"""
+                {_SAME_DECK_AND_ZONE} THEN MIN(dc.deck_id) END as deck_id,
+                {_SAME_DECK_AND_ZONE} THEN MIN(dc.zone) END as deck_zone,
+                {_SAME_BINDER} THEN MIN(c.binder_id) END as binder_id,
+                {_SAME_DECK_AND_ZONE} THEN MIN(d.name) END as deck_name,
+                {_SAME_BINDER} THEN MIN(b.name) END as binder_name,
+                {_SAME_BOX} THEN MIN(c.box_id) END as box_id,
+                {_SAME_BOX} THEN MIN(bx.name) END as box_name,
+                {_SAME_CUBE} THEN MIN(hc.cube_id) END as cube_id,
+                {_SAME_CUBE} THEN MIN(cu.name) END as cube_name,
+"""
+#: A copy the person has. The + keeps the planner off idx_collection_status,
+#: which would read every such copy once per printing.
+_HELD = "+c.status IN ('owned', 'ordered')"
 # Sort keys each template resolves to its own expression, as it does _NAME.
 _LOCATION = "<location>"
 _STATUS = "<status>"
@@ -262,6 +277,11 @@ def collection_list(get_conn, params: dict):
     The `q` param accepts full Scryfall query syntax plus collection
     extensions (status:, added:, price:, deck:, binder:, is:wanted, etc.).
     When no status: is in the query, defaults to status:owned.
+
+    `include_unowned=setting` (the Collection page) applies the person's
+    "include cards I don't own" setting: a search about cards also returns one
+    row for each matching printing they have no owned or ordered copy of, and
+    `owned_first=1` puts the owned rows ahead of the others.
     """
     from mtg_collector.search import (
         PRICE_EXPR,
@@ -315,9 +335,20 @@ def collection_list(get_conn, params: dict):
     # collection can appear in results.
     include_unowned = bool(compiled and compiled.include_unowned)
 
+    # A shared link's card list is what it is, whatever the reader's setting.
+    preferred = False
+    if params.get("include_unowned", [""])[0] == "setting" and not card_pairs:
+        setting = conn.execute(
+            "SELECT value FROM settings WHERE key = 'include_unowned'"
+        ).fetchone()
+        preferred = setting is not None and setting["value"] == "1"
+
     # Status default: owned (unless query has explicit status: filter)
     has_status = compiled and compiled.has_status_filter
-    if not has_status and not card_pairs and not include_unowned:
+    # Owned copies as ever, and one row for each other matching printing. A
+    # search that names a status, or is about copies, keeps to the copies.
+    mixed = bool(preferred and compiled and compiled.about_cards and not has_status)
+    if not has_status and not card_pairs and not include_unowned and not mixed:
         if where_sql == "1=1":
             where_sql = "c.status IN ('owned', 'ordered')"
         else:
@@ -408,6 +439,12 @@ def collection_list(get_conn, params: dict):
     else:
         order_dir = "ASC"
 
+    requires_unowned = bool(compiled and compiled.requires_unowned)
+    owned_first = bool(
+        preferred and (mixed or include_unowned) and not requires_unowned
+        and params.get("owned_first", [""])[0] == "1"
+    )
+
     sorting_by_name = sort_col == _NAME
     # The ORDER BY terms of the template that ran, in order, without their
     # direction: the sort key a cursor records and the next window seeks past.
@@ -433,6 +470,11 @@ def collection_list(get_conn, params: dict):
         if not sorting_by_name:
             terms.append(f"{name_col} {order_dir}")
         terms.extend(f"{col} {order_dir}" for col in identity_cols)
+        if owned_first:
+            # Every term runs in one direction, so the test turns with it to
+            # keep the owned rows ahead.
+            test = ">" if order_dir == "DESC" else "="
+            terms.insert(0, f"(SUM(COALESCE({_HELD}, 0)) {test} 0) {order_dir}")
         order_exprs[:] = [t.rsplit(" ", 1)[0] for t in terms]
         return "ORDER BY " + ", ".join(terms)
 
@@ -512,8 +554,24 @@ def collection_list(get_conn, params: dict):
             joins.extend(_ENRICH_PRICE_JOINS)
         return "\n                ".join(joins)
 
-    if card_pairs or include_unowned:
-        # LEFT JOIN template: shared-link cards or is:unowned queries
+    if card_pairs or include_unowned or mixed:
+        # LEFT JOIN template: shared-link cards, is:unowned queries, and a
+        # search that includes unowned cards by the person's setting. The last
+        # keeps the owned template's rows, so its identity is that one's (and a
+        # copy's, for expand=copies).
+        key_cols = ("p.printing_id",)
+        identity = ("printing_id",)
+        row_columns = key_columns = ""
+        if mixed:
+            key_cols += ("c.finish", "c.condition", "c.status")
+            identity += ("finish", "condition", "status")
+            key_columns = ", c.finish, c.condition, c.status"
+            row_columns = _GROUP_PLACE_COLUMNS
+            if expand_copies:
+                key_cols += ("c.id",)
+                identity += ("collection_id",)
+                key_columns += ", c.id AS collection_id"
+                row_columns += "c.id as collection_id,"
         select_sql = f"""
             SELECT
                 card.oracle_id, card.name, card.type_line, card.mana_cost, card.cmc,
@@ -534,14 +592,18 @@ def collection_list(get_conn, params: dict):
                 COALESCE(COUNT(DISTINCT c.id), 0) as qty,
                 MAX(c.acquired_at) as acquired_at,
                 CASE WHEN c.id IS NOT NULL THEN 1 ELSE 0 END as owned,
+                {row_columns}
                 {_ENRICH_COLUMNS}
         """
         def _body(
             joins: str, *, copies_only: bool = False, agg_select: str = "",
-            index_hint: str = "", group_by: str = _group_by("p.card_name", "p.printing_id"),
+            index_hint: str = "", group_by: str = _group_by("p.card_name", *key_cols),
             prefilter: str = "",
         ) -> str:
             collection_join = "JOIN" if copies_only else "LEFT JOIN"
+            # Under the setting a sold or lost copy is no copy, and the sums are
+            # of what is owned.
+            held = f" AND {_HELD}" if mixed or (preferred and copies_only) else ""
             keep = _keep_join if not agg_select else _aggregate_body_joins(
                 agg_select, where_sql, joins, groups=True
             )
@@ -549,7 +611,7 @@ def collection_list(get_conn, params: dict):
             FROM printings p
             {keep('card', 'JOIN cards card ON p.oracle_id = card.oracle_id')}
             {keep('s', 'JOIN sets s ON p.set_code = s.set_code')}
-            {collection_join} collection c{index_hint} ON p.printing_id = c.printing_id
+            {collection_join} collection c{index_hint} ON p.printing_id = c.printing_id{held}
             {keep('o', 'LEFT JOIN orders o ON c.order_id = o.id')}
             {keep('dc', 'LEFT JOIN deck_cards dc ON dc.collection_id = c.id')}
             {keep('d', 'LEFT JOIN decks d ON dc.deck_id = d.id')}
@@ -562,7 +624,8 @@ def collection_list(get_conn, params: dict):
         """
         agg_qty_sql = "COALESCE(COUNT(DISTINCT c.id), 0)"
         agg_select_sql = f"{agg_qty_sql} as qty, {display_price_sql} as price"
-        body_sql = _body(_build_extra_joins(), group_by="GROUP BY p.printing_id")
+        one_row = f"GROUP BY {', '.join(key_cols)}"
+        body_sql = _body(_build_extra_joins(), group_by=one_row)
         # A clause about the card alone finds its printings from the cards.
         prefilter, prefilter_params = "", []
         if compiled and compiled.card_where_sql:
@@ -576,7 +639,7 @@ def collection_list(get_conn, params: dict):
         count_body_sql = _body(
             _build_extra_joins(enrich="none"),
             agg_select=_COUNT_SELECT,
-            group_by="GROUP BY p.printing_id",
+            group_by=one_row,
             prefilter=prefilter,
         )
         # The sums range over copies, and this is the one template whose
@@ -593,18 +656,17 @@ def collection_list(get_conn, params: dict):
         # ...and so `total` cannot be counted off it: the rows it drops are
         # exactly the ones an is:unowned result is made of.
         totals_body_spans_result = False
-        identity = ("printing_id",)
         places_sql = f"""
-            SELECT p.printing_id, {_HOLDER_KEY} as holder_key,
+            SELECT {", ".join(key_cols)}, {_HOLDER_KEY} as holder_key,
                    MIN({_HOLDER_NAME}) as holder_name, COUNT(DISTINCT c.id) as qty
         """ + _body(
             _build_extra_joins(enrich="none"), copies_only=True,
             index_hint=" INDEXED BY idx_collection_printing",
-            group_by="GROUP BY p.printing_id, holder_key",
+            group_by=f"{one_row}, holder_key",
         ).replace("/*SEEK_W*/", "AND p.printing_id IN (SELECT value FROM json_each(?))")
         order_sql = _order_by(
-            "p.card_name", "p.printing_id",
-            location=_GROUP_HOLDER_NAME, status=_GROUP_STATUS,
+            "p.card_name", *key_cols,
+            location=_GROUP_HOLDER_NAME, status="c.status" if mixed else _GROUP_STATUS,
         )
     elif expand_copies:
         # One row per collection entry (for deck builder picker)
@@ -700,15 +762,7 @@ def collection_list(get_conn, params: dict):
                 COUNT(DISTINCT c.id) as qty,
                 MAX(c.acquired_at) as acquired_at,
                 {_GROUP_ORDER_COLUMNS},
-                {_SAME_DECK_AND_ZONE} THEN MIN(dc.deck_id) END as deck_id,
-                {_SAME_DECK_AND_ZONE} THEN MIN(dc.zone) END as deck_zone,
-                {_SAME_BINDER} THEN MIN(c.binder_id) END as binder_id,
-                {_SAME_DECK_AND_ZONE} THEN MIN(d.name) END as deck_name,
-                {_SAME_BINDER} THEN MIN(b.name) END as binder_name,
-                {_SAME_BOX} THEN MIN(c.box_id) END as box_id,
-                {_SAME_BOX} THEN MIN(bx.name) END as box_name,
-                {_SAME_CUBE} THEN MIN(hc.cube_id) END as cube_id,
-                {_SAME_CUBE} THEN MIN(cu.name) END as cube_name,
+                {_GROUP_PLACE_COLUMNS}
                 {_ENRICH_COLUMNS}
         """
         # Every key column is read off `collection`, never off `printings`:
@@ -781,7 +835,7 @@ def collection_list(get_conn, params: dict):
     # last row the caller saw, so a deep window costs what the first one does.
     # The key is every ORDER BY term, ending in the template's unique row
     # identity, and it rides in the page's own select list as _k0.._kN.
-    template = "unowned" if (card_pairs or include_unowned) else "copies" if expand_copies else "owned"
+    template = "unowned" if (card_pairs or include_unowned or mixed) else "copies" if expand_copies else "owned"
     grouped = template != "copies"
     key_exprs = [agg_qty_sql if e == "qty" else e for e in order_exprs]
     fp = page_cursor.fingerprint(
@@ -790,7 +844,6 @@ def collection_list(get_conn, params: dict):
     )
     # A card nobody owns has no date, condition, quantity, place or status: when
     # the search requires that, such a sort term ties every row and is left out.
-    requires_unowned = bool(compiled and compiled.requires_unowned)
     constant = int(requires_unowned and sort_col in (
         "c.acquired_at", "c.condition", "qty", _LOCATION, _STATUS))
     run_exprs = key_exprs[constant:]
@@ -807,8 +860,8 @@ def collection_list(get_conn, params: dict):
         # qty, the acquired_at, the holder and the status of a group are
         # properties of the group, not of a row, so a WHERE cannot see them;
         # HAVING can.
-        seek_in_having = grouped and not constant and sort_col in (
-            "qty", "c.acquired_at", _LOCATION, _STATUS)
+        seek_in_having = grouped and not constant and (owned_first or sort_col in (
+            "qty", "c.acquired_at", _LOCATION, _STATUS))
 
     def _seek(body: str) -> str:
         body = body.replace("/*SEEK_W*/", "" if seek_in_having or not seek_sql else f"AND {seek_sql}")
@@ -820,7 +873,7 @@ def collection_list(get_conn, params: dict):
         # finds the page's printings, joining only what the search and the sort
         # read; the second makes the lookups a row shows, for those rows alone.
         # MAX(acquired_at) picks the copy a price sort reads its finish from.
-        page_select = "SELECT p.printing_id, MAX(c.acquired_at) AS acquired_at"
+        page_select = f"SELECT p.printing_id{key_columns}, MAX(c.acquired_at) AS acquired_at"
         if "qty" in order_exprs[constant:]:
             page_select += f", {agg_qty_sql} AS qty"
         order_by = "ORDER BY " + ", ".join(f"{e} {order_dir}" for e in order_exprs[constant:])
@@ -832,20 +885,20 @@ def collection_list(get_conn, params: dict):
         by_name = run_exprs[0] == "p.card_name" and not narrows
         page_body = _seek(_body(
             joins, agg_select=f"{page_select} {order_by}", prefilter=prefilter,
-            group_by="GROUP BY p.card_name, p.printing_id" if by_name
-            else "GROUP BY p.printing_id",
+            group_by=f"GROUP BY p.card_name, {', '.join(key_cols)}" if by_name else one_row,
         ))
-        ids = [r["printing_id"] for r in conn.execute(
+        page = [tuple(r[k] for k in identity) for r in conn.execute(
             f"{page_select}{page_body}{order_by} LIMIT ? OFFSET ?",
             [*prefilter_params, *sql_params, *seek_params, limit, offset],
         )]
+        ids = list(dict.fromkeys(row_key[0] for row_key in page))
         # The seek goes with it: it can leave a row only some of its copies.
         row_body = _seek(body_sql.replace(
             "/*SEEK_W*/", "AND p.printing_id IN (SELECT value FROM json_each(?)) /*SEEK_W*/"))
-        found = {r["printing_id"]: r for r in conn.execute(
+        found = {tuple(r[k] for k in identity): r for r in conn.execute(
             f"{select_sql}{key_select}{row_body}", [*sql_params, json.dumps(ids), *seek_params],
         )}
-        rows = [found[printing_id] for printing_id in ids]
+        rows = [found[row_key] for row_key in page]
     else:
         rows = conn.execute(
             f"{select_sql}{key_select}{_seek(body_sql)}{order_sql} LIMIT ? OFFSET ?",
@@ -859,7 +912,7 @@ def collection_list(get_conn, params: dict):
     # then the offset says nothing about where the result stopped.)
     short_page = len(rows) < limit and (rows or offset == 0 or bool(cursor_token))
 
-    include_unowned = bool(card_pairs) or include_unowned
+    include_unowned = bool(card_pairs) or include_unowned or mixed
     results = []
     for row in rows:
         mana_cost = row["mana_cost"]
@@ -900,7 +953,7 @@ def collection_list(get_conn, params: dict):
             "acquired_at": row["acquired_at"],
             "owned": bool(row["owned"]) if include_unowned else True,
         }
-        if "collection_id" in row.keys():
+        if "collection_id" in row.keys() and row["collection_id"] is not None:
             card["collection_id"] = row["collection_id"]
         # Deck/binder info
         if "deck_id" in row.keys() and row["deck_id"]:
@@ -965,6 +1018,8 @@ def collection_list(get_conn, params: dict):
     totals_in_hand = short_page and offset == 0
     price_key = "ck_price" if first_source == "ck" else "tcg_price"
     aggregates = {}
+    # Under the setting a result can hold both, and says how many rows are owned.
+    counts_owned = preferred and template == "unowned"
 
     if cursor_token:
         # The cursor carried the total from the window that issued it.
@@ -981,6 +1036,9 @@ def collection_list(get_conn, params: dict):
         aggregates["total_value"] = round(float(sum(
             float(c[price_key] or 0) * (c.get("qty") or 0) for c in results
         )), 2)
+        if counts_owned:
+            aggregates["total_owned"] = sum(
+                c["status"] in ("owned", "ordered", "mixed") for c in results)
     elif offset == 0 and totals_body_spans_result:
         # One scan for all three. Counting and summing separately walked the
         # same grouped body twice: 1.4 s against 1.0 s for this, same answer.
@@ -1003,13 +1061,16 @@ def collection_list(get_conn, params: dict):
         # 109,976 rows to add zero, and the count carries no price joins.
         # Measured on 109,976 rows: 7,271 ms combined against 2,515 ms for
         # the pair, of which the sums are under a millisecond.
-        agg = (0, 0) if requires_unowned else conn.execute(
-            f"SELECT COALESCE(SUM(qty), 0), COALESCE(SUM(qty * price), 0) FROM ("
+        # A row of this body is a row of the result that has a copy.
+        agg = (0, 0, 0) if requires_unowned else conn.execute(
+            f"SELECT COUNT(*), COALESCE(SUM(qty), 0), COALESCE(SUM(qty * price), 0) FROM ("
             f"SELECT {agg_select_sql} {totals_body_sql})",
             sql_params,
         ).fetchone()
-        aggregates["total_qty"] = agg[0]
-        aggregates["total_value"] = round(float(agg[1]), 2)
+        aggregates["total_qty"] = agg[1]
+        aggregates["total_value"] = round(float(agg[2]), 2)
+        if counts_owned:
+            aggregates["total_owned"] = agg[0]
         total = _count()
     elif short_page:
         total = offset + len(rows)
