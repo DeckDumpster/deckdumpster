@@ -8,15 +8,13 @@ To run: uv run pytest tests/test_card_sheet_pages.py -v
 
 import re
 import sqlite3
-import threading
-from functools import partial
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
-from tests.legacy_handler import BoundCrackPackHandler
+from tests.live_server import serving
 from tests.viewport import resize
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
@@ -66,40 +64,37 @@ def site(fixture_copy, browser):
     db.commit()
     db.close()
 
-    httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), partial(BoundCrackPackHandler, None, STATIC, str(fixture_copy)))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    base = "http://127.0.0.1:%d" % httpd.server_address[1]
-    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
-    page = ctx.new_page()
-    errors = []
-    page.on("pageerror", lambda e: errors.append(str(e)))
-    page.route(lambda url: not url.startswith(base), lambda route: route.abort())
+    with serving(STATIC, fixture_copy) as server:
+        base = "http://127.0.0.1:%d" % server.server_address[1]
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route(lambda url: not url.startswith(base), lambda route: route.abort())
 
-    def post(path, data):
-        answer = page.request.post(base + path, data=data)
-        assert answer.ok, (path, answer.text())
-        return answer.json()
+        def post(path, data):
+            answer = page.request.post(base + path, data=data)
+            assert answer.ok, (path, answer.text())
+            return answer.json()
 
-    def holder(kind, copy_id, **more):
-        made = post(f"/api/{kind}", {"name": "One", **more})
-        zone = {"zone": "mainboard"} if kind == "decks" else {}
-        post(f"/api/{kind}/{made['id']}/cards", {"collection_ids": [copy_id], **zone})
-        return f"/{kind}/{made['id']}"
+        def holder(kind, copy_id, **more):
+            made = post(f"/api/{kind}", {"name": "One", **more})
+            zone = {"zone": "mainboard"} if kind == "decks" else {}
+            post(f"/api/{kind}/{made['id']}/cards", {"collection_ids": [copy_id], **zone})
+            return f"/{kind}/{made['id']}"
 
-    cube = post("/api/cubes", {"name": "One"})["id"]
-    assert page.request.put(f"{base}/api/cubes/{cube}/lines/{oracle}", data={"qty": 1}).ok
-    paths = {
-        "collection": "/collection", "set": f"/sets/{set_code}", "cube": f"/cubes/{cube}",
-        "order": f"/orders/{order}", "batch": f"/batches/{batch}",
-        "binder": holder("binders", copies[0]), "box": holder("boxes", copies[1]),
-        "deck": holder("decks", copies[2], state="constructed"),
-        "builder": f"/deck-builder/{post('/api/deck-builder', {'commander_oracle_id': oracle})['deck_id']}",
-    }
-    yield page, base, paths, name
-    ctx.close()
-    httpd.shutdown()
-    httpd.server_close()
-    assert errors == []
+        cube = post("/api/cubes", {"name": "One"})["id"]
+        assert page.request.put(f"{base}/api/cubes/{cube}/lines/{oracle}", data={"qty": 1}).ok
+        paths = {
+            "collection": "/collection", "set": f"/sets/{set_code}", "cube": f"/cubes/{cube}",
+            "order": f"/orders/{order}", "batch": f"/batches/{batch}",
+            "binder": holder("binders", copies[0]), "box": holder("boxes", copies[1]),
+            "deck": holder("decks", copies[2], state="constructed"),
+            "builder": f"/deck-builder/{post('/api/deck-builder', {'commander_oracle_id': oracle})['deck_id']}",
+        }
+        yield page, base, paths, name
+        ctx.close()
+        assert errors == []
 
 
 @pytest.mark.parametrize("viewport", [{"width": 1280, "height": 900}, {"width": 390, "height": 844}], ids=["desktop", "phone"])

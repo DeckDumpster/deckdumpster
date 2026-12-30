@@ -9,20 +9,20 @@ import ast
 import importlib
 import inspect
 import re
-import textwrap
 from pathlib import Path
 
 import pytest
+import requests
 from starlette.testclient import TestClient
 
 from mtg_collector import access
 from mtg_collector.asgi_app import create_app
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db import registry
+from mtg_collector.native_reply import tenant_opener
 from mtg_collector.tenancy import MultiTenantResolver, connection, paths
 from tests.jwks_server import JwksServer
 
-PKG = Path(cps.__file__).resolve().parent.parent
+PKG = Path(access.__file__).resolve().parent
 STATIC = PKG / "static"
 OPENERS = {"open_connection", "get_connection", "open_catalog_connection", "connect"}
 
@@ -56,11 +56,10 @@ def test_the_check_sees_a_direct_open():
     assert opener_calls("import sqlite3\nsqlite3.connect('x')") == ["connect"]
 
 
-def test_the_legacy_handler_gets_its_connection_from_the_factory():
-    src = Path(cps.__file__).read_text()
-    body = src[src.index("    def _get_conn(self):"):src.index("    def do_GET")]
-    assert "tenant_connection(" in body
-    assert opener_calls(textwrap.dedent(body)) == []
+def test_the_routes_get_their_connection_from_the_factory():
+    src = inspect.getsource(tenant_opener)
+    assert "tenant_connection(" in src
+    assert opener_calls(src) == []
 
 
 @pytest.fixture(scope="module")
@@ -89,6 +88,11 @@ def test_every_native_router_opens_the_requesting_tenants_file(tmp_path, monkeyp
         return real(path, *a, **kw)
 
     monkeypatch.setattr(connection, "open_connection", spy)
+
+    def no_network(*a, **kw):
+        raise requests.ConnectionError("no network in tests")
+
+    monkeypatch.setattr(requests, "get", no_network)  # /api/shorten is among the routes called
     client = TestClient(app, raise_server_exceptions=False)
     # Every module under routes/ is a native family; each must be registered.
     native = []
@@ -98,6 +102,8 @@ def test_every_native_router_opens_the_requesting_tenants_file(tmp_path, monkeyp
         assert f"{mod.stem}_routes.create_router" in (PKG / "asgi_app.py").read_text(), mod.stem
         family = importlib.import_module(f"mtg_collector.routes.{mod.stem}")
         takes = inspect.signature(family.create_router).parameters
+        if "db_path" not in takes:
+            continue  # the pages: they open no database
         extra = {"generator": None} if "generator" in takes else {}
         native += [r for r in family.create_router(legacy, **extra).routes
                    if hasattr(r, "endpoint")]

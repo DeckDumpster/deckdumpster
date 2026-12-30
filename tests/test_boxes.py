@@ -22,21 +22,13 @@ from mtg_collector.db.models import (
     SetRepository,
 )
 from mtg_collector.db.schema import SCHEMA_VERSION, get_current_version, init_db
-from tests.legacy_handler import bare_handler
+from tests.direct_call import request
 from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
 
 
 def call(db_path, method, url, body=None):
-    """One request through the handler's own dispatch: (status, body)."""
-    handler = bare_handler()
-    handler.db_path = db_path
-    handler.path = url
-    out = []
-    handler._send_json = lambda obj, status=200: out.append((status, obj))
-    handler._read_json_body = lambda: body
-    handler._send_body = lambda body, *a, **k: out.append((200, body))
-    getattr(handler, f"do_{method}")()
-    return out[-1]
+    """One request to the app: (status, body)."""
+    return request(db_path, method, url, body)
 
 
 @pytest.fixture

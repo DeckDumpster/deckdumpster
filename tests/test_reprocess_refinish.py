@@ -19,6 +19,7 @@ import pytest
 
 BRIMSTONE_IMAGE = Path(__file__).parent / "fixtures" / "sample-brimstone-mage.jpg"
 BRIMSTONE_MD5 = "d6e51a55cb0d624587ae3ea8ddb6d360"
+from tests.direct_call import request
 
 
 @pytest.fixture
@@ -167,8 +168,8 @@ class TestReprocess:
         """End-to-end: reset an image, run background processing with fake agent,
         verify it ends up DONE with correct disambiguation."""
         from mtg_collector.cli.crack_pack_server import (
-            _reset_ingest_image,
             _process_image_background,
+            _reset_ingest_image,
         )
 
         db_path, conn = db
@@ -400,9 +401,7 @@ class TestCorrectPageRemoval:
         correct_path = Path(__file__).parent.parent / "mtg_collector" / "static" / "correct.html"
         assert not correct_path.exists(), "correct.html should be removed"
 
-    def test_correct_route_not_in_server(self):
+    def test_correct_route_not_in_server(self, tmp_path):
         """The /correct route should not be served."""
-        import inspect
-        from mtg_collector.cli.crack_pack_server import CrackPackHandler
-        source = inspect.getsource(CrackPackHandler.do_GET)
-        assert '"/correct"' not in source, "/correct route should be removed from do_GET"
+        status, _body = request(str(tmp_path / "nodb.sqlite"), "GET", "/correct")
+        assert status == 404

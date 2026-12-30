@@ -36,7 +36,7 @@ uv run mtg crack-pack-server                                        # http://loc
 | Part | Place |
 |---|---|
 | Pages and the paths that serve them | `mtg_collector/cli/page_routes.py`; a page exists only as a row there, with a visible link from Home |
-| API routes | `mtg_collector/cli/crack_pack_server.py`, `mtg_collector/routes/` |
+| API routes | `mtg_collector/routes/`, a module a family; `mtg_collector/asgi_app.py` puts them together |
 | MCP tools | `mtg_collector/mcp_tools/`, one module a group; what they share is in `mcp_server.py` |
 | Reads and writes of the database | the repositories in `mtg_collector/db/models.py` and the query modules beside it |
 | Steps shared by routes and tools | `mtg_collector/services/` |

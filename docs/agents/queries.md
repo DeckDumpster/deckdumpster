@@ -8,7 +8,7 @@
   matches a card priced by both TCG and Card Kingdom twice, and the templates
   that carry no GROUP BY (`expand=copies`) then return, count and page that card
   twice. There is deliberately no
-  such join left in `crack_pack_server.py`: `sort=price`, the status-line totals
+  such join left in `routes/collection.py`: `sort=price`, the status-line totals
   and the `price:` keyword all resolve to `_display_price()`, whose joins pin
   both columns and so match at most one row. The `price:` keyword compiles to
   `search.PRICE_EXPR`, an alias the compiler cannot resolve on its own (it has
@@ -149,7 +149,7 @@ The query must alias `printings` as `p`, and `collection` as `c` when it uses
 ## Binder browse (`/api/set-browse/:set_code`)
 
 One set laid out as a binder page. `mtg_collector/db/set_browse.py` holds the query;
-`crack_pack_server._api_set_browse` is a thin handler over it. **One row per printing,
+`set_browse_page` (`services/card_reads.py`) is a thin step over it, shared with the MCP tool. **One row per printing,
 never per copy** — `qty` is the total and `owned` breaks it down per finish, which is the
 pips the grid draws.
 

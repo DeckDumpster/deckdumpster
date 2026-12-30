@@ -1,39 +1,156 @@
-"""The collection family (multi-tenancy N3): native FastAPI handlers.
+"""The collection family: native FastAPI handlers.
 
 Every ``/api/collection*`` route and the ``/api/search`` alias. The logic lives
 in plain functions of ``(get_conn, ...)`` returning a ``Json``; the native
-routes below call them, and ``CrackPackHandler`` delegates to the same
-functions, so the two cannot drift while the legacy adapter still exists. Query
-parameters are read exactly as the legacy server read them (``parse_qs``), so
-status codes and error bodies are unchanged.
+routes below call them. Query parameters are read with ``parse_qs``, so a bad
+one is a 400 with an error body, never FastAPI's 422.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import re
 
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
-from mtg_collector.cli.crack_pack_server import (
-    _CK_PRICE_SQL,
-    _COUNT_SELECT,
-    _ENRICH_COLUMNS,
-    _ENRICH_JOINS,
-    _ENRICH_PRICE_JOINS,
-    _NAME,
-    _TCG_PRICE_SQL,
+from mtg_collector.db import page_cursor
+from mtg_collector.db.enrich import (
+    CK_PRICE_SQL,
+    ROW_IS_FOIL,
+    TCG_PRICE_SQL,
+    enrich_columns,
+    enrich_joins,
+    enrich_price_joins,
+    first_price_source,
+    price_sql,
+)
+from mtg_collector.native_reply import Json, params, respond, tenant_opener
+from mtg_collector.services.page_params import (
     PageParamError,
-    _aggregate_body_joins,
-    _display_price,
-    _keep_join,
     _parse_known_total,
     _parse_page_params,
 )
-from mtg_collector.db import page_cursor
-from mtg_collector.native_reply import Json, params, respond, tenant_opener
 from mtg_collector.services.value import collection_summary
+
+#: Stand-in for "the card name", substituted per template in collection_list.
+#: The name is denormalised onto both `printings` and `collection` so that
+#: whichever table a template drives from carries its own sort key; which of
+#: the two copies a query reads is a property of the template, not of the sort.
+_NAME = "<card_name>"
+
+
+# /api/collection prices and Card Kingdom link, folded into the main query.
+# The joins themselves live in mtg_collector/db/enrich.py, because the deck
+# page and the binder-page view render the same three values and used to each
+# carry their own copy of the logic; see that module for why every join binds
+# zero parameters and matches at most one row.
+# This endpoint lists *copies*, so it prices each one in the finish it was
+# recorded in, and a row with no copy (is:unowned) as its printing is. The Card Kingdom link resolves to the front face's uuid
+# (mtgjson_faces, via enrich.py) so this page, /card/:set/:cn, the binder grid
+# and the deck page cannot drift into linking one card to two products.
+_ENRICH_JOINS = enrich_joins(ROW_IS_FOIL)
+
+# The price joins alone -- every _ENRICH_JOINS entry that a display price can be
+# built from, without the ck_url lookup.  The totals scan the whole result, so
+# they take this rather than the full set.
+_ENRICH_PRICE_JOINS = enrich_price_joins(ROW_IS_FOIL)
+
+_ENRICH_COLUMNS = enrich_columns(ROW_IS_FOIL)
+
+
+# The one price the client renders, and the joins that expression is built from.
+# The `price_sources` setting picks it: the first entry is the column the table
+# shows, so it is also what `sort=price` orders by, what the status-line totals
+# are summed from, and what the `price:` search keyword filters on.  One number
+# on screen, one number every control acts on.
+_CK_PRICE_SQL = CK_PRICE_SQL
+_TCG_PRICE_SQL = TCG_PRICE_SQL
+_CK_PRICE_JOINS = _ENRICH_JOINS[:2]
+_TCG_PRICE_JOINS = _ENRICH_JOINS[2:3]
+
+
+def _display_price(conn) -> tuple[str, str, list[str]]:
+    """(first source, the price expression, the joins that expression needs)."""
+    first_source = first_price_source(conn)
+    joins = _CK_PRICE_JOINS if first_source == "ck" else _TCG_PRICE_JOINS
+    return first_source, price_sql(first_source), list(joins)
+
+
+#: The count body's whole SELECT list.  It reads no column, which is why the
+#: count can drop more joins than the totals can.
+_COUNT_SELECT = "1"
+
+
+def _keep_join(alias: str, join_sql: str) -> str:
+    """Every join, unconditionally -- what the page and the totals bodies take."""
+    return join_sql
+
+
+# `total`, `total_qty` and `total_value` are produced by aggregating over a
+# body whose SELECT list reads almost nothing -- the literal 1 for the count,
+# a qty expression and a price for the totals.  Every join that list does not
+# reach, and that the WHERE and the conditional joins do not reach either, is
+# one the body walks 110,018 times for columns nothing reads.  Measured
+# in-process on a 110,018-printing catalogue with 15,045 owned copies and
+# 440,072 price rows, no ANALYZE, changing only this code: `is:unowned`'s first
+# paint 1,602 ms -> 183 ms, the owned page's 472 ms -> 319 ms (de-5l08).
+#
+# Most of that is one plan change rather than the seeks themselves.  The count
+# body scans idx_printings_card_name, and reading `p.oracle_id` for the `cards`
+# join is what stops that scan being a *covering* one -- the count alone
+# measured 1,004 ms with cards/sets/orders and 65 ms without.
+#
+# Three separate arguments say a dropped join cannot change the answer, and
+# each join is dropped on the strength of exactly one of them:
+#
+#   `orders`, `decks`, `binders` -- joined on an INTEGER PRIMARY KEY, so each
+#   matches at most one row, and each is a LEFT JOIN, so each matches at least
+#   one.  Row count is unchanged whatever the data holds.
+#
+#   `cards`, `sets` -- joined on the other table's PRIMARY KEY, so at most one
+#   row again; INNER, so dropping them can only change the answer if a printing
+#   exists whose oracle_id or set_code has no parent row.  It cannot:
+#   `PrintingRepository.upsert` is the only INSERT INTO printings in this
+#   codebase, both columns are NOT NULL REFERENCES, and every path that writes
+#   printings opens its connection through
+#   `get_connection(get_shared_write_path(...))` -- which is the branch that
+#   sets `PRAGMA foreign_keys = ON`, in split-DB mode and monolithic mode
+#   alike, so SQLite rejects the orphan at INSERT.  The 110,018-printing
+#   production catalogue holds zero of them in either direction.
+#
+#   `deck_cards` -- the one join here that can fan a row out, so it is dropped
+#   only on a template that GROUPs, where the key names no dc column and the
+#   duplicates collapse back into the same groups.  `expand=copies` has no
+#   GROUP BY and pages those duplicates, so it passes `groups=False` and keeps
+#   the join.
+#
+# None of this applies to the page body, whose SELECT list renders columns from
+# all of them.
+def _aggregate_body_joins(*fragments: str, groups: bool):
+    """Return `keep(alias, join_sql)` for one aggregate body: the SQL, or "".
+
+    `fragments` is every piece of SQL that body will carry apart from the joins
+    themselves -- its SELECT list, its WHERE, and its conditional-join block.
+    An alias can be needed by any of the three: `is:wanted`'s wishlist join
+    reads `card.oracle_id`, and the totals' SELECT list reads whichever price
+    the `price_sources` setting picked.  Passing the real strings rather than
+    trusting a comment is what makes a later edit to any of them keep its join.
+    """
+    def reads(alias: str) -> bool:
+        # Anchored on the left so the `s.` in `printings.set_code` is not read
+        # as a reference to the `sets` alias.
+        pattern = re.compile(rf"(?<![\w.]){re.escape(alias)}\.")
+        return any(pattern.search(f) for f in fragments)
+
+    def keep(alias: str, join_sql: str) -> str:
+        if alias == "dc" and (not groups or reads("d")):
+            # `decks` is joined through `deck_cards`, so the two go together.
+            return join_sql
+        return join_sql if reads(alias) else ""
+
+    return keep
 
 # A grouped row counts several copies, so a placement is the row's only when
 # every copy it counts has it. Rows are not split per deck: a deck column in
@@ -1477,9 +1594,13 @@ def create_router(db_path: str) -> APIRouter:
     def search_alias(request: Request):
         return respond(request, collection_list(get_conn, params(request)))
 
-    @router.post("/api/collection/{cid:int}/receive")
-    def receive(request: Request, cid: int):
-        return respond(request, collection_receive(get_conn, cid))
+    # Where a route takes the segment as text, int() of it refuses a non-number (500).
+    # The bare path is the empty segment, refused the same way.
+    @router.post("/api/collection/receive")
+    @router.post("/api/collection/{cid:path}/receive")
+    def receive(request: Request):
+        cid = request.path_params.get("cid", "")
+        return respond(request, collection_receive(get_conn, int(cid)))
 
     @router.post("/api/collection")
     async def add(request: Request):
@@ -1495,12 +1616,14 @@ def create_router(db_path: str) -> APIRouter:
             return respond(request, data)
         return respond(request, await run_in_threadpool(collection_bulk_delete, get_conn, data))
 
-    @router.post("/api/collection/{entry_id:int}/dispose")
-    async def dispose(request: Request, entry_id: int):
+    @router.post("/api/collection/dispose")
+    @router.post("/api/collection/{entry_id:path}/dispose")
+    async def dispose(request: Request):
         data = await _body(request)
         if isinstance(data, Json):
             return respond(request, data)
-        return respond(request, await run_in_threadpool(collection_dispose, get_conn, entry_id, data))
+        return respond(request, await run_in_threadpool(
+            collection_dispose, get_conn, int(request.path_params.get("entry_id", "")), data))
 
     @router.put("/api/collection/{entry_id:int}")
     async def update(request: Request, entry_id: int):
@@ -1509,10 +1632,12 @@ def create_router(db_path: str) -> APIRouter:
             return respond(request, data)
         return respond(request, await run_in_threadpool(collection_update, get_conn, entry_id, data))
 
-    @router.delete("/api/collection/{entry_id:int}")
-    def delete(request: Request, entry_id: int):
+    @router.delete("/api/collection/{entry_id:path}")
+    def delete(request: Request, entry_id: str):
+        if entry_id.startswith("bulk"):
+            return respond(request, Json({"error": "Not found"}, 404))
         if params(request).get("confirm", [""])[0] != "true":
             return respond(request, Json({"error": "Must pass ?confirm=true"}, 400))
-        return respond(request, collection_delete(get_conn, entry_id))
+        return respond(request, collection_delete(get_conn, int(entry_id)))
 
     return router

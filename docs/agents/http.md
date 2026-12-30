@@ -2,7 +2,7 @@
 
 ## HTTP response semantics — one door, policy keyed on the response
 
-Every body leaves through `CrackPackHandler._respond`, and the caching rules
+Every body that carries a validator leaves through `send` in `mtg_collector/native_reply.py`, and the caching rules
 follow from **what the response is**, not from a string the caller passed.
 `mtg_collector/http_cache.py` holds the decisions as pure functions.
 

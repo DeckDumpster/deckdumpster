@@ -1,4 +1,4 @@
-"""The deck builder (multi-tenancy N3): native FastAPI handlers."""
+"""The deck builder: native FastAPI handlers."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import json
 
 from fastapi import APIRouter, Request
 
-from mtg_collector.cli.crack_pack_server import CrackPackHandler
 from mtg_collector.db.card_rules import with_rules
 from mtg_collector.native_reply import (
     Json,
@@ -15,6 +14,7 @@ from mtg_collector.native_reply import (
     respond_to_body,
     tenant_opener,
 )
+from mtg_collector.services.card_reads import finish_deck_cards
 
 
 def categorize_card_type(type_line: str) -> str:
@@ -111,7 +111,7 @@ def builder_get(get_conn, deck_id: int):
         if row:
             commander = dict(row)
     # Get deck cards grouped by type, collapsed by printing_id
-    cards = CrackPackHandler._finish_deck_cards(repo.get_cards_for_state(deck_id))
+    cards = finish_deck_cards(repo.get_cards_for_state(deck_id))
     groups = {}
     type_order = ["Creatures", "Planeswalkers", "Instants", "Sorceries",
                   "Enchantments", "Artifacts", "Lands", "Other"]

@@ -3,8 +3,8 @@
 Tier 1 — no container, no network, no fixed port.
 
 Two halves, the same shape as `test_http_cache.py`. The first drives
-`mtg_collector.static_assets` directly. The second binds a real
-`CrackPackHandler` on port 0, because what this bead changes is what goes out on
+`mtg_collector.static_assets` directly. The second serves the app
+on a real socket, because what this bead changes is what goes out on
 the wire: a page whose asset URLs no client can resolve is a page that renders
 unstyled, and no unit test of a digest would notice.
 
@@ -17,20 +17,16 @@ The acceptance criteria for de-l23 are each a test here:
   * a URL whose digest is stale is a 404, never today's bytes under a promise
 """
 
-import contextlib
 import http.client
 import re
 import sqlite3
-import threading
-from functools import partial
 
 import pytest
 
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.schema import init_db
 from mtg_collector.http_cache import CACHE_DOCUMENT, CACHE_HASHED_ASSET
 from mtg_collector.static_assets import DIGEST_LENGTH, AssetHasher
-from tests.legacy_handler import BoundCrackPackHandler
+from tests.live_server import serving
 
 CSS = "body{color:red}"
 PAGE = (
@@ -138,19 +134,8 @@ def test_a_stale_digest_resolves_to_nothing(static_dir):
 
 @pytest.fixture
 def server(static_dir):
-    handler = partial(BoundCrackPackHandler, None, static_dir, str(static_dir / "nodb.sqlite"))
-    httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield httpd
-    finally:
-        stopper = threading.Thread(target=httpd.shutdown, daemon=True)
-        stopper.start()
-        stopper.join(timeout=5)
-        with contextlib.suppress(Exception):
-            httpd.server_close()
-        thread.join(timeout=5)
+    with serving(static_dir, static_dir / "nodb.sqlite") as server:
+        yield server
 
 
 # A hang detector, not a latency budget: this suite asserts what the server says,
@@ -164,7 +149,7 @@ def _get(server, path="/", headers=None):
     try:
         conn.request("GET", path, headers=headers or {})
         resp = conn.getresponse()
-        return resp.status, dict(resp.getheaders()), resp.read()
+        return resp.status, resp.headers, resp.read()
     finally:
         conn.close()
 

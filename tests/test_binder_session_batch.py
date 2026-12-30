@@ -20,7 +20,8 @@ import pytest
 
 from mtg_collector.db.models import Batch, BatchRepository
 from mtg_collector.db.schema import init_db
-from tests.legacy_handler import bare_handler
+from mtg_collector.routes import collection
+from tests.direct_call import answer
 
 NOW = "2025-01-01T00:00:00.000Z"
 UUID = "11111111-2222-3333-4444-555555555555"
@@ -69,16 +70,10 @@ def db_path():
 def _add(db_path, printing_id="print-1", finish="nonfoil", batch=None):
     """POST /api/collection, returning (status, body)."""
 
-    handler = bare_handler()
-    handler.db_path = db_path
-    responses = []
-    handler._send_json = lambda obj, status=200: responses.append((status, obj))
-
     payload = {"printing_id": printing_id, "finish": finish, "source": "binder"}
     if batch is not None:
         payload["batch"] = batch
-    handler._api_collection_add(payload)
-    return responses[-1]
+    return answer(db_path, collection.collection_add, payload)
 
 
 def _batches(db_path):

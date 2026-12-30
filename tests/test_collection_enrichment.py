@@ -17,7 +17,9 @@ import tempfile
 import pytest
 
 from mtg_collector.db.schema import init_db, refresh_latest_prices
-from tests.legacy_handler import bare_handler
+from mtg_collector.native_reply import tenant_opener
+from mtg_collector.routes import collection, decks
+from tests.direct_call import answer
 
 NOW = "2025-01-01T00:00:00.000Z"
 
@@ -162,37 +164,19 @@ class _RecordingConn:
         return getattr(self._conn, name)
 
 
-def _make_handler(db_path, recording=False):
-    """Build a minimal mock CrackPackHandler that captures _send_json output."""
+def _answer(db_path, route, *args, conns=None):
+    """(status, body); ``conns``, when given, collects the connections the route opens."""
+    get_conn = None
+    if conns is not None:
+        def get_conn():
+            conns.append(_RecordingConn(tenant_opener(db_path)()))
+            return conns[-1]
 
-    handler = bare_handler()
-    handler.db_path = db_path
-    handler.generator = object()  # truthy, never called by this path
-    handler._responses = []
-    handler._conns = []
-
-    def fake_send_json(obj, status=200):
-        handler._responses.append((status, obj))
-
-    handler._send_json = fake_send_json
-
-    if recording:
-        real_get_conn = handler._get_conn
-
-        def recording_get_conn():
-            wrapped = _RecordingConn(real_get_conn())
-            handler._conns.append(wrapped)
-            return wrapped
-
-        handler._get_conn = recording_get_conn
-
-    return handler
+    return answer(db_path, route, *args, get_conn=get_conn)
 
 
 def _collection(db_path, **params):
-    handler = _make_handler(db_path)
-    handler._api_collection({k: [v] for k, v in params.items()})
-    status, body = handler._responses[-1]
+    status, body = _answer(db_path, collection.collection_list, {k: [v] for k, v in params.items()})
     assert status == 200, body
     # Page envelope: {rows, total, limit, offset}.
     return {c["name"]: c for c in body["rows"]}
@@ -280,9 +264,7 @@ def test_null_side_still_resolves_to_one_row_and_one_link(enriched_db):
     not the front face, but it is one row and the same row on every query,
     which is what the join being single-row depends on.
     """
-    handler = _make_handler(enriched_db)
-    handler._api_collection({"q": ["Golf"]})
-    _, body = handler._responses[-1]
+    _, body = _answer(enriched_db, collection.collection_list, {"q": ["Golf"]})
     assert [r["name"] for r in body["rows"]] == ["Golf"]
     assert body["rows"][0]["ck_url"] == "https://ck/golf-a"
 
@@ -315,9 +297,7 @@ def test_deck_cards_ck_url_agrees_with_the_collection(enriched_db):
 
     from_collection = _collection(enriched_db)
 
-    handler = _make_handler(enriched_db)
-    handler._api_deck_cards(1, {})
-    status, rows = handler._responses[-1]
+    status, rows = _answer(enriched_db, decks.deck_cards, 1, {})
     assert status == 200, rows
     from_deck = {r["name"]: r for r in rows}
 
@@ -379,9 +359,7 @@ def test_enrichment_applies_to_unowned_template(enriched_db):
 
 def test_enrichment_applies_to_expand_copies_template(enriched_db):
     """The one-row-per-copy template enriches too, without duplicating rows."""
-    handler = _make_handler(enriched_db)
-    handler._api_collection({"expand": ["copies"]})
-    _, body = handler._responses[-1]
+    _, body = _answer(enriched_db, collection.collection_list, {"expand": ["copies"]})
     assert body["total"] == 6, [c["name"] for c in body["rows"]]
     cards = {c["name"]: c for c in body["rows"]}
     assert cards["Bravo"]["ck_price"] == "9.0"
@@ -390,9 +368,7 @@ def test_enrichment_applies_to_expand_copies_template(enriched_db):
 
 def test_enrichment_joins_do_not_multiply_rows(enriched_db):
     """One row per owned card, despite four enrichment joins."""
-    handler = _make_handler(enriched_db)
-    handler._api_collection({})
-    _, body = handler._responses[-1]
+    _, body = _answer(enriched_db, collection.collection_list, {})
     assert body["total"] == 6, [c["name"] for c in body["rows"]]
 
 
@@ -400,12 +376,12 @@ def test_enrichment_joins_do_not_multiply_rows(enriched_db):
 
 
 def _max_params(db_path, **params):
-    handler = _make_handler(db_path, recording=True)
-    handler._api_collection({k: [v] for k, v in params.items()})
-    status, body = handler._responses[-1]
+    conns = []
+    status, body = _answer(db_path, collection.collection_list,
+                           {k: [v] for k, v in params.items()}, conns=conns)
     assert status == 200, body
     # `total` counts the whole result; the page itself is capped at `limit`.
-    return max(c for conn in handler._conns for c in conn.param_counts), body["total"]
+    return max(c for conn in conns for c in conn.param_counts), body["total"]
 
 
 def test_no_statement_binds_params_proportional_to_the_result_set(enriched_db):

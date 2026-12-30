@@ -6,7 +6,8 @@ import tempfile
 import pytest
 
 from mtg_collector.db.schema import init_db
-from tests.legacy_handler import bare_handler
+from mtg_collector.routes import orders as order_routes
+from tests.direct_call import answer
 
 
 @pytest.fixture
@@ -29,22 +30,16 @@ def db_path():
     return path
 
 
-def _call(db_path, method, body):
-    h = bare_handler()
-    h.db_path = db_path
-    out = []
-    h._send_json = lambda obj, status=200: out.append(obj)
-    h._read_json_body = lambda: body
-    getattr(h, method)()
-    return out[0]
+def _call(db_path, route, body):
+    return answer(db_path, route, body)[1]
 
 
 def _resolve(db_path, orders):
-    return _call(db_path, "_api_order_resolve", {"orders": orders})
+    return _call(db_path, order_routes.order_resolve, {"orders": orders})
 
 
 def _commit(db_path, orders):
-    return _call(db_path, "_api_order_commit", {"orders": orders})
+    return _call(db_path, order_routes.order_commit, {"orders": orders})
 
 
 def _item(name="Local Card", cn="1", qty=1, price=1.5, foil=False):
@@ -311,7 +306,7 @@ def test_quantity_and_price_differences_are_both_reported(db_path):
 
 
 def test_an_order_typed_by_hand_is_recorded_with_its_copies_on_order(db_path):
-    made = _call(db_path, "_api_order_create", {
+    made = _call(db_path, order_routes.order_create, {
         "seller_name": "Arts", "order_number": "H1", "total": 4.5,
         "lines": "2 Local Card (TST) 1 2.25\n\n1 Other Card (tst) 2 *F*"})
 
@@ -331,13 +326,13 @@ def test_an_order_typed_by_hand_is_recorded_with_its_copies_on_order(db_path):
     ({"seller_name": "A", "lines": "Local Card"}, "Line 1"),
 ])
 def test_a_bad_hand_order_is_refused_and_records_nothing(db_path, body, refusal):
-    assert refusal in _call(db_path, "_api_order_create", body)["error"]
+    assert refusal in _call(db_path, order_routes.order_create, body)["error"]
     assert _count(db_path, "SELECT COUNT(*) FROM orders") == 0
     assert _count(db_path, "SELECT COUNT(*) FROM collection") == 0
 
 
 def test_a_hand_order_already_recorded_is_refused(db_path):
     body = {"seller_name": "Arts", "order_number": "H1", "lines": "1 Local Card (TST) 1"}
-    _call(db_path, "_api_order_create", body)
-    assert "already recorded" in _call(db_path, "_api_order_create", body)["error"]
+    _call(db_path, order_routes.order_create, body)
+    assert "already recorded" in _call(db_path, order_routes.order_create, body)["error"]
     assert _count(db_path, "SELECT COUNT(*) FROM orders") == 1

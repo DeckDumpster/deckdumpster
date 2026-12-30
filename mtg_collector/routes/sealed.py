@@ -1,8 +1,7 @@
-"""Sealed products (multi-tenancy N3): native FastAPI handlers.
+"""Sealed products: native FastAPI handlers.
 
 ``/api/sealed*`` and ``/api/products``, a set's booster products. The logic lives
-in plain functions returning a ``Json``; the native routes call them, and so does
-what is left of ``CrackPackHandler``. The steps the /mcp tools share are in
+in plain functions returning a ``Json``; the native routes call them. The steps the /mcp tools share are in
 ``services/sealed.py``.
 """
 
@@ -13,7 +12,6 @@ import re
 
 from fastapi import APIRouter, Request
 
-from mtg_collector.cli.crack_pack_server import NO_BOOSTER_DATA
 from mtg_collector.db.models import (
     SealedCollectionRepository,
     SealedProductRepository,
@@ -27,6 +25,7 @@ from mtg_collector.native_reply import (
     tenant_opener,
 )
 from mtg_collector.services import sealed
+from mtg_collector.services.card_reads import NO_BOOSTER_DATA
 from mtg_collector.services.pack_generator import PackGenerator
 
 
@@ -265,11 +264,11 @@ def create_router(db_path: str, generator: PackGenerator | None) -> APIRouter:
     def sets(request: Request):
         return respond(request, product_sets(get_conn))
 
-    @router.get("/api/sealed/products/{uuid}/contents")
+    @router.get("/api/sealed/products/{uuid:path}/contents")
     def contents(request: Request, uuid: str):
         return respond(request, product_contents(get_conn, uuid))
 
-    @router.get("/api/sealed/products/{uuid}")
+    @router.get("/api/sealed/products/{uuid:path}")
     def detail(request: Request, uuid: str):
         return respond(request, product_detail(get_conn, uuid))
 
@@ -281,7 +280,7 @@ def create_router(db_path: str, generator: PackGenerator | None) -> APIRouter:
     def status(request: Request):
         return respond(request, prices_status(get_conn))
 
-    @router.get("/api/sealed/prices/{tcgplayer_product_id}")
+    @router.get("/api/sealed/prices/{tcgplayer_product_id:path}")
     def prices(request: Request, tcgplayer_product_id: str):
         return respond(request, price_history(get_conn, tcgplayer_product_id))
 
@@ -302,21 +301,24 @@ def create_router(db_path: str, generator: PackGenerator | None) -> APIRouter:
         return await respond_to_body(
             request, lambda data: collection_bulk_dispose(get_conn, data))
 
-    @router.post("/api/sealed/collection/{entry_id:int}/dispose")
-    async def dispose(request: Request, entry_id: int):
+    # int() of the segment refuses a non-number (500), after the body or ?confirm.
+    @router.post("/api/sealed/collection/dispose")
+    @router.post("/api/sealed/collection/{entry_id:path}/dispose")
+    async def dispose(request: Request):
+        entry_id = request.path_params.get("entry_id", "")
         return await respond_to_body(
-            request, lambda data: collection_dispose(get_conn, entry_id, data))
+            request, lambda data: collection_dispose(get_conn, int(entry_id), data))
 
-    @router.put("/api/sealed/collection/{entry_id:int}")
-    async def update(request: Request, entry_id: int):
+    @router.put("/api/sealed/collection/{entry_id:path}")
+    async def update(request: Request, entry_id: str):
         return await respond_to_body(
-            request, lambda data: collection_update(get_conn, entry_id, data))
+            request, lambda data: collection_update(get_conn, int(entry_id), data))
 
-    @router.delete("/api/sealed/collection/{entry_id:int}")
-    def delete(request: Request, entry_id: int):
+    @router.delete("/api/sealed/collection/{entry_id:path}")
+    def delete(request: Request, entry_id: str):
         if params(request).get("confirm", [""])[0] != "true":
             return respond(request, Json({"error": "Must pass ?confirm=true"}, 400))
-        return respond(request, collection_delete(get_conn, entry_id))
+        return respond(request, collection_delete(get_conn, int(entry_id)))
 
     @router.post("/api/sealed/open")
     async def opened(request: Request):

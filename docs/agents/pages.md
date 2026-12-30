@@ -2,25 +2,22 @@
 
 ## Web routes (the server and the route table)
 
-The HTTP server is `mtg_collector/cli/crack_pack_server.py` — a single-file threaded stdlib `http.server` with manual path dispatch in `do_GET`/`do_POST`/`do_PUT`/`do_DELETE`. SSE is used for long-running ingest processing. No framework.
+**The only listener is an ASGI app** (`mtg_collector/asgi_app.py`: FastAPI, served by uvicorn).
+`run()` in `mtg_collector/cli/crack_pack_server.py` (`mtg crack-pack-server`) builds it and binds it
+on the primary port (TLS when `--https`) and the optional `MTGC_HTTP_PORT` one. Its tenant
+middleware resolves a `TenantId` — in single-tenant mode always the one configured tenant — and
+binds it in a contextvar; `TenantId` can only be minted by a resolver, and a route's connection
+(`native_reply.tenant_opener`) raises outside a request. Routes are in `mtg_collector/routes/`, a
+module a family: plain functions of `(get_conn, ...)` returning a `Json`, and `create_router`,
+which reads the request and calls them. Query strings are read with `parse_qs`, so a bad parameter
+is a 400 with an error body, not FastAPI's 422. SSE is used for long-running ingest processing.
+FastAPI's `/docs`, `/redoc` and `/openapi.json` are off.
 
-**The only listener is an ASGI app** (`mtg_collector/asgi_app.py`: FastAPI, served by uvicorn;
-multi-tenancy N3, a strangler). `run()` builds it and binds it on the primary port (TLS when
-`--https`) and the optional `MTGC_HTTP_PORT` one. Its tenant middleware (`mtg_collector/tenancy/context.py`)
-resolves a `TenantId` — in single-tenant mode always the one configured tenant — and binds it in a
-contextvar; `TenantId` can only be minted by a resolver. A catch-all route hands every request to
-the legacy adapter, which runs `CrackPackHandler` unchanged (in its own thread, with the context
-copied) and relays the raw HTTP it writes, SSE included. `CrackPackHandler._get_conn()` raises
-outside a request. Routes move to native FastAPI handlers family by family; docs/OpenAPI routes
-stay off until the adapter no longer needs every path. The stdlib `ThreadingHTTPServer` is no
-longer a listener; it survives only for tests that drive the handler on a bare socket
-(`tests/legacy_handler.py` binds the tenant they lack).
-
-**HTML pages are dispatched from a table, not the `elif` chain.**
-`mtg_collector/cli/page_routes.py` holds `PAGE_ROUTES`, and `do_GET` routes every page
-through `match_page_route`, so the table *is* the routing rather than a description of it.
-API endpoints stay in the chain — nobody navigates to one, and their dispatch carries
-per-route parsing the table has no shape for.
+**HTML pages are dispatched from a table.**
+`mtg_collector/cli/page_routes.py` holds `PAGE_ROUTES`, and `mtg_collector/routes/pages.py` serves
+every page through `match_page_route`, so the table *is* the routing rather than a description of it.
+Its router is included last: it also serves `/static/*` and answers 404 to any path left over.
+API endpoints are not in the table — nobody navigates to one, and their parsing has no shape there.
 
 Adding a page means adding a `PageRoute`, and that is deliberately the only way:
 `tests/ui/test_nav_reachability.py` reads the same tuple and demands a **visible** anchor

@@ -1,7 +1,7 @@
 """HTTP response semantics: cache policy, validators, gzip, ranges (de-dai).
 
 Two halves.  The first drives the pure decisions in ``mtg_collector.http_cache``
-directly.  The second binds a real ``CrackPackHandler`` on port 0 and speaks
+directly.  The second serves the app on port 0 and speaks
 HTTP to it, because the defect this replaces was not in any decision -- each
 call site's Cache-Control string was individually defensible -- it was in what
 actually went out on the wire.  Tier 1: no container, no network, no fixed port.
@@ -14,15 +14,11 @@ The acceptance criteria for de-dai are each a test here:
   * a page changed on disk is served changed on the next request, no restart
 """
 
-import contextlib
 import gzip
 import http.client
-import threading
-from functools import partial
 
 import pytest
 
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.http_cache import (
     CACHE_API,
     CACHE_DOCUMENT,
@@ -33,7 +29,7 @@ from mtg_collector.http_cache import (
     negotiate_gzip,
     parse_range,
 )
-from tests.legacy_handler import BoundCrackPackHandler
+from tests.live_server import serving
 
 # Comfortably over GZIP_MIN_BYTES and compressible, so "was it gzipped" is a
 # question about negotiation rather than about the size threshold.
@@ -126,25 +122,14 @@ def test_any_range_of_an_empty_representation_is_416():
 
 @pytest.fixture
 def server(tmp_path):
-    """A real handler on a real socket, serving ``tmp_path`` as its static dir.
+    """The app on a real socket, serving ``tmp_path`` as its static dir.
 
-    ``generator`` and ``db_path`` are unused by every path exercised here, so
+    ``db_path`` is unused by every path exercised here, so
     nothing needs a database: this stays in the no-container tier.
     """
     (tmp_path / "index.html").write_text(PAGE)
-    handler = partial(BoundCrackPackHandler, None, tmp_path, str(tmp_path / "nodb.sqlite"))
-    httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield httpd
-    finally:
-        stopper = threading.Thread(target=httpd.shutdown, daemon=True)
-        stopper.start()
-        stopper.join(timeout=5)
-        with contextlib.suppress(Exception):
-            httpd.server_close()
-        thread.join(timeout=5)
+    with serving(tmp_path, tmp_path / "nodb.sqlite") as server:
+        yield server
 
 
 def _get(server, path="/", headers=None):
@@ -152,7 +137,7 @@ def _get(server, path="/", headers=None):
     try:
         conn.request("GET", path, headers=headers or {})
         resp = conn.getresponse()
-        return resp.status, dict(resp.getheaders()), resp.read()
+        return resp.status, resp.headers, resp.read()
     finally:
         conn.close()
 

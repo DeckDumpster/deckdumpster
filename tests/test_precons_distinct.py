@@ -10,22 +10,8 @@ import sqlite3
 
 import pytest
 
-from tests.legacy_handler import bare_handler
-
-
-
-def _make_handler(db_path: str):
-    """Minimal CrackPackHandler wired to an on-disk database."""
-
-    handler = bare_handler()
-    handler.db_path = db_path
-    handler._responses = []
-
-    def fake_send_json(obj, status=200):
-        handler._responses.append((status, obj))
-
-    handler._send_json = fake_send_json
-    return handler
+from mtg_collector.routes import precons
+from tests.direct_call import answer
 
 
 @pytest.fixture()
@@ -34,9 +20,8 @@ def fixture_db(fixture_copy):
     return str(fixture_copy)
 
 
-def _call_precons_decks(handler, set_code: str, kind: str = "jumpstart") -> list:
-    handler._api_precons_decks({"set_code": [set_code], "kind": [kind]})
-    status, body = handler._responses[-1]
+def _call_precons_decks(db_path, set_code: str, kind: str = "jumpstart") -> list:
+    status, body = answer(db_path, precons.precons_decks, {"set_code": [set_code], "kind": [kind]})
     assert status == 200, f"Expected 200, got {status}: {body}"
     return body
 
@@ -47,21 +32,18 @@ def _call_precons_decks(handler, set_code: str, kind: str = "jumpstart") -> list
 
 class TestAngelsJ25:
     def test_two_variations_returned(self, fixture_db):
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "j25")
+        groups = _call_precons_decks(fixture_db, "j25")
         angels = next(g for g in groups if g["base_name"] == "Angels")
         assert len(angels["variations"]) == 2
 
     def test_both_variations_have_non_empty_distinct(self, fixture_db):
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "j25")
+        groups = _call_precons_decks(fixture_db, "j25")
         angels = next(g for g in groups if g["base_name"] == "Angels")
         for v in angels["variations"]:
             assert v.get("distinct"), f"{v['name']} has empty distinct list"
 
     def test_angels_1_distinct_cards(self, fixture_db):
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "j25")
+        groups = _call_precons_decks(fixture_db, "j25")
         angels = next(g for g in groups if g["base_name"] == "Angels")
         v1 = next(v for v in angels["variations"] if v["variation"] == 1)
         assert set(v1["distinct"]) == {
@@ -69,8 +51,7 @@ class TestAngelsJ25:
         }
 
     def test_angels_2_distinct_cards(self, fixture_db):
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "j25")
+        groups = _call_precons_decks(fixture_db, "j25")
         angels = next(g for g in groups if g["base_name"] == "Angels")
         v2 = next(v for v in angels["variations"] if v["variation"] == 2)
         assert set(v2["distinct"]) == {
@@ -78,8 +59,7 @@ class TestAngelsJ25:
         }
 
     def test_distinct_lists_are_disjoint(self, fixture_db):
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "j25")
+        groups = _call_precons_decks(fixture_db, "j25")
         angels = next(g for g in groups if g["base_name"] == "Angels")
         v1_set = set(angels["variations"][0]["distinct"])
         v2_set = set(angels["variations"][1]["distinct"])
@@ -87,8 +67,7 @@ class TestAngelsJ25:
 
     def test_deck_data_not_leaked(self, fixture_db):
         """_deck_data temp key must not appear in the response."""
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "j25")
+        groups = _call_precons_decks(fixture_db, "j25")
         for g in groups:
             for v in g["variations"]:
                 assert "_deck_data" not in v
@@ -101,8 +80,7 @@ class TestAngelsJ25:
 
 class TestArmedJ25:
     def _armed_variations(self, fixture_db):
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "j25")
+        groups = _call_precons_decks(fixture_db, "j25")
         return next(g for g in groups if g["base_name"] == "Armed")["variations"]
 
     def test_four_variations_returned(self, fixture_db):
@@ -172,8 +150,7 @@ class TestArmedJ25:
                     counts[name] = counts.get(name, 0) + e.get("count", 1)
             var_cards.append(counts)
 
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "j25")
+        groups = _call_precons_decks(fixture_db, "j25")
         armed = next(g for g in groups if g["base_name"] == "Armed")
 
         for i, v in enumerate(armed["variations"]):
@@ -198,8 +175,7 @@ class TestArmedJ25:
 class TestLandCountDifference:
     def test_drowned_island_count_in_distinct(self, fixture_db):
         """Drowned (j25) variations differ by one Island; counts must show."""
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "j25")
+        groups = _call_precons_decks(fixture_db, "j25")
         drowned = next(g for g in groups if g["base_name"] == "Drowned")
         assert len(drowned["variations"]) == 2
 
@@ -277,8 +253,7 @@ class TestSyntheticCountOnlyDifference:
         return db_path
 
     def test_distinct_non_empty_for_count_only_diff(self, count_only_db):
-        handler = _make_handler(count_only_db)
-        groups = _call_precons_decks(handler, "tst")
+        groups = _call_precons_decks(count_only_db, "tst")
         burn = next(g for g in groups if g["base_name"] == "Burn")
         v1 = next(v for v in burn["variations"] if v["variation"] == 1)
         v2 = next(v for v in burn["variations"] if v["variation"] == 2)
@@ -286,8 +261,7 @@ class TestSyntheticCountOnlyDifference:
         assert v2["distinct"], "Variation 2 should have non-empty distinct list"
 
     def test_mountain_count_shown_in_label(self, count_only_db):
-        handler = _make_handler(count_only_db)
-        groups = _call_precons_decks(handler, "tst")
+        groups = _call_precons_decks(count_only_db, "tst")
         burn = next(g for g in groups if g["base_name"] == "Burn")
         v1 = next(v for v in burn["variations"] if v["variation"] == 1)
         v2 = next(v for v in burn["variations"] if v["variation"] == 2)
@@ -302,8 +276,7 @@ class TestSyntheticCountOnlyDifference:
 
     def test_bolt_not_in_distinct(self, count_only_db):
         """Lightning Bolt is identical in both variations — must not be in distinct."""
-        handler = _make_handler(count_only_db)
-        groups = _call_precons_decks(handler, "tst")
+        groups = _call_precons_decks(count_only_db, "tst")
         burn = next(g for g in groups if g["base_name"] == "Burn")
         for v in burn["variations"]:
             assert not any("Bolt" in label for label in v["distinct"]), (
@@ -317,8 +290,7 @@ class TestSyntheticCountOnlyDifference:
 
 class TestFdnSingleVariation:
     def test_single_variation_has_no_distinct_key(self, fixture_db):
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "fdn")
+        groups = _call_precons_decks(fixture_db, "fdn")
         cats = next(g for g in groups if g["base_name"] == "Cats")
         assert len(cats["variations"]) == 1
         assert "distinct" not in cats["variations"][0], (
@@ -326,8 +298,7 @@ class TestFdnSingleVariation:
         )
 
     def test_fdn_no_groups_have_distinct_key(self, fixture_db):
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "fdn")
+        groups = _call_precons_decks(fixture_db, "fdn")
         for g in groups:
             for v in g["variations"]:
                 assert "distinct" not in v, (
@@ -341,8 +312,7 @@ class TestFdnSingleVariation:
 
 class TestPayloadShape:
     def test_distinct_contains_only_strings(self, fixture_db):
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "j25")
+        groups = _call_precons_decks(fixture_db, "j25")
         for g in groups:
             for v in g["variations"]:
                 for item in v.get("distinct", []):
@@ -351,8 +321,7 @@ class TestPayloadShape:
                     )
 
     def test_no_printing_objects_in_distinct(self, fixture_db):
-        handler = _make_handler(fixture_db)
-        groups = _call_precons_decks(handler, "j25")
+        groups = _call_precons_decks(fixture_db, "j25")
         for g in groups:
             for v in g["variations"]:
                 for item in v.get("distinct", []):

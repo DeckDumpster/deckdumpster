@@ -16,8 +16,9 @@ from pathlib import Path
 import pytest
 
 from mtg_collector.db.schema import init_db
+from mtg_collector.routes import collection
 from mtg_collector.utils import CONDITIONS
-from tests.legacy_handler import bare_handler
+from tests.direct_call import answer
 
 NOW = "2025-01-01T00:00:00.000Z"
 
@@ -51,15 +52,9 @@ def db_path():
 def _add(db_path, **payload):
     """POST /api/collection, returning (status, body)."""
 
-    handler = bare_handler()
-    handler.db_path = db_path
-    responses = []
-    handler._send_json = lambda obj, status=200: responses.append((status, obj))
-
     body = {"printing_id": "print-1", "finish": "nonfoil", "source": "binder"}
     body.update(payload)
-    handler._api_collection_add(body)
-    return responses[-1]
+    return answer(db_path, collection.collection_add, body)
 
 
 def _copies(db_path):
@@ -143,13 +138,7 @@ class TestTheMinusStepGivesTheBatchSlotBack:
         return row[0]
 
     def _delete(self, db_path, entry_id):
-
-        handler = bare_handler()
-        handler.db_path = db_path
-        responses = []
-        handler._send_json = lambda obj, status=200: responses.append((status, obj))
-        handler._api_collection_delete(entry_id)
-        return responses[-1]
+        return answer(db_path, collection.collection_delete, entry_id)
 
     def test_deleting_a_filed_copy_decrements_its_batch(self, db_path):
         _, first = _add(db_path, batch=self._spec())
