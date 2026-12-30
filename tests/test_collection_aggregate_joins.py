@@ -186,7 +186,7 @@ def _joined_tables(sql):
 
 @pytest.mark.parametrize("params,absent", [
     ({}, {"cards", "sets", "orders", "deck_cards", "decks", "binders"}),
-    ({"q": "is:unowned"}, {"cards", "sets", "orders"}),
+    ({"q": "is:unowned"}, {"cards", "sets", "orders", "deck_cards", "decks", "binders"}),
     ({"q": "r:rare"}, {"cards", "sets", "orders", "deck_cards", "decks", "binders"}),
 ])
 def test_an_aggregate_body_omits_the_joins_it_reads_nothing_from(joined_db, params, absent):
@@ -211,6 +211,19 @@ def test_a_join_the_where_or_another_join_reads_is_kept(joined_db, query, table)
     assert aggregates, "no count or totals statement ran"
     for sql in aggregates:
         assert table in _joined_tables(sql), sql
+
+
+@pytest.mark.parametrize("query,needed", [
+    ("is:unowned", set()),
+    ("t:instant is:unowned", {"cards"}),
+    ("r:rare is:unowned", set()),
+])
+def test_an_unowned_count_joins_only_what_the_search_needs_whatever_the_sort(joined_db, query, needed):
+    for sort in ("name", "price", "date_added"):
+        _, statements = _call(joined_db, limit=1, q=query, sort=sort)
+        count, = _aggregate_statements(statements)
+        assert _joined_tables(count) == needed | {"collection"}, count
+        assert "card_name" not in count, "the sort's column is in the count"
 
 
 def test_expand_copies_keeps_the_deck_cards_join(joined_db):

@@ -282,8 +282,11 @@ class TestHolderAndStatusSorts:
     )
     def test_the_holders_are_reached_by_seeks(self, catalog_db, sort, params):
         _, rec = _run_collection(catalog_db, sort=sort, **params)
-        sql, sql_params = _page_query(rec)
-        plan = _plan(rec, sql, sql_params)
+        # An is:unowned page reads its holders in the statement that fills it.
+        plan = [
+            step for sql, p in list(rec.statements) if "holder_" in sql
+            for step in _plan(rec, sql, p)
+        ]
         rec.really_close()
 
         scanned = [

@@ -610,7 +610,7 @@ class TestRowsWithNoCopy:
         joins are never reached for a row with no copy.  A LEFT-JOIN step here
         means the whole result is being priced again.
         """
-        _, rec, statements = _recorded(mixed_db, q="is:unowned", limit=1)
+        _, rec, statements = _recorded(mixed_db, cards="tst:1,tst:5", limit=1)
         sums = [(sql, p) for sql, p in statements if "SUM(qty * price)" in sql]
         assert len(sums) == 1, f"expected one totals statement, got {len(sums)}"
         sql, sql_params = sums[0]

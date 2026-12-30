@@ -147,7 +147,7 @@ def _make_v51_db():
             set_code TEXT NOT NULL REFERENCES sets(set_code),
             collector_number TEXT, rarity TEXT, promo INTEGER DEFAULT 0, artist TEXT,
             image_uri TEXT, frame_effects TEXT, border_color TEXT, full_art INTEGER DEFAULT 0,
-            promo_types TEXT, finishes TEXT, raw_json TEXT
+            promo_types TEXT, finishes TEXT, raw_json TEXT, flavor_name TEXT
         );
         CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, order_number TEXT,
             source TEXT, seller_name TEXT, order_date TEXT, subtotal REAL, shipping REAL,
