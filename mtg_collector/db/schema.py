@@ -5,7 +5,7 @@ import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
 
-SCHEMA_VERSION = 72
+SCHEMA_VERSION = 73
 
 
 class SchemaIntegrityError(Exception):
@@ -740,6 +740,10 @@ CREATE INDEX IF NOT EXISTS idx_cards_name ON cards(name);
 -- denormalising while still grouping by p.printing_id alone measured 2.4 s.
 CREATE INDEX IF NOT EXISTS idx_printings_card_name ON printings(card_name, printing_id);
 
+-- A bare-word search matches flavor names too; few printings have one.
+CREATE INDEX IF NOT EXISTS idx_printings_flavor_name
+    ON printings(flavor_name, printing_id) WHERE flavor_name IS NOT NULL;
+
 -- A set in binder order, in one index scan.
 --
 -- The binder grid is `WHERE set_code = ? ORDER BY number_sortable`, closed on
@@ -1416,6 +1420,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v70_to_v71(conn)
         if current < 72:
             _migrate_v71_to_v72(conn)
+        if current < 73:
+            _migrate_v72_to_v73(conn)
 
     # Record schema version
     conn.execute(
@@ -3602,6 +3608,20 @@ def _migrate_v68_to_v69(conn: sqlite3.Connection):
             recorded_at TEXT NOT NULL
         );
     """)
+
+
+def _migrate_v72_to_v73(conn: sqlite3.Connection):
+    """Index the flavor names, so a name search need not read every printing.
+    A tenant file holds no printings: the catalogue gets the index when a writer
+    next opens it."""
+    from mtg_collector.db.connection import shared_is_attached
+
+    if shared_is_attached(conn):
+        return
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_printings_flavor_name"
+        " ON printings(flavor_name, printing_id) WHERE flavor_name IS NOT NULL"
+    )
 
 
 def _migrate_v71_to_v72(conn: sqlite3.Connection):
