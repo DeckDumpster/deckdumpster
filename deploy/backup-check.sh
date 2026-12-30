@@ -88,14 +88,30 @@ ENDPOINT_ARGS=()
 # grace window, then push the detail. Only if there is a monitor to trip: an
 # unarmed channel changes what this failure can NOTIFY, never whether it is a
 # failure, so the exit status belongs to the verdict alone.
+#
+# A bad replica or tenant does not end the run: bad() records it and the check
+# carries on, so one broken tenant cannot hide another. stale() reports every one
+# recorded, plus its own reason if it has one, in one alert. The journal gets the
+# detail; the alert gets the short form, because alert.sh keeps only the last 900
+# characters.
+BAD_DETAIL=()
+BAD_SHORT=()
+bad() {
+    BAD_SHORT+=("$1: $2")
+    BAD_DETAIL+=("$3")
+}
+
 stale() {
-    local reason="$1"
-    echo "backup-check: STALE — ${reason}" >&2
+    local reason
+    [ "$#" -eq 0 ] || { BAD_DETAIL+=("$1"); BAD_SHORT+=("$1"); }
+    for reason in "${BAD_DETAIL[@]}"; do
+        echo "backup-check: STALE — ${reason}" >&2
+    done
     if [ -n "$PING" ]; then
         curl -fsS -m 10 "${PING}/fail" >/dev/null 2>&1 || true
     fi
     "${SCRIPT_DIR}/alert.sh" "MTGC backup STALE (${INSTANCE})" \
-        "S3 freshness check failed: ${reason}" || true
+        "S3 freshness check failed: $(printf '%s; ' "${BAD_SHORT[@]}")" || true
     exit 1
 }
 
@@ -171,19 +187,36 @@ age_hours_of() {
     echo $(( ( now_epoch - epoch ) / 3600 ))
 }
 
-# --- Litestream: per replica, a snapshot exists and the replica is caught up --
+# --- Litestream: per replica, it can be restored and it is caught up ----------
 #
-# Snapshots are level 0009 (litestream's SnapshotLevel). Litestream does not cut
-# a snapshot of a database that has not changed, so a quiet database's snapshot
-# is legitimately old: its age measures how quiet the database is, not whether
-# the backup is current (sp-x7ptdn). Currency is replication lag instead: the
-# replica's newest TXID (any level) against the local database's, which
-# litestream records in .<db>-litestream/ltx/<level>/<min>-<max>.ltx beside it.
-# A replica may trail by what was written within the lag window and no more.
+# A restore needs a snapshot (level 0009, litestream's SnapshotLevel) or, without
+# one, every transaction from the first. Litestream takes snapshots on a daily
+# schedule, so a new account has none until the next, and its files from
+# transaction 1 restore it. Files of any level count and may overlap; only a
+# transaction in no file is a gap.
+#
+# Litestream does not cut a snapshot of a database that has not changed, so a
+# quiet database's snapshot is legitimately old: its age measures how quiet the
+# database is, not whether the backup is current (sp-x7ptdn). Currency is
+# replication lag instead: the replica's newest TXID (any level) against the
+# local database's, which litestream records in
+# .<db>-litestream/ltx/<level>/<min>-<max>.ltx beside it. A replica may trail by
+# what was written within the lag window and no more.
 LAG_WINDOW_MINUTES="${MTGC_BACKUP_LAG_WINDOW_MINUTES:-60}"
+written_recently() {
+    [ -n "$(find "$@" -maxdepth 0 -mmin "-${LAG_WINDOW_MINUTES}" 2>/dev/null)" ]
+}
+# The newest "<txid> <file>" litestream records for a local database, if any.
+local_position() {
+    local ls_dir
+    ls_dir="$(dirname "$1")/.$(basename "$1")-litestream"
+    ls -1 "${ls_dir}"/ltx/*/*.ltx 2>/dev/null | sed -E 's|.*/[0-9a-f]+-([0-9a-f]+)\.ltx$|\1 &|' | sort | tail -n1 || true
+}
 LTX_NOTE=""
+NTENANTS=0
+declare -A HAS_REPLICA=()
 if [ -n "$LTX" ]; then
-    # replica <TAB> has-snapshot (1/0) <TAB> newest txid on the replica
+    # replica <TAB> restorable (1/0) <TAB> newest txid on the replica
     TENANTS="$(printf '%s\n' "$LTX" | awk -F'\t' '
         {
             key = $3
@@ -193,36 +226,50 @@ if [ -n "$LTX" ]; then
             file = substr(key, RSTART + 6)
             if (!match(file, /^[0-9a-f]+-[0-9a-f]+\.ltx$/)) next
             split(substr(file, 1, length(file) - 4), r, "-")
-            seen[tenant] = 1
-            if (level == "0009") snap[tenant] = 1
-            if (!(tenant in maxtx) || r[2] > maxtx[tenant]) maxtx[tenant] = r[2]
+            print tenant "\t" r[1] "\t" r[2] "\t" level
+        }' | sort | awk -F'\t' '
+        function num(hex,    i, n) {
+            for (i = 1; i <= length(hex); i++) n = n * 16 + index("0123456789abcdef", substr(hex, i, 1)) - 1
+            return n
         }
-        END { for (t in seen) printf "%s\t%d\t%s\n", t, (t in snap) ? 1 : 0, maxtx[t] }
+        # Sorted by replica, then by first txid: "run" is the last txid reached
+        # from 1 without a gap.
+        {
+            if (!($1 in maxtx)) { run[$1] = 0; maxtx[$1] = $3 }
+            if ($4 == "0009") snap[$1] = 1
+            if (num($2) <= run[$1] + 1 && num($3) > run[$1]) run[$1] = num($3)
+            if ($3 > maxtx[$1]) maxtx[$1] = $3
+        }
+        END { for (t in maxtx) printf "%s\t%d\t%s\n", t, ((t in snap) || run[t] == num(maxtx[t])) ? 1 : 0, maxtx[t] }
     ' | sort)"
     [ -n "$TENANTS" ] || stale "litestream objects under s3://${BUCKET}/${PREFIX} match no tenant/level layout"
-    NTENANTS=0
-    while IFS=$'\t' read -r T_NAME T_HASSNAP T_REMOTE_TX; do
+    while IFS=$'\t' read -r T_NAME T_RESTORABLE T_REMOTE_TX; do
         NTENANTS=$(( NTENANTS + 1 ))
-        if [ "$T_HASSNAP" != "1" ]; then
-            stale "litestream replica ${T_NAME} has no snapshot — it cannot be restored"
-        fi
         REL="${T_NAME#*/litestream/}"
+        HAS_REPLICA["$REL"]=1
+        T_SHORT="${REL#tenants/}"
+        T_SHORT="${T_SHORT%.sqlite}"
+        if [ "$T_RESTORABLE" != "1" ]; then
+            bad "$T_SHORT" "cannot restore" "litestream replica ${T_NAME} has no snapshot and no unbroken run of files from transaction 1 to ${T_REMOTE_TX} — it cannot be restored"
+        fi
         case "$REL" in
             registry|collection) LOCAL_DB="${HOME_DIR}/${REL}.sqlite" ;;
             tenants/*.sqlite)    LOCAL_DB="${HOME_DIR}/${REL}" ;;
-            *) stale "litestream replica ${T_NAME} names no known local database" ;;
+            *)
+                bad "$T_SHORT" "unknown database" "litestream replica ${T_NAME} names no known local database"
+                continue ;;
         esac
-        LS_DIR="$(dirname "$LOCAL_DB")/.$(basename "$LOCAL_DB")-litestream"
-        LOCAL_LAST="$(ls -1 "${LS_DIR}"/ltx/*/*.ltx 2>/dev/null | sed -E 's|.*/[0-9a-f]+-([0-9a-f]+)\.ltx$|\1 &|' | sort | tail -n1 || true)"
-        [ -n "$LOCAL_LAST" ] || stale "litestream replica ${T_NAME}: no local position under ${LS_DIR} — lag cannot be measured"
+        LOCAL_LAST="$(local_position "$LOCAL_DB")"
+        if [ -z "$LOCAL_LAST" ]; then
+            bad "$T_SHORT" "no local position" "litestream replica ${T_NAME}: no local position under $(dirname "$LOCAL_DB")/.$(basename "$LOCAL_DB")-litestream — lag cannot be measured"
+            continue
+        fi
         read -r LOCAL_TX LOCAL_FILE <<<"$LOCAL_LAST"
-        if [[ "$LOCAL_TX" > "$T_REMOTE_TX" ]]; then
-            if [ -z "$(find "$LOCAL_FILE" -mmin "-${LAG_WINDOW_MINUTES}" 2>/dev/null)" ]; then
-                stale "litestream replica ${T_NAME} is behind: replica txid ${T_REMOTE_TX}, local ${LOCAL_TX}, and the local write is older than ${LAG_WINDOW_MINUTES}m"
-            fi
+        if [[ "$LOCAL_TX" > "$T_REMOTE_TX" ]] && ! written_recently "$LOCAL_FILE"; then
+            bad "$T_SHORT" "behind" "litestream replica ${T_NAME} is behind: replica txid ${T_REMOTE_TX}, local ${LOCAL_TX}, and the local write is older than ${LAG_WINDOW_MINUTES}m"
         fi
     done <<<"$TENANTS"
-    LTX_NOTE="${NTENANTS} litestream replica(s) have a snapshot and are at the local txid (lag window ${LAG_WINDOW_MINUTES}m)"
+    LTX_NOTE="${NTENANTS} litestream replica(s) are restorable and at the local txid (lag window ${LAG_WINDOW_MINUTES}m)"
 fi
 
 # --- Tenant images: every file old enough to have been synced is in S3 -------
@@ -234,6 +281,25 @@ TF_NOTE=""
 if [ -n "$HOME_DIR" ] && [ -f "${HOME_DIR}/registry.sqlite" ]; then
     TF_IDS="$(bash -c '. "$1/litestream-lib.sh"; mtgc_ls_tenant_ids "$2"' _ "$SCRIPT_DIR" "${HOME_DIR}/registry.sqlite")" \
         || stale "cannot read the tenant list from ${HOME_DIR}/registry.sqlite"
+    # A tenant with no replica files at all is in no listing, so only the
+    # registry can name it. Its local write is litestream's position, or the
+    # database itself (and its WAL) where litestream has recorded none. An
+    # instance with no litestream objects does not replicate and is not asked.
+    if [ -n "$LTX" ]; then
+        while IFS= read -r TF_ID; do
+            [ -n "$TF_ID" ] || continue
+            REL="tenants/${TF_ID}.sqlite"
+            LOCAL_DB="${HOME_DIR}/${REL}"
+            [ -f "$LOCAL_DB" ] && [ -z "${HAS_REPLICA[$REL]:-}" ] || continue
+            LOCAL_LAST="$(local_position "$LOCAL_DB")"
+            if [ -n "$LOCAL_LAST" ]; then
+                written_recently "${LOCAL_LAST#* }" && continue
+            else
+                written_recently "$LOCAL_DB" "${LOCAL_DB}-wal" && continue
+            fi
+            bad "$TF_ID" "no replica" "tenant ${TF_ID} has no litestream replica files under s3://${BUCKET}/${PREFIX}litestream/${REL}, and its local write is older than ${LAG_WINDOW_MINUTES}m"
+        done <<<"$TF_IDS"
+    fi
     declare -A TF_SIZE_OF=()
     while IFS=$'\t' read -r _ TF_OSIZE TF_OKEY; do
         [ -z "$TF_OKEY" ] || TF_SIZE_OF["$TF_OKEY"]="$TF_OSIZE"
@@ -258,7 +324,7 @@ if [ -n "$HOME_DIR" ] && [ -f "${HOME_DIR}/registry.sqlite" ]; then
             fi
         done < <(find "$TF_DIR" -type f -mmin "+$(( MAX_AGE_HOURS * 60 ))" -print0 | sort -z)
         if [ "$TF_BAD" -gt 0 ]; then
-            stale "tenant ${TF_ID}: ${TF_BAD} file(s) older than ${MAX_AGE_HOURS}h are missing from s3://${BUCKET}/${PREFIX}tenant-files/${TF_ID}/ or differ in size; first: ${TF_FIRST}"
+            bad "$TF_ID" "files missing" "tenant ${TF_ID}: ${TF_BAD} file(s) older than ${MAX_AGE_HOURS}h are missing from s3://${BUCKET}/${PREFIX}tenant-files/${TF_ID}/ or differ in size; first: ${TF_FIRST}"
         fi
     done <<<"$TF_IDS"
     TF_NOTE="${NTF_TENANTS} tenant(s), ${NTF_FILES} tenant file(s) in S3"
@@ -269,6 +335,7 @@ if [ -z "$LISTING" ]; then
     if [ -z "$LTX" ] && [ -z "$TFILES" ]; then
         stale "s3://${BUCKET}/${PREFIX} contains NO objects — this instance is not backed up"
     fi
+    [ "${#BAD_DETAIL[@]}" -eq 0 ] || stale
     echo "backup-check: OK — ${LTX_NOTE}; no tarballs under the prefix"
     if [ -n "$PING" ]; then
         curl -fsS -m 10 "$PING" >/dev/null 2>&1 \
@@ -315,6 +382,8 @@ else
 fi
 
 # --- Fresh: ping the monitor ------------------------------------------------
+
+[ "${#BAD_DETAIL[@]}" -eq 0 ] || stale
 
 echo "backup-check: OK — ${NEWEST_KEY} is ${AGE_HOURS}h old (<= ${MAX_AGE_HOURS}h), ${SIZE_NOTE}${LTX_NOTE:+; ${LTX_NOTE}}"
 if [ -z "$PING" ]; then
