@@ -7,6 +7,7 @@ _get_conn() path in default (single-DB) and shared-DB modes.
 To run: uv run pytest tests/test_attach_shared.py -v
 """
 
+import io
 import os
 import sqlite3
 import tempfile
@@ -1076,6 +1077,23 @@ def test_order_receive_error_does_not_lock_db(single_db_path):
         assert handler._responses == []
 
         _assert_writes_still_work(single_db_path, "after_order_receive_error")
+
+
+def test_order_receive_refuses_a_body_that_is_not_json(single_db_path):
+    """One 400, and the order's cards are still ordered."""
+    cid = _seed_order(single_db_path, ordered_card=True)
+    handler = _make_handler(single_db_path)
+    handler.headers = {"Content-Length": "1"}
+    handler.rfile = io.BytesIO(b"{")
+
+    with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
+        handler._api_order_receive(1)
+
+    assert handler._responses == [(400, {"error": "Invalid JSON"})]
+    conn = sqlite3.connect(single_db_path)
+    status = conn.execute("SELECT status FROM collection WHERE id = ?", (cid,)).fetchone()[0]
+    conn.close()
+    assert status == "ordered"
 
 
 def _install_abort_trigger(db_path, name, event, table):

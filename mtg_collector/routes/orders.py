@@ -184,18 +184,15 @@ def create_router(db_path: str) -> APIRouter:
 
     @router.post("/api/orders/{order_id:int}/receive")
     async def receive(request: Request, order_id: int):
-        # The body is optional. One that is not JSON is answered 400, after the
-        # whole order has been received, as the old handler did.
+        # The body is optional.
         raw = await request.body()
-        refusal = None
         data = None
         if raw:
             try:
                 data = json.loads(raw)
             except json.JSONDecodeError:
-                refusal = Json({"error": "Invalid JSON"}, 400)
-        result = await run_in_threadpool(order_receive, get_conn, order_id, data)
-        return respond(request, refusal or result)
+                return respond(request, Json({"error": "Invalid JSON"}, 400))
+        return respond(request, await run_in_threadpool(order_receive, get_conn, order_id, data))
 
     @router.post("/api/order/parse")
     async def parse(request: Request):

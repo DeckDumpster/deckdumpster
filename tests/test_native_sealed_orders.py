@@ -141,9 +141,8 @@ def test_orders(client):
     refused(client.delete(url), 409,
             f"order {order_id} has 2 copies still ordered; receive or delete them first")
     assert ok(client.post(f"{url}/receive", json={"card_ids": [added]})) == {"received": 1}
-    # A body that is not JSON is refused only after the rest has been received.
     refused(client.post(f"{url}/receive", content="{"), 400, "Invalid JSON")
-    assert ok(client.post(f"{url}/receive")) == {"received": 0}
+    assert ok(client.post(f"{url}/receive")) == {"received": 1}
     assert ok(client.delete(url)) == {"deleted": order_id}
     refused(client.delete(url), 404, "order not found")
 
