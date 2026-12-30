@@ -46,6 +46,10 @@ NAV_EXEMPT = {
         "the first-login page: each account is sent to it once, and it is never "
         "shown again, so there is nothing for a menu to open"
     ),
+    "/friends": (
+        "linked only while the site shares (MTGC_SHARING, off unless set, and only "
+        "with accounts); tests/test_friends.py walks the links while it is on"
+    ),
     "/search-help": (
         "contextual reference, opened from the ? button beside the collection "
         "search bar. It documents a syntax you only care about while typing a "
@@ -108,6 +112,7 @@ PARAMETRIZED_SAMPLES = {
     "/deck-groups/": "/deck-groups/1",
     "/sets/": "/sets/fdn",
     "/card/": "/card/fdn/1",
+    "/invite/": "/invite/abc",
     "/batches/": "/batches/1",
     "/orders/": "/orders/1",
     "/cubes/": "/cubes/1",

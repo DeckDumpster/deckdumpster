@@ -374,6 +374,8 @@ def test_the_tarball_carries_the_registry_and_every_tenant(rig, tmp_path):
     """sp-5sq7wk: the 03:00 backup omitted every multi-tenant database."""
     t1, t2 = "01J0000000000000000000000A", "01J0000000000000000000000B"
     _make_db(rig.volume / "registry.sqlite", 10)
+    # Friends' permissions are left out: the members listed below are all of them.
+    _make_db(rig.volume / "sharing.sqlite", 40)
     (rig.volume / "tenants").mkdir()
     _make_db(rig.volume / "tenants" / f"{t1}.sqlite", 20)
     _make_db(rig.volume / "tenants" / f"{t2}.sqlite", 30)

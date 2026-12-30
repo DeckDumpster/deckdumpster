@@ -28,6 +28,7 @@ PAGES = tuple(r.path for r in PAGE_ROUTES)
 
 def _urls(ids):
     return {
+        "/invite/": "/invite/abc",
         "/deck-builder/": f"/deck-builder/{ids['deck']}",
         "/decks/": f"/decks/{ids['deck']}",
         "/deck-groups/": f"/deck-groups/{ids['group']}",

@@ -132,6 +132,11 @@
 <section class="spec" data-part="checks"><h2>Checks rail <span class="badge badge-accent">builder template</span></h2>
 <p class="why">Live checks beside a list being built: quotas filled, curve, legality. Violet while in progress, green when met, red when over. On a phone it collapses to one status line above the list. (Figures here are illustrative.)</p>
 <div class="stage" style="max-width:360px"><div class="checks" id="checks"></div></div></section>
+<section class="spec" data-part="switch"><h2>Switch and dot</h2>
+<p class="why">A switch turns one thing on or off, and takes effect at once. A dot says something is waiting behind a link or a tab.</p>
+<div class="stage"><button type="button" class="switch" role="switch" aria-checked="true" aria-label="On" onclick="this.ariaChecked = this.ariaChecked !== 'true'"></button>
+  <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Off" onclick="this.ariaChecked = this.ariaChecked !== 'true'"></button>
+  <span>Friends<i class="dot" role="img" aria-label="New requests"></i></span></div></section>
 <section class="spec" data-part="empty"><h2>Empty state and toast</h2>
 <p class="why">An empty state says what's missing and offers the one action that fills it. A toast confirms an action and offers Undo, so most actions don't need a confirmation dialog.</p>
 <div class="stage grid2">

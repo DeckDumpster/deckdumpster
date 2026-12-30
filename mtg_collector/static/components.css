@@ -155,6 +155,13 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 @media (max-width: 599px) { .deckhead .art img { width: 64px; } }
 @media (max-width: 599px) { .phead h1 { font-size: var(--text-lg); white-space: normal; overflow-wrap: anywhere; } .phead .actions .btn:not(.btn-icon) { display: none; } }
 
+/* A mark that something waits: on the Friends links, ☰ and a tab. */
+.dot { display: inline-block; width: 8px; height: 8px; margin-left: var(--space-1); border-radius: var(--radius-pill); background: var(--accent); vertical-align: middle; }
+.site .menu { position: relative; }
+.site .menu .dot { position: absolute; top: var(--space-2); right: var(--space-2); margin: 0; }
+/* With Friends the bar has one link more, and folds into ☰ sooner. */
+@media (max-width: 1139px) { .site[data-friends] nav { display: none; } .site[data-friends] .menu { display: inline-flex; } .site[data-friends] .section { display: inline; } }
+
 /* ── Toolbar ─────────────────────────────────────────────── */
 .toolbar { position: sticky; top: 52px; z-index: 10; display: flex; gap: var(--space-2); align-items: center;
   padding: var(--space-2) var(--space-4); background: var(--bg); border-bottom: 1px solid var(--border); }
@@ -310,6 +317,13 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .chip[disabled] { opacity: .4; cursor: default; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; padding: 0; }
 @media (max-width: 599px) { .chips { flex-wrap: wrap; overflow: visible; } }
+
+/* ── Switch: a button with role="switch" and aria-checked ── */
+.switch { position: relative; flex: none; width: 48px; height: var(--tap); padding: 0; border: 0; background: none; cursor: pointer; }
+.switch::before { content: ""; position: absolute; top: calc(50% - 14px); left: 0; width: 48px; height: 28px; border-radius: var(--radius-pill); background: var(--surface-2); border: 1px solid var(--text-muted); }
+.switch::after { content: ""; position: absolute; top: calc(50% - 9px); left: 5px; width: 18px; height: 18px; border-radius: var(--radius-pill); background: var(--text-muted); }
+.switch[aria-checked="true"]::before { background: var(--accent); border-color: transparent; }
+.switch[aria-checked="true"]::after { left: 25px; background: var(--accent-ink); }
 
 /* ── Stepper: − n + ──────────────────────────────────────── */
 .stepper { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
