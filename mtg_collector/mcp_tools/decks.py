@@ -58,7 +58,7 @@ def _get_deck(tenant: _Tenant, args: dict) -> dict:
 
 
 def _create_deck(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import DeckCreateRefused, create_deck
+    from mtg_collector.routes.decks import DeckCreateRefused, create_deck
 
     with tenant.transaction() as conn:
         try:

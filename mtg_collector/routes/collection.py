@@ -11,15 +11,10 @@ status codes and error bodies are unchanged.
 from __future__ import annotations
 
 import contextlib
-import gzip
 import json
-from dataclasses import dataclass
-from typing import Any
-from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import Response
 
 from mtg_collector.cli.crack_pack_server import (
     _CK_PRICE_SQL,
@@ -37,21 +32,8 @@ from mtg_collector.cli.crack_pack_server import (
     _parse_page_params,
 )
 from mtg_collector.db import page_cursor
-from mtg_collector.http_cache import (
-    CACHE_API,
-    compute_etag,
-    etag_matches,
-    negotiate_gzip,
-)
+from mtg_collector.native_reply import Json, params, respond, tenant_opener
 from mtg_collector.services.value import collection_summary
-from mtg_collector.tenancy.connection import tenant_connection
-
-
-@dataclass(frozen=True)
-class Json:
-    obj: Any
-    status: int = 200
-
 
 # A grouped row counts several copies, so a placement is the row's only when
 # every copy it counts has it. Rows are not split per deck: a deck column in
@@ -1395,30 +1377,6 @@ def collection_bulk_delete(get_conn, data: dict):
 
 # ===== Native routes =====
 
-def _params(request: Request) -> dict:
-    return parse_qs(request.scope["query_string"].decode("latin-1"))
-
-
-def _respond(request: Request, result: Json) -> Response:
-    """CrackPackHandler._send_json for an ASGI request: same policy, same headers."""
-    body = json.dumps(result.obj).encode()
-    content_type = "application/json"
-    encoding = None
-    if negotiate_gzip(request.headers.get("accept-encoding"), content_type, len(body)):
-        encoding = "gzip"
-    etag = compute_etag(body, encoding=encoding) if result.status == 200 else None
-    headers = {"Cache-Control": CACHE_API, "Vary": "Accept-Encoding"}
-    if etag:
-        headers["ETag"] = etag
-        if etag_matches(request.headers.get("if-none-match"), etag):
-            return Response(status_code=304, headers=headers)
-    if encoding:
-        body = gzip.compress(body)
-        headers["Content-Encoding"] = encoding
-    return Response(body, status_code=result.status, media_type=content_type,
-                    headers=headers)
-
-
 async def _body(request: Request):
     """The JSON body, or a Json 400 when it is not JSON."""
     try:
@@ -1430,76 +1388,73 @@ async def _body(request: Request):
 def create_router(db_path: str) -> APIRouter:
     router = APIRouter()
 
-    def get_conn():
-        from mtg_collector.cli import crack_pack_server as cps
-
-        return tenant_connection(db_path, cps._shared_db_path)
+    get_conn = tenant_opener(db_path)
 
     # sync handlers run in the threadpool, with the request's context copied,
     # so the tenant binding and the blocking sqlite calls both hold.
     @router.get("/api/collection/{cid:int}/history")
     def history(request: Request, cid: int):
-        return _respond(request, collection_history(get_conn, cid))
+        return respond(request, collection_history(get_conn, cid))
 
     @router.get("/api/collection/copies")
     def copies(request: Request):
-        return _respond(request, collection_copies(get_conn, _params(request)))
+        return respond(request, collection_copies(get_conn, params(request)))
 
     @router.get("/api/collection/growth")
     def growth(request: Request):
-        return _respond(request, collection_growth(get_conn, _params(request)))
+        return respond(request, collection_growth(get_conn, params(request)))
 
     @router.get("/api/collection/summary")
     def summary(request: Request):
         with contextlib.closing(get_conn()) as conn:
-            return _respond(request, Json(collection_summary(conn)))
+            return respond(request, Json(collection_summary(conn)))
 
     @router.get("/api/collection")
     def listing(request: Request):
-        return _respond(request, collection_list(get_conn, _params(request)))
+        return respond(request, collection_list(get_conn, params(request)))
 
     # Legacy alias for /api/collection (24fc389): the same function, so both
     # routes take the same params and cannot drift.
     @router.get("/api/search")
     def search_alias(request: Request):
-        return _respond(request, collection_list(get_conn, _params(request)))
+        return respond(request, collection_list(get_conn, params(request)))
 
     @router.post("/api/collection/{cid:int}/receive")
     def receive(request: Request, cid: int):
-        return _respond(request, collection_receive(get_conn, cid))
+        return respond(request, collection_receive(get_conn, cid))
 
     @router.post("/api/collection")
     async def add(request: Request):
         data = await _body(request)
         if isinstance(data, Json):
-            return _respond(request, data)
-        return _respond(request, await run_in_threadpool(collection_add, get_conn, data))
+            return respond(request, data)
+        return respond(request, await run_in_threadpool(collection_add, get_conn, data))
 
     @router.post("/api/collection/bulk-delete")
     async def bulk_delete(request: Request):
         data = await _body(request)
         if isinstance(data, Json):
-            return _respond(request, data)
-        return _respond(request, await run_in_threadpool(collection_bulk_delete, get_conn, data))
+            return respond(request, data)
+        return respond(request, await run_in_threadpool(collection_bulk_delete, get_conn, data))
 
     @router.post("/api/collection/{entry_id:int}/dispose")
     async def dispose(request: Request, entry_id: int):
         data = await _body(request)
         if isinstance(data, Json):
-            return _respond(request, data)
-        return _respond(request, await run_in_threadpool(collection_dispose, get_conn, entry_id, data))
+            return respond(request, data)
+        return respond(request, await run_in_threadpool(collection_dispose, get_conn, entry_id, data))
 
     @router.put("/api/collection/{entry_id:int}")
     async def update(request: Request, entry_id: int):
         data = await _body(request)
         if isinstance(data, Json):
-            return _respond(request, data)
-        return _respond(request, await run_in_threadpool(collection_update, get_conn, entry_id, data))
+            return respond(request, data)
+        return respond(request, await run_in_threadpool(collection_update, get_conn, entry_id, data))
 
     @router.delete("/api/collection/{entry_id:int}")
     def delete(request: Request, entry_id: int):
-        if _params(request).get("confirm", [""])[0] != "true":
-            return _respond(request, Json({"error": "Must pass ?confirm=true"}, 400))
-        return _respond(request, collection_delete(get_conn, entry_id))
+        if params(request).get("confirm", [""])[0] != "true":
+            return respond(request, Json({"error": "Must pass ?confirm=true"}, 400))
+        return respond(request, collection_delete(get_conn, entry_id))
 
     return router
