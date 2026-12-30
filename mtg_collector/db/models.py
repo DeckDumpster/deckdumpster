@@ -23,6 +23,7 @@ from mtg_collector.db.enrich import (
     enrich_joins,
 )
 from mtg_collector.db.natural_sort import natural_key, sort_by_name
+from mtg_collector.db.schema import refresh_printing_prices
 from mtg_collector.db.value import value_sql
 from mtg_collector.utils import now_iso, parse_json_array, to_json_array
 
@@ -713,6 +714,7 @@ class PrintingRepository:
                 p.oracle_id,
             ),
         )
+        refresh_printing_prices(self.conn, p.printing_id)
 
     def get(self, printing_id: str) -> Optional[Printing]:
         """Get a printing by printing_id."""

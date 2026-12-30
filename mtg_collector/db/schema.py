@@ -4,8 +4,14 @@ import re
 import sqlite3
 
 from mtg_collector.db.collector_number import number_sortable
+from mtg_collector.db.enrich import (
+    CK_PRICE_SQL,
+    PRINTING_IS_FOIL,
+    TCG_PRICE_SQL,
+    enrich_price_joins,
+)
 
-SCHEMA_VERSION = 73
+SCHEMA_VERSION = 74
 
 
 class SchemaIntegrityError(Exception):
@@ -570,6 +576,10 @@ CREATE TABLE IF NOT EXISTS printings (
     -- See mtg_collector/db/collector_number.py for the encoding, and
     -- idx_printings_set_sortable below for why the column has to exist.
     number_sortable INTEGER,
+    -- What the printing is priced at with no copy behind it, so that a price
+    -- order can be read off an index.  Kept by refresh_printing_prices().
+    price_tcg REAL,
+    price_ck REAL,
     UNIQUE(set_code, collector_number)
 );
 
@@ -763,6 +773,22 @@ CREATE INDEX IF NOT EXISTS idx_printings_flavor_name
 -- scans an index backwards when every ORDER BY term inverts together.
 CREATE INDEX IF NOT EXISTS idx_printings_set_sortable
     ON printings(set_code, number_sortable, printing_id);
+
+-- One index for each order a broad search for unowned cards is read in
+-- (routes/collection.py), so that a page stops at its last row.
+CREATE INDEX IF NOT EXISTS idx_printings_price_tcg ON printings(price_tcg, card_name, printing_id);
+CREATE INDEX IF NOT EXISTS idx_printings_price_ck ON printings(price_ck, card_name, printing_id);
+CREATE INDEX IF NOT EXISTS idx_printings_set_name ON printings(set_code, card_name, printing_id);
+CREATE INDEX IF NOT EXISTS idx_printings_rarity_name ON printings(
+    (CASE rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END),
+    card_name, printing_id);
+CREATE INDEX IF NOT EXISTS idx_printings_number_name
+    ON printings(CAST(collector_number AS INTEGER), card_name, printing_id);
+-- The + is what keeps these to that walk, which writes it too: without it a
+-- filter such as mv=3 takes them, and reads the catalogue for an owned page.
+CREATE INDEX IF NOT EXISTS idx_cards_cmc ON cards((+cmc), name);
+CREATE INDEX IF NOT EXISTS idx_cards_type ON cards((+type_line), name);
+CREATE INDEX IF NOT EXISTS idx_cards_color ON cards((+color_identity), name);
 
 -- Full-text search on cards (external content mode — no data duplication)
 CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
@@ -1192,6 +1218,29 @@ def refresh_latest_prices(conn: sqlite3.Connection) -> int:
 
     Call this after inserting new price data.  Returns the number of rows written.
     """
+    written = _fill_latest_prices(conn)
+    refresh_printing_prices(conn)
+    return written
+
+
+def refresh_printing_prices(conn: sqlite3.Connection, printing_id: str | None = None) -> None:
+    """Resync printings.price_tcg and price_ck from latest_prices.
+
+    For every printing, or the one named.  They are what a row with no copy
+    shows, by the same joins that show it.
+    """
+    one = "" if printing_id is None else " WHERE p.printing_id = ?"
+    conn.execute(
+        "UPDATE printings SET price_tcg = new.tcg, price_ck = new.ck FROM ("
+        f"SELECT p.printing_id, {TCG_PRICE_SQL} AS tcg, {CK_PRICE_SQL} AS ck FROM printings p "
+        f"{' '.join(enrich_price_joins(PRINTING_IS_FOIL))}{one}) AS new "
+        "WHERE printings.printing_id = new.printing_id "
+        "AND (printings.price_tcg IS NOT new.tcg OR printings.price_ck IS NOT new.ck)",
+        () if printing_id is None else (printing_id,),
+    )
+
+
+def _fill_latest_prices(conn: sqlite3.Connection) -> int:
     conn.execute("DELETE FROM latest_prices")
     cursor = conn.execute(
         "INSERT INTO latest_prices (set_code, collector_number, source, price_type, price, observed_at) "
@@ -1422,6 +1471,8 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
             _migrate_v71_to_v72(conn)
         if current < 73:
             _migrate_v72_to_v73(conn)
+        if current < 74:
+            _migrate_v73_to_v74(conn)
 
     # Record schema version
     conn.execute(
@@ -2315,7 +2366,7 @@ def _migrate_v21_to_v22(conn: sqlite3.Connection):
     # Populate from existing price data
     has_prices = conn.execute("SELECT 1 FROM prices LIMIT 1").fetchone()
     if has_prices:
-        refresh_latest_prices(conn)
+        _fill_latest_prices(conn)
     conn.commit()
 
 
@@ -3622,6 +3673,26 @@ def _migrate_v72_to_v73(conn: sqlite3.Connection):
         "CREATE INDEX IF NOT EXISTS idx_printings_flavor_name"
         " ON printings(flavor_name, printing_id) WHERE flavor_name IS NOT NULL"
     )
+
+
+def _migrate_v73_to_v74(conn: sqlite3.Connection):
+    """Give each printing its price and each order of unowned cards its index.
+    A tenant file holds no printings, as in v73."""
+    from mtg_collector.db.connection import shared_is_attached
+
+    if shared_is_attached(conn):
+        return
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(printings)")}
+    for column in ("price_tcg", "price_ck"):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE printings ADD COLUMN {column} REAL")
+    if conn.execute("SELECT 1 FROM latest_prices LIMIT 1").fetchone():
+        refresh_printing_prices(conn)
+    start = SCHEMA_SQL.index("CREATE INDEX IF NOT EXISTS idx_printings_price_tcg")
+    end = SCHEMA_SQL.index("-- Full-text search on cards")
+    for statement in SCHEMA_SQL[start:end].split(";"):
+        if statement.strip():
+            conn.execute(statement)
 
 
 def _migrate_v71_to_v72(conn: sqlite3.Connection):
