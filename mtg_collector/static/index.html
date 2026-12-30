@@ -113,6 +113,7 @@
       <section class="sec"><h2>Settings</h2><div class="prefs">
         <div class="row"><span>Card images</span><div class="seg" role="group" aria-label="Card images" id="image-display"><button type="button" data-v="crop" aria-pressed="false">Crop</button><button type="button" data-v="contain" aria-pressed="false">Whole card</button></div></div>
         <div class="row"><span>Prices from</span><div class="seg" role="group" aria-label="Prices from" id="price-sources"><button type="button" data-v="tcg" aria-pressed="false">TCGplayer</button><button type="button" data-v="ck" aria-pressed="false">Card Kingdom</button></div></div>
+        <div class="row"><span>Include cards I don't own</span><div class="seg" role="group" aria-label="Include cards I don't own" id="include-unowned"><button type="button" data-v="0" aria-pressed="false">Off</button><button type="button" data-v="1" aria-pressed="false">On</button></div></div>
         <span class="muted note">Saved to your account.</span>
       </div></section>
     </div>
@@ -279,6 +280,9 @@ async function showReading() {
 function press(settings) {
   for (const b of $('image-display').children) b.setAttribute('aria-pressed', String(b.dataset.v === settings.image_display));
   const sources = (settings.price_sources || '').split(',');
+  // Off until the person turns it on.
+  const unowned = settings.include_unowned === '1' ? '1' : '0';
+  for (const b of $('include-unowned').children) b.setAttribute('aria-pressed', String(b.dataset.v === unowned));
   for (const b of $('price-sources').children) b.setAttribute('aria-pressed', String(sources.includes(b.dataset.v)));
 }
 
@@ -297,6 +301,13 @@ $('image-display').addEventListener('click', async e => {
   if (!b) return;
   for (const x of $('image-display').children) x.setAttribute('aria-pressed', String(x === b));
   await save({ image_display: b.dataset.v });
+});
+
+$('include-unowned').addEventListener('click', async e => {
+  const b = e.target.closest('[data-v]');
+  if (!b) return;
+  for (const x of $('include-unowned').children) x.setAttribute('aria-pressed', String(x === b));
+  await save({ include_unowned: b.dataset.v });
 });
 
 // Each source toggles by itself; the list is saved in the order the buttons stand.

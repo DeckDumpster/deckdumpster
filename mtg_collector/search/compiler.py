@@ -47,7 +47,7 @@ class CompiledQuery:
         "where_sql", "params", "needs_fts", "order_by", "order_dir",
         "needs_deck_join", "needs_price_join", "needs_wishlist_join",
         "has_status_filter", "include_unowned", "tz",
-        "requires_unowned", "card_where_sql", "card_params", "narrows",
+        "requires_unowned", "card_where_sql", "card_params", "narrows", "about_cards",
     )
 
     def __init__(self, tz: str | None = None):
@@ -66,6 +66,7 @@ class CompiledQuery:
         self.card_where_sql: str = ""
         self.card_params: list = []
         self.narrows: bool = False
+        self.about_cards: bool = False
 
 
 class CompileError(Exception):
@@ -87,12 +88,18 @@ def compile_query(ast: ASTNode, tz: str | None = None) -> CompiledQuery:
     sql, params = _compile_node(ast, result)
     result.where_sql = sql
     result.params = params
+    result.about_cards = not _COPY_ALIAS.search(sql)
     _describe_conjuncts(ast, result)
     return result
 
 
 #: Any table alias but ``card``: a clause naming none of these is about the card.
 _NOT_CARD_ALIAS = re.compile(r"(?<![\w.])(?:p|c|s|d|b|bx|o|dc|cu|hc|_wl|_lp)\.")
+
+
+#: A clause naming none of these says nothing about a copy, so a card nobody owns
+#: can match it. ``price:`` is not one: its alias stands for the card's price.
+_COPY_ALIAS = re.compile(r"(?<![\w.])(?:c|dc|d|b|bx|o|cu|hc)\.")
 
 
 def _conjuncts(node: ASTNode):
@@ -845,6 +852,9 @@ def _compile_is_flag(val: str, ctx: CompiledQuery | None = None) -> tuple[str, l
         if ctx:
             ctx.needs_wishlist_join = True
         return "_wl.id IS NOT NULL", []
+    if lower == "owned":
+        # COALESCE so that -is:owned is true of a row with no copy.
+        return "COALESCE(c.status, '') IN ('owned', 'ordered')", []
     if lower == "unowned":
         if ctx:
             ctx.include_unowned = True
