@@ -6,6 +6,8 @@ definition that leaves the old tag in place leaves the tiers on a stale image, s
 """
 
 import hashlib
+import os
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -84,3 +86,30 @@ def test_the_image_builds_what_the_run_no_longer_installs():
     assert "deploy/ocr_model.py" in text and "python deploy/ocr_model.py" in text
     assert "playwright install --with-deps chromium-headless-shell" in text
     assert "UV_NO_SYNC=1" in text
+
+
+def test_the_weekly_update_command_leaves_every_tag_at_the_new_lock(tmp_path):
+    """`.spira/upgrade.toml`'s command, run with a `uv` that only rewrites the lock."""
+    from tests.subprocess_run import run
+
+    scripts = ["deploy/test-image.sh", "deploy/store-lib.sh", "deploy/upgrade-packages.sh"]
+    for name in [*INPUTS, *scripts, ".spira/testenv.toml"]:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO_ROOT / name, tmp_path / name)
+    uv = tmp_path / "bin" / "uv"
+    uv.parent.mkdir()
+    uv.write_text('#!/bin/sh\n[ "$*" = "lock --upgrade" ] && echo upgraded >> uv.lock\n')
+    uv.chmod(0o755)
+
+    command = tomllib.loads((REPO_ROOT / ".spira" / "upgrade.toml").read_text())["packages"]
+    env = {**os.environ, "PATH": f"{uv.parent}{os.pathsep}{os.environ['PATH']}"}
+    run(["sh", "-c", command], cwd=tmp_path, env=env, check=True)
+
+    ref = run(
+        ["bash", "deploy/test-image.sh", "--ref"],
+        cwd=tmp_path, capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    assert ref != f"{REGISTRY_REPO}:{_input_hash()}"
+    config = tomllib.loads((tmp_path / ".spira" / "testenv.toml").read_text())
+    assert [config["tier"]["lint"]["image"], config["tier"]["unit"]["image"],
+            config["shots"]["image"]] == [ref] * 3
