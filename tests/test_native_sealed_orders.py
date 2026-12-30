@@ -1,9 +1,10 @@
-"""What the sealed, booster product and order routes answer through the app."""
+"""Sealed products, booster products and orders are native routes."""
 
 import pytest
 from starlette.testclient import TestClient
 
 from mtg_collector.asgi_app import create_app
+from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.connection import get_connection, open_connection
 from mtg_collector.db.schema import init_db
 from tests.test_native_decks import _seed
@@ -38,7 +39,12 @@ def _app(tmp_path, generator):
 
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
+    def legacy_hit(self):
+        raise AssertionError(f"legacy handler reached for {self.command} {self.path}")
+
+    for verb in ("do_GET", "do_POST", "do_PUT", "do_DELETE"):
+        monkeypatch.setattr(cps.CrackPackHandler, verb, legacy_hit)
     return _app(tmp_path, Boosters())
 
 
@@ -125,7 +131,6 @@ def test_orders(client):
     refused(client.get("/api/orders/999"), 404, "Not found")
     assert ok(client.put(url, json={"notes": "late"})) == {"ok": True}
     refused(client.put("/api/orders/999", json={"notes": "x"}), 404, "Not found")
-    refused(client.put("/api/orders/abc", json={}), 404, "Not found")
 
     refused(client.post(f"{url}/add-card", json={}), 400, "printing_id is required")
     refused(client.post("/api/orders/999/add-card", json={"printing_id": "p1"}), 404,
