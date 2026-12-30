@@ -109,7 +109,8 @@ def _post(port, path, body, headers):
 
 def test_origin_marks_tenant_responses_uncacheable_and_identity_keyed(origin, jwks):
     ha = {access.HEADER: jwks.token(A_EMAIL)}
-    for path in ("/api/binders", "/api/collection?q=", "/collection"):
+    # /welcome is the page a new account is served; /collection leads there until then.
+    for path in ("/api/binders", "/api/collection?q=", "/welcome"):
         status, _, r = _get(origin, path, ha)
         assert status == 200, path
         assert r.getheader("Cache-Control") == "private, no-store", path
