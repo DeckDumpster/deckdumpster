@@ -83,7 +83,10 @@ TOOLS = (
         "get_value_history",
         "The collection's recorded value day by day, owned and ordered copies: parallel "
         "dates, counts, tcg_values and ck_values, and earliest, the first acquisition "
-        "date. range limits it to the last that many days; 0 or absent is all of it.",
+        "date. range limits it to the last that many days; 0 or absent is all of it. "
+        "The record is written nightly: written_at is when (null if never, and then "
+        "there are no points), and behind is true when the collection, the prices or "
+        "the day have moved since.",
         _object({"range": {"type": "integer", "minimum": 0, "maximum": 36500}}),
         _get_value_history),
     ToolSpec(

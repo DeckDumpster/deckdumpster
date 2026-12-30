@@ -75,6 +75,7 @@
     <div>
       <div class="lbl" id="series-label" hidden>Card Kingdom retail</div>
       <div class="spark" id="spark"></div>
+      <span class="muted note" id="series-age" hidden></span>
     </div>
   </section>
   <div class="counts" id="counts"></div>
@@ -160,11 +161,14 @@ async function showValue(settings, summary) {
   // A change of "Prices from" has asked again since; that read draws the line.
   if (mine !== historyReads) return;
   lineNote('');
-  if (!history.dates.length) return;
+  const age = history.behind ? valueHistoryAge(history) : '';
+  if (!history.dates.length) return lineNote(age);
+  $('series-age').textContent = age;
+  $('series-age').hidden = !age;
 
   const dates = [...history.dates];
   const vals = [...(ck ? history.ck_values : history.tcg_values)];
-  if (!ck) {
+  if (!ck && !history.behind) {
     // Today's value is the last point. The history's days are UTC, and may stop before today.
     const today = new Date().toISOString().slice(0, 10);
     if (dates.at(-1) < today) dates.push(today);
@@ -183,6 +187,7 @@ function lineNote(text) {
   delete spark.dataset.vals;
   spark.innerHTML = text && `<span class="muted">${text}</span>`;
   $('change').hidden = true;
+  $('series-age').hidden = true;
 }
 
 // One series, one line: no legend. A pointer, or a finger, reads any day.

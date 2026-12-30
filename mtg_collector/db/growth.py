@@ -12,25 +12,16 @@ Two routes to the same numbers:
 The materialized table exists for the **unfiltered** series only.  A filter
 changes which collection rows are summed, and there is no way to materialize one
 table per possible filter, so a filtered request must go the computed route.
-Nothing about that is a fallback: `_api_collection_growth` branches on whether a
+Nothing about that is a fallback: `collection_growth` branches on whether a
 query was supplied, and the two branches are separate code paths, not one path
 retrying the other.
 
-``rebuild_history()`` is the bridge: it runs the computed route unfiltered over
-full history and stores the result.  Two callers, for the two ways the stored
-series goes out of date:
-
-  * the price fetch (`mtg data fetch-prices`, i.e. the ``mtgc-prices`` timer) —
-    new observations change what the series is worth on the days it covers, and
-    the day axis has advanced;
-  * the endpoint itself, on the request that first finds the table stale —
-    otherwise a single card added to the collection would leave the chart on the
-    slow route until the next 06:00 timer run, which for this app is most of the
-    time.
-
-Staleness is decided by ``history_is_current()`` against three recorded facts,
-never by a heuristic: the collection revision (see ``collection_rev``), the id of
-the last price import, and the last day the stored series covers.
+The table has one writer, the lake's valuation (`lake/valuation.py`, the
+``mtgc-value`` unit).  Nothing here or in a request writes it.  A request reads
+what is stored and says when it was written and whether it is behind, which
+``history_is_current()`` decides from three recorded facts, never a heuristic:
+the collection revision (see ``collection_rev``), the id of the last price
+import, and the last day the stored series covers.
 """
 
 import datetime as _dt
@@ -43,7 +34,7 @@ import sqlite3
 UNFILTERED_WHERE = "c.status IN ('owned', 'ordered')"
 
 #: Staging tables compute_series() builds.  Dropped before and after each run:
-#: the endpoint gets a fresh connection per request, but the price timer reuses
+#: the endpoint gets a fresh connection per request, but a command may reuse
 #: the process-wide cached connection, where a leftover would collide.
 _TEMP_TABLES = ("pop_t", "keys_t", "carry_t", "grp_iv_t", "price_iv_t", "seg_t")
 
@@ -415,53 +406,23 @@ def history_is_current(conn: sqlite3.Connection) -> bool:
     return meta["through_d"] == end_date(meta["earliest"])
 
 
-def rebuild_history(conn: sqlite3.Connection) -> int:
-    """Recompute and store the unfiltered full-history series.
-
-    Returns the number of days stored.  Stamps the collection revision and price
-    import the build saw, which is what `history_is_current()` later checks.
-
-    The stamps are read *before* the series so a collection edit that lands
-    mid-build is recorded as not-yet-included and invalidates on the next read,
-    rather than being stamped as included and silently missing.
-    """
-    from mtg_collector.utils import now_iso
-
-    rev = collection_rev(conn)
-    log_id = price_log_id(conn)
-
-    earliest, rows = series_rows(conn, where_sql=UNFILTERED_WHERE, params=[])
-    through_d = end_date(earliest) if earliest is not None else None
-
-    conn.execute("DELETE FROM collection_value_history")
-    conn.executemany(
-        "INSERT INTO collection_value_history (d, n, tcg_cents, ck_cents)"
-        " VALUES (?, ?, ?, ?)",
-        rows,
-    )
-    conn.execute("DELETE FROM collection_value_history_meta")
-    conn.execute(
-        "INSERT INTO collection_value_history_meta"
-        " (id, built_at, collection_rev, price_log_id, earliest, through_d)"
-        " VALUES (1, ?, ?, ?, ?, ?)",
-        (now_iso(), rev, log_id, earliest, through_d),
-    )
-    conn.commit()
-    return len(rows)
-
-
 def read_history(conn: sqlite3.Connection, range_days: int = 0) -> dict:
     """Serve the unfiltered series from the materialized table — O(days).
 
-    Only valid when `history_is_current()`; the caller rebuilds first otherwise.
-    A window is a slice: every point is absolute and the series is cumulative, so
-    a windowed response is bit-identical to the tail of the full one.
+    Never computes: a series that is behind is served as stored.  `written_at`
+    is when it was stored (None when it never was) and `behind` whether
+    something has moved since.  A window is a slice: every point is absolute and
+    the series is cumulative, so a windowed response is bit-identical to the
+    tail of the full one.
     """
     meta = conn.execute(
-        "SELECT earliest, through_d FROM collection_value_history_meta WHERE id = 1"
+        "SELECT built_at, earliest, through_d FROM collection_value_history_meta WHERE id = 1"
     ).fetchone()
+    if meta is None:
+        return {**EMPTY_SERIES, "written_at": None, "behind": True}
+    age = {"written_at": meta["built_at"], "behind": not history_is_current(conn)}
     if meta["earliest"] is None:
-        return dict(EMPTY_SERIES)
+        return {**EMPTY_SERIES, **age}
 
     start_d = window_start(meta["earliest"], meta["through_d"], range_days)
     rows = conn.execute(
@@ -469,7 +430,8 @@ def read_history(conn: sqlite3.Connection, range_days: int = 0) -> dict:
         " WHERE d >= ? ORDER BY d",
         (start_d,),
     ).fetchall()
-    return payload(
+    series = payload(
         meta["earliest"],
         [(r["d"], r["n"], r["tcg_cents"], r["ck_cents"]) for r in rows],
     )
+    return {**series, **age}

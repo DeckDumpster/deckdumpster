@@ -33,6 +33,7 @@ from pathlib import Path
 
 from tests import s3_minio
 from tests.container_store import podman_argv
+from tests.stored_series import container_script
 
 HEADER = "Cf-Access-Jwt-Assertion"
 JWKS_PORT = 18099
@@ -208,6 +209,9 @@ class TwoTenantStack:
             cols = line.split()
             if len(cols) >= 2 and cols[0] in ("alice", "bobby"):
                 self.ids[cols[0]] = cols[1]
+        # No lake runs here: alice's value history is written as its valuation would.
+        self._run("run", "--rm", "-v", f"{self.volume}:/data:Z", "--entrypoint", "python3", self.image,
+                  "-c", container_script(f"/data/tenants/{self.ids['alice']}.sqlite"))
         # `setup --demo` ran single-tenant, so its source photos sit under `single/`; legacy-migrate
         # moves the database, not the bucket. Alice is that data, so she holds its photos.
         for key in self.keys("tenant-files/single/source/"):

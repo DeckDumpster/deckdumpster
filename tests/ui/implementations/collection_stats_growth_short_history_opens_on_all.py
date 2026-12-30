@@ -6,6 +6,7 @@ default 3-month range, then verifies the chart opens on ALL rather than leaving
 a greyed-out pill selected, and still renders the real series.
 """
 
+from tests.stored_series import container_script
 
 # As collection_stats_growth_chart_renders, but compressed to 20 days with
 # prices every 2nd day.
@@ -51,6 +52,7 @@ sh.commit()
 def steps(harness):
     # 20 days of history: shorter than every finite range pill.
     harness.db_exec(_SEED)
+    harness.db_exec(container_script())
 
     harness.navigate("/collection")
     harness.wait_for_visible("#vtbody .trow", timeout=15_000)
