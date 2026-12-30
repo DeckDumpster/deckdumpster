@@ -3817,7 +3817,7 @@ def _migrate_v51_to_v52(conn: sqlite3.Connection):
 
     NULL means "use the printing's default finish rule at acquire time"
     (nonfoil when available, else the single available finish).  A non-NULL
-    value pins the finish explicitly — used by _api_precons_import when
+    value pins the finish explicitly — used by precons_import when
     MTGJSON reports isFoil=true so a card with both finishes is acquired as
     foil rather than nonfoil.
     """
