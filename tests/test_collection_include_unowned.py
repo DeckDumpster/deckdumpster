@@ -131,6 +131,8 @@ def test_paging_holds_the_one_order(db, sort, order, first):
     _turn(db, "1")
     query = {**PAGE, "q": "card", "sort": sort, "order": order, "owned_first": first}
     whole = _rows(db, **query)
+    # Counted without the rows in hand.
+    assert _call(db, {**query, "limit": 3})["total"] == len(whole)
 
     flags = [r["owned"] for r in whole]
     if first:
@@ -144,6 +146,16 @@ def test_paging_holds_the_one_order(db, sort, order, first):
     assert list(map(_ident, by_offset)) == list(map(_ident, whole))
     walked, _ = _walk(db, 3, **query)
     assert list(map(_ident, walked)) == list(map(_ident, whole))
+
+
+@pytest.mark.parametrize("extra", [{}, {"expand": "copies"}], ids=["grouped", "copies"])
+@pytest.mark.parametrize("q", ["t:instant", "r:rare", "s:bbb", "c:r or r:common", "price>=1", "is:wanted"])
+def test_the_total_is_the_number_of_rows(db, q, extra):
+    _turn(db, "1")
+    _sql(db, "INSERT INTO wishlist (oracle_id, added_at) VALUES ('o1', '2025-01-01'), ('o1', '2025-01-02')")
+    query = {**PAGE, **extra, "q": q}
+    whole = _rows(db, **query)
+    assert whole and _call(db, {**query, "limit": 1})["total"] == len(whole)
 
 
 def test_owned_first_needs_the_setting(db):

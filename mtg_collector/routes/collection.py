@@ -564,6 +564,8 @@ def collection_list(get_conn, params: dict):
             joins.extend(_ENRICH_PRICE_JOINS)
         return "\n                ".join(joins)
 
+    # Counts the printings alone, where the rows can be counted that way.
+    printings_count_sql = None
     if card_pairs or include_unowned or mixed:
         # LEFT JOIN template: shared-link cards, is:unowned queries, and a
         # search that includes unowned cards by the person's setting. The last
@@ -608,10 +610,11 @@ def collection_list(get_conn, params: dict):
         def _body(
             joins: str, *, copies_only: bool = False, agg_select: str = "",
             index_hint: str = "", group_by: str = _group_by("p.card_name", *key_cols),
-            prefilter: str = "", drive: str = "",
+            prefilter: str = "", drive: str = "", no_copies: bool = False,
         ) -> str:
             """drive: "printings" keeps printings the outer loop, so that an
-            index of theirs gives the order; "cards" and "copies" start there."""
+            index of theirs gives the order; "cards" and "copies" start there.
+            no_copies: `collection` is not read at all."""
             collection_join = "JOIN" if copies_only else "LEFT JOIN"
             # Under the setting a sold or lost copy is no copy, and the sums are
             # of what is owned.
@@ -628,6 +631,8 @@ def collection_list(get_conn, params: dict):
                 card_join = ""
             elif drive == "copies":
                 source = f"collection c CROSS JOIN printings p ON p.printing_id = c.printing_id{held}"
+                on_copy = ""
+            if no_copies:
                 on_copy = ""
             return f"""
             FROM {source}
@@ -661,13 +666,23 @@ def collection_list(get_conn, params: dict):
         # A clause about the card is tried once a card when the cards drive.
         count_from_cards = bool(prefilter) and not card_pairs
         count_params = [] if count_from_cards else prefilter_params
-        count_body_sql = _body(
-            _build_extra_joins(enrich="none"),
-            agg_select=_COUNT_SELECT,
-            group_by=one_row,
-            prefilter="" if count_from_cards else prefilter,
-            drive="cards" if count_from_cards else "",
-        )
+        count_shape = {
+            "agg_select": _COUNT_SELECT,
+            "prefilter": "" if count_from_cards else prefilter,
+            "drive": "cards" if count_from_cards else "",
+        }
+        count_body_sql = _body(_build_extra_joins(enrich="none"), group_by=one_row, **count_shape)
+        # Grouping every match to count it costs most of a broad search. A
+        # printing nobody holds is one row, so where no clause reads a copy
+        # (a `price:` one does, by its finish) the rows are the printings, plus
+        # what the held copies add to theirs. A wishlist can match a printing
+        # twice, so it is counted by the grouping.
+        if mixed and not needs_wishlist_join and not _OF_A_COPY.search(
+            where_sql + _build_extra_joins(enrich="none")
+        ):
+            printings_count_sql = "SELECT COUNT(*) " + _body(
+                _build_extra_joins(enrich="none"), group_by="", no_copies=True, **count_shape,
+            )
         # The sums range over copies, and this is the one template whose
         # rows need not have one: a card you do not own is a row here with
         # qty 0, so it adds 0 to total_qty and 0 to total_value whatever it
@@ -898,11 +913,30 @@ def collection_list(get_conn, params: dict):
 
     key_select = ", " + ", ".join(f"{e} AS _k{i}" for i, e in enumerate(key_exprs))
 
+    # Under the setting a result can hold both, and says how many rows are owned.
+    counts_owned = preferred and template == "unowned"
+
+    @functools.cache
+    def _copy_figures():
+        """(rows, qty, value, printings) over the result rows that have a copy.
+        For the LEFT-JOIN template, whose totals body ranges over copies."""
+        owned_rows = "COUNT(*)" if counts_owned else "0"
+        printings = "COUNT(DISTINCT printing_id)" if printings_count_sql else "0"
+        return conn.execute(
+            f"SELECT {owned_rows}, COALESCE(SUM(qty), 0), COALESCE(SUM(qty * price), 0), {printings}"
+            f" FROM (SELECT p.printing_id, {agg_select_sql} {totals_body_sql})",
+            sql_params,
+        ).fetchone()
+
     @functools.cache
     def _count() -> int:
+        count_args = [*(count_params if template == "unowned" else []), *sql_params]
+        if printings_count_sql:
+            held_rows, _, _, held_printings = _copy_figures()
+            printings = conn.execute(printings_count_sql, count_args).fetchone()[0]
+            return printings + held_rows - held_printings
         return conn.execute(
-            f"SELECT COUNT(*) FROM (SELECT {_COUNT_SELECT} {count_body_sql})",
-            [*(count_params if template == "unowned" else []), *sql_params],
+            f"SELECT COUNT(*) FROM (SELECT {_COUNT_SELECT} {count_body_sql})", count_args,
         ).fetchone()[0]
 
     def _walked_page() -> list:
@@ -1153,8 +1187,6 @@ def collection_list(get_conn, params: dict):
     totals_in_hand = short_page and offset == 0
     price_key = "ck_price" if first_source == "ck" else "tcg_price"
     aggregates = {}
-    # Under the setting a result can hold both, and says how many rows are owned.
-    counts_owned = preferred and template == "unowned"
 
     if cursor_token:
         # The cursor carried the total from the window that issued it.
@@ -1197,12 +1229,7 @@ def collection_list(get_conn, params: dict):
         # Measured on 109,976 rows: 7,271 ms combined against 2,515 ms for
         # the pair, of which the sums are under a millisecond.
         # A row of this body is a row of the result that has a copy.
-        owned_rows = "COUNT(*)" if counts_owned else "0"
-        agg = (0, 0, 0) if requires_unowned else conn.execute(
-            f"SELECT {owned_rows}, COALESCE(SUM(qty), 0), COALESCE(SUM(qty * price), 0) FROM ("
-            f"SELECT {agg_select_sql} {totals_body_sql})",
-            sql_params,
-        ).fetchone()
+        agg = (0, 0, 0) if requires_unowned else _copy_figures()
         aggregates["total_qty"] = agg[1]
         aggregates["total_value"] = round(float(agg[2]), 2)
         if counts_owned:
