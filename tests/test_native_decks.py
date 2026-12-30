@@ -25,7 +25,7 @@ def client(tmp_path, monkeypatch):
         raise AssertionError(f"legacy handler reached for {self.command} {self.path}")
 
     for verb in ("do_GET", "do_POST", "do_PUT", "do_DELETE"):
-        pass  # monkeypatch.setattr(cps.CrackPackHandler, verb, legacy_hit)
+        monkeypatch.setattr(cps.CrackPackHandler, verb, legacy_hit)
     return TestClient(create_app(None, static, str(db)), raise_server_exceptions=False)
 
 
