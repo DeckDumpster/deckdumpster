@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>Welcome — deckdumpster</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* Page layout only, in tokens. */
+.welcome { max-width: 420px; margin: 0 auto; padding: var(--space-4) var(--space-3) var(--space-6); display: grid; gap: var(--space-5); }
+.welcome h1 { margin: 0 0 var(--space-1); font-size: var(--text-xl); }
+.welcome p { margin: 0; }
+.welcome .field { width: 100%; }
+.welcome .hint { margin-top: var(--space-1); font-size: var(--text-xs); }
+/* One button a choice, stacked: a new choice is one more button. */
+.choices { display: grid; gap: var(--space-2); }
+</style>
+</head>
+<body>
+<div class="site" data-bare></div>
+<main class="welcome">
+  <div>
+    <h1>Welcome to deckdumpster</h1>
+    <p class="muted">Pick a name, or skip it for now.</p>
+  </div>
+  <form id="first">
+    <label class="label" for="name">Your name</label>
+    <input class="field" id="name" placeholder="What friends call you" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="muted hint">Friends see this. 2 to 20 letters, numbers, - or _. You can change it in Settings.</p>
+  </form>
+  <div class="choices">
+    <button class="btn btn-primary" form="first" value="/collection">Go to my collection</button>
+    <button class="btn btn-ghost" form="first" value="/import?k=list">Import a card list</button>
+  </div>
+</main>
+<script src="/static/components.js"></script>
+<script>
+async function put(url, body) {
+  return fetch(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    keepalive: true,
+  });
+}
+
+// The page counts as shown once it is visible, not when it is fetched: a tab opened
+// behind another has shown nothing yet.
+let marked;
+function markShown() {
+  if (marked || document.visibilityState !== 'visible') return;
+  marked = put('/api/settings', { first_login_shown: '1' }).then(res => {
+    if (!res.ok) throw new Error(`/api/settings: ${res.status}`);
+  });
+}
+document.addEventListener('visibilitychange', markShown);
+markShown();
+
+document.getElementById('first').addEventListener('submit', async e => {
+  e.preventDefault();
+  const to = e.submitter.value;
+  const name = document.getElementById('name').value.trim();
+  if (name) {
+    const res = await put('/api/name', { name });
+    if (!res.ok) return DD.toast((await res.json()).error);
+  }
+  // Every other page leads back here until the mark is kept.
+  await marked;
+  location.assign(to);
+});
+</script>
+</body>
+</html>

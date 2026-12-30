@@ -42,6 +42,10 @@ from .budget import ROUND_TRIP_BUDGET_MS, budget_ms
 #: failure.
 NAV_EXEMPT = {
     "/": "the homepage itself — it is where the nav lives",
+    "/welcome": (
+        "the first-login page: each account is sent to it once, and it is never "
+        "shown again, so there is nothing for a menu to open"
+    ),
     "/search-help": (
         "contextual reference, opened from the ? button beside the collection "
         "search bar. It documents a syntax you only care about while typing a "

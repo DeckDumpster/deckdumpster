@@ -185,5 +185,5 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     app.include_router(views_routes.create_router(db_path))
     app.include_router(wishlist_routes.create_router(db_path))
     app.add_route("/mcp", mcp, methods=["GET", "POST", "DELETE"], include_in_schema=False)
-    app.include_router(pages_routes.create_router(static_dir))
+    app.include_router(pages_routes.create_router(static_dir, db_path))
     return app

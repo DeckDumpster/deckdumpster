@@ -184,10 +184,15 @@ def test_the_previous_build_still_opens_a_registry_this_build_has_used(home):
         # A later account under a detached one's handle, which the previous build allowed.
         namesake = paths.new_database_id()
         old.execute("INSERT INTO user VALUES (?, 'bobby', 'c', NULL, NULL)", (namesake,))
+        version = old.execute("PRAGMA user_version").fetchone()[0]
+        assert not old.execute("SELECT 1 FROM sqlite_master WHERE name = 'account_name'").fetchone()
     paths.ensure_private_dir(paths.tenant_db_file(detached).parent)
     paths.tenant_db_file(detached).touch()
 
     with closing(registry.open_registry(create=False)) as c:
+        # The names table arrives in a registry already at this version, and records none.
+        assert registry.set_name(c, active, "Alice") == "Alice"
+        assert c.execute("PRAGMA user_version").fetchone()[0] == version
         assert registry.resolve_account(c, ISSUER, "u1", "alice@example.com") == active
         assert registry.resolve_machine_client(c, "bot") == active
         emails = {r["database_id"]: r["emails"] for r in registry.list_tenants(c)}
@@ -202,6 +207,40 @@ def test_the_previous_build_still_opens_a_registry_this_build_has_used(home):
         assert previous.resolve_account(old, ISSUER, "u1", "alice@example.com") == active
         assert previous.resolve_account(old, ISSUER, "u2", "bobby@example.com") == detached
         assert previous.resolve_account(old, ISSUER, "u3", "dave@example.com") == new
+
+
+def test_a_name_is_unique_ignoring_capitals_and_can_be_changed_or_cleared(reg):
+    a = registry.create_tenant(reg, "a@example.com")
+    b = registry.create_tenant(reg, "b@example.com")
+    assert registry.get_name(reg, a) is None
+    assert registry.set_name(reg, a, " Jo_R-2 ") == "Jo_R-2"
+    with pytest.raises(registry.NameTaken):
+        registry.set_name(reg, b, "jo_r-2")
+    # One's own name may change its capitals.
+    assert registry.set_name(reg, a, "JO_R-2") == "JO_R-2"
+    assert registry.set_name(reg, a, "") is None
+    assert registry.set_name(reg, b, "jo_r-2") == "jo_r-2"
+    assert registry.get_name(reg, a) is None
+
+
+@pytest.mark.parametrize("name", ["a", "a" * 21, "two words", "Zoë", "a.b", "a\nb"])
+def test_a_name_outside_the_rule_is_refused(reg, name):
+    a = registry.create_tenant(reg, "a@example.com")
+    with pytest.raises(registry.NameNotAllowed):
+        registry.set_name(reg, a, name)
+    assert registry.get_name(reg, a) is None
+
+
+def test_a_detached_account_keeps_its_name_and_a_purged_one_frees_it(reg):
+    a = registry.create_tenant(reg, "a@example.com")
+    b = registry.create_tenant(reg, "b@example.com")
+    registry.set_name(reg, a, "Sam")
+    registry.detach_tenant(reg, a)
+    with pytest.raises(registry.NameTaken):
+        registry.set_name(reg, b, "sam")
+    registry.purge_tenant(reg, a)
+    assert registry.get_name(reg, a) is None
+    assert registry.set_name(reg, b, "sam") == "sam"
 
 
 def test_a_registry_without_the_handle_column_opens_and_takes_accounts(home):

@@ -246,6 +246,10 @@ class TwoTenantStack:
         tok = lambda email: (self.work / "out" / f"token.{email}").read_text()  # noqa: E731
         self.alice = Tenant(self.base, ALICE, tok(ALICE))
         self.bobby = Tenant(self.base, BOBBY, tok(BOBBY))
+        # Both have had their first login: until then every page leads to /welcome.
+        for tenant in (self.alice, self.bobby):
+            status, _ = tenant.json("PUT", "/api/settings", {"first_login_shown": "1"})
+            assert status == 200, f"{tenant.email}: {status}"
 
     def _published_port(self) -> str:
         out = self._run("port", self.container, "8080/tcp").stdout.strip()

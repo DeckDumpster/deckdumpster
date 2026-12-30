@@ -1,6 +1,6 @@
 """The control plane: which tenants exist, who may reach them, and their secrets.
 
-`registry.sqlite` holds six tables and no tenant data. `user` lists accounts by an
+`registry.sqlite` holds seven tables and no tenant data. `user` lists accounts by an
 opaque `database_id`, the only thing any path is ever built from (see
 `mtg_collector.tenancy.paths`). A person names an account by that id or by an
 invited email (`accounts_named`). `user_identity` invites a verified email to one
@@ -9,7 +9,8 @@ that account's `(issuer, sub)` decides, whatever its email becomes. `tenant_key`
 holds whether that tenant's lake key may still be derived. `subject_binding`
 remembers which email an OIDC `(issuer, sub)` signed in as, for access tokens
 that carry no email; it names no tenant, `user_identity` decides that. `machine_binding`
-binds a client_credentials client id to one database_id, for reads only.
+binds a client_credentials client id to one database_id, for reads only. `account_name`
+holds the name a person chose for friends to see, unique ignoring capitals.
 
 Rules live in the schema as CHECKs and partial unique indexes, not only in the
 functions below, so a hand-written INSERT cannot break them.
@@ -24,6 +25,7 @@ before this one can be put back; a registry without the column opens too.
 """
 
 import os
+import re
 import shutil
 import sqlite3
 from contextlib import closing
@@ -147,9 +149,29 @@ ACCOUNT_INDEX_SQL = (
     "WHERE retired_at IS NULL AND account_sub IS NOT NULL"
 )
 
+# Apart from REGISTRY_SQL, which only a registry older than REGISTRY_VERSION runs: this table
+# arrived without a new version, so that the build before it still opens the registry.
+NAME_SQL = """
+CREATE TABLE IF NOT EXISTS account_name (
+    database_id TEXT PRIMARY KEY REFERENCES user(database_id),
+    name        TEXT NOT NULL UNIQUE COLLATE NOCASE
+        CHECK (length(name) BETWEEN 2 AND 20 AND name NOT GLOB '*[^A-Za-z0-9_-]*')
+)
+"""
+NAME_RULE = "2 to 20 letters, numbers, - or _"
+_NAME = re.compile(r"[A-Za-z0-9_-]{2,20}")
+
 
 class RegistryError(Exception):
     """A registry rule refused the operation."""
+
+
+class NameNotAllowed(RegistryError):
+    """A name that breaks NAME_RULE."""
+
+
+class NameTaken(RegistryError):
+    """A name another account has, in any capitals."""
 
 
 class RegistryTooNewError(RegistryError):
@@ -176,6 +198,7 @@ def open_registry(path=None, *, create: bool = True) -> sqlite3.Connection:
         conn.executescript(REGISTRY_SQL)
         _add_account_columns(conn)
         conn.execute(f"PRAGMA user_version = {REGISTRY_VERSION}")
+    conn.execute(NAME_SQL)
     return conn
 
 
@@ -386,6 +409,7 @@ def purge_tenant(conn, name: str) -> str:
     with _tx(conn):
         conn.execute("UPDATE user SET purged_at = ? WHERE database_id = ?", (now_iso(), database_id))
         conn.execute("DELETE FROM tenant_key WHERE database_id = ?", (database_id,))
+        conn.execute("DELETE FROM account_name WHERE database_id = ?", (database_id,))
         lake_keys.tombstone_in_tx(conn, database_id, "tenant purged")
         for f in paths.tenant_sqlite_siblings(database_id):
             f.unlink(missing_ok=True)
@@ -567,6 +591,34 @@ def resolve_machine_client(conn, client_id: str) -> Optional[str]:
         (client_id,),
     ).fetchone()
     return row[0] if row else None
+
+
+def get_name(conn, database_id: str) -> Optional[str]:
+    row = conn.execute(
+        "SELECT name FROM account_name WHERE database_id = ?", (database_id,)
+    ).fetchone()
+    return row[0] if row else None
+
+
+def set_name(conn, database_id: str, name: str) -> Optional[str]:
+    """Give the account `name`, or with "" clear it. Returns the name as kept."""
+    name = name.strip()
+    if name and not _NAME.fullmatch(name):
+        raise NameNotAllowed(f"A name is {NAME_RULE}.")
+    with _tx(conn):
+        if not name:
+            conn.execute("DELETE FROM account_name WHERE database_id = ?", (database_id,))
+            return None
+        if conn.execute(
+            "SELECT 1 FROM account_name WHERE name = ? AND database_id != ?", (name, database_id)
+        ).fetchone():
+            raise NameTaken(f"{name} is taken. Choose another.")
+        conn.execute(
+            "INSERT INTO account_name (database_id, name) VALUES (?, ?) "
+            "ON CONFLICT(database_id) DO UPDATE SET name = excluded.name",
+            (database_id, name),
+        )
+    return name
 
 
 def learn_subject(conn, issuer: str, sub: str, email: str) -> None:

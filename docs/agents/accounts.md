@@ -4,7 +4,7 @@
 
 `$MTGC_HOME/registry.sqlite` (`db/registry.py`) is the control plane: `user` (opaque ULID
 `database_id`, `retired_at`, `purged_at`), `user_identity` (invited email, and the account that
-claimed it -> database_id), `tenant_key` (encrypted). Rules are schema CHECKs and partial unique
+claimed it -> database_id), `tenant_key` (encrypted), `account_name`. Rules are schema CHECKs and partial unique
 indexes (one active account per email and per OIDC account; purge only after detach), not just
 function checks. `user.handle` is a column nothing reads, filled from the database_id so that
 an older build can be put back. `mtg_collector/tenancy/paths.py` is the **only** constructor of tenant paths and
@@ -30,6 +30,16 @@ account that has a tenant never claims another, so taking over an address opens 
 Access JWT names only an email, so it opens only an unclaimed one. Someone whose Pocket ID
 account was deleted and made again is a new account: `identity remove` the address, then
 `identity add` it. `identity list` shows the invited email and the one the account uses now.
+
+## Names and the first-login page
+
+A person's name is in the registry's `account_name` table, unique ignoring capitals
+(`registry.set_name` holds the rule; `services/account_name.py` is what `/api/name` and the
+`get_name` / `set_name` tools call). `open_registry` creates the table on every open, without a
+new `user_version`, so the build before it still opens the registry. Detach keeps a name, purge
+frees it. In multi-tenant mode every page leads to `/welcome` until the account's own
+`first_login_shown` setting is `1` (`routes/pages.py`); the page writes it once it is visible.
+Clear the setting to show the page once more. Single-tenant mode has neither page nor names.
 
 ## Bring-your-own-key OCR
 
