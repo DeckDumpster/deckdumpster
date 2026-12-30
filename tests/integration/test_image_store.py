@@ -90,7 +90,7 @@ def test_names_and_exists_see_one_tenant_only():
 
 
 def test_tenant_a_cannot_reach_tenant_b(store):
-    images.put(A, "ingest", "x", b"alice@x.org")
+    images.put(A, "ingest", "x", b"alice")
     images.put(B, "ingest", "x", b"bobby")
     with images.open_temp(A, "ingest", "x") as local:
         assert local.read_bytes() == b"alice"
