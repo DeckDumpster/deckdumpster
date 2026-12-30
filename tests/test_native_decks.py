@@ -30,16 +30,19 @@ def client(tmp_path, monkeypatch):
 
 
 def _seed(db):
-    """A commander (p0), two Elves printings (p1, p2), four owned copies and one precon."""
+    """A commander (p0), two Elves printings (p1, p2), the two lands jumpstart adds, four owned copies and one precon."""
     conn = open_connection(str(db))
-    conn.execute("INSERT INTO sets (set_code, set_name, released_at, digital) VALUES ('tst', 'Test Set', '2025-01-01', 0)")
+    conn.execute("INSERT INTO sets (set_code, set_name, released_at, digital, set_type)"
+                 " VALUES ('tst', 'Test Set', '2025-01-01', 0, 'expansion')")
     for oid, name, type_line, colors in (
             ("o0", "Test Queen", "Legendary Creature — Elf", '["G"]'),
-            ("o1", "Test Elves", "Creature — Elf", '["G"]')):
+            ("o1", "Test Elves", "Creature — Elf", '["G"]'),
+            ("o2", "Forest", "Basic Land — Forest", "[]"),
+            ("o3", "Thriving Grove", "Land", "[]")):
         conn.execute(
             "INSERT INTO cards (oracle_id, name, type_line, mana_cost, cmc, colors, color_identity)"
             " VALUES (?, ?, ?, '{G}', 1, ?, ?)", (oid, name, type_line, colors, colors))
-    for pid, oid, number in (("p0", "o0", "1"), ("p1", "o1", "2"), ("p2", "o1", "3")):
+    for pid, oid, number in (("p0", "o0", "1"), ("p1", "o1", "2"), ("p2", "o1", "3"), ("p3", "o2", "4"), ("p4", "o3", "5")):
         conn.execute(
             "INSERT INTO printings (printing_id, oracle_id, set_code, collector_number, rarity, finishes)"
             " VALUES (?, ?, 'tst', ?, 'rare', '[\"nonfoil\"]')", (pid, oid, number))
