@@ -1,0 +1,26 @@
+"""The app on a real socket, for tests that need one: the listener the command builds."""
+
+import contextlib
+import socket
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+from mtg_collector.asgi_app import create_app
+from mtg_collector.cli.crack_pack_server import _new_listener
+
+
+@contextlib.contextmanager
+def serving(static_dir, db_path):
+    """Serve ``db_path`` and ``static_dir`` on a free port; yields ``.server_address``."""
+    server = _new_listener(create_app(None, Path(static_dir), str(db_path)), 0)
+    # Listening before the thread starts, so an early request waits rather than fails.
+    sock = socket.create_server(("127.0.0.1", 0))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    try:
+        yield SimpleNamespace(server_address=sock.getsockname())
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+        sock.close()

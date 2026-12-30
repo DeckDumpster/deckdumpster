@@ -2,14 +2,11 @@
 
 import json
 import sqlite3
-import threading
 from contextlib import closing
-from functools import partial
 from http.client import HTTPConnection
 
 import pytest
 
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.models import (
     DECK_STATE_CONSTRUCTED,
     CollectionEntry,
@@ -17,7 +14,7 @@ from mtg_collector.db.models import (
     DeckRepository,
 )
 from mtg_collector.services.deck_builder import DeckBuilderService
-from tests.legacy_handler import BoundCrackPackHandler
+from tests.live_server import serving
 
 COMMANDER = "Greta, Sweettooth Scourge"  # black-green, cmc 3
 ELVES = "Llanowar Elves"  # {G}, cmc 1
@@ -175,16 +172,8 @@ def test_an_add_brings_the_plan_up_to_every_copy_already_held(conn):
 
 @pytest.fixture
 def server(fixture_copy, tmp_path):
-    handler = partial(BoundCrackPackHandler, None, tmp_path, str(fixture_copy))
-    httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield httpd
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
+    with serving(tmp_path, fixture_copy) as server:
+        yield server
 
 
 def request(server, method, path, body=None):

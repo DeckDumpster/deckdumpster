@@ -4,11 +4,9 @@ Served through the real page handler on a bare socket, read as markup: no
 browser, so the whole sweep is a few dozen small GETs.
 """
 
-import contextlib
 import http.client
 import re
-import threading
-from functools import partial
+import sqlite3
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -18,7 +16,7 @@ from playwright.sync_api import expect, sync_playwright
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.cli.page_routes import PAGE_ROUTES
 from mtg_collector.db.schema import init_db
-from tests.legacy_handler import BoundCrackPackHandler
+from tests.live_server import serving
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 
@@ -72,22 +70,11 @@ class _Scan(HTMLParser):
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
     db = tmp_path_factory.mktemp("pages") / "c.sqlite"
-    conn = cps.sqlite3.connect(db)
+    conn = sqlite3.connect(db)
     init_db(conn)
     conn.close()
-    handler = partial(BoundCrackPackHandler, None, STATIC, str(db))
-    httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield httpd
-    finally:
-        stopper = threading.Thread(target=httpd.shutdown, daemon=True)
-        stopper.start()
-        stopper.join(timeout=5)
-        with contextlib.suppress(Exception):
-            httpd.server_close()
-        thread.join(timeout=5)
+    with serving(STATIC, db) as server:
+        yield server
 
 
 def _header_problems(html):

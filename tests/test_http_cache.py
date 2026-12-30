@@ -14,15 +14,11 @@ The acceptance criteria for de-dai are each a test here:
   * a page changed on disk is served changed on the next request, no restart
 """
 
-import contextlib
 import gzip
 import http.client
-import threading
-from functools import partial
 
 import pytest
 
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.http_cache import (
     CACHE_API,
     CACHE_DOCUMENT,
@@ -33,7 +29,7 @@ from mtg_collector.http_cache import (
     negotiate_gzip,
     parse_range,
 )
-from tests.legacy_handler import BoundCrackPackHandler
+from tests.live_server import serving
 
 # Comfortably over GZIP_MIN_BYTES and compressible, so "was it gzipped" is a
 # question about negotiation rather than about the size threshold.
@@ -132,19 +128,8 @@ def server(tmp_path):
     nothing needs a database: this stays in the no-container tier.
     """
     (tmp_path / "index.html").write_text(PAGE)
-    handler = partial(BoundCrackPackHandler, None, tmp_path, str(tmp_path / "nodb.sqlite"))
-    httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield httpd
-    finally:
-        stopper = threading.Thread(target=httpd.shutdown, daemon=True)
-        stopper.start()
-        stopper.join(timeout=5)
-        with contextlib.suppress(Exception):
-            httpd.server_close()
-        thread.join(timeout=5)
+    with serving(tmp_path, tmp_path / "nodb.sqlite") as server:
+        yield server
 
 
 def _get(server, path="/", headers=None):
@@ -152,7 +137,7 @@ def _get(server, path="/", headers=None):
     try:
         conn.request("GET", path, headers=headers or {})
         resp = conn.getresponse()
-        return resp.status, dict(resp.getheaders()), resp.read()
+        return resp.status, resp.headers, resp.read()
     finally:
         conn.close()
 
