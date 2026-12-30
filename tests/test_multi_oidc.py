@@ -5,8 +5,9 @@ from starlette.testclient import TestClient
 
 from mtg_collector import access, oidc
 from mtg_collector.asgi_app import create_app
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db import registry
+from mtg_collector.native_reply import Json
+from mtg_collector.routes import catalog
 from mtg_collector.tenancy import MultiTenantResolver, current_tenant
 from tests.fake_oidc import FakeProvider
 from tests.test_access_identity import _token, _verifier
@@ -37,11 +38,11 @@ def multi(tmp_path, monkeypatch, provider):
                      multi=True, oidc=handler)
     seen = []
 
-    def spy(self):
+    def spy(generator):
         seen.append(current_tenant().value)
-        self._send_json({"ok": True})
+        return Json({"ok": True})
 
-    monkeypatch.setattr(cps.CrackPackHandler, "_api_sets", spy)
+    monkeypatch.setattr(catalog, "booster_set_list", spy)
     client = TestClient(app, base_url="https://magic.test", follow_redirects=False)
     return client, ids, seen
 

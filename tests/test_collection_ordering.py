@@ -20,7 +20,8 @@ import pytest
 
 from mtg_collector.db.models import CollectionEntry, CollectionRepository
 from mtg_collector.db.schema import init_db
-from tests.legacy_handler import bare_handler
+from mtg_collector.routes import collection
+from tests.direct_call import answer
 
 # Sort options offered by the collection page (keys of the handler's sort_map).
 SORTS = [
@@ -145,15 +146,7 @@ def _call_collection(db_path, params):
         conn.row_factory = sqlite3.Row
         return conn
 
-    sent: list = []
-    handler = bare_handler()
-    handler.generator = None
-    handler.db_path = db_path
-    handler._get_conn = _get_conn
-    handler._send_json = lambda obj, status=200: sent.append((obj, status))
-
-    handler._api_collection(params)
-    page, status = sent[0]
+    status, page = answer(db_path, collection.collection_list, params, get_conn=_get_conn)
     assert status == 200, page
     # The page is the statement that is windowed.
     ordered = [(sql, p) for sql, p in calls if "LIMIT ? OFFSET ?" in sql]

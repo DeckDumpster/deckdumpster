@@ -6,8 +6,6 @@ To run: uv run pytest tests/test_batch_page.py -v
 """
 
 import json
-import threading
-from functools import partial
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -15,7 +13,7 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 from mtg_collector.cli import crack_pack_server as cps
-from tests.legacy_handler import BoundCrackPackHandler
+from tests.live_server import serving
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 _CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -36,11 +34,8 @@ COPY = {
 
 @pytest.fixture(scope="module")
 def base():
-    handler = partial(BoundCrackPackHandler, None, STATIC, ":memory:")
-    server = cps.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}"
-    server.shutdown()
+    with serving(STATIC, ":memory:") as server:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
 
 
 @pytest.fixture(scope="module")

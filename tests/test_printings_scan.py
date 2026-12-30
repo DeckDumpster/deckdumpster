@@ -10,17 +10,14 @@ To run: uv run pytest tests/test_printings_scan.py -v
 import pytest
 
 from mtg_collector.db.models import DeckRepository
-from tests.legacy_handler import bare_handler
+from mtg_collector.routes import catalog
 from tests.test_card_entry_pages import db  # noqa: F401 -- a fixture
 from tests.test_collection_sort_plan import _RecordingConnection
 
 
 def _printings_route(conn):
-    handler, out = bare_handler(), []
-    handler._get_conn = lambda: conn
-    handler._send_json = lambda obj, status=200: out.append(obj)
-    handler._api_printings_by_oracle("bolt")
-    return {p["printing_id"]: p["owned_count"] for p in out[0]}
+    printings = catalog.printings_by_oracle(lambda: conn, "bolt").obj
+    return {p["printing_id"]: p["owned_count"] for p in printings}
 
 
 def _usual_printing(conn):

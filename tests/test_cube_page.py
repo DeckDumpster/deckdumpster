@@ -9,9 +9,7 @@ To run: uv run pytest tests/test_cube_page.py -v
 import json
 import re
 import sqlite3
-import threading
 from contextlib import contextmanager
-from functools import partial
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
@@ -21,7 +19,7 @@ from playwright.sync_api import expect, sync_playwright
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.schema import init_db
 from mtg_collector.search.compiler import _IS_FLAG_MAP
-from tests.legacy_handler import BoundCrackPackHandler
+from tests.live_server import serving
 from tests.viewport import resize
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
@@ -1523,25 +1521,22 @@ def test_the_cube_page_header_shows_the_cubes_total_value(page):
 
 @contextmanager
 def _served(db, browser, **context):
-    """A page and the address of the real handler over a database."""
-    httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), partial(BoundCrackPackHandler, None, STATIC, db))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    ctx = browser.new_context(**context)
-    p = ctx.new_page()
-    errors = []
-    p.on("pageerror", lambda e: errors.append(str(e)))
-    try:
-        yield p, "http://127.0.0.1:%d" % httpd.server_address[1]
-        assert not errors, errors
-    finally:
-        ctx.close()
-        httpd.shutdown()
-        httpd.server_close()
+    """A page and the address of the real app over a database."""
+    with serving(STATIC, db) as server:
+        ctx = browser.new_context(**context)
+        p = ctx.new_page()
+        errors = []
+        p.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            yield p, "http://127.0.0.1:%d" % server.server_address[1]
+            assert not errors, errors
+        finally:
+            ctx.close()
 
 
 @pytest.fixture
 def real_cube(tmp_path, browser):
-    """The real handler over a database owning one Bolt, and a cube that lists none."""
+    """The real app over a database owning one Bolt, and a cube that lists none."""
     db = str(tmp_path / "c.sqlite")
     conn = sqlite3.connect(db)
     init_db(conn)

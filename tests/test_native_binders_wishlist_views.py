@@ -4,9 +4,9 @@ import pytest
 from starlette.testclient import TestClient
 
 from mtg_collector.asgi_app import create_app
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.connection import get_connection
 from mtg_collector.db.schema import init_db
+from mtg_collector.http_cache import CACHE_API
 from tests.test_native_decks import _seed, ok, refused
 
 
@@ -19,12 +19,6 @@ def client(tmp_path, monkeypatch):
     _seed(db)
     static = tmp_path / "static"
     static.mkdir()
-
-    def legacy_hit(self):
-        raise AssertionError(f"legacy handler reached for {self.command} {self.path}")
-
-    for verb in ("do_GET", "do_POST", "do_PUT", "do_DELETE"):
-        monkeypatch.setattr(cps.CrackPackHandler, verb, legacy_hit)
     return TestClient(create_app(None, static, str(db)), raise_server_exceptions=False)
 
 
@@ -37,7 +31,7 @@ def test_binders(client):
     url = f"/api/binders/{binder}"
     assert [b["name"] for b in ok(client.get("/api/binders?q=oth"))] == ["Other"]
     listed = client.get("/api/binders")
-    assert listed.headers["cache-control"] == cps.CACHE_API
+    assert listed.headers["cache-control"] == CACHE_API
     again = client.get("/api/binders", headers={"If-None-Match": listed.headers["etag"]})
     assert again.status_code == 304
     assert ok(client.get(url))["name"] == "B"

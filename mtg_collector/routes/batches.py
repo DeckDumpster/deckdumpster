@@ -1,9 +1,8 @@
-"""Batches (multi-tenancy N3): native FastAPI handlers.
+"""Batches: native FastAPI handlers.
 
 ``/api/batches*`` and ``/api/corner-batches*``, its alias for listing, reading
 and assigning. The logic lives in plain functions of ``(get_conn, ...)``
-returning a ``Json``; the native routes call them, and so does what is left of
-``CrackPackHandler``.
+returning a ``Json``; the native routes call them.
 """
 
 from __future__ import annotations

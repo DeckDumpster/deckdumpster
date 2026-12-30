@@ -18,7 +18,7 @@ from mtg_collector.services.pack_generator import PackGenerator, UnknownSheet
 
 
 def _generator(tenant: _Tenant) -> PackGenerator:
-    from mtg_collector.cli.crack_pack_server import NO_BOOSTER_DATA
+    from mtg_collector.services.card_reads import NO_BOOSTER_DATA
 
     if tenant.generator is None:
         raise Refusal(NO_BOOSTER_DATA)
@@ -35,7 +35,7 @@ def _list_sets(tenant: _Tenant, args: dict) -> dict:
 
 
 def _get_set_cards(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import (
+    from mtg_collector.services.card_reads import (
         PageParamError,
         SetNotCached,
         parse_set_browse_request,
@@ -70,7 +70,7 @@ def _booster_source(tenant: _Tenant, set_code: str, product: str) -> PackGenerat
 
 
 def _generate_booster(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import booster_pack
+    from mtg_collector.services.card_reads import booster_pack
 
     set_code, product = args["set_code"], args["product"]
     with tenant.transaction() as conn:
@@ -81,7 +81,7 @@ def _generate_booster(tenant: _Tenant, args: dict) -> dict:
 
 
 def _get_booster_sheets(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import booster_sheets
+    from mtg_collector.services.card_reads import booster_sheets
 
     set_code, product = args["set_code"], args["product"]
     with tenant.transaction() as conn:

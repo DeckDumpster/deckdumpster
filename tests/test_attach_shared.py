@@ -7,7 +7,6 @@ _get_conn() path in default (single-DB) and shared-DB modes.
 To run: uv run pytest tests/test_attach_shared.py -v
 """
 
-import io
 import os
 import sqlite3
 import tempfile
@@ -18,7 +17,20 @@ import pytest
 
 from mtg_collector.db.connection import attach_shared, open_connection
 from mtg_collector.db.schema import SHARED_TABLES, SHARED_VIEWS, init_db
-from tests.legacy_handler import bare_handler
+from mtg_collector.native_reply import tenant_opener
+from mtg_collector.routes import (
+    batches,
+    binders,
+    collection,
+    deck_builder,
+    decks,
+    orders,
+    sealed,
+    settings,
+    views,
+    wishlist,
+)
+from tests.direct_call import answer, request
 
 # ── Fixtures ──
 
@@ -177,28 +189,14 @@ def test_without_attach_works_normally(single_db_path):
     conn.close()
 
 
-# ── Server _get_conn() tests ──
-
-
-def _make_handler(db_path):
-    """Build a minimal mock CrackPackHandler."""
-
-    handler = bare_handler()
-    handler.db_path = db_path
-    handler._responses = []
-
-    def fake_send_json(obj, status=200):
-        handler._responses.append((status, obj))
-
-    handler._send_json = fake_send_json
-    return handler
+# ── The routes' connection (tenant_opener) ──
 
 
 def test_get_conn_default_mode(single_db_path):
     """_get_conn() without MTGC_SHARED_DB returns a plain connection."""
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
-        conn = handler._get_conn()
+        conn = get_conn()
         row = conn.execute("SELECT name FROM cards WHERE oracle_id = 'oracle-1'").fetchone()
         assert row["name"] == "Local Card"
         assert conn.execute("SELECT COUNT(*) FROM collection").fetchone()[0] == 1
@@ -207,9 +205,9 @@ def test_get_conn_default_mode(single_db_path):
 
 def test_get_conn_shared_mode(user_db_path, shared_db_path):
     """_get_conn() with MTGC_SHARED_DB ATTACHes and creates temp views."""
-    handler = _make_handler(user_db_path)
+    get_conn = tenant_opener(user_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", shared_db_path):
-        conn = handler._get_conn()
+        conn = get_conn()
 
         # Reads reference data from shared DB
         row = conn.execute("SELECT name FROM cards WHERE oracle_id = 'oracle-1'").fetchone()
@@ -230,9 +228,9 @@ def test_get_conn_shared_mode(user_db_path, shared_db_path):
 
 def test_get_conn_shared_mode_nonexistent_path(single_db_path):
     """_get_conn() with MTGC_SHARED_DB pointing to a missing file falls back to default."""
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", "/nonexistent/shared.sqlite"):
-        conn = handler._get_conn()
+        conn = get_conn()
         row = conn.execute("SELECT name FROM cards WHERE oracle_id = 'oracle-1'").fetchone()
         assert row["name"] == "Local Card"
         conn.close()
@@ -348,7 +346,7 @@ def _offer_nonfoil(db_path):
 
 
 def test_card_detail_reads_prices_from_the_shared_db(user_db_path, shared_db_path):
-    from mtg_collector.cli.crack_pack_server import card_detail
+    from mtg_collector.services.card_reads import card_detail
 
     _offer_nonfoil(shared_db_path)
     with closing(open_connection(user_db_path, shared_db_path, wal=False)) as conn:
@@ -356,7 +354,7 @@ def test_card_detail_reads_prices_from_the_shared_db(user_db_path, shared_db_pat
 
 
 def test_card_detail_reads_prices_from_a_single_db(single_db_path):
-    from mtg_collector.cli.crack_pack_server import card_detail
+    from mtg_collector.services.card_reads import card_detail
 
     _offer_nonfoil(single_db_path)
     with closing(open_connection(single_db_path, None, wal=False)) as conn:
@@ -367,27 +365,26 @@ def test_card_detail_reads_prices_from_a_single_db(single_db_path):
 
 
 def test_handler_write_error_does_not_lock_db(single_db_path):
-    """Handler write methods must not lock the DB when an exception occurs.
+    """Route writes must not lock the DB when an exception occurs.
 
-    Reproduces the production bug: _api_put_settings opens a connection and
+    Reproduces the production bug: put_settings opens a connection and
     writes, but if an error occurs before conn.close(), the connection leaks
     and holds the write lock permanently, blocking all other writers.
 
     The fix is wrapping writes in try/finally so conn.close() always runs.
     """
-    handler = _make_handler(single_db_path)
-    # Stub _read_json_body to return data with a poison value that crashes
-    # during the str(value) call inside the write loop
+    get_conn = tenant_opener(single_db_path)
+
+    # A poison value that crashes during the str(value) call inside the write loop
     class Bomb:
         def __str__(self):
             raise RuntimeError("disk on fire")
 
-    handler._read_json_body = lambda: {"good_key": "good_val", "bad_key": Bomb()}
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
-        # Call the handler — it writes "good_key" then explodes on "bad_key"
+        # It writes "good_key" then explodes on "bad_key"
         try:
-            handler._api_put_settings()
+            settings.put_settings(get_conn, {"good_key": "good_val", "bad_key": Bomb()})
         except RuntimeError:
             pass
 
@@ -409,7 +406,7 @@ def test_handler_write_error_does_not_lock_db(single_db_path):
 def test_deck_add_cards_integrity_error_does_not_lock_db(single_db_path):
     """A non-ValueError exception must not leak the connection or its lock.
 
-    Reproduces efj-mtgc-7rp: _api_deck_add_cards caught only ValueError, so the
+    Reproduces efj-mtgc-7rp: deck_add_cards caught only ValueError, so the
     IntegrityError raised by deck_cards' zone CHECK constraint escaped before
     conn.close(). The leaked connection held an open write transaction, and in
     WAL mode that wedges every subsequent writer with "database is locked".
@@ -425,15 +422,14 @@ def test_deck_add_cards_integrity_error_does_not_lock_db(single_db_path):
     setup.commit()
     setup.close()
 
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         # The IntegrityError must reach the caller, not be converted into a
         # tidy JSON error response.
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_deck_add_cards(
+            decks.deck_add_cards(get_conn,
                 1, {"collection_ids": [1], "zone": "not_a_real_zone"})
-        assert handler._responses == []
 
         # ...and the connection must have been released, so the next write
         # succeeds instead of failing with "database is locked".
@@ -459,18 +455,16 @@ def test_binder_add_cards_integrity_error_does_not_lock_db(single_db_path):
     repository refuses it first as BinderNotFound, answered 404. So the
     IntegrityError is raised from the repository directly.
     """
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
-        handler._api_binder_add_cards(999999, {"collection_ids": [1]})
-        assert handler._responses == [(404, {"error": "Binder not found"})]
-        handler._responses.clear()
+        refused = binders.binder_add_cards(get_conn, 999999, {"collection_ids": [1]})
+        assert (refused.status, refused.obj) == (404, {"error": "Binder not found"})
 
         with patch("mtg_collector.db.models.BinderRepository.add_cards",
                    side_effect=sqlite3.IntegrityError("FOREIGN KEY constraint failed")):
             with pytest.raises(sqlite3.IntegrityError):
-                handler._api_binder_add_cards(1, {"collection_ids": [1]})
-        assert handler._responses == []
+                binders.binder_add_cards(get_conn, 1, {"collection_ids": [1]})
 
         conn2 = sqlite3.connect(single_db_path, timeout=1)
         conn2.execute(
@@ -518,25 +512,24 @@ def _assert_writes_still_work(db_path, key):
 
 
 def test_binder_create_error_does_not_lock_db(single_db_path):
-    """_api_binder_create must release its connection when the write fails."""
+    """binder_create must release its connection when the write fails."""
     setup = sqlite3.connect(single_db_path)
     _abort_after(setup, "INSERT", "binders")
     setup.commit()
     setup.close()
 
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         # The error must reach the caller, not become a tidy JSON response.
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_binder_create({"name": "Boom Binder"})
-        assert handler._responses == []
+            binders.binder_create(get_conn, {"name": "Boom Binder"})
 
         _assert_writes_still_work(single_db_path, "after_binder_create_error")
 
 
 def test_binder_update_error_does_not_lock_db(single_db_path):
-    """_api_binder_update must release its connection when the write fails."""
+    """binder_update must release its connection when the write fails."""
     setup = sqlite3.connect(single_db_path)
     setup.execute(
         "INSERT INTO binders (id, name, created_at, updated_at) "
@@ -546,18 +539,17 @@ def test_binder_update_error_does_not_lock_db(single_db_path):
     setup.commit()
     setup.close()
 
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_binder_update(1, {"name": "Renamed"})
-        assert handler._responses == []
+            binders.binder_update(get_conn, 1, {"name": "Renamed"})
 
         _assert_writes_still_work(single_db_path, "after_binder_update_error")
 
 
 def test_binder_delete_error_does_not_lock_db(single_db_path):
-    """_api_binder_delete must release its connection when the write fails.
+    """binder_delete must release its connection when the write fails.
 
     The binder holds a card, so delete() writes movement_log rows and clears
     collection.binder_id before the DELETE aborts — the transaction is already
@@ -573,36 +565,34 @@ def test_binder_delete_error_does_not_lock_db(single_db_path):
     setup.commit()
     setup.close()
 
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_binder_delete(1)
-        assert handler._responses == []
+            binders.binder_delete(get_conn, 1)
 
         _assert_writes_still_work(single_db_path, "after_binder_delete_error")
 
 
 def test_view_create_error_does_not_lock_db(single_db_path):
-    """_api_view_create must release its connection when the write fails."""
+    """view_create must release its connection when the write fails."""
     setup = sqlite3.connect(single_db_path)
     _abort_after(setup, "INSERT", "collection_views")
     setup.commit()
     setup.close()
 
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_view_create(
+            views.view_create(get_conn,
                 {"name": "Boom View", "filters_json": '{"q": "t:creature"}'})
-        assert handler._responses == []
 
         _assert_writes_still_work(single_db_path, "after_view_create_error")
 
 
 def test_view_update_error_does_not_lock_db(single_db_path):
-    """_api_view_update must release its connection when the write fails."""
+    """view_update must release its connection when the write fails."""
     setup = sqlite3.connect(single_db_path)
     setup.execute(
         "INSERT INTO collection_views (id, name, filters_json, created_at, updated_at) "
@@ -612,18 +602,17 @@ def test_view_update_error_does_not_lock_db(single_db_path):
     setup.commit()
     setup.close()
 
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_view_update(1, {"name": "Renamed"})
-        assert handler._responses == []
+            views.view_update(get_conn, 1, {"name": "Renamed"})
 
         _assert_writes_still_work(single_db_path, "after_view_update_error")
 
 
 def test_view_delete_error_does_not_lock_db(single_db_path):
-    """_api_view_delete must release its connection when the write fails."""
+    """view_delete must release its connection when the write fails."""
     setup = sqlite3.connect(single_db_path)
     setup.execute(
         "INSERT INTO collection_views (id, name, filters_json, created_at, updated_at) "
@@ -633,12 +622,11 @@ def test_view_delete_error_does_not_lock_db(single_db_path):
     setup.commit()
     setup.close()
 
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_view_delete(1)
-        assert handler._responses == []
+            views.view_delete(get_conn, 1)
 
         _assert_writes_still_work(single_db_path, "after_view_delete_error")
 
@@ -663,15 +651,13 @@ def _seed_deck_fixtures(db_path):
     conn.close()
 
 
-def _call_expecting_leak(handler, fn, exc_type):
+def _call_expecting_leak(fn, exc_type):
     """Run fn() expecting exc_type; assert it propagated and nothing leaked.
 
-    Spies on sqlite3.connect so we can prove every connection the handler
+    Spies on sqlite3.connect so we can prove every connection the route
     opened was actually closed — that is the invariant try/finally restores,
     and it holds whether or not a write transaction was open at the time.
     """
-    import mtg_collector.cli.crack_pack_server as cps
-
     created = []
     real_connect = sqlite3.connect
 
@@ -680,13 +666,11 @@ def _call_expecting_leak(handler, fn, exc_type):
         created.append(conn)
         return conn
 
-    with patch.object(cps.sqlite3, "connect", spy):
+    with patch.object(sqlite3, "connect", spy):
         with pytest.raises(exc_type):
             fn()
 
-    # The error must reach the caller, not become a tidy JSON error response.
-    assert handler._responses == []
-    assert created, "handler opened no connection — test trigger is wrong"
+    assert created, "the route opened no connection — test trigger is wrong"
     for conn in created:
         with pytest.raises(sqlite3.ProgrammingError):
             conn.execute("SELECT 1")
@@ -714,11 +698,10 @@ def test_deck_expected_set_error_does_not_lock_db(single_db_path):
     WAL write lock.
     """
     _seed_deck_fixtures(single_db_path)
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            handler,
-            lambda: handler._api_deck_expected_set(1, {"cards": [
+            lambda: decks.deck_expected_set(get_conn, 1, {"cards": [
                 {"printing_id": "print-1", "zone": "mainboard"},
                 {"printing_id": "print-1", "zone": "mainboard"},
             ]}),
@@ -743,10 +726,10 @@ def test_deck_materialize_error_does_not_lock_db(single_db_path):
     conn.commit()
     conn.close()
 
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            handler, lambda: handler._api_deck_materialize(1),
+            lambda: decks.deck_materialize(get_conn, 1),
             sqlite3.IntegrityError,
         )
         _assert_lock_released(single_db_path, "after_materialize_error")
@@ -759,11 +742,10 @@ def test_batch_assign_deck_error_does_not_lock_db(single_db_path):
     ValueError, so IntegrityError escaped before conn.close().
     """
     _seed_deck_fixtures(single_db_path)
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            handler,
-            lambda: handler._api_batch_assign_deck(
+            lambda: batches.batch_assign_deck(get_conn,
                 1, {"deck_id": 1, "deck_zone": "bogus_zone"}),
             sqlite3.IntegrityError,
         )
@@ -772,11 +754,10 @@ def test_batch_assign_deck_error_does_not_lock_db(single_db_path):
 
 def test_deck_create_error_does_not_leak_conn(single_db_path):
     """int(origin_variation) raises after the connection is already open."""
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            handler,
-            lambda: handler._api_deck_create(
+            lambda: decks.deck_create(get_conn,
                 {"name": "X", "origin_variation": "abc"}),
             ValueError,
         )
@@ -785,11 +766,10 @@ def test_deck_create_error_does_not_leak_conn(single_db_path):
 def test_deck_update_error_does_not_leak_conn(single_db_path):
     """An unbindable parameter escapes DeckRepository.update()."""
     _seed_deck_fixtures(single_db_path)
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            handler,
-            lambda: handler._api_deck_update(1, {"name": {"unbindable": 1}}),
+            lambda: decks.deck_update(get_conn, 1, {"name": {"unbindable": 1}}),
             sqlite3.ProgrammingError,
         )
 
@@ -797,11 +777,10 @@ def test_deck_update_error_does_not_leak_conn(single_db_path):
 def test_deck_delete_error_does_not_leak_conn(single_db_path):
     """An unbindable deck_id escapes DeckRepository.delete()."""
     _seed_deck_fixtures(single_db_path)
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            handler,
-            lambda: handler._api_deck_delete({"unbindable": 1}),
+            lambda: decks.deck_delete(get_conn, {"unbindable": 1}),
             sqlite3.ProgrammingError,
         )
 
@@ -809,11 +788,10 @@ def test_deck_delete_error_does_not_leak_conn(single_db_path):
 def test_deck_reassemble_error_does_not_leak_conn(single_db_path):
     """An unbindable collection_id escapes DeckRepository.move_cards()."""
     _seed_deck_fixtures(single_db_path)
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            handler,
-            lambda: handler._api_deck_reassemble(
+            lambda: decks.deck_reassemble(get_conn,
                 1, {"collection_ids": [{"unbindable": 1}]}),
             sqlite3.ProgrammingError,
         )
@@ -821,11 +799,10 @@ def test_deck_reassemble_error_does_not_leak_conn(single_db_path):
 
 def test_builder_create_error_does_not_leak_conn(single_db_path):
     """An unbindable deck name escapes past the handler's except ValueError."""
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            handler,
-            lambda: handler._api_builder_create({
+            lambda: deck_builder.builder_create(get_conn, {
                 "commander_oracle_id": "oracle-1",
                 "state": "constructed",
                 "name": {"unbindable": 1},
@@ -837,11 +814,10 @@ def test_builder_create_error_does_not_leak_conn(single_db_path):
 def test_builder_remove_card_error_does_not_leak_conn(single_db_path):
     """An unbindable collection_id escapes DeckRepository.remove_cards()."""
     _seed_deck_fixtures(single_db_path)
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         _call_expecting_leak(
-            handler,
-            lambda: handler._api_builder_remove_card(
+            lambda: deck_builder.builder_remove_card(get_conn,
                 1, {"collection_id": {"unbindable": 1}}),
             sqlite3.ProgrammingError,
         )
@@ -867,7 +843,7 @@ def _seed_sealed_product(db_path, *, entry_status=None, quantity=1):
 
 
 def test_sealed_collection_add_integrity_error_does_not_lock_db(single_db_path):
-    """_api_sealed_collection_add must release the connection on any exception.
+    """sealed_collection_add must release the connection on any exception.
 
     Reproduces efj-mtgc-dw0: the handler closed the connection only on its
     success and not-found paths, so the IntegrityError raised by
@@ -880,21 +856,20 @@ def test_sealed_collection_add_integrity_error_does_not_lock_db(single_db_path):
     into swallowing the error into a tidy JSON response.
     """
     _seed_sealed_product(single_db_path)
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_sealed_collection_add({
+            sealed.collection_add(get_conn, {
                 "sealed_product_uuid": "sealed-uuid-1",
                 "status": "not_a_real_status",
             })
-        assert handler._responses == []
 
         _assert_writes_still_work(single_db_path, "after_sealed_add_error")
 
 
 def test_sealed_collection_dispose_non_valueerror_does_not_lock_db(single_db_path):
-    """_api_sealed_collection_dispose catches only ValueError — anything else leaks.
+    """sealed_collection_dispose catches only ValueError — anything else leaks.
 
     Disposing part of a stack takes the split path: the original entry is
     UPDATEd (opening a write transaction) and only then is the split row
@@ -904,20 +879,19 @@ def test_sealed_collection_dispose_non_valueerror_does_not_lock_db(single_db_pat
     and the WAL write lock, held by the leaked connection.
     """
     _seed_sealed_product(single_db_path, entry_status="owned", quantity=3)
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.ProgrammingError):
-            handler._api_sealed_collection_dispose(
+            sealed.collection_dispose(get_conn,
                 1, {"new_status": "sold", "quantity": 1,
                     "sale_price": {"usd": 5}})
-        assert handler._responses == []
 
         _assert_writes_still_work(single_db_path, "after_sealed_dispose_error")
 
 
 def test_sealed_collection_bulk_dispose_error_does_not_lock_db(single_db_path):
-    """_api_sealed_collection_bulk_dispose has no except at all — every error leaks.
+    """sealed_collection_bulk_dispose has no except at all — every error leaks.
 
     The first id disposes cleanly (opening a write transaction); the second is
     an unsupported JSON type, so the lookup SELECT raises ProgrammingError with
@@ -925,13 +899,12 @@ def test_sealed_collection_bulk_dispose_error_does_not_lock_db(single_db_path):
     write lock it holds — is never released.
     """
     _seed_sealed_product(single_db_path, entry_status="owned")
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.ProgrammingError):
-            handler._api_sealed_collection_bulk_dispose(
+            sealed.collection_bulk_dispose(get_conn,
                 {"ids": [1, {"bad": "id"}], "new_status": "sold"})
-        assert handler._responses == []
 
         _assert_writes_still_work(single_db_path, "after_sealed_bulk_error")
 
@@ -973,7 +946,7 @@ def _seed_order(db_path, *, ordered_card=False):
 
 
 def test_order_add_card_error_does_not_lock_db(single_db_path):
-    """_api_order_add_card must release its connection when repo.add() fails.
+    """order_add_card must release its connection when repo.add() fails.
 
     CollectionRepository.add() inserts the collection row (dirtying a page and
     taking the write lock) and then the status_log row, which the trigger
@@ -983,19 +956,17 @@ def test_order_add_card_error_does_not_lock_db(single_db_path):
     _seed_order(single_db_path)
     _arm_status_log_bomb(single_db_path)
 
-    handler = _make_handler(single_db_path)
-    handler._read_json_body = lambda: {"printing_id": "print-1"}
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_order_add_card(1)
-        assert handler._responses == []
+            orders.order_add_card(get_conn, 1, {"printing_id": "print-1"})
 
         _assert_writes_still_work(single_db_path, "after_order_add_card_error")
 
 
 def test_order_commit_error_does_not_lock_db(single_db_path):
-    """_api_order_commit must release its connection when the commit fails.
+    """order_commit must release its connection when the commit fails.
 
     commit_orders() does real multi-row work — order row, collection rows,
     status_log rows — so an abort part-way through leaves an open write
@@ -1004,8 +975,8 @@ def test_order_commit_error_does_not_lock_db(single_db_path):
     """
     _arm_status_log_bomb(single_db_path)
 
-    handler = _make_handler(single_db_path)
-    handler._read_json_body = lambda: {
+    get_conn = tenant_opener(single_db_path)
+    payload = {
         "orders": [
             {
                 "order_number": "ORD-COMMIT-1",
@@ -1032,14 +1003,13 @@ def test_order_commit_error_does_not_lock_db(single_db_path):
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_order_commit()
-        assert handler._responses == []
+            orders.order_commit(get_conn, payload)
 
         _assert_writes_still_work(single_db_path, "after_order_commit_error")
 
 
 def test_collection_receive_error_does_not_lock_db(single_db_path):
-    """_api_collection_receive must release its connection when the flip fails.
+    """collection_receive must release its connection when the flip fails.
 
     receive_card() updates the collection row to 'owned' and then writes the
     status_log row, which aborts — leaving the UPDATE's write lock held on a
@@ -1048,18 +1018,17 @@ def test_collection_receive_error_does_not_lock_db(single_db_path):
     cid = _seed_order(single_db_path, ordered_card=True)
     _arm_status_log_bomb(single_db_path)
 
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_collection_receive(cid)
-        assert handler._responses == []
+            collection.collection_receive(get_conn, cid)
 
         _assert_writes_still_work(single_db_path, "after_collection_receive_error")
 
 
 def test_order_receive_error_does_not_lock_db(single_db_path):
-    """_api_order_receive must release its connection when the batch flip fails.
+    """order_receive must release its connection when the batch flip fails.
 
     receive_order() updates every ordered card on the order and then logs each
     status change; the trigger aborts the log insert with the UPDATE already
@@ -1068,13 +1037,11 @@ def test_order_receive_error_does_not_lock_db(single_db_path):
     _seed_order(single_db_path, ordered_card=True)
     _arm_status_log_bomb(single_db_path)
 
-    handler = _make_handler(single_db_path)
-    handler._read_json_body = lambda: None
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_order_receive(1)
-        assert handler._responses == []
+            orders.order_receive(get_conn, 1, None)
 
         _assert_writes_still_work(single_db_path, "after_order_receive_error")
 
@@ -1082,14 +1049,11 @@ def test_order_receive_error_does_not_lock_db(single_db_path):
 def test_order_receive_refuses_a_body_that_is_not_json(single_db_path):
     """One 400, and the order's cards are still ordered."""
     cid = _seed_order(single_db_path, ordered_card=True)
-    handler = _make_handler(single_db_path)
-    handler.headers = {"Content-Length": "1"}
-    handler.rfile = io.BytesIO(b"{")
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
-        handler._api_order_receive(1)
+        answered = request(single_db_path, "POST", "/api/orders/1/receive", b"{")
 
-    assert handler._responses == [(400, {"error": "Invalid JSON"})]
+    assert answered == (400, {"error": "Invalid JSON"})
     conn = sqlite3.connect(single_db_path)
     status = conn.execute("SELECT status FROM collection WHERE id = ?", (cid,)).fetchone()[0]
     conn.close()
@@ -1134,7 +1098,7 @@ def _assert_wal_write_lock_free(db_path, key):
 
 
 def test_wishlist_add_abort_does_not_lock_db(single_db_path):
-    """_api_wishlist_add has no except at all — every error leaks the connection.
+    """wishlist_add has no except at all — every error leaks the connection.
 
     The INSERT into wishlist opens the write transaction and the AFTER-trigger
     aborts it, so the IntegrityError escapes past conn.close() with the WAL
@@ -1142,37 +1106,35 @@ def test_wishlist_add_abort_does_not_lock_db(single_db_path):
     """
     _install_abort_trigger(
         single_db_path, "wishlist_add_boom", "INSERT", "wishlist")
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_wishlist_add({"name": "Local Card"})
-        assert handler._responses == []
+            wishlist.wishlist_add(get_conn, {"name": "Local Card"})
 
         _assert_wal_write_lock_free(single_db_path, "after_wishlist_add_error")
 
 
 def test_wishlist_bulk_add_item_error_does_not_lock_db(single_db_path):
-    """_api_wishlist_bulk_add's per-item except does not cover the item unpack.
+    """wishlist_bulk_add's per-item except does not cover the item unpack.
 
     `item.get("name")` runs *outside* the inner `except Exception`, so a
     non-dict entry raises AttributeError straight out of the handler. The
     preceding item has already been INSERTed, so the leaked connection holds an
     open write transaction and, with it, the WAL write lock.
     """
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(AttributeError):
-            handler._api_wishlist_bulk_add(
+            wishlist.wishlist_bulk_add(get_conn,
                 {"cards": [{"name": "Local Card"}, "not-a-dict"]})
-        assert handler._responses == []
 
         _assert_wal_write_lock_free(single_db_path, "after_wishlist_bulk_error")
 
 
 def test_wishlist_fulfill_abort_does_not_lock_db(single_db_path):
-    """_api_wishlist_fulfill has no except at all — every error leaks.
+    """wishlist_fulfill has no except at all — every error leaks.
 
     The UPDATE opens the write transaction; the AFTER UPDATE trigger aborts the
     statement but leaves the transaction, and the WAL write lock, held.
@@ -1180,19 +1142,18 @@ def test_wishlist_fulfill_abort_does_not_lock_db(single_db_path):
     _seed_wishlist_entry(single_db_path)
     _install_abort_trigger(
         single_db_path, "wishlist_fulfill_boom", "UPDATE", "wishlist")
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_wishlist_fulfill(1)
-        assert handler._responses == []
+            wishlist.wishlist_fulfill(get_conn, 1)
 
         _assert_wal_write_lock_free(
             single_db_path, "after_wishlist_fulfill_error")
 
 
 def test_collection_add_abort_does_not_lock_db(single_db_path):
-    """_api_collection_add has no except at all — every error leaks.
+    """collection_add has no except at all — every error leaks.
 
     CollectionRepository.add() INSERTs the collection row and only then the
     status_log row. Aborting the status_log INSERT leaves the already-written
@@ -1205,18 +1166,17 @@ def test_collection_add_abort_does_not_lock_db(single_db_path):
     conn.close()
     _install_abort_trigger(
         single_db_path, "collection_add_boom", "INSERT", "status_log")
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_collection_add({"printing_id": "print-1"})
-        assert handler._responses == []
+            collection.collection_add(get_conn, {"printing_id": "print-1"})
 
         _assert_wal_write_lock_free(single_db_path, "after_collection_add_error")
 
 
 def test_collection_dispose_non_valueerror_does_not_lock_db(single_db_path):
-    """_api_collection_dispose catches only ValueError — anything else leaks.
+    """collection_dispose catches only ValueError — anything else leaks.
 
     A valid owned -> sold transition UPDATEs the collection row and then logs
     the change to status_log. Aborting that INSERT raises IntegrityError, which
@@ -1228,24 +1188,22 @@ def test_collection_dispose_non_valueerror_does_not_lock_db(single_db_path):
     """
     _install_abort_trigger(
         single_db_path, "collection_dispose_boom", "INSERT", "status_log")
-    handler = _make_handler(single_db_path)
+    get_conn = tenant_opener(single_db_path)
 
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
         with pytest.raises(sqlite3.IntegrityError):
-            handler._api_collection_dispose(1, {"new_status": "sold"})
-        assert handler._responses == []
+            collection.collection_dispose(get_conn, 1, {"new_status": "sold"})
 
         _assert_wal_write_lock_free(
             single_db_path, "after_collection_dispose_error")
 
 
 def test_collection_dispose_sets_a_lost_copy_back_to_owned(single_db_path):
-    """The legacy handler shares repo.dispose: lost -> owned is accepted."""
+    """The route shares repo.dispose: lost -> owned is accepted."""
     conn = sqlite3.connect(single_db_path)
     conn.execute("UPDATE collection SET status = 'lost' WHERE id = 1")
     conn.commit()
     conn.close()
-    handler = _make_handler(single_db_path)
     with patch("mtg_collector.cli.crack_pack_server._shared_db_path", None):
-        handler._api_collection_dispose(1, {"new_status": "owned"})
-    assert handler._responses == [(200, {"ok": True})]
+        answered = answer(single_db_path, collection.collection_dispose, 1, {"new_status": "owned"})
+    assert answered == (200, {"ok": True})

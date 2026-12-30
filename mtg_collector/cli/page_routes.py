@@ -1,19 +1,22 @@
 """The HTML pages this server serves, as data instead of an if/elif chain.
 
-`do_GET` dispatches every page through :func:`match_page_route`, so this tuple
+`routes/pages.py` serves every page through :func:`match_page_route`, so this tuple
 is not a description of the routing — it *is* the routing. That matters because
 the nav-reachability suite (`tests/ui/test_nav_reachability.py`) reads the same
 tuple to assert every page can be reached from the homepage: a route added here
 is a route the test demands a nav link for, and there is no second list to keep
-in step. Adding a page any other way (an `elif` in `do_GET`) both bypasses this
+in step. Adding a page any other way (a route of its own) both bypasses this
 table and escapes that check, which is exactly the gap that let a nav group go
 stale unnoticed.
 
-API endpoints stay in `do_GET`'s chain. They are not pages, nobody navigates to
-one, and their dispatch carries per-route parsing this table has no shape for.
+API endpoints are routes in `mtg_collector/routes/`. They are not pages, nobody
+navigates to one, and their parsing has no shape in this table.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
+
+from mtg_collector.search.keywords import load_keywords
 
 
 @dataclass(frozen=True)
@@ -28,9 +31,9 @@ class PageRoute:
     path: str
     template: str
     parametrized: bool = False
-    #: Handler method name whose return value is spliced into the page as
-    #: /*INIT_DATA*/ (see `_serve_static_with_data`).
-    init_data: str | None = None
+    #: Called as the page is served; its value is spliced in as /*INIT_DATA*/
+    #: (see `routes/pages.py`).
+    init_data: Callable[[], object] | None = None
 
 
 PAGE_ROUTES: tuple[PageRoute, ...] = (
@@ -56,7 +59,7 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/boxes", "lists.html"),
     # /boxes/:id → one box's copies (JS reads pathname)
     PageRoute("/boxes/", "box.html", parametrized=True),
-    PageRoute("/search-help", "search-help.html", init_data="_search_help_init_data"),
+    PageRoute("/search-help", "search-help.html", init_data=lambda: load_keywords()),
     PageRoute("/set-value", "set_value.html"),
     PageRoute("/sets", "lists.html"),
     # /sets/:set_code → the binder grid. The set code is read from the

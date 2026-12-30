@@ -10,6 +10,7 @@ To run: uv run pytest tests/test_deck_groups.py -v
 import os
 import sqlite3
 import tempfile
+from urllib.parse import urlencode
 
 import pytest
 
@@ -20,7 +21,7 @@ from mtg_collector.db.models import (
     DeckRepository,
 )
 from mtg_collector.db.schema import SCHEMA_VERSION, get_current_version, init_db
-from tests.legacy_handler import bare_handler
+from tests.direct_call import request
 
 NOW = "2025-01-01T00:00:00.000Z"
 
@@ -45,22 +46,12 @@ def db_path():
 
 
 def call(db_path, method, path, body=None):
-    handler = bare_handler()
-    handler.db_path = db_path
-    out = []
-    handler._send_json = lambda obj, status=200: out.append((status, obj))
-    handler._read_json_body = lambda: body
-    handler._deck_groups_route(method, path, {})
-    return out[-1]
+    return request(db_path, method, path, body)
 
 
 def call_q(db_path, method, path, params):
-    handler = bare_handler()
-    handler.db_path = db_path
-    out = []
-    handler._send_json = lambda obj, status=200: out.append((status, obj))
-    handler._deck_groups_route(method, path, params)
-    return out[-1]
+    query = urlencode(params, doseq=True)
+    return request(db_path, method, f"{path}?{query}" if query else path)
 
 
 def conn_of(db_path):

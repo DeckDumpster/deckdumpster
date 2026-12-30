@@ -1,4 +1,4 @@
-"""Cubes (multi-tenancy N3): native FastAPI handlers."""
+"""Cubes: native FastAPI handlers."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ import json
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
-from mtg_collector.cli.crack_pack_server import card_details
 from mtg_collector.native_reply import Json, params, parse_body, respond, tenant_opener
+from mtg_collector.services.card_reads import card_details
 
 _METHODS = ["GET", "POST", "PUT", "DELETE"]
 

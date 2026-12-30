@@ -19,8 +19,7 @@ import tempfile
 import pytest
 
 from mtg_collector.db.schema import init_db
-from mtg_collector.cli.crack_pack_server import CrackPackHandler
-
+from mtg_collector.routes.precons import precon_kind_predicate
 
 # ---------------------------------------------------------------------------
 # helpers
@@ -56,12 +55,12 @@ def _all_names(conn, predicate, bind_params):
 
 
 # ---------------------------------------------------------------------------
-# predicate helper — call the method directly without HTTP
+# predicate helper — call the function directly without HTTP
 # ---------------------------------------------------------------------------
 
 def _kind_predicate(kind: str, col: str = "type"):
-    """Thin wrapper so tests don't need a live server instance."""
-    return CrackPackHandler._precon_kind_predicate(CrackPackHandler, kind, col)
+    """The predicate without a live server."""
+    return precon_kind_predicate(kind, col)
 
 
 # ---------------------------------------------------------------------------

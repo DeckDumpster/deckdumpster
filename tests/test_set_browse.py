@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-from mtg_collector.cli.crack_pack_server import PageParamError, _parse_set_browse_params
 from mtg_collector.db.models import Card, CardRepository, Printing, PrintingRepository
 from mtg_collector.db.schema import init_db, refresh_latest_prices
 from mtg_collector.db.set_browse import (
@@ -25,6 +24,8 @@ from mtg_collector.db.set_browse import (
     browse_set,
     foil_kinds,
 )
+from mtg_collector.services.card_reads import _parse_set_browse_params
+from mtg_collector.services.page_params import PageParamError
 
 NOW = "2025-01-01T00:00:00.000Z"
 

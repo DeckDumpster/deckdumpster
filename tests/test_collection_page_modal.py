@@ -7,12 +7,9 @@ script runs in Chromium with its API answered by `page.route`, as
 To run: uv run pytest tests/test_collection_page_modal.py -v
 """
 
-import contextlib
 import http.client
 import json
 import re
-import threading
-from functools import partial
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
@@ -24,7 +21,7 @@ from playwright.sync_api import expect, sync_playwright
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.tenancy.apikey import NO_KEY_MESSAGE
 from tests.card_page_answer import card_page
-from tests.legacy_handler import BoundCrackPackHandler
+from tests.live_server import serving
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 _CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -48,22 +45,11 @@ DETAIL = {"oracle_text": "Lightning Bolt deals 3 damage to any target.",
 
 
 def test_the_served_collection_page_is_built_from_the_design_systems_parts(tmp_path):
-    handler = partial(BoundCrackPackHandler, None, str(STATIC), str(tmp_path / "nodb.sqlite"))
-    httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
-        conn = http.client.HTTPConnection(*httpd.server_address, timeout=60)
+    with serving(STATIC, tmp_path / "nodb.sqlite") as server:
+        conn = http.client.HTTPConnection(*server.server_address, timeout=60)
         conn.request("GET", "/collection")
         body = conn.getresponse().read().decode()
         conn.close()
-    finally:
-        stopper = threading.Thread(target=httpd.shutdown, daemon=True)
-        stopper.start()
-        stopper.join(timeout=5)
-        with contextlib.suppress(Exception):
-            httpd.server_close()
-        thread.join(timeout=5)
 
     loaded = re.findall(r'(?:src|href)="/static/([\w-]+)(?:\.[0-9a-f]+)?\.(css|js)"', body)
     assert {("tokens", "css"), ("components", "css"), ("components", "js"),
@@ -1876,19 +1862,11 @@ def _one_of_each(ingest):
 
 @pytest.mark.parametrize("path", ["/recent", "/process", "/disambiguate"])
 def test_every_old_address_serves_the_review_page(tmp_path, path):
-    handler = partial(BoundCrackPackHandler, None, str(STATIC), str(tmp_path / "nodb.sqlite"))
-    httpd = cps.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
-        conn = http.client.HTTPConnection(*httpd.server_address, timeout=60)
+    with serving(STATIC, tmp_path / "nodb.sqlite") as server:
+        conn = http.client.HTTPConnection(*server.server_address, timeout=60)
         conn.request("GET", path)
         body = conn.getresponse().read().decode()
         conn.close()
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
     assert "<title>deckdumpster — review</title>" in body
 

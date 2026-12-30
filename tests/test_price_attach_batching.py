@@ -20,7 +20,7 @@ import sqlite3
 
 import pytest
 
-from mtg_collector.cli.crack_pack_server import _PRICE_LOOKUP_BATCH, _bulk_attach_prices
+from mtg_collector.services.card_reads import _PRICE_LOOKUP_BATCH, _bulk_attach_prices
 
 
 class _CountingConn:

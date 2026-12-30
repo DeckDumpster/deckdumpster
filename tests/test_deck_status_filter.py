@@ -6,7 +6,6 @@ over a database built here.
 To run: uv run pytest tests/test_deck_status_filter.py -v
 """
 
-import io
 import json
 import re
 import sqlite3
@@ -15,7 +14,9 @@ from urllib.parse import urlparse
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
+from starlette.testclient import TestClient
 
+from mtg_collector.asgi_app import create_app
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.cli.page_routes import match_page_route
 from mtg_collector.db.models import (
@@ -25,8 +26,7 @@ from mtg_collector.db.models import (
     DeckRepository,
 )
 from mtg_collector.db.schema import init_db
-from mtg_collector.tenancy import SingleTenantResolver, bind
-from tests.legacy_handler import bare_handler
+from tests.direct_call import request
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
 _CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -41,25 +41,10 @@ def _own(conn, pid):
 
 
 def _api(db_path, url, method="GET", post=None):
-    """What the real handler answers for a request the page makes."""
-    sent = {}
-
-    def get_conn():
-        conn = sqlite3.connect(db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
-
-    with bind(SingleTenantResolver().resolve(None)):
-        handler = bare_handler()
-        handler.db_path = db_path
-        handler._get_conn = get_conn
-        handler.path = url.path + (f"?{url.query}" if url.query else "")
-        raw = (post or "").encode()
-        handler.headers = {"Content-Length": str(len(raw))}
-        handler.rfile = io.BytesIO(raw)
-        handler._send_json = lambda data, status=200: sent.update(data=data, status=status)
-        getattr(handler, f"do_{method}")()
-    return sent["status"], json.dumps(sent["data"])
+    """What the app answers for a request the page makes."""
+    target = url.path + (f"?{url.query}" if url.query else "")
+    status, data = request(db_path, method, target, (post or "").encode())
+    return status, json.dumps(data)
 
 
 def _fulfill(db, route):
@@ -797,22 +782,11 @@ PHONE = {"width": 390, "height": 844}
 
 
 def _request(db_path, method, target, body=b""):
-    """(status, body) of one request, run through the real handler's own dispatch."""
-    def get_conn():
-        conn = sqlite3.connect(db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
-
-    raw = (f"{method} {target} HTTP/1.1\r\nHost: deck.test\r\nContent-Type: application/json\r\n"
-           f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n").encode() + body
-    with bind(SingleTenantResolver().resolve(None)):
-        handler = bare_handler()
-        handler._get_conn = get_conn
-        handler.rfile, handler.wfile = io.BytesIO(raw), io.BytesIO()
-        handler.client_address, handler.server = ("127.0.0.1", 0), None
-        handler.handle_one_request()
-    head, _, payload = handler.wfile.getvalue().partition(b"\r\n\r\n")
-    return int(head.split()[1]), payload
+    """(status, body) of one request to the app."""
+    client = TestClient(create_app(None, STATIC, db_path))
+    response = client.request(method, target, content=body,
+                              headers={"Content-Type": "application/json"})
+    return response.status_code, response.content
 
 
 class World:

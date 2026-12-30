@@ -20,7 +20,7 @@ from mtg_collector.services.value import (
 
 
 def _get_price_history(tenant: _Tenant, args: dict) -> dict:
-    from mtg_collector.cli.crack_pack_server import price_history
+    from mtg_collector.services.card_reads import price_history
 
     with tenant.transaction() as conn:
         return price_history(conn, args["set"], args["collector_number"])

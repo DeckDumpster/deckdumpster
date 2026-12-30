@@ -22,8 +22,9 @@ from playwright.sync_api import expect, sync_playwright
 from mtg_collector import mcp_imports
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.schema import init_db
+from mtg_collector.routes import orders as order_routes
 from tests.design_lint import lint
-from tests.legacy_handler import bare_handler
+from tests.direct_call import answer
 from tests.test_page_header import _get, server  # noqa: F401 -- a fixture
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
@@ -888,14 +889,8 @@ def test_each_address_serves_the_page(server, path):  # noqa: F811
     assert "<title>Import" in html
 
 
-def _call(db_path, method, body):
-    handler = bare_handler()
-    handler.db_path = db_path
-    out = []
-    handler._send_json = lambda obj, status=200: out.append((status, obj))
-    handler._read_json_body = lambda: body
-    getattr(handler, method)()
-    return out[0]
+def _call(db_path, route, body):
+    return answer(db_path, route, body)
 
 
 @pytest.fixture
@@ -923,16 +918,16 @@ def stored(tmp_path):
         "items": [{"card_name": n, "set_hint": "Test Set", "condition": "Near Mint",
                    "foil": False, "quantity": 1, "price": 1.5} for n in ("Local Card", "Nope")],
     }]
-    status, resolved = _call(path, "_api_order_resolve", {"orders": orders})
+    status, resolved = _call(path, order_routes.order_resolve, {"orders": orders})
     assert status == 200
-    assert _call(path, "_api_order_commit", {"orders": resolved})[0] == 200
+    assert _call(path, order_routes.order_commit, {"orders": resolved})[0] == 200
     return path, orders, text
 
 
 def test_a_correction_gives_the_state_and_differences_import_order_gives(stored, monkeypatch):
     path, orders, _ = stored
     correction = [{"order": 0, "index": 1, "printing_id": "p2"}]
-    status, page = _call(path, "_api_order_resolve", {"orders": orders, "corrections": correction})
+    status, page = _call(path, order_routes.order_resolve, {"orders": orders, "corrections": correction})
     assert status == 200
     monkeypatch.setattr(mcp_imports.ingest, "parse_orders", lambda data: copy.deepcopy(orders))
     conn = sqlite3.connect(path)
@@ -949,7 +944,7 @@ def test_a_correction_to_an_alternate_name_printing_answers_with_that_name(store
     path, orders, _ = stored
     correction = [{"order": 0, "index": 1, "printing_id": "p3"}]
 
-    status, page = _call(path, "_api_order_resolve", {"orders": orders, "corrections": correction})
+    status, page = _call(path, order_routes.order_resolve, {"orders": orders, "corrections": correction})
 
     assert status == 200
     assert page[0]["items"][1]["card_name"] == "Alternate Name"
@@ -963,7 +958,7 @@ def test_a_correction_to_an_alternate_name_printing_answers_with_that_name(store
 def test_a_correction_naming_nothing_is_refused(stored, correction):
     path, orders, _ = stored
     status, answer = _call(
-        path, "_api_order_resolve", {"orders": orders, "corrections": [correction]})
+        path, order_routes.order_resolve, {"orders": orders, "corrections": [correction]})
 
     assert status == 400, answer
 

@@ -165,19 +165,25 @@ def test_a_detached_tenants_token_is_refused(world):
 
 # --- the ratchet of authenticated routes ----------------------------------------
 
-_ROUTE_LITERAL = re.compile(r'path (?:==|\.startswith\() *"(/[^"]*)"')
+def _app_paths(routes):
+    for route in routes:
+        included = getattr(route, "original_router", None)
+        if included is None:
+            yield route.path
+        else:
+            yield from _app_paths(included.routes)
 
 
-def _declared_routes():
-    src = Path(cps.__file__).read_text()
-    routes = {m.group(1) for m in _ROUTE_LITERAL.finditer(src)}
+def _declared_routes(app):
+    """Every path the app routes, its parameters filled, and every page."""
+    routes = {re.sub(r"\{[^}]*\}", "1", path) for path in _app_paths(app.routes)}
     routes |= {r.path for r in PAGE_ROUTES}
     return sorted(routes)
 
 
 def test_every_declared_route_demands_an_identity(world):
     w = world
-    routes = _declared_routes()
+    routes = _declared_routes(w.client.app)
     assert len(routes) > 90  # positive control: the extraction found the surface
     for method in ("GET", "POST", "PUT", "DELETE"):
         for route in routes:

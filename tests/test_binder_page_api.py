@@ -13,7 +13,8 @@ import pytest
 
 from mtg_collector.db.models import CollectionRepository
 from mtg_collector.db.schema import init_db
-from tests.legacy_handler import bare_handler
+from mtg_collector.routes import binders
+from tests.direct_call import answer
 
 NOW = "2025-01-01T00:00:00.000Z"
 
@@ -65,13 +66,8 @@ def db_path():
     unlink(path)
 
 
-def get(db_path, method, *args):
-    handler = bare_handler()
-    handler.db_path = db_path
-    out = []
-    handler._send_json = lambda obj, status=200: out.append((status, obj))
-    getattr(handler, method)(*args)
-    status, body = out[-1]
+def get(db_path, route, *args):
+    status, body = answer(db_path, route, *args)
     assert status == 200, body
     return body
 
@@ -85,7 +81,7 @@ def _use_source(db_path, value):
 
 
 def test_each_copy_carries_its_status_holder_and_price(db_path):
-    rows = {r["id"]: r for r in get(db_path, "_api_binder_cards", 1)}
+    rows = {r["id"]: r for r in get(db_path, binders.binder_cards, 1)}
 
     held = {cid: (r["status"], r["deck_id"], r["deck_name"], r["cube_id"], r["cube_name"],
                   r["price"]) for cid, r in rows.items()}
@@ -105,11 +101,11 @@ def test_the_total_is_the_shown_prices_of_the_copies_you_still_have(db_path, sou
                                                                     total):
     _use_source(db_path, sources)
 
-    rows = {r["id"]: r for r in get(db_path, "_api_binder_cards", 1)}
+    rows = {r["id"]: r for r in get(db_path, binders.binder_cards, 1)}
 
     assert {cid: rows[cid]["price"] for cid in prices} == prices
-    assert get(db_path, "_api_binder_get", 1)["total_value"] == total
-    assert get(db_path, "_api_binders_list")[0]["total_value"] == total
+    assert get(db_path, binders.binder_get, 1)["total_value"] == total
+    assert get(db_path, binders.binders_list, {})[0]["total_value"] == total
 
 
 def test_a_binder_that_has_held_cards_can_be_deleted(db_path):
@@ -119,8 +115,8 @@ def test_a_binder_that_has_held_cards_can_be_deleted(db_path):
     conn.commit()
     conn.close()
 
-    assert get(db_path, "_api_binder_delete", 1) == {"ok": True}
-    assert get(db_path, "_api_binders_list") == []
+    assert get(db_path, binders.binder_delete, 1) == {"ok": True}
+    assert get(db_path, binders.binders_list, {}) == []
 
 
 def test_a_copy_a_cube_holds_names_it_to_the_picker(db_path):

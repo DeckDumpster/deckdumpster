@@ -3,7 +3,7 @@
 import json
 import re
 
-from mtg_collector.cli import crack_pack_server as cps
+from mtg_collector.cli import page_routes
 from mtg_collector.search.keywords import load_keywords
 from tests.test_page_header import _get, server  # noqa: F401
 
@@ -20,5 +20,5 @@ def test_the_page_is_served_with_the_registry(server):  # noqa: F811
 
 def test_a_term_added_to_the_registry_is_on_the_page(server, monkeypatch):  # noqa: F811
     added = {"canonical": "test_term", "aliases": ["zz"], "operators": [":"], "help": "A test term"}
-    monkeypatch.setattr(cps, "load_keywords", lambda: [*load_keywords(), added])
+    monkeypatch.setattr(page_routes, "load_keywords", lambda: [*load_keywords(), added])
     assert added in _served_terms(server)

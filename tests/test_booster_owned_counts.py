@@ -12,9 +12,10 @@ from contextlib import closing
 
 import pytest
 
+from mtg_collector.routes import catalog
 from mtg_collector.services.pack_generator import PackGenerator
+from tests.direct_call import answer
 from tests.fixture_db import relax_durability
-from tests.legacy_handler import bare_handler
 
 SET, PRODUCT, SEED = "fdn", "play", 7
 
@@ -38,24 +39,18 @@ def _own(db_path, printing_id):
         conn.commit()
 
 
-def _call(db_path, method, *args):
-    handler = bare_handler()
-    handler.db_path = db_path
-    handler.generator = PackGenerator(db_path)
-    out = []
-    handler._send_json = lambda obj, status=200: out.append((status, obj))
-    getattr(handler, method)(*args)
-    status, body = out[-1]
+def _call(db_path, route, *args):
+    status, body = answer(db_path, route, PackGenerator(db_path), *args)
     assert status == 200, body
     return body
 
 
 def _generate(db_path):
-    return _call(db_path, "_api_generate", {"set_code": SET, "product": PRODUCT, "seed": SEED})["cards"]
+    return _call(db_path, catalog.generate, {"set_code": SET, "product": PRODUCT, "seed": SEED})["cards"]
 
 
 def _sheet_cards(db_path):
-    body = _call(db_path, "_api_sheets", SET, PRODUCT)
+    body = _call(db_path, catalog.sheets, SET, PRODUCT, None, True)
     return [c for sheet in body["sheets"].values() for c in sheet["cards"]]
 
 

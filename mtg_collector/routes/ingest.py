@@ -1,8 +1,8 @@
-"""Photo intake and imports (multi-tenancy N3): native FastAPI handlers.
+"""Photo intake and imports: native FastAPI handlers.
 
 ``/api/ingest2*``, the two stored-image routes, ``/api/corners*``,
 ``/api/ingest-ids*`` and ``/api/import*``. The logic lives in plain functions;
-the native routes call them, and so does what is left of ``CrackPackHandler``.
+the native routes call them.
 The steps the /mcp tools share are in ``services/``.
 """
 
@@ -993,9 +993,10 @@ def create_router(db_path: str) -> APIRouter:
     def images(request: Request):
         return respond(request, ingest2_images(get_conn, params(request)))
 
-    @router.get("/api/ingest2/images/{image_id:int}")
-    def image_detail(request: Request, image_id: int):
-        return respond(request, ingest2_image_detail(get_conn, image_id))
+    # int() of the segment refuses a non-number (500).
+    @router.get("/api/ingest2/images/{image_id:path}")
+    def image_detail(request: Request, image_id: str):
+        return respond(request, ingest2_image_detail(get_conn, int(image_id)))
 
     @router.get("/api/ingest2/counts")
     def counts(request: Request):
@@ -1013,9 +1014,9 @@ def create_router(db_path: str) -> APIRouter:
     def pending(request: Request):
         return respond(request, ingest2_pending_disambiguation(get_conn))
 
-    @router.get("/api/ingest2/process/{image_id:int}")
-    async def process(request: Request, image_id: int):
-        return await _event_stream(request, get_conn, request_tenant_id(), image_id)
+    @router.get("/api/ingest2/process/{image_id:path}")
+    async def process(request: Request, image_id: str):
+        return await _event_stream(request, get_conn, request_tenant_id(), int(image_id))
 
     @router.get("/api/ingest2/next-card")
     def next_card(request: Request):

@@ -11,8 +11,9 @@ import pytest
 
 from mtg_collector.db.schema import init_db
 from mtg_collector.mcp_tools.copies import TOOLS
+from mtg_collector.routes import collection
 from mtg_collector.routes.collection import MAX_ADD_QTY
-from tests.legacy_handler import bare_handler
+from tests.direct_call import answer
 
 NOW = "2025-01-01T00:00:00.000Z"
 TWO = "print-two"
@@ -42,12 +43,7 @@ def db_path(tmp_path):
 
 
 def _add(db_path, **body):
-    handler = bare_handler()
-    handler.db_path = db_path
-    responses = []
-    handler._send_json = lambda obj, status=200: responses.append((status, obj))
-    handler._api_collection_add(body)
-    return responses[-1]
+    return answer(db_path, collection.collection_add, body)
 
 
 def _rows(db_path, sql):

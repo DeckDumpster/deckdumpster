@@ -7,7 +7,6 @@ searches behind their dropdowns are asked for what a row shows.
 To run: uv run pytest tests/test_card_entry_pages.py -v
 """
 
-import io
 import json
 import re
 import sqlite3
@@ -18,7 +17,7 @@ import pytest
 from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.models import CollectionEntry, CollectionRepository
 from mtg_collector.db.schema import init_db
-from tests.legacy_handler import bare_handler
+from tests.direct_call import request
 from tests.test_page_header import _get, server  # noqa: F401 -- a fixture
 
 STATIC = Path(cps.__file__).resolve().parent.parent / "static"
@@ -86,16 +85,7 @@ def db(tmp_path):
 
 
 def _ask(db, method, path, body=None):
-    handler = bare_handler()
-    handler.db_path = db
-    handler.path = path
-    raw = json.dumps(body).encode() if body is not None else b""
-    handler.headers = {"Content-Length": str(len(raw))}
-    handler.rfile = io.BytesIO(raw)
-    out = []
-    handler._send_json = lambda obj, status=200: out.append((status, obj))
-    getattr(handler, f"do_{method}")()
-    status, answer = out[-1]
+    status, answer = request(db, method, path, body)
     assert status == 200, answer
     return answer
 

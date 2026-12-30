@@ -142,7 +142,7 @@ def _offered_finish(conn, printing_id: str, finish: str | None) -> str:
 
 def _cards(conn, ids: list[str]) -> dict:
     """What get_card serves for each id, and the ids that are not cards."""
-    from mtg_collector.cli.crack_pack_server import card_detail
+    from mtg_collector.services.card_reads import card_detail
 
     cards, missing = {}, []
     for card_id in ids:

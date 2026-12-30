@@ -44,8 +44,8 @@ A builder does not run `/qa-finish`: it installs an instance with `deploy/setup.
 to run on a builder's machine. A builder does this instead:
 
 - Test the page in `tests/test_<page>_page.py`: the real HTML and JavaScript in Chromium, with the
-  API answered by `page.route` or by the server's own handler over a fixture database
-  (`tests/test_cube_page.py`, `tests/legacy_handler.py`). These are in the unit tier, so
+  API answered by `page.route` or by the app itself over a fixture database
+  (`tests/test_cube_page.py`, `tests/live_server.py`). These are in the unit tier, so
   `testenv --suites lint,unit spira/<item> deckdumpster` runs them. The browser's libraries are in
   the test image, not necessarily on the host.
 - Look at the page: `testenv shots deckdumpster <path>...` captures it at phone and desktop widths

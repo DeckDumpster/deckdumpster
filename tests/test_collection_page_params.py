@@ -8,7 +8,7 @@ between a page and a 400.
 
 import pytest
 
-from mtg_collector.cli.crack_pack_server import (
+from mtg_collector.services.page_params import (
     COLLECTION_LIMIT_DEFAULT,
     COLLECTION_LIMIT_MAX,
     PageParamError,
