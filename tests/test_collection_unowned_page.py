@@ -5,6 +5,10 @@ read; the second makes every lookup a row shows, for those printings alone. The
 answers have to be those of the one statement that did both: the second
 statement without its restriction to the page, ordered by every sort key.
 
+A result too large to sort whole is found another way (`WALK_ABOVE`): the rows
+with no copy are read off an index in the sort's order. Its answers have to be
+the same, and what it reads must not grow with the result.
+
 To run: uv run pytest tests/test_collection_unowned_page.py -v
 """
 
@@ -14,6 +18,17 @@ import sqlite3
 
 import pytest
 
+from mtg_collector.db.connection import open_connection
+from mtg_collector.db.models import (
+    Card,
+    CardRepository,
+    Printing,
+    PrintingRepository,
+    Set,
+    SetRepository,
+)
+from mtg_collector.db.schema import init_db, refresh_latest_prices
+from mtg_collector.routes import collection
 from mtg_collector.routes.collection import collection_list
 from tests.test_collection_cursor import SORTS, tied_db  # noqa: F401 -- a fixture
 from tests.test_collection_sort_plan import _RecordingConnection
@@ -41,6 +56,13 @@ def _ask(db, **params):
     conn.really_close()
     assert reply.status == 200, reply.obj
     return reply.obj, [s for s in conn.statements if "FROM printings p" in s[0]]
+
+
+def _page_statements(statements):
+    """(the one that finds the page, the one that reads its rows)."""
+    find = next(s for s in statements if " LIMIT ? OFFSET ?" in s[0])
+    show = next(s for s in statements if _PAGE_ONLY in s[0] and s is not find)
+    return find, show
 
 
 def _in_one_statement(db, statement, params, order):
@@ -72,8 +94,7 @@ def _shown(row):
 def test_rows_order_totals_and_next_page_are_the_one_statement_answers(tied_db, query, sort, order):  # noqa: F811
     ask = {**query, "sort": sort, "order": order, "limit": 3}
     first, statements = _ask(tied_db, **ask)
-    # The row statement runs after the one that finds the page.
-    whole = _in_one_statement(tied_db, *statements[1], order)
+    whole = _in_one_statement(tied_db, *_page_statements(statements)[1], order)
 
     assert [_shown(r) for r in first["rows"]] == [_shown(r) for r in whole[:3]]
     assert first["total"] == len(whole)
@@ -105,7 +126,7 @@ def _joined(sql):
 ])
 def test_only_the_returned_rows_get_lookups_the_search_and_sort_do_not_need(tied_db, q, sort, read):  # noqa: F811
     body, statements = _ask(tied_db, q=q, sort=sort, limit=2)
-    (find, _), (show, show_params) = statements[:2]
+    (find, _), (show, show_params) = _page_statements(statements)
     assert _joined(find) == {"printings", "collection"} | read, find
     assert " LIMIT ? OFFSET ?" in find
     assert _PAGE_ONLY in show
@@ -119,3 +140,162 @@ def test_a_name_search_does_not_read_every_printing(tied_db):  # noqa: F811
         plan = [r[3] for r in conn.execute(f"EXPLAIN QUERY PLAN {sql}", params)]
         assert not [s for s in plan if re.match(r"SCAN (p|printings)\b", s)], plan
     conn.close()
+
+
+# ── A result too large to sort whole ──
+
+_ON = {"include_unowned": "setting"}
+BROAD = [
+    {"q": "is:unowned"},
+    {"q": "card is:unowned"},
+    {"q": "t:instant is:unowned"},
+    {"q": "is:unowned price>=1"},
+    {"q": "is:unowned -is:wanted"},
+    {"q": "is:unowned or r:rare"},
+    {**_ON, "q": "mv>=0"},
+    {**_ON, "q": "mv>=0", "owned_first": "1"},
+    {**_ON, "q": "t:instant"},
+    {**_ON, "q": "t:instant", "owned_first": "1", "expand": "copies"},
+]
+
+
+@pytest.fixture
+def mixed_db(tied_db):  # noqa: F811
+    """`tied_db` with the setting on, and Card Kingdom and foil prices that
+    disagree with TCGplayer's, so each price order is its own."""
+    conn = sqlite3.connect(tied_db)
+    conn.row_factory = sqlite3.Row
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('include_unowned', '1')")
+    for n in range(1, 9):
+        for source, price_type, price in (
+            ("cardkingdom", "normal", n % 4), ("cardkingdom", "buylist_normal", (n + 1) % 3),
+            ("cardkingdom", "foil", 9 - n), ("tcgplayer", "foil", n % 2),
+        ):
+            if n % 3 and not (price_type == "buylist_normal" and n % 2):
+                conn.execute(
+                    "INSERT INTO prices (set_code, collector_number, source, price_type, price, observed_at) "
+                    "VALUES ('aaa', ?, ?, ?, ?, '2025-01-01')", (str(n), source, price_type, price))
+    refresh_latest_prices(conn)
+    conn.commit()
+    conn.close()
+    return tied_db
+
+
+def _answers(db, monkeypatch, walk_above, ask):
+    """A first page, an offset window and a cursor walk to the end."""
+    monkeypatch.setattr(collection, "WALK_ABOVE", walk_above)
+    first, _ = _ask(db, **ask, limit=3)
+    bodies = [first, _ask(db, **ask, limit=3, offset=4)[0]]
+    cursor = first["next_cursor"]
+    while cursor:
+        bodies.append(_ask(db, **ask, limit=2, cursor=cursor)[0])
+        cursor = bodies[-1]["next_cursor"]
+        assert len(bodies) < 60
+    for body in bodies:
+        body.pop("next_cursor")
+    return bodies
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+@pytest.mark.parametrize("sort", SORTS + ["added"])
+@pytest.mark.parametrize("query", BROAD, ids=str)
+def test_a_walked_result_is_the_sorted_one(mixed_db, monkeypatch, query, sort, order):
+    ask = {**query, "sort": sort, "order": order}
+    sorted_whole = _answers(mixed_db, monkeypatch, 10**9, ask)
+    assert _answers(mixed_db, monkeypatch, 0, ask) == sorted_whole
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+@pytest.mark.parametrize("sort", ["price", "tcg_price", "ck_price"])
+def test_a_walked_price_order_follows_the_first_source(mixed_db, monkeypatch, sort, order):
+    conn = sqlite3.connect(mixed_db)
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('price_sources', 'ck,tcg')")
+    conn.commit()
+    conn.close()
+    ask = {**_ON, "q": "mv>=0", "sort": sort, "order": order}
+    sorted_whole = _answers(mixed_db, monkeypatch, 10**9, ask)
+    assert _answers(mixed_db, monkeypatch, 0, ask) == sorted_whole
+
+
+def _catalogue(path, printings):
+    """Unowned printings spread evenly over every value a sort orders by."""
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    init_db(conn)
+    cards, rows = CardRepository(conn), PrintingRepository(conn)
+    for s in range(4):
+        SetRepository(conn).upsert(Set(set_code=f"s{s}", set_name=f"s{s}"))
+    for n in range(printings):
+        cards.upsert(Card(
+            oracle_id=f"o{n}", name=f"Card {n:05}", cmc=n % 5,
+            type_line=("Creature", "Instant")[n // 4 % 2], color_identity=[("R", "U")[n // 2 % 2]]))
+        rows.upsert(Printing(
+            printing_id=f"p{n:05}", oracle_id=f"o{n}", set_code=f"s{n % 4}",
+            collector_number=str(n), rarity=("common", "rare")[n // 3 % 2], finishes=["nonfoil"]))
+        if n % 3:
+            conn.execute(
+                "INSERT INTO prices (set_code, collector_number, source, price_type, price, observed_at) "
+                "VALUES (?, ?, 'tcgplayer', 'normal', ?, '2025-01-01')", (f"s{n % 4}", str(n), n % 7))
+    refresh_latest_prices(conn)
+    conn.commit()
+    conn.close()
+
+
+@pytest.fixture(scope="module")
+def catalogues(tmp_path_factory):
+    """A tenant over a shared catalogue, as deployed, at one size and four times it."""
+    made = []
+    for printings in (500, 2000):
+        root = tmp_path_factory.mktemp(f"cat{printings}")
+        _catalogue(root / "shared.sqlite", printings)
+        tenant = open_connection(str(root / "tenant.sqlite"), str(root / "shared.sqlite"))
+        init_db(tenant)
+        tenant.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('include_unowned', '1')")
+        tenant.commit()
+        tenant.close()
+        made.append((root / "tenant.sqlite", root / "shared.sqlite"))
+    return made
+
+
+def _steps_to_find_a_page(tenant, shared, ask):
+    """How much SQLite does in the statement that picks the page: its own
+    instructions, counted in hundreds."""
+    def connect():
+        conn = _RecordingConnection(tenant)
+        conn._conn.close()
+        conn._conn = open_connection(str(tenant), str(shared))
+        conn._conn.row_factory = sqlite3.Row
+        return conn
+
+    conn = connect()
+    reply = collection_list(lambda: conn, {k: [str(v)] for k, v in ask.items()})
+    conn.really_close()
+    assert reply.status == 200 and len(reply.obj["rows"]) == 10, reply.obj
+    sql, params = next(s for s in conn.statements if " LIMIT ? OFFSET ?" in s[0])
+    conn = connect()
+    steps = [0]
+
+    def count():
+        steps[0] += 1
+
+    conn._conn.set_progress_handler(count, 100)
+    conn.execute(sql, params).fetchall()
+    conn.really_close()
+    return steps[0]
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+@pytest.mark.parametrize("sort", SORTS)
+@pytest.mark.parametrize("query", [
+    {"q": "is:unowned"}, {"q": "t:creature is:unowned"}, {**_ON, "q": "mv>=0"},
+], ids=str)
+def test_a_page_of_a_broad_search_does_not_read_the_whole_result(catalogues, monkeypatch, query, sort, order):
+    # A search on what it is sorted by has its matches in one stretch of the
+    # order, and the walk passes everything before it.
+    if (query["q"], sort) == ("t:creature is:unowned", "type"):
+        pytest.skip("matches are one stretch of the type order")
+    monkeypatch.setattr(collection, "WALK_ABOVE", 0)
+    ask = {**query, "sort": sort, "order": order, "limit": 10}
+    small, large = (_steps_to_find_a_page(*c, ask) for c in catalogues)
+    # Four times the matches. Reading them all would take four times the steps.
+    assert large <= small + 3, (small, large)
