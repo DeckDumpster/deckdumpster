@@ -30,9 +30,9 @@ def test_single_tenant_uses_environment_key(home, monkeypatch):
 def test_tenant_uses_own_key_and_never_the_environment(home, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-host")
     conn = registry.open_registry()
-    a = registry.create_tenant(conn, "alice")
-    b = registry.create_tenant(conn, "bob")
-    registry.set_tenant_key(conn, "alice", "sk-alice")
+    a = registry.create_tenant(conn, "alice@x.org")
+    b = registry.create_tenant(conn, "bob@x.org")
+    registry.set_tenant_key(conn, "alice@x.org", "sk-alice")
     conn.close()
     assert apikey.tenant_api_key(a) == "sk-alice"
     assert apikey.tenant_api_key(b) is None
@@ -41,8 +41,8 @@ def test_tenant_uses_own_key_and_never_the_environment(home, monkeypatch):
 
 def test_key_never_in_tenant_file(home):
     conn = registry.open_registry()
-    a = registry.create_tenant(conn, "alice")
-    registry.set_tenant_key(conn, "alice", "sk-secret-alice")
+    a = registry.create_tenant(conn, "alice@x.org")
+    registry.set_tenant_key(conn, "alice@x.org", "sk-secret-alice")
     conn.close()
     from mtg_collector.tenancy import paths
 

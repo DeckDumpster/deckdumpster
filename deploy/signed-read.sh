@@ -8,7 +8,7 @@
 # the home page, and none of them read a card.
 #
 # The reads are made as the tenant the deploy's machine client is bound to
-# (`mtg tenant machine add <handle> <client id>`; GET only), from what that tenant already
+# (`mtg tenant machine add <email or id> <client id>`; GET only), from what that tenant already
 # holds: the collection, the cards of its first deck, and one card of the collection. Each
 # must answer 200 with JSON. Nothing is seeded: a tenant with no deck or no card fails the
 # check and the message says so.

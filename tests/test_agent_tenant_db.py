@@ -83,7 +83,7 @@ def test_a_tenant_file_without_a_catalogue_still_describes_and_finds_the_cards(w
         conn.commit()
     monkeypatch.setenv("MTGC_SHARED_DB", str(shared))
     with contextlib.closing(registry.open_registry()) as reg:
-        carol = registry.create_tenant(reg, "carol")
+        carol = registry.create_tenant(reg, "carol@x.org")
     assert not mcp_world.query(paths.tenant_db_file(carol),
                                "SELECT 1 FROM sqlite_master WHERE name='cards'")
     world.claude.sql = "SELECT name FROM cards"
