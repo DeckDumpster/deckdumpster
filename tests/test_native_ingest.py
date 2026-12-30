@@ -7,6 +7,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from mtg_collector.asgi_app import create_app
+from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.connection import get_connection, open_connection
 from mtg_collector.db.schema import init_db
 from mtg_collector.http_cache import CACHE_IMAGE_REDIRECT

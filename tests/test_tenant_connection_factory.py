@@ -96,6 +96,8 @@ def test_every_native_router_opens_the_requesting_tenants_file(tmp_path, monkeyp
         assert f"{mod.stem}_routes.create_router" in (PKG / "asgi_app.py").read_text(), mod.stem
         family = importlib.import_module(f"mtg_collector.routes.{mod.stem}")
         takes = inspect.signature(family.create_router).parameters
+        if "db_path" not in takes:
+            continue  # the pages: they open no database
         extra = {"generator": None} if "generator" in takes else {}
         native += [r for r in family.create_router(legacy, **extra).routes
                    if hasattr(r, "endpoint")]

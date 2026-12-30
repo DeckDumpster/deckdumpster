@@ -167,7 +167,7 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
         app.add_middleware(OidcMiddleware, oidc=oidc, also_accepts=also, multi=multi,
                            learn_subject=learn, subject_email=lookup, machine_bound=bound)
     app.add_route("/health", _health, methods=["GET"], include_in_schema=False)
-    # Starlette matches in registration order, so the pages route goes last.
+    # Starlette matches in registration order, so the pages router goes last.
     app.include_router(batches_routes.create_router(db_path))
     app.include_router(binders_routes.create_router(db_path))
     app.include_router(boxes_routes.create_router(db_path))
@@ -185,10 +185,5 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     app.include_router(views_routes.create_router(db_path))
     app.include_router(wishlist_routes.create_router(db_path))
     app.add_route("/mcp", mcp, methods=["GET", "POST", "DELETE"], include_in_schema=False)
-    app.add_route(
-        "/{path:path}",
-        pages_routes.create_endpoint(static_dir),
-        methods=pages_routes.METHODS,
-        include_in_schema=False,
-    )
+    app.include_router(pages_routes.create_router(static_dir))
     return app

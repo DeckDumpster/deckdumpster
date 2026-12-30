@@ -253,7 +253,7 @@ class TestSyntheticCountOnlyDifference:
         return db_path
 
     def test_distinct_non_empty_for_count_only_diff(self, count_only_db):
-        groups = _call_precons_decks(fixture_db, "tst")
+        groups = _call_precons_decks(count_only_db, "tst")
         burn = next(g for g in groups if g["base_name"] == "Burn")
         v1 = next(v for v in burn["variations"] if v["variation"] == 1)
         v2 = next(v for v in burn["variations"] if v["variation"] == 2)
@@ -261,7 +261,7 @@ class TestSyntheticCountOnlyDifference:
         assert v2["distinct"], "Variation 2 should have non-empty distinct list"
 
     def test_mountain_count_shown_in_label(self, count_only_db):
-        groups = _call_precons_decks(fixture_db, "tst")
+        groups = _call_precons_decks(count_only_db, "tst")
         burn = next(g for g in groups if g["base_name"] == "Burn")
         v1 = next(v for v in burn["variations"] if v["variation"] == 1)
         v2 = next(v for v in burn["variations"] if v["variation"] == 2)
@@ -276,7 +276,7 @@ class TestSyntheticCountOnlyDifference:
 
     def test_bolt_not_in_distinct(self, count_only_db):
         """Lightning Bolt is identical in both variations — must not be in distinct."""
-        groups = _call_precons_decks(fixture_db, "tst")
+        groups = _call_precons_decks(count_only_db, "tst")
         burn = next(g for g in groups if g["base_name"] == "Burn")
         for v in burn["variations"]:
             assert not any("Bolt" in label for label in v["distinct"]), (

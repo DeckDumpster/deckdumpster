@@ -432,7 +432,7 @@ def test_a_machine_token_on_api_is_still_401(tmp_path, monkeypatch, provider):
 # --- the ratchet, with the resource server on ------------------------------------
 
 def test_no_declared_route_answers_2xx_without_a_credential(world):
-    routes = _declared_routes()
+    routes = _declared_routes(world.client.app)
     assert len(routes) > 90  # positive control: the extraction found the surface
     for method in ("GET", "POST", "PUT", "DELETE"):
         for route in [*routes, "/mcp"]:
@@ -443,7 +443,7 @@ def test_no_declared_route_answers_2xx_without_a_credential(world):
 
 
 def test_a_valid_mcp_bearer_is_refused_on_every_page_route(world):
-    assert len(_declared_routes()) > 90
+    assert len(_declared_routes(world.client.app)) > 90
     headers = bearer(token(world.provider))
     assert world.client.get("/api/decks", headers=headers).status_code == 200  # control
     world.bound.clear()

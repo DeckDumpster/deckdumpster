@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fastapi import Request
+from fastapi import APIRouter, Request
 
 from mtg_collector.cli.page_routes import PageRoute, match_page_route
 from mtg_collector.http_cache import CACHE_DOCUMENT, CACHE_HASHED_ASSET
@@ -13,7 +13,7 @@ from mtg_collector.native_reply import Json, raw_path, respond, send
 from mtg_collector.static_assets import hasher_for
 
 #: Every method the last route takes; Starlette adds HEAD to a GET route.
-METHODS = ["GET", "POST", "PUT", "DELETE"]
+_METHODS = ["GET", "POST", "PUT", "DELETE"]
 
 _HTML = "text/html; charset=utf-8"
 _CONTENT_TYPES = {
@@ -58,8 +58,10 @@ def _normalize_page_path(path: str) -> str:
     return path.rstrip("/") or "/"
 
 
-def create_endpoint(static_dir: Path):
-    """The last route: a page, a static file, or a JSON 404."""
+def create_router(static_dir: Path) -> APIRouter:
+    """The last route: a page, a static file, or a JSON 404. It takes every
+    path, so it is included after all the others."""
+    router = APIRouter()
     assets = hasher_for(static_dir)
 
     def serve_static(request: Request, filename: str):
@@ -106,4 +108,5 @@ def create_endpoint(static_dir: Path):
             return serve_static(request, path[len("/static/"):])
         return _not_found(request)
 
-    return pages
+    router.add_route("/{path:path}", pages, methods=_METHODS, include_in_schema=False)
+    return router

@@ -1,5 +1,6 @@
 """A route's answer without HTTP: the function it calls, or one request through the app."""
 
+import json
 from pathlib import Path
 
 from starlette.testclient import TestClient
@@ -19,6 +20,7 @@ def answer(db_path, route, *args, get_conn=None):
 def request(db_path, method, url, body=None):
     """(status, body) of one request to the app; a ``body`` of bytes is sent as it is."""
     client = TestClient(create_app(None, STATIC, db_path))
-    sent = {"content": body} if isinstance(body, bytes) else {"json": body} if body is not None else {}
+    # json.dumps, not ``json=``: it writes NaN, which a route has to answer too.
+    sent = {} if body is None else {"content": body if isinstance(body, bytes) else json.dumps(body)}
     response = client.request(method, url, **sent)
     return response.status_code, response.json()
