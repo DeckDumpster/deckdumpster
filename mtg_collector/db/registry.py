@@ -15,6 +15,9 @@ holds the name a person chose for friends to see, unique ignoring capitals.
 Rules live in the schema as CHECKs and partial unique indexes, not only in the
 functions below, so a hand-written INSERT cannot break them.
 
+Closing (detach) and deleting (purge) an account also end everything it shares
+(`db/sharing.py`), and a reattached one starts with none.
+
 Lifecycle: create -> active; detach -> retired (files stay, nobody can reach
 them); reattach -> active again; purge -> files and key gone, row kept. A purged
 row is never deleted: its database_id stays spent, and its email may be invited
@@ -29,6 +32,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Optional
 
+from mtg_collector.db import sharing
 from mtg_collector.lake import keys as lake_keys
 from mtg_collector.tenancy import keycrypt, paths
 from mtg_collector.utils import now_iso
@@ -347,6 +351,7 @@ def detach_tenant(conn, name: str) -> str:
     """Make the tenant unreachable. Files stay; identities are retired with it."""
     row = find_tenant(conn, name)
     ts = now_iso()
+    sharing.forget(row["database_id"])
     with _tx(conn):
         conn.execute("UPDATE user SET retired_at = ? WHERE database_id = ?", (ts, row["database_id"]))
         conn.execute(
@@ -361,6 +366,8 @@ def reattach_tenant(conn, name: str) -> str:
     row = find_detached(conn, name)
     if not paths.tenant_db_file(row["database_id"]).exists():
         raise RegistryError(f"tenant {row['database_id']} has no database file to reattach")
+    # A release before sharing could have detached it and left its rows behind.
+    sharing.forget(row["database_id"])
     with _tx(conn):
         conn.execute(
             "UPDATE user SET retired_at = NULL WHERE database_id = ?", (row["database_id"],),
@@ -381,6 +388,8 @@ def purge_tenant(conn, name: str) -> str:
     if state(row) == "active":
         raise RegistryError(f"account {name!r} is active; detach it before purging")
     database_id = row["database_id"]
+    # Raises while anything shared still names it, so the purge is not reported done.
+    sharing.forget(database_id)
     with _tx(conn):
         conn.execute("UPDATE user SET purged_at = ? WHERE database_id = ?", (now_iso(), database_id))
         conn.execute("DELETE FROM tenant_key WHERE database_id = ?", (database_id,))

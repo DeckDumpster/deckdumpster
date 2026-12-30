@@ -58,6 +58,7 @@ import requests
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
+from mtg_collector.cli.page_routes import INVITE_PATH
 from mtg_collector.mcp_auth import SKILL_CLIENT_PATH, McpAuth, Refusal
 
 ENV_PREFIX = "MTGC_OIDC_"
@@ -382,7 +383,7 @@ class Oidc:
             FLOW_COOKIE, self._signer.seal(FLOW_COOKIE, flow), "/auth", FLOW_TTL_S))
         return resp
 
-    def callback(self, request: Request, learn_subject=None) -> Response:
+    def callback(self, request: Request, learn_subject=None, refused_invite=None) -> Response:
         raw = request.cookies.get(FLOW_COOKIE)
         flow = self._signer.open(FLOW_COOKIE, raw) if raw else None
         q = request.query_params
@@ -423,7 +424,10 @@ class Oidc:
         clear_flow = _cookie_header(FLOW_COOKIE, "", "/auth", 0)
         groups = claims.get("groups") or []
         if self.cfg.required_group not in groups:
-            denied = HTMLResponse(FORBIDDEN_HTML, status_code=403)
+            # Someone who came from an invite link reads that link's words.
+            invite = INVITE_PATH.fullmatch(flow["return_to"])
+            denied = (refused_invite(invite[1]) if invite and refused_invite
+                      else HTMLResponse(FORBIDDEN_HTML, status_code=403))
             denied.headers.append("set-cookie", clear_flow)
             return denied
         user = {
@@ -468,8 +472,12 @@ class OidcMiddleware:
     """
 
     def __init__(self, app, oidc: Oidc, also_accepts=None, multi: bool = False,
-                 learn_subject=None, subject_email=None, machine_bound=None):
+                 learn_subject=None, subject_email=None, machine_bound=None,
+                 refused_invite=None):
         self.app = app
+        self.multi = multi
+        # Multi-tenant mode: token -> the invite page, for a sign-in outside the group.
+        self.refused_invite = refused_invite
         # Multi-tenant mode: client id -> True when the registry binds it to a tenant.
         self.machine_bound = machine_bound
         self.oidc = oidc
@@ -489,7 +497,8 @@ class OidcMiddleware:
         path = scope["path"]
         routes = {"/auth/login": self.oidc.login,
                   "/auth/callback": functools.partial(self.oidc.callback,
-                                                      learn_subject=self.learn_subject),
+                                                      learn_subject=self.learn_subject,
+                                                      refused_invite=self.refused_invite),
                   "/auth/logout": self.oidc.logout}
         if path in routes:
             response = await asyncio.to_thread(routes[path], request)
@@ -500,6 +509,13 @@ class OidcMiddleware:
             return
         if self.mcp is not None and path in self.mcp.metadata_paths:
             await self.mcp.metadata(request)(scope, receive, send)
+            return
+        # An invite link opens without a sign-in; the tenant layer works out who it is.
+        if self.multi and scope["method"] == "GET" and INVITE_PATH.fullmatch(path):
+            user = self.oidc.session(request)
+            if user is not None and self.oidc.cfg.required_group not in user["groups"]:
+                scope["mtgc.no_account"] = True
+            await self.app(scope, receive, send)
             return
         gated = path == HEALTH_PATH and self.oidc.cfg.health_require_auth
         if (path in PUBLIC_PATHS and not gated) or self.oidc.automation_ok(request):

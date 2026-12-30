@@ -236,6 +236,7 @@ def test_none_of_alices_strings_reach_b_over_the_api(alice, bobby, ids):
 
 def _page_urls(ids):
     samples = {
+        "/invite/": "/invite/abc",
         "/deck-builder/": f"/deck-builder/{ids['deck']}",
         "/decks/": f"/decks/{ids['deck']}",
         "/deck-groups/": f"/deck-groups/{ids['group']}",

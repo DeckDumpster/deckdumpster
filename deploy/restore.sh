@@ -5,6 +5,7 @@
 #
 # Restores collection.sqlite, shared.sqlite (if present), registry.sqlite and
 # tenants/ (if present; tenants absent from the backup are removed).
+# Always deletes sharing.sqlite (friends' permissions): people ask again.
 #
 # Usage:
 #   bash deploy/restore.sh [--yes] <backup-file.tar.gz> [instance]
@@ -128,6 +129,10 @@ cleanup() {
     rm -rf "$STAGING_DIR"
 }
 trap cleanup EXIT
+
+# Who may see whose cards is never restored, so that a restore cannot give back
+# access that was taken away. It is in no tarball; delete what the volume holds.
+podman exec "$TEMP_CONTAINER" rm -rf /data/sharing.sqlite /data/sharing.sqlite-wal /data/sharing.sqlite-shm
 
 # Copy database
 echo "    Restoring collection.sqlite..."

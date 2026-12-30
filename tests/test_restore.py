@@ -15,6 +15,8 @@ import sqlite3
 import tarfile
 from pathlib import Path
 
+import pytest
+
 from tests.subprocess_run import run
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -29,7 +31,8 @@ case "$1" in
     cp -r "$2" "$vol/$dest" ;;
   exec)
     shift; shift   # exec <ctr>
-    if [ "$1" = "rm" ] && [ "$2" = "-rf" ]; then rm -rf "$vol/${3#/data/}"
+    if [ "$1" = "rm" ] && [ "$2" = "-rf" ]; then
+      shift 2; for p in "$@"; do rm -rf "$vol/${p#/data/}"; done
     elif [ "$1" = "mkdir" ] && [ "$2" = "-p" ]; then mkdir -p "$vol/${3#/data/}"
     elif [ "$1" = "python3" ]; then echo OK
     fi ;;
@@ -121,3 +124,16 @@ def test_a_single_tenant_tarball_restores_as_before(tmp_path):
     assert not (volume / "ingest_images").exists()
     assert not (volume / "registry.sqlite").exists()
     assert not (volume / "tenants").exists()
+
+
+@pytest.mark.parametrize("tenancy", [True, False], ids=["multi-tenant", "no-registry"])
+def test_who_may_see_whose_cards_does_not_survive_a_restore(tmp_path, tenancy):
+    tarball = _tarball(tmp_path, tenancy=tenancy)
+    volume = tmp_path / "volume"
+    volume.mkdir()
+    held = [volume / f"sharing.sqlite{suffix}" for suffix in ("", "-wal", "-shm")]
+    for path in held:
+        path.write_bytes(b"permissions")
+    r = _restore(tmp_path, tarball, volume)
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert not [p.name for p in held if p.exists()]
