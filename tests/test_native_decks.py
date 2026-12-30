@@ -151,7 +151,7 @@ def test_deck_groups(client):
     assert [g["name"] for g in ok(client.get("/api/deck-groups"))] == ["G"]
     assert ok(client.get(url))["decks"] == []
     assert ok(client.put(url, json={"name": "H"}))["name"] == "H"
-    assert ok(client.post(f"{url}/release"))["released"] == 0
+    assert ok(client.post(f"{url}/release", json={}))["released"] == 0
     refused(client.get(f"{url}/release"), 405, "Method not allowed")
     refused(client.delete(url), 400, "decks=ungroup|delete_decks is required")
     ok(client.delete(f"{url}?decks=ungroup"))
