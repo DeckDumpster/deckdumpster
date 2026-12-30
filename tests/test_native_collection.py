@@ -4,7 +4,6 @@ import pytest
 from starlette.testclient import TestClient
 
 from mtg_collector.asgi_app import create_app
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.connection import get_connection, open_connection
 from mtg_collector.db.schema import init_db
 
@@ -17,12 +16,6 @@ def client(tmp_path, monkeypatch):
     conn.close()
     static = tmp_path / "static"
     static.mkdir()
-
-    def legacy_hit(self):
-        raise AssertionError(f"legacy handler reached for {self.command} {self.path}")
-
-    for verb in ("do_GET", "do_POST", "do_PUT", "do_DELETE"):
-        monkeypatch.setattr(cps.CrackPackHandler, verb, legacy_hit)
     return TestClient(create_app(None, static, str(db)), raise_server_exceptions=False)
 
 
@@ -112,9 +105,9 @@ def test_receive_missing_entry_reports_zero(client):
     assert client.post("/api/collection/99/receive").json() == {"received": 0}
 
 
-def test_non_numeric_id_falls_through_to_the_legacy_adapter(client):
+def test_a_non_numeric_id_is_not_found(client):
     r = client.get("/api/collection/abc")
-    assert r.status_code == 500  # legacy_hit fixture raised: it was the adapter
+    assert (r.status_code, r.json()) == (404, {"error": "Not found"})
 
 
 def _seed_owned_copy(tmp_path):

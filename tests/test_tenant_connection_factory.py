@@ -9,7 +9,6 @@ import ast
 import importlib
 import inspect
 import re
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -17,12 +16,12 @@ from starlette.testclient import TestClient
 
 from mtg_collector import access
 from mtg_collector.asgi_app import create_app
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db import registry
+from mtg_collector.native_reply import tenant_opener
 from mtg_collector.tenancy import MultiTenantResolver, connection, paths
 from tests.jwks_server import JwksServer
 
-PKG = Path(cps.__file__).resolve().parent.parent
+PKG = Path(access.__file__).resolve().parent
 STATIC = PKG / "static"
 OPENERS = {"open_connection", "get_connection", "open_catalog_connection", "connect"}
 
@@ -56,11 +55,10 @@ def test_the_check_sees_a_direct_open():
     assert opener_calls("import sqlite3\nsqlite3.connect('x')") == ["connect"]
 
 
-def test_the_legacy_handler_gets_its_connection_from_the_factory():
-    src = Path(cps.__file__).read_text()
-    body = src[src.index("    def _get_conn(self):"):src.index("    def do_GET")]
-    assert "tenant_connection(" in body
-    assert opener_calls(textwrap.dedent(body)) == []
+def test_the_routes_get_their_connection_from_the_factory():
+    src = inspect.getsource(tenant_opener)
+    assert "tenant_connection(" in src
+    assert opener_calls(src) == []
 
 
 @pytest.fixture(scope="module")

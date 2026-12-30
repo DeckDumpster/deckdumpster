@@ -7,9 +7,9 @@ import pytest
 from starlette.testclient import TestClient
 
 from mtg_collector.asgi_app import create_app
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.connection import get_connection, open_connection
 from mtg_collector.db.schema import init_db
+from mtg_collector.http_cache import CACHE_IMAGE_REDIRECT
 from mtg_collector.services import fake_agent, ocr
 from mtg_collector.tenancy import images
 from tests.test_native_decks import _seed
@@ -62,12 +62,6 @@ def client(tmp_path, monkeypatch):
         [{"set": "tst", "collector_number": "2", "rarity": "R", "foil": False,
           "corner_idx": 0, "box": {}, "raw": {}}], []))
     monkeypatch.setattr(cps, "_ingest_executor", None)
-
-    def legacy_hit(self):
-        raise AssertionError(f"legacy handler reached for {self.command} {self.path}")
-
-    for verb in ("do_GET", "do_POST", "do_PUT", "do_DELETE"):
-        monkeypatch.setattr(cps.CrackPackHandler, verb, legacy_hit)
     return TestClient(create_app(None, static, str(db)), raise_server_exceptions=False)
 
 
@@ -143,7 +137,7 @@ def test_stored_images(client):
     upload(client, "my photo.jpg")
     held = client.get("/api/ingest/image/my%20photo.jpg", follow_redirects=False)
     assert (held.status_code, held.headers["location"]) == (302, "/held/ingest/12")
-    assert held.headers["cache-control"] == cps.CACHE_IMAGE_REDIRECT
+    assert held.headers["cache-control"] == CACHE_IMAGE_REDIRECT
     refused(client.get("/api/ingest/image/other.jpg"), 404, "Not found")
     refused(client.get("/api/ingest/image/a%2Fb.jpg"), 404, "Not found")
     refused(client.get("/api/source-image/other.jpg"), 404, "Not found")

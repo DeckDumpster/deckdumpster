@@ -60,7 +60,7 @@ def test_shared_file_holds_the_catalog_and_fts(pair):
 
 
 def test_every_schema_object_is_in_user_or_shared():
-    from mtg_collector.db.schema import SHARED_SCHEMA_SQL, USER_SCHEMA_SQL, _CREATE_RE
+    from mtg_collector.db.schema import _CREATE_RE, SHARED_SCHEMA_SQL, USER_SCHEMA_SQL
 
     user = set(_CREATE_RE.findall(USER_SCHEMA_SQL))
     shared = set(_CREATE_RE.findall(SHARED_SCHEMA_SQL))
@@ -116,7 +116,11 @@ _CATALOG_WRITERS = {
     "refresh_catalog", "build_catalog", "land_catalog", "derive_catalog", "fetch_allprintings", "rebuild_fts", "rebuild_card_names",
     "get_shared_write_path", "rebuild_collection_card_names", "cache_all", "cache_set",
 }
-_SERVER = Path(__file__).parent.parent / "mtg_collector/cli/crack_pack_server.py"
+_PACKAGE = Path(__file__).parent.parent / "mtg_collector"
+#: Where a request is handled: the routes, what they share with the tools, and the server.
+_SERVER = [*(_PACKAGE / "routes").glob("*.py"), _PACKAGE / "asgi_app.py",
+           _PACKAGE / "native_reply.py", _PACKAGE / "services" / "card_reads.py",
+           _PACKAGE / "cli" / "crack_pack_server.py"]
 
 
 def _referenced_names(tree):
@@ -130,12 +134,13 @@ def _referenced_names(tree):
 
 
 def test_no_request_handler_opens_the_catalog_for_writing():
-    tree = ast.parse(_SERVER.read_text())
-    assert not _CATALOG_WRITERS & set(_referenced_names(tree))
+    for path in _SERVER:
+        tree = ast.parse(path.read_text())
+        assert not _CATALOG_WRITERS & set(_referenced_names(tree)), path
 
 
 def test_the_catalog_write_routes_are_gone():
-    src = _SERVER.read_text()
+    src = "".join(path.read_text() for path in _SERVER)
     assert '"/api/fetch-prices"' not in src
     assert '"/api/sealed/fetch-prices"' not in src
 

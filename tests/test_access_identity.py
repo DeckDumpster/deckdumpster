@@ -14,9 +14,10 @@ from starlette.testclient import TestClient
 
 from mtg_collector import access
 from mtg_collector.asgi_app import PUBLIC_ROUTES, create_app
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db import registry
-from mtg_collector.tenancy import MultiTenantResolver, current_tenant
+from mtg_collector.native_reply import Json
+from mtg_collector.routes import catalog
+from mtg_collector.tenancy import MultiTenantResolver, connection, current_tenant
 
 ISS = "https://team.cloudflareaccess.com"
 AUD = "aud-tag"
@@ -195,38 +196,35 @@ def test_bound_email_binds_its_database_id(multi, monkeypatch):
     c, dbid, _ = multi
     seen = []
 
-    def spy(self):
+    def spy(generator):
         seen.append(current_tenant().value)
-        self._send_json({"ok": True})
+        return Json({"ok": True})
 
-    monkeypatch.setattr(cps.CrackPackHandler, "_api_sets", spy)
+    monkeypatch.setattr(catalog, "booster_set_list", spy)
     r = c.get("/api/sets", headers=_hdr(_token()))
     assert r.status_code == 200 and seen == [dbid]
 
 
 def test_cookie_identity_works(multi, monkeypatch):
     c, dbid, _ = multi
-    monkeypatch.setattr(cps.CrackPackHandler, "_api_sets",
-                        lambda self: self._send_json({"ok": True}))
+    monkeypatch.setattr(catalog, "booster_set_list",
+                        lambda generator: Json({"ok": True}))
     c.cookies.set("CF_Authorization", _token())
     assert c.get("/api/sets").status_code == 200
 
 
 def test_get_conn_opens_the_tenants_file(multi, monkeypatch):
     c, dbid, home = multi
-    seen = []
+    opened = []
+    real = connection.open_connection
 
-    def spy(self):
-        seen.append(self.db_path)
-        opened = []
-        monkeypatch.setattr("mtg_collector.tenancy.connection.open_connection",
-                            lambda path, shared, **kw: opened.append(path) or object())
-        self._get_conn()
-        self._send_json({"path": opened[0]})
+    def spy(path, *args, **kwargs):
+        opened.append(path)
+        return real(path, *args, **kwargs)
 
-    monkeypatch.setattr(cps.CrackPackHandler, "_api_sets", spy)
-    r = c.get("/api/sets", headers=_hdr(_token()))
-    assert r.json()["path"] == str(home / "tenants" / f"{dbid}.sqlite")
+    monkeypatch.setattr(connection, "open_connection", spy)
+    assert c.get("/api/cached-sets", headers=_hdr(_token())).status_code == 200
+    assert opened == [str(home / "tenants" / f"{dbid}.sqlite")]
 
 
 def test_public_routes_are_a_pinned_list():
@@ -244,8 +242,8 @@ def test_health_is_public_and_binds_no_tenant(multi):
 
 def test_tenant_responses_are_private_no_store(multi, monkeypatch):
     c, _, _ = multi
-    monkeypatch.setattr(cps.CrackPackHandler, "_api_sets",
-                        lambda self: self._send_json({"ok": True}))
+    monkeypatch.setattr(catalog, "booster_set_list",
+                        lambda generator: Json({"ok": True}))
     r = c.get("/api/sets", headers=_hdr(_token()))
     assert r.headers["cache-control"] == "private, no-store"
     assert r.status_code == 200

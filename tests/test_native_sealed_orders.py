@@ -4,7 +4,6 @@ import pytest
 from starlette.testclient import TestClient
 
 from mtg_collector.asgi_app import create_app
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db.connection import get_connection, open_connection
 from mtg_collector.db.schema import init_db
 from tests.test_native_decks import _seed
@@ -39,13 +38,7 @@ def _app(tmp_path, generator):
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    def legacy_hit(self):
-        raise AssertionError(f"legacy handler reached for {self.command} {self.path}")
-
-    for verb in ("do_GET", "do_POST", "do_PUT", "do_DELETE"):
-        monkeypatch.setattr(cps.CrackPackHandler, verb, legacy_hit)
-    return _app(tmp_path, Boosters())
+def client(tmp_path, monkeypatch):    return _app(tmp_path, Boosters())
 
 
 def ok(response, status=200):

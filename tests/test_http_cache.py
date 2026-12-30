@@ -1,7 +1,7 @@
 """HTTP response semantics: cache policy, validators, gzip, ranges (de-dai).
 
 Two halves.  The first drives the pure decisions in ``mtg_collector.http_cache``
-directly.  The second binds a real ``CrackPackHandler`` on port 0 and speaks
+directly.  The second serves the app on port 0 and speaks
 HTTP to it, because the defect this replaces was not in any decision -- each
 call site's Cache-Control string was individually defensible -- it was in what
 actually went out on the wire.  Tier 1: no container, no network, no fixed port.
@@ -122,9 +122,9 @@ def test_any_range_of_an_empty_representation_is_416():
 
 @pytest.fixture
 def server(tmp_path):
-    """A real handler on a real socket, serving ``tmp_path`` as its static dir.
+    """The app on a real socket, serving ``tmp_path`` as its static dir.
 
-    ``generator`` and ``db_path`` are unused by every path exercised here, so
+    ``db_path`` is unused by every path exercised here, so
     nothing needs a database: this stays in the no-container tier.
     """
     (tmp_path / "index.html").write_text(PAGE)

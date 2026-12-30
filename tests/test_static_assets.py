@@ -3,8 +3,8 @@
 Tier 1 — no container, no network, no fixed port.
 
 Two halves, the same shape as `test_http_cache.py`. The first drives
-`mtg_collector.static_assets` directly. The second binds a real
-`CrackPackHandler` on port 0, because what this bead changes is what goes out on
+`mtg_collector.static_assets` directly. The second serves the app
+on a real socket, because what this bead changes is what goes out on
 the wire: a page whose asset URLs no client can resolve is a page that renders
 unstyled, and no unit test of a digest would notice.
 

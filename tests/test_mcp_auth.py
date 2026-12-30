@@ -17,9 +17,10 @@ from starlette.testclient import TestClient
 
 from mtg_collector import oidc
 from mtg_collector.asgi_app import PUBLIC_ROUTES, create_app
-from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.cli.page_routes import PAGE_ROUTES
 from mtg_collector.db import registry
+from mtg_collector.native_reply import Json
+from mtg_collector.routes import catalog
 from mtg_collector.tenancy import MultiTenantResolver, current_tenant
 from tests.fake_oidc import FakeProvider
 from tests.subprocess_run import DEFAULT_TIMEOUT
@@ -395,8 +396,8 @@ def test_a_bearer_opens_no_page(world, path, headers):
 
 
 def test_the_automation_token_reaches_api_and_stays_tenantless(world, monkeypatch):
-    monkeypatch.setattr(cps.CrackPackHandler, "_api_sets",
-                        lambda self: self._send_json({"t": current_tenant().value}))
+    monkeypatch.setattr(catalog, "booster_set_list",
+                        lambda generator: Json({"t": current_tenant().value}))
     r = world.client.get("/api/sets", headers=bearer(BOT))
     # past the sign-in layer, and refused by the tenant layer, which binds it to nobody
     assert r.status_code == 401
@@ -411,8 +412,8 @@ def test_the_automation_token_reaches_api_sets_in_single_tenant_mode(tmp_path, m
                                                                      provider):
     monkeypatch.setenv("MTGC_HOME", str(tmp_path))
     monkeypatch.delenv("MTGC_MULTITENANT", raising=False)
-    monkeypatch.setattr(cps.CrackPackHandler, "_api_sets",
-                        lambda self: self._send_json({"ok": True}))
+    monkeypatch.setattr(catalog, "booster_set_list",
+                        lambda generator: Json({"ok": True}))
     client, _, _ = _app(tmp_path, provider, multi=False)
     assert client.get("/api/sets", headers=bearer(BOT)).status_code == 200
 
