@@ -74,21 +74,21 @@ def clear_state(state: sqlite3.Connection, database_id: str) -> int:
     return n
 
 
-def _find(reg, handle: str):
-    """The latest tenant a handle named, in any state."""
-    row = reg.execute(
-        "SELECT * FROM user WHERE handle = ? ORDER BY created_at DESC, database_id DESC LIMIT 1",
-        (handle,),
-    ).fetchone()
-    if not row:
-        raise registry.RegistryError(f"no tenant with handle {handle!r}")
+def _find(reg, name: str):
+    """The unpurged account `name` fits; with none, the purged one, so a rerun succeeds."""
+    row = registry.find_unpurged(reg, name)
+    if row is None:
+        purged = registry.accounts_named(reg, name)
+        if not purged:
+            raise registry.RegistryError(f"no account {name!r}")
+        row = purged[0]
     return row
 
 
-def erase(reg, state, zone, handle: str, *, log=print) -> int:
-    row = _find(reg, handle)
+def erase(reg, state, zone, name: str, *, log=print) -> int:
+    row = _find(reg, name)
     database_id = row["database_id"]
-    log(f"tenant {handle} ({database_id}) is {registry.state(row)}")
+    log(f"tenant {database_id} is {registry.state(row)}")
 
     lake_keys.tombstone(reg, database_id, "tenant erased")
     log("  lake key tombstoned")
@@ -108,12 +108,11 @@ def erase(reg, state, zone, handle: str, *, log=print) -> int:
     log(f"  derived state: cleared {clear_state(state, database_id)} row(s)")
 
     try:
-        row = _find(reg, handle)
-        if registry.state(row) == "active":
-            registry.detach_tenant(reg, handle)
+        if registry.state(_find(reg, database_id)) == "active":
+            registry.detach_tenant(reg, database_id)
             log("  detached")
-        if registry.state(_find(reg, handle)) == "detached":
-            registry.purge_tenant(reg, handle)
+        if registry.state(_find(reg, database_id)) == "detached":
+            registry.purge_tenant(reg, database_id)
             log("  purged")
     except registry.RegistryError as e:
         log(f"  partial: {e}")
@@ -123,19 +122,19 @@ def erase(reg, state, zone, handle: str, *, log=print) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="mtg-erase", description=__doc__.split("\n\n")[0])
-    ap.add_argument("handle")
-    ap.add_argument("--confirm", required=True, help="repeat the handle exactly; erasure is irreversible")
+    ap.add_argument("account", metavar="EMAIL_OR_ID", help="an invited email or database id")
+    ap.add_argument("--confirm", required=True, help="repeat it exactly; erasure is irreversible")
     ap.add_argument("--dest", default=None, help="Zone URI (default: MTGC_LAKE_TENANT_URI)")
     args = ap.parse_args(argv)
     try:
-        if args.confirm != args.handle:
-            raise registry.RegistryError("--confirm must repeat the handle exactly")
+        if args.confirm != args.account:
+            raise registry.RegistryError("--confirm must repeat the email or id exactly")
         uri = args.dest or os.environ.get("MTGC_LAKE_TENANT_URI")
         if not uri:
             raise shipper.ZoneError("no zone: pass --dest or set MTGC_LAKE_TENANT_URI")
         zone = shipper.Zone(uri)
         with closing(registry.open_registry(create=False)) as reg, closing(shipper.open_state()) as state:
-            code = erase(reg, state, zone, args.handle)
+            code = erase(reg, state, zone, args.account)
     except (shipper.ZoneError, registry.RegistryError, lake_keys.LakeKeyError) as e:
         print(f"error: {e}", file=sys.stderr)
         code = EXIT_ERROR

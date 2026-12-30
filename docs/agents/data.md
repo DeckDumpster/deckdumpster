@@ -61,8 +61,8 @@ Default DB location: `~/.mtgc/collection.sqlite` (override: `--db` or `MTGC_DB`)
 
 ## Catalog placement (multi-tenancy 4)
 
-`db/schema.py` holds three DDL constants: `USER_SCHEMA_SQL` (a tenant file), `SHARED_SCHEMA_SQL`
-(catalogue, prices, sealed reference, `cards_fts`) and `REGISTRY_SCHEMA_SQL`. `SCHEMA_SQL` is
+`db/schema.py` holds two DDL constants: `USER_SCHEMA_SQL` (a tenant file) and `SHARED_SCHEMA_SQL`
+(catalogue, prices, sealed reference, `cards_fts`); the registry's is in `db/registry.py`. `SCHEMA_SQL` is
 user+shared for a monolithic DB. `init_db` on a connection with `shared` attached creates user
 objects only, and `get_current_version` reads `main.schema_version` (unqualified it would find
 the catalogue's). `cards_fts` is reached by plain name resolution: a tenant file holds none, so

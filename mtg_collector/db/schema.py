@@ -1076,36 +1076,6 @@ USER_SCHEMA_SQL = USER_SCHEMA_SQL + HOLDINGS_OUTBOX_SQL
 # A monolithic database (single-DB mode) is both at once.
 SCHEMA_SQL = USER_SCHEMA_SQL + SHARED_SCHEMA_SQL
 
-# Control plane (registry.sqlite): who the tenants are.  `database_id` is an
-# opaque uppercase ULID that names tenants/<ULID>.sqlite, so a re-created handle
-# can never reach a predecessor's file or backups.
-REGISTRY_SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS user (
-    handle TEXT NOT NULL CHECK (handle GLOB '[a-z0-9]*' AND handle NOT GLOB '*[^a-z0-9_-]*'
-                                AND length(handle) BETWEEN 1 AND 32),
-    database_id TEXT PRIMARY KEY CHECK (length(database_id) = 26
-                                AND database_id NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'),
-    created_at TEXT NOT NULL,
-    retired_at TEXT
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_user_active_handle
-    ON user(handle) WHERE retired_at IS NULL;
-
-CREATE TABLE IF NOT EXISTS user_identity (
-    email TEXT NOT NULL,
-    database_id TEXT NOT NULL REFERENCES user(database_id),
-    retired_at TEXT
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_identity_active_email
-    ON user_identity(email) WHERE retired_at IS NULL;
-
-CREATE TABLE IF NOT EXISTS tenant_key (
-    database_id TEXT PRIMARY KEY REFERENCES user(database_id),
-    wrapped_key BLOB NOT NULL
-);
-"""
-
-
 # TRIGGER is in here with the rest: the growth cache's invalidation triggers are
 # the difference between a stale chart and a correct one, and a database missing
 # them looks perfectly healthy until it quietly serves last week's numbers.

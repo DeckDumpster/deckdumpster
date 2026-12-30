@@ -72,9 +72,8 @@ def test_every_native_router_opens_the_requesting_tenants_file(tmp_path, monkeyp
     monkeypatch.setenv("MTGC_HOME", str(tmp_path))
     monkeypatch.setenv("MTGC_MULTITENANT", "1")
     reg = registry.open_registry()
-    ids = {"alice": registry.create_tenant(reg, "alice"), "bobby": registry.create_tenant(reg, "bobby")}
-    registry.add_identity(reg, "alice", "alice@x.org")
-    registry.add_identity(reg, "bobby", "bobby@x.org")
+    ids = {"alice": registry.create_tenant(reg, "alice@x.org"),
+           "bobby": registry.create_tenant(reg, "bobby@x.org")}
     reg.close()
     verifier = access.AccessVerifier(access.load_config(jwks.env))
     legacy = str(tmp_path / "legacy.sqlite")

@@ -160,18 +160,18 @@ def test_tombstoning_an_unregistered_id_still_records_it(reg):
 
 def test_purge_tombstones_the_lake_key(reg, monkeypatch):
     monkeypatch.setenv("MTGC_MASTER_KEY", keycrypt.generate_master_key())
-    i = registry.create_tenant(reg, "alice")
+    i = registry.create_tenant(reg, "alice@x.org")
     keys.register(reg, i)
-    registry.detach_tenant(reg, "alice")
-    registry.purge_tenant(reg, "alice")
+    registry.detach_tenant(reg, "alice@x.org")
+    registry.purge_tenant(reg, "alice@x.org")
     assert keys.state(reg, i) == "tombstoned"
 
 
 def test_lake_key_state_is_not_the_byo_key_row(reg, monkeypatch):
     monkeypatch.setenv("MTGC_MASTER_KEY", keycrypt.generate_master_key())
-    i = registry.create_tenant(reg, "alice")
+    i = registry.create_tenant(reg, "alice@x.org")
     keys.tombstone(reg, i, "revoked")
-    registry.set_tenant_key(reg, "alice", "sk-ant-x")
+    registry.set_tenant_key(reg, "alice@x.org", "sk-ant-x")
     assert keys.state(reg, i) == "tombstoned"
     assert registry.get_tenant_key(reg, i) == "sk-ant-x"
     assert reg.execute("SELECT count(*) FROM tenant_key").fetchone()[0] == 1
@@ -255,7 +255,7 @@ def test_cli_init_register_tombstone_status(monkeypatch, tmp_path, capsys):
         _cli(monkeypatch, tmp_path, "lake-key", "init")
     c = registry.open_registry()
     monkeypatch.setenv("MTGC_MASTER_KEY", keycrypt.generate_master_key())
-    i = registry.create_tenant(c, "alice")
+    i = registry.create_tenant(c, "alice@x.org")
     c.close()
     capsys.readouterr()
     with pytest.raises(SystemExit):

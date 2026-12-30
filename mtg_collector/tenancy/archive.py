@@ -2,7 +2,7 @@
 
 The archive is one `deckdumpster-export-<host>-<UTC>.tar.gz` holding
 `manifest.json`, `collection.sqlite` and `images/{ingest_images,source_images}/`.
-The database goes through `upgrade.migrate_legacy` (never writes its source,
+The database goes through `upgrade.copy_onto_new_account` (never writes its source,
 refuses a busy file, checks space, compares `collection_digest`); this module
 adds the manifest and hash checks, the streaming of each image into the
 tenant's S3 prefix (sp-mvnl9w), the rewrite of stored absolute paths to bare
@@ -412,7 +412,7 @@ def reduce_archive(archive: str, out_dir, *, dry_run: bool = False,
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def _do_import(archive, handle, email, scratch, report, dry_run=False):
+def _do_import(archive, email, scratch, report, dry_run=False):
     root = scratch / "archive"
     root.mkdir()
     manifest = extract(archive, root, images=False)
@@ -433,14 +433,9 @@ def _do_import(archive, handle, email, scratch, report, dry_run=False):
     listed = {f["path"] for f in manifest["files"]}
     plan = _plan_rewrites(db, manifest["mtgc_home"], listed)
 
-    paths.validate_handle(handle)
-    email = email.strip().lower()
     with closing(registry.open_registry()) as conn:
-        if registry.resolve_identity(conn, email) is not None:
-            raise ArchiveError(f"{email} is already bound to a tenant")
-        database_id, outcome = upgrade.migrate_legacy(conn, handle, db, report=report)
-        if outcome != "created":
-            raise ArchiveError(f"tenant {handle} already exists; pick a new handle")
+        email = registry.invitable(conn, email)
+        database_id = upgrade.copy_onto_new_account(conn, db, report=report)
         try:
             tenant_db = str(paths.tenant_db_file(database_id))
             from mtg_collector.tenancy import images as image_store
@@ -451,10 +446,10 @@ def _do_import(archive, handle, email, scratch, report, dry_run=False):
             held = images if dry_run else sum(len(image_store.names(database_id, k)) for k in image_store.KINDS)
             if images != len(manifest["files"]) or held != len(manifest["files"]):
                 raise ArchiveError(f"image count {held} != manifest {len(manifest['files'])}")
-            registry.add_identity(conn, handle, email)
+            registry.add_identity(conn, database_id, email)
         except BaseException:
-            registry.detach_tenant(conn, handle)
-            registry.purge_tenant(conn, handle)
+            registry.detach_tenant(conn, database_id)
+            registry.purge_tenant(conn, database_id)
             raise
     report(f"paths rewritten: {rewritten}")
     report(f"images: {held} of {len(manifest['files'])}")
@@ -467,9 +462,9 @@ def _do_import(archive, handle, email, scratch, report, dry_run=False):
     return database_id
 
 
-def import_archive(archive: str, handle: str, email: str, *, dry_run: bool = False,
+def import_archive(archive: str, email: str, *, dry_run: bool = False,
                    report: Callable[[str], None] = _nothing) -> str:
-    """Import `archive` as tenant `handle` bound to `email`. Returns the new database_id.
+    """Import `archive` as a new account and invite `email` to it. Returns the new database_id.
 
     Images are read into memory and put into the tenant's S3 prefix several at a time, never written to local disk. Dry-run does
     the same against a scratch home holding a copy of the registry and a link to
@@ -499,7 +494,7 @@ def import_archive(archive: str, handle: str, email: str, *, dry_run: bool = Fal
             if shared.exists() and shared.stat().st_size > 0:
                 os.symlink(shared, scratch / "home" / paths.SHARED_FILE)
             report(f"dry run against scratch home {scratch / 'home'}")
-        return _do_import(archive, handle, email, scratch, report, dry_run)
+        return _do_import(archive, email, scratch, report, dry_run)
     finally:
         if saved is None:
             os.environ.pop("MTGC_HOME", None)

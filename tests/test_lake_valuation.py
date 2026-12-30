@@ -179,8 +179,8 @@ def nightly(tenant, tmp_path, monkeypatch):
     reg = registry.open_registry()
 
     def add(database_id, *, zone_rows_dropped=0):
-        reg.execute("INSERT INTO user (handle, database_id, created_at) VALUES (?, ?, 'x')",
-                    (database_id[-3:].lower(), database_id))
+        reg.execute("INSERT INTO user (database_id, created_at) VALUES (?, 'x')",
+                    (database_id,))
         reg.commit()
         db = paths.tenant_db_file(database_id)
         db.parent.mkdir(parents=True, exist_ok=True)
