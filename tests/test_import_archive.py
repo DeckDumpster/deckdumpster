@@ -114,13 +114,13 @@ def _build(tmp_path, *, tamper=False, stray_path=None):
 def _tenants():
     c = registry.open_registry()
     try:
-        return [r["handle"] for r in registry.list_tenants(c) if registry.state(r) == "active"]
+        return [r["database_id"] for r in registry.list_tenants(c) if registry.state(r) == "active"]
     finally:
         c.close()
 
 
 def test_import_rewrites_paths_to_bare_names_and_binds_the_identity(home, tmp_path):
-    dbid = archive.import_archive(_build(tmp_path), "friend", "Friend@Example.com")
+    dbid = archive.import_archive(_build(tmp_path), "Friend@Example.com")
     c = sqlite3.connect(paths.tenant_db_file(dbid))
     (src,) = c.execute("SELECT source_image FROM collection").fetchone()
     (lin,) = c.execute("SELECT image_path FROM ingest_lineage").fetchone()
@@ -133,20 +133,20 @@ def test_import_rewrites_paths_to_bare_names_and_binds_the_identity(home, tmp_pa
 
 def test_a_tampered_file_fails_the_hash_check_and_leaves_no_active_tenant(home, tmp_path):
     with pytest.raises(archive.ArchiveError, match="hash check"):
-        archive.import_archive(_build(tmp_path, tamper=True), "friend", "f@example.com")
+        archive.import_archive(_build(tmp_path, tamper=True), "f@example.com")
     assert _tenants() == []
 
 
 def test_a_path_naming_a_file_not_in_the_archive_is_refused(home, tmp_path):
     with pytest.raises(archive.ArchiveError, match="not in the archive"):
         archive.import_archive(
-            _build(tmp_path, stray_path=f"{SRC_HOME}/source_images/missing.jpg"), "friend", "f@example.com")
+            _build(tmp_path, stray_path=f"{SRC_HOME}/source_images/missing.jpg"), "f@example.com")
     assert _tenants() == []
 
 
 def test_dry_run_leaves_production_untouched(home, tmp_path, fake_image_store):
     before = sorted(p.name for p in home.rglob("*"))
-    archive.import_archive(_build(tmp_path), "friend", "f@example.com", dry_run=True)
+    archive.import_archive(_build(tmp_path), "f@example.com", dry_run=True)
     assert _tenants() == []
     assert not (home / "tenant-files").exists()
     assert fake_image_store == {}
@@ -196,7 +196,7 @@ def test_a_reduced_archive_imports_with_the_original_tenant_counts(home, tmp_pat
     original = _manifest(full)
     reduced = archive.reduce_archive(full, tmp_path / "out")
     _shared(home)
-    dbid = archive.import_archive(str(reduced), "friend", "f@example.com")
+    dbid = archive.import_archive(str(reduced), "f@example.com")
     got = _counts(paths.tenant_db_file(dbid))
     for t, n in original["row_counts"].items():
         if t in got and t != "schema_version":
@@ -219,7 +219,7 @@ def test_a_reduced_archive_with_a_tampered_image_is_refused(home, tmp_path):
     bad = _alter(_reduce(tmp_path), "images/ingest_images/a.jpg", tmp_path / "bad.tar.gz")
     _shared(home)
     with pytest.raises(archive.ArchiveError, match="hash check"):
-        archive.import_archive(bad, "friend", "f@example.com")
+        archive.import_archive(bad, "f@example.com")
     assert _tenants() == []
 
 
@@ -227,7 +227,7 @@ def test_a_reduced_archive_with_a_tampered_database_is_refused(home, tmp_path):
     bad = _alter(_reduce(tmp_path), "collection.sqlite", tmp_path / "bad.tar.gz")
     _shared(home)
     with pytest.raises(archive.ArchiveError, match="hash check"):
-        archive.import_archive(bad, "friend", "f@example.com")
+        archive.import_archive(bad, "f@example.com")
     assert _tenants() == []
 
 
@@ -249,7 +249,7 @@ def test_a_collection_row_whose_printing_the_instance_lacks_is_refused(home, tmp
     reduced = _reduce(tmp_path)
     _shared(home, with_p1=False)
     with pytest.raises(archive.ArchiveError, match=r"1 collection rows.*p1.*nothing was written"):
-        archive.import_archive(str(reduced), "friend", "f@example.com")
+        archive.import_archive(str(reduced), "f@example.com")
     assert _tenants() == []
 
 
@@ -279,7 +279,7 @@ def test_a_short_volume_is_refused_before_anything_is_written(home, tmp_path, mo
     monkeypatch.setattr(archive.shutil, "disk_usage",
                         lambda _p: type("U", (), {"free": need - 1})())
     with pytest.raises(archive.ArchiveError, match="nothing was written"):
-        archive.import_archive(arc, "friend", "f@example.com")
+        archive.import_archive(arc, "f@example.com")
     assert not list(home.glob("import-archive-*"))
     assert _tenants() == []
 
@@ -302,7 +302,7 @@ def test_a_short_scratch_volume_refuses_a_dry_run_too(home, tmp_path, monkeypatc
         return type("U", (), {"free": 0})()
     monkeypatch.setattr(archive.shutil, "disk_usage", usage)
     with pytest.raises(archive.ArchiveError, match="nothing was written"):
-        archive.import_archive(arc, "friend", "f@example.com", dry_run=True)
+        archive.import_archive(arc, "f@example.com", dry_run=True)
     assert seen == [__import__("tempfile").gettempdir()]
 
 
@@ -338,14 +338,14 @@ def _rewritten(src, dst, *, extra=(), drop=()):
 def test_a_dry_run_still_verifies_every_image_and_puts_none(home, tmp_path, fake_image_store):
     bad = _alter(_build(tmp_path), "images/ingest_images/a.jpg", tmp_path / "bad.tar.gz")
     with pytest.raises(archive.ArchiveError, match="hash check"):
-        archive.import_archive(bad, "friend", "f@example.com", dry_run=True)
+        archive.import_archive(bad, "f@example.com", dry_run=True)
     assert fake_image_store == {}
 
 
 def test_an_image_member_the_manifest_does_not_list_is_refused(home, tmp_path):
     arc = _rewritten(_build(tmp_path), tmp_path / "x.tar.gz", extra=[("images/ingest_images/extra.jpg", b"?")])
     with pytest.raises(archive.ArchiveError, match="does not list"):
-        archive.import_archive(arc, "friend", "f@example.com")
+        archive.import_archive(arc, "f@example.com")
     assert _tenants() == []
 
 
@@ -353,21 +353,21 @@ def test_a_duplicate_image_member_is_refused(home, tmp_path):
     arc = _rewritten(_build(tmp_path), tmp_path / "x.tar.gz",
                      extra=[("images/ingest_images/a.jpg", FILES["images/ingest_images/a.jpg"])])
     with pytest.raises(archive.ArchiveError, match="twice"):
-        archive.import_archive(arc, "friend", "f@example.com")
+        archive.import_archive(arc, "f@example.com")
     assert _tenants() == []
 
 
 def test_a_manifest_image_the_archive_lacks_is_refused(home, tmp_path):
     arc = _rewritten(_build(tmp_path), tmp_path / "x.tar.gz", drop=["images/source_images/b_1234.jpg"])
     with pytest.raises(archive.ArchiveError, match="does not hold it"):
-        archive.import_archive(arc, "friend", "f@example.com")
+        archive.import_archive(arc, "f@example.com")
     assert _tenants() == []
 
 
 def test_an_imported_tenant_has_active_lake_key_state_and_ships(home, tmp_path):
     from mtg_collector.lake import keys, shipper
 
-    dbid = archive.import_archive(_build(tmp_path), "friend", "f@example.com")
+    dbid = archive.import_archive(_build(tmp_path), "f@example.com")
     reg = registry.open_registry()
     try:
         assert keys.state(reg, dbid) == "active"
@@ -390,7 +390,7 @@ def test_an_imported_tenant_has_active_lake_key_state_and_ships(home, tmp_path):
 def test_a_refused_import_leaves_no_active_key_state(home, tmp_path):
     with pytest.raises(archive.ArchiveError, match="not in the archive"):
         archive.import_archive(
-            _build(tmp_path, stray_path=f"{SRC_HOME}/source_images/missing.jpg"), "friend", "f@example.com")
+            _build(tmp_path, stray_path=f"{SRC_HOME}/source_images/missing.jpg"), "f@example.com")
     reg = registry.open_registry()
     try:
         assert reg.execute("SELECT count(*) FROM lake_tenant_key WHERE state = 'active'").fetchone()[0] == 0

@@ -13,7 +13,7 @@ from mtg_collector.tenancy import paths
 
 NO_KEY_MESSAGE = (
     "No Anthropic API key is set for this account — photo ingest is disabled. "
-    "Ask the host to run `mtg tenant set-key <handle>`."
+    "Ask the host to run `mtg tenant set-key <email or id>`."
 )
 
 

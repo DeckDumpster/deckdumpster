@@ -88,8 +88,7 @@ fi
 # one; an empty catalogue is enough for what this gate asserts.
 "${BASE[@]}" --entrypoint python "$IMAGE" -c \
     "import sqlite3; from mtg_collector.db.schema import init_db; c = sqlite3.connect('/data/shared.sqlite'); init_db(c); c.commit()"
-"${BASE[@]}" -e MTGC_MULTITENANT=1 --entrypoint mtg "$IMAGE" tenant create alice >/dev/null
-"${BASE[@]}" -e MTGC_MULTITENANT=1 --entrypoint mtg "$IMAGE" tenant identity add alice "$BOUND" >/dev/null
+"${BASE[@]}" -e MTGC_MULTITENANT=1 --entrypoint mtg "$IMAGE" tenant create "$BOUND" >/dev/null
 
 podman run -d --name "$CONTAINER" --network=host -v "${VOLUME}:/data:Z" \
     -e MTGC_HOME=/data -e MTGC_DB=/data/collection.sqlite \

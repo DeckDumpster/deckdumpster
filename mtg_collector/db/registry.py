@@ -1,9 +1,9 @@
 """The control plane: which tenants exist, who may reach them, and their secrets.
 
-`registry.sqlite` holds six tables and no tenant data. `user` maps a handle —
-a human label, reusable once retired — to an opaque `database_id`, and the
-database_id is the only thing any path is ever built from (see
-`mtg_collector.tenancy.paths`). `user_identity` invites a verified email to one
+`registry.sqlite` holds six tables and no tenant data. `user` lists accounts by an
+opaque `database_id`, the only thing any path is ever built from (see
+`mtg_collector.tenancy.paths`). A person names an account by that id or by an
+invited email (`accounts_named`). `user_identity` invites a verified email to one
 database_id; the first OIDC account to sign in with it claims it, and from then on
 that account's `(issuer, sub)` decides, whatever its email becomes. `tenant_key` holds a tenant's encrypted secret. `lake_tenant_key`
 holds whether that tenant's lake key may still be derived. `subject_binding`
@@ -16,8 +16,11 @@ functions below, so a hand-written INSERT cannot break them.
 
 Lifecycle: create -> active; detach -> retired (files stay, nobody can reach
 them); reattach -> active again; purge -> files and key gone, row kept. A purged
-row is never deleted: its database_id stays spent, and the handle may be given
-to a new tenant with a new database_id and so a new set of files.
+row is never deleted: its database_id stays spent, and its email may be invited
+to a new account with a new database_id and so a new set of files.
+
+`user.handle` is not read. It stays, filled from the database_id, so that the build
+before this one can be put back; a registry without the column opens too.
 """
 
 import os
@@ -32,6 +35,9 @@ from mtg_collector.tenancy import keycrypt, paths
 from mtg_collector.utils import now_iso
 
 REGISTRY_VERSION = 5
+# What a registry without `user.handle` may record. It is opened as it is, so that
+# the change which drops the column can itself be reverted.
+WITHOUT_HANDLE_VERSION = 6
 
 REGISTRY_SQL = """
 CREATE TABLE IF NOT EXISTS user (
@@ -50,7 +56,6 @@ CREATE TABLE IF NOT EXISTS user (
     CHECK (purged_at IS NULL OR retired_at IS NOT NULL)
 );
 
--- One active tenant per handle; retired and purged rows keep theirs, unclaimed.
 CREATE UNIQUE INDEX IF NOT EXISTS user_active_handle
     ON user(handle) WHERE retired_at IS NULL;
 
@@ -161,7 +166,7 @@ def open_registry(path=None, *, create: bool = True) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     found = conn.execute("PRAGMA user_version").fetchone()[0]
-    if found > REGISTRY_VERSION:
+    if found > REGISTRY_VERSION and (found != WITHOUT_HANDLE_VERSION or _has_handle(conn)):
         conn.close()
         raise RegistryTooNewError(
             f"registry records version {found}, this code understands up to "
@@ -181,6 +186,25 @@ def _add_account_columns(conn) -> None:
             for statement in ACCOUNT_COLUMNS_SQL:
                 conn.execute(statement)
         conn.execute(ACCOUNT_INDEX_SQL)
+
+
+def _has_handle(conn) -> bool:
+    return "handle" in {r["name"] for r in conn.execute("PRAGMA table_info(user)")}
+
+
+def _filler_handle(database_id: str) -> str:
+    """What the previous build's checks accept, unique to the account."""
+    return f"id-{database_id.lower()}"
+
+
+def _insert_user(conn, database_id: str) -> None:
+    row = {"database_id": database_id, "created_at": now_iso()}
+    if _has_handle(conn):
+        row["handle"] = _filler_handle(database_id)
+    conn.execute(
+        f"INSERT INTO user ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+        tuple(row.values()),
+    )
 
 
 class _tx:
@@ -203,31 +227,67 @@ class _tx:
         return False
 
 
-def find_tenant(conn, handle: str):
-    """The active tenant a handle names."""
-    paths.validate_handle(handle)
-    row = conn.execute(
-        "SELECT * FROM user WHERE handle = ? AND retired_at IS NULL", (handle,)
-    ).fetchone()
-    if not row:
-        raise RegistryError(f"no active tenant with handle {handle!r}")
-    return row
+def accounts_named(conn, name: str):
+    """Every account `name` fits, in any state, the most recently detached first.
+
+    `name` is a database_id, or an email invited to the account: for a detached or
+    purged account, one that was still invited when it was detached.
+    """
+    return conn.execute(
+        "SELECT * FROM user u WHERE u.database_id = ? OR EXISTS ("
+        "  SELECT 1 FROM user_identity i WHERE i.database_id = u.database_id "
+        "  AND i.email = ? AND i.retired_at IS u.retired_at) "
+        "ORDER BY u.retired_at DESC, u.database_id DESC",
+        (name, _normalise_email(name)),
+    ).fetchall()
 
 
-def find_detached(conn, handle: str):
-    """The most recently detached, unpurged tenant a handle named."""
-    paths.validate_handle(handle)
-    row = conn.execute(
-        "SELECT * FROM user WHERE handle = ? AND retired_at IS NOT NULL AND purged_at IS NULL "
-        "ORDER BY retired_at DESC, database_id DESC LIMIT 1", (handle,)
-    ).fetchone()
-    if not row:
-        raise RegistryError(f"no detached tenant with handle {handle!r}")
-    return row
+def find_tenant(conn, name: str):
+    """The active account a database_id or email names."""
+    for row in accounts_named(conn, name):
+        if state(row) == "active":
+            return row
+    raise RegistryError(f"no active account {name!r}")
+
+
+def find_detached(conn, name: str):
+    """The most recently detached, unpurged account `name` fits."""
+    for row in accounts_named(conn, name):
+        if state(row) == "detached":
+            return row
+    raise RegistryError(f"no detached account {name!r}")
+
+
+def find_unpurged(conn, name: str):
+    """The one unpurged account `name` fits, or None. Deletion never chooses between two."""
+    rows = [r for r in accounts_named(conn, name) if state(r) != "purged"]
+    if len(rows) > 1:
+        ids = ", ".join(f"{r['database_id']} ({state(r)})" for r in rows)
+        raise RegistryError(
+            f"{name} fits more than one account: {ids}; nothing was deleted, name one by its id")
+    return rows[0] if rows else None
 
 
 def _normalise_email(email: str) -> str:
     return email.strip().lower()
+
+
+def invitable(conn, email: str) -> str:
+    """`email` normalised, or refused: not an address, or an active account's already."""
+    email = _normalise_email(email)
+    if not conn.execute("SELECT ?1 LIKE '_%@_%.%' AND ?1 NOT LIKE '% %'", (email,)).fetchone()[0]:
+        raise RegistryError(f"{email!r} is not an email address")
+    database_id = resolve_identity(conn, email)
+    if database_id is not None:
+        raise RegistryError(f"{email} is already invited to an active account ({database_id})")
+    return email
+
+
+def _invite(conn, database_id: str, email: str) -> None:
+    conn.execute(
+        "INSERT INTO user_identity (email, database_id, created_at) VALUES (?, ?, ?)",
+        (email, database_id, now_iso()),
+    )
 
 
 def state(row) -> str:
@@ -237,25 +297,25 @@ def state(row) -> str:
 
 
 def list_tenants(conn):
+    """Every account, with the emails that name it (None when it has none)."""
     return conn.execute(
-        "SELECT u.*, (SELECT count(*) FROM user_identity i "
-        "             WHERE i.database_id = u.database_id AND i.retired_at IS NULL) AS identities, "
+        "SELECT u.*, (SELECT group_concat(i.email, ', ') FROM user_identity i "
+        "             WHERE i.database_id = u.database_id AND i.retired_at IS u.retired_at) AS emails, "
         "       EXISTS (SELECT 1 FROM tenant_key k WHERE k.database_id = u.database_id) AS has_key "
         "FROM user u ORDER BY u.created_at, u.database_id"
     ).fetchall()
 
 
-def create_tenant(conn, handle: str, *, init_files: bool = True) -> str:
-    """Register a new tenant and create its empty database. Returns its database_id."""
-    paths.validate_handle(handle)
+def create_tenant(conn, email: str, *, init_files: bool = True) -> str:
+    """Register a new account, invite `email` to it and create its empty database.
+    Returns its database_id."""
+    email = invitable(conn, email)
     database_id = paths.new_database_id()
     db_file = paths.tenant_db_file(database_id)
     paths.ensure_private_dir(db_file.parent)
     with _tx(conn):
-        conn.execute(
-            "INSERT INTO user (database_id, handle, created_at) VALUES (?, ?, ?)",
-            (database_id, handle, now_iso()),
-        )
+        _insert_user(conn, database_id)
+        _invite(conn, database_id, email)
         lake_keys.register(conn, database_id)
         if init_files:
             try:
@@ -278,18 +338,9 @@ def _init_tenant_file(database_id: str) -> None:
         conn.commit()
 
 
-def rename_tenant(conn, handle: str, new_handle: str) -> None:
-    paths.validate_handle(new_handle)
-    row = find_tenant(conn, handle)
-    with _tx(conn):
-        conn.execute(
-            "UPDATE user SET handle = ? WHERE database_id = ?", (new_handle, row["database_id"])
-        )
-
-
-def detach_tenant(conn, handle: str) -> str:
+def detach_tenant(conn, name: str) -> str:
     """Make the tenant unreachable. Files stay; identities are retired with it."""
-    row = find_tenant(conn, handle)
+    row = find_tenant(conn, name)
     ts = now_iso()
     with _tx(conn):
         conn.execute("UPDATE user SET retired_at = ? WHERE database_id = ?", (ts, row["database_id"]))
@@ -300,17 +351,21 @@ def detach_tenant(conn, handle: str) -> str:
     return row["database_id"]
 
 
-def reattach_tenant(conn, handle: str, *, as_handle: Optional[str] = None) -> str:
+def reattach_tenant(conn, name: str) -> str:
     """Bring a detached tenant back, with the identities that went with it."""
-    row = find_detached(conn, handle)
-    new_handle = as_handle or handle
-    paths.validate_handle(new_handle)
+    row = find_detached(conn, name)
     if not paths.tenant_db_file(row["database_id"]).exists():
         raise RegistryError(f"tenant {row['database_id']} has no database file to reattach")
     with _tx(conn):
+        if _has_handle(conn):
+            # The previous build let a later account take a detached one's handle.
+            conn.execute(
+                "UPDATE user SET handle = ? WHERE database_id = ? "
+                "AND handle IN (SELECT handle FROM user WHERE retired_at IS NULL)",
+                (_filler_handle(row["database_id"]), row["database_id"]),
+            )
         conn.execute(
-            "UPDATE user SET retired_at = NULL, handle = ? WHERE database_id = ?",
-            (new_handle, row["database_id"]),
+            "UPDATE user SET retired_at = NULL WHERE database_id = ?", (row["database_id"],),
         )
         conn.execute(
             "UPDATE user_identity SET retired_at = NULL "
@@ -320,13 +375,13 @@ def reattach_tenant(conn, handle: str, *, as_handle: Optional[str] = None) -> st
     return row["database_id"]
 
 
-def purge_tenant(conn, handle: str) -> str:
+def purge_tenant(conn, name: str) -> str:
     """Delete a detached tenant's files and key. The registry row stays, spent."""
-    try:
-        row = find_detached(conn, handle)
-    except RegistryError:
-        find_tenant(conn, handle)  # raises "no tenant" if the handle names nothing at all
-        raise RegistryError(f"tenant {handle!r} is active; detach it before purging")
+    row = find_unpurged(conn, name)
+    if row is None:
+        raise RegistryError(f"no detached account {name!r}")
+    if state(row) == "active":
+        raise RegistryError(f"account {name!r} is active; detach it before purging")
     database_id = row["database_id"]
     with _tx(conn):
         conn.execute("UPDATE user SET purged_at = ? WHERE database_id = ?", (now_iso(), database_id))
@@ -345,21 +400,22 @@ def purge_tenant(conn, handle: str) -> str:
     return database_id
 
 
-def adopt_database(conn, handle: str, source: str) -> str:
-    """Register an existing database file as a new tenant. The source is copied, not moved."""
+def adopt_database(conn, source: str, *, email: Optional[str] = None) -> str:
+    """Register an existing database file as a new tenant, inviting `email` if one is
+    given. The source is copied, not moved."""
     from mtg_collector.db.connection import file_schema_version, refuse_if_newer
 
-    paths.validate_handle(handle)
+    if email is not None:
+        email = invitable(conn, email)
     if not os.path.isfile(source):
         raise RegistryError(f"no such database: {source}")
     database_id = paths.new_database_id()
     dest = paths.tenant_db_file(database_id)
     paths.ensure_private_dir(dest.parent)
     with _tx(conn):
-        conn.execute(
-            "INSERT INTO user (database_id, handle, created_at) VALUES (?, ?, ?)",
-            (database_id, handle, now_iso()),
-        )
+        _insert_user(conn, database_id)
+        if email is not None:
+            _invite(conn, database_id, email)
         lake_keys.register(conn, database_id)
         try:
             src = sqlite3.connect("file:" + os.path.abspath(source) + "?mode=ro", uri=True)
@@ -392,14 +448,11 @@ def migrate_tenant(database_id: str) -> tuple[int, int]:
         return before, file_schema_version(conn)
 
 
-def add_identity(conn, handle: str, email: str) -> None:
-    email = _normalise_email(email)
-    row = find_tenant(conn, handle)
+def add_identity(conn, name: str, email: str) -> None:
+    row = find_tenant(conn, name)
+    email = invitable(conn, email)
     with _tx(conn):
-        conn.execute(
-            "INSERT INTO user_identity (email, database_id, created_at) VALUES (?, ?, ?)",
-            (email, row["database_id"], now_iso()),
-        )
+        _invite(conn, row["database_id"], email)
 
 
 def remove_identity(conn, email: str) -> None:
@@ -413,18 +466,18 @@ def remove_identity(conn, email: str) -> None:
             raise RegistryError(f"no active identity {email!r}")
 
 
-def list_identities(conn, handle: Optional[str] = None):
+def list_identities(conn, name: Optional[str] = None):
     sql = (
-        "SELECT i.email, u.handle, i.database_id, i.created_at, "
+        "SELECT i.email, i.database_id, i.created_at, "
         "       i.account_sub IS NOT NULL AS claimed, s.email AS account_email "
         "FROM user_identity i JOIN user u USING (database_id) "
         "LEFT JOIN subject_binding s ON s.issuer = i.account_issuer AND s.sub = i.account_sub "
         "WHERE i.retired_at IS NULL AND u.retired_at IS NULL"
     )
     args: tuple = ()
-    if handle:
-        sql += " AND u.handle = ?"
-        args = (handle,)
+    if name:
+        sql += " AND u.database_id = ?"
+        args = (find_tenant(conn, name)["database_id"],)
     return conn.execute(sql + " ORDER BY i.email", args).fetchall()
 
 
@@ -479,8 +532,8 @@ def resolve_account(conn, issuer: str, sub: str, email: str) -> Optional[str]:
     return _account_database_id(conn, issuer, sub)
 
 
-def add_machine_binding(conn, handle: str, client_id: str) -> None:
-    row = find_tenant(conn, handle)
+def add_machine_binding(conn, name: str, client_id: str) -> None:
+    row = find_tenant(conn, name)
     with _tx(conn):
         conn.execute(
             "INSERT INTO machine_binding (client_id, database_id, created_at) VALUES (?, ?, ?)",
@@ -500,7 +553,7 @@ def remove_machine_binding(conn, client_id: str) -> None:
 
 def list_machine_bindings(conn):
     return conn.execute(
-        "SELECT b.client_id, u.handle, b.database_id, b.created_at "
+        "SELECT b.client_id, b.database_id, b.created_at "
         "FROM machine_binding b JOIN user u USING (database_id) "
         "WHERE b.retired_at IS NULL AND u.retired_at IS NULL ORDER BY b.client_id"
     ).fetchall()
@@ -535,8 +588,8 @@ def resolve_subject(conn, issuer: str, sub: str) -> Optional[str]:
     return row[0] if row else None
 
 
-def set_tenant_key(conn, handle: str, secret: str) -> None:
-    row = find_tenant(conn, handle)
+def set_tenant_key(conn, name: str, secret: str) -> None:
+    row = find_tenant(conn, name)
     blob = keycrypt.encrypt(secret.encode("utf-8"), row["database_id"], keycrypt.master_key())
     with _tx(conn):
         conn.execute(

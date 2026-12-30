@@ -69,8 +69,7 @@ def build_home(home: Path, catalogue: Path, copy=shutil.copyfile) -> tuple[dict,
         reg = registry.open_registry()
         ids = {}
         for handle, email in EMAILS.items():
-            ids[handle] = registry.create_tenant(reg, handle)
-            registry.add_identity(reg, handle, email)
+            ids[handle] = registry.create_tenant(reg, email)
         reg.close()
         for sibling in paths.tenant_sqlite_siblings(ids["alice"]):
             sibling.unlink(missing_ok=True)

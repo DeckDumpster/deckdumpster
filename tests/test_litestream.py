@@ -58,9 +58,9 @@ def make_db(path, version=1, rows=1):
 def make_registry(path, ids):
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path)
-    con.execute("CREATE TABLE user (handle TEXT, database_id TEXT, retired_at TEXT)")
+    con.execute("CREATE TABLE user (database_id TEXT, retired_at TEXT)")
     for i, db_id in enumerate(ids):
-        con.execute("INSERT INTO user VALUES (?, ?, NULL)", (f"h{i}", db_id))
+        con.execute("INSERT INTO user VALUES (?, NULL)", (db_id,))
     con.commit()
     con.close()
 

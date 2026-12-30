@@ -27,8 +27,7 @@ def multi(tmp_path, monkeypatch, provider):
     reg = registry.open_registry()
     ids = {}
     for handle, email in (("alice", "me@example.org"), ("bobby", "b@x.org")):
-        ids[handle] = registry.create_tenant(reg, handle)
-        registry.add_identity(reg, handle, email)
+        ids[handle] = registry.create_tenant(reg, email)
     reg.close()
     static = tmp_path / "static"
     static.mkdir()
@@ -116,7 +115,7 @@ def test_an_email_someone_gave_up_opens_nothing_for_the_next_account(multi, prov
     # control arm: the exit the message names admits the new account
     reg = registry.open_registry()
     registry.remove_identity(reg, "me@example.org")
-    registry.add_identity(reg, "alice", "me@example.org")
+    registry.add_identity(reg, ids["alice"], "me@example.org")
     reg.close()
     sign_in(client, provider, [GROUP], code="c4", sub="u2", email="me@example.org")
     assert client.get("/api/sets").status_code == 200
@@ -127,7 +126,7 @@ def test_someone_invited_after_signing_in_need_not_sign_in_again(multi, provider
     sign_in(client, provider, [GROUP], sub="u3", email="late@example.org")
     assert client.get("/api/sets").status_code == 403
     reg = registry.open_registry()
-    registry.add_identity(reg, "bobby", "late@example.org")
+    registry.add_identity(reg, ids["bobby"], "late@example.org")
     reg.close()
     assert client.get("/api/sets").status_code == 200
     assert seen == [ids["bobby"]]
