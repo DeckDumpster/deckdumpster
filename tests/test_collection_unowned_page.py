@@ -301,20 +301,6 @@ def test_a_page_of_a_broad_search_does_not_read_the_whole_result(catalogues, mon
     assert large <= small + 3, (small, large)
 
 
-def test_the_count_of_a_card_clause_reads_the_cards_and_no_printing_row(catalogues):
-    tenant, shared = catalogues[0]
-    conn = _RecordingConnection(tenant)
-    conn._conn.close()
-    conn._conn = open_connection(str(tenant), str(shared))
-    conn._conn.row_factory = sqlite3.Row
-    reply = collection_list(lambda: conn, {"q": ["t:creature is:unowned"], "limit": ["10"]})
-    sql, params = next(s for s in conn.statements if s[0].startswith("SELECT COUNT(*)"))
-    plan = [r[3] for r in conn.execute(f"EXPLAIN QUERY PLAN {sql}", params)]
-    conn.really_close()
-    assert reply.status == 200
-    assert any("SEARCH p USING COVERING INDEX idx_printings_oracle_count" in s for s in plan), plan
-
-
 def test_a_printing_cached_after_its_price_is_given_it(tmp_path):
     conn = sqlite3.connect(tmp_path / "c.sqlite")
     conn.row_factory = sqlite3.Row

@@ -611,8 +611,7 @@ def collection_list(get_conn, params: dict):
             prefilter: str = "", drive: str = "",
         ) -> str:
             """drive: "printings" keeps printings the outer loop, so that an
-            index of theirs gives the order; "cards", "count" (of cards) and
-            "copies" start there."""
+            index of theirs gives the order; "cards" and "copies" start there."""
             collection_join = "JOIN" if copies_only else "LEFT JOIN"
             # Under the setting a sold or lost copy is no copy, and the sums are
             # of what is owned.
@@ -624,11 +623,8 @@ def collection_list(get_conn, params: dict):
             card_join = keep('card', f'{join} cards card ON p.oracle_id = card.oracle_id')
             source = "printings p"
             on_copy = f"{collection_join} collection c{index_hint} ON p.printing_id = c.printing_id{held}"
-            if drive in ("cards", "count"):
-                # A count reads nothing of a printing but its id: the + takes
-                # the index that holds both (db/schema.py).
-                on_card = "+p.oracle_id = +card.oracle_id" if drive == "count" else "p.oracle_id = card.oracle_id"
-                source = f"cards card CROSS JOIN printings p ON {on_card}"
+            if drive == "cards":
+                source = "cards card CROSS JOIN printings p ON p.oracle_id = card.oracle_id"
                 card_join = ""
             elif drive == "copies":
                 source = f"collection c CROSS JOIN printings p ON p.printing_id = c.printing_id{held}"
@@ -670,7 +666,7 @@ def collection_list(get_conn, params: dict):
             agg_select=_COUNT_SELECT,
             group_by=one_row,
             prefilter="" if count_from_cards else prefilter,
-            drive="count" if count_from_cards else "",
+            drive="cards" if count_from_cards else "",
         )
         # The sums range over copies, and this is the one template whose
         # rows need not have one: a card you do not own is a row here with

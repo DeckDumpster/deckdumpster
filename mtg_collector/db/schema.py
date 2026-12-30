@@ -786,9 +786,6 @@ CREATE INDEX IF NOT EXISTS idx_printings_number_name
     ON printings(CAST(collector_number AS INTEGER), card_name, printing_id);
 -- The + is what keeps these to that walk, which writes it too: without it a
 -- filter such as mv=3 takes them, and reads the catalogue for an owned page.
--- What a count driven from the cards reads, and by the same + nothing else does.
--- oracle_id is there again so that older SQLite calls the index covering.
-CREATE INDEX IF NOT EXISTS idx_printings_oracle_count ON printings((+oracle_id), printing_id, oracle_id);
 CREATE INDEX IF NOT EXISTS idx_cards_cmc ON cards((+cmc), name);
 CREATE INDEX IF NOT EXISTS idx_cards_type ON cards((+type_line), name);
 CREATE INDEX IF NOT EXISTS idx_cards_color ON cards((+color_identity), name);

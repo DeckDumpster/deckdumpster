@@ -123,7 +123,7 @@ collection. Shared-link card lists are never walked.
   `PrintingRepository.upsert`; write `latest_prices` any other way and they are stale.
 - **The `cards` indexes are on `+cmc`, `+type_line`, `+color_identity`** and only the walk
   writes the `+`. On the bare columns, `mv=3` took them and read the catalogue for an owned
-  page. `idx_printings_oracle_count` is kept to the count the same way.
+  page.
 - **The walk passes every non-match before the page.** A search on the attribute it is
   sorted by (`t:creature` sorted by type) has its matches in one stretch of that order.
 
