@@ -21,6 +21,7 @@ _ULID_RE = re.compile(r"[0-7][0-9A-HJKMNP-TV-Z]{25}")
 
 REGISTRY_FILE = "registry.sqlite"
 SHARED_FILE = "shared.sqlite"
+SHARING_FILE = "sharing.sqlite"
 TENANTS_DIR = "tenants"
 TENANT_FILES_DIR = "tenant-files"
 
@@ -56,6 +57,12 @@ def registry_file() -> Path:
 
 def shared_file() -> Path:
     return home() / SHARED_FILE
+
+
+def sharing_file() -> Path:
+    """Friends' permissions, requests and links (db/sharing.py). Not under tenants/,
+    which is backed up whole."""
+    return home() / SHARING_FILE
 
 
 def tenants_dir() -> Path:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from mtg_collector.access import AccessDenied
+from mtg_collector.cli.page_routes import INVITE_PATH, INVITE_ROUTE
 from mtg_collector.http_cache import CACHE_HASHED_ASSET, CACHE_IMAGE_REDIRECT
 from mtg_collector.mcp_auth import McpAuth
 from mtg_collector.mcp_server import McpEndpoint
@@ -31,6 +33,7 @@ from mtg_collector.routes import collection as collection_routes
 from mtg_collector.routes import cubes as cubes_routes
 from mtg_collector.routes import deck_builder as deck_builder_routes
 from mtg_collector.routes import decks as decks_routes
+from mtg_collector.routes import friends as friends_routes
 from mtg_collector.routes import ingest as ingest_routes
 from mtg_collector.routes import jumpstart as jumpstart_routes
 from mtg_collector.routes import orders as orders_routes
@@ -52,7 +55,9 @@ _OPS_PROBES = ("/health", "/api/backup-status")
 # any other path.
 _METADATA_ROUTES = ("/.well-known/oauth-protected-resource/mcp",
                     "/.well-known/oauth-protected-resource")
-PUBLIC_ROUTES = _OPS_PROBES + _METADATA_ROUTES
+# An invite link is the one page a stranger may open (GET only). Signed in or not,
+# it is served; the identity, when there is one, only changes what it reads.
+PUBLIC_ROUTES = _OPS_PROBES + _METADATA_ROUTES + (INVITE_ROUTE,)
 
 # N4: a tenant response cached at the edge would be served to another tenant.
 CACHE_TENANT = "private, no-store"
@@ -88,12 +93,21 @@ class TenantMiddleware:
         if scope["path"] in _OPS_PROBES:
             await self.app(scope, receive, self._private(send))
             return
+        invite = scope["method"] == "GET" and INVITE_PATH.fullmatch(scope["path"])
         try:
             tenant = await asyncio.to_thread(self.resolver.resolve, scope)
-        except AccessDenied as exc:
-            await self._refuse(send, 401, str(exc))
-            return
-        except Forbidden as exc:
+        except (AccessDenied, Forbidden) as exc:
+            if invite:
+                # No tenant is bound. Signed in without an account is told apart
+                # from signed out, and the page says which.
+                scope["mtgc.visitor"] = True
+                if isinstance(exc, Forbidden):
+                    scope["mtgc.no_account"] = True
+                await self.app(scope, receive, self._private(send))
+                return
+            if isinstance(exc, AccessDenied):
+                await self._refuse(send, 401, str(exc))
+                return
             if bearer is not None:
                 McpAuth.refused("no_tenant")
             await self._refuse(send, 403, str(exc))
@@ -164,8 +178,10 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
         learn = getattr(resolver, "learn_subject", None) if multi else None
         lookup = getattr(resolver, "subject_email", None) if multi else None
         bound = getattr(resolver, "machine_bound", None) if multi else None
+        refused = functools.partial(pages_routes.refused_invite, static_dir) if multi else None
         app.add_middleware(OidcMiddleware, oidc=oidc, also_accepts=also, multi=multi,
-                           learn_subject=learn, subject_email=lookup, machine_bound=bound)
+                           learn_subject=learn, subject_email=lookup, machine_bound=bound,
+                           refused_invite=refused)
     app.add_route("/health", _health, methods=["GET"], include_in_schema=False)
     # Starlette matches in registration order, so the pages router goes last.
     app.include_router(batches_routes.create_router(db_path))
@@ -176,6 +192,7 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     app.include_router(cubes_routes.create_router(db_path))
     app.include_router(deck_builder_routes.create_router(db_path))
     app.include_router(decks_routes.create_router(db_path))
+    app.include_router(friends_routes.create_router())
     app.include_router(ingest_routes.create_router(db_path))
     app.include_router(jumpstart_routes.create_router(db_path))
     app.include_router(orders_routes.create_router(db_path))

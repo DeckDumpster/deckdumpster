@@ -847,6 +847,13 @@ is `s3api list-objects-v2`.
 { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::gantt-mtgc-backup" }
 ```
 
+## Friends and sharing
+
+`MTGC_SHARING=1` in the instance's `access.env` turns friends on (multi-tenant only);
+unset, it is off. Who may see whose cards is in `sharing.sqlite`, which neither the
+tarball nor Litestream takes, and which `restore.sh` deletes: after a restore people
+ask again.
+
 ## Litestream replication and the restore drill
 
 Beside the nightly tarball (which retires only once the drill is green **on prod**),

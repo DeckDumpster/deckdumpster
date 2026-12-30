@@ -203,10 +203,11 @@ def test_unknown_paths_and_static_demand_an_identity_too(world):
         assert w.client.get(path).status_code == 401, path
 
 
-def test_public_routes_are_exactly_the_ops_probes():
+def test_public_routes_are_exactly_the_ops_probes_and_the_invite_link():
     assert PUBLIC_ROUTES == ("/health", "/api/backup-status",
                              "/.well-known/oauth-protected-resource/mcp",
-                             "/.well-known/oauth-protected-resource")
+                             "/.well-known/oauth-protected-resource",
+                             "/invite/{token}")
 
 
 # --- caches ---------------------------------------------------------------------

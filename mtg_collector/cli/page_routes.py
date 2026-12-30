@@ -13,10 +13,15 @@ API endpoints are routes in `mtg_collector/routes/`. They are not pages, nobody
 navigates to one, and their parsing has no shape in this table.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from mtg_collector.search.keywords import load_keywords
+
+#: The one page served to someone not signed in, or with no account: an invite link.
+INVITE_ROUTE = "/invite/{token}"
+INVITE_PATH = re.compile(r"/invite/([A-Za-z0-9_-]+)/?")
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,9 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/", "index.html"),
     # Shown once to each account; routes/pages.py sends them here.
     PageRoute("/welcome", "welcome.html"),
+    PageRoute("/friends", "friends.html"),
+    # /invite/:token → what an invite link reads to whoever opens it
+    PageRoute("/invite/", "invite.html", parametrized=True),
     PageRoute("/crack", "boosters.html"),
     PageRoute("/sheets", "boosters.html"),
     PageRoute("/collection", "collection.html"),
