@@ -812,7 +812,6 @@ _IS_FLAG_MAP = {
     # Security stamp
     "acorn": "p.frame_effects LIKE '%acorn%' OR json_extract(p.raw_json, '$.security_stamp') = 'acorn'",
     # Collection-specific flags (require collection mode)
-    "owned": "COALESCE(c.status, '') IN ('owned', 'ordered')",
     "unassigned": None,  # handled dynamically (needs deck join)
     "decked": None,      # handled dynamically (needs deck join)
     "bindered": None,    # handled dynamically
@@ -853,6 +852,9 @@ def _compile_is_flag(val: str, ctx: CompiledQuery | None = None) -> tuple[str, l
         if ctx:
             ctx.needs_wishlist_join = True
         return "_wl.id IS NOT NULL", []
+    if lower == "owned":
+        # COALESCE so that -is:owned is true of a row with no copy.
+        return "COALESCE(c.status, '') IN ('owned', 'ordered')", []
     if lower == "unowned":
         if ctx:
             ctx.include_unowned = True

@@ -1062,8 +1062,9 @@ def collection_list(get_conn, params: dict):
         # Measured on 109,976 rows: 7,271 ms combined against 2,515 ms for
         # the pair, of which the sums are under a millisecond.
         # A row of this body is a row of the result that has a copy.
+        owned_rows = "COUNT(*)" if counts_owned else "0"
         agg = (0, 0, 0) if requires_unowned else conn.execute(
-            f"SELECT COUNT(*), COALESCE(SUM(qty), 0), COALESCE(SUM(qty * price), 0) FROM ("
+            f"SELECT {owned_rows}, COALESCE(SUM(qty), 0), COALESCE(SUM(qty * price), 0) FROM ("
             f"SELECT {agg_select_sql} {totals_body_sql})",
             sql_params,
         ).fetchone()
