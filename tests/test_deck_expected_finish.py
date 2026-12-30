@@ -141,7 +141,9 @@ def _make_v51_db():
             type_line TEXT, mana_cost TEXT, cmc REAL DEFAULT 0,
             colors TEXT DEFAULT '[]', color_identity TEXT DEFAULT '[]');
         CREATE TABLE sets (set_code TEXT PRIMARY KEY, set_name TEXT NOT NULL);
-        CREATE TABLE printings (
+        CREATE TABLE latest_prices (set_code TEXT, collector_number TEXT, source TEXT,
+            price_type TEXT, price REAL, observed_at TEXT);
+        CREATE TABLE printings ( card_name TEXT,
             printing_id TEXT PRIMARY KEY,
             oracle_id TEXT NOT NULL REFERENCES cards(oracle_id),
             set_code TEXT NOT NULL REFERENCES sets(set_code),

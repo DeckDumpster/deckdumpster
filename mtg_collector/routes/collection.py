@@ -9,6 +9,7 @@ one is a 400 with an error body, never FastAPI's 422.
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import re
 
@@ -33,6 +34,15 @@ from mtg_collector.services.page_params import (
     _parse_page_params,
 )
 from mtg_collector.services.value import collection_summary
+
+#: A result of more rows than this is read in the sort's own order, off that
+#: order's index, and stops at the page. A smaller one is found by whatever
+#: index the search can use and then sorted: walking the catalogue for a page of
+#: a few hundred matches would read most of it.
+WALK_ABOVE = 5_000
+
+#: A term naming none of these is the same for every row with no copy.
+_OF_A_COPY = re.compile(r"(?<![\w.])(?:c|dc|d|b|bx|o|cu|hc)\.")
 
 #: Stand-in for "the card name", substituted per template in collection_list.
 #: The name is denormalised onto both `printings` and `collection` so that
@@ -598,8 +608,10 @@ def collection_list(get_conn, params: dict):
         def _body(
             joins: str, *, copies_only: bool = False, agg_select: str = "",
             index_hint: str = "", group_by: str = _group_by("p.card_name", *key_cols),
-            prefilter: str = "",
+            prefilter: str = "", drive: str = "",
         ) -> str:
+            """drive: "printings" keeps printings the outer loop, so that an
+            index of theirs gives the order; "cards" and "copies" start there."""
             collection_join = "JOIN" if copies_only else "LEFT JOIN"
             # Under the setting a sold or lost copy is no copy, and the sums are
             # of what is owned.
@@ -607,11 +619,21 @@ def collection_list(get_conn, params: dict):
             keep = _keep_join if not agg_select else _aggregate_body_joins(
                 agg_select, where_sql, joins, groups=True
             )
+            join = "CROSS JOIN" if drive else "JOIN"
+            card_join = keep('card', f'{join} cards card ON p.oracle_id = card.oracle_id')
+            source = "printings p"
+            on_copy = f"{collection_join} collection c{index_hint} ON p.printing_id = c.printing_id{held}"
+            if drive == "cards":
+                source = "cards card CROSS JOIN printings p ON p.oracle_id = card.oracle_id"
+                card_join = ""
+            elif drive == "copies":
+                source = f"collection c CROSS JOIN printings p ON p.printing_id = c.printing_id{held}"
+                on_copy = ""
             return f"""
-            FROM printings p
-            {keep('card', 'JOIN cards card ON p.oracle_id = card.oracle_id')}
-            {keep('s', 'JOIN sets s ON p.set_code = s.set_code')}
-            {collection_join} collection c{index_hint} ON p.printing_id = c.printing_id{held}
+            FROM {source}
+            {card_join}
+            {keep('s', f'{join} sets s ON p.set_code = s.set_code')}
+            {on_copy}
             {keep('o', 'LEFT JOIN orders o ON c.order_id = o.id')}
             {keep('dc', 'LEFT JOIN deck_cards dc ON dc.collection_id = c.id')}
             {keep('d', 'LEFT JOIN decks d ON dc.deck_id = d.id')}
@@ -636,11 +658,15 @@ def collection_list(get_conn, params: dict):
             prefilter_params = compiled.card_params
         # An index on the clauses finds fewer rows than a walk in name order reads.
         narrows = bool(card_pairs) or compiled.narrows
+        # A clause about the card is tried once a card when the cards drive.
+        count_from_cards = bool(prefilter) and not card_pairs
+        count_params = [] if count_from_cards else prefilter_params
         count_body_sql = _body(
             _build_extra_joins(enrich="none"),
             agg_select=_COUNT_SELECT,
             group_by=one_row,
-            prefilter=prefilter,
+            prefilter="" if count_from_cards else prefilter,
+            drive="cards" if count_from_cards else "",
         )
         # The sums range over copies, and this is the one template whose
         # rows need not have one: a card you do not own is a row here with
@@ -652,6 +678,9 @@ def collection_list(get_conn, params: dict):
             _build_extra_joins(enrich="prices"),
             copies_only=True,
             agg_select=agg_select_sql,
+            # Only where a row is one finish: elsewhere the price of a row
+            # with several copies follows the order they are read in.
+            **({"group_by": one_row, "drive": "copies"} if mixed else {}),
         )
         # ...and so `total` cannot be counted off it: the rows it drops are
         # exactly the ones an is:unowned result is made of.
@@ -868,29 +897,141 @@ def collection_list(get_conn, params: dict):
         return body.replace("/*SEEK_H*/", f"HAVING {seek_sql}" if seek_in_having else "")
 
     key_select = ", " + ", ".join(f"{e} AS _k{i}" for i, e in enumerate(key_exprs))
+
+    @functools.cache
+    def _count() -> int:
+        return conn.execute(
+            f"SELECT COUNT(*) FROM (SELECT {_COUNT_SELECT} {count_body_sql})",
+            [*(count_params if template == "unowned" else []), *sql_params],
+        ).fetchone()[0]
+
+    def _walked_page() -> list:
+        """The page's row identities, for a result too large to sort whole.
+
+        The rows with no copy are read off an index in the sort's order and
+        stop at the page: each sort has one (db/schema.py). A copy changes what
+        a row sorts by, so the rows with one are found from `collection`, sorted,
+        and merged in. What they cost grows with what is owned.
+        """
+        desc = order_dir == "DESC"
+        ends = f"LIMIT {int(offset) + int(limit)}"
+        arms, arm_params = [], []
+        columns = ["p.printing_id"]
+        if not requires_unowned:
+            keys = ", ".join(f"{e} AS _k{i}" for i, e in enumerate(key_exprs))
+            ordered = ", ".join(f"_k{i} {order_dir}" for i in range(len(key_exprs)))
+            joins = _build_extra_joins(enrich="none")
+            joins += "".join(
+                f"\n{join}" for join in _ENRICH_PRICE_JOINS
+                if any(f"{join.split()[3]}." in e for e in key_exprs) and join not in joins
+            )
+            body = _seek(_body(joins, group_by=one_row, drive="copies", copies_only=True))
+            arms.append(
+                f"SELECT p.printing_id{key_columns}, MAX(c.acquired_at) AS acquired_at, {keys}"
+                f" {body} ORDER BY {ordered} {ends}"
+            )
+            arm_params += [*sql_params, *seek_params]
+        columns += [f"NULL AS {name}" for name in identity[1:]]
+
+        # With no copy, a term about one is the same on every row, and the price
+        # is the printing's own.
+        same_as_all = {agg_qty_sql: 0}
+        if owned_first:
+            same_as_all[key_exprs[0]] = 0 if desc else 1
+        terms, constants = [], {}
+        for i, expr in enumerate(key_exprs):
+            if expr in same_as_all:
+                constants[i] = same_as_all[expr]
+            elif _OF_A_COPY.search(expr):
+                constants[i] = None
+            expr = expr.replace(_TCG_PRICE_SQL, "p.price_tcg").replace(_CK_PRICE_SQL, "p.price_ck")
+            terms.append(expr)
+        # An order by something of the card's is an index on the cards.
+        from_cards = any(t.startswith("card.") for i, t in enumerate(terms) if i not in constants)
+        if from_cards:
+            # The + names the walk's own indexes (db/schema.py).
+            terms = ["card.name" if t == "p.card_name" else f"+{t}" if t.startswith("card.") else t
+                     for t in terms]
+        values = ["NULL" if v is None else str(v) for v in (constants.get(i) for i in range(len(terms)))]
+        shown = [values[i] if i in constants else t for i, t in enumerate(terms)]
+        walked = [(i, t) for i, t in enumerate(terms) if i not in constants]
+
+        seek, params_after = "", []
+        if cursor_token:
+            # p.printing_id names a row with no copy, so nothing after it counts.
+            last = terms.index("p.printing_id")
+            start = 0
+            while start in constants:
+                seen = (key[start] is not None, key[start])
+                mine = (constants[start] is not None, constants[start])
+                if mine != seen:
+                    # Every such row is on one side of the cursor.
+                    seek = "" if (mine < seen) == desc else "AND 0"
+                    break
+                start += 1
+            else:
+                clause, params_after = page_cursor.seek(
+                    shown[start:last + 1], key[start:last + 1], desc)
+                seek = f"AND {clause}"
+
+        ordered = ", ".join(f"{t} {order_dir}" for _, t in walked)
+        body = _body(
+            _build_extra_joins(enrich="none"),
+            group_by=f"GROUP BY {', '.join(t for _, t in walked)}" if needs_wishlist_join else "",
+            drive="cards" if from_cards else "printings",
+        )
+        # A bare word's printings are tested as they come, not looked up first.
+        body = body.replace("p.printing_id IN (SELECT", "+p.printing_id IN (SELECT")
+        body = body.replace("/*SEEK_W*/", f"AND c.id IS NULL {seek}")
+        keys = ", ".join(f"{e} AS _k{i}" for i, e in enumerate(shown))
+        arms.append(
+            f"SELECT {', '.join(columns)}, NULL AS acquired_at, {keys} {body} ORDER BY {ordered} {ends}"
+        )
+        arm_params += [*sql_params, *params_after]
+
+        merged = " UNION ALL ".join(f"SELECT * FROM ({arm})" for arm in arms)
+        ordered = ", ".join(f"_k{i} {order_dir}" for i in range(len(key_exprs)))
+        return [tuple(r[k] for k in identity) for r in conn.execute(
+            f"{merged} ORDER BY {ordered} LIMIT ? OFFSET ?", [*arm_params, limit, offset],
+        )]
+
+    # How many rows the search has, to choose how its page is found.
+    walk = False
+    if template == "unowned" and not card_pairs:
+        if cursor_token:
+            size = cursor_total
+        elif offset and known_total is not None:
+            size = known_total
+        else:
+            size = _count()
+        walk = size > WALK_ABOVE
+
     if template == "unowned":
         # Two statements. A result can be most of the catalogue, so the first
         # finds the page's printings, joining only what the search and the sort
         # read; the second makes the lookups a row shows, for those rows alone.
         # MAX(acquired_at) picks the copy a price sort reads its finish from.
-        page_select = f"SELECT p.printing_id{key_columns}, MAX(c.acquired_at) AS acquired_at"
-        if "qty" in order_exprs[constant:]:
-            page_select += f", {agg_qty_sql} AS qty"
-        order_by = "ORDER BY " + ", ".join(f"{e} {order_dir}" for e in order_exprs[constant:])
-        joins = _build_extra_joins(enrich="none")
-        joins += "".join(
-            f"\n{join}" for join in _ENRICH_PRICE_JOINS
-            if f"{join.split()[3]}." in order_by and join not in joins
-        )
-        by_name = run_exprs[0] == "p.card_name" and not narrows
-        page_body = _seek(_body(
-            joins, agg_select=f"{page_select} {order_by}", prefilter=prefilter,
-            group_by=f"GROUP BY p.card_name, {', '.join(key_cols)}" if by_name else one_row,
-        ))
-        page = [tuple(r[k] for k in identity) for r in conn.execute(
-            f"{page_select}{page_body}{order_by} LIMIT ? OFFSET ?",
-            [*prefilter_params, *sql_params, *seek_params, limit, offset],
-        )]
+        if walk:
+            page = _walked_page()
+        else:
+            page_select = f"SELECT p.printing_id{key_columns}, MAX(c.acquired_at) AS acquired_at"
+            if "qty" in order_exprs[constant:]:
+                page_select += f", {agg_qty_sql} AS qty"
+            order_by = "ORDER BY " + ", ".join(f"{e} {order_dir}" for e in order_exprs[constant:])
+            joins = _build_extra_joins(enrich="none")
+            joins += "".join(
+                f"\n{join}" for join in _ENRICH_PRICE_JOINS
+                if f"{join.split()[3]}." in order_by and join not in joins
+            )
+            by_name = run_exprs[0] == "p.card_name" and not narrows
+            page_body = _seek(_body(
+                joins, agg_select=f"{page_select} {order_by}", prefilter=prefilter,
+                group_by=f"GROUP BY p.card_name, {', '.join(key_cols)}" if by_name else one_row,
+            ))
+            page = [tuple(r[k] for k in identity) for r in conn.execute(
+                f"{page_select}{page_body}{order_by} LIMIT ? OFFSET ?",
+                [*prefilter_params, *sql_params, *seek_params, limit, offset],
+            )]
         ids = list(dict.fromkeys(row_key[0] for row_key in page))
         # The seek goes with it: it can leave a row only some of its copies.
         row_body = _seek(body_sql.replace(
@@ -1009,12 +1150,6 @@ def collection_list(get_conn, params: dict):
     # many matches it read from, and a caller that opens a window cold would
     # have no way to learn the size of what it is walking. It is instead the
     # one figure a client can hand back — see `known_total` below.
-    def _count() -> int:
-        return conn.execute(
-            f"SELECT COUNT(*) FROM (SELECT {_COUNT_SELECT} {count_body_sql})",
-            [*(prefilter_params if template == "unowned" else []), *sql_params],
-        ).fetchone()[0]
-
     totals_in_hand = short_page and offset == 0
     price_key = "ck_price" if first_source == "ck" else "tcg_price"
     aggregates = {}

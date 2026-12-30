@@ -151,6 +151,8 @@ class TestMigrationV39ToV40:
                 type_line TEXT, mana_cost TEXT, cmc REAL DEFAULT 0,
                 colors TEXT DEFAULT '[]', color_identity TEXT DEFAULT '[]');
             CREATE TABLE sets (set_code TEXT PRIMARY KEY, set_name TEXT NOT NULL);
+            CREATE TABLE latest_prices (set_code TEXT, collector_number TEXT, source TEXT,
+                price_type TEXT, price REAL, observed_at TEXT);
             CREATE TABLE printings (
                 printing_id TEXT PRIMARY KEY,
                 oracle_id TEXT NOT NULL REFERENCES cards(oracle_id),
