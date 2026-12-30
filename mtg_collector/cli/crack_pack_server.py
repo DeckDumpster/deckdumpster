@@ -49,7 +49,6 @@ from mtg_collector.http_cache import (
 from mtg_collector.search.keywords import load_keywords
 from mtg_collector.services import ingest
 from mtg_collector.services.pack_generator import PackGenerator, UnknownSheet, ck_url_of
-from mtg_collector.services.sealed import JUMPSTART_TYPES
 from mtg_collector.static_assets import hasher_for
 from mtg_collector.tenancy import current_tenant
 from mtg_collector.tenancy import images as image_store
@@ -168,71 +167,6 @@ def _card_detail(row, rules: dict, prices: dict, url) -> dict:
     result["tcg_price"] = prices.get((printing_id, "tcgplayer", price_type))
     result["ck_url"] = ck_url_of(url, foil_only)
     return result
-
-
-def cube_page(repo, cube_id: int) -> dict:
-    """The cube's document, and ``printings``: ``card_detail`` of each printing its lines and
-    loose copies show and of each you have a copy of among its cards, with those ``copies``.
-    So the page's card modal opens whole. The page alone reads them; the /mcp cube tools
-    answer the document without."""
-    from mtg_collector.db.models import CollectionRepository
-
-    cube = repo.document(cube_id)
-    entries = cube["lines"] + cube["not_on_list"]
-    shown = sorted({(e["set_code"], e["collector_number"]) for e in entries if e["set_code"]})
-    cards = sorted({e["oracle_id"] for e in entries})
-    ids = [row["printing_id"] for row in repo.conn.execute(
-        """SELECT p.printing_id FROM json_each(?) want
-             JOIN printings p ON p.set_code = want.value ->> 0
-                             AND p.collector_number = want.value ->> 1
-           UNION
-           SELECT p.printing_id FROM json_each(?) card
-             JOIN printings p ON p.oracle_id = card.value
-             JOIN collection c ON c.printing_id = p.printing_id
-            WHERE c.status IN ('owned', 'ordered', 'listed')
-            ORDER BY 1""",
-        (json.dumps(shown), json.dumps(cards)))]
-    cards, copies = card_details(repo.conn, ids), CollectionRepository(repo.conn).copies_by_printing(ids)
-    return {**cube, "printings": [{**cards[i], "copies": copies[i]} for i in ids]}
-
-
-class DeckCreateRefused(ValueError):
-    """A deck the caller has to describe differently."""
-
-
-def _resolve_state_id(state_name: str) -> int:
-    from mtg_collector.db.models import DECK_STATE_IDEA, STATE_NAME_TO_ID
-    return STATE_NAME_TO_ID.get(state_name, DECK_STATE_IDEA)
-
-
-def create_deck(conn, data: dict) -> dict:
-    """Add the deck ``data`` describes; the caller commits."""
-    from mtg_collector.db.models import Deck, DeckGroupRepository, DeckRepository
-
-    name = data.get("name")
-    if not name:
-        raise DeckCreateRefused("name is required")
-    repo = DeckRepository(conn)
-    origin_var = data.get("origin_variation")
-    if origin_var is not None:
-        origin_var = int(origin_var)
-    deck = Deck(
-        id=None, name=name, description=data.get("description"),
-        format=data.get("format"), is_precon=bool(data.get("is_precon")),
-        sleeve_color=data.get("sleeve_color"), deck_box=data.get("deck_box"),
-        storage_location=data.get("storage_location"),
-        origin_set_code=data.get("origin_set_code"),
-        origin_theme=data.get("origin_theme"),
-        origin_variation=origin_var,
-        state_id=_resolve_state_id(data.get("state", "idea")),
-        deck_group=data.get("deck_group"),
-    )
-    if deck.deck_group is not None:
-        try:
-            DeckGroupRepository(conn).require(deck.deck_group)
-        except ValueError as e:
-            raise DeckCreateRefused(str(e)) from None
-    return repo.get(repo.add(deck))
 
 
 #: Distinct (set_code, collector_number) pairs looked up per price statement.
@@ -5104,453 +5038,70 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     # ===== Deck API handlers =====
 
     def _api_decks_list(self, params: dict | None = None):
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        self._send_json(repo.list_all((params or {}).get("q", [None])[0]))
-        conn.close()
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.decks_list(self._get_conn, params))
 
     def _cubes_route(self, method: str, path: str, params: dict | None = None):
-        """/api/cubes[/:id[/list | /paste | /build | /hold | /release | /swap | /add-packs
-        | /remove-packs | /lines/:oracle_id]] -- CRUDL plus the list ops.  DELETE takes packs=detach|delete."""
-        parts = path[len("/api/cubes"):].strip("/").split("/") if path != "/api/cubes" else [""]
-        cid = parts[0]
-        action = parts[1] if len(parts) > 1 else ""
-        oracle_id = parts[2] if len(parts) > 2 else ""
-        shape = (action, bool(oracle_id))
-        if cid and not cid.isdigit() or len(parts) > 3 or shape not in (
-                ("", False), ("list", False), ("build", False), ("hold", False),
-                ("release", False), ("swap", False), ("add-packs", False), ("remove-packs", False),
-                ("paste", False), ("lines", True)):
-            self._send_json({"error": "Not found"}, 404)
-            return
-        body = None
-        if method in ("POST", "PUT"):
-            body = self._read_json_body()
-            if body is None:
-                return
-        from mtg_collector.db.models import CubePasteError, CubeRepository
-        conn = self._get_conn()
-        try:
-            repo = CubeRepository(conn)
-            try:
-                status, out = self._cubes_dispatch(
-                    repo, method, int(cid) if cid else None, action, oracle_id, body,
-                    (params or {}).get("packs", [None])[0],
-                    (params or {}).get("q", [None])[0])
-            except CubePasteError as e:
-                conn.rollback()
-                self._send_json({"error": "Some lines could not be resolved",
-                                 "details": e.details}, 400)
-                return
-            except ValueError as e:
-                conn.rollback()
-                self._send_json({"error": str(e)}, 400)
-                return
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json(out, status)
+        from mtg_collector.routes import cubes as route
 
-    @staticmethod
-    def _cubes_dispatch(repo, method, cid, action, oracle_id, body, packs=None, q=None):
-        not_allowed = (405, {"error": "Method not allowed"})
-        if method in ("POST", "PUT") and not isinstance(body, dict):
-            raise ValueError("the body must be a JSON object")
-        if cid is None:
-            if method == "GET":
-                return 200, repo.list_all(q=q)
-            if method == "POST":
-                return 201, cube_page(repo, repo.add(body))
-            return not_allowed
-        if repo.get(cid) is None:
-            return 404, {"error": "Cube not found"}
-        if action == "list":
-            if method != "PUT" or not isinstance(body.get("lines"), list):
-                return (400, {"error": "PUT {lines: [...]} sets the whole list"}) \
-                    if method == "PUT" else not_allowed
-            repo.set_list(cid, body["lines"])
-        elif action == "paste":
-            if method != "POST":
-                return not_allowed
-            if not isinstance(body.get("decklist"), str):
-                raise ValueError("decklist is required")
-            repo.set_list_from_text(cid, body["decklist"])
-        elif action == "build":
-            if method != "POST":
-                return not_allowed
-            for key in ("set_code", "no_basics", "qty"):
-                if key not in body:
-                    raise ValueError(f"{key} is required")
-            repo.build_from_rule(cid, body["set_code"], body["no_basics"], body["qty"])
-        elif action in ("hold", "release"):
-            ids = body.get("copy_ids")
-            if method != "POST":
-                return not_allowed
-            if not isinstance(ids, list) or not all(
-                    isinstance(i, int) and not isinstance(i, bool) for i in ids):
-                raise ValueError("copy_ids must be a list of copy ids")
-            (repo.hold_copies if action == "hold" else repo.release_copies)(cid, ids)
-        elif action == "swap":
-            if method != "POST":
-                return not_allowed
-            repo.swap_copies(cid, body.get("swaps"))
-        elif action in ("add-packs", "remove-packs"):
-            ids = body.get("deck_ids")
-            if method != "POST":
-                return not_allowed
-            if not isinstance(ids, list) or not ids or not all(
-                    isinstance(i, int) and not isinstance(i, bool) for i in ids):
-                raise ValueError("deck_ids must be a list of deck ids")
-            (repo.add_packs if action == "add-packs" else repo.remove_packs)(cid, ids)
-        elif action == "lines":
-            if method != "PUT":
-                return not_allowed
-            if not isinstance(body.get("qty"), int):
-                raise ValueError("qty is required")
-            repo.set_line(cid, oracle_id, body["qty"], body.get("printing_id"))
-        elif method == "GET":
-            return 200, cube_page(repo, cid)
-        elif method == "PUT":
-            repo.update(cid, body)
-        elif method == "DELETE":
-            if packs is None:
-                raise ValueError("packs=detach|delete is required")
-            repo.delete(cid, packs)
-            return 200, {"deleted": cid}
-        else:
-            return not_allowed
-        return 200, cube_page(repo, cid)
+        result = route.cubes(self._get_conn, method, path, params or {}, self._read_json_body)
+        if result is not None:
+            self._send_result(result)
 
     def _deck_groups_route(self, method: str, path: str, params: dict):
-        """/api/deck-groups[/:id[/release]] -- full CRUDL plus release-all."""
-        rest = path[len("/api/deck-groups"):].strip("/")
-        gid, _, action = rest.partition("/")
-        if gid and not gid.isdigit() or action not in ("", "release"):
-            self._send_json({"error": "Not found"}, 404)
-            return
-        body = None
-        if method in ("POST", "PUT"):
-            body = self._read_json_body()
-            if body is None:
-                return
-        from mtg_collector.db.models import DeckGroupRepository
-        conn = self._get_conn()
-        try:
-            repo = DeckGroupRepository(conn)
-            try:
-                status, out = self._deck_groups_dispatch(
-                    repo, method, int(gid) if gid else None, action, body, params)
-            except ValueError as e:
-                conn.rollback()
-                self._send_json({"error": str(e)}, 400)
-                return
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json(out, status)
+        from mtg_collector.routes import decks as route
 
-    @staticmethod
-    def _deck_groups_dispatch(repo, method, gid, action, body, params):
-        missing = (404, {"error": "Deck group not found"})
-        if gid is None:
-            if method == "GET":
-                return 200, repo.list_all()
-            if method == "POST":
-                return 201, repo.get(repo.add(body))
-            return 405, {"error": "Method not allowed"}
-        if repo.get(gid) is None:
-            return missing
-        if action == "release":
-            if method != "POST":
-                return 405, {"error": "Method not allowed"}
-            return 200, {"released": repo.release_all(gid), "group": repo.get(gid)}
-        if method == "GET":
-            return 200, {**repo.get(gid), "decks": repo.decks_of(gid)}
-        if method == "PUT":
-            repo.update(gid, body)
-            return 200, repo.get(gid)
-        if method == "DELETE":
-            mode = params.get("decks", [None])[0]
-            if mode is None:
-                raise ValueError("decks=ungroup|delete_decks is required")
-            return 200, repo.delete(gid, mode)
-        return 405, {"error": "Method not allowed"}
+        result = route.deck_groups(self._get_conn, method, path, params or {}, self._read_json_body)
+        if result is not None:
+            self._send_result(result)
 
     def _api_deck_by_origin(self, params: dict):
-        set_code = params.get("set_code", [None])[0]
-        theme = params.get("theme", [None])[0]
-        if not set_code or not theme:
-            self._send_json({"error": "set_code and theme are required"}, 400)
-            return
-        variation = params.get("variation", [None])[0]
-        if variation is not None:
-            variation = int(variation)
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        deck = repo.find_by_origin(set_code, theme, variation)
-        conn.close()
-        self._send_json(deck)
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_by_origin(self._get_conn, params))
 
     # ---------- Precon / Jumpstart import picker ----------
 
-    # Jumpstart decks go in their own kind because of the variant grouping;
-    # everything else (including types MTGJSON adds in the future) lives under
-    # "precon".  The precon predicate is the complement: type IS NULL OR type
-    # NOT IN _JUMPSTART_TYPES.  type IS NULL is required because data_cmd.py
-    # writes deck.get("type"), which is None when the field is absent, and a
-    # bare NOT IN evaluates to NULL for those rows, silently dropping them.
-    _JUMPSTART_TYPES = JUMPSTART_TYPES
-
     def _precon_kind_predicate(self, kind: str, col: str = "type") -> tuple:
-        """Return (WHERE predicate SQL, bind params) for a deck-kind filter."""
-        placeholders = ",".join("?" * len(self._JUMPSTART_TYPES))
-        if kind == "jumpstart":
-            return f"{col} IN ({placeholders})", self._JUMPSTART_TYPES
-        return f"({col} IS NULL OR {col} NOT IN ({placeholders}))", self._JUMPSTART_TYPES
+        from mtg_collector.routes import precons as route
+
+        return route.precon_kind_predicate(kind, col)
 
     def _api_precons_sets(self, params: dict):
-        """List sets that have decks of the requested kind, with deck counts.
+        from mtg_collector.routes import precons as route
 
-        Query params: kind=jumpstart|precon (default: precon)
-        """
-        kind = params.get("kind", ["precon"])[0]
-        predicate, bind_params = self._precon_kind_predicate(kind, col="d.type")
-        conn = self._get_conn()
-        rows = conn.execute(
-            f"""SELECT d.set_code, COALESCE(s.set_name, d.set_code) AS set_name,
-                       COUNT(*) AS deck_count
-                FROM mtgjson_decks d
-                LEFT JOIN sets s ON s.set_code = d.set_code
-                WHERE {predicate}
-                GROUP BY d.set_code
-                ORDER BY MAX(d.release_date) DESC, set_name""",
-            bind_params,
-        ).fetchall()
-        conn.close()
-        self._send_json([dict(r) for r in rows])
+        self._send_result(route.precons_sets(self._get_conn, params))
 
     def _api_precons_decks(self, params: dict):
-        """List decks in a set, grouped by base_name for jumpstart.
+        from mtg_collector.routes import precons as route
 
-        Query params: set_code=X (required), kind=jumpstart|precon (default: precon)
-
-        For jumpstart groups with multiple variations, each variation carries a
-        `distinct` list: the card names (or "N× Name" for quantity differences)
-        that are present in this variation but absent from at least one sibling.
-        """
-        set_code = params.get("set_code", [None])[0]
-        if not set_code:
-            self._send_json({"error": "set_code is required"}, 400)
-            return
-        kind = params.get("kind", ["precon"])[0]
-        if kind == "jumpstart":
-            from mtg_collector.services import sealed
-
-            conn = self._get_conn()
-            groups = sealed.jumpstart_themes(conn, set_code)
-            conn.close()
-            self._send_json(groups)
-            return
-        predicate, bind_params = self._precon_kind_predicate(kind)
-        conn = self._get_conn()
-        rows = conn.execute(
-            f"""SELECT name, base_name, variation, type, main_count, release_date,
-                       deck_data
-                FROM mtgjson_decks
-                WHERE set_code = ? AND {predicate}
-                ORDER BY base_name, variation, name""",
-            (set_code.lower(), *bind_params),
-        ).fetchall()
-
-        conn.close()
-        self._send_json([
-            {
-                "name": r["name"],
-                "type": r["type"],
-                "main_count": r["main_count"],
-                "release_date": r["release_date"],
-            }
-            for r in rows
-        ])
+        self._send_result(route.precons_decks(self._get_conn, params))
 
     def _api_precons_import(self, data: dict):
-        """Create a new deck from a known MTGJSON decklist.
+        from mtg_collector.routes import precons as route
 
-        Body: {set_code, deck_name, custom_name?, sleeve_color?, deck_box?, storage_location?, state?}
-
-        Always populates deck_expected_cards from the MTGJSON deck data.
-        UUIDs that can't be resolved to a local printing are reported in
-        the response under `unresolved` but do not abort the import — the
-        user can populate those cards manually or run `mtg cache all`.
-        """
-        set_code = (data.get("set_code") or "").lower()
-        deck_name = data.get("deck_name")
-        if not set_code or not deck_name:
-            self._send_json(
-                {"error": "set_code and deck_name are required"}, 400)
-            return
-
-        conn = self._get_conn()
-        try:
-            row = conn.execute(
-                """SELECT set_code, name, base_name, variation, type, deck_data
-                   FROM mtgjson_decks WHERE set_code = ? AND name = ?""",
-                (set_code, deck_name),
-            ).fetchone()
-            if not row:
-                self._send_json(
-                    {"error": f"No MTGJSON deck '{deck_name}' in set {set_code}"},
-                    404)
-                return
-
-            set_name_row = conn.execute(
-                "SELECT set_name FROM sets WHERE set_code = ?", (set_code,)
-            ).fetchone()
-            set_name = set_name_row["set_name"] if set_name_row else set_code.upper()
-
-            zones = json.loads(row["deck_data"])
-            # Resolve each UUID through mtgjson_uuid_map → printings.
-            # isFoil is carried so foil cards in precons acquire with the right finish.
-            uuids = []
-            for zone in ("mainBoard", "sideBoard", "commander"):
-                for c in zones.get(zone, []):
-                    uuids.append((zone, c["uuid"], c.get("count", 1), c.get("isFoil", False)))
-
-            if uuids:
-                placeholders = ",".join("?" * len(uuids))
-                resolved = conn.execute(
-                    f"""SELECT m.uuid, p.printing_id
-                        FROM mtgjson_uuid_map m
-                        JOIN printings p ON p.set_code = m.set_code
-                                        AND p.collector_number = m.collector_number
-                        WHERE m.uuid IN ({placeholders})""",
-                    [u[1] for u in uuids],
-                ).fetchall()
-                uuid_to_pid = {r["uuid"]: r["printing_id"] for r in resolved}
-            else:
-                uuid_to_pid = {}
-
-            ZONE_MAP = {"mainBoard": "mainboard", "sideBoard": "sideboard",
-                        "commander": "commander"}
-            expected = []
-            unresolved = []
-            for zone, uuid, count, is_foil in uuids:
-                pid = uuid_to_pid.get(uuid)
-                if pid is None:
-                    unresolved.append({"zone": zone, "uuid": uuid, "count": count})
-                    continue
-                entry = {
-                    "printing_id": pid,
-                    "zone": ZONE_MAP[zone],
-                    "quantity": count,
-                }
-                if is_foil:
-                    entry["finish"] = "foil"
-                expected.append(entry)
-
-            # Build deck record.
-            from mtg_collector.db.models import Deck, DeckRepository
-            repo = DeckRepository(conn)
-            base_name = row["base_name"]
-            variation = row["variation"]
-            deck_type = row["type"] or ""
-            is_jumpstart = "jumpstart" in deck_type.lower()
-            default_label = f"{deck_name} ({set_name})"
-            name = (data.get("custom_name") or "").strip() or default_label
-            fmt = data.get("format")
-            if not fmt and is_jumpstart:
-                fmt = "jumpstart"
-            elif not fmt and "commander" in deck_type.lower():
-                fmt = "commander"
-            deck = Deck(
-                id=None,
-                name=name,
-                description=data.get("description") or deck_type or None,
-                format=fmt,
-                is_precon=True,
-                sleeve_color=data.get("sleeve_color"),
-                deck_box=data.get("deck_box"),
-                storage_location=data.get("storage_location"),
-                origin_set_code=set_code,
-                origin_theme=base_name,
-                origin_variation=variation,
-                state_id=_resolve_state_id(data.get("state", "idea")),
-            )
-            deck_id = repo.add(deck)
-            if expected:
-                repo.set_expected_cards(deck_id, expected)
-            # A list with no commander zone entry still names its commander.
-            repo.record_commander(deck_id)
-            conn.commit()
-            created = repo.get(deck_id)
-        finally:
-            conn.close()
-
-        self._send_json({
-            "deck": created,
-            "expected_count": len(expected),
-            "unresolved": unresolved,
-        }, 201)
+        self._send_result(route.precons_import(self._get_conn, data))
 
     def _api_deck_get(self, deck_id: int):
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        deck = repo.get(deck_id)
-        conn.close()
-        if deck is None:
-            self._send_json({"error": "Deck not found"}, 404)
-            return
-        self._send_json(deck)
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_get(self._get_conn, deck_id))
 
     def _api_deck_create(self, data: dict):
-        conn = self._get_conn()
-        try:
-            try:
-                result = create_deck(conn, data)
-            except DeckCreateRefused as e:
-                self._send_json({"error": str(e)}, 400)
-                return
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json(result, 201)
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_create(self._get_conn, data))
 
     def _api_deck_update(self, deck_id: int, data: dict):
-        conn = self._get_conn()
-        try:
-            from mtg_collector.db.models import DeckRepository
-            repo = DeckRepository(conn)
-            if not repo.get(deck_id):
-                self._send_json({"error": "Deck not found"}, 404)
-                return
-            if "state" in data:
-                data["state_id"] = _resolve_state_id(data.pop("state"))
-            try:
-                repo.update(deck_id, data)
-            except ValueError as e:
-                self._send_json({"error": str(e)}, 400)
-                return
-            conn.commit()
-            result = repo.get(deck_id)
-        finally:
-            conn.close()
-        self._send_json(result)
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_update(self._get_conn, deck_id, data))
 
     def _api_deck_delete(self, deck_id: int):
-        conn = self._get_conn()
-        try:
-            from mtg_collector.db.models import DeckRepository
-            repo = DeckRepository(conn)
-            if not repo.delete(deck_id):
-                self._send_json({"error": "Deck not found"}, 404)
-                return
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True})
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_delete(self._get_conn, deck_id))
 
     @staticmethod
     def _finish_deck_cards(cards: list) -> list:
@@ -5571,278 +5122,64 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         return cards
 
     def _api_deck_cards(self, deck_id: int, params: dict):
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        zone = params.get("zone", [None])[0]
-        cards = self._finish_deck_cards(with_rules(conn, repo.get_cards_for_state(deck_id, zone=zone)))
-        conn.close()
-        self._send_json(cards)
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_cards(self._get_conn, deck_id, params))
 
     def _api_deck_add_cards(self, deck_id: int, data: dict):
-        collection_ids = data.get("collection_ids", [])
-        zone = data.get("zone", "mainboard")
-        if not collection_ids:
-            self._send_json({"error": "collection_ids is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        try:
-            count = repo.add_cards(deck_id, collection_ids, zone=zone)
-            conn.commit()
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 409)
-            return
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "count": count})
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_add_cards(self._get_conn, deck_id, data))
 
     def _api_deck_add_card_by_name(self, deck_id: int, data: dict):
-        name = data.get("name", "").strip()
-        if not name:
-            self._send_json({"error": "name is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        try:
-            added = repo.add_card_by_name(deck_id, name)
-            conn.commit()
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 409)
-            return
-        finally:
-            conn.close()
-        self._send_json({"ok": True, **added})
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_add_card_by_name(self._get_conn, deck_id, data))
 
     def _api_deck_remove_cards(self, deck_id: int, data: dict):
-        collection_ids = data.get("collection_ids", [])
-        if not collection_ids:
-            self._send_json({"error": "collection_ids is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        try:
-            count = repo.remove_cards(deck_id, collection_ids)
-            conn.commit()
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 409)
-            return
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "count": count})
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_remove_cards(self._get_conn, deck_id, data))
 
     def _api_deck_adjust_quantity(self, deck_id: int, data: dict):
-        """Adjust card quantity by +1 or -1. Works for all deck states."""
-        printing_id = data.get("printing_id")
-        zone = data.get("zone", "mainboard")
-        delta = data.get("delta")
-        if not printing_id or delta not in (1, -1):
-            self._send_json({"error": "printing_id and delta (+1/-1) required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        try:
-            result = repo.adjust_card_quantity(deck_id, printing_id, zone, delta)
-            conn.commit()
-        except (ValueError, Exception) as e:
-            conn.close()
-            code = 409 if isinstance(e, ValueError) else 500
-            self._send_json({"error": str(e)}, code)
-            return
-        conn.close()
-        self._send_json(result)
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_adjust_quantity(self._get_conn, deck_id, data))
 
     def _api_deck_move_cards(self, deck_id: int, data: dict):
-        collection_ids = data.get("collection_ids", [])
-        zone = data.get("zone", "mainboard")
-        if not collection_ids:
-            self._send_json({"error": "collection_ids is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        try:
-            count = repo.move_cards(collection_ids, deck_id, zone=zone)
-            conn.commit()
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 409)
-            return
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "count": count})
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_move_cards(self._get_conn, deck_id, data))
 
     def _api_deck_swap_copy(self, deck_id: int, data: dict):
-        out_copy, in_copy = data.get("out_copy_id"), data.get("in_copy_id")
-        if not isinstance(out_copy, int) or not isinstance(in_copy, int):
-            self._send_json({"error": "out_copy_id and in_copy_id are required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        try:
-            DeckRepository(conn).swap_copy(deck_id, out_copy, in_copy)
-            conn.commit()
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 409)
-            return
-        finally:
-            conn.close()
-        self._send_json({"ok": True})
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_swap_copy(self._get_conn, deck_id, data))
 
     def _api_deck_move_line(self, deck_id: int, data: dict):
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository, LineMoveInvalid
-        repo = DeckRepository(conn)
-        try:
-            moved = repo.move_line(
-                deck_id, data.get("printing_id"), data.get("from_zone"), data.get("zone"),
-                data.get("not_on_list", False))
-            conn.commit()
-        except LineMoveInvalid as e:
-            self._send_json({"error": str(e)}, 400)
-            return
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 409)
-            return
-        finally:
-            conn.close()
-        self._send_json({"ok": True, **moved})
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_move_line(self._get_conn, deck_id, data))
 
     def _api_deck_expected_get(self, deck_id: int):
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        cards = repo.get_expected_cards(deck_id)
-        conn.close()
-        self._send_json(cards)
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_expected_get(self._get_conn, deck_id))
 
     def _api_deck_expected_set(self, deck_id: int, data: dict):
-        conn = self._get_conn()
-        try:
-            from mtg_collector.db.models import DeckRepository
-            repo = DeckRepository(conn)
-            if not repo.get(deck_id):
-                self._send_json({"error": "Deck not found"}, 404)
-                return
+        from mtg_collector.routes import decks as route
 
-            if "decklist" in data:
-                # Parse text decklist and resolve to printing_ids
-                from mtg_collector.db.models import CardRepository, PrintingRepository
-                from mtg_collector.importers.decklist import parse_line
-                card_repo = CardRepository(conn)
-                printing_repo = PrintingRepository(conn)
-                lines = data["decklist"].strip().split("\n")
-                cards = []
-                errors = []
-                for i, line in enumerate(lines, 1):
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        parsed = parse_line(line, i)
-                    except ValueError as e:
-                        errors.append(str(e))
-                        continue
-                    name = parsed["Name"]
-                    set_code = (parsed.get("Edition") or "").strip().lower() or None
-                    cn = parsed.get("Collector Number") or None
-                    qty = int(parsed.get("Count", 1))
-                    # Resolve card: try set+CN first, then name lookup
-                    printing_id = None
-                    if set_code and cn:
-                        p = printing_repo.get_by_set_cn(set_code, cn)
-                        if p:
-                            printing_id = p.printing_id
-                    if not printing_id:
-                        card = card_repo.get_by_name(name) or card_repo.search_by_name(name)
-                        if card:
-                            # Prefer owned printing, fallback to most recent non-digital
-                            owned = conn.execute(
-                                """SELECT p.printing_id FROM collection col
-                                   JOIN printings p ON col.printing_id = p.printing_id
-                                   JOIN sets s ON p.set_code = s.set_code
-                                   WHERE p.oracle_id = ? AND col.status = 'owned'
-                                   ORDER BY s.released_at DESC LIMIT 1""",
-                                (card.oracle_id,),
-                            ).fetchone()
-                            if owned:
-                                printing_id = owned[0]
-                            else:
-                                printings = printing_repo.get_by_oracle_id(card.oracle_id)
-                                if printings:
-                                    printing_id = printings[0].printing_id
-                    if not printing_id:
-                        errors.append(f"Line {i}: card not found: {name}")
-                        continue
-                    cards.append({
-                        "printing_id": printing_id,
-                        "zone": "mainboard",
-                        "quantity": qty,
-                    })
-                if errors:
-                    self._send_json({"error": "Some cards could not be resolved",
-                                     "details": errors}, 400)
-                    return
-                count = repo.set_expected_cards(deck_id, cards)
-            elif "cards" in data:
-                count = repo.set_expected_cards(deck_id, data["cards"])
-            else:
-                self._send_json({"error": "Provide 'cards' or 'decklist'"}, 400)
-                return
-
-            conn.commit()
-            result = repo.get_expected_cards(deck_id)
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "count": count, "cards": result})
+        self._send_result(route.deck_expected_set(self._get_conn, deck_id, data))
 
     def _api_deck_expected_add(self, deck_id: int, data: dict):
-        """Add cards to an idea/ready deck's expected list by printing_id."""
-        printing_ids = data.get("printing_ids", [])
-        zone = data.get("zone", "mainboard")
-        if not printing_ids:
-            self._send_json({"error": "printing_ids is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        try:
-            count = repo.add_expected_cards(deck_id, printing_ids, zone)
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "count": count})
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_expected_add(self._get_conn, deck_id, data))
 
     def _api_deck_expected_remove(self, deck_id: int, data: dict):
-        """Remove entries from a deck's expected list.
+        from mtg_collector.routes import decks as route
 
-        Accepts either a specific printing_id, or an oracle_id + zone to
-        drop every printing of that card in the given zone (used by the
-        completeness UI, which groups by oracle_id).
-        """
-        printing_id = data.get("printing_id")
-        oracle_id = data.get("oracle_id")
-        zone = data.get("zone", "mainboard")
-        if not printing_id and not oracle_id:
-            self._send_json(
-                {"error": "printing_id or oracle_id is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        try:
-            if printing_id:
-                count = repo.remove_expected_cards(deck_id, [printing_id])
-            else:
-                count = repo.remove_expected_cards_by_oracle(
-                    deck_id, oracle_id, zone)
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "removed": count})
+        self._send_result(route.deck_expected_remove(self._get_conn, deck_id, data))
 
     def _api_printings_by_oracle(self, oracle_id: str):
         """Return all printings for an oracle_id with set name and owned count."""
@@ -5865,629 +5202,121 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json([dict(r) for r in rows])
 
     def _api_deck_expected_swap(self, deck_id: int, data: dict):
-        """Swap one printing for another in a deck's expected list."""
-        old_pid = data.get("old_printing_id")
-        new_pid = data.get("new_printing_id")
-        if not old_pid or not new_pid:
-            self._send_json(
-                {"error": "old_printing_id and new_printing_id required"}, 400)
-            return
-        conn = self._get_conn()
-        try:
-            old = conn.execute(
-                "SELECT oracle_id FROM printings WHERE printing_id = ?",
-                (old_pid,),
-            ).fetchone()
-            new = conn.execute(
-                "SELECT oracle_id FROM printings WHERE printing_id = ?",
-                (new_pid,),
-            ).fetchone()
-            if not old or not new:
-                self._send_json({"error": "Printing not found"}, 404)
-                return
-            if old["oracle_id"] != new["oracle_id"]:
-                self._send_json(
-                    {"error": "Printings must be the same card"}, 400)
-                return
-            row = conn.execute(
-                "SELECT zone, quantity FROM deck_expected_cards "
-                "WHERE deck_id = ? AND printing_id = ?",
-                (deck_id, old_pid),
-            ).fetchone()
-            if not row:
-                self._send_json({"error": "Card not in expected list"}, 404)
-                return
-            zone, quantity = row["zone"], row["quantity"]
-            conn.execute(
-                "DELETE FROM deck_expected_cards "
-                "WHERE deck_id = ? AND printing_id = ?",
-                (deck_id, old_pid),
-            )
-            conn.execute(
-                "INSERT OR REPLACE INTO deck_expected_cards "
-                "(deck_id, printing_id, zone, quantity) VALUES (?, ?, ?, ?)",
-                (deck_id, new_pid, zone, quantity),
-            )
-            conn.execute(
-                "DELETE FROM deck_cards "
-                "WHERE deck_id = ? AND printing_id = ? "
-                "AND collection_id IS NULL",
-                (deck_id, old_pid),
-            )
-            conn.execute(
-                "INSERT INTO deck_cards "
-                "(deck_id, printing_id, collection_id, zone, quantity) "
-                "VALUES (?, ?, NULL, ?, ?)",
-                (deck_id, new_pid, zone, quantity),
-            )
-            if zone == "commander":
-                from mtg_collector.db.models import DeckRepository
-                DeckRepository(conn).record_commander(deck_id)
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True})
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_expected_swap(self._get_conn, deck_id, data))
 
     def _api_deck_completeness(self, deck_id: int):
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        if not repo.get(deck_id):
-            conn.close()
-            self._send_json({"error": "Deck not found"}, 404)
-            return
-        result = repo.get_deck_completeness(deck_id)
-        conn.close()
-        self._send_json(result)
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_completeness(self._get_conn, deck_id))
 
     def _api_deck_acquire_preview(self, deck_id: int):
-        """GET /api/decks/:id/acquire — return previous acquisitions without modifying anything."""
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        if not repo.get(deck_id):
-            conn.close()
-            self._send_json({"error": "Deck not found"}, 404)
-            return
-        previous_rows = conn.execute(
-            "SELECT id, created_at, card_count FROM batches "
-            "WHERE batch_type = 'deck_acquire' AND deck_id = ? "
-            "ORDER BY created_at DESC",
-            (deck_id,),
-        ).fetchall()
-        conn.close()
-        self._send_json({
-            "previous": [
-                {"batch_id": r["id"], "created_at": r["created_at"], "card_count": r["card_count"]}
-                for r in previous_rows
-            ]
-        })
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_acquire_preview(self._get_conn, deck_id))
 
     def _api_deck_acquire(self, deck_id: int):
-        """POST /api/decks/:id/acquire — add expected cards to the collection."""
-        conn = self._get_conn()
-        try:
-            from mtg_collector.db.models import DeckRepository
-            repo = DeckRepository(conn)
-            deck = repo.get(deck_id)
-            if not deck:
-                self._send_json({"error": "Deck not found"}, 404)
-                return
-            if not repo.cards_to_acquire(deck_id):
-                self._send_json({"error": "Deck has no expected cards"}, 400)
-                return
-            result = repo.acquire_expected_cards(deck_id)
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json(result)
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_acquire(self._get_conn, deck_id))
 
     def _api_deck_release(self, deck_id: int):
-        """POST /api/decks/:id/release — what the /mcp `release_deck` tool does."""
-        conn = self._get_conn()
-        try:
-            from mtg_collector.db.models import DeckRepository
-            repo = DeckRepository(conn)
-            if not repo.get(deck_id):
-                self._send_json({"error": "Deck not found"}, 404)
-                return
-            released = repo.release(deck_id)
-            conn.commit()
-            deck = repo.get(deck_id)
-        finally:
-            conn.close()
-        self._send_json({"released": released, "deck": deck})
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_release(self._get_conn, deck_id))
 
     def _api_deck_validate(self, deck_id: int):
-        """GET /api/decks/:id/validate — what the /mcp `validate_deck` tool answers."""
-        conn = self._get_conn()
-        try:
-            from mtg_collector.db.models import DeckRepository
-            result = DeckRepository(conn).validate(deck_id)
-        finally:
-            conn.close()
-        if result is None:
-            self._send_json({"error": "Deck not found"}, 404)
-            return
-        self._send_json(result)
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_validate(self._get_conn, deck_id))
 
     def _api_deck_materialize(self, deck_id: int, leave: tuple | list = ()):
-        conn = self._get_conn()
-        try:
-            from mtg_collector.db.models import DeckRepository
-            repo = DeckRepository(conn)
-            deck = repo.get(deck_id)
-            if not deck:
-                self._send_json({"error": "Deck not found"}, 404)
-                return
-            from mtg_collector.db.models import DECK_STATE_CONSTRUCTED
-            if deck["state_id"] == DECK_STATE_CONSTRUCTED:
-                self._send_json({"error": "Deck is already constructed"}, 400)
-                return
-            result = repo.materialize_deck(deck_id, leave=leave)
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json(result)
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_materialize(self._get_conn, deck_id, leave))
 
     def _api_deck_reassemble(self, deck_id: int, data: dict):
-        collection_ids = data.get("collection_ids", [])
-        if not collection_ids:
-            self._send_json({"error": "collection_ids is required"}, 400)
-            return
-        conn = self._get_conn()
-        try:
-            from mtg_collector.db.models import DeckRepository
-            repo = DeckRepository(conn)
-            if not repo.get(deck_id):
-                self._send_json({"error": "Deck not found"}, 404)
-                return
-            count = repo.move_cards(collection_ids, deck_id, zone="mainboard")
-            conn.commit()
-            result = repo.get_deck_completeness(deck_id)
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "moved": count, "completeness": result})
+        from mtg_collector.routes import decks as route
+
+        self._send_result(route.deck_reassemble(self._get_conn, deck_id, data))
 
     # ===== Deck Builder API handlers =====
 
     def _api_builder_commanders(self, params: dict):
-        """Autocomplete legendary creatures from collection."""
-        from mtg_collector.services.deck_builder import DeckBuilderService
+        from mtg_collector.routes import deck_builder as route
 
-        conn = self._get_conn()
-        try:
-            results = DeckBuilderService(conn).find_commanders(params.get("q", [""])[0])
-        finally:
-            conn.close()
-        self._send_json(results)
+        self._send_result(route.builder_commanders(self._get_conn, params))
 
     def _api_builder_create(self, data: dict):
-        """Create a new commander deck."""
-        from mtg_collector.services.deck_builder import DeckBuilderService
+        from mtg_collector.routes import deck_builder as route
 
-        commander_oracle_id = data.get("commander_oracle_id")
-        if not commander_oracle_id:
-            self._send_json({"error": "commander_oracle_id is required"}, 400)
-            return
-        conn = self._get_conn()
-        try:
-            if not conn.execute("SELECT 1 FROM cards WHERE oracle_id = ?",
-                                (commander_oracle_id,)).fetchone():
-                self._send_json({"error": "Commander not found"}, 404)
-                return
-            try:
-                result = DeckBuilderService(conn).create_deck(
-                    commander_oracle_id, data.get("name"), data.get("commander_printing_id"),
-                    data.get("state", "idea"), data.get("start", "empty"))
-            except ValueError as e:
-                self._send_json({"error": str(e)}, 400)
-                return
-        finally:
-            conn.close()
-        self._send_json(result, 201)
-
-    def _categorize_card_type(self, type_line: str) -> str:
-        """Categorize a card by its type line, priority order."""
-        if not type_line:
-            return "Other"
-        tl = type_line.lower()
-        if "creature" in tl:
-            return "Creatures"
-        if "planeswalker" in tl:
-            return "Planeswalkers"
-        if "instant" in tl:
-            return "Instants"
-        if "sorcery" in tl:
-            return "Sorceries"
-        if "enchantment" in tl:
-            return "Enchantments"
-        if "artifact" in tl:
-            return "Artifacts"
-        if "land" in tl:
-            return "Lands"
-        return "Other"
+        self._send_result(route.builder_create(self._get_conn, data))
 
     def _api_builder_get(self, deck_id: int):
-        """Get deck data with commander info and type-grouped cards."""
-        conn = self._get_conn()
-        from mtg_collector.db.models import DeckRepository
-        repo = DeckRepository(conn)
-        deck = repo.get(deck_id)
-        if not deck:
-            conn.close()
-            self._send_json({"error": "Deck not found"}, 404)
-            return
-        # Get commander info
-        commander = None
-        commander_pid = deck.get("commander_printing_id")
-        commander_oid = deck.get("commander_oracle_id")
-        if commander_pid:
-            row = conn.execute(
-                """SELECT c.oracle_id, c.name, c.mana_cost, c.color_identity, c.type_line,
-                          p.printing_id, p.image_uri, p.set_code, p.collector_number
-                   FROM printings p
-                   JOIN cards c ON c.oracle_id = p.oracle_id
-                   WHERE p.printing_id = ?""",
-                (commander_pid,),
-            ).fetchone()
-            if row:
-                commander = dict(row)
-        elif commander_oid:
-            row = conn.execute(
-                """SELECT c.oracle_id, c.name, c.mana_cost, c.color_identity, c.type_line,
-                          p.printing_id, p.image_uri, p.set_code, p.collector_number
-                   FROM cards c
-                   JOIN printings p ON p.oracle_id = c.oracle_id
-                   WHERE c.oracle_id = ?
-                   LIMIT 1""",
-                (commander_oid,),
-            ).fetchone()
-            if row:
-                commander = dict(row)
-        # Get deck cards grouped by type, collapsed by printing_id
-        cards = self._finish_deck_cards(repo.get_cards_for_state(deck_id))
-        groups = {}
-        type_order = ["Creatures", "Planeswalkers", "Instants", "Sorceries",
-                      "Enchantments", "Artifacts", "Lands", "Other"]
-        for c in cards:
-            cat = self._categorize_card_type(c.get("type_line", ""))
-            group = groups.setdefault(cat, {})
-            pid = c.get("printing_id", c["id"])
-            if pid in group:
-                group[pid]["quantity"] += 1
-                group[pid]["collection_ids"].append(c["id"])
-            else:
-                entry = dict(c)
-                entry["quantity"] = c.get("quantity") or 1
-                entry["collection_ids"] = [c["id"]]
-                group[pid] = entry
-        ordered_groups = {}
-        for t in type_order:
-            if t in groups:
-                ordered_groups[t] = list(groups[t].values())
-        plan = repo.plan_status(deck_id)
-        by_category = {}
-        if deck["format"] == "commander":
-            from mtg_collector.services.deck_builder import DeckBuilderService
-            by_category = DeckBuilderService(conn).deck_read(deck_id)
-        conn.close()
-        self._send_json({
-            "deck": deck,
-            "commander": commander,
-            "groups": ordered_groups,
-            "plan": plan,
-            **by_category,
-        })
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_get(self._get_conn, deck_id))
 
     def _api_builder_search(self, deck_id: int, params: dict):
-        """Search owned cards filtered by commander color identity."""
-        q = params.get("q", [""])[0].strip()
-        if len(q) < 2:
-            self._send_json([])
-            return
-        conn = self._get_conn()
-        deck = conn.execute("SELECT commander_oracle_id, state_id FROM decks WHERE id = ?",
-                            (deck_id,)).fetchone()
-        if not deck:
-            conn.close()
-            self._send_json({"error": "Deck not found"}, 404)
-            return
-        # Get commander color identity for filtering
-        cmd_colors = None
-        if deck["commander_oracle_id"]:
-            row = conn.execute("SELECT color_identity FROM cards WHERE oracle_id = ?",
-                               (deck["commander_oracle_id"],)).fetchone()
-            if row and row["color_identity"]:
-                cmd_colors = json.loads(row["color_identity"]) if isinstance(row["color_identity"], str) else row["color_identity"]
-        # Get IDs already in this deck
-        from mtg_collector.db.models import DECK_STATE_CONSTRUCTED, FREE_COPY_SQL
-        if deck["state_id"] != DECK_STATE_CONSTRUCTED:
-            in_deck = {r["printing_id"] for r in conn.execute(
-                "SELECT printing_id FROM deck_expected_cards WHERE deck_id = ?", (deck_id,)
-            ).fetchall()}
-        else:
-            in_deck = {r["printing_id"] for r in conn.execute(
-                "SELECT printing_id FROM deck_cards WHERE deck_id = ?", (deck_id,)
-            ).fetchall()}
-        # Search owned cards matching color identity
-        search = f"%{q}%"
-        if deck["state_id"] != DECK_STATE_CONSTRUCTED:
-            # Idea/Ready: search all owned cards regardless of deck assignment
-            rows = conn.execute(
-                """SELECT col.id, col.printing_id, col.finish, col.condition,
-                          p.set_code, p.collector_number, p.rarity, p.image_uri,
-                          c.name, c.type_line, c.mana_cost, c.cmc,
-                          c.color_identity, c.oracle_id
-                   FROM collection col
-                   JOIN printings p ON col.printing_id = p.printing_id
-                   JOIN cards c ON p.oracle_id = c.oracle_id
-                   WHERE col.status = 'owned'
-                     AND (c.name LIKE ? OR c.type_line LIKE ? OR c.oracle_text LIKE ?)
-                   ORDER BY c.name
-                   LIMIT 50""",
-                (search, search, search),
-            ).fetchall()
-        else:
-            # Physical: only cards not already in a constructed deck, binder or box
-            rows = conn.execute(
-                f"""SELECT col.id, col.printing_id, col.finish, col.condition,
-                          p.set_code, p.collector_number, p.rarity, p.image_uri,
-                          c.name, c.type_line, c.mana_cost, c.cmc,
-                          c.color_identity, c.oracle_id
-                   FROM collection col
-                   JOIN printings p ON col.printing_id = p.printing_id
-                   JOIN cards c ON p.oracle_id = c.oracle_id
-                   WHERE {FREE_COPY_SQL}
-                     AND (c.name LIKE ? OR c.type_line LIKE ? OR c.oracle_text LIKE ?)
-                   ORDER BY c.name
-                   LIMIT 50""",
-                (search, search, search),
-            ).fetchall()
-        conn.close()
-        # Filter by color identity subset and exclude already-in-deck
-        results = []
-        for r in rows:
-            if r["printing_id"] in in_deck:
-                continue
-            card_ci = json.loads(r["color_identity"]) if isinstance(r["color_identity"], str) and r["color_identity"] else []
-            # Colorless cards always pass; otherwise check subset
-            if cmd_colors is not None and not set(card_ci) <= set(cmd_colors):
-                continue
-            results.append(dict(r))
-            if len(results) >= 30:
-                break
-        self._send_json(results)
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_search(self._get_conn, deck_id, params))
 
     def _api_builder_add_card(self, deck_id: int, data: dict):
-        """Add a copy to the deck, or a card to its plan. Categories are optional."""
-        from mtg_collector.services.deck_builder import CardRefused, DeckBuilderService
+        from mtg_collector.routes import deck_builder as route
 
-        collection_id = data.get("collection_id")
-        printing_id = data.get("printing_id")
-        zone = data.get("zone", "mainboard")
-        categories = data.get("categories")
-        new = bool(data.get("new"))
-        if bool(collection_id) == bool(printing_id):
-            self._send_json({"error": "collection_id or printing_id is required"}, 400)
-            return
-        conn = self._get_conn()
-        try:
-            svc = DeckBuilderService(conn)
-            deck = conn.execute("SELECT format FROM decks WHERE id = ?", (deck_id,)).fetchone()
-            if not deck:
-                self._send_json({"error": "Deck not found"}, 404)
-                return
-            try:
-                if printing_id:
-                    result = svc.add_planned(deck_id, printing_id, categories)
-                elif categories:
-                    result = svc.add_card(deck_id, collection_id, categories, zone, new=new)
-                elif new or deck["format"] == "commander":
-                    svc.add_card(deck_id, collection_id, zone=zone, new=new)
-                    result = {"ok": True, "added": 1}
-                else:
-                    result = {"ok": True,
-                              "added": svc.hold_copy(deck_id, collection_id, zone)}
-                    conn.commit()
-            except CardRefused as e:
-                self._send_json({"error": str(e), "refusal": e.refusal}, 409)
-                return
-            except ValueError as e:
-                self._send_json({"error": str(e)}, 409)
-                return
-        finally:
-            conn.close()
-        self._send_json(result)
+        self._send_result(route.builder_add_card(self._get_conn, deck_id, data))
 
     def _api_builder_set_category(self, deck_id: int, data: dict):
-        """Set a card's template category in a deck, or clear it."""
-        from mtg_collector.services.deck_builder import DeckBuilderService
+        from mtg_collector.routes import deck_builder as route
 
-        oracle_id = data.get("oracle_id")
-        if not oracle_id:
-            self._send_json({"error": "oracle_id is required"}, 400)
-            return
-        conn = self._get_conn()
-        try:
-            result = DeckBuilderService(conn).set_category(
-                deck_id, oracle_id, data.get("category"))
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 400)
-            return
-        finally:
-            conn.close()
-        self._send_json(result)
+        self._send_result(route.builder_set_category(self._get_conn, deck_id, data))
 
     def _api_builder_page_read(self, deck_id: int, what: str, params: dict):
-        """The builder page's two reads: the deck as it draws it, and owned cards by name."""
-        from mtg_collector.services.deck_builder import DeckBuilderService
+        from mtg_collector.routes import deck_builder as route
 
-        conn = self._get_conn()
-        try:
-            svc = DeckBuilderService(conn)
-            result = (svc.build_view(deck_id) if what == "build"
-                      else svc.owned_by_name(deck_id, params.get("q", [""])[0].strip()))
-            if what == "build":
-                with_rules(conn, result["lines"] + ([result["commander"]] if result["commander"] else []))
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 404)
-            return
-        finally:
-            conn.close()
-        self._send_json(result)
+        self._send_result(route.builder_page_read(self._get_conn, deck_id, what, params))
 
     def _api_builder_set_basics(self, deck_id: int, data: dict):
-        """Set how many of each basic land the deck has: ``{name: count}``, and
-        optionally ``plan_shortfall`` (see ``set_basics``)."""
-        from mtg_collector.services.deck_builder import CardRefused, DeckBuilderService
+        from mtg_collector.routes import deck_builder as route
 
-        conn = self._get_conn()
-        try:
-            plan_shortfall = bool(data.pop("plan_shortfall", False))
-            short = DeckBuilderService(conn).set_basics(
-                deck_id, {name: int(n) for name, n in data.items()}, plan_shortfall)
-        except CardRefused as e:
-            self._send_json({"error": str(e), "refusal": e.refusal}, 409)
-            return
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 400)
-            return
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "short": short})
+        self._send_result(route.builder_set_basics(self._get_conn, deck_id, data))
 
     def _api_builder_remove_card(self, deck_id: int, data: dict):
-        """Remove a copy from the deck, or a card with its planned lines."""
-        oracle_id = data.get("oracle_id")
-        if oracle_id:
-            from mtg_collector.services.deck_builder import DeckBuilderService
+        from mtg_collector.routes import deck_builder as route
 
-            conn = self._get_conn()
-            try:
-                removed = DeckBuilderService(conn).cut(deck_id, oracle_id)
-            except ValueError as e:
-                self._send_json({"error": str(e)}, 409)
-                return
-            finally:
-                conn.close()
-            self._send_json({"ok": True, "removed": removed})
-            return
-        collection_id = data.get("collection_id")
-        if not collection_id:
-            self._send_json({"error": "collection_id is required"}, 400)
-            return
-        conn = self._get_conn()
-        try:
-            from mtg_collector.db.models import DeckRepository
-            repo = DeckRepository(conn)
-            count = repo.remove_cards(deck_id, [collection_id])
-            conn.commit()
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 409)
-            return
-        finally:
-            conn.close()
-        self._send_json({"ok": True, "removed": count})
+        self._send_result(route.builder_remove_card(self._get_conn, deck_id, data))
 
     def _api_builder_browse_commanders(self, params: dict):
-        """Browse owned legendary creatures with filters."""
-        filters = {}
-        for key in ("colors", "colors_min", "colors_max", "cmc_max",
-                     "set_before", "set_after", "type", "text", "name",
-                     "sort", "limit"):
-            val = params.get(key, [""])[0]
-            if val:
-                filters[key] = val
-        conn = self._get_conn()
-        from mtg_collector.services.deck_builder import DeckBuilderService
-        svc = DeckBuilderService(conn)
-        results = svc.browse_commanders(filters)
-        conn.close()
-        self._send_json(results)
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_browse_commanders(self._get_conn, params))
 
     def _api_builder_save_plan(self, deck_id: int, data: dict):
-        """Save deck plan and optional sub-plans."""
-        plan = data.get("plan")
-        sub_plans = data.get("sub_plans")
-        conn = self._get_conn()
-        from mtg_collector.services.deck_builder import DeckBuilderService
-        svc = DeckBuilderService(conn)
-        if plan is not None:
-            svc.save_plan(deck_id, plan)
-        if sub_plans is not None:
-            svc.save_sub_plans(deck_id, sub_plans)
-        conn.close()
-        self._send_json({"ok": True})
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_save_plan(self._get_conn, deck_id, data))
 
     def _api_builder_sql_search(self, deck_id: int, data: dict):
-        """Search owned cards using a SQL WHERE clause."""
-        where_clause = data.get("where_clause", "")
-        if not where_clause:
-            self._send_json({"error": "where_clause is required"}, 400)
-            return
-        conn = self._get_conn()
-        from mtg_collector.services.deck_builder import DeckBuilderService
-        svc = DeckBuilderService(conn)
-        try:
-            results = svc.sql_search(deck_id, where_clause)
-        except ValueError as e:
-            conn.close()
-            self._send_json({"error": str(e)}, 400)
-            return
-        except Exception as e:
-            conn.close()
-            self._send_json({"error": f"SQL error: {e}"}, 400)
-            return
-        conn.close()
-        self._send_json(results)
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_sql_search(self._get_conn, deck_id, data))
 
     def _api_builder_add_basics(self, deck_id: int, data: dict):
-        """Add basic lands to a deck."""
-        from mtg_collector.services.deck_builder import (
-            DeckBuilderService,
-            parse_basic_counts,
-        )
+        from mtg_collector.routes import deck_builder as route
 
-        try:
-            counts = parse_basic_counts(data)
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 400)
-            return
-        conn = self._get_conn()
-        svc = DeckBuilderService(conn)
-        try:
-            result = svc.add_basics(deck_id, counts)
-        except ValueError as e:
-            conn.close()
-            self._send_json({"error": str(e)}, 400)
-            return
-        conn.close()
-        self._send_json(result)
+        self._send_result(route.builder_add_basics(self._get_conn, deck_id, data))
 
     def _api_builder_bling(self, deck_id: int, data: dict):
-        """Upgrade deck cards to blingiest printings."""
-        dry_run = bool(data.get("dry_run", False))
-        conn = self._get_conn()
-        from mtg_collector.services.deck_builder import DeckBuilderService
-        svc = DeckBuilderService(conn)
-        result = svc.bling_upgrade(deck_id, dry_run=dry_run)
-        conn.close()
-        self._send_json(result)
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_bling(self._get_conn, deck_id, data))
 
     def _api_builder_mana_analysis(self, deck_id: int):
-        """Analyze mana requirements for a deck."""
-        conn = self._get_conn()
-        from mtg_collector.services.deck_builder import DeckBuilderService
-        svc = DeckBuilderService(conn)
-        try:
-            result = svc.mana_analysis(deck_id)
-        except ValueError as e:
-            conn.close()
-            self._send_json({"error": str(e)}, 404)
-            return
-        conn.close()
-        self._send_json(result)
+        from mtg_collector.routes import deck_builder as route
+
+        self._send_result(route.builder_mana_analysis(self._get_conn, deck_id))
 
     # ===== Card lookup API handlers =====
 
@@ -6543,105 +5372,24 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     # ===== Jumpstart API handlers =====
 
     def _api_jumpstart_find_card(self, data: dict):
-        """Search cards with jumpstart-style filters."""
-        from mtg_collector.services.jumpstart import find_cards
+        from mtg_collector.routes import jumpstart as route
 
-        conn = self._get_conn()
-        try:
-            results = find_cards(conn, data)
-        finally:
-            conn.close()
-        self._send_json(results)
+        self._send_result(route.jumpstart_find_card(self._get_conn, data))
 
     def _api_jumpstart_printings_by_name(self, data: dict):
-        """Resolve card names to owned printing set_code/collector_number."""
-        from mtg_collector.services.jumpstart import printings_by_name
+        from mtg_collector.routes import jumpstart as route
 
-        names = data.get("names", [])
-        if not names:
-            self._send_json({"error": "names array is required"}, 400)
-            return
-        conn = self._get_conn()
-        try:
-            results = printings_by_name(conn, names)
-        finally:
-            conn.close()
-        self._send_json(results)
+        self._send_result(route.jumpstart_printings_by_name(self._get_conn, data))
 
     def _api_jumpstart_sql_search(self, data: dict):
-        """Search owned cards using a SQL WHERE clause for jumpstart building."""
-        where_clause = data.get("where_clause", "")
-        if not where_clause:
-            self._send_json({"error": "where_clause is required"}, 400)
-            return
-        if ";" in where_clause:
-            self._send_json({"error": "Semicolons are not allowed in WHERE clauses."}, 400)
-            return
-        if re.search(r"\b(ATTACH|DETACH|PRAGMA)\b", where_clause, re.IGNORECASE):
-            self._send_json({"error": "Only read-only WHERE clauses are allowed."}, 400)
-            return
+        from mtg_collector.routes import jumpstart as route
 
-        conn = self._get_conn()
-
-        where = f"({where_clause})"
-        params = []
-        sql = f"""SELECT col.id, col.printing_id, col.finish, col.condition,
-                         p.set_code, p.collector_number, p.rarity, p.image_uri,
-                         c.name, c.type_line, c.mana_cost, c.cmc,
-                         c.oracle_id, c.oracle_text,
-                         (SELECT MIN(CASE p2.rarity
-                            WHEN 'common' THEN 1 WHEN 'uncommon' THEN 2
-                            WHEN 'rare' THEN 3 WHEN 'mythic' THEN 4 ELSE 5 END)
-                          FROM printings p2 WHERE p2.oracle_id = c.oracle_id) AS min_rarity_rank
-                  FROM collection col
-                  JOIN printings p ON col.printing_id = p.printing_id
-                  JOIN cards c ON p.oracle_id = c.oracle_id
-                  WHERE col.status = 'owned'
-                    AND {where}
-                  ORDER BY c.cmc, c.name
-                  LIMIT 200"""
-
-        try:
-            rows = conn.execute(sql, params).fetchall()
-        except Exception as e:
-            conn.close()
-            self._send_json({"error": f"SQL error: {e}"}, 400)
-            return
-
-        # Dedup by oracle_id; override rarity with lowest across all printings
-        rank_to_rarity = {1: "common", 2: "uncommon", 3: "rare", 4: "mythic"}
-        seen = set()
-        results = []
-        for row in rows:
-            oid = row["oracle_id"]
-            if oid in seen:
-                continue
-            seen.add(oid)
-            d = dict(row)
-            rank = d.pop("min_rarity_rank", None)
-            if rank and rank in rank_to_rarity:
-                d["rarity"] = rank_to_rarity[rank]
-            results.append(d)
-            if len(results) >= 50:
-                break
-
-        conn.close()
-        self._send_json(results)
+        self._send_result(route.jumpstart_sql_search(self._get_conn, data))
 
     def _api_jumpstart_insert_deck(self, data: dict):
-        """Create a Jumpstart idea deck with expected cards."""
-        from mtg_collector.services.jumpstart import JumpstartRefused, insert_deck
+        from mtg_collector.routes import jumpstart as route
 
-        conn = self._get_conn()
-        try:
-            result = insert_deck(conn, data)
-            conn.commit()
-        except JumpstartRefused as e:
-            self._send_json({"error": str(e)}, e.status)
-            return
-        finally:
-            conn.close()
-        self._send_json(result, 201)
+        self._send_result(route.jumpstart_insert_deck(self._get_conn, data))
 
     # ===== Binder API handlers =====
 
