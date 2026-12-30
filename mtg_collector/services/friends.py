@@ -101,7 +101,7 @@ def link_address(token: str) -> str:
 
 
 def status(me: str | None) -> dict:
-    """What every page's header asks: is there a Friends page, and does anyone wait."""
+    """What every page's header shows: is there a Friends page, and does anyone wait."""
     if me is None or not sharing_enabled():
         return {"sharing": False, "waiting": 0}
     with _files() as f:

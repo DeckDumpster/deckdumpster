@@ -10,7 +10,6 @@ Covers:
 To run: uv run pytest tests/test_deck_expected_finish.py -v
 """
 
-import json
 import os
 import sqlite3
 import tempfile
@@ -18,12 +17,11 @@ import tempfile
 import pytest
 
 from mtg_collector.db.models import (
+    DECK_STATE_IDEA,
     Card,
     CardRepository,
     CollectionEntry,
     CollectionRepository,
-    DECK_STATE_CONSTRUCTED,
-    DECK_STATE_IDEA,
     Deck,
     DeckRepository,
     Printing,
@@ -36,7 +34,6 @@ from mtg_collector.db.schema import (
     init_db,
     verify_schema,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

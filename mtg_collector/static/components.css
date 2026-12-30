@@ -160,7 +160,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .site .menu { position: relative; }
 .site .menu .dot { position: absolute; top: var(--space-2); right: var(--space-2); margin: 0; }
 /* With Friends the bar has one link more, and folds into ☰ sooner. */
-@media (max-width: 1139px) { .site.shares nav { display: none; } .site.shares .menu { display: inline-flex; } .site.shares .section { display: inline; } }
+@media (max-width: 1139px) { .site[data-friends] nav { display: none; } .site[data-friends] .menu { display: inline-flex; } .site[data-friends] .section { display: inline; } }
 
 /* ── Toolbar ─────────────────────────────────────────────── */
 .toolbar { position: sticky; top: 52px; z-index: 10; display: flex; gap: var(--space-2); align-items: center;

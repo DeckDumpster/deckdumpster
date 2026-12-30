@@ -209,11 +209,6 @@ def current_tenant() -> TenantId:
     return tenant
 
 
-def current_tenant_or_none() -> TenantId | None:
-    """For the one page served to people with no tenant: the invite link."""
-    return _current.get()
-
-
 @contextlib.contextmanager
 def bind(tenant: TenantId):
     token = _current.set(tenant)

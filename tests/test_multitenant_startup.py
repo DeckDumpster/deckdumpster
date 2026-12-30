@@ -5,9 +5,7 @@ without the shared catalogue attached ("schema version N but 41 objects missing"
 """
 
 import argparse
-import sqlite3
 
-import pytest
 from starlette.testclient import TestClient
 
 from mtg_collector import access

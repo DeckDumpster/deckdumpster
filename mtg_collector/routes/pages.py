@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from starlette.responses import HTMLResponse, RedirectResponse
 
-from mtg_collector.access import multitenant_enabled, sharing_enabled
+from mtg_collector.access import sharing_enabled
 from mtg_collector.cli.page_routes import INVITE_PATH, PageRoute, match_page_route
 from mtg_collector.http_cache import CACHE_DOCUMENT, CACHE_HASHED_ASSET
 from mtg_collector.native_reply import (
@@ -23,7 +23,7 @@ from mtg_collector.native_reply import (
 from mtg_collector.routes.settings import get_settings
 from mtg_collector.services import friends
 from mtg_collector.static_assets import hasher_for
-from mtg_collector.tenancy.context import current_tenant, current_tenant_or_none
+from mtg_collector.tenancy.context import current_tenant
 
 #: Every method the last route takes; Starlette adds HEAD to a GET route.
 _METHODS = ["GET", "POST", "PUT", "DELETE"]
@@ -98,6 +98,19 @@ def refused_invite(static_dir: Path, token: str) -> HTMLResponse:
                         status_code=403, headers={"Cache-Control": "private, no-store"})
 
 
+def _with_friends(document: bytes) -> bytes:
+    """Tell the page's header there is a Friends page, and how many requests wait.
+
+    Written into the document, so that a page asks nothing for it. Without the
+    attribute there is no Friends link: sharing is off, or no one is signed in.
+    """
+    state = friends.status(request_tenant_id())
+    if not state["sharing"]:
+        return document
+    return document.replace(
+        b'<div class="site"', b'<div class="site" data-friends="%d"' % state["waiting"], 1)
+
+
 def create_router(static_dir: Path, db_path: str) -> APIRouter:
     """The last route: a page, a static file, or a JSON 404. It takes every
     path, so it is included after all the others."""
@@ -107,21 +120,22 @@ def create_router(static_dir: Path, db_path: str) -> APIRouter:
 
     def visitor(request: Request) -> bool:
         """An invite link opened without an account: no tenant is bound."""
-        return (multitenant_enabled() and INVITE_PATH.fullmatch(request.scope["path"]) is not None
-                and current_tenant_or_none() is None)
+        return request.scope.get("mtgc.visitor", False)
 
     def serve_invite(request: Request, path: str):
         token = path.removeprefix("/invite/")
-        me = None if visitor(request) else request_tenant_id()
+        outside = visitor(request)
+        me = None if outside else request_tenant_id()
         signed_in = me is not None or request.scope.get("mtgc.no_account", False)
-        view = {**friends.open_invite(token, me, signed_in), "account": me is not None}
+        view = {**friends.open_invite(token, me, signed_in), "account": not outside}
         if me is not None:
             view["email"] = current_tenant().email
         html = _invite_document(static_dir, view)
-        if me is None:
+        if outside:
             return send(request, _self_contained(static_dir, html).encode("utf-8"), _HTML,
                         CACHE_DOCUMENT)
-        return send(request, assets.rewrite(html.encode("utf-8")), _HTML, CACHE_DOCUMENT)
+        return send(request, assets.rewrite(_with_friends(html.encode("utf-8"))), _HTML,
+                    CACHE_DOCUMENT)
 
     def first_login_redirect(path: str) -> str | None:
         """Where the first-login page sends a request for the page `path`, or None.
@@ -142,7 +156,7 @@ def create_router(static_dir: Path, db_path: str) -> APIRouter:
         # The page offers the way back to the invite it was reached from.
         return f"/welcome?invite={invite[1]}" if invite and sharing_enabled() else "/welcome"
 
-    def serve_static(request: Request, filename: str):
+    def serve_static(request: Request, filename: str, *, page: bool = False):
         """Serve one file out of the static directory (de-l23 for the digest).
 
         `resolve` decides which file a URL names and whether the URL earned a
@@ -157,21 +171,22 @@ def create_router(static_dir: Path, db_path: str) -> APIRouter:
         content = asset.path.read_bytes()
         content_type = _CONTENT_TYPES.get(asset.path.suffix, "application/octet-stream")
         if content_type == _HTML:
-            content = assets.rewrite(content)
+            content = assets.rewrite(_with_friends(content) if page else content)
         policy = CACHE_HASHED_ASSET if asset.content_addressed else CACHE_DOCUMENT
         return send(request, content, content_type, policy, ranges=True)
 
     def serve_page(request: Request, route: PageRoute):
         """One page from the route table (see cli/page_routes.py)."""
         if route.init_data is None:
-            return serve_static(request, route.template)
+            return serve_static(request, route.template, page=True)
         # /*INIT_DATA*/ is replaced by what the route reads, as the page is served.
         filepath = static_dir / route.template
         if not filepath.resolve().is_relative_to(static_dir.resolve()) or not filepath.is_file():
             return _not_found(request)
         html = filepath.read_text(encoding="utf-8")
         html = html.replace("/*INIT_DATA*/", json.dumps(route.init_data()))
-        return send(request, assets.rewrite(html.encode("utf-8")), _HTML, CACHE_DOCUMENT)
+        return send(request, assets.rewrite(_with_friends(html.encode("utf-8"))), _HTML,
+                    CACHE_DOCUMENT)
 
     def pages(request: Request):
         if request.method == "HEAD":

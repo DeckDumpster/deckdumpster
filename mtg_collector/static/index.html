@@ -329,7 +329,7 @@ $('price-sources').addEventListener('click', async e => {
 });
 
 // Friends, where the site shares; components.js puts the dot on it.
-DD.sharing.then(s => { $('people').hidden = !s.sharing; });
+$('people').hidden = !('friends' in document.querySelector('.site').dataset);
 
 // The name friends see. A site without accounts has none, and shows no field for one.
 async function showName() {

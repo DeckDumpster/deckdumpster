@@ -115,8 +115,8 @@ Card images come from the Scryfall CDN via `printings.image_uri`. The `image_dis
 ## Friends
 
 `/friends` is `friends.html` with `friends.js`; `/invite/:token` is `invite.html`
-(`accounts.md`, Friends and sharing). The header asks `/api/friends/status` and shows
-Friends, and its dot, only while the site shares. A switch is `.switch` with
+(`accounts.md`, Friends and sharing). While the site shares, the server writes
+`data-friends` (the requests waiting) on the page's `.site`; without it no Friends link shows. A switch is `.switch` with
 `role="switch"`; a waiting mark is `.dot`.
 
 ## Shared helpers

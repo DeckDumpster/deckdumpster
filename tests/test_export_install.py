@@ -4,9 +4,9 @@ import hashlib
 import json
 import os
 import shutil
-import sys
 import sqlite3
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 

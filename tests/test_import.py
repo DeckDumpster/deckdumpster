@@ -6,9 +6,7 @@ To run: pytest tests/test_import.py -v
 
 import csv
 import os
-import sqlite3
 import tempfile
-from pathlib import Path
 
 import pytest
 

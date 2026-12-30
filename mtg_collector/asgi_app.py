@@ -100,6 +100,7 @@ class TenantMiddleware:
             if invite:
                 # No tenant is bound. Signed in without an account is told apart
                 # from signed out, and the page says which.
+                scope["mtgc.visitor"] = True
                 if isinstance(exc, Forbidden):
                     scope["mtgc.no_account"] = True
                 await self.app(scope, receive, self._private(send))

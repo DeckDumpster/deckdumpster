@@ -22,7 +22,6 @@ import pytest
 from mtg_collector.cli.demo_data import DEMO_CARDS
 from tests.test_collection_totals import _page
 
-
 # The page the collection client actually asks for.
 PAGE = 250
 

@@ -6,14 +6,12 @@ systemctl stubbed; the image build fails, so a run that gets past the converge
 stops there, before any restart.
 """
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from tests.deploy_host import declared_host_env
-
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent

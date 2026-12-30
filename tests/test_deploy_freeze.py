@@ -5,7 +5,6 @@ restarted mtgc-prod mid-migration. These drive the real deploy.sh with podman an
 systemctl stubbed, and assert the unit is never restarted while a marker exists.
 """
 
-import os
 import subprocess
 import time
 from pathlib import Path
@@ -13,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from tests.deploy_host import declared_host_env, with_signed_read
-
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent

@@ -1,6 +1,5 @@
 """Bring-your-own-key OCR: whose key a job uses, and a pool fair across tenants."""
 
-import sqlite3
 import threading
 
 import pytest

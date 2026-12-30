@@ -42,10 +42,6 @@ def _switch(me: str, friend: str, data: dict) -> dict:
 def create_router() -> APIRouter:
     router = APIRouter()
 
-    @router.get("/api/friends/status")
-    def status(request: Request):
-        return respond(request, Json(friends.status(request_tenant_id())))
-
     @router.get("/api/friends")
     def overview(request: Request):
         return respond(request, _answer(friends.overview))

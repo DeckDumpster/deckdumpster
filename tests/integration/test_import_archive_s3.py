@@ -5,7 +5,6 @@ import io
 import json
 import sqlite3
 import tarfile
-from pathlib import Path
 
 import pytest
 

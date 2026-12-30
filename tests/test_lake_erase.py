@@ -122,8 +122,9 @@ def test_cli_purge_empties_the_zone_partition_and_tombstones_the_key(world, monk
     reg, state, zone, gone, keep = world
     registry.detach_tenant(reg, "gone@x.org")
     monkeypatch.setenv("MTGC_LAKE_TENANT_URI", str(tmp_path / "zone"))
-    from mtg_collector.cli import tenant_cmd
     import argparse
+
+    from mtg_collector.cli import tenant_cmd
 
     tenant_cmd.run_purge(argparse.Namespace(account="gone@x.org", confirm="gone@x.org"))
     assert zone.list(rs.tenant_prefix(gone)) == []
@@ -136,8 +137,9 @@ def test_cli_purge_fails_naming_the_command_when_the_zone_will_not_empty(world, 
     registry.detach_tenant(reg, "gone@x.org")
     monkeypatch.setenv("MTGC_LAKE_TENANT_URI", str(tmp_path / "zone"))
     monkeypatch.setattr(shipper.Zone, "delete", lambda self, key: None)
-    from mtg_collector.cli import tenant_cmd
     import argparse
+
+    from mtg_collector.cli import tenant_cmd
 
     with pytest.raises(SystemExit) as e:
         tenant_cmd.run_purge(argparse.Namespace(account="gone@x.org", confirm="gone@x.org"))

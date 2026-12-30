@@ -12,7 +12,6 @@ bad row logs+skips instead of aborting the pass.
 To run: uv run pytest tests/test_printing_upsert.py -v
 """
 
-import sqlite3
 import tempfile
 from pathlib import Path
 
@@ -25,7 +24,6 @@ from mtg_collector.db import (
     get_connection,
     init_db,
 )
-from mtg_collector.db.models import Card, Printing
 from mtg_collector.services.scryfall import ScryfallAPI
 
 

@@ -1,7 +1,4 @@
-"""Friends: invite, ask, allow and switch off, over the routes, the tools and the pages."""
-
-# The fixtures are imported from their module, which ruff reads as redefinitions.
-# ruff: noqa: F811
+"""Friends: invite, ask, allow and switch off, over the routes and the pages."""
 
 import json
 import re
@@ -18,14 +15,11 @@ from mtg_collector.db import registry, sharing
 from mtg_collector.services import friends
 from mtg_collector.tenancy import MultiTenantResolver, paths
 from tests.live_server import serving_app
-from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
 from tests.test_access_identity import _token, _verifier
 from tests.test_page_header import STATIC
 
-EXPECTED_TOOLS = {
-    "get_friends", "invite_link", "replace_invite_link", "open_invite", "ask_friend",
-    "allow_friend", "ignore_friend_request", "set_friend_sees", "remove_friend",
-}
+# Purging lists the tenant's S3 objects; these tests are not about images.
+pytestmark = pytest.mark.usefixtures("empty_image_store")
 
 RYAN, THAEN, NOBODY = "ryan@x.org", "thaen@x.org", "nobody@x.org"
 
@@ -83,6 +77,12 @@ class Person:
     def friends(self):
         return self.send("GET", "/api/friends")
 
+    def waiting(self):
+        """What the header of a page says of requests, or None with no Friends link."""
+        found = re.search(r'class="site" data-friends="(\d+)"', self.client.get(
+            "/collection", headers=self.headers).text)
+        return found and int(found[1])
+
 
 @pytest.fixture
 def client(app):
@@ -107,7 +107,7 @@ def test_a_stranger_asks_is_allowed_is_switched_off_and_is_removed(ryan, thaen):
 
     assert thaen.asks(token)["message"] == (
         "You have asked Ryan. The cards appear in Friends once Ryan allows it.")
-    assert ryan.send("GET", "/api/friends/status") == {"sharing": True, "waiting": 1}
+    assert ryan.waiting() == 1 and thaen.waiting() == 0
     assert ryan.friends()["requests"] == [
         {"id": thaen.id, "name": "Thaen", "email": THAEN, "you_see": False}]
     assert not friends.may_see(thaen.id, ryan.id)
@@ -288,7 +288,7 @@ def test_with_sharing_off_the_routes_refuse_and_nothing_is_lost(ryan, thaen, mon
     for method, url in (("GET", "/api/friends"), ("POST", "/api/friends/link"),
                         ("GET", "/api/invite/x"), ("DELETE", f"/api/friends/{thaen.id}")):
         assert ryan.send(method, url, status=403)["error"] == "Sharing is turned off at the moment."
-    assert ryan.send("GET", "/api/friends/status") == {"sharing": False, "waiting": 0}
+    assert ryan.waiting() is None
     monkeypatch.setenv("MTGC_SHARING", "1")
     assert friends.may_see(thaen.id, ryan.id)
 
@@ -297,32 +297,9 @@ def test_a_site_without_accounts_shares_nothing(tmp_path, monkeypatch):
     monkeypatch.delenv("MTGC_MULTITENANT", raising=False)
     monkeypatch.setenv("MTGC_SHARING", "1")
     client = TestClient(create_app(None, STATIC, str(tmp_path / "c.sqlite")))
-    assert client.get("/api/friends/status").json() == {"sharing": False, "waiting": 0}
+    assert "data-friends=" not in client.get("/collection").text
     assert client.get("/api/friends").status_code == 403
     assert "Sharing is turned off" in client.get("/invite/x").text
-
-
-def test_the_tools_do_what_the_pages_do(world, monkeypatch):
-    assert "turned off" in world.refused("get_friends")
-    monkeypatch.setenv("MTGC_SHARING", "1")
-    assert "Choose a name" in world.refused("invite_link")
-    world.ok("set_name", name="Ryan")
-    world.ok("set_name", who="bobby", name="Thaen")
-    link = world.ok("invite_link")
-    assert link["url"] == f"https://magic.test/invite/{link['token']}"
-    assert world.ok("open_invite", who="bobby", token=link["token"])["state"] == "ask"
-    assert world.ok("ask_friend", who="bobby", token=link["token"])["state"] == "asked"
-
-    bobby = world.ids["bobby"]
-    assert world.ok("get_friends")["requests"] == [
-        {"id": bobby, "name": "Thaen", "email": "b@x.org", "you_see": False}]
-    assert world.ok("allow_friend", id=bobby)["friends"][0]["sees_yours"]
-    assert not world.ok("set_friend_sees", id=bobby, sees_yours=False)["friends"][0]["sees_yours"]
-    world.ok("ask_friend", id=bobby)
-    world.ok("ignore_friend_request", who="bobby", id=world.ids["alice"])
-    assert world.ok("replace_invite_link")["token"] != link["token"]
-    assert world.ok("remove_friend", id=bobby)["friends"] == []
-    assert "not in your friends" in world.refused("remove_friend", id=bobby)
 
 
 @pytest.fixture(scope="module")
@@ -403,8 +380,7 @@ def test_the_home_page_and_a_wide_header_link_friends_only_while_sharing(
     expect(page.locator(".site nav a[href='/friends']")).to_be_visible()
     assert _fits(page)
     monkeypatch.delenv("MTGC_SHARING")
-    with page.expect_response("**/api/friends/status"):
-        page.reload()
+    page.reload()
     expect(page.locator("a[href='/friends']:visible")).to_have_count(0)
 
 
