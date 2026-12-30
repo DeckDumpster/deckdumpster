@@ -317,6 +317,7 @@ class LocalTwoTenantStack(TwoTenantStack):
         self.log = self.work / "server.log"
         self.minio_proc = None
         self.procs: list = []
+        self.jwks_port = local_instance.free_port()  # one stack a pytest worker
 
     def _env(self, **extra) -> dict:
         return local_instance.base_env(**extra)
@@ -353,12 +354,15 @@ class LocalTwoTenantStack(TwoTenantStack):
 
     def _serve(self):
         http, https = local_instance.free_port(), local_instance.free_port()
-        env = self._env(**self._server_env(), MTGC_HTTP_PORT=str(http))
+        env = self._env(**{
+            **self._server_env(), "MTGC_HTTP_PORT": str(http),
+            "MTGC_ACCESS_JWKS_URL": f"http://127.0.0.1:{self.jwks_port}/certs",
+        })
         self.procs.append(local_instance.spawn(
             [*local_instance.MTG, "crack-pack-server", "--port", str(https), "--https"], env, self.log))
         self.procs.append(local_instance.spawn(
             [sys.executable, str(self.work / "jwks_server.py"), "serve", str(self.work / "out"), ALICE, BOBBY],
-            self._env(JWKS_PORT=str(JWKS_PORT), JWKS_TOKEN_TTL=str(TOKEN_TTL_S)), self.work / "jwks.log"))
+            self._env(JWKS_PORT=str(self.jwks_port), JWKS_TOKEN_TTL=str(TOKEN_TTL_S)), self.work / "jwks.log"))
         self.base = f"http://127.0.0.1:{http}"
 
     def _logs(self) -> str:

@@ -12,11 +12,11 @@
 # CI runs the same tests against an instance deploy/setup.sh installs, and two gates this
 # does not run (deploy/handles.sh, tests/lake/tenant_zone.sh). They are not in `default`.
 # deploy/test-file.sh runs one test file the same way.
+# testenv cuts a builder's run at 900 s, which the ui tier outlasts one test at a time, so
+# it runs four pytest workers, each against an instance of its own.
 image = "ghcr.io/astral-sh/uv:python3.12-bookworm"
 workdir = "/work"
 timeout = 1800
-# The bound on a whole run; without it testenv's own cuts the ui tier short.
-cap = 3600
 default = ["lint", "unit"]
 
 [tier.lint]
@@ -36,7 +36,7 @@ timeout = 1200
 
 [tier.ui]
 image = "localhost/deckdumpster-test:13c9c7d4364ec2e7"
-argv = ["sh", "-c", "uv run python -m tests.local_instance tests/ui/"]
+argv = ["sh", "-c", "uv run python -m tests.local_instance -n 4 tests/ui/"]
 timeout = 2400
 
 # `testenv shots deckdumpster <path>...`: viewport captures of pages served from the tree
