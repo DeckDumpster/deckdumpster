@@ -1,0 +1,3 @@
+# The command the weekly package upgrade job runs: it updates every Node and Python
+# lock file here and leaves the checkout ready to commit.
+packages = "bash deploy/upgrade-packages.sh"
