@@ -65,8 +65,8 @@ def world(tmp_path, monkeypatch, jwks):
     monkeypatch.setenv("MTGC_SHARED_DB", str(shared))
     monkeypatch.setattr(cps, "_shared_db_path", str(shared))
     reg = registry.open_registry()
-    registry.create_tenant(reg, "concierge")
-    registry.add_machine_binding(reg, "concierge", BOT)
+    registry.create_tenant(reg, "concierge@x.org")
+    registry.add_machine_binding(reg, "concierge@x.org", BOT)
     reg.close()
     with FakeProvider() as provider:
         env = env_for(provider, MTGC_MACHINE_CLIENTS=f"{BOT},unbound-bot")

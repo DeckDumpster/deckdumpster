@@ -90,7 +90,7 @@ def test_names_and_exists_see_one_tenant_only():
 
 
 def test_tenant_a_cannot_reach_tenant_b(store):
-    images.put(A, "ingest", "x", b"alice")
+    images.put(A, "ingest", "x", b"alice@x.org")
     images.put(B, "ingest", "x", b"bobby")
     with images.open_temp(A, "ingest", "x") as local:
         assert local.read_bytes() == b"alice"
@@ -129,13 +129,13 @@ def test_purging_a_tenant_deletes_its_prefix_and_only_its_prefix(tmp_path, monke
     monkeypatch.setenv("MTGC_HOME", str(tmp_path))
     monkeypatch.setenv("MTGC_MASTER_KEY", keycrypt.generate_master_key())
     reg = registry.open_registry()
-    gone = registry.create_tenant(reg, "alice")
-    kept = registry.create_tenant(reg, "bobby")
+    gone = registry.create_tenant(reg, "alice@x.org")
+    kept = registry.create_tenant(reg, "bobby@x.org")
     for tenant in (gone, kept):
         images.put(tenant, "ingest", "i.jpg", b"i")
         images.put(tenant, "source", "s.jpg", b"s")
-    registry.detach_tenant(reg, "alice")
-    registry.purge_tenant(reg, "alice")
+    registry.detach_tenant(reg, "alice@x.org")
+    registry.purge_tenant(reg, "alice@x.org")
     reg.close()
     assert images.names(gone, "ingest") == [] and images.names(gone, "source") == []
     assert images.names(kept, "ingest") == ["i.jpg"] and images.names(kept, "source") == ["s.jpg"]
@@ -151,13 +151,13 @@ def test_cli_tenant_purge_deletes_the_prefix(tmp_path, monkeypatch):
     monkeypatch.setenv("MTGC_HOME", str(tmp_path))
     monkeypatch.setenv("MTGC_MASTER_KEY", keycrypt.generate_master_key())
     reg = registry.open_registry()
-    tenant = registry.create_tenant(reg, "carol")
-    registry.detach_tenant(reg, "carol")
+    tenant = registry.create_tenant(reg, "carol@x.org")
+    registry.detach_tenant(reg, "carol@x.org")
     reg.close()
     images.put(tenant, "ingest", "i.jpg", b"i")
     images.put(tenant, "source", "s.jpg", b"s")
     out = subprocess.run(
-        [sys.executable, "-m", "mtg_collector", "tenant", "purge", "carol", "--confirm", "carol"],
+        [sys.executable, "-m", "mtg_collector", "tenant", "purge", "carol@x.org", "--confirm", "carol@x.org"],
         capture_output=True, text=True, timeout=60,
     )
     assert out.returncode == 0, out.stderr

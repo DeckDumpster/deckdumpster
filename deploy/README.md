@@ -33,7 +33,7 @@ chmod 600 ~/.config/mtgc/default.env
 
 `ANTHROPIC_API_KEY` serves single-tenant instances only. A multi-tenant instance
 (`MTGC_MULTITENANT=1`) never reads it: each tenant's photos are recognised on
-that tenant's own key, stored with `mtg tenant set-key <handle>`.
+that tenant's own key, stored with `mtg tenant set-key <email or id>`.
 
 ## The tenant-secret master key
 
@@ -533,7 +533,7 @@ deploy health check, `cdn-check.sh` and `handles.sh` — never a literal 8081.)
 
 On a multi-tenant instance the same check also fails when the app cannot use its
 tenants' keys, with its own line for each fault: `master key does not load: …`, or
-`key for <handle> does not decrypt: …`. It gets both from `mtg tenant check-keys`,
+`key for <database_id> does not decrypt: …`. It gets both from `mtg tenant check-keys`,
 run with `podman exec` in the running container, which is also the way to ask by
 hand. A tenant with no stored key is not a fault.
 
@@ -866,7 +866,7 @@ order is always registry, then tenant, then the tenant's files
 (`tenant-files-restore.sh`, which reads the S3 copy): every live file older than `MTGC_BACKUP_MAX_AGE_HOURS`
 (30) must be in the restore with the same sha256.
 
-The scripts assume the registry's `user(handle, database_id, retired_at)` table
+The scripts assume the registry's `user(database_id, retired_at)` table
 from the multi-tenancy design and refuse a `database_id` that is not an uppercase
 ULID. Tests: `tests/test_litestream.py` (aws/litestream stubbed). The container
 drill gate in `deploy/ci.sh` and the real-Litestream run on prod are not wired here.
@@ -1183,7 +1183,7 @@ instance at its own origin. Nothing is seeded: the tenant must already hold a de
 the check fails and says so.
 
 Bind the client once, read-only (GET only; every write is refused):
-`mtg tenant machine add <handle> <client id>` (`list`, `remove`). On an instance with no machine
+`mtg tenant machine add <email or id> <client id>` (`list`, `remove`). On an instance with no machine
 client or no binding the check prints "SKIPPED the signed-in read"; on prod it fails.
 
 The catalogue upgrade (`mtg db upgrade-catalogue`) runs just before the restart. If the new build

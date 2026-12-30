@@ -512,9 +512,9 @@ def tenant_home(check, tmp_path, files, registered=(TENANT_ID,), dir_id=TENANT_I
     home = tmp_path / "data"
     home.mkdir()
     con = sqlite3.connect(home / "registry.sqlite")
-    con.execute("CREATE TABLE user (handle TEXT, database_id TEXT, retired_at TEXT)")
+    con.execute("CREATE TABLE user (database_id TEXT, retired_at TEXT)")
     for i, db_id in enumerate(registered):
-        con.execute("INSERT INTO user VALUES (?, ?, NULL)", (f"h{i}", db_id))
+        con.execute("INSERT INTO user VALUES (?, NULL)", (db_id,))
     con.commit()
     con.close()
     for rel, (size, age_hours) in files.items():

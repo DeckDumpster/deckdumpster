@@ -44,10 +44,8 @@ def world(tmp_path, monkeypatch, jwks):
     monkeypatch.setenv("MTGC_HOME", str(tmp_path))
     monkeypatch.setenv("MTGC_MULTITENANT", "1")
     reg = registry.open_registry()
-    a = registry.create_tenant(reg, "alice")
-    b = registry.create_tenant(reg, "bobby")
-    registry.add_identity(reg, "alice", A_EMAIL)
-    registry.add_identity(reg, "bobby", B_EMAIL)
+    a = registry.create_tenant(reg, A_EMAIL)
+    b = registry.create_tenant(reg, B_EMAIL)
     reg.close()
     verifier = access.AccessVerifier(access.load_config(jwks.env))
     app = create_app(None, STATIC, str(tmp_path / "legacy.sqlite"),
@@ -158,7 +156,7 @@ def test_a_detached_tenants_token_is_refused(world):
     w = world
     assert w.client.get("/api/binders", headers=w.hb).status_code == 200
     reg = registry.open_registry()
-    registry.detach_tenant(reg, "bobby")
+    registry.detach_tenant(reg, B_EMAIL)
     reg.close()
     assert w.client.get("/api/binders", headers=w.hb).status_code == 403
 

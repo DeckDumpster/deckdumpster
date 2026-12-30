@@ -198,17 +198,16 @@ class TwoTenantStack:
         self._start_minio()
         self._mtg("setup", "--demo", "--from-fixture", "/app/test-data.sqlite")
         self._mtg("db", "split", "--shared-out", "/data/shared.sqlite", "--prune")
-        self._mtg("tenant", "legacy-migrate", "alice", "/data/collection.sqlite",
+        self._mtg("tenant", "legacy-migrate", ALICE, "/data/collection.sqlite",
                   "--legacy-shared", "/data/shared.sqlite")
-        self._mtg("tenant", "create", "bobby")
-        self._mtg("tenant", "identity", "add", "alice", ALICE)
-        self._mtg("tenant", "identity", "add", "bobby", BOBBY)
+        self._mtg("tenant", "create", BOBBY)
         listing = self._mtg("tenant", "list").stdout.split("\n")
         self.ids = {}
         for line in listing:
             cols = line.split()
-            if len(cols) >= 2 and cols[0] in ("alice", "bobby"):
-                self.ids[cols[0]] = cols[1]
+            name = {ALICE: "alice", BOBBY: "bobby"}.get(cols[-1] if cols else None)
+            if name:
+                self.ids[name] = cols[0]
         # No lake runs here: alice's value history is written as its valuation would.
         self._run("run", "--rm", "-v", f"{self.volume}:/data:Z", "--entrypoint", "python3", self.image,
                   "-c", container_script(f"/data/tenants/{self.ids['alice']}.sqlite"))

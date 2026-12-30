@@ -50,7 +50,7 @@ def test_new_database_ids_validate_and_differ():
         paths.validate_database_id(i)
 
 
-def test_tenant_paths_refuse_handles_and_traversal(home):
+def test_tenant_paths_refuse_names_and_traversal(home):
     assert paths.tenant_db_file(ULID) == home / "tenants" / f"{ULID}.sqlite"
     assert paths.tenant_files_dir(ULID) == home / "tenant-files" / ULID
     for f in (paths.tenant_db_file, paths.tenant_files_dir, paths.tenant_source_dir):
@@ -60,110 +60,151 @@ def test_tenant_paths_refuse_handles_and_traversal(home):
             f("../../etc")
 
 
-@pytest.mark.parametrize("handle", ["alice", "bob-2", "a1b"])
-def test_good_handles(handle):
-    assert paths.validate_handle(handle) == handle
-
-
-@pytest.mark.parametrize("handle", ["", "ab", "Alice", "1abc", "al ice", "alice-", "a/b", "x" * 33, "a_b"])
-def test_bad_handles(handle):
-    with pytest.raises(paths.InvalidHandle):
-        paths.validate_handle(handle)
-
-
 # --- registry rules ------------------------------------------------------
-
-def test_handle_check_is_in_the_schema(reg):
-    for bad in ("Alice", "ab", "a_b", "alice-", "1abc"):
-        with pytest.raises(sqlite3.IntegrityError):
-            reg.execute("INSERT INTO user VALUES (?, ?, 'now', NULL, NULL)", (ULID, bad))
-
 
 def test_database_id_check_is_in_the_schema(reg):
     with pytest.raises(sqlite3.IntegrityError):
-        reg.execute("INSERT INTO user VALUES (?, 'alice', 'now', NULL, NULL)", (ULID.lower(),))
-
-
-def test_one_active_handle(reg):
-    registry.create_tenant(reg, "alice")
-    with pytest.raises(registry.RegistryError):
-        registry.create_tenant(reg, "alice")
+        reg.execute("INSERT INTO user VALUES (?, 'now', NULL, NULL)", (ULID.lower(),))
 
 
 def test_one_active_tenant_per_email(reg):
-    registry.create_tenant(reg, "alice")
-    registry.create_tenant(reg, "bob")
-    registry.add_identity(reg, "alice", "A@Example.com")
-    with pytest.raises(registry.RegistryError):
-        registry.add_identity(reg, "bob", "a@example.com")
+    registry.create_tenant(reg, "A@Example.com")
+    bob = registry.create_tenant(reg, "bob@example.com")
+    with pytest.raises(registry.RegistryError, match="already invited"):
+        registry.create_tenant(reg, "a@example.com")
+    with pytest.raises(registry.RegistryError, match="already invited"):
+        registry.add_identity(reg, bob, "a@example.com")
+    with pytest.raises(registry.RegistryError, match="not an email"):
+        registry.create_tenant(reg, "nobody")
     assert registry.resolve_identity(reg, " a@EXAMPLE.com ") is not None
+    assert len(registry.list_tenants(reg)) == 2
+
+
+def test_an_account_answers_to_its_id_and_to_every_invited_email(reg):
+    i = registry.create_tenant(reg, "a@example.com")
+    registry.add_identity(reg, i, "second@example.com")
+    registry.add_identity(reg, i, "withdrawn@example.com")
+    registry.remove_identity(reg, "withdrawn@example.com")
+    for name in (i, "a@example.com", " Second@Example.com "):
+        assert registry.find_tenant(reg, name)["database_id"] == i
+    for name in ("withdrawn@example.com", "nobody@example.com", "nobody", i.lower()):
+        with pytest.raises(registry.RegistryError, match="no active account"):
+            registry.find_tenant(reg, name)
+
+    registry.detach_tenant(reg, "second@example.com")
+    for name in (i, "a@example.com", "second@example.com"):
+        assert registry.find_detached(reg, name)["database_id"] == i
+    with pytest.raises(registry.RegistryError, match="no detached account"):
+        registry.find_detached(reg, "withdrawn@example.com")
+    registry.purge_tenant(reg, "a@example.com")
+    (row,) = registry.list_tenants(reg)
+    assert sorted(row["emails"].split(", ")) == ["a@example.com", "second@example.com"]
+
+
+def test_purge_never_chooses_between_two_accounts(reg):
+    old = registry.create_tenant(reg, "a@example.com")
+    registry.detach_tenant(reg, old)
+    new = registry.create_tenant(reg, "a@example.com")
+    with pytest.raises(registry.RegistryError) as e:
+        registry.purge_tenant(reg, "a@example.com")
+    assert old in str(e.value) and new in str(e.value)
+    assert paths.tenant_db_file(old).exists() and paths.tenant_db_file(new).exists()
+    registry.purge_tenant(reg, old)
+    assert not paths.tenant_db_file(old).exists() and paths.tenant_db_file(new).exists()
 
 
 def test_purged_requires_detached_in_schema(reg):
-    i = registry.create_tenant(reg, "alice")
+    i = registry.create_tenant(reg, "a@example.com")
     with pytest.raises(sqlite3.IntegrityError):
         reg.execute("UPDATE user SET purged_at = 'now' WHERE database_id = ?", (i,))
 
 
 def test_purge_only_detached(reg, home):
-    i = registry.create_tenant(reg, "alice")
+    i = registry.create_tenant(reg, "a@example.com")
     with pytest.raises(registry.RegistryError, match="detach"):
-        registry.purge_tenant(reg, "alice")
+        registry.purge_tenant(reg, "a@example.com")
     assert paths.tenant_db_file(i).exists()
-    registry.detach_tenant(reg, "alice")
-    registry.purge_tenant(reg, "alice")
+    registry.detach_tenant(reg, "a@example.com")
+    registry.purge_tenant(reg, "a@example.com")
     assert not paths.tenant_db_file(i).exists()
     row = reg.execute("SELECT * FROM user WHERE database_id = ?", (i,)).fetchone()
     assert registry.state(row) == "purged"
 
 
 def test_create_makes_a_current_schema_file(reg):
-    i = registry.create_tenant(reg, "alice")
+    i = registry.create_tenant(reg, "a@example.com")
     from mtg_collector.db.schema import SCHEMA_VERSION
     c = sqlite3.connect(paths.tenant_db_file(i))
     assert c.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] == SCHEMA_VERSION
 
 
 def test_detach_blocks_resolution_and_reattach_restores(reg):
-    i = registry.create_tenant(reg, "alice")
-    registry.add_identity(reg, "alice", "a@example.com")
-    registry.detach_tenant(reg, "alice")
+    i = registry.create_tenant(reg, "a@example.com")
+    registry.detach_tenant(reg, "a@example.com")
     assert registry.resolve_identity(reg, "a@example.com") is None
-    registry.reattach_tenant(reg, "alice")
+    registry.reattach_tenant(reg, "a@example.com")
     assert registry.resolve_identity(reg, "a@example.com") == i
 
 
-def test_recreated_handle_gets_new_id_and_files(reg):
-    old = registry.create_tenant(reg, "alice")
-    registry.add_identity(reg, "alice", "a@example.com")
-    registry.detach_tenant(reg, "alice")
-    new = registry.create_tenant(reg, "alice")
+def test_a_reused_email_gets_a_new_id_and_files(reg):
+    old = registry.create_tenant(reg, "a@example.com")
+    registry.detach_tenant(reg, "a@example.com")
+    new = registry.create_tenant(reg, "a@example.com")
     assert new != old
     assert paths.tenant_db_file(new) != paths.tenant_db_file(old)
-    # the old identity binding did not carry over to the new tenant
-    assert registry.resolve_identity(reg, "a@example.com") is None
-    # reattaching the old one now collides with the live handle unless renamed
+    # reattaching the old one collides with the new one's invitation
     with pytest.raises(registry.RegistryError):
-        registry.reattach_tenant(reg, "alice")
-    assert registry.reattach_tenant(reg, "alice", as_handle="alice-old") == old
+        registry.reattach_tenant(reg, "a@example.com")
+    assert registry.state(registry.accounts_named(reg, old)[0]) == "detached"
+    assert registry.resolve_identity(reg, "a@example.com") == new
 
 
-def test_reattach_refuses_when_email_rebound(reg):
-    registry.create_tenant(reg, "alice")
-    registry.add_identity(reg, "alice", "a@example.com")
-    registry.detach_tenant(reg, "alice")
-    registry.create_tenant(reg, "alice2")
-    registry.add_identity(reg, "alice2", "a@example.com")
-    with pytest.raises(registry.RegistryError):
-        registry.reattach_tenant(reg, "alice")
-    assert registry.state(reg.execute("SELECT * FROM user WHERE handle='alice'").fetchone()) == "detached"
+def test_a_version_5_registry_loses_the_handle_and_every_account_opens_as_before(home):
+    active, detached, purged = (paths.new_database_id() for _ in range(3))
+    old = sqlite3.connect(paths.registry_file())
+    old.executescript("""
+        CREATE TABLE user (
+            database_id TEXT PRIMARY KEY
+                CHECK (length(database_id) = 26
+                       AND database_id NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
+                       AND substr(database_id, 1, 1) <= '7'),
+            handle      TEXT NOT NULL
+                CHECK (length(handle) BETWEEN 3 AND 32
+                       AND handle GLOB '[a-z]*'
+                       AND handle NOT GLOB '*[^a-z0-9-]*'
+                       AND handle NOT GLOB '*-'),
+            created_at  TEXT NOT NULL,
+            retired_at  TEXT,
+            purged_at   TEXT,
+            CHECK (purged_at IS NULL OR retired_at IS NOT NULL));
+        CREATE UNIQUE INDEX user_active_handle ON user(handle) WHERE retired_at IS NULL;
+    """)
+    old.executescript(registry.REGISTRY_SQL)
+    for statement in registry.ACCOUNT_COLUMNS_SQL[:2]:
+        if "account_sub" not in {r[1] for r in old.execute("PRAGMA table_info(user_identity)")}:
+            old.execute(statement)
+    for i, handle, retired, gone in ((active, "alice", None, None), (detached, "bobby", "t1", None),
+                                     (purged, "carol", "t2", "t3")):
+        old.execute("INSERT INTO user VALUES (?, ?, 'c', ?, ?)", (i, handle, retired, gone))
+        old.execute("INSERT INTO user_identity (email, database_id, created_at, retired_at) "
+                    "VALUES (?, ?, 'c', ?)", (f"{handle}@example.com", i, retired))
+    old.execute("INSERT INTO machine_binding (client_id, database_id, created_at) VALUES ('bot', ?, 'c')",
+                (active,))
+    old.execute("PRAGMA user_version = 5")
+    old.commit()
+    before = old.execute("SELECT database_id, created_at, retired_at, purged_at FROM user").fetchall()
+    old.close()
+    paths.ensure_private_dir(paths.tenant_db_file(detached).parent)
+    paths.tenant_db_file(detached).touch()
 
-
-def test_rename(reg):
-    i = registry.create_tenant(reg, "alice")
-    registry.rename_tenant(reg, "alice", "alicia")
-    assert reg.execute("SELECT handle FROM user WHERE database_id=?", (i,)).fetchone()[0] == "alicia"
-    registry.create_tenant(reg, "alice")
+    with closing(registry.open_registry(create=False)) as c:
+        assert [tuple(r) for r in c.execute("SELECT * FROM user")] == before
+        assert registry.resolve_account(c, ISSUER, "u1", "alice@example.com") == active
+        assert registry.resolve_machine_client(c, "bot") == active
+        assert [(r["database_id"], r["emails"]) for r in registry.list_tenants(c)] == sorted(
+            (i, f"{n}@example.com") for i, n in ((active, "alice"), (detached, "bobby"), (purged, "carol")))
+        assert registry.reattach_tenant(c, "bobby@example.com") == detached
+        assert registry.resolve_identity(c, "bobby@example.com") == detached
 
 
 def test_registry_refuses_newer_version(home):
@@ -176,8 +217,7 @@ def test_registry_refuses_newer_version(home):
 
 
 def test_a_version_2_registry_gains_subject_bindings_and_keeps_its_tenants(reg):
-    i = registry.create_tenant(reg, "alice")
-    registry.add_identity(reg, "alice", "a@example.com")
+    i = registry.create_tenant(reg, "a@example.com")
     reg.execute("DROP TABLE subject_binding")
     reg.execute("PRAGMA user_version = 2")
     tenants_before = [tuple(r) for r in reg.execute("SELECT * FROM user")]
@@ -201,9 +241,7 @@ ISSUER = "https://id.example"
 
 
 def test_a_version_4_registry_links_everyone_who_signed_in_to_their_account(reg):
-    ids = {h: registry.create_tenant(reg, h) for h in ("alice", "bobby", "carol")}
-    for handle in ids:
-        registry.add_identity(reg, handle, f"{handle}@example.com")
+    ids = {n: registry.create_tenant(reg, f"{n}@example.com") for n in ("alice", "bobby", "carol")}
     registry.learn_subject(reg, ISSUER, "u1", "alice@example.com")
     registry.learn_subject(reg, ISSUER, "u2", "bobby@example.com")
     registry.learn_subject(reg, ISSUER, "u3", "bobby@example.com")
@@ -213,9 +251,10 @@ def test_a_version_4_registry_links_everyone_who_signed_in_to_their_account(reg)
     reg.execute("PRAGMA user_version = 4")
 
     with closing(registry.open_registry(create=False)) as c:
-        assert [(r["handle"], r["claimed"], r["account_email"])
+        assert [(r["email"], r["claimed"], r["account_email"])
                 for r in registry.list_identities(c)] == [
-            ("alice", 1, "alice@example.com"), ("bobby", 0, None), ("carol", 0, None)]
+            ("alice@example.com", 1, "alice@example.com"), ("bobby@example.com", 0, None),
+            ("carol@example.com", 0, None)]
         assert registry.resolve_account(c, ISSUER, "u1", "changed@example.com") == ids["alice"]
         # Two accounts had used Bobby's address, so the next one to come with it claims it.
         assert registry.resolve_account(c, ISSUER, "u3", "bobby@example.com") == ids["bobby"]
@@ -230,18 +269,16 @@ def test_a_version_4_registry_links_everyone_who_signed_in_to_their_account(reg)
 
 
 def test_an_account_claims_one_invitation_and_the_lifecycle_follows_it(reg):
-    a, b = registry.create_tenant(reg, "alice"), registry.create_tenant(reg, "bobby")
-    registry.add_identity(reg, "alice", "a@example.com")
-    registry.add_identity(reg, "bobby", "b@example.com")
+    a, b = registry.create_tenant(reg, "a@example.com"), registry.create_tenant(reg, "b@example.com")
     assert registry.resolve_account(reg, ISSUER, "u1", " A@Example.com ") == a
     assert registry.resolve_account(reg, ISSUER, "u1", "b@example.com") == a
     assert registry.resolve_invitation(reg, "a@example.com") is None
     assert registry.resolve_invitation(reg, "b@example.com") == b
     assert registry.resolve_account(reg, "https://other.example", "u1", "a@example.com") is None
 
-    registry.detach_tenant(reg, "alice")
+    registry.detach_tenant(reg, a)
     assert registry.resolve_account(reg, ISSUER, "u1", "a@example.com") is None
-    registry.reattach_tenant(reg, "alice")
+    registry.reattach_tenant(reg, a)
     assert registry.resolve_account(reg, ISSUER, "u1", "new@example.com") == a
 
     registry.remove_identity(reg, "a@example.com")
@@ -252,7 +289,7 @@ def test_an_account_claims_one_invitation_and_the_lifecycle_follows_it(reg):
 def test_tenant_refused_per_file_if_newer(reg):
     from mtg_collector.db.connection import SchemaTooNewError
     from mtg_collector.db.schema import SCHEMA_VERSION
-    i = registry.create_tenant(reg, "alice")
+    i = registry.create_tenant(reg, "a@example.com")
     c = sqlite3.connect(paths.tenant_db_file(i))
     c.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, 'now')", (SCHEMA_VERSION + 1,))
     c.commit()
@@ -269,7 +306,7 @@ def test_adopt_copies_and_leaves_source(reg, tmp_path):
     c.execute("INSERT INTO settings (key, value) VALUES ('marker', 'x')")
     c.commit()
     c.close()
-    i = registry.adopt_database(reg, "ryan", str(src))
+    i = registry.adopt_database(reg, str(src), email="ryan@example.com")
     assert src.exists()
     t = sqlite3.connect(paths.tenant_db_file(i))
     assert t.execute("SELECT value FROM settings WHERE key='marker'").fetchone()[0] == "x"
@@ -282,7 +319,7 @@ def test_adopt_rejects_non_mtgc_file(reg, tmp_path):
     c.commit()
     c.close()
     with pytest.raises(registry.RegistryError):
-        registry.adopt_database(reg, "ryan", str(src))
+        registry.adopt_database(reg, str(src), email="ryan@example.com")
     assert reg.execute("SELECT count(*) FROM user").fetchone()[0] == 0
     assert not list(paths.tenants_dir().glob("*.sqlite*"))
 
@@ -290,9 +327,9 @@ def test_adopt_rejects_non_mtgc_file(reg, tmp_path):
 # --- key custody ---------------------------------------------------------
 
 def test_key_round_trips_and_is_not_stored_in_clear(reg, home):
-    i = registry.create_tenant(reg, "alice")
+    i = registry.create_tenant(reg, "a@example.com")
     secret = "sk-ant-SECRETSECRETSECRET"
-    registry.set_tenant_key(reg, "alice", secret)
+    registry.set_tenant_key(reg, "a@example.com", secret)
     assert registry.get_tenant_key(reg, i) == secret
     reg.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     for f in home.rglob("*"):
@@ -301,9 +338,9 @@ def test_key_round_trips_and_is_not_stored_in_clear(reg, home):
 
 
 def test_key_is_bound_to_its_tenant_and_master(reg, monkeypatch):
-    a = registry.create_tenant(reg, "alice")
-    b = registry.create_tenant(reg, "bob")
-    registry.set_tenant_key(reg, "alice", "sk-one")
+    a = registry.create_tenant(reg, "a@example.com")
+    b = registry.create_tenant(reg, "bob@example.com")
+    registry.set_tenant_key(reg, "a@example.com", "sk-one")
     blob = reg.execute("SELECT ciphertext FROM tenant_key WHERE database_id=?", (a,)).fetchone()[0]
     with pytest.raises(keycrypt.MasterKeyError):
         keycrypt.decrypt(blob, b, keycrypt.master_key())
@@ -313,18 +350,18 @@ def test_key_is_bound_to_its_tenant_and_master(reg, monkeypatch):
 
 
 def test_set_key_without_master_key_refuses(reg, monkeypatch):
-    registry.create_tenant(reg, "alice")
+    registry.create_tenant(reg, "a@example.com")
     monkeypatch.delenv("MTGC_MASTER_KEY")
     with pytest.raises(keycrypt.MasterKeyError):
-        registry.set_tenant_key(reg, "alice", "sk-x")
+        registry.set_tenant_key(reg, "a@example.com", "sk-x")
 
 
 def test_purge_removes_key(reg):
-    i = registry.create_tenant(reg, "alice")
-    registry.set_tenant_key(reg, "alice", "sk-x")
-    registry.detach_tenant(reg, "alice")
+    i = registry.create_tenant(reg, "a@example.com")
+    registry.set_tenant_key(reg, "a@example.com", "sk-x")
+    registry.detach_tenant(reg, "a@example.com")
     assert registry.get_tenant_key(reg, i) is None
-    registry.purge_tenant(reg, "alice")
+    registry.purge_tenant(reg, "a@example.com")
     assert reg.execute("SELECT count(*) FROM tenant_key").fetchone()[0] == 0
 
 
@@ -341,15 +378,15 @@ def _mtg(home, *args, stdin=None):
 def test_cli_lifecycle_and_key_never_printed(home):
     secret = "sk-ant-CLISECRET"
     steps = [
-        (("tenant", "create", "alice"), None),
-        (("tenant", "identity", "add", "alice", "A@x.io"), None),
-        (("tenant", "set-key", "alice"), secret + "\n"),
+        (("tenant", "create", "A@x.io"), None),
+        (("tenant", "identity", "add", "a@x.io", "b@x.io"), None),
+        (("tenant", "identity", "list", "b@x.io"), None),
+        (("tenant", "set-key", "b@x.io"), secret + "\n"),
         (("tenant", "list"), None),
         (("tenant", "migrate", "--all"), None),
-        (("tenant", "rename", "alice", "alicia"), None),
-        (("tenant", "detach", "alicia"), None),
-        (("tenant", "reattach", "alicia"), None),
-        (("tenant", "detach", "alicia"), None),
+        (("tenant", "detach", "a@x.io"), None),
+        (("tenant", "reattach", "a@x.io"), None),
+        (("tenant", "detach", "b@x.io"), None),
         # purge lists the tenant's S3 objects: tests/integration/test_image_store.py
     ]
     for args, stdin in steps:
@@ -358,37 +395,50 @@ def test_cli_lifecycle_and_key_never_printed(home):
         assert secret not in r.stdout + r.stderr
 
 
+def test_cli_commands_take_an_id(home):
+    assert _mtg(home, "tenant", "create", "a@x.io").returncode == 0
+    database_id = _mtg(home, "tenant", "list").stdout.splitlines()[1].split()[0]
+    for args in (("migrate", database_id), ("set-key", database_id), ("identity", "add", database_id, "b@x.io"),
+                 ("identity", "list", database_id), ("machine", "add", database_id, "bot"),
+                 ("detach", database_id), ("reattach", database_id)):
+        r = _mtg(home, "tenant", *args, stdin="sk-x\n")
+        assert r.returncode == 0, (args, r.stderr)
+    listed = _mtg(home, "tenant", "list").stdout.splitlines()[1]
+    assert listed.split()[0] == database_id and "a@x.io" in listed and "b@x.io" in listed
+    assert _mtg(home, "tenant", "identity", "list", "nobody@x.io").returncode == 1
+
+
 def test_cli_purge_needs_matching_confirm(home):
-    assert _mtg(home, "tenant", "create", "alice").returncode == 0
-    assert _mtg(home, "tenant", "detach", "alice").returncode == 0
-    r = _mtg(home, "tenant", "purge", "alice", "--confirm", "bob")
+    assert _mtg(home, "tenant", "create", "a@x.io").returncode == 0
+    assert _mtg(home, "tenant", "detach", "a@x.io").returncode == 0
+    r = _mtg(home, "tenant", "purge", "a@x.io", "--confirm", "b@x.io")
     assert r.returncode == 1 and "confirm" in r.stderr
 
 
-def test_cli_migrate_requires_handle_or_all(home):
+def test_cli_migrate_requires_an_account_or_all(home):
     assert _mtg(home, "tenant", "migrate").returncode != 0
 
 
 def test_cli_error_is_nonzero(home):
     r = _mtg(home, "tenant", "detach", "nobody")
-    assert r.returncode == 1 and "no active tenant" in r.stderr
+    assert r.returncode == 1 and "no active account" in r.stderr
 
 
 def test_cli_list_says_when_there_is_no_master_key(home, monkeypatch):
-    assert _mtg(home, "tenant", "create", "alice").returncode == 0
+    assert _mtg(home, "tenant", "create", "a@x.io").returncode == 0
     monkeypatch.delenv("MTGC_MASTER_KEY")
     r = _mtg(home, "tenant", "list")
     assert r.returncode == 0, r.stderr
     notice, header = r.stdout.splitlines()[:2]
     assert "no master key" in notice and "set-key` will fail" in notice
-    assert header.startswith("HANDLE")
+    assert header.startswith("DATABASE_ID")
 
 
 def test_cli_list_prints_no_notice_with_a_master_key(home):
-    assert _mtg(home, "tenant", "create", "alice").returncode == 0
+    assert _mtg(home, "tenant", "create", "a@x.io").returncode == 0
     r = _mtg(home, "tenant", "list")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.startswith("HANDLE")
+    assert r.stdout.startswith("DATABASE_ID")
 
 
 def test_cli_list_says_no_master_key_with_no_tenants(home, monkeypatch):
@@ -424,7 +474,7 @@ def test_cli_list_survives_a_non_ascii_key_file_without_echoing_it(home, monkeyp
 
 def test_create_registers_the_lake_key_in_the_same_act(reg):
     from mtg_collector.lake import keys
-    i = registry.create_tenant(reg, "ryan")
+    i = registry.create_tenant(reg, "ryan@example.com")
     assert keys.state(reg, i) == "active"
 
 
@@ -436,7 +486,7 @@ def test_adopt_registers_the_lake_key_in_the_same_act(reg, tmp_path):
     init_db(c)
     c.commit()
     c.close()
-    i = registry.adopt_database(reg, "ryan", str(src))
+    i = registry.adopt_database(reg, str(src), email="ryan@example.com")
     assert keys.state(reg, i) == "active"
 
 
@@ -447,5 +497,5 @@ def test_a_refused_adopt_leaves_no_key_state(reg, tmp_path):
     c.commit()
     c.close()
     with pytest.raises(registry.RegistryError):
-        registry.adopt_database(reg, "ryan", str(src))
+        registry.adopt_database(reg, str(src), email="ryan@example.com")
     assert reg.execute("SELECT count(*) FROM lake_tenant_key").fetchone()[0] == 0

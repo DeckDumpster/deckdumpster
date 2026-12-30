@@ -33,9 +33,9 @@ def _source(path):
     return str(path)
 
 
-def _assert_backfilled(handle, cards, lots):
+def _assert_backfilled(email, cards, lots):
     with closing(registry.open_registry()) as reg:
-        database_id = registry.find_tenant(reg, handle)["database_id"]
+        database_id = registry.find_tenant(reg, email)["database_id"]
     with closing(sqlite3.connect(paths.tenant_db_file(database_id))) as t:
         now = holdings_outbox.current(t)
         assert (len(now["collection"]), len(now["sealed_collection"])) == (cards, lots)
@@ -46,13 +46,13 @@ def _assert_backfilled(handle, cards, lots):
 
 
 def test_create_records_the_backfill(home):
-    _tenant("create", "alice")
-    _assert_backfilled("alice", 0, 0)
+    _tenant("create", "a@example.com")
+    _assert_backfilled("a@example.com", 0, 0)
 
 
 def test_adopt_backfills_every_row(home, tmp_path):
-    _tenant("adopt", "alice", _source(tmp_path / "src.sqlite"))
-    _assert_backfilled("alice", 3, 1)
+    _tenant("adopt", "a@example.com", _source(tmp_path / "src.sqlite"))
+    _assert_backfilled("a@example.com", 3, 1)
 
 
 @pytest.mark.parametrize("shared_catalogue", [False, True])
@@ -69,40 +69,40 @@ def test_adopt_backfills_a_database_older_than_the_outbox(home, tmp_path, shared
         c.execute("DELETE FROM schema_version WHERE version >= 54")
         c.execute("INSERT INTO schema_version (version, applied_at) VALUES (53, 'x')")
         c.commit()
-    _tenant("adopt", "alice", src)
-    _assert_backfilled("alice", 3, 1)
+    _tenant("adopt", "a@example.com", src)
+    _assert_backfilled("a@example.com", 3, 1)
 
 
 def test_legacy_migrate_backfills_every_row(home, tmp_path):
-    _tenant("legacy-migrate", "alice", _source(tmp_path / "src.sqlite"))
-    _assert_backfilled("alice", 3, 1)
+    _tenant("legacy-migrate", "a@example.com", _source(tmp_path / "src.sqlite"))
+    _assert_backfilled("a@example.com", 3, 1)
 
 
 def test_legacy_migrate_run_again_records_a_backfill_the_first_run_missed(home, tmp_path):
     src = _source(tmp_path / "src.sqlite")
-    _tenant("legacy-migrate", "alice", src)
+    _tenant("legacy-migrate", "a@example.com", src)
     with closing(shipper.open_state()) as state:
         state.execute("DELETE FROM ship_backfill")
-    _tenant("legacy-migrate", "alice", src)
-    _assert_backfilled("alice", 3, 1)
+    _tenant("legacy-migrate", "a@example.com", src)
+    _assert_backfilled("a@example.com", 3, 1)
 
 
 def test_import_archive_backfills_every_row(home, tmp_path):
-    _tenant("import-archive", archives._build(tmp_path), "--handle", "friend", "--email", "f@example.com")
-    _assert_backfilled("friend", 1, 0)
+    _tenant("import-archive", archives._build(tmp_path), "--email", "f@example.com")
+    _assert_backfilled("f@example.com", 1, 0)
 
 
 def test_import_archive_dry_run_records_nothing(home, tmp_path):
-    _tenant("import-archive", archives._build(tmp_path), "--handle", "friend", "--email", "f@example.com", "--dry-run")
+    _tenant("import-archive", archives._build(tmp_path), "--email", "f@example.com", "--dry-run")
     assert not shipper.state_path().exists()
 
 
 def test_a_backfill_that_cannot_be_recorded_fails_the_command_naming_the_tenant(home, capsys):
     shipper.state_path().mkdir(parents=True)          # zone.sqlite cannot be opened
     with pytest.raises(SystemExit) as e:
-        _tenant("create", "alice")
+        _tenant("create", "a@example.com")
     assert e.value.code == 1
     with closing(registry.open_registry()) as reg:
-        database_id = registry.find_tenant(reg, "alice")["database_id"]
+        database_id = registry.find_tenant(reg, "a@example.com")["database_id"]
     err = capsys.readouterr().err
-    assert "alice" in err and database_id in err and f"mtg tenant migrate alice && mtg lake backfill --tenant {database_id}" in err
+    assert database_id in err and f"mtg tenant migrate {database_id} && mtg lake backfill --tenant {database_id}" in err

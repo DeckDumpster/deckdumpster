@@ -203,19 +203,38 @@ def _prune_catalogue(tenant_file: str) -> None:
         conn.execute("VACUUM")
 
 
-def migrate_legacy(conn, handle: str, source: str, *, legacy_shared: Optional[str] = None,
+def migrate_legacy(conn, email: str, source: str, *, legacy_shared: Optional[str] = None,
                    report: Callable[[str], None] = _nothing):
-    """Copy `source` onto a fresh ULID under `handle`. Returns (database_id, 'created'|'already').
+    """Copy `source` onto a new account and invite `email` to it. Returns
+    (database_id, 'created'|'already').
 
-    Idempotent: with an active `handle` it does nothing. After a rollback it
-    makes a *new* copy of the legacy file, since the legacy file is what served
-    in between; the detached tenant stays for reattach or purge.
+    Idempotent: with an active account invited under `email` it does nothing. After a
+    rollback it makes a *new* copy of the legacy file, since the legacy file is what
+    served in between; the detached tenant stays for reattach or purge.
     """
-    paths.validate_handle(handle)
     try:
-        return registry.find_tenant(conn, handle)["database_id"], "already"
+        return registry.find_tenant(conn, email)["database_id"], "already"
     except RegistryError:
         pass
+    email = registry.invitable(conn, email)
+    database_id = copy_onto_new_account(conn, source, legacy_shared=legacy_shared, report=report)
+    try:
+        # Last: nobody signs in to a copy that is not verified.
+        registry.add_identity(conn, database_id, email)
+    except BaseException:
+        _discard(conn, database_id)
+        raise
+    return database_id, "created"
+
+
+def _discard(conn, database_id: str) -> None:
+    registry.detach_tenant(conn, database_id)
+    registry.purge_tenant(conn, database_id)
+
+
+def copy_onto_new_account(conn, source: str, *, legacy_shared: Optional[str] = None,
+                          report: Callable[[str], None] = _nothing) -> str:
+    """Copy `source` onto a new account that nobody is invited to yet, and verify it."""
     refuse_if_busy(source)
     refuse_if_no_space(source, legacy_shared)
     clock = _Clock(report)
@@ -230,7 +249,7 @@ def migrate_legacy(conn, handle: str, source: str, *, legacy_shared: Optional[st
     want = collection_digest(source, digest_catalogue)
     clock.lap("source digest")
 
-    database_id = registry.adopt_database(conn, handle, source)
+    database_id = registry.adopt_database(conn, source)
     clock.lap("tenant copy + quick_check")
     try:
         dest = str(paths.tenant_db_file(database_id))
@@ -244,19 +263,18 @@ def migrate_legacy(conn, handle: str, source: str, *, legacy_shared: Optional[st
             raise RegistryError(f"served collection differs after migration ({want[:12]} != {got[:12]})")
         report(f"collection_view digest {got[:16]} matches the legacy file")
     except BaseException:
-        registry.detach_tenant(conn, handle)
-        registry.purge_tenant(conn, handle)
+        _discard(conn, database_id)
         raise
-    return database_id, "created"
+    return database_id
 
 
-def rollback_legacy(conn, handle: str):
+def rollback_legacy(conn, name: str):
     """Detach the tenant so the legacy file serves again. Returns (database_id, 'detached'|'already')."""
     try:
-        row = registry.find_tenant(conn, handle)
+        row = registry.find_tenant(conn, name)
     except RegistryError:
-        return registry.find_detached(conn, handle)["database_id"], "already"
+        return registry.find_detached(conn, name)["database_id"], "already"
     tenant_file = paths.tenant_db_file(row["database_id"])
     if tenant_file.exists():
         refuse_if_busy(str(tenant_file))
-    return registry.detach_tenant(conn, handle), "detached"
+    return registry.detach_tenant(conn, row["database_id"]), "detached"

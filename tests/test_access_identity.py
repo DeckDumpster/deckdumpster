@@ -153,8 +153,7 @@ def multi(tmp_path, monkeypatch):
     monkeypatch.setenv("MTGC_HOME", str(tmp_path))
     monkeypatch.setenv("MTGC_MULTITENANT", "1")
     reg = registry.open_registry()
-    dbid = registry.create_tenant(reg, "alice")
-    registry.add_identity(reg, "alice", "a@x.org")
+    dbid = registry.create_tenant(reg, "a@x.org")
     reg.close()
     static = tmp_path / "static"
     static.mkdir()

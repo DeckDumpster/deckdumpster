@@ -61,8 +61,7 @@ def world(tmp_path, monkeypatch, provider):
     reg = registry.open_registry()
     ids = {}
     for handle, email in (("alice", ALICE), ("bobby", BOBBY)):
-        ids[handle] = registry.create_tenant(reg, handle)
-        registry.add_identity(reg, handle, email)
+        ids[handle] = registry.create_tenant(reg, email)
     reg.close()
     bound = []
     real = MultiTenantResolver.resolve

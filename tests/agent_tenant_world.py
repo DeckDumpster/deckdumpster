@@ -104,7 +104,7 @@ def world(tmp_path, monkeypatch, template, provider, copy_db):
     monkeypatch.setenv("MTGC_MASTER_KEY", keycrypt.generate_master_key())
     with closing(registry.open_registry()) as reg:
         for handle in ids:
-            registry.set_tenant_key(reg, handle, f"sk-{handle}")
+            registry.set_tenant_key(reg, ids[handle], f"sk-{handle}")
 
     dbs = {handle: paths.tenant_db_file(database_id) for handle, database_id in ids.items()}
     hold_one_deck(legacy, "LEGACY-ONLY")
