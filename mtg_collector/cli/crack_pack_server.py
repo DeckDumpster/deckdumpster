@@ -43,7 +43,6 @@ from mtg_collector.http_cache import (
 )
 from mtg_collector.native_reply import request_tenant_id
 from mtg_collector.search.keywords import load_keywords
-from mtg_collector.services import ingest
 from mtg_collector.services.pack_generator import PackGenerator, UnknownSheet, ck_url_of
 
 # The photo steps live in services; these names are still found here by the
@@ -1760,14 +1759,9 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_json(suggestions[:limit])
 
     def _api_products(self, set_code: str):
-        if not self.generator:
-            self._send_json({"error": NO_BOOSTER_DATA}, 503)
-            return
-        if not set_code:
-            self._send_json({"error": "Missing 'set' parameter"}, 400)
-            return
-        products = self.generator.list_products(set_code)
-        self._send_json(products)
+        from mtg_collector.routes import sealed as route
+
+        self._send_result(route.booster_products(self.generator, set_code))
 
     def _api_sheets(self, set_code: str, product: str, sheet: str | None = None,
                     cards: bool = True):
@@ -2100,165 +2094,73 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     # ── Order API endpoints ──
 
     def _api_orders_list(self, params: dict):
-        """List orders with card counts: all, or those the query's filters keep."""
-        from mtg_collector.db.models import OrderRepository
-        from mtg_collector.db.schema import init_db
-        conn = self._get_conn()
-        init_db(conn)
-        repo = OrderRepository(conn)
-        numbers = [n for v in params.get("order_numbers", []) for n in v.split(",") if n]
-        try:
-            orders = repo.list_all(
-                source=params.get("source", [None])[0],
-                order_numbers=numbers or None,
-                pending=params.get("pending", [""])[0].lower() in ("1", "true"),
-                since=params.get("since", [None])[0])
-        except ValueError:
-            self._send_json({"error": "since must be an ISO date, YYYY-MM-DD"}, 400)
-            return
-        finally:
-            conn.close()
-        self._send_json(orders)
+        from mtg_collector.routes import orders as route
+
+        self._send_result(route.orders_list(self._get_conn, params))
 
     def _api_order_cards(self, order_id: int):
-        """Get cards in an order."""
-        from mtg_collector.db.models import OrderRepository
-        from mtg_collector.db.schema import init_db
-        conn = self._get_conn()
-        init_db(conn)
-        repo = OrderRepository(conn)
-        cards = with_rules(conn, repo.get_order_cards(order_id))
-        conn.close()
-        self._send_json(cards)
+        from mtg_collector.routes import orders as route
+
+        self._send_result(route.order_cards(self._get_conn, order_id))
 
     def _api_order_get(self, order_id: int):
-        """Get a single order by ID."""
-        from mtg_collector.db.models import OrderRepository
-        from mtg_collector.db.schema import init_db
-        conn = self._get_conn()
-        init_db(conn)
-        repo = OrderRepository(conn)
-        order = repo.get(order_id)
-        conn.close()
-        if order is None:
-            self._send_json({"error": "Not found"}, 404)
-            return
-        from dataclasses import asdict
-        self._send_json(asdict(order))
+        from mtg_collector.routes import orders as route
+
+        self._send_result(route.order_get(self._get_conn, order_id))
 
     def _api_order_update(self, order_id: int, data: dict):
-        """Update order metadata (partial update)."""
-        from mtg_collector.db.models import OrderRepository
-        from mtg_collector.db.schema import init_db
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            try:
-                updated = OrderRepository(conn).update_fields(order_id, data)
-            except ValueError as e:
-                self._send_json({"error": str(e)}, 400)
-                return
-            if not updated:
-                self._send_json({"error": "Not found"}, 404)
-                return
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"ok": True})
+        from mtg_collector.routes import orders as route
+
+        self._send_result(route.order_update(self._get_conn, order_id, data))
 
     def _api_collection_update(self, entry_id: int, data: dict):
         from mtg_collector.routes import collection as route
         self._send_result(route.collection_update(self._get_conn, entry_id, data))
 
     def _api_order_delete(self, order_id: int):
-        """Delete an order under the rule the /mcp `delete_order` tool follows."""
-        from mtg_collector.db.models import OrderRepository
-        from mtg_collector.db.schema import init_db
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            try:
-                deleted = OrderRepository(conn).delete(order_id)
-            except ValueError as e:
-                self._send_json({"error": str(e)}, 409)
-                return
-            if not deleted:
-                self._send_json({"error": "order not found"}, 404)
-                return
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"deleted": order_id})
+        from mtg_collector.routes import orders as route
+
+        self._send_result(route.order_delete(self._get_conn, order_id))
 
     def _api_order_add_card(self, order_id: int):
-        """Add a new card to an existing order."""
-        from mtg_collector.db.models import OrderRepository, PrintingRepository
-        from mtg_collector.db.schema import init_db
+        from mtg_collector.routes import orders as route
+
         data = self._read_json_body()
         if data is None:
             return
-        printing_id = data.get("printing_id")
-        if not printing_id:
-            self._send_json({"error": "printing_id is required"}, 400)
-            return
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            try:
-                finish = data.get("finish")
-                if finish is None:
-                    # Non-foil unless the printing comes only otherwise; an unknown
-                    # printing is add_card's to refuse.
-                    printing = PrintingRepository(conn).get(printing_id)
-                    finishes = printing.finishes if printing else []
-                    finish = finishes[0] if finishes and "nonfoil" not in finishes else "nonfoil"
-                new_id = OrderRepository(conn).add_card(
-                    order_id, printing_id, finish,
-                    data.get("condition", "Near Mint"), data.get("purchase_price"))
-            except LookupError as e:
-                self._send_json({"error": str(e)}, 404)
-                return
-            except ValueError as e:
-                self._send_json({"error": str(e)}, 400)
-                return
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"id": new_id})
+        self._send_result(route.order_add_card(self._get_conn, order_id, data))
 
     def _api_order_parse(self):
-        """Parse order text into structured data."""
+        from mtg_collector.routes import orders as route
+
         data = self._read_json_body()
         if data is None:
             return
-        self._send_json(ingest.parse_orders(data))
+        self._send_result(route.order_parse(data))
 
     def _api_order_resolve(self):
-        """Resolve parsed orders against local card database."""
+        from mtg_collector.routes import orders as route
+
         data = self._read_json_body()
         if data is None:
             return
-        self._ingest_step(
-            ingest.resolve_order_data, data.get("orders", []), data.get("corrections", []))
+        self._send_result(route.order_resolve(self._get_conn, data))
 
     def _api_order_commit(self):
-        """Commit resolved orders to the database."""
+        from mtg_collector.routes import orders as route
+
         data = self._read_json_body()
         if data is None:
             return
-        self._ingest_step(ingest.commit_order_data, data)
+        self._send_result(route.order_commit(self._get_conn, data))
 
     def _api_order_create(self):
-        """Record an order typed by hand on the Orders page."""
+        from mtg_collector.routes import orders as route
+
         data = self._read_json_body()
         if data is None:
             return
-        self._ingest_step(ingest.create_hand_order, data)
-
-    def _ingest_step(self, step, *args, answer=lambda result: result):
-        from mtg_collector.routes import ingest as route
-
-        self._send_result(route.ingest_step(self._get_conn, step, *args, answer=answer))
+        self._send_result(route.order_create(self._get_conn, data))
 
     def _api_collection_history(self, collection_id: int):
         from mtg_collector.routes import collection as route
@@ -2270,20 +2172,10 @@ class CrackPackHandler(BaseHTTPRequestHandler):
         self._send_result(route.collection_receive(self._get_conn, collection_id))
 
     def _api_order_receive(self, order_id: int):
-        """Mark ordered cards in an order as owned. Accepts optional card_ids in JSON body."""
-        from mtg_collector.db.models import OrderRepository
-        from mtg_collector.db.schema import init_db
-        data = self._read_json_body()  # None when no body — backward-compatible
-        card_ids = data.get("card_ids") if data else None
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            repo = OrderRepository(conn)
-            count = repo.receive_order(order_id, card_ids=card_ids)
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({"received": count})
+        from mtg_collector.routes import orders as route
+
+        data = self._read_json_body()  # None when no body
+        self._send_result(route.order_receive(self._get_conn, order_id, data))
 
     # ── Corner Ingest API endpoints ──
 
@@ -3248,267 +3140,84 @@ class CrackPackHandler(BaseHTTPRequestHandler):
     # ── Sealed product API handlers ─────────────────────────────────
 
     def _api_sealed_products(self, params: dict):
-        """Search/list sealed products (reference data)."""
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.services import sealed
+        from mtg_collector.routes import sealed as route
 
-        limit = int(params.get("limit", ["50"])[0])
-        conn = self._get_conn()
-        init_db(conn)
-        result = sealed.search_products(
-            conn,
-            q=params.get("q", [""])[0],
-            set_code=params.get("set_code", [""])[0],
-            category=params.get("category", [""])[0],
-            limit=limit,
-        )
-        conn.close()
-        self._send_json(result)
+        self._send_result(route.products_search(self._get_conn, params))
 
     def _api_sealed_products_sets(self):
-        """List sets that have sealed products."""
-        from mtg_collector.db.models import SealedProductRepository
-        from mtg_collector.db.schema import init_db
+        from mtg_collector.routes import sealed as route
 
-        conn = self._get_conn()
-        init_db(conn)
-        repo = SealedProductRepository(conn)
-        sets = repo.list_sets_with_products()
-        conn.close()
-        self._send_json(sets)
+        self._send_result(route.product_sets(self._get_conn))
 
     def _api_sealed_product_detail(self, uuid: str):
-        """Get a single sealed product by UUID."""
-        from mtg_collector.services import sealed
+        from mtg_collector.routes import sealed as route
 
-        self._send_sealed(lambda conn: sealed.product_detail(conn, uuid))
+        self._send_result(route.product_detail(self._get_conn, uuid))
 
     def _api_sealed_product_contents(self, uuid: str):
-        """Preview the card contents of a sealed product."""
-        from mtg_collector.services import sealed
+        from mtg_collector.routes import sealed as route
 
-        self._send_sealed(lambda conn: sealed.product_contents(conn, uuid))
+        self._send_result(route.product_contents(self._get_conn, uuid))
 
     def _api_sealed_open(self, data: dict):
-        """Open a sealed product: add its cards to the collection."""
-        from mtg_collector.services import sealed
+        from mtg_collector.routes import sealed as route
 
-        self._send_sealed(lambda conn: sealed.open_product(conn, data))
-
-    def _send_sealed(self, action):
-        """Answer with ``action(conn)``, committed, or with its refusal."""
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.services.sealed import SealedRefused
-
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            result = action(conn)
-            conn.commit()
-        except SealedRefused as e:
-            self._send_json({"error": str(e), **e.extra}, e.status)
-            return
-        finally:
-            conn.close()
-        self._send_json(result)
+        self._send_result(route.open_product(self._get_conn, data))
 
     def _api_sealed_jumpstart_crack(self, data: dict):
-        """Crack a Jumpstart booster: name the theme, add its cards, mark the entry opened.
+        from mtg_collector.routes import sealed as route
 
-        Body: {sealed_collection_id, deck_name, set_code, condition?}
-        """
-        from mtg_collector.services import sealed
-
-        self._send_sealed(lambda conn: sealed.crack_jumpstart(conn, data))
+        self._send_result(route.jumpstart_crack(self._get_conn, data))
 
     def _api_sealed_price_history(self, tcgplayer_product_id: str):
-        """Return price time series for a sealed product."""
-        conn = self._get_conn()
-        rows = conn.execute(
-            "SELECT low_price, mid_price, high_price, market_price, direct_low_price, observed_at "
-            "FROM sealed_prices WHERE tcgplayer_product_id = ? ORDER BY observed_at",
-            (tcgplayer_product_id,),
-        ).fetchall()
-        conn.close()
-        self._send_json([dict(r) for r in rows])
+        from mtg_collector.routes import sealed as route
+
+        self._send_result(route.price_history(self._get_conn, tcgplayer_product_id))
 
     def _api_sealed_prices_status(self):
-        """Return info about cached sealed prices."""
-        conn = self._get_conn()
-        row = conn.execute(
-            "SELECT MAX(observed_at) as last_date, COUNT(DISTINCT tcgplayer_product_id) as product_count "
-            "FROM sealed_prices"
-        ).fetchone()
-        conn.close()
-        self._send_json({
-            "available": row["last_date"] is not None,
-            "last_date": row["last_date"],
-            "product_count": row["product_count"],
-        })
+        from mtg_collector.routes import sealed as route
+
+        self._send_result(route.prices_status(self._get_conn))
 
     def _api_sealed_collection_list(self, params: dict):
-        """List user's sealed collection with filters."""
-        from mtg_collector.services import sealed
+        from mtg_collector.routes import sealed as route
 
-        filters = {
-            name: params.get(name, [""])[0] or None
-            for name in ("set_code", "category", "subtype", "status")
-        }
-        self._send_sealed(lambda conn: sealed.list_entries(conn, **filters))
+        self._send_result(route.collection_list(self._get_conn, params))
 
     def _api_sealed_collection_stats(self):
-        """Get sealed collection statistics."""
-        from mtg_collector.db.models import SealedCollectionRepository
-        from mtg_collector.db.schema import init_db
+        from mtg_collector.routes import sealed as route
 
-        conn = self._get_conn()
-        init_db(conn)
-        repo = SealedCollectionRepository(conn)
-        stats = repo.stats()
-        conn.close()
-        self._send_json(stats)
+        self._send_result(route.collection_stats(self._get_conn))
 
     def _api_sealed_collection_add(self, data: dict):
-        """Add a sealed product to the collection."""
-        from mtg_collector.services import sealed
+        from mtg_collector.routes import sealed as route
 
-        self._send_sealed(lambda conn: sealed.add_entry(conn, data))
+        self._send_result(route.collection_add(self._get_conn, data))
 
     def _api_sealed_collection_update(self, entry_id: int, data: dict):
-        """Update a sealed collection entry."""
-        from mtg_collector.services import sealed
+        from mtg_collector.routes import sealed as route
 
-        def update(conn):
-            sealed.update_entry(conn, entry_id, data)
-            return {"ok": True}
-
-        self._send_sealed(update)
+        self._send_result(route.collection_update(self._get_conn, entry_id, data))
 
     def _api_sealed_collection_dispose(self, entry_id: int, data: dict):
-        """Transition a sealed collection entry's status."""
-        from mtg_collector.db.models import SealedCollectionRepository
-        from mtg_collector.db.schema import init_db
+        from mtg_collector.routes import sealed as route
 
-        new_status = data.get("new_status")
-        if not new_status:
-            self._send_json({"error": "new_status required"}, 400)
-            return
-
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            repo = SealedCollectionRepository(conn)
-
-            qty = data.get("quantity")
-            if qty is not None:
-                qty = int(qty)
-            repo.dispose(
-                entry_id, new_status,
-                sale_price=data.get("sale_price"),
-                quantity=qty,
-            )
-            conn.commit()
-        except ValueError as e:
-            self._send_json({"error": str(e)}, 400)
-            return
-        finally:
-            conn.close()
-        self._send_json({"ok": True})
+        self._send_result(route.collection_dispose(self._get_conn, entry_id, data))
 
     def _api_sealed_collection_bulk_dispose(self, data: dict):
-        """Bulk-transition sealed collection entries' status."""
-        from mtg_collector.db.models import SealedCollectionRepository
-        from mtg_collector.db.schema import init_db
+        from mtg_collector.routes import sealed as route
 
-        ids = data.get("ids", [])
-        if not ids:
-            self._send_json({"error": "ids array required"}, 400)
-            return
-        new_status = data.get("new_status")
-        if not new_status:
-            self._send_json({"error": "new_status required"}, 400)
-            return
-
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            repo = SealedCollectionRepository(conn)
-            result = repo.bulk_dispose(ids, new_status, sale_price=data.get("sale_price"))
-            conn.commit()
-        finally:
-            conn.close()
-        self._send_json({
-            "disposed": len(result["disposed"]),
-            "skipped": len(result["skipped"]),
-            "disposed_ids": result["disposed"],
-            "skipped_ids": result["skipped"],
-        })
+        self._send_result(route.collection_bulk_dispose(self._get_conn, data))
 
     def _api_sealed_collection_delete(self, entry_id: int):
-        """Delete a sealed collection entry."""
-        from mtg_collector.db.models import SealedCollectionRepository
-        from mtg_collector.db.schema import init_db
+        from mtg_collector.routes import sealed as route
 
-        conn = self._get_conn()
-        try:
-            init_db(conn)
-            repo = SealedCollectionRepository(conn)
-            deleted = repo.delete(entry_id)
-            conn.commit()
-        finally:
-            conn.close()
-        if deleted:
-            self._send_json({"ok": True})
-        else:
-            self._send_json({"error": "Not found"}, 404)
+        self._send_result(route.collection_delete(self._get_conn, entry_id))
 
     def _api_sealed_from_tcgplayer(self, data: dict):
-        """Look up a sealed product by TCGPlayer product ID or URL."""
-        from mtg_collector.db.models import SealedProductRepository
-        from mtg_collector.db.schema import init_db
-        from mtg_collector.services.sealed import image_url
+        from mtg_collector.routes import sealed as route
 
-        raw = data.get("product_id") or data.get("url") or ""
-        # Extract numeric product ID from URL or raw input
-        # URL format: https://www.tcgplayer.com/product/529964/...
-        import re
-        match = re.search(r"(?:product/)?(\d+)", str(raw))
-        if not match:
-            self._send_json({"error": "Could not extract product ID"}, 400)
-            return
-
-        tcg_id = match.group(1)
-
-        conn = self._get_conn()
-        init_db(conn)
-        repo = SealedProductRepository(conn)
-        product = repo.get_by_tcgplayer_id(tcg_id)
-
-        if not product:
-            conn.close()
-            self._send_json({"error": f"No sealed product with TCGPlayer ID {tcg_id}"}, 404)
-            return
-
-        set_name = None
-        row = conn.execute("SELECT set_name FROM sets WHERE set_code = ?", (product.set_code,)).fetchone()
-        if row:
-            set_name = row["set_name"]
-        conn.close()
-
-        self._send_json({
-            "uuid": product.uuid,
-            "name": product.name,
-            "set_code": product.set_code,
-            "set_name": set_name,
-            "category": product.category,
-            "subtype": product.subtype,
-            "tcgplayer_product_id": product.tcgplayer_product_id,
-            "card_count": product.card_count,
-            "release_date": product.release_date,
-            "image_url": image_url(product.tcgplayer_product_id),
-            "purchase_url_tcgplayer": product.purchase_url_tcgplayer,
-            "purchase_url_cardkingdom": product.purchase_url_cardkingdom,
-        })
+        self._send_result(route.from_tcgplayer(self._get_conn, data))
 
     def _send_result(self, result):
         self._send_json(result.obj, result.status)
