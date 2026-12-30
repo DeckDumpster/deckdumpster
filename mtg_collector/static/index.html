@@ -96,6 +96,9 @@
         <a class="lk" href="/orders"><span class="nm">Orders</span><span class="n" id="n-orders"></span><span class="d" id="d-orders"></span></a>
         <a class="lk" href="/batches"><span class="nm">Batches</span><span class="n" id="n-batches"></span><span class="d">Every pass of adding cards</span></a>
       </div></section>
+      <section class="sec" id="people" hidden><h2>People</h2><div class="links">
+        <a class="lk" href="/friends" data-friends><span class="nm">Friends</span><span class="n"></span><span class="d">Invite people, and say who sees your cards</span></a>
+      </div></section>
       <section class="sec"><h2>Add cards</h2><div class="links">
         <a class="lk" href="/upload"><span class="nm">Photos</span><span class="n" id="n-upload"></span><span class="d">Read cards from pictures</span></a>
         <a class="lk" href="/recent"><span class="nm">Recent photos</span><span class="n"></span><span class="d">Check what was read</span></a>
@@ -324,6 +327,9 @@ $('price-sources').addEventListener('click', async e => {
   const settings = await save({ price_sources: on.map(x => x.dataset.v).join(',') });
   await showValue(settings, await read('/api/collection/summary'));
 });
+
+// Friends, where the site shares; components.js puts the dot on it.
+$('people').hidden = !('friends' in document.querySelector('.site').dataset);
 
 // The name friends see. A site without accounts has none, and shows no field for one.
 async function showName() {
