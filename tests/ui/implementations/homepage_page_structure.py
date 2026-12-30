@@ -301,7 +301,8 @@ def phone(harness):
         page.goto(f"{harness.base_url}/", wait_until="networkidle", timeout=budget)
         page.wait_for_selector("#spark svg", timeout=budget)
         page.wait_for_selector("#recent a", timeout=budget)
-        for links in page.locator(".links").all():
+        # A block that is not shown (People, while the site does not share) has no boxes.
+        for links in page.locator(".links:visible").all():
             boxes = [a.bounding_box() for a in links.locator(".lk").all()]
             columns = sorted({round(b["x"]) for b in boxes})
             assert len(columns) == 2, f"links sit in {len(columns)} columns"
