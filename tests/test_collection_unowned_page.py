@@ -301,6 +301,64 @@ def test_a_page_of_a_broad_search_does_not_read_the_whole_result(catalogues, mon
     assert large <= small + 3, (small, large)
 
 
+#: The count as one statement that groups every row of the result.
+_GROUPED_COUNT = """SELECT COUNT(*) FROM (SELECT 1 FROM cards card
+    CROSS JOIN printings p ON p.oracle_id = card.oracle_id
+    LEFT JOIN collection c ON p.printing_id = c.printing_id AND +c.status IN ('owned', 'ordered')
+    WHERE card.type_line LIKE '%Creature%'
+    GROUP BY p.printing_id, c.finish, c.condition, c.status)"""
+
+
+def test_the_count_of_a_broad_search_does_not_group_the_result(tmp_path):
+    """Grouped rows are one printing's copies in one finish: a tenth of the
+    printings are held, in two finishes, two copies of one of them."""
+    shared, tenant = tmp_path / "shared.sqlite", tmp_path / "tenant.sqlite"
+    _catalogue(shared, 2000)
+    conn = open_connection(str(tenant), str(shared))
+    init_db(conn)
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('include_unowned', '1')")
+    conn.executemany(
+        "INSERT INTO collection (printing_id, finish, condition, acquired_at, source, status, card_name) "
+        "VALUES (?, ?, 'Near Mint', '2025-01-01', 'manual', 'owned', 'x')",
+        [(f"p{n:05}", finish) for n in range(0, 2000, 10) for finish in ("nonfoil", "nonfoil", "foil")])
+    conn.commit()
+    conn.close()
+
+    def connect():
+        recording = _RecordingConnection(tenant)
+        recording._conn.close()
+        recording._conn = open_connection(str(tenant), str(shared))
+        recording._conn.row_factory = sqlite3.Row
+        return recording
+
+    conn = connect()
+    reply = collection_list(lambda: conn, {
+        k: [v] for k, v in {**_ON, "q": "t:creature", "limit": "10"}.items()})
+    conn.really_close()
+    # The copy rows, which also give the sums, and the printings.
+    counting = [s for s in conn.statements
+                if "printings p" in s[0] and s[0].startswith("SELECT COUNT(*)")]
+    assert len(counting) == 2, counting
+
+    def steps(statements):
+        conn, done = connect(), [0]
+
+        def step():
+            done[0] += 1
+
+        conn._conn.set_progress_handler(step, 100)
+        answers = [conn.execute(*s).fetchall()[0][0] for s in statements]
+        conn.really_close()
+        return done[0], answers
+
+    sums, printings = sorted(counting, key=lambda s: "SUM(qty" not in s[0])
+    grouped, (total,) = steps([(_GROUPED_COUNT, [])])
+    unjoined, _ = steps([printings])
+    assert reply.obj["total"] == total
+    # The other statement is the sums', which a first page runs whatever counts.
+    assert unjoined < grouped / 2, (unjoined, grouped)
+
+
 def test_a_printing_cached_after_its_price_is_given_it(tmp_path):
     conn = sqlite3.connect(tmp_path / "c.sqlite")
     conn.row_factory = sqlite3.Row

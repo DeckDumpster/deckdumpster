@@ -49,6 +49,11 @@ pricing 109,976 of them to add zero. Measured on that result: 7,271 ms for one
 combined statement against 2,515 ms for the pair, of which the sums are under a
 millisecond.
 
+**Under the include-unowned setting the count does not group the result**: it is the
+matching printings, counted with `collection` unread, plus the copy rows over and above
+one a printing, which the sums' own statement returns. A search with a clause that reads a
+copy (`price:` prices by its finish) or the wishlist is counted by grouping instead.
+
 **The count cannot ride on that body** — the rows it drops are exactly the ones
 the query is about — so it takes its own statement on that template, and only
 there. The templates that drive from `collection` have a row per result row, and
