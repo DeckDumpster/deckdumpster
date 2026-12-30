@@ -24,6 +24,8 @@ INPUTS = [
     "Containerfile.test.containerignore",
     "deploy/ocr_model.py",
     "mtg_collector/services/ocr.py",
+    "deploy/minio.image",
+    "flake.nix",
 ]
 
 
@@ -32,7 +34,7 @@ def _input_hash():
     return hashlib.sha256(blob).hexdigest()[:16]
 
 
-@pytest.mark.parametrize("tier", ["lint", "unit"])
+@pytest.mark.parametrize("tier", ["lint", "unit", "integration", "ui"])
 def test_the_tier_runs_in_the_image_its_inputs_hash_to(tier):
     config = tomllib.loads(TESTENV.read_text())
     assert config["tier"][tier]["image"] == f"{REGISTRY_REPO}:{_input_hash()}", (
@@ -53,7 +55,7 @@ def test_the_script_and_the_test_hash_the_same_inputs():
     assert out == _input_hash()
 
 
-@pytest.mark.parametrize("tier", ["lint", "unit"])
+@pytest.mark.parametrize("tier", ["lint", "unit", "integration", "ui"])
 def test_the_tier_installs_nothing_before_its_check(tier):
     argv = tomllib.loads(TESTENV.read_text())["tier"][tier]["argv"]
     assert not any(w in " ".join(argv) for w in ("uv sync", "playwright install", "apt-get"))
@@ -68,7 +70,7 @@ def test_every_file_the_image_build_reads_is_an_input_of_its_tag():
     copied = {
         src
         for line in _containerfile_lines()
-        if line.startswith("COPY ")
+        if line.startswith("COPY ") and not line.startswith("COPY --from=")
         for src in line.split()[1:-1]
     }
     allowed = {
@@ -78,6 +80,8 @@ def test_every_file_the_image_build_reads_is_an_input_of_its_tag():
     }
     assert copied == allowed
     assert copied <= set(INPUTS)
+    # The pins test-image.sh passes as build arguments, not as context.
+    assert {"deploy/minio.image", "flake.nix"} <= set(INPUTS)
 
 
 def test_the_image_builds_what_the_run_no_longer_installs():
@@ -111,5 +115,4 @@ def test_the_weekly_update_command_leaves_every_tag_at_the_new_lock(tmp_path):
     ).stdout.strip()
     assert ref != f"{REGISTRY_REPO}:{_input_hash()}"
     config = tomllib.loads((tmp_path / ".spira" / "testenv.toml").read_text())
-    assert [config["tier"]["lint"]["image"], config["tier"]["unit"]["image"],
-            config["shots"]["image"]] == [ref] * 3
+    assert [*(t["image"] for t in config["tier"].values()), config["shots"]["image"]] == [ref] * 5

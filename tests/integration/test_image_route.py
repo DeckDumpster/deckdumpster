@@ -96,11 +96,8 @@ def test_redirect_is_not_cached_past_the_link(two_tenants):
 def test_store_unreachable_is_503(two_tenants):
     _put(two_tenants, "alice", "ingest", "r4.jpg", b"x")
     _ingest_row(two_tenants, "alice", "r4.jpg")
-    two_tenants._run("network", "disconnect", two_tenants.network, two_tenants.minio)
-    try:
+    with two_tenants.image_store_down():
         status, headers, _ = _get(two_tenants.alice, "/api/ingest/image/r4.jpg")
-    finally:
-        two_tenants._run("network", "connect", two_tenants.network, two_tenants.minio)
     assert status == 503 and headers["Location"] is None
 
 

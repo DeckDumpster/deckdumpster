@@ -22,16 +22,18 @@ published-port container cannot reach the host's loopback, which is why
 
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-from tests import s3_minio
+from tests import local_instance, s3_minio
 from tests.container_store import podman_argv
 from tests.stored_series import container_script
 
@@ -110,6 +112,8 @@ class TwoTenantStack:
         self.s3 = None  # a boto3 client on the host-published MinIO, set by start()
         self.bucket = f"mtgc-twot-{tag}".lower()
         self.work = Path(tempfile.mkdtemp(prefix="twot."))
+        self.data = "/data"  # where the tenants' volume is, as the server sees it
+        self.fixture = "/app/test-data.sqlite"
         self.base = ""
         self.alice: Tenant
         self.bobby: Tenant
@@ -129,7 +133,7 @@ class TwoTenantStack:
     def _mtg(self, *args):
         return self._run(
             "run", "--rm", "--network", self.network, "-v", f"{self.volume}:/data:Z",
-            "-e", "MTGC_HOME=/data", "-e", "MTGC_MULTITENANT=1", *self._s3_env_args(),
+            "-e", f"MTGC_HOME={self.data}", "-e", "MTGC_MULTITENANT=1", *self._s3_env_args(),
             "--entrypoint", "mtg", self.image, *args,
         )
 
@@ -143,17 +147,12 @@ class TwoTenantStack:
 
     def _start_minio(self):
         """MinIO on its own network, published to the host so tests can look in the bucket."""
-        import boto3
-
         self._run("network", "create", self.network)
         s3_minio.run_minio(self.podman, self.minio, "--network", self.network, "-p", "127.0.0.1::9000")
         out = self._run("port", self.minio, "9000/tcp").stdout.strip()
         host_endpoint = f"http://127.0.0.1:{out.splitlines()[0].rsplit(':', 1)[1]}"
         s3_minio.wait_healthy(host_endpoint)
-        self.s3 = boto3.client(
-            "s3", endpoint_url=host_endpoint, aws_access_key_id=s3_minio.ROOT_USER,
-            aws_secret_access_key=s3_minio.ROOT_PASSWORD, region_name=s3_minio.REGION,
-        )
+        self.s3 = s3_minio.client(host_endpoint)
         s3_minio.make_versioned_bucket(self.s3, self.bucket)
 
     def sql(self, handle: str, statement: str, *params):
@@ -162,18 +161,31 @@ class TwoTenantStack:
             "import sqlite3, sys, json; c = sqlite3.connect(sys.argv[1]); "
             "c.execute(sys.argv[2], json.loads(sys.argv[3])); c.commit()"
         )
-        db = f"/data/tenants/{self.ids[handle]}.sqlite"
-        return self._run("exec", self.container, "python3", "-c", script, db, statement, json.dumps(params))
+        db = f"{self.data}/tenants/{self.ids[handle]}.sqlite"
+        return self._python(script, db, statement, json.dumps(params))
 
-    def fetch_in_container(self, url: str) -> bytes:
-        """GET `url` from inside the container: a signed link names the in-network endpoint."""
-        script = "import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1]).read())"
+    def _python(self, script: str, *args: str) -> bytes:
+        """Run `script` where the server runs; its stdout."""
         out = subprocess.run(
-            [*self.podman, "exec", self.container, "python3", "-c", script, url],
+            [*self.podman, "exec", self.container, "python3", "-c", script, *args],
             capture_output=True, timeout=60,
         )
         assert out.returncode == 0, out.stderr
         return out.stdout
+
+    def fetch_in_container(self, url: str) -> bytes:
+        """GET `url` from inside the container: a signed link names the in-network endpoint."""
+        script = "import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1]).read())"
+        return self._python(script, url)
+
+    @contextlib.contextmanager
+    def image_store_down(self):
+        """The server cannot reach the bucket for the length of the block."""
+        self._run("network", "disconnect", self.network, self.minio)
+        try:
+            yield
+        finally:
+            self._run("network", "connect", self.network, self.minio)
 
     def keys(self, prefix: str = "") -> list:
         """Every object key in the stack's bucket under `prefix`."""
@@ -189,17 +201,21 @@ class TwoTenantStack:
             raise
         return self
 
-    def _start(self):
+    def _create(self):
         if self._run("image", "exists", self.image, check=False).returncode != 0:
             raise RuntimeError(
                 f"no image {self.image}: run deploy/setup.sh {self.instance} --test first"
             )
         self._run("volume", "create", self.volume)
+
+    def _start(self):
+        self._create()
         self._start_minio()
-        self._mtg("setup", "--demo", "--from-fixture", "/app/test-data.sqlite")
-        self._mtg("db", "split", "--shared-out", "/data/shared.sqlite", "--prune")
-        self._mtg("tenant", "legacy-migrate", ALICE, "/data/collection.sqlite",
-                  "--legacy-shared", "/data/shared.sqlite")
+        shared = f"{self.data}/shared.sqlite"
+        self._mtg("setup", "--demo", "--from-fixture", self.fixture)
+        self._mtg("db", "split", "--shared-out", shared, "--prune")
+        self._mtg("tenant", "legacy-migrate", ALICE, f"{self.data}/collection.sqlite",
+                  "--legacy-shared", shared)
         self._mtg("tenant", "create", BOBBY)
         listing = self._mtg("tenant", "list").stdout.split("\n")
         self.ids = {}
@@ -209,8 +225,7 @@ class TwoTenantStack:
             if name:
                 self.ids[name] = cols[0]
         # No lake runs here: alice's value history is written as its valuation would.
-        self._run("run", "--rm", "-v", f"{self.volume}:/data:Z", "--entrypoint", "python3", self.image,
-                  "-c", container_script(f"/data/tenants/{self.ids['alice']}.sqlite"))
+        self._write_value_history(f"{self.data}/tenants/{self.ids['alice']}.sqlite", shared)
         # `setup --demo` ran single-tenant, so its source photos sit under `single/`; legacy-migrate
         # moves the database, not the bucket. Alice is that data, so she holds its photos.
         for key in self.keys("tenant-files/single/source/"):
@@ -218,31 +233,12 @@ class TwoTenantStack:
                 Bucket=self.bucket, Key=key.replace("tenant-files/single/", f"tenant-files/{self.ids['alice']}/", 1),
                 CopySource={"Bucket": self.bucket, "Key": key})
 
-        env = []
-        for k, v in {
-            "MTGC_HOME": "/data", "MTGC_DB": "/data/collection.sqlite",
-            "MTGC_MULTITENANT": "1", "MTGC_HTTP_PORT": "8080", **_ACCESS_ENV,
-            **s3_minio.aws_env(self._s3_endpoint, self.bucket),
-        }.items():
-            env += ["-e", f"{k}={v}"]
-        self._run("run", "-d", "--name", self.container, "--network", self.network,
-                  "-p", "127.0.0.1::8080", "-v", f"{self.volume}:/data:Z", *env, self.image)
-
         shutil.copy(_JWKS_SCRIPT, self.work / "jwks_server.py")
         (self.work / "out").mkdir()
-        self._run(
-            "run", "-d", "--name", self.sidecar, "--network", f"container:{self.container}",
-            "-v", f"{self.work}:/jwks:Z",
-            "-e", f"JWKS_PORT={JWKS_PORT}", "-e", f"JWKS_TOKEN_TTL={TOKEN_TTL_S}",
-            "--entrypoint", "python", self.image,
-            "/jwks/jwks_server.py", "serve", "/jwks/out", ALICE, BOBBY,
-        )
-
-        port = self._published_port()
-        self.base = f"http://127.0.0.1:{port}"
+        self._serve()
         self._wait("/health")
         ready = self.work / "out" / "ready"
-        self._until(ready.exists, "the JWKS sidecar to write its tokens")
+        self._until(ready.exists, "the JWKS server to write its tokens")
         tok = lambda email: (self.work / "out" / f"token.{email}").read_text()  # noqa: E731
         self.alice = Tenant(self.base, ALICE, tok(ALICE))
         self.bobby = Tenant(self.base, BOBBY, tok(BOBBY))
@@ -250,6 +246,33 @@ class TwoTenantStack:
         for tenant in (self.alice, self.bobby):
             status, _ = tenant.json("PUT", "/api/settings", {"first_login_shown": "1"})
             assert status == 200, f"{tenant.email}: {status}"
+
+    def _write_value_history(self, db: str, shared: str):
+        self._run("run", "--rm", "-v", f"{self.volume}:/data:Z", "--entrypoint", "python3", self.image,
+                  "-c", container_script(db, shared))
+
+    def _server_env(self) -> dict:
+        return {
+            "MTGC_HOME": self.data, "MTGC_DB": f"{self.data}/collection.sqlite",
+            "MTGC_MULTITENANT": "1", **_ACCESS_ENV,
+            **s3_minio.aws_env(self._s3_endpoint, self.bucket),
+        }
+
+    def _serve(self):
+        """Start the server and the JWKS server it verifies against; set `base`."""
+        env = []
+        for k, v in {**self._server_env(), "MTGC_HTTP_PORT": "8080"}.items():
+            env += ["-e", f"{k}={v}"]
+        self._run("run", "-d", "--name", self.container, "--network", self.network,
+                  "-p", "127.0.0.1::8080", "-v", f"{self.volume}:/data:Z", *env, self.image)
+        self._run(
+            "run", "-d", "--name", self.sidecar, "--network", f"container:{self.container}",
+            "-v", f"{self.work}:/jwks:Z",
+            "-e", f"JWKS_PORT={JWKS_PORT}", "-e", f"JWKS_TOKEN_TTL={TOKEN_TTL_S}",
+            "--entrypoint", "python", self.image,
+            "/jwks/jwks_server.py", "serve", "/jwks/out", ALICE, BOBBY,
+        )
+        self.base = f"http://127.0.0.1:{self._published_port()}"
 
     def _published_port(self) -> str:
         out = self._run("port", self.container, "8080/tcp").stdout.strip()
@@ -260,8 +283,11 @@ class TwoTenantStack:
             if predicate():
                 return
             time.sleep(1)
+        raise RuntimeError(f"timed out waiting for {what}\n{self._logs()}")
+
+    def _logs(self) -> str:
         logs = self._run("logs", "--tail", "60", self.container, check=False)
-        raise RuntimeError(f"timed out waiting for {what}\n{logs.stdout}\n{logs.stderr}")
+        return f"{logs.stdout}\n{logs.stderr}"
 
     def _wait(self, path: str):
         def up():
@@ -279,6 +305,79 @@ class TwoTenantStack:
         shutil.rmtree(self.work, ignore_errors=True)
 
 
+class LocalTwoTenantStack(TwoTenantStack):
+    """The same two tenants where there is no container engine: the server, its JWKS
+    server and MinIO are processes (tests/local_instance.py). The published port and
+    the multi-tenant front door are still real; CI's run keeps the image and network."""
+
+    def __init__(self, instance: str):
+        super().__init__(instance)
+        self.data = str(self.work / "data")
+        self.fixture = str(_JWKS_SCRIPT.parent / "fixtures" / "test-data.sqlite")
+        self.log = self.work / "server.log"
+        self.minio_proc = None
+        self.procs: list = []
+
+    def _env(self, **extra) -> dict:
+        return local_instance.base_env(**extra)
+
+    def _create(self):
+        Path(self.data).mkdir()
+
+    def _start_minio(self):
+        self.minio_proc, endpoint = s3_minio.start_minio_process(self.work)
+        self.minio_port = int(endpoint.rsplit(":", 1)[1])
+        self.s3 = s3_minio.client(endpoint)
+        s3_minio.make_versioned_bucket(self.s3, self.bucket)
+
+    @property
+    def _s3_endpoint(self) -> str:
+        return f"http://127.0.0.1:{self.minio_port}"
+
+    def _mtg(self, *args):
+        env = self._env(MTGC_HOME=self.data, MTGC_MULTITENANT="1",
+                        **s3_minio.aws_env(self._s3_endpoint, self.bucket))
+        out = local_instance.run([*local_instance.MTG, *args], env)
+        return subprocess.CompletedProcess(args, 0, out)
+
+    def _python(self, script: str, *args: str) -> bytes:
+        out = subprocess.run(
+            [sys.executable, "-c", script, *args], env=self._env(),
+            capture_output=True, timeout=60,
+        )
+        assert out.returncode == 0, out.stderr
+        return out.stdout
+
+    def _write_value_history(self, db: str, shared: str):
+        self._python(container_script(db, shared))
+
+    def _serve(self):
+        http, https = local_instance.free_port(), local_instance.free_port()
+        env = self._env(**self._server_env(), MTGC_HTTP_PORT=str(http))
+        self.procs.append(local_instance.spawn(
+            [*local_instance.MTG, "crack-pack-server", "--port", str(https), "--https"], env, self.log))
+        self.procs.append(local_instance.spawn(
+            [sys.executable, str(self.work / "jwks_server.py"), "serve", str(self.work / "out"), ALICE, BOBBY],
+            self._env(JWKS_PORT=str(JWKS_PORT), JWKS_TOKEN_TTL=str(TOKEN_TTL_S)), self.work / "jwks.log"))
+        self.base = f"http://127.0.0.1:{http}"
+
+    def _logs(self) -> str:
+        return self.log.read_text(errors="replace")[-4000:]
+
+    @contextlib.contextmanager
+    def image_store_down(self):
+        local_instance.stop(self.minio_proc)
+        try:
+            yield
+        finally:
+            self.minio_proc, _ = s3_minio.start_minio_process(self.work, self.minio_port)
+
+    def stop(self):
+        for proc in (*self.procs, self.minio_proc):
+            if proc is not None:
+                local_instance.stop(proc)
+        shutil.rmtree(self.work, ignore_errors=True)
+
 
 def image_exists(instance: str) -> bool:
     return subprocess.run(
@@ -288,7 +387,8 @@ def image_exists(instance: str) -> bool:
 
 
 def start_stack(instance: str) -> TwoTenantStack:
-    return TwoTenantStack(instance).start()
+    cls = LocalTwoTenantStack if local_instance.active() else TwoTenantStack
+    return cls(instance).start()
 
 
 __all__ = ["ALICE", "BOBBY", "Tenant", "TwoTenantStack", "image_exists", "start_stack"]

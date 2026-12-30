@@ -10,9 +10,26 @@
 # browser. The venv is /opt/venv, outside /work, so the bind-mounted checkout stays
 # clean; UV_NO_SYNC keeps `uv run` from installing anything into it, and the bytecode is
 # compiled here so the first import in a run does not write the venv's .pyc files.
+# The integration and ui tiers run in it too, on tests/local_instance.py, so it also holds
+# the two binaries they start: the pinned MinIO (deploy/minio.image) and the kit's
+# mcp-conformance at the release flake.nix pins. deploy/test-image.sh passes both pins.
 # Base fully qualified, as Containerfile.deps is (sp-wnh855). It is the image the tiers
 # ran on before, so nothing else about the environment moves.
+ARG MINIO_IMAGE
+ARG KIT_VERSION
+
+FROM ${MINIO_IMAGE} AS minio
+
+# The toolchain dumpster-kit's rust-toolchain.toml names.
+FROM docker.io/library/rust:1.101.0-bookworm AS conformance
+ARG KIT_VERSION
+RUN cargo install --locked --git https://github.com/DeckDumpster/dumpster-kit \
+    --tag "v${KIT_VERSION}" --root /out --bin mcp-conformance dumpster-kit-mcp
+
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm
+
+COPY --from=minio /usr/bin/minio /usr/local/bin/minio
+COPY --from=conformance /out/bin/mcp-conformance /usr/local/bin/mcp-conformance
 
 LABEL cards.dumpster.mtgc.build=1
 
