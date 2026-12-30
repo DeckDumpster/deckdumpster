@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>Invite — deckdumpster</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* Page layout only, in tokens. */
+.invite { max-width: 420px; margin: 0 auto; padding: var(--space-4) var(--space-3) var(--space-6); display: grid; gap: var(--space-5); }
+.invite h1 { margin: 0 0 var(--space-1); font-size: var(--text-lg); line-height: var(--leading-tight); }
+.invite p { margin: 0; }
+.invite .field { width: 100%; }
+.invite .hint { margin-top: var(--space-1); font-size: var(--text-xs); }
+.box { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: var(--space-3); display: grid; gap: var(--space-2); }
+.tick { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: start; min-height: var(--tap); }
+.tick b { display: block; }
+.tick input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.choices { display: grid; gap: var(--space-2); }
+</style>
+</head>
+<body>
+<div class="site"></div>
+<main class="invite"></main>
+<script>
+const VIEW = /*INIT_DATA*/;
+// Someone without an account has no menu to open.
+if (!VIEW.account) document.querySelector('.site').dataset.bare = '';
+</script>
+<script src="/static/components.js"></script>
+<script>
+const main = document.querySelector('main');
+const who = VIEW.name || 'this person';
+
+function words(view) {
+  main.innerHTML = `<p id="words">${DD.esc(view.message)}</p>`;
+  if (view.state === 'signed_out') {
+    main.insertAdjacentHTML('beforeend', `<div class="choices"><a class="btn btn-primary"
+      href="/auth/login?return_to=${encodeURIComponent(location.pathname)}">Sign in</a></div>`);
+  }
+}
+
+function form() {
+  const Who = VIEW.name || 'This person';
+  const you = VIEW.your_name ? `your name, <b>${DD.esc(VIEW.your_name)}</b>,` : 'the name you pick';
+  const email = VIEW.email ? `, ${DD.esc(VIEW.email)}` : '';
+  main.innerHTML = `<div><h1>Ask to see ${DD.esc(who)}'s cards</h1>
+      <p class="muted">${DD.esc(Who)} decides. ${DD.esc(Who)} will see ${you} and the email you sign in with${email}.</p></div>
+    <form id="ask">
+      ${VIEW.your_name ? '' : `<div><label class="label" for="name">Your name</label>
+        <input class="field" id="name" placeholder="What friends call you" required autocomplete="off" autocapitalize="off" spellcheck="false">
+        <p class="muted hint">Friends see this. 2 to 20 letters, numbers, - or _.</p></div>`}
+    </form>
+    <label class="box tick"><input type="checkbox" id="share"><span><b>Let ${DD.esc(who)} see my cards too</b><span class="muted">Starts now. Turn it off any time in Friends.</span></span></label>
+    <div class="box">
+      <p><b>Friends see</b> each card's printing, finish, condition and language, how many you have, and how many are free or listed.</p>
+      <p><b>Friends never see</b> what you paid, notes, dates, orders, or where a card is kept.</p>
+    </div>
+    <div class="choices"><button class="btn btn-primary" form="ask">Ask ${DD.esc(who)}</button><a class="btn btn-ghost" href="/collection">Not now</a></div>`;
+  document.getElementById('ask').addEventListener('submit', ask);
+}
+
+async function send(method, url, body) {
+  const res = await fetch(url, {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+async function ask(e) {
+  e.preventDefault();
+  const button = main.querySelector('button[form=ask]');
+  button.disabled = true;
+  try {
+    const name = document.getElementById('name');
+    if (name) await send('PUT', '/api/name', { name: name.value.trim() });
+    words(await send('POST', '/api/friends/ask', {
+      token: location.pathname.split('/')[2],
+      share_back: document.getElementById('share').checked,
+    }));
+  } catch (error) {
+    button.disabled = false;
+    DD.toast(error.message);
+  }
+}
+
+if (VIEW.state === 'ask') form();
+else words(VIEW);
+</script>
+</body>
+</html>

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from starlette.responses import RedirectResponse
+from starlette.responses import HTMLResponse, RedirectResponse
 
-from mtg_collector.cli.page_routes import PageRoute, match_page_route
+from mtg_collector.access import multitenant_enabled, sharing_enabled
+from mtg_collector.cli.page_routes import INVITE_PATH, PageRoute, match_page_route
 from mtg_collector.http_cache import CACHE_DOCUMENT, CACHE_HASHED_ASSET
 from mtg_collector.native_reply import (
     Json,
@@ -19,7 +21,9 @@ from mtg_collector.native_reply import (
     tenant_opener,
 )
 from mtg_collector.routes.settings import get_settings
+from mtg_collector.services import friends
 from mtg_collector.static_assets import hasher_for
+from mtg_collector.tenancy.context import current_tenant, current_tenant_or_none
 
 #: Every method the last route takes; Starlette adds HEAD to a GET route.
 _METHODS = ["GET", "POST", "PUT", "DELETE"]
@@ -67,12 +71,57 @@ def _normalize_page_path(path: str) -> str:
     return path.rstrip("/") or "/"
 
 
+_STYLESHEET = re.compile(r'<link rel="stylesheet" href="/static/([^"]+)">')
+_SCRIPT = re.compile(r'<script src="/static/([^"]+)"></script>')
+
+
+def _invite_document(static_dir: Path, view: dict) -> str:
+    """invite.html with what the link reads written into it."""
+    html = (static_dir / "invite.html").read_text(encoding="utf-8")
+    # "<" escaped: an email or a name must not be able to end the script.
+    return html.replace("/*INIT_DATA*/", json.dumps(view).replace("<", "\\u003c"))
+
+
+def _self_contained(static_dir: Path, html: str) -> str:
+    """The page with its stylesheets and scripts inside it: /static is closed to
+    someone without an account."""
+    def inline(tag):
+        return lambda m: f"<{tag}>{(static_dir / m[1]).read_text(encoding='utf-8')}</{tag}>"
+
+    return _SCRIPT.sub(inline("script"), _STYLESHEET.sub(inline("style"), html))
+
+
+def refused_invite(static_dir: Path, token: str) -> HTMLResponse:
+    """The invite page for a sign-in that was refused, so has no session."""
+    view = {**friends.open_invite(token, None, signed_in=True), "account": False}
+    return HTMLResponse(_self_contained(static_dir, _invite_document(static_dir, view)),
+                        status_code=403, headers={"Cache-Control": "private, no-store"})
+
+
 def create_router(static_dir: Path, db_path: str) -> APIRouter:
     """The last route: a page, a static file, or a JSON 404. It takes every
     path, so it is included after all the others."""
     router = APIRouter()
     assets = hasher_for(static_dir)
     get_conn = tenant_opener(db_path)
+
+    def visitor(request: Request) -> bool:
+        """An invite link opened without an account: no tenant is bound."""
+        return (multitenant_enabled() and INVITE_PATH.fullmatch(request.scope["path"]) is not None
+                and current_tenant_or_none() is None)
+
+    def serve_invite(request: Request, path: str):
+        token = path.removeprefix("/invite/")
+        me = None if visitor(request) else request_tenant_id()
+        signed_in = me is not None or request.scope.get("mtgc.no_account", False)
+        view = {**friends.open_invite(token, me, signed_in), "account": me is not None}
+        if me is not None:
+            view["email"] = current_tenant().email
+        html = _invite_document(static_dir, view)
+        if me is None:
+            return send(request, _self_contained(static_dir, html).encode("utf-8"), _HTML,
+                        CACHE_DOCUMENT)
+        return send(request, assets.rewrite(html.encode("utf-8")), _HTML, CACHE_DOCUMENT)
 
     def first_login_redirect(path: str) -> str | None:
         """Where the first-login page sends a request for the page `path`, or None.
@@ -87,7 +136,11 @@ def create_router(static_dir: Path, db_path: str) -> APIRouter:
         shown = get_settings(get_conn).obj.get("first_login_shown") == "1"
         if welcome:
             return "/" if shown else None
-        return None if shown else "/welcome"
+        if shown:
+            return None
+        invite = INVITE_PATH.fullmatch(path)
+        # The page offers the way back to the invite it was reached from.
+        return f"/welcome?invite={invite[1]}" if invite and sharing_enabled() else "/welcome"
 
     def serve_static(request: Request, filename: str):
         """Serve one file out of the static directory (de-l23 for the digest).
@@ -128,10 +181,11 @@ def create_router(static_dir: Path, db_path: str) -> APIRouter:
         path = _normalize_page_path(raw_path(request))
         page = match_page_route(path)
         if page is not None:
-            elsewhere = first_login_redirect(path)
+            invite = page.template == "invite.html"
+            elsewhere = None if invite and visitor(request) else first_login_redirect(path)
             if elsewhere is not None:
                 return RedirectResponse(elsewhere, 302, headers={"Cache-Control": CACHE_DOCUMENT})
-            return serve_page(request, page)
+            return serve_invite(request, path) if invite else serve_page(request, page)
         if path.startswith("/static/"):
             return serve_static(request, path[len("/static/"):])
         return _not_found(request)

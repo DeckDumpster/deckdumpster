@@ -23,14 +23,15 @@ class NoTenantError(RuntimeError):
 
 
 class TenantId:
-    __slots__ = ("_value",)
+    __slots__ = ("_value", "_email")
 
-    def __init__(self, value: str, *, _mint: object = None):
+    def __init__(self, value: str, *, email: str | None = None, _mint: object = None):
         if _mint is not _MINT:
             raise TypeError("TenantId is minted by a tenant resolver, never constructed")
         if not value:
             raise ValueError("a tenant id cannot be empty")
         object.__setattr__(self, "_value", value)
+        object.__setattr__(self, "_email", email)
 
     def __setattr__(self, name, value):
         raise AttributeError("TenantId is immutable")
@@ -38,6 +39,11 @@ class TenantId:
     @property
     def value(self) -> str:
         return self._value
+
+    @property
+    def email(self) -> str | None:
+        """The address this request signed in with; None where it has none."""
+        return self._email
 
     def __eq__(self, other):
         return isinstance(other, TenantId) and other._value == self._value
@@ -193,7 +199,7 @@ class MultiTenantResolver:
                 f"`mtg tenant create {email or '<email>'}` for a new one, or "
                 f"`mtg tenant identity add <email or id> {email or '<email>'}` to share one"
             )
-        return TenantId(database_id, _mint=_MINT)
+        return TenantId(database_id, email=email, _mint=_MINT)
 
 
 def current_tenant() -> TenantId:
@@ -201,6 +207,11 @@ def current_tenant() -> TenantId:
     if tenant is None:
         raise NoTenantError("no tenant is bound: this runs only inside a resolved request")
     return tenant
+
+
+def current_tenant_or_none() -> TenantId | None:
+    """For the one page served to people with no tenant: the invite link."""
+    return _current.get()
 
 
 @contextlib.contextmanager

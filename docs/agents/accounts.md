@@ -40,6 +40,21 @@ frees it. In multi-tenant mode every page leads to `/welcome` until the account'
 `first_login_shown` setting is `1` (`routes/pages.py`); the page writes it once it is visible.
 Clear the setting to show the page once more. Single-tenant mode has neither page nor names.
 
+## Friends and sharing
+
+`MTGC_SHARING=1` (`access.sharing_enabled`, multi-tenant only) is the one switch for the
+whole site; unset, the friends pages, routes and tools refuse and no link to them shows.
+`services/friends.py` holds every rule, for `/api/friends`, `/api/invite` and the friends
+tools. `may_see(viewer, owner)` is the one answer to whether a person may see another's
+cards; anything that shows them asks it on each request. The rows are in
+`$MTGC_HOME/sharing.sqlite` (`db/sharing.py`): in no backup or replica, deleted by
+`deploy/restore.sh`, and cleared for an account by `detach`, `reattach` and `purge`.
+
+`/invite/<token>` is the one page open to someone not signed in or with no account
+(`PUBLIC_ROUTES`, GET only). No tenant is bound for them, so `routes/pages.py` writes its
+stylesheets and scripts into the document, `/static` being closed to them. A sign-in
+refused for its group, coming from an invite, is answered with the same page.
+
 ## Bring-your-own-key OCR
 
 In multi mode a tenant's photo ingest runs on **that tenant's** Anthropic key, from the

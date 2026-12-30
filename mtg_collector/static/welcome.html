@@ -34,7 +34,7 @@
     <p class="muted hint">Friends see this. 2 to 20 letters, numbers, - or _. You can change it in Settings.</p>
   </form>
   <div class="choices">
-    <button class="btn btn-primary" form="first" value="/collection">Go to my collection</button>
+    <button class="btn btn-primary" form="first" value="/collection" id="go">Go to my collection</button>
     <button class="btn btn-ghost" form="first" value="/import?k=list">Import a card list</button>
   </div>
 </main>
@@ -65,6 +65,19 @@ function markShown() {
 }
 document.addEventListener('visibilitychange', markShown);
 markShown();
+
+// Someone an invite link sent here goes back to it.
+async function cameFrom(token) {
+  const res = await fetch(`/api/invite/${encodeURIComponent(token)}`);
+  if (!res.ok) throw new Error(`/api/invite: ${res.status}`);
+  const { state, name } = await res.json();
+  if (state === 'broken') return;
+  const go = document.getElementById('go');
+  go.textContent = `Continue to ${name || 'this person'}'s invite`;
+  go.value = `/invite/${encodeURIComponent(token)}`;
+}
+const invite = new URLSearchParams(location.search).get('invite');
+if (invite) cameFrom(invite);
 
 document.getElementById('first').addEventListener('submit', async e => {
   e.preventDefault();

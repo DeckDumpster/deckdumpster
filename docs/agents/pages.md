@@ -112,6 +112,13 @@ Card images come from the Scryfall CDN via `printings.image_uri`. The `image_dis
 
 `/cubes/:id` serves `cube.html` with `cube.js`, built on the shared page and card parts: Compact (colour columns, the default), List and Grid, with Packs and History. The search box is the only filter (`is:missing|ordered|other|held|extra`, `c:`, words); a legend count writes its `is:` term. The jump strip of groups shows in every view (in Compact only while it is one column). Choosing the chosen sort again in ⇅ reverses it (`localStorage` `cubeDir`). A line under the completion bar puts every free copy to its best use (`planSwaps`: missing, then on order, then another printing), through the review sheet and one `swap`; the card modal has a row for each place in a line, with Release, and Assign or Swap in on each free copy that would better it. Every such write is a `swap`, and its toast's Undo is the same swap turned round. The button pressed in the modal turns a ring and its row dims (`.working`) until the cube has been read again; the toast comes as soon as the write is taken. A copy released since the page was opened has Put back on its row. Copies past a line's quantity are extra: its row reads 3/2 and "1 extra", the header counts them, and the bar does not; a card with no line is under "Not part of this cube". A line held only in another printing opens its card modal on that printing. The modal reads nothing of the card when it opens: the page's read (`cube_page` in `routes/cubes.py`) carries `printings`, `card_detail` and your `copies` of every printing a line shows or you have; the /mcp cube tools do not. The modal always changes the line's quantity and printing; on the list, editing is a mode, and in it a desktop's Compact is drawn as the List. `tests/test_cube_page.py` walks it.
 
+## Friends
+
+`/friends` is `friends.html` with `friends.js`; `/invite/:token` is `invite.html`
+(`accounts.md`, Friends and sharing). The header asks `/api/friends/status` and shows
+Friends, and its dot, only while the site shares. A switch is `.switch` with
+`role="switch"`; a waiting mark is `.dot`.
+
 ## Shared helpers
 
 `static/shared.js` holds `formatPrice`, `esc`, `parseJsonField` and `emptyState` (the one empty state,
