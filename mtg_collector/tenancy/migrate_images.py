@@ -107,10 +107,10 @@ def _md5(path: Path) -> str:
     return digest.hexdigest()
 
 
-def migrate(handle: str, *, extra_source=None, dry_run: bool = False,
+def migrate(name: str, *, extra_source=None, dry_run: bool = False,
             report: Callable[[str], None] = print) -> Summary:
     with closing(registry.open_registry(create=False)) as rconn:
-        tenant_id = registry.find_tenant(rconn, handle)["database_id"]
+        tenant_id = registry.find_tenant(rconn, name)["database_id"]
     extra = Path(extra_source) if extra_source else None
     db = paths.tenant_db_file(tenant_id)
     wanted, left = _gather(db)

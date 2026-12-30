@@ -1,4 +1,4 @@
-"""Tenant lifecycle: mtg tenant create|list|rename|detach|reattach|purge|adopt|migrate|set-key|check-keys|identity|machine|lake-key"""
+"""Tenant lifecycle: mtg tenant create|list|detach|reattach|purge|adopt|migrate|set-key|check-keys|identity|machine|lake-key"""
 
 import base64
 import os
@@ -13,50 +13,48 @@ from mtg_collector.lake import keys as lake_keys
 from mtg_collector.tenancy import keycrypt, paths
 
 
+def _account_argument(parser, **kwargs):
+    parser.add_argument("account", metavar="EMAIL_OR_ID", help="An invited email or database id", **kwargs)
+
+
 def register(subparsers):
     p = subparsers.add_parser("tenant", help="Manage tenants (multi-tenant mode)")
     sub = p.add_subparsers(dest="tenant_command", metavar="<subcommand>")
 
-    s = sub.add_parser("create", help="Create a tenant with an empty database")
-    s.add_argument("handle")
+    s = sub.add_parser("create", help="Create a tenant with an empty database, and invite an email to it")
+    s.add_argument("email")
     s.set_defaults(func=run_create)
 
     s = sub.add_parser("list", help="List tenants")
     s.set_defaults(func=run_list)
 
-    s = sub.add_parser("rename", help="Change an active tenant's handle")
-    s.add_argument("handle")
-    s.add_argument("new_handle")
-    s.set_defaults(func=run_rename)
-
     s = sub.add_parser("detach", help="Make a tenant unreachable; its files stay")
-    s.add_argument("handle")
+    _account_argument(s)
     s.set_defaults(func=run_detach)
 
     s = sub.add_parser("reattach", help="Bring a detached tenant back")
-    s.add_argument("handle")
-    s.add_argument("--as", dest="as_handle", help="Handle to come back under, if the old one is taken")
+    _account_argument(s)
     s.set_defaults(func=run_reattach)
 
     s = sub.add_parser("purge", help="Delete a detached tenant's files and key")
-    s.add_argument("handle")
-    s.add_argument("--confirm", required=True, metavar="HANDLE",
-                   help="Repeat the handle to confirm irreversible deletion")
+    _account_argument(s)
+    s.add_argument("--confirm", required=True, metavar="EMAIL_OR_ID",
+                   help="Repeat the email or id to confirm irreversible deletion")
     s.set_defaults(func=run_purge)
 
     s = sub.add_parser("adopt", help="Register a copy of an existing database as a tenant")
-    s.add_argument("handle")
+    s.add_argument("email")
     s.add_argument("source", help="Path to an existing collection.sqlite")
     s.set_defaults(func=run_adopt)
 
     s = sub.add_parser("migrate", help="Bring tenant databases to the current schema")
     g = s.add_mutually_exclusive_group(required=True)
-    g.add_argument("handle", nargs="?")
+    _account_argument(g, nargs="?")
     g.add_argument("--all", action="store_true", help="Every active tenant, each reported")
     s.set_defaults(func=run_migrate)
 
     s = sub.add_parser("legacy-migrate", help="Copy a pre-tenancy database onto a ULID tenant (source untouched)")
-    s.add_argument("handle")
+    s.add_argument("email")
     s.add_argument("source", help="Path to the legacy collection.sqlite")
     s.add_argument("--legacy-shared", help="The legacy split deployment's shared.sqlite, if it had one")
     s.add_argument("--check-space", action="store_true", help="Only check free space (run before stopping production)")
@@ -64,7 +62,6 @@ def register(subparsers):
 
     s = sub.add_parser("import-archive", help="Import an export-install archive as a new tenant, images included")
     s.add_argument("archive")
-    s.add_argument("--handle", required=True)
     s.add_argument("--email", required=True)
     s.add_argument("--dry-run", action="store_true", help="Rehearse against a scratch home; production untouched")
     s.set_defaults(func=run_import_archive)
@@ -76,17 +73,17 @@ def register(subparsers):
     s.set_defaults(func=run_reduce_archive)
 
     s = sub.add_parser("images-to-s3", help="Move a tenant's local images to S3, verified; reports what is missing")
-    s.add_argument("handle")
+    _account_argument(s)
     s.add_argument("--extra-source", metavar="DIR", help="Folder of files no layout on this host holds, matched by basename")
     s.add_argument("--dry-run", action="store_true", help="Print the same lines and write nothing")
     s.set_defaults(func=run_images_to_s3)
 
     s = sub.add_parser("legacy-rollback", help="Detach a migrated tenant so the legacy database serves again")
-    s.add_argument("handle")
+    _account_argument(s)
     s.set_defaults(func=run_legacy_rollback)
 
     s = sub.add_parser("set-key", help="Store a tenant's Anthropic API key (read from stdin)")
-    s.add_argument("handle")
+    _account_argument(s)
     s.set_defaults(func=run_set_key)
 
     s = sub.add_parser("check-keys",
@@ -99,11 +96,11 @@ def register(subparsers):
     ident = sub.add_parser("identity", help="Invite people to tenants by verified email")
     isub = ident.add_subparsers(dest="identity_command", metavar="<subcommand>")
     s = isub.add_parser("add", help="Invite an email; the first account to sign in with it keeps the tenant")
-    s.add_argument("handle")
+    _account_argument(s)
     s.add_argument("email")
     s.set_defaults(func=run_identity_add)
     s = isub.add_parser("list", help="List active invitations and who signs in with each")
-    s.add_argument("handle", nargs="?")
+    _account_argument(s, nargs="?")
     s.set_defaults(func=run_identity_list)
     s = isub.add_parser("remove", help="Withdraw an invitation, and the access of the account that claimed it")
     s.add_argument("email")
@@ -113,7 +110,7 @@ def register(subparsers):
     mach = sub.add_parser("machine", help="Bind a machine client to a tenant, for reads only")
     msub = mach.add_subparsers(dest="machine_command", metavar="<subcommand>")
     s = msub.add_parser("add", help="Bind a machine client id to a tenant")
-    s.add_argument("handle")
+    _account_argument(s)
     s.add_argument("client_id")
     s.set_defaults(func=run_machine_add)
     s = msub.add_parser("list", help="List active machine bindings")
@@ -151,7 +148,7 @@ def _guarded(fn):
         try:
             with _registry() as conn:
                 fn(conn, args)
-        except (registry.RegistryError, paths.InvalidHandle, keycrypt.MasterKeyError, crypto.LakeCryptoError, lake_keys.LakeKeyError) as exc:
+        except (registry.RegistryError, keycrypt.MasterKeyError, crypto.LakeCryptoError, lake_keys.LakeKeyError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             sys.exit(1)
     return run
@@ -167,7 +164,7 @@ class _registry:
         return False
 
 
-def _backfill(handle, database_id):
+def _backfill(database_id):
     """Put a new tenant's whole holdings in its outbox, as `mtg lake backfill` does.
     Does nothing if it is already recorded, so a rerun finishes what a failed run did not."""
     from mtg_collector.lake import shipper
@@ -181,15 +178,15 @@ def _backfill(handle, database_id):
                 shipper.backfill(tenant, state, database_id)
     except Exception as exc:
         raise registry.RegistryError(
-            f"{handle} ({database_id}) is registered but its holdings were not backfilled "
+            f"{database_id} is registered but its holdings were not backfilled "
             f"({type(exc).__name__}: {exc}); finish with: "
-            f"mtg tenant migrate {handle} && mtg lake backfill --tenant {database_id}") from exc
+            f"mtg tenant migrate {database_id} && mtg lake backfill --tenant {database_id}") from exc
 
 
 def _create(conn, args):
-    database_id = registry.create_tenant(conn, args.handle)
-    _backfill(args.handle, database_id)
-    print(f"created {args.handle} -> {database_id}")
+    database_id = registry.create_tenant(conn, args.email)
+    _backfill(database_id)
+    print(f"created {args.email.strip().lower()} -> {database_id}")
 
 
 def _list(conn, args):
@@ -202,43 +199,44 @@ def _list(conn, args):
     if not rows:
         print("no tenants")
         return
-    print(f"{'HANDLE':<34}{'DATABASE_ID':<28}{'STATE':<10}{'IDENTITIES':<11}KEY")
+    print(f"{'DATABASE_ID':<28}{'STATE':<10}{'KEY':<5}EMAILS")
     for r in rows:
-        print(f"{r['handle']:<34}{r['database_id']:<28}{registry.state(r):<10}"
-              f"{r['identities']:<11}{'yes' if r['has_key'] else 'no'}")
-
-
-def _rename(conn, args):
-    registry.rename_tenant(conn, args.handle, args.new_handle)
-    print(f"renamed {args.handle} -> {args.new_handle}")
+        print(f"{r['database_id']:<28}{registry.state(r):<10}"
+              f"{'yes' if r['has_key'] else 'no':<5}{r['emails'] or ''}".rstrip())
 
 
 def _detach(conn, args):
-    database_id = registry.detach_tenant(conn, args.handle)
-    print(f"detached {args.handle} ({database_id}); files kept")
+    database_id = registry.detach_tenant(conn, args.account)
+    print(f"detached {args.account} ({database_id}); files kept")
 
 
 def _reattach(conn, args):
-    database_id = registry.reattach_tenant(conn, args.handle, as_handle=args.as_handle)
-    print(f"reattached {args.as_handle or args.handle} ({database_id})")
+    database_id = registry.reattach_tenant(conn, args.account)
+    print(f"reattached {args.account} ({database_id})")
 
 
 def _purge(conn, args):
-    if args.confirm != args.handle:
-        raise registry.RegistryError("--confirm must repeat the handle exactly")
+    if args.confirm != args.account:
+        raise registry.RegistryError("--confirm must repeat the email or id exactly")
     uri = os.environ.get("MTGC_LAKE_TENANT_URI")
     if not uri:
         # No zone is configured, so there is no partition to prove empty.
-        database_id = registry.purge_tenant(conn, args.handle)
-        print(f"purged {args.handle} ({database_id}); no tenant zone configured")
+        database_id = registry.purge_tenant(conn, args.account)
+        print(f"purged {args.account} ({database_id}); no tenant zone configured")
         return
     from mtg_collector.lake import erase, shipper
 
-    database_id = registry.find_detached(conn, args.handle)["database_id"]
-    retry = f"mtg-erase {args.handle} --confirm {args.handle}"
+    row = registry.find_unpurged(conn, args.account)
+    if row is None:
+        raise registry.RegistryError(f"no detached account {args.account!r}")
+    if registry.state(row) == "active":
+        raise registry.RegistryError(f"account {args.account!r} is active; detach it before purging")
+    database_id = row["database_id"]
+    # By id: once this one is purged, the email may name another account.
+    retry = f"mtg-erase {database_id} --confirm {database_id}"
     try:
         with closing(shipper.open_state()) as state:
-            code = erase.erase(conn, state, shipper.Zone(uri), args.handle)
+            code = erase.erase(conn, state, shipper.Zone(uri), database_id)
     except shipper.ZoneError as exc:
         raise registry.RegistryError(
             f"the tenant zone could not be reached ({exc}); nothing was purged. Finish with: {retry}")
@@ -248,29 +246,29 @@ def _purge(conn, args):
             f"Finish with: {retry}")
     if code != erase.EXIT_OK:
         raise registry.RegistryError(
-            f"the zone is empty but detach or purge of {args.handle} did not finish. Finish with: {retry}")
-    print(f"purged {args.handle} ({database_id})")
+            f"the zone is empty but detach or purge of {database_id} did not finish. Finish with: {retry}")
+    print(f"purged {args.account} ({database_id})")
 
 
 def _adopt(conn, args):
-    database_id = registry.adopt_database(conn, args.handle, args.source)
-    _backfill(args.handle, database_id)
-    print(f"adopted {args.source} as {args.handle} -> {database_id}")
+    database_id = registry.adopt_database(conn, args.source, email=args.email)
+    _backfill(database_id)
+    print(f"adopted {args.source} as {args.email.strip().lower()} -> {database_id}")
 
 
 def _migrate(conn, args):
     if args.all:
         targets = [r for r in registry.list_tenants(conn) if registry.state(r) == "active"]
     else:
-        targets = [registry.find_tenant(conn, args.handle)]
+        targets = [registry.find_tenant(conn, args.account)]
     failed = 0
     for r in targets:
         try:
             before, after = registry.migrate_tenant(r["database_id"])
-            print(f"{r['handle']} ({r['database_id']}): schema {before} -> {after}")
+            print(f"{r['database_id']}: schema {before} -> {after}")
         except Exception as exc:
             failed += 1
-            print(f"{r['handle']} ({r['database_id']}): FAILED: {exc}", file=sys.stderr)
+            print(f"{r['database_id']}: FAILED: {exc}", file=sys.stderr)
     if not targets:
         print("no active tenants")
     if failed:
@@ -280,7 +278,7 @@ def _migrate(conn, args):
 def _images_to_s3(conn, args):
     from mtg_collector.tenancy import migrate_images
 
-    migrate_images.migrate(args.handle, extra_source=args.extra_source, dry_run=args.dry_run,
+    migrate_images.migrate(args.account, extra_source=args.extra_source, dry_run=args.dry_run,
                            report=lambda line: print(line, flush=True))
 
 
@@ -292,23 +290,23 @@ def _legacy_migrate(conn, args):
         print(f"enough free space for {args.source} ({upgrade.required_bytes(args.source, args.legacy_shared) / upgrade.GIB:.1f} G needed)")
         return
     database_id, outcome = upgrade.migrate_legacy(
-        conn, args.handle, args.source, legacy_shared=args.legacy_shared,
+        conn, args.email, args.source, legacy_shared=args.legacy_shared,
         report=lambda line: print(f"  {line}", flush=True),
     )
-    _backfill(args.handle, database_id)
-    print(f"{outcome}: {args.handle} -> {database_id}; {args.source} was not modified")
+    _backfill(database_id)
+    print(f"{outcome}: {args.email.strip().lower()} -> {database_id}; {args.source} was not modified")
 
 
 def _import_archive(conn, args):
     from mtg_collector.tenancy import archive
 
     database_id = archive.import_archive(
-        args.archive, args.handle, args.email, dry_run=args.dry_run,
+        args.archive, args.email, dry_run=args.dry_run,
         report=lambda line: print(f"  {line}", flush=True),
     )
     if not args.dry_run:
-        _backfill(args.handle, database_id)
-    print(f"{'dry run ok (nothing kept)' if args.dry_run else 'imported'}: {args.handle} -> {database_id}")
+        _backfill(database_id)
+    print(f"{'dry run ok (nothing kept)' if args.dry_run else 'imported'}: {args.email.strip().lower()} -> {database_id}")
 
 
 def run_reduce_archive(args):
@@ -327,16 +325,16 @@ def run_reduce_archive(args):
 def _legacy_rollback(conn, args):
     from mtg_collector.tenancy import upgrade
 
-    database_id, outcome = upgrade.rollback_legacy(conn, args.handle)
-    print(f"{outcome}: {args.handle} ({database_id}); files kept, legacy database serves again")
+    database_id, outcome = upgrade.rollback_legacy(conn, args.account)
+    print(f"{outcome}: {args.account} ({database_id}); files kept, legacy database serves again")
 
 
 def _set_key(conn, args):
     secret = sys.stdin.read().strip()
     if not secret:
         raise registry.RegistryError("no key on stdin")
-    registry.set_tenant_key(conn, args.handle, secret)
-    print(f"stored key for {args.handle}")
+    registry.set_tenant_key(conn, args.account, secret)
+    print(f"stored key for {args.account}")
 
 
 def run_check_keys(args):
@@ -361,21 +359,21 @@ def run_check_keys(args):
                 registry.get_tenant_key(conn, r["database_id"])
             except keycrypt.MasterKeyError as exc:
                 failed += 1
-                print(f"key for {r['handle']} does not decrypt: {exc}", file=sys.stderr)
+                print(f"key for {r['database_id']} does not decrypt: {exc}", file=sys.stderr)
     if failed:
         sys.exit(1)
     print(f"master key loads; {checked} stored tenant key(s) decrypt")
 
 
 def _identity_add(conn, args):
-    registry.add_identity(conn, args.handle, args.email)
-    print(f"bound {args.email.strip().lower()} -> {args.handle}")
+    registry.add_identity(conn, args.account, args.email)
+    print(f"bound {args.email.strip().lower()} -> {args.account}")
 
 
 def _identity_list(conn, args):
-    for r in registry.list_identities(conn, args.handle):
+    for r in registry.list_identities(conn, args.account):
         account = f"signs in as {r['account_email']}" if r["claimed"] else "not signed in yet"
-        print(f"{r['email']:<40}{r['handle']:<34}{r['database_id']}  {account}")
+        print(f"{r['email']:<40}{r['database_id']}  {account}")
 
 
 def _identity_remove(conn, args):
@@ -384,13 +382,13 @@ def _identity_remove(conn, args):
 
 
 def _machine_add(conn, args):
-    registry.add_machine_binding(conn, args.handle, args.client_id)
-    print(f"bound machine client {args.client_id} -> {args.handle} (reads only)")
+    registry.add_machine_binding(conn, args.account, args.client_id)
+    print(f"bound machine client {args.client_id} -> {args.account} (reads only)")
 
 
 def _machine_list(conn, args):
     for r in registry.list_machine_bindings(conn):
-        print(f"{r['client_id']:<40}{r['handle']:<34}{r['database_id']}")
+        print(f"{r['client_id']:<40}{r['database_id']}")
 
 
 def _machine_remove(conn, args):
@@ -449,7 +447,6 @@ def _lake_status(conn, args):
 
 run_create = _guarded(_create)
 run_list = _guarded(_list)
-run_rename = _guarded(_rename)
 run_detach = _guarded(_detach)
 run_reattach = _guarded(_reattach)
 run_purge = _guarded(_purge)

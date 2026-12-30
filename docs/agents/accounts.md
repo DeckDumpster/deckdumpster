@@ -2,22 +2,27 @@
 
 ## Tenants (registry and `mtg tenant`)
 
-`$MTGC_HOME/registry.sqlite` (`db/registry.py`) is the control plane: `user` (handle ->
-opaque ULID `database_id`, `retired_at`, `purged_at`), `user_identity` (invited email, and the account that claimed it -> database_id),
-`tenant_key` (encrypted). Rules are schema CHECKs and partial unique indexes (one active
-handle; one active tenant per email and per account; purge only after detach), not just function checks.
-`mtg_collector/tenancy/paths.py` is the **only** constructor of tenant paths and takes a
-database_id, never a handle; it refuses lowercase or malformed ULIDs. A re-created handle
-gets a new ULID, so it can never reach the old files or replica. `mtg tenant
-create|list|rename|detach|reattach|purge|adopt|migrate|set-key|identity` is the lifecycle;
-`migrate` needs a handle or `--all` and reports every tenant. Keys are read from stdin and
+`$MTGC_HOME/registry.sqlite` (`db/registry.py`) is the control plane: `user` (opaque ULID
+`database_id`, `retired_at`, `purged_at`), `user_identity` (invited email, and the account that
+claimed it -> database_id), `tenant_key` (encrypted). Rules are schema CHECKs and partial unique
+indexes (one active account per email and per OIDC account; purge only after detach), not just
+function checks. `user.handle` is a column nothing reads, filled from the database_id so that
+an older build can be put back. `mtg_collector/tenancy/paths.py` is the **only** constructor of tenant paths and
+takes a database_id, never an email; it refuses lowercase or malformed ULIDs.
+`mtg tenant create <email>` makes an account and invites the address; `adopt`, `legacy-migrate` and
+`import-archive` do the same for a database they bring in. Every other command names an account by
+its database_id or an invited email (`registry.accounts_named`); a detached or purged account keeps
+answering to the emails it was detached with, and `purge` and `mtg-erase` refuse an email that fits
+more than one unpurged account. `mtg tenant
+create|list|detach|reattach|purge|adopt|migrate|set-key|identity` is the lifecycle;
+`migrate` needs an email or id, or `--all`, and reports every tenant. Keys are read from stdin and
 encrypted under `MTGC_MASTER_KEY` / `MTGC_MASTER_KEY_FILE` (`tenancy/keycrypt.py`, stdlib
 only), bound to the database_id. Serving is opt-in: `MTGC_MULTITENANT=1` (which needs
 `MTGC_HTTP_PORT`, the loopback origin behind Cloudflare Access) resolves each request's verified
 identity to a tenant through the registry (401 bad/absent JWT, 403 unbound, no tenant is
 created on lookup). Unset, the one configured tenant serves everything, as before.
 
-**The account decides, not its email.** `mtg tenant identity add <handle> <email>` is an
+**The account decides, not its email.** `mtg tenant identity add <email or id> <email>` is an
 invitation. The first Pocket ID account to arrive with that email claims it
 (`registry.resolve_account`), and from then on its `(issuer, sub)` opens the tenant, so people
 may change their email in Pocket ID freely. An email never opens a claimed invitation, and an

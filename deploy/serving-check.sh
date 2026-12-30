@@ -20,8 +20,8 @@ if ! mtgc_origin_alive "$INSTANCE"; then
     echo "serving-check: ${INSTANCE} FAILED" >&2
     exit 1
 fi
-# Asked inside the running container: its environment and its registry, and no tenant
-# handle goes over HTTP. A published 8080 also covers a single-tenant tunnel origin;
+# Asked inside the running container: its environment and its registry, and nothing about
+# a tenant goes over HTTP. A published 8080 also covers a single-tenant tunnel origin;
 # the command answers for the app's own mode.
 if [ "$ORIGIN_MODE" = multitenant ]; then
     rc=0

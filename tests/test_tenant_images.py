@@ -97,9 +97,9 @@ def test_recovery_single_mode_is_the_one_db(home):
 def test_recovery_multi_mode_loops_active_tenants_only(home, monkeypatch):
     monkeypatch.setenv("MTGC_MULTITENANT", "1")
     conn = registry.open_registry()
-    a = registry.create_tenant(conn, "alice")
-    b = registry.create_tenant(conn, "bobby")
-    registry.detach_tenant(conn, "bobby")
+    a = registry.create_tenant(conn, "alice@x.org")
+    b = registry.create_tenant(conn, "bobby@x.org")
+    registry.detach_tenant(conn, "bobby@x.org")
     conn.close()
     assert images.recovery_targets("/x/db.sqlite") == [(a, str(paths.tenant_db_file(a)))]
     assert b not in [t for t, _ in images.recovery_targets("/x/db.sqlite")]

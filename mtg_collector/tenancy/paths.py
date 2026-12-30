@@ -1,10 +1,9 @@
 """The only constructor of tenant paths.
 
 Everything under $MTGC_HOME that belongs to one tenant is named by its
-database_id — an opaque, uppercase ULID — and never by its handle. A handle is
-a label that can be renamed, retired and later given to somebody else; a path
-built from one would let a re-created name reach the old account's data and
-backups. So no function here accepts a handle, and every one that takes an id
+database_id — an opaque, uppercase ULID — and never by an email. An invitation
+can be withdrawn and later given to another account; a path built from one would
+let it reach the old account's data and backups. So every function here takes an id and
 validates it first, which also closes `../` and case-folding tricks.
 """
 
@@ -19,7 +18,6 @@ from mtg_collector.utils import get_mtgc_home
 # Crockford base32, no I L O U. A ULID's first character is at most 7 (48-bit time).
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _ULID_RE = re.compile(r"[0-7][0-9A-HJKMNP-TV-Z]{25}")
-_HANDLE_RE = re.compile(r"[a-z][a-z0-9-]{1,30}[a-z0-9]")
 
 REGISTRY_FILE = "registry.sqlite"
 SHARED_FILE = "shared.sqlite"
@@ -28,10 +26,6 @@ TENANT_FILES_DIR = "tenant-files"
 
 
 class InvalidDatabaseId(ValueError):
-    pass
-
-
-class InvalidHandle(ValueError):
     pass
 
 
@@ -50,16 +44,6 @@ def validate_database_id(database_id: str) -> str:
     if not isinstance(database_id, str) or not _ULID_RE.fullmatch(database_id):
         raise InvalidDatabaseId(f"not an uppercase ULID: {database_id!r}")
     return database_id
-
-
-def validate_handle(handle: str) -> str:
-    """Return `handle` unchanged, or raise: 3-32 chars of a-z, 0-9, '-'; starts with a letter."""
-    if not isinstance(handle, str) or not _HANDLE_RE.fullmatch(handle):
-        raise InvalidHandle(
-            f"invalid handle {handle!r}: 3-32 characters of a-z, 0-9 and '-', "
-            "starting with a letter and not ending with '-'"
-        )
-    return handle
 
 
 def home() -> Path:

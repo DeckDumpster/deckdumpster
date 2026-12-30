@@ -77,7 +77,7 @@ def test_the_whole_upgrade_path(legacy, reg):
     served = upgrade.collection_digest(legacy)
 
     # split + adopt + migrate onto a ULID
-    dbid, outcome = upgrade.migrate_legacy(reg, "ryan", legacy)
+    dbid, outcome = upgrade.migrate_legacy(reg, "ryan@x.org", legacy)
     assert outcome == "created"
     paths.validate_database_id(dbid)
     assert _served_tenant(dbid) == served
@@ -88,19 +88,19 @@ def test_the_whole_upgrade_path(legacy, reg):
     assert "collection" in names and "printings" not in names and "cards_fts" not in names
 
     # idempotent
-    assert upgrade.migrate_legacy(reg, "ryan", legacy) == (dbid, "already")
+    assert upgrade.migrate_legacy(reg, "ryan@x.org", legacy) == (dbid, "already")
     shared_sha = _sha(paths.shared_file())
 
     # rollback: unreachable, legacy untouched, serving the same
-    assert upgrade.rollback_legacy(reg, "ryan") == (dbid, "detached")
-    assert upgrade.rollback_legacy(reg, "ryan") == (dbid, "already")
+    assert upgrade.rollback_legacy(reg, "ryan@x.org") == (dbid, "detached")
+    assert upgrade.rollback_legacy(reg, "ryan@x.org") == (dbid, "already")
     with pytest.raises(RegistryError):
-        registry.find_tenant(reg, "ryan")
+        registry.find_tenant(reg, "ryan@x.org")
     assert upgrade.collection_digest(legacy) == served
     assert _sha(legacy) == before_bytes
 
     # again: a fresh ULID, same served collection, the shared catalogue not rewritten
-    dbid2, outcome = upgrade.migrate_legacy(reg, "ryan", legacy)
+    dbid2, outcome = upgrade.migrate_legacy(reg, "ryan@x.org", legacy)
     assert outcome == "created" and dbid2 != dbid
     assert _served_tenant(dbid2) == served
     assert _sha(paths.shared_file()) == shared_sha
@@ -119,7 +119,7 @@ def test_split_deployment_uses_its_legacy_shared(home, reg):
     c.executescript("DELETE FROM printings; DELETE FROM cards; DELETE FROM sets;")
     c.commit(); c.close()
     served = upgrade.collection_digest(legacy, shared)
-    dbid, _ = upgrade.migrate_legacy(reg, "ryan", legacy, legacy_shared=shared)
+    dbid, _ = upgrade.migrate_legacy(reg, "ryan@x.org", legacy, legacy_shared=shared)
     assert _served_tenant(dbid) == served
 
 
@@ -130,7 +130,7 @@ def test_pruned_source_without_a_catalogue_is_refused(home, reg):
     c.executescript("DELETE FROM printings; DELETE FROM cards; DELETE FROM sets;")
     c.commit(); c.close()
     with pytest.raises(RegistryError, match="no catalogue"):
-        upgrade.migrate_legacy(reg, "ryan", legacy)
+        upgrade.migrate_legacy(reg, "ryan@x.org", legacy)
     assert not [r for r in registry.list_tenants(reg)]
 
 
@@ -138,7 +138,7 @@ def test_too_little_free_space_is_refused_before_anything_is_written(legacy, reg
     real = shutil.disk_usage
     monkeypatch.setattr(upgrade.shutil, "disk_usage", lambda p: real(p)._replace(free=1024))
     with pytest.raises(RegistryError, match=r"needs \d+\.\d G, has 0\.0 G free on"):
-        upgrade.migrate_legacy(reg, "ryan", legacy)
+        upgrade.migrate_legacy(reg, "ryan@x.org", legacy)
     assert not [r for r in registry.list_tenants(reg)]
     assert not paths.shared_file().exists()
 
@@ -148,7 +148,7 @@ def test_busy_source_is_refused_and_nothing_is_created(legacy, reg):
     holder.execute("BEGIN IMMEDIATE")
     try:
         with pytest.raises(upgrade.BusyError):
-            upgrade.migrate_legacy(reg, "ryan", legacy)
+            upgrade.migrate_legacy(reg, "ryan@x.org", legacy)
     finally:
         holder.execute("ROLLBACK"); holder.close()
     assert registry.list_tenants(reg) == []
@@ -156,15 +156,15 @@ def test_busy_source_is_refused_and_nothing_is_created(legacy, reg):
 
 
 def test_busy_tenant_refuses_rollback(legacy, reg):
-    dbid, _ = upgrade.migrate_legacy(reg, "ryan", legacy)
+    dbid, _ = upgrade.migrate_legacy(reg, "ryan@x.org", legacy)
     holder = sqlite3.connect(paths.tenant_db_file(dbid), timeout=0)
     holder.execute("BEGIN IMMEDIATE")
     try:
         with pytest.raises(upgrade.BusyError):
-            upgrade.rollback_legacy(reg, "ryan")
+            upgrade.rollback_legacy(reg, "ryan@x.org")
     finally:
         holder.execute("ROLLBACK"); holder.close()
-    registry.find_tenant(reg, "ryan")
+    registry.find_tenant(reg, "ryan@x.org")
 
 
 def test_a_failed_verification_leaves_no_reachable_tenant(legacy, reg, monkeypatch):
@@ -172,9 +172,9 @@ def test_a_failed_verification_leaves_no_reachable_tenant(legacy, reg, monkeypat
     calls = []
     monkeypatch.setattr(upgrade, "collection_digest", lambda *a, **k: (calls.append(1), real(*a, **k) + ("x" if len(calls) > 1 else ""))[1])
     with pytest.raises(RegistryError, match="differs"):
-        upgrade.migrate_legacy(reg, "ryan", legacy)
+        upgrade.migrate_legacy(reg, "ryan@x.org", legacy)
     with pytest.raises(RegistryError):
-        registry.find_tenant(reg, "ryan")
+        registry.find_tenant(reg, "ryan@x.org")
     (row,) = registry.list_tenants(reg)
     assert registry.state(row) == "purged" and not paths.tenant_db_file(row["database_id"]).exists()
 
@@ -203,9 +203,9 @@ def test_cli_roundtrip(legacy, home):
     env = {**__import__("os").environ, "MTGC_HOME": str(home), "MTGC_MASTER_KEY": keycrypt.generate_master_key()}
     def run(*a):
         return subprocess.run([sys.executable, "-m", "mtg_collector", "tenant", *a], env=env, capture_output=True, text=True, timeout=120)
-    r = run("legacy-migrate", "ryan", legacy); assert r.returncode == 0, r.stderr
+    r = run("legacy-migrate", "ryan@x.org", legacy); assert r.returncode == 0, r.stderr
     assert "created" in r.stdout
-    r = run("legacy-rollback", "ryan"); assert r.returncode == 0, r.stderr
+    r = run("legacy-rollback", "ryan@x.org"); assert r.returncode == 0, r.stderr
 
 
 # --- Real-data drift (sp-63y52k) --------------------------------------------
@@ -261,7 +261,7 @@ def test_prod_column_order_drift_copies_by_name(legacy, reg):
     before_bytes = _sha(legacy)
     served = upgrade.collection_digest(legacy)
 
-    dbid, outcome = upgrade.migrate_legacy(reg, "ryan", legacy)
+    dbid, outcome = upgrade.migrate_legacy(reg, "ryan@x.org", legacy)
     assert outcome == "created"
     assert _served_tenant(dbid) == served
     assert _sha(legacy) == before_bytes
@@ -277,7 +277,7 @@ def test_every_shared_table_round_trips_with_counts(legacy, reg):
     from mtg_collector.db.schema import SHARED_TABLES
     _with_legacy_sets_order(legacy)
     lines = []
-    upgrade.migrate_legacy(reg, "ryan", legacy, report=lines.append)
+    upgrade.migrate_legacy(reg, "ryan@x.org", legacy, report=lines.append)
     for t in SHARED_TABLES:
         assert _rows(paths.shared_file(), t) == _rows(legacy, t), t
         assert any(line.split()[0] == t for line in lines), t
@@ -297,7 +297,7 @@ def test_a_null_in_a_not_null_column_with_a_default_takes_the_default(legacy, re
     c.execute("DROP TABLE sets_fresh")
     c.commit(); c.close()
     lines = []
-    upgrade.migrate_legacy(reg, "ryan", legacy, report=lines.append)
+    upgrade.migrate_legacy(reg, "ryan@x.org", legacy, report=lines.append)
     s = sqlite3.connect(paths.shared_file())
     assert s.execute("SELECT COUNT(*) FROM sets WHERE digital = 0").fetchone()[0] == 1
     s.close()
@@ -307,7 +307,7 @@ def test_a_null_in_a_not_null_column_with_a_default_takes_the_default(legacy, re
 def test_an_empty_shared_file_is_treated_as_absent(legacy, reg):
     # Prod's volume carried a 0-byte shared.sqlite from an earlier experiment.
     paths.shared_file().write_bytes(b"")
-    dbid, _ = upgrade.migrate_legacy(reg, "ryan", legacy)
+    dbid, _ = upgrade.migrate_legacy(reg, "ryan@x.org", legacy)
     assert upgrade._count(str(paths.shared_file()), "printings") == 3
     assert _served_tenant(dbid) == upgrade.collection_digest(legacy)
 
@@ -317,7 +317,7 @@ def test_a_non_catalogue_shared_file_is_refused(legacy, reg):
     c.execute("CREATE TABLE something_else (x)"); c.commit(); c.close()
     before = _sha(paths.shared_file())
     with pytest.raises(RegistryError, match="holds no catalogue"):
-        upgrade.migrate_legacy(reg, "ryan", legacy)
+        upgrade.migrate_legacy(reg, "ryan@x.org", legacy)
     assert _sha(paths.shared_file()) == before
     assert registry.list_tenants(reg) == []
 
@@ -327,7 +327,7 @@ def test_a_pruned_source_migrates_against_an_existing_shared_catalogue(legacy, h
     pruned = str(home / "pruned.sqlite")
     shutil.copy(legacy, pruned)
     upgrade._prune_catalogue(pruned)
-    dbid, outcome = upgrade.migrate_legacy(reg, "alice", pruned)
+    dbid, outcome = upgrade.migrate_legacy(reg, "alice@x.org", pruned)
     assert outcome == "created"
     assert upgrade.collection_digest(str(paths.tenant_db_file(dbid)), str(home / "shared.sqlite")) \
         == upgrade.collection_digest(legacy)
