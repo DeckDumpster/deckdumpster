@@ -32,10 +32,12 @@ from mtg_collector.http_cache import CACHE_HASHED_ASSET, CACHE_IMAGE_REDIRECT
 from mtg_collector.mcp_auth import McpAuth
 from mtg_collector.mcp_server import McpEndpoint
 from mtg_collector.oidc import OidcMiddleware
+from mtg_collector.routes import batches as batches_routes
 from mtg_collector.routes import collection as collection_routes
 from mtg_collector.routes import cubes as cubes_routes
 from mtg_collector.routes import deck_builder as deck_builder_routes
 from mtg_collector.routes import decks as decks_routes
+from mtg_collector.routes import ingest as ingest_routes
 from mtg_collector.routes import jumpstart as jumpstart_routes
 from mtg_collector.routes import precons as precons_routes
 from mtg_collector.tenancy import Forbidden, SingleTenantResolver, bind
@@ -295,10 +297,12 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     app.add_route("/health", _health, methods=["GET"], include_in_schema=False)
     # Native families first; Starlette matches in registration order, so
     # anything they do not claim falls through to the adapter below.
+    app.include_router(batches_routes.create_router(db_path))
     app.include_router(collection_routes.create_router(db_path))
     app.include_router(cubes_routes.create_router(db_path))
     app.include_router(deck_builder_routes.create_router(db_path))
     app.include_router(decks_routes.create_router(db_path))
+    app.include_router(ingest_routes.create_router(db_path))
     app.include_router(jumpstart_routes.create_router(db_path))
     app.include_router(precons_routes.create_router(db_path))
     app.add_route("/mcp", mcp, methods=["GET", "POST", "DELETE"], include_in_schema=False)

@@ -25,7 +25,7 @@ def register(subparsers):
 
 def run(args):
     """Reset stuck or specific images back to READY_FOR_OCR."""
-    from mtg_collector.cli.crack_pack_server import _reset_ingest_image
+    from mtg_collector.services.photo_ingest import _reset_ingest_image
     from mtg_collector.utils import now_iso
 
     conn = get_connection(args.db_path)
