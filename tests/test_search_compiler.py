@@ -436,6 +436,24 @@ class TestCollectionKeywords:
         assert "NOT" in c.where_sql
         assert "_wl.id IS NOT NULL" in c.where_sql
 
+    def test_is_owned_is_a_copy_in_hand_or_in_the_mail(self):
+        c = _compile("is:owned")
+        assert "c.status" in c.where_sql
+        assert not c.include_unowned and not c.about_cards
+
+    @pytest.mark.parametrize("query", [
+        "bolt", "t:goblin or s:lea", "price>=1", "is:wanted", "-t:creature order:added",
+    ])
+    def test_a_search_about_cards(self, query):
+        assert _compile(query).about_cards
+
+    @pytest.mark.parametrize("query", [
+        "deck:*", "deck!=*", "-binder:x", "box:*", "cube:*", "added:today", "is:unassigned",
+        "is:decked", "is:bindered", "is:cubed", "t:goblin or deck:x", "order:name direction:desc",
+    ])
+    def test_a_search_about_copies_or_naming_nothing(self, query):
+        assert not _compile(query).about_cards
+
     def test_is_unowned(self):
         c = _compile("is:unowned")
         assert c.include_unowned

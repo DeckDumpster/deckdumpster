@@ -40,7 +40,8 @@ def _search_description() -> str:
     lines = [
         "Search the caller's card collection with Scryfall-style query syntax. Bare words "
         "search the card name. Without status:, only owned and ordered cards match; "
-        "is:unowned also searches cards not in the collection.",
+        "is:unowned also searches cards not in the collection; is:owned keeps to owned and "
+        "ordered ones.",
         "",
         f"Operators: {' '.join(operators)}",
         "",
