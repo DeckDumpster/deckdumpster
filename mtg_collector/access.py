@@ -32,6 +32,7 @@ ENV_TEAM_DOMAIN = "MTGC_ACCESS_TEAM_DOMAIN"
 ENV_AUD = "MTGC_ACCESS_AUD"
 ENV_JWKS_URL = "MTGC_ACCESS_JWKS_URL"
 ENV_MULTITENANT = "MTGC_MULTITENANT"
+ENV_SHARING = "MTGC_SHARING"
 _ENV_ALL = (ENV_TEAM_DOMAIN, ENV_AUD, ENV_JWKS_URL)
 
 HEADER = "cf-access-jwt-assertion"
@@ -65,6 +66,13 @@ class AccessConfig:
 def multitenant_enabled(environ=None) -> bool:
     raw = (environ if environ is not None else os.environ).get(ENV_MULTITENANT, "")
     return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def sharing_enabled(environ=None) -> bool:
+    """The one switch for friends, for the whole site. Unset is off. A site
+    without accounts has nobody to share with."""
+    raw = (environ if environ is not None else os.environ).get(ENV_SHARING, "")
+    return raw.strip().lower() in ("1", "true", "yes", "on") and multitenant_enabled(environ)
 
 
 def load_config(environ=None) -> AccessConfig | None:

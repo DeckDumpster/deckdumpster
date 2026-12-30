@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
+<title>Friends — deckdumpster</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<style>
+/* Page layout only, in tokens. */
+.friends { max-width: 520px; margin: 0 auto; padding: var(--space-3) var(--space-3) var(--space-6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+.friends p { margin: 0; }
+.friends .tabs { margin: 0 calc(-1 * var(--space-3)); padding: 0 var(--space-3); }
+.friends section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.friends h2 { margin: 0; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); }
+.friends .field { width: 100%; }
+.small { font-size: var(--text-xs); }
+.people { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.person { display: flex; align-items: center; gap: var(--space-2); min-height: 52px; padding: var(--space-1) var(--space-3); }
+.person + .person { border-top: 1px solid var(--border); }
+.person .who { flex: 1; min-width: 0; }
+.person .who b, .person .who span, .person .who button { display: block; }
+.person .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.askthem { border: 0; padding: 0; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: var(--text-xs); }
+.inline { border: 0; padding: 0; background: none; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: inherit; }
+</style>
+</head>
+<body>
+<div class="site" data-current="/friends"></div>
+<main class="friends">
+  <p id="refused" hidden></p>
+</main>
+<template id="page">
+  <div class="tabs" role="tablist"><button type="button" role="tab" aria-selected="true">People<i class="dot" role="img" aria-label="New requests" hidden></i></button></div>
+  <section>
+    <button type="button" class="btn btn-primary" id="copy">Copy invite link</button>
+    <p class="small muted">Post it in a group chat. It only lets people ask. <button type="button" class="inline" id="replace">Replace the link</button></p>
+  </section>
+  <section id="asking" hidden><h2>Asking to see your cards</h2><div class="people" id="requests"></div></section>
+  <section><h2>Friends</h2>
+    <input class="field" id="find" aria-label="Find a friend" placeholder="Find a friend" autocomplete="off">
+    <div class="people" id="friends"></div>
+    <p class="small muted" id="none">Nobody yet.</p>
+    <p class="small muted">⋯ holds Remove. <span id="seen-as"></span> <a href="/">Change in Settings</a></p>
+  </section>
+</template>
+<script src="/static/components.js"></script>
+<script src="/static/friends.js"></script>
+</body>
+</html>

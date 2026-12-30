@@ -3,6 +3,9 @@
 //
 //   <div class="site" data-current="/cubes"></div>   the site header; filled on load
 //   <div class="site" data-bare></div>                the logo alone
+//   data-friends="2" on either .site, written by the server while the site shares:
+//                              the Friends link, and how many requests wait
+//   DD.waiting(n)              the dot on the Friends links and ☰ while n requests wait
 //   DD.pageHeader(el, {title, stats, actions, more})
 //   DD.deckTitle({deck, commander, open, unset, facts})   a deck's title block, on every page of one deck
 //   DD.menu(button, items)     a popover, or a sheet on a phone
@@ -193,7 +196,21 @@ const DD = (() => {
   const NAV = [
     ['/collection', 'Collection'], ['/decks', 'Decks'], ['/cubes', 'Cubes'], ['/binders', 'Binders'],
     ['/boxes', 'Boxes'], ['/sealed', 'Sealed'], ['/orders', 'Orders'], ['/sets', 'Sets'], ['/upload', 'Add cards'],
+    ['/friends', 'Friends'],
   ];
+  // Friends is linked only while the site shares (MTGC_SHARING): the server then puts
+  // data-friends on the header, with the number of requests waiting.
+  const FRIENDS = '/friends';
+  const DOT = '<i class="dot" role="img" aria-label="New requests"></i>';
+  let waitingNow = 0;
+  // Put or take the dot on every link to Friends, and on ☰ where the links are behind it.
+  function waiting(n) {
+    waitingNow = n;
+    for (const node of document.querySelectorAll(`.site nav a[href="${FRIENDS}"], .site[data-friends] .menu, a[data-friends] .nm`)) {
+      node.querySelector('.dot')?.remove();
+      if (n) node.insertAdjacentHTML('beforeend', DOT);
+    }
+  }
   const BRAND = `<svg width="26" height="26" aria-hidden="true" viewBox="0 0 32 32">
     <defs><mask id="dd-brand-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" class="mask-show"/>
     <rect x="14.5" y="6" width="14" height="20" rx="2.2" transform="rotate(11 21.5 16)" class="mask-hide" stroke-width="3" stroke-linejoin="round"/></mask></defs>
@@ -240,21 +257,25 @@ const DD = (() => {
     }
     const current = host.dataset.current;
     if (current && !NAV.some(([href]) => href === current)) throw new Error(`no nav link ${current}`);
-    const section = NAV.find(([href]) => href === current);
+    const shares = 'friends' in host.dataset;
+    const links = NAV.filter(([href]) => href !== FRIENDS || shares);
+    const section = links.find(([href]) => href === current);
     // Where the links are behind ☰, the section's name stands beside the logo.
     host.innerHTML = `<button type="button" class="btn btn-icon btn-ghost menu" aria-label="Menu">☰</button>
       <a class="brand" href="/">${BRAND}<span>deck<b>dumpster</b></span></a>${section ? `<a class="section" href="${current}">${section[1]}</a>` : ''}
-      <nav>${NAV.map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
+      <nav>${links.map(([href, label]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
       <div class="end"><form class="sform" role="search" action="/collection" hidden><input class="field" name="q" placeholder="Search your cards (t:creature c:w)" aria-label="Search the collection" autocomplete="off" spellcheck="false">
           <button type="button" class="btn btn-icon btn-ghost sclose" aria-label="Close search">✕</button></form>
         <button type="button" class="btn btn-icon btn-ghost sbtn" aria-label="Search the collection" title="Search (/)">${MAGNIFIER}</button>
         <button type="button" class="btn btn-icon btn-ghost settings" aria-label="Settings">⚙</button></div>`;
     host.querySelector('.menu').addEventListener('click', e => {
       let self;
-      const list = menuList(NAV.map(([href, label]) => ({ href, label, current: href === current })), () => self.close());
+      const list = menuList(links.map(([href, label]) => ({ href, label, current: href === current })), () => self.close());
+      if (waitingNow) list.querySelector(`[href="${FRIENDS}"]`).insertAdjacentHTML('beforeend', DOT);
       self = sheet(list, e.currentTarget);
     });
     openSearch = siteSearch(host);
+    if (shares) waiting(Number(host.dataset.friends));
     host.querySelector('.settings').addEventListener('click', e => {
       const body = el('div', '', '<h2>Settings</h2><span class="label">Theme</span><div></div>');
       themeControl(body.lastChild);
@@ -553,5 +574,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, TWO_FACED, turns, twoSpells, listName, listType, listCost, nameEnd, extraMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, deckTitle, DECK_KIND, themeControl, stepper, progress, money, fetchJson, symbolClass, cost, keyrune, setmark, sharedFinish, finishOf, finished, frame, count, peek };
+  return { esc, TWO_FACED, turns, twoSpells, listName, listType, listCost, nameEnd, extraMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, deckTitle, DECK_KIND, themeControl, stepper, progress, money, fetchJson, waiting, symbolClass, cost, keyrune, setmark, sharedFinish, finishOf, finished, frame, count, peek };
 })();

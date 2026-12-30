@@ -169,6 +169,8 @@ mtgc_scaffold_access_env() {
 #MTGC_ACCESS_JWKS_URL=https://<team>.cloudflareaccess.com/cdn-cgi/access/certs
 # Multi-tenant mode itself (needs MTGC_HTTP_PORT too; serves loopback only):
 #MTGC_MULTITENANT=1
+# Friends: invite, ask and allow. Off unless set; needs multi-tenant mode.
+#MTGC_SHARING=1
 EOF
     chmod 600 "$file"
 }
