@@ -155,12 +155,16 @@ the pairs that have enough.
 `include:friends` and `friend:<name>|any` run on the LEFT-JOIN template as the include-unowned
 setting does, keeping to printings the person or a friend holds. All of it is a condition on the
 printing (`services/friends_cards.py`, `CollectionSearch`), so the count, the walk and the cursor
-need nothing of their own. It names the printings where the friends' matching copies are few
+need little of their own. It names the printings where the friends' matching copies are few
 (at most `WALK_ABOVE`), so that the search starts from them, and tries each printing against the
-copy file otherwise; that `EXISTS` carries a `+`, or SQLite 3.51 and later turns it into a join
+copy file otherwise. A search limited to one friend (a `friend:<name>` every match must pass)
+whose copies are more than that still starts from them where they are no more than the printings
+the other words match (`fewer_than_matches`; the words about a copy are left out of that count):
+their printings are named beside the clause, and the count and the page are neither walked nor
+driven from the cards; that `EXISTS` carries a `+`, or SQLite 3.51 and later turns it into a join
 and may try it last. It must name no copy alias (`c.`, `b.` …): that is what tells a clause
 about the card from one about a copy. A `friend:` every match must pass needs no second
-condition (`CompiledQuery.requires_friend`). A search about copies (`binder:`, `status:` …)
+condition (`CompiledQuery.required_friends`). A search about copies (`binder:`, `status:` …)
 lists no friend's card. The rows' `friends` labels are read after the page, for its printings
 alone. From the first read of the copy file the request is one transaction: the materializer
 writes while it runs. `tests/test_friends_search.py` holds the plans.
