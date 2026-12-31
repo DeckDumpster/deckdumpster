@@ -108,8 +108,8 @@
   <div class="titles" id="titles"><h1 id="title"></h1></div>
   <div class="actions">
     <button type="button" class="btn btn-primary" id="addbtn">Add cards</button>
-    <button type="button" class="btn" id="edit">Edit</button>
-    <button type="button" class="btn btn-icon" id="more" aria-label="More actions" aria-haspopup="menu">⋯</button>
+    <button type="button" class="btn" id="edit" disabled data-waits>Edit</button>
+    <button type="button" class="btn btn-icon" id="more" aria-label="More actions" aria-haspopup="menu" disabled data-waits>⋯</button>
   </div>
 </div>
 <div class="banner" id="banner" hidden></div>
@@ -119,10 +119,10 @@
 <div class="stickybar" id="stickybar">
 <div class="toolbar" id="toolbar">
   <!-- The search is the only filter: plan standing, colour and type are terms in it (is:short c:r t:creature). -->
-  <div class="search"><input class="field" id="q" placeholder="Search this deck (e.g. is:short t:creature)" aria-label="Search this deck"><span class="tcount" id="tcount" aria-live="polite"></span></div>
+  <div class="search"><input class="field" id="q" placeholder="Search this deck (e.g. is:short t:creature)" aria-label="Search this deck" disabled data-waits><span class="tcount" id="tcount" aria-live="polite"></span></div>
   <div class="seg" role="group" aria-label="View" id="view"></div>
   <span id="gridsize" hidden></span>
-  <button type="button" class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button>
+  <button type="button" class="btn btn-icon" id="viewmore" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort" disabled data-waits>⇅</button>
 </div>
 <div class="addbar" id="addbar" hidden>
   <input class="field" id="add" placeholder="Add a card: name, or set and number" aria-label="Add a card">

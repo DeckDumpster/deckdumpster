@@ -41,6 +41,8 @@
   let DECK, ROWS = [], CARDS = [], EXPECTED = [], COMMANDER, MANA, VALID, COMPLETE, COLW = null;
   const FIT = new WeakMap();
   let gridSize;
+  // Until the first load ends the controls marked data-waits are disabled, and Add cards is kept.
+  let loaded = false, wantsAdd = false;
 
   // ── Server ──
   async function api(url, method = 'GET', body) {
@@ -828,7 +830,7 @@
     $('viewmore').addEventListener('click', viewMenu);
     $('edit').addEventListener('click', toggleEdit);
     $('done').addEventListener('click', toggleEdit);
-    $('addbtn').addEventListener('click', () => addCards());
+    $('addbtn').addEventListener('click', () => { if (loaded) addCards(); else wantsAdd = true; });
     $('more').addEventListener('click', moreMenu);
     $('add').addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.value.trim()) quickAdd(e.target);
@@ -873,11 +875,15 @@
       openCard(c, entry);
     }));
     addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.trow, .tile, .crow')) e.target.click(); });
-    phone.addEventListener('change', () => { if (DECK) render(); });
+    phone.addEventListener('change', () => { if (loaded) render(); });
   }
 
   wire();
-  load().catch(e => {
+  load().then(() => {
+    loaded = true;
+    for (const el of document.querySelectorAll('[data-waits]')) el.disabled = false;
+    if (wantsAdd) addCards();
+  }, e => {
     // Nothing was read, so nothing may act on the deck or draw over this.
     $('tabs').hidden = $('stickybar').hidden = document.querySelector('.phead .actions').hidden = true;
     $('cards').innerHTML = `<div class="empty"><p>Deck not loaded: ${esc(e.message)}</p><a class="btn" href="/decks">All decks</a></div>`;
