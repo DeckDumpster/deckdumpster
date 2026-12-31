@@ -20,7 +20,6 @@ import subprocess
 import time
 import tomllib
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,8 +31,6 @@ DECLARATION = Path(__file__).resolve().parent.parent / "friends_cards.toml"
 LOG_TABLE = "materializer_log"
 #: A change waiting longer than this raises the alarm.
 ALARM_AFTER_S = 60
-#: How far back the alarm reads; the check runs this often.
-ALARM_WINDOW = "5m"
 #: How long closing or deleting an account waits for the program.
 GONE_TIMEOUT_S = 15.0
 #: How long the nightly check gives a copy that differs to catch up.
@@ -210,33 +207,22 @@ def run() -> None:
 def judge(oldest_waiting: list[float]) -> str | None:
     """What is wrong, from the oldest waiting ages the program reported lately."""
     if not oldest_waiting:
-        return f"the materializer has been silent for {ALARM_WINDOW}"
+        return "the materializer has been silent"
     if max(oldest_waiting) > ALARM_AFTER_S:
         return f"a change has waited {max(oldest_waiting):.0f} s to reach a friend's file"
     return None
 
 
-def readings() -> list[float]:
-    """The program's oldest-waiting figure, from the product metrics store."""
-    endpoint = os.environ.get("DUMPSTER_OTLP_METRICS_ENDPOINT", "")
-    suffix = "/opentelemetry/v1/metrics"
-    if not endpoint.endswith(suffix):
-        raise FriendsCopyError(f"DUMPSTER_OTLP_METRICS_ENDPOINT must end in {suffix}: {endpoint!r}")
-    decl = declaration()
-    query = (f'max_over_time(materializer_oldest_waiting_seconds{{site="{decl["site"]}",'
-             f'view="{decl["view"][0]["name"]}"}}[{ALARM_WINDOW}])')
-    url = f"{endpoint.removesuffix(suffix)}/api/v1/query?{urllib.parse.urlencode({'query': query})}"
-    with urllib.request.urlopen(url, timeout=10) as response:  # noqa: S310
-        return [float(series["value"][1]) for series in json.load(response)["data"]["result"]]
-
-
-def check() -> list[str]:
-    """What should raise the alarm now. Also puts back a missing log."""
+def check(reply: str) -> list[str]:
+    """What should raise the alarm now, given the metrics store's reply to
+    deploy/materializer-check.sh's query. Also puts back a missing log."""
     if not multitenant_enabled():
         return []
     problems = sync()
-    if accounts_on() and (wrong := judge(readings())):
-        problems.append(wrong)
+    if accounts_on():
+        readings = [float(series["value"][1]) for series in json.loads(reply)["data"]["result"]]
+        if wrong := judge(readings):
+            problems.append(wrong)
     return problems
 
 
@@ -251,16 +237,19 @@ class Compared:
     extra: int = 0
     different: int = 0
     no_copy: bool = False
+    #: A copy still holds an owner it may not, rows or none.
+    not_allowed: bool = False
 
     @property
     def ok(self) -> bool:
-        return not (self.missing or self.extra or self.different or self.no_copy)
+        return not (self.missing or self.extra or self.different or self.no_copy
+                    or self.not_allowed)
 
     def __str__(self) -> str:
         counts = f"missing={self.missing} extra={self.extra} different={self.different}"
         state = "ok" if self.ok else "DIFFERS"
         return f"{state} copy={self.viewer} owner={self.owner} {counts}" + (
-            " no-copy" if self.no_copy else "")
+            " no-copy" if self.no_copy else "") + (" not-allowed" if self.not_allowed else "")
 
 
 def _expected_pairs() -> set[tuple[str, str]]:
@@ -301,7 +290,7 @@ def _held_pairs() -> set[tuple[str, str]]:
 
 
 def _compare_one(viewer: str, owner: str, expected: bool) -> Compared:
-    result = Compared(viewer, owner)
+    result = Compared(viewer, owner, not_allowed=not expected)
     tables = declaration()["view"][0]["table"]
     file = copies_dir() / f"{viewer}.sqlite"
     with contextlib.closing(_read_only(paths.tenant_db_file(owner))) if expected else \

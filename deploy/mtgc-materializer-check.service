@@ -8,5 +8,5 @@ OnFailure=mtgc-alert-{{INSTANCE}}@%n.service
 
 [Service]
 Type=oneshot
-ExecStart=podman exec systemd-mtgc-materializer-{{INSTANCE}} mtg friends-copy check
+ExecStart=/bin/sh -c 'exec bash {{REPO_DIR}}/deploy/materializer-check.sh {{INSTANCE}}'
 TimeoutStartSec=240
