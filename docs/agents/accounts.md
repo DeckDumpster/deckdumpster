@@ -60,12 +60,20 @@ refused for its group, coming from an invite, is answered with the same page.
 Each person's `$MTGC_HOME/friends/<database_id>.sqlite` holds the cards they are allowed
 to see. The `dumpster-kit-materializer` program (a second container) is its only writer;
 `mtg_collector/friends_cards.toml` declares all that travels, and `db/friends_cards.py` reads it.
-`db/friends_copy.py` is the site's side: an account is on when
-`MTGC_FRIENDS_COPY_ACCOUNTS` names it and it is active (whatever `MTGC_SHARING` says);
-`sync` gives its file the change log and triggers, takes them from every other, and
-lists it in `sharing.sqlite` (`copied`) for the program. An account that is on is copied
-into its own file as well as each allowed friend's. `detach` and `purge` raise until the
-account's cards are gone from every friend's file.
+`db/friends_copy.py` is the site's side. Who is copied follows from the permissions:
+while `MTGC_SHARING` is on, an active account that allows an active one is on, and is
+copied into the file of each it allows and nowhere else, not into its own. `sync` gives an
+account that is on the change log and triggers, takes them from every other, and lists
+those on in `sharing.sqlite` (`copied`) for the program. The materializer's container runs
+`sync` when it starts and whenever who is on changes (it looks at `sharing.sqlite` every
+half second), so allowing someone needs no setting and no restart; the five-minute check
+runs it too. With `MTGC_SHARING` off nothing is on: the next start removes the copies and
+logs and keeps the permissions. `detach` and `purge` raise until the account's cards are
+gone from every friend's file.
+
+"See what friends see" reads no copy: `show_own` (`db/friends_cards.py`) makes temporary
+views of the person's own file in the copy's shape, from the same declaration, and the
+page's queries read those.
 
 A migration needs nothing extra: `init_db` puts the triggers back last. **Never
 `REPLACE INTO` (or `OR REPLACE`) a logged table** — the removed row is not logged.

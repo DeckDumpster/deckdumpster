@@ -3,7 +3,9 @@ printing, with its owners' lines under it.
 
 The connection is the viewer's own, which reads the card catalogue; their copy
 file is attached to it as ``friends``, read-only, the materializer being its only
-writer. Who may be seen is not decided here: every query takes the owners, from
+writer. What friends see of the viewer is read from the viewer's own file, through
+views in the copy's shape (`show_own`): each query takes its `source`, the prefix
+of the tables it reads. Who may be seen is not decided here: every query takes the owners, from
 ``services/friends.py``.
 
 A page is found in one of two ways. A broad search walks the index of its order
@@ -28,6 +30,7 @@ from mtg_collector.db import friends_copy
 from mtg_collector.search import PRICE_EXPR, SearchError, compile_query, parse_query
 from mtg_collector.search.ast_nodes import AndNode, ComparisonNode, NotNode, OrNode
 from mtg_collector.search.compiler import CompiledQuery, reads_a_copy
+from mtg_collector.tenancy import paths
 from mtg_collector.utils import CONDITIONS
 
 #: A search or a filter matching more than this many is broad.
@@ -36,6 +39,9 @@ PAGE_SIZE = 100
 SORTS = ("name", "price")
 #: How many parts of the copy file are read at once.
 PARTS = 4
+#: The tables of the viewer's copy file, and the viewer's own cards in that shape.
+COPIES = "friends."
+MINE = "temp.mine_"
 
 #: FREE_COPY_SQL (db/models.py) over one owner's copy ``h`` in a copy file, where
 #: only owned and listed cards travel and a binder or box is one flag.
@@ -49,6 +55,11 @@ FREE_SQL = (
 )
 
 _IN = "IN (SELECT value FROM json_each(?))"
+
+
+def _free(source: str) -> str:
+    """FREE_SQL over `source`."""
+    return FREE_SQL.replace(COPIES, source)
 
 #: The finishes and languages of some owners' copies, from their rows alone.
 _MENU_SQL = (
@@ -123,6 +134,20 @@ def attach(conn, viewer: str) -> bool:
     ).fetchone() is not None
 
 
+def show_own(conn, me: str) -> str:
+    """Make views of `me`'s own file that hold what a friend's copy of it would,
+    from the same declaration, and give their prefix. Nothing is copied."""
+    me = paths.validate_database_id(me)
+    for table in friends_copy.declaration()["view"][0]["table"]:
+        columns = [f"'{me}' AS owner", f'r."{table["key"]}" AS "{table["key"]}"']
+        columns += [f'({sql}) AS "{name}"' for name, sql in table.get("values", {}).items()]
+        # The + keeps the planner off the index by status, onto the one by printing or copy.
+        conn.execute(
+            f'CREATE TEMP VIEW "mine_{table["name"]}" AS SELECT {", ".join(columns)}'
+            f' FROM main."{table["name"]}" AS r WHERE +({table.get("where", "1")})')
+    return MINE
+
+
 def complete(conn) -> set[str]:
     """The owners whose cards are all in the attached file."""
     return {r[0] for r in conn.execute(
@@ -139,27 +164,27 @@ def _copy_clauses(filters: Filters) -> tuple[list[str], list]:
     return clauses, params
 
 
-def _held(owners: str, filters: Filters) -> tuple[str, list]:
+def _held(owners: str, filters: Filters, source: str) -> tuple[str, list]:
     """"Some owner holds printing ``p``, in a copy that passes the filters." The
     + keeps the planner on the index by printing."""
     clauses, params = _copy_clauses(filters)
     if filters.min_free:
-        clauses.append(FREE_SQL)
+        clauses.append(_free(source))
     where = " AND ".join(["h.printing = p.printing_id", f"+h.owner {_IN}", *clauses])
     # One owner's own count, never all the friends added together.
     group = " GROUP BY h.owner HAVING COUNT(*) >= ?" if filters.min_free > 1 else ""
-    sql = f"EXISTS (SELECT 1 FROM friends.collection h WHERE {where}{group})"
+    sql = f"EXISTS (SELECT 1 FROM {source}collection h WHERE {where}{group})"
     return sql, [owners, *params, *([filters.min_free] if group else [])]
 
 
-def _few_copies(conn, owners: str, filters: Filters) -> list[str] | None:
+def _few_copies(conn, owners: str, filters: Filters, source: str) -> list[str] | None:
     """The printings of the matching copies, or None where the copies are many."""
     clauses, params = _copy_clauses(filters)
     if filters.min_free:
-        clauses.append(FREE_SQL)
+        clauses.append(_free(source))
     where = " AND ".join([f"h.owner {_IN}", *clauses])
     rows = conn.execute(
-        f"SELECT h.printing FROM friends.collection h NOT INDEXED WHERE {where} LIMIT ?",
+        f"SELECT h.printing FROM {source}collection h NOT INDEXED WHERE {where} LIMIT ?",
         [owners, *params, WALK_ABOVE + 1]).fetchall()
     return None if len(rows) > WALK_ABOVE else sorted({r[0] for r in rows})
 
@@ -196,9 +221,19 @@ def _several_free_queries(owners: str, filters: Filters) -> list[tuple[str, list
             for low, high in zip(edges, edges[1:])]
 
 
-def _several_free(conn, owners: str, filters: Filters) -> list[str] | None:
+def _several_free(conn, owners: str, filters: Filters, source: str) -> list[str] | None:
     """The printings some owner has `min_free` free of, or None where they are many."""
-    rows = [r for part in _apart(conn, _several_free_queries(owners, filters)) for r in part]
+    if source == MINE:
+        # One owner, read off their own index by printing: nothing to share out.
+        clauses, params = _copy_clauses(filters)
+        where = " AND ".join([f"h.owner {_IN}", _free(source), *clauses])
+        rows = conn.execute(
+            f"SELECT h.printing FROM {source}collection h WHERE {where}"
+            " GROUP BY h.printing HAVING COUNT(*) >= ? LIMIT ?",
+            [owners, *params, filters.min_free, WALK_ABOVE + 1]).fetchall()
+    else:
+        parts = _apart(conn, _several_free_queries(owners, filters))
+        rows = [r for part in parts for r in part]
     return None if len(rows) > WALK_ABOVE else sorted({r[0] for r in rows})
 
 
@@ -232,12 +267,13 @@ def _few_cards(conn, search: Search, where: str) -> bool:
 
 
 def page_query(conn, owners: list[str], search: Search, filters: Filters, *, sort: str,
-               descending: bool, price: str, limit: int, offset: int) -> tuple[str, list]:
+               descending: bool, price: str, limit: int, offset: int,
+               source: str = COPIES) -> tuple[str, list]:
     """The statement that finds one page's printing ids, in order. `price` is the
     printing's column the viewer is shown: price_tcg or price_ck."""
     owner_list = json.dumps(owners)
     where = search.where.replace(PRICE_EXPR, f"p.{price}")
-    held, held_params = _held(owner_list, filters)
+    held, held_params = _held(owner_list, filters, source)
     order = [f"p.{price}", "p.card_name", "p.printing_id"] if sort == "price" else [
         "p.card_name", "p.printing_id"]
     params: list = []
@@ -246,23 +282,23 @@ def page_query(conn, owners: list[str], search: Search, filters: Filters, *, sor
     # Counting copies of several reads them all, which few matching cards spare.
     cards = several and _few_cards(conn, search, where)
     copies = None if cards else (_several_free if several else _few_copies)(
-        conn, owner_list, filters)
+        conn, owner_list, filters, source)
     if copies is not None:
-        source = (f"json_each(?) own CROSS JOIN printings p ON p.printing_id = own.value"
+        start = (f"json_each(?) own CROSS JOIN printings p ON p.printing_id = own.value"
                   f"{_joins(where)}")
         params.append(json.dumps(copies))
         narrow = True
     elif cards or (not several and _few_cards(conn, search, where)):
         narrow = True
         if search.card_where:
-            source = _from_cards(search, where)
+            start = _from_cards(search, where)
             where = f"{search.card_where} AND ({where})"
             params += search.card_params
         else:
-            source = f"printings p{_joins(where)}"
+            start = f"printings p{_joins(where)}"
     else:
         narrow = False
-        source = f"printings p{_joins(where)}"
+        start = f"printings p{_joins(where)}"
         # Matches too many to find by their own index: the order's index is walked.
         where = where.replace("p.printing_id IN", "+p.printing_id IN")
         if sort != "price":
@@ -271,7 +307,7 @@ def page_query(conn, owners: list[str], search: Search, filters: Filters, *, sor
     if narrow:
         order[0] = f"+{order[0]}"
     way = "DESC" if descending else "ASC"
-    sql = (f"SELECT p.printing_id FROM {source} WHERE ({where}) AND {held}"
+    sql = (f"SELECT p.printing_id FROM {start} WHERE ({where}) AND {held}"
            f" ORDER BY {', '.join(f'{term} {way}' for term in order)} LIMIT ? OFFSET ?")
     return sql, [*params, *search.params, *held_params, limit, offset]
 
@@ -295,7 +331,8 @@ def printings(conn, ids: list[str], price: str) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def lines(conn, ids: list[str], owners: list[str], filters: Filters) -> dict[str, list[dict]]:
+def lines(conn, ids: list[str], owners: list[str], filters: Filters,
+          source: str = COPIES) -> dict[str, list[dict]]:
     """{printing_id: the lines under it that pass the filters}: one for each
     owner, finish, condition and language, with how many the owner has and how
     many are free."""
@@ -304,8 +341,8 @@ def lines(conn, ids: list[str], owners: list[str], filters: Filters) -> dict[str
     rows = conn.execute(
         f"""
         SELECT h.printing, h.owner, h.finish, h.condition, h.language,
-               COUNT(*) AS count, SUM({FREE_SQL}) AS free, SUM(h.listed) AS listed
-        FROM friends.collection h
+               COUNT(*) AS count, SUM({_free(source)}) AS free, SUM(h.listed) AS listed
+        FROM {source}collection h
         WHERE {where}
         GROUP BY h.printing, h.owner, h.finish, h.condition, h.language
         """,
@@ -339,11 +376,14 @@ def holders_query(oracle_ids: list[str], owners: list[str]) -> tuple[str, list]:
     return sql, [json.dumps(oracle_ids), json.dumps(owners)]
 
 
-def options(conn, owners: list[str]) -> dict:
+def options(conn, owners: list[str], source: str = COPIES) -> dict:
     """What the filters can be set to: the finishes and languages these owners
     have, and every condition."""
-    shares = [owners[n::PARTS] for n in range(PARTS)]
-    found = _apart(conn, [(_MENU_SQL, [json.dumps(share)]) for share in shares if share])
+    if source == MINE:
+        found = [conn.execute(_MENU_SQL.replace(COPIES, source), [json.dumps(owners)]).fetchall()]
+    else:
+        shares = [owners[n::PARTS] for n in range(PARTS)]
+        found = _apart(conn, [(_MENU_SQL, [json.dumps(share)]) for share in shares if share])
     rows = [row for part in found for row in part]
     return {"finishes": sorted({finish for finish, _ in rows}),
             "languages": sorted({language for _, language in rows}),

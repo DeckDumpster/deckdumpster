@@ -135,6 +135,9 @@ collection. Shared-link card lists are never walked.
 ## Friends' cards
 
 `db/friends_cards.py` reads the viewer's copy file, attached as `friends`, beside the catalogue.
+What friends see of the viewer is the same queries over temporary views of the viewer's own file
+(`show_own`). Their `+(where)` keeps the planner off the index by status, onto the one by
+printing. There "several free" is one statement along that index, and nothing runs in parts.
 A broad search walks the index of its order, every part of the order in one direction; a narrow
 one (at most `WALK_ABOVE` matching copies, or printings) starts from those and sorts. Keep the
 `+h.owner`: without it the planner seeks by owner instead of by printing.

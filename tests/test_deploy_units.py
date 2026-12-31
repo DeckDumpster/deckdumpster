@@ -227,16 +227,22 @@ def test_the_materializer_is_installed_to_start_stop_and_restart_with_the_site(h
     assert not list(units.glob("mtgc-*inst.container"))
 
 
-def test_naming_an_account_arms_its_alarm_and_comparison(host):
+@pytest.mark.parametrize("setting, armed", [
+    ("MTGC_SHARING=1\n", True),
+    # The line a site set up before still has: ignored, and it arms nothing.
+    ("MTGC_FRIENDS_COPY_ACCOUNTS=01ARZ3NDEKTSV4RRFFQ69G5FAV\n", False),
+], ids=["sharing", "old line"])
+def test_turning_sharing_on_arms_its_alarm_and_comparison(host, setting, armed):
     host.setup("inst", "8083")
     access = host.home / ".config/mtgc/inst/access.env"
-    access.write_text("MTGC_FRIENDS_COPY_ACCOUNTS=01ARZ3NDEKTSV4RRFFQ69G5FAV\n")
+    access.write_text(setting)
     host.systemctl_log.unlink(missing_ok=True)
 
     host.deploy("inst")
 
-    assert ("--user enable --now mtgc-materializer-check-inst.timer "
-            "mtgc-materializer-compare-inst.timer") in host.systemctl_calls()
+    enabled = ("--user enable --now mtgc-materializer-check-inst.timer "
+               "mtgc-materializer-compare-inst.timer")
+    assert (enabled in host.systemctl_calls()) == armed
 
 
 def test_teardown_removes_a_unit_the_repo_no_longer_defines(host):

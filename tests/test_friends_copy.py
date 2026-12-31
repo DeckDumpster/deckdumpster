@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
+import time
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("MTGC_MULTITENANT", "1")
     monkeypatch.delenv("MTGC_DB", raising=False)
     monkeypatch.delenv("MTGC_SHARED_DB", raising=False)
-    monkeypatch.delenv("MTGC_FRIENDS_COPY_ACCOUNTS", raising=False)
+    monkeypatch.setenv("MTGC_SHARING", "1")
     monkeypatch.delenv("DUMPSTER_OTLP_METRICS_ENDPOINT", raising=False)
     monkeypatch.setenv("MTGC_MASTER_KEY", keycrypt.generate_master_key())
     return tmp_path
@@ -38,10 +39,6 @@ def reg(home):
     conn = registry.open_registry()
     yield conn
     conn.close()
-
-
-def turn_on(monkeypatch, *ids):
-    monkeypatch.setenv("MTGC_FRIENDS_COPY_ACCOUNTS", ",".join(ids))
 
 
 def allow(owner, viewer, allowed=True):
@@ -76,6 +73,26 @@ def has_log(database_id):
     with tenant(database_id) as c:
         return c.execute(
             "SELECT count(*) FROM sqlite_master WHERE name LIKE 'materializer%'").fetchone()[0] > 0
+
+
+@contextlib.contextmanager
+def site():
+    """`mtg friends-copy run`, the whole of the materializer's container."""
+    proc = subprocess.Popen([sys.executable, "-m", "mtg_collector", "friends-copy", "run"],
+                            cwd=REPO_ROOT)
+    try:
+        yield proc
+        proc.terminate()
+        assert proc.wait(timeout=30) == 0
+    finally:
+        proc.kill()
+
+
+def wait_for(holds):
+    deadline = time.monotonic() + 60
+    while not holds():
+        assert time.monotonic() < deadline
+        time.sleep(0.1)
 
 
 @contextlib.contextmanager
@@ -121,7 +138,6 @@ def pair(reg):
 
 def test_only_the_declared_facts_of_owned_and_listed_cards_travel(reg, monkeypatch):
     ann, ben = pair(reg)
-    turn_on(monkeypatch, ann)
     allow(ann, ben)
     with tenant(ann) as c:
         order = c.execute(
@@ -156,8 +172,8 @@ def test_only_the_declared_facts_of_owned_and_listed_cards_travel(reg, monkeypat
         assert [r[2] for r in copied(ben, "deck_cards")] == [plain]
         # A hold on a copy still on order travels as its bare number.
         assert copied(ben, "cube_copies") == [(ann, coming)]
-        # An account that is on is also copied into its own file.
-        assert copied(ann, "collection") == copied(ben, "collection")
+        # Nobody's cards are copied to themselves, and ann sees nobody's.
+        assert not (friends_copy.copies_dir() / f"{ann}.sqlite").exists()
         columns = {t: {r[1] for r in copied_info(ben, t)} for t in friends_copy.logged_tables()}
         assert columns == {
             "collection": {"owner", "id", "printing", "finish", "condition", "language", "listed",
@@ -178,9 +194,8 @@ def copied_info(viewer, table):
         return c.execute(f"PRAGMA table_info({table})").fetchall()
 
 
-def test_a_change_and_a_withdrawn_permission_reach_the_copy(reg, monkeypatch):
+def test_a_change_and_a_withdrawn_permission_reach_the_copy(reg):
     ann, ben = pair(reg)
-    turn_on(monkeypatch, ann)
     allow(ann, ben)
     with tenant(ann) as c:
         card = add_copy(c)
@@ -197,42 +212,103 @@ def test_a_change_and_a_withdrawn_permission_reach_the_copy(reg, monkeypatch):
 
 # --- which accounts are on ------------------------------------------------
 
-def test_the_setting_is_empty_unless_set(reg):
+def test_nobody_who_shares_with_nobody_has_anything_copied(reg):
     ann, ben = pair(reg)
-    allow(ann, ben)
     assert friends_copy.sync() == []
-    assert not has_log(ann)
+    assert friends_copy.accounts_on() == set()
+    assert not has_log(ann) and not has_log(ben)
+    assert not paths.sharing_file().exists()
     assert friends_copy.check(metrics_reply()) == []
 
 
-def test_turning_an_account_off_removes_its_log(reg, monkeypatch):
+def test_the_accounts_on_are_those_that_allow_someone(reg):
     ann, ben = pair(reg)
-    turn_on(monkeypatch, ann)
+    allow(ann, ben)
     friends_copy.sync()
     assert has_log(ann) and not has_log(ben)
-    turn_on(monkeypatch, ben)
+    allow(ann, ben, False)
+    allow(ben, ann)
     friends_copy.sync()
     assert has_log(ben) and not has_log(ann)
 
 
-def test_a_closed_account_is_off_even_when_named(reg, monkeypatch):
-    ann, _ = pair(reg)
-    registry.detach_tenant(reg, ann)
-    turn_on(monkeypatch, ann)
+def test_a_closed_account_is_off_whatever_the_rows_say(reg):
+    ann, ben = pair(reg)
+    registry.detach_tenant(reg, ben)
+    allow(ann, ben)
+    allow(ben, ann)
     assert friends_copy.accounts_on() == set()
     assert friends_copy.sync() == []
     assert not has_log(ann)
 
 
-def test_a_name_that_is_no_account_is_an_error(reg, monkeypatch):
-    turn_on(monkeypatch, "01ARZ3NDEKTSV4RRFFQ69G5FAV")
-    with pytest.raises(friends_copy.FriendsCopyError, match="no such account"):
+def test_the_running_program_follows_who_allows_whom(reg):
+    """No setting and no restart: the press is enough."""
+    ann, ben = pair(reg)
+    with tenant(ann) as c:
+        card = add_copy(c)
+    theirs = friends_copy.copies_dir() / f"{ben}.sqlite"
+    with site():
+        wait_for(paths.sharing_file().exists)
+        assert not has_log(ann)
+        allow(ann, ben)
+        wait_for(lambda: has_log(ann))
+        settle()
+        assert [r[1] for r in copied(ben, "collection")] == [card]
+        with contextlib.closing(sharing.open_sharing()) as rows:
+            sharing.unlink(rows, ben, ann)  # "Remove", from the other side
+        wait_for(lambda: not has_log(ann) and not theirs.exists())
+
+
+@pytest.mark.parametrize("running", [True, False], ids=["running", "stopped"])
+def test_a_switch_off_and_on_again_copies_what_changed_in_between(reg, running):
+    ann, ben = pair(reg)
+    allow(ann, ben)
+    with tenant(ann) as c:
+        card = add_copy(c)
+    with materializer():
+        settle()
+    with materializer() if running else contextlib.nullcontext():
+        allow(ann, ben, False)
         friends_copy.sync()
+        with tenant(ann) as c:
+            c.execute("UPDATE collection SET finish = 'foil' WHERE id = ?", (card,))
+        allow(ann, ben)
+        friends_copy.sync()
+    with materializer():
+        settle()
+        assert [r[3] for r in copied(ben, "collection")] == ["foil"]
 
 
-def test_a_file_that_came_back_without_its_log_gets_it_again(reg, monkeypatch):
-    ann, _ = pair(reg)
-    turn_on(monkeypatch, ann)
+def test_turning_sharing_off_removes_the_copies_and_logs_until_it_is_on_again(
+        reg, monkeypatch):
+    ann, ben = pair(reg)
+    allow(ann, ben)
+    allow(ben, ann)
+    for database_id in (ann, ben):
+        with tenant(database_id) as c:
+            add_copy(c)
+    with site():
+        settle()
+    files = [friends_copy.copies_dir() / f"{i}.sqlite" for i in (ann, ben)]
+    assert all(f.exists() for f in files) and has_log(ann) and has_log(ben)
+
+    monkeypatch.delenv("MTGC_SHARING")
+    with site():
+        wait_for(lambda: not any(f.exists() for f in files))
+        assert not has_log(ann) and not has_log(ben)
+    assert friends_copy.check(metrics_reply()) == []
+
+    monkeypatch.setenv("MTGC_SHARING", "1")
+    with site():
+        assert len(settle()) == 2
+        assert copied(ben, "collection", "owner") == [(ann,)]
+        assert has_log(ann) and has_log(ben)
+
+
+def test_a_file_that_came_back_without_its_log_gets_it_again(reg):
+    ann, ben = pair(reg)
+    allow(ann, ben)
     friends_copy.sync()
     subprocess.run([friends_copy.PROGRAM, "remove", str(paths.home() / "friends_cards.toml"), ann],
                    check=True, timeout=60)
@@ -242,9 +318,9 @@ def test_a_file_that_came_back_without_its_log_gets_it_again(reg, monkeypatch):
 
 @pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
 def test_a_migration_that_rebuilds_a_logged_table_ends_with_the_triggers(reg, monkeypatch, on):
-    ann, _ = pair(reg)
+    ann, ben = pair(reg)
     if on:
-        turn_on(monkeypatch, ann)
+        allow(ann, ben)
         friends_copy.sync()
 
     def rebuild(conn):
@@ -271,8 +347,8 @@ def test_a_migration_that_rebuilds_a_logged_table_ends_with_the_triggers(reg, mo
 
 def test_the_previous_release_opens_and_writes_a_file_with_the_log(reg, monkeypatch, tmp_path):
     """tests/fixtures/previous-release.tar.gz is the release before this one (cf572203)."""
-    ann, _ = pair(reg)
-    turn_on(monkeypatch, ann)
+    ann, ben = pair(reg)
+    allow(ann, ben)
     old = tmp_path / "previous"
     with tarfile.open(REPO_ROOT / "tests" / "fixtures" / "previous-release.tar.gz") as tf:
         tf.extractall(old, filter="data")
@@ -286,7 +362,7 @@ assert mtg_collector.__file__.startswith({str(old)!r}), mtg_collector.__file__
         run = subprocess.run(
             [sys.executable, "-c", script], cwd=tmp_path, capture_output=True, text=True,
             timeout=120,
-            env={**os.environ, "PYTHONPATH": str(old), "MTGC_FRIENDS_COPY_ACCOUNTS": ""})
+            env={**os.environ, "PYTHONPATH": str(old), "MTGC_SHARING": ""})
         assert run.returncode == 0, run.stderr
 
     # The old release makes the file, so a later schema never makes it too new for it.
@@ -310,14 +386,13 @@ conn.commit()
         assert logged.fetchone()[0] >= 3
     with materializer():
         settle()
-        assert [r[1] for r in copied(ann, "collection")] == [1]
+        assert [r[1] for r in copied(ben, "collection")] == [1]
 
 
 # --- closing and deleting -------------------------------------------------
 
-def test_closing_and_deleting_remove_the_cards_everywhere(reg, monkeypatch):
+def test_closing_and_deleting_remove_the_cards_everywhere(reg):
     ann, ben = pair(reg)
-    turn_on(monkeypatch, ann, ben)
     for owner, viewer in ((ann, ben), (ben, ann)):
         allow(owner, viewer)
         with tenant(owner) as c:
@@ -326,30 +401,16 @@ def test_closing_and_deleting_remove_the_cards_everywhere(reg, monkeypatch):
         settle()
         registry.detach_tenant(reg, ann)
         assert not (friends_copy.copies_dir() / f"{ann}.sqlite").exists()
-        assert copied(ben, "collection", "owner") == [(ben,)]
-        assert not has_log(ann)
+        # ben has no friend left: nothing of theirs is copied, nor logged.
+        assert not (friends_copy.copies_dir() / f"{ben}.sqlite").exists()
+        friends_copy.sync()
+        assert not has_log(ann) and not has_log(ben)
         registry.purge_tenant(reg, ann)
     assert not paths.tenant_db_file(ann).exists()
 
 
-def test_the_program_stops_cleanly_when_the_container_is_told_to(reg, monkeypatch):
-    ann, _ = pair(reg)
-    turn_on(monkeypatch, ann)
-    with tenant(ann) as c:
-        add_copy(c)
-    proc = subprocess.Popen([sys.executable, "-m", "mtg_collector", "friends-copy", "run"],
-                            cwd=REPO_ROOT)
-    try:
-        settle()
-        proc.terminate()
-        assert proc.wait(timeout=30) == 0
-    finally:
-        proc.kill()
-
-
 def test_neither_is_reported_done_while_the_materializer_is_stopped(reg, monkeypatch):
     ann, ben = pair(reg)
-    turn_on(monkeypatch, ann)
     allow(ann, ben)
     with tenant(ann) as c:
         add_copy(c)
@@ -383,9 +444,9 @@ def test_neither_is_reported_done_while_the_materializer_is_stopped(reg, monkeyp
     ([], "silent"),
     ([0.0, 59.0], None),
 ], ids=["waiting", "silent", "well"])
-def test_the_alarm(reg, monkeypatch, readings, said):
-    ann, _ = pair(reg)
-    turn_on(monkeypatch, ann)
+def test_the_alarm(reg, readings, said):
+    ann, ben = pair(reg)
+    allow(ann, ben)
     problems = friends_copy.check(metrics_reply(*readings))
     assert problems == [] if said is None else (len(problems) == 1 and said in problems[0])
 
@@ -406,8 +467,8 @@ def test_the_alarm_script_hands_the_stores_reply_to_the_instance(tmp_path):
 
 def test_the_comparison_counts_what_differs_and_names_no_card(reg, monkeypatch):
     ann, ben = pair(reg)
-    turn_on(monkeypatch, ann)
     allow(ann, ben)
+    allow(ben, ann)
     with tenant(ann) as c:
         first, second = add_copy(c, "p1"), add_copy(c, "p2")
     with materializer():
@@ -417,22 +478,25 @@ def test_the_comparison_counts_what_differs_and_names_no_card(reg, monkeypatch):
         c.execute("DELETE FROM collection WHERE id = ?", (first,))
         c.execute("UPDATE collection SET finish = 'foil' WHERE id = ?", (second,))
         c.execute("INSERT INTO collection (owner, id, printing) VALUES (?, 99, 'p9')", (ann,))
+    with tenant(ben) as c:
+        add_copy(c, "p1")
     (friends_copy.copies_dir() / f"{ann}.sqlite").unlink()
     said = {r.viewer: str(r) for r in friends_copy.compare_copies()}
     assert said[ben] == f"DIFFERS copy={ben} owner={ann} missing=1 extra=1 different=1"
-    assert said[ann] == f"DIFFERS copy={ann} owner={ann} missing=2 extra=0 different=0 no-copy"
+    assert said[ann] == f"DIFFERS copy={ann} owner={ben} missing=1 extra=0 different=0 no-copy"
 
 
 def test_the_comparison_reads_files_that_are_still_being_made(reg, monkeypatch):
     """Both files exist, empty, before the tables do."""
-    ann, _ = pair(reg)
-    turn_on(monkeypatch, ann)
+    ann, ben = pair(reg)
     monkeypatch.setattr(friends_copy, "SETTLE_TIMEOUT_S", 0)
     paths.ensure_private_dir(friends_copy.copies_dir())
-    sqlite3.connect(friends_copy.copies_dir() / f"{ann}.sqlite").close()
+    sqlite3.connect(friends_copy.copies_dir() / f"{ben}.sqlite").close()
     sqlite3.connect(paths.sharing_file()).close()
+    assert friends_copy.compare_copies() == []
+    allow(ann, ben)
     assert [str(r) for r in friends_copy.compare_copies()] == [
-        f"DIFFERS copy={ann} owner={ann} missing=0 extra=0 different=0 no-copy"]
+        f"DIFFERS copy={ben} owner={ann} missing=0 extra=0 different=0 no-copy"]
 
 
 # --- rules on the source --------------------------------------------------

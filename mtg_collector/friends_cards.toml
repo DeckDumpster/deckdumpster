@@ -13,11 +13,10 @@ copies = "friends"               # <viewer>.sqlite; never under tenants/, never 
 [view.permissions]
 file = "sharing.sqlite"
 # `copied` lists the accounts that are on (db/friends_copy.py). Each is copied to
-# whoever it allows, and to itself.
+# whoever it allows.
 query = """
 SELECT p.viewer, p.owner FROM permission p JOIN copied c ON c.database_id = p.owner
 WHERE p.allowed = 1
-UNION SELECT database_id, database_id FROM copied
 """
 
 [[view.table]]

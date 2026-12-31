@@ -86,12 +86,10 @@ def may_see(viewer: str, owner: str) -> bool:
 
 
 def seen_by(me: str) -> list[dict]:
-    """The people whose cards `me` may see now, by name, each with whether their
-    cards are being copied at all."""
+    """The people whose cards `me` may see now, by name."""
     require_sharing()
     with _files() as f:
-        copied = sharing.copied(f.rows)
-        people = [{"id": other, "name": f.name(other), "copied": other in copied}
+        people = [{"id": other, "name": f.name(other)}
                   for other in sharing.linked(f.rows, me) if f.sees(me, other)]
     return sorted(people, key=lambda p: ((p["name"] or "").lower(), p["id"]))
 
@@ -100,7 +98,7 @@ def own(me: str) -> list[dict]:
     """`me` as `seen_by` gives a person, for what friends see."""
     require_sharing()
     with _files() as f:
-        return [{"id": me, "name": f.name(me), "copied": me in sharing.copied(f.rows)}]
+        return [{"id": me, "name": f.name(me)}]
 
 
 def _require_name(f: _Files, me: str) -> None:

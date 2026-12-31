@@ -119,7 +119,7 @@ TOOLS = [
         "friend keeps to one friend, by the id in friends. finish (nonfoil, foil, etched or "
         "proxy), condition, language and min_free (one friend has at least this many free of the "
         "printing) narrow the lines. mine true shows your own cards as friends see them. A "
-        "friend's state is ready, copying (not all here yet) or none (no cards here yet).",
+        "friend's state is ready or copying (not all here yet).",
         _object({"q": _STRING, "sort": {"type": "string", "enum": list(SORTS)},
                  "friend": _STRING, "mine": {"type": "boolean"}, "finish": _STRING,
                  "condition": {"type": "string", "enum": list(CONDITIONS)},
