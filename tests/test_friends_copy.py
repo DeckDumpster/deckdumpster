@@ -322,6 +322,21 @@ def test_closing_and_deleting_remove_the_cards_everywhere(reg, monkeypatch):
     assert not paths.tenant_db_file(ann).exists()
 
 
+def test_the_program_stops_cleanly_when_the_container_is_told_to(reg, monkeypatch):
+    ann, _ = pair(reg)
+    turn_on(monkeypatch, ann)
+    with tenant(ann) as c:
+        add_copy(c)
+    proc = subprocess.Popen([sys.executable, "-m", "mtg_collector", "friends-copy", "run"],
+                            cwd=REPO_ROOT)
+    try:
+        settle()
+        proc.terminate()
+        assert proc.wait(timeout=30) == 0
+    finally:
+        proc.kill()
+
+
 def test_neither_is_reported_done_while_the_materializer_is_stopped(reg, monkeypatch):
     ann, ben = pair(reg)
     turn_on(monkeypatch, ann)
