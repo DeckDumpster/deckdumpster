@@ -1,0 +1,9 @@
+[Unit]
+Description=MTGC friends' cards alarm timer ({{INSTANCE}})
+
+[Timer]
+# As often as the window the check reads (db/friends_copy.py ALARM_WINDOW).
+OnCalendar=*:0/5
+
+[Install]
+WantedBy=timers.target

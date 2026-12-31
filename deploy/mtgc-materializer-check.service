@@ -1,0 +1,12 @@
+[Unit]
+Description=MTGC friends' cards alarm ({{INSTANCE}})
+# Fails when a change has waited over a minute or the materializer has been
+# silent, and puts back a change log a restored file came without.
+After=network-online.target
+Wants=network-online.target
+OnFailure=mtgc-alert-{{INSTANCE}}@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=podman exec systemd-mtgc-materializer-{{INSTANCE}} mtg friends-copy check
+TimeoutStartSec=240

@@ -130,6 +130,7 @@ def test_config_replicates_registry_and_tenants_directory(env):
     assert f"dir: {env.home}/tenants" in out and 'pattern: "*.sqlite"' in out
     # Friends' permissions are never replicated: a restore must not give access back.
     assert "sharing.sqlite" not in out
+    assert f"{env.home}/friends" not in out
     assert "url: s3://bkt/mtgc-t/litestream/registry" in out
     assert "url: s3://bkt/mtgc-t/litestream/tenants" in out
     assert "shared.sqlite" not in out

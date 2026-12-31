@@ -6,6 +6,7 @@
 # Restores collection.sqlite, shared.sqlite (if present), registry.sqlite and
 # tenants/ (if present; tenants absent from the backup are removed).
 # Always deletes sharing.sqlite (friends' permissions): people ask again.
+# Stops the materializer first and deletes the friends' files; they are rebuilt.
 #
 # Usage:
 #   bash deploy/restore.sh [--yes] <backup-file.tar.gz> [instance]
@@ -95,6 +96,13 @@ fi
 
 # --- Stop the instance ---
 
+# The materializer goes first: it must not be writing friends' files, or reading
+# tenant files, while they are replaced. It starts again with the site.
+if [ -f "$HOME/.config/containers/systemd/mtgc-materializer-${INSTANCE}.container" ]; then
+    echo "==> Stopping mtgc-materializer-${INSTANCE}..."
+    systemctl --user stop "mtgc-materializer-${INSTANCE}"
+fi
+
 echo "==> Stopping $SERVICE_NAME..."
 systemctl --user stop "$SERVICE_NAME" 2>/dev/null || true
 sleep 2
@@ -133,6 +141,8 @@ trap cleanup EXIT
 # Who may see whose cards is never restored, so that a restore cannot give back
 # access that was taken away. It is in no tarball; delete what the volume holds.
 podman exec "$TEMP_CONTAINER" rm -rf /data/sharing.sqlite /data/sharing.sqlite-wal /data/sharing.sqlite-shm
+# Friends' files (with their -wal and -shm) are copies of what may be restored.
+podman exec "$TEMP_CONTAINER" rm -rf /data/friends
 
 # Copy database
 echo "    Restoring collection.sqlite..."

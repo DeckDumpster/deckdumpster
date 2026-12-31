@@ -90,6 +90,8 @@ done < <(podman volume ls --format '{{.Name}}' 2>/dev/null || true)
 for f in "$HOME/.config/containers/systemd/mtgc-"*.container; do
     [ -f "$f" ] || continue
     base="$(basename "$f" .container)"
+    # An instance's second container, not an instance of its own.
+    [[ "$base" == mtgc-materializer-* ]] && continue
     CANDIDATES["${base#mtgc-}"]=1
 done
 
@@ -198,7 +200,8 @@ for inst in "${ORPHANS[@]}"; do
     # Stop main service and remove Quadlet
     systemctl --user stop "mtgc-${inst}" 2>/dev/null || true
     systemctl --user disable "mtgc-${inst}" 2>/dev/null || true
-    rm -f "$HOME/.config/containers/systemd/mtgc-${inst}.container"
+    rm -f "$HOME/.config/containers/systemd/mtgc-${inst}.container" \
+          "$HOME/.config/containers/systemd/mtgc-materializer-${inst}.container"
 
     # Env file (image and volume were removed above, before the unit that
     # recorded their store went away).
