@@ -109,6 +109,19 @@ def price_lookup_sql(source: str, is_foil: str) -> str:
     return one(*_TCG)
 
 
+def printing_price_column(source: str) -> str:
+    """The `printings` column holding what a printing with no copy is priced at
+    by `source` (`refresh_printing_prices`)."""
+    return "price_ck" if source == "ck" else "price_tcg"
+
+
+def row_price_lookup_sql(source: str) -> str:
+    """The price of a row that may have no copy (`ROW_IS_FOIL`), for a WHERE
+    clause. With no copy it is on the printing, and `latest_prices` is unread."""
+    return (f"CASE WHEN c.id IS NULL THEN p.{printing_price_column(source)}"
+            f" ELSE {price_lookup_sql(source, COPY_IS_FOIL)} END")
+
+
 def enrich_price_joins(is_foil: str) -> List[str]:
     """The price joins alone -- everything a display price can be built from.
 

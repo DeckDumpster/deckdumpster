@@ -120,9 +120,9 @@ def _joined(sql):
     ("is:unowned", "name", set()),
     ("is:unowned", "location", set()),
     ("is:unowned", "cmc", {"cards"}),
-    ("is:unowned", "price", {"latest_prices"}),
+    ("is:unowned", "price", set()),
     ("t:instant is:unowned", "date_added", {"cards"}),
-    ("s:bbb is:unowned", "price", {"latest_prices"}),
+    ("s:bbb is:unowned", "price", set()),
 ])
 def test_only_the_returned_rows_get_lookups_the_search_and_sort_do_not_need(tied_db, q, sort, read):  # noqa: F811
     body, statements = _ask(tied_db, q=q, sort=sort, limit=2)
@@ -150,6 +150,9 @@ BROAD = [
     {"q": "card is:unowned"},
     {"q": "t:instant is:unowned"},
     {"q": "is:unowned price>=1"},
+    {"q": "is:unowned price>1 price<3"},
+    {"q": "is:unowned -price>1"},
+    {**_ON, "q": "price>1"},
     {"q": "is:unowned -is:wanted"},
     {"q": "is:unowned or r:rare"},
     {**_ON, "q": "mv>=0"},
@@ -377,6 +380,77 @@ def test_a_price_filter_counts_from_the_cards_to_each_price_by_its_key(catalogue
     assert_prices_are_read_last(
         [r[3] for r in conn.execute(f"EXPLAIN QUERY PLAN {count[0]}", count[1])])
     conn.really_close()
+
+
+@pytest.mark.parametrize("source", ["tcg", "ck"])
+def test_a_price_filter_and_its_negation_split_the_unowned_cards(mixed_db, source):
+    """A card with no price is on the negated side."""
+    conn = sqlite3.connect(mixed_db)
+    conn.row_factory = sqlite3.Row
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('price_sources', ?)",
+                 (f"{source},{'ck' if source == 'tcg' else 'tcg'}",))
+    conn.execute("DELETE FROM prices WHERE set_code = 'aaa' AND collector_number = '4'")
+    refresh_latest_prices(conn)
+    conn.commit()
+    conn.close()
+
+    def rows(q):
+        return {r["printing_id"]: r[f"{source}_price"] for r in _ask(mixed_db, q=q)[0]["rows"]}
+
+    every = rows("is:unowned")
+    over = {p for p, price in every.items() if price is not None and float(price) >= 0}
+    assert over and None in every.values()
+    assert set(rows("is:unowned price>=0")) == over
+    assert set(rows("is:unowned -price>=0")) == set(every) - over
+
+
+@pytest.mark.parametrize("walk_above", [0, 10**9], ids=["walked", "sorted"])
+@pytest.mark.parametrize("sort", ["price", "name"])
+@pytest.mark.parametrize("ask", [
+    {"q": "is:unowned price>5"},
+    {"q": "is:unowned r:rare price>1"},
+    {"q": "is:unowned r:mythic price>20"},
+    {**_ON, "q": "r:rare price>1"},
+], ids=str)
+def test_a_broad_price_search_reads_each_price_from_its_printing(
+        catalogues, monkeypatch, ask, sort, walk_above):
+    """Where no row has a copy the count and the page start from the prices,
+    but a walk by name keeps the name's index."""
+    monkeypatch.setattr(collection, "WALK_ABOVE", walk_above)
+    tenant, shared = catalogues[0]
+
+    def connect():
+        conn = _RecordingConnection(tenant)
+        conn._conn.close()
+        conn._conn = open_connection(str(tenant), str(shared))
+        conn._conn.row_factory = sqlite3.Row
+        return conn
+
+    conn = connect()
+    reply = collection_list(lambda: conn, {
+        k: [v] for k, v in {**ask, "sort": sort, "limit": "10"}.items()})
+    conn.really_close()
+    assert reply.status == 200, reply.obj
+    count = next(s for s in conn.statements
+                 if s[0].startswith(("SELECT COUNT(*) FROM (SELECT 1", "SELECT COUNT(*) \n"))
+                 and "printings p" in s[0])
+    find = next(s for s in conn.statements if " LIMIT ? OFFSET ?" in s[0])
+    conn = connect()
+    plans = [[r[3] for r in conn.execute(f"EXPLAIN QUERY PLAN {sql}", params)]
+             for sql, params in (count, find)]
+    conn.really_close()
+    for (sql, _), plan in zip((count, find), plans):
+        # A copy's price alone is looked up.
+        assert "CASE WHEN c.id IS NULL THEN p.price_tcg ELSE" in sql
+    if ask.get("include_unowned"):
+        return
+    assert not [s for s, _ in (count, find) if "LEFT JOIN latest_prices" in s]
+    walked_by_name = walk_above == 0 and sort == "name" and reply.obj["total"]
+    for plan, index in zip(plans, (
+            "idx_printings_price_tcg (price_tcg>?)",
+            "idx_printings_card_name" if walked_by_name else "idx_printings_price_tcg (price_tcg>?)")):
+        printings = [line for line in plan if re.match(r"(SEARCH|SCAN) (p|shared\.printings) ", line)]
+        assert printings and index in printings[0], plan
 
 
 def assert_prices_are_read_last(plan):
