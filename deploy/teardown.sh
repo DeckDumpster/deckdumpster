@@ -67,8 +67,9 @@ rm -f "${SYSTEMD_USER_DIR}/mtgc-alert-${INSTANCE}@.service"
 systemctl --user stop "$SERVICE_NAME" 2>/dev/null || true
 systemctl --user disable "$SERVICE_NAME" 2>/dev/null || true
 
-# Remove Quadlet
-rm -f "$QUADLET_FILE"
+# Remove Quadlet, and the materializer's beside it
+systemctl --user stop "mtgc-materializer-${INSTANCE}" 2>/dev/null || true
+rm -f "$QUADLET_FILE" "${QUADLET_DIR}/mtgc-materializer-${INSTANCE}.container"
 systemctl --user daemon-reload
 
 # Remove the test instance's MinIO and its network, if it has them (sp-ykougm)
