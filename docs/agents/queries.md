@@ -140,6 +140,20 @@ one (at most `WALK_ABOVE` matching copies, or printings) starts from those and s
 `+h.owner`: without it the planner seeks by owner instead of by printing.
 `tests/test_friends_cards.py` holds the plans.
 
+## Friends' cards in the collection search
+
+`include:friends` and `friend:<name>|any` run on the LEFT-JOIN template as the include-unowned
+setting does, keeping to printings the person or a friend holds. All of it is a condition on the
+printing (`services/friends_cards.py`, `CollectionSearch`), so the count, the walk and the cursor
+need nothing of their own. It names the printings where the friends' matching copies are few
+(at most `WALK_ABOVE`), so that the search starts from them, and tries each printing against the
+copy file otherwise. It must name no copy alias (`c.`, `b.` …): that is what tells a clause
+about the card from one about a copy. A `friend:` every match must pass needs no second
+condition (`CompiledQuery.requires_friend`). A search about copies (`binder:`, `status:` …)
+lists no friend's card. The rows' `friends` labels are read after the page, for its printings
+alone. From the first read of the copy file the request is one transaction: the materializer
+writes while it runs. `tests/test_friends_search.py` holds the plans.
+
 ## Paging `/api/collection`: keyset cursor, not OFFSET
 
 Every full page carries `next_cursor`; send it back as `cursor=` and the next window seeks

@@ -25,7 +25,9 @@ Every card object (`search_cards` rows included) carries `oracle_text`, `power`/
 `keywords`, `min_rarity`, the printing's `flavor_text` (null when none) and, for a card with two spells on
 one face, each one's `faces` entry, from
 `mtg_collector/db/card_rules.py`.
-`search_friends_cards` and `/api/friends/cards` share `services/friends_cards.py`.
+`search_friends_cards` and `/api/friends/cards` share `services/friends_cards.py`. `search_cards`
+takes `include:friends` and `friend:` through the page's own `collection_list`; its description and
+`query_help` name them only while the site shares (`offered_keywords`).
 `list_sets`, `get_set_cards`, `generate_booster` and `get_booster_sheets` are the read side of the
 Sets, set, /crack and /sheets pages: `set_index`, `set_browse_page`, `booster_pack` and
 `booster_sheets` serve both, and the booster tools use the server's own `PackGenerator`.
