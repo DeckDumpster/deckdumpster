@@ -11,15 +11,17 @@ nothing about which steps the script runs: enumerating them here would recreate
 the second list that went stale in the first place.
 """
 
+import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
 
-from tests.subprocess_run import DEFAULT_TIMEOUT
+from tests.subprocess_run import DEFAULT_TIMEOUT, run
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = REPO_ROOT / ".github/workflows/ci.yml"
@@ -375,3 +377,83 @@ def test_a_status_post_answered_403_fails_after_one_post_with_the_body(job, name
     assert r.returncode != 0
     assert len(bodies) == 1
     assert "stub says 403" in r.stdout + r.stderr
+
+
+# --- one run names every red tier (sp-6sku28) ----------------------------------
+
+
+def _run_ci(tmp_path, failing: set):
+    """deploy/ci.sh in a tree where every command it calls is a stand-in that
+    succeeds, except those named in `failing`: `unit`, `integration`, `ui`,
+    `lint`, `build`, `handles`, `tenant-zone`."""
+    repo, bin_dir = tmp_path / "repo", tmp_path / "bin"
+
+    def script(path: Path, body: str):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"#!/usr/bin/env bash\n{body}\n")
+        path.chmod(0o755)
+
+    def step(name: str) -> str:
+        return f"echo ran-{name}; exit {int(name in failing)}"
+
+    script(repo / "deploy/ci.sh", "")
+    shutil.copy(CI_SCRIPT, repo / "deploy/ci.sh")
+    script(repo / "deploy/store-lib.sh",
+           "mtgc_store_load_config() { :; }\nmtgc_store_activate() { :; }\n"
+           "mtgc_store_adopt_instance() { :; }")
+    for name in ("runner-deps", "diskcheck", "teardown", "store-teardown"):
+        script(repo / f"deploy/{name}.sh", "exit 0")
+    script(repo / "deploy/store-isolation-gate.sh", step("build"))
+    script(repo / "deploy/handles.sh", step("handles"))
+    script(repo / "tests/lake/tenant_zone.sh", step("tenant-zone"))
+    script(bin_dir / "uv", 'case "$*" in\n'
+           f'  *"ruff check"*) {step("lint")} ;;\n'
+           f'  *"pytest tests/integration/"*) {step("integration")} ;;\n'
+           f'  *"pytest tests/ui/"*) {step("ui")} ;;\n'
+           f'  *"pytest tests/ "*) {step("unit")} ;;\n'
+           'esac')
+    script(bin_dir / "podman", '[ "$1" = port ] && echo 0.0.0.0:1; exit 0')
+    script(bin_dir / "curl", "exit 0")
+    summary = tmp_path / "summary.md"
+    result = run(
+        ["bash", "deploy/ci.sh"], cwd=repo, capture_output=True, text=True,
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(tmp_path), "TMPDIR": str(tmp_path),
+            "XDG_RUNTIME_DIR": str(tmp_path), "GITHUB_STEP_SUMMARY": str(summary),
+            "MTGC_WAIT_TRIES": "1", "MTGC_WAIT_SLEEP": "0",
+        },
+    )
+    named = summary.read_text().split("### CI FAILED\n")[-1] if failing else ""
+    timings = [json.loads(line) for line in (repo / "ci-timings/tiers.jsonl").read_text().splitlines()]
+    return result, named.splitlines(), {t["tier"]: t["outcome"] for t in timings}
+
+
+def test_one_run_names_every_red_tier(tmp_path):
+    result, named, timings = _run_ci(tmp_path, {"unit", "integration", "ui"})
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert named == ["- unit", "- integration", "- ui"]
+    assert {t: timings[t] for t in ("lint", "unit", "integration", "ui")} == {
+        "lint": "pass", "unit": "fail", "integration": "fail", "ui": "fail"}
+
+
+def test_lint_and_the_gates_report_after_another_tier_has_failed(tmp_path):
+    result, named, _ = _run_ci(tmp_path, {"lint", "handles", "tenant-zone"})
+    assert result.returncode == 1
+    assert named == ["- lint", "- handles", "- tenant-zone"]
+    assert "ran-ui" in result.stdout
+
+
+def test_an_instance_that_cannot_be_built_leaves_integration_and_ui_named_as_not_run(tmp_path):
+    result, named, timings = _run_ci(tmp_path, {"build", "unit"})
+    assert result.returncode == 1
+    assert [n.split(" (did not run")[0] for n in named] == ["- unit", "- integration", "- ui"]
+    assert [n for n in named if "did not run" in n] == named[1:]
+    assert "integration" not in timings and "ui" not in timings
+    assert timings["lint"] == "pass" and "ran-lint" in result.stdout
+
+
+def test_a_passing_run_ends_green(tmp_path):
+    result, _, timings = _run_ci(tmp_path, set())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert set(timings.values()) == {"pass"}
