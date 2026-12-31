@@ -324,6 +324,44 @@ def _plan(db, deck, *lines):
     assert status == 200, out
 
 
+@pytest.mark.parametrize("answered", [True, False], ids=["loaded", "not loaded"])
+def test_add_cards_pressed_before_the_deck_is_there_is_kept_until_it_is(builder, answered):
+    db, page = builder
+    deck = _new_deck(db)
+    held = []
+    page.route(f"**/api/decks/{deck}/validate", lambda route: held.append(route))
+    with page.expect_request(f"**/api/decks/{deck}/validate"):
+        page.goto(f"https://deck.test/decks/{deck}")
+    page.click("#addbtn")
+    page.click("#addbtn")
+    for control in ("#edit", "#more", "#viewmore", "#q"):
+        expect(page.locator(control)).to_be_disabled()
+    if not answered:
+        held[0].fulfill(status=500, content_type="application/json", body='{"error": "no"}')
+        expect(page.locator("#cards")).to_contain_text("Deck not loaded")
+        expect(page.locator(".sheet")).to_have_count(0)
+        return
+    held[0].fallback()
+    expect(page.locator(".sheet #picker-search")).to_have_count(1)
+    for control in ("#edit", "#more", "#viewmore", "#q"):
+        expect(page.locator(control)).to_be_enabled()
+
+
+def test_the_builders_controls_cannot_be_pressed_before_the_deck_is_there(builder):
+    db, page = builder
+    deck = _new_deck(db)
+    held = []
+    page.route(f"**/api/deck-builder/{deck}/build", lambda route: held.append(route))
+    with page.expect_request(f"**/api/deck-builder/{deck}/build"):
+        page.goto(f"https://deck.test/deck-builder/{deck}")
+    controls = ("#q", '[data-view="compact"]', '[data-view="list"]', '[data-act="groupmenu"]')
+    for control in controls:
+        expect(page.locator(control)).to_be_disabled()
+    held[0].fallback()
+    for control in controls:
+        expect(page.locator(control)).to_be_enabled()
+
+
 def test_the_table_and_the_colour_pips_sit_where_the_design_draws_them(builder):
     """The issue's images are matched to the pixel: the price column and the pips set every x after them."""
     db, page = builder

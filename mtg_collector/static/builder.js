@@ -116,10 +116,10 @@
     let view, lines, rows;
 
     page.innerHTML = `<div class="phead" id="phead"></div><div id="refuse"></div>
-      <div class="toolbar"><div class="search"><input class="field" id="q" placeholder="Search this deck, or add a card you own (e.g. cat:ramp is:buy)" aria-label="Search this deck" autocomplete="off"></div>
+      <div class="toolbar"><div class="search"><input class="field" id="q" placeholder="Search this deck, or add a card you own (e.g. cat:ramp is:buy)" aria-label="Search this deck" autocomplete="off" disabled data-waits></div>
         <div class="seg" role="group" aria-label="View">${[['compact', '≡', 'Compact'], ['list', '☰', 'List']].map(([k, icon, label]) =>
-          `<button type="button" data-view="${k}" aria-label="${label}" title="${label}">${icon}<span class="not-phone"> ${label}</span></button>`).join('')}</div>
-        <button type="button" class="btn btn-icon" data-act="groupmenu" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort">⇅</button></div>
+          `<button type="button" data-view="${k}" aria-label="${label}" title="${label}" disabled data-waits>${icon}<span class="not-phone"> ${label}</span></button>`).join('')}</div>
+        <button type="button" class="btn btn-icon" data-act="groupmenu" aria-label="Group and sort" aria-haspopup="menu" title="Group and sort" disabled data-waits>⇅</button></div>
       <div id="hits"></div>
       <div class="build"><div><div id="table"></div><div class="basics" id="basics"></div></div><aside class="side" id="side"></aside></div>`;
 
@@ -647,6 +647,8 @@
 
     attempt(async () => {
       await load();
+      // Until here the controls marked data-waits have no deck to act on.
+      for (const el of page.querySelectorAll('[data-waits]')) el.disabled = false;
       if (new URLSearchParams(location.search).has('import')) {
         history.replaceState(null, '', location.pathname);
         importList();
