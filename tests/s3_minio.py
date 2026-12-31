@@ -62,7 +62,8 @@ def start_minio_process(work: Path, port: int | None = None):
         Path(tempfile.gettempdir()) / "minio.log",
     )
     endpoint = f"http://127.0.0.1:{port}"
-    wait_healthy(endpoint)
+    # `cluster`, not `live`: a fresh process is live before it takes a request.
+    wait_healthy(endpoint, check="cluster")
     return proc, endpoint
 
 
@@ -75,11 +76,11 @@ def client(endpoint: str):
     )
 
 
-def wait_healthy(url: str, tries: int = 240) -> None:
-    """Wait on MinIO's own liveness endpoint, never on a sleep of fixed length."""
+def wait_healthy(url: str, tries: int = 240, check: str = "live") -> None:
+    """Wait on MinIO's own health endpoint, never on a sleep of fixed length."""
     for _ in range(tries):
         try:
-            if urllib.request.urlopen(f"{url}/minio/health/live", timeout=2).status == 200:
+            if urllib.request.urlopen(f"{url}/minio/health/{check}", timeout=2).status == 200:
                 return
         except (urllib.error.URLError, OSError):
             pass
