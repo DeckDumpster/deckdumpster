@@ -230,6 +230,7 @@ def ask_by_link(me: str, email: str, token: str, share_back: bool = False) -> di
                 _ask(f, me, owner, email)
                 if share_back:
                     sharing.set_permission(f.rows, me, owner, True)
+                    sharing.answer_request(f.rows, owner, me)
     return open_invite(token, me, signed_in=True)
 
 
