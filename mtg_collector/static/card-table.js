@@ -7,7 +7,8 @@
    A row has the search_cards shape, normalised: i (its index, for data-i), name, type_line, layout,
    mana_cost, cmc, set (upper case), set_code (lower), cn, rarity, image_uri, tcg, ck, ck_url,
    qty, owned. A qty above one is drawn over the row's art, as the grid draws it (not on a row
-   with owned: false or basicsRow). A row with an image shows its card under a hovering pointer; peek: false on a row
+   with owned: false or basicsRow). A row with friends: [{name, count, free}] is labelled with
+   them; one with noPick gets no checkbox. A row with an image shows its card under a hovering pointer; peek: false on a row
    that is not one card.
 
    DD.ctable.mount(host, options) draws the table into host and sorts it when a header is
@@ -45,9 +46,11 @@
     // A column that has nothing to say for a row adds no line.
     const unders = o.cols.filter(col => col.under).map(col => col.under(c, o)).filter(Boolean).map(h => `<span class="under u-tablet">${h}</span>`).join('');
     const name = o.href ? `<a class="nm" href="${esc(o.href(c))}">${faces}</a>` : `<span class="nm">${faces}</span>`;
+    // A compact row has no second line, so its label is beside the name at every width.
+    const friends = c.friends ? DD.friendsBadge(c.friends) : '';
     return `${lead}<span class="txt">
-      <span class="line1">${name}${DD.nameEnd(c)}${o.compact ? count : ''}${o.tags ? o.tags(c) : ''}</span>
-      <span class="under u-phone">${o.phoneLine ? o.phoneLine(c) : esc(DD.listType(c))}</span>${unders}</span>`;
+      <span class="line1">${name}${DD.nameEnd(c)}${o.compact ? count : ''}${o.tags ? o.tags(c) : ''}${friends ? `<span class="fr${o.compact ? '' : ' fr-wide'}">${friends}</span>` : ''}</span>
+      <span class="under u-phone">${friends && !o.compact ? friends + ' ' : ''}${o.phoneLine ? o.phoneLine(c) : esc(DD.listType(c))}</span>${unders}</span>`;
   }
 
   // The columns every list has. w is the width in the grid; r: right-aligned; sort: the sort key
@@ -127,7 +130,7 @@
         return `<span class="${classes(c)}">${c.nosort ? c.label : `<button type="button" data-sort="${k}"${on ? ` aria-sort="${o.dir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${c.label}${on ? `<span class="arrow">${o.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</button>`}</span>`;
       }).join('');
     const row = c => `<div class="trow${o.sel?.has(c.i) ? ' sel' : ''}${o.rowClass ? ' ' + o.rowClass(c) : ''}" data-i="${c.i}"${DD.peek.attr(c)} tabindex="0">${
-      o.select ? `<span class="c-sel"><input type="checkbox" data-pick="${c.i}" ${o.sel.has(c.i) ? 'checked' : ''} aria-label="Select ${esc(c.name)}"></span>` : ''}${
+      o.select ? `<span class="c-sel">${c.noPick ? '' : `<input type="checkbox" data-pick="${c.i}" ${o.sel.has(c.i) ? 'checked' : ''} aria-label="Select ${esc(c.name)}">`}</span>` : ''}${
       cols.map(col => `<span class="${classes(col)}${col.phone || col.key === o.phoneCol ? ' ph' : ''}">${col.cell(c, o)}</span>`).join('')}</div>`;
     const body = o.groups
       ? o.groups.map(g => `<div class="tgroup" id="g-${esc(g.id)}"><h2>${g.icon || ''}${esc(g.name)}<span class="num">${g.n ?? g.rows.length}</span>${g.end ? `<span class="end">${g.end}</span>` : ''}</h2></div>${g.rows.map(row).join('')}`).join('')

@@ -1,0 +1,383 @@
+"""Friends' cards in the person's own collection search (include:friends,
+friend:), read from files the real materializer made."""
+
+# The fixtures are imported from their modules, which ruff reads as redefinitions.
+# ruff: noqa: F811
+
+import contextlib
+
+import pytest
+from playwright.sync_api import expect
+
+from mtg_collector.db import friends_cards, friends_copy, registry
+from mtg_collector.db.connection import open_connection
+from mtg_collector.routes import catalog, collection
+from mtg_collector.search.keywords import offered_keywords
+from mtg_collector.tenancy import paths
+from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
+from tests.test_friends_cards import (  # noqa: F401 (fixtures)
+    open_friends,
+    people,
+    shared,
+)
+from tests.test_friends_copy import (  # noqa: F401 (fixtures)
+    add_copy,
+    allow,
+    home,
+    materializer,
+    reg,
+    settle,
+    tenant,
+    turn_on,
+)
+
+pytestmark = pytest.mark.usefixtures("empty_image_store")
+
+# Printings: p0 Goblin Guide, p1 Krenko, p2 Swiftspear, p3 Opt, p4 Zap (test_friends_cards.CARDS).
+
+
+class _Kept:
+    """A connection that outlives collection_list's close, for reading plans."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def __getattr__(self, name):
+        return getattr(self.conn, name)
+
+    def close(self):
+        pass
+
+
+def search(viewer, shared, q="", statements=None, **params):
+    """(status, body) of /api/collection for `viewer`."""
+    conn = open_connection(str(paths.tenant_db_file(viewer)), shared)
+    if statements is not None:
+        conn.set_trace_callback(statements.append)
+    reply = collection.collection_list(
+        lambda: _Kept(conn), {k: [str(v)] for k, v in {"q": q, **params}.items()}, viewer)
+    conn.close()
+    return reply.status, reply.obj
+
+
+def found(viewer, shared, q="", **params):
+    status, body = search(viewer, shared, q, **params)
+    assert status == 200, body
+    return body
+
+
+def marked(body):
+    """(name, owned, [(friend, count, free)]) of each row."""
+    return [(row["name"], row["owned"],
+             [(f["name"], f["count"], f["free"]) for f in row.get("friends", [])])
+            for row in body["rows"]]
+
+
+def names(viewer, shared, q, **params):
+    return [row["name"] for row in found(viewer, shared, q, **params)["rows"]]
+
+
+def include_unowned(viewer):
+    with tenant(viewer) as c:
+        c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('include_unowned', '1')")
+
+
+def binder(conn):
+    return conn.execute("INSERT INTO binders (name, created_at, updated_at) "
+                        "VALUES ('Red', 'now', 'now')").lastrowid
+
+
+@pytest.fixture
+def held(people, shared):
+    """The viewer has Goblin Guide and Krenko; Ann has Krenko and two Opts, one
+    in a binder; Ben has one Opt and a listed Zap. Nobody has Swiftspear."""
+    viewer, ann, ben = people
+    with contextlib.closing(open_connection(shared, wal=False)) as conn:
+        for number, price in (("1", 4.0), ("2", 6.0), ("4", 8.0)):
+            conn.execute(
+                "INSERT INTO latest_prices (set_code, collector_number, source, price_type, price,"
+                " observed_at) VALUES ('tst', ?, 'tcgplayer', 'normal', ?, '2026-01-01')",
+                (number, price))
+        conn.commit()
+    with tenant(viewer) as c:
+        add_copy(c, "p0")
+        add_copy(c, "p1", binder_id=binder(c))
+    with tenant(ann) as c:
+        add_copy(c, "p1")
+        add_copy(c, "p3")
+        add_copy(c, "p3", binder_id=binder(c))
+    with tenant(ben) as c:
+        add_copy(c, "p3")
+        add_copy(c, "p4", status="listed")
+    return viewer, ann, ben
+
+
+@pytest.fixture
+def copied(held):
+    with materializer():
+        settle()
+    return held
+
+
+MINE_AND_THEIRS = [
+    ("Goblin Guide", True, []),
+    ("Krenko", True, [("Ann", 1, 1)]),
+    ("Opt", False, [("Ann", 2, 1), ("Ben", 1, 1)]),
+    ("Zap", False, [("Ben", 1, 0)]),
+]
+
+
+@pytest.mark.parametrize("setting", [False, True])
+def test_include_friends_searches_your_cards_and_theirs_whatever_the_setting(
+        copied, shared, setting):
+    viewer = copied[0]
+    if setting:
+        include_unowned(viewer)
+    body = found(viewer, shared, "include:friends", include_unowned="setting")
+    assert marked(body) == MINE_AND_THEIRS
+    assert (body["total"], body["total_owned"], body["total_friends"]) == (4, 2, 2)
+    # Value and quantity are the viewer's own: Goblin Guide at 4 and Krenko at 6.
+    assert (body["total_qty"], body["total_value"]) == (2, 10.0)
+    assert names(viewer, shared, "include:friends", sort="price", order="desc",
+                 include_unowned="setting", owned_first=1) == ["Krenko", "Goblin Guide", "Zap", "Opt"]
+    assert names(viewer, shared, "include:friends t:instant") == ["Opt", "Zap"]
+    assert names(viewer, shared, "include:friends opt") == ["Opt"]
+    assert names(viewer, shared, "include:friends is:unowned") == ["Opt", "Zap"]
+
+
+def test_friend_keeps_to_what_that_friend_has(copied, shared):
+    viewer = copied[0]
+    body = found(viewer, shared, "friend:ANN")
+    # The label counts the named friend alone.
+    assert marked(body) == [("Krenko", True, [("Ann", 1, 1)]), ("Opt", False, [("Ann", 2, 1)])]
+    assert (body["total"], body["total_owned"], body["total_friends"]) == (2, 1, 1)
+    assert names(viewer, shared, "friend:any") == ["Krenko", "Opt", "Zap"]
+    assert names(viewer, shared, "friend:ben t:instant c:r") == ["Zap"]
+    assert names(viewer, shared, "friend:ann or friend:ben") == ["Krenko", "Opt", "Zap"]
+    assert names(viewer, shared, "-friend:any") == ["Goblin Guide"]
+    assert names(viewer, shared, "friend!=ben include:friends") == ["Goblin Guide", "Krenko"]
+    # Without the words, nothing changes.
+    plain = found(viewer, shared)
+    assert marked(plain) == [("Goblin Guide", True, []), ("Krenko", True, [])]
+    assert "total_friends" not in plain
+
+
+@pytest.mark.parametrize("q,expected", [
+    ("include:friends binder:red", ["Krenko"]),
+    ("include:friends binder!=red", ["Goblin Guide"]),
+    ("friend:any binder:*", ["Krenko"]),
+    ("include:friends status:owned", ["Goblin Guide", "Krenko"]),
+    ("include:friends added:2024", ["Goblin Guide", "Krenko"]),
+    ("include:friends is:owned", ["Goblin Guide", "Krenko"]),
+])
+def test_a_word_about_a_copy_never_matches_a_friends(copied, shared, q, expected):
+    assert names(copied[0], shared, q) == expected
+
+
+def test_results_with_unowned_cards_for_another_reason_carry_the_mark(copied, shared):
+    viewer = copied[0]
+    include_unowned(viewer)
+    body = found(viewer, shared, "t:instant or t:creature", include_unowned="setting")
+    assert marked(body) == [*MINE_AND_THEIRS[:3], ("Swiftspear", False, []), MINE_AND_THEIRS[3]]
+    assert "total_friends" not in body
+    assert marked(found(viewer, shared, "opt is:unowned")) == [MINE_AND_THEIRS[2]]
+    assert marked(found(viewer, shared, "", cards="tst:4")) == [MINE_AND_THEIRS[2]]
+
+
+@pytest.mark.parametrize("q,said", [
+    ("friend:cass", "No friend named cass shows you their cards."),
+    ("include:everyone", "include: takes only friends"),
+    ("-include:friends", "include:friends stands on its own"),
+])
+def test_a_friend_word_that_cannot_be_answered_says_why(copied, shared, q, said):
+    status, body = search(copied[0], shared, q)
+    assert status == 400 and said in body["error"]
+
+
+def test_a_friend_not_yet_copied_is_left_out_and_said_so(held, shared):
+    viewer = held[0]
+    friends_copy.sync()  # the files are asked for; no program fills them
+    assert names(viewer, shared, "include:friends") == ["Goblin Guide", "Krenko"]
+    status, body = search(viewer, shared, "friend:ann")
+    assert status == 400 and body["error"] == "Ann's cards are still copying."
+
+
+@pytest.mark.parametrize("closed", ["switch", "owner", "viewer", "sharing"])
+def test_a_withdrawn_permission_is_gone_at_the_next_search(world, monkeypatch, closed):
+    monkeypatch.setenv("MTGC_SHARING", "1")
+    monkeypatch.setattr(friends_copy, "GONE_TIMEOUT_S", 0)
+    alice, bobby = world.ids["alice"], world.ids["bobby"]
+    turn_on(monkeypatch, bobby)
+    allow(bobby, alice)
+    with contextlib.closing(registry.open_registry()) as accounts:
+        registry.set_name(accounts, bobby, "Bobby")
+    with tenant(bobby) as c:
+        add_copy(c, world.one["printing_id"])
+    with materializer():
+        settle()
+
+    def get(q):
+        return world.client.get("/api/collection", params={"q": q},
+                                headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+
+    def labelled(rows):
+        return [r for r in rows if r.get("friends")]
+
+    def offered():
+        return {t["canonical"] for t in world.ok("query_help")["terms"]} & {"include", "friend"}
+
+    name = f'!"{world.one["name"]}"'
+    other_reason = f"{name} (is:unowned or {name})"
+    assert labelled(get(f"include:friends {name}").json()["rows"])
+    assert labelled(get(other_reason).json()["rows"])
+    assert labelled(world.ok("search_cards", q="friend:bobby")["results"])
+    assert offered() == {"include", "friend"}
+
+    # The program has stopped: the cards stay in alice's file whatever happens next.
+    accounts = registry.open_registry()
+    if closed == "switch":
+        allow(bobby, alice, False)
+    elif closed == "sharing":
+        monkeypatch.delenv("MTGC_SHARING")
+    else:
+        with pytest.raises(registry.RegistryError, match="not done"):
+            registry.detach_tenant(accounts, bobby if closed == "owner" else alice)
+    accounts.close()
+
+    if closed == "viewer":
+        assert get("include:friends").status_code == 403
+        return
+    assert not labelled(get(other_reason).json()["rows"])
+    reply = get(f"include:friends {name}")
+    if closed == "sharing":
+        assert reply.status_code == 400 and "turned off" in reply.json()["error"]
+        assert "turned off" in world.refused("search_cards", q="friend:any")
+        assert not offered()
+    else:
+        assert not labelled(reply.json()["rows"])
+        assert get("friend:bobby").status_code == 400
+
+
+def test_autocomplete_and_help_offer_the_words_only_while_sharing(copied, shared, monkeypatch):
+    viewer = copied[0]
+
+    def suggest(prefix):
+        reply = catalog.search_suggest(
+            lambda: open_connection(str(paths.tenant_db_file(viewer)), shared),
+            {"key": ["friend"], "prefix": [prefix]}, viewer)
+        return [s["value"] for s in reply.obj]
+
+    assert suggest("") == ["any", "Ann", "Ben"]
+    assert suggest("a") == ["any", "Ann"]
+    assert {"include", "friend"} <= {e["canonical"] for e in offered_keywords()}
+    monkeypatch.delenv("MTGC_SHARING")
+    assert suggest("") == []
+    assert not {"include", "friend"} & {e["canonical"] for e in offered_keywords()}
+
+
+# --- the plans ------------------------------------------------------------
+
+ORDERS = [("name", "idx_printings_card_name"), ("price", "idx_printings_price_tcg")]
+
+
+def plan_of(viewer, shared, q, **params):
+    """(the statement that found the page's printings, its plan)."""
+    statements = []
+    status, body = search(viewer, shared, q, statements, **params)
+    assert status == 200, body
+    page = next(s for s in statements if "LIMIT 250 OFFSET 0" in s)
+    with contextlib.closing(open_connection(str(paths.tenant_db_file(viewer)), shared)) as conn:
+        assert friends_cards.attach(conn, viewer)
+        return page, [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + page)]
+
+
+def walk(monkeypatch):
+    """Every result is read in its sort's order, and every friend holds many."""
+    monkeypatch.setattr(friends_cards, "WALK_ABOVE", 0)
+    monkeypatch.setattr(collection, "WALK_ABOVE", 0)
+
+
+@pytest.mark.parametrize("sort,index", ORDERS)
+@pytest.mark.parametrize("q", ["include:friends", "include:friends c:r", "friend:any",
+                               "include:friends o"])
+def test_a_broad_search_with_friends_walks_the_index_of_its_order(
+        copied, shared, monkeypatch, sort, index, q):
+    walk(monkeypatch)
+    page, plan = plan_of(copied[0], shared, q, sort=sort)
+    assert "c.id IS NULL" in page  # the walk
+    assert any(index in line for line in plan), (q, plan)
+    # Each printing is tried against the friends' copies of it.
+    assert any(line.startswith("SEARCH h USING") and "printing=?" in line for line in plan), plan
+
+
+@pytest.mark.parametrize("sort,index", ORDERS)
+def test_a_filter_few_copies_pass_starts_from_their_printings(copied, shared, sort, index):
+    """friend: over a friend who holds few."""
+    page, plan = plan_of(copied[0], shared, "friend:ben", sort=sort)
+    assert "json_each" in page and "friends.collection" not in page
+    assert "printings" in plan[0] and "(printing_id=?)" in plan[0], plan
+    assert not any(index in line for line in plan), plan
+
+
+@pytest.mark.parametrize("q", ["include:friends t:goblin", "friend:any t:goblin",
+                               "include:friends goblin"])
+def test_a_narrow_search_with_friends_starts_from_the_matching_cards(
+        copied, shared, monkeypatch, q):
+    """A card's type, and a word of its name, where the friends hold many."""
+    monkeypatch.setattr(friends_cards, "WALK_ABOVE", 0)
+    _, plan = plan_of(copied[0], shared, q)
+    assert any("idx_printings_oracle" in line for line in plan), plan
+    assert not any("idx_printings_card_name" in line for line in plan), plan
+
+
+@pytest.mark.parametrize("q", ["", "t:creature", "goblin", "t:instant is:unowned"])
+def test_a_search_without_friends_cards_keeps_todays_plan(copied, shared, monkeypatch, q):
+    """With sharing and friends' cards there, the statement that finds a page is
+    the one a site that does not share runs."""
+    viewer = copied[0]
+    include_unowned(viewer)
+
+    def page_statement():
+        statements = []
+        search(viewer, shared, q, statements, include_unowned="setting")
+        return [s for s in statements if "FROM printings p" in s or "FROM collection c" in s]
+
+    sharing = page_statement()
+    monkeypatch.delenv("MTGC_SHARING")
+    assert sharing == page_statement() != []
+    assert not any("friends." in s for s in sharing)
+
+
+# --- the page -------------------------------------------------------------
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_friends_cards_in_your_collection_on_a_phone(copied, open_friends, theme):
+    page = open_friends("/collection?q=include%3Afriends")
+    page.evaluate(f"ddTheme.set('{theme}')")
+    rows = page.locator(".trow[data-i]")
+    expect(rows).to_have_count(4)
+    expect(page.locator("#status")).to_have_text(
+        "4 cards. You have 2 ($10.00), friends have 2 more.")
+    expect(page.locator(".trow.friend")).to_have_count(2)
+    expect(page.locator(".trow.unowned")).to_have_count(0)
+    labels = page.locator(".trow .u-phone .badge-friend")
+    expect(labels).to_have_text(["Ann, 1 free", "2 friends, 2 free", "Ben, none free"])
+    expect(labels.first).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    page.get_by_role("button", name="More", exact=True).click()
+    page.get_by_role("menuitem", name="Select cards").click()
+    expect(page.locator(".trow [data-pick]")).to_have_count(2)
+    page.locator("#sel-all").click()
+    expect(page.locator("#sel-count")).to_have_text("2 selected")
+    page.locator("#sel-done").click()
+
+    page.get_by_role("button", name="Grid").click()
+    expect(page.locator(".tile.friend")).to_have_count(2)
+    expect(page.locator(".tile .badge-friend")).to_have_count(3)
+    expect(page.locator(".tile.friend .badge-friend").first).to_have_text("2 friends, 2 free")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+    page.locator("#search-input").press_sequentially(" friend:")
+    expect(page.locator("#ac-dropdown")).to_contain_text("Ben")

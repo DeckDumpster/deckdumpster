@@ -18,10 +18,12 @@ from mtg_collector.native_reply import (
     Json,
     params,
     raw_path,
+    request_tenant_id,
     respond,
     respond_to_body,
     tenant_opener,
 )
+from mtg_collector.services import friends_cards
 from mtg_collector.services.card_reads import (
     NO_BOOSTER_DATA,
     SetNotCached,
@@ -90,7 +92,7 @@ def cached_sets(get_conn) -> Json:
     return Json(result)
 
 
-def search_suggest(get_conn, params: dict) -> Json:
+def search_suggest(get_conn, params: dict, me: str | None = None) -> Json:
     """Return autocomplete suggestions for a search keyword's value.
 
     Restricted to the user's actual collection corpus — suggestions only
@@ -105,7 +107,14 @@ def search_suggest(get_conn, params: dict) -> Json:
     conn = get_conn()
     suggestions: list = []
 
-    if key == "added":
+    if key == "friend":
+        # "any" and the friends by name; nothing while there is no one to name.
+        names = friends_cards.friend_names(me)
+        for name, hint in ([("any", "Any friend")] if names else []) + [(n, "Friend") for n in names]:
+            if name.casefold().startswith(prefix.casefold()):
+                suggestions.append({"value": name, "label": name, "hint": hint})
+
+    elif key == "added":
         aliases = [
             ("today",     "today",     "Today (local)"),
             ("yesterday", "yesterday", "Yesterday (local)"),
@@ -467,7 +476,7 @@ def create_router(db_path: str, generator: PackGenerator | None) -> APIRouter:
 
     @router.get("/api/search-suggest")
     def suggest(request: Request):
-        return respond(request, search_suggest(get_conn, params(request)))
+        return respond(request, search_suggest(get_conn, params(request), request_tenant_id()))
 
     @router.get("/api/sheets")
     def booster_sheet_data(request: Request):

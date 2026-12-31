@@ -20,6 +20,10 @@
   --accent-hover: #a398ff;  /* a filled --accent control under the pointer */
   --accent-soft: #8b7cff26; /* selected rows, active segment */
 
+  /* a card a friend holds: its edge and its label */
+  --friend:      #3fb8d4;
+  --friend-soft: #3fb8d426;
+
   /* status: what happened or must happen */
   --ok:      #3fbf7f;
   --warn:    #e8a33d;
@@ -143,6 +147,8 @@
   --accent-ink:  #ffffff;
   --accent-hover: #4a3bc4;
   --accent-soft: #5b4be01f;
+  --friend:      #0b6f88;
+  --friend-soft: #0b6f881f;
   --ok:     #1a7a4b;
   --warn:   #945700;
   --danger: #c9302c;

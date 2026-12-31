@@ -13,6 +13,7 @@ from .ast_nodes import (
     NotNode,
     OrNode,
 )
+from .grammar import SearchError
 from .keywords import COLOR_MAP, RARITY_ALIASES, RARITY_ORDER, STATUS_VALUES
 
 ALL_COLORS = {"W", "U", "B", "R", "G"}
@@ -48,9 +49,10 @@ class CompiledQuery:
         "needs_deck_join", "needs_price_join", "needs_wishlist_join",
         "has_status_filter", "include_unowned", "tz",
         "requires_unowned", "card_where_sql", "card_params", "narrows", "about_cards",
+        "friends", "include_friends", "friend_names", "shown_friends", "requires_friend",
     )
 
-    def __init__(self, tz: str | None = None):
+    def __init__(self, tz: str | None = None, friends=None):
         self.where_sql: str = "1=1"
         self.params: list = []
         self.needs_fts: bool = False
@@ -68,28 +70,39 @@ class CompiledQuery:
         self.card_params: list = []
         self.narrows: bool = False
         self.about_cards: bool = False
+        #: ``friends(name)`` gives (sql, params) for friend:<name>; None where
+        #: friends' cards are not searched.
+        self.friends = friends
+        self.include_friends: bool = False
+        #: The friend: values used, and those of them the query does not negate.
+        self.friend_names: list[str] = []
+        self.shown_friends: list[str] = []
+        #: Every match is one a friend holds.
+        self.requires_friend: bool = False
 
 
 class CompileError(Exception):
     """Raised when the AST cannot be compiled to SQL."""
 
 
-def compile_query(ast: ASTNode, tz: str | None = None) -> CompiledQuery:
+def compile_query(ast: ASTNode, tz: str | None = None, friends=None) -> CompiledQuery:
     """Compile an AST into a CompiledQuery with WHERE clause and params.
 
     ``tz`` is an IANA timezone name used for resolving date-valued keywords
     like ``added:today`` against the user's local calendar. Defaults to UTC.
     """
-    result = CompiledQuery(tz=tz)
+    result = CompiledQuery(tz=tz, friends=friends)
     # Extract display modifiers before compiling
     ast = _extract_modifiers(ast, result)
     if ast is None:
         # Only modifiers, no search criteria
+        result.about_cards = result.include_friends
         return result
     sql, params = _compile_node(ast, result)
     result.where_sql = sql
     result.params = params
     result.about_cards = not _COPY_ALIAS.search(sql)
+    result.shown_friends = list(_wanted_friends(ast))
     _describe_conjuncts(ast, result)
     return result
 
@@ -101,6 +114,18 @@ _NOT_CARD_ALIAS = re.compile(r"(?<![\w.])(?:p|c|s|d|b|bx|o|dc|cu|hc|_wl|_lp)\.")
 #: A clause naming none of these says nothing about a copy, so a card nobody owns
 #: can match it. ``price:`` is not one: its alias stands for the card's price.
 _COPY_ALIAS = re.compile(r"(?<![\w.])(?:c|dc|d|b|bx|o|cu|hc)\.")
+
+
+def _wanted_friends(node: ASTNode, negated: bool = False):
+    """The friend: values the query asks for rather than leaves out."""
+    if isinstance(node, NotNode):
+        yield from _wanted_friends(node.child, not negated)
+    elif isinstance(node, (AndNode, OrNode)):
+        for child in node.children:
+            yield from _wanted_friends(child, negated)
+    elif isinstance(node, ComparisonNode) and node.keyword == "friend":
+        if negated == (node.operator == "!="):
+            yield node.value
 
 
 def reads_a_copy(node: ASTNode) -> bool:
@@ -121,7 +146,8 @@ def _conjuncts(node: ASTNode):
 def _describe_conjuncts(ast: ASTNode, result: CompiledQuery) -> None:
     """What an endpoint may rely on to plan the query.
 
-    ``requires_unowned``: no match has a copy.  ``card_where_sql``: the clauses
+    ``requires_unowned``: no match has a copy.  ``requires_friend``: a friend
+    holds every match.  ``card_where_sql``: the clauses
     about the card alone, so that the printings can be found from the cards.
     ``narrows``: some clause can find its printings by an index.
     """
@@ -130,7 +156,9 @@ def _describe_conjuncts(ast: ASTNode, result: CompiledQuery) -> None:
         if isinstance(node, ComparisonNode) and node.keyword == "is_flag":
             if node.value.lower() == "unowned":
                 result.requires_unowned = True
-        sql, params = _compile_node(node, CompiledQuery(tz=result.tz))
+        if isinstance(node, ComparisonNode) and node.keyword == "friend" and node.operator != "!=":
+            result.requires_friend = True
+        sql, params = _compile_node(node, CompiledQuery(tz=result.tz, friends=result.friends))
         if "card." in sql and not _NOT_CARD_ALIAS.search(sql):
             card_clauses.append(f"({sql})")
             result.card_params.extend(params)
@@ -394,6 +422,19 @@ def _compile_comparison(node: ComparisonNode, ctx: CompiledQuery) -> tuple[str, 
 
     if kw == "frame":
         return _compile_frame(op, val)
+
+    # --- Friends' cards ---
+    if kw == "friend":
+        if ctx.friends is None:
+            raise SearchError("friend: works only in the search of your collection.")
+        ctx.friend_names.append(val)
+        sql, params = ctx.friends(val)
+        return (f"NOT ({sql})" if op == "!=" else sql), params
+
+    # include:friends is taken out of the query ahead of this, unless it was
+    # negated or put beside an "or".
+    if kw == "include":
+        raise SearchError("include:friends stands on its own: it can't be negated or put after or.")
 
     # --- Collection-specific: status ---
     if kw == "status":
@@ -901,6 +942,11 @@ def _extract_modifiers(ast: ASTNode, ctx: CompiledQuery) -> ASTNode | None:
             return None
         if ast.keyword == "direction":
             ctx.order_dir = ast.value.lower()
+            return None
+        if ast.keyword == "include" and ast.operator != "!=":
+            if ast.value.lower() != "friends":
+                raise SearchError("include: takes only friends (include:friends).")
+            ctx.include_friends = True
             return None
         return ast
 

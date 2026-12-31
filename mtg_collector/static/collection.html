@@ -18,6 +18,8 @@
 .toolbar { flex-wrap: wrap; }
 .toolbar .count { margin-left: auto; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; background: none; border: 0; cursor: pointer; padding: 0 var(--space-2); min-height: var(--tap); }
 .toolbar .count b { color: var(--text); font-weight: var(--weight-strong); }
+/* The sentence about friends' cards takes a line of its own. */
+.toolbar .count.said { flex: 1 0 100%; margin-left: 0; text-align: left; white-space: normal; order: 3; }
 @media (hover: hover) { .toolbar .count:hover { color: var(--text); } }
 /* The clear button sits left of the help button, inside the field, which makes room for it once it shows. */
 .search .field:not(:placeholder-shown) { padding-right: calc(2 * var(--tap)); }
@@ -182,9 +184,11 @@ let resultTotalQty = 0;
 let resultTotalValue = 0;
 // Rows of the result that are owned; sent only when it may hold others.
 let resultTotalOwned;
+// Rows only friends have; sent only for a search that includes friends' cards.
+let resultTotalFriends;
 // Remembered in the browser, as the column choice is.
 let ownedFirst = localStorage.getItem('collectionOwnedFirst') !== '0';
-const includesUnowned = () => _settings.include_unowned === '1';
+const offersOwnedFirst = () => _settings.include_unowned === '1' || resultTotalFriends !== undefined;
 // Page bookkeeping. PAGE_SIZE matches the server's default limit.
 const PAGE_SIZE = 250;
 const pageState = new Map();   // page index -> 'loading' | 'loaded'
@@ -305,7 +309,9 @@ function fitOf() {
 // ── Rows: exactly the search's rows — one per printing, finish, condition, status and place ──
 function toRow(r, i) {
   return { ...r, i, set: r.set_code.toUpperCase(), cn: r.collector_number, fe: parseJsonField(r.frame_effects),
-    tcg: r.tcg_price == null ? null : +r.tcg_price, ck: r.ck_price == null ? null : +r.ck_price, owned: r.owned !== false };
+    tcg: r.tcg_price == null ? null : +r.tcg_price, ck: r.ck_price == null ? null : +r.ck_price, owned: r.owned !== false,
+    // A card only friends have is not the person's to select.
+    noPick: r.owned === false && !!r.friends };
 }
 
 function tags(c) {
@@ -321,14 +327,16 @@ function tags(c) {
   if (c.promo) h += '<span class="tag" title="Promo" data-q="is:promo">P</span>';
   return h;
 }
-const rowClass = c => [c.status === 'ordered' ? 'st-ordered' : '', c.owned ? '' : 'unowned'].filter(Boolean).join(' ');
+// How a card the person does not own shows: a friend's at full strength, nobody's faded.
+const standing = c => c.owned ? '' : c.friends ? 'friend' : 'unowned';
+const rowClass = c => [c.status === 'ordered' ? 'st-ordered' : '', standing(c)].filter(Boolean).join(' ');
 
 function tile(c) {
   const wanted = !c.owned && getWishlistEntry(c);
-  return `<div class="tile${c.owned ? '' : ' unowned'}${selectedCards.has(c.i) ? ' sel' : ''}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
+  return `<div class="tile ${standing(c)}${selectedCards.has(c.i) ? ' sel' : ''}" data-i="${c.i}" tabindex="0" title="${esc(c.name)}">
     ${DD.finished(`<img src="${esc(c.image_uri || '')}" alt="${esc(c.name)}" loading="lazy">`, DD.finishOf(c))}
     ${c.owned ? DD.count(c.qty) : ''}${wanted ? '<span class="badge badge-warn w">Want</span>' : ''}
-    ${c.status === 'ordered' ? '<span class="od" title="Ordered"></span>' : ''}${multiSelectMode ? `<input type="checkbox" data-pick="${c.i}" ${selectedCards.has(c.i) ? 'checked' : ''} aria-label="Select ${esc(c.name)}">` : ''}</div>`;
+    ${c.status === 'ordered' ? '<span class="od" title="Ordered"></span>' : ''}${multiSelectMode && !c.noPick ? `<input type="checkbox" data-pick="${c.i}" ${selectedCards.has(c.i) ? 'checked' : ''} aria-label="Select ${esc(c.name)}">` : ''}${c.friends ? `<span class="f">${DD.friendsBadge(c.friends)}</span>` : ''}</div>`;
 }
 
 // ── Windowed fetching ──
@@ -391,7 +399,15 @@ function getFetchParams() {
 }
 
 function updateStatusText() {
+  const friends = resultTotalFriends !== undefined;
+  statusEl.classList.toggle('said', friends);
   // Every figure describes the whole result and comes from the server.
+  // With friends' cards, counts are of result rows and the value is of the person's own.
+  if (friends) {
+    const yours = resultTotalValue > 0 ? ` (<span class="num">${money(resultTotalValue)}</span>)` : '';
+    statusEl.innerHTML = `<b class="num">${totalMatches.toLocaleString()}</b> ${totalMatches === 1 ? 'card' : 'cards'}. You have <b class="num">${resultTotalOwned.toLocaleString()}</b>${yours}, friends have <b class="num">${resultTotalFriends.toLocaleString()}</b> more.`;
+    return;
+  }
   // Owned queries count by qty; unowned ones by row, since qty is always 0.
   const useQty = resultTotalQty > 0;
   const count = useQty ? resultTotalQty : totalMatches;
@@ -422,18 +438,20 @@ async function fetchCollection() {
   lastSelectedIdx = null;
   if (data.error) {
     searchErrorEl.textContent = data.error;
-    totalMatches = 0; resultTotalQty = 0; resultTotalValue = 0; resultTotalOwned = 0;
+    totalMatches = 0; resultTotalQty = 0; resultTotalValue = 0; resultTotalOwned = 0; resultTotalFriends = undefined;
   } else {
     totalMatches = data.total;
     resultTotalQty = data.total_qty;
     resultTotalValue = data.total_value;
     resultTotalOwned = data.total_owned;
+    resultTotalFriends = data.total_friends;
     allCards = new Array(totalMatches);
     storePage(data.rows, 0);
     pageState.set(0, 'loaded');
   }
   // A new result starts at the top.
   window.scrollTo(0, 0);
+  statusEl.classList.remove('said');
   if (data.error) statusEl.textContent = `Search error: ${data.error}`;
   else updateStatusText();
   render();
@@ -456,6 +474,7 @@ async function refreshRows() {
   resultTotalQty = datas[0].total_qty;
   resultTotalValue = datas[0].total_value;
   resultTotalOwned = datas[0].total_owned;
+  resultTotalFriends = datas[0].total_friends;
   pageState.clear();
   allCards = new Array(totalMatches);
   loadedRows = 0;
@@ -514,7 +533,8 @@ function renderList() {
   let rowHeight = 0, drawn = '';
   const selectAll = () => {
     const box = table.querySelector('[data-selall]');
-    if (box) box.checked = loadedRows > 0 && selectedCards.size === loadedRows;
+    const pickable = allCards.filter(c => c && !c.noPick).length;
+    if (box) box.checked = pickable > 0 && selectedCards.size === pickable;
   };
   function draw(force) {
     const height = rowHeight || (compact ? 33 : 53);
@@ -603,7 +623,7 @@ function render() {
   $('cols-btn').hidden = grid;
   // The table sorts from its headers; the grid, and a narrow table, which has none or few, from this
   // button. It also holds "Owned first", so it shows wherever a result can hold unowned cards.
-  $('sortbtn').classList.toggle('only-narrow', !grid && !includesUnowned());
+  $('sortbtn').classList.toggle('only-narrow', !grid && !offersOwnedFirst());
   renderSelbar();
   layoutVars();
   if (!totalMatches) {
@@ -669,7 +689,7 @@ function toggleOwnedFirst() {
   fetchCollection();
 }
 $('sortbtn').addEventListener('click', e => {
-  const first = includesUnowned() ? [{ label: 'Owned first', checked: ownedFirst, onSelect: toggleOwnedFirst }, '-'] : [];
+  const first = offersOwnedFirst() ? [{ label: 'Owned first', checked: ownedFirst, onSelect: toggleOwnedFirst }, '-'] : [];
   DD.menu(e.currentTarget, [...first, ...COLUMNS.map(c => {
     const key = ctl.sortKey(c);
     const arrow = sortColumn === key ? (sortOrder === 'asc' ? '▲ ' : '▼ ') : '';
@@ -790,12 +810,13 @@ $('more-menu-btn').addEventListener('click', e => {
 // ── Multi-select ──
 // Selection is by row index, and only fetched rows have one to act on.
 function selectAllLoaded() {
-  allCards.forEach((card, i) => selectedCards.add(i));
+  allCards.forEach((card, i) => { if (!card.noPick) selectedCards.add(i); });
 }
 function toggleCardSelection(idx, shiftKey) {
   if (shiftKey && lastSelectedIdx != null) {
-    for (let i = Math.min(lastSelectedIdx, idx); i <= Math.max(lastSelectedIdx, idx); i++) if (allCards[i]) selectedCards.add(i);
-  } else if (selectedCards.has(idx)) selectedCards.delete(idx);
+    for (let i = Math.min(lastSelectedIdx, idx); i <= Math.max(lastSelectedIdx, idx); i++) if (allCards[i] && !allCards[i].noPick) selectedCards.add(i);
+  } else if (allCards[idx]?.noPick) return;
+  else if (selectedCards.has(idx)) selectedCards.delete(idx);
   else selectedCards.add(idx);
   lastSelectedIdx = idx;
 }
@@ -1259,6 +1280,14 @@ const AC_KEYWORD_SPECS = {
   cube:      {ops: [':','=','!='], kind: 'dynamic', source: 'cube',
               extra: [{value: '*', label: '*', hint: 'Any cube'}]},
 };
+
+// The words about friends' cards are offered only while the site shares.
+if ('friends' in document.querySelector('.site').dataset) {
+  AC_KEYWORDS.push({k:'include:', label:'include:', hint:"Friends' cards too", cat:'collection'},
+    {k:'friend:', label:'friend:', hint:'A friend has it', cat:'collection'});
+  AC_KEYWORD_SPECS.include = {ops: [':'], kind: 'enum', values: ['friends']};
+  AC_KEYWORD_SPECS.friend = {ops: [':','=','!='], kind: 'dynamic', source: 'friend'};
+}
 
 const AC_OP_SPLIT_RE = /^(-?[a-zA-Z_][a-zA-Z0-9_]*)(!=|<=|>=|<|>|=|:)(.*)$/;
 const AC_OP_RANK = [':', '>=', '<=', '>', '<', '=', '!='];

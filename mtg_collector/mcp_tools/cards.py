@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from mtg_collector.access import sharing_enabled
 from mtg_collector.db.card_rules import card_rules
 from mtg_collector.db.models import (
     CollectionRepository,
@@ -16,7 +17,7 @@ from mtg_collector.mcp_server import (
     _object,
     _Tenant,
 )
-from mtg_collector.search.keywords import load_keywords
+from mtg_collector.search.keywords import offered_keywords
 
 _SEARCH_EXAMPLES = (
     "t:creature c:g mv<=3 (green creatures with mana value 3 or less)",
@@ -35,7 +36,7 @@ _FLAVOR_FIELD = "flavor_text (the printing's flavor text, null when it has none)
 
 
 def _search_description() -> str:
-    entries = load_keywords()
+    entries = offered_keywords()
     operators = dict.fromkeys(op for e in entries for op in e["operators"])
     lines = [
         "Search the caller's card collection with Scryfall-style query syntax. Bare words "
@@ -71,6 +72,16 @@ def _search_description() -> str:
         "many of the row's copies it holds, largest first. Its status is mixed when the "
         "copies' statuses differ.",
     ]
+    if sharing_enabled():
+        lines += [
+            "",
+            "include:friends and friend: search the caller's cards and their friends' alone. A "
+            "row a friend holds (with those words, or in any result that lists cards the caller "
+            "does not own) has friends: one {name, count, free} per friend, count being their "
+            "copies of the printing and free those in no deck, cube, binder or box and not listed. "
+            "A row with owned false and friends is a card only friends have; the caller cannot "
+            "edit it or put it in a deck.",
+        ]
     lines += ["", f"Each result also carries the card's rules fields: {_RULES_FIELDS}."]
     lines += [f"It carries {_FLAVOR_FIELD} too."]
     return "\n".join(lines)
@@ -87,7 +98,7 @@ def _search_cards(tenant: _Tenant, args: dict) -> dict:
         return opened[-1]
 
     try:
-        found = collection_list(get_conn, params)
+        found = collection_list(get_conn, params, tenant.tenant_id)
         if found.status == 200:
             rows = found.obj["rows"]
             # Added here, not in collection_list: the web payload carries only flavor_text.
@@ -107,7 +118,7 @@ def _search_cards(tenant: _Tenant, args: dict) -> dict:
 
 
 def _query_help(tenant: _Tenant, args: dict) -> dict:
-    return {"terms": load_keywords()}
+    return {"terms": offered_keywords()}
 
 
 def _get_card(tenant: _Tenant, args: dict) -> dict:
