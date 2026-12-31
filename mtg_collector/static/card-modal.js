@@ -1,7 +1,7 @@
 /* The card modal: one for every page. It does everything that is about the card or a copy of it.
    A page passes only its place: what the card is to the page it was opened from.
 
-   DD.card.modal(card, place, {opener, changed}) -> {el, close, refresh}
+   DD.card.modal(card, place, {opener, changed, friends}) -> {el, close, refresh}
      card   the page's row for it, in card-table.js's shape
      place  null (Collection, a set), or
        title            html, "In Innistrad (Set)"
@@ -20,6 +20,7 @@
                         write; work answers {said?, undo?} for the toast, and at, a printing to show
        gone()?          whether the card has left the place, which closes the modal
      changed()          the page's own read, after a write made here
+     friends            true to say which friends have the card; not for a place with a seed
 
    The sheet is opened at once and shows the card when everything it will say is read, so that
    nothing in it moves afterwards: only the price chart comes later, into space held for it.
@@ -63,7 +64,7 @@
       `${where}${c.status === 'listed' ? ' <span class="badge badge-warn">Listed</span>' : ''}`)}</div>`;
   }
 
-  function modal(card, place, { opener, changed = async () => {} } = {}) {
+  function modal(card, place, { opener, changed = async () => {}, friends = false } = {}) {
     const body = document.createElement('div');
     const s = { face: 0, copy: place?.pick ?? null, all: new Set(), range: 'All' };
     let read = null, at = null, error = null, prices = null, stores, wishes = [];
@@ -95,7 +96,7 @@
     }
     async function readCard() {
       read = place?.seed ? place.seed()
-        : await request(`/api/card/page?set=${encodeURIComponent(card.set_code)}&cn=${encodeURIComponent(card.cn)}`);
+        : await request(`/api/card/page?set=${encodeURIComponent(card.set_code)}&cn=${encodeURIComponent(card.cn)}${friends ? '&friends=1' : ''}`);
       if (s.copy && !find(s.copy)) s.copy = null;
     }
     const readWishes = async () => { wishes = await request(`/api/wishlist?name=${encodeURIComponent(front())}`); };
@@ -207,7 +208,7 @@
             ${viewed && !phone.matches ? copyPanel() : ''}
             ${C.buyRow(c, mine())}</div></div>
         <div class="main"><section class="oracle">${C.rulesText(c, s.face, stats && `<div class="muted num pt">${stats}</div>`)}${c.flavor_text && !s.face ? `<p class="flavor">${esc(c.flavor_text)}</p>` : ''}${keywords.length ? `<div class="keywords">${keywords.map(Q.keyword).join('')}</div>` : ''}</section>
-          ${sections()}${wish() ? wishLine(wish()) : ''}
+          ${sections()}${C.friendsSection(read?.friends)}${wish() ? wishLine(wish()) : ''}
           ${c.set_code ? `<section class="sect prices"><div class="sect-head"><h2>Price</h2><span class="stats">${DD.setmark(c)}</span><div class="end"></div></div><div class="pricebox"${prices ? '' : ' role="status" aria-label="Loading prices"'}></div></section>` : ''}</div></div>
         <div class="cardsheet-foot"><button type="button" class="btn" data-act="want">${wish() ? 'Remove from wishlist' : 'Want'}</button>${at ? '<button type="button" class="btn" data-act="add-one">Add a copy…</button>' : ''}${c.set_code ? `<a class="btn btn-primary" href="/card/${address(c.set_code, c.cn)}">Card page →</a>` : ''}</div>`;
       // The picture already loaded stays, so another drawing never blinks.

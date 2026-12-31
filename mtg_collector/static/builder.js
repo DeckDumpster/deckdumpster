@@ -216,8 +216,9 @@
       const dear = sum(buyLines(), l => (l.tcg_price || 0) * l.to_buy);
       const free = freeCount(), buy = buyCount();
       document.title = `${deck.name} — deck builder`;
+      const friends = DD.card.friendsLine(commander?.friends);
       const facts = `<span><b class="num">${total()}</b> of 100</span><span><b class="num">${assigned}</b> assigned</span>
-        ${buy ? `<span class="st buy">${buy} to buy · ${money(dear)}</span>` : ''}`;
+        ${buy ? `<span class="st buy">${buy} to buy · ${money(dear)}</span>` : ''}${friends ? `<span>Commander: ${esc(friends)}</span>` : ''}`;
       $('phead').innerHTML = `<div class="titles">${DD.deckTitle({ deck, facts, open: 'data-cmd',
         commander: commander && { name: commander.name, set_code: commander.set_code, cn: commander.collector_number, image_uri: commander.image_uri, colors: view.color_identity || [] } })}</div>
         <div class="actions">${free ? `<button type="button" class="btn btn-primary" data-act="assignfree">Assign ${plural(free, 'free copy', 'free copies')}</button>`
@@ -249,7 +250,7 @@
       $('table').innerHTML = ctl.render({ groups, cols, sort: S.sort, dir: S.dir, compact: S.view === 'compact', phoneCol: 'bst', phoneEnd: '84px',
         tags: c => `${c.line.off_plan ? ' <span class="badge">Not on the plan</span>' : ''}${c.line.sideboard ? ' <span class="badge">Sideboard</span>' : ''}`,
         phoneLine: c => `${esc(S.group === 'cat' ? DD.listType(c).split(' — ')[0] : CAT_NAME[c.line.category])}${DD.listCost(c) ? ' · ' + DD.cost(DD.listCost(c)) : ''}`,
-        rowClass: c => c.line.status === 'buy' ? 'dim' : '' });
+        note: c => DD.card.friendsLine(c.line.friends), rowClass: c => c.line.status === 'buy' ? 'dim' : '' });
       for (const b of page.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === S.view));
       drawBasics();
     }
@@ -594,7 +595,7 @@
           return run[name]();
         },
       };
-      DD.card.modal(row, oracleId && now() ? place : null, { changed: load });
+      DD.card.modal(row, oracleId && now() ? place : null, { changed: load, friends: true });
     }
 
     // ── Listening ──
