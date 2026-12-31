@@ -36,6 +36,7 @@
         };
         cargoLock.lockFile = "${src}/Cargo.lock";
         cargoBuildFlags = [ "-p" "dumpster-kit-materializer" ];
+        buildInputs = [ pkgs.sqlite ];
         doCheck = false;
         meta.mainProgram = "dumpster-kit-materializer";
       };
