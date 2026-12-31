@@ -28,9 +28,22 @@ uv run pytest tests/ui/ -v --instance <instance>
 7 order-parser tests are always skipped: they need real vendor HTML files, which are not in the repo.
 
 `deploy/setup.sh` and `deploy/deploy.sh` install only on ubuntu-mini-0 (`deploy/prod-host`) or a CI
-runner that claims itself with `MTGC_CI_RUNNER`; anywhere else they refuse. So the integration and ui
-tiers run in CI's gate, and a deploy-script change is verified with the stub-driven
-`tests/test_deploy_*.py`. Never install an instance from a builder worktree.
+runner that claims itself with `MTGC_CI_RUNNER`; anywhere else they refuse. A deploy-script change is
+verified with the stub-driven `tests/test_deploy_*.py`. Never install an instance from a builder
+worktree.
+
+A builder runs the integration and ui tiers without an install. `tests/local_instance.py` runs the
+app and MinIO as processes inside one throwaway test container, over the demo dataset, and gives the
+tests that as `--instance local`:
+
+```bash
+bash deploy/test-file.sh tests/ui/test_scenarios.py -k <name>    # one file, this working tree
+testenv --suites integration spira/<item> deckdumpster           # a whole tier, committed branch
+testenv --suites ui spira/<item> deckdumpster
+```
+
+Neither is given an Anthropic key. What differs from CI: there is no built app image, Quadlet unit or
+container network, and `deploy/handles.sh` and `tests/lake/tenant_zone.sh` run only in CI.
 
 ## UI scenario tests
 
@@ -41,7 +54,8 @@ uv run pytest tests/ui/ -v --instance <instance>
 ```
 
 A builder does not run `/qa-finish`: it installs an instance with `deploy/setup.sh`, which refuses
-to run on a builder's machine. A builder does this instead:
+to run on a builder's machine. A builder runs the `tests/ui/` files that touch the change
+(`deploy/test-file.sh`, above), and does this:
 
 - Test the page in `tests/test_<page>_page.py`: the real HTML and JavaScript in Chromium, with the
   API answered by `page.route` or by the app itself over a fixture database
@@ -104,7 +118,8 @@ volume as `MTGC_DB`, so a handler that falls back to the server's own file serve
 everyone. `tests/integration/test_two_tenants.py` asks every API family and page the same
 question through the published port (alice sees hers, bobby none), and
 `tests/ui/test_two_tenant_pages.py` loads every `PAGE_ROUTES` page in a browser as bobby.
-Both run in the existing integration and ui tiers of `deploy/ci.sh`. A new API family needs
+Both run in the existing integration and ui tiers of `deploy/ci.sh`. Under a local instance
+`LocalTwoTenantStack` runs the server, its JWKS server and MinIO as processes instead. A new API family needs
 a row in `LIST_FAMILIES` or `BY_ID`; a new page is swept automatically.
 
 ## Pitfalls

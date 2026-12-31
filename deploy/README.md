@@ -1315,6 +1315,13 @@ Run the whole job by hand with an instance name of your own:
 INSTANCE=ci-<yourname> bash deploy/ci.sh
 ```
 
+A red tier does not stop the run: every tier that can run does, and the run ends red with a list
+(also in the job summary) of each tier and gate that failed. If the test instance cannot be built or
+started, integration and ui are listed as not run.
+
+That is CI's install, which refuses on a builder's machine. A builder runs the integration and ui
+tests in a test container instead — see [Browser tests](../docs/agents/browser-tests.md#test-tiers).
+
 `INSTANCE` defaults to `ci-test`, which is the self-hosted runner's own instance — and the
 runner shares a machine with your worktree, so taking the default mid-job tears its
 container down. The UI tier drives Claude Vision and needs `ANTHROPIC_API_KEY`; CI passes
