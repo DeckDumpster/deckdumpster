@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import selectors
 import signal
 import sqlite3
 import subprocess
@@ -27,13 +28,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mtg_collector.access import multitenant_enabled, sharing_enabled
+from mtg_collector.db import file_writes
 from mtg_collector.tenancy import paths
 
 PROGRAM = "dumpster-kit-materializer"
 DECLARATION = Path(__file__).resolve().parent.parent / "friends_cards.toml"
 LOG_TABLE = "materializer_log"
-#: How often the running program's parent looks for a change to who allows whom.
-FOLLOW_S = 0.5
 #: A change waiting longer than this raises the alarm.
 ALARM_AFTER_S = 60
 #: How long closing or deleting an account waits for the program.
@@ -213,25 +213,55 @@ def close_account(database_id: str) -> None:
 # -- the program --------------------------------------------------------------
 
 
+def _look(rows: sqlite3.Connection) -> tuple[set[str], set[str]]:
+    """(who is on, who the program's list has), with every write heard of so far.
+
+    A commit writes the -wal, which wakes us, before readers can see it. Taking
+    the write lock waits for that commit to finish."""
+    from mtg_collector.db import registry, sharing
+
+    with sharing.writing(rows):
+        allowed = sharing.allowed(rows)
+    # The registry decides nothing until somebody is allowed, and may not be there.
+    if allowed:
+        with contextlib.closing(registry.open_registry(create=False)) as accounts:
+            accounts.execute("BEGIN IMMEDIATE")
+            accounts.execute("COMMIT")
+    return accounts_on(), sharing.copied(rows)
+
+
 def _follow(child: subprocess.Popen) -> int:
     """Sync whenever who is on changes, so that an Allow or a switch needs neither
-    the next check nor a restart. Returns the program's exit code."""
+    the next check nor a restart. Sleeps until sharing.sqlite or the registry is
+    written or the program ends. Returns the program's exit code."""
     from mtg_collector.db import sharing
 
-    with contextlib.closing(sharing.open_sharing()) as rows:
-        seen = None
+    files = (paths.sharing_file(), paths.registry_file())
+    with contextlib.closing(sharing.open_sharing()) as rows, \
+            contextlib.closing(file_writes.Writes(
+                paths.home(), {f.name + end for f in files for end in ("", "-wal")})) as writes, \
+            selectors.DefaultSelector() as waiting, \
+            open(os.pidfd_open(child.pid), "rb", buffering=0) as ended:
+        waiting.register(writes, selectors.EVENT_READ)
+        waiting.register(ended, selectors.EVENT_READ)
+        # What a sync that failed left: not tried again until it differs.
+        failed = None
         while True:
-            # Read before looking, so a write made while syncing is looked at again.
-            version = rows.execute("PRAGMA data_version").fetchone()[0]
-            if version != seen:
-                seen = version
-                if accounts_on() != sharing.copied(rows):
-                    for line in sync():
-                        print(f"friends-copy: {line}", flush=True)
-            try:
-                return child.wait(timeout=FOLLOW_S)
-            except subprocess.TimeoutExpired:
-                pass
+            # Watched before looking, so a write made while syncing is looked at again.
+            on, listed = _look(rows)
+            if on == listed:
+                failed = None
+            elif (on, listed) != failed:
+                lines = sync()
+                for line in lines:
+                    print(f"friends-copy: {line}", flush=True)
+                failed = (on, sharing.copied(rows)) if lines else None
+            while True:
+                ready = {key.fileobj for key, _ in waiting.select()}
+                if ended in ready:
+                    return child.wait()
+                if writes.seen():
+                    break
 
 
 def run() -> None:

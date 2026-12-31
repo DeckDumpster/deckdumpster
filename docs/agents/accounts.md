@@ -65,9 +65,10 @@ while `MTGC_SHARING` is on, an active account that allows an active one is on, a
 copied into the file of each it allows and nowhere else, not into its own. `sync` gives an
 account that is on the change log and triggers, takes them from every other, and lists
 those on in `sharing.sqlite` (`copied`) for the program. The materializer's container runs
-`sync` when it starts and whenever who is on changes (it looks at `sharing.sqlite` every
-half second), so allowing someone needs no setting and no restart; the five-minute check
-runs it too. With `MTGC_SHARING` off nothing is on: the next start removes the copies and
+`sync` when it starts and whenever who is on changes, so allowing someone needs no setting
+and no restart; the five-minute check runs it too. Between, its parent process sleeps until
+`sharing.sqlite` or `registry.sqlite` (or either's `-wal`) is written (`db/file_writes.py`,
+inotify), with no timed look. With `MTGC_SHARING` off nothing is on: the next start removes the copies and
 logs and keeps the permissions. `detach` and `purge` raise until the account's cards are
 gone from every friend's file.
 
