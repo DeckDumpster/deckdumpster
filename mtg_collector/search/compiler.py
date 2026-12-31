@@ -49,7 +49,7 @@ class CompiledQuery:
         "needs_deck_join", "needs_price_join", "needs_wishlist_join",
         "has_status_filter", "include_unowned", "tz",
         "requires_unowned", "card_where_sql", "card_params", "narrows", "about_cards",
-        "friends", "include_friends", "friend_names", "shown_friends",
+        "friends", "include_friends", "friend_names", "shown_friends", "requires_friend",
     )
 
     def __init__(self, tz: str | None = None, friends=None):
@@ -77,6 +77,8 @@ class CompiledQuery:
         #: The friend: values used, and those of them the query does not negate.
         self.friend_names: list[str] = []
         self.shown_friends: list[str] = []
+        #: Every match is one a friend holds.
+        self.requires_friend: bool = False
 
 
 class CompileError(Exception):
@@ -144,7 +146,8 @@ def _conjuncts(node: ASTNode):
 def _describe_conjuncts(ast: ASTNode, result: CompiledQuery) -> None:
     """What an endpoint may rely on to plan the query.
 
-    ``requires_unowned``: no match has a copy.  ``card_where_sql``: the clauses
+    ``requires_unowned``: no match has a copy.  ``requires_friend``: a friend
+    holds every match.  ``card_where_sql``: the clauses
     about the card alone, so that the printings can be found from the cards.
     ``narrows``: some clause can find its printings by an index.
     """
@@ -153,6 +156,8 @@ def _describe_conjuncts(ast: ASTNode, result: CompiledQuery) -> None:
         if isinstance(node, ComparisonNode) and node.keyword == "is_flag":
             if node.value.lower() == "unowned":
                 result.requires_unowned = True
+        if isinstance(node, ComparisonNode) and node.keyword == "friend" and node.operator != "!=":
+            result.requires_friend = True
         sql, params = _compile_node(node, CompiledQuery(tz=result.tz, friends=result.friends))
         if "card." in sql and not _NOT_CARD_ALIAS.search(sql):
             card_clauses.append(f"({sql})")

@@ -361,7 +361,7 @@ def collection_list(get_conn, params: dict, me: str | None = None):
             friend_search = bool(compiled.include_friends or compiled.friend_names)
             # Refused while sharing is off, whichever word asks.
             if friend_search:
-                universe = shown.own_and_friends()
+                shown.people()
         except SearchError as e:
             conn.close()
             return Json({"error": str(e), "position": e.position}, 400)
@@ -394,11 +394,11 @@ def collection_list(get_conn, params: dict, me: str | None = None):
             where_sql = f"c.status IN ('owned', 'ordered') AND ({where_sql})"
 
     # A friend search that can list cards the person has no copy of keeps to
-    # theirs and their friends'.
+    # theirs and their friends'; a friend: every match must pass does that itself.
     if friend_search:
         narrow = any(narrow_friends)
-        if mixed or include_unowned:
-            universe_sql, universe_params, universe_narrow = universe
+        if (mixed or include_unowned) and not compiled.requires_friend:
+            universe_sql, universe_params, universe_narrow = shown.own_and_friends()
             narrow = narrow or universe_narrow
             sql_params = universe_params + sql_params
             where_sql = universe_sql if where_sql == "1=1" else f"{universe_sql} AND ({where_sql})"

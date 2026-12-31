@@ -108,7 +108,7 @@ class CollectionSearch:
         self._states: dict[str, str] = {}
         self._clauses: dict[str, tuple] = {}
 
-    def _read(self) -> list[dict]:
+    def people(self) -> list[dict]:
         """The people `me` may see now; refuses while sharing is off."""
         if self._people is None:
             friends.require_sharing()
@@ -120,10 +120,10 @@ class CollectionSearch:
         return self._people
 
     def _ready(self) -> list[dict]:
-        return [p for p in self._read() if self._states[p["id"]] == "ready"]
+        return [p for p in self.people() if self._states[p["id"]] == "ready"]
 
     def _named(self, name: str) -> dict:
-        for person in self._read():
+        for person in self.people():
             if (person["name"] or "").casefold() == name.casefold():
                 return person
         raise friends.FriendsRefused(f"No friend named {name} shows you their cards.", 400)
