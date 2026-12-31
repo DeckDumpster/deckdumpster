@@ -35,9 +35,11 @@ how the two would drift apart.
 import os
 import shutil
 import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 
+from tests import local_instance
 from tests.subprocess_run import DEFAULT_TIMEOUT
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -101,7 +103,13 @@ def _env_global_args(root: str):
 
 
 def podman_argv(instance: str) -> list:
-    """``podman`` plus the flags that scope it to the store `instance` lives in."""
+    """``podman`` plus the flags that scope it to the store `instance` lives in.
+
+    Under tests/local_instance.py there is no podman: the instance is processes,
+    and that module answers for it.
+    """
+    if local_instance.active():
+        return [sys.executable, local_instance.__file__, "podman"]
     if _shim_is_on_path():
         return ["podman"]
     flags = _unit_global_args(instance)

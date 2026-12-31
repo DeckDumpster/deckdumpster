@@ -1,46 +1,48 @@
 # Declares deploy/ci.sh's tiers to testenv (testenv/DESIGN.md §2.1.1), so
-# `testenv --suites <tier> <branch> deckdumpster` runs what CI runs for that tier.
-# Tier names and argv mirror deploy/ci.sh (DECKDUMP_CI_TIERS); keep them in step.
-# lint and unit run in deckdumpster's own test image (Containerfile.test): the locked
-# dependencies with the dev group, the RapidOCR models and chromium-headless-shell with
-# its libraries, all installed when the image is built, so a run installs nothing.
-# The tag is a hash of the image's inputs (deploy/test-image.sh --ref); the image is built
-# once per hash into the local podman store by `deploy/test-image.sh --ensure` and never
-# pushed. tests/test_test_image.py fails when this tag is not that hash.
-# integration and ui keep the bare uv image, which stands in for CI's host runner.
-# integration and ui drive deploy/ci.sh itself, which needs podman and systemd and
-# so only works where those are reachable; they are not in `default`. setup.sh refuses
-# any host but deploy/prod-host or a CI runner claiming MTGC_CI_RUNNER (sp-9qmwuq), so
-# these two refuse here, in a container on any other host.
+# `testenv --suites <tier> <branch> deckdumpster` runs that tier's tests on a builder's machine.
+# Every tier runs in deckdumpster's own test image (Containerfile.test): the locked
+# dependencies with the dev group, the RapidOCR models, chromium-headless-shell with its
+# libraries, MinIO and mcp-conformance, all installed when the image is built, so a run
+# installs nothing. The tag is a hash of the image's inputs (deploy/test-image.sh --ref);
+# the image is built once per hash into the local podman store by
+# `deploy/test-image.sh --ensure` and never pushed. tests/test_test_image.py fails when
+# this tag is not that hash.
+# integration and ui have no container engine there, so they run the app and MinIO as
+# processes in the tier's own container, over the demo dataset (tests/local_instance.py).
+# CI runs the same tests against an instance deploy/setup.sh installs, and two gates this
+# does not run (deploy/handles.sh, tests/lake/tenant_zone.sh). They are not in `default`.
+# deploy/test-file.sh runs one test file the same way.
+# testenv cuts a builder's run at 900 s, which the ui tier outlasts one test at a time, so
+# it runs four pytest workers, each against an instance of its own.
 image = "ghcr.io/astral-sh/uv:python3.12-bookworm"
 workdir = "/work"
 timeout = 1800
 default = ["lint", "unit"]
 
 [tier.lint]
-image = "localhost/deckdumpster-test:41cb706fb5bff468"
+image = "localhost/deckdumpster-test:13c9c7d4364ec2e7"
 argv = ["sh", "-c", "uv run ruff check mtg_collector/"]
 timeout = 300
 
 [tier.unit]
-image = "localhost/deckdumpster-test:41cb706fb5bff468"
+image = "localhost/deckdumpster-test:13c9c7d4364ec2e7"
 argv = ["sh", "-c", "uv run pytest tests/ -n 8 --dist loadgroup --ignore=tests/integration --ignore=tests/ui"]
 timeout = 1800
 
 [tier.integration]
-argv = ["bash", "deploy/ci.sh"]
-env = { DECKDUMP_CI_TIERS = "integration" }
+image = "localhost/deckdumpster-test:13c9c7d4364ec2e7"
+argv = ["sh", "-c", "uv run python -m tests.local_instance tests/integration/"]
 timeout = 1200
 
 [tier.ui]
-argv = ["bash", "deploy/ci.sh"]
-env = { DECKDUMP_CI_TIERS = "ui" }
+image = "localhost/deckdumpster-test:13c9c7d4364ec2e7"
+argv = ["sh", "-c", "uv run python -m tests.local_instance -n 4 tests/ui/"]
 timeout = 2400
 
 # `testenv shots deckdumpster <path>...`: viewport captures of pages served from the tree
 # over fixture data (scripts/shots_serve.py), in the test image, which holds the browser.
 [shots]
-image = "localhost/deckdumpster-test:41cb706fb5bff468"
+image = "localhost/deckdumpster-test:13c9c7d4364ec2e7"
 argv = ["python", "scripts/shots_serve.py"]
 widths = [390, 1280]
 theme_key = "dd-theme"

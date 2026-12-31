@@ -6,10 +6,13 @@ versioning, listing and overwrite are the behaviours the image storage rests on.
 """
 
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from tests import local_instance
 
 _DEPLOY = Path(__file__).resolve().parent.parent / "deploy"
 _IMAGE_FILE = _DEPLOY / "minio.image"
@@ -47,11 +50,37 @@ def run_minio(podman: list, name: str, *network_args: str) -> None:
     )
 
 
-def wait_healthy(url: str, tries: int = 240) -> None:
-    """Wait on MinIO's own liveness endpoint, never on a sleep of fixed length."""
+def start_minio_process(work: Path, port: int | None = None):
+    """MinIO as a process, where there is no container engine (tests/local_instance.py,
+    whose image holds the pinned binary). Returns (process, endpoint)."""
+    port = port or local_instance.free_port()
+    data = work / "minio"
+    proc = local_instance.spawn(
+        ["minio", "server", str(data), "--address", f"127.0.0.1:{port}",
+         "--console-address", f"127.0.0.1:{local_instance.free_port()}"],
+        {**local_instance.base_env(), "MINIO_ROOT_USER": ROOT_USER, "MINIO_ROOT_PASSWORD": ROOT_PASSWORD},
+        Path(tempfile.gettempdir()) / "minio.log",
+    )
+    endpoint = f"http://127.0.0.1:{port}"
+    # `cluster`, not `live`: a fresh process is live before it takes a request.
+    wait_healthy(endpoint, check="cluster")
+    return proc, endpoint
+
+
+def client(endpoint: str):
+    import boto3
+
+    return boto3.client(
+        "s3", endpoint_url=endpoint, aws_access_key_id=ROOT_USER,
+        aws_secret_access_key=ROOT_PASSWORD, region_name=REGION,
+    )
+
+
+def wait_healthy(url: str, tries: int = 240, check: str = "live") -> None:
+    """Wait on MinIO's own health endpoint, never on a sleep of fixed length."""
     for _ in range(tries):
         try:
-            if urllib.request.urlopen(f"{url}/minio/health/live", timeout=2).status == 200:
+            if urllib.request.urlopen(f"{url}/minio/health/{check}", timeout=2).status == 200:
                 return
         except (urllib.error.URLError, OSError):
             pass

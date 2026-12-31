@@ -28,7 +28,8 @@ uv run mtg crack-pack-server                                        # http://loc
 ```
 
 - A builder tests its committed branch with `testenv --suites lint,unit spira/<item> deckdumpster`, the same tiers CI runs.
-- The integration and browser tests need an installed instance, so they run in CI. `deploy/setup.sh` and `deploy/deploy.sh` refuse to run on a builder's machine; do not work around that.
+- Before submitting, a builder runs the integration and browser tests that touch what it changed: one file with `bash deploy/test-file.sh tests/{integration,ui}/<file>`, a whole tier with `testenv --suites integration spira/<item> deckdumpster` (or `ui`). Both use throwaway containers with their own demo data.
+- `deploy/setup.sh` and `deploy/deploy.sh` refuse to run on a builder's machine; do not work around that.
 - CI runs `deploy/ci.sh` and nothing else. A new check goes there, and its tier in `.spira/testenv.toml`.
 
 ## Where things are

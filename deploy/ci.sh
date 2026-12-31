@@ -13,6 +13,9 @@
 # that did not exist -- and de-3a0 lost a session to the contradiction before
 # wiring its gate in as its own inline step instead.
 #
+# A red tier does not stop the run: every tier that can run does, and the run ends red
+# naming each one that failed or could not run (sp-6sku28).
+#
 # Run it by hand with an instance name of your own:
 #
 #   INSTANCE=ci-<yourname> bash deploy/ci.sh
@@ -382,6 +385,9 @@ run_tier() {
     return "$rc"
 }
 
+# What failed, or could not run, named at the end.
+FAILED=()
+
 # The unit tier needs no container, so it runs beside the image build and the
 # ci-test bring-up instead of after them (sp-mdos6i). Its output goes to a file
 # and is replayed at the join, so the two streams do not interleave; the join
@@ -406,37 +412,51 @@ join_unit_tier() {
     fi
 }
 
+INSTANCE_UP=1
 if _needs_container; then
     echo "==> Build and start test container (container-store isolation gate)"
     # This instance holds no Anthropic key: its demo photos, read while setup.sh
     # loads them, and the integration tier's uploads need the offline fake agent.
-    MTGC_FAKE_AGENT=1 phase container-build bash deploy/store-isolation-gate.sh --keep "$GATE_PROBE_FILE" "$INSTANCE"
-    # Everything below talks to the instance in the probe store it was built in.
-    # adopt only names the store; activate puts the podman shim on PATH, which is
-    # what makes `podman port/ps/logs` below look there and not in the default store.
-    mtgc_store_adopt_instance "$INSTANCE"
-    mtgc_store_activate
+    if MTGC_FAKE_AGENT=1 phase container-build bash deploy/store-isolation-gate.sh --keep "$GATE_PROBE_FILE" "$INSTANCE"; then
+        # Everything below talks to the instance in the probe store it was built in.
+        # adopt only names the store; activate puts the podman shim on PATH, which is
+        # what makes `podman port/ps/logs` below look there and not in the default store.
+        mtgc_store_adopt_instance "$INSTANCE"
+        mtgc_store_activate
 
-    echo "==> Wait for server"
-    phase wait-for-server wait_for_server
+        echo "==> Wait for server"
+        phase wait-for-server wait_for_server || INSTANCE_UP=0
+    else
+        INSTANCE_UP=0
+    fi
 fi
 
 if _has_tier lint; then
     echo "==> Lint"
-    phase lint uv run ruff check mtg_collector/
+    phase lint uv run ruff check mtg_collector/ || FAILED+=(lint)
 fi
 
-join_unit_tier
+join_unit_tier || FAILED+=(unit)
 
-if _has_tier integration; then
+# No instance: what needs one is named as not run, and is as red as a failure.
+if [ "$INSTANCE_UP" -eq 0 ]; then
+    for _t in integration ui; do
+        if _has_tier "$_t"; then
+            FAILED+=("$_t (did not run: the test instance could not be built or started)")
+        fi
+    done
+fi
+
+if _has_tier integration && [ "$INSTANCE_UP" -eq 1 ]; then
     echo "==> Run integration tests"
-    run_tier integration uv run pytest tests/integration/ --durations=50 --instance "$INSTANCE"
+    run_tier integration uv run pytest tests/integration/ --durations=50 --instance "$INSTANCE" || FAILED+=(integration)
 fi
 
 # The two gates below start their own containers and volumes and only read the built image
 # (and, for handles.sh's last check, the standing instance), so they run beside the UI tier
 # rather than after the integration tier. Output is replayed at the join.
 GATE_LOGS=()
+GATE_NAMES=()
 start_gate() {
     local name="$1" log
     shift
@@ -444,23 +464,26 @@ start_gate() {
     phase "$name" "$@" >"$log" 2>&1 &
     GATE_PIDS+=("$!")
     GATE_LOGS+=("$log")
+    GATE_NAMES+=("$name")
 }
 
 join_gates() {
-    local i rc=0 grc
+    local i rc
     for i in "${!GATE_PIDS[@]}"; do
-        grc=0
-        wait "${GATE_PIDS[$i]}" || grc=$?
+        rc=0
+        wait "${GATE_PIDS[$i]}" || rc=$?
         echo "==> Gate output"
         cat "${GATE_LOGS[$i]}"
         rm -f "${GATE_LOGS[$i]}"
-        [ "$grc" -eq 0 ] || { echo "==> Gate FAILED (exit $grc)" >&2; rc=$grc; }
+        if [ "$rc" -ne 0 ]; then
+            echo "==> Gate FAILED (exit $rc)" >&2
+            FAILED+=("${GATE_NAMES[$i]}")
+        fi
     done
     GATE_PIDS=()
-    return "$rc"
 }
 
-if _has_tier integration; then
+if _has_tier integration && [ "$INSTANCE_UP" -eq 1 ]; then
     # The multi-tenant front door against a real container and a real JWKS
     # server (sp-0knuwi). The pytest half of the isolation gate,
     # tests/test_isolation_gate.py, runs in the unit tier above.
@@ -473,13 +496,17 @@ if _has_tier integration; then
     start_gate tenant-zone bash tests/lake/tenant_zone.sh
 fi
 
-UI_RC=0
-if _has_tier ui; then
+if _has_tier ui && [ "$INSTANCE_UP" -eq 1 ]; then
     echo "==> Run UI scenario tests"
-    run_tier ui uv run pytest tests/ui/ --durations=50 --instance "$INSTANCE" || UI_RC=$?
+    run_tier ui uv run pytest tests/ui/ --durations=50 --instance "$INSTANCE" || FAILED+=(ui)
 fi
 
-GATES_RC=0
-join_gates || GATES_RC=$?
-[ "$UI_RC" -eq 0 ] || exit "$UI_RC"
-exit "$GATES_RC"
+join_gates
+
+if [ "${#FAILED[@]}" -gt 0 ]; then
+    {
+        echo "### CI FAILED"
+        printf -- '- %s\n' "${FAILED[@]}"
+    } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" >&2
+    exit 1
+fi
