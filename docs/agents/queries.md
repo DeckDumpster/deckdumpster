@@ -138,6 +138,12 @@ collection. Shared-link card lists are never walked.
 A broad search walks the index of its order, every part of the order in one direction; a narrow
 one (at most `WALK_ABOVE` matching copies, or printings) starts from those and sorts. Keep the
 `+h.owner`: without it the planner seeks by owner instead of by printing.
+
+Two reads touch every copy: the printings an owner has two or more free of, and the finish and
+language menus. Each runs in `PARTS` pieces at once, on connections of its own (`_apart`): the
+first by stretches of printing id over the covering index by printing, the second by owner over
+the primary key. "Several free" counts loose copies there, then asks decks and cubes only about
+the pairs that have enough.
 `tests/test_friends_cards.py` holds the plans.
 
 ## Paging `/api/collection`: keyset cursor, not OFFSET
