@@ -271,8 +271,11 @@ def _expected_pairs() -> set[tuple[str, str]]:
     on = accounts_on()
     pairs = {(i, i) for i in on}
     if paths.sharing_file().exists():
+        from mtg_collector.db import sharing
+
         states = _registry_states()
-        with contextlib.closing(_read_only(paths.sharing_file())) as rows:
+        # Not read-only: whoever is making the file may not have made the table yet.
+        with contextlib.closing(sharing.open_sharing()) as rows:
             pairs |= {
                 (viewer, owner) for viewer, owner in rows.execute(
                     "SELECT viewer, owner FROM permission WHERE allowed = 1")
@@ -293,13 +296,20 @@ def _copy_rows(conn, table: dict, owner: str) -> dict:
     return {row[0]: tuple(row[1:]) for row in conn.execute(sql, (owner,))}
 
 
+def _laid_out(copy: sqlite3.Connection) -> bool:
+    """The program creates a copy's file first and its tables, all at once, after."""
+    return copy.execute(
+        "SELECT 1 FROM sqlite_master WHERE name = 'materializer_progress'").fetchone() is not None
+
+
 def _held_pairs() -> set[tuple[str, str]]:
     folder = copies_dir()
     pairs = set()
     for file in folder.glob("*.sqlite") if folder.is_dir() else []:
         with contextlib.closing(_read_only(file)) as copy:
-            pairs |= {(file.stem, r[0]) for r in copy.execute(
-                "SELECT owner FROM materializer_progress")}
+            if _laid_out(copy):
+                pairs |= {(file.stem, r[0]) for r in copy.execute(
+                    "SELECT owner FROM materializer_progress")}
     return pairs
 
 
@@ -311,12 +321,13 @@ def _compare_one(viewer: str, owner: str, expected: bool) -> Compared:
             contextlib.nullcontext() as source:
         with contextlib.closing(_read_only(file)) if file.exists() else \
                 contextlib.nullcontext() as copy:
+            laid_out = copy is not None and _laid_out(copy)
             if expected:
-                result.no_copy = copy is None or not copy.execute(
+                result.no_copy = not laid_out or not copy.execute(
                     "SELECT 1 FROM materializer_progress WHERE owner = ?", (owner,)).fetchone()
             for table in tables:
                 want = _source_rows(source, table) if expected else {}
-                have = _copy_rows(copy, table, owner) if copy is not None else {}
+                have = _copy_rows(copy, table, owner) if laid_out else {}
                 result.missing += len(want.keys() - have.keys())
                 result.extra += len(have.keys() - want.keys())
                 result.different += sum(want[k] != have[k] for k in want.keys() & have.keys())

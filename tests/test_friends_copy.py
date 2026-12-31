@@ -411,6 +411,18 @@ def test_the_comparison_counts_what_differs_and_names_no_card(reg, monkeypatch):
     assert said[ann] == f"DIFFERS copy={ann} owner={ann} missing=2 extra=0 different=0 no-copy"
 
 
+def test_the_comparison_reads_files_that_are_still_being_made(reg, monkeypatch):
+    """Both files exist, empty, before the tables do."""
+    ann, _ = pair(reg)
+    turn_on(monkeypatch, ann)
+    monkeypatch.setattr(friends_copy, "SETTLE_TIMEOUT_S", 0)
+    paths.ensure_private_dir(friends_copy.copies_dir())
+    sqlite3.connect(friends_copy.copies_dir() / f"{ann}.sqlite").close()
+    sqlite3.connect(paths.sharing_file()).close()
+    assert [str(r) for r in friends_copy.compare_copies()] == [
+        f"DIFFERS copy={ann} owner={ann} missing=0 extra=0 different=0 no-copy"]
+
+
 # --- rules on the source --------------------------------------------------
 
 def test_no_statement_replaces_rows_of_a_logged_table():
