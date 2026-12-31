@@ -20,6 +20,8 @@
   {"canonical":"binder","aliases":["binder"],"operators":[":","=","!="],"help":"Binder assignment by name (binder:* for any binder, binder!=* for none)"},
   {"canonical":"box","aliases":["box"],"operators":[":","=","!="],"help":"Box assignment by name (box:* for any box, box!=* for none)"},
   {"canonical":"cube","aliases":["cube"],"operators":[":","=","!="],"help":"Cube holding the copy, by name or id (cube:legacy, cube:3, cube:* for any cube, cube!=* for none)"},
+  {"canonical":"include","aliases":["include"],"operators":[":","="],"sharing":true,"help":"include:friends searches your cards and your friends' together"},
+  {"canonical":"friend","aliases":["friend"],"operators":[":","=","!="],"sharing":true,"help":"Cards a friend has, with your own of the same (friend:thaen, friend:any)"},
   {"canonical":"artist","aliases":["a","artist"],"operators":[":","=","!="],"help":"Artist name"},
   {"canonical":"mana","aliases":["m","mana"],"operators":[":","=","!="],"help":"Mana cost (uses mana symbols, m:{R}{R})"},
   {"canonical":"produces","aliases":["produces"],"operators":[":","="],"help":"Colors of mana the card produces"},

@@ -71,4 +71,4 @@ def test_search_route_body_is_only_the_collection_call():
 
     statements = [ast.unparse(statement) for statement in route.body]
 
-    assert statements == ["return respond(request, collection_list(get_conn, params(request)))"], statements
+    assert statements == ["return respond(request, collection_list(get_conn, params(request), request_tenant_id()))"], statements

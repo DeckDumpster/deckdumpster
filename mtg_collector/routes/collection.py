@@ -27,7 +27,14 @@ from mtg_collector.db.enrich import (
     first_price_source,
     price_sql,
 )
-from mtg_collector.native_reply import Json, params, respond, tenant_opener
+from mtg_collector.native_reply import (
+    Json,
+    params,
+    request_tenant_id,
+    respond,
+    tenant_opener,
+)
+from mtg_collector.services import friends, friends_cards
 from mtg_collector.services.page_params import (
     PageParamError,
     _parse_known_total,
@@ -281,7 +288,7 @@ def _add_places(conn, cards: list[dict], places_sql: str, sql_params: list, iden
             key=lambda p: (-p["count"], p["name"].casefold(), p["kind"], p["id"] or 0))
 
 
-def collection_list(get_conn, params: dict):
+def collection_list(get_conn, params: dict, me: str | None = None):
     """Return aggregated collection data with Scryfall-style search.
 
     The `q` param accepts full Scryfall query syntax plus collection
@@ -292,6 +299,10 @@ def collection_list(get_conn, params: dict):
     "include cards I don't own" setting: a search about cards also returns one
     row for each matching printing they have no owned or ordered copy of, and
     `owned_first=1` puts the owned rows ahead of the others.
+
+    `me` is the account database_id, for friends' cards (include:friends,
+    friend:). Either word searches the person's own cards and their friends'
+    alone, whatever the setting; a row a friend holds says so in `friends`.
     """
     from mtg_collector.search import (
         PRICE_EXPR,
@@ -326,20 +337,37 @@ def collection_list(get_conn, params: dict):
                 card_pairs.append((sc.lower(), cn))
 
     conn = get_conn()
+    shown = friends_cards.CollectionSearch(conn, me)
+    # Whether a friend: clause names its printings, so that they can drive.
+    narrow_friends = []
+
+    def friend_clause(name: str) -> tuple[str, list]:
+        sql, friend_params, narrow = shown.clause(name)
+        narrow_friends.append(narrow)
+        return sql, friend_params
 
     # Parse and compile the Scryfall query
     tz = params.get("tz", [""])[0] or None
     where_sql = "1=1"
     sql_params: list = []
     compiled = None
+    friend_search = False
     if q:
         try:
             ast = parse_query(q)
-            compiled = compile_query(ast, tz=tz)
+            compiled = compile_query(ast, tz=tz, friends=friend_clause)
             where_sql = compiled.where_sql
             sql_params = list(compiled.params)
+            friend_search = bool(compiled.include_friends or compiled.friend_names)
+            # Refused while sharing is off, whichever word asks.
+            if friend_search:
+                shown.people()
         except SearchError as e:
+            conn.close()
             return Json({"error": str(e), "position": e.position}, 400)
+        except friends.FriendsRefused as e:
+            conn.close()
+            return Json({"error": str(e)}, 400)
 
     # is:unowned flips to the LEFT-JOIN template so cards not in the
     # collection can appear in results.
@@ -357,12 +385,24 @@ def collection_list(get_conn, params: dict):
     has_status = compiled and compiled.has_status_filter
     # Owned copies as ever, and one row for each other matching printing. A
     # search that names a status, or is about copies, keeps to the copies.
-    mixed = bool(preferred and compiled and compiled.about_cards and not has_status)
+    mixed = bool(
+        (preferred or friend_search) and compiled and compiled.about_cards and not has_status)
     if not has_status and not card_pairs and not include_unowned and not mixed:
         if where_sql == "1=1":
             where_sql = "c.status IN ('owned', 'ordered')"
         else:
             where_sql = f"c.status IN ('owned', 'ordered') AND ({where_sql})"
+
+    # A friend search that can list cards the person has no copy of keeps to
+    # theirs and their friends'; a friend: every match must pass does that itself.
+    if friend_search:
+        narrow = any(narrow_friends)
+        if (mixed or include_unowned) and not compiled.requires_friend:
+            universe_sql, universe_params, universe_narrow = shown.own_and_friends()
+            narrow = narrow or universe_narrow
+            sql_params = universe_params + sql_params
+            where_sql = universe_sql if where_sql == "1=1" else f"{universe_sql} AND ({where_sql})"
+        compiled.narrows = compiled.narrows or narrow
 
     # Explicit card list filter (shared links)
     if card_pairs:
@@ -451,7 +491,7 @@ def collection_list(get_conn, params: dict):
 
     requires_unowned = bool(compiled and compiled.requires_unowned)
     owned_first = bool(
-        preferred and (mixed or include_unowned) and not requires_unowned
+        (preferred or friend_search) and (mixed or include_unowned) and not requires_unowned
         and params.get("owned_first", [""])[0] == "1"
     )
 
@@ -913,8 +953,9 @@ def collection_list(get_conn, params: dict):
 
     key_select = ", " + ", ".join(f"{e} AS _k{i}" for i, e in enumerate(key_exprs))
 
-    # Under the setting a result can hold both, and says how many rows are owned.
-    counts_owned = preferred and template == "unowned"
+    # Under the setting, or with friends' cards, a result can hold both, and
+    # says how many rows are owned.
+    counts_owned = (preferred or friend_search) and template == "unowned"
 
     @functools.cache
     def _copy_figures():
@@ -1160,6 +1201,16 @@ def collection_list(get_conn, params: dict):
         card["ck_url"] = row["ck_url"]
         results.append(card)
 
+    # A result that can hold unowned cards, or that asks for friends', marks
+    # the rows a friend holds.
+    if friend_search or include_unowned:
+        marks = shown.marks(
+            list(dict.fromkeys(c["printing_id"] for c in results)),
+            compiled.shown_friends if compiled else [])
+        for card in results:
+            if card["printing_id"] in marks:
+                card["friends"] = marks[card["printing_id"]]
+
     # The per-copy template has one holder a row, so it is never mixed.
     if grouped:
         _add_places(conn, results, places_sql, sql_params, identity)
@@ -1251,6 +1302,10 @@ def collection_list(get_conn, params: dict):
         # one row, so they cannot change the count either.
         total = _count()
 
+    # Every row of such a result that is not owned is one only friends hold.
+    if friend_search and "total_owned" in aggregates:
+        aggregates["total_friends"] = total - aggregates["total_owned"]
+
     conn.close()
     # Present whenever a full page ended the window; absent once the result
     # has run out. Offset callers get one too, so they can switch mid-walk.
@@ -1272,7 +1327,7 @@ def collection_list(get_conn, params: dict):
     )
 
 
-def collection_growth(get_conn, params: dict):
+def collection_growth(get_conn, params: dict, me: str | None = None):
     """Return daily (count, tcg_value, ck_value) series for the filtered collection.
 
     Mirrors the search-filter parsing in `/api/collection`. A query is
@@ -1323,17 +1378,28 @@ def collection_growth(get_conn, params: dict):
     where_sql = "1=1"
     sql_params: list = []
     compiled = None
+    conn = get_conn()
     if q:
+        # friend: keeps the chart to the cards of the person's own that a friend
+        # has; no friend's card is ever in it.
+        shown = friends_cards.CollectionSearch(conn, me)
         try:
             ast = parse_query(q)
-            compiled = compile_query(ast, tz=tz)
+            compiled = compile_query(ast, tz=tz, friends=lambda name: shown.clause(name)[:2])
             where_sql = compiled.where_sql
             sql_params = list(compiled.params)
+            if compiled.include_friends:
+                friends.require_sharing()
         except SearchError as e:
+            conn.close()
             return Json({"error": str(e), "position": e.position}, 400)
+        except friends.FriendsRefused as e:
+            conn.close()
+            return Json({"error": str(e)}, 400)
 
     # is:unowned makes no sense for a growth chart — ignore.
     if compiled and compiled.include_unowned:
+        conn.close()
         return Json(dict(growth.EMPTY_SERIES))
 
     # Match /api/collection's status default
@@ -1344,7 +1410,6 @@ def collection_growth(get_conn, params: dict):
         else:
             where_sql = f"{growth.UNFILTERED_WHERE} AND ({where_sql})"
 
-    conn = get_conn()
     try:
         # Conditional joins (mirrors /api/collection's default template —
         # the collection-anchored one, since growth is always about owned
@@ -1801,7 +1866,8 @@ def create_router(db_path: str) -> APIRouter:
 
     @router.get("/api/collection/growth")
     def growth(request: Request):
-        return respond(request, collection_growth(get_conn, params(request)))
+        return respond(request, collection_growth(
+            get_conn, params(request), request_tenant_id()))
 
     @router.get("/api/collection/summary")
     def summary(request: Request):
@@ -1810,13 +1876,13 @@ def create_router(db_path: str) -> APIRouter:
 
     @router.get("/api/collection")
     def listing(request: Request):
-        return respond(request, collection_list(get_conn, params(request)))
+        return respond(request, collection_list(get_conn, params(request), request_tenant_id()))
 
     # Legacy alias for /api/collection (24fc389): the same function, so both
     # routes take the same params and cannot drift.
     @router.get("/api/search")
     def search_alias(request: Request):
-        return respond(request, collection_list(get_conn, params(request)))
+        return respond(request, collection_list(get_conn, params(request), request_tenant_id()))
 
     # Where a route takes the segment as text, int() of it refuses a non-number (500).
     # The bare path is the empty segment, refused the same way.
