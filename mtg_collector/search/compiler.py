@@ -49,7 +49,8 @@ class CompiledQuery:
         "needs_deck_join", "needs_price_join", "needs_wishlist_join",
         "has_status_filter", "include_unowned", "tz",
         "requires_unowned", "card_where_sql", "card_params", "narrows", "about_cards",
-        "friends", "include_friends", "friend_names", "shown_friends", "requires_friend",
+        "friends", "include_friends", "friend_names", "shown_friends", "required_friends",
+        "unfriended_sql", "unfriended_params",
     )
 
     def __init__(self, tz: str | None = None, friends=None):
@@ -77,8 +78,12 @@ class CompiledQuery:
         #: The friend: values used, and those of them the query does not negate.
         self.friend_names: list[str] = []
         self.shown_friends: list[str] = []
-        #: Every match is one a friend holds.
-        self.requires_friend: bool = False
+        #: The friend: values every match must pass, so that a friend holds it.
+        self.required_friends: list[str] = []
+        #: The other clauses every match must pass that are about the card or its
+        #: printing: what the search would match of anyone's cards.
+        self.unfriended_sql: str = "1=1"
+        self.unfriended_params: list = []
 
 
 class CompileError(Exception):
@@ -146,19 +151,24 @@ def _conjuncts(node: ASTNode):
 def _describe_conjuncts(ast: ASTNode, result: CompiledQuery) -> None:
     """What an endpoint may rely on to plan the query.
 
-    ``requires_unowned``: no match has a copy.  ``requires_friend``: a friend
-    holds every match.  ``card_where_sql``: the clauses
+    ``requires_unowned``: no match has a copy.  ``required_friends``: the
+    friend: values every match passes; ``unfriended_sql``: the other clauses that
+    read no copy.  ``card_where_sql``: the clauses
     about the card alone, so that the printings can be found from the cards.
     ``narrows``: some clause can find its printings by an index.
     """
     card_clauses = []
+    unfriended = []
     for node in _conjuncts(ast):
         if isinstance(node, ComparisonNode) and node.keyword == "is_flag":
             if node.value.lower() == "unowned":
                 result.requires_unowned = True
-        if isinstance(node, ComparisonNode) and node.keyword == "friend" and node.operator != "!=":
-            result.requires_friend = True
         sql, params = _compile_node(node, CompiledQuery(tz=result.tz, friends=result.friends))
+        if isinstance(node, ComparisonNode) and node.keyword == "friend" and node.operator != "!=":
+            result.required_friends.append(node.value)
+        elif not _COPY_ALIAS.search(sql) and "_wl." not in sql:
+            unfriended.append(f"({sql})")
+            result.unfriended_params.extend(params)
         if "card." in sql and not _NOT_CARD_ALIAS.search(sql):
             card_clauses.append(f"({sql})")
             result.card_params.extend(params)
@@ -166,6 +176,8 @@ def _describe_conjuncts(ast: ASTNode, result: CompiledQuery) -> None:
             isinstance(node, ComparisonNode) and node.keyword == "set" and node.operator in (":", "=")
         ):
             result.narrows = True
+    if unfriended:
+        result.unfriended_sql = " AND ".join(unfriended)
     if card_clauses:
         result.card_where_sql = " AND ".join(card_clauses)
         result.narrows = True
