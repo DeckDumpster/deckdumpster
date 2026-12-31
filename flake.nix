@@ -36,7 +36,9 @@
         };
         cargoLock.lockFile = "${src}/Cargo.lock";
         cargoBuildFlags = [ "-p" "dumpster-kit-materializer" ];
-        buildInputs = [ pkgs.sqlite ];
+        # nixpkgs' cargo hook asks for the system SQLite; the container builds use the
+        # bundled one, and the tests must run the SQLite the site runs.
+        preBuild = "unset LIBSQLITE3_SYS_USE_PKG_CONFIG";
         doCheck = false;
         meta.mainProgram = "dumpster-kit-materializer";
       };
