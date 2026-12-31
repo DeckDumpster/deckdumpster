@@ -387,8 +387,18 @@ def test_a_card_page_the_builder_and_the_tools_say_which_friends_have_a_card(
     assert page(lack) == []
 
 
+def _whole(locator):
+    """Whether none of its text is cut off."""
+    return locator.evaluate("e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1")
+
+
 def test_friends_free_cards_on_a_card_page_and_in_the_builder_on_a_phone(people, open_friends):
     viewer, ann, ben = people
+    # A long name, so that a line has more to say than its column is wide.
+    accounts = registry.open_registry()
+    ann_name = "Annabel Longfellow-Smythe"
+    registry.set_name(accounts, ann, ann_name)
+    accounts.close()
     for database_id, copies in ((ann, 2), (ben, 1)):
         with tenant(database_id) as c:
             for _ in range(copies):
@@ -413,26 +423,27 @@ def test_friends_free_cards_on_a_card_page_and_in_the_builder_on_a_phone(people,
             page.evaluate(f"localStorage.setItem('dd-theme', '{theme}')")
             page.reload()
             said = page.locator(".friendrow")
-            expect(said).to_have_text(["Ann has 2, 2 free", "Ben has 1, 1 free"])
+            expect(said).to_have_text([f"{ann_name} has 2, 2 free", "Ben has 1, 1 free"])
             assert _fits(page)
 
             page = open_friends(f"/deck-builder/{deck}")
-            expect(page.locator("#facts")).to_contain_text("Commander: Ann has 1, 1 free")
+            expect(page.locator("#facts")).to_contain_text(f"Commander: {ann_name} has 1, 1 free")
             page.locator("#commander a").click()
             expect(page.get_by_role("dialog").locator(".friendrow")).to_have_text(
-                "Ann has 1, 1 free")
+                f"{ann_name} has 1, 1 free")
             page.keyboard.press("Escape")
             row = page.locator(".trow", has_text="Krenko")
             expect(row.get_by_text("2 friends, 3 free")).to_be_visible()
-            expect(page.locator(".trow", has_text="Zap")).to_contain_text("Ann has 1, none free")
-            assert _fits(page)
+            zap = page.locator(".trow", has_text="Zap").locator(".note")
+            expect(zap).to_have_text(f"{ann_name} has 1, none free")
+            assert _whole(zap) and _fits(page)
             page.get_by_role("button", name="Compact").click()
-            expect(row.get_by_text("2 friends, 3 free")).to_be_visible()
-            assert _fits(page)
+            expect(zap).to_have_text(f"{ann_name} has 1, none free")
+            assert _whole(zap) and _whole(row.locator(".note")) and _fits(page)
             page.get_by_role("button", name="List").click()
             row.click()
             expect(page.get_by_role("dialog").locator(".friendrow")).to_have_text(
-                ["Ann has 2, 2 free", "Ben has 1, 1 free"])
+                [f"{ann_name} has 2, 2 free", "Ben has 1, 1 free"])
             page.keyboard.press("Escape")
 
         # A card no friend has: no heading.

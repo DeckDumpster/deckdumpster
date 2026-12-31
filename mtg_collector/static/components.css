@@ -500,7 +500,9 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable.compact .c-price a.ck { display: none; }
 /* A list's note under a name (o.note): at every width, and after the name in a compact row. */
 .ctable .under.note, .ctable.compact .under.note { display: block; white-space: normal; }
-.ctable.compact .line1 .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--text-muted); }
+/* Where the two don't fit on one line the note goes under the name, whole. */
+.ctable.compact .line1:has(.note) { flex-wrap: wrap; }
+.ctable.compact .line1 .note { min-width: 0; font-size: var(--text-xs); color: var(--text-muted); }
 .ctable.compact .tgroup { padding-top: var(--space-4); }
 @media (max-width: 599px) {
   .ctable.compact .trow { min-height: 0; padding: var(--space-1) var(--space-3); align-items: center; }
