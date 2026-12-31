@@ -132,6 +132,14 @@ collection. Shared-link card lists are never walked.
 - **The walk passes every non-match before the page.** A search on the attribute it is
   sorted by (`t:creature` sorted by type) has its matches in one stretch of that order.
 
+## Friends' cards
+
+`db/friends_cards.py` reads the viewer's copy file, attached as `friends`, beside the catalogue.
+A broad search walks the index of its order, every part of the order in one direction; a narrow
+one (at most `WALK_ABOVE` matching copies, or printings) starts from those and sorts. Keep the
+`+h.owner`: without it the planner seeks by owner instead of by printing.
+`tests/test_friends_cards.py` holds the plans.
+
 ## Paging `/api/collection`: keyset cursor, not OFFSET
 
 Every full page carries `next_cursor`; send it back as `cursor=` and the next window seeks
