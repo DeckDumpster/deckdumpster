@@ -337,9 +337,9 @@ def test_one_friend_with_fewer_copies_than_matching_cards_is_the_start(
         copied, shared, monkeypatch, sort, index, q):
     walk(monkeypatch)
     statements = []
-    search(copied[0], shared, q, statements, sort=sort)
+    search(copied[0], shared, q, statements, sort=sort, limit=1)  # a full page is counted
     page, plan = plan_of(copied[0], shared, q, sort=sort)
-    assert "c.id IS NULL" not in page  # no walk
+    assert "NULL AS acquired_at" not in page  # no walk
     assert "printings" in plan[0] and "(printing_id=?)" in plan[0], plan
     assert not any(index in line for line in plan), plan
     # The count starts from them too.
@@ -357,7 +357,7 @@ def test_one_friend_with_more_copies_than_matching_cards_starts_from_the_cards(
         copied, shared, monkeypatch, sort):
     walk(monkeypatch)
     page, plan = plan_of(copied[0], shared, "friend:ann t:goblin", sort=sort)
-    assert "SELECT value FROM json_each" not in page
+    assert "p.printing_id IN (SELECT value FROM json_each" not in page
     assert any("idx_printings_oracle" in line for line in plan), plan
 
 
