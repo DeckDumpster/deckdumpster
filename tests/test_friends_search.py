@@ -332,7 +332,7 @@ def test_a_narrow_search_with_friends_starts_from_the_matching_cards(
 
 @pytest.mark.parametrize("sort,index", ORDERS)
 @pytest.mark.parametrize("q", ["friend:ann", "friend:ann (t:creature or t:instant)",
-                               "friend:ann -t:land", "friend:ann mv<9 o"])
+                               "friend:ann -t:land", "friend:ann t:creature o"])
 def test_one_friend_with_fewer_copies_than_matching_cards_is_the_start(
         copied, shared, monkeypatch, sort, index, q):
     walk(monkeypatch)
@@ -355,7 +355,8 @@ def test_one_friend_with_fewer_copies_than_matching_cards_is_the_start(
 @pytest.mark.parametrize("sort", ["name", "price"])
 def test_one_friend_with_more_copies_than_matching_cards_starts_from_the_cards(
         copied, shared, monkeypatch, sort):
-    walk(monkeypatch)
+    """Ann has three copies, and one card is a goblin."""
+    monkeypatch.setattr(friends_cards, "WALK_ABOVE", 0)
     page, plan = plan_of(copied[0], shared, "friend:ann t:goblin", sort=sort)
     assert "p.printing_id IN (SELECT value FROM json_each" not in page
     assert any("idx_printings_oracle" in line for line in plan), plan
