@@ -28,7 +28,6 @@ from tests.test_friends_copy import (  # noqa: F401 (fixtures)
     reg,
     settle,
     tenant,
-    turn_on,
 )
 
 pytestmark = pytest.mark.usefixtures("empty_image_store")
@@ -88,10 +87,17 @@ def binder(conn):
 
 
 @pytest.fixture
-def held(people):
+def held(people, shared):
     """The viewer has Goblin Guide and Krenko; Ann has Krenko and two Opts, one
     in a binder; Ben has one Opt and a listed Zap. Nobody has Swiftspear."""
     viewer, ann, ben = people
+    with contextlib.closing(open_connection(shared, wal=False)) as conn:
+        for number, price in (("1", 4.0), ("2", 6.0), ("4", 8.0)):
+            conn.execute(
+                "INSERT INTO latest_prices (set_code, collector_number, source, price_type, price,"
+                " observed_at) VALUES ('tst', ?, 'tcgplayer', 'normal', ?, '2026-01-01')",
+                (number, price))
+        conn.commit()
     with tenant(viewer) as c:
         add_copy(c, "p0")
         add_copy(c, "p1", binder_id=binder(c))
@@ -157,7 +163,7 @@ def test_friend_keeps_to_what_that_friend_has(copied, shared):
 
 @pytest.mark.parametrize("q,expected", [
     ("include:friends binder:red", ["Krenko"]),
-    ("include:friends -binder:red", ["Goblin Guide"]),
+    ("include:friends binder!=red", ["Goblin Guide"]),
     ("friend:any binder:*", ["Krenko"]),
     ("include:friends status:owned", ["Goblin Guide", "Krenko"]),
     ("include:friends added:2024", ["Goblin Guide", "Krenko"]),
@@ -200,7 +206,6 @@ def test_a_withdrawn_permission_is_gone_at_the_next_search(world, monkeypatch, c
     monkeypatch.setenv("MTGC_SHARING", "1")
     monkeypatch.setattr(friends_copy, "GONE_TIMEOUT_S", 0)
     alice, bobby = world.ids["alice"], world.ids["bobby"]
-    turn_on(monkeypatch, bobby)
     allow(bobby, alice)
     with contextlib.closing(registry.open_registry()) as accounts:
         registry.set_name(accounts, bobby, "Bobby")
@@ -278,8 +283,7 @@ def plan_of(viewer, shared, q, **params):
     statements = []
     status, body = search(viewer, shared, q, statements, **params)
     assert status == 200, body
-    page = next(s for s in statements
-                if "LIMIT" in s and "OFFSET" in s and "_k0" in s and "p.printing_id" in s)
+    page = next(s for s in statements if "LIMIT 250 OFFSET 0" in s)
     with contextlib.closing(open_connection(str(paths.tenant_db_file(viewer)), shared)) as conn:
         assert friends_cards.attach(conn, viewer)
         return page, [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + page)]
@@ -334,7 +338,7 @@ def test_a_search_without_friends_cards_keeps_todays_plan(copied, shared, monkey
     def page_statement():
         statements = []
         search(viewer, shared, q, statements, include_unowned="setting")
-        return [s for s in statements if "_k0" in s]
+        return [s for s in statements if "FROM printings p" in s or "FROM collection c" in s]
 
     sharing = page_statement()
     monkeypatch.delenv("MTGC_SHARING")
