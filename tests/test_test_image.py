@@ -68,7 +68,8 @@ def test_every_file_the_image_build_reads_is_an_input_of_its_tag():
     copied = {
         src
         for line in _containerfile_lines()
-        if line.startswith("COPY ")
+        # A --from copy reads another stage of this file, not the context.
+        if line.startswith("COPY ") and not line.startswith("COPY --from=")
         for src in line.split()[1:-1]
     }
     allowed = {

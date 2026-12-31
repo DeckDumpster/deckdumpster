@@ -10,7 +10,7 @@ def register(subparsers):
     sub = p.add_subparsers(dest="friends_copy_command", metavar="<subcommand>")
     sub.add_parser("run", help="Set up the logs, then run the materializer").set_defaults(
         func=lambda args: friends_copy.run())
-    sub.add_parser("check", help="Fail if a change waits too long or the program is silent"
+    sub.add_parser("check", help="Judge the metrics reply on stdin (deploy/materializer-check.sh)"
                    ).set_defaults(func=run_check)
     sub.add_parser("compare", help="Compare every copy with its source; fail on a difference"
                    ).set_defaults(func=run_compare)
@@ -18,7 +18,7 @@ def register(subparsers):
 
 
 def run_check(args):
-    problems = friends_copy.check()
+    problems = friends_copy.check(sys.stdin.read())
     for line in problems:
         print(f"friends-copy: {line}", file=sys.stderr)
     if problems:
