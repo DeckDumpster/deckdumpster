@@ -498,6 +498,9 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable.compact .c-type .sub::before { content: "— "; }
 .ctable.compact .c-type .main + .sub { overflow: hidden; text-overflow: ellipsis; }
 .ctable.compact .c-price a.ck { display: none; }
+/* A list's note under a name (o.note): at every width, and after the name in a compact row. */
+.ctable .under.note, .ctable.compact .under.note { display: block; }
+.ctable.compact .line1 .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--text-muted); }
 .ctable.compact .tgroup { padding-top: var(--space-4); }
 @media (max-width: 599px) {
   .ctable.compact .trow { min-height: 0; padding: var(--space-1) var(--space-3); align-items: center; }
@@ -608,6 +611,8 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .rows { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .lists .lrow { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--space-3); align-items: center; min-height: var(--tap); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); }
 .lists .lrow:first-child { border-top: 0; }
+.friendrow { display: flex; align-items: center; min-height: var(--tap); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.friendrow:first-child { border-top: 0; }
 .lists .lrow .k { font-size: var(--text-xs); color: var(--text-muted); }
 .lists .lrow small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
 .cardsheet-foot { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; position: sticky; bottom: calc(-1 * var(--space-6));

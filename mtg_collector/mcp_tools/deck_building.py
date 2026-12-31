@@ -17,6 +17,7 @@ from mtg_collector.mcp_server import (
     _require_deck,
     _Tenant,
 )
+from mtg_collector.services import friends_cards
 
 _BASIC_COUNT = {"type": "integer", "minimum": 0, "maximum": 1000}
 _BASIC_NAMES = ("plains", "island", "swamp", "mountain", "forest", "wastes")
@@ -57,8 +58,18 @@ def _get_commander_deck(tenant: _Tenant, args: dict) -> dict:
     with _deck_builder(tenant) as svc:
         deck_id = int(args["id"])
         context = svc.search_context(deck_id)
-        if svc.repo.get(deck_id)["format"] == "commander":
+        deck = svc.repo.get(deck_id)
+        if deck["format"] == "commander":
             context.update(svc.deck_read(deck_id))
+            # The builder page's lines that say it: the commander and all but basic lands.
+            commander = deck["commander_oracle_id"]
+            lines = [c for c in context["cards"] if c["name"] not in svc.BASIC_LAND_NAMES]
+            held = friends_cards.holders(
+                svc.conn, tenant.tenant_id,
+                [c["oracle_id"] for c in lines] + ([commander] if commander else []))
+            for c in lines:
+                c["friends"] = held.get(c["oracle_id"], [])
+            context["commander_friends"] = held.get(commander, [])
         return context
 
 
@@ -208,7 +219,9 @@ TOOLS = (
         "(inclusion_rate and synergy_score by oracle_id, when the data exists). For a "
         "commander deck also categories (each with count, target, gap and, when short, "
         "suggestions: free copies that could fill it) and cards (each planned or held "
-        "card with its one category).",
+        "card with its one category). Each of those cards but a basic land carries friends, "
+        "and commander_friends is the commander's: the friends who have that card in any "
+        "printing, each with id, name, count and free; empty when none or sharing is off.",
         _DECK_ID, _get_commander_deck),
     ToolSpec(
         "set_card_category",

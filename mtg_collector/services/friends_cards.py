@@ -1,8 +1,9 @@
-"""Friends' cards: what the page, `/api/friends/cards` and `search_friends_cards`
-read. Who is seen is asked of `services/friends.py` on every call."""
+"""Friends' cards: what the Friends page, the card page, the deck builder and their
+MCP tools read. Who is seen is asked of `services/friends.py` on every call."""
 
 from __future__ import annotations
 
+from mtg_collector.access import sharing_enabled
 from mtg_collector.db import friends_cards
 from mtg_collector.db.card_rules import with_rules
 from mtg_collector.db.enrich import first_price_source
@@ -81,6 +82,29 @@ def cards(conn, me: str, *, q: str = "", sort: str = "name", friend: str | None 
         "cards": found,
         "more": more,
     }
+
+
+def holders(conn, me: str | None, oracle_ids: list[str]) -> dict[str, list[dict]]:
+    """{oracle_id: the friends who have that card, by name, each with `count` and
+    `free`}. A card no friend has is left out, and so is a friend whose cards are
+    not all here yet. Empty, and nothing of a friend's read, with sharing off or
+    no friend to see. `me` is None on a site without accounts; `conn` is `me`'s own."""
+    if me is None or not sharing_enabled():
+        return {}
+    people = [p for p in friends.seen_by(me) if p["copied"]]
+    if not people or not oracle_ids or not friends_cards.attach(conn, me):
+        return {}
+    here = friends_cards.complete(conn)
+    names = {p["id"]: p["name"] for p in people if p["id"] in here}
+    sql, params = friends_cards.holders_query(oracle_ids, list(names))
+    found: dict[str, list[dict]] = {}
+    for row in conn.execute(sql, params):
+        found.setdefault(row["oracle_id"], []).append(
+            {"id": row["owner"], "name": names[row["owner"]],
+             "count": row["count"], "free": row["free"]})
+    for of_card in found.values():
+        of_card.sort(key=lambda f: ((f["name"] or "").lower(), f["id"]))
+    return found
 
 
 def options(conn, me: str, *, mine: bool = False) -> dict:

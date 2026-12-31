@@ -8,6 +8,9 @@
    DD.card.copyRows(copies, {selected, panel}), copyPanel(copy, options), buyRow(card, copies),
    menuItems(name, card, copies, copy, onSelect) and priceHistory(box, controls, H, state, options)
                                            one card's rows, buttons and chart
+   DD.card.friendsLine(friends)            what friends have of a card, on one line; '' with none
+   DD.card.friendsSection(friends)         the same, a row a friend under its heading; '' with none.
+                                           friends is [{name, count, free}]
    DD.card.series(answer)                  /api/price-history's answer as history takes it
    DD.card.hasPrices(H)                    whether any of it can be charted
    DD.card.priceStores()                   a promise of the stores you price by, from Settings
@@ -374,5 +377,13 @@
     `<button type="button" class="btn btn-ghost" data-printing="${esc(p.printing_id)}" aria-current="${p.printing_id === currentId}" aria-label="${esc(p.set_name)} ${esc(p.collector_number)}">
       <span><img src="${esc((p.image_uri || '').replace('/normal/', '/small/'))}" alt="" loading="lazy">${esc(p.set_code.toUpperCase())} ${esc(p.collector_number)}${p.owned_count ? ` · ${p.owned_count} owned` : ''}</span></button>`).join('')}</div>`;
 
-  DD.card = { Q, term, rules, rulesText, faceImage, faceStats, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, hasPrices, priceStores, buyRow, series, treatTags, finishPips, flipButton, tile, grid, binderTile, binder, gridSize };
+  // What friends have of a card (services/friends_cards.py, holders), said one way everywhere.
+  const freeWords = n => (n ? `${n} free` : 'none free');
+  const friendSays = f => `${f.name || 'No name'} has ${f.count}, ${freeWords(f.free)}`;
+  const friendsLine = friends => (!friends?.length ? '' : friends.length === 1 ? friendSays(friends[0])
+    : `${friends.length} friends, ${freeWords(friends.reduce((n, f) => n + f.free, 0))}`);
+  const friendsSection = friends => (!friends?.length ? '' : `<section class="sect friends"><div class="sect-head"><h2>Friends</h2></div>
+    <div class="rows">${friends.map(f => `<div class="friendrow">${esc(friendSays(f))}</div>`).join('')}</div></section>`);
+
+  DD.card = { Q, term, rules, friendsLine, friendsSection, rulesText, faceImage, faceStats, copyOf, printingPicker, copyRows, copyPanel, menuItems, priceHistory: drawHistory, hasPrices, priceStores, buyRow, series, treatTags, finishPips, flipButton, tile, grid, binderTile, binder, gridSize };
 })();

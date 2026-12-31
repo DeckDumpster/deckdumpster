@@ -268,6 +268,20 @@ def lines(conn, ids: list[str], owners: list[str], filters: Filters) -> dict[str
     return out
 
 
+def holders_query(oracle_ids: list[str], owners: list[str]) -> tuple[str, list]:
+    """How many of each card these owners have and how many are free, every
+    printing, finish and condition added together. It starts from the cards."""
+    sql = f"""
+        SELECT p.oracle_id, h.owner, COUNT(*) AS count, SUM({FREE_SQL}) AS free
+        FROM json_each(?) asked
+        CROSS JOIN printings p ON p.oracle_id = asked.value
+        CROSS JOIN friends.collection h ON h.printing = p.printing_id
+        WHERE +h.owner {_IN}
+        GROUP BY p.oracle_id, h.owner
+    """
+    return sql, [json.dumps(oracle_ids), json.dumps(owners)]
+
+
 def options(conn, owners: list[str]) -> dict:
     """What the filters can be set to: the finishes and languages these owners
     have, and every condition."""

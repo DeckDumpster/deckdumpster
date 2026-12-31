@@ -25,7 +25,7 @@ from mtg_collector.services import friends
 from mtg_collector.services import friends_cards as service
 from mtg_collector.tenancy import MultiTenantResolver, paths
 from tests.live_server import serving_app
-from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
+from tests.mcp_world import execute, provider, query, template, world  # noqa: F401 (fixtures)
 from tests.test_access_identity import _token, _verifier
 from tests.test_friends_copy import (  # noqa: F401 (fixtures)
     add_copy,
@@ -240,6 +240,25 @@ def test_a_withdrawn_permission_is_checked_by_the_page_and_the_tool(
     page = world.api("GET", "/api/friends/cards")
     assert [c["name"] for c in page["cards"]] == [world.one["name"]]
     assert world.ok("search_friends_cards")["cards"] == page["cards"]
+    deck = commander_deck(world, world.two, world.one)
+
+    def of_the_card():
+        """The friends' line for the card on each page and tool that says it."""
+        said = []
+        for url in (card_address(world, world.one) + "&friends=1",
+                    f"/api/deck-builder/{deck}/build"):
+            reply = world.client.get(
+                url, headers={"Authorization": f"Bearer {world.tokens['alice']}"})
+            if reply.status_code == 403:  # the viewer is closed: nothing at all
+                continue
+            body = reply.json()
+            said.append(body["friends"] if "friends" in body else body["lines"][0]["friends"])
+        if closed != "viewer":
+            said.append(world.ok("get_card", printing_id=world.one["printing_id"])["friends"])
+            said.append(world.ok("get_commander_deck", id=deck)["cards"][0]["friends"])
+        return said
+
+    assert [len(friends_of) for friends_of in of_the_card()] == [1, 1, 1, 1]
 
     accounts = registry.open_registry()
     if closed == "switch":
@@ -251,6 +270,7 @@ def test_a_withdrawn_permission_is_checked_by_the_page_and_the_tool(
             registry.detach_tenant(accounts, bobby if closed == "owner" else alice)
     accounts.close()
 
+    assert [friends_of for friends_of in of_the_card() if friends_of] == []
     with contextlib.closing(friends_copy._read_only(
             friends_copy.copies_dir() / f"{alice}.sqlite")) as copy:
         assert copy.execute("SELECT count(*) FROM collection").fetchone()[0] == 1
@@ -263,6 +283,157 @@ def test_a_withdrawn_permission_is_checked_by_the_page_and_the_tool(
         assert reply.status_code == 403 and "cards" not in reply.json()
         if closed == "sharing":
             assert "turned off" in world.refused("search_friends_cards")
+
+
+# --- on a card page and in the deck builder ------------------------------
+
+def card_address(world, card):
+    ((set_code, cn),) = query(
+        world.db, "SELECT set_code, collector_number FROM printings WHERE printing_id = ?",
+        (card["printing_id"],))
+    return f"/api/card/page?set={set_code}&cn={cn}"
+
+
+def commander_deck(world, commander, *cards):
+    """A commander deck of the viewer's that plans these cards."""
+    deck = world.deck("Friends", format="commander")
+    ((oracle_id,),) = query(world.db, "SELECT oracle_id FROM printings WHERE printing_id = ?",
+                            (commander["printing_id"],))
+    execute(world.db, "UPDATE decks SET commander_oracle_id = ?, commander_printing_id = ? "
+                      "WHERE id = ?", (oracle_id, commander["printing_id"], deck))
+    for card in cards:
+        world.plan(deck, card)
+    return deck
+
+
+def two_printings(world, mine: bool):
+    """A card with two printings, one the viewer holds or one they have none of."""
+    held = "IN" if mine else "NOT IN"
+    rows = query(world.db, f"""
+        SELECT oracle_id, min(printing_id), max(printing_id) FROM printings
+        WHERE oracle_id {held} (SELECT p.oracle_id FROM collection c
+                                JOIN printings p USING (printing_id))
+          AND oracle_id IN (SELECT oracle_id FROM cards WHERE type_line LIKE 'Creature%')
+        GROUP BY oracle_id HAVING count(*) > 1 ORDER BY oracle_id LIMIT 2""")
+    return [{"oracle_id": o, "printing_id": first, "other": second} for o, first, second in rows]
+
+
+def test_a_card_page_the_builder_and_the_tools_say_which_friends_have_a_card(
+        world, monkeypatch):
+    alice, bobby = world.ids["alice"], world.ids["bobby"]
+    (have,) = two_printings(world, mine=True)[:1]
+    lack, listed_only = two_printings(world, mine=False)
+    deck = commander_deck(world, have, lack, listed_only)
+
+    def build():
+        return world.api("GET", f"/api/deck-builder/{deck}/build")
+
+    def page(card):
+        return world.api("GET", card_address(world, card) + "&friends=1")["friends"]
+
+    # Sharing off, then no friends: nothing of a friend's is read at all.
+    def never(*args):
+        raise AssertionError("the friends' file was read")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(friends_cards, "attach", never)
+        alone = build()
+        assert page(lack) == []
+        assert "friends" not in world.api("GET", card_address(world, lack))
+        patch.setenv("MTGC_SHARING", "1")
+        assert page(lack) == []
+        assert world.ok("get_card", printing_id=lack["printing_id"])["friends"] == []
+        assert build() == alone
+
+    monkeypatch.setenv("MTGC_SHARING", "1")
+    accounts = registry.open_registry()
+    registry.set_name(accounts, bobby, "Thaen")
+    accounts.close()
+    turn_on(monkeypatch, bobby)
+    allow(bobby, alice)
+    assert page(lack) == []  # a friend, and no file of their cards yet
+    with tenant(bobby) as c:
+        for card in (have, lack):
+            add_copy(c, card["printing_id"])
+            add_copy(c, card["printing_id"], status="listed")
+            add_copy(c, card["other"], finish="foil")
+        add_copy(c, listed_only["other"], status="listed")
+    with materializer():
+        settle()
+
+    def thaen(count, free):
+        return [{"id": bobby, "name": "Thaen", "count": count, "free": free}]
+
+    expected = [(have, thaen(3, 2)), (lack, thaen(3, 2)), (listed_only, thaen(1, 0))]
+    for card, friends_of in expected:
+        for printing in (card["printing_id"], card["other"]):
+            assert page({"printing_id": printing}) == friends_of
+            assert world.ok("get_card", printing_id=printing)["friends"] == friends_of
+
+    built = build()
+    assert built["commander"]["friends"] == thaen(3, 2)
+    assert {line["oracle_id"]: line["friends"] for line in built["lines"]} == {
+        lack["oracle_id"]: thaen(3, 2), listed_only["oracle_id"]: thaen(1, 0)}
+    tool = world.ok("get_commander_deck", id=deck)
+    assert tool["commander_friends"] == thaen(3, 2)
+    assert {c["oracle_id"]: c["friends"] for c in tool["cards"]} == {
+        lack["oracle_id"]: thaen(3, 2), listed_only["oracle_id"]: thaen(1, 0)}
+    # The viewer's own numbers are what they were without any friend.
+    for row in [built["commander"], alone["commander"], *built["lines"], *alone["lines"]]:
+        row.pop("friends")
+    assert built == alone
+
+    # A friend whose first copy is not all here is left out, not under-counted.
+    monkeypatch.setattr(friends_cards, "complete", lambda conn: set())
+    assert page(lack) == []
+
+
+def test_friends_free_cards_on_a_card_page_and_in_the_builder_on_a_phone(people, open_friends):
+    viewer, ann, ben = people
+    for database_id, copies in ((ann, 2), (ben, 1)):
+        with tenant(database_id) as c:
+            for _ in range(copies):
+                add_copy(c, "p1")
+    with tenant(ann) as c:
+        add_copy(c, "p4", status="listed")
+    with tenant(viewer) as c:
+        add_copy(c, "p0")
+        deck = c.execute(
+            "INSERT INTO decks (name, format, state_id, created_at, updated_at) "
+            "VALUES ('Goblins', 'commander', 1, 'now', 'now')").lastrowid
+        c.execute("UPDATE decks SET commander_oracle_id = 'o0', commander_printing_id = 'p0' "
+                  "WHERE id = ?", (deck,))
+        for printing in ("p1", "p4"):
+            c.execute("INSERT INTO deck_expected_cards (deck_id, printing_id, zone, quantity, "
+                      "finish) VALUES (?, ?, 'mainboard', 1, 'nonfoil')", (deck, printing))
+    with materializer():
+        settle()
+        for theme in ("dark", "light"):
+            page = open_friends("/card/tst/2")
+            page.evaluate(f"localStorage.setItem('dd-theme', '{theme}')")
+            page.reload()
+            said = page.locator(".friendrow")
+            expect(said).to_have_text(["Ann has 2, 2 free", "Ben has 1, 1 free"])
+            assert _fits(page)
+
+            page = open_friends(f"/deck-builder/{deck}")
+            row = page.locator(".trow", has_text="Krenko")
+            expect(row.get_by_text("2 friends, 3 free")).to_be_visible()
+            expect(page.locator(".trow", has_text="Zap")).to_contain_text("Ann has 1, none free")
+            assert _fits(page)
+            page.get_by_role("button", name="Compact").click()
+            expect(row.get_by_text("2 friends, 3 free")).to_be_visible()
+            assert _fits(page)
+            page.get_by_role("button", name="List").click()
+            row.click()
+            expect(page.get_by_role("dialog").locator(".friendrow")).to_have_text(
+                ["Ann has 2, 2 free", "Ben has 1, 1 free"])
+            page.keyboard.press("Escape")
+
+        # A card no friend has: no heading.
+        page = open_friends("/card/tst/3")
+        expect(page.locator("#name")).to_contain_text("Swiftspear")
+        expect(page.get_by_role("heading", name="Friends")).to_have_count(0)
 
 
 # --- the plans ------------------------------------------------------------
@@ -287,6 +458,21 @@ def planned(people, shared, monkeypatch):
             return "\n".join(r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + sql, params))
 
         yield plan
+
+
+def test_the_friends_of_a_card_are_read_from_the_cards_asked_about(people, shared):
+    viewer, ann, _ = people
+    with tenant(ann) as c:
+        add_copy(c, "p0")
+    with materializer():
+        settle()
+    with reading(viewer, shared) as conn:
+        assert friends_cards.attach(conn, viewer)
+        sql, params = friends_cards.holders_query(["o0", "o1"], [ann])
+        plan = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + sql, params)]
+    assert plan[0].startswith("SCAN asked"), plan
+    assert any("idx_printings_oracle" in step for step in plan), plan
+    assert any(step.startswith("SEARCH h USING") and "(printing=?" in step for step in plan), plan
 
 
 ORDERS = [("name", "price_tcg", "idx_printings_card_name"),

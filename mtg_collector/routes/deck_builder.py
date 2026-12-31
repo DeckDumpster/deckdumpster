@@ -10,10 +10,12 @@ from mtg_collector.db.card_rules import with_rules
 from mtg_collector.native_reply import (
     Json,
     params,
+    request_tenant_id,
     respond,
     respond_to_body,
     tenant_opener,
 )
+from mtg_collector.services import friends_cards
 from mtg_collector.services.card_reads import finish_deck_cards
 
 
@@ -290,7 +292,14 @@ def builder_page_read(get_conn, deck_id: int, what: str, params: dict):
         result = (svc.build_view(deck_id) if what == "build"
                   else svc.owned_by_name(deck_id, params.get("q", [""])[0].strip()))
         if what == "build":
-            with_rules(conn, result["lines"] + ([result["commander"]] if result["commander"] else []))
+            rows = result["lines"] + ([result["commander"]] if result["commander"] else [])
+            with_rules(conn, rows)
+            # A basic land is a count under the table, with no line to say it on.
+            shown = [r for r in rows if not r.get("basic")]
+            held = friends_cards.holders(
+                conn, request_tenant_id(), [r["oracle_id"] for r in shown])
+            for r in shown:
+                r["friends"] = held.get(r["oracle_id"], [])
     except ValueError as e:
         return Json({"error": str(e)}, 404)
     finally:
