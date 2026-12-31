@@ -25,8 +25,9 @@ from mtg_collector.db.enrich import (
     enrich_joins,
     enrich_price_joins,
     first_price_source,
-    price_lookup_sql,
     price_sql,
+    printing_price_column,
+    row_price_lookup_sql,
 )
 from mtg_collector.native_reply import (
     Json,
@@ -443,11 +444,14 @@ def collection_list(get_conn, params: dict, me: str | None = None):
     # card priced by both TCG and Card Kingdom twice, and expand=copies has
     # no GROUP BY to collapse it — 600 owned copies were reported and
     # painted as 1200 (de-fb1). Substituting the displayed price drops the
-    # alias entirely: the subqueries it becomes read one row by key, over the
-    # same key as the joins the column is shown from. A join here instead
-    # could be run ahead of the printings (`price_lookup_sql`).
+    # alias entirely: a row with no copy reads its printing's own price, and a
+    # copy's is read by subqueries over the same key as the joins the column is
+    # shown from. A join here instead could be run ahead of the printings
+    # (`price_lookup_sql`).
     if compiled and compiled.needs_price_join:
-        where_sql = where_sql.replace(PRICE_EXPR, price_lookup_sql(first_source, ROW_IS_FOIL))
+        where_sql = where_sql.replace(PRICE_EXPR, row_price_lookup_sql(first_source))
+    requires_unowned = bool(compiled and compiled.requires_unowned)
+    price_column = f"p.{printing_price_column(first_source)}"
 
     # Sort: use search engine order:/direction: if present, else URL params.
     # No sort_map value is unique, and neither is the card.name tiebreak
@@ -492,6 +496,9 @@ def collection_list(get_conn, params: dict, me: str | None = None):
         "tcg_price": _TCG_PRICE_SQL,
         "ck_price": _CK_PRICE_SQL,
     }
+    if requires_unowned:
+        # No row has a copy, so each price is the one on its printing.
+        sort_map.update(price=price_column, tcg_price="p.price_tcg", ck_price="p.price_ck")
     if compiled and compiled.order_by:
         sort_col = sort_map.get(compiled.order_by, _NAME)
     else:
@@ -503,7 +510,6 @@ def collection_list(get_conn, params: dict, me: str | None = None):
     else:
         order_dir = "ASC"
 
-    requires_unowned = bool(compiled and compiled.requires_unowned)
     owned_first = bool(
         (preferred or friend_search) and (mixed or include_unowned) and not requires_unowned
         and params.get("owned_first", [""])[0] == "1"
@@ -614,6 +620,12 @@ def collection_list(get_conn, params: dict, me: str | None = None):
 
     # Counts the printings alone, where the rows can be counted that way.
     printings_count_sql = None
+    # A price floor, where nothing else finds printings by an index: the price
+    # is then the narrowest condition, and its index is where rows with no copy
+    # are found from. It holds for those rows only.
+    floors = compiled.price_floors if compiled and not compiled.narrows and not card_pairs else []
+    floor_sql = "".join(f"{price_column} {op} ? AND " for op, _ in floors)
+    floor_params = [number for _, number in floors]
     if card_pairs or include_unowned or mixed:
         # LEFT JOIN template: shared-link cards, is:unowned queries, and a
         # search that includes unowned cards by the person's setting. The last
@@ -714,12 +726,18 @@ def collection_list(get_conn, params: dict, me: str | None = None):
         # A clause about the card is tried once a card when the cards drive.
         count_from_cards = bool(prefilter) and not card_pairs
         count_params = [] if count_from_cards else prefilter_params
+        # The + keeps the order of the grouping from choosing an index in the
+        # price floor's place.
+        found_by = one_row
+        if floor_sql and requires_unowned:
+            prefilter, prefilter_params = floor_sql, floor_params
+            count_params, narrows, found_by = floor_params, True, "GROUP BY +p.printing_id"
         count_shape = {
             "agg_select": _COUNT_SELECT,
             "prefilter": "" if count_from_cards else prefilter,
             "drive": "cards" if count_from_cards else "",
         }
-        count_body_sql = _body(_build_extra_joins(enrich="none"), group_by=one_row, **count_shape)
+        count_body_sql = _body(_build_extra_joins(enrich="none"), group_by=found_by, **count_shape)
         # Grouping every match to count it costs most of a broad search. A
         # printing nobody holds is one row, so where no clause reads a copy
         # (a `price:` one does, by its finish) the rows are the printings, plus
@@ -1065,12 +1083,18 @@ def collection_list(get_conn, params: dict, me: str | None = None):
         )
         # A bare word's printings are tested as they come, not looked up first.
         body = body.replace("p.printing_id IN (SELECT", "+p.printing_id IN (SELECT")
-        body = body.replace("/*SEEK_W*/", f"AND c.id IS NULL {seek}")
+        # The price floor starts the walk of that price's own index, and is
+        # only tested on any other. Going up, a cursor's bound is the nearer
+        # start.
+        floor = floor_sql
+        if walked[0][1] != price_column or (cursor_token and not desc):
+            floor = floor.replace(price_column, f"+{price_column}")
+        body = body.replace("/*SEEK_W*/", f"AND {floor}c.id IS NULL {seek}")
         keys = ", ".join(f"{e} AS _k{i}" for i, e in enumerate(shown))
         arms.append(
             f"SELECT {', '.join(columns)}, NULL AS acquired_at, {keys} {body} ORDER BY {ordered} {ends}"
         )
-        arm_params += [*sql_params, *params_after]
+        arm_params += [*sql_params, *floor_params, *params_after]
 
         merged = " UNION ALL ".join(f"SELECT * FROM ({arm})" for arm in arms)
         ordered = ", ".join(f"_k{i} {order_dir}" for i in range(len(key_exprs)))
@@ -1109,7 +1133,7 @@ def collection_list(get_conn, params: dict, me: str | None = None):
             by_name = run_exprs[0] == "p.card_name" and not narrows
             page_body = _seek(_body(
                 joins, agg_select=f"{page_select} {order_by}", prefilter=prefilter,
-                group_by=f"GROUP BY p.card_name, {', '.join(key_cols)}" if by_name else one_row,
+                group_by=f"GROUP BY p.card_name, {', '.join(key_cols)}" if by_name else found_by,
             ))
             page = [tuple(r[k] for k in identity) for r in conn.execute(
                 f"{page_select}{page_body}{order_by} LIMIT ? OFFSET ?",

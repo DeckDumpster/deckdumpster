@@ -50,7 +50,7 @@ class CompiledQuery:
         "has_status_filter", "include_unowned", "tz",
         "requires_unowned", "card_where_sql", "card_params", "narrows", "about_cards",
         "friends", "include_friends", "friend_names", "shown_friends", "required_friends",
-        "unfriended_sql", "unfriended_params",
+        "unfriended_sql", "unfriended_params", "price_floors",
     )
 
     def __init__(self, tz: str | None = None, friends=None):
@@ -84,6 +84,8 @@ class CompiledQuery:
         #: printing: what the search would match of anyone's cards.
         self.unfriended_sql: str = "1=1"
         self.unfriended_params: list = []
+        #: (operator, number) of each price: floor every match must pass.
+        self.price_floors: list[tuple[str, float]] = []
 
 
 class CompileError(Exception):
@@ -156,6 +158,8 @@ def _describe_conjuncts(ast: ASTNode, result: CompiledQuery) -> None:
     read no copy.  ``card_where_sql``: the clauses
     about the card alone, so that the printings can be found from the cards.
     ``narrows``: some clause can find its printings by an index.
+    ``price_floors``: the lower bounds on the price, which an index of prices
+    can start from. A ceiling is left out: most printings are cheap.
     """
     card_clauses = []
     unfriended = []
@@ -164,6 +168,10 @@ def _describe_conjuncts(ast: ASTNode, result: CompiledQuery) -> None:
             if node.value.lower() == "unowned":
                 result.requires_unowned = True
         sql, params = _compile_node(node, CompiledQuery(tz=result.tz, friends=result.friends))
+        if isinstance(node, ComparisonNode) and node.keyword == "price" and params:
+            op = _SAFE_OPS.get(node.operator, "=")
+            if op in (">", ">=", "="):
+                result.price_floors.append((op, params[0]))
         if isinstance(node, ComparisonNode) and node.keyword == "friend" and node.operator != "!=":
             result.required_friends.append(node.value)
         elif not _COPY_ALIAS.search(sql) and "_wl." not in sql:
@@ -467,8 +475,10 @@ def _compile_comparison(node: ComparisonNode, ctx: CompiledQuery) -> tuple[str, 
     # --- Collection-specific: price ---
     if kw == "price":
         ctx.needs_price_join = True
-        return _compile_numeric(PRICE_EXPR, op, val,
-                                extra_where=f"{PRICE_EXPR} IS NOT NULL")
+        # COALESCE, not IS NOT NULL: the price is read once, and -price: still
+        # matches a card with none.
+        sql, params = _compile_numeric(PRICE_EXPR, op, val)
+        return (f"COALESCE({sql}, 0)" if params else sql), params
 
     # --- Collection-specific: deck ---
     if kw == "deck":

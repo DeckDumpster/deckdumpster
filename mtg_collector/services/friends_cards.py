@@ -8,7 +8,7 @@ import json
 from mtg_collector.access import sharing_enabled
 from mtg_collector.db import friends_cards
 from mtg_collector.db.card_rules import with_rules
-from mtg_collector.db.enrich import first_price_source
+from mtg_collector.db.enrich import first_price_source, printing_price_column
 from mtg_collector.search import SearchError
 from mtg_collector.search.compiler import CompiledQuery
 from mtg_collector.services import friends
@@ -64,7 +64,7 @@ def cards(conn, me: str, *, q: str = "", sort: str = "name", friend: str | None 
     owners = [p["id"] for p in chosen]
     found, more = [], False
     if source and owners:
-        price = "price_ck" if first_price_source(conn) == "ck" else "price_tcg"
+        price = printing_price_column(first_price_source(conn))
         sql, params = friends_cards.page_query(
             conn, owners, search, filters, sort=sort, descending=descending, price=price,
             limit=friends_cards.PAGE_SIZE + 1, offset=offset, source=source)
@@ -187,7 +187,7 @@ class CollectionSearch:
         which is over everyone."""
         if name.casefold() == "any":
             return None
-        price = "price_ck" if first_price_source(self.conn) == "ck" else "price_tcg"
+        price = printing_price_column(first_price_source(self.conn))
         rest = friends_cards.Search(compiled.unfriended_sql, compiled.unfriended_params,
                                     compiled.card_where_sql, compiled.card_params)
         return friends_cards.fewer_than_matches(self.conn, self._named(name)["id"], rest, price)
