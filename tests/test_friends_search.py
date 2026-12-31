@@ -15,6 +15,7 @@ from mtg_collector.routes import catalog, collection
 from mtg_collector.search.keywords import offered_keywords
 from mtg_collector.tenancy import paths
 from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
+from tests.test_collection_unowned_page import assert_prices_are_read_last
 from tests.test_friends_cards import (  # noqa: F401 (fixtures)
     open_friends,
     people,
@@ -326,6 +327,18 @@ def test_a_narrow_search_with_friends_starts_from_the_matching_cards(
     _, plan = plan_of(copied[0], shared, q)
     assert any("idx_printings_oracle" in line for line in plan), plan
     assert not any("idx_printings_card_name" in line for line in plan), plan
+
+
+def test_a_price_filter_with_friends_counts_from_the_cards_to_each_price(
+        copied, shared, monkeypatch):
+    monkeypatch.setattr(friends_cards, "WALK_ABOVE", 0)
+    statements = []
+    search(copied[0], shared, "include:friends t:goblin r:rare price>1", statements)
+    count = next(s for s in statements if s.startswith("SELECT COUNT(*) FROM (SELECT 1"))
+    with contextlib.closing(open_connection(str(paths.tenant_db_file(copied[0])), shared)) as conn:
+        assert friends_cards.attach(conn, copied[0])
+        assert_prices_are_read_last(
+            [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + count)])
 
 
 # With walk(), Ann's three copies are too many to name.
