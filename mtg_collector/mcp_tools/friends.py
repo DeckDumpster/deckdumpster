@@ -1,10 +1,15 @@
-"""Friends: what /friends and an invite link do (services/friends.py)."""
+"""Friends: what /friends and an invite link do (services/friends.py and
+services/friends_cards.py)."""
 
 from __future__ import annotations
 
+import contextlib
+
+from mtg_collector.db.friends_cards import PAGE_SIZE, SORTS
 from mtg_collector.mcp_server import _STRING, Refusal, ToolSpec, _object, _Tenant
-from mtg_collector.services import friends
+from mtg_collector.services import friends, friends_cards
 from mtg_collector.tenancy.context import current_tenant
+from mtg_collector.utils import CONDITIONS
 
 _PERSON = _object({"id": _STRING}, ("id",))
 
@@ -34,6 +39,15 @@ def _ask(me: str, args: dict) -> dict:
     if "token" in args:
         return friends.ask_by_link(me, email, args["token"], args.get("share_back", False))
     return friends.ask_friend(me, email, args["id"])
+
+
+def _cards(tenant: _Tenant, args: dict) -> dict:
+    def read(me, args):
+        friends.require_sharing()
+        with contextlib.closing(tenant.database()) as conn:
+            return friends_cards.cards(conn, me, **args)
+
+    return _tool(read)(tenant, args)
 
 
 TOOLS = [
@@ -92,6 +106,27 @@ TOOLS = [
         "Switch on or off whether a friend sees your cards.",
         _object({"id": _STRING, "sees_yours": {"type": "boolean"}}, ("id", "sees_yours")),
         _tool(lambda me, args: friends.set_sees_yours(me, args["id"], args["sees_yours"])),
+    ),
+    ToolSpec(
+        "search_friends_cards",
+        "Search the cards of the friends who let you see theirs: one card for each printing, "
+        f"{PAGE_SIZE} a call (offset for the next ones, while more is true), with price, and "
+        "under owners one line for each friend, finish, condition and language: count, how many "
+        "are free (owned, not listed, in no deck, cube, binder or box) and how many are listed. "
+        "q is search_cards' query syntax, over what is on the card only; status:, added:, deck:, "
+        "binder:, box:, cube: and the is: flags about a copy are refused, and order: takes name "
+        "or price. sort is name (A to Z) or price (high to low); direction: in q turns either. "
+        "friend keeps to one friend, by the id in friends. finish (nonfoil, foil, etched or "
+        "proxy), condition, language and min_free (one friend has at least this many free of the "
+        "printing) narrow the lines. mine true shows your own cards as friends see them. A "
+        "friend's state is ready, copying (not all here yet) or none (no cards here yet).",
+        _object({"q": _STRING, "sort": {"type": "string", "enum": list(SORTS)},
+                 "friend": _STRING, "mine": {"type": "boolean"}, "finish": _STRING,
+                 "condition": {"type": "string", "enum": list(CONDITIONS)},
+                 "language": _STRING,
+                 "min_free": {"type": "integer", "minimum": 0, "maximum": 999999999},
+                 "offset": {"type": "integer", "minimum": 0, "maximum": 999999999}}),
+        _cards,
     ),
     ToolSpec(
         "remove_friend",

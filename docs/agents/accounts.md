@@ -59,7 +59,7 @@ refused for its group, coming from an invite, is answered with the same page.
 
 Each person's `$MTGC_HOME/friends/<database_id>.sqlite` holds the cards they are allowed
 to see. The `dumpster-kit-materializer` program (a second container) is its only writer;
-`mtg_collector/friends_cards.toml` declares all that travels, and no page reads it yet.
+`mtg_collector/friends_cards.toml` declares all that travels, and `db/friends_cards.py` reads it.
 `db/friends_copy.py` is the site's side: an account is on when
 `MTGC_FRIENDS_COPY_ACCOUNTS` names it and it is active (whatever `MTGC_SHARING` says);
 `sync` gives its file the change log and triggers, takes them from every other, and

@@ -114,7 +114,8 @@ Card images come from the Scryfall CDN via `printings.image_uri`. The `image_dis
 
 ## Friends
 
-`/friends` is `friends.html` with `friends.js`; `/invite/:token` is `invite.html`
+`/friends` is `friends.html` with `friends.js` (People) and `friends-cards.js` (Cards, the first
+tab once anyone's cards may be seen; `?see=mine` is "See what friends see"); `/invite/:token` is `invite.html`
 (`accounts.md`, Friends and sharing). While the site shares, the server writes
 `data-friends` (the requests waiting) on the page's `.site`; without it no Friends link shows. A switch is `.switch` with
 `role="switch"`; a waiting mark is `.dot`.

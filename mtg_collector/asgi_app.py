@@ -192,7 +192,7 @@ def create_app(generator, static_dir: Path, db_path: str, resolver=None,
     app.include_router(cubes_routes.create_router(db_path))
     app.include_router(deck_builder_routes.create_router(db_path))
     app.include_router(decks_routes.create_router(db_path))
-    app.include_router(friends_routes.create_router())
+    app.include_router(friends_routes.create_router(db_path))
     app.include_router(ingest_routes.create_router(db_path))
     app.include_router(jumpstart_routes.create_router(db_path))
     app.include_router(orders_routes.create_router(db_path))

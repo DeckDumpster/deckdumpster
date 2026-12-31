@@ -173,6 +173,11 @@ def unlink(conn, one: str, other: str) -> None:
 
 # -- copies -------------------------------------------------------------------
 
+def copied(conn) -> set[str]:
+    """The accounts whose cards the materializer copies."""
+    return {r[0] for r in conn.execute("SELECT database_id FROM copied")}
+
+
 def set_copied(conn, database_ids: set[str]) -> None:
     """Writes only what changes: the materializer wakes on every write."""
     have = {r[0] for r in conn.execute("SELECT database_id FROM copied")}
