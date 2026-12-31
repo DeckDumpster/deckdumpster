@@ -332,7 +332,7 @@ def test_a_narrow_search_with_friends_starts_from_the_matching_cards(
 
 @pytest.mark.parametrize("sort,index", ORDERS)
 @pytest.mark.parametrize("q", ["friend:ann", "friend:ann (t:creature or t:instant)",
-                               "friend:ann -t:land", "friend:ann t:creature o"])
+                               "friend:ann -t:land", "friend:ann o"])
 def test_one_friend_with_fewer_copies_than_matching_cards_is_the_start(
         copied, shared, monkeypatch, sort, index, q):
     walk(monkeypatch)
