@@ -1,11 +1,28 @@
-// Friends, People: the invite link, who is asking, and a switch for each friend.
-// Every write answers with the whole page, which is drawn again.
+// Friends: the Cards tab (friends-cards.js) and People, which is the invite link, who
+// is asking, and a switch for each friend. Every write there answers with the whole
+// page, which is drawn again.
 
 const main = document.querySelector('main');
 const $ = id => document.getElementById(id);
 const shown = p => DD.esc(p.name || 'No name');
 const called = p => p.name || 'this person';
-let view, link;
+let view, link, cards;
+
+function tab(name) {
+  for (const b of main.querySelectorAll('[role="tab"]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+  $('cards').hidden = name !== 'cards';
+  $('people').hidden = name !== 'people';
+}
+
+function showCards(mine, params) {
+  tab('cards');
+  cards.show(mine, params);
+}
+
+function showPeople() {
+  tab('people');
+  history.replaceState(null, '', '?tab=people');
+}
 
 async function send(method, url, body) {
   const res = await fetch(url, {
@@ -129,6 +146,16 @@ async function start() {
   view = data;
   main.append($('page').content.cloneNode(true));
   draw();
+  cards = DD.friendsCards($('cards'));
+  const params = new URLSearchParams(location.search);
+  const mine = params.get('see') === 'mine';
+  // Cards first, once there is anyone's to see.
+  const opens = params.get('tab') || (view.friends.some(f => f.you_see) ? 'cards' : 'people');
+  if (mine || opens === 'cards') showCards(mine, params);
+  else tab('people');
+  main.querySelector('[data-tab="cards"]').addEventListener('click', () => showCards(false));
+  main.querySelector('[data-tab="people"]').addEventListener('click', showPeople);
+  $('preview').addEventListener('click', () => showCards(true));
   if (view.name) await readLink();
   $('copy').addEventListener('click', () => {
     if (link) copy();

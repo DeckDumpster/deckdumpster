@@ -1,11 +1,21 @@
-"""`/api/friends` and `/api/invite`: the routes over `services/friends.py`."""
+"""`/api/friends` and `/api/invite`: the routes over `services/friends.py` and
+`services/friends_cards.py`."""
 
 from __future__ import annotations
 
+import contextlib
+
 from fastapi import APIRouter, Request
 
-from mtg_collector.native_reply import Json, request_tenant_id, respond, respond_to_body
-from mtg_collector.services import friends
+from mtg_collector.native_reply import (
+    Json,
+    params,
+    request_tenant_id,
+    respond,
+    respond_to_body,
+    tenant_opener,
+)
+from mtg_collector.services import friends, friends_cards
 from mtg_collector.tenancy.context import current_tenant
 
 
@@ -39,8 +49,46 @@ def _switch(me: str, friend: str, data: dict) -> dict:
     return friends.set_sees_yours(me, friend, sees)
 
 
-def create_router() -> APIRouter:
+def _int(query: dict, name: str) -> int:
+    value = query.get(name, "0")
+    if not value.isascii() or not value.isdigit() or len(value) > 9:
+        raise friends.FriendsRefused(f"{name} is a whole number.", 400)
+    return int(value)
+
+
+def _read_cards(get_conn, me: str, query: dict) -> dict:
+    friends.require_sharing()
+    with contextlib.closing(get_conn()) as conn:
+        return friends_cards.cards(
+            conn, me, q=query.get("q", ""), sort=query.get("sort", "name"),
+            friend=query.get("friend"), mine=query.get("mine") == "1",
+            finish=query.get("finish"), condition=query.get("condition"),
+            language=query.get("language"), min_free=_int(query, "min_free"),
+            offset=_int(query, "offset"))
+
+
+def _read_options(get_conn, me: str, query: dict) -> dict:
+    friends.require_sharing()
+    with contextlib.closing(get_conn()) as conn:
+        return friends_cards.options(conn, me, mine=query.get("mine") == "1")
+
+
+def create_router(db_path: str) -> APIRouter:
     router = APIRouter()
+    get_conn = tenant_opener(db_path)
+
+    def one(request: Request) -> dict:
+        return {name: values[0] for name, values in params(request).items()}
+
+    @router.get("/api/friends/cards")
+    def cards(request: Request):
+        query = one(request)
+        return respond(request, _answer(lambda me: _read_cards(get_conn, me, query)))
+
+    @router.get("/api/friends/cards/options")
+    def options(request: Request):
+        query = one(request)
+        return respond(request, _answer(lambda me: _read_options(get_conn, me, query)))
 
     @router.get("/api/friends")
     def overview(request: Request):

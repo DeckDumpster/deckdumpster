@@ -8,6 +8,8 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" sizes="180x180">
 <title>Friends — deckdumpster</title>
 <script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/mana-font/mana.min.css">
+<link rel="stylesheet" href="/static/vendor/keyrune/keyrune.min.css">
 <link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/components.css">
 <style>
@@ -15,6 +17,18 @@
 .friends { max-width: 520px; margin: 0 auto; padding: var(--space-3) var(--space-3) var(--space-6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
 .friends p { margin: 0; }
 .friends .tabs { margin: 0 calc(-1 * var(--space-3)); padding: 0 var(--space-3); }
+.friends .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+.friends .panel[hidden] { display: none; }
+#cards { gap: var(--space-3); }
+.controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.sortrow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+#waiting:empty, #said:empty { display: none; }
+.fcard { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-3); cursor: pointer; }
+.fcard + .fcard { border-top: 1px solid var(--border); }
+.fcard .open { min-width: 0; border: 0; padding: 0; background: none; text-align: left; font-weight: var(--weight-strong); cursor: pointer; }
+.fcard .num { text-align: right; }
+.fcard .own { font-size: var(--text-sm); }
+.fcard .free { color: var(--ok); font-weight: var(--weight-strong); }
 .friends section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .friends h2 { margin: 0; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); }
 .friends .field { width: 100%; }
@@ -35,10 +49,16 @@
   <p id="refused" hidden></p>
 </main>
 <template id="page">
-  <div class="tabs" role="tablist"><button type="button" role="tab" aria-selected="true">People<i class="dot" role="img" aria-label="New requests" hidden></i></button></div>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="cards" aria-controls="cards">Cards</button>
+    <button type="button" role="tab" data-tab="people" aria-controls="people">People<i class="dot" role="img" aria-label="New requests" hidden></i></button>
+  </div>
+  <div class="panel" id="cards" role="tabpanel" hidden></div>
+  <div class="panel" id="people" role="tabpanel" hidden>
   <section>
     <button type="button" class="btn btn-primary" id="copy">Copy invite link</button>
     <p class="small muted">Post it in a group chat. It only lets people ask. <button type="button" class="inline" id="replace">Replace the link</button></p>
+    <button type="button" class="btn" id="preview">See what friends see</button>
   </section>
   <section id="asking" hidden><h2>Asking to see your cards</h2><div class="people" id="requests"></div></section>
   <section><h2>Friends</h2>
@@ -47,8 +67,15 @@
     <p class="small muted" id="none">Nobody yet.</p>
     <p class="small muted">⋯ holds Remove. <span id="seen-as"></span> <a href="/">Change in Settings</a></p>
   </section>
+  </div>
 </template>
 <script src="/static/components.js"></script>
+<script src="/static/copy-status.js"></script>
+<script src="/static/card-parts.js"></script>
+<script src="/static/copy-actions.js"></script>
+<script src="/static/card-modal.js"></script>
+<script src="/static/card-table.js"></script>
+<script src="/static/friends-cards.js"></script>
 <script src="/static/friends.js"></script>
 </body>
 </html>
