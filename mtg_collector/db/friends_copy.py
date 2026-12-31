@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import signal
 import sqlite3
 import subprocess
 import time
@@ -190,7 +191,7 @@ def close_account(database_id: str) -> None:
 
 
 def run() -> None:
-    """Become the program. It returns only where there are no accounts."""
+    """Run the program until this process is told to stop."""
     if not multitenant_enabled():
         print("single-tenant: no friends' cards to keep")
         return
@@ -198,7 +199,20 @@ def run() -> None:
         print(f"friends-copy: {line}", flush=True)
     paths.ensure_private_dir(paths.tenants_dir())
     paths.ensure_private_dir(copies_dir())
-    os.execvp(PROGRAM, [PROGRAM, "run", str(_installed_declaration())])
+    # A child, not exec: this is the container's first process, and the kernel
+    # drops a SIGTERM the first process has no handler for.
+    child = subprocess.Popen([PROGRAM, "run", str(_installed_declaration())])
+    stopped = []
+
+    def stop(*_):
+        stopped.append(True)
+        child.terminate()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    code = child.wait()
+    if not stopped:
+        raise FriendsCopyError(f"{PROGRAM} ended by itself (exit {code})")
 
 
 # -- the alarm ----------------------------------------------------------------
