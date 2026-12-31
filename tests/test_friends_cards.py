@@ -338,7 +338,7 @@ def test_several_free_and_the_menus_read_the_copy_file_in_order(planned, people,
             # Each part is its own stretch of the index, counted as it is read.
             assert ("USING COVERING INDEX materializer_collection_0 "
                     "(printing>? AND printing<?)") in plan, plan
-            assert "(printing=? AND owner=?)" in plan, plan
+            assert "materializer_collection_0 (printing=? AND owner=?" in plan, plan
             assert "TEMP B-TREE" not in plan, plan
 
         plan = explain(friends_cards._MENU_SQL, [json.dumps([ann])])
