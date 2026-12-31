@@ -149,6 +149,16 @@ def test_sharing_back_starts_at_once_and_remove_ends_it_both_ways(ryan, thaen):
     assert not friends.may_see(ryan.id, thaen.id)
 
 
+@pytest.mark.parametrize("share_back", [True, False])
+def test_sharing_back_answers_the_request_waiting_the_other_way(ryan, thaen, share_back):
+    ryan.asks(thaen.link())
+    thaen.asks(ryan.link(), share_back=share_back)
+    assert friends.may_see(ryan.id, thaen.id) == share_back
+    assert [r["id"] for r in thaen.friends()["requests"]] == ([] if share_back else [ryan.id])
+    assert thaen.waiting() == (0 if share_back else 1)
+    assert [r["id"] for r in ryan.friends()["requests"]] == [thaen.id]
+
+
 def test_ask_to_see_theirs_is_a_request_like_any_other(ryan, thaen):
     thaen.asks(ryan.link(), share_back=True)
     ryan.send("POST", "/api/friends/ask", {"id": thaen.id})
