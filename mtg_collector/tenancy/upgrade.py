@@ -273,7 +273,10 @@ def rollback_legacy(conn, name: str):
     try:
         row = registry.find_tenant(conn, name)
     except RegistryError:
-        return registry.find_detached(conn, name)["database_id"], "already"
+        database_id = registry.find_detached(conn, name)["database_id"]
+        # Checks again that no friend's file still holds its cards.
+        registry.detach_tenant(conn, database_id)
+        return database_id, "already"
     tenant_file = paths.tenant_db_file(row["database_id"])
     if tenant_file.exists():
         refuse_if_busy(str(tenant_file))

@@ -146,6 +146,7 @@ else
     # no-op on a healthy unit, and `|| true` because a unit that has never
     # failed makes this an error on some systemd versions.
     systemctl --user reset-failed "$SERVICE_NAME" >/dev/null 2>&1 || true
+    systemctl --user reset-failed "mtgc-materializer-${INSTANCE}.service" >/dev/null 2>&1 || true
 
     # The replication dependency and its units travel with the deploy that
     # needs them (sp-5sq7wk): installed-but-disabled units and a missing binary
@@ -202,6 +203,14 @@ fi
 # Enables the timers, then fails naming whichever is not up (sp-5sq7wk).
 export PATH="${MTGC_LITESTREAM_BIN_DIR:-$HOME/.local/bin}:$PATH"
 bash "$SCRIPT_DIR/replication-doctor.sh" --enable "$INSTANCE"
+
+# An account that is on has its alarm and its nightly comparison: naming one in
+# the setting is the decision that arms them.
+if grep -qsE '^MTGC_FRIENDS_COPY_ACCOUNTS=.*[0-9A-Z]' \
+    "$HOME/.config/mtgc/${INSTANCE}.env" "$HOME/.config/mtgc/${INSTANCE}/access.env"; then
+    systemctl --user enable --now "mtgc-materializer-check-${INSTANCE}.timer" \
+        "mtgc-materializer-compare-${INSTANCE}.timer"
+fi
 
 # Wait briefly for the container to start; the listener to probe is whichever
 # the instance's mode serves (origin-lib.sh; sp-iqgac5, sp-nlihgq, sp-8lil3y).

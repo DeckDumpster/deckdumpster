@@ -63,9 +63,12 @@ password manager, and the pinned litestream binary (`deploy/litestream-install.s
    Pass: `mtg tenant list` shows the tenants; `lake-key status` shows the same
    tombstones as before. An empty or tombstone-less registry is **stop**, not
    "carry on": absence is never permission (`LAKE-KEYS.md`).
-   **Sharing.** Delete `sharing.sqlite`, `sharing.sqlite-wal` and `sharing.sqlite-shm`
-   from the instance's home if any is there. Who may see whose cards is never
-   restored, so nobody regains access that was taken away; people ask again.
+   **Sharing.** First stop the materializer
+   (`systemctl --user stop mtgc-materializer-<inst>`). Then delete `sharing.sqlite`,
+   `sharing.sqlite-wal`, `sharing.sqlite-shm` and the whole `friends/` directory (the
+   friends' files and their `-wal` and `-shm`) from the instance's home if any is there.
+   Who may see whose cards is never restored, so nobody regains access that was taken
+   away; people ask again, and friends' files are rebuilt.
    **Tenant files.** For each id the restored registry names:
    `bash deploy/tenant-files-restore.sh <inst> <id> <home>/tenant-files/<id>`
    (copies `s3://<bucket>/mtgc-<inst>/tenant-files/<id>/`; refuses an id the registry

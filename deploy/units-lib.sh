@@ -145,6 +145,15 @@ mtgc_install_units() {
         "$repo_dir/deploy/mtgc-alert@.service" \
         > "${systemd_user_dir}/mtgc-alert-${instance}@.service"
 
+    # The materializer is a second container of the instance, installed here so a
+    # redeploy carries it to an instance that already exists.
+    local quadlet_dir="$HOME/.config/containers/systemd"
+    mkdir -p "$quadlet_dir"
+    sed -e "s|{{INSTANCE}}|${instance}|g" \
+        "$repo_dir/deploy/mtgc-materializer.container" \
+        > "$quadlet_dir/mtgc-materializer-${instance}.container"
+    mtgc_store_stamp_unit "$quadlet_dir/mtgc-materializer-${instance}.container"
+
     mtgc_retire_units "$instance"
 
     systemctl --user daemon-reload
@@ -171,6 +180,9 @@ mtgc_scaffold_access_env() {
 #MTGC_MULTITENANT=1
 # Friends: invite, ask and allow. Off unless set; needs multi-tenant mode.
 #MTGC_SHARING=1
+# Accounts whose cards are copied to their friends' files, by database_id, comma
+# separated. Empty unless set. Redeploy after changing it.
+#MTGC_FRIENDS_COPY_ACCOUNTS=
 EOF
     chmod 600 "$file"
 }

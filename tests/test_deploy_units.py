@@ -209,6 +209,36 @@ def test_reinstalling_never_enables_a_timer(host):
         assert not call.endswith(".timer"), call
 
 
+def test_the_materializer_is_installed_to_start_stop_and_restart_with_the_site(host):
+    host.setup("inst", "8083")
+    units = host.home / ".config/containers/systemd"
+    unit = (units / "mtgc-materializer-inst.container").read_text()
+    assert "PartOf=mtgc-inst.service" in unit
+    assert "Wants=mtgc-materializer-inst.service" in (units / "mtgc-inst.container").read_text()
+    # The same fence as replication's.
+    assert "CPUQuota=50%" in (REPO_ROOT / "deploy/mtgc-litestream.service").read_text()
+    assert "CPUQuota=50%" in unit
+
+    (units / "mtgc-materializer-inst.container").unlink()
+    host.deploy("inst")
+    assert (units / "mtgc-materializer-inst.container").read_text() == unit
+
+    host.teardown("inst")
+    assert not list(units.glob("mtgc-*inst.container"))
+
+
+def test_naming_an_account_arms_its_alarm_and_comparison(host):
+    host.setup("inst", "8083")
+    access = host.home / ".config/mtgc/inst/access.env"
+    access.write_text("MTGC_FRIENDS_COPY_ACCOUNTS=01ARZ3NDEKTSV4RRFFQ69G5FAV\n")
+    host.systemctl_log.unlink(missing_ok=True)
+
+    host.deploy("inst")
+
+    assert ("--user enable --now mtgc-materializer-check-inst.timer "
+            "mtgc-materializer-compare-inst.timer") in host.systemctl_calls()
+
+
 def test_teardown_removes_a_unit_the_repo_no_longer_defines(host):
     """Removal reads the host, not the repo — otherwise a deleted template
     leaves its unit behind, armed and firing for an instance that is gone."""
