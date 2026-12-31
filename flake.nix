@@ -23,8 +23,27 @@
         doCheck = false;
         meta.mainProgram = "mcp-conformance";
       };
+      # The program the site runs for friends' cards (db/friends_copy.py), which the
+      # unit tier runs; Containerfile.deps and Containerfile.test build the same tag.
+      materializer = pkgs: pkgs.rustPlatform.buildRustPackage rec {
+        pname = "dumpster-kit-materializer";
+        version = "0.2.0";
+        src = pkgs.fetchFromGitHub {
+          owner = "DeckDumpster";
+          repo = "dumpster-kit";
+          tag = "v${version}";
+          hash = "sha256-EVCoBELwYD7saGBl8JNWPMMWsDpOZb5pHuYvmxdjQLI=";
+        };
+        cargoLock.lockFile = "${src}/Cargo.lock";
+        cargoBuildFlags = [ "-p" "dumpster-kit-materializer" ];
+        doCheck = false;
+        meta.mainProgram = "dumpster-kit-materializer";
+      };
     in {
-      packages = each (pkgs: { mcp-conformance = mcp-conformance pkgs; });
+      packages = each (pkgs: {
+        mcp-conformance = mcp-conformance pkgs;
+        materializer = materializer pkgs;
+      });
 
       devShells = each (pkgs: {
         default = pkgs.mkShell {
