@@ -105,11 +105,13 @@ def _pairs() -> set[tuple[str, str]]:
         return set()
     from mtg_collector.db import sharing
 
-    states = _registry_states()
     # Not read-only: whoever is making the file may not have made the table yet.
     with contextlib.closing(sharing.open_sharing()) as rows:
-        return {(viewer, owner) for viewer, owner in sharing.allowed(rows)
-                if states.get(viewer) == states.get(owner) == "active"}
+        allowed = sharing.allowed(rows)
+    # A new site has no registry until its first account, and nobody allowed.
+    states = _registry_states() if allowed else {}
+    return {(viewer, owner) for viewer, owner in allowed
+            if states.get(viewer) == states.get(owner) == "active"}
 
 
 def accounts_on() -> set[str]:

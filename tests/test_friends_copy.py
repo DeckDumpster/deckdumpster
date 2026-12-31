@@ -221,6 +221,12 @@ def test_nobody_who_shares_with_nobody_has_anything_copied(reg):
     assert friends_copy.check(metrics_reply()) == []
 
 
+def test_a_new_site_with_no_accounts_has_nothing_to_copy(home):
+    sharing.open_sharing().close()
+    assert friends_copy.sync() == []
+    assert friends_copy.accounts_on() == set()
+
+
 def test_the_accounts_on_are_those_that_allow_someone(reg):
     ann, ben = pair(reg)
     allow(ann, ben)

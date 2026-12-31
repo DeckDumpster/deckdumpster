@@ -251,10 +251,10 @@ def test_your_own_cards_answer_as_a_friend_gets_them(several, shared, monkeypatc
         return [(c["name"], [{k: v for k, v in line.items() if k not in ("owner", "name")}
                              for line in c["owners"]]) for c in page["cards"]]
 
-    for query in ({}, {"min_free": 1}, {"min_free": 2}, {"min_free": 3}, {"finish": "foil"},
+    for asked in ({}, {"min_free": 1}, {"min_free": 2}, {"min_free": 3}, {"finish": "foil"},
                   {"q": "t:goblin", "sort": "price"}):
-        assert without_owner(read(ann, shared, mine=True, **query)) == without_owner(
-            read(viewer, shared, friend=ann, **query)), query
+        assert without_owner(read(ann, shared, mine=True, **asked)) == without_owner(
+            read(viewer, shared, friend=ann, **asked)), asked
 
 
 def test_your_own_cards_are_found_by_their_index_by_printing(people, shared):
