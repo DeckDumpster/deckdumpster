@@ -138,6 +138,7 @@ collection. Shared-link card lists are never walked.
 A broad search walks the index of its order, every part of the order in one direction; a narrow
 one (at most `WALK_ABOVE` matching copies, or printings) starts from those and sorts. Keep the
 `+h.owner`: without it the planner seeks by owner instead of by printing.
+`holders_query`, what a card page or a builder asks about cards, starts from the cards asked about.
 
 Two reads touch every copy: the printings an owner has two or more free of, and the finish and
 language menus. Each runs in `PARTS` pieces at once, on connections of its own (`_apart`): the

@@ -18,7 +18,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
 
   const parts = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   const S = { sel: null, copy: null, face: 0, range: 'All', others: false, all: false };
-  let CARD, CUBES, WISHES, PRINTINGS = [];
+  let CARD, CUBES, FRIENDS, WISHES, PRINTINGS = [];
   let ORDER = [];   // printing ids as "Your copies" lists them, fixed when the page opens
   const series = new Map();
 
@@ -48,10 +48,11 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     const query = named ? `set=${encodeURIComponent(named.set_code)}&cn=${encodeURIComponent(named.cn)}`
       : parts.length === 2 ? `name=${encodeURIComponent(parts[1])}`
         : `set=${encodeURIComponent(parts[1].toLowerCase())}&cn=${encodeURIComponent(parts.slice(2).join('/'))}`;
-    const data = await request(`/api/card/page?${query}`, 'GET', undefined, 'this card');
+    const data = await request(`/api/card/page?${query}&friends=1`, 'GET', undefined, 'this card');
     CARD = { ...data.card, name: data.card.oracle_name || data.card.name };
     PRINTINGS = data.printings.map(row);
     CUBES = data.cubes;
+    FRIENDS = data.friends;
     const wishes = await request(`/api/wishlist?name=${encodeURIComponent(frontName())}`);
     WISHES = wishes.items || wishes;
     return data.printing_id;
@@ -77,6 +78,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
           <div class="rows" id="copies" role="grid"></div>
           <div class="after"><button type="button" class="btn btn-ghost" id="browse"></button></div></section>
         <div class="sect" id="nonesect"><div class="none" id="none"></div></div>
+        <div id="friends"></div>
         <section class="sect" id="printings"><div class="sect-head"><h2 id="h-printings"></h2><span class="stats" id="prstats"></span></div>
           <div class="rows" id="prrows" role="grid"></div>
           <div class="after"><button type="button" class="btn btn-ghost" id="more-pr"></button></div></section>
@@ -101,6 +103,7 @@ const parseJsonField = v => (Array.isArray(v) ? v : JSON.parse(v || '[]'));
     $('type').innerHTML = Q.type(face ? (CARD.type_line || '').split(' // ')[face] ?? '' : DD.listType(card)) + (stats ? ` · ${stats}` : '');
     $('oracle').innerHTML = `${DD.card.rulesText(card, face)}${p.flavor_text && !face ? `<p class="flavor">${esc(p.flavor_text)}</p>` : ''}`;
     renderHero(p, face, two);
+    $('friends').innerHTML = DD.card.friendsSection(FRIENDS);
     renderPrintings();
     renderCubes();
     renderPrice();

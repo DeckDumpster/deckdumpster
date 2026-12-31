@@ -2017,10 +2017,10 @@ def test_a_chip_scrolls_the_one_column_to_its_colour(phone):
 
     phone.locator('[data-jump="R"]').tap()
 
-    bar = phone.locator("#stickybar").bounding_box()
+    # The bar is read as the page scrolls: it may not be stuck yet just after the tap.
     phone.wait_for_function(
-        "b => { const y = document.getElementById('g-R').getBoundingClientRect().top; return y >= b && y < b + 80; }",
-        arg=bar["y"] + bar["height"] - 1)
+        "() => { const b = document.getElementById('stickybar').getBoundingClientRect().bottom - 1;"
+        " const y = document.getElementById('g-R').getBoundingClientRect().top; return y >= b && y < b + 80; }")
     assert _fits(phone)
 
 

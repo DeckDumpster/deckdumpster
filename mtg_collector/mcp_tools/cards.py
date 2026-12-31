@@ -17,6 +17,7 @@ from mtg_collector.mcp_server import (
     _Tenant,
 )
 from mtg_collector.search.keywords import load_keywords
+from mtg_collector.services import friends_cards
 
 _SEARCH_EXAMPLES = (
     "t:creature c:g mv<=3 (green creatures with mana value 3 or less)",
@@ -32,6 +33,12 @@ _RULES_FIELDS = (
     "< mythic; special or bonus only when it has no other)"
 )
 _FLAVOR_FIELD = "flavor_text (the printing's flavor text, null when it has none)"
+_FRIENDS_FIELD = (
+    "the friends who let you see their cards and have this card, in any printing, finish or "
+    "condition, each with id, name, count and free (owned, not listed, in no deck, cube, "
+    "binder or box). Absent when none has it or sharing is off; a friend whose cards are "
+    "still being copied is left out."
+)
 
 
 def _search_description() -> str:
@@ -122,7 +129,9 @@ def _get_card(tenant: _Tenant, args: dict) -> dict:
         card = None if printing_id is None else card_detail(conn, printing_id)
         if card is None:
             raise Refusal("card not found")
-        return {**card, "copies": CollectionRepository(conn).copies_of(printing_id)}
+        card = {**card, "copies": CollectionRepository(conn).copies_of(printing_id)}
+        friends_cards.mark(conn, tenant.tenant_id, [card])
+        return card
 
 
 def _check_get_card(args: dict) -> str | None:
@@ -169,7 +178,8 @@ TOOLS = (
         "cube_id and cube_name (null when no cube "
         "holds it), reserved (true when a constructed deck or a cube holds it), landed_at "
         "(when it first became owned; null while on order) and source (the order or import "
-        "batch it came from, as {kind: order|batch, id, name}; null when neither).",
+        "batch it came from, as {kind: order|batch, id, name}; null when neither). "
+        f"friends: {_FRIENDS_FIELD}",
         _object({"printing_id": _STRING, "set": _STRING, "collector_number": _STRING}),
         _get_card,
         check=_check_get_card),
