@@ -396,7 +396,7 @@ def test_friends_free_cards_on_a_card_page_and_in_the_builder_on_a_phone(people,
     viewer, ann, ben = people
     # A long name, so that a line has more to say than its column is wide.
     accounts = registry.open_registry()
-    ann_name = "Annabel Longfellow-Smythe"
+    ann_name = "Annabel_Longfellows"
     registry.set_name(accounts, ann, ann_name)
     accounts.close()
     for database_id, copies in ((ann, 2), (ben, 1)):
