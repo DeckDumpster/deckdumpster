@@ -359,6 +359,39 @@ def test_the_count_of_a_broad_search_does_not_group_the_result(tmp_path):
     assert unjoined < grouped / 2, (unjoined, grouped)
 
 
+@pytest.mark.parametrize("ask", [
+    {"q": "is:unowned t:goblin r:rare price>1"},
+    {"q": "is:unowned t:goblin id:r price>1"},
+    {**_ON, "q": "t:goblin r:rare price>1"},
+], ids=str)
+def test_a_price_filter_counts_from_the_cards_to_each_price_by_its_key(catalogues, ask):
+    tenant, shared = catalogues[0]
+    conn = _RecordingConnection(tenant)
+    conn._conn.close()
+    conn._conn = open_connection(str(tenant), str(shared))
+    conn._conn.row_factory = sqlite3.Row
+    reply = collection_list(lambda: conn, {k: [v] for k, v in ask.items()})
+    assert reply.status == 200, reply.obj
+    count = next(s for s in conn.statements
+                 if s[0].startswith("SELECT COUNT(*) FROM (SELECT 1"))
+    assert_prices_are_read_last(
+        [r[3] for r in conn.execute(f"EXPLAIN QUERY PLAN {count[0]}", count[1])])
+    conn.really_close()
+
+
+def assert_prices_are_read_last(plan):
+    """Cards, then their printings, then each printing's price by its whole key."""
+    # A plan names a shared catalogue's table, or on older SQLite its alias.
+    names = {"card": "cards", "shared.cards": "cards", "p": "printings",
+             "shared.printings": "printings", "shared.latest_prices": "prices", "_tcg_q": "prices"}
+    reads = [line for line in plan if line.split()[1] in names]
+    assert [names[line.split()[1]] for line in reads[:3]] == ["cards", "printings", "prices"], plan
+    assert "idx_printings_oracle" in reads[1], plan
+    for line in reads[2:]:
+        assert "(set_code=? AND collector_number=? AND source=? AND price_type=?)" in line, plan
+    assert not [line for line in reads if "AUTOMATIC" in line], plan
+
+
 def test_a_printing_cached_after_its_price_is_given_it(tmp_path):
     conn = sqlite3.connect(tmp_path / "c.sqlite")
     conn.row_factory = sqlite3.Row

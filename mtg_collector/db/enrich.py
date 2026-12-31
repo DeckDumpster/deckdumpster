@@ -77,6 +77,38 @@ def display_price_sql(conn) -> str:
     return price_sql(first_price_source(conn))
 
 
+def _price_row(alias: str, source: str, foil_type: str, plain_type: str, is_foil: str) -> str:
+    """The whole `latest_prices` key, for the printing `p`, under `alias`."""
+    return (
+        f"{alias}.set_code = p.set_code"
+        f" AND {alias}.collector_number = p.collector_number"
+        f" AND {alias}.source = '{source}'"
+        f" AND {alias}.price_type = CASE WHEN {is_foil} THEN '{foil_type}' ELSE '{plain_type}' END"
+    )
+
+
+#: (alias, source, foil price_type, nonfoil price_type) of each price read.
+_CK_BUY = ("_ck_buy", "cardkingdom", "buylist_foil", "buylist_normal")
+_CK_RETAIL = ("_ck_retail", "cardkingdom", "foil", "normal")
+_TCG = ("_tcg", "tcgplayer", "foil", "normal")
+
+
+def price_lookup_sql(source: str, is_foil: str) -> str:
+    """`price_sql` as subqueries, for a WHERE clause: no join of it to reorder.
+
+    A filter on a joined price lets SQLite make the LEFT JOIN an inner one and
+    read `latest_prices` ahead of the printings, whole, once a card.
+    """
+    def one(alias: str, *key: str) -> str:
+        alias = f"{alias}_q"
+        return (f"(SELECT {alias}.price FROM latest_prices {alias}"
+                f" WHERE {_price_row(alias, *key, is_foil)})")
+
+    if source == "ck":
+        return f"COALESCE({one(*_CK_BUY)}, {one(*_CK_RETAIL)})"
+    return one(*_TCG)
+
+
 def enrich_price_joins(is_foil: str) -> List[str]:
     """The price joins alone -- everything a display price can be built from.
 
@@ -84,18 +116,8 @@ def enrich_price_joins(is_foil: str) -> List[str]:
     rather than the full set.
     """
     return [
-        "LEFT JOIN latest_prices _ck_buy ON _ck_buy.set_code = p.set_code"
-        " AND _ck_buy.collector_number = p.collector_number"
-        " AND _ck_buy.source = 'cardkingdom'"
-        f" AND _ck_buy.price_type = CASE WHEN {is_foil} THEN 'buylist_foil' ELSE 'buylist_normal' END",
-        "LEFT JOIN latest_prices _ck_retail ON _ck_retail.set_code = p.set_code"
-        " AND _ck_retail.collector_number = p.collector_number"
-        " AND _ck_retail.source = 'cardkingdom'"
-        f" AND _ck_retail.price_type = CASE WHEN {is_foil} THEN 'foil' ELSE 'normal' END",
-        "LEFT JOIN latest_prices _tcg ON _tcg.set_code = p.set_code"
-        " AND _tcg.collector_number = p.collector_number"
-        " AND _tcg.source = 'tcgplayer'"
-        f" AND _tcg.price_type = CASE WHEN {is_foil} THEN 'foil' ELSE 'normal' END",
+        f"LEFT JOIN latest_prices {alias} ON {_price_row(alias, *key, is_foil)}"
+        for alias, *key in (_CK_BUY, _CK_RETAIL, _TCG)
     ]
 
 
