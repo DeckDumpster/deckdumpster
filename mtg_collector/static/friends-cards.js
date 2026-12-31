@@ -77,13 +77,11 @@
       <span class="small muted">${esc(card.set_code.toUpperCase())} ${esc(card.collector_number)} · ${esc(title(card.rarity || ''))}</span><span></span>
       ${card.owners.map(ownerLine).join('')}</div>`;
 
-    // Whose cards are not all here, of the people being shown.
+    // Whose cards are still on their way, of the people being shown.
     function waiting() {
       const people = answer.friends.filter(f => !state.friend || f.id === state.friend);
       const who = f => esc(f.name || 'No name');
-      return people.filter(f => f.state !== 'ready').map(f => `<p>${f.state === 'copying'
-        ? `${mine ? 'Your' : `${who(f)}'s`} cards are copying.`
-        : `${mine ? 'You have' : `${who(f)} has`} no cards here yet.`}</p>`).join('');
+      return people.filter(f => f.state === 'copying').map(f => `<p>${who(f)}'s cards are copying.</p>`).join('');
     }
 
     function drawResults() {

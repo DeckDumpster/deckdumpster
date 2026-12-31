@@ -180,9 +180,6 @@ mtgc_scaffold_access_env() {
 #MTGC_MULTITENANT=1
 # Friends: invite, ask and allow. Off unless set; needs multi-tenant mode.
 #MTGC_SHARING=1
-# Accounts whose cards are copied to their friends' files, by database_id, comma
-# separated. Empty unless set. Redeploy after changing it.
-#MTGC_FRIENDS_COPY_ACCOUNTS=
 EOF
     chmod 600 "$file"
 }
