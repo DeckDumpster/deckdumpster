@@ -1,0 +1,40 @@
+# What the materializer (dumpster-kit-materializer) keeps: each person's file of
+# friends' cards. The site copies this file into $MTGC_HOME and every path is
+# taken from there. Only what is named under `values` can travel.
+
+site = "magic.dumpster.cards"    # labels the pushed metrics
+owners = "tenants"
+state = "materializer"
+
+[[view]]
+name = "friends_cards"
+copies = "friends"               # <viewer>.sqlite; never under tenants/, never backed up
+
+[view.permissions]
+file = "sharing.sqlite"
+# `copied` lists the accounts that are on (db/friends_copy.py). Each is copied to
+# whoever it allows, and to itself.
+query = """
+SELECT p.viewer, p.owner FROM permission p JOIN copied c ON c.database_id = p.owner
+WHERE p.allowed = 1
+UNION SELECT database_id, database_id FROM copied
+"""
+
+[[view.table]]
+name = "collection"
+key = "id"
+where = "r.status IN ('owned', 'listed')"
+values = { printing = "r.printing_id", finish = "CASE WHEN r.proxy THEN 'proxy' ELSE r.finish END", condition = "r.condition", language = "r.language", listed = "r.status = 'listed'", stowed = "r.binder_id IS NOT NULL OR r.box_id IS NOT NULL" }
+indexes = [["printing"]]
+
+# A hold is the number of the copy held, never which deck or cube.
+[[view.table]]
+name = "deck_cards"
+key = "id"
+where = "r.collection_id IS NOT NULL"
+values = { copy_id = "r.collection_id" }
+indexes = [["owner", "copy_id"]]
+
+[[view.table]]
+name = "cube_copies"
+key = "collection_id"

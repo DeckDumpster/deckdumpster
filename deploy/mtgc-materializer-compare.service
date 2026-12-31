@@ -1,0 +1,10 @@
+[Unit]
+Description=MTGC friends' cards comparison ({{INSTANCE}})
+# Every copy against its source, reported one line each, by database_id and
+# counts only. A difference fails the unit.
+OnFailure=mtgc-alert-{{INSTANCE}}@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=podman exec systemd-mtgc-materializer-{{INSTANCE}} mtg friends-copy compare
+TimeoutStartSec=900

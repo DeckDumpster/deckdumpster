@@ -859,6 +859,31 @@ unset, it is off. Who may see whose cards is in `sharing.sqlite`, which neither 
 tarball nor Litestream takes, and which `restore.sh` deletes: after a restore people
 ask again.
 
+### Friends' files (the materializer)
+
+`mtgc-materializer-<instance>` is a second container of the instance
+(`deploy/mtgc-materializer.container`, limited to half a CPU). It starts, stops and
+restarts with the site, so `deploy.sh` ships it. It keeps each person's file of friends'
+cards in `friends/` in the data volume, which no backup or replica takes and
+`restore.sh` deletes; they are rebuilt.
+
+To turn accounts on, list their database_ids in `access.env` as
+`MTGC_FRIENDS_COPY_ACCOUNTS=` and run `deploy.sh`. That also arms
+`mtgc-materializer-check` (every 5 minutes: a change waiting over a minute, or a silent
+program, per the product metrics store) and `mtgc-materializer-compare` (nightly: every
+copy against its source). Both alert through `alert.sh`, so fill `alerts.env` first.
+Figures: `deploy/dashboards/friends-copy.json`.
+
+Inside the container, `D=/data/friends_cards.toml`:
+
+```bash
+dumpster-kit-materializer explain $D friends_cards <viewer>   # what is known about one copy
+dumpster-kit-materializer rebuild $D friends_cards <viewer>   # build it again
+dumpster-kit-materializer remove $D <database_id>             # drop one file's log and triggers
+```
+
+`remove` lasts until the next check or restart while the setting still names the account.
+
 ## Litestream replication and the restore drill
 
 Beside the nightly tarball (which retires only once the drill is green **on prod**),

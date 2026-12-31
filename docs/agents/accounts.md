@@ -55,6 +55,21 @@ cards; anything that shows them asks it on each request. The rows are in
 stylesheets and scripts into the document, `/static` being closed to them. A sign-in
 refused for its group, coming from an invite, is answered with the same page.
 
+### Friends' files
+
+Each person's `$MTGC_HOME/friends/<database_id>.sqlite` holds the cards they are allowed
+to see. The `dumpster-kit-materializer` program (a second container) is its only writer;
+`mtg_collector/friends_cards.toml` declares all that travels, and no page reads it yet.
+`db/friends_copy.py` is the site's side: an account is on when
+`MTGC_FRIENDS_COPY_ACCOUNTS` names it and it is active (whatever `MTGC_SHARING` says);
+`sync` gives its file the change log and triggers, takes them from every other, and
+lists it in `sharing.sqlite` (`copied`) for the program. An account that is on is copied
+into its own file as well as each allowed friend's. `detach` and `purge` raise until the
+account's cards are gone from every friend's file.
+
+A migration needs nothing extra: `init_db` puts the triggers back last. **Never
+`REPLACE INTO` (or `OR REPLACE`) a logged table** — the removed row is not logged.
+
 ## Bring-your-own-key OCR
 
 In multi mode a tenant's photo ingest runs on **that tenant's** Anthropic key, from the

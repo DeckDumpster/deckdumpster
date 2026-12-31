@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS request (
     PRIMARY KEY (asker, owner),
     CHECK (asker != owner)
 );
+
+-- The accounts whose cards the materializer copies (db/friends_copy.py).
+CREATE TABLE IF NOT EXISTS copied (database_id TEXT PRIMARY KEY);
 """
 
 
@@ -168,10 +171,22 @@ def unlink(conn, one: str, other: str) -> None:
         conn.execute("DELETE FROM request WHERE asker = ? AND owner = ? AND ignores = 0", (a, b))
 
 
+# -- copies -------------------------------------------------------------------
+
+def set_copied(conn, database_ids: set[str]) -> None:
+    """Writes only what changes: the materializer wakes on every write."""
+    have = {r[0] for r in conn.execute("SELECT database_id FROM copied")}
+    if have == database_ids:
+        return
+    with writing(conn):
+        conn.execute("DELETE FROM copied")
+        conn.executemany("INSERT INTO copied VALUES (?)", [(i,) for i in sorted(database_ids)])
+
+
 # -- an account that closes ---------------------------------------------------
 
 _NAMING = {"invite": "owner = ?1", "permission": "owner = ?1 OR viewer = ?1",
-           "request": "asker = ?1 OR owner = ?1"}
+           "request": "asker = ?1 OR owner = ?1", "copied": "database_id = ?1"}
 
 
 def forget(database_id: str) -> None:
