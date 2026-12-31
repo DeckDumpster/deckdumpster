@@ -309,5 +309,5 @@ def test_a_narrow_search_starts_from_the_matching_cards_or_copies(
     # Many copies, few matching cards: start from the cards.
     monkeypatch.setattr(friends_cards, "WALK_ABOVE", 3)
     plan = planned(q="t:goblin", **order)
-    assert plan.splitlines()[0].startswith(("SCAN card", "SEARCH card")), plan
+    assert plan.splitlines()[0].endswith(".cards"), plan
     assert index not in plan, plan
