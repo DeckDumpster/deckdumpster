@@ -328,6 +328,65 @@ def test_a_narrow_search_with_friends_starts_from_the_matching_cards(
     assert not any("idx_printings_card_name" in line for line in plan), plan
 
 
+# With walk(), Ann's three copies are too many to name.
+
+@pytest.mark.parametrize("sort,index", ORDERS)
+@pytest.mark.parametrize("q", ["friend:ann", "friend:ann (t:creature or t:instant)",
+                               "friend:ann -t:land", "friend:ann o"])
+def test_one_friend_with_fewer_copies_than_matching_cards_is_the_start(
+        copied, shared, monkeypatch, sort, index, q):
+    walk(monkeypatch)
+    statements = []
+    search(copied[0], shared, q, statements, sort=sort, limit=1)  # a full page is counted
+    page, plan = plan_of(copied[0], shared, q, sort=sort)
+    assert "NULL AS acquired_at" not in page  # no walk
+    assert "printings" in plan[0] and "(printing_id=?)" in plan[0], plan
+    assert not any(index in line for line in plan), plan
+    # The count starts from them too.
+    count = next(s for s in statements if s.startswith("SELECT COUNT(*)") and "json_each" in s
+                 and "FROM printings p" in s)
+    with contextlib.closing(open_connection(str(paths.tenant_db_file(copied[0])), shared)) as conn:
+        assert friends_cards.attach(conn, copied[0])
+        counted = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + count)]
+    assert "printings" in counted[0] and "(printing_id=?)" in counted[0], counted
+
+
+@pytest.mark.parametrize("sort", ["name", "price"])
+def test_one_friend_with_more_copies_than_matching_cards_starts_from_the_cards(
+        copied, shared, monkeypatch, sort):
+    """Ann has three copies, and one card is a goblin."""
+    monkeypatch.setattr(friends_cards, "WALK_ABOVE", 0)
+    page, plan = plan_of(copied[0], shared, "friend:ann t:goblin", sort=sort)
+    assert "p.printing_id IN (SELECT value FROM json_each" not in page
+    assert any("idx_printings_oracle" in line for line in plan), plan
+
+
+@pytest.mark.parametrize("q", ["friend:ann", "friend:ann c:r", "friend:ann t:instant",
+                               "friend:ann friend:ben", "friend:ann is:unowned",
+                               "friend:ann o", "friend:ann price>5"])
+@pytest.mark.parametrize("sort", ["name", "price"])
+def test_the_results_are_the_same_however_the_friends_search_starts(
+        copied, shared, monkeypatch, q, sort):
+    viewer = copied[0]
+
+    def pages():
+        first = found(viewer, shared, q, sort=sort, limit=1)
+        rest = []
+        cursor = first.get("next_cursor")
+        while cursor:
+            body = found(viewer, shared, q, sort=sort, limit=1, cursor=cursor)
+            rest.append(body)
+            cursor = body.get("next_cursor")
+        return [found(viewer, shared, q, sort=sort), first, *rest]
+
+    def plain(bodies):
+        return [{k: v for k, v in b.items() if k != "next_cursor"} for b in bodies]
+
+    under = pages()
+    monkeypatch.setattr(friends_cards, "WALK_ABOVE", 0)
+    assert plain(pages()) == plain(under)
+
+
 @pytest.mark.parametrize("q", ["", "t:creature", "goblin", "t:instant is:unowned"])
 def test_a_search_without_friends_cards_keeps_todays_plan(copied, shared, monkeypatch, q):
     """With sharing and friends' cards there, the statement that finds a page is

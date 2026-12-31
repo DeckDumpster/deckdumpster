@@ -10,6 +10,7 @@ from mtg_collector.db import friends_cards
 from mtg_collector.db.card_rules import with_rules
 from mtg_collector.db.enrich import first_price_source
 from mtg_collector.search import SearchError
+from mtg_collector.search.compiler import CompiledQuery
 from mtg_collector.services import friends
 from mtg_collector.utils import CONDITIONS
 
@@ -179,6 +180,17 @@ class CollectionSearch:
                 raise friends.FriendsRefused(f"{person['name']}'s cards are still copying.", 400)
             owners = [person]
         return friends_cards.held_clause(self.conn, [p["id"] for p in owners])
+
+    def start_from(self, name: str, compiled: CompiledQuery) -> list[str] | None:
+        """For a search every match of which passes friend:<name>: that friend's
+        printings, where the search is to start from them. None for friend:any,
+        which is over everyone."""
+        if name.casefold() == "any":
+            return None
+        price = "price_ck" if first_price_source(self.conn) == "ck" else "price_tcg"
+        rest = friends_cards.Search(compiled.unfriended_sql, compiled.unfriended_params,
+                                    compiled.card_where_sql, compiled.card_params)
+        return friends_cards.fewer_than_matches(self.conn, self._named(name)["id"], rest, price)
 
     def own_and_friends(self) -> tuple[str, list, bool]:
         """(sql, params, narrow): "`me` or a friend holds printing ``p``"."""

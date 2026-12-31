@@ -273,10 +273,8 @@ def _from_cards(search: Search, where: str) -> str:
     return f"cards card CROSS JOIN printings p ON p.oracle_id = card.oracle_id{sets}"
 
 
-def _few_cards(conn, search: Search, where: str) -> bool:
-    """Whether the search alone matches few printings."""
-    if search.where == "1=1":
-        return False
+def _matches_fewer(conn, search: Search, where: str, limit: int) -> bool:
+    """Whether the search alone matches fewer than `limit` printings."""
     source = _from_cards(search, where) if search.card_where else f"printings p{_joins(where)}"
     clause, params = where, list(search.params)
     if search.card_where:
@@ -284,8 +282,26 @@ def _few_cards(conn, search: Search, where: str) -> bool:
         params = [*search.card_params, *params]
     found = conn.execute(
         f"SELECT COUNT(*) FROM (SELECT 1 FROM {source} WHERE {clause} LIMIT ?)",
-        [*params, WALK_ABOVE + 1]).fetchone()[0]
-    return found <= WALK_ABOVE
+        [*params, limit]).fetchone()[0]
+    return found < limit
+
+
+def _few_cards(conn, search: Search, where: str) -> bool:
+    """Whether the search alone matches few printings."""
+    return search.where != "1=1" and _matches_fewer(conn, search, where, WALK_ABOVE + 1)
+
+
+def fewer_than_matches(conn, owner: str, search: Search, price: str) -> list[str] | None:
+    """The printings of one owner's copies, where those copies are too many for
+    `held_clause` to name and still no more than the printings `search` matches:
+    the search starts from them. `search` is all of it but who holds a card."""
+    owners = json.dumps([owner])
+    held = f"FROM friends.collection h NOT INDEXED WHERE h.owner {_IN}"
+    copies = conn.execute(f"SELECT COUNT(*) {held}", [owners]).fetchone()[0]
+    where = search.where.replace(PRICE_EXPR, f"p.{price}")
+    if copies <= WALK_ABOVE or _matches_fewer(conn, search, where, copies):
+        return None
+    return sorted({r[0] for r in conn.execute(f"SELECT h.printing {held}", [owners])})
 
 
 def page_query(conn, owners: list[str], search: Search, filters: Filters, *, sort: str,

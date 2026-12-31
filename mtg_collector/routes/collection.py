@@ -395,9 +395,22 @@ def collection_list(get_conn, params: dict, me: str | None = None):
 
     # A friend search that can list cards the person has no copy of keeps to
     # theirs and their friends'; a friend: every match must pass does that itself.
+    from_friend = False
     if friend_search:
         narrow = any(narrow_friends)
-        if (mixed or include_unowned) and not compiled.requires_friend:
+        # A search limited to one friend, whose copies are too many to have been
+        # named, still starts from them where the other words match more cards.
+        if not narrow and (mixed or include_unowned):
+            for name in compiled.required_friends:
+                held = shown.start_from(name, compiled)
+                if held is not None:
+                    from_friend = narrow = True
+                    # A bare word's printings are tested, not looked up first.
+                    where_sql = where_sql.replace("p.printing_id IN (SELECT", "+p.printing_id IN (SELECT")
+                    sql_params = [json.dumps(held), *sql_params]
+                    where_sql = f"p.printing_id IN (SELECT value FROM json_each(?)) AND ({where_sql})"
+                    break
+        if (mixed or include_unowned) and not compiled.required_friends:
             universe_sql, universe_params, universe_narrow = shown.own_and_friends()
             narrow = narrow or universe_narrow
             sql_params = universe_params + sql_params
@@ -695,7 +708,7 @@ def collection_list(get_conn, params: dict, me: str | None = None):
         body_sql = _body(_build_extra_joins(), group_by=one_row)
         # A clause about the card alone finds its printings from the cards.
         prefilter, prefilter_params = "", []
-        if compiled and compiled.card_where_sql:
+        if compiled and compiled.card_where_sql and not from_friend:
             prefilter = (
                 "p.oracle_id IN (SELECT card.oracle_id FROM cards card"
                 f" WHERE {compiled.card_where_sql}) AND "
@@ -1072,7 +1085,7 @@ def collection_list(get_conn, params: dict, me: str | None = None):
 
     # How many rows the search has, to choose how its page is found.
     walk = False
-    if template == "unowned" and not card_pairs:
+    if template == "unowned" and not card_pairs and not from_friend:
         if cursor_token:
             size = cursor_total
         elif offset and known_total is not None:
