@@ -25,6 +25,7 @@ from mtg_collector.db.enrich import (
     enrich_joins,
     enrich_price_joins,
     first_price_source,
+    price_lookup_sql,
     price_sql,
 )
 from mtg_collector.native_reply import (
@@ -433,7 +434,7 @@ def collection_list(get_conn, params: dict, me: str | None = None):
     # setting, so sorting, the totals below and the `price:` filter follow
     # it too — otherwise the table would order itself by, and filter itself
     # on, a number it is not showing.
-    first_source, display_price_sql, display_price_joins = _display_price(conn)
+    first_source, display_price_sql, _ = _display_price(conn)
 
     # `price:` compiles to a single alias for latest_prices, which the
     # compiler cannot resolve to one row per card on its own: the key is
@@ -442,11 +443,11 @@ def collection_list(get_conn, params: dict, me: str | None = None):
     # card priced by both TCG and Card Kingdom twice, and expand=copies has
     # no GROUP BY to collapse it — 600 owned copies were reported and
     # painted as 1200 (de-fb1). Substituting the displayed price drops the
-    # alias entirely: the joins it is built from are single-row by
-    # construction, and there is no second definition of "the price" left
-    # for a filter to disagree with the column about.
+    # alias entirely: the subqueries it becomes read one row by key, over the
+    # same key as the joins the column is shown from. A join here instead
+    # could be run ahead of the printings (`price_lookup_sql`).
     if compiled and compiled.needs_price_join:
-        where_sql = where_sql.replace(PRICE_EXPR, display_price_sql)
+        where_sql = where_sql.replace(PRICE_EXPR, price_lookup_sql(first_source, ROW_IS_FOIL))
 
     # Sort: use search engine order:/direction: if present, else URL params.
     # No sort_map value is unique, and neither is the card.name tiebreak
@@ -593,17 +594,11 @@ def collection_list(get_conn, params: dict, me: str | None = None):
 
     # Conditional JOINs from the search engine. Every template joins the
     # holders (deck, cube, binder, box, order) itself.
-    needs_price_join = compiled and compiled.needs_price_join
     needs_wishlist_join = compiled and compiled.needs_wishlist_join
 
     def _build_extra_joins(*, enrich: str = "full") -> str:
         """enrich: "full" for the page, "prices" for the totals, "none" for the count."""
         joins = []
-        if needs_price_join and enrich == "none":
-            # A `price:` filter is written in the display-price columns, so
-            # the count template has to carry their joins even though it
-            # enriches nothing. "full" and "prices" already include them.
-            joins.extend(display_price_joins)
         if needs_wishlist_join:
             joins.append(
                 "LEFT JOIN wishlist _wl ON _wl.oracle_id = card.oracle_id AND _wl.fulfilled_at IS NULL"
