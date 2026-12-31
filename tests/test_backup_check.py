@@ -311,12 +311,105 @@ def test_replica_behind_by_a_write_inside_the_window_passes(check):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_tenant_without_a_snapshot_fails(check):
-    result = run_replica(check, [ltx(1, 7264, "0003")], "000000000000000e")
+def files(*ranges, level="0000", tenant=TENANT):
+    return [s3_line(1, 7264, f"{tenant}/{level}/{lo:016x}-{hi:016x}.ltx") for lo, hi in ranges]
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [
+        files((1, 14)),
+        files((1, 1), (2, 9)) + files((1, 4), (8, 14), level="0001"),
+    ],
+    ids=["one-file", "levels-overlapping"],
+)
+def test_no_snapshot_but_a_run_from_the_first_transaction_passes(check, listing):
+    """A new account: litestream has not reached its daily snapshot yet."""
+    result = run_replica(check, listing, "000000000000000e")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert check.pinged()
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [files((2, 14)), files((1, 4), (6, 14))],
+    ids=["no-first-transaction", "gap"],
+)
+def test_no_snapshot_and_a_broken_run_fails(check, listing):
+    result = run_replica(check, listing, "000000000000000e")
 
     assert result.returncode == 1
-    assert "has no snapshot" in result.stderr
+    assert f"{TENANT} has no snapshot and no unbroken run" in result.stderr
     assert check.pinged("/fail")
+
+
+def test_every_bad_tenant_is_named_in_one_alert(check, tmp_path):
+    gap, behind, unplaced, unsent, imageless = (
+        f"01HZX3ABCDEFGHJKMNPQRSTVW{c}" for c in "12345"
+    )
+    tenant_home(
+        check, tmp_path, {"source/a.jpg": (10, 48)},
+        registered=(gap, behind, unplaced, unsent, imageless), dir_id=imageless,
+    )
+    home = tmp_path / "data"
+    old = datetime.now(timezone.utc).timestamp() - 7200
+    for db_id in (gap, behind, unsent):
+        ls = home / "tenants" / f".{db_id}.sqlite-litestream" / "ltx" / "0"
+        ls.mkdir(parents=True)
+        f = ls / f"{14:016x}-{14:016x}.ltx"
+        f.write_bytes(b"x")
+        os.utime(f, (old, old))
+    (home / "tenants" / f"{unsent}.sqlite").write_bytes(b"x")
+    root = "mtgc-prod/litestream/tenants"
+    listing = (
+        files((2, 14), tenant=f"{root}/{gap}.sqlite")
+        + files((1, 8), tenant=f"{root}/{behind}.sqlite")
+        + files((1, 14), tenant=f"{root}/{unplaced}.sqlite")
+    )
+
+    # No tarball either: that verdict joins the same alert.
+    result = check.run(listing="\n".join([s3_line(70, 3_183_156_942, "mtgc-prod/daily/old.tar.gz")] + listing))
+
+    assert result.returncode == 1
+    alerts = [c for c in check.curl_calls if PUSHOVER_URL in c]
+    assert len(alerts) == 1
+    for expected in (
+        f"{gap}: cannot restore",
+        f"{behind}: behind",
+        f"{unplaced}: no local position",
+        f"{unsent}: no replica",
+        f"{imageless}: files missing",
+        "70h old",
+    ):
+        assert expected in alerts[0]
+
+
+@pytest.mark.parametrize("age_minutes, returncode", [(5, 0), (300, 1)])
+@pytest.mark.parametrize("position", [True, False], ids=["position", "database-only"])
+def test_a_tenant_with_no_replica_files_fails_after_the_lag_window(
+    check, tmp_path, position, age_minutes, returncode
+):
+    tenant_home(check, tmp_path, {})
+    home = tmp_path / "data"
+    db = home / "tenants" / f"{TENANT_ID}.sqlite"
+    db.parent.mkdir()
+    db.write_bytes(b"x")
+    written = db
+    if position:
+        ls = db.parent / f".{db.name}-litestream" / "ltx" / "0"
+        ls.mkdir(parents=True)
+        written = ls / f"{1:016x}-{1:016x}.ltx"
+        written.write_bytes(b"x")
+    t = datetime.now(timezone.utc).timestamp() - age_minutes * 60
+    os.utime(written, (t, t))
+    local_txid(check, f"{14:016x}")  # the instance replicates another tenant
+
+    result = check.run(listing="\n".join([HEALTHY, ltx(1, 40_000, "0009")]))
+
+    assert result.returncode == returncode, result.stdout + result.stderr
+    if returncode:
+        assert f"tenant {TENANT_ID} has no litestream replica files" in result.stderr
 
 
 def test_replica_with_no_local_position_fails(check):
