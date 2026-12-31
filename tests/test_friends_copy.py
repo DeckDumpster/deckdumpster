@@ -5,6 +5,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -264,6 +265,43 @@ def test_the_running_program_follows_who_allows_whom(reg):
         with contextlib.closing(sharing.open_sharing()) as rows:
             sharing.unlink(rows, ben, ann)  # "Remove", from the other side
         wait_for(lambda: not has_log(ann) and not theirs.exists())
+
+
+def test_a_write_made_while_sync_runs_is_followed(reg, home, monkeypatch):
+    ann, ben = pair(reg)
+    # Stands in front of the program: as ann's log is added, ben allows ann.
+    press = ("from mtg_collector.db import sharing\n"
+             f"sharing.set_permission(sharing.open_sharing(), {ben!r}, {ann!r}, True)\n")
+    (home / "press.py").write_text(press)
+    shim = home / "bin" / friends_copy.PROGRAM
+    shim.parent.mkdir()
+    shim.write_text(
+        f'#!/bin/sh\nif [ "$1" = add ] && [ "$3" = {ann} ]; then\n'
+        f'    PYTHONPATH={REPO_ROOT} {sys.executable} {home / "press.py"} || exit 1\nfi\n'
+        f'exec {shutil.which(friends_copy.PROGRAM)} "$@"\n')
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim.parent}:{os.environ['PATH']}")
+    with site():
+        wait_for(paths.sharing_file().exists)
+        allow(ann, ben)
+        wait_for(lambda: has_log(ben))
+        assert len(settle()) == 2
+
+
+def test_the_running_program_follows_an_account_closed_or_brought_back(reg, monkeypatch):
+    ann, ben = pair(reg)
+    allow(ann, ben)
+    theirs = friends_copy.copies_dir() / f"{ben}.sqlite"
+    # The registry is the only file written, as by a release from before sharing.
+    monkeypatch.setattr(sharing, "forget", lambda database_id: None)
+    with site():
+        wait_for(theirs.exists)
+        settle()
+        registry.detach_tenant(reg, ann)
+        wait_for(lambda: not has_log(ann))
+        registry.reattach_tenant(reg, ann)
+        wait_for(lambda: has_log(ann) and theirs.exists())
+        settle()
 
 
 @pytest.mark.parametrize("running", [True, False], ids=["running", "stopped"])
