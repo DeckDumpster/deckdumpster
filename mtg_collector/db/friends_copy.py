@@ -5,9 +5,11 @@ the copies in `$MTGC_HOME/friends/`. This module says which accounts are on, has
 the program add or remove their change log, confirms that a closed account's
 cards are gone, and judges the program's health and its copies.
 
-An account is on when `MTGC_FRIENDS_COPY_ACCOUNTS` names it and it is active.
-The list of those is also kept in `sharing.sqlite` (`copied`), where the program
-reads it.
+There is a copy where sharing is on, one active account allows another and both
+are active. An account is on, its changes logged, while there is a copy of its
+cards. The list of those is also kept in `sharing.sqlite` (`copied`), where the
+program reads it. While the program runs, a change to who allows whom is followed
+at once (`_follow`).
 """
 
 from __future__ import annotations
@@ -24,12 +26,14 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-from mtg_collector.access import friends_copy_accounts, multitenant_enabled
+from mtg_collector.access import multitenant_enabled, sharing_enabled
 from mtg_collector.tenancy import paths
 
 PROGRAM = "dumpster-kit-materializer"
 DECLARATION = Path(__file__).resolve().parent.parent / "friends_cards.toml"
 LOG_TABLE = "materializer_log"
+#: How often the running program's parent looks for a change to who allows whom.
+FOLLOW_S = 0.5
 #: A change waiting longer than this raises the alarm.
 ALARM_AFTER_S = 60
 #: How long closing or deleting an account waits for the program.
@@ -95,21 +99,28 @@ def _registry_states() -> dict[str, str]:
         return {r["database_id"]: registry.state(r) for r in registry.list_tenants(accounts)}
 
 
+def _pairs() -> set[tuple[str, str]]:
+    """(viewer, owner) for every copy there should be, from the permissions themselves."""
+    if not sharing_enabled() or not paths.sharing_file().exists():
+        return set()
+    from mtg_collector.db import sharing
+
+    # Not read-only: whoever is making the file may not have made the table yet.
+    with contextlib.closing(sharing.open_sharing()) as rows:
+        allowed = sharing.allowed(rows)
+    # A new site has no registry until its first account, and nobody allowed.
+    states = _registry_states() if allowed else {}
+    return {(viewer, owner) for viewer, owner in allowed
+            if states.get(viewer) == states.get(owner) == "active"}
+
+
 def accounts_on() -> set[str]:
     """The accounts whose cards may be copied now."""
-    named = friends_copy_accounts()
-    if not named:
-        return set()
-    states = _registry_states()
-    unknown = sorted(named - states.keys())
-    if unknown:
-        raise FriendsCopyError(
-            f"MTGC_FRIENDS_COPY_ACCOUNTS names no such account: {', '.join(unknown)}")
-    return {i for i in named if states[i] == "active"}
+    return {owner for _, owner in _pairs()}
 
 
 def sync() -> list[str]:
-    """Make every file match the setting: the log and triggers in each account
+    """Make every file match who allows whom: the log and triggers in each account
     that is on, and in no other, and the program's list of them. Returns what
     failed, one line each; one account's failure does not stop the others."""
     if not multitenant_enabled():
@@ -117,34 +128,43 @@ def sync() -> list[str]:
     from mtg_collector.db import sharing
 
     on = accounts_on()
-    listed = paths.sharing_file().exists()
-    # Off first: the program deletes their cards before their log goes.
-    if listed or on:
+    listed = set()
+    if paths.sharing_file().exists():
         with contextlib.closing(sharing.open_sharing()) as rows:
-            sharing.set_copied(rows, on)
-    failed = []
-    files = paths.tenants_dir()
-    for file in sorted(files.glob("*.sqlite")) if files.is_dir() else []:
+            listed = sharing.copied(rows)
+    failed = {}
+
+    def each(command: str, file: Path, wanted: bool) -> None:
         try:
             database_id = paths.validate_database_id(file.stem)
-            if database_id in on:
-                _program("add", database_id)
-            elif _has_log(file):
-                _program("remove", database_id)
+            if (database_id in on) == wanted and (wanted or _has_log(file)):
+                _program(command, database_id)
         except (FriendsCopyError, paths.InvalidDatabaseId, sqlite3.Error) as exc:
-            failed.append(f"{file.stem}: {exc}")
-    return failed
+            failed[file.stem] = f"{file.stem}: {exc}"
+
+    folder = paths.tenants_dir()
+    files = sorted(folder.glob("*.sqlite")) if folder.is_dir() else []
+    # A log before its account is listed, so nothing is copied that is not logged;
+    for file in files:
+        each("add", file, True)
+    # and unlisted before its log goes, so the program deletes their cards.
+    if listed or on:
+        with contextlib.closing(sharing.open_sharing()) as rows:
+            sharing.set_copied(rows, on - (failed.keys() - listed))
+    for file in files:
+        each("remove", file, False)
+    return list(failed.values())
 
 
 def restore_log(conn: sqlite3.Connection) -> None:
     """The last step of a migration: a rebuilt table has lost its triggers."""
-    if not friends_copy_accounts():
+    if not sharing_enabled():
         return
     main = next(row[2] for row in conn.execute("PRAGMA database_list") if row[1] == "main")
     file = Path(main)
     if not main or file.parent.resolve() != paths.tenants_dir().resolve():
         return
-    if file.stem in friends_copy_accounts() and _registry_states().get(file.stem) == "active":
+    if file.stem in accounts_on():
         _program("add", file.stem)
 
 
@@ -193,6 +213,27 @@ def close_account(database_id: str) -> None:
 # -- the program --------------------------------------------------------------
 
 
+def _follow(child: subprocess.Popen) -> int:
+    """Sync whenever who is on changes, so that an Allow or a switch needs neither
+    the next check nor a restart. Returns the program's exit code."""
+    from mtg_collector.db import sharing
+
+    with contextlib.closing(sharing.open_sharing()) as rows:
+        seen = None
+        while True:
+            # Read before looking, so a write made while syncing is looked at again.
+            version = rows.execute("PRAGMA data_version").fetchone()[0]
+            if version != seen:
+                seen = version
+                if accounts_on() != sharing.copied(rows):
+                    for line in sync():
+                        print(f"friends-copy: {line}", flush=True)
+            try:
+                return child.wait(timeout=FOLLOW_S)
+            except subprocess.TimeoutExpired:
+                pass
+
+
 def run() -> None:
     """Run the program until this process is told to stop."""
     if not multitenant_enabled():
@@ -213,7 +254,10 @@ def run() -> None:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    code = child.wait()
+    try:
+        code = _follow(child) if sharing_enabled() else child.wait()
+    finally:
+        child.kill()  # nothing to a child that has ended
     if not stopped:
         raise FriendsCopyError(f"{PROGRAM} ended by itself (exit {code})")
 
@@ -267,23 +311,6 @@ class Compared:
         state = "ok" if self.ok else "DIFFERS"
         return f"{state} copy={self.viewer} owner={self.owner} {counts}" + (
             " no-copy" if self.no_copy else "") + (" not-allowed" if self.not_allowed else "")
-
-
-def _expected_pairs() -> set[tuple[str, str]]:
-    """(viewer, owner) for every copy there should be, from the permissions themselves."""
-    on = accounts_on()
-    pairs = {(i, i) for i in on}
-    if paths.sharing_file().exists():
-        from mtg_collector.db import sharing
-
-        states = _registry_states()
-        # Not read-only: whoever is making the file may not have made the table yet.
-        with contextlib.closing(sharing.open_sharing()) as rows:
-            pairs |= {
-                (viewer, owner) for viewer, owner in rows.execute(
-                    "SELECT viewer, owner FROM permission WHERE allowed = 1")
-                if owner in on and states.get(viewer) == "active"}
-    return pairs
 
 
 def _source_rows(conn, table: dict) -> dict:
@@ -341,7 +368,7 @@ def compare_copies() -> list[Compared]:
     """Every copy against its source: counts only, never what a card is."""
     deadline = time.monotonic() + SETTLE_TIMEOUT_S
     while True:
-        expected = _expected_pairs()
+        expected = _pairs()
         results = [_compare_one(viewer, owner, (viewer, owner) in expected)
                    for viewer, owner in sorted(expected | _held_pairs())]
         if all(r.ok for r in results) or time.monotonic() >= deadline:

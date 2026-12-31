@@ -204,9 +204,9 @@ fi
 export PATH="${MTGC_LITESTREAM_BIN_DIR:-$HOME/.local/bin}:$PATH"
 bash "$SCRIPT_DIR/replication-doctor.sh" --enable "$INSTANCE"
 
-# An account that is on has its alarm and its nightly comparison: naming one in
-# the setting is the decision that arms them.
-if grep -qsE '^MTGC_FRIENDS_COPY_ACCOUNTS=.*[0-9A-Z]' \
+# A site that shares has its alarm and its nightly comparison: turning sharing on
+# is the decision that arms them. The values are access.sharing_enabled's.
+if grep -qsiE '^MTGC_SHARING=[[:space:]]*(1|true|yes|on)[[:space:]]*$' \
     "$HOME/.config/mtgc/${INSTANCE}.env" "$HOME/.config/mtgc/${INSTANCE}/access.env"; then
     systemctl --user enable --now "mtgc-materializer-check-${INSTANCE}.timer" \
         "mtgc-materializer-compare-${INSTANCE}.timer"

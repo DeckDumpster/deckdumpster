@@ -173,6 +173,12 @@ def unlink(conn, one: str, other: str) -> None:
 
 # -- copies -------------------------------------------------------------------
 
+def allowed(conn) -> list[tuple[str, str]]:
+    """(viewer, owner) for every permission that is switched on."""
+    return [tuple(r) for r in conn.execute(
+        "SELECT viewer, owner FROM permission WHERE allowed = 1")]
+
+
 def copied(conn) -> set[str]:
     """The accounts whose cards the materializer copies."""
     return {r[0] for r in conn.execute("SELECT database_id FROM copied")}
@@ -180,7 +186,7 @@ def copied(conn) -> set[str]:
 
 def set_copied(conn, database_ids: set[str]) -> None:
     """Writes only what changes: the materializer wakes on every write."""
-    have = {r[0] for r in conn.execute("SELECT database_id FROM copied")}
+    have = copied(conn)
     if have == database_ids:
         return
     with writing(conn):

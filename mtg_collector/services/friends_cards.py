@@ -16,11 +16,12 @@ def _people(me: str, mine: bool) -> list[dict]:
     return friends.own(me) if mine else friends.seen_by(me)
 
 
-def _state(person: dict, complete: set[str]) -> str:
-    """`none`: their account is not on for copying. `copying`: not all here yet."""
-    if not person["copied"]:
-        return "none"
-    return "ready" if person["id"] in complete else "copying"
+def _source(conn, me: str, mine: bool) -> str | None:
+    """Where the cards are read from: `me`'s own file for what friends see, else
+    `me`'s file of friends' cards, and None while there is none."""
+    if mine:
+        return friends_cards.show_own(conn, me)
+    return friends_cards.COPIES if friends_cards.attach(conn, me) else None
 
 
 def _one(people: list[dict], friend: str | None) -> list[dict]:
@@ -53,21 +54,22 @@ def cards(conn, me: str, *, q: str = "", sort: str = "name", friend: str | None 
     descending = (search.direction or ("desc" if sort == "price" else "asc")) == "desc"
     filters = friends_cards.Filters(finish, condition, language, min_free)
 
-    attached = friends_cards.attach(conn, me)
+    source = _source(conn, me, mine)
     conn.execute("BEGIN")
-    complete = friends_cards.complete(conn) if attached else set()
-    owners = [p["id"] for p in chosen if p["copied"]]
+    # Your own file is all there; a friend's cards may still be on their way.
+    complete = {me} if mine else friends_cards.complete(conn) if source else set()
+    owners = [p["id"] for p in chosen]
     found, more = [], False
-    if attached and owners:
+    if source and owners:
         price = "price_ck" if first_price_source(conn) == "ck" else "price_tcg"
         sql, params = friends_cards.page_query(
             conn, owners, search, filters, sort=sort, descending=descending, price=price,
-            limit=friends_cards.PAGE_SIZE + 1, offset=offset)
+            limit=friends_cards.PAGE_SIZE + 1, offset=offset, source=source)
         ids = [r[0] for r in conn.execute(sql, params)]
         more = len(ids) > friends_cards.PAGE_SIZE
         ids = ids[:friends_cards.PAGE_SIZE]
         found = with_rules(conn, friends_cards.printings(conn, ids, price))
-        under = friends_cards.lines(conn, ids, owners, filters)
+        under = friends_cards.lines(conn, ids, owners, filters, source)
         names = {p["id"]: p["name"] for p in chosen}
         for card in found:
             card["owners"] = sorted(
@@ -76,7 +78,8 @@ def cards(conn, me: str, *, q: str = "", sort: str = "name", friend: str | None 
                                   line["condition"], line["language"]))
     conn.rollback()
     return {
-        "friends": [{"id": p["id"], "name": p["name"], "state": _state(p, complete)}
+        "friends": [{"id": p["id"], "name": p["name"],
+                     "state": "ready" if p["id"] in complete else "copying"}
                     for p in people],
         "sort": sort,
         "cards": found,
@@ -91,7 +94,7 @@ def holders(conn, me: str | None, oracle_ids: list[str]) -> dict[str, list[dict]
     no friend to see. `me` is None on a site without accounts; `conn` is `me`'s own."""
     if me is None or not sharing_enabled():
         return {}
-    people = [p for p in friends.seen_by(me) if p["copied"]]
+    people = friends.seen_by(me)
     if not people or not oracle_ids or not friends_cards.attach(conn, me):
         return {}
     here = friends_cards.complete(conn)
@@ -118,7 +121,8 @@ def mark(conn, me: str | None, rows: list[dict]) -> None:
 
 def options(conn, me: str, *, mine: bool = False) -> dict:
     """What the filters can be set to."""
-    owners = [p["id"] for p in _people(me, mine) if p["copied"]]
-    if not friends_cards.attach(conn, me):
+    owners = [p["id"] for p in _people(me, mine)]
+    source = _source(conn, me, mine)
+    if source is None:
         return {"finishes": [], "languages": [], "conditions": list(CONDITIONS)}
-    return friends_cards.options(conn, owners)
+    return friends_cards.options(conn, owners, source)

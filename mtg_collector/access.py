@@ -28,14 +28,11 @@ from dataclasses import dataclass
 
 import jwt
 
-from mtg_collector.tenancy import paths
-
 ENV_TEAM_DOMAIN = "MTGC_ACCESS_TEAM_DOMAIN"
 ENV_AUD = "MTGC_ACCESS_AUD"
 ENV_JWKS_URL = "MTGC_ACCESS_JWKS_URL"
 ENV_MULTITENANT = "MTGC_MULTITENANT"
 ENV_SHARING = "MTGC_SHARING"
-ENV_FRIENDS_COPY = "MTGC_FRIENDS_COPY_ACCOUNTS"
 _ENV_ALL = (ENV_TEAM_DOMAIN, ENV_AUD, ENV_JWKS_URL)
 
 HEADER = "cf-access-jwt-assertion"
@@ -76,17 +73,6 @@ def sharing_enabled(environ=None) -> bool:
     without accounts has nobody to share with."""
     raw = (environ if environ is not None else os.environ).get(ENV_SHARING, "")
     return raw.strip().lower() in ("1", "true", "yes", "on") and multitenant_enabled(environ)
-
-
-def friends_copy_accounts(environ=None) -> set[str]:
-    """The accounts, by database_id, whose cards the materializer may copy
-    (db/friends_copy.py): comma or space separated, none unless set. A site
-    without accounts has none."""
-    env = environ if environ is not None else os.environ
-    if not multitenant_enabled(env):
-        return set()
-    named = env.get(ENV_FRIENDS_COPY, "").replace(",", " ").split()
-    return {paths.validate_database_id(i) for i in named}
 
 
 def load_config(environ=None) -> AccessConfig | None:

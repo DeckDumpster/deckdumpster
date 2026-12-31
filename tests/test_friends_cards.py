@@ -36,7 +36,6 @@ from tests.test_friends_copy import (  # noqa: F401 (fixtures)
     reg,
     settle,
     tenant,
-    turn_on,
 )
 from tests.test_page_header import STATIC
 
@@ -72,14 +71,13 @@ def shared(home):
 
 @pytest.fixture
 def people(reg, shared, monkeypatch):
-    """(viewer, ann, ben): the viewer may see both, who are on for copying."""
+    """(viewer, ann, ben): the viewer may see both."""
     monkeypatch.setenv("MTGC_SHARING", "1")
     viewer, ann, ben = (registry.create_tenant(reg, f"{n}@example.com")
                         for n in ("vi", "ann", "ben"))
     for database_id, name in ((ann, "Ann"), (ben, "Ben")):
         registry.set_name(reg, database_id, name)
         allow(database_id, viewer)
-    turn_on(monkeypatch, ann, ben)
     return viewer, ann, ben
 
 
@@ -195,34 +193,82 @@ def test_a_search_about_the_owners_own_details_is_refused(people, shared, term):
     assert refused.value.status == 400
 
 
-def test_a_friend_who_is_not_on_or_not_yet_copied_is_said_so(people, shared, monkeypatch):
-    viewer, ann, ben = people
-    turn_on(monkeypatch, ann)
+def test_a_friend_whose_cards_are_not_all_here_is_said_to_be_copying(people, shared):
+    viewer, ann, _ = people
     with tenant(ann) as c:
         add_copy(c, "p0")
 
-    def states(**query):
-        return [(f["name"], f["state"]) for f in read(viewer, shared, **query)["friends"]]
+    def states():
+        return [(f["name"], f["state"]) for f in read(viewer, shared)["friends"]]
 
-    friends_copy.sync()
-    assert states() == [("Ann", "copying"), ("Ben", "none")]
-    assert states(mine=True) == [(None, "none")]
+    # From the press: before anything is set up for them.
+    assert states() == [("Ann", "copying"), ("Ben", "copying")]
     with materializer():
         settle()
-        assert states() == [("Ann", "ready"), ("Ben", "none")]
+        assert states() == [("Ann", "ready"), ("Ben", "ready")]
         assert names(viewer, shared) == ["Goblin Guide"]
 
 
-def test_what_friends_see_is_your_own_cards_alone(people, shared):
-    viewer, ann, ben = people
-    for database_id, printing in ((ann, "p0"), (ben, "p1")):
-        with tenant(database_id) as c:
-            add_copy(c, printing)
-    allow(ben, ann)
-    with materializer():
-        settle()
-        assert names(ann, shared) == ["Krenko"]
-        assert names(ann, shared, mine=True) == ["Goblin Guide"]
+@pytest.mark.parametrize("who", ["shares and sees nobody", "no friends", "shares and sees"])
+def test_what_friends_see_is_your_own_cards_read_without_a_copy(reg, shared, monkeypatch, who):
+    monkeypatch.setenv("MTGC_SHARING", "1")
+    me, other = (registry.create_tenant(reg, f"{n}@example.com") for n in ("vi", "ann"))
+    if who != "no friends":
+        allow(me, other)
+    if who == "shares and sees":
+        allow(other, me)
+    held = one_of_each(me)
+    with tenant(me) as c:
+        c.execute("INSERT INTO deck_cards (deck_id, printing_id, collection_id) VALUES (?, 'p0', ?)",
+                  (place(c, "decks"), held[0]))
+        c.execute("INSERT INTO cube_copies (collection_id, cube_id) VALUES (?, ?)",
+                  (held[1], place(c, "cubes")))
+        add_copy(c, "p1", finish="foil", language="Japanese", proxy=1)
+        add_copy(c, "p2", status="ordered")
+    with tenant(other) as c:
+        add_copy(c, "p3")
+    friends_copy.sync()
+
+    page = read(me, shared, mine=True)
+    assert [f["state"] for f in page["friends"]] == ["ready"]
+    assert [c["name"] for c in page["cards"]] == ["Goblin Guide", "Krenko"]
+    assert under(me, shared, "Goblin Guide", mine=True) == [(None, "nonfoil", 6, 1, 1)]
+    assert under(me, shared, "Krenko", mine=True) == [(None, "proxy", 1, 1, 0)]
+    assert names(me, shared, mine=True, q="t:goblin", finish="proxy") == ["Krenko"]
+    assert names(me, shared, mine=True, min_free=2) == []
+    assert names(me, shared, mine=True, sort="price") == ["Krenko", "Goblin Guide"]
+    with reading(me, shared) as conn:
+        assert service.options(conn, me, mine=True)["languages"] == ["English", "Japanese"]
+    assert not (friends_copy.copies_dir() / f"{me}.sqlite").exists()
+
+
+@pytest.mark.parametrize("walk_above", [0, friends_cards.WALK_ABOVE])
+def test_your_own_cards_answer_as_a_friend_gets_them(several, shared, monkeypatch, walk_above):
+    viewer, ann, _ = several
+    monkeypatch.setattr(friends_cards, "WALK_ABOVE", walk_above)
+
+    def without_owner(page):
+        return [(c["name"], [{k: v for k, v in line.items() if k not in ("owner", "name")}
+                             for line in c["owners"]]) for c in page["cards"]]
+
+    for asked in ({}, {"min_free": 1}, {"min_free": 2}, {"min_free": 3}, {"finish": "foil"},
+                  {"q": "t:goblin", "sort": "price"}):
+        assert without_owner(read(ann, shared, mine=True, **asked)) == without_owner(
+            read(viewer, shared, friend=ann, **asked)), asked
+
+
+def test_your_own_cards_are_found_by_their_index_by_printing(people, shared):
+    viewer = people[0]
+    with reading(viewer, shared) as conn:
+        source = friends_cards.show_own(conn, viewer)
+        for filters in ({}, {"min_free": 1}, {"min_free": 2}):
+            for q in ("", "t:goblin"):
+                sql, params = friends_cards.page_query(
+                    conn, [viewer], friends_cards.compile_search(q),
+                    friends_cards.Filters(**filters), sort="name", descending=False,
+                    price="price_tcg", limit=101, offset=0, source=source)
+                plan = "\n".join(r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + sql, params))
+                assert "idx_collection_status" not in plan, (filters, q, plan)
 
 
 @pytest.mark.parametrize("closed", ["switch", "owner", "viewer", "sharing"])
@@ -231,7 +277,6 @@ def test_a_withdrawn_permission_is_checked_by_the_page_and_the_tool(
     monkeypatch.setenv("MTGC_SHARING", "1")
     monkeypatch.setattr(friends_copy, "GONE_TIMEOUT_S", 0)
     alice, bobby = world.ids["alice"], world.ids["bobby"]
-    turn_on(monkeypatch, bobby)
     allow(bobby, alice)
     with tenant(bobby) as c:
         add_copy(c, world.one["printing_id"])
@@ -349,7 +394,6 @@ def test_a_card_page_the_builder_and_the_tools_say_which_friends_have_a_card(
     accounts = registry.open_registry()
     registry.set_name(accounts, bobby, "Thaen")
     accounts.close()
-    turn_on(monkeypatch, bobby)
     allow(bobby, alice)
     assert page(lack) == []  # a friend, and no file of their cards yet
     with tenant(bobby) as c:
@@ -723,7 +767,7 @@ def test_browsing_friends_cards_on_a_phone(people, open_friends):
         page.get_by_role("tab", name="People").click()
         page.get_by_role("button", name="See what friends see").click()
         expect(page.locator("#mine")).to_be_visible()
-        expect(page.locator("#waiting")).to_have_text("You have no cards here yet.")
+        expect(page.locator("#said")).to_have_text("No cards match.")
         assert _fits(page)
 
 
@@ -731,10 +775,13 @@ def test_with_nobody_to_see_friends_opens_on_people(people, open_friends):
     viewer, ann, ben = people
     allow(ann, viewer, False)
     allow(ben, viewer, False)
+    with tenant(viewer) as c:
+        add_copy(c, "p4")
     page = open_friends("/friends")
     expect(page.get_by_role("tab", name="People")).to_have_attribute("aria-selected", "true")
     page.get_by_role("button", name="See what friends see").click()
     expect(page.locator("#mine")).to_be_visible()
+    expect(page.locator(".fcard")).to_contain_text("Zap")
 
 
 def test_a_page_kept_to_a_friend_who_switches_off_goes_back_to_everyone(people, open_friends):
