@@ -15,8 +15,6 @@ Image=localhost/mtgc:{{INSTANCE}}
 EnvironmentFile=%h/.config/mtgc/{{INSTANCE}}.env
 EnvironmentFile=%h/.config/mtgc/{{INSTANCE}}/access.env
 Environment=MTGC_HOME=/data
-# The product stack's VictoriaMetrics: the program pushes, the alarm check reads.
-Environment=DUMPSTER_OTLP_METRICS_ENDPOINT=http://100.95.160.116:8428/opentelemetry/v1/metrics
 # :z, not :Z: the site's container mounts the same volume.
 Volume=mtgc-{{INSTANCE}}-data:/data:z
 PodmanArgs=--entrypoint=mtg

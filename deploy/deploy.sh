@@ -146,6 +146,7 @@ else
     # no-op on a healthy unit, and `|| true` because a unit that has never
     # failed makes this an error on some systemd versions.
     systemctl --user reset-failed "$SERVICE_NAME" >/dev/null 2>&1 || true
+    systemctl --user reset-failed "mtgc-materializer-${INSTANCE}.service" >/dev/null 2>&1 || true
 
     # The replication dependency and its units travel with the deploy that
     # needs them (sp-5sq7wk): installed-but-disabled units and a missing binary

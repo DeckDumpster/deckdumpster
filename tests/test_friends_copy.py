@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from mtg_collector.db import friends_copy, registry, schema, sharing
-from mtg_collector.tenancy import keycrypt, paths
+from mtg_collector.tenancy import keycrypt, paths, upgrade
 
 pytestmark = pytest.mark.usefixtures("empty_image_store")
 
@@ -273,15 +273,28 @@ def test_the_previous_release_opens_and_writes_a_file_with_the_log(reg, monkeypa
     """tests/fixtures/previous-release.tar.gz is the release before this one (cf572203)."""
     ann, _ = pair(reg)
     turn_on(monkeypatch, ann)
-    friends_copy.sync()
     old = tmp_path / "previous"
     with tarfile.open(REPO_ROOT / "tests" / "fixtures" / "previous-release.tar.gz") as tf:
         tf.extractall(old, filter="data")
-    script = f"""
+    def old_release(statements):
+        script = f"""
 import mtg_collector
 from mtg_collector.db import connection, registry
 from mtg_collector.db.models import CollectionEntry, CollectionRepository
 assert mtg_collector.__file__.startswith({str(old)!r}), mtg_collector.__file__
+{statements}"""
+        run = subprocess.run(
+            [sys.executable, "-c", script], cwd=tmp_path, capture_output=True, text=True,
+            timeout=120,
+            env={**os.environ, "PYTHONPATH": str(old), "MTGC_FRIENDS_COPY_ACCOUNTS": ""})
+        assert run.returncode == 0, run.stderr
+
+    # The old release makes the file, so a later schema never makes it too new for it.
+    for file in paths.tenants_dir().glob(f"{ann}.sqlite*"):
+        file.unlink()
+    old_release(f"registry.migrate_tenant({ann!r})")
+    friends_copy.sync()
+    old_release(f"""
 registry.migrate_tenant({ann!r})
 conn = connection.open_connection({str(paths.tenant_db_file(ann))!r})
 conn.execute("PRAGMA foreign_keys = OFF")
@@ -290,11 +303,8 @@ kept = repo.add(CollectionEntry(id=None, printing_id="p1", finish="foil"))
 gone = repo.add(CollectionEntry(id=None, printing_id="p2", finish="foil"))
 repo.delete_with_lineage(gone)
 conn.commit()
-"""
-    run = subprocess.run(
-        [sys.executable, "-c", script], cwd=tmp_path, capture_output=True, text=True, timeout=120,
-        env={**os.environ, "PYTHONPATH": str(old), "MTGC_FRIENDS_COPY_ACCOUNTS": ""})
-    assert run.returncode == 0, run.stderr
+""")
+    assert has_log(ann)
     with tenant(ann) as c:
         logged = c.execute("SELECT count(*) FROM materializer_log WHERE source = 'collection'")
         assert logged.fetchone()[0] >= 3
@@ -355,6 +365,8 @@ def test_neither_is_reported_done_while_the_materializer_is_stopped(reg, monkeyp
         registry.detach_tenant(reg, ann)
     with pytest.raises(registry.RegistryError, match=stopped):
         registry.purge_tenant(reg, ann)
+    with pytest.raises(registry.RegistryError, match=stopped):
+        upgrade.rollback_legacy(reg, ann)
     assert paths.tenant_db_file(ann).exists()
 
     monkeypatch.setattr(friends_copy, "GONE_TIMEOUT_S", 60)

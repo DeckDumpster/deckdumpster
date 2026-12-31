@@ -67,9 +67,12 @@ def _installed_declaration() -> Path:
 
 
 def _program(command: str, *args: str) -> None:
-    result = subprocess.run(
-        [PROGRAM, command, str(_installed_declaration()), *args],
-        capture_output=True, text=True, timeout=120)
+    try:
+        result = subprocess.run(
+            [PROGRAM, command, str(_installed_declaration()), *args],
+            capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise FriendsCopyError(f"{PROGRAM} {command} failed: {exc}") from exc
     if result.returncode != 0:
         raise FriendsCopyError(f"{PROGRAM} {command} failed: {result.stderr.strip()}")
 

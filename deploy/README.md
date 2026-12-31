@@ -868,7 +868,17 @@ cards in `friends/` in the data volume, which no backup or replica takes and
 `restore.sh` deletes; they are rebuilt.
 
 To turn accounts on, list their database_ids in `access.env` as
-`MTGC_FRIENDS_COPY_ACCOUNTS=` and run `deploy.sh`. That also arms
+`MTGC_FRIENDS_COPY_ACCOUNTS=`, say where the program's figures go, and run `deploy.sh`:
+
+```
+DUMPSTER_OTLP_METRICS_ENDPOINT=http://100.95.160.116:8428/opentelemetry/v1/metrics
+```
+
+That address is the product metrics store. It is unset by default; give it to the live
+site only, since every instance's figures carry the same site label. Without it the
+alarm check fails.
+
+The deploy also arms
 `mtgc-materializer-check` (every 5 minutes: a change waiting over a minute, or a silent
 program, per the product metrics store; `materializer-check.sh`) and `mtgc-materializer-compare` (nightly: every
 copy against its source). Both alert through `alert.sh`, so fill `alerts.env` first.

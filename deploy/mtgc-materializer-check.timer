@@ -2,7 +2,7 @@
 Description=MTGC friends' cards alarm timer ({{INSTANCE}})
 
 [Timer]
-# As often as the window the check reads (db/friends_copy.py ALARM_WINDOW).
+# As often as the window the check reads (deploy/materializer-check.sh).
 OnCalendar=*:0/5
 
 [Install]
