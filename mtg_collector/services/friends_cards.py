@@ -27,7 +27,8 @@ def _one(people: list[dict], friend: str | None) -> list[dict]:
         return people
     chosen = [p for p in people if p["id"] == friend]
     if not chosen:
-        raise friends.FriendsRefused("That person's cards are not shown to you.", 404)
+        raise friends.FriendsRefused(
+            "That person's cards are not shown to you.", 404, data={"gone": True})
     return chosen
 
 

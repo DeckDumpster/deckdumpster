@@ -6,7 +6,11 @@
 import contextlib
 
 import pytest
+from playwright.sync_api import expect, sync_playwright
 
+from mtg_collector import access
+from mtg_collector.asgi_app import create_app
+from mtg_collector.cli import crack_pack_server as cps
 from mtg_collector.db import friends_cards, friends_copy, registry
 from mtg_collector.db.connection import open_connection
 from mtg_collector.db.models import (
@@ -19,8 +23,10 @@ from mtg_collector.db.models import (
 from mtg_collector.db.schema import init_db
 from mtg_collector.services import friends
 from mtg_collector.services import friends_cards as service
-from mtg_collector.tenancy import paths
+from mtg_collector.tenancy import MultiTenantResolver, paths
+from tests.live_server import serving_app
 from tests.mcp_world import provider, template, world  # noqa: F401 (fixtures)
+from tests.test_access_identity import _token, _verifier
 from tests.test_friends_copy import (  # noqa: F401 (fixtures)
     add_copy,
     allow,
@@ -31,6 +37,7 @@ from tests.test_friends_copy import (  # noqa: F401 (fixtures)
     tenant,
     turn_on,
 )
+from tests.test_page_header import STATIC
 
 pytestmark = pytest.mark.usefixtures("empty_image_store")
 
@@ -311,3 +318,109 @@ def test_a_narrow_search_starts_from_the_matching_cards_or_copies(
     plan = planned(q="t:goblin", **order)
     assert plan.splitlines()[0].endswith(".cards"), plan
     assert index not in plan, plan
+
+
+# --- the page -------------------------------------------------------------
+
+def _fits(page):
+    return page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+@pytest.fixture
+def open_friends(people, shared, tmp_path, monkeypatch):
+    """open(path): `path` on a phone, as the viewer."""
+    viewer = people[0]
+    monkeypatch.delenv("MTGC_MCP_RESOURCE", raising=False)
+    monkeypatch.setattr(cps, "_shared_db_path", shared)
+    with tenant(viewer) as c:
+        c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('first_login_shown', '1')")
+    app = create_app(None, STATIC, str(tmp_path / "legacy.sqlite"),
+                     resolver=MultiTenantResolver(_verifier()), multi=True)
+    with serving_app(app) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        context = browser.new_context(
+            base_url="http://%s:%d" % server.server_address,
+            viewport={"width": 390, "height": 844},
+            extra_http_headers={access.HEADER: _token("vi@example.com")})
+        page = context.new_page()
+        page.route("https://**", lambda route: route.abort())
+
+        def open_at(path):
+            page.goto(path)
+            return page
+
+        yield open_at
+        browser.close()
+
+
+def test_browsing_friends_cards_on_a_phone(people, open_friends):
+    _, ann, ben = people
+    with tenant(ann) as c:
+        add_copy(c, "p0")
+        add_copy(c, "p1", finish="foil", language="Japanese")
+    with tenant(ben) as c:
+        add_copy(c, "p1", status="listed")
+        add_copy(c, "p1")
+    with materializer():
+        settle()
+
+        page = open_friends("/friends")
+        expect(page.get_by_role("tab", name="Cards")).to_have_attribute("aria-selected", "true")
+        cards = page.locator(".fcard")
+        expect(cards).to_have_count(2)
+        expect(cards.nth(1)).to_contain_text("Japanese")
+        expect(cards.nth(1)).to_contain_text("2 · 1 free")
+        assert _fits(page)
+
+        page.get_by_role("button", name="Price").click()
+        expect(cards.first).to_contain_text("Krenko")
+        page.get_by_role("button", name="Free", exact=True).click()
+        expect(page.locator(".fcard .own b")).to_have_count(3)
+        page.get_by_role("button", name="Everyone").click()
+        page.get_by_role("menuitemradio", name="Ben").click()
+        expect(cards).to_have_count(1)
+        page.get_by_role("button", name="Finish").click()
+        page.get_by_role("menuitemradio", name="Nonfoil").click()
+        expect(cards).to_have_count(1)
+        page.reload()
+        expect(page.get_by_role("button", name="Ben")).to_have_attribute("aria-pressed", "true")
+        expect(cards).to_have_count(1)
+
+        page.get_by_label("Search friends' cards").fill("binder:x")
+        expect(page.locator("#said")).to_contain_text("owner's own business")
+        expect(cards).to_have_count(0)
+        page.get_by_label("Search friends' cards").fill("krenko")
+        cards.first.get_by_role("button", name="Krenko").click()
+        expect(page.get_by_role("dialog")).to_contain_text("Krenko")
+        page.keyboard.press("Escape")
+
+        page.get_by_role("tab", name="People").click()
+        page.get_by_role("button", name="See what friends see").click()
+        expect(page.locator("#mine")).to_be_visible()
+        expect(page.locator("#waiting")).to_have_text("You have no cards here yet.")
+        assert _fits(page)
+
+
+def test_with_nobody_to_see_friends_opens_on_people(people, open_friends):
+    viewer, ann, ben = people
+    allow(ann, viewer, False)
+    allow(ben, viewer, False)
+    page = open_friends("/friends")
+    expect(page.get_by_role("tab", name="People")).to_have_attribute("aria-selected", "true")
+    page.get_by_role("button", name="See what friends see").click()
+    expect(page.locator("#mine")).to_be_visible()
+
+
+def test_a_page_kept_to_a_friend_who_switches_off_goes_back_to_everyone(people, open_friends):
+    viewer, ann, ben = people
+    for database_id, printing in ((ann, "p0"), (ben, "p1")):
+        with tenant(database_id) as c:
+            add_copy(c, printing)
+    with materializer():
+        settle()
+        page = open_friends(f"/friends?tab=cards&friend={ben}")
+        expect(page.locator(".fcard")).to_contain_text("Krenko")
+        allow(ben, viewer, False)
+        page.get_by_role("button", name="Price").click()
+        expect(page.locator(".fcard")).to_contain_text("Goblin Guide")
+        expect(page.locator(".fcard")).to_have_count(1)

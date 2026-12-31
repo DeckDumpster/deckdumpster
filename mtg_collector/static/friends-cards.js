@@ -106,17 +106,16 @@
         got = await DD.fetchJson('/api/friends/cards?' + query(more), undefined, "friends' cards");
       } catch (error) {
         if (turn !== asked) return;
-        // Someone switched off since the page was opened: back to everyone.
-        if (state.friend && !answer?.friends.some(f => f.id === state.friend && f.state === 'ready')) {
+        // The friend kept to has switched you off since: back to everyone.
+        if (error.data?.gone) {
           delete state.friend;
           DD.toast(error.message);
           load();
           return;
         }
         shown = [];
-        $('results').hidden = true;
-        $('showmore').hidden = true;
-        $('waiting').innerHTML = '';
+        $('results').innerHTML = $('waiting').innerHTML = '';
+        $('results').hidden = $('showmore').hidden = true;
         $('said').textContent = error.message;
         return;
       }
