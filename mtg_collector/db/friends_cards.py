@@ -193,7 +193,9 @@ def held_clause(conn, owners: list[str]) -> tuple[str, list, bool]:
     printings = held_printings(conn, owners)
     if printings is None:
         sql, params = _held(json.dumps(owners), Filters(), COPIES)
-        return sql, params, False
+        # The + keeps newer SQLite from turning the EXISTS into a join, which it
+        # may then try after every other table of the search.
+        return f"+{sql}", params, False
     return "p.printing_id IN (SELECT value FROM json_each(?))", [json.dumps(printings)], True
 
 

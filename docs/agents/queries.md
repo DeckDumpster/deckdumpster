@@ -157,7 +157,8 @@ setting does, keeping to printings the person or a friend holds. All of it is a 
 printing (`services/friends_cards.py`, `CollectionSearch`), so the count, the walk and the cursor
 need nothing of their own. It names the printings where the friends' matching copies are few
 (at most `WALK_ABOVE`), so that the search starts from them, and tries each printing against the
-copy file otherwise. It must name no copy alias (`c.`, `b.` …): that is what tells a clause
+copy file otherwise; that `EXISTS` carries a `+`, or SQLite 3.51 and later turns it into a join
+and may try it last. It must name no copy alias (`c.`, `b.` …): that is what tells a clause
 about the card from one about a copy. A `friend:` every match must pass needs no second
 condition (`CompiledQuery.requires_friend`). A search about copies (`binder:`, `status:` …)
 lists no friend's card. The rows' `friends` labels are read after the page, for its printings
