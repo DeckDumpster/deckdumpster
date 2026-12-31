@@ -2,6 +2,7 @@
 materializer on real files."""
 
 import contextlib
+import json
 import os
 import re
 import sqlite3
@@ -102,8 +103,14 @@ def copied(viewer, table, columns="*", owner=None):
     file = friends_copy.copies_dir() / f"{viewer}.sqlite"
     with contextlib.closing(sqlite3.connect(f"file:{file}?mode=ro", uri=True)) as c:
         where = " WHERE owner = ?" if owner else ""
-        return c.execute(f"SELECT {columns} FROM {table}{where} ORDER BY 1, 2",
-                         (owner,) if owner else ()).fetchall()
+        return sorted(c.execute(f"SELECT {columns} FROM {table}{where}",
+                                (owner,) if owner else ()).fetchall())
+
+
+def metrics_reply(*ages):
+    """What the metrics store answers the alarm's query with."""
+    return json.dumps({"status": "success", "data": {"resultType": "vector", "result": [
+        {"metric": {"view": "friends_cards"}, "value": [1, str(age)]} for age in ages]}})
 
 
 def pair(reg):
@@ -195,7 +202,7 @@ def test_the_setting_is_empty_unless_set(reg):
     allow(ann, ben)
     assert friends_copy.sync() == []
     assert not has_log(ann)
-    assert friends_copy.check() == []
+    assert friends_copy.check(metrics_reply()) == []
 
 
 def test_turning_an_account_off_removes_its_log(reg, monkeypatch):
@@ -229,8 +236,7 @@ def test_a_file_that_came_back_without_its_log_gets_it_again(reg, monkeypatch):
     friends_copy.sync()
     subprocess.run([friends_copy.PROGRAM, "remove", str(paths.home() / "friends_cards.toml"), ann],
                    check=True, timeout=60)
-    monkeypatch.setattr(friends_copy, "readings", lambda: [0.0])
-    assert friends_copy.check() == []
+    assert friends_copy.check(metrics_reply(0)) == []
     assert has_log(ann)
 
 
@@ -353,9 +359,22 @@ def test_neither_is_reported_done_while_the_materializer_is_stopped(reg, monkeyp
 def test_the_alarm(reg, monkeypatch, readings, said):
     ann, _ = pair(reg)
     turn_on(monkeypatch, ann)
-    monkeypatch.setattr(friends_copy, "readings", lambda: readings)
-    problems = friends_copy.check()
+    problems = friends_copy.check(metrics_reply(*readings))
     assert problems == [] if said is None else (len(problems) == 1 and said in problems[0])
+
+
+def test_the_alarm_script_hands_the_stores_reply_to_the_instance(tmp_path):
+    for name, body in (("curl", f"printf '%s' '{metrics_reply(61)}'"),
+                       ("podman", f'echo "$@" > {tmp_path}/argv; cat > {tmp_path}/stdin')):
+        (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "HOME": str(tmp_path),
+           "MTGC_STORE_ROOT": ""}
+    subprocess.run(["bash", str(REPO_ROOT / "deploy" / "materializer-check.sh"), "rig"],
+                   env=env, check=True, timeout=60)
+    assert (tmp_path / "stdin").read_text() == metrics_reply(61)
+    assert (tmp_path / "argv").read_text().split() == [
+        "exec", "-i", "systemd-mtgc-materializer-rig", "mtg", "friends-copy", "check"]
 
 
 def test_the_comparison_counts_what_differs_and_names_no_card(reg, monkeypatch):
