@@ -3,6 +3,8 @@ MCP tools read. Who is seen is asked of `services/friends.py` on every call."""
 
 from __future__ import annotations
 
+import json
+
 from mtg_collector.access import sharing_enabled
 from mtg_collector.db import friends_cards
 from mtg_collector.db.card_rules import with_rules
@@ -117,6 +119,110 @@ def mark(conn, me: str | None, rows: list[dict]) -> None:
     for row in rows:
         if row["oracle_id"] in found:
             row["friends"] = found[row["oracle_id"]]
+
+
+#: The person's own cards, in a search that reads friends' beside them. ``m`` is
+#: no alias of the search's own copies.
+_OWN = ("EXISTS (SELECT 1 FROM collection m WHERE m.printing_id = p.printing_id"
+        " AND +m.status IN ('owned', 'ordered'))")
+
+
+class CollectionSearch:
+    """What one search of `me`'s own collection reads of friends' cards. `conn` is
+    `me`'s; `me` is None on a site without accounts.
+
+    Nothing is read until it is asked for. From then on `conn` is in one
+    transaction, so that the search's statements see the same cards. A friend
+    whose cards are not all here yet is left out, so that no count is too low.
+    """
+
+    def __init__(self, conn, me: str | None):
+        self.conn = conn
+        self.me = me
+        self._people: list[dict] | None = None
+        self._complete: set[str] = set()
+        self._clauses: dict[str, tuple] = {}
+
+    def people(self) -> list[dict]:
+        """The people `me` may see now; refuses while sharing is off."""
+        if self._people is None:
+            friends.require_sharing()
+            self._people = friends.seen_by(self.me)
+            attached = bool(self._people) and friends_cards.attach(self.conn, self.me)
+            self.conn.execute("BEGIN")
+            self._complete = friends_cards.complete(self.conn) if attached else set()
+        return self._people
+
+    def _ready(self) -> list[dict]:
+        people = self.people()
+        return [p for p in people if p["id"] in self._complete]
+
+    def _named(self, name: str) -> dict:
+        for person in self.people():
+            if (person["name"] or "").casefold() == name.casefold():
+                return person
+        raise friends.FriendsRefused(f"No friend named {name} shows you their cards.", 400)
+
+    def clause(self, name: str) -> tuple[str, list, bool]:
+        """friend:<name>, or friend:any: (sql, params, narrow) over printing ``p``."""
+        key = name.casefold()
+        if key not in self._clauses:
+            self._clauses[key] = self._clause(name)
+        return self._clauses[key]
+
+    def _clause(self, name: str) -> tuple[str, list, bool]:
+        if name.casefold() == "any":
+            owners = self._ready()
+        else:
+            person = self._named(name)
+            if person["id"] not in self._complete:
+                raise friends.FriendsRefused(f"{person['name']}'s cards are still copying.", 400)
+            owners = [person]
+        return friends_cards.held_clause(self.conn, [p["id"] for p in owners])
+
+    def own_and_friends(self) -> tuple[str, list, bool]:
+        """(sql, params, narrow): "`me` or a friend holds printing ``p``"."""
+        owners = [p["id"] for p in self._ready()]
+        sql, params, narrow = friends_cards.held_clause(self.conn, owners)
+        if not narrow:
+            return f"({_OWN} OR {sql})", params, False
+        held = friends_cards.held_printings(self.conn, owners) if owners else []
+        held += [r[0] for r in self.conn.execute(
+            "SELECT DISTINCT printing_id FROM collection WHERE status IN ('owned', 'ordered')")]
+        return "p.printing_id IN (SELECT value FROM json_each(?))", [json.dumps(held)], True
+
+    def marks(self, printing_ids: list[str], names: list[str]) -> dict[str, list[dict]]:
+        """{printing_id: [{name, count, free}]} for the friends who hold each
+        printing. `names` are the friend: values the search asks for: where it
+        names people, only they are counted. Empty while sharing is off."""
+        if self.me is None or not sharing_enabled() or not printing_ids:
+            return {}
+        ready = self._ready()
+        if names and not any(n.casefold() == "any" for n in names):
+            wanted = {self._named(n)["id"] for n in names}
+            ready = [p for p in ready if p["id"] in wanted]
+        if not ready:
+            return {}
+        lines = friends_cards.lines(
+            self.conn, printing_ids, [p["id"] for p in ready], friends_cards.Filters())
+        marks = {}
+        for printing_id, under in lines.items():
+            held = [
+                {"name": person["name"],
+                 "count": sum(x["count"] for x in under if x["owner"] == person["id"]),
+                 "free": sum(x["free"] for x in under if x["owner"] == person["id"])}
+                for person in ready if any(x["owner"] == person["id"] for x in under)
+            ]
+            if held:
+                marks[printing_id] = held
+        return marks
+
+
+def friend_names(me: str | None) -> list[str]:
+    """The names friend: takes: of the people `me` may see now."""
+    if me is None or not sharing_enabled():
+        return []
+    return [p["name"] for p in friends.seen_by(me) if p["name"]]
 
 
 def options(conn, me: str, *, mine: bool = False) -> dict:

@@ -66,7 +66,7 @@ const GROUPS = [
   ['The card', 'What is printed on it.', ['type', 'oracle', 'fulloracle', 'oracle_length', 'color', 'color_identity', 'mana', 'mana_value', 'power', 'toughness', 'powtou', 'loyalty', 'keyword', 'produces', 'flavor', 'artist', 'watermark']],
   ['The printing', 'Which set and which version.', ['set', 'set_type', 'collector_number', 'rarity', 'year', 'frame', 'layout', 'is_flag', 'not_flag', 'has_flag']],
   ['Formats', 'Where it can be played.', ['format', 'banned', 'restricted']],
-  ['Your collection', 'Terms only deckdumpster has: a copy’s standing, when you added it, what it is worth and where it is.', ['status', 'added', 'price', 'deck', 'binder', 'box', 'cube']],
+  ['Your collection', 'Terms only deckdumpster has: a copy’s standing, when you added it, what it is worth and where it is.', ['status', 'added', 'price', 'deck', 'binder', 'box', 'cube', 'include', 'friend']],
   ['Sorting', 'Terms that order the results rather than choose them.', ['order', 'direction']],
   ['Accepted, but match nothing', 'Scryfall has these; deckdumpster reads them without an error and finds no cards.', ['block', 'date', 'unique']]];
 const EX = {
@@ -78,6 +78,7 @@ const EX = {
     'is:bindered', 'is:nonfoil', 'is:etched', 'is:fullart', 'is:showcase', 'is:extendedart', 'is:inverted', 'is:promo', 'is:reserved', 'is:reprint', 'is:vanilla'], not_flag: ['not:foil'], has_flag: ['has:watermark', 'has:flavor'],
   format: ['f:commander', 'f:modern'], banned: ['banned:legacy'], restricted: ['restricted:vintage'],
   status: ['status:ordered', 'status:sold'], added: ['added:today', 'added:7d', 'added>=2026-11'], price: ['price>=5', 'price<0.25'], deck: ['deck:*', 'deck!=*', 'deck:"Blight Curse"'], binder: ['binder:*', 'binder!=*'], box: ['box:*', 'box!=*'], cube: ['cube:*', 'cube:1'],
+  include: ['include:friends'], friend: ['friend:any'],
   order: ['order:price', 'order:added'], direction: ['order:price direction:desc'], block: [], date: [], unique: [] };
 const OPS = { ':': ':', '=': '=', '!=': '≠', '<': '<', '>': '>', '<=': '≤', '>=': '≥' };
 // The server writes its own search registry here, the one `query_help` answers with.

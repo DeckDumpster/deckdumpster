@@ -530,6 +530,8 @@
       const q = set ? `s:${set[1]} cn:${set[2]}` : typed;
       const seen = new Set();
       const { kept, matches, scanned, done } = await pickable(`q=${encodeURIComponent(q)}&status=owned&expand=copies`, rows => rows.filter(c => {
+        // include:friends and friend: can bring rows only a friend has: not the person's to add.
+        if (c.friends && !c.owned) return false;
         if (!virtual) return !c.deck_id && !c.binder_id && !c.box_id;
         if (seen.has(c.printing_id)) return false;
         seen.add(c.printing_id);

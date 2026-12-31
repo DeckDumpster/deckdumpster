@@ -16,7 +16,7 @@ from mtg_collector.db.models import (
     CollectionEntry,
     CollectionRepository,
 )
-from mtg_collector.search.keywords import load_keywords
+from mtg_collector.search.keywords import offered_keywords
 from tests import mcp_world
 from tests.mcp_world import (  # noqa: F401 (fixtures)
     INVALID_PARAMS,
@@ -100,7 +100,7 @@ def test_a_cursor_from_another_query_is_refused(world):
 
 
 def test_query_help_and_the_search_description_come_from_the_keyword_file(world):
-    entries = load_keywords()
+    entries = offered_keywords()
     assert world.ok("query_help") == {"terms": entries}
     tools = world.rpc("tools/list")["result"]["tools"]
     description = next(t for t in tools if t["name"] == "search_cards")["description"]

@@ -192,6 +192,15 @@ const DD = (() => {
     for (const b of host.children) b.setAttribute('aria-pressed', String(b.dataset.v === ddTheme.get()));
   }
 
+  // ── Which friends hold a card, from a row's friends: [{name, count, free}]. The words carry
+  // it without the colour.
+  const freeWords = n => (n ? `${n} free` : 'none free');
+  function friendsBadge(friends) {
+    const who = friends.length === 1 ? friends[0].name : `${friends.length} friends`;
+    const free = friends.reduce((n, f) => n + f.free, 0);
+    return `<span class="badge badge-friend">${esc(who)}, ${freeWords(free)}</span>`;
+  }
+
   // ── Site header. The links are written here and nowhere else.
   const NAV = [
     ['/collection', 'Collection'], ['/decks', 'Decks'], ['/cubes', 'Cubes'], ['/binders', 'Binders'],
@@ -574,5 +583,5 @@ const DD = (() => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount);
   else mount();
 
-  return { esc, TWO_FACED, turns, twoSpells, listName, listType, listCost, nameEnd, extraMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, deckTitle, DECK_KIND, themeControl, stepper, progress, money, fetchJson, waiting, symbolClass, cost, keyrune, setmark, sharedFinish, finishOf, finished, frame, count, peek };
+  return { esc, freeWords, friendsBadge, TWO_FACED, turns, twoSpells, listName, listType, listCost, nameEnd, extraMark, cardName, menu, sheet, toast, review, reviewAssign, pageHeader, deckTitle, DECK_KIND, themeControl, stepper, progress, money, fetchJson, waiting, symbolClass, cost, keyrune, setmark, sharedFinish, finishOf, finished, frame, count, peek };
 })();

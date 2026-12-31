@@ -27,6 +27,9 @@ one face, each one's `faces` entry, from
 `mtg_collector/db/card_rules.py`.
 `search_friends_cards` and `/api/friends/cards` share `services/friends_cards.py`, as do `get_card`
 and `get_commander_deck` with the card page and the builder (`holders`: which friends have a card).
+`search_cards`
+takes `include:friends` and `friend:` through the page's own `collection_list`; its description and
+`query_help` name them only while the site shares (`offered_keywords`).
 `list_sets`, `get_set_cards`, `generate_booster` and `get_booster_sheets` are the read side of the
 Sets, set, /crack and /sheets pages: `set_index`, `set_browse_page`, `booster_pack` and
 `booster_sheets` serve both, and the booster tools use the server's own `PackGenerator`.
