@@ -230,6 +230,32 @@ check_mcp_conformance() {
     return 1
 }
 
+# The program friends' cards are copied by, which the unit tier runs; pinned the same way.
+materializer_pin() {
+    sed -n '/pname = "dumpster-kit-materializer";/,/version = /s/.*version = "\([^"]*\)";.*/\1/p' "$REPO_DIR/flake.nix"
+}
+
+check_materializer() {
+    local pin bin
+    pin="$(materializer_pin)"
+    bin="$(command -v dumpster-kit-materializer 2>/dev/null)"
+    case "$(readlink -f "${bin:-/nonexistent}")" in
+        *"-dumpster-kit-materializer-${pin}/bin/dumpster-kit-materializer") note "materializer $pin"; return 0 ;;
+    esac
+    lack "dumpster-kit-materializer ${pin}" "tests/test_friends_copy.py runs it against real files"
+    return 1
+}
+
+install_materializer() {
+    if [ -n "${SUDO_USER:-}" ]; then
+        printf 'runner-deps: run as the CI user, not through sudo, to install the materializer\n' >&2
+        return 1
+    fi
+    nix_flakes profile remove materializer >/dev/null 2>&1
+    note "building dumpster-kit-materializer $(materializer_pin) from flake.nix"
+    nix_flakes profile install "${REPO_DIR}#materializer"
+}
+
 install_mcp_conformance() {
     # The profile belongs to whoever runs CI; under sudo it would be root's.
     if [ -n "${SUDO_USER:-}" ]; then
@@ -254,6 +280,7 @@ run_checks() {
     check_subid;         check_linger
     check_chromium_libs
     check_mcp_conformance
+    check_materializer
 }
 
 if [ "$MODE" = check ]; then
@@ -292,6 +319,7 @@ if command -v loginctl >/dev/null 2>&1 \
 fi
 
 check_mcp_conformance >/dev/null 2>&1 || install_mcp_conformance
+check_materializer >/dev/null 2>&1 || install_materializer
 
 # Re-check and report. The installer exits non-zero when something it tried to
 # install is still absent, so a partial install is a failure here rather than a

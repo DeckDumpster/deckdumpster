@@ -16,7 +16,8 @@ Rules live in the schema as CHECKs and partial unique indexes, not only in the
 functions below, so a hand-written INSERT cannot break them.
 
 Closing (detach) and deleting (purge) an account also end everything it shares
-(`db/sharing.py`), and a reattached one starts with none.
+(`db/sharing.py`), and a reattached one starts with none. Neither is done until
+its cards are confirmed gone from friends' files (`db/friends_copy.py`).
 
 Lifecycle: create -> active; detach -> retired (files stay, nobody can reach
 them); reattach -> active again; purge -> files and key gone, row kept. A purged
@@ -32,7 +33,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Optional
 
-from mtg_collector.db import sharing
+from mtg_collector.db import friends_copy, sharing
 from mtg_collector.lake import keys as lake_keys
 from mtg_collector.tenancy import keycrypt, paths
 from mtg_collector.utils import now_iso
@@ -348,17 +349,35 @@ def _init_tenant_file(database_id: str) -> None:
 
 
 def detach_tenant(conn, name: str) -> str:
-    """Make the tenant unreachable. Files stay; identities are retired with it."""
-    row = find_tenant(conn, name)
+    """Make the tenant unreachable. Files stay; identities are retired with it.
+    Raises, with the tenant closed, while friends' files still hold its cards;
+    on a detached tenant it checks that again."""
+    try:
+        row = find_tenant(conn, name)
+    except RegistryError:
+        row = find_unpurged(conn, name)
+        if row is None:
+            raise
     ts = now_iso()
     sharing.forget(row["database_id"])
-    with _tx(conn):
-        conn.execute("UPDATE user SET retired_at = ? WHERE database_id = ?", (ts, row["database_id"]))
-        conn.execute(
-            "UPDATE user_identity SET retired_at = ? WHERE database_id = ? AND retired_at IS NULL",
-            (ts, row["database_id"]),
-        )
+    if state(row) == "active":
+        with _tx(conn):
+            conn.execute(
+                "UPDATE user SET retired_at = ? WHERE database_id = ?", (ts, row["database_id"]))
+            conn.execute(
+                "UPDATE user_identity SET retired_at = ? "
+                "WHERE database_id = ? AND retired_at IS NULL",
+                (ts, row["database_id"]),
+            )
+    _close_copies(row["database_id"])
     return row["database_id"]
+
+
+def _close_copies(database_id: str) -> None:
+    try:
+        friends_copy.close_account(database_id)
+    except friends_copy.FriendsCopyError as exc:
+        raise RegistryError(str(exc)) from exc
 
 
 def reattach_tenant(conn, name: str) -> str:
@@ -390,6 +409,7 @@ def purge_tenant(conn, name: str) -> str:
     database_id = row["database_id"]
     # Raises while anything shared still names it, so the purge is not reported done.
     sharing.forget(database_id)
+    _close_copies(database_id)
     with _tx(conn):
         conn.execute("UPDATE user SET purged_at = ? WHERE database_id = ?", (now_iso(), database_id))
         conn.execute("DELETE FROM tenant_key WHERE database_id = ?", (database_id,))

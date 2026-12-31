@@ -1451,6 +1451,11 @@ def init_db(conn: sqlite3.Connection, force: bool = False) -> bool:
     )
     conn.commit()
 
+    # Last: a migration that rebuilt a table dropped the materializer's triggers.
+    from mtg_collector.db import friends_copy
+
+    friends_copy.restore_log(conn)
+
     return True
 
 

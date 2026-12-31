@@ -376,6 +376,8 @@ def test_the_tarball_carries_the_registry_and_every_tenant(rig, tmp_path):
     _make_db(rig.volume / "registry.sqlite", 10)
     # Friends' permissions are left out: the members listed below are all of them.
     _make_db(rig.volume / "sharing.sqlite", 40)
+    (rig.volume / "friends").mkdir()
+    _make_db(rig.volume / "friends" / f"{t1}.sqlite", 5)
     (rig.volume / "tenants").mkdir()
     _make_db(rig.volume / "tenants" / f"{t1}.sqlite", 20)
     _make_db(rig.volume / "tenants" / f"{t2}.sqlite", 30)
@@ -389,6 +391,7 @@ def test_the_tarball_carries_the_registry_and_every_tenant(rig, tmp_path):
     with tarfile.open(tarball) as tf:
         names = tf.getnames()
         tf.extractall(out, filter="data")
+    assert not [n for n in names if n.startswith("friends")]
     for member, rows in (
         ("registry.sqlite", 10),
         (f"tenants/{t1}.sqlite", 20),

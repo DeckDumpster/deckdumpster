@@ -1,0 +1,53 @@
+{
+  "uid": "deckdumpster-friends-copy",
+  "title": "Deckdumpster: friends' files",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": { "from": "now-24h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Oldest waiting change (alarm above 60 s)",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "materializer_oldest_waiting_seconds{site=\"magic.dumpster.cards\"}", "legendFormat": "{{view}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Time since the last error, by kind",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "time() - materializer_last_error_timestamp_seconds{site=\"magic.dumpster.cards\"}", "legendFormat": "{{view}} {{kind}}" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Copies built again, by reason; changes the loop missed",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "targets": [
+        { "refId": "A", "expr": "sum by (view, reason) (increase(materializer_rebuilds_total{site=\"magic.dumpster.cards\"}[1h]))", "legendFormat": "rebuilt: {{reason}}" },
+        { "refId": "B", "expr": "sum by (view) (increase(materializer_missed_total{site=\"magic.dumpster.cards\"}[1h]))", "legendFormat": "missed" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Free disk under the copies",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "victoriametrics" },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "materializer_free_disk_bytes{site=\"magic.dumpster.cards\"}", "legendFormat": "{{view}}" }
+      ]
+    }
+  ]
+}

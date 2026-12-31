@@ -1,0 +1,27 @@
+[Unit]
+Description=MTGC friends' cards materializer ({{INSTANCE}})
+# Keeps each person's file of friends' cards (mtg_collector/db/friends_copy.py).
+# mtgc-{{INSTANCE}}.service Wants= it, so it starts with the site, and PartOf=
+# stops and restarts it with the site: it ships with the site's own deploy and
+# runs the same image. A single-tenant instance's exits at once.
+PartOf=mtgc-{{INSTANCE}}.service
+After=mtgc-{{INSTANCE}}.service
+OnFailure=mtgc-alert-{{INSTANCE}}@%n.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Container]
+Image=localhost/mtgc:{{INSTANCE}}
+EnvironmentFile=%h/.config/mtgc/{{INSTANCE}}.env
+EnvironmentFile=%h/.config/mtgc/{{INSTANCE}}/access.env
+Environment=MTGC_HOME=/data
+# :z, not :Z: the site's container mounts the same volume.
+Volume=mtgc-{{INSTANCE}}-data:/data:z
+PodmanArgs=--entrypoint=mtg
+Exec=friends-copy run
+
+[Service]
+Restart=on-failure
+RestartSec=30
+# Fenced, as replication is: copying must never be able to starve the site.
+CPUQuota=50%

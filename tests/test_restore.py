@@ -71,7 +71,7 @@ def _restore(tmp: Path, tarball: Path, volume: Path):
     bin_dir.mkdir()
     for name, body in (
         ("podman", PODMAN_SHIM),
-        ("systemctl", "#!/usr/bin/env bash\nexit 0\n"),
+        ("systemctl", '#!/usr/bin/env bash\necho "$@" >> "$HOME/systemctl.log"\nexit 0\n'),
         ("sleep", "#!/usr/bin/env bash\nexit 0\n"),
     ):
         (bin_dir / name).write_text(body)
@@ -84,7 +84,9 @@ def _restore(tmp: Path, tarball: Path, volume: Path):
         "XDG_RUNTIME_DIR": str(tmp),
         "MTGC_STORE_ROOT": "",
     }
-    (tmp / "home").mkdir()
+    units = tmp / "home/.config/containers/systemd"
+    units.mkdir(parents=True)
+    (units / "mtgc-materializer-rig.container").write_text("")
     return run(
         ["bash", str(RESTORE), "--yes", str(tarball), "rig"],
         env=env, capture_output=True, text=True,
@@ -137,3 +139,18 @@ def test_who_may_see_whose_cards_does_not_survive_a_restore(tmp_path, tenancy):
     r = _restore(tmp_path, tarball, volume)
     assert r.returncode == 0, r.stderr + r.stdout
     assert not [p.name for p in held if p.exists()]
+
+
+@pytest.mark.parametrize("tenancy", [True, False], ids=["multi-tenant", "no-tenants"])
+def test_friends_files_do_not_survive_and_the_materializer_stops_first(tmp_path, tenancy):
+    tarball = _tarball(tmp_path, tenancy=tenancy)
+    volume = tmp_path / "volume"
+    held = [volume / "friends" / f"{T1}.sqlite{suffix}" for suffix in ("", "-wal", "-shm")]
+    held[0].parent.mkdir(parents=True)
+    for path in held:
+        path.write_bytes(b"cards")
+    r = _restore(tmp_path, tarball, volume)
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert not [p.name for p in held if p.exists()]
+    calls = (tmp_path / "home" / "systemctl.log").read_text().splitlines()
+    assert calls.index("--user stop mtgc-materializer-rig") < calls.index("--user stop mtgc-rig")
