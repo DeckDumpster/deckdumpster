@@ -17,7 +17,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from mtg_collector.search.keywords import load_keywords
+from mtg_collector.search.keywords import offered_keywords
 
 #: The one page served to someone not signed in, or with no account: an invite link.
 INVITE_ROUTE = "/invite/{token}"
@@ -69,7 +69,7 @@ PAGE_ROUTES: tuple[PageRoute, ...] = (
     PageRoute("/boxes", "lists.html"),
     # /boxes/:id → one box's copies (JS reads pathname)
     PageRoute("/boxes/", "box.html", parametrized=True),
-    PageRoute("/search-help", "search-help.html", init_data=lambda: load_keywords()),
+    PageRoute("/search-help", "search-help.html", init_data=lambda: offered_keywords()),
     PageRoute("/set-value", "set_value.html"),
     PageRoute("/sets", "lists.html"),
     # /sets/:set_code → the binder grid. The set code is read from the

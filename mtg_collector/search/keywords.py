@@ -3,6 +3,8 @@
 import json
 from importlib.resources import files
 
+from mtg_collector.access import sharing_enabled
+
 
 def load_keywords(path=None) -> list[dict]:
     """The search vocabulary's entries, in the file's (usefulness) order.
@@ -12,6 +14,13 @@ def load_keywords(path=None) -> list[dict]:
     """
     source = path or files(__package__) / "search_keywords.json"
     return json.loads(source.read_text(encoding="utf-8"))
+
+
+def offered_keywords() -> list[dict]:
+    """The entries the site offers in its help: those about friends only while it
+    shares. The parser knows them either way, to say that sharing is off."""
+    return [{k: v for k, v in e.items() if k != "sharing"}
+            for e in load_keywords() if sharing_enabled() or not e.get("sharing")]
 
 
 def alias_table(entries: list[dict]) -> dict[str, str]:

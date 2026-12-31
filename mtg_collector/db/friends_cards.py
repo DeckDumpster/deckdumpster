@@ -137,6 +137,26 @@ def _held(owners: str, filters: Filters) -> tuple[str, list]:
     return sql, [owners, *params, *([filters.min_free] if group else [])]
 
 
+def held_printings(conn, owners: list[str]) -> list[str] | None:
+    """The printings `owners` hold, or None where their copies are too many to
+    start a search from."""
+    return _few_copies(conn, json.dumps(owners), Filters())
+
+
+def held_clause(conn, owners: list[str]) -> tuple[str, list, bool]:
+    """(sql, params, narrow): "some owner holds printing ``p``", for a search of
+    another table than these cards. A narrow clause names the printings, so that
+    the search can start from them; a broad one is tried against each printing
+    the search walks."""
+    if not owners:
+        return "0", [], True
+    printings = held_printings(conn, owners)
+    if printings is None:
+        sql, params = _held(json.dumps(owners), Filters())
+        return sql, params, False
+    return "p.printing_id IN (SELECT value FROM json_each(?))", [json.dumps(printings)], True
+
+
 def _few_copies(conn, owners: str, filters: Filters) -> list[str] | None:
     """The printings of the matching copies, or None where the copies are many."""
     clauses, params = _copy_clauses(filters)
