@@ -2,6 +2,8 @@
 Description=MTG Card Collection Server ({{INSTANCE}})
 After=network-online.target
 Wants=network-online.target
+# Friends' cards are copied by a second container that goes where this one goes.
+Wants=mtgc-materializer-{{INSTANCE}}.service
 # A crash loop must end in a unit that says `failed`, not one that says
 # `activating` forever (de-z9xj). On 2026-08-30 a store-gate run removed the
 # image this unit names; systemd then asked podman for a name that resolved to

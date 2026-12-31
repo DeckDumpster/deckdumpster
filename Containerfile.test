@@ -28,6 +28,19 @@ ARG KIT_VERSION
 RUN git clone --quiet --depth 1 --branch "v${KIT_VERSION}" https://github.com/DeckDumpster/dumpster-kit /kit \
     && cd /kit && cargo build --release --locked -p dumpster-kit-mcp --bin mcp-conformance
 
+# The materializer (db/friends_copy.py), built from the kit's release tag as the
+# flake builds mcp-conformance. tests/test_friends_copy.py holds the pins together.
+FROM docker.io/library/rust:1.101.0-slim-bookworm AS materializer
+
+LABEL cards.dumpster.mtgc.build=1
+
+# The kit's manifests name its registry, so cargo must know the name; every kit crate
+# comes from the tag itself, and nothing is read from that address.
+RUN CARGO_REGISTRIES_TAILNET_INDEX=sparse+http://ubuntu-mini-0.tailb4a728.ts.net:3000/api/packages/rgantt/cargo/ \
+    cargo install --locked --root /out \
+    --git https://github.com/DeckDumpster/dumpster-kit --tag v0.2.0 \
+    dumpster-kit-materializer
+
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm
 
 COPY --from=minio /usr/bin/minio /usr/local/bin/minio
@@ -42,6 +55,8 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
     PATH=/opt/venv/bin:$PATH \
     USER=root
+
+COPY --from=materializer /out/bin/dumpster-kit-materializer /usr/local/bin/
 
 WORKDIR /build
 
