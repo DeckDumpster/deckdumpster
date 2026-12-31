@@ -10,11 +10,17 @@ A page is found in one of two ways. A broad search walks the index of its order
 and stops at the last row, with every part of the order in one direction; a
 narrow one starts from the matching cards, or from the matching copies, and
 sorts them.
+
+Finding who has several of a printing free, and what the menus offer, means
+reading every copy, so both are read in parts at once (`_apart`).
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
@@ -28,11 +34,14 @@ from mtg_collector.utils import CONDITIONS
 WALK_ABOVE = 5_000
 PAGE_SIZE = 100
 SORTS = ("name", "price")
+#: How many parts of the copy file are read at once.
+PARTS = 4
 
 #: FREE_COPY_SQL (db/models.py) over one owner's copy ``h`` in a copy file, where
 #: only owned and listed cards travel and a binder or box is one flag.
+LOOSE_SQL = "h.listed = 0 AND h.stowed = 0"
 FREE_SQL = (
-    "h.listed = 0 AND h.stowed = 0"
+    f"{LOOSE_SQL}"
     " AND NOT EXISTS (SELECT 1 FROM friends.deck_cards x"
     " WHERE x.owner = h.owner AND x.copy_id = h.id)"
     " AND NOT EXISTS (SELECT 1 FROM friends.cube_copies x"
@@ -40,6 +49,12 @@ FREE_SQL = (
 )
 
 _IN = "IN (SELECT value FROM json_each(?))"
+
+#: The finishes and languages of some owners' copies, from their rows alone.
+_MENU_SQL = (
+    "SELECT DISTINCT finish, language FROM friends.collection NOT INDEXED"
+    f" WHERE owner {_IN}"
+)
 
 
 @dataclass
@@ -149,6 +164,44 @@ def _few_copies(conn, owners: str, filters: Filters) -> list[str] | None:
     return None if len(rows) > WALK_ABOVE else sorted({r[0] for r in rows})
 
 
+def _apart(conn, statements: list[tuple]) -> list[list]:
+    """The rows of each (sql, params), run at once, each on a connection of its
+    own to the copy file `conn` has attached."""
+    path = next(r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "friends")
+
+    def run(statement):
+        with contextlib.closing(sqlite3.connect(":memory:", uri=True)) as own:
+            own.execute("ATTACH DATABASE ? AS friends", (f"file:{quote(path)}?mode=ro",))
+            return own.execute(*statement).fetchall()
+
+    with ThreadPoolExecutor(PARTS) as pool:
+        return list(pool.map(run, statements))
+
+
+def _several_free_queries(owners: str, filters: Filters) -> list[tuple[str, list]]:
+    """One statement for each stretch of printing ids, finding the printings an
+    owner has `min_free` free of. Loose copies are counted from the index by
+    printing alone; decks and cubes are asked only of who has enough of those."""
+    clauses, params = _copy_clauses(filters)
+    loose = " AND ".join(["h.printing >= ?", "h.printing < ?", LOOSE_SQL, *clauses])
+    free = " AND ".join(["h.printing = g.printing", "h.owner = g.owner", FREE_SQL, *clauses])
+    sql = (f"SELECT g.printing FROM (SELECT h.printing, h.owner FROM friends.collection h"
+           f" WHERE {loose} GROUP BY h.printing, h.owner"
+           f" HAVING COUNT(*) >= ? AND h.owner {_IN}) g"
+           f" WHERE (SELECT COUNT(*) FROM friends.collection h WHERE {free}) >= ? LIMIT ?")
+    # Printing ids are UUIDs, so their first hex digit shares them out evenly.
+    edges = ["", *(f"{16 * n // PARTS:x}" for n in range(1, PARTS)), "\U0010ffff"]
+    return [(sql, [low, high, *params, filters.min_free, owners, *params, filters.min_free,
+                   WALK_ABOVE + 1])
+            for low, high in zip(edges, edges[1:])]
+
+
+def _several_free(conn, owners: str, filters: Filters) -> list[str] | None:
+    """The printings some owner has `min_free` free of, or None where they are many."""
+    rows = [r for part in _apart(conn, _several_free_queries(owners, filters)) for r in part]
+    return None if len(rows) > WALK_ABOVE else sorted({r[0] for r in rows})
+
+
 def _joins(where: str) -> str:
     joins = ""
     if "card." in where:
@@ -189,13 +242,17 @@ def page_query(conn, owners: list[str], search: Search, filters: Filters, *, sor
         "p.card_name", "p.printing_id"]
     params: list = []
 
-    copies = _few_copies(conn, owner_list, filters)
+    several = filters.min_free > 1
+    # Counting copies of several reads them all, which few matching cards spare.
+    cards = several and _few_cards(conn, search, where)
+    copies = None if cards else (_several_free if several else _few_copies)(
+        conn, owner_list, filters)
     if copies is not None:
         source = (f"json_each(?) own CROSS JOIN printings p ON p.printing_id = own.value"
                   f"{_joins(where)}")
         params.append(json.dumps(copies))
         narrow = True
-    elif _few_cards(conn, search, where):
+    elif cards or (not several and _few_cards(conn, search, where)):
         narrow = True
         if search.card_where:
             source = _from_cards(search, where)
@@ -271,9 +328,9 @@ def lines(conn, ids: list[str], owners: list[str], filters: Filters) -> dict[str
 def options(conn, owners: list[str]) -> dict:
     """What the filters can be set to: the finishes and languages these owners
     have, and every condition."""
-    held = {column: [r[0] for r in conn.execute(
-        f"SELECT DISTINCT {column} FROM friends.collection NOT INDEXED "
-        f"WHERE owner {_IN} ORDER BY 1", (json.dumps(owners),))] for column in
-        ("finish", "language")}
-    return {"finishes": held["finish"], "languages": held["language"],
+    shares = [owners[n::PARTS] for n in range(PARTS)]
+    found = _apart(conn, [(_MENU_SQL, [json.dumps(share)]) for share in shares if share])
+    rows = [row for part in found for row in part]
+    return {"finishes": sorted({finish for finish, _ in rows}),
+            "languages": sorted({language for _, language in rows}),
             "conditions": list(CONDITIONS)}

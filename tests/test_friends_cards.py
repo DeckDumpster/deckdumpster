@@ -4,6 +4,7 @@
 # ruff: noqa: F811
 
 import contextlib
+import json
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -274,6 +275,7 @@ def planned(people, shared, monkeypatch):
     with tenant(ann) as c:
         for n in range(len(CARDS)):
             add_copy(c, f"p{n}")
+            add_copy(c, f"p{n}")
     with materializer():
         settle()
 
@@ -318,6 +320,128 @@ def test_a_narrow_search_starts_from_the_matching_cards_or_copies(
     plan = planned(q="t:goblin", **order)
     assert plan.splitlines()[0].endswith(".cards"), plan
     assert index not in plan, plan
+
+
+def test_several_free_and_the_menus_read_the_copy_file_in_order(planned, people, shared):
+    viewer, ann, _ = people
+    with reading(viewer, shared) as conn:
+        assert friends_cards.attach(conn, viewer)
+
+        def explain(sql, params):
+            return "\n".join(r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + sql, params))
+
+        for filters in ({}, {"finish": "foil", "condition": "Damaged", "language": "Japanese"}):
+            queries = friends_cards._several_free_queries(
+                json.dumps([ann]), friends_cards.Filters(min_free=4, **filters))
+            assert len(queries) == friends_cards.PARTS
+            plan = explain(*queries[0])
+            # Each part is its own stretch of the index, counted as it is read.
+            assert ("USING COVERING INDEX materializer_collection_0 "
+                    "(printing>? AND printing<?)") in plan, plan
+            assert "(printing=? AND owner=?)" in plan, plan
+            assert "TEMP B-TREE" not in plan, plan
+
+        plan = explain(friends_cards._MENU_SQL, [json.dumps([ann])])
+        assert "USING PRIMARY KEY (owner=?)" in plan, plan
+
+
+# --- several free, and the menus ------------------------------------------
+
+#: Printing ids across the stretches the copy file is read in, one on an edge.
+SPREAD = ["0a", "4", "8b", "fc"]
+
+
+def plain_count(viewer, shared, owners, min_free, **filters):
+    """The names of the cards one of `owners` has `min_free` free of, counted
+    copy by copy with FREE_SQL."""
+    clauses = "".join(f" AND h.{column} = ?" for column in filters)
+    with reading(viewer, shared) as conn:
+        assert friends_cards.attach(conn, viewer)
+        return {r[0] for r in conn.execute(
+            "SELECT card.name FROM friends.collection h"
+            " JOIN printings p ON p.printing_id = h.printing"
+            " JOIN cards card ON card.oracle_id = p.oracle_id"
+            f" WHERE h.owner IN ({', '.join('?' * len(owners))})"
+            f" AND {friends_cards.FREE_SQL}{clauses}"
+            " GROUP BY h.printing, h.owner HAVING COUNT(*) >= ?",
+            [*owners, *filters.values(), min_free])}
+
+
+@pytest.fixture
+def several(people, shared):
+    """Ann's and Ben's copies, loose and held in every way, copied to the viewer."""
+    viewer, ann, ben = people
+    with contextlib.closing(open_connection(shared, wal=False)) as conn:
+        for n, printing_id in enumerate(SPREAD):
+            CardRepository(conn).upsert(Card(
+                oracle_id=f"s{n}", name=f"Spread {n}", type_line="Creature — Goblin",
+                colors=["R"]))
+            PrintingRepository(conn).upsert(Printing(
+                printing_id=printing_id, oracle_id=f"s{n}", set_code="tst",
+                collector_number=str(100 + n), rarity="rare"))
+            conn.execute("UPDATE printings SET price_tcg = ? WHERE printing_id = ?",
+                         (10.0 - n, printing_id))
+        conn.commit()
+    one_of_each(ben)
+    with tenant(ann) as c:
+        # p0 reaches two only with the copies a deck and a cube hold.
+        add_copy(c, "p0")
+        c.execute("INSERT INTO deck_cards (deck_id, printing_id, collection_id) VALUES (?, 'p0', ?)",
+                  (place(c, "decks"), add_copy(c, "p0")))
+        c.execute("INSERT INTO cube_copies (collection_id, cube_id) VALUES (?, ?)",
+                  (add_copy(c, "p0"), place(c, "cubes")))
+        # p1: two only together with Ben's one.
+        add_copy(c, "p1")
+        for _ in range(4):
+            add_copy(c, "p2", finish="foil", language="Japanese", condition="Damaged")
+        add_copy(c, "p4")
+        add_copy(c, "p4")
+        add_copy(c, "p4", status="listed")
+        for n, printing_id in enumerate(SPREAD):
+            for _ in range(n + 1):
+                add_copy(c, printing_id)
+    with tenant(ben) as c:
+        add_copy(c, "p1")
+        for _ in range(2):
+            add_copy(c, "p3")
+    with materializer():
+        settle()
+        yield viewer, ann, ben
+
+
+@pytest.mark.parametrize("walk_above", [0, 3, friends_cards.WALK_ABOVE])
+def test_several_free_is_the_same_cards_as_a_plain_count(
+        several, shared, monkeypatch, walk_above):
+    viewer, ann, ben = several
+    monkeypatch.setattr(friends_cards, "WALK_ABOVE", walk_above)
+    narrowed = [({}, {}), ({"q": "t:goblin"}, {}), ({"q": "c:r"}, {}),
+                ({"finish": "foil"}, {"finish": "foil"}),
+                ({"condition": "Damaged"}, {"condition": "Damaged"}),
+                ({"language": "English"}, {"language": "English"}),
+                ({"friend": ann}, {}), ({"friend": ben}, {})]
+    for order in ({"sort": "name"}, {"sort": "name", "q": "direction:desc"},
+                  {"sort": "price"}, {"sort": "price", "q": "direction:asc"}):
+        for query, counted in narrowed:
+            query = {**order, **query, "q": f"{query.get('q', '')} {order.get('q', '')}".strip()}
+            every = names(viewer, shared, **query)
+            owners = [query["friend"]] if "friend" in query else [ann, ben]
+            for min_free in (2, 3, 4, 5):
+                found = plain_count(viewer, shared, owners, min_free, **counted)
+                assert names(viewer, shared, min_free=min_free, **query) == [
+                    name for name in every if name in found], (query, min_free)
+    assert plain_count(viewer, shared, [ann, ben], 2) == {
+        "Goblin Guide", "Swiftspear", "Opt", "Zap", "Spread 1", "Spread 2", "Spread 3"}
+
+
+def test_the_menus_offer_what_the_asked_owners_have_and_no_one_elses(several, shared):
+    viewer, ann, ben = several
+    with reading(viewer, shared) as conn:
+        assert friends_cards.attach(conn, viewer)
+        both = friends_cards.options(conn, [ann, ben])
+        bens = friends_cards.options(conn, [ben])
+    assert (both["finishes"], both["languages"]) == (
+        ["foil", "nonfoil"], ["English", "Japanese"])
+    assert (bens["finishes"], bens["languages"]) == (["nonfoil"], ["English"])
 
 
 # --- the page -------------------------------------------------------------
