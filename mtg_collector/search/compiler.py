@@ -55,7 +55,8 @@ class CompiledQuery:
         self.params: list = []
         self.needs_fts: bool = False
         self.order_by: str | None = None
-        self.order_dir: str = "asc"
+        #: None where the query names no direction:.
+        self.order_dir: str | None = None
         self.needs_deck_join: bool = False
         self.needs_price_join: bool = False
         self.needs_wishlist_join: bool = False
@@ -100,6 +101,12 @@ _NOT_CARD_ALIAS = re.compile(r"(?<![\w.])(?:p|c|s|d|b|bx|o|dc|cu|hc|_wl|_lp)\.")
 #: A clause naming none of these says nothing about a copy, so a card nobody owns
 #: can match it. ``price:`` is not one: its alias stands for the card's price.
 _COPY_ALIAS = re.compile(r"(?<![\w.])(?:c|dc|d|b|bx|o|cu|hc)\.")
+
+
+def reads_a_copy(node: ASTNode) -> bool:
+    """Whether a clause asks about a copy or its owner's wishlist, not the card."""
+    sql, _ = _compile_node(node, CompiledQuery())
+    return bool(_COPY_ALIAS.search(sql)) or "_wl." in sql
 
 
 def _conjuncts(node: ASTNode):
@@ -393,7 +400,7 @@ def _compile_comparison(node: ComparisonNode, ctx: CompiledQuery) -> tuple[str, 
         ctx.has_status_filter = True
         lower_val = val.lower()
         if lower_val not in STATUS_VALUES:
-            return "1=0 /* unknown status */", []
+            return "c.status IS NULL AND 1=0 /* unknown status */", []
         if op in (":", "="):
             return "c.status = ?", [lower_val]
         if op == "!=":
@@ -673,7 +680,7 @@ def _compile_added(op: str, val: str, tz: str) -> tuple[str, list]:
 
     rng = parse_date_value(val, tz)
     if rng is None:
-        return "1=0 /* invalid date */", []
+        return "c.acquired_at IS NULL AND 1=0 /* invalid date */", []
 
     start, end = rng
     col = f"SUBSTR(c.acquired_at, 1, {ACQUIRED_AT_PREFIX_LEN})"

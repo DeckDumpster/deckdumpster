@@ -8,6 +8,7 @@ from tests.mcp_world import RESOURCE, provider, template, world  # noqa: F401 (f
 EXPECTED_TOOLS = {
     "get_friends", "invite_link", "replace_invite_link", "open_invite", "ask_friend",
     "allow_friend", "ignore_friend_request", "set_friend_sees", "remove_friend",
+    "search_friends_cards",
 }
 
 

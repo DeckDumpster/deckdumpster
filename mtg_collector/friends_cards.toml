@@ -25,7 +25,8 @@ name = "collection"
 key = "id"
 where = "r.status IN ('owned', 'listed')"
 values = { printing = "r.printing_id", finish = "CASE WHEN r.proxy THEN 'proxy' ELSE r.finish END", condition = "r.condition", language = "r.language", listed = "r.status = 'listed'", stowed = "r.binder_id IS NOT NULL OR r.box_id IS NOT NULL" }
-indexes = [["printing"]]
+# One printing's lines are read from the index alone.
+indexes = [["printing", "owner", "finish", "condition", "language", "listed", "stowed"]]
 
 # A hold is the number of the copy held, never which deck or cube.
 [[view.table]]

@@ -71,6 +71,7 @@ def jwks():
 def test_every_native_router_opens_the_requesting_tenants_file(tmp_path, monkeypatch, jwks):
     monkeypatch.setenv("MTGC_HOME", str(tmp_path))
     monkeypatch.setenv("MTGC_MULTITENANT", "1")
+    monkeypatch.setenv("MTGC_SHARING", "1")  # the friends routes read only while it is on
     reg = registry.open_registry()
     ids = {"alice": registry.create_tenant(reg, "alice@x.org"),
            "bobby": registry.create_tenant(reg, "bobby@x.org")}
