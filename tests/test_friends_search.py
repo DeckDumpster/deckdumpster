@@ -313,7 +313,7 @@ def test_a_filter_few_copies_pass_starts_from_their_printings(copied, shared, so
     """friend: over a friend who holds few."""
     page, plan = plan_of(copied[0], shared, "friend:ben", sort=sort)
     assert "json_each" in page and "friends.collection" not in page
-    assert any(line.startswith("SEARCH p USING") and "printing_id=?" in line for line in plan), plan
+    assert "printings" in plan[0] and "(printing_id=?)" in plan[0], plan
     assert not any(index in line for line in plan), plan
 
 
@@ -362,9 +362,14 @@ def test_friends_cards_in_your_collection_on_a_phone(copied, open_friends, theme
     expect(labels).to_have_text(["Ann, 1 free", "2 friends, 2 free", "Ben, none free"])
     expect(labels.first).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    page.screenshot(path=f"/tmp/friends-search-list-{theme}.png")
+    shots = __import__("pathlib").Path(__file__).parent.parent / "shots-tmp"  # TEMPORARY
+    shots.mkdir(exist_ok=True)
+    page.screenshot(path=shots / f"list-{theme}.png")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.screenshot(path=shots / f"wide-{theme}.png")
+    page.set_viewport_size({"width": 390, "height": 844})
 
-    page.get_by_role("button", name="More").click()
+    page.get_by_role("button", name="More", exact=True).click()
     page.get_by_role("menuitem", name="Select cards").click()
     expect(page.locator(".trow [data-pick]")).to_have_count(2)
     page.locator("#sel-all").click()
@@ -376,7 +381,8 @@ def test_friends_cards_in_your_collection_on_a_phone(copied, open_friends, theme
     expect(page.locator(".tile .badge-friend")).to_have_count(3)
     expect(page.locator(".tile.friend .badge-friend").first).to_have_text("2 friends, 2 free")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    page.screenshot(path=f"/tmp/friends-search-grid-{theme}.png")
+
+    page.screenshot(path=shots / f"grid-{theme}.png")
 
     page.get_by_label("Search the collection").first.fill("friend:")
     expect(page.locator("#ac-dropdown")).to_contain_text("Ben")
