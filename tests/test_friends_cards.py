@@ -394,6 +394,7 @@ def test_friends_free_cards_on_a_card_page_and_in_the_builder_on_a_phone(people,
             for _ in range(copies):
                 add_copy(c, "p1")
     with tenant(ann) as c:
+        add_copy(c, "p0")
         add_copy(c, "p4", status="listed")
     with tenant(viewer) as c:
         add_copy(c, "p0")
@@ -416,6 +417,11 @@ def test_friends_free_cards_on_a_card_page_and_in_the_builder_on_a_phone(people,
             assert _fits(page)
 
             page = open_friends(f"/deck-builder/{deck}")
+            expect(page.locator("#facts")).to_contain_text("Commander: Ann has 1, 1 free")
+            page.locator("#commander a").click()
+            expect(page.get_by_role("dialog").locator(".friendrow")).to_have_text(
+                "Ann has 1, 1 free")
+            page.keyboard.press("Escape")
             row = page.locator(".trow", has_text="Krenko")
             expect(row.get_by_text("2 friends, 3 free")).to_be_visible()
             expect(page.locator(".trow", has_text="Zap")).to_contain_text("Ann has 1, none free")

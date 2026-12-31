@@ -499,7 +499,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
 .ctable.compact .c-type .main + .sub { overflow: hidden; text-overflow: ellipsis; }
 .ctable.compact .c-price a.ck { display: none; }
 /* A list's note under a name (o.note): at every width, and after the name in a compact row. */
-.ctable .under.note, .ctable.compact .under.note { display: block; }
+.ctable .under.note, .ctable.compact .under.note { display: block; white-space: normal; }
 .ctable.compact .line1 .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--text-muted); }
 .ctable.compact .tgroup { padding-top: var(--space-4); }
 @media (max-width: 599px) {
@@ -691,7 +691,7 @@ textarea.field { padding: var(--space-2) var(--space-3); min-height: 96px; width
   /* The picture already says the rules: what the card is to this place comes first. */
   .cmodal .main { display: flex; flex-direction: column; }
   .cmodal .main > .here { order: 1; margin-top: var(--space-4); }
-  .cmodal .main > .rest { order: 2; margin-top: var(--space-4); }
+  .cmodal .main > :is(.rest, .friends) { order: 2; margin-top: var(--space-4); }
   .cmodal .main > .oracle { order: 3; margin-top: var(--space-4); }
   .cmodal .main > .prices { order: 4; }
   .placebar { gap: var(--space-2); }
