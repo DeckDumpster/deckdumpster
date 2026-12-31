@@ -9,10 +9,10 @@
 # demo data (tests/local_instance.py); nothing on this machine is installed or touched.
 set -euo pipefail
 
-if [ $# -eq 0 ]; then
-    echo "usage: bash deploy/test-file.sh <test file> [pytest args]" >&2
-    exit 2
-fi
+case "${1:-}" in
+    tests/integration/*|tests/ui/*) ;;
+    *) echo "usage: bash deploy/test-file.sh tests/{integration,ui}/<file> [pytest args]" >&2; exit 2 ;;
+esac
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REF="$(bash "$REPO_DIR/deploy/test-image.sh" --ensure)"

@@ -109,7 +109,7 @@ def podman(argv: list) -> int:
             data = state["env"]["MTGC_HOME"]
             # The tests' scripts name the volume as an installed instance mounts it.
             command = [a.replace(f"{DATA}/", f"{data}/") for a in command]
-            return subprocess.run(command, env=state["env"], cwd=data).returncode
+            return subprocess.run(command, env=state["env"], cwd=data, timeout=600).returncode
     print(f"a local instance has no `podman {' '.join(argv)}`", file=sys.stderr)
     return 125
 
@@ -170,6 +170,7 @@ def serve_and_test(pytest_args: list) -> int:
             cwd=REPO_ROOT,
             env={**{k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"},
                  STATE_VAR: str(state)},
+            timeout=3600,  # past the longest tier's own bound in .spira/testenv.toml
         ).returncode
         if rc != 0:
             for one in instances:
