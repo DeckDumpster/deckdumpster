@@ -295,11 +295,8 @@ def builder_page_read(get_conn, deck_id: int, what: str, params: dict):
             rows = result["lines"] + ([result["commander"]] if result["commander"] else [])
             with_rules(conn, rows)
             # A basic land is a count under the table, with no line to say it on.
-            shown = [r for r in rows if not r.get("basic")]
-            held = friends_cards.holders(
-                conn, request_tenant_id(), [r["oracle_id"] for r in shown])
-            for r in shown:
-                r["friends"] = held.get(r["oracle_id"], [])
+            friends_cards.mark(
+                conn, request_tenant_id(), [r for r in rows if not r.get("basic")])
     except ValueError as e:
         return Json({"error": str(e)}, 404)
     finally:

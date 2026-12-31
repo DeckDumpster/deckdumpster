@@ -107,6 +107,15 @@ def holders(conn, me: str | None, oracle_ids: list[str]) -> dict[str, list[dict]
     return found
 
 
+def mark(conn, me: str | None, rows: list[dict]) -> None:
+    """Give each row (with its `oracle_id`) `friends`, its `holders`. A row no
+    friend has gets no key, so that without friends every read is as it was."""
+    found = holders(conn, me, [row["oracle_id"] for row in rows])
+    for row in rows:
+        if row["oracle_id"] in found:
+            row["friends"] = found[row["oracle_id"]]
+
+
 def options(conn, me: str, *, mine: bool = False) -> dict:
     """What the filters can be set to."""
     owners = [p["id"] for p in _people(me, mine) if p["copied"]]

@@ -36,7 +36,7 @@ _FLAVOR_FIELD = "flavor_text (the printing's flavor text, null when it has none)
 _FRIENDS_FIELD = (
     "the friends who let you see their cards and have this card, in any printing, finish or "
     "condition, each with id, name, count and free (owned, not listed, in no deck, cube, "
-    "binder or box); empty when none has it or sharing is off, and a friend whose cards are "
+    "binder or box). Absent when none has it or sharing is off; a friend whose cards are "
     "still being copied is left out."
 )
 
@@ -129,10 +129,9 @@ def _get_card(tenant: _Tenant, args: dict) -> dict:
         card = None if printing_id is None else card_detail(conn, printing_id)
         if card is None:
             raise Refusal("card not found")
-        oracle_id = PrintingRepository(conn).get(printing_id).oracle_id
-        return {**card, "copies": CollectionRepository(conn).copies_of(printing_id),
-                "friends": friends_cards.holders(
-                    conn, tenant.tenant_id, [oracle_id]).get(oracle_id, [])}
+        card = {**card, "copies": CollectionRepository(conn).copies_of(printing_id)}
+        friends_cards.mark(conn, tenant.tenant_id, [card])
+        return card
 
 
 def _check_get_card(args: dict) -> str | None:

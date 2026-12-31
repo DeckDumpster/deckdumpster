@@ -64,12 +64,10 @@ def _get_commander_deck(tenant: _Tenant, args: dict) -> dict:
             # The builder page's lines that say it: the commander and all but basic lands.
             commander = deck["commander_oracle_id"]
             lines = [c for c in context["cards"] if c["name"] not in svc.BASIC_LAND_NAMES]
-            held = friends_cards.holders(
-                svc.conn, tenant.tenant_id,
-                [c["oracle_id"] for c in lines] + ([commander] if commander else []))
-            for c in lines:
-                c["friends"] = held.get(c["oracle_id"], [])
-            context["commander_friends"] = held.get(commander, [])
+            own = {"oracle_id": commander}
+            friends_cards.mark(svc.conn, tenant.tenant_id, lines + [own])
+            if "friends" in own:
+                context["commander_friends"] = own["friends"]
         return context
 
 
@@ -219,9 +217,10 @@ TOOLS = (
         "(inclusion_rate and synergy_score by oracle_id, when the data exists). For a "
         "commander deck also categories (each with count, target, gap and, when short, "
         "suggestions: free copies that could fill it) and cards (each planned or held "
-        "card with its one category). Each of those cards but a basic land carries friends, "
-        "and commander_friends is the commander's: the friends who have that card in any "
-        "printing, each with id, name, count and free; empty when none or sharing is off.",
+        "card with its one category). A card a friend has, basic lands aside, carries "
+        "friends, and commander_friends is the commander's: the friends who have that card "
+        "in any printing, each with id, name, count and free. Absent when none has it or "
+        "sharing is off.",
         _DECK_ID, _get_commander_deck),
     ToolSpec(
         "set_card_category",

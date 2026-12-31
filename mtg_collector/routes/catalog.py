@@ -308,7 +308,7 @@ def card_by_set_cn(get_conn, params: dict) -> Json:
 def card_page_read(get_conn, params: dict) -> Json:
     """The card page's read, for the card a link names: ``set`` and ``cn`` for one
     printing of it, or ``name``. ``printing_id`` is the named printing's, else null.
-    With ``friends=1``, ``friends`` says which friends have the card."""
+    With ``friends=1``, ``friends`` says which friends have the card, if any do."""
     from mtg_collector.db.card_page import card_page, oracle_id_of_name
     from mtg_collector.db.models import PrintingRepository
 
@@ -330,11 +330,12 @@ def card_page_read(get_conn, params: dict) -> Json:
         conn.close()
         return Json({"error": "Card not found"}, 404)
     card = card_detail(conn, printing_id or page["printings"][0]["printing_id"])
+    result = {"card": card, "printing_id": printing_id, **page, "oracle_id": oracle_id}
     if params.get("friends", [""])[0] == "1":
-        page["friends"] = friends_cards.holders(
-            conn, request_tenant_id(), [oracle_id]).get(oracle_id, [])
+        friends_cards.mark(conn, request_tenant_id(), [result])
+    del result["oracle_id"]
     conn.close()
-    return Json({"card": card, "printing_id": printing_id, **page})
+    return Json(result)
 
 
 def cards_search(get_conn, params: dict) -> Json:

@@ -252,10 +252,10 @@ def test_a_withdrawn_permission_is_checked_by_the_page_and_the_tool(
             if reply.status_code == 403:  # the viewer is closed: nothing at all
                 continue
             body = reply.json()
-            said.append(body["friends"] if "friends" in body else body["lines"][0]["friends"])
-        if closed != "viewer":
-            said.append(world.ok("get_card", printing_id=world.one["printing_id"])["friends"])
-            said.append(world.ok("get_commander_deck", id=deck)["cards"][0]["friends"])
+            said.append((body["lines"][0] if "lines" in body else body).get("friends", []))
+        if said:  # a closed viewer's tools are refused too
+            said.append(world.ok("get_card", printing_id=world.one["printing_id"]).get("friends", []))
+            said.append(world.ok("get_commander_deck", id=deck)["cards"][0].get("friends", []))
         return said
 
     assert [len(friends_of) for friends_of in of_the_card()] == [1, 1, 1, 1]
@@ -329,7 +329,7 @@ def test_a_card_page_the_builder_and_the_tools_say_which_friends_have_a_card(
         return world.api("GET", f"/api/deck-builder/{deck}/build")
 
     def page(card):
-        return world.api("GET", card_address(world, card) + "&friends=1")["friends"]
+        return world.api("GET", card_address(world, card) + "&friends=1").get("friends", [])
 
     # Sharing off, then no friends: nothing of a friend's is read at all.
     def never(*args):
@@ -339,10 +339,9 @@ def test_a_card_page_the_builder_and_the_tools_say_which_friends_have_a_card(
         patch.setattr(friends_cards, "attach", never)
         alone = build()
         assert page(lack) == []
-        assert "friends" not in world.api("GET", card_address(world, lack))
         patch.setenv("MTGC_SHARING", "1")
         assert page(lack) == []
-        assert world.ok("get_card", printing_id=lack["printing_id"])["friends"] == []
+        assert "friends" not in world.ok("get_card", printing_id=lack["printing_id"])
         assert build() == alone
 
     monkeypatch.setenv("MTGC_SHARING", "1")
@@ -379,7 +378,7 @@ def test_a_card_page_the_builder_and_the_tools_say_which_friends_have_a_card(
     assert {c["oracle_id"]: c["friends"] for c in tool["cards"]} == {
         lack["oracle_id"]: thaen(3, 2), listed_only["oracle_id"]: thaen(1, 0)}
     # The viewer's own numbers are what they were without any friend.
-    for row in [built["commander"], alone["commander"], *built["lines"], *alone["lines"]]:
+    for row in [built["commander"], *built["lines"]]:
         row.pop("friends")
     assert built == alone
 
