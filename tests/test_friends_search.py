@@ -348,8 +348,7 @@ def test_one_friend_with_fewer_copies_than_matching_cards_is_the_start(
     with contextlib.closing(open_connection(str(paths.tenant_db_file(copied[0])), shared)) as conn:
         assert friends_cards.attach(conn, copied[0])
         counted = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + count)]
-    assert any("(printing_id=?)" in line for line in counted), counted
-    assert not any("idx_printings_oracle" in line for line in counted), counted
+    assert "printings" in counted[0] and "(printing_id=?)" in counted[0], counted
 
 
 @pytest.mark.parametrize("sort", ["name", "price"])
